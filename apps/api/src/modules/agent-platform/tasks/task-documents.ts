@@ -1,5 +1,5 @@
 import type { DocumentPdfKind } from '@/common/pdf/document-pdf.types';
-import { confirmOrderId, invoiceOrderId, postReceiptId, postTransferId } from '../menu/menu-definition';
+import { confirmOrderId, confirmPurchaseId, invoiceOrderId, postReceiptId, postTransferId, receivePickId } from '../menu/menu-definition';
 
 /** The document a finished task made, as a person would want it sent: which record, what to call the file, what to say under it. */
 export type TaskDocument = {
@@ -22,11 +22,15 @@ type NextStep = { button: (id: string) => { id: string; title: string; prompt: s
 const POST: NextStep = { button: (id) => ({ id: postReceiptId(id), title: '📦 Post to stock', prompt: 'Put these goods into stock now?' }), whenStatus: ['DRAFT'], unsetOk: true };
 const CONFIRM: NextStep = { button: (id) => ({ id: confirmOrderId(id), title: '✔ Confirm order', prompt: 'Confirm the order now?' }), whenStatus: ['DRAFT'], unsetOk: true };
 const POST_TRANSFER: NextStep = { button: (id) => ({ id: postTransferId(id), title: '🔄 Post transfer', prompt: 'Move the stock now?' }), whenStatus: ['DRAFT'], unsetOk: true };
+const CONFIRM_PO: NextStep = { button: (id) => ({ id: confirmPurchaseId(id), title: '✔ Confirm order', prompt: 'Confirm the order now?' }), whenStatus: ['DRAFT'], unsetOk: true };
+const RECEIVE: NextStep = { button: (id) => ({ id: receivePickId(id), title: '📦 Receive goods', prompt: 'Have the goods arrived?' }), whenStatus: ['CONFIRMED'], unsetOk: false };
 const INVOICE: NextStep = { button: (id) => ({ id: invoiceOrderId(id), title: '🧾 Invoice it', prompt: 'Invoice this order now?' }), whenStatus: ['CONFIRMED'], unsetOk: false };
 
 const BY_TASK_TYPE: Record<string, { kind: DocumentPdfKind; label: string; number: string; next?: NextStep }> = {
-  'reading.po': { kind: 'purchase-order', label: 'Purchase order', number: 'poNumber' },
-  'purchase.create_po': { kind: 'purchase-order', label: 'Purchase order', number: 'poNumber' },
+  // A purchase order is made as a draft; confirming it is its own approval, and goods are received only against a confirmed one.
+  'reading.po': { kind: 'purchase-order', label: 'Purchase order', number: 'poNumber', next: CONFIRM_PO },
+  'purchase.create_po': { kind: 'purchase-order', label: 'Purchase order', number: 'poNumber', next: CONFIRM_PO },
+  'purchase.confirm_po': { kind: 'purchase-order', label: 'Purchase order', number: 'poNumber', next: RECEIVE },
   // A sales order made either way (a typed or photographed list, or the assistant's own draft) ends in `{ id, soNumber }`, as a draft.
   // Confirming it is its own approval, and an invoice can only be made from a confirmed one.
   'reading.so': { kind: 'sales-order', label: 'Sales order', number: 'soNumber', next: CONFIRM },

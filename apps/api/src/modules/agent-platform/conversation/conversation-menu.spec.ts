@@ -160,7 +160,7 @@ describe('ConversationService: an approval that made a purchase order sends its 
     const h = build({ pending: pendingTask('reading.po') });
     h.taskFlow.decide.mockResolvedValue({ reply: '✅ Purchase order *PO-00042* created.', result: { id: 'po-1', poNumber: 'PO-00042', totalValue: 5000 } });
     const reply = await h.reply('approve #61');
-    expect(reply).toEqual({ body: '✅ Purchase order *PO-00042* created.', attachment: { kind: 'purchase-order', id: 'po-1', filename: 'Purchase order PO-00042.pdf', caption: 'Purchase order PO-00042' } });
+    expect(reply).toEqual({ body: '✅ Purchase order *PO-00042* created.', buttons: [{ id: 'p:po-1', title: '✔ Confirm order' }], prompt: 'Confirm the order now?', attachment: { kind: 'purchase-order', id: 'po-1', filename: 'Purchase order PO-00042.pdf', caption: 'Purchase order PO-00042' } });
     expect(h.taskFlow.decide).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ taskNumber: 61 }), 'approve #61');
   });
 

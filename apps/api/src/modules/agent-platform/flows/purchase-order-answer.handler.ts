@@ -4,7 +4,7 @@ import type { RequestUser } from '@/common/types/request-user';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { PrismaService } from '@/prisma/prisma.service';
 import type { OutboundReply } from '../channels/channel-adapter.interface';
-import { draftButtons } from '../conversation/whatsapp-photos.service';
+import { draftButtonsFor } from '../conversation/whatsapp-photos.service';
 import { draftBlockers, type ReadingDraft } from '../reading/reading-draft';
 import { ReadingDraftService } from '../reading/reading-draft.service';
 import { TypedReadingService } from '../reading/typed-reading.service';
@@ -57,7 +57,7 @@ export class PurchaseOrderAnswerHandler implements FlowFormHandler, OnModuleInit
       });
       const blocked = draftBlockers(task.payload as unknown as ReadingDraft).length > 0;
       const more = checked.value.truncated ? '\n\nOnly the first 200 lines were read. Send the rest as another order.' : '';
-      return { body: `${task.summary ?? ''}${more}`, buttons: draftButtons(task.taskNumber, blocked), prompt: blocked ? `Task #${task.taskNumber} needs a fix first. What next?` : `Task #${task.taskNumber}: approve it?` };
+      return { body: `${task.summary ?? ''}${more}`, buttons: draftButtonsFor(task.taskNumber, task.payload as unknown as ReadingDraft), prompt: blocked ? `Task #${task.taskNumber} needs a fix first. What next?` : `Task #${task.taskNumber}: approve it?` };
     } catch (err) {
       // A refusal the person can act on (a permission, a module) is said; anything else is the dispatcher's to answer in a line.
       if (err instanceof Error && /may not|permission|not enabled|switched off/i.test(err.message)) return { body: `I couldn’t make that order. ${err.message}` };

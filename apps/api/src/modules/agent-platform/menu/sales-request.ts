@@ -6,6 +6,8 @@ export type SalesRequest =
   | { type: 'invoice-order'; number?: string }
   /** "confirm SO 42": confirm a draft sales order. */
   | { type: 'confirm-order'; number: string }
+  /** "confirm PO 42": confirm a draft purchase order (without a number: pick from the drafts). */
+  | { type: 'confirm-po'; number?: string }
   /** "payment status of invoice 42": what has been paid, what is due, and the payments. */
   | { type: 'payment-status'; number: string };
 
@@ -16,6 +18,9 @@ const ORDER_WORD = String.raw`(?:so|sales\s+orders?)`;
 
 const INVOICE_ORDER = new RegExp(`^(?:(?:please|pls)\\s+)?(?:(?:create|make|raise)\\s+)?(?:an?\\s+)?${INVOICE_WORD}\\s+(?:for\\s+|of\\s+)?(?:the\\s+)?${ORDER_WORD}${MARK}[-]?\\s*${NUM}$`, 'i');
 const INVOICE_ORDER_BARE = new RegExp(`^(?:(?:please|pls)\\s+)?(?:(?:create|make|raise)\\s+)?(?:an?\\s+)?${INVOICE_WORD}\\s+(?:for\\s+|of\\s+|from\\s+)?(?:a\\s+|the\\s+)?sales\\s+orders?$`, 'i');
+const PO_WORD = String.raw`(?:po|purchase\s+orders?)`;
+const CONFIRM_PO = new RegExp(`^(?:(?:please|pls)\\s+)?confirm\\s+(?:the\\s+)?${PO_WORD}${MARK}[-]?\\s*${NUM}$`, 'i');
+const CONFIRM_PO_BARE = new RegExp(`^(?:(?:please|pls)\\s+)?confirm\\s+(?:a\\s+|the\\s+)?purchase\\s+orders?$`, 'i');
 const CONFIRM_ORDER = new RegExp(`^(?:(?:please|pls)\\s+)?confirm\\s+(?:the\\s+)?${ORDER_WORD}${MARK}[-]?\\s*${NUM}$`, 'i');
 const STATUS_A = new RegExp(`^(?:payment\\s+(?:status|history)|payments?|status)\\s+(?:of|for|on)\\s+(?:the\\s+)?${INVOICE_WORD}${MARK}${NUM}$`, 'i');
 const STATUS_B = new RegExp(`^(?:has|is|was)\\s+(?:the\\s+)?${INVOICE_WORD}${MARK}${NUM}\\s+(?:been\\s+)?paid$`, 'i');
@@ -33,6 +38,9 @@ export function parseSalesRequest(text: string): SalesRequest | null {
   const order = INVOICE_ORDER.exec(t);
   if (order?.[1]) return { type: 'invoice-order', number: order[1] };
   if (INVOICE_ORDER_BARE.test(t)) return { type: 'invoice-order' };
+  const confirmPo = CONFIRM_PO.exec(t);
+  if (confirmPo?.[1]) return { type: 'confirm-po', number: confirmPo[1] };
+  if (CONFIRM_PO_BARE.test(t)) return { type: 'confirm-po' };
   const confirm = CONFIRM_ORDER.exec(t);
   if (confirm?.[1]) return { type: 'confirm-order', number: confirm[1] };
   const status = STATUS_A.exec(t) ?? STATUS_B.exec(t) ?? STATUS_C.exec(t);

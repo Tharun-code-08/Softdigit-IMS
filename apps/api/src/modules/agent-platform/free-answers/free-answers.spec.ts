@@ -81,7 +81,7 @@ function harness(overrides: { rows?: unknown[]; currency?: string } = {}) {
       pagination: { totalCount: 1 },
     }),
   };
-  const prisma = { tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: overrides.currency ?? 'INR', timeZone: 'Asia/Kolkata' }) } };
+  const prisma = { tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: overrides.currency ?? 'INR', timeZone: 'Asia/Kolkata' }) }, shop: { findUnique: jest.fn().mockResolvedValue({ shopName: 'Main warehouse' }) } };
   const shortcuts = new DataShortcutsService(registry, reports as never, prisma as never);
   const settings = { forCompany: jest.fn().mockResolvedValue({ featureFlags: {} }) };
   const usageCommand = { detect: jest.fn((t: string) => t === 'usage'), replyFor: jest.fn().mockResolvedValue({ body: 'You have used 10%.', buttons: [] }) };
@@ -190,6 +190,29 @@ describe('typed questions from live data', () => {
     h.check.mockResolvedValueOnce([]).mockResolvedValueOnce([pen]);
     expect((await h.ask('stock of blue pens'))?.body).toContain('Blue pen');
     expect(h.check).toHaveBeenLastCalledWith(expect.anything(), { query: 'blue pen' });
+  });
+
+  it('top sellers: one warehouse is answered as it is; several are answered for the person’s own and say so; none known goes to the assistant', async () => {
+    const one = withTools([], ['s1']);
+    expect((await one.ask('top selling this month'))?.body).toContain('Top sellers, last 30 days');
+    expect(one.top).toHaveBeenCalledWith(expect.anything(), { days: 30, limit: 5 });
+
+    // A company-wide role (an owner) may act in every warehouse; a shop-scoped one only in their own.
+    const asOwner = (shopId: string | undefined) => {
+      const h = harness();
+      const top = jest.fn().mockResolvedValue([{ description: 'Blue pen', total_issued_qty: '12' }]);
+      h.registry.register({ name: 'top_selling', description: 't', inputSchema: {}, requiredPermission: 'report:view', featureFlag: 'sales', handler: top });
+      const owner = { ...user, role: 'OWNER', shopId, tenantShopIds: ['s1', 's2'] } as unknown as RequestUser;
+      return { top, ask: (text: string) => h.ask(text, { loadUser: () => Promise.resolve(owner) }) };
+    };
+    const several = asOwner('s1');
+    expect((await several.ask('top selling this month'))?.body).toContain('Top sellers at Main warehouse, last 30 days');
+    expect(several.top).toHaveBeenCalledWith(expect.anything(), { days: 30, limit: 5, shop_id: 's1' });
+    several.top.mockResolvedValueOnce([]);
+    expect((await several.ask('top selling this month'))?.body).toBe('Nothing went out at Main warehouse in the last 30 days.');
+
+    // Several warehouses and none of them the person's own: which one is for the assistant to ask.
+    await expect(asOwner(undefined).ask('top selling this month')).resolves.toBeNull();
   });
 
   it('asks for last month by its own dates', async () => {

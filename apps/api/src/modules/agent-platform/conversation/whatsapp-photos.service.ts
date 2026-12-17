@@ -13,6 +13,8 @@ import { MAX_IMAGE_BYTES, MAX_PDF_BYTES, inspectPhotos } from '../assistant/atta
 import type { OutboundReply, QuickReply } from '../channels/channel-adapter.interface';
 import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { LinkService } from '../link/link.service';
+import { missingFields } from '../reading/missing-fields';
+import { draftBlockers, type ReadingDraft } from '../reading/reading-draft';
 import { ReadingTurnService } from '../reading/reading-turn.service';
 import { WhatsAppOutboxService } from './whatsapp-outbox.service';
 
@@ -48,11 +50,18 @@ export function turnIdFor(messageId: string): string {
 }
 
 /** Approve / Edit / Cancel bound to one task (an old tap cannot decide a newer draft). */
-export function draftButtons(taskNumber: number, blocked: boolean): [QuickReply, ...QuickReply[]] {
+export function draftButtons(taskNumber: number, blocked: boolean, fillable: boolean = blocked): [QuickReply, ...QuickReply[]] {
   const edit = { id: `edit #${taskNumber}`, title: '✏️ Edit' };
   const cancel = { id: `cancel #${taskNumber}`, title: '❌ Cancel' };
-  // A draft that cannot be approved yet offers to fill in just what it is missing, in a form (or as words to type).
-  return blocked ? [{ id: `fill #${taskNumber}`, title: '📝 Fill in' }, edit, cancel] : [{ id: `approve #${taskNumber}`, title: '✅ Approve' }, edit, cancel];
+  // A draft that cannot be approved yet offers to fill in just what it is missing, in a form (or as words to type), when something can be filled in.
+  if (blocked) return fillable ? [{ id: `fill #${taskNumber}`, title: '📝 Fill in' }, edit, cancel] : [edit, cancel];
+  return [{ id: `approve #${taskNumber}`, title: '✅ Approve' }, edit, cancel];
+}
+
+/** The buttons under a list draft, from the draft itself: Fill in only when there is something a form could fill in. */
+export function draftButtonsFor(taskNumber: number, draft: ReadingDraft): [QuickReply, ...QuickReply[]] {
+  const blocked = draftBlockers(draft).length > 0;
+  return draftButtons(taskNumber, blocked, blocked && missingFields(draft, { canCreateProducts: true }).length > 0);
 }
 
 /** A photo turn's result as the WhatsApp message: its text, the buttons that go with it, and the readings kept with it. */

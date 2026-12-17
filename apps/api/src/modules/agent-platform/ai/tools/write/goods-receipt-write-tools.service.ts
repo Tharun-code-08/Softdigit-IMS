@@ -207,7 +207,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       describe: (result) => {
         const gr = result as GrResult;
         const total = (gr.items ?? []).reduce((sum, line) => sum + Number(line.lineValue ?? 0), 0);
-        return `✅ Goods receipt *${gr.grNumber}* created as a draft (total ${money(total)}). Post it under Goods Receipts in the ERP to update stock.`;
+        return `✅ Goods receipt *${gr.grNumber}* created as a draft (total ${money(total)}). It is not in stock yet: post it to put the goods into stock.`;
       },
     });
 

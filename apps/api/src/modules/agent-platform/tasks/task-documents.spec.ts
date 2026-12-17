@@ -3,8 +3,15 @@ import { documentOfTask, followUpOfTask } from './task-documents';
 describe('documentOfTask', () => {
   it('a purchase order made either way is its PDF, named by its number', () => {
     for (const type of ['reading.po', 'purchase.create_po']) {
-      expect(documentOfTask(type, { id: 'po-1', poNumber: 'PO-00042', totalValue: 5000 })).toEqual({ kind: 'purchase-order', id: 'po-1', filename: 'Purchase order PO-00042.pdf', caption: 'Purchase order PO-00042' });
+      expect(documentOfTask(type, { id: 'po-1', poNumber: 'PO-00042', totalValue: 5000, status: 'DRAFT' })).toEqual({ kind: 'purchase-order', id: 'po-1', filename: 'Purchase order PO-00042.pdf', caption: 'Purchase order PO-00042', followUp: { id: 'p:po-1', title: '✔ Confirm order', prompt: 'Confirm the order now?' } });
     }
+  });
+
+  it('a purchase order is offered its confirmation while a draft, and its receiving once confirmed; never the other way round', () => {
+    expect(documentOfTask('reading.po', { id: 'po-1', poNumber: 'PO-1', status: 'CONFIRMED' })).not.toHaveProperty('followUp');
+    expect(documentOfTask('purchase.confirm_po', { id: 'po-1', poNumber: 'PO-1', status: 'CONFIRMED' })).toMatchObject({ kind: 'purchase-order', followUp: { id: 'r:po-1', title: '📦 Receive goods', prompt: 'Have the goods arrived?' } });
+    expect(documentOfTask('purchase.confirm_po', { id: 'po-1', poNumber: 'PO-1', status: 'DRAFT' })).not.toHaveProperty('followUp');
+    expect(documentOfTask('purchase.confirm_po', { id: 'po-1', poNumber: 'PO-1' })).not.toHaveProperty('followUp');
   });
 
   it('a sales order made either way is its PDF, named by its number', () => {
@@ -19,7 +26,7 @@ describe('documentOfTask', () => {
   });
 
   it('without a number it is still the document, with a plain name', () => {
-    expect(documentOfTask('reading.po', { id: 'po-1' })).toEqual({ kind: 'purchase-order', id: 'po-1', filename: 'Purchase order.pdf', caption: 'Purchase order' });
+    expect(documentOfTask('reading.po', { id: 'po-1' })).toMatchObject({ kind: 'purchase-order', id: 'po-1', filename: 'Purchase order.pdf', caption: 'Purchase order' });
     expect(documentOfTask('reading.po', { id: 'po-1', poNumber: 42 })).toMatchObject({ filename: 'Purchase order.pdf' });
   });
 

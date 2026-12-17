@@ -36,10 +36,10 @@ import { parseDecision } from '../tasks/approval';
 import { documentOfTask, followUpOfTask } from '../tasks/task-documents';
 import { parseChoice } from '../reading/photo-intent';
 import { ListDraftChatService } from '../reading/list-draft-chat.service';
-import { draftBlockers, type ReadingDraft } from '../reading/reading-draft';
+import type { ReadingDraft } from '../reading/reading-draft';
 import { isReadingDraft } from '../reading/reading-draft.service';
 import { WhatsAppOutboxService, type WhatsAppSendJob } from './whatsapp-outbox.service';
-import { draftButtons, WhatsAppPhotoService } from './whatsapp-photos.service';
+import { draftButtonsFor, WhatsAppPhotoService } from './whatsapp-photos.service';
 
 export type { WhatsAppSendJob };
 
@@ -137,7 +137,7 @@ const SALES_BUTTONS: [QuickReply, QuickReply, QuickReply] = [
  */
 /** The buttons under a waiting task: a list draft gets its own (Fill in while something is missing, Approve once nothing is). */
 function pendingButtons(pending: { taskNumber: number; payload: unknown }): [QuickReply, ...QuickReply[]] {
-  if (isReadingDraft(pending.payload)) return draftButtons(pending.taskNumber, draftBlockers(pending.payload as unknown as ReadingDraft).length > 0);
+  if (isReadingDraft(pending.payload)) return draftButtonsFor(pending.taskNumber, pending.payload as unknown as ReadingDraft);
   return taskButtons(pending.taskNumber);
 }
 

@@ -1,5 +1,5 @@
 import { ConflictException, ForbiddenException, Injectable, OnModuleInit } from '@nestjs/common';
-import { draftButtons } from '../conversation/whatsapp-photos.service';
+import { draftButtonsFor } from '../conversation/whatsapp-photos.service';
 import type { OutboundReply } from '../channels/channel-adapter.interface';
 import { editsForAnswers, missingFields, type FieldAnswer } from '../reading/missing-fields';
 import { DraftEditError, draftBlockers, draftSummary, type ReadingDraft } from '../reading/reading-draft';
@@ -64,7 +64,7 @@ export class FillDraftAnswerHandler implements FlowFormHandler, OnModuleInit {
     const blocked = draftBlockers(draft).length > 0;
     const fillable = blocked && missingFields(draft, { canCreateProducts }).length > 0;
     const more = fillable ? '\n\nA few details are still missing: tap *Fill in*.' : '';
-    return { body: `${summary}${more}`, buttons: draftButtons(taskNumber, blocked), prompt: blocked ? `Task #${taskNumber} needs a fix first. What next?` : `Task #${taskNumber}: approve it?` };
+    return { body: `${summary}${more}`, buttons: draftButtonsFor(taskNumber, draft), prompt: blocked ? `Task #${taskNumber} needs a fix first. What next?` : `Task #${taskNumber}: approve it?` };
   }
 
   /** What the person gave for one field. A person picked from the list is their stored name; "new" takes the name typed. */

@@ -159,7 +159,7 @@ export class SalesWriteToolsService implements OnModuleInit {
       },
       describe: (result) => {
         const so = result as SoResult;
-        return `✅ Sales order *${so.soNumber}* created as a draft (total ${money(so.totalValue)}). You can confirm and fulfill it under Sales in the ERP.`;
+        return `✅ Sales order *${so.soNumber}* created as a draft (total ${money(so.totalValue)}). Confirm it to make the order firm.`;
       },
     });
 

@@ -8,6 +8,9 @@ jest.mock('./reading-draft', () => {
   return { ...actual, draftBlockers: (d: { blockers?: string[] }) => d.blockers ?? [] };
 });
 
+// Whether something can be filled in is missing-fields' own business (tested there): here a draft says how many fields it has.
+jest.mock('./missing-fields', () => ({ missingFields: (d: { fillable?: unknown[] }) => d.fillable ?? [] }));
+
 const link = { id: 'link-1', companyId: 'c1' } as never;
 const conversation = { id: 'conv-1' } as never;
 const user = { id: 'u1', companyId: 'c1', permissions: [] };
@@ -59,7 +62,9 @@ describe('ListDraftChatService', () => {
     const out = await h.service.handle(link, conversation, 'edit #8', pending());
     expect(out?.body).toContain('3 qty 20');
     expect(ids(out)).toEqual(['approve #8', 'edit #8', 'cancel #8']);
-    expect(ids(await h.service.handle(link, conversation, 'edit', pending({ blockers: ['x'] })))).toEqual(['fill #8', 'edit #8', 'cancel #8']);
+    expect(ids(await h.service.handle(link, conversation, 'edit', pending({ blockers: ['x'] })))).toEqual(['edit #8', 'cancel #8']);
+    // Fill in is offered only when something can be filled in: a missing quantity can, a draft-wide problem cannot.
+    expect(ids(await h.service.handle(link, conversation, 'edit', pending({ blockers: ['x'], fillable: [1] })))).toEqual(['fill #8', 'edit #8', 'cancel #8']);
     expect((await h.service.handle(link, conversation, 'edit #3', pending()))?.body).toContain('not the one waiting');
   });
 

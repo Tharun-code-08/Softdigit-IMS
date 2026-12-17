@@ -127,6 +127,14 @@ export class DraftEditError extends Error {
 const PRICE_IS_SELLING: ReadonlySet<ReadingKind> = new Set(['PRODUCT_LIST', 'PRICE_LIST', 'SALES_ORDER']);
 const MAX_SUGGESTIONS = 5;
 
+/** "2026-12-17" as a person reads it: "17 Dec 2026". Anything that is not a plain date is left as it is. */
+export function shortDate(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return iso;
+  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1];
+  return month ? `${Number(m[3])} ${month} ${m[1]}` : iso;
+}
+
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const qtyText = (line: DraftLine) => `${line.quantity ?? '?'}${line.unit ? ` ${line.unit}` : ''}`;
 const FIELD_WORDS: Record<string, string> = { name: 'the name', quantity: 'the quantity', unit: 'the unit', rate: 'the rate', amount: 'the amount' };
@@ -351,7 +359,7 @@ export function draftSummary(draft: ReadingDraft): string {
     if (sale) out.push(`Customer: ${draft.customer?.name ?? '(not given)'}${draft.customer?.name ? (draft.customer.id ? ' (on file)' : ' (new: added when you approve)') : ''}`);
     else out.push(`Supplier: ${draft.supplier.name ?? '(not given)'}${draft.supplier.name ? (draft.supplier.id ? ' (on file)' : draft.supplier.create ? ' (new: added when you approve)' : ' (not on file; the order carries this name)') : ''}`);
     out.push(`Warehouse: ${draft.shop.name}`);
-    out.push(`Date: ${draft.poDate}`);
+    out.push(`Date: ${shortDate(draft.poDate)}`);
   }
   for (const line of draft.lines) {
     if (line.removed) {

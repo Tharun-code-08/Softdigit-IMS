@@ -195,6 +195,8 @@ export const receivePickId = (poId: string): string => `r:${poId}`;
 export const confirmOrderId = (soId: string): string => `c:${soId}`;
 /** The "Post transfer" button under a stock transfer saved as a draft: the transfer's id, never anything else. */
 export const postTransferId = (transferId: string): string => `t:${transferId}`;
+/** The "Confirm order" button under a purchase order saved as a draft, and a draft order picked from a list to confirm. */
+export const confirmPurchaseId = (poId: string): string => `p:${poId}`;
 /** A confirmed sales order picked to invoice (from the list, or the button under a confirmed order). */
 export const invoiceOrderId = (soId: string): string => `i:${soId}`;
 /** An invoice picked to see its payment status. */
@@ -208,6 +210,7 @@ const PICK_ID = /^d:([a-z-]+):([0-9a-f-]{36})$/i;
 const EDIT_PICK_ID = /^e:([0-9a-f-]{36})$/i;
 const RECEIVE_PICK_ID = /^r:([0-9a-f-]{36})$/i;
 const POST_ID = /^g:([0-9a-f-]{36})$/i;
+const PURCHASE_ID = /^p:([0-9a-f-]{36})$/i;
 const TRANSFER_ID = /^t:([0-9a-f-]{36})$/i;
 const CONFIRM_ID = /^c:([0-9a-f-]{36})$/i;
 const INVOICE_ID = /^i:([0-9a-f-]{36})$/i;
@@ -218,7 +221,7 @@ export function isMenuKey(value: string): value is MenuKey {
 }
 
 /** What a tapped id is, or null when it is none of ours. */
-export type ParsedId = { type: 'menu'; key: MenuKey } | { type: 'row'; menu: MenuKey; row: MenuRow } | { type: 'pick'; kind: string; id: string } | { type: 'edit'; id: string } | { type: 'receive'; id: string } | { type: 'post'; id: string } | { type: 'confirm'; id: string } | { type: 'invoice'; id: string } | { type: 'status'; id: string } | { type: 'transfer'; id: string };
+export type ParsedId = { type: 'menu'; key: MenuKey } | { type: 'row'; menu: MenuKey; row: MenuRow } | { type: 'pick'; kind: string; id: string } | { type: 'edit'; id: string } | { type: 'receive'; id: string } | { type: 'post'; id: string } | { type: 'confirm'; id: string } | { type: 'invoice'; id: string } | { type: 'status'; id: string } | { type: 'transfer'; id: string } | { type: 'confirm-po'; id: string };
 
 export function parseMenuId(text: string): ParsedId | null {
   const t = text.trim();
@@ -245,5 +248,7 @@ export function parseMenuId(text: string): ParsedId | null {
   const status = STATUS_ID.exec(t);
   if (status) return { type: 'status', id: status[1]! };
   const transfer = TRANSFER_ID.exec(t);
-  return transfer ? { type: 'transfer', id: transfer[1]! } : null;
+  if (transfer) return { type: 'transfer', id: transfer[1]! };
+  const confirmPo = PURCHASE_ID.exec(t);
+  return confirmPo ? { type: 'confirm-po', id: confirmPo[1]! } : null;
 }

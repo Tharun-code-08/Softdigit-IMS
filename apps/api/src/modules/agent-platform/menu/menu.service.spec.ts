@@ -8,7 +8,7 @@ const ALL_TOOLS = ['post_stock_transfer', 'draft_stock_change_from_message', 'dr
 
 const invoiceDoc = (over: Partial<FoundDocument> = {}): FoundDocument => ({ kind: 'invoice', id: ID, number: 'INV-00042', party: 'Kumar Stores', total: 12400, due: 5000, date: new Date('2026-12-10T00:00:00Z'), status: 'ISSUED', ...over });
 
-function build(options: { tools?: string[]; role?: string; permissions?: string[]; canRead?: (kind: string) => boolean; moduleOn?: boolean; user?: unknown; form?: unknown; edit?: { available?: boolean; mayEdit?: boolean; form?: unknown }; found?: unknown[]; sales?: Partial<Record<'invoiceOrders' | 'draftInvoice' | 'draftConfirm' | 'confirmOrders' | 'statusOf' | 'paymentStatusByNumber', unknown>>; receive?: { available?: boolean; mayReceive?: boolean; form?: unknown; orders?: unknown[] }; post?: unknown; postTransfer?: unknown } = {}) {
+function build(options: { tools?: string[]; role?: string; permissions?: string[]; canRead?: (kind: string) => boolean; moduleOn?: boolean; user?: unknown; form?: unknown; edit?: { available?: boolean; mayEdit?: boolean; form?: unknown }; found?: unknown[]; sales?: Partial<Record<'confirmPurchaseOrders' | 'draftConfirmPurchase' | 'invoiceOrders' | 'draftInvoice' | 'draftConfirm' | 'confirmOrders' | 'statusOf' | 'paymentStatusByNumber', unknown>>; receive?: { available?: boolean; mayReceive?: boolean; form?: unknown; orders?: unknown[] }; post?: unknown; postTransfer?: unknown } = {}) {
   const user = options.user === undefined ? { id: 'u1', role: options.role ?? 'OWNER', companyId: 'c1', shopId: 's1', permissions: options.permissions ?? [] } : options.user;
   const links = { buildRequestUser: jest.fn().mockResolvedValue(user) };
   const settings = { forCompany: jest.fn().mockResolvedValue({ featureFlags: { stock: true, sales: true, purchase: true } }) };
@@ -39,6 +39,8 @@ function build(options: { tools?: string[]; role?: string; permissions?: string[
     draftInvoice: options.sales?.draftInvoice ?? reply('invoice draft'),
     draftConfirm: options.sales?.draftConfirm ?? reply('confirm draft'),
     confirmOrders: options.sales?.confirmOrders ?? reply('confirm orders'),
+    confirmPurchaseOrders: options.sales?.confirmPurchaseOrders ?? reply('confirm purchase orders'),
+    draftConfirmPurchase: options.sales?.draftConfirmPurchase ?? reply('confirm purchase draft'),
     statusOf: options.sales?.statusOf ?? reply('status'),
     paymentStatusByNumber: options.sales?.paymentStatusByNumber ?? reply('status by number'),
   };
@@ -378,7 +380,9 @@ describe('MenuService: receiving goods', () => {
 
   it('says so when there is nothing to receive, or no such order', async () => {
     const none = build();
-    await expect(none.service.handle(link, 'a:receipts.receive', 'conv-9')).resolves.toEqual({ reply: { body: expect.stringContaining('No confirmed purchase order has goods left') } });
+    // With nothing to receive against, the way forward is offered: the orders still waiting to be confirmed.
+    await expect(none.service.handle(link, 'a:receipts.receive', 'conv-9')).resolves.toEqual({ reply: { body: 'confirm purchase orders' } });
+    expect(none.sales.confirmPurchaseOrders).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-9' }), undefined, expect.stringContaining('has to be confirmed before goods can be received'));
     await expect(none.service.handle(link, 'receive PO 42', 'conv-9')).resolves.toEqual({ reply: { body: expect.stringContaining('purchase order 42 with goods left') } });
   });
 

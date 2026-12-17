@@ -145,11 +145,22 @@ export class DataShortcutsService {
   /** Only for someone with one store: the report ranks one store's sales, which is not "the business" otherwise. */
   private async topSelling(days: 7 | 30, user: RequestUser, companyId: string, flags: Record<string, boolean>, b: (s: string) => string): Promise<string | null> {
     const tool = this.tool('top_selling', user, flags);
-    if (!tool || accessibleShopIds(user).length !== 1) return null;
-    const rows = (await tool.handler({ user, companyId }, { days, limit: 5 })) as Row[];
-    if (rows.length === 0) return `Nothing went out in the last ${days} days.`;
+    const shops = accessibleShopIds(user);
+    // The report is for one warehouse. With several, it is the person's own, and the answer says which: a question the person can
+    // still redirect ("top sellers at the other warehouse") goes to the assistant as before.
+    if (!tool || shops.length === 0 || (shops.length > 1 && !user.shopId)) return null;
+    const many = shops.length > 1;
+    const rows = (await tool.handler({ user, companyId }, { days, limit: 5, ...(many ? { shop_id: user.shopId } : {}) })) as Row[];
+    const at = many ? await this.shopName(user.shopId!) : '';
+    if (rows.length === 0) return `Nothing went out${at} in the last ${days} days.`;
     const lines = rows.map((r, i) => `${i + 1}. ${String(r.description ?? r.product_code)}: ${count(r.total_issued_qty)}`);
-    return `🏆 ${b(`Top sellers, last ${days} days`)} (quantity issued)\n${lines.join('\n')}`;
+    return `🏆 ${b(`Top sellers${at}, last ${days} days`)} (quantity issued)\n${lines.join('\n')}`;
+  }
+
+  /** " at Main warehouse", or nothing when the name cannot be read. */
+  private async shopName(shopId: string): Promise<string> {
+    const shop = await this.prisma.shop.findUnique({ where: { id: shopId }, select: { shopName: true } }).catch(() => null);
+    return shop?.shopName ? ` at ${shop.shopName}` : '';
   }
 
   private async periodSales(period: SalesPeriod, user: RequestUser, companyId: string, flags: Record<string, boolean>, b: (s: string) => string): Promise<string | null> {

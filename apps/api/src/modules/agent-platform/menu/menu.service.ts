@@ -102,6 +102,7 @@ export class MenuService {
       if (fillAsk) return { reply: await this.fill.openForPending(link, viewer.user, conversationId!, fillAsk.taskNumber) };
       if (activityAsk) return { reply: await this.whatsappActivity(viewer, activityAsk.days) };
       if (salesAsk) return { reply: await this.salesRequest(link, viewer, salesAsk, conversationId) };
+      if (id?.type === 'confirm-po') return { reply: await this.sales.draftConfirmPurchase(this.salesViewer(link, viewer, conversationId), id.id) };
       if (id?.type === 'confirm') return { reply: await this.sales.draftConfirm(this.salesViewer(link, viewer, conversationId), id.id) };
       if (id?.type === 'invoice') return { reply: await this.sales.draftInvoice(this.salesViewer(link, viewer, conversationId), id.id) };
       if (id?.type === 'status') return { reply: await this.sales.statusOf(this.salesViewer(link, viewer, conversationId), id.id) };
@@ -286,6 +287,8 @@ export class MenuService {
         return this.sales.invoiceOrders(who, request.number);
       case 'confirm-order':
         return this.sales.confirmOrders(who, request.number);
+      case 'confirm-po':
+        return this.sales.confirmPurchaseOrders(who, request.number);
       case 'payment-status':
         return this.sales.paymentStatusByNumber(who, request.number);
     }
@@ -301,7 +304,9 @@ export class MenuService {
     if (!(await this.receiveForm.mayReceive(viewer.user))) return { body: 'Your account may not receive goods. Ask your administrator if you need access.' };
     const orders = await this.receiveForm.findReceivable(viewer.user, request.number);
     if (orders.length === 0) {
-      return { body: request.number ? `I couldn’t find a confirmed purchase order ${request.number} with goods left to receive.` : 'No confirmed purchase order has goods left to receive. Create and confirm one first, or check the order’s status.' };
+      if (request.number) return { body: `I couldn’t find a confirmed purchase order ${request.number} with goods left to receive.` };
+      // Nothing to receive against: an order still waiting to be confirmed is the usual reason, and confirming it is one tap away.
+      return this.sales.confirmPurchaseOrders(this.salesViewer(link, viewer, conversationId), undefined, 'No confirmed purchase order has goods left to receive. An order has to be confirmed before goods can be received against it.');
     }
     if (orders.length === 1) return this.openReceive(link, viewer, orders[0]!.id, conversationId);
 

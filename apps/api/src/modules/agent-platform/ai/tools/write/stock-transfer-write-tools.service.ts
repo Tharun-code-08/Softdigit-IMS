@@ -137,7 +137,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
         const lineCount = Array.isArray(st.items) ? st.items.length : '?';
         return (
           `✅ Stock transfer *${st.transferNumber}* created as a draft (${lineCount} line${lineCount === 1 ? '' : 's'}). ` +
-          'Post it under Stock Transfers in the ERP to move the stock.'
+          'The stock has not moved yet: post it to move the stock.'
         );
       },
     });

@@ -378,7 +378,7 @@ export class ReadingDraftService implements OnModuleInit {
       describe: (result) => {
         const po = result as { poNumber?: string; totalValue?: unknown };
         const total = Number(po.totalValue ?? 0);
-        return `✅ Purchase order *${po.poNumber}* created (total ₹${Number.isFinite(total) ? total.toLocaleString('en-IN') : String(po.totalValue)}). You can find it under Purchase Orders.`;
+        return `✅ Purchase order *${po.poNumber}* created (total ₹${Number.isFinite(total) ? total.toLocaleString('en-IN') : String(po.totalValue)}). It is a draft: confirm it when you are ready to order, then receive goods against it.`;
       },
     });
     this.registerCountRunners();
@@ -489,7 +489,7 @@ export class ReadingDraftService implements OnModuleInit {
         const so = result as { id?: string; soNumber?: string };
         if (!so?.id || !so?.soNumber) throw new Error('SO creation returned an unexpected result shape');
       },
-      describe: (result) => `✅ Sales order *${(result as { soNumber?: string }).soNumber}* created as a draft. You can confirm and fulfil it under Sales.`,
+      describe: (result) => `✅ Sales order *${(result as { soNumber?: string }).soNumber}* created as a draft. Confirm it to make the order firm.`,
     });
     this.executor.registerRunner({
       name: STEP_QUOTE,
@@ -723,7 +723,7 @@ export class ReadingDraftService implements OnModuleInit {
     const catalog = new Map(found.map((p) => [p.id, { purchasePrice: p.purchasePrice === null ? null : Number(p.purchasePrice), sellingPrice: p.sellingPrice == null ? null : Number(p.sellingPrice), uom: p.uom ?? null }]));
     const asks: DraftAsk[] | undefined =
       action === 'stocktake'
-        ? [{ field: 'approver', label: 'Approver', question: 'Who should approve this count?', none: 'No one else here can approve stock counts, so this cannot be sent for approval.', options: await this.countApprovers(companyId, user.id), chosen: null }]
+        ? [{ field: 'approver', label: 'Approver', question: 'Who should approve this count?', none: 'A stock count has to be approved by someone else, and no one else in your business can yet. Add a colleague who can approve counts, then send the count again.', options: await this.countApprovers(companyId, user.id), chosen: null }]
         : undefined;
     const canCreateProducts = user.permissions.includes('product:write');
     const draft = buildReadingDraft({

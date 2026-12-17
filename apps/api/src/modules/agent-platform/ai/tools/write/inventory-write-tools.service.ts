@@ -118,7 +118,7 @@ export class InventoryWriteToolsService implements OnModuleInit {
       },
       describe: (result) => {
         const row = result as DamagedRow;
-        return `✅ Stock write-off *${row.damageNumber ?? row.id}* posted — stock has been reduced. You can find it under Damaged Stock in the ERP.`;
+        return `✅ Stock write-off *${row.damageNumber ?? row.id}* posted — stock has been reduced.`;
       },
     });
   }

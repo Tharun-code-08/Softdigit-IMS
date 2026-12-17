@@ -7,8 +7,8 @@ const SO1 = '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e91';
 const SO2 = '3f2b8f0e-6c1a-4d3e-9a55-1d2b3c4d5e92';
 const order = (id: string, soNumber: string, customer = 'Kumar Stores', totalValue = 12400) => ({ id, soNumber, totalValue, orderDate: new Date('2026-12-10T00:00:00Z'), customer: { customerName: customer } });
 
-function build(options: { orders?: unknown[]; tools?: string[]; moduleOn?: boolean; canRead?: boolean; invoice?: unknown; invoiceError?: Error; found?: unknown[]; draft?: unknown; user?: unknown } = {}) {
-  const prisma = { salesOrderHeader: { findMany: jest.fn().mockResolvedValue(options.orders ?? []) } };
+function build(options: { orders?: unknown[]; tools?: string[]; moduleOn?: boolean; canRead?: boolean; invoice?: unknown; invoiceError?: Error; found?: unknown[]; draft?: unknown; user?: unknown; pos?: unknown[] } = {}) {
+  const prisma = { salesOrderHeader: { findMany: jest.fn().mockResolvedValue(options.orders ?? []) }, purchaseOrderHeader: { findMany: jest.fn().mockResolvedValue(options.pos ?? []) } };
   const invoices = { get: options.invoiceError ? jest.fn().mockRejectedValue(options.invoiceError) : jest.fn().mockResolvedValue(options.invoice) };
   const finder = { find: jest.fn().mockResolvedValue({ items: options.found ?? [], total: (options.found ?? []).length }) };
   const pdfs = { canRead: jest.fn().mockReturnValue(options.canRead ?? true) };
@@ -16,9 +16,10 @@ function build(options: { orders?: unknown[]; tools?: string[]; moduleOn?: boole
   const draft = options.draft ?? { task_number: 41, summary: '💳 *Invoice draft*' };
   const invoiceTools = { draftInvoiceFromForm: jest.fn().mockResolvedValue(draft) };
   const salesTools = { draftConfirmSalesOrder: jest.fn().mockResolvedValue(options.draft ?? { task_number: 42, summary: '✔️ *Confirm sales order*' }) };
-  const service = new SalesMenuService(prisma as never, invoices as never, finder as never, pdfs as never, modules as never, invoiceTools as never, salesTools as never);
-  const who = (over: Partial<SalesViewer> = {}): SalesViewer => ({ link, user: (options.user ?? user) as never, tools: new Set(options.tools ?? ['create_invoice', 'confirm_sales_order']), conversationId: 'conv-9', ...over });
-  return { service, who, prisma, invoices, finder, pdfs, modules, invoiceTools, salesTools };
+  const purchaseTools = { draftConfirmPurchaseOrder: jest.fn().mockResolvedValue(options.draft ?? { task_number: 43, summary: '✔️ *Confirm purchase order*' }) };
+  const service = new SalesMenuService(prisma as never, invoices as never, finder as never, pdfs as never, modules as never, invoiceTools as never, salesTools as never, purchaseTools as never);
+  const who = (over: Partial<SalesViewer> = {}): SalesViewer => ({ link, user: (options.user ?? user) as never, tools: new Set(options.tools ?? ['create_invoice', 'confirm_sales_order', 'confirm_purchase_order']), conversationId: 'conv-9', ...over });
+  return { service, who, prisma, invoices, finder, pdfs, modules, invoiceTools, salesTools, purchaseTools };
 }
 
 describe('SalesMenuService: invoicing a sales order', () => {

@@ -3,7 +3,7 @@ import type { Conversation, UserChannelLink } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import type { OutboundReply } from '../channels/channel-adapter.interface';
 import { LinkService } from '../link/link.service';
-import { draftButtons } from '../conversation/whatsapp-photos.service';
+import { draftButtons, draftButtonsFor } from '../conversation/whatsapp-photos.service';
 import { AgentTaskService, type AgentTaskWithSteps } from '../tasks/agent-task.service';
 import { TaskFlowService } from '../tasks/task-flow.service';
 import { EDIT_HELP, EDIT_WORD, parseCorrections, type CorrectionStep } from './draft-corrections';
@@ -44,13 +44,17 @@ export class ListDraftChatService {
     const edit = EDIT_WORD.exec(text);
     if (edit) {
       const named = edit[1] ? Number(edit[1]) : pending.taskNumber;
-      if (named !== pending.taskNumber) return { body: `That list (#${named}) is not the one waiting now. Task #${pending.taskNumber} is.`, buttons: draftButtons(pending.taskNumber, this.blocked(pending)), prompt: `Task #${pending.taskNumber}: what next?` };
-      return { body: EDIT_HELP, buttons: draftButtons(pending.taskNumber, this.blocked(pending)), prompt: 'Send a change, or tap a button.' };
+      if (named !== pending.taskNumber) return { body: `That list (#${named}) is not the one waiting now. Task #${pending.taskNumber} is.`, buttons: this.buttons(pending), prompt: `Task #${pending.taskNumber}: what next?` };
+      return { body: EDIT_HELP, buttons: this.buttons(pending), prompt: 'Send a change, or tap a button.' };
     }
 
     const steps = parseCorrections(text, pending.payload.action);
     if (!steps) return null;
     return this.correct(link, pending, steps);
+  }
+
+  private buttons(task: Pick<AgentTaskWithSteps, 'taskNumber' | 'payload'>) {
+    return isReadingDraft(task.payload) ? draftButtonsFor(task.taskNumber, task.payload) : draftButtons(task.taskNumber, false);
   }
 
   private blocked(task: AgentTaskWithSteps): boolean {
@@ -62,7 +66,7 @@ export class ListDraftChatService {
     if (!user) return { body: 'Your account is not active. Please contact your administrator.' };
     try {
       const task = await this.drafts.createFromReading(user, link.companyId, conversation.id, number, action, {});
-      return { body: task.summary ?? '', buttons: draftButtons(task.taskNumber, this.blocked(task)), prompt: this.blocked(task) ? `Task #${task.taskNumber} needs a fix first. What next?` : `Task #${task.taskNumber}: approve it?` };
+      return { body: task.summary ?? '', buttons: this.buttons(task), prompt: this.blocked(task) ? `Task #${task.taskNumber} needs a fix first. What next?` : `Task #${task.taskNumber}: approve it?` };
     } catch (err) {
       this.logger.warn(`Could not draft from reading #${number} for link ${link.id}: ${(err as Error).message}`);
       return { body: `I couldn't make that list from photo reading #${number}. ${(err as Error).message}` };
@@ -99,9 +103,9 @@ export class ListDraftChatService {
       const out = await this.drafts.edit(user, task, edits, draft.version);
       const body = `${out.summary}${notes.length ? `\n\n${notes.join('\n')}` : ''}`;
       const blocked = out.blockers.length > 0;
-      return { body, buttons: draftButtons(task.taskNumber, blocked), prompt: blocked ? `Task #${task.taskNumber} needs a fix first. What next?` : `Task #${task.taskNumber}: approve it?` };
+      return { body, buttons: this.buttons(task), prompt: blocked ? `Task #${task.taskNumber} needs a fix first. What next?` : `Task #${task.taskNumber}: approve it?` };
     } catch (err) {
-      const buttons = draftButtons(task.taskNumber, this.blocked(task));
+      const buttons = this.buttons(task);
       if (err instanceof DraftEditError) return { body: `${err.message} Nothing was changed.`, buttons, prompt: 'Send a change, or tap a button.' };
       if (err instanceof ConflictException) return { body: 'That list changed in the meantime. Send your change again.', buttons, prompt: 'Send a change, or tap a button.' };
       if (err instanceof ForbiddenException) return { body: 'You are not allowed to do that.', buttons, prompt: 'Send a change, or tap a button.' };

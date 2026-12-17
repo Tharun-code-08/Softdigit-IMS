@@ -4,7 +4,9 @@
  * type the exact one.
  */
 export function clarifyLine(out: { clarify: string; candidates?: unknown[] }): string {
-  const question = out.clarify.replace(/\s*Ask the user[^.]*\.?\s*$/i, '').trim();
+  const plain = out.clarify.replace(/\s*Ask the user[^.]*\.?\s*$/i, '').trim();
+  // A name that matches nothing is usually a spelling: say so, rather than leave the person with a dead end.
+  const question = /^No product matches/i.test(plain) && !/\bspell/i.test(plain) ? `${plain} Check the spelling, or type its product code.` : plain;
   const names = (Array.isArray(out.candidates) ? out.candidates : [])
     .slice(0, 5)
     .map((c) => {

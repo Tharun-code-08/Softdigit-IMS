@@ -26,6 +26,7 @@ export const FORM_LABELS: Record<string, string> = {
   stock_transfer: 'Stock transfer',
   write_off: 'Write-off',
   stock_count: 'Stock count',
+  fill_draft: 'Missing details',
   customer_return: 'Customer return',
   supplier_return: 'Supplier return',
 };
@@ -34,6 +35,7 @@ export const FORM_LABELS: Record<string, string> = {
 export const DRAFT_LABELS: Record<string, string> = {
   'reading.po': 'Purchase order',
   'purchase.create_po': 'Purchase order',
+  'purchase.confirm_po': 'Confirm purchase order',
   'purchase.receive_po': 'Goods receipt',
   'purchase.create_gr': 'Goods receipt',
   'purchase.post_gr': 'Post receipt',

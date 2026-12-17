@@ -7,13 +7,14 @@ import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { InvoicesService } from '@/modules/invoices/invoices.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { InvoiceWriteToolsService } from '../ai/tools/write/invoice-write-tools.service';
+import { PurchaseWriteToolsService } from '../ai/tools/write/purchase-write-tools.service';
 import { SalesWriteToolsService } from '../ai/tools/write/sales-write-tools.service';
 import { businessToday } from '../ai/tools/business-date';
 import type { ListRow, OutboundReply } from '../channels/channel-adapter.interface';
 import { approvalReply } from '../flows/flow-form';
 import { DocumentFinderService } from './document-finder.service';
 import { numberEndings, numberRank } from './document-request';
-import { BACK_ROW, confirmOrderId, invoiceOrderId, paymentStatusId } from './menu-definition';
+import { BACK_ROW, confirmOrderId, confirmPurchaseId, invoiceOrderId, paymentStatusId } from './menu-definition';
 
 /** Who is asking, and what the assistant would let them use (the same sets the menu looks up once per tap). */
 export type SalesViewer = { link: UserChannelLink; user: RequestUser; tools: Set<string>; conversationId?: string };
@@ -49,6 +50,7 @@ export class SalesMenuService {
     private readonly modules: ModuleAccessService,
     private readonly invoiceTools: InvoiceWriteToolsService,
     private readonly salesTools: SalesWriteToolsService,
+    private readonly purchaseTools: PurchaseWriteToolsService,
   ) {}
 
   // ── Invoice a sales order ──────────────────────────────────────────────
@@ -140,6 +142,62 @@ export class SalesMenuService {
       select: { id: true, soNumber: true, totalValue: true, orderDate: true, customer: { select: { customerName: true } } },
     });
     return options.number ? this.bestNumbered(rows, options.number) : rows;
+  }
+
+  // ── Confirm a purchase order ───────────────────────────────────────────
+
+  /**
+   * Draft purchase orders (matching a typed number, when there is one): one is drafted for confirmation at once, several are listed to
+   * pick from. `intro` leads the reply, for when this is the way forward from "nothing to receive".
+   */
+  async confirmPurchaseOrders(who: SalesViewer, number?: string, intro = ''): Promise<OutboundReply> {
+    const denied = this.mayConfirmPurchase(who);
+    if (denied) return { body: denied };
+    const orders = await this.draftPurchases(who.user, { number });
+    if (orders.length === 0) {
+      if (intro) return { body: 'No purchase order is waiting for goods yet. Make one first: Menu, Purchase Orders, Create a PO.' };
+      return { body: number ? `I couldn’t find a draft purchase order ${number}. Only a draft can be confirmed.` : 'No purchase order is waiting to be confirmed.' };
+    }
+    if (orders.length === 1) return this.withIntro(await this.draftConfirmPurchase(who, orders[0]!.id), intro);
+    const list = this.list(orders, 'draft purchase order', 'to confirm', confirmPurchaseId, 'Which order should I confirm?');
+    return this.withIntro(list, intro, 'Which order should I confirm?');
+  }
+
+  async draftConfirmPurchase(who: SalesViewer, orderId: string): Promise<OutboundReply> {
+    const denied = this.mayConfirmPurchase(who);
+    if (denied) return { body: denied };
+    if (!who.conversationId) return { body: 'I can’t do that here. Type *confirm PO* and its number in the chat.' };
+    const order = (await this.draftPurchases(who.user, { id: orderId })).find((o) => o.id === orderId);
+    if (!order) return { body: 'That purchase order is not a draft any more, so there is nothing to confirm.' };
+    return this.approval(await this.purchaseTools.draftConfirmPurchaseOrder(this.context(who), { po_id: order.id }));
+  }
+
+  private mayConfirmPurchase(who: SalesViewer): string | null {
+    return who.tools.has('confirm_purchase_order') ? null : 'Your account may not confirm purchase orders. Ask your administrator if you need access.';
+  }
+
+  /** What leads a reply, so a person who asked for one thing is told why they are being shown another. */
+  private withIntro(reply: OutboundReply, intro: string, listBody?: string): OutboundReply {
+    if (!intro) return reply;
+    return { ...reply, body: `${intro}\n\n${reply.list ? (listBody ?? reply.body) : reply.body}` };
+  }
+
+  private async draftPurchases(user: RequestUser, options: { id?: string; number?: string }): Promise<OrderRow[]> {
+    const shops = accessibleShopIds(user);
+    if (shops.length === 0) return [];
+    const rows = await this.prisma.purchaseOrderHeader.findMany({
+      where: {
+        shopId: { in: shops },
+        ...(options.id ? { id: options.id } : {}),
+        status: 'DRAFT',
+        ...(options.number ? { OR: [{ poNumber: { contains: options.number, mode: 'insensitive' } }, ...numberEndings(options.number).map((ending) => ({ poNumber: { endsWith: ending, mode: 'insensitive' as const } }))] } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: options.number ? 100 : 10,
+      select: { id: true, poNumber: true, totalValue: true, poDate: true, supplier: true },
+    });
+    const orders = rows.map((r) => ({ id: r.id, soNumber: r.poNumber, totalValue: r.totalValue, orderDate: r.poDate, customer: { customerName: r.supplier } }));
+    return options.number ? this.bestNumbered(orders, options.number) : orders;
   }
 
   // ── Payment status (read only) ─────────────────────────────────────────

@@ -116,7 +116,7 @@ export class InvoiceWriteToolsService implements OnModuleInit {
         const invoice = result as InvoiceResult;
         return (
           `✅ Invoice *${invoice.invoiceNumber}* issued (total ${money(invoice.totalValue)}). ` +
-          'If invoice emails are enabled, the customer has been emailed a copy. Manage it under Invoices in the ERP.'
+          'If invoice emails are enabled, the customer has been emailed a copy. Say *payment status of invoice* and its number to check what has been paid.'
         );
       },
     });

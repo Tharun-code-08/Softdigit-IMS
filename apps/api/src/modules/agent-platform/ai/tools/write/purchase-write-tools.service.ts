@@ -11,6 +11,7 @@ import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
 
 const CREATE_PO = 'purchase.create_po';
+const CONFIRM_PO = 'purchase.confirm_po';
 
 type DraftLineInput = {
   product_id?: unknown;
@@ -25,6 +26,8 @@ type ResolvedLine = {
   orderQty: number;
   rate: number;
 };
+
+type ConfirmablePo = { id: string; poNumber?: string; status?: string; supplier?: string | null; totalValue?: unknown; items?: Array<{ orderQty: unknown; uom?: string | null; product?: { description?: string | null } | null }> };
 
 type PoResult = { id?: string; poNumber?: string; totalValue?: unknown };
 
@@ -101,6 +104,29 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       handler: (ctx, input) => this.draftPurchaseOrder(ctx, input),
     });
 
+    this.registry.register({
+      name: 'confirm_purchase_order',
+      id: CONFIRM_PO,
+      description:
+        'Draft the confirmation of a DRAFT purchase order for the user to approve. This does NOT confirm it: the user must reply "approve". ' +
+        'A confirmed order is the one goods are received against. Provide po_id or an exact po_number. Relay the returned summary to the user verbatim.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          po_id: { type: 'string', description: 'Purchase order id, if known' },
+          po_number: { type: 'string', description: 'Exact purchase order number, e.g. PO-00042' },
+        },
+        required: [],
+      },
+      requiredPermission: 'purchase_order:approve',
+      featureFlag: 'purchase',
+      version: 1,
+      confirmationRequired: true,
+      costLevel: 'low',
+      auditRequired: true,
+      handler: (ctx, input) => this.draftConfirmPurchaseOrder(ctx, input),
+    });
+
     this.executor.registerRunner({
       name: CREATE_PO,
       run: async (user, payload, task, step) => {
@@ -120,9 +146,66 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       },
       describe: (result) => {
         const po = result as PoResult;
-        return `✅ Purchase order *${po.poNumber}* created (total ${money(po.totalValue)}). You can find it under Purchase Orders in the ERP.`;
+        return `✅ Purchase order *${po.poNumber}* created (total ${money(po.totalValue)}). It is a draft: confirm it when you are ready to order, then receive goods against it.`;
       },
     });
+
+
+    this.executor.registerRunner({
+      name: CONFIRM_PO,
+      run: (user, payload, task, step) => this.purchaseOrders.confirm(user, String((payload as { purchaseOrderId?: unknown }).purchaseOrderId ?? ''), `agent-task:${task.id}:${step.order}`),
+      verify: (result) => {
+        const po = result as { id?: string; status?: string };
+        if (!po?.id || po.status !== 'CONFIRMED') throw new Error('Confirming the purchase order returned an unexpected result');
+      },
+      describe: (result) => {
+        const number = (result as PoResult).poNumber;
+        return number ? `✅ Purchase order *${number}* confirmed. You can receive goods against it now.` : '✅ Purchase order confirmed. You can receive goods against it now.';
+      },
+    });
+  }
+
+  /**
+   * The draft of confirming a purchase order that was saved as a draft: read as this person, must still be a draft with lines; the
+   * task keeps only its id. Approving runs `PurchaseOrdersService.confirm` (the app's Confirm button), which needs the approve permission.
+   */
+  async draftConfirmPurchaseOrder(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+    if (!ctx.conversationId || !ctx.companyId) throw new Error('Confirming a purchase order is only available in a chat conversation');
+    let po: ConfirmablePo | undefined;
+    if (typeof input.po_id === 'string' && input.po_id.trim()) {
+      po = (await this.purchaseOrders.get(ctx.user, input.po_id.trim())) as unknown as ConfirmablePo;
+    } else {
+      const query = String(input.po_number ?? '').trim().toLowerCase();
+      if (!query) throw new Error('po_id or po_number is required');
+      const found = (await this.purchaseOrders.list(ctx.user, { lifecycle: 'DRAFT', limit: 50 } as never)) as { data?: ConfirmablePo[] };
+      const match = (found.data ?? []).find((row) => row.poNumber?.toLowerCase() === query);
+      if (!match) return { clarify: `No draft purchase order is numbered "${input.po_number}". Ask the user for the exact number.` };
+      po = (await this.purchaseOrders.get(ctx.user, match.id)) as unknown as ConfirmablePo;
+    }
+    if (!po?.id) throw new Error('Purchase order could not be resolved');
+    if (po.status !== 'DRAFT') return { clarify: `Purchase order ${po.poNumber ?? po.id} is ${String(po.status).toLowerCase()}: only a draft can be confirmed.` };
+    const items = po.items ?? [];
+    if (items.length === 0) return { clarify: `Purchase order ${po.poNumber ?? po.id} has no lines to confirm.` };
+
+    const lines = items.map((i) => `- ${[Number(i.orderQty), i.uom].filter(Boolean).join(' ')} × ${i.product?.description ?? 'product'}`);
+    const task = await this.tasks.createDraft({
+      companyId: ctx.companyId,
+      conversationId: ctx.conversationId,
+      requestedById: ctx.user.id,
+      type: CONFIRM_PO,
+      payload: { purchaseOrderId: po.id, poNumber: po.poNumber },
+      summary: [
+        `✔️ *Confirm purchase order ${po.poNumber ?? ''}*`.trim(),
+        `Supplier: ${po.supplier ?? '—'}`,
+        ...lines,
+        `Total: ${money(po.totalValue)}`,
+        '',
+        'Confirming makes the order firm: goods can then be received against it.',
+        'Reply *approve* to confirm it, or *cancel* to leave it as a draft.',
+      ].join('\n'),
+      steps: [CONFIRM_PO],
+    });
+    return { task_number: task.taskNumber, status: task.status, summary: task.summary, note: 'Draft created. The user must reply "approve" to confirm the order, or "cancel".' };
   }
 
   private async draftPurchaseOrder(

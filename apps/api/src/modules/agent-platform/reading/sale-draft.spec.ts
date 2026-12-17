@@ -216,3 +216,19 @@ describe('a product list and a purchase order', () => {
   });
 });
 
+
+describe('shortDate', () => {
+  it('writes a plain date the way a person reads it, and leaves anything else alone', () => {
+    const { shortDate } = jest.requireActual('./reading-draft') as typeof import('./reading-draft');
+    expect(shortDate('2026-12-17')).toBe('17 Dec 2026');
+    expect(shortDate('2027-01-05')).toBe('5 Jan 2027');
+    expect(shortDate('2027-13-05')).toBe('2027-13-05');
+    expect(shortDate('yesterday')).toBe('yesterday');
+    expect(shortDate('')).toBe('');
+  });
+
+  it('the draft shows the date that way', () => {
+    const draft = buildReadingDraft({ ...base, action: 'sales_order', matched: reading([line(1, 'p1', 60)]) });
+    expect(draftSummary(draft)).toContain('Date: 12 Dec 2026');
+  });
+});

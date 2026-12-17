@@ -2,7 +2,7 @@ import { clarifyLine } from './clarify';
 
 describe('clarifyLine', () => {
   it('drops the part meant for the model', () => {
-    expect(clarifyLine({ clarify: 'No product matches "rice". Ask the user for the exact product name or code.' })).toBe('No product matches "rice".');
+    expect(clarifyLine({ clarify: 'No product matches "rice". Ask the user for the exact product name or code.' })).toBe('No product matches "rice". Check the spelling, or type its product code.');
     expect(clarifyLine({ clarify: 'Source and destination warehouses must be different shops. Ask the user which two warehouses to transfer between.' })).toBe('Source and destination warehouses must be different shops.');
   });
 
