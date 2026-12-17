@@ -135,8 +135,8 @@ export class CatalogWriteToolsService implements OnModuleInit {
       id: CREATE_PRODUCT,
       description:
         'Draft a new catalog product for the user to approve. This does NOT create it — the user must reply ' +
-        '"approve" first. Only the product name is needed to draft: pass the selling price, warehouse and storage location when ' +
-        'the person gave them, and do not ask for them first. Never ask for a product code (the ' +
+        '"approve" first. The product name is needed, and the selling price: on WhatsApp draft without it (and without a warehouse ' +
+        'or location) and the person is offered them; in the web app ask for the price first. Never ask for a product code (the ' +
         "next code of the company's series is given on approval unless the user gives one), and do not ask for " +
         'category or purchase price: pass them when the user says them or they are obvious from the name. The ' +
         'product starts with zero stock — stock is added later via a goods receipt. Relay the returned summary verbatim.',
@@ -320,7 +320,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
     // On WhatsApp a missing detail is asked for under the draft, to tap or type; elsewhere the model asks first.
     const fillable = Boolean(ctx.linkId) && typeof input.warehouse_label !== 'string';
     const noPrice = !sellingGiven && fillable;
-    if (!noPrice && (!Number.isFinite(sellingPrice) || sellingPrice < 0)) throw new Error('selling_price must be ≥ 0');
+    if (!noPrice && (!Number.isFinite(sellingPrice) || sellingPrice < 0)) throw new Error('selling_price must be ≥ 0. Ask the user for the selling price.');
     const buyGiven = input.purchase_price !== undefined && input.purchase_price !== null && input.purchase_price !== '';
     const purchasePrice = buyGiven ? Number(input.purchase_price) : noPrice ? 0 : sellingPrice;
     if (!Number.isFinite(purchasePrice) || purchasePrice < 0) throw new Error('purchase_price must be ≥ 0');
@@ -379,7 +379,9 @@ export class CatalogWriteToolsService implements OnModuleInit {
       task_number: task.taskNumber,
       status: task.status,
       summary: task.summary,
-      note: 'Draft created. The user must reply "approve" to create the product, "cancel" to discard, or describe changes.',
+      note: stillMissing(payload).length
+        ? 'Draft created, but details are missing: the person is offered them to tap or type under your reply. Do not ask them to approve yet.'
+        : 'Draft created. The user must reply "approve" to create the product, "cancel" to discard, or describe changes.',
     };
   }
 

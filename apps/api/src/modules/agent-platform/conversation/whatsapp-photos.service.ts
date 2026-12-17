@@ -1,6 +1,6 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { createHash } from 'crypto';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ChannelLinkStatus, ChatMessageStatus, MessageDirection, type Conversation, type Message, type Prisma, type UserChannelLink } from '@prisma/client';
 import { Queue } from 'bullmq';
@@ -98,7 +98,7 @@ export class WhatsAppPhotoService {
     private readonly links: LinkService,
     @InjectQueue(READING_QUEUE) private readonly queue: Queue<PhotoJob>,
     private readonly storage: StorageService,
-    @Optional() private readonly choices: DraftChoiceService | null = null,
+    @Optional() @Inject(DraftChoiceService) private readonly choices: DraftChoiceService | null = null,
   ) {}
 
   /** How long to wait for more photos of the same note (WHATSAPP_ALBUM_WINDOW_MS, default 4 s). */

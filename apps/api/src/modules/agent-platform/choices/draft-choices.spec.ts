@@ -38,8 +38,11 @@ describe('choices under a draft', () => {
     expect(parseTap('pick #12 warehouse 3f1c')).toEqual({ kind: 'pick', task: 12, field: 'warehouse', value: '3f1c' });
     expect(parseTap('more #12 2')).toEqual({ kind: 'more', task: 12, page: 2 });
     expect(parseTap('pick the red one')).toBeNull();
-    expect(typedNumber('₹ 1,250.50')).toBe(1250.5);
-    expect(typedNumber('price 45')).toBe(45);
-    expect(typedNumber('3 qty 20')).toBeNull();
+    expect(typedNumber('₹ 1,250.50', 'price')).toBe(1250.5);
+    expect(typedNumber('price 45', 'price')).toBe(45);
+    expect(typedNumber('qty is 10', 'quantity')).toBe(10);
+    expect(typedNumber('qty 10', 'price')).toBeNull();
+    expect(typedNumber('3 qty 20', 'quantity')).toBeNull();
+    expect(typedNumber(' '.repeat(5000), 'price')).toBeNull();
   });
 });

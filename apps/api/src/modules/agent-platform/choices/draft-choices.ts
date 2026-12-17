@@ -57,10 +57,22 @@ export function parseTap(text: string): Tap | null {
   return more ? { kind: 'more', task: Number(more[1]), page: Number(more[2]) } : null;
 }
 
-/** A number typed on its own, perhaps with "₹" or "price": "450", "₹ 1,250.50", "price 45". */
-export function typedNumber(text: string): number | null {
-  const found = /^\s*(?:(?:selling\s+)?price|rate|qty|quantity)?\s*(?:is|=|:)?\s*(?:₹|rs\.?)?\s*(\d[\d,]*(?:\.\d{1,4})?)\s*(?:\/-)?\s*$/i.exec(text);
-  return found ? Number(found[1]!.replace(/,/g, '')) : null;
+/** The words a person may put before each number asked for. */
+const LEAD_WORDS: Record<'price' | 'quantity' | 'rate' | 'sellingPrice', RegExp> = {
+  price: /^(?:selling price|selling|price)\b/,
+  sellingPrice: /^(?:selling price|selling|price)\b/,
+  rate: /^(?:rate|price)\b/,
+  quantity: /^(?:quantity|qty)\b/,
+};
+
+/** The number asked for, typed on its own, perhaps with its word or "₹": "450", "₹ 1,250.50", "price 45". */
+export function typedNumber(text: string, field: keyof typeof LEAD_WORDS): number | null {
+  // Short messages only, and each part is taken off in turn, so no long text can be slow to read.
+  if (text.length > 40) return null;
+  let rest = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  for (const part of [LEAD_WORDS[field], /^(?:is\b|=|:)/, /^(?:₹|rs\.?)/]) rest = rest.replace(part, '').trimStart();
+  rest = rest.replace(/\/-$/, '').trimEnd();
+  return /^\d[\d,]*(?:\.\d{1,4})?$/.test(rest) ? Number(rest.replace(/,/g, '')) : null;
 }
 
 const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n - 1).trimEnd()}…`);

@@ -40,10 +40,10 @@ export class DraftChoiceService {
       if (tap.kind === 'more') return this.decorate({ body: pending.summary ?? '' }, pending, tap.page);
       return this.fill(link, conversationId, pending, tap.field, tap.value);
     }
-    const value = pending ? typedNumber(text) : null;
-    if (!pending || value === null) return null;
-    const next = nextChoice(pending);
-    if (next?.choice.kind !== 'type') return null;
+    const next = pending ? nextChoice(pending) : null;
+    if (!pending || next?.choice.kind !== 'type') return null;
+    const value = typedNumber(text, next.choice.field);
+    if (value === null) return null;
     return this.fill(link, conversationId, pending, next.choice.field, value, next.choice.line);
   }
 
