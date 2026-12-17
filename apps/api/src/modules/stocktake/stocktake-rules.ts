@@ -4,7 +4,8 @@ import { Prisma, StockCountStatus } from '@prisma/client';
 export const COUNTABLE: StockCountStatus[] = [StockCountStatus.DRAFT, StockCountStatus.COUNTING, StockCountStatus.REJECTED];
 
 /** Not yet posted or cancelled. */
-export const CANCELLABLE: StockCountStatus[] = [...COUNTABLE, StockCountStatus.PENDING_APPROVAL, StockCountStatus.APPROVED];
+// SUBMITTED, REVIEW and OPEN are no longer written, but an old count in one of them must still be able to free its products.
+export const CANCELLABLE: StockCountStatus[] = [...COUNTABLE, StockCountStatus.PENDING_APPROVAL, StockCountStatus.APPROVED, StockCountStatus.SUBMITTED, StockCountStatus.REVIEW, StockCountStatus.OPEN];
 
 /** Why the approver accepts a difference. */
 export const VARIANCE_REASONS = ['DAMAGE', 'EXPIRED', 'THEFT_OR_LOSS', 'ENTRY_ERROR', 'UNRECORDED_RECEIPT', 'OTHER'] as const;

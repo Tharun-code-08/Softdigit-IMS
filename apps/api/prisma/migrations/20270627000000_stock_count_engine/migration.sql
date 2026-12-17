@@ -72,6 +72,15 @@ WHERE s."status" IN ('COUNTING', 'REJECTED', 'PENDING_APPROVAL', 'APPROVED', 'SU
 ORDER BY s."created_at"
 ON CONFLICT DO NOTHING;
 
+-- A newer count that overlapped an older one carries its own system figure for the same stock: posting both would
+-- take the difference off twice. Its overlapping lines are to be counted again.
+UPDATE "stock_count_items" i SET "counted_at" = NULL, "counted_by" = NULL
+FROM "stock_count_sessions" s
+WHERE s."id" = i."session_id" AND s."status" IN ('PENDING_APPROVAL', 'APPROVED', 'SUBMITTED', 'REVIEW')
+  AND EXISTS (SELECT 1 FROM "stock_count_holds" h
+              WHERE h."company_id" = s."company_id" AND h."shop_id" = s."shop_id"
+                AND h."product_id" = i."product_id" AND h."session_id" <> s."id");
+
 DO $$
 DECLARE
   unscoped constant text := 'current_setting(''app.allow_unscoped_access'', true) = ''true''';
