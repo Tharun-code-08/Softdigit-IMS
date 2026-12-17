@@ -251,6 +251,9 @@ describe('Stock counts (e2e)', () => {
     expect(JSON.stringify(refused.body)).toContain('STOCK_COUNT_CLASH');
     await w.boss.post(`/api/v1/stocktakes/${older.id}/approve`).send({ reasons: await reasonsFor(w, older.id) }).expect(201);
     expect(await onHand(w.a, w.a.productId)).toBe(5);
+    // With the older one posted and gone, the newer one still cannot take the same two off again.
+    await w.boss.post(`/api/v1/stocktakes/${newer.id}/approve`).send({ reasons: await reasonsFor(w, newer.id) }).expect(409);
+    expect(await onHand(w.a, w.a.productId)).toBe(5);
   });
 
   it('takes a WhatsApp photo count from the sheet to approval, and creates nothing when a product is taken', async () => {

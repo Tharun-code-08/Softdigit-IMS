@@ -8,7 +8,7 @@ describe('StocktakeService', () => {
 
   function setup() {
     const tx: any = {
-      stockCountHold: { deleteMany: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
+      stockCountHold: { deleteMany: jest.fn(), findMany: jest.fn().mockResolvedValue([{ productId: 'p1' }]) },
       productPlant: { findMany: jest.fn().mockResolvedValue([{ productId: 'p1', product: { productCode: 'SKU-1', description: 'Item', category: 'General' } }]) },
       stockCountSession: { create: jest.fn().mockResolvedValue({ id: 'st1', sessionNumber: 'STC-1', status: 'DRAFT', items: [{ id: 'item1', productId: 'p1' }] }), update: jest.fn().mockResolvedValue({ id: 'st1', status: 'PENDING_APPROVAL', items: [] }), findUnique: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       stockCountItem: { update: jest.fn().mockResolvedValue({ id: 'item1', countedQty: 5 }) },

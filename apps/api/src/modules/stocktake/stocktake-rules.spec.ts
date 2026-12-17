@@ -1,4 +1,4 @@
-import { blindForCounter, cannotSendReasons, DEFAULT_THRESHOLDS, flagFor, parseThresholds } from './stocktake-rules';
+import { blindForCounter, CANCELLABLE, cannotSendReasons, DEFAULT_THRESHOLDS, flagFor, parseThresholds } from './stocktake-rules';
 
 describe('stock count rules', () => {
   it.each([
@@ -18,6 +18,11 @@ describe('stock count rules', () => {
     expect(cannotSendReasons(null, undefined)).toBe(false);
     expect(cannotSendReasons('device', 'onboarding')).toBe(true);
     expect(cannotSendReasons('device', 'onboarding, stocktake-reasons')).toBe(false);
+  });
+
+  it('lets every unfinished count be cancelled, old statuses included', () => {
+    expect(CANCELLABLE).toEqual(expect.arrayContaining(['DRAFT', 'COUNTING', 'REJECTED', 'PENDING_APPROVAL', 'APPROVED', 'SUBMITTED', 'REVIEW', 'OPEN']));
+    expect(CANCELLABLE).not.toContain('POSTED');
   });
 
   it('keeps the defaults for settings that are missing or broken', () => {
