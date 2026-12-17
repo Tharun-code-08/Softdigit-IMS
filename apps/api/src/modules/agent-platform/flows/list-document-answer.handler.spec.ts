@@ -57,7 +57,7 @@ describe.each(Object.keys(HANDLERS) as ListDocKind[])('the %s handler', (kind) =
 
   it('a draft that still needs something offers Edit and Cancel, and says so', async () => {
     const reply = await build(kind, { blockers: true }).run({ ...good, items: 'Rice' });
-    expect(reply).toMatchObject({ buttons: [{ id: 'edit #63' }, { id: 'cancel #63' }], prompt: 'Task #63 needs a fix first. What next?' });
+    expect(reply).toMatchObject({ buttons: [{ id: 'fill #63' }, { id: 'edit #63' }, { id: 'cancel #63' }], prompt: 'Task #63 needs a fix first. What next?' });
   });
 
   it('permission and the module are checked now, not when the form was sent', async () => {

@@ -36,8 +36,10 @@ import { parseDecision } from '../tasks/approval';
 import { documentOfTask, followUpOfTask } from '../tasks/task-documents';
 import { parseChoice } from '../reading/photo-intent';
 import { ListDraftChatService } from '../reading/list-draft-chat.service';
+import { draftBlockers, type ReadingDraft } from '../reading/reading-draft';
+import { isReadingDraft } from '../reading/reading-draft.service';
 import { WhatsAppOutboxService, type WhatsAppSendJob } from './whatsapp-outbox.service';
-import { WhatsAppPhotoService } from './whatsapp-photos.service';
+import { draftButtons, WhatsAppPhotoService } from './whatsapp-photos.service';
 
 export type { WhatsAppSendJob };
 
@@ -133,6 +135,12 @@ const SALES_BUTTONS: [QuickReply, QuickReply, QuickReply] = [
  * Buttons bound to one waiting draft, so a stale tap can't decide a newer one. There is no number-less version: an
  * Approve button with nothing behind it is how "Approve what? I haven't drafted anything yet" happened.
  */
+/** The buttons under a waiting task: a list draft gets its own (Fill in while something is missing, Approve once nothing is). */
+function pendingButtons(pending: { taskNumber: number; payload: unknown }): [QuickReply, ...QuickReply[]] {
+  if (isReadingDraft(pending.payload)) return draftButtons(pending.taskNumber, draftBlockers(pending.payload as unknown as ReadingDraft).length > 0);
+  return taskButtons(pending.taskNumber);
+}
+
 function taskButtons(taskNumber: number): [QuickReply, QuickReply] {
   return [
     { id: `approve #${taskNumber}`, title: `✅ Approve #${taskNumber}`.slice(0, 20) },
@@ -450,9 +458,9 @@ export class ConversationService {
       if (this.looksLikeTaskModification(rawText)) {
         const reply = await this.orchestrator.respond(link, conversation, rawText, inboundMessageId, pending);
         const body = reply === REPLIES.notConfigured ? this.taskFlow.pendingReminder(pending) : reply;
-        return { body, buttons: taskButtons(pending.taskNumber) };
+        return { body, buttons: pendingButtons(pending) };
       }
-      return { body: this.taskFlow.pendingReminder(pending), buttons: taskButtons(pending.taskNumber) };
+      return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
     }
 
     // 2b. Nothing is waiting: an "approve" or a stale button's tap is answered here, not by the AI.

@@ -118,6 +118,8 @@ import { StockTransferAnswerHandler } from './flows/stock-transfer-answer.handle
 import { StockTransferFormService } from './flows/stock-transfer-form.service';
 import { WriteOffAnswerHandler } from './flows/write-off-answer.handler';
 import { WriteOffFormService } from './flows/write-off-form.service';
+import { FillDraftAnswerHandler } from './flows/fill-draft-answer.handler';
+import { FillDraftFormService } from './flows/fill-draft-form.service';
 import { InvoiceAnswerHandler } from './flows/invoice-answer.handler';
 import { InvoiceFormService } from './flows/invoice-form.service';
 import { PurchaseOrderAnswerHandler } from './flows/purchase-order-answer.handler';
@@ -298,6 +300,8 @@ import { SummarizationService } from './ai/summarization.service';
     StockCountAnswerHandler,
     CustomerReturnAnswerHandler,
     SupplierReturnAnswerHandler,
+    FillDraftFormService,
+    FillDraftAnswerHandler,
     InvoiceFormService,
     InvoiceAnswerHandler,
     SalesOrderFormService,

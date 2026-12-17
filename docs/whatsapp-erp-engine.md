@@ -2,7 +2,7 @@
 
 Written 2026-12-16. Scope set by the user the same day: Softdigit IMS must be operable end to end from WhatsApp (products, purchase orders, goods receipts, supplier bills, sales orders, invoices, document retrieval, inventory, reports), with no "continue on the website" step for those tasks. This document is the design step that comes before building any single form. It supersedes the phase list in the 2026-12-16 chat; it builds on `docs/whatsapp-flow-plan.md` and `docs/chat-actions.md`.
 
-Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework and the Edit Product form) is built, section 16. Phase 4 (the purchase order form, and the PO's PDF after Approve) is built, section 17. Phase 5 (goods receipt form, the receipt's PDF, and posting to stock as a second approval) is built, section 18; supplier bill intake and reconciliation are not. Phase 6 (sales order form, its PDF, stock on the draft) is built, section 19. Phase 7 (confirm an order, invoice it or invoice a customer directly, the invoice's PDF, payment status) is built, section 20. Phase 8 (stock transfer and its posting, write-off, stock count, customer and supplier returns) is built, section 21. Phase 9 (reports polish, WhatsApp activity view) is built, section 22, which also checks the programme against section 12. None of the forms has been run against Meta or a phone.
+Status of the work: Phase 0 (tool-call text leaking into replies, "update storage to main") is done (`f061be7`). Phase 1 (menu, lists, documents as PDF in chat) is done, section 14. Phase 2 (the Flow framework and the Add Product form) is built, section 15. Phase 3 (the form framework and the Edit Product form) is built, section 16. Phase 4 (the purchase order form, and the PO's PDF after Approve) is built, section 17. Phase 5 (goods receipt form, the receipt's PDF, and posting to stock as a second approval) is built, section 18; supplier bill intake and reconciliation are not. Phase 6 (sales order form, its PDF, stock on the draft) is built, section 19. Phase 7 (confirm an order, invoice it or invoice a customer directly, the invoice's PDF, payment status) is built, section 20. Phase 8 (stock transfer and its posting, write-off, stock count, customer and supplier returns) is built, section 21. Phase 9 (reports polish, WhatsApp activity view) is built, section 22, which also checks the programme against section 12. Filling in only the missing details of any draft is built, section 23. None of the forms has been run against Meta or a phone.
 
 ## 1. What exists (checked in the code, not assumed)
 
@@ -489,7 +489,38 @@ Everything below is **built and tested in code, and none of it has been run agai
 
 **What stands between this and a pilot, in order:**
 
-1. **Meta setup** (the step you put last): publish the eleven Flows (`npm run whatsapp:flows`), set their ids, and try each form on a phone in draft mode (`WHATSAPP_FLOWS_MODE=draft`). Meta's validator may reject JSON that passed the documented-limits check, and real phones may lay a screen out differently from what the JSON suggests. Expect a round of fixes here.
+1. **Meta setup** (the step you put last): publish the twelve Flows (`npm run whatsapp:flows`), set their ids, and try each form on a phone in draft mode (`WHATSAPP_FLOWS_MODE=draft`). Meta's validator may reject JSON that passed the documented-limits check, and real phones may lay a screen out differently from what the JSON suggests. Expect a round of fixes here.
 2. **Run the joins against a real database** (an integration run with seeded data): every form's customer, supplier, warehouse, order and stock lookups are tested with the database faked.
 3. **Supplier bill reconciliation**, the one definition-of-done item not built.
 4. **Smaller known gaps**, each listed in its phase section: serial-numbered products on transfers, direct invoices with product lines and GST, per-line discount and tax on orders, and a delivery date on sales orders.
+
+## 23. Fill in only what is missing (2026-12-17)
+
+**The problem.** A draft read from a photo (or typed, or made by a form) often cannot be approved yet: a quantity was not on the paper, a product did not match, the customer is not named. Until now the person read a list of "Fix these" and typed corrections ("3 qty 20", "line 2 is Parle-G"). That works, but it is easy to miss one, and it is not what a phone is good at.
+
+**What happens now.** Under every draft that cannot be approved, the buttons are **📝 Fill in**, ✏️ Edit and ❌ Cancel (Approve appears once nothing blocks it). Fill in opens a form with **only the missing details**, nothing that was already read or given:
+
+| Missing | Field in the form |
+|---|---|
+| The customer or supplier | A list of your customers (of that warehouse) or suppliers; for a purchase order or sale, also "new" and a box for the name. A name read from the paper starts chosen when it is on file, or in the box when it is not |
+| A choice for the whole draft (approver of a count, the invoice or receipt a return is against, a location, a reason) | A list of exactly the options the draft offers |
+| A quantity, a count (0 allowed), a rate or price, a selling price, a new price | A number box labelled by line ("Line 3 rate"), with the product named under it |
+| A product that matched nothing | A list: the close products, "Add as a new product" (only on a purchase order, and only for someone who may add products), "Leave it out" |
+| A line that cannot go on (inactive, serial-numbered, a repeat of another line) | "Leave it out" or "Keep it" |
+| What the reading was unsure of (a quantity, a rate, a name) | The same box, starting with what was read, to confirm or correct |
+
+After **Save details**, the draft comes back with the changes, and **Approve** when nothing is missing. A product added as new then asks its selling price on the next round. More than the form holds (10 numbers, 3 names, 6 choices) is asked in rounds, and the form says how many come after.
+
+**How it is safe and consistent.**
+
+- One definition of "missing": `reading/missing-fields.ts` mirrors `draftBlockers`. A test fills every field on drafts of nine kinds and checks that nothing a field could fix is left. What no field can fix (nothing left on the list, a problem found against the records, a choice with nothing to choose from) is left to the summary, and Fill in says so instead of opening an empty form.
+- The answers become **the same named edits** the typed corrections make, applied by `ReadingDraftService.edit` with its checks (a new product needs `product:write`; a party name is looked up as before). Nothing is approved by the form.
+- The form remembers the draft and **its version**. An answer to a form sent before the draft changed (for example after a typed correction) changes nothing and a fresh form is sent; a task that was approved, cancelled or replaced is not touched; an answer is used once.
+- Choices are checked against what the form offered: a customer or supplier id the form did not offer is refused, even if it exists. Hidden slots come back empty and are ignored.
+- **Without the Flow set up**, Fill in answers with the same list as words to type ("Line 1 (Sugar): the quantity is missing. Type *1 qty <number>*").
+
+**Starting values.** A figure read from the paper or a party already chosen reaches the published form through `init_values`, like every other form (`flows/form-init.ts`); an empty one is left out, so a required field opens without a red warning. Meta has not yet validated this form in that shape, and its `required` and `visible` are dynamic.
+
+**What Meta's documentation says, and what it does not.** A Flow's screen is fixed when it is published, so the form has a set of slots and shows each only when needed. Meta's component reference (read 2026-12-17) documents `visible`, `required`, `label` and `helper-text` of a TextInput as dynamic (`${data.…}`), and `visible`, `required` and `data-source` of a Dropdown. A Dropdown's **label is not documented as dynamic**, so each list is introduced by a text above it whose words are dynamic, and the list's own label is a plain "Choose". How a phone draws a screen where most slots are hidden has not been seen; that is part of the Meta setup step.
+
+New setting `WHATSAPP_FLOW_FILL_DRAFT_ID`; `npm run whatsapp:flows` creates twelve Flows. The waiting-draft reminder in the chat also shows Fill in for a list draft that cannot be approved, instead of an Approve that would only be refused.

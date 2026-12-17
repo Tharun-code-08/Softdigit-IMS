@@ -59,7 +59,7 @@ describe('ListDraftChatService', () => {
     const out = await h.service.handle(link, conversation, 'edit #8', pending());
     expect(out?.body).toContain('3 qty 20');
     expect(ids(out)).toEqual(['approve #8', 'edit #8', 'cancel #8']);
-    expect(ids(await h.service.handle(link, conversation, 'edit', pending({ blockers: ['x'] })))).toEqual(['edit #8', 'cancel #8']);
+    expect(ids(await h.service.handle(link, conversation, 'edit', pending({ blockers: ['x'] })))).toEqual(['fill #8', 'edit #8', 'cancel #8']);
     expect((await h.service.handle(link, conversation, 'edit #3', pending()))?.body).toContain('not the one waiting');
   });
 

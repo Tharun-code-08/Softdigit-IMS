@@ -252,6 +252,7 @@ export const envValidationSchema = Joi.object({
   WHATSAPP_FLOW_STOCK_COUNT_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_FLOW_CUSTOMER_RETURN_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_FLOW_SUPPLIER_RETURN_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_FILL_DRAFT_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_FLOW_RECEIVE_GOODS_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_FLOWS_MODE: Joi.string().trim().lowercase().valid('draft', 'published').optional(),
   // Comma-separated company ids: only these workspaces are offered the forms (for trying them on a server others use).

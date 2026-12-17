@@ -18,6 +18,8 @@ import { KIND_LABEL, isFindableKind, parseDocumentRequest, type DocumentRequest,
 import { BACK_ROW, MENUS, MODULE_OF_KIND, editPickId, menuId, parseMenuId, pickId, receivePickId, rowId, type MenuKey, type MenuRow, type Need, type ParsedId } from './menu-definition';
 import { parseEditProductRequest, type EditProductRequest } from './product-request';
 import { parseActivityRequest } from './activity-request';
+import { parseFillRequest } from './fill-request';
+import { FillDraftFormService } from '../flows/fill-draft-form.service';
 import { activityText } from '../insights/whatsapp-activity.format';
 import { ACTIVITY_MAX_DAYS, WhatsAppActivityService } from '../insights/whatsapp-activity.service';
 import { parseReceiveRequest, type ReceiveRequest } from './receive-request';
@@ -65,11 +67,12 @@ export class MenuService {
     private readonly sales: SalesMenuService,
     private readonly transfers: StockTransferWriteToolsService,
     private readonly activity: WhatsAppActivityService,
+    private readonly fill: FillDraftFormService,
   ) {}
 
   /** Whether the text is one of the menu's ids or a clear request for a document. No lookups. */
   static recognises(text: string): boolean {
-    return parseMenuId(text) !== null || parseDocumentRequest(text) !== null || parseEditProductRequest(text) !== null || parseReceiveRequest(text) !== null || parseSalesRequest(text) !== null || parseActivityRequest(text) !== null;
+    return parseMenuId(text) !== null || parseDocumentRequest(text) !== null || parseEditProductRequest(text) !== null || parseReceiveRequest(text) !== null || parseSalesRequest(text) !== null || parseActivityRequest(text) !== null || parseFillRequest(text) !== null;
   }
 
   /** `conversationId` is the chat the answer is for: a form opened from the menu finds its way back to it. */
@@ -80,7 +83,10 @@ export class MenuService {
     const receive = id || request || edit ? null : parseReceiveRequest(text);
     const salesAsk = id || request || edit || receive ? null : parseSalesRequest(text);
     const activityAsk = id || request || edit || receive || salesAsk ? null : parseActivityRequest(text);
-    if (!id && !request && !edit && !receive && !salesAsk && !activityAsk) return null;
+    const fillAsk = id || request || edit || receive || salesAsk || activityAsk ? null : parseFillRequest(text);
+    if (!id && !request && !edit && !receive && !salesAsk && !activityAsk && !fillAsk) return null;
+    // "Fill in" opens a form for the draft waiting in this chat, so it needs the chat.
+    if (fillAsk && !conversationId) return null;
     // A typed "edit product ..." is the menu's only when the edit form can be offered; otherwise the assistant takes it, as before.
     if (edit && (!conversationId || !this.editProductForm.isAvailable(link.companyId))) return null;
     // Likewise "receive PO 42": the menu's only when the receive form can be offered.
@@ -93,6 +99,7 @@ export class MenuService {
     try {
       if (edit) return await this.editProduct(link, viewer, edit, conversationId!);
       if (receive) return { reply: await this.receiveGoods(link, viewer, receive, conversationId!) };
+      if (fillAsk) return { reply: await this.fill.openForPending(link, viewer.user, conversationId!, fillAsk.taskNumber) };
       if (activityAsk) return { reply: await this.whatsappActivity(viewer, activityAsk.days) };
       if (salesAsk) return { reply: await this.salesRequest(link, viewer, salesAsk, conversationId) };
       if (id?.type === 'confirm') return { reply: await this.sales.draftConfirm(this.salesViewer(link, viewer, conversationId), id.id) };

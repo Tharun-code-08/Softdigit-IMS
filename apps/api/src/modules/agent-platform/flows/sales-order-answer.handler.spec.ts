@@ -61,7 +61,7 @@ describe('SalesOrderAnswerHandler: a good answer becomes the sales order draft, 
 
   it('a draft that still needs something offers Edit and Cancel, and says so', async () => {
     const reply = await build({ blockers: true }).run({ ...good, items: 'Rice' });
-    expect(reply).toMatchObject({ buttons: [{ id: 'edit #62' }, { id: 'cancel #62' }], prompt: 'Task #62 needs a fix first. What next?' });
+    expect(reply).toMatchObject({ buttons: [{ id: 'fill #62' }, { id: 'edit #62' }, { id: 'cancel #62' }], prompt: 'Task #62 needs a fix first. What next?' });
   });
 
   it('leaves the remarks out when there are none, and says when the list was cut', async () => {

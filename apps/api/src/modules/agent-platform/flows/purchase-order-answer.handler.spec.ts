@@ -58,7 +58,7 @@ describe('PurchaseOrderAnswerHandler: a good answer becomes the purchase order d
   it('a draft that still needs something offers Edit and Cancel, and says so', async () => {
     const h = build({ blockers: true });
     const reply = await h.run({ ...good, items: 'Rice' });
-    expect(reply).toMatchObject({ buttons: [{ id: 'edit #61' }, { id: 'cancel #61' }], prompt: 'Task #61 needs a fix first. What next?' });
+    expect(reply).toMatchObject({ buttons: [{ id: 'fill #61' }, { id: 'edit #61' }, { id: 'cancel #61' }], prompt: 'Task #61 needs a fix first. What next?' });
   });
 
   it('leaves the remarks out when there are none', async () => {

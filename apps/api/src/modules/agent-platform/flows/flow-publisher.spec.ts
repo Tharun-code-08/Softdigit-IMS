@@ -24,6 +24,7 @@ describe('the catalogue', () => {
       ['stock_count', 'WHATSAPP_FLOW_STOCK_COUNT_ID'],
       ['customer_return', 'WHATSAPP_FLOW_CUSTOMER_RETURN_ID'],
       ['supplier_return', 'WHATSAPP_FLOW_SUPPLIER_RETURN_ID'],
+      ['fill_draft', 'WHATSAPP_FLOW_FILL_DRAFT_ID'],
       ['receive_goods', 'WHATSAPP_FLOW_RECEIVE_GOODS_ID'],
     ]);
     expect(new Set(FLOW_CATALOGUE.map((d) => d.name)).size).toBe(FLOW_CATALOGUE.length);
