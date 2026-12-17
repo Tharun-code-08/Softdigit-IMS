@@ -115,11 +115,11 @@ describe('typedHelp: the same, as words to type, when the form is not set up', (
 
 describe('FillDraftFormService.openForPending', () => {
   const task = (draft: unknown, over: Record<string, unknown> = {}) => ({ id: 't1', taskNumber: 12, status: 'WAITING_APPROVAL', payload: draft, ...over });
-  function build(options: { pending?: unknown; flowId?: string | null } = {}) {
+  function build(options: { pending?: unknown; flowId?: string | null; workspaces?: string } = {}) {
     const prisma = { supplier: { findMany: jest.fn().mockResolvedValue([{ id: 'sup-1', supplierName: 'Anand Foods' }]) }, customer: { findMany: jest.fn().mockResolvedValue([]) } };
     const tasks = { findPending: jest.fn().mockResolvedValue(options.pending === undefined ? task(baseDraft()) : options.pending) };
     const sessions = { open: jest.fn().mockResolvedValue({ token: 'tok-fill' }) };
-    const cfg: Record<string, string | undefined> = { WHATSAPP_FLOW_FILL_DRAFT_ID: options.flowId === null ? undefined : (options.flowId ?? '777') };
+    const cfg: Record<string, string | undefined> = { WHATSAPP_FLOW_FILL_DRAFT_ID: options.flowId === null ? undefined : (options.flowId ?? '777'), WHATSAPP_FLOWS_COMPANY_IDS: options.workspaces };
     const service = new FillDraftFormService(prisma as never, tasks as never, sessions as never, { get: (k: string) => cfg[k] } as never);
     return { service, prisma, tasks, sessions };
   }
@@ -150,6 +150,17 @@ describe('FillDraftFormService.openForPending', () => {
     expect((await build({ pending: task(complete) }).service.openForPending(link, user, 'conv-1')).body).toBe('Nothing is missing: task #12 can be approved.');
     const empty = baseDraft({ supplier: { id: 's', name: 'Anand' }, lines: [{ ...baseDraft().lines[0]!, removed: true }] });
     expect((await build({ pending: task(empty) }).service.openForPending(link, user, 'conv-1')).body).toContain('Nothing on task #12 can be filled in here');
+  });
+
+  it('a workspace the forms are not offered to is told what to type, like one without the Flow set up', async () => {
+    const h = build({ workspaces: 'other-company', pending: task(baseDraft(), { companyId: 'c1' }) });
+    const reply = await h.service.openForPending(link, user, 'conv-1');
+    expect(reply.body).toContain('Task #12 still needs:');
+    expect(h.sessions.open).not.toHaveBeenCalled();
+    const listed = build({ workspaces: 'c1, other-company', pending: task(baseDraft(), { companyId: 'c1' }) });
+    expect(await listed.service.openForPending(link, user, 'conv-1')).toHaveProperty('flow');
+    expect(listed.service.isAvailable('c1')).toBe(true);
+    expect(listed.service.isAvailable('c9')).toBe(false);
   });
 
   it('without the form set up, says what to type instead, and opens no session', async () => {

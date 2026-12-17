@@ -63,7 +63,7 @@ function layout(): unknown[] {
     out.push({ type: 'Dropdown', label: 'Choose', name: choiceSlot(i), 'data-source': `\${data.c${i}_options}`, 'init-value': `\${data.c${i}_init}`, required: `\${data.c${i}_show}`, visible: `\${data.c${i}_show}` });
   }
   for (const i of range(TEXT_SLOTS)) {
-    out.push({ type: 'TextInput', label: `\${data.t${i}_label}`, name: textSlot(i), 'input-type': 'text', 'max-chars': '150', 'helper-text': `\${data.t${i}_help}`, 'init-value': `\${data.t${i}_init}`, required: `\${data.t${i}_show}`, visible: `\${data.t${i}_show}` });
+    out.push({ type: 'TextInput', label: `\${data.t${i}_label}`, name: textSlot(i), 'input-type': 'text', 'max-chars': 150, 'helper-text': `\${data.t${i}_help}`, 'init-value': `\${data.t${i}_init}`, required: `\${data.t${i}_show}`, visible: `\${data.t${i}_show}` });
   }
   for (const i of range(FIGURE_SLOTS)) {
     out.push({ type: 'TextInput', label: `\${data.f${i}_label}`, name: figureSlot(i), 'input-type': 'number', 'helper-text': `\${data.f${i}_help}`, 'init-value': `\${data.f${i}_init}`, required: `\${data.f${i}_show}`, visible: `\${data.f${i}_show}` });

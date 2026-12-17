@@ -8,6 +8,7 @@ import { ADD_NEW, KEEP, LEAVE_OUT, missingFields, type MissingField } from '../r
 import { draftBlockers, type ReadingDraft } from '../reading/reading-draft';
 import { isReadingDraft } from '../reading/reading-draft.service';
 import { AgentTaskService, type AgentTaskWithSteps } from '../tasks/agent-task.service';
+import { flowsOpenTo } from './flow-access';
 import { FLOW_LIMITS, optionTitle } from './flow-json-limits';
 import { FlowSessionService } from './flow-session.service';
 import { CHOICE_SLOTS, choiceSlot, FIGURE_SLOTS, figureSlot, FILL_DRAFT_FLOW, FILL_DRAFT_SCREEN, NO_OPTIONS, TEXT_SLOTS, textSlot, type FillDraftData } from './fill-draft.flow';
@@ -165,8 +166,9 @@ export class FillDraftFormService {
     private readonly config: ConfigService,
   ) {}
 
-  isAvailable(): boolean {
-    return Boolean(this.flowId());
+  /** The form is sent only when its Flow has been published, its id is set, and the workspace is one the forms are offered to. */
+  isAvailable(companyId: string): boolean {
+    return Boolean(this.flowId()) && flowsOpenTo(this.config, companyId);
   }
 
   private flowId(): string {
@@ -194,7 +196,7 @@ export class FillDraftFormService {
       if (left.length === 0) return { body: `${lead}Nothing is missing: task #${task.taskNumber} can be approved.` };
       return { body: `${lead}Nothing on task #${task.taskNumber} can be filled in here:\n${left.map((b) => `• ${b.text}`).join('\n')}\n\nTap *Edit* to change the list, or *Cancel*.` };
     }
-    if (!this.isAvailable()) return { body: `${lead}${typedHelp(task.taskNumber, fields)}` };
+    if (!this.isAvailable(task.companyId)) return { body: `${lead}${typedHelp(task.taskNumber, fields)}` };
 
     const parties = await this.partiesFor(user, draft, fields);
     const { data, shown } = buildFillForm(draft, task.taskNumber, fields, parties, prefill);

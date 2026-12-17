@@ -18,20 +18,13 @@ import { KIND_LABEL, isFindableKind, parseDocumentRequest, type DocumentRequest,
 import { BACK_ROW, MENUS, MODULE_OF_KIND, editPickId, menuId, parseMenuId, pickId, receivePickId, rowId, type MenuKey, type MenuRow, type Need, type ParsedId } from './menu-definition';
 import { parseEditProductRequest, type EditProductRequest } from './product-request';
 import { parseActivityRequest } from './activity-request';
+import { parseFillRequest } from './fill-request';
 import { FillDraftFormService } from '../flows/fill-draft-form.service';
 import { activityText } from '../insights/whatsapp-activity.format';
 import { ACTIVITY_MAX_DAYS, WhatsAppActivityService } from '../insights/whatsapp-activity.service';
 import { parseReceiveRequest, type ReceiveRequest } from './receive-request';
 import { parseSalesRequest, type SalesRequest } from './sales-request';
 import { SalesMenuService, type SalesViewer } from './sales-menu.service';
-
-/** "fill", "fill #12": the Fill in button under a draft that still needs something (or the same, typed). */
-const FILL = /^\s*fill(?:\s+in)?(?:\s+#?(\d{1,9}))?\s*$/i;
-export function parseFillRequest(text: string): { taskNumber?: number } | null {
-  const m = FILL.exec(text);
-  if (!m) return null;
-  return m[1] ? { taskNumber: Number(m[1]) } : {};
-}
 
 /** What the menu made of a message: a reply to send, text to carry on with as if it had been typed, or nothing (not ours). */
 export type MenuOutcome = { reply: OutboundReply } | { rewrite: string } | null;
