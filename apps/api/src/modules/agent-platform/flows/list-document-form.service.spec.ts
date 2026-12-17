@@ -33,10 +33,10 @@ describe.each(LIST_DOC_FLOW_KEYS)('ListDocumentFormService: %s', (kind) => {
       await expect(h.service.open(kind, link, user, 'conv1')).resolves.toBeNull();
       expect(h.sessions.open).not.toHaveBeenCalled();
     }
-    expect(build({ ids: { [kind]: null } }).service.isAvailable(kind)).toBe(false);
+    expect(build({ ids: { [kind]: null } }).service.isAvailable(kind, 'c1')).toBe(false);
     // Another kind's Flow id does not switch this one on.
     const other = LIST_DOC_FLOW_KEYS.find((k) => k !== kind)!;
-    expect(build({ ids: { [kind]: null, [other]: '5' } }).service.isAvailable(kind)).toBe(false);
+    expect(build({ ids: { [kind]: null, [other]: '5' } }).service.isAvailable(kind, 'c1')).toBe(false);
   });
 
   it('asks the tool’s permission and its module', async () => {

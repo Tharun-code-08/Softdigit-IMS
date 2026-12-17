@@ -1,3 +1,5 @@
+import { TYPED_MAX } from './typed-limit';
+
 /** What the person typed about a sales order or an invoice, in the few shapes that are unmistakable. `number` is as typed ("42", "SO-00042"). */
 export type SalesRequest =
   /** "invoice SO 42": make the invoice for a confirmed sales order (without a number: pick from the ones that are ready). */
@@ -24,6 +26,8 @@ const STATUS_C = new RegExp(`^${INVOICE_WORD}${MARK}${NUM}\\s+(?:payment\\s+)?(?
  * did Kumar pay last month?") is left to it. A request that is not clearly one of these returns null.
  */
 export function parseSalesRequest(text: string): SalesRequest | null {
+  // Bounded before any expression runs over it: stripping trailing punctuation is slow on a very long run of it.
+  if (text.length > TYPED_MAX) return null;
   const t = text.trim().replace(/\s+/g, ' ').replace(/[.!?]+$/, '');
   if (!t || t.length > 100) return null;
   const order = INVOICE_ORDER.exec(t);

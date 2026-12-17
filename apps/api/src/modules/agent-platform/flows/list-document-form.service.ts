@@ -9,6 +9,7 @@ import { ToolRegistry } from '../ai/tools/tool-registry';
 import type { OutboundReply } from '../channels/channel-adapter.interface';
 import { FLOW_LIMITS, optionTitle } from './flow-json-limits';
 import { FlowSessionService } from './flow-session.service';
+import { flowsOpenTo } from './flow-access';
 import { LIST_DOCS, LIST_ITEMS_MAX_CHARS, type ListDocData, type ListDocKind, type ListDocOffer, type ListDocPrefill } from './list-document';
 import { loadWarehouses } from './warehouses';
 
@@ -31,8 +32,8 @@ export class ListDocumentFormService {
   ) {}
 
   /** The form is sent only when its Flow has been published and its id is set (one setting per kind). */
-  isAvailable(kind: ListDocKind): boolean {
-    return Boolean(this.flowId(kind));
+  isAvailable(kind: ListDocKind, companyId: string): boolean {
+    return Boolean(this.flowId(kind)) && flowsOpenTo(this.config, companyId);
   }
 
   private flowId(kind: ListDocKind): string {
@@ -53,7 +54,7 @@ export class ListDocumentFormService {
   /** The form as a reply, or null when it cannot be offered (not set up, not allowed, module off, nothing to pick): the caller carries on in chat. */
   async open(kind: ListDocKind, link: UserChannelLink, user: RequestUser, conversationId: string, prefill: ListDocPrefill = {}): Promise<OutboundReply | null> {
     const spec = LIST_DOCS[kind];
-    if (!this.isAvailable(kind) || !(await this.mayCreate(kind, user))) return null;
+    if (!this.isAvailable(kind, link.companyId) || !(await this.mayCreate(kind, user))) return null;
     const lists = await this.loadLists(kind, user);
     if ((spec.warehouse && lists.warehouses.length === 0) || (spec.party && lists.parties.length === 0)) return null;
     const { data, offer } = this.buildForm(kind, lists, prefill, user.shopId ?? null);

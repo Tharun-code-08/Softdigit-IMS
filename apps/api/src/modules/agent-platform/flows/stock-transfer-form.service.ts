@@ -8,6 +8,7 @@ import { ToolRegistry } from '../ai/tools/tool-registry';
 import type { OutboundReply } from '../channels/channel-adapter.interface';
 import { FLOW_LIMITS, optionTitle } from './flow-json-limits';
 import { FlowSessionService } from './flow-session.service';
+import { flowsOpenTo } from './flow-access';
 import type { StockTransferOffer, StockTransferPrefill } from './stock-transfer-answer';
 import { STOCK_TRANSFER_FLOW, STOCK_TRANSFER_SCREEN, TRANSFER_ITEMS_MAX_CHARS, type StockTransferData } from './stock-transfer.flow';
 import { loadWarehouses } from './warehouses';
@@ -29,8 +30,8 @@ export class StockTransferFormService {
     private readonly config: ConfigService,
   ) {}
 
-  isAvailable(): boolean {
-    return Boolean(this.flowId());
+  isAvailable(companyId: string): boolean {
+    return Boolean(this.flowId()) && flowsOpenTo(this.config, companyId);
   }
 
   private flowId(): string {
@@ -49,7 +50,7 @@ export class StockTransferFormService {
 
   /** The form as a reply, or null when it cannot be offered (not set up, not allowed, module off, fewer than two warehouses): the caller carries on in chat. */
   async open(link: UserChannelLink, user: RequestUser, conversationId: string, prefill: StockTransferPrefill = {}): Promise<OutboundReply | null> {
-    if (!this.isAvailable() || !(await this.mayCreate(user))) return null;
+    if (!this.isAvailable(link.companyId) || !(await this.mayCreate(user))) return null;
     const warehouses = await loadWarehouses(this.prisma, user);
     if (warehouses.length < 2) return null;
     const { data, offer } = this.buildForm(warehouses, prefill, user.shopId ?? null);

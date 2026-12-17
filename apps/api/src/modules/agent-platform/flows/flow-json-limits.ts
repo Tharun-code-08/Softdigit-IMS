@@ -95,6 +95,11 @@ export function checkFlowJson(flow: unknown): FlowViolation[] {
         else if (names.has(name)) out.push({ path, message: `field name "${name}" is used twice` });
         else names.add(name);
       }
+      // Meta's validator refuses these as text ("Expected property 'max-chars' to be of type 'number'"); a ${data.x} reference is allowed.
+      for (const key of ['min-chars', 'max-chars', 'max-length']) {
+        const limit = component[key];
+        if (limit !== undefined && typeof limit !== 'number' && !(typeof limit === 'string' && limit.startsWith('${'))) out.push({ path, message: `${key} must be a number` });
+      }
       const source = component['data-source'];
       if (Array.isArray(source)) checkOptions(source, `${path}.data-source`, out);
     }

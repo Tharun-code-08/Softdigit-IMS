@@ -7,6 +7,7 @@ import { ToolRegistry } from '../ai/tools/tool-registry';
 import type { OutboundReply } from '../channels/channel-adapter.interface';
 import { FLOW_LIMITS, optionTitle } from './flow-json-limits';
 import { FlowSessionService } from './flow-session.service';
+import { flowsOpenTo } from './flow-access';
 import type { WriteOffOffer, WriteOffPrefill } from './write-off-answer';
 import { WRITE_OFF_FLOW, WRITE_OFF_REASONS, WRITE_OFF_SCREEN, type WriteOffData } from './write-off.flow';
 import { loadWarehouses } from './warehouses';
@@ -28,8 +29,8 @@ export class WriteOffFormService {
     private readonly config: ConfigService,
   ) {}
 
-  isAvailable(): boolean {
-    return Boolean(this.flowId());
+  isAvailable(companyId: string): boolean {
+    return Boolean(this.flowId()) && flowsOpenTo(this.config, companyId);
   }
 
   private flowId(): string {
@@ -47,7 +48,7 @@ export class WriteOffFormService {
 
   /** The form as a reply, or null when it cannot be offered (not set up, not allowed, no warehouse): the caller carries on in chat. */
   async open(link: UserChannelLink, user: RequestUser, conversationId: string, prefill: WriteOffPrefill = {}): Promise<OutboundReply | null> {
-    if (!this.isAvailable() || !this.mayCreate(user)) return null;
+    if (!this.isAvailable(link.companyId) || !this.mayCreate(user)) return null;
     const warehouses = await loadWarehouses(this.prisma, user);
     if (warehouses.length === 0) return null;
     const { data, offer } = this.buildForm(warehouses, prefill, user.shopId ?? null);

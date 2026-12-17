@@ -36,7 +36,7 @@ afterEach(() => jest.restoreAllMocks());
 describe('AddProductFormService.open', () => {
   it('is not offered until its Flow id is set', async () => {
     const h = build({ flowId: null });
-    expect(h.service.isAvailable()).toBe(false);
+    expect(h.service.isAvailable('c1')).toBe(false);
     await expect(h.service.open(link, owner(), 'conv1')).resolves.toBeNull();
     expect(h.sessions.open).not.toHaveBeenCalled();
     expect(h.prisma.shop.findMany).not.toHaveBeenCalled();

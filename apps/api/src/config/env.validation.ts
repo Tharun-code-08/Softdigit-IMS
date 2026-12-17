@@ -251,6 +251,9 @@ export const envValidationSchema = Joi.object({
   WHATSAPP_FLOW_FILL_DRAFT_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_FLOW_RECEIVE_GOODS_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_FLOWS_MODE: Joi.string().trim().lowercase().valid('draft', 'published').optional(),
+  // Comma-separated company ids: only these workspaces are offered the forms (for trying them on a server others use).
+  // Unset or empty: every workspace. A value with no id in it is refused, so a slip cannot open the forms to all.
+  WHATSAPP_FLOWS_COMPANY_IDS: Joi.string().trim().empty('').pattern(/^[\w-]+(\s*,\s*[\w-]+)*(\s*,)?$/).optional(),
 
   // Agent Platform — AI layer. Provider-neutral config: switching providers is
   // env-only (AI_PROVIDER selects the implementation behind the DI token).

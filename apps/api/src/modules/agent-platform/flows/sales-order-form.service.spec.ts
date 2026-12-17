@@ -31,7 +31,7 @@ describe('SalesOrderFormService.open', () => {
       expect(h.prisma.customer.findMany).not.toHaveBeenCalled();
       expect(h.sessions.open).not.toHaveBeenCalled();
     }
-    expect(build({ flowId: null }).service.isAvailable()).toBe(false);
+    expect(build({ flowId: null }).service.isAvailable('c1')).toBe(false);
   });
 
   it('asks the create-sales-order permission and the sales module', async () => {

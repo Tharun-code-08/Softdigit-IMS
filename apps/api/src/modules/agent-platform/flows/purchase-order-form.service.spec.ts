@@ -29,7 +29,7 @@ describe('PurchaseOrderFormService.open', () => {
       await expect(h.service.open(link, user, 'conv1')).resolves.toBeNull();
       expect(h.sessions.open).not.toHaveBeenCalled();
     }
-    expect(build({ flowId: null }).service.isAvailable()).toBe(false);
+    expect(build({ flowId: null }).service.isAvailable('c1')).toBe(false);
   });
 
   it('asks the create-PO permission and the purchase orders module', async () => {

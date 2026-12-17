@@ -31,7 +31,7 @@ describe('EditProductFormService.open', () => {
       expect(h.products.get).not.toHaveBeenCalled();
       expect(h.sessions.open).not.toHaveBeenCalled();
     }
-    expect(build({ flowId: null }).service.isAvailable()).toBe(false);
+    expect(build({ flowId: null }).service.isAvailable('c1')).toBe(false);
   });
 
   it('asks the update permission, not the add one', async () => {

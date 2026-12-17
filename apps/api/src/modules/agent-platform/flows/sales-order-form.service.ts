@@ -9,6 +9,7 @@ import { ToolRegistry } from '../ai/tools/tool-registry';
 import type { OutboundReply } from '../channels/channel-adapter.interface';
 import { FLOW_LIMITS, optionTitle } from './flow-json-limits';
 import { FlowSessionService } from './flow-session.service';
+import { flowsOpenTo } from './flow-access';
 import type { SalesOrderOffer, SalesOrderPrefill } from './sales-order-answer';
 import { OTHER_CUSTOMER, SALES_ITEMS_MAX_CHARS, SALES_ORDER_FLOW, SALES_ORDER_SCREEN, type SalesOrderData } from './sales-order.flow';
 
@@ -41,8 +42,8 @@ export class SalesOrderFormService {
   ) {}
 
   /** The form is sent only when its Flow has been published and its id is set (WHATSAPP_FLOW_SALES_ORDER_ID). */
-  isAvailable(): boolean {
-    return Boolean(this.flowId());
+  isAvailable(companyId: string): boolean {
+    return Boolean(this.flowId()) && flowsOpenTo(this.config, companyId);
   }
 
   private flowId(): string {
@@ -61,7 +62,7 @@ export class SalesOrderFormService {
 
   /** The form as a reply, or null when it cannot be offered (not set up, not allowed, module off, no customer to pick and nowhere to add one): the caller carries on in chat. */
   async open(link: UserChannelLink, user: RequestUser, conversationId: string, prefill: SalesOrderPrefill = {}): Promise<OutboundReply | null> {
-    if (!this.isAvailable() || !(await this.mayCreate(user))) return null;
+    if (!this.isAvailable(link.companyId) || !(await this.mayCreate(user))) return null;
     const lists = await this.loadLists(user);
     if (lists.customers.length === 0 && !lists.newCustomerShopId) return null;
     const { data, offer } = this.buildForm(lists, prefill);

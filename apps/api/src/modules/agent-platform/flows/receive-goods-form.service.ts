@@ -10,6 +10,7 @@ import type { OutboundReply } from '../channels/channel-adapter.interface';
 import { numberRank } from '../menu/document-request';
 import { FLOW_LIMITS, optionTitle } from './flow-json-limits';
 import { FlowSessionService } from './flow-session.service';
+import { flowsOpenTo } from './flow-access';
 import { formatReceiveText, type ReceivableLine, type ReceiveContext, type ReceivePrefill } from './receive-lines';
 import { RECEIVE_GOODS_FLOW, RECEIVE_GOODS_SCREEN, type ReceiveGoodsData } from './receive-goods.flow';
 
@@ -50,8 +51,8 @@ export class ReceiveGoodsFormService {
   ) {}
 
   /** The form is sent only when its Flow has been published and its id is set (WHATSAPP_FLOW_RECEIVE_GOODS_ID). */
-  isAvailable(): boolean {
-    return Boolean(this.flowId());
+  isAvailable(companyId: string): boolean {
+    return Boolean(this.flowId()) && flowsOpenTo(this.config, companyId);
   }
 
   private flowId(): string {
@@ -73,7 +74,7 @@ export class ReceiveGoodsFormService {
    * form cannot be offered (not set up, not allowed), and the caller carries on in chat.
    */
   async open(link: UserChannelLink, user: RequestUser, conversationId: string, poId: string, prefill: ReceivePrefill = {}): Promise<OutboundReply | null> {
-    if (!this.isAvailable() || !(await this.mayReceive(user))) return null;
+    if (!this.isAvailable(link.companyId) || !(await this.mayReceive(user))) return null;
     let po: PoView;
     try {
       po = (await this.purchaseOrders.get(user, poId)) as unknown as PoView;
