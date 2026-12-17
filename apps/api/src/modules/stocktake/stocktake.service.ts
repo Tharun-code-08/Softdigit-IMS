@@ -509,10 +509,15 @@ export class StocktakeService {
       if (locked?.status === StockCountStatus.POSTED) return locked;
       throw new ConflictException('Stocktake status changed');
     }
-    // Counts that overlapped before holds existed each carry their own system figure: posting both would take the
-    // same difference off twice. A count started since then holds its products, so this never stops one.
-    const others = await this.clashes(tx, locked.companyId, locked.shopId, locked.items.filter((i) => i.countedAt !== null).map((i) => i.productId), locked.id);
-    if (others.length) throw this.clashError(others);
+    // A count moves only products it holds. Every count takes them by the time it is sent; one that overlapped an
+    // older count before holds existed never got them, and posting it would take the same difference off twice.
+    const moving = locked.items.filter((i) => i.countedAt !== null && !new Prisma.Decimal(i.countedQty).eq(i.expectedQty ?? 0)).map((i) => i.productId);
+    const held = await tx.stockCountHold.findMany({ where: { sessionId: locked.id, productId: { in: moving } }, select: { productId: true } });
+    if (held.length < moving.length) {
+      const others = await this.clashes(tx, locked.companyId, locked.shopId, moving, locked.id);
+      if (others.length) throw this.clashError(others);
+      throw new ConflictException('This count overlapped another one, so it cannot be posted. Cancel it and count these products again.');
+    }
     // Variances are valued with the shop's own costing method: a shortfall
     // consumes FIFO layers in a FIFO shop, and a surplus comes in at the
     // current average cost.
