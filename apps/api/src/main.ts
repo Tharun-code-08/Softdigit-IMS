@@ -15,6 +15,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { DeprecationInterceptor } from './common/interceptors/deprecation.interceptor';
 import { ResponseEnvelopeInterceptor } from './common/interceptors/response-envelope.interceptor';
 import { initSentry } from './common/observability/sentry';
+import { publicUploadsRouter, UPLOAD_URL_PREFIXES } from './common/upload/public-uploads';
 
 function webCorsOrigin(): string[] {
   const raw = process.env.WEB_ORIGIN?.trim();
@@ -89,8 +90,6 @@ function corsOptions(): CorsOptions {
 const BULK_IMPORT_PATHS = ['/api/v1/products/bulk-inventory', '/api/v1/products/bulk-upsert'];
 
 /** Upload folders served publicly under /uploads (written by the avatar, product, return and branding services). */
-const PUBLIC_UPLOAD_FOLDERS = new Set(['avatars', 'products', 'returns', 'shop-logo', 'company-logo']);
-
 async function bootstrap() {
   // Sentry must initialize before NestFactory.create so any boot-time errors
   // are captured. No-op when SENTRY_DSN is unset.
@@ -143,36 +142,12 @@ async function bootstrap() {
     });
   }
 
-  // Serve uploaded avatars under `/uploads/*` so the SPA can <img src> them.
-  // Path matches AvatarStorageService.store() output. Kept outside `api/v1`
-  // because these are user-generated static assets, not API endpoints.
+  // Serve uploaded images under `/uploads/*` (the address stored with each image) and again
+  // under `/api/v1/uploads/*`, for deployments whose proxy forwards only `/api/v1` to the API.
+  // Kept outside the Nest routes because these are user-generated static assets.
   const uploadDir = path.resolve(process.env.UPLOAD_STORAGE_DIR ?? './storage/uploads');
-  // Only these folders hold images the apps and PDFs show by URL. Everything else in the
-  // upload directory (tenant-<id>/: import source files, generated documents) is private
-  // and is read through the API, never served here.
-  app.use('/uploads', (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    let relative: string;
-    try {
-      relative = path.posix.normalize(decodeURIComponent(req.path));
-    } catch {
-      res.status(400).end();
-      return;
-    }
-    const folder = relative.split('/').filter(Boolean)[0];
-    if (!folder || !PUBLIC_UPLOAD_FOLDERS.has(folder)) {
-      res.status(404).end();
-      return;
-    }
-    next();
-  });
-  app.useStaticAssets(uploadDir, {
-    prefix: '/uploads/',
-    index: false,
-    dotfiles: 'deny',
-    // Registered before helmet, so set nosniff here: uploads are validated as
-    // PNG/JPEG/WebP and must never be sniffed into an executable type.
-    setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
-  });
+  const uploads = publicUploadsRouter(uploadDir);
+  for (const prefix of UPLOAD_URL_PREFIXES) app.use(prefix, uploads);
 
   app.setGlobalPrefix('api/v1');
 
