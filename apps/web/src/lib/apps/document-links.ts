@@ -21,6 +21,8 @@ const ROUTES: Record<string, (id: string) => string> = {
   GOODS_RECEIPT: (id) => `/goods-receipts?record=${encodeURIComponent(id)}`,
   GOODS_ISSUE: (id) => `/goods-issues?record=${encodeURIComponent(id)}`,
   PURCHASE_ORDER: (id) => `/purchase-orders?record=${encodeURIComponent(id)}`,
+  /** A stock count's approval. */
+  INVENTORY_ADJUSTMENT: (id) => `/stocktakes/${encodeURIComponent(id)}`,
   /** B3.3: a material request's approval. */
   MATERIAL_REQUEST: (id) => `/material-requests?record=${encodeURIComponent(id)}`,
 };

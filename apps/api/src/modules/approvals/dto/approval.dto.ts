@@ -1,6 +1,6 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsOptional, IsEnum, IsUUID, IsDateString, IsNumber, IsArray } from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsUUID, IsDateString, IsNumber, IsArray, IsIn, IsInt, IsNotEmpty, Max, MaxLength, Min } from 'class-validator';
 import { ApprovalStatus, ApprovalType } from '@prisma/client';
 
 export class CreateApprovalRequestDto {
@@ -144,6 +144,8 @@ export class RejectApprovalDto {
     example: 'Quantity mismatch with original PO',
   })
   @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsNotEmpty({ message: 'Say why this is rejected' })
   rejectionReason: string;
 
   @ApiProperty({
@@ -227,6 +229,9 @@ export class ApprovalFilterDto {
     default: 1,
   })
   @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
   page?: number = 1;
 
   @ApiProperty({
@@ -235,6 +240,10 @@ export class ApprovalFilterDto {
     default: 20,
   })
   @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(200)
   limit?: number = 20;
 
   @ApiProperty({
@@ -244,6 +253,7 @@ export class ApprovalFilterDto {
     default: 'createdAt',
   })
   @IsOptional()
+  @IsIn(['createdAt', 'requiredAt', 'amount'])
   sortBy?: string = 'createdAt';
 
   @ApiProperty({
@@ -253,5 +263,38 @@ export class ApprovalFilterDto {
     default: 'desc',
   })
   @IsOptional()
+  @IsIn(['asc', 'desc'])
   sortOrder?: 'asc' | 'desc' = 'desc';
+
+  /** Whose requests: waiting on me (the default), ones I sent, or every one I may see. */
+  @ApiProperty({ required: false, enum: ['mine', 'sent', 'all'], default: 'mine' })
+  @IsOptional()
+  @IsIn(['mine', 'sent', 'all'])
+  box?: ApprovalBox;
+
+  /** Text in the document number or description. */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+
+  @ApiProperty({ required: false, description: 'Due on or after this date' })
+  @IsOptional()
+  @IsDateString()
+  requiredFrom?: string;
+}
+
+export type ApprovalBox = 'mine' | 'sent' | 'all';
+
+export class ReassignApprovalDto {
+  @ApiProperty()
+  @IsUUID()
+  assignedTo: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
 }

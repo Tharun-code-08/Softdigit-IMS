@@ -1,5 +1,5 @@
 import { documentPath } from '@/lib/apps/document-links';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 
@@ -30,7 +30,13 @@ export type ApprovalRequest = {
   requiredAt?: string | null;
   createdAt: string;
   updatedAt: string;
+  requester?: { id: string; name: string } | null;
+  approver?: { id: string; name: string } | null;
 };
+
+export type ApprovalBox = 'mine' | 'sent' | 'all';
+
+export type ApprovalFilters = { box?: ApprovalBox; status?: ApprovalStatus; approvalType?: string; search?: string; requiredFrom?: string; page?: number; limit?: number };
 
 export type ApprovalFeed = {
   data: ApprovalRequest[];
@@ -53,8 +59,9 @@ export type ApprovalStats = { pending: number; approved: number; rejected: numbe
 
 const keys = {
   all: ['approvals'] as const,
-  list: (status?: ApprovalStatus, page?: number, limit?: number) => [...keys.all, 'list', status ?? 'ALL', page ?? 1, limit ?? 20] as const,
-  stats: () => [...keys.all, 'stats'] as const,
+  list: (filters: ApprovalFilters) => [...keys.all, 'list', filters] as const,
+  stats: (box: ApprovalBox) => [...keys.all, 'stats', box] as const,
+  assignees: (id: string) => [...keys.all, 'assignees', id] as const,
   pendingCount: () => [...keys.all, 'pending-count'] as const,
   comments: (id: string) => [...keys.all, 'comments', id] as const,
   detail: (id: string) => [...keys.all, 'detail', id] as const,
@@ -65,14 +72,16 @@ function unwrap<T>(payload: unknown): T {
   return (env?.data ?? payload) as T;
 }
 
-export function useApprovals(params?: { status?: ApprovalStatus; page?: number; limit?: number }) {
-  const status = params?.status;
-  const page = params?.page ?? 1;
-  const limit = params?.limit ?? 20;
+export function useApprovals(params: ApprovalFilters = {}) {
+  const page = params.page ?? 1;
+  const limit = params.limit ?? 20;
+  // Empty filters are left out: the server reads each one it is given.
+  const filters = Object.fromEntries(Object.entries({ ...params, page, limit }).filter(([, value]) => value !== undefined && value !== '')) as ApprovalFilters;
   return useQuery({
-    queryKey: keys.list(status, page, limit),
+    queryKey: keys.list(filters),
+    placeholderData: keepPreviousData,
     queryFn: async (): Promise<ApprovalFeed> => {
-      const res = await api.get('/approvals', { params: { status, page, limit } });
+      const res = await api.get('/approvals', { params: filters });
       const body = apiData(res) as ApprovalFeed;
       return {
         data: Array.isArray(body?.data) ? body.data : [],
@@ -86,11 +95,11 @@ export function useApprovals(params?: { status?: ApprovalStatus; page?: number; 
   });
 }
 
-export function useApprovalStats() {
+export function useApprovalStats(box: ApprovalBox = 'mine') {
   return useQuery({
-    queryKey: keys.stats(),
+    queryKey: keys.stats(box),
     queryFn: async (): Promise<ApprovalStats> => {
-      const res = await api.get('/approvals/stats/summary');
+      const res = await api.get('/approvals/stats/summary', { params: { box } });
       const body = unwrap<ApprovalStats>(res.data);
       return { pending: body?.pending ?? 0, approved: body?.approved ?? 0, rejected: body?.rejected ?? 0 };
     },
@@ -135,8 +144,8 @@ export function useApprovalComments(id: string | null) {
 export function useApproveApproval() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, comment }: { id: string; comment?: string }) => {
-      await api.post(`/approvals/${id}/approve`, { comment });
+    mutationFn: async ({ id, comment, lineReasons }: { id: string; comment?: string; lineReasons?: { itemId: string; reason: string }[] }) => {
+      await api.post(`/approvals/${id}/approve`, { comment, ...(lineReasons ? { lineReasons } : {}) });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
@@ -147,6 +156,25 @@ export function useRejectApproval() {
   return useMutation({
     mutationFn: async ({ id, rejectionReason, comment }: { id: string; rejectionReason: string; comment?: string }) => {
       await api.post(`/approvals/${id}/reject`, { rejectionReason, comment });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}
+
+/** People a pending request could be given to. */
+export function useApprovalAssignees(id: string | null) {
+  return useQuery({
+    queryKey: keys.assignees(id ?? ''),
+    enabled: Boolean(id),
+    queryFn: async () => unwrap<{ id: string; name: string }[]>((await api.get(`/approvals/${id}/assignees`)).data),
+  });
+}
+
+export function useReassignApproval() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, assignedTo, reason }: { id: string; assignedTo: string; reason?: string }) => {
+      await api.post(`/approvals/${id}/reassign`, { assignedTo, reason });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });

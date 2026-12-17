@@ -6,6 +6,7 @@ import { ApprovalType, Prisma, StockCountStatus } from '@prisma/client';
 import type {
   ApprovalDecisionContext,
   ApprovalDecisionHandler,
+  ApprovalReassignContext,
 } from '../approvals/services/approval-handler.registry';
 import { ApproveStocktakeDto } from './dto/stocktake.dto';
 
@@ -35,6 +36,21 @@ export class StocktakeApprovalHandler implements ApprovalDecisionHandler {
     const session = await this.pendingSession(tx, ctx.request.id);
     if (!session || !this.stocktakes) return;
     await this.stocktakes.sendBack(tx, session.id, ctx.approverId, ctx.reason);
+  }
+
+  async assigneeProblem(tx: Prisma.TransactionClient, ctx: ApprovalReassignContext): Promise<string | null> {
+    const session = await tx.stockCountSession.findFirst({
+      where: { approvalId: ctx.request.id },
+      select: { shopId: true, startedById: true, assignedCounterIds: true, items: { where: { countedById: ctx.assigneeId }, select: { id: true }, take: 1 } },
+    });
+    if (!session || !this.stocktakes) return null;
+    const counters = [session.startedById, ...(Array.isArray(session.assignedCounterIds) ? (session.assignedCounterIds as string[]) : [])];
+    if (counters.includes(ctx.assigneeId) || session.items.length) return 'This person counted the stock, so cannot approve it';
+    return this.stocktakes.approverProblem(tx, ctx.companyId, session.shopId, ctx.assigneeId);
+  }
+
+  async onReassigned(tx: Prisma.TransactionClient, ctx: ApprovalReassignContext): Promise<void> {
+    await tx.stockCountSession.updateMany({ where: { approvalId: ctx.request.id }, data: { approvalAssigneeId: ctx.assigneeId } });
   }
 
   private pendingSession(tx: Prisma.TransactionClient, approvalId: string) {
