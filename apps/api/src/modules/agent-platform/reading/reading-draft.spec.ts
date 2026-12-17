@@ -200,5 +200,5 @@ describe('a Tamil item on a photographed list', () => {
 
   it('is added under its Tamil name', () => expect(built('add_products').lines[0]).toMatchObject({ name: 'அரிசி 5kg', isNew: true }));
 
-  it('is shown in English where only existing products can be used', () => expect(built('stocktake').lines[0]!.name).toBe('Rice 5kg'));
+  it('shows the words on the paper where only existing products can be used', () => expect(built('stocktake').lines[0]!.name).toBe('அரிசி 5kg'));
 });
