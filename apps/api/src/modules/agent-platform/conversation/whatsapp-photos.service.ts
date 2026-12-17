@@ -51,7 +51,8 @@ export function turnIdFor(messageId: string): string {
 export function draftButtons(taskNumber: number, blocked: boolean): [QuickReply, ...QuickReply[]] {
   const edit = { id: `edit #${taskNumber}`, title: '✏️ Edit' };
   const cancel = { id: `cancel #${taskNumber}`, title: '❌ Cancel' };
-  return blocked ? [edit, cancel] : [{ id: `approve #${taskNumber}`, title: '✅ Approve' }, edit, cancel];
+  // A draft that cannot be approved yet offers to fill in just what it is missing, in a form (or as words to type).
+  return blocked ? [{ id: `fill #${taskNumber}`, title: '📝 Fill in' }, edit, cancel] : [{ id: `approve #${taskNumber}`, title: '✅ Approve' }, edit, cancel];
 }
 
 /** A photo turn's result as the WhatsApp message: its text, the buttons that go with it, and the readings kept with it. */

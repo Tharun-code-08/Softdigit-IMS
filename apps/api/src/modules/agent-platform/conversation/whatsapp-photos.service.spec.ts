@@ -234,7 +234,7 @@ describe('the reply as a WhatsApp message', () => {
 
   it('offers Approve, Edit and Cancel for a draft that can be approved, and Edit and Cancel when something needs fixing', () => {
     expect(draftButtons(8, false).map((b) => b.id)).toEqual(['approve #8', 'edit #8', 'cancel #8']);
-    expect(draftButtons(8, true).map((b) => b.id)).toEqual(['edit #8', 'cancel #8']);
+    expect(draftButtons(8, true).map((b) => b.id)).toEqual(['fill #8', 'edit #8', 'cancel #8']);
     expect(photoReplyToOutbound(reply({ kind: 'draft', taskNumber: 8, blocked: false }))).toMatchObject({ body: 'text', payload: { readings: [{ number: 5 }] }, buttons: [{ id: 'approve #8' }, { id: 'edit #8' }, { id: 'cancel #8' }] });
   });
 
