@@ -21,6 +21,8 @@ describe('reply guard', () => {
     "I've made a draft for you: reply *approve* to add it.",
     '3 orders today, ₹4,500 in all.',
     'I can draft it, but I have not saved anything.',
+    'Yes, the goods receipt GR-5 has been posted.',
+    '✅ PO-12 approved on 3 December.',
   ])('lets "%s" through', (text) => expect(claimsDone(text)).toBe(false));
 
   it('replaces the false success with the true state', () => {
@@ -36,6 +38,11 @@ describe('reply guard', () => {
     expect(asksForApproval(fake)).toBe(true);
     expect(honestReply(fake, { pending: null, last: null })).toContain('haven’t made a draft');
     expect(honestReply(fake, { pending: { taskNumber: 24, fromThisTurn: true }, last: null })).toBe(fake);
+  });
+
+  it('lets a clarifying yes/no question through', () => {
+    const question = 'Shall I draft it for Ravi Traders? Reply yes to confirm.';
+    expect(honestReply(question, { pending: null, last: null })).toBe(question);
   });
 
   it('keeps a waiting draft waiting', () => {

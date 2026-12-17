@@ -98,7 +98,7 @@ function harness(opts: { reply?: Partial<PhotoReply>; listFix?: (text: string) =
     while (jobs.length) await photos.collect(jobs.shift()!.messageId);
   };
   const settle = () => new Promise((r) => setTimeout(r, 30));
-  return { deliver, runJobs, settle, rows, prisma, adapter, orchestrator, outbox, listDrafts, queue, jobs, photos };
+  return { deliver, runJobs, settle, rows, prisma, adapter, orchestrator, outbox, listDrafts, queue, jobs, photos, tasks };
 }
 
 describe('recorded WhatsApp messages', () => {
@@ -206,6 +206,17 @@ describe('recorded WhatsApp messages', () => {
     await h.settle();
     expect(h.orchestrator.respond).not.toHaveBeenCalled();
     expect(h.outbox.queueReply.mock.calls[0]![1].body).toMatch(/nothing was added/i);
+  });
+
+  it('a draft an AI turn made with its storage location still to choose gets no Approve button', async () => {
+    const h = harness({});
+    const payload = { reading: true, action: 'add_products', lines: [{ index: 1, name: 'Soap', isNew: true, productId: null, removed: false, sellingPrice: 30, doubts: [] }], asks: [{ field: 'location', question: 'Where?', options: [{ id: 'A', label: 'A' }], chosen: null }] };
+    h.tasks.findPending.mockResolvedValueOnce(null).mockResolvedValue({ taskNumber: 9, payload });
+    await h.deliver(metaText('wamid.N7', 'add soap at 30'));
+    await h.settle();
+    const ids = h.outbox.queueReply.mock.calls[0]![1].buttons.map((b: { id: string }) => b.id);
+    expect(ids.join()).not.toContain('approve');
+    expect(ids.join()).toContain('#9');
   });
 
   it('an AI answer that talks about drafts gets no Approve / Cancel when no draft is waiting', async () => {

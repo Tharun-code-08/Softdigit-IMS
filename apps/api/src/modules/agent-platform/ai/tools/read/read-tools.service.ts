@@ -174,7 +174,7 @@ export class ReadToolsService implements OnModuleInit {
     this.registry.register({
       name: 'sales_overview',
       description:
-        'Sales & operations overview for a date range. Pass date_from and date_to for the period asked (today: both today); without them it is the LAST 30 DAYS, never "today". Gives sales value/count, PO value/count, stock value, low-stock count, goods receipts, and how many customer invoices are overdue now.',
+        'Sales & operations overview for a date range. Pass date_from and date_to for the period asked (today: both today); without them it is the LAST 30 DAYS, never "today". Name the `period` of the result in your answer. Gives sales value/count, PO value/count, stock value, low-stock count, goods receipts, and how many customer invoices are overdue now.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -200,7 +200,9 @@ export class ReadToolsService implements OnModuleInit {
             throw err;
           },
         );
-        return overdueInvoiceCount === undefined ? overview : { ...overview, overdueInvoiceCount };
+        // The dates the figures cover, first and in words, so 30 days are never passed off as today.
+        const covered = overview.range ? { period: `${overview.range.from.slice(0, 10)} to ${overview.range.to.slice(0, 10)}` } : {};
+        return { ...covered, ...overview, ...(overdueInvoiceCount === undefined ? {} : { overdueInvoiceCount }) };
       },
     });
 

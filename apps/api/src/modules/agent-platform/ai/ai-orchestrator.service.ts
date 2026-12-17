@@ -32,7 +32,7 @@ import { AnswerCacheService } from '../free-answers/answer-cache.service';
 import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, StreamGuard, capReply, leaksPrompt } from '../assistant/assistant-guard';
 import { READING_FOLLOW_UP, blurredReply, isBlurred, readingsIn } from '../reading/reading-render';
 import { ReadingTurnService } from '../reading/reading-turn.service';
-import { ReadingDraftService } from '../reading/reading-draft.service';
+import { ReadingDraftService, isReadingDraft } from '../reading/reading-draft.service';
 import { choiceId, photoIntent } from '../reading/photo-intent';
 import { draftBlockers, type ReadingDraft } from '../reading/reading-draft';
 import { TOOL_MARKUP_STARTS, hasToolCallMarkup } from './provider/tool-markup';
@@ -496,6 +496,7 @@ export class AiOrchestratorService {
       const offered = new Set(tools.map((t) => t.name));
       const ctx: AgentToolContext = Object.freeze({ user, companyId: link.companyId, conversationId: conversation.id, linkId: link.id });
       let toolDurationMs = 0;
+      let drafted = false;
       const history = await this.loadHistory(conversation.id, input.excludeMessageId);
       const result = await this.provider.runConversation({
         model,
@@ -507,7 +508,9 @@ export class AiOrchestratorService {
         executeTool: async (call: AiToolCall) => {
           const t0 = Date.now();
           try {
-            return await this.dispatchTool(ctx, call, offered);
+            const answer = await this.dispatchTool(ctx, call, offered);
+            drafted ||= this.madeDraft(call, answer);
+            return answer;
           } finally {
             toolDurationMs += Date.now() - t0;
           }
@@ -525,9 +528,8 @@ export class AiOrchestratorService {
         durationMs: Date.now() - startedAt,
         timedOut: false,
       });
-      const body = await this.withDraftSummary(conversation.id, startedAt, await this.truthful(conversation.id, startedAt, this.sendable(result.text, conversation.id) || REPLIES.empty, tools));
-      const drafted = await this.pendingTaskNumber(conversation.id);
-      return { body, action: drafted ? { kind: 'draft', taskNumber: drafted, blocked: false } : none, readings, failed: false };
+      const body = await this.withDraftSummary(conversation.id, startedAt, await this.truthful(conversation.id, startedAt, this.sendable(result.text, conversation.id) || REPLIES.empty, tools, drafted), drafted);
+      return { body, action: await this.draftAction(conversation.id), readings, failed: false };
     } catch (err) {
       if (err instanceof TurnBudgetExceeded) {
         await meter.finish({ toolDurationMs: null, durationMs: Date.now() - startedAt });
@@ -552,20 +554,28 @@ export class AiOrchestratorService {
   }
 
   /** The model's WhatsApp reply with any claim it could not have made true replaced, and no tool names (reply-guard). */
-  private async truthful(conversationId: string, turnStartedAt: number, text: string, tools: AgentTool[]): Promise<string> {
+  private async truthful(conversationId: string, turnStartedAt: number, text: string, tools: AgentTool[], drafted: boolean): Promise<string> {
     const [waiting, last] = await Promise.all([
       this.prisma.agentTask.findFirst({ where: { conversationId, status: AgentTaskStatus.WAITING_APPROVAL, ...notExpired() }, orderBy: { createdAt: 'desc' }, select: { taskNumber: true, createdAt: true } }),
       this.prisma.agentTask.findFirst({ where: { conversationId }, orderBy: { createdAt: 'desc' }, select: { taskNumber: true, status: true } }),
     ]);
-    const pending = waiting ? { taskNumber: waiting.taskNumber, fromThisTurn: Boolean(waiting.createdAt && waiting.createdAt.getTime() >= turnStartedAt) } : null;
+    const pending = waiting ? { taskNumber: waiting.taskNumber, fromThisTurn: drafted || Boolean(waiting.createdAt && waiting.createdAt.getTime() >= turnStartedAt) } : null;
     const honest = honestReply(text, { pending, last });
     if (honest !== text) this.logger.warn(`Replaced an assistant reply that claimed something that did not happen (${conversationId})`);
     return plainWords(honest, tools.map((t) => t.name));
   }
 
-  private async pendingTaskNumber(conversationId: string): Promise<number | null> {
-    const task = await this.prisma.agentTask.findFirst({ where: { conversationId, status: AgentTaskStatus.WAITING_APPROVAL, ...notExpired() }, orderBy: { createdAt: 'desc' }, select: { taskNumber: true } });
-    return task?.taskNumber ?? null;
+  /** A draft tool that ran made or changed the waiting draft, unless it only asked for more. */
+  private madeDraft(call: AiToolCall, result: AiToolResult): boolean {
+    return Boolean(this.registry.get(call.name)?.confirmationRequired) && !result.isError && !result.content.includes('"clarify"');
+  }
+
+  /** The buttons for the waiting draft: Approve only when nothing on it is still missing. */
+  private async draftAction(conversationId: string): Promise<PhotoReplyAction> {
+    const task = await this.prisma.agentTask.findFirst({ where: { conversationId, status: AgentTaskStatus.WAITING_APPROVAL, ...notExpired() }, orderBy: { createdAt: 'desc' }, select: { taskNumber: true, payload: true } });
+    if (!task) return { kind: 'none' };
+    const blocked = isReadingDraft(task.payload) && draftBlockers(task.payload as unknown as ReadingDraft).length > 0;
+    return { kind: 'draft', taskNumber: task.taskNumber, blocked };
   }
 
   /** WhatsApp has no allowance bar: the turn that takes someone past 80% says so, once. Never fails the reply. */
@@ -600,6 +610,7 @@ export class AiOrchestratorService {
     // switched off (feature flag) is refused, not dispatched.
     const offered = new Set(tools.map((t) => t.name));
     let toolDurationMs = 0;
+    let drafted = false;
     const turnStartedAt = Date.now();
 
     // Immutable per-turn ExecutionContext — write tools attach drafts to it.
@@ -613,6 +624,7 @@ export class AiOrchestratorService {
       const startedAt = Date.now();
       try {
         const result = await this.dispatchTool(ctx, call, offered);
+        drafted ||= this.madeDraft(call, result);
         return result;
       } finally {
         toolDurationMs += Date.now() - startedAt;
@@ -645,7 +657,7 @@ export class AiOrchestratorService {
         timedOut: false,
       });
 
-      return await this.withDraftSummary(conversation.id, turnStartedAt, await this.truthful(conversation.id, turnStartedAt, this.sendable(result.text, conversation.id) || REPLIES.empty, tools));
+      return await this.withDraftSummary(conversation.id, turnStartedAt, await this.truthful(conversation.id, turnStartedAt, this.sendable(result.text, conversation.id) || REPLIES.empty, tools, drafted), drafted);
     } catch (err) {
       if (err instanceof TurnBudgetExceeded) {
         await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt });
@@ -897,12 +909,13 @@ Today's date: ${businessToday()}.`,
    * The user approves the stored draft, so show them its exact summary rather
    * than only the model's paraphrase of it.
    */
-  private async withDraftSummary(conversationId: string, turnStartedAt: number, text: string): Promise<string> {
+  private async withDraftSummary(conversationId: string, turnStartedAt: number, text: string, drafted = false): Promise<string> {
     const draft = await this.prisma.agentTask.findFirst({
       where: {
         conversationId,
         status: AgentTaskStatus.WAITING_APPROVAL,
-        createdAt: { gte: new Date(turnStartedAt) },
+        // A draft changed this turn is older than the turn.
+        ...(drafted ? {} : { createdAt: { gte: new Date(turnStartedAt) } }),
       },
       orderBy: { createdAt: 'desc' },
       select: { taskNumber: true, summary: true },

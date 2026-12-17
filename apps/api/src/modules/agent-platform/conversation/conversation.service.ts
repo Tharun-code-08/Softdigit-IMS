@@ -463,7 +463,8 @@ export class ConversationService {
       if (this.looksLikeTaskModification(rawText)) {
         const reply = await this.orchestrator.respond(link, conversation, rawText, inboundMessageId, pending);
         const body = reply === REPLIES.notConfigured ? this.taskFlow.pendingReminder(pending) : reply;
-        return { body, buttons: pendingButtons(pending) };
+        // The turn may have drafted again or changed this draft: the buttons are for what is waiting now.
+        return { body, buttons: pendingButtons((await this.tasks.findPending(conversation.id)) ?? pending) };
       }
       return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
     }
@@ -505,7 +506,7 @@ export class ConversationService {
     const aiText = await this.orchestrator.respond(link, conversation, text, inboundMessageId);
     // Approve / Cancel only for a draft that is really waiting (none was before this turn, so any is from it).
     const drafted = await this.tasks.findPending(conversation.id);
-    return this.postProcessAiReply(aiText, drafted?.taskNumber);
+    return this.postProcessAiReply(aiText, drafted);
   }
 
   private async lastReply(conversationId: string): Promise<string | null> {
@@ -528,8 +529,8 @@ export class ConversationService {
    * Attach context-aware quick-reply buttons to an AI response based on the
    * topic of the reply, so the user can naturally continue the conversation.
    */
-  private postProcessAiReply(text: string, taskNumber?: number): OutboundReply {
-    if (taskNumber != null)     return { body: text, buttons: taskButtons(taskNumber) };
+  private postProcessAiReply(text: string, drafted?: { taskNumber: number; payload: unknown } | null): OutboundReply {
+    if (drafted)                return { body: text, buttons: pendingButtons(drafted) };
     if (SNAPSHOT_RE.test(text)) return { body: text, buttons: SNAPSHOT_BUTTONS };
     if (INVOICE_RE.test(text))  return { body: text, buttons: INVOICE_BUTTONS };
     if (SALES_RE.test(text))    return { body: text, buttons: SALES_BUTTONS };

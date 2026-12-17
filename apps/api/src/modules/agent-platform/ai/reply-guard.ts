@@ -15,16 +15,17 @@ const DONE: RegExp[] = [
   new RegExp(`\\btask\\s*#\\s*\\d+\\b[^\\n]{0,30}?\\b(?:approved|completed|executed|processed)\\b`, 'i'),
   new RegExp(`^\\W*${DID}\\s+\\d+\\s+(?:new\\s+)?(?:products?|items?|records?|customers?|suppliers?|lines?)\\b`, 'i'),
   new RegExp(`\\b(?:i|we)(?:['’]ve|\\s+have)?\\s+(?:(?:just|now|already|also|successfully)\\s+)*${DID}\\b(?![^\\n]*\\bdraft)`, 'i'),
-  new RegExp(`✅[^\\n]*\\b${DID}\\b`, 'i'),
+  new RegExp(`^\\W*✅\\W*(?:added|created)\\b|✅[^\\n]*\\b(?:products?|items?|draft)\\b[^\\n]*\\b(?:added|created|saved)\\b`, 'i'),
   new RegExp(`\\bsuccessfully\\s+${DID}\\b|\\b${DID}\\s+successfully\\b`, 'i'),
-  new RegExp(`\\b(?:your|the|these|those|all)\\b[^\\n]{0,40}?\\b(?:has|have)\\s+(?:now\\s+)?been\\s+${DID}\\b`, 'i'),
+  // Said of what this chat drafts, not of a record the person asked about ("GR-5 has been posted").
+  new RegExp(`\\b(?:products?|items?|draft)\\b[^\\n]{0,20}?\\b(?:has|have)\\s+(?:now\\s+)?been\\s+${DID}\\b`, 'i'),
 ];
 
 /** The made-up reason for a record that cannot be found. */
 const EXCUSE = /\b(?:index(?:ing)?|sync(?:ing|hroni[sz]ation)?|cache|caching|propagation)\s+delay\b/i;
 
 /** Asking for approval in words only the draft a tool made may use. */
-const ASKS_APPROVAL = /\bdraft\s*#\s*\d+|\b(?:reply|type|say|tap|send)\s+(?:with\s+)?["“*_]*(?:approve|yes)\b["”*_]*(?=\s+(?:to|and)\b|\s*(?:[.!\n]|$))/i;
+const ASKS_APPROVAL = /\bdraft\s*#\s*\d+|\b(?:reply|type|say|tap|send)\s+(?:with\s+)?["“*_]*approve\b["”*_]*(?=\s+(?:to|and)\b|\s*(?:[.!\n]|$))/i;
 
 const sentences = (text: string): string[] => text.split(/\n+|(?<=[.!?])\s+/).filter(Boolean);
 
@@ -56,7 +57,7 @@ export const NOTHING_WAITING = 'There’s nothing waiting for your approval righ
 
 /**
  * The reply as it may be sent: the model's own words, or the true state when they claim a change or ask to approve a
- * draft that does not exist. `pending` is the draft really waiting; `fromThisTurn` says the model just made it.
+ * draft that does not exist. `pending` is the draft really waiting; `fromThisTurn` says the model just made or changed it.
  */
 export function honestReply(text: string, state: { pending: { taskNumber: number; fromThisTurn: boolean } | null; last: LastTask }): string {
   const { pending, last } = state;
