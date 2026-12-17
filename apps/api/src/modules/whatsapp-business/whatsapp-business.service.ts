@@ -90,6 +90,9 @@ export type WhatsAppBusinessCredentials = { companyId: string; wabaId: string | 
 export class WhatsAppBusinessService {
   private readonly logger = new Logger(WhatsAppBusinessService.name);
 
+  /** One instance, so the platform number read from Meta is remembered between requests. */
+  private platformWhatsApp?: PlatformWhatsApp;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly graph: MetaGraphClient,
@@ -268,7 +271,7 @@ export class WhatsAppBusinessService {
 
   /** A sender's name and number as people read them. */
   async named(account: SenderAccount): Promise<{ verifiedName: string | null; displayPhone: string | null }> {
-    const displayPhone = account.displayPhone ?? (account.ownerCompanyId ? null : await new PlatformWhatsApp(this.config).displayNumber());
+    const displayPhone = account.displayPhone ?? (account.ownerCompanyId ? null : await (this.platformWhatsApp ??= new PlatformWhatsApp(this.config)).displayNumber());
     return { verifiedName: account.verifiedName, displayPhone };
   }
 
