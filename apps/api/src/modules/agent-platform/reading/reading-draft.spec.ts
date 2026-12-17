@@ -1,3 +1,5 @@
+import { parseItemLines } from '../flows/item-lines';
+import { parseCorrections } from './draft-corrections';
 import { DraftEditError, applyDraftEdits, buildReadingDraft, draftBlockers, draftSummary, draftTotal, parseDraftEdits, type ReadingDraft } from './reading-draft';
 import type { MatchedLine, MatchedReading } from './reading.types';
 
@@ -179,4 +181,24 @@ describe('edits from untrusted input', () => {
       expect(() => parseDraftEdits(bad)).toThrow(DraftEditError);
     }
   });
+});
+
+describe('a list written in Tamil', () => {
+  it('keeps the Tamil name of a new product, and its Tamil unit', () => {
+    const { lines } = parseItemLines('அரிசி 5kg, 10 கிலோ, 450\nபருப்பு x 2 பாக்கெட் @ 90');
+    expect(lines).toEqual([
+      expect.objectContaining({ name: 'அரிசி 5kg', quantity: 10, unit: 'கிலோ', rate: 450 }),
+      expect.objectContaining({ name: 'பருப்பு', quantity: 2, unit: 'பாக்கெட்', rate: 90 }),
+    ]);
+    expect(parseCorrections('3 qty 20 கிலோ', 'add_products')).toEqual([{ op: 'set', line: 3, field: 'quantity', value: 20 }, { op: 'set', line: 3, field: 'unit', value: 'கிலோ' }]);
+  });
+});
+
+describe('a Tamil item on a photographed list', () => {
+  const built = (action: 'add_products' | 'stocktake') =>
+    buildReadingDraft({ action, matched: reading([line(1, { written: 'அரிசி 5kg', english: 'Rice 5kg' })]), readingNumber: 1, shop, today: '2026-12-17', catalog: new Map(), canCreateProducts: true });
+
+  it('is added under its Tamil name', () => expect(built('add_products').lines[0]).toMatchObject({ name: 'அரிசி 5kg', isNew: true }));
+
+  it('is shown in English where only existing products can be used', () => expect(built('stocktake').lines[0]!.name).toBe('Rice 5kg'));
 });

@@ -124,6 +124,9 @@ export class DraftEditError extends Error {
   }
 }
 
+/** A name written in Tamil is kept as written: the shop's own word for it, not our translation. */
+const TAMIL = /\p{Script=Tamil}/u;
+
 const PRICE_IS_SELLING: ReadonlySet<ReadingKind> = new Set(['PRODUCT_LIST', 'PRICE_LIST', 'SALES_ORDER']);
 const MAX_SUGGESTIONS = 5;
 
@@ -194,7 +197,7 @@ export function buildReadingDraft(input: BuildDraftInput): ReadingDraft {
     }
     return {
       index: l.index,
-      name: l.english,
+      name: TAMIL.test(l.written) ? l.written : l.english,
       written: l.written,
       productId: l.match.productId,
       label: l.match.label,

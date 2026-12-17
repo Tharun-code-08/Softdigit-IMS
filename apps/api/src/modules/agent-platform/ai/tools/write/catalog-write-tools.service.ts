@@ -144,7 +144,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
         type: 'object',
         properties: {
           product_code: { type: 'string', description: 'Only when the user gives one; otherwise the next code is given on approval' },
-          description: { type: 'string', description: 'Product name/description' },
+          description: { type: 'string', description: 'Product name/description, in the language and script the person wrote it (a Tamil name stays in Tamil)' },
           category: { type: 'string', description: 'Product category, e.g. Electrical (default General)' },
           uom: { type: 'string', description: 'Unit of measure (defaults to NOS)' },
           purchase_price: { type: 'number', minimum: 0, description: 'Buy price in ₹ (default: the selling price)' },
