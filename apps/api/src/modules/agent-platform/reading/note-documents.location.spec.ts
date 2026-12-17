@@ -40,9 +40,10 @@ describe('where new products are stored', () => {
     expect(draftBlockers(d)).toEqual([]);
   });
 
-  it('asks nothing with one location', async () => {
+  it('fills in the only location, so nothing is asked', async () => {
     const d = draft();
     await setup(locations.slice(0, 1)).annotate(user, d);
-    expect(d.asks).toBeUndefined();
+    expect(d.asks?.[0]?.chosen?.id).toBe('BACK');
+    expect(draftBlockers(d)).toEqual([]);
   });
 });

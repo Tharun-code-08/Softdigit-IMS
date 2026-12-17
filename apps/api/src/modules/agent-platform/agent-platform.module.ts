@@ -70,6 +70,7 @@ import { TextToSpeechService } from './voice/text-to-speech.service';
 import { VoiceReplyService } from './voice/voice-reply.service';
 import { WhatsAppWebMessageService } from './assistant/whatsapp-web-message.service';
 import { ListDraftChatService } from './reading/list-draft-chat.service';
+import { DraftChoiceService } from './choices/draft-choice.service';
 import { UserAllowanceService } from './ai/usage/user-allowance.service';
 import { PlatformAiAllowanceController } from './ai/usage/platform-ai-allowance.controller';
 import { PlatformAiAllowanceService } from './ai/usage/platform-ai-allowance.service';
@@ -280,6 +281,7 @@ import { SummarizationService } from './ai/summarization.service';
     ReadingProgressService,
     NoteDocumentsService,
     ListDraftChatService,
+    DraftChoiceService,
     MenuService,
     SalesMenuService,
     WhatsAppActivityService,

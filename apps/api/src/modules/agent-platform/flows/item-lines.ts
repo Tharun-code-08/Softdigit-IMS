@@ -7,10 +7,12 @@ export type ParsedItems = { lines: ItemLine[]; truncated: boolean };
 
 const BULLET = /^\s*(?:[-•*·]|\d{1,3}[.)])\s+/;
 const NUMBER = String.raw`\d+(?:\.\d+)?`;
-const QUANTITY = new RegExp(`^(${NUMBER})\\s*([A-Za-z][A-Za-z.]{0,11})?$`);
+// A unit in any script: "bags", "கிலோ".
+const UNIT = String.raw`\p{L}[\p{L}\p{M}.]{0,11}`;
+const QUANTITY = new RegExp(`^(${NUMBER})\\s*(${UNIT})?$`, 'u');
 const MONEY = new RegExp(`^(?:rs\\.?|₹|inr)?\\s*(${NUMBER})\\s*(?:/-|only)?$`, 'i');
 // "Rice 5kg x 10 bags @ 380": a space before the x, so "Max 5" is never split.
-const TIMES = new RegExp(`^(.+?)(?:\\s+x|\\s*×)\\s*(${NUMBER})\\s*([A-Za-z][A-Za-z.]{0,11})?(?:\\s*(?:@|\\bat\\b)\\s*(?:rs\\.?|₹|inr)?\\s*(${NUMBER}))?\\s*(?:/-)?$`, 'i');
+const TIMES = new RegExp(`^(.+?)(?:\\s+x|\\s*×)\\s*(${NUMBER})\\s*(${UNIT})?(?:\\s*(?:@|\\bat\\b)\\s*(?:rs\\.?|₹|inr)?\\s*(${NUMBER}))?\\s*(?:/-)?$`, 'iu');
 
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
 const unitOf = (raw: string | undefined) => (raw ? raw.replace(/\.$/, '').toLowerCase() : null);

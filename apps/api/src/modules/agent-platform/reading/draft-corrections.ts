@@ -10,7 +10,7 @@ export type CorrectionStep = DraftEdit | { op: 'name_is'; line: number; text: st
 
 const LINE = String.raw`(?:line\s*|item\s*|no\.?\s*|#)?`;
 const NUM = String.raw`(\d[\d,]*(?:\.\d+)?)`;
-const WORD = String.raw`[a-zA-Z][a-zA-Z.]{0,11}`;
+const WORD = String.raw`\p{L}[\p{L}\p{M}.]{0,11}`;
 const LIST = String.raw`(\d+(?:\s*(?:,|and|&|\+)\s*\d+|\s+\d+)*)`;
 const MONEY = String.raw`(?:rs\.?\s*|₹\s*|inr\s*)?`;
 
@@ -25,7 +25,7 @@ type Rule = (text: string, action: DraftAction) => CorrectionStep[] | null;
 const RULES: Rule[] = [
   // "3 qty 20", "line 3 quantity 20 kg", "3 qty to 20", "qty of 3 is 20"
   (t) => {
-    const m = new RegExp(`^${LINE}(\\d+)\\s*(?:qty|quantity|qnty|q)\\.?\\s*(?:to|=|:|is)?\\s*${NUM}(?:\\s*(${WORD}))?$`, 'i').exec(t) ?? new RegExp(`^(?:change\\s+)?(?:qty|quantity)\\s*(?:of|for)?\\s*${LINE}(\\d+)\\s*(?:to|=|:|is)?\\s*${NUM}(?:\\s*(${WORD}))?$`, 'i').exec(t);
+    const m = new RegExp(`^${LINE}(\\d+)\\s*(?:qty|quantity|qnty|q)\\.?\\s*(?:to|=|:|is)?\\s*${NUM}(?:\\s*(${WORD}))?$`, 'iu').exec(t) ?? new RegExp(`^(?:change\\s+)?(?:qty|quantity)\\s*(?:of|for)?\\s*${LINE}(\\d+)\\s*(?:to|=|:|is)?\\s*${NUM}(?:\\s*(${WORD}))?$`, 'iu').exec(t);
     if (!m) return null;
     const steps: CorrectionStep[] = [{ op: 'set', line: Number(m[1]), field: 'quantity', value: num(m[2]!) }];
     const unit = m[3]?.toLowerCase();
@@ -34,7 +34,7 @@ const RULES: Rule[] = [
   },
   // "3 is 20", "3 is 20 bags" (figures after "is": the quantity, with its unit when one follows)
   (t) => {
-    const m = new RegExp(`^${LINE}(\\d+)\\s*(?:=|:|is)\\s*${NUM}(?:\\s*(${WORD}))?$`, 'i').exec(t);
+    const m = new RegExp(`^${LINE}(\\d+)\\s*(?:=|:|is)\\s*${NUM}(?:\\s*(${WORD}))?$`, 'iu').exec(t);
     if (!m) return null;
     const steps: CorrectionStep[] = [{ op: 'set', line: Number(m[1]), field: 'quantity', value: num(m[2]!) }];
     const unit = m[3]?.toLowerCase();
@@ -52,7 +52,7 @@ const RULES: Rule[] = [
   },
   // "5 unit kg"
   (t) => {
-    const m = new RegExp(`^${LINE}(\\d+)\\s*unit\\s*(?:to|=|:|is)?\\s*(${WORD})$`, 'i').exec(t);
+    const m = new RegExp(`^${LINE}(\\d+)\\s*unit\\s*(?:to|=|:|is)?\\s*(${WORD})$`, 'iu').exec(t);
     return m ? [{ op: 'set', line: Number(m[1]), field: 'unit', value: m[2]!.toLowerCase() }] : null;
   },
   // "remove 5", "delete lines 2 and 4", "drop 3, 5", "leave out 7"

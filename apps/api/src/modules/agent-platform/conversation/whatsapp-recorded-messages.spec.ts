@@ -2,6 +2,7 @@ import { createHmac } from 'crypto';
 import { ChannelLinkStatus } from '@prisma/client';
 import { WhatsAppWebhookController } from '../channels/whatsapp/whatsapp-webhook.controller';
 import { ConversationService } from './conversation.service';
+import { DraftChoiceService } from '../choices/draft-choice.service';
 import { WhatsAppPhotoService } from './whatsapp-photos.service';
 import type { PhotoReply } from '../ai/ai-orchestrator.service';
 
@@ -38,12 +39,15 @@ function metaImage(id: string, mediaId: string, caption?: string) {
 const metaText = (id: string, body: string) => ({ from: PHONE, id, timestamp: '1796976005', type: 'text', text: { body } });
 const metaButton = (id: string, buttonId: string) => ({ from: PHONE, id, timestamp: '1796976010', type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: buttonId, title: 'Approve' } } });
 
-function harness(opts: { reply?: Partial<PhotoReply>; listFix?: (text: string) => unknown; pending?: { taskNumber: number } | null } = {}) {
+function harness(opts: { reply?: Partial<PhotoReply>; listFix?: (text: string) => unknown; pending?: { taskNumber: number } | null; lastReply?: string; withChoices?: (tasks: { findPending: jest.Mock }) => DraftChoiceService } = {}) {
   const rows: Row[] = [];
   let seq = 0;
   let clock = Date.now() - 60_000;
   const prisma = {
+    agentTask: { findFirst: jest.fn().mockResolvedValue(null) },
     message: {
+      // Only asked for the last reply sent.
+      findFirst: jest.fn(async () => (opts.lastReply ? { body: opts.lastReply } : null)),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const row = { id: `m${++seq}`, createdAt: new Date((clock += 500)), turnId: null, type: 'text', ...data } as unknown as Row;
         rows.push(row);
@@ -82,6 +86,7 @@ function harness(opts: { reply?: Partial<PhotoReply>; listFix?: (text: string) =
     prisma as never, links as never, { resolveButtonId: (t: string) => t, match: () => null } as never, orchestrator as never, tasks as never, taskFlow as never,
     { detect: () => null } as never, { maybeSummarize: jest.fn().mockResolvedValue(undefined) } as never, adapter as never, {} as never, { detect: () => false } as never,
     outbox as never, photos as never, listDrafts as never,
+    null, null, null, null, opts.withChoices?.(tasks) ?? null,
   );
   const controller = new WhatsAppWebhookController(config as never, conversations);
   /** Delivers one webhook call the way Meta sends it: signed, one or several messages in it. */
@@ -95,7 +100,7 @@ function harness(opts: { reply?: Partial<PhotoReply>; listFix?: (text: string) =
     while (jobs.length) await photos.collect(jobs.shift()!.messageId);
   };
   const settle = () => new Promise((r) => setTimeout(r, 30));
-  return { deliver, runJobs, settle, rows, prisma, adapter, orchestrator, outbox, listDrafts, queue, jobs, photos };
+  return { deliver, runJobs, settle, rows, prisma, adapter, orchestrator, outbox, listDrafts, queue, jobs, photos, tasks };
 }
 
 describe('recorded WhatsApp messages', () => {
@@ -186,6 +191,64 @@ describe('recorded WhatsApp messages', () => {
     const h = harness({});
     await h.deliver(metaText('wamid.N4', 'yes'));
     await h.settle();
+    expect(h.orchestrator.respond).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['approve all', 'Approve task 23', 'yes approve'])('"%s" with nothing waiting never reaches the AI', async (text) => {
+    const h = harness({});
+    await h.deliver(metaText('wamid.N5', text));
+    await h.settle();
+    expect(h.orchestrator.respond).not.toHaveBeenCalled();
+    expect(h.outbox.queueReply.mock.calls[0]![1].body).toMatch(/nothing waiting.*nothing was added/i);
+  });
+
+  it('"yes" to an approval that no draft stands behind is answered here', async () => {
+    const h = harness({ lastReply: 'Here are the 57 items. Reply *approve* to add them.' });
+    await h.deliver(metaText('wamid.N6', 'yes'));
+    await h.settle();
+    expect(h.orchestrator.respond).not.toHaveBeenCalled();
+    expect(h.outbox.queueReply.mock.calls[0]![1].body).toMatch(/nothing was added/i);
+  });
+
+  it('a draft an AI turn made with its storage location still to choose gets no Approve button', async () => {
+    const h = harness({});
+    const payload = { reading: true, action: 'add_products', lines: [{ index: 1, name: 'Soap', isNew: true, productId: null, removed: false, sellingPrice: 30, doubts: [] }], asks: [{ field: 'location', question: 'Where?', options: [{ id: 'A', label: 'A' }], chosen: null }] };
+    h.tasks.findPending.mockResolvedValueOnce(null).mockResolvedValue({ taskNumber: 9, payload });
+    await h.deliver(metaText('wamid.N7', 'add soap at 30'));
+    await h.settle();
+    const ids = h.outbox.queueReply.mock.calls[0]![1].buttons.map((b: { id: string }) => b.id);
+    expect(ids.join()).not.toContain('approve');
+    expect(ids.join()).toContain('#9');
+  });
+
+  it('a product draft is completed by a tap and a typed price, and only then can be approved', async () => {
+    const task = {
+      id: 't1', type: 'catalog.create_product', taskNumber: 12, companyId: 'c1', summary: 'New product draft',
+      payload: { sellingPrice: null as number | null, asks: [{ field: 'location', question: 'Which storage location?', options: [{ id: 'a', label: 'Rack A' }, { id: 'b', label: 'Back' }], chosen: null as unknown }] },
+    };
+    const catalog = {
+      fillProductDraft: jest.fn(async (_u: unknown, _t: unknown, field: string, value: string | number) => {
+        if (field === 'price') task.payload.sellingPrice = Number(value);
+        else task.payload.asks[0]!.chosen = { id: value };
+      }),
+    };
+    const h = harness({ withChoices: (tasks) => new DraftChoiceService({ buildRequestUser: jest.fn().mockResolvedValue({ id: 'u1' }) } as never, tasks as never, {} as never, catalog as never, { isAvailable: () => false } as never) });
+    // Nothing waits until the AI turn has drafted.
+    h.tasks.findPending.mockResolvedValueOnce(null).mockResolvedValue(task);
+    const lastIds = () => h.outbox.queueReply.mock.calls.at(-1)![1].buttons.map((b: { id: string }) => b.id);
+
+    await h.deliver(metaText('wamid.K1', 'add rice'));
+    await h.settle();
+    expect(lastIds()).toEqual(['pick #12 location a', 'pick #12 location b', 'cancel #12']);
+
+    await h.deliver(metaButton('wamid.K2', 'pick #12 location a'));
+    await h.settle();
+    expect(h.outbox.queueReply.mock.calls.at(-1)![1].body).toContain('selling price');
+    expect(lastIds()).toEqual(['cancel #12']);
+
+    await h.deliver(metaText('wamid.K3', '45'));
+    await h.settle();
+    expect(lastIds()).toEqual(['approve #12', 'cancel #12']);
     expect(h.orchestrator.respond).toHaveBeenCalledTimes(1);
   });
 

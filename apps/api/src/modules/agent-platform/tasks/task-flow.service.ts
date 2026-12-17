@@ -4,6 +4,7 @@ import type { RequestUser } from '@/common/types/request-user';
 import { LinkService } from '../link/link.service';
 import { ToolRegistry } from '../ai/tools/tool-registry';
 import { decisionTaskNumber, parseDecision } from './approval';
+import { nextChoice } from '../choices/draft-choices';
 import { AgentTaskService, type AgentTaskWithSteps } from './agent-task.service';
 import { TaskExecutorService } from './task-executor.service';
 
@@ -84,7 +85,7 @@ export class TaskFlowService {
     return (
       `⏳ *Task #${task.taskNumber} needs your approval:*\n\n` +
       `${task.summary}\n\n` +
-      `Tap *✅ Approve* to confirm, *❌ Cancel* to discard, or describe a change to update the draft.`
+      (nextChoice(task) ? `It still needs a detail before it can be approved.` : `Tap *✅ Approve* to confirm, *❌ Cancel* to discard, or describe a change to update the draft.`)
     );
   }
 
