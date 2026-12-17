@@ -34,7 +34,8 @@ export class StocktakeController {
 
   @Get()
   @RequirePermission('shop:read')
-  async list(@CurrentUser() user: RequestUser, @Query('shop_id') shopId?: string) {
+  async list(@CurrentUser() user: RequestUser, @Query('shop_id') shopId?: string, @Query('summary') summary?: string) {
+    if (summary === 'true') return this.service.summaries(user, shopId);
     return (await this.service.list(user, shopId)).map((session) => blindForCounter(user.id, session));
   }
 

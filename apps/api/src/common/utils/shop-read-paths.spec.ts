@@ -35,9 +35,12 @@ describe('approvals for a shop-scoped person', () => {
   it('counts only their own in the stats', async () => {
     const prisma = { approvalRequest: { count: jest.fn().mockResolvedValue(0) } };
     const svc = new ApprovalService(prisma as never, {} as never, {} as never, {} as never);
-    await svc.getApprovalStats('A', 'u1');
-    await svc.getPendingApprovalsCount('A', 'u1');
+    // "All" is only what they take part in; the other boxes and the button count are theirs alone.
+    await svc.getApprovalStats('A', 'u1', 'all', 'u1');
     for (const [args] of prisma.approvalRequest.count.mock.calls) expect(args.where.OR).toEqual([{ requestedBy: 'u1' }, { assignedTo: 'u1' }]);
+    prisma.approvalRequest.count.mockClear();
+    await svc.getPendingApprovalsCount('A', 'u1');
+    expect(prisma.approvalRequest.count.mock.calls[0][0].where.assignedTo).toBe('u1');
   });
 });
 

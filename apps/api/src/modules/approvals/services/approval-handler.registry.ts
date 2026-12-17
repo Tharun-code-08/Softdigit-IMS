@@ -32,7 +32,13 @@ export interface ApprovalDecisionHandler {
   readonly timeoutMs?: number;
   onApproved?(tx: Prisma.TransactionClient, ctx: ApprovalDecisionContext): Promise<void>;
   onRejected?(tx: Prisma.TransactionClient, ctx: ApprovalDecisionContext & { reason: string }): Promise<void>;
+  /** Why this person cannot be given the request, or null. */
+  assigneeProblem?(tx: Prisma.TransactionClient, ctx: ApprovalReassignContext): Promise<string | null>;
+  /** Records the new approver on the document. */
+  onReassigned?(tx: Prisma.TransactionClient, ctx: ApprovalReassignContext): Promise<void>;
 }
+
+export type ApprovalReassignContext = { request: ApprovalDecisionRequest; companyId: string; assigneeId: string };
 
 /**
  * Document modules register their decision handler here (in onModuleInit), so

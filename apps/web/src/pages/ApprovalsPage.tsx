@@ -5,6 +5,10 @@ import { ApprovalActivity } from '@/components/approvals/ApprovalActivity';
 import { DataTablePagination } from '@/components/shared/data-table-pagination';
 import { Input } from '@/components/ui/input';
 import { useAuthStore } from '@/store/authStore';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { ReassignSection } from '@/components/approvals/ReassignSection';
+import { StockCountSection, useCountDecision } from '@/components/approvals/StockCountSection';
 import { CheckCircle2, Clock, ExternalLink, ShieldCheck, XCircle } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
@@ -35,6 +39,7 @@ import {
   useApproveApproval,
   useRejectApproval,
   approvalDeepLink,
+  type ApprovalBox,
   type ApprovalRequest,
   type ApprovalStatus,
 } from '@/hooks/use-approvals';
@@ -44,6 +49,16 @@ const TABS: { key: ApprovalStatus; label: string }[] = [
   { key: 'APPROVED', label: 'Approved' },
   { key: 'REJECTED', label: 'Rejected' },
 ];
+
+const BOXES: { key: ApprovalBox; label: string }[] = [
+  { key: 'mine', label: 'Waiting for me' },
+  { key: 'sent', label: 'Sent by me' },
+  { key: 'all', label: 'All' },
+];
+
+const TYPES = ['GOODS_RECEIPT', 'PURCHASE_ORDER', 'INVENTORY_ADJUSTMENT', 'MATERIAL_REQUEST', 'JOURNAL_ENTRY', 'PAYMENT_ENTRY', 'RFQ', 'SALES_QUOTATION', 'WAREHOUSE_TRANSFER', 'INVOICE_DUNNING'];
+
+const typeLabel = (type: string) => (type === 'INVENTORY_ADJUSTMENT' ? 'Stock count' : formatType(type));
 
 function formatAmount(amount?: number | null): string {
   if (amount == null) return '—';
@@ -83,12 +98,16 @@ export function ApprovalsPage() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
   const [search, setSearch] = useState('');
-  const [mine, setMine] = useState(false);
+  const [box, setBox] = useState<ApprovalBox>('mine');
+  const [type, setType] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [decisionIntent, setDecisionIntent] = useState<ApprovalStatus | null>(null);
   const [tab, setTab] = useState<ApprovalStatus>('PENDING');
-  const { data: feed, isLoading, isError, refetch } = useApprovals({ status: view === 'list' ? tab : undefined, page, limit });
-  const { data: stats } = useApprovalStats();
+  const term = useDebouncedValue(search.trim(), 300);
+  const { data: feed, isLoading, isError, error, refetch } = useApprovals({ box, status: view === 'list' ? tab : undefined, approvalType: type || undefined, search: term || undefined, requiredFrom: dateFrom || undefined, page, limit });
+  const { data: stats } = useApprovalStats(box);
+  // A new search starts at the first page.
+  useEffect(() => setPage(1), [term]);
   const approve = useApproveApproval();
   const reject = useRejectApproval();
 
@@ -109,13 +128,11 @@ export function ApprovalsPage() {
     if (linkedId) navigate('/approvals', { replace: true });
   };
 
-  const rows = (feed?.data ?? []).filter(row => {
-    const term = search.trim().toLowerCase();
-    if (term && !`${row.documentNumber ?? ''} ${row.approvalType} ${row.description ?? ''}`.toLowerCase().includes(term)) return false;
-    if (mine && row.assignedTo !== user?.id) return false;
-    if (dateFrom && (!row.requiredAt || new Date(row.requiredAt) < new Date(dateFrom))) return false;
-    return true;
-  });
+  const rows = feed?.data ?? [];
+  const isCount = active?.approvalType === 'INVENTORY_ADJUSTMENT';
+  const isAssignee = active?.status === 'PENDING' && active.assignedTo === user?.id;
+  const countDecision = useCountDecision(isCount ? active?.referenceId : undefined);
+  const canReassign = active?.status === 'PENDING' && (active.assignedTo === user?.id || active.requestedBy === user?.id || ['OWNER', 'ADMIN'].includes(String(user?.role)));
   const deepLink = useMemo(() => (active ? approvalDeepLink(active) : null), [active]);
 
   function openDetail(a: ApprovalRequest) {
@@ -127,11 +144,11 @@ export function ApprovalsPage() {
   async function handleApprove() {
     if (!active) return;
     try {
-      await approve.mutateAsync({ id: active.id, comment: decisionComment.trim() || undefined });
+      await approve.mutateAsync({ id: active.id, comment: decisionComment.trim() || undefined, ...(isCount ? { lineReasons: countDecision.reasons } : {}) });
       toast.success(`Approved ${active.documentNumber ?? formatType(active.approvalType)}`);
       closeDetail();
-    } catch {
-      toast.error('Could not approve. Please try again.');
+    } catch (failure) {
+      toast.error(getApiErrorMessage(failure, 'Could not approve. Please try again.'));
     }
   }
 
@@ -146,8 +163,8 @@ export function ApprovalsPage() {
       await reject.mutateAsync({ id: active.id, rejectionReason: reason });
       toast.success(`Rejected ${active.documentNumber ?? formatType(active.approvalType)}`);
       closeDetail();
-    } catch {
-      toast.error('Could not reject. Please try again.');
+    } catch (failure) {
+      toast.error(getApiErrorMessage(failure, 'Could not reject. Please try again.'));
     }
   }
 
@@ -163,7 +180,12 @@ export function ApprovalsPage() {
         <KpiCard label="Rejected" value={stats?.rejected ?? '—'} accent="bg-red-500" icon={<XCircle className="h-5 w-5" />} />
       </div>
 
-      <div className="erp-record-filterbar"><Input aria-label="Search these approval results" placeholder="Search these results…" value={search} onChange={event => setSearch(event.target.value)} /><label className="min-h-9 cursor-pointer"><input type="checkbox" className="h-4 w-4 accent-primary" checked={mine} onChange={event => setMine(event.target.checked)} /> Assigned to me</label><label>Due from <input type="date" value={dateFrom} onChange={event => setDateFrom(event.target.value)} /></label>{(search || mine || dateFrom) && <Button variant="ghost" size="sm" onClick={() => { setSearch(''); setMine(false); setDateFrom(''); }}>Clear filters</Button>}</div>
+      <div className="mb-3 flex gap-1 overflow-x-auto" role="group" aria-label="Whose requests">
+        {BOXES.map((b) => (
+          <Button key={b.key} type="button" size="sm" variant={box === b.key ? 'default' : 'outline'} aria-pressed={box === b.key} onClick={() => { setBox(b.key); setPage(1); }}>{b.label}</Button>
+        ))}
+      </div>
+      <div className="erp-record-filterbar"><Input aria-label="Search approvals" placeholder="Search by number or description…" value={search} onChange={event => setSearch(event.target.value)} /><select aria-label="Document type" className="min-h-9 rounded-md border border-border bg-card px-2 text-sm" value={type} onChange={event => { setType(event.target.value); setPage(1); }}><option value="">All types</option>{TYPES.map(t => <option key={t} value={t}>{typeLabel(t)}</option>)}</select><label>Due from <input type="date" value={dateFrom} onChange={event => { setDateFrom(event.target.value); setPage(1); }} /></label>{(search || type || dateFrom) && <Button variant="ghost" size="sm" onClick={() => { setSearch(''); setType(''); setDateFrom(''); setPage(1); }}>Clear filters</Button>}</div>
       {view === 'list' && <div className="mb-3 flex gap-1 rounded-xl border border-border bg-card p-1 dark:border-slate-800 dark:bg-slate-900 sm:w-fit">
         {TABS.map((t) => (
           <button
@@ -182,7 +204,7 @@ export function ApprovalsPage() {
           </button>
         ))}
       </div>}
-      {isError && <div className="auth-notice" role="alert">Approvals could not be loaded. <Button variant="link" onClick={() => refetch()}>Retry</Button></div>}
+      {isError && <div className="auth-notice" role="alert">{getApiErrorMessage(error, 'Approvals could not be loaded.')} <Button variant="link" onClick={() => refetch()}>Retry</Button></div>}
       {!isError && view !== 'list' && (isLoading ? <LoadingSkeleton /> : view === 'board' ? <ApprovalBoard rows={rows} onSelect={openDetail} onDecision={(row, target) => { openDetail(row); setDecisionIntent(target); }} /> : <ApprovalCalendar rows={rows} onSelect={openDetail} />)}
       {!isError && view === 'list' && <Card>
         <CardContent className="p-0">
@@ -195,7 +217,9 @@ export function ApprovalsPage() {
               icon={ShieldCheck}
               title={`No ${tab.toLowerCase()} approvals`}
               description={
-                tab === 'PENDING'
+                term || type || dateFrom
+                  ? 'No request matches these filters.'
+                  : tab === 'PENDING' && box === 'mine'
                   ? "You're all caught up — nothing is waiting on you."
                   : `There are no ${tab.toLowerCase()} approval requests yet.`
               }
@@ -206,21 +230,23 @@ export function ApprovalsPage() {
                 <TableRow>
                   <TableHead>Document</TableHead>
                   <TableHead>Type</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
-                  <TableHead>Required by</TableHead>
+                  <TableHead>{box === 'sent' ? 'Approver' : 'Requested by'}</TableHead>
+                  <TableHead className="hidden text-right sm:table-cell">Amount</TableHead>
+                  <TableHead className="hidden sm:table-cell">Required by</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Action</TableHead>
+                  <TableHead className="hidden text-right sm:table-cell">Action</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((a) => (
                   <TableRow key={a.id} className="cursor-pointer" onClick={() => openDetail(a)}>
                     <TableCell className="font-medium"><ApprovalNumber approval={a} /></TableCell>
-                    <TableCell>{formatType(a.approvalType)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatAmount(a.amount)}</TableCell>
-                    <TableCell>{formatDate(a.requiredAt)}</TableCell>
+                    <TableCell>{typeLabel(a.approvalType)}</TableCell>
+                    <TableCell>{(box === 'sent' ? a.approver?.name : a.requester?.name) ?? '—'}</TableCell>
+                    <TableCell className="hidden text-right tabular-nums sm:table-cell">{formatAmount(a.amount)}</TableCell>
+                    <TableCell className="hidden sm:table-cell">{formatDate(a.requiredAt)}</TableCell>
                     <TableCell><StatusBadge status={a.status} /></TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="hidden text-right sm:table-cell">
                       <Button
                         variant="outline"
                         size="sm"
@@ -229,7 +255,7 @@ export function ApprovalsPage() {
                           openDetail(a);
                         }}
                       >
-                        {a.status === 'PENDING' ? 'Review' : 'View'}
+                        {a.status === 'PENDING' && a.assignedTo === user?.id ? 'Review' : 'View'}
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -239,13 +265,13 @@ export function ApprovalsPage() {
           )}
         </CardContent>
       </Card>}
-      {!isError && !isLoading && (feed?.total ?? 0) > 0 && <><p className="erp-view-note">Filters, board columns and calendar dates apply to the requests shown on this page.</p><DataTablePagination page={page} totalPages={Math.max(1, Math.ceil((feed?.total ?? 0) / limit))} total={feed?.total ?? 0} limit={limit} onPageChange={setPage} onLimitChange={value => { setLimit(value); setPage(1); }} /></>}
+      {!isError && !isLoading && (feed?.total ?? 0) > 0 && <>{view !== 'list' && <p className="erp-view-note">The board and calendar show the requests on this page.</p>}<DataTablePagination page={page} totalPages={Math.max(1, Math.ceil((feed?.total ?? 0) / limit))} total={feed?.total ?? 0} limit={limit} onPageChange={setPage} onLimitChange={value => { setLimit(value); setPage(1); }} /></>}
 
       <Sheet open={Boolean(active)} onOpenChange={(open) => !open && closeDetail()}>
         <SheetContent className="flex w-full flex-col gap-0 sm:max-w-md">
           <SheetHeader>
             <SheetTitle>{active?.documentNumber ?? 'Approval request'}</SheetTitle>
-            <SheetDescription>{active && formatType(active.approvalType)}</SheetDescription>
+            <SheetDescription>{active && typeLabel(active.approvalType)}</SheetDescription>
           </SheetHeader>
 
           {active && (
@@ -283,19 +309,24 @@ export function ApprovalsPage() {
                 )}
               </dl>
 
-              {deepLink && (
+              {isCount && <StockCountSection key={active.referenceId} decision={countDecision} canDecide={Boolean(isAssignee)} />}
+
+              {deepLink && !isCount && (
                 <Button variant="outline" className="w-full" onClick={() => navigate(deepLink)}>
                   <ExternalLink className="mr-2 h-4 w-4" />
                   View document
                 </Button>
               )}
 
-              {active.status === 'PENDING' && (
+              {active.status === 'PENDING' && !isAssignee && <p className="text-sm text-muted-foreground">Waiting for {active.approver?.name ?? 'the approver'}.</p>}
+              {canReassign && <ReassignSection key={`reassign-${active.id}`} approval={active} onDone={closeDetail} />}
+              {isAssignee && (
                 <div className="mt-auto space-y-3 border-t border-border pt-4 dark:border-slate-800">
+                  {isCount && countDecision.missing > 0 && <p className="text-xs text-muted-foreground">{countDecision.missing} differing line{countDecision.missing === 1 ? ' needs' : 's need'} a reason before you can approve.</p>}
                   {decisionIntent && <p className="auth-notice">Review this request, then {decisionIntent === 'APPROVED' ? 'approve it' : 'give a reason and reject it'} to finish the move.</p>}
                   <Textarea
                     aria-label="Decision comment"
-                    placeholder="Add a comment (required to reject)…"
+                    placeholder={isCount ? 'Add a comment (required to send back)…' : 'Add a comment (required to reject)…'}
                     value={decisionComment}
                     onChange={(e) => setDecisionComment(e.target.value)}
                     rows={3}
@@ -308,11 +339,11 @@ export function ApprovalsPage() {
                       disabled={reject.isPending}
                     >
                       <XCircle className="mr-2 h-4 w-4" />
-                      Reject
+                      {isCount ? 'Send back' : 'Reject'}
                     </Button>
-                    <Button className="flex-1" onClick={handleApprove} disabled={approve.isPending}>
+                    <Button className="flex-1" onClick={handleApprove} disabled={approve.isPending || (isCount && (!countDecision.query.data || countDecision.missing > 0))}>
                       <CheckCircle2 className="mr-2 h-4 w-4" />
-                      Approve
+                      {isCount ? 'Approve and post' : 'Approve'}
                     </Button>
                   </div>
                 </div>
