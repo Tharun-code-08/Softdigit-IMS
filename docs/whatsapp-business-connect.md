@@ -48,23 +48,38 @@ Use the same Meta app that already runs the WhatsApp AI assistant.
 | `WHATSAPP_APP_SECRET` | Already set for the assistant's webhook; the same app's secret. |
 | `WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID` | The configuration id from step 4. |
 | `WHATSAPP_BUSINESS_GRAPH_URL` | Optional; default `https://graph.facebook.com/v23.0`. |
-| `WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID` | Optional; the default sender (below). |
+| `WHATSAPP_PLATFORM_WABA_ID` | The business account of Softdigit's number; makes it the default sender (below). |
+| `WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID` | Optional; a connected number to use as the default instead. |
+| `WHATSAPP_SHARED_SENDER_PHONE_NUMBER_IDS` | Optional; connected numbers the Control Center may give to other workspaces (comma-separated). |
 
 The settings card stays hidden until the first three are set.
 
 ## The default sender
 
-Set `WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID` to the phone number id of a number one
-workspace has connected, and workspaces with no number of their own send documents from it.
-The same plan rules apply, and each workspace still chooses which documents go automatically.
+Workspaces with no number of their own send documents from Softdigit's own number
+(`WHATSAPP_PHONE_NUMBER_ID`, with `WHATSAPP_ACCESS_TOKEN`), once `WHATSAPP_PLATFORM_WABA_ID`
+names its business account. To use a connected number instead, set
+`WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID` to its phone number id. The same plan rules apply,
+and each workspace still chooses which documents go automatically.
 
-- Customers see that number's name; every message names the shop.
-- Meta bills that number's WhatsApp account, and its messaging limit is shared by every
-  workspace that uses it.
-- Its token is read from the owning workspace's row, so that workspace cannot disconnect it
-  or connect another number while the setting names it.
+- Customers see the sending number's name; every message names the shop.
+- Meta bills that number's WhatsApp account, and its messaging limit is shared by everything
+  sent from it. On Softdigit's number that includes sign-in codes.
+- A connected number that sends for other workspaces cannot be disconnected or replaced by
+  its owner.
 - Delivery reports are matched to the workspace that sent the message. A **STOP** or **START**
-  reply applies to every workspace that sent to that person from this number.
+  reply applies to every workspace that sent to that person from the number. On Softdigit's
+  number only a typed STOP, UNSUBSCRIBE, START or UNSTOP from someone who got a document is
+  taken; everything else still goes to the assistant.
+
+## Choosing a workspace's sender (Control Center)
+
+A workspace's page in the Control Center has a **WhatsApp sender** card: **Automatic** (its
+own number if connected, else the default), Softdigit's account, its own number, or a number
+listed in `WHATSAPP_SHARED_SENDER_PHONE_NUMBER_IDS`. An account can be chosen only once Meta
+has approved all the document templates in it; the card sends Meta any that are missing and
+shows each one's status. The choice wins over the workspace's own number, and is passed over
+if that account is later disconnected or no longer shared.
 
 ## What happens on connect
 

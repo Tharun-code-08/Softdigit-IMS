@@ -5946,6 +5946,8 @@ model DocumentWhatsAppOutbox {
   attempts          Int       @default(0)
   lastError         String?   @map("last_error")
   providerMessageId String?   @map("provider_message_id")
+  /// The number it went from (Meta's id), so a STOP on a shared number reaches the right shops. Null on older sends.
+  senderPhoneNumberId String? @map("sender_phone_number_id")
   sentAt            DateTime? @map("sent_at") @db.Timestamptz(6)
   deliveredAt       DateTime? @map("delivered_at") @db.Timestamptz(6)
   readAt            DateTime? @map("read_at") @db.Timestamptz(6)
@@ -5969,6 +5971,8 @@ model WhatsAppDocumentSettings {
   documentKinds String[] @default([]) @map("document_kinds")
   /// Numbers that replied STOP (walk-in buyers have no customer record to mark).
   optedOutNumbers String[] @default([]) @map("opted_out_numbers")
+  /// The sender a platform administrator chose (Meta's phone number id); null: the workspace's own number, else the default.
+  senderPhoneNumberId String? @map("sender_phone_number_id")
   updatedById   String?  @map("updated_by_id") @db.Uuid
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)

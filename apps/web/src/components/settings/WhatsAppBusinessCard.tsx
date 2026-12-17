@@ -28,8 +28,8 @@ export function WhatsAppBusinessCard({ canManage }: { canManage: boolean }) {
   const { data } = useWhatsAppBusiness();
   const pricingVersion = useWorkspacePricingVersion();
   if (!data?.available) return null;
-  // Set while another number stands in for one the workspace has not connected.
-  const standIn = data.connection ? null : data.defaultSender;
+  // Set while documents go from a number that is not the workspace's own.
+  const standIn = data.sendingFrom && !data.sendingFrom.own ? data.sendingFrom : null;
 
   return (
     <Card className="max-w-2xl" data-testid="whatsapp-business">
@@ -56,7 +56,7 @@ export function WhatsAppBusinessCard({ canManage }: { canManage: boolean }) {
               <p className="rounded-lg border p-3" data-testid="whatsapp-default-sender">
                 Documents go from <span className="font-medium">{standIn.verifiedName ?? 'our shared number'}</span>
                 {standIn.displayPhone ? ` (${standIn.displayPhone})` : ''}, a number SoftdigitIMS shares. Your business name is
-                in each message. Connect your own number to send under your own name.
+                in each message.{data.connection ? ' SoftdigitIMS chose it for your workspace.' : ' Connect your own number to send under your own name.'}
               </p>
             )}
             <Connection overview={data} canManage={canManage} />

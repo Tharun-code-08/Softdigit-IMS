@@ -232,8 +232,12 @@ export const envValidationSchema = Joi.object({
   META_APP_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_BUSINESS_GRAPH_URL: Joi.string().uri().optional(),
-  // A connected number that also sends documents for workspaces that have none of their own.
+  // Workspaces with no number of their own send documents from Softdigit's number (WHATSAPP_PHONE_NUMBER_ID), once
+  // WHATSAPP_PLATFORM_WABA_ID names its business account. Set this to a connected number's id to use that one instead.
   WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_PLATFORM_WABA_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  // Comma-separated phone number ids of connected numbers an administrator may give to other workspaces.
+  WHATSAPP_SHARED_SENDER_PHONE_NUMBER_IDS: Joi.string().trim().empty('').pattern(/^\d+(\s*,\s*\d+)*$/).optional(),
   // WhatsApp forms (Flows) the assistant sends: the id Meta gives a Flow once `npm run whatsapp:flows` has created it. Without
   // it the form is not offered and the assistant asks in chat as before. WHATSAPP_FLOWS_MODE=draft opens the unpublished
   // version, for trying a form on a phone before it is published. WHATSAPP_PLATFORM_WABA_ID (already used for the sign-in

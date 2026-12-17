@@ -27,7 +27,7 @@ const options = [
 ];
 const overview: WhatsAppBusinessOverview = {
   available: true, planAllowed: true, requiredPlan: 'a paid plan', appId: '999', configId: '888',
-  connection: null, defaultSender: null, templates: [], documentKinds: [], documentOptions: options,
+  connection: null, defaultSender: null, sendingFrom: null, templates: [], documentKinds: [], documentOptions: options,
 };
 const connection = {
   id: 'acct-1', wabaId: '1000001', phoneNumberId: '2000002', displayPhone: '+91 98765 43210', verifiedName: 'Ram Stores',
@@ -48,11 +48,18 @@ function show(data: WhatsAppBusinessOverview, canManage = true) {
 
 describe('WhatsApp for customers card', () => {
   it('lets a workspace with no number of its own choose what the default sender sends', async () => {
-    show({ ...overview, defaultSender: { verifiedName: 'Welsolved', displayPhone: '+1 555 873 3190' }, documentKinds: ['invoice'] });
+    const shared = { verifiedName: 'SoftDigit', displayPhone: '+91 90255 60686' };
+    show({ ...overview, defaultSender: shared, sendingFrom: { ...shared, own: false }, documentKinds: ['invoice'] });
     const note = await screen.findByTestId('whatsapp-default-sender');
-    expect(note.textContent).toContain('Welsolved (+1 555 873 3190)');
+    expect(note.textContent).toContain('SoftDigit (+91 90255 60686)');
     expect(screen.getByRole('switch', { name: 'Sales invoices' })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Connect a new number/ })).toBeTruthy();
+  });
+
+  it('says so when Softdigit chose another account than the workspace’s own number', async () => {
+    show({ ...overview, connection, sendingFrom: { verifiedName: 'SoftDigit', displayPhone: '+91 90255 60686', own: false } });
+    const note = await screen.findByTestId('whatsapp-default-sender');
+    expect(note.textContent).toContain('SoftdigitIMS chose it for your workspace');
   });
 
   it('shows no switches when there is no number to send from', async () => {

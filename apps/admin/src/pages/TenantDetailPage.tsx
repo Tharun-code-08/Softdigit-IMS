@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import { InlineError } from '@/components/ui/InlineError';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
+import { WhatsAppSenderPanel } from '@/components/WhatsAppSenderPanel';
 import { planLabel } from '@/lib/enterprise-api';
 import { ago, inr, overviewApi, usd, type ShopHealthPanel, type Signal, type TenantOverview } from '@/lib/overview-api';
 import { platformApi } from '@/lib/platform-api';
@@ -42,6 +43,8 @@ export function TenantDetailPage() {
       ) : health.data ? (
         <HealthPanel data={health.data} />
       ) : null}
+
+      <WhatsAppSenderPanel companyId={companyId} />
 
       {tenant.data && (
         <Panel title={`Plants (${tenant.data.shops.length})`}>

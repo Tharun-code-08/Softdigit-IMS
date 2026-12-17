@@ -33,7 +33,12 @@ function setup(options: { enabled?: boolean } = {}) {
   const engine = new IntakeService(prisma as never, {} as never, senders as never, {} as never, {} as never, {} as never, {} as never, {} as never, queue as never);
   const config = { get: (key: string) => ({ WHATSAPP_APP_SECRET: SECRET, WHATSAPP_PHONE_NUMBER_ID: '111' })[key] };
   const conversations = { handleInboundText: jest.fn(), handleInboundFile: jest.fn(), handleInboundMedia: jest.fn() };
-  const inbound = { handleChange: jest.fn(), workspaceOf: jest.fn(async (id: string) => (id === '222' ? COMPANY : null)) };
+  const inbound = {
+    handleChange: jest.fn(),
+    workspaceOf: jest.fn(async (id: string) => (id === '222' ? COMPANY : null)),
+    recordPlatformStatuses: jest.fn(),
+    claimPlatformConsent: jest.fn().mockResolvedValue(false),
+  };
   const moduleRef = { get: jest.fn(() => engine) };
   const controller = new WhatsAppWebhookController(config as never, conversations as never, inbound as never, moduleRef as never);
   const deliver = (payload: unknown, signature?: string) => {

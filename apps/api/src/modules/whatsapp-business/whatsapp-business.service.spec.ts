@@ -16,6 +16,7 @@ function setup(
     owner?: { id: string; companyId: string | null; status: ChannelAccountStatus } | null;
     /** WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID, and the row found for it. */
     defaultSenderId?: string;
+    env?: Record<string, string>;
   } = {},
 ) {
   const saved = (data: Record<string, unknown>) => ({ id: 'acct-1', createdAt: new Date(), updatedAt: new Date(), ...data });
@@ -38,6 +39,7 @@ function setup(
     whatsAppDocumentSettings: {
       findUnique: jest.fn().mockResolvedValue(null),
       upsert: jest.fn().mockResolvedValue({}),
+      count: jest.fn().mockResolvedValue(0),
     },
   };
   const graph = {
@@ -53,7 +55,8 @@ function setup(
   };
   const audit = { logTenant: jest.fn().mockResolvedValue(undefined) };
   const templates = { ensure: jest.fn().mockResolvedValue({ status: 'PENDING' }), list: jest.fn().mockResolvedValue([]) };
-  const config = { get: jest.fn((key: string) => (key === 'WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID' ? options.defaultSenderId : undefined)) };
+  const env: Record<string, string | undefined> = { WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID: options.defaultSenderId, ...options.env };
+  const config = { get: jest.fn((key: string) => env[key]) };
   const service = new WhatsAppBusinessService(prisma as never, graph as never, audit as never, templates as never, config as never);
   return { service, prisma, graph, audit, templates };
 }
@@ -151,6 +154,7 @@ describe('WhatsAppBusinessService documents and credentials', () => {
     const { encryptSecret } = await import('../../common/crypto/secret-cipher');
     prisma.whatsAppDocumentSettings.findUnique.mockResolvedValue({ documentKinds: ['payment'] });
     prisma.channelAccount.findFirst.mockResolvedValue({
+      companyId: COMPANY,
       id: 'acct-1',
       businessAccountId: '1000001',
       phoneNumberId: '2000002',
@@ -212,6 +216,7 @@ describe('WhatsAppBusinessService default sender', () => {
     const { service, prisma } = await borrowing();
     const { encryptSecret } = await import('../../common/crypto/secret-cipher');
     prisma.channelAccount.findFirst.mockResolvedValue({
+      companyId: COMPANY,
       businessAccountId: '1000001',
       phoneNumberId: '2000002',
       accessToken: encryptSecret('own-token', process.env.SMTP_CREDENTIALS_KEY!),
@@ -258,5 +263,86 @@ describe('WhatsAppBusinessService default sender', () => {
     await expect(service.connect(user, dto)).rejects.toBeInstanceOf(ConflictException);
     expect(graph.exchangeCode).not.toHaveBeenCalled();
     expect(prisma.channelAccount.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('Softdigit’s number and the administrator’s choice', () => {
+  const PLATFORM = '9000009';
+  const env = {
+    WHATSAPP_PHONE_NUMBER_ID: PLATFORM,
+    WHATSAPP_PLATFORM_WABA_ID: '8000008',
+    WHATSAPP_ACCESS_TOKEN: 'platform-token',
+    WHATSAPP_DISPLAY_NUMBER: '+91 90255 60686',
+  };
+  const row = async (phoneNumberId: string, companyId: string, token: string) => {
+    const { encryptSecret } = await import('../../common/crypto/secret-cipher');
+    return {
+      companyId,
+      businessAccountId: `waba-${phoneNumberId}`,
+      phoneNumberId,
+      displayPhone: '+1 555 873 3190',
+      verifiedName: 'Welsolved',
+      status: ChannelAccountStatus.ACTIVE,
+      accessToken: encryptSecret(token, process.env.SMTP_CREDENTIALS_KEY!),
+    };
+  };
+  const chose = (made: ReturnType<typeof setup>, senderPhoneNumberId: string | null) =>
+    made.prisma.whatsAppDocumentSettings.findUnique.mockResolvedValue({ documentKinds: ['invoice'], senderPhoneNumberId } as never);
+
+  it('is the default for a workspace with no number of its own', async () => {
+    const made = setup({ env });
+    chose(made, null);
+    await expect(made.service.credentialsFor(COMPANY, 'invoice')).resolves.toEqual({
+      companyId: COMPANY,
+      wabaId: '8000008',
+      phoneNumberId: PLATFORM,
+      accessToken: 'platform-token',
+    });
+    await expect(made.service.overview(user)).resolves.toMatchObject({
+      defaultSender: { verifiedName: 'SoftDigit', displayPhone: '+91 90255 60686' },
+      sendingFrom: { verifiedName: 'SoftDigit', own: false },
+    });
+    expect(made.prisma.channelAccount.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('is not a sender until its business account is named', async () => {
+    const made = setup({ env: { ...env, WHATSAPP_PLATFORM_WABA_ID: '' } });
+    chose(made, null);
+    await expect(made.service.credentialsFor(COMPANY, 'invoice')).resolves.toBeNull();
+  });
+
+  it('replaces a workspace’s own number when the administrator chose it', async () => {
+    const made = setup({ env });
+    made.prisma.channelAccount.findFirst.mockResolvedValue((await row('2000002', COMPANY, 'own-token')) as never);
+    chose(made, null);
+    await expect(made.service.credentialsFor(COMPANY, 'invoice')).resolves.toMatchObject({ phoneNumberId: '2000002' });
+    chose(made, PLATFORM);
+    await expect(made.service.credentialsFor(COMPANY, 'invoice')).resolves.toMatchObject({ phoneNumberId: PLATFORM, accessToken: 'platform-token' });
+  });
+
+  it('gives another workspace’s number only while it is listed as shared', async () => {
+    const lent = setup({ env: { ...env, WHATSAPP_SHARED_SENDER_PHONE_NUMBER_IDS: '7000007, 6000006' } });
+    lent.prisma.channelAccount.findUnique.mockResolvedValue((await row('7000007', OTHER, 'lent-token')) as never);
+    chose(lent, '7000007');
+    await expect(lent.service.credentialsFor(COMPANY, 'invoice')).resolves.toMatchObject({ phoneNumberId: '7000007', accessToken: 'lent-token' });
+
+    const withdrawn = setup({ env });
+    withdrawn.prisma.channelAccount.findUnique.mockResolvedValue((await row('7000007', OTHER, 'lent-token')) as never);
+    chose(withdrawn, '7000007');
+    await expect(withdrawn.service.credentialsFor(COMPANY, 'invoice')).resolves.toMatchObject({ phoneNumberId: PLATFORM });
+  });
+
+  it('keeps a number connected while another workspace is set to send from it', async () => {
+    const made = setup({ env });
+    made.prisma.channelAccount.findFirst.mockResolvedValue((await row('7000007', COMPANY, 'own-token')) as never);
+    made.prisma.whatsAppDocumentSettings.count.mockResolvedValue(1);
+    await expect(made.service.disconnect(user)).rejects.toBeInstanceOf(ConflictException);
+    expect(made.prisma.channelAccount.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to connect Softdigit’s number to a workspace', async () => {
+    const made = setup({ env });
+    await expect(made.service.connect(user, { ...dto, phoneNumberId: PLATFORM })).rejects.toBeInstanceOf(ConflictException);
+    expect(made.graph.exchangeCode).not.toHaveBeenCalled();
   });
 });

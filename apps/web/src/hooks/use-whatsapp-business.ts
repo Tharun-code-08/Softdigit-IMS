@@ -25,6 +25,8 @@ export type WhatsAppBusinessOverview = {
   connection: WhatsAppConnection | null;
   /** The number documents go from while the workspace has none of its own; null when there is no such number. */
   defaultSender: { verifiedName: string | null; displayPhone: string | null } | null;
+  /** What documents go from now; `own` when it is the workspace's own number. */
+  sendingFrom: { verifiedName: string | null; displayPhone: string | null; own: boolean } | null;
   /** The message templates in the sending account, by document kind. Meta must approve each one. */
   templates: Array<{ kind: string; name: string; status: string; rejectedReason: string | null }>;
   documentKinds: string[];

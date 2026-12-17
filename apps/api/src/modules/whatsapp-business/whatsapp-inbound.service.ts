@@ -55,6 +55,16 @@ export function keywordText(message: MetaInboundEvent): string | null {
   return null;
 }
 
+/**
+ * STOP or START typed to Softdigit's own number. Narrower than elsewhere: that number also runs
+ * the assistant, where "yes", "cancel" and "end" answer its questions.
+ */
+export function platformConsentAction(message: MetaInboundEvent): ConsentAction | null {
+  const word = message.type === 'text' ? (message.text?.body ?? '').trim().toUpperCase() : '';
+  if (word === 'STOP' || word === 'UNSUBSCRIBE') return 'OPT_OUT';
+  return word === 'START' || word === 'UNSTOP' ? 'OPT_IN' : null;
+}
+
 /** STOP or START, when that is what the message says. */
 function consentAction(message: MetaInboundEvent): ConsentAction | null {
   const text = keywordText(message);
@@ -71,8 +81,9 @@ export function consentReply(action: ConsentAction, businessName: string): strin
 /**
  * Events Meta reports on workspaces' own numbers (the numbers customer documents go out from):
  * delivery reports tick the document's send, and a customer's STOP or START reply records
- * whether they want WhatsApp messages from that shop. The default sender's number sends for
- * several shops, so there each event is matched to the workspace it concerns.
+ * whether they want WhatsApp messages from that shop. A shared number sends for several shops,
+ * so there each event is matched to the workspace it concerns. Softdigit's own number is shared
+ * too, but its messages belong to the assistant unless they are a STOP or START about documents.
  */
 @Injectable()
 export class WhatsAppInboundService {
@@ -94,7 +105,7 @@ export class WhatsAppInboundService {
     const phoneNumberId = change.metadata?.phone_number_id;
     if (!phoneNumberId) return;
     try {
-      if (this.business.isDefaultSender(phoneNumberId)) return await this.handleDefaultSenderChange(phoneNumberId, change);
+      if (this.business.isSharedNumber(phoneNumberId)) return await this.handleSharedSenderChange(phoneNumberId, change);
       const companyId = await this.business.workspaceOfNumber(phoneNumberId);
       if (!companyId) return;
       await this.inWorkspace(companyId, async () => {
@@ -110,56 +121,91 @@ export class WhatsAppInboundService {
     return TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, fn);
   }
 
+  /** Delivery reports Meta sends for documents that went from Softdigit's own number. Never throws. */
+  async recordPlatformStatuses(statuses: MetaStatusEvent[]): Promise<void> {
+    if (!this.business.platformSender()) return;
+    try {
+      await this.recordSharedStatuses(statuses);
+    } catch (err) {
+      this.logger.warn(`WhatsApp delivery reports on the platform number failed: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * Takes a STOP or START sent to Softdigit's number by someone who got documents from it. False for
+   * every other message, which stays with the assistant. Never throws.
+   */
+  async claimPlatformConsent(message: MetaInboundEvent): Promise<boolean> {
+    const platform = this.business.platformSender();
+    const action = platformConsentAction(message);
+    if (!platform || !action || !message.from) return false;
+    try {
+      return await this.recordSharedConsent(platform.phoneNumberId, message.from, action);
+    } catch (err) {
+      this.logger.warn(`A WhatsApp ${action} on the platform number failed: ${(err as Error).message}`);
+      return false;
+    }
+  }
+
   /** A delivery report goes to the workspace that sent the message; a STOP or START to every shop that reached the person. */
-  private async handleDefaultSenderChange(phoneNumberId: string, change: WorkspaceNumberChange): Promise<void> {
-    for (const event of change.statuses ?? []) {
+  private async handleSharedSenderChange(phoneNumberId: string, change: WorkspaceNumberChange): Promise<void> {
+    await this.recordSharedStatuses(change.statuses ?? []);
+    for (const message of change.messages ?? []) {
+      const action = consentAction(message);
+      if (message.from && action) await this.recordSharedConsent(phoneNumberId, message.from, action);
+    }
+  }
+
+  private async recordSharedStatuses(statuses: MetaStatusEvent[]): Promise<void> {
+    for (const event of statuses) {
       if (!event.id) continue;
       const sent = await TenantContext.runWithSystemAccess(() =>
         this.prisma.documentWhatsAppOutbox.findFirst({ where: { providerMessageId: event.id }, select: { companyId: true } }),
       );
       if (sent) await this.inWorkspace(sent.companyId, () => this.recordStatus(sent.companyId, event));
     }
-    for (const message of change.messages ?? []) await this.handleDefaultSenderMessage(phoneNumberId, message);
   }
 
-  /** One choice, recorded for each shop that sent to this person from the shared number, and confirmed once. */
-  private async handleDefaultSenderMessage(phoneNumberId: string, message: MetaInboundEvent): Promise<void> {
-    const from = message.from;
-    const action = consentAction(message);
-    if (!from || !action) return;
+  /** One choice, recorded for each shop that sent to this person from the number, and confirmed once. */
+  private async recordSharedConsent(phoneNumberId: string, from: string, action: ConsentAction): Promise<boolean> {
     const recorded: string[] = [];
     for (const companyId of await this.workspacesSendingFrom(phoneNumberId, from)) {
       if (await this.inWorkspace(companyId, () => this.recordConsent(companyId, from, action))) recorded.push(companyId);
     }
-    if (!recorded.length) return;
+    if (!recorded.length) return false;
     try {
-      const creds = await this.business.defaultSenderCredentials();
-      if (!creds) return;
+      const creds = await this.business.sharedCredentials(phoneNumberId);
+      if (!creds) return true;
       const shops = await TenantContext.runWithSystemAccess(() =>
         this.prisma.company.findMany({ where: { id: { in: recorded } }, select: { companyName: true } }),
       );
       await this.graph.sendText(creds.phoneNumberId, creds.accessToken, from, consentReply(action, shops.map((s) => s.companyName).join(', ')));
     } catch (err) {
-      this.logger.warn(`Confirming a WhatsApp ${action} on the default sender failed: ${(err as Error).message}`);
+      this.logger.warn(`Confirming a WhatsApp ${action} on a shared number failed: ${(err as Error).message}`);
     }
+    return true;
   }
 
-  /** Workspaces that sent to this person and use the shared number: they have no other number of their own. */
+  /**
+   * Workspaces that sent to this person from the number. A send from before the number was kept
+   * counts when the workspace has no other number of its own (Softdigit's sent nothing then).
+   */
   private workspacesSendingFrom(phoneNumberId: string, recipient: string): Promise<string[]> {
     return TenantContext.runWithSystemAccess(async () => {
       const sent = await this.prisma.documentWhatsAppOutbox.findMany({
         where: { recipient, status: { notIn: ['SKIPPED', 'FAILED'] } },
-        select: { companyId: true },
-        distinct: ['companyId'],
+        select: { companyId: true, senderPhoneNumberId: true },
+        distinct: ['companyId', 'senderPhoneNumberId'],
       });
-      if (!sent.length) return [];
-      const ids = sent.map((row) => row.companyId);
+      const known = new Set(sent.filter((row) => row.senderPhoneNumberId === phoneNumberId).map((row) => row.companyId));
+      const older = sent.filter((row) => !row.senderPhoneNumberId && !known.has(row.companyId)).map((row) => row.companyId);
+      if (!older.length || phoneNumberId === this.business.platformSender()?.phoneNumberId) return [...known];
       const own = await this.prisma.channelAccount.findMany({
-        where: { companyId: { in: ids }, channel: 'WHATSAPP', status: 'ACTIVE', accessToken: { not: null }, phoneNumberId: { not: phoneNumberId } },
+        where: { companyId: { in: older }, channel: 'WHATSAPP', status: 'ACTIVE', accessToken: { not: null }, phoneNumberId: { not: phoneNumberId } },
         select: { companyId: true },
       });
       const elsewhere = new Set(own.map((row) => row.companyId));
-      return ids.filter((id) => !elsewhere.has(id));
+      return [...known, ...older.filter((id) => !elsewhere.has(id))];
     });
   }
 
