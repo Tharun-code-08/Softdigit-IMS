@@ -63,10 +63,13 @@ export function partyEmail(value: string | null | undefined, label: string): str
   return email;
 }
 
-/** The walk-in buyer's details for an invoice: the name is required, the mobile number optional. */
-export function walkInDetails(input: { walkInName?: string | null; walkInPhone?: string | null }) {
+/**
+ * The walk-in buyer's details for an invoice: the mobile number is optional, and the name is required unless the
+ * caller says otherwise (a POS sale may leave it blank: the bill then shows "Walk-in customer").
+ */
+export function walkInDetails(input: { walkInName?: string | null; walkInPhone?: string | null }, nameRequired = true) {
   return {
-    walkInName: partyName(input.walkInName, "walk-in customer's name"),
+    walkInName: nameRequired || clean(input.walkInName) ? partyName(input.walkInName, "walk-in customer's name") : null,
     walkInPhone: partyPhone(input.walkInPhone, "walk-in customer's mobile number"),
   };
 }

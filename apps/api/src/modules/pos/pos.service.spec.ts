@@ -35,7 +35,8 @@ describe('PosService', () => {
       salesOrderHeader: { create: jest.fn().mockResolvedValue({ id: 'so1', soNumber: 'SO-1' }) },
       salesOrderItem: { create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: `line${tx.salesOrderItem.create.mock.calls.length}`, ...data })) },
     };
-    const prisma: any = { $transaction: jest.fn((work: any) => work(tx)), product: { findMany: jest.fn().mockResolvedValue([]) } };
+    // No business template: the standard till (the Guest house one is switched on per test).
+    const prisma: any = { $transaction: jest.fn((work: any) => work(tx)), product: { findMany: jest.fn().mockResolvedValue([]) }, companySetting: { findUnique: jest.fn().mockResolvedValue(null) } };
     const stock: any = { resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(10)), postMovementOnce: jest.fn() };
     const valuation: any = { postOutflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: new Prisma.Decimal(50) }, totalCost: new Prisma.Decimal(50), unitCost: new Prisma.Decimal(50), replayed: false }) };
     const numbers: any = { nextConfiguredShopScopedNumber: jest.fn().mockResolvedValue('SO-1'), nextConfiguredNumber: jest.fn().mockResolvedValue('RCPT-N').mockResolvedValueOnce('INV-1').mockResolvedValueOnce('RCPT-1') };
@@ -113,9 +114,22 @@ describe('PosService', () => {
       expect(saleFact(billing)).toEqual(expect.objectContaining({ customer: expect.objectContaining({ id: 'walkin' }), walkInName: 'Ravi', walkInPhone: null }));
     });
 
-    it("asks for the walk-in buyer's name before anything is saved", async () => {
+    it("asks for the walk-in buyer's name on a sale", async () => {
       const { service, prisma } = setup();
-      await expect(service.completeSale(user, sale({ walkIn: true, walkInPhone: '9876543210' }))).rejects.toThrow("Enter the walk-in customer's name");
+      await expect(service.completeSale(user, sale({ walkIn: true, walkInName: '   ', walkInPhone: '9876543210' }))).rejects.toThrow("walk-in customer's name");
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("takes a walk-in sale with no buyer's name on the Guest house template", async () => {
+      const { service, billing, prisma } = setup();
+      prisma.companySetting.findUnique.mockResolvedValue({ value: 'guest-house' });
+      await service.completeSale(user, sale({ walkIn: true, walkInName: '   ', walkInPhone: '9876543210' }));
+      expect(saleFact(billing)).toEqual(expect.objectContaining({ customer: expect.objectContaining({ id: 'walkin' }), walkInName: null, walkInPhone: '9876543210' }));
+    });
+
+    it("still checks a walk-in buyer's mobile number when one is given", async () => {
+      const { service, prisma } = setup();
+      await expect(service.completeSale(user, sale({ walkIn: true, walkInName: 'Ravi', walkInPhone: '12' }))).rejects.toThrow('7 to 15 digits');
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 

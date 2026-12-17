@@ -2,7 +2,8 @@ import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { roundMoney } from '../../common/utils/money';
 import type { PrismaService } from '../../prisma/prisma.service';
-import { toStockQuantity, unitCode } from './units.service';
+import { builtInUnits, toStockQuantity, unitCode } from './units.service';
+import { companyIsGuestHouse } from '../../common/business-template';
 
 type Db = Prisma.TransactionClient | PrismaService;
 
@@ -23,8 +24,11 @@ export async function loadProductUnits(db: Db, companyId: string, productIds: st
     where: { id: { in: ids } },
     select: { id: true, uom: true, units: { select: { factor: true, uom: { select: { code: true, wholeNumber: true } } } } },
   });
+  // kg <-> g and l <-> ml convert by themselves on the Guest house template only (asked only when a product is kept in one).
+  const builtIn = products.some((p) => builtInUnits(p.uom).length) && (await companyIsGuestHouse(db, companyId));
+  const ownBuiltIns = (uom: string, except: string[]) => (builtIn ? builtInUnits(uom, except) : []);
   // Whether a stock unit is whole matters only when converting, so products without other units ask nothing more.
-  const stockCodes = [...new Set(products.filter((p) => p.units?.length).map((p) => unitCode(p.uom)))];
+  const stockCodes = [...new Set(products.filter((p) => p.units?.length || ownBuiltIns(p.uom, []).length).map((p) => unitCode(p.uom)))];
   const wholeStock = new Set(
     stockCodes.length ? (await db.uom.findMany({ where: { companyId, code: { in: stockCodes }, wholeNumber: true }, select: { code: true } })).map((u) => u.code) : [],
   );
@@ -33,7 +37,16 @@ export async function loadProductUnits(db: Db, companyId: string, productIds: st
       const stockCode = unitCode(p.uom);
       return [
         p.id,
-        { stockUnit: p.uom, stockCode, stockWhole: wholeStock.has(stockCode), units: new Map((p.units ?? []).map((u) => [u.uom.code, { factor: u.factor, wholeNumber: u.uom.wholeNumber }])) },
+        {
+          stockUnit: p.uom,
+          stockCode,
+          stockWhole: wholeStock.has(stockCode),
+          units: new Map([
+            // kg <-> g and l <-> ml with no setup (never counted in whole numbers); a unit set up on the product wins.
+            ...ownBuiltIns(p.uom, (p.units ?? []).map((u) => u.uom.code)).map((u) => [u.code, { factor: new Prisma.Decimal(u.factor), wholeNumber: false }] as const),
+            ...(p.units ?? []).map((u) => [u.uom.code, { factor: u.factor, wholeNumber: u.uom.wholeNumber }] as const),
+          ]),
+        },
       ];
     }),
   );

@@ -7,7 +7,9 @@ import { useAuthStore } from '@/store/authStore';
 
 export type Uom = { id: string; code: string; name: string; wholeNumber: boolean; isActive: boolean };
 export type ProductUnit = { uomId: string; factor: string | number; isPurchaseDefault: boolean; isSalesDefault: boolean; uom: Uom };
-export type ProductUnits = { productId: string; stockUnit: string; units: ProductUnit[] };
+/** A unit the product converts to with no setup (kg <-> g, l <-> ml), with the stock units one holds. */
+export type BuiltInUnit = { code: string; name: string; factor: number };
+export type ProductUnits = { productId: string; stockUnit: string; units: ProductUnit[]; builtIn?: BuiltInUnit[] };
 export type ProductUnitInput = { uomId: string; factor: number; isPurchaseDefault: boolean; isSalesDefault: boolean };
 
 function useTenant() {

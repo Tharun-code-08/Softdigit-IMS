@@ -10,6 +10,7 @@ import { ModuleRegistryService } from '../../common/config/module-registry.servi
 import { entitledTo, loadGrantedFeatures } from '../../common/plans/feature-grants';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
+import { BUSINESS_TEMPLATE_KEY } from '../../common/business-template';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { ImportQuotaService } from '../data-import/import-quota.service';
@@ -252,6 +253,8 @@ export class TenantConfigService {
     let numbering: { applied: string[]; kept: string[] } = { applied: [], kept: [] };
     const latest = drafted.sort((a, b) => b.installedAt.getTime() - a.installedAt.getTime())[0];
     if (body.applyNumbering && latest) numbering = await this.applyNumbering(user, latest.templateKey);
+    // The published template becomes the company's business template (the Guest house one switches on its till and import rules).
+    if (latest) await this.prisma.companySetting.upsert({ where: { companyId_key: { companyId, key: BUSINESS_TEMPLATE_KEY } }, create: { companyId, key: BUSINESS_TEMPLATE_KEY, value: latest.templateKey }, update: { value: latest.templateKey } });
     for (const d of drafted) {
       await this.audit.log({ companyId, userId: user.id, action: AuditAction.TEMPLATE_PUBLISHED, entityType: 'TenantTemplateInstallation', entityId: d.id, newValues: { templateKey: d.templateKey, templateVersion: d.templateVersion, configVersion: result.version.version, numberingApplied: numbering.applied } });
     }

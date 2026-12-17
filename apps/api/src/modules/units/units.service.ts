@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
+import { companyIsGuestHouse } from '../../common/business-template';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { CreateUomDto, SaveProductUnitsDto, UpdateUomDto } from './dto/units.dto';
 
@@ -31,6 +32,37 @@ export const STANDARD_UOMS: { code: string; name: string; wholeNumber: boolean }
 export const unitCode = (code: string | null | undefined) => (code ?? '').trim().toUpperCase();
 
 type Db = Prisma.TransactionClient | PrismaService;
+
+/**
+ * Weight and volume units that convert by themselves: each code's size in the family's smallest unit (grams,
+ * millilitres). A product kept in one of them can be bought or sold in the others with no setup (kg <-> g, l <-> ml).
+ */
+const MEASURE_FAMILIES: { offer: { code: string; name: string }[]; size: Record<string, number> }[] = [
+  {
+    offer: [{ code: 'KG', name: 'Kilograms' }, { code: 'G', name: 'Grams' }],
+    size: { KG: 1000, KGS: 1000, KILOGRAM: 1000, KILOGRAMS: 1000, G: 1, GM: 1, GMS: 1, GRAM: 1, GRAMS: 1 },
+  },
+  {
+    offer: [{ code: 'L', name: 'Litres' }, { code: 'ML', name: 'Millilitres' }],
+    size: { L: 1000, LTR: 1000, LITRE: 1000, LITRES: 1000, LITER: 1000, LITERS: 1000, ML: 1, MLT: 1, MILLILITRE: 1, MILLILITRES: 1 },
+  },
+];
+
+export type BuiltInUnit = { code: string; name: string; factor: number };
+
+/**
+ * The units a product kept in `stockUnit` converts to by itself, with the stock units one holds (a gram of a product
+ * kept in kg: 0.001). Leaves out the stock unit's own size and any code in `except` (a unit set up on the product).
+ */
+export function builtInUnits(stockUnit: string | null | undefined, except: Iterable<string> = []): BuiltInUnit[] {
+  const stock = unitCode(stockUnit);
+  const family = MEASURE_FAMILIES.find((f) => f.size[stock] !== undefined);
+  if (!family) return [];
+  const skip = new Set([...except].map(unitCode));
+  return family.offer
+    .filter((u) => family.size[u.code] !== family.size[stock] && !skip.has(u.code))
+    .map((u) => ({ ...u, factor: family.size[u.code] / family.size[stock] }));
+}
 
 /**
  * B3.1: units of measure. A product's own unit is its stock unit (the stock ledger is kept in it); it can also be
@@ -79,7 +111,9 @@ export class UnitsService {
   async productUnits(user: RequestUser, productId: string) {
     const product = await this.product(user, productId);
     const units = await this.prisma.productUom.findMany({ where: { productId }, include: { uom: true }, orderBy: { factor: 'asc' } });
-    return { productId, stockUnit: unitCode(product.uom), units };
+    // kg <-> g and l <-> ml with no setup, on the Guest house template only.
+    const builtIn = builtInUnits(product.uom).length && (await companyIsGuestHouse(this.prisma, requireCompanyId(user))) ? builtInUnits(product.uom, units.map((u) => u.uom.code)) : [];
+    return { productId, stockUnit: unitCode(product.uom), units, builtIn };
   }
 
   /** Replaces a product's other units. */
@@ -127,9 +161,20 @@ export class UnitsService {
   async factors(db: Db, productIds: string[]): Promise<Map<string, Map<string, Prisma.Decimal>>> {
     const ids = [...new Set(productIds)];
     if (!ids.length) return new Map();
-    const products = await db.product.findMany({ where: { id: { in: ids } }, select: { id: true, uom: true, units: { select: { factor: true, uom: { select: { code: true } } } } } });
+    const products = await db.product.findMany({ where: { id: { in: ids } }, select: { id: true, uom: true, companyId: true, units: { select: { factor: true, uom: { select: { code: true } } } } } });
+    // kg <-> g and l <-> ml convert by themselves on the Guest house template only (asked only when a product is kept in one).
+    const measured = products.find((p) => builtInUnits(p.uom).length);
+    const guestHouse = measured ? await companyIsGuestHouse(db, measured.companyId) : false;
     return new Map(
-      products.map((p) => [p.id, new Map<string, Prisma.Decimal>([[unitCode(p.uom), new Prisma.Decimal(1)], ...p.units.map((u) => [u.uom.code, u.factor] as [string, Prisma.Decimal])])]),
+      products.map((p) => [
+        p.id,
+        new Map<string, Prisma.Decimal>([
+          [unitCode(p.uom), new Prisma.Decimal(1)],
+          // kg <-> g and l <-> ml with no setup; a unit set up on the product wins.
+          ...(guestHouse ? builtInUnits(p.uom, p.units.map((u) => u.uom.code)) : []).map((u) => [u.code, new Prisma.Decimal(u.factor)] as [string, Prisma.Decimal]),
+          ...p.units.map((u) => [u.uom.code, u.factor] as [string, Prisma.Decimal]),
+        ]),
+      ]),
     );
   }
 

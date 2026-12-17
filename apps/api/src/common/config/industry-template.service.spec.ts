@@ -7,6 +7,7 @@ describe('IndustryTemplateService', () => {
     industryTemplate: { findMany: jest.fn(async () => []), findFirst: jest.fn(async () => null), create: jest.fn(async ({ data }: any) => ({ id: 't1', ...data })), upsert: jest.fn() },
     templateVersion: { findFirst: jest.fn(async () => null), create: jest.fn(async ({ data }: any) => ({ id: 'v1', ...data })) },
     templateInstallation: { upsert: jest.fn(async () => ({ id: 'i1' })) },
+    companySetting: { upsert: jest.fn(async () => ({})) },
   };
   const publisher = { compileDraft: jest.fn(async () => ({ baseVersion: 3, snapshot: {}, issues: [], changes: [] })), importDrafts: jest.fn(async () => ({ baseVersion: 3, snapshot: {}, issues: [], changes: [] })) };
   const service = new IndustryTemplateService(prisma as never, publisher as never);
@@ -26,5 +27,13 @@ describe('IndustryTemplateService', () => {
     expect(result.appliedToDraft).toEqual(['products']);
     expect(publisher.importDrafts).toHaveBeenCalledWith(expect.objectContaining({ companyId: COMPANY, actorId: 'user-1', draft: expect.objectContaining({ mode: 'merge' }) }));
     expect(prisma.templateInstallation.upsert).toHaveBeenCalled();
+    // The installed template becomes the company's business template.
+    expect(prisma.companySetting.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { companyId: COMPANY, key: 'business.template', value: 'retail' }, update: { value: 'retail' } }));
+  });
+
+  it('offers the Guest house template', async () => {
+    expect((await service.list(COMPANY)).map((t) => t.key)).toContain('guest-house');
+    expect((await service.get(COMPANY, 'guest-house')).metadata).toEqual(expect.objectContaining({ label: 'Guest house' }));
+    expect((await service.preview(COMPANY, 'guest-house')).valid).toBe(true);
   });
 });

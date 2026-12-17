@@ -369,9 +369,10 @@ export async function fetchAllProducts(filters: ProductFilters = {}, maxPages = 
 }
 
 /** `keepPrevious`: keep showing the last list while the next one loads (the till's "Show more"). */
-export function useProducts(filters: ProductFilters = {}, options: { keepPrevious?: boolean } = {}) {
+export function useProducts(filters: ProductFilters = {}, options: { keepPrevious?: boolean; enabled?: boolean } = {}) {
   return useQuery({
     ...(options.keepPrevious ? { placeholderData: keepPreviousData } : {}),
+    ...(options.enabled === false ? { enabled: false } : {}),
     queryKey: productKeys.list(filters),
     queryFn: async () => {
       const suffix = productListParams(filters).toString();
@@ -596,12 +597,12 @@ export type BulkProductImportRow = {
   brand?: string;
   taxPreference?: TaxPreference;
   gstRate?: number;
-  purchasePrice: number;
-  sellingPrice: number;
-  openingStock: number;
+  purchasePrice?: number;
+  sellingPrice?: number;
+  openingStock?: number;
   batchNumber?: string;
   expiryDate?: string;
-  minStockLevel: number;
+  minStockLevel?: number;
   maxStockLevel?: number;
   reorderQty?: number;
   uom: string;
