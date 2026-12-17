@@ -5,10 +5,10 @@ import { buttonClass } from '@/components/ui/button';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { planLabel } from '@/lib/enterprise-api';
-import { day, lifecycleApi, type BillingCycle, type LifecycleAction, type LifecycleParams, type LifecyclePreview, type LifecycleSnapshot, type PaidPlan } from '@/lib/lifecycle-api';
+import { day, endOfDayIst, istDay, lifecycleApi, type BillingCycle, type LifecycleAction, type LifecycleParams, type LifecyclePreview, type LifecycleSnapshot, type PaidPlan } from '@/lib/lifecycle-api';
 import type { TenantDetail } from '@/lib/platform-api';
 
-type Tenant = Pick<TenantDetail, 'id' | 'companyCode' | 'companyName' | 'subscriptionPlan'> & { suspendedAt?: string | null };
+type Tenant = Pick<TenantDetail, 'id' | 'companyCode' | 'companyName' | 'subscriptionPlan' | 'billingCycle' | 'subscriptionEndsAt' | 'complimentary'> & { suspendedAt?: string | null };
 
 const TITLES: Record<LifecycleAction, string> = {
   suspend: 'Suspend tenant',
@@ -70,18 +70,26 @@ const plusDays = (days: number) => new Date(Date.now() + days * 86_400_000).toIS
  */
 export function LifecycleDialog({ tenant, action, onClose }: { tenant: Tenant; action: LifecycleAction; onClose: () => void }) {
   const [requestId] = useState(() => crypto.randomUUID());
-  const [plan, setPlan] = useState<PaidPlan>(tenant.subscriptionPlan === 'PLUS' ? 'PRO' : 'PLUS');
-  const [cycle, setCycle] = useState<BillingCycle>('MONTHLY');
-  const [compUntil, setCompUntil] = useState(plusDays(30));
+  // A complimentary tenant's end date is the admin's to set, so the dialog starts from what the tenant has now.
+  const comp = Boolean(tenant.complimentary);
+  const currentEnd = comp && tenant.subscriptionEndsAt ? istDay(tenant.subscriptionEndsAt) : '';
+  const [plan, setPlan] = useState<PaidPlan>(() => {
+    if (comp && (tenant.subscriptionPlan === 'PRO' || tenant.subscriptionPlan === 'PLUS')) return tenant.subscriptionPlan;
+    return tenant.subscriptionPlan === 'PLUS' ? 'PRO' : 'PLUS';
+  });
+  const [cycle, setCycle] = useState<BillingCycle>((comp && tenant.billingCycle) || 'MONTHLY');
+  const [compUntil, setCompUntil] = useState(() => (currentEnd >= plusDays(1) ? currentEnd : plusDays(30)));
+  const dateChanged = action === 'plan' && comp && compUntil !== '' && compUntil !== currentEnd;
   const [days, setDays] = useState(14);
   const toast = useToast();
   const queryClient = useQueryClient();
   const ids = useId();
 
   const preview = useQuery({
-    queryKey: ['tenant', tenant.id, 'lifecycle-preview', action, plan, cycle, compUntil, days],
+    queryKey: ['tenant', tenant.id, 'lifecycle-preview', action, plan, cycle, compUntil, days, dateChanged],
     queryFn: () => {
-      const params: LifecycleParams = action === 'plan' ? { plan, billingCycle: cycle } : action === 'trial_extend' ? { days } : {};
+      const planParams = { plan, billingCycle: cycle, ...(dateChanged ? { complimentaryUntil: endOfDayIst(compUntil) } : {}) };
+      const params: LifecycleParams = action === 'plan' ? planParams : action === 'trial_extend' ? { days } : {};
       return lifecycleApi.preview(tenant.id, action, params);
     },
     staleTime: 0,
@@ -90,7 +98,7 @@ export function LifecycleDialog({ tenant, action, onClose }: { tenant: Tenant; a
   const needsComp = action === 'plan' && preview.data?.blocked?.code === 'COMP_REQUIRED';
   const compPreview = useQuery({
     queryKey: ['tenant', tenant.id, 'lifecycle-preview', 'plan-comp', plan, cycle, compUntil],
-    queryFn: () => lifecycleApi.preview(tenant.id, 'plan', { plan, billingCycle: cycle, complimentaryUntil: new Date(`${compUntil}T23:59:59Z`).toISOString() }),
+    queryFn: () => lifecycleApi.preview(tenant.id, 'plan', { plan, billingCycle: cycle, complimentaryUntil: endOfDayIst(compUntil) }),
     enabled: needsComp,
     staleTime: 0,
   });
@@ -106,7 +114,7 @@ export function LifecycleDialog({ tenant, action, onClose }: { tenant: Tenant; a
         requestId,
         plan,
         billingCycle: cycle,
-        ...(needsComp ? { complimentaryUntil: new Date(`${compUntil}T23:59:59Z`).toISOString() } : {}),
+        ...(needsComp || dateChanged ? { complimentaryUntil: endOfDayIst(compUntil) } : {}),
       });
     },
     onSuccess: async (result) => {
@@ -114,7 +122,10 @@ export function LifecycleDialog({ tenant, action, onClose }: { tenant: Tenant; a
       const done: Record<LifecycleAction, string> = {
         suspend: `${tenant.companyName} is suspended.${result.sessionsEnded ? ` ${result.sessionsEnded} open session${result.sessionsEnded === 1 ? '' : 's'} ended.` : ''}`,
         reactivate: `${tenant.companyName} is active again.`,
-        plan: `${tenant.companyName} is now on ${planLabel(plan)} (${cycle.toLowerCase()}).`,
+        plan:
+          dateChanged && plan === tenant.subscriptionPlan
+            ? `${tenant.companyName} has ${planLabel(plan)} free until ${day(endOfDayIst(compUntil))}.`
+            : `${tenant.companyName} is now on ${planLabel(plan)} (${cycle.toLowerCase()}).`,
         trial_extend: `Trial extended by ${days} day${days === 1 ? '' : 's'}.`,
       };
       toast.show(done[action], 'success');
@@ -163,7 +174,7 @@ export function LifecycleDialog({ tenant, action, onClose }: { tenant: Tenant; a
                 <option value="YEARLY">Yearly</option>
               </select>
             </label>
-            {needsComp && (
+            {(needsComp || comp) && (
               <label className="text-sm">
                 <span className="block text-xs font-medium text-slate-600">Complimentary until</span>
                 <input type="date" value={compUntil} min={plusDays(1)} max={plusDays(366)} onChange={(e) => setCompUntil(e.target.value)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1" />
@@ -171,7 +182,12 @@ export function LifecycleDialog({ tenant, action, onClose }: { tenant: Tenant; a
             )}
           </div>
         )}
-        {action === 'plan' && <p className="text-xs text-slate-500">The plan changes now and the dates stay. No invoice is issued, because no money moves.{needsComp && ' This trial or lapsed tenant gets the plan free until the date above, and is not counted as revenue.'}</p>}
+        {action === 'plan' && (
+          <p className="text-xs text-slate-500">
+            {comp ? 'The plan is free until the date above.' : 'The plan changes now and the dates stay.'} No invoice is issued, because no money moves.
+            {needsComp && ' This trial or lapsed tenant gets the plan free until the date above, and is not counted as revenue.'}
+          </p>
+        )}
         {action === 'trial_extend' && (
           <label className="text-sm">
             <span className="block text-xs font-medium text-slate-600">Days to add (1 to 90)</span>
@@ -196,11 +212,13 @@ export function LifecycleDialog({ tenant, action, onClose }: { tenant: Tenant; a
             <p className="mt-1 text-slate-500">Checking what this changes…</p>
           ) : (
             <div className="mt-1 space-y-2">
-              {blocked && !needsComp && (
+              {blocked && !needsComp && (comp && blocked.code === 'PLAN_UNCHANGED' ? (
+                <p className="text-slate-600">Change the plan, cycle or date to continue.</p>
+              ) : (
                 <p role="alert" className="font-medium text-red-700">
                   {blocked.message}
                 </p>
-              )}
+              ))}
               {data.change && <ChangeTable change={data.change} />}
               <p className="text-slate-600">
                 {data.impact.members} active member{data.impact.members === 1 ? '' : 's'}
