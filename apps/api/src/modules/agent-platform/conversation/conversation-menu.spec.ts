@@ -82,6 +82,15 @@ describe('ConversationService: the menu', () => {
     expect(h.tasks.findPending).toHaveBeenCalled();
   });
 
+  it('the reminder under a waiting list draft that still needs something offers Fill in, not Approve', async () => {
+    const blocked = { taskNumber: 5, payload: { reading: true, version: 1, action: 'stocktake', shop: { id: 's1' }, supplier: { id: null, name: null }, requires: [], lines: [{ index: 1, name: 'Sugar', productId: 'p1', quantity: null, removed: false, isNew: false, doubts: [], suggestions: [] }] } };
+    const h = build({ pending: blocked });
+    const out = await h.reply('hello again');
+    expect(out).toMatchObject({ buttons: [{ id: 'fill #5' }, { id: 'edit #5' }, { id: 'cancel #5' }] });
+    const other = build({ pending: { taskNumber: 6, payload: { goodsReceiptId: 'g' } } });
+    expect(await other.reply('hello again')).toMatchObject({ buttons: [{ id: 'approve #6' }, { id: 'cancel #6' }] });
+  });
+
   it('a report row is answered as if typed, and is answered even while a draft is waiting, which keeps waiting', async () => {
     const h = build({ pending: { taskNumber: 5 }, handle: jest.fn().mockResolvedValue({ rewrite: 'snapshot' }), freeAnswer: { body: '📊 Snapshot', live: true } });
     const out = await h.reply('a:reports.snapshot');

@@ -32,6 +32,7 @@ function build(options: { tools?: string[]; role?: string; permissions?: string[
   const receipts = { draftPostGoodsReceipt: jest.fn().mockResolvedValue(options.post === undefined ? { task_number: 31, summary: '📦 *Post goods receipt GR-00007*' } : options.post) };
   const transfers = { draftPostStockTransfer: jest.fn().mockResolvedValue(options.postTransfer === undefined ? { task_number: 51, summary: '🔄 *Post stock transfer ST-00001*' } : options.postTransfer) };
   const activity = { summary: jest.fn().mockResolvedValue({ days: 7, since: '2026-12-09T00:00:00.000Z', forms: [{ key: 'purchase_order', label: 'Purchase order', opened: 4, submitted: 3, expired: 1, cancelled: 0, stillOpen: 0 }], drafts: [], failedDrafts: [], messages: [], failedMessages: [] }) };
+  const fill = { openForPending: jest.fn().mockResolvedValue({ body: 'fill form' }) };
   const reply = (body: string) => jest.fn().mockResolvedValue({ body });
   const sales = {
     invoiceOrders: options.sales?.invoiceOrders ?? reply('invoice orders'),
@@ -41,8 +42,8 @@ function build(options: { tools?: string[]; role?: string; permissions?: string[
     statusOf: options.sales?.statusOf ?? reply('status'),
     paymentStatusByNumber: options.sales?.paymentStatusByNumber ?? reply('status by number'),
   };
-  const service = new MenuService(links as never, settings as never, registry as never, pdfs as never, modules as never, finder as never, forms as never, editProductForm as never, products as never, receiveForm as never, receipts as never, sales as never, transfers as never, activity as never);
-  return { service, links, settings, registry, pdfs, modules, finder, forms, editProductForm, products, receiveForm, receipts, sales, transfers, activity };
+  const service = new MenuService(links as never, settings as never, registry as never, pdfs as never, modules as never, finder as never, forms as never, editProductForm as never, products as never, receiveForm as never, receipts as never, sales as never, transfers as never, activity as never, fill as never);
+  return { service, links, settings, registry, pdfs, modules, finder, forms, editProductForm, products, receiveForm, receipts, sales, transfers, activity, fill };
 }
 
 const rowsOf = (outcome: Awaited<ReturnType<MenuService['handle']>>) => {
@@ -616,6 +617,25 @@ describe('MenuService: WhatsApp activity', () => {
     const h = build();
     h.activity.summary.mockRejectedValue(new Error('database is down'));
     await expect(h.service.handle(link, 'whatsapp activity')).resolves.toEqual({ reply: { body: expect.stringContaining('could not do that right now') } });
+  });
+});
+
+describe('MenuService: Fill in', () => {
+  it('the Fill in button (or the word typed) opens the form for the draft waiting in this chat, the one named when there is a number', async () => {
+    const h = build();
+    await expect(h.service.handle(link, 'fill #12', 'conv-9')).resolves.toEqual({ reply: { body: 'fill form' } });
+    expect(h.fill.openForPending).toHaveBeenCalledWith(link, expect.objectContaining({ id: 'u1' }), 'conv-9', 12);
+    await h.service.handle(link, 'Fill in', 'conv-9');
+    expect(h.fill.openForPending).toHaveBeenLastCalledWith(link, expect.anything(), 'conv-9', undefined);
+  });
+
+  it('is recognised only as the whole message, and needs a chat', async () => {
+    expect(MenuService.recognises('fill #12')).toBe(true);
+    expect(MenuService.recognises('fill')).toBe(true);
+    expect(MenuService.recognises('fill the order with rice')).toBe(false);
+    const h = build();
+    await expect(h.service.handle(link, 'fill #12')).resolves.toBeNull();
+    expect(h.fill.openForPending).not.toHaveBeenCalled();
   });
 });
 
