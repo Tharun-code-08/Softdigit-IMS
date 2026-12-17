@@ -75,6 +75,8 @@ export type PlatformAuditAction =
   | 'platform_workspace_mail_pause'
   | 'platform_workspace_mail_resume'
   | 'platform_email_preview_send'
+  | 'platform_whatsapp_templates_submit'
+  | 'platform_whatsapp_sender_set'
   /** Opened one email sent from no-reply@ (Communications, No-reply mail). */
   | 'platform_no_reply_mail_view'
   /** Searched the no-reply mail log for one exact address. */

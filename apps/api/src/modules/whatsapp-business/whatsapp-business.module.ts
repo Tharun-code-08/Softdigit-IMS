@@ -10,6 +10,7 @@ import { WhatsAppBusinessController } from './whatsapp-business.controller';
 import { WhatsAppBusinessService } from './whatsapp-business.service';
 import { WhatsAppDocumentsController } from './whatsapp-documents.controller';
 import { WhatsAppInboundService } from './whatsapp-inbound.service';
+import { WhatsAppSenderAdminService } from './whatsapp-sender-admin.service';
 import { WhatsAppTemplatesService } from './whatsapp-templates.service';
 
 /**
@@ -19,7 +20,7 @@ import { WhatsAppTemplatesService } from './whatsapp-templates.service';
 @Module({
   imports: [PrismaModule, CommonPdfModule, BullModule.registerQueue({ name: DOCUMENT_WHATSAPP_QUEUE })],
   controllers: [WhatsAppBusinessController, WhatsAppDocumentsController],
-  providers: [WhatsAppBusinessService, WhatsAppTemplatesService, DocumentWhatsAppService, DocumentWhatsAppProcessor, WhatsAppInboundService, MetaGraphClient],
-  exports: [WhatsAppBusinessService, DocumentWhatsAppService, WhatsAppInboundService, MetaGraphClient],
+  providers: [WhatsAppBusinessService, WhatsAppTemplatesService, DocumentWhatsAppService, DocumentWhatsAppProcessor, WhatsAppInboundService, WhatsAppSenderAdminService, MetaGraphClient],
+  exports: [WhatsAppBusinessService, WhatsAppSenderAdminService, DocumentWhatsAppService, WhatsAppInboundService, MetaGraphClient],
 })
 export class WhatsAppBusinessModule {}

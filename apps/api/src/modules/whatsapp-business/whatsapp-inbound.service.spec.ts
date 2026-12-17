@@ -24,8 +24,9 @@ function setup() {
   };
   const business = {
     workspaceOfNumber: jest.fn().mockResolvedValue(COMPANY),
-    isDefaultSender: jest.fn((id: string) => id === '7000007'),
-    defaultSenderCredentials: jest.fn().mockResolvedValue({ phoneNumberId: '7000007', accessToken: 'shared-token' }),
+    isSharedNumber: jest.fn((id: string) => id === '7000007'),
+    platformSender: jest.fn().mockReturnValue(null),
+    sharedCredentials: jest.fn().mockResolvedValue({ phoneNumberId: '7000007', accessToken: 'shared-token' }),
     credentialsFor: jest.fn().mockResolvedValue({ companyId: COMPANY, wabaId: 'w', phoneNumberId: '2000002', accessToken: 'token' }),
   };
   const graph = { sendText: jest.fn().mockResolvedValue('wamid.reply') };

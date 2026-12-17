@@ -211,7 +211,7 @@ export class DocumentWhatsAppService {
       );
       await this.prisma.documentWhatsAppOutbox.update({
         where: { id: row.id },
-        data: { status: 'SENT', providerMessageId: messageId, sentAt: new Date(), lastError: null },
+        data: { status: 'SENT', providerMessageId: messageId, senderPhoneNumberId: creds.phoneNumberId, sentAt: new Date(), lastError: null },
       });
     } catch (err) {
       const message = (err as Error).message || 'Sending failed';

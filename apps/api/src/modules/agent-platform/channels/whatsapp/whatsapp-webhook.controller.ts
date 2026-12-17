@@ -20,7 +20,7 @@ import { Public } from '@/common/decorators/public.decorator';
 import { SystemAccess } from '../../../../common/decorators/system-access.decorator';
 import { SkipEnvelope } from '@/common/decorators/skip-envelope.decorator';
 import { ConversationService } from '../../conversation/conversation.service';
-import { WhatsAppInboundService, type WorkspaceNumberChange } from '../../../whatsapp-business/whatsapp-inbound.service';
+import { WhatsAppInboundService, type WorkspaceNumberChange, type MetaInboundEvent, type MetaStatusEvent } from '../../../whatsapp-business/whatsapp-inbound.service';
 import { verifyMetaSignature } from './whatsapp-signature.util';
 // The engine's module imports this one, so the service is looked up at run time rather than injected.
 import { IntakeService } from '../../../whatsapp-intake/intake.service';
@@ -165,8 +165,14 @@ export class WhatsAppWebhookController {
           await this.workspaceNumbers?.handleChange((rest === value.messages ? value : { ...value, messages: rest }) as WorkspaceNumberChange);
           continue;
         }
+        // Documents also go from the platform number: its delivery reports tick those sends.
+        if (change.value?.statuses?.length) {
+          await this.workspaceNumbers?.recordPlatformStatuses(change.value.statuses as MetaStatusEvent[]);
+        }
         for (const message of change.value?.messages ?? []) {
           if (!message.from) continue;
+          // A customer's STOP or START about documents is not for the assistant.
+          if (await this.workspaceNumbers?.claimPlatformConsent(message as MetaInboundEvent)) continue;
 
           const ts = message.timestamp
             ? new Date(Number(message.timestamp) * 1000)

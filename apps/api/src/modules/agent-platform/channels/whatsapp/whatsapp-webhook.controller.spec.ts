@@ -23,7 +23,11 @@ describe('WhatsAppWebhookController.receive', () => {
     const signature = `sha256=${createHmac('sha256', 'secret').update(raw).digest('hex')}`;
     const config = { get: (key: string) => ({ WHATSAPP_APP_SECRET: 'secret', WHATSAPP_PHONE_NUMBER_ID: '111' })[key] };
     const conversations = { handleInboundText: jest.fn(), handleInboundFlow: jest.fn() };
-    const inbound = { handleChange: jest.fn() };
+    const inbound = {
+      handleChange: jest.fn(),
+      recordPlatformStatuses: jest.fn(),
+      claimPlatformConsent: jest.fn().mockImplementation(async (message: { text?: { body?: string } }) => message.text?.body === 'STOP'),
+    };
     const controller = new WhatsAppWebhookController(config as never, conversations as never, inbound as never);
     return { run: () => controller.receive({ rawBody: raw, body } as never, signature), conversations, inbound };
   }
@@ -42,6 +46,14 @@ describe('WhatsAppWebhookController.receive', () => {
     expect(conversations.handleInboundText).toHaveBeenCalled();
     expect(inbound.handleChange).not.toHaveBeenCalled();
   });
+  it('passes delivery reports on the platform number to documents, and keeps a claimed STOP from the assistant', async () => {
+    const statuses = [{ id: 'wamid.doc', status: 'delivered' }];
+    const { run, conversations, inbound } = call({ metadata: { phone_number_id: '111' }, statuses, messages: [{ from: '91', type: 'text', text: { body: 'STOP' } }] });
+    await run();
+    expect(inbound.recordPlatformStatuses).toHaveBeenCalledWith(statuses);
+    expect(conversations.handleInboundText).not.toHaveBeenCalled();
+  });
+
   it('delivers a row picked from a list like a button tap: its id is the text', async () => {
     const { run, conversations } = call({
       metadata: { phone_number_id: '111' },
