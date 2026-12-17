@@ -33,6 +33,7 @@ import { isSpreadsheet } from '../assistant/attachment-inspection';
 import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { IMPORT_UPLOAD_HARD_LIMIT } from '@/modules/data-import/import-multer.options';
 import { parseDecision } from '../tasks/approval';
+import { APPROVAL_WORDS, NOTHING_WAITING, asksForApproval, lastTaskNote } from '../ai/reply-guard';
 import { documentOfTask, followUpOfTask } from '../tasks/task-documents';
 import { parseChoice } from '../reading/photo-intent';
 import { ListDraftChatService } from '../reading/list-draft-chat.service';
@@ -438,6 +439,8 @@ export class ConversationService {
     if (pending) {
       const decision = await this.taskFlow.decide(link, pending, rawText);
       if (decision) {
+        // Refused because something is still missing: the buttons to fill it in come with the reason.
+        if (parseDecision(rawText) === 'approve' && isReadingDraft(pending.payload) && draftBlockers(pending.payload as unknown as ReadingDraft).length > 0) return { body: decision.reply, buttons: pendingButtons(pending) };
         // What an approval made may come with its document (a purchase order's PDF), sent after the confirmation.
         const made = decision.result === undefined ? null : documentOfTask(pending.type, decision.result);
         const attachment = made ? { attachment: { kind: made.kind, id: made.id, filename: made.filename, caption: made.caption } } : {};
@@ -451,6 +454,8 @@ export class ConversationService {
     const listReply = await this.listDrafts.handle(link, conversation, rawText, pending);
     if (listReply) return listReply;
     if (pending) {
+      // "approve all the items" is not a plain decision, and never the AI's to act on: the draft and its buttons again.
+      if (APPROVAL_WORDS.test(rawText)) return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
       // Only route to AI when the message looks like a modification ("change qty to 5",
       // "use supplier X instead"). Greetings, thanks, and unrelated messages get the
       // task reminder so approve/cancel buttons always appear on meaningful context —
@@ -463,13 +468,12 @@ export class ConversationService {
       return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
     }
 
-    // 2b. Nothing is waiting: an "approve" or a stale button's tap is answered here, not by the AI.
-    if (BARE_DECISION_RE.test(rawText)) {
-      const cancelling = /cancel/i.test(rawText);
-      return {
-        body: cancelling ? 'There’s nothing waiting to cancel, so nothing was changed.' : 'There’s nothing waiting for your approval right now. Tell me what to create and I’ll draft it.',
-        buttons: MAIN_BUTTONS,
-      };
+    // 2b. Nothing is waiting: an "approve", however worded, or a stale button's tap is answered here, not by the AI. A "yes"
+    // counts too when the last message asked for an approval that no draft stands behind.
+    if (BARE_DECISION_RE.test(rawText) || APPROVAL_WORDS.test(rawText) || (parseDecision(rawText) === 'approve' && asksForApproval((await this.lastReply(conversation.id)) ?? ''))) {
+      if (/cancel/i.test(rawText)) return { body: 'There’s nothing waiting to cancel, so nothing was changed.', buttons: MAIN_BUTTONS };
+      const last = await this.prisma.agentTask.findFirst({ where: { conversationId: conversation.id }, orderBy: { createdAt: 'desc' }, select: { taskNumber: true, status: true } });
+      return { body: [NOTHING_WAITING, lastTaskNote(last), 'Tell me what to create and I’ll draft it.'].filter(Boolean).join(' '), buttons: MAIN_BUTTONS };
     }
 
     // 3. Free answers (no AI call): greetings and help, tapped questions filled from live data, how-to questions.

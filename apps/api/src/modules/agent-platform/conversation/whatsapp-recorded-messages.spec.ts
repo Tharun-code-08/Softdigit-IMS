@@ -38,12 +38,15 @@ function metaImage(id: string, mediaId: string, caption?: string) {
 const metaText = (id: string, body: string) => ({ from: PHONE, id, timestamp: '1796976005', type: 'text', text: { body } });
 const metaButton = (id: string, buttonId: string) => ({ from: PHONE, id, timestamp: '1796976010', type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: buttonId, title: 'Approve' } } });
 
-function harness(opts: { reply?: Partial<PhotoReply>; listFix?: (text: string) => unknown; pending?: { taskNumber: number } | null } = {}) {
+function harness(opts: { reply?: Partial<PhotoReply>; listFix?: (text: string) => unknown; pending?: { taskNumber: number } | null; lastReply?: string } = {}) {
   const rows: Row[] = [];
   let seq = 0;
   let clock = Date.now() - 60_000;
   const prisma = {
+    agentTask: { findFirst: jest.fn().mockResolvedValue(null) },
     message: {
+      // Only asked for the last reply sent.
+      findFirst: jest.fn(async () => (opts.lastReply ? { body: opts.lastReply } : null)),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const row = { id: `m${++seq}`, createdAt: new Date((clock += 500)), turnId: null, type: 'text', ...data } as unknown as Row;
         rows.push(row);
@@ -187,6 +190,22 @@ describe('recorded WhatsApp messages', () => {
     await h.deliver(metaText('wamid.N4', 'yes'));
     await h.settle();
     expect(h.orchestrator.respond).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['approve all', 'Approve task 23', 'yes approve'])('"%s" with nothing waiting never reaches the AI', async (text) => {
+    const h = harness({});
+    await h.deliver(metaText('wamid.N5', text));
+    await h.settle();
+    expect(h.orchestrator.respond).not.toHaveBeenCalled();
+    expect(h.outbox.queueReply.mock.calls[0]![1].body).toMatch(/nothing waiting.*nothing was added/i);
+  });
+
+  it('"yes" to an approval that no draft stands behind is answered here', async () => {
+    const h = harness({ lastReply: 'Here are the 57 items. Reply *approve* to add them.' });
+    await h.deliver(metaText('wamid.N6', 'yes'));
+    await h.settle();
+    expect(h.orchestrator.respond).not.toHaveBeenCalled();
+    expect(h.outbox.queueReply.mock.calls[0]![1].body).toMatch(/nothing was added/i);
   });
 
   it('an AI answer that talks about drafts gets no Approve / Cancel when no draft is waiting', async () => {

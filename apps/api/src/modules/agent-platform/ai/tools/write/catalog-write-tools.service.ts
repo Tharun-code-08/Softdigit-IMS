@@ -1,6 +1,7 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
 import { ProductsService } from '@/modules/products/products.service';
+import { PrismaService } from '@/prisma/prisma.service';
 import { AgentTaskService } from '../../../tasks/agent-task.service';
 import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
@@ -79,6 +80,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
     private readonly executor: TaskExecutorService,
     private readonly tasks: AgentTaskService,
     private readonly products: ProductsService,
+    private readonly prisma: PrismaService,
   ) {}
 
   onModuleInit(): void {
@@ -103,7 +105,8 @@ export class CatalogWriteToolsService implements OnModuleInit {
           gst_rate: { type: 'number', minimum: 0, maximum: 28, description: 'GST % (optional)' },
           brand: { type: 'string' },
           hsn_code: { type: 'string' },
-          shop_id: { type: 'string', description: "Warehouse to assign the product to (defaults to the user's shop)" },
+          shop_id: { type: 'string', description: "Warehouse to assign the product to, as the user names it (defaults to the user's shop)" },
+          storage_location: { type: 'string', description: 'Storage location in that warehouse, as the user names it' },
         },
         required: ['description', 'selling_price'],
       },
@@ -173,7 +176,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       },
       describe: (result) => {
         const product = result as ProductRow;
-        return `✅ Product *${product.description}* (${product.productCode}) created with selling price ${money(product.sellingPrice)}. Add stock via a goods receipt when it arrives.`;
+        return `✅ Product *${product.description}* (${product.productCode}) created with selling price ${money(product.sellingPrice)}. Add stock with Receive goods when it arrives.`;
       },
     });
 
@@ -263,7 +266,9 @@ export class CatalogWriteToolsService implements OnModuleInit {
     const description = String(input.description ?? '').trim();
     const category = String(input.category ?? '').trim() || 'General';
     if (!description) throw new Error('description (the product name) is required');
-    const sellingPrice = Number(input.selling_price);
+    // An empty value is not a price of zero: the person is asked for it.
+    const sellingGiven = input.selling_price !== undefined && input.selling_price !== null && input.selling_price !== '';
+    const sellingPrice = sellingGiven ? Number(input.selling_price) : Number.NaN;
     if (!Number.isFinite(sellingPrice) || sellingPrice < 0) throw new Error('selling_price must be ≥ 0');
     const buyGiven = input.purchase_price !== undefined && input.purchase_price !== null && input.purchase_price !== '';
     const purchasePrice = buyGiven ? Number(input.purchase_price) : sellingPrice;
@@ -276,11 +281,17 @@ export class CatalogWriteToolsService implements OnModuleInit {
       };
     }
 
-    const shopId = this.resolveShopId(ctx.user, input.shop_id);
+    // The WhatsApp form already checked its warehouse and location; what the model gives is looked up here.
+    const fromForm = typeof input.warehouse_label === 'string';
+    const place = fromForm ? null : await this.resolvePlace(ctx.user, input);
+    if (place && 'clarify' in place) return place;
+    const shopId = place ? place.shopId : this.resolveShopId(ctx.user, input.shop_id);
+    const warehouseLabel = place ? place.warehouse : input.warehouse_label;
+    const locationLabel = place ? place.storageLabel : input.storage_location_label;
     const openingGiven = input.opening_stock !== undefined && input.opening_stock !== null && input.opening_stock !== '';
     const openingStock = openingGiven ? Number(input.opening_stock) : 0;
     if (!Number.isFinite(openingStock) || openingStock < 0) throw new Error('opening_stock must be ≥ 0');
-    const storageLocationId = typeof input.storage_location_id === 'string' && input.storage_location_id.trim() ? input.storage_location_id.trim() : undefined;
+    const storageLocationId = place ? place.storageLocationId : typeof input.storage_location_id === 'string' && input.storage_location_id.trim() ? input.storage_location_id.trim() : undefined;
     const label = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
     const payload: CreateProductPayload = {
       ...(productCode ? { productCode } : {}),
@@ -296,6 +307,8 @@ export class CatalogWriteToolsService implements OnModuleInit {
       ...(typeof input.hsn_code === 'string' && input.hsn_code.trim() ? { hsnCode: input.hsn_code.trim() } : {}),
       plants: [{ shopId, ...(storageLocationId ? { storageLocationId } : {}), openingStock }],
     };
+    // The checks approval will run, run now: a draft that could only fail is never offered.
+    await validateAsDto(CreateProductDto, productCode ? payload : { ...payload, productCode: 'AUTO' });
 
     const task = await this.tasks.createDraft({
       companyId: ctx.companyId,
@@ -312,9 +325,9 @@ export class CatalogWriteToolsService implements OnModuleInit {
         ...(payload.gstRate !== undefined ? [`GST: ${payload.gstRate}%`] : []),
         ...(payload.brand ? [`Brand: ${payload.brand}`] : []),
         ...(payload.hsnCode ? [`HSN: ${payload.hsnCode}`] : []),
-        ...(label(input.warehouse_label) ? [`Warehouse: ${label(input.warehouse_label)}`] : []),
-        ...(label(input.storage_location_label) ? [`Storage location: ${label(input.storage_location_label)}`] : []),
-        openingStock > 0 ? `Opening stock: ${openingStock.toLocaleString('en-IN')} ${payload.uom}` : `Starts with zero stock — add stock via a goods receipt.`,
+        ...(label(warehouseLabel) ? [`Warehouse: ${label(warehouseLabel)}`] : []),
+        ...(label(locationLabel) ? [`Storage location: ${label(locationLabel)}`] : []),
+        openingStock > 0 ? `Opening stock: ${openingStock.toLocaleString('en-IN')} ${payload.uom}` : `Starts with zero stock — add stock later with Receive goods.`,
         '',
         'Reply *approve* to create this product, *cancel* to discard, or tell me what to change.',
       ].join('\n'),
@@ -492,6 +505,41 @@ export class CatalogWriteToolsService implements OnModuleInit {
       };
     }
     return exact[0] ?? candidates[0];
+  }
+
+  /**
+   * The warehouse and storage location of a product drafted in chat. A model passes names, numbers or nothing, so both are
+   * looked up among the person's own; with several locations and none named, the person is asked, as the form does.
+   */
+  private async resolvePlace(
+    user: RequestUser,
+    input: Record<string, unknown>,
+  ): Promise<{ shopId: string; warehouse?: string; storageLocationId?: string; storageLabel?: string } | { clarify: string }> {
+    const said = (value: unknown) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+    const shops = await this.prisma.shop.findMany({
+      where: { id: { in: accessibleShopIds(user) }, isActive: true },
+      select: { id: true, shopName: true, shopNumber: true },
+      orderBy: { shopName: 'asc' },
+    });
+    const wanted = said(input.shop_id);
+    const shop = wanted
+      ? shops.find((s) => [s.id, s.shopName, s.shopNumber].some((v) => said(v) === wanted))
+      : (shops.find((s) => s.id === user.shopId) ?? shops[0]);
+    if (!shop) {
+      if (!shops.length) throw new Error('No warehouse/shop is accessible for this account');
+      return { clarify: `There is no warehouse "${String(input.shop_id)}". Ask the user which one: ${shops.map((s) => s.shopName).join(', ')}.` };
+    }
+    const locations = await this.prisma.storageLocation.findMany({
+      where: { shopId: shop.id, isActive: true },
+      select: { id: true, code: true, name: true },
+      orderBy: { code: 'asc' },
+    });
+    const place = { shopId: shop.id, warehouse: shop.shopName };
+    const asked = said(input.storage_location) || said(input.storage_location_id);
+    const found = asked ? locations.find((l) => [l.id, l.code, l.name].some((v) => said(v) === asked)) : locations.length === 1 ? locations[0] : undefined;
+    if (found) return { ...place, storageLocationId: found.id, storageLabel: found.name?.trim() || found.code };
+    if (!locations.length) return place;
+    return { clarify: `Ask the user which storage location in ${shop.shopName} to use: ${locations.map((l) => l.name?.trim() || l.code).join(', ')}.` };
   }
 
   private resolveShopId(user: RequestUser, requested: unknown): string {

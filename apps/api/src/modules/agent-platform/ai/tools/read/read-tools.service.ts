@@ -174,7 +174,7 @@ export class ReadToolsService implements OnModuleInit {
     this.registry.register({
       name: 'sales_overview',
       description:
-        'Sales & operations overview for a date range (defaults to the last 30 days): sales value/count, PO value/count, stock value, low-stock count, goods receipts, and how many customer invoices are overdue now.',
+        'Sales & operations overview for a date range. Pass date_from and date_to for the period asked (today: both today); without them it is the LAST 30 DAYS, never "today". Gives sales value/count, PO value/count, stock value, low-stock count, goods receipts, and how many customer invoices are overdue now.',
       inputSchema: {
         type: 'object',
         properties: {

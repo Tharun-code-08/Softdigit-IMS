@@ -35,7 +35,7 @@ export const MAIN_BUTTONS: [QuickReply, QuickReply, QuickReply] = [
   { id: 'help', title: '❓ What can I do?' },
 ];
 
-export type RuleName = 'greeting' | 'help' | 'thanks';
+export type RuleName = 'greeting' | 'help' | 'thanks' | 'search';
 
 type IntentRule = { name: RuleName; pattern: RegExp; reply: OutboundReply };
 
@@ -56,6 +56,12 @@ const RULES: IntentRule[] = [
     // Also matches the "help" button ID
     pattern: /^(help|menu|options?|commands?|what can you do\??|capabilities)[\s!.?]*$/i,
     reply: { body: CAPABILITIES_TEXT, buttons: MAIN_BUTTONS },
+  },
+  {
+    name: 'search',
+    // The word alone says nothing to look for.
+    pattern: /^(search|find|look up|lookup)[\s!.?]*$/i,
+    reply: { body: '🔎 What should I look for? Type a product name or code, or for a document something like *send invoice 42*.' },
   },
   {
     name: 'thanks',
