@@ -1417,6 +1417,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     return undefined;
   };
 
+  const isBlankCell = (value: unknown) => value === '' || value === undefined || value === null || (typeof value === 'string' && !value.trim());
+
   const parseImportNumber = (value: unknown, fallback = 0) => {
     if (value === '' || value === undefined || value === null) return fallback;
     if (typeof value === 'number') return value;
@@ -1479,22 +1481,18 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         const category = String(getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.category) ?? '').trim();
         const uom =
           normalizeUom(String(getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.uom) ?? '')) || 'pcs';
-        const purchasePrice = parseImportNumber(
-          getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.purchasePrice),
-          Number.NaN,
-        );
-        const sellingPrice = parseImportNumber(
-          getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.sellingPrice),
-          Number.NaN,
-        );
-        const openingStock = parseImportNumber(
-          getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.openingStock),
-          Number.NaN,
-        );
-        const minStockLevel = parseImportNumber(
-          getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.minStockLevel),
-          Number.NaN,
-        );
+        // Blank stays blank: not sent (the server keeps 0 on a new product, the current value on an update).
+        const purchasePriceRaw = getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.purchasePrice);
+        const purchasePrice = isBlankCell(purchasePriceRaw) ? undefined : parseImportNumber(purchasePriceRaw, Number.NaN);
+        // Blank stays blank: not sent (the server keeps 0 on a new product, the current value on an update).
+        const sellingPriceRaw = getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.sellingPrice);
+        const sellingPrice = isBlankCell(sellingPriceRaw) ? undefined : parseImportNumber(sellingPriceRaw, Number.NaN);
+        // Blank stays blank: not sent (the server keeps 0 on a new product, the current value on an update).
+        const openingStockRaw = getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.openingStock);
+        const openingStock = isBlankCell(openingStockRaw) ? undefined : parseImportNumber(openingStockRaw, Number.NaN);
+        // Blank stays blank: not sent (the server keeps 0 on a new product, the current value on an update).
+        const minStockLevelRaw = getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.minStockLevel);
+        const minStockLevel = isBlankCell(minStockLevelRaw) ? undefined : parseImportNumber(minStockLevelRaw, Number.NaN);
         const reorderQtyRaw = getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.reorderQty);
         const reorderQty =
           reorderQtyRaw === '' || reorderQtyRaw === undefined || reorderQtyRaw === null
@@ -1534,24 +1532,17 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.storageLocation) ?? '',
         ).trim();
 
-        if (!description) throw new Error(`Row ${rowNumber}: Description is required`);
-        if (!category) throw new Error(`Row ${rowNumber}: Category is required`);
         if (hsnCode && !/^\d{4}(\d{2}){0,2}$/.test(hsnCode)) {
           throw new Error(`Row ${rowNumber}: HSN code must be 4, 6, or 8 digits`);
         }
         if (!uom) throw new Error(`Row ${rowNumber}: Unit of Measure is required`);
-        const importMissing = missingFieldsMessage(
-          productFields.missing({ hsnCode, materialGroup, drawingReference, brand }),
-          PRODUCT_FIELD_LABELS,
-        );
-        if (importMissing) throw new Error(`Row ${rowNumber}: ${importMissing}`);
-        if (!Number.isFinite(purchasePrice) || purchasePrice < 0) {
+        if (purchasePrice !== undefined && (!Number.isFinite(purchasePrice) || purchasePrice < 0)) {
           throw new Error(`Row ${rowNumber}: Invalid Purchase Price`);
         }
-        if (!Number.isFinite(sellingPrice) || sellingPrice < 0) {
+        if (sellingPrice !== undefined && (!Number.isFinite(sellingPrice) || sellingPrice < 0)) {
           throw new Error(`Row ${rowNumber}: Invalid Selling Price`);
         }
-        if (!Number.isFinite(openingStock) || openingStock < 0) {
+        if (openingStock !== undefined && (!Number.isFinite(openingStock) || openingStock < 0)) {
           throw new Error(`Row ${rowNumber}: Invalid Opening Stock`);
         }
         const batchNumber = String(
@@ -1566,7 +1557,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         if (rawExpiry !== undefined && rawExpiry !== null && String(rawExpiry).trim() !== '' && !expiryDate) {
           throw new Error(`Row ${rowNumber}: Expiry Date is not a date (use YYYY-MM-DD)`);
         }
-        if (!Number.isFinite(minStockLevel) || minStockLevel < 0) {
+        if (minStockLevel !== undefined && (!Number.isFinite(minStockLevel) || minStockLevel < 0)) {
           throw new Error(`Row ${rowNumber}: Invalid Min Stock Level`);
         }
         if (

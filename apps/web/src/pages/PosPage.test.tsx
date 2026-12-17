@@ -53,11 +53,11 @@ vi.mock('@/hooks/use-serial-numbers', async (importOriginal) => ({
 const toastError = vi.fn();
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: (...args: unknown[]) => toastError(...args) } }));
 
-// A walk-in sale needs the buyer's name: these tests sell to one named "Ravi" unless told otherwise.
+// These tests sell to a walk-in buyer named "Ravi" unless told otherwise (the name is optional).
 const renderPage = (walkInName: string | null = 'Ravi') => {
   const view = render(
     <MemoryRouter>
-      <PosPage />
+      <PosPage catalogue="products" />
     </MemoryRouter>,
   );
   const nameField = screen.queryByLabelText(/Customer's name/);
@@ -88,13 +88,31 @@ describe('PosPage totals', () => {
     }
   });
 
-  it("asks a walk-in buyer's name (mobile optional) and sends it with the sale", async () => {
+  it('takes a walk-in sale with no name or mobile number, and the parcel timing', async () => {
+    renderPage(null);
+    fireEvent.click(screen.getByRole('button', { name: /^Cotton shirt/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(toastError).not.toHaveBeenCalled();
+    expect(post.mock.calls[0][1]).toMatchObject({ walkIn: true, remarks: expect.stringMatching(/^POS sale · .+ \(\d+:\d\d [AP]M – \d+:\d\d [AP]M\)$/) });
+    expect(post.mock.calls[0][1]).not.toHaveProperty('walkInName');
+    expect(post.mock.calls[0][1]).not.toHaveProperty('walkInPhone');
+  });
+
+  it('sends the parcel timing the cashier picks by hand', async () => {
+    renderPage(null);
+    fireEvent.change(screen.getByLabelText('Timing'), { target: { value: 'lunch' } });
+    expect(screen.getByTestId('pos-parcel-status')).toHaveTextContent('Picked by hand: Lunch.');
+    fireEvent.click(screen.getByRole('button', { name: /^Cotton shirt/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1]).toMatchObject({ remarks: 'POS sale · Lunch (12:30 PM – 1:30 PM)' });
+  });
+
+  it("sends a walk-in buyer's name and mobile number when given", async () => {
     renderPage(null);
     expect(screen.getByTestId('pos-walk-in')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Cotton shirt/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
-    expect(post).not.toHaveBeenCalled();
-    expect(toastError).toHaveBeenCalledWith("Enter the walk-in customer's name");
     fireEvent.change(screen.getByLabelText(/Customer's name/), { target: { value: ' Ravi Kumar ' } });
     fireEvent.change(screen.getByLabelText(/Mobile number/), { target: { value: '98765 43210' } });
     fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
@@ -319,5 +337,50 @@ describe('PosPage totals', () => {
     expect(toastError).toHaveBeenCalledWith('Service line: Describe the service');
     fireEvent.click(screen.getByRole('button', { name: 'Remove Service' }));
     expect(screen.getByText('Your cart is empty.')).toBeInTheDocument();
+  });
+});
+
+describe('PosPage canteen menu', () => {
+  beforeEach(() => {
+    post.mockReset();
+    toastError.mockReset();
+    post.mockResolvedValue({ data: { data: { invoice: { id: 'inv-1', invoiceNumber: 'INV-1' } } } });
+    profileState.profiles = [];
+    shiftState.shifts = [];
+    localStorage.clear();
+  });
+
+  const renderMenu = () =>
+    render(
+      <MemoryRouter>
+        <PosPage />
+      </MemoryRouter>,
+    );
+
+  it('shows only the canteen menu, not the products, and sells at the executive price with no GST', async () => {
+    renderMenu();
+    expect(screen.getByTestId('pos-canteen-menu')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Cotton shirt/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Tea/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Tea/ }));
+    expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('14.14');
+    expect(within(totals()).getByText('GST').nextSibling).toHaveTextContent('0');
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1].lines).toEqual([
+      expect.objectContaining({ quantity: 2, service: expect.objectContaining({ description: 'Tea (140 ml)', unitPrice: 7.07, gstRate: 0 }) }),
+    ]);
+  });
+
+  it('adds a new item to the menu and keeps it', () => {
+    const { unmount } = renderMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+    fireEvent.change(screen.getByLabelText('New item name'), { target: { value: 'Vadai' } });
+    fireEvent.change(screen.getByLabelText('New item price'), { target: { value: '8.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('button', { name: /^Vadai/ })).toBeInTheDocument();
+    unmount();
+    renderMenu();
+    expect(screen.getByRole('button', { name: /^Vadai/ })).toHaveTextContent('₹8.50');
   });
 });

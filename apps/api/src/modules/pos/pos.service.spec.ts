@@ -113,9 +113,15 @@ describe('PosService', () => {
       expect(saleFact(billing)).toEqual(expect.objectContaining({ customer: expect.objectContaining({ id: 'walkin' }), walkInName: 'Ravi', walkInPhone: null }));
     });
 
-    it("asks for the walk-in buyer's name before anything is saved", async () => {
+    it("takes a walk-in sale with no buyer's name (the name is optional at the till)", async () => {
+      const { service, billing } = setup();
+      await service.completeSale(user, sale({ walkIn: true, walkInName: '   ', walkInPhone: '9876543210' }));
+      expect(saleFact(billing)).toEqual(expect.objectContaining({ customer: expect.objectContaining({ id: 'walkin' }), walkInName: null, walkInPhone: '9876543210' }));
+    });
+
+    it("still checks a walk-in buyer's mobile number when one is given", async () => {
       const { service, prisma } = setup();
-      await expect(service.completeSale(user, sale({ walkIn: true, walkInPhone: '9876543210' }))).rejects.toThrow("Enter the walk-in customer's name");
+      await expect(service.completeSale(user, sale({ walkIn: true, walkInPhone: '12' }))).rejects.toThrow('7 to 15 digits');
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 

@@ -292,10 +292,9 @@ export class PosService {
   }
 
   async completeSale(user: RequestUser, dto: CompletePosSaleDto) {
-    // The walk-in buyer's name (required on a walk-in sale) and mobile number, printed on the bill. A sale from an
-    // older till that leaves them out is still taken.
+    // The walk-in buyer's name and mobile number, both optional at the till, printed on the bill when given.
     const namesGiven = Boolean(dto.walkInName?.trim() || dto.walkInPhone?.trim());
-    const walkIn = dto.walkIn || namesGiven ? walkInDetails(dto) : { walkInName: null, walkInPhone: null };
+    const walkIn = dto.walkIn || namesGiven ? walkInDetails(dto, false) : { walkInName: null, walkInPhone: null };
     const prepared = await this.prepareSale(user, dto);
     const { shopId, profile } = prepared;
     const idemScope = user.companyId ? `company:${user.companyId}` : `shop:${shopId}`;

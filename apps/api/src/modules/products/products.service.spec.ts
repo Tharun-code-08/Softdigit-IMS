@@ -258,6 +258,63 @@ describe('ProductsService bulk workflow', () => {
     expect(valuation.postInflow).not.toHaveBeenCalled();
   });
 
+  it('keeps the name, category, prices, stock and minimum of an existing SKU when those cells are blank', async () => {
+    const prisma = makePrisma();
+    prisma.shop.findMany.mockResolvedValue([{ id: 'shop-1', shopNumber: 'S1', shopName: 'Main' }]);
+    prisma.__tx.product.findMany.mockResolvedValue([makeProduct()]);
+    prisma.__tx.storageLocation.findMany.mockResolvedValue([]);
+    prisma.__tx.stockSummary.findMany.mockResolvedValue([]);
+    prisma.__tx.stockLedger.groupBy.mockResolvedValue([]);
+    prisma.__tx.product.update.mockResolvedValue(undefined);
+    prisma.__tx.productPlant.update.mockResolvedValue(undefined);
+    const stock = { postMovement: jest.fn(), buildStockBalanceMap: jest.fn().mockResolvedValue(new Map([['prod-1:shop-1', 2]])) };
+    const valuation = { postInflow: jest.fn(), postOutflow: jest.fn() };
+    const service = new ProductsService(prisma as never, stock as never, { assertSkuLimit: jest.fn() } as never, {} as never, {} as never, {} as never, { log: jest.fn() } as never, valuation as never, ledgerPortStub() as never);
+
+    const result = await service.bulkUpsert(makeUser(), {
+      validateOnly: false,
+      rows: [{ productCode: 'SKU1', description: '', category: '', uom: 'pcs', shopNumber: 'S1' }],
+    });
+
+    expect(result).toEqual(expect.objectContaining({ updated: 1, failed: 0 }));
+    const data = prisma.__tx.product.update.mock.calls[0][0].data;
+    expect(data).toMatchObject({ description: 'Widget', category: 'Pump' });
+    expect(Number(data.purchasePrice)).toBe(10);
+    expect(Number(data.sellingPrice)).toBe(12);
+    const plant = prisma.__tx.productPlant.update.mock.calls[0][0].data;
+    expect(Number(plant.openingStock)).toBe(2);
+    expect(Number(plant.minStockLevel)).toBe(1);
+    // Stock is left as it is: nothing posted in or out.
+    expect(valuation.postInflow).not.toHaveBeenCalled();
+    expect(valuation.postOutflow).not.toHaveBeenCalled();
+  });
+
+  it('creates a new product with blank cells kept blank (text) or zero (numbers)', async () => {
+    const prisma = makePrisma();
+    prisma.shop.findMany.mockResolvedValue([{ id: 'shop-1', shopNumber: 'S1', shopName: 'Main' }]);
+    prisma.__tx.product.findMany.mockResolvedValue([]);
+    prisma.__tx.storageLocation.findMany.mockResolvedValue([]);
+    prisma.__tx.stockSummary.findMany.mockResolvedValue([]);
+    prisma.__tx.stockLedger.groupBy.mockResolvedValue([]);
+    prisma.__tx.product.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...makeProduct({ id: 'new-1' }), ...data, plants: [] }));
+    const stock = { postMovement: jest.fn(), buildStockBalanceMap: jest.fn().mockResolvedValue(new Map()) };
+    const valuation = { postInflow: jest.fn(), postOutflow: jest.fn() };
+    const series = { resolveEffectiveConfigInTx: jest.fn().mockResolvedValue({ useCategoryPrefix: true }) };
+    const service = new ProductsService(prisma as never, stock as never, { assertSkuLimit: jest.fn() } as never, {} as never, series as never, {} as never, { log: jest.fn() } as never, valuation as never, ledgerPortStub() as never);
+
+    const result = await service.bulkUpsert(makeUser(), {
+      validateOnly: false,
+      rows: [{ description: 'Masala tea', category: '', uom: 'ml', shopNumber: 'S1' }],
+    });
+
+    expect(result).toEqual(expect.objectContaining({ created: 1, failed: 0 }));
+    const data = prisma.__tx.product.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ description: 'Masala tea', category: '', uom: 'ml', productCode: 'PRD001' });
+    expect(Number(data.purchasePrice)).toBe(0);
+    expect(Number(data.sellingPrice)).toBe(0);
+    expect(valuation.postInflow).not.toHaveBeenCalled();
+  });
+
   it('updates an existing SKU and synchronizes stock during commit mode', async () => {
     const prisma = makePrisma();
     prisma.shop.findMany.mockResolvedValue([{ id: 'shop-1', shopNumber: 'S1', shopName: 'Main' }]);

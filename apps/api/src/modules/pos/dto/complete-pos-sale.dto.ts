@@ -128,7 +128,7 @@ export class CompletePosSaleDto {
   @IsUUID()
   customerId?: string;
 
-  @ApiPropertyOptional({ description: "Sell to the shop's walk-in customer even when the till has another default customer. A sale needs `walkInName`; a preview does not." })
+  @ApiPropertyOptional({ description: "Sell to the shop's walk-in customer even when the till has another default customer. The buyer's name and mobile number are optional." })
   @IsOptional()
   @IsBoolean()
   walkIn?: boolean;
