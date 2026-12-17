@@ -26,6 +26,13 @@ vi.mock('@/hooks/use-variants', async (importOriginal) => ({
 vi.mock('@/api/client', () => ({ api: { post: (...args: unknown[]) => post(...args) } }));
 const productMeta: { total?: number } = {};
 vi.mock('@/hooks/use-products', () => ({ useProducts: (filters: unknown) => { productFilters.push(filters); return { data: { items: products, meta: productMeta.total ? { total: productMeta.total } : undefined }, isLoading: false, isFetching: false }; } }));
+// The company's business template: none (the standard till) unless a test switches on the Guest house one.
+const templateState = { template: null as string | null };
+vi.mock('@/hooks/use-business-template', () => ({
+  GUEST_HOUSE_TEMPLATE: 'guest-house',
+  useBusinessTemplate: () => ({ template: templateState.template, isLoading: false }),
+  useIsGuestHouse: () => templateState.template === 'guest-house',
+}));
 vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [] }) }));
 vi.mock('@/hooks/use-suggested-prices', () => ({ useSuggestedPrices: () => ({ active: false, suggestions: new Map(), canOverride: true }) }));
 vi.mock('@/hooks/use-pos-profiles', () => ({ STANDARD_POS_METHODS: ['CASH', 'UPI', 'CARD', 'BANK_TRANSFER', 'OTHER'], usePosProfiles: () => ({ data: profileState.profiles }) }));
@@ -73,6 +80,7 @@ describe('PosPage totals', () => {
     post.mockResolvedValue({ data: { data: { invoice: { id: 'inv-1', invoiceNumber: 'INV-1' } } } });
     profileState.profiles = [];
     shiftState.shifts = [];
+    templateState.template = null;
   });
 
   it('lists only products with stock on hand, 30 at a time, and shows more on request', () => {
@@ -88,8 +96,10 @@ describe('PosPage totals', () => {
     }
   });
 
-  it("asks a walk-in buyer's name (mobile optional) and sends it with the sale", async () => {
+  it("asks a walk-in buyer's name (mobile optional) and sends it with the sale, with no menu or timing", async () => {
     renderPage(null);
+    expect(screen.queryByTestId('pos-canteen-menu')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Timing')).not.toBeInTheDocument();
     expect(screen.getByTestId('pos-walk-in')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Cotton shirt/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
@@ -101,6 +111,7 @@ describe('PosPage totals', () => {
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0][1]).toMatchObject({ walkIn: true, walkInName: 'Ravi Kumar', walkInPhone: '98765 43210' });
     expect(post.mock.calls[0][1]).not.toHaveProperty('customerId');
+    expect(post.mock.calls[0][1]).not.toHaveProperty('remarks');
   });
 
   it('sells to the walk-in customer, not the till\'s default, when the till starts on walk-in', async () => {
@@ -319,5 +330,73 @@ describe('PosPage totals', () => {
     expect(toastError).toHaveBeenCalledWith('Service line: Describe the service');
     fireEvent.click(screen.getByRole('button', { name: 'Remove Service' }));
     expect(screen.getByText('Your cart is empty.')).toBeInTheDocument();
+  });
+});
+
+describe('PosPage on the Guest house template', () => {
+  beforeEach(() => {
+    templateState.template = 'guest-house';
+    post.mockReset();
+    toastError.mockReset();
+    post.mockResolvedValue({ data: { data: { invoice: { id: 'inv-1', invoiceNumber: 'INV-1' } } } });
+    profileState.profiles = [];
+    shiftState.shifts = [];
+    localStorage.clear();
+  });
+
+  const renderMenu = () =>
+    render(
+      <MemoryRouter>
+        <PosPage />
+      </MemoryRouter>,
+    );
+
+  it('shows only the canteen menu, not the products, and sells at the executive price with no GST', async () => {
+    renderMenu();
+    expect(screen.getByTestId('pos-canteen-menu')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Cotton shirt/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Tea/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Tea/ }));
+    expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('14.14');
+    expect(within(totals()).getByText('GST').nextSibling).toHaveTextContent('0');
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1].lines).toEqual([
+      expect.objectContaining({ quantity: 2, service: expect.objectContaining({ description: 'Tea (140 ml)', unitPrice: 7.07, gstRate: 0 }) }),
+    ]);
+  });
+
+  it('takes a walk-in sale with no name or mobile number, and the parcel timing from the clock', async () => {
+    renderMenu();
+    expect(screen.getByLabelText("Customer's name (optional)")).not.toBeRequired();
+    fireEvent.click(screen.getByRole('button', { name: /^Coffee/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(toastError).not.toHaveBeenCalled();
+    expect(post.mock.calls[0][1]).toMatchObject({ walkIn: true, remarks: expect.stringMatching(/^POS sale · .+ \(\d+:\d\d [AP]M – \d+:\d\d [AP]M\)$/) });
+    expect(post.mock.calls[0][1]).not.toHaveProperty('walkInName');
+    expect(post.mock.calls[0][1]).not.toHaveProperty('walkInPhone');
+  });
+
+  it('sends the parcel timing the cashier picks by hand', async () => {
+    renderMenu();
+    fireEvent.change(screen.getByLabelText('Timing'), { target: { value: 'lunch' } });
+    expect(screen.getByTestId('pos-parcel-status')).toHaveTextContent('Picked by hand: Lunch.');
+    fireEvent.click(screen.getByRole('button', { name: /^Meals/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1]).toMatchObject({ remarks: 'POS sale · Lunch (12:30 PM – 1:30 PM)' });
+  });
+
+  it('adds a new item to the menu and keeps it', () => {
+    const { unmount } = renderMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+    fireEvent.change(screen.getByLabelText('New item name'), { target: { value: 'Vadai' } });
+    fireEvent.change(screen.getByLabelText('New item price'), { target: { value: '8.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('button', { name: /^Vadai/ })).toBeInTheDocument();
+    unmount();
+    renderMenu();
+    expect(screen.getByRole('button', { name: /^Vadai/ })).toHaveTextContent('₹8.50');
   });
 });

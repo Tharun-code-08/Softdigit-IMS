@@ -39,6 +39,8 @@ export type ProductImportTemplateOptions = {
   categories?: string[];
   shopNumbers?: string[];
   storageLocations?: ProductImportStorageLocationRef[];
+  /** Guest house template: blank cells stay blank (the instructions say so). */
+  blanksAllowed?: boolean;
 };
 
 function buildInstructionsRows(options: ProductImportTemplateOptions): string[][] {
@@ -49,11 +51,11 @@ function buildInstructionsRows(options: ProductImportTemplateOptions): string[][
     ['1. Fill the "Products" sheet — one row per SKU per plant. Do not change column headers.'],
     ['2. Product Code updates an existing SKU when it matches; leave it blank to create a new SKU automatically.'],
     ['3. Use Validate file first to check all rows, then Upload to commit the same backend validation rules.'],
-    ['4. Category must match an existing category in Settings / product categories.'],
+    (options.blanksAllowed ? ['4. Any cell may be left blank: it stays blank (numbers start at 0). On an existing SKU a blank cell keeps the current value.'] : ['4. Category must match an existing category in Settings / product categories.']),
     ['5. Storage Location Code must match a code on the "Storage Locations" sheet for that plant.'],
     ['6. If a plant has only one active storage location, you may leave Storage Location Code blank.'],
     ['7. Opening Stock sets the target stock for that SKU in the selected plant during upload.'],
-    ['8. Batch Number and Expiry Date are required when Opening Stock is greater than zero (YYYY-MM-DD).'],
+    (options.blanksAllowed ? ['8. Batch Number and Expiry Date are optional; an Expiry Date that is given must be a date (YYYY-MM-DD).'] : ['8. Batch Number and Expiry Date are required when Opening Stock is greater than zero (YYYY-MM-DD).']),
     ['9. Active Status: true / false (or yes / no / 1 / 0).'],
     ['10. Save as .xlsx and use Upload on the Products page.'],
     [''],
@@ -64,22 +66,22 @@ function buildInstructionsRows(options: ProductImportTemplateOptions): string[][
       'Required when the plant has multiple locations. Use codes from the Storage Locations sheet (e.g. SL-01).',
     ],
     ['Product Code', 'Optional. Existing SKU updates that product; blank creates a new SKU automatically'],
-    ['Description', 'Required. Product name / description'],
-    ['Category', 'Required. Must match a configured category'],
+    (options.blanksAllowed ? ['Description', 'Product name / description. Blank stays blank'] : ['Description', 'Required. Product name / description']),
+    (options.blanksAllowed ? ['Category', 'Optional. Blank stays blank'] : ['Category', 'Required. Must match a configured category']),
     ['HSN Code', 'Optional. 4, 6, or 8 digits (GST HSN)'],
     ['Material Group', 'Optional'],
     ['Drawing Reference', 'Optional'],
     ['Brand', 'Optional. Manufacturer or brand name'],
     ['Tax Preference', 'Optional. Taxable or Non-Taxable (default: Taxable)'],
-    ['Purchase Price', 'Required. Number >= 0'],
-    ['Selling Price', 'Required. Number >= 0'],
-    ['Opening Stock', 'Required. Target stock quantity for the selected plant during upload'],
-    ['Batch Number', 'Required when Opening Stock > 0'],
-    ['Expiry Date', 'Required when Opening Stock > 0. Format: YYYY-MM-DD'],
-    ['Min Stock Level', 'Required. Low-stock alert threshold'],
+    (options.blanksAllowed ? ['Purchase Price', 'Optional. Number >= 0 (blank: 0 on a new product)'] : ['Purchase Price', 'Required. Number >= 0']),
+    (options.blanksAllowed ? ['Selling Price', 'Optional. Number >= 0 (blank: 0 on a new product)'] : ['Selling Price', 'Required. Number >= 0']),
+    (options.blanksAllowed ? ['Opening Stock', 'Optional. Target stock for the plant (blank: 0 on a new product, unchanged on an existing one)'] : ['Opening Stock', 'Required. Target stock quantity for the selected plant during upload']),
+    (options.blanksAllowed ? ['Batch Number', 'Optional'] : ['Batch Number', 'Required when Opening Stock > 0']),
+    (options.blanksAllowed ? ['Expiry Date', 'Optional. Format: YYYY-MM-DD'] : ['Expiry Date', 'Required when Opening Stock > 0. Format: YYYY-MM-DD']),
+    (options.blanksAllowed ? ['Min Stock Level', 'Optional. Low-stock alert threshold'] : ['Min Stock Level', 'Required. Low-stock alert threshold']),
     ['Max Stock Level', 'Optional. Maximum stock target'],
     ['Reorder Qty', 'Optional. Suggested reorder quantity'],
-    ['Unit of Measure', 'Required. e.g. pcs, kg, L'],
+    (options.blanksAllowed ? ['Unit of Measure', 'e.g. pcs, kg, g, l, ml (blank: pcs)'] : ['Unit of Measure', 'Required. e.g. pcs, kg, L']),
     ['Active Status', 'true or false'],
   ];
 

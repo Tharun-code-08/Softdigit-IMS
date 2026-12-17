@@ -10,6 +10,7 @@ const OLD = { id: 'old', code: 'CASE', wholeNumber: true, isActive: false };
 function setup(stockUnit = 'pcs', current: string[] = []) {
   const tx = { productUom: { deleteMany: jest.fn(), createMany: jest.fn() } };
   const prisma: any = {
+    companySetting: { findUnique: jest.fn().mockResolvedValue(null) },
     product: { findFirst: jest.fn().mockResolvedValue({ id: 'p1', uom: stockUnit }) },
     uom: { findMany: jest.fn().mockResolvedValue([PCS, BOX, GMS, OLD]) },
     productUom: { findMany: jest.fn().mockImplementation(({ select }: any) => (select?.uomId ? current.map((uomId) => ({ uomId })) : [])) },

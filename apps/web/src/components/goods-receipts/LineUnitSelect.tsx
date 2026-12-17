@@ -31,7 +31,12 @@ export function LineUnitSelect({
   const query = useProductUnits(productId || null);
   const data = query.data && query.data.productId === productId ? query.data : null;
   const stock = data?.stockUnit ?? '';
-  const factorOf = (unit: string) => (code(unit) === stock ? 1 : Number(data?.units.find((u) => u.uom.code === code(unit))?.factor ?? 1));
+  // The product's own other units, then the ones it converts to by itself (kg <-> g, l <-> ml).
+  const options: { code: string; factor: number }[] = [
+    ...(data?.units ?? []).map((u) => ({ code: u.uom.code, factor: Number(u.factor) })),
+    ...(data?.builtIn ?? []).map((u) => ({ code: code(u.code), factor: u.factor })),
+  ];
+  const factorOf = (unit: string) => (code(unit) === stock ? 1 : options.find((u) => u.code === code(unit))?.factor ?? 1);
 
   // A product picked on this line starts in its purchase default unit (once, when its units arrive).
   const considered = useRef(productId);
@@ -42,10 +47,10 @@ export function LineUnitSelect({
     if (preferred && code(uom) === stock) onChange(preferred.uom.code, round(rate * Number(preferred.factor), 2), Number(preferred.factor));
   }, [data, productId, uom, rate, stock, onChange, defaultFor]);
 
-  if (!data || !data.units.length) {
+  if (!data || !options.length) {
     return <Input aria-label={label} className="h-9 min-w-14" readOnly value={uom} />;
   }
-  const current = code(uom) === stock || data.units.some((u) => u.uom.code === code(uom)) ? code(uom) : stock;
+  const current = code(uom) === stock || options.some((u) => u.code === code(uom)) ? code(uom) : stock;
   const factor = factorOf(current);
   return (
     <div className="min-w-20 space-y-0.5">
@@ -59,9 +64,9 @@ export function LineUnitSelect({
         }}
       >
         <option value={stock}>{stock}</option>
-        {data.units.map((u) => (
-          <option key={u.uomId} value={u.uom.code}>
-            {u.uom.code}
+        {options.map((u) => (
+          <option key={u.code} value={u.code}>
+            {u.code}
           </option>
         ))}
       </select>

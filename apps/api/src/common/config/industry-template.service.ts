@@ -3,12 +3,14 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BUSINESS_TEMPLATES, templateImport, templateIssues, type BusinessTemplate } from './config-transfer';
 import { ConfigPublishService } from './config-publish.service';
+import { BUSINESS_TEMPLATE_KEY } from '../business-template';
 
 const REVIEWED = [
   ['retail', 'Retail', 'Retail'], ['wholesale', 'Wholesale', 'Wholesale'], ['pharmacy', 'Pharmacy', 'Retail'],
   ['manufacturing', 'Manufacturing', 'Manufacturing'], ['apparel', 'Apparel', 'Retail'], ['electronics', 'Electronics', 'Retail'],
   ['food-beverage', 'Food & Beverage', 'Retail'], ['automotive-parts', 'Automotive Parts', 'Manufacturing'],
   ['construction', 'Construction', 'Wholesale'], ['e-commerce', 'E-commerce', 'Retail'],
+  ['guest-house', 'Guest house', 'Guest house'],
 ] as const;
 
 @Injectable()
@@ -50,6 +52,7 @@ export class IndustryTemplateService {
     const preview = await this.publisher.importDrafts({ companyId, draft: { mode: 'merge', modules, customFields: [] }, actorId });
     const persisted = await this.ensurePersisted(companyId, selected.key, selected.version, packageData);
     await this.prisma.templateInstallation.upsert({ where: { companyId_templateId: { companyId, templateId: persisted.templateId } }, create: { companyId, templateId: persisted.templateId, versionId: persisted.versionId, installedBy: actorId }, update: { versionId: persisted.versionId, installedBy: actorId, installedAt: new Date(), status: 'DRAFT_APPLIED' } });
+    await this.prisma.companySetting.upsert({ where: { companyId_key: { companyId, key: BUSINESS_TEMPLATE_KEY } }, create: { companyId, key: BUSINESS_TEMPLATE_KEY, value: selected.key }, update: { value: selected.key } });
     return { key, version: selected.version, appliedToDraft: modules.map((row) => row.moduleKey), preview, publishedConfigChanged: false };
   }
 
