@@ -5,15 +5,10 @@ import { Dialog } from '@/components/ui/Dialog';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { localDay } from '@/lib/leads-api';
-import { day, paise } from '@/lib/lifecycle-api';
+import { day, endOfDayIst, paise } from '@/lib/lifecycle-api';
 import { moneyApi } from '@/lib/money-api';
 
 const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none';
-
-/** The end of a picked day in India, as an instant (a paid period ends at the end of its last day). */
-function endOfDayIst(dayText: string): string {
-  return new Date(`${dayText}T23:59:59+05:30`).toISOString();
-}
 
 /**
  * End or shorten the paid period (release 13), always through a preview. No money moves: a refund is made in Razorpay
