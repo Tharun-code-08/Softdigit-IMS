@@ -239,7 +239,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
           !isMobile && (sidebarCollapsed ? 'md:ml-[72px]' : 'md:ml-[240px]'),
         )}
       >
-        <header className="workspace-topbar sticky top-0 z-30 border-b border-border bg-card">
+        <header className="workspace-topbar sticky top-0 z-30 border-b border-border bg-card print:hidden">
           <div className="flex h-16 items-center gap-2 px-4 sm:gap-3 sm:px-6">
             <div className="flex min-w-0 flex-1 items-center gap-3">
               {/* Phones: opens the drawer. On desktop the menu button sits at the top of the sidebar. */}
@@ -426,13 +426,16 @@ export function AppLayout({ children, active }: AppLayoutProps) {
           <RouteProgressBar active={routeProgress} />
           <div className="mx-auto w-full max-w-[1400px] flex-1">
             {supportSession && <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-amber-400/70 bg-amber-950/30 px-3 py-2 text-sm text-amber-950 dark:text-amber-100"><span><strong>Limited support access is active.</strong> {supportSession.tenantName && `Tenant: ${supportSession.tenantName}. `}{supportSession.operatorName && `Operator: ${supportSession.operatorName}. `}{supportSession.purpose && `Purpose: ${supportSession.purpose}. `}{supportSession.permissions?.length ? `Scope: ${supportSession.permissions.join(', ')}. ` : ''}{supportSession.expiresAt && `Expires: ${formatRegionalDateTime(supportSession.expiresAt)}. `}Every request is tenant-scoped and audited.</span><button type="button" className="font-medium underline" onClick={() => { void endSupportSession((url) => api.post(url)).finally(() => setSupportSession(null)); }}>End support session</button></div>}
-            <ServiceNoticeBanner />
-            <TrialUpgradeBanner subscription={subscription} />
-            <AccountSecurityBanner />
+            {/* Notices are for the screen: a printed page is the document only. */}
+            <div className="contents print:hidden">
+              <ServiceNoticeBanner />
+              <TrialUpgradeBanner subscription={subscription} />
+              <AccountSecurityBanner />
+            </div>
             <PageTransition routeKey={location.pathname}>{children}</PageTransition>
           </div>
           {/* Create pages and Settings leave out the footer so they fit on one screen. */}
-          {!location.pathname.endsWith('/new') && location.pathname !== '/settings' && <AppFooter />}
+          {!location.pathname.endsWith('/new') && location.pathname !== '/settings' && <div className="contents print:hidden"><AppFooter /></div>}
         </main>
       </div>
 
