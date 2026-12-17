@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { BUSINESS_TEMPLATES, templateImport, templateIssues, type BusinessTemplate } from './config-transfer';
 import { ConfigPublishService } from './config-publish.service';
 import { BUSINESS_TEMPLATE_KEY } from '../business-template';
+import { TenantContext } from '../tenant/tenant-context';
 
 const REVIEWED = [
   ['retail', 'Retail', 'Retail'], ['wholesale', 'Wholesale', 'Wholesale'], ['pharmacy', 'Pharmacy', 'Retail'],
@@ -67,12 +68,17 @@ export class IndustryTemplateService {
   private async ensurePersisted(companyId: string, key: string, version: number, pkg: BusinessTemplate) {
     const existing = await this.prisma.industryTemplate.findFirst({ where: { templateKey: key, OR: [{ visibility: 'GLOBAL' }, { ownerCompanyId: companyId }] }, include: { versions: { where: { version } } } });
     if (existing && existing.versions[0]) return { templateId: existing.id, versionId: existing.versions[0].id };
-    let row = await this.prisma.industryTemplate.findFirst({ where: { ownerCompanyId: null, templateKey: key } });
-    if (!row) row = await this.prisma.industryTemplate.create({ data: { ownerCompanyId: null, templateKey: key, label: pkg.metadata.label, industry: pkg.metadata.industry, visibility: 'GLOBAL' } });
-    let found = await this.prisma.templateVersion.findFirst({ where: { templateId: row.id, version } });
-    if (!found) found = await this.prisma.templateVersion.create({ data: { templateId: row.id, version, package: pkg as unknown as Prisma.InputJsonValue, status: 'PUBLISHED', publishedAt: new Date() } });
-    if (!found) throw new ConflictException('Template version could not be persisted');
-    return { templateId: row.id, versionId: found.id };
+    // A built-in template is stored once for everyone (owner null, GLOBAL). Row security lets a company write only rows it owns, so
+    // these shared rows are written with system access (production refused every first install until 2026-12-17: 42501 on
+    // industry_templates). Only the shared template and its version are written here; the company's own rows stay scoped.
+    return TenantContext.runWithSystemAccess(async () => {
+      let row = await this.prisma.industryTemplate.findFirst({ where: { ownerCompanyId: null, templateKey: key } });
+      if (!row) row = await this.prisma.industryTemplate.create({ data: { ownerCompanyId: null, templateKey: key, label: pkg.metadata.label, industry: pkg.metadata.industry, visibility: 'GLOBAL' } });
+      let found = await this.prisma.templateVersion.findFirst({ where: { templateId: row.id, version } });
+      if (!found) found = await this.prisma.templateVersion.create({ data: { templateId: row.id, version, package: pkg as unknown as Prisma.InputJsonValue, status: 'PUBLISHED', publishedAt: new Date() } });
+      if (!found) throw new ConflictException('Template version could not be persisted');
+      return { templateId: row.id, versionId: found.id };
+    });
   }
 
   private builtin(key: string): BusinessTemplate | null {
