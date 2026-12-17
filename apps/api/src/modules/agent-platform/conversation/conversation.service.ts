@@ -33,6 +33,9 @@ import { isSpreadsheet } from '../assistant/attachment-inspection';
 import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { IMPORT_UPLOAD_HARD_LIMIT } from '@/modules/data-import/import-multer.options';
 import { parseDecision } from '../tasks/approval';
+import { DraftChoiceService } from '../choices/draft-choice.service';
+import { nextChoice, parseTap } from '../choices/draft-choices';
+import { APPROVAL_WORDS, NOTHING_WAITING, asksForApproval, lastTaskNote } from '../ai/reply-guard';
 import { documentOfTask, followUpOfTask } from '../tasks/task-documents';
 import { parseChoice } from '../reading/photo-intent';
 import { ListDraftChatService } from '../reading/list-draft-chat.service';
@@ -189,6 +192,7 @@ export class ConversationService {
     @Optional() @Inject(MenuService) private readonly menus: MenuService | null = null,
     @Optional() @Inject(FlowSessionService) private readonly flowSessions: FlowSessionService | null = null,
     @Optional() @Inject(FlowAnswerService) private readonly flowAnswers: FlowAnswerService | null = null,
+    @Optional() @Inject(DraftChoiceService) private readonly choices: DraftChoiceService | null = null,
   ) {}
 
   async handleInboundText(inbound: InboundText): Promise<void> {
@@ -226,7 +230,7 @@ export class ConversationService {
       .then(() => this.waitForEarlierTurn(link.userId))
       // The webhook runs with system access to find the sender's company. The turn itself runs inside that company
       // with row-level security on, as the file path does, so an answer or an approval can only touch its own data.
-      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.buildReply(link, conversation, inbound.text, inboundMessage.id)))
+      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.buildReply(link, conversation, inbound.text, inboundMessage.id).then((reply) => this.withChoices(conversation.id, reply))))
       .then((reply) => this.queueReply(conversation, reply))
       .then(() => this.summarization.maybeSummarize(conversation.id, link.companyId))
       .catch((err: Error) =>
@@ -268,9 +272,14 @@ export class ConversationService {
     const answers = this.flowAnswers;
     void this.links
       .touchLastSeen(link)
-      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => answers.handle(link, conversation, taken.session, response.answer)))
+      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => answers.handle(link, conversation, taken.session, response.answer).then((reply) => this.withChoices(conversation.id, reply))))
       .then((reply) => this.queueReply(conversation, reply))
       .catch((err: Error) => this.logger.error(`Form turn failed for link ${link.id}: ${err.message}`));
+  }
+
+  /** A draft still missing something asks for it under the reply, to tap, instead of Approve. */
+  private withChoices(conversationId: string, reply: OutboundReply): Promise<OutboundReply> | OutboundReply {
+    return this.choices ? this.choices.offer(conversationId, reply) : reply;
   }
 
   /** Waits (up to BUSY_WAIT_MS) while an earlier question of this person is being answered. */
@@ -438,6 +447,8 @@ export class ConversationService {
     if (pending) {
       const decision = await this.taskFlow.decide(link, pending, rawText);
       if (decision) {
+        // Refused because something is still missing: the buttons to fill it in come with the reason.
+        if (parseDecision(rawText) === 'approve' && (nextChoice(pending) || (isReadingDraft(pending.payload) && draftBlockers(pending.payload as unknown as ReadingDraft).length > 0))) return { body: decision.reply, buttons: pendingButtons(pending) };
         // What an approval made may come with its document (a purchase order's PDF), sent after the confirmation.
         const made = decision.result === undefined ? null : documentOfTask(pending.type, decision.result);
         const attachment = made ? { attachment: { kind: made.kind, id: made.id, filename: made.filename, caption: made.caption } } : {};
@@ -447,10 +458,15 @@ export class ConversationService {
         return { body: decision.reply, ...attachment };
       }
     }
+    // A choice tapped under a draft, or the number it asked for: filled in here, no AI call.
+    const filled = await this.choices?.handle(link, conversation.id, rawText, pending);
+    if (filled) return filled;
     // Choosing products or a PO for a reading, Edit, a correction in plain words, or "retry": answered here, no AI call.
     const listReply = await this.listDrafts.handle(link, conversation, rawText, pending);
     if (listReply) return listReply;
     if (pending) {
+      // "approve all the items" is not a plain decision, and never the AI's to act on: the draft and its buttons again.
+      if (APPROVAL_WORDS.test(rawText)) return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
       // Only route to AI when the message looks like a modification ("change qty to 5",
       // "use supplier X instead"). Greetings, thanks, and unrelated messages get the
       // task reminder so approve/cancel buttons always appear on meaningful context —
@@ -458,18 +474,18 @@ export class ConversationService {
       if (this.looksLikeTaskModification(rawText)) {
         const reply = await this.orchestrator.respond(link, conversation, rawText, inboundMessageId, pending);
         const body = reply === REPLIES.notConfigured ? this.taskFlow.pendingReminder(pending) : reply;
-        return { body, buttons: pendingButtons(pending) };
+        // The turn may have drafted again or changed this draft: the buttons are for what is waiting now.
+        return { body, buttons: pendingButtons((await this.tasks.findPending(conversation.id)) ?? pending) };
       }
       return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
     }
 
-    // 2b. Nothing is waiting: an "approve" or a stale button's tap is answered here, not by the AI.
-    if (BARE_DECISION_RE.test(rawText)) {
-      const cancelling = /cancel/i.test(rawText);
-      return {
-        body: cancelling ? 'There’s nothing waiting to cancel, so nothing was changed.' : 'There’s nothing waiting for your approval right now. Tell me what to create and I’ll draft it.',
-        buttons: MAIN_BUTTONS,
-      };
+    // 2b. Nothing is waiting: an "approve", however worded, or a stale button's tap is answered here, not by the AI. A "yes"
+    // counts too when the last message asked for an approval that no draft stands behind.
+    if (BARE_DECISION_RE.test(rawText) || APPROVAL_WORDS.test(rawText) || (parseDecision(rawText) === 'approve' && asksForApproval((await this.lastReply(conversation.id)) ?? ''))) {
+      if (/cancel/i.test(rawText)) return { body: 'There’s nothing waiting to cancel, so nothing was changed.', buttons: MAIN_BUTTONS };
+      const last = await this.prisma.agentTask.findFirst({ where: { conversationId: conversation.id }, orderBy: { createdAt: 'desc' }, select: { taskNumber: true, status: true } });
+      return { body: [NOTHING_WAITING, lastTaskNote(last), 'Tell me what to create and I’ll draft it.'].filter(Boolean).join(' '), buttons: MAIN_BUTTONS };
     }
 
     // 3. Free answers (no AI call): greetings and help, tapped questions filled from live data, how-to questions.
@@ -501,7 +517,7 @@ export class ConversationService {
     const aiText = await this.orchestrator.respond(link, conversation, text, inboundMessageId);
     // Approve / Cancel only for a draft that is really waiting (none was before this turn, so any is from it).
     const drafted = await this.tasks.findPending(conversation.id);
-    return this.postProcessAiReply(aiText, drafted?.taskNumber);
+    return this.postProcessAiReply(aiText, drafted);
   }
 
   private async lastReply(conversationId: string): Promise<string | null> {
@@ -524,8 +540,8 @@ export class ConversationService {
    * Attach context-aware quick-reply buttons to an AI response based on the
    * topic of the reply, so the user can naturally continue the conversation.
    */
-  private postProcessAiReply(text: string, taskNumber?: number): OutboundReply {
-    if (taskNumber != null)     return { body: text, buttons: taskButtons(taskNumber) };
+  private postProcessAiReply(text: string, drafted?: { taskNumber: number; payload: unknown } | null): OutboundReply {
+    if (drafted)                return { body: text, buttons: pendingButtons(drafted) };
     if (SNAPSHOT_RE.test(text)) return { body: text, buttons: SNAPSHOT_BUTTONS };
     if (INVOICE_RE.test(text))  return { body: text, buttons: INVOICE_BUTTONS };
     if (SALES_RE.test(text))    return { body: text, buttons: SALES_BUTTONS };
@@ -549,7 +565,7 @@ export class ConversationService {
   /** Words that may be the caption of photos just sent: not an approval, a button, or a command with its own answer. */
   private isNoteText(text: string): boolean {
     const t = text.trim();
-    if (!t || parseDecision(t) !== null || parseChoice(t) || MenuService.recognises(t)) return false;
+    if (!t || parseDecision(t) !== null || parseChoice(t) || parseTap(t) || MenuService.recognises(t)) return false;
     if (/^(edit|retry)\b/i.test(t)) return false;
     return !this.usageCommand.detect(t) && !this.notifCommands.detect(t);
   }

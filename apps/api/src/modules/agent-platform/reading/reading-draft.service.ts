@@ -724,7 +724,7 @@ export class ReadingDraftService implements OnModuleInit {
     const asks: DraftAsk[] | undefined =
       action === 'stocktake'
         ? [{ field: 'approver', label: 'Approver', question: 'Who should approve this count?', none: 'No one else here can approve stock counts, so this cannot be sent for approval.', options: await this.countApprovers(companyId, user.id), chosen: null }]
-        : undefined;
+        : await this.warehouseAsks(user, action, options.shopId);
     const canCreateProducts = user.permissions.includes('product:write');
     const draft = buildReadingDraft({
       action,
@@ -760,6 +760,16 @@ export class ReadingDraftService implements OnModuleInit {
       steps: DRAFT_KINDS[action].steps,
       expiresAt: new Date(Date.now() + this.draftTtlHours() * 3_600_000),
     });
+  }
+
+  /** New products and orders from a list: which warehouse, when the person has no home one and several to choose from. */
+  private async warehouseAsks(user: RequestUser, action: DraftAction, requested?: string): Promise<DraftAsk[] | undefined> {
+    if ((action !== 'add_products' && action !== 'purchase_order') || requested?.trim() || user.shopId) return undefined;
+    const ids = accessibleShopIds(user);
+    if (ids.length < 2) return undefined;
+    const shops = await this.prisma.shop.findMany({ where: { id: { in: ids }, isActive: true }, select: { id: true, shopName: true }, orderBy: { shopName: 'asc' } });
+    if (shops.length < 2) return undefined;
+    return [{ field: 'warehouse', label: 'Warehouse', question: 'Which warehouse?', none: '', options: shops.map((s) => ({ id: s.id, label: s.shopName })), chosen: null }];
   }
 
   private async shopFor(user: RequestUser, requested?: string): Promise<{ id: string; number: string; name: string }> {

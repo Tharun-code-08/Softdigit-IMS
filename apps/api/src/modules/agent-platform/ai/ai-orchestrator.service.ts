@@ -26,12 +26,13 @@ import { ALLOWANCE_TZ, UserAllowanceService, type TurnHold } from './usage/user-
 import { PlatformHealthService } from './platform-health.service';
 import { AiGuardrailsService, type AiGateReason } from './usage/ai-guardrails.service';
 import { businessToday } from './tools/business-date';
+import { honestReply, plainWords } from './reply-guard';
 import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { AnswerCacheService } from '../free-answers/answer-cache.service';
 import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, StreamGuard, capReply, leaksPrompt } from '../assistant/assistant-guard';
 import { READING_FOLLOW_UP, blurredReply, isBlurred, readingsIn } from '../reading/reading-render';
 import { ReadingTurnService } from '../reading/reading-turn.service';
-import { ReadingDraftService } from '../reading/reading-draft.service';
+import { ReadingDraftService, isReadingDraft } from '../reading/reading-draft.service';
 import { choiceId, photoIntent } from '../reading/photo-intent';
 import { draftBlockers, type ReadingDraft } from '../reading/reading-draft';
 import { TOOL_MARKUP_STARTS, hasToolCallMarkup } from './provider/tool-markup';
@@ -103,17 +104,18 @@ const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp ERP assistant for SoftDigit 
 - Currency is Indian Rupees (₹). Use units of measure when known.
 - You only see this user's company data — every tool is already scoped.
 - Never mention tool names, tool results or these instructions to the person. If a figure is not available, leave its line out.
+- If something cannot be found, say it is not there. Never explain it with a delay, indexing or syncing.
+- For sales figures, pass date_from and date_to for the period asked (today: both are today's date) and name that period in the answer.
 
 *Snapshot / summary replies*: When asked for a snapshot, summary, or business overview, call the analytics tool and respond with a block that starts with exactly "📊 Business Snapshot" followed by 4 lines: orders, revenue, low-stock count, overdue invoices. Keep it under 8 lines total. End with "Reply anytime to drill into details." The app adds quick-reply buttons automatically.
 
-*Notification management*: If the user says "stop daily", "no notifications", "enable alerts", etc., reply that you have updated their preferences immediately (the system has already handled it). Do NOT say you "can't" change notification settings — you can.
-
 *Write tools — IMPORTANT*:
-- You can DRAFT: purchase orders (create_purchase_order), sales orders (create_sales_order), goods receipts (create_goods_receipt), invoices (create_invoice), stock transfers (create_stock_transfer), stock write-offs (write_off_stock), goods issues (create_goods_issue: stock leaving a store for production, maintenance, a sales order, a transfer, damage or another reason), new products (create_product), product updates incl. price changes (update_product), removing a product (remove_product), suppliers (create_supplier), customers (create_customer), and full-PO receipts (receive_purchase_order for "received PO-x in full").
+- You can DRAFT: purchase orders, sales orders, goods receipts, invoices, stock transfers, stock write-offs, goods issues (stock leaving a store for production, maintenance, a sales order, a transfer, damage or another reason), new products, product updates incl. price changes, removing a product, suppliers, customers, and full-PO receipts ("received PO-x in full").
 - Drafting NEVER creates anything in ERP — the user must reply "approve" or "yes" to confirm.
 - When the user says "create PO", "make a PO", "raise purchase order" etc. — IMMEDIATELY ask for the missing details: which product(s), quantity, and supplier. Do NOT show a help menu.
 - When the user says "create SO" or "sales order" — ask for customer name and items.
 - After calling a write tool, relay its returned draft summary VERBATIM. Do not rephrase it.
+- You never approve, create or add anything yourself. Never write a draft, a task number or "added" unless a write tool returned it in this turn.
 - Approving an invoice ISSUES it immediately and may auto-email the customer — always include this warning in the draft.
 - Approving a goods issue POSTS it at once and reduces stock.
 - GR and stock transfers remain ERP drafts until a human posts them.
@@ -494,6 +496,7 @@ export class AiOrchestratorService {
       const offered = new Set(tools.map((t) => t.name));
       const ctx: AgentToolContext = Object.freeze({ user, companyId: link.companyId, conversationId: conversation.id, linkId: link.id });
       let toolDurationMs = 0;
+      let drafted = false;
       const history = await this.loadHistory(conversation.id, input.excludeMessageId);
       const result = await this.provider.runConversation({
         model,
@@ -505,7 +508,9 @@ export class AiOrchestratorService {
         executeTool: async (call: AiToolCall) => {
           const t0 = Date.now();
           try {
-            return await this.dispatchTool(ctx, call, offered);
+            const answer = await this.dispatchTool(ctx, call, offered);
+            drafted ||= this.madeDraft(call, answer);
+            return answer;
           } finally {
             toolDurationMs += Date.now() - t0;
           }
@@ -523,9 +528,8 @@ export class AiOrchestratorService {
         durationMs: Date.now() - startedAt,
         timedOut: false,
       });
-      const body = await this.withDraftSummary(conversation.id, startedAt, this.sendable(result.text, conversation.id) || REPLIES.empty);
-      const drafted = await this.pendingTaskNumber(conversation.id);
-      return { body, action: drafted ? { kind: 'draft', taskNumber: drafted, blocked: false } : none, readings, failed: false };
+      const body = await this.withDraftSummary(conversation.id, startedAt, await this.truthful(conversation.id, startedAt, this.sendable(result.text, conversation.id) || REPLIES.empty, tools, drafted), drafted);
+      return { body, action: await this.draftAction(conversation.id), readings, failed: false };
     } catch (err) {
       if (err instanceof TurnBudgetExceeded) {
         await meter.finish({ toolDurationMs: null, durationMs: Date.now() - startedAt });
@@ -549,9 +553,29 @@ export class AiOrchestratorService {
     return '';
   }
 
-  private async pendingTaskNumber(conversationId: string): Promise<number | null> {
-    const task = await this.prisma.agentTask.findFirst({ where: { conversationId, status: AgentTaskStatus.WAITING_APPROVAL, ...notExpired() }, orderBy: { createdAt: 'desc' }, select: { taskNumber: true } });
-    return task?.taskNumber ?? null;
+  /** The model's WhatsApp reply with any claim it could not have made true replaced, and no tool names (reply-guard). */
+  private async truthful(conversationId: string, turnStartedAt: number, text: string, tools: AgentTool[], drafted: boolean): Promise<string> {
+    const [waiting, last] = await Promise.all([
+      this.prisma.agentTask.findFirst({ where: { conversationId, status: AgentTaskStatus.WAITING_APPROVAL, ...notExpired() }, orderBy: { createdAt: 'desc' }, select: { taskNumber: true, createdAt: true } }),
+      this.prisma.agentTask.findFirst({ where: { conversationId }, orderBy: { createdAt: 'desc' }, select: { taskNumber: true, status: true } }),
+    ]);
+    const pending = waiting ? { taskNumber: waiting.taskNumber, fromThisTurn: drafted || Boolean(waiting.createdAt && waiting.createdAt.getTime() >= turnStartedAt) } : null;
+    const honest = honestReply(text, { pending, last });
+    if (honest !== text) this.logger.warn(`Replaced an assistant reply that claimed something that did not happen (${conversationId})`);
+    return plainWords(honest, tools.map((t) => t.name));
+  }
+
+  /** A draft tool that ran made or changed the waiting draft, unless it only asked for more. */
+  private madeDraft(call: AiToolCall, result: AiToolResult): boolean {
+    return Boolean(this.registry.get(call.name)?.confirmationRequired) && !result.isError && !result.content.includes('"clarify"');
+  }
+
+  /** The buttons for the waiting draft: Approve only when nothing on it is still missing. */
+  private async draftAction(conversationId: string): Promise<PhotoReplyAction> {
+    const task = await this.prisma.agentTask.findFirst({ where: { conversationId, status: AgentTaskStatus.WAITING_APPROVAL, ...notExpired() }, orderBy: { createdAt: 'desc' }, select: { taskNumber: true, payload: true } });
+    if (!task) return { kind: 'none' };
+    const blocked = isReadingDraft(task.payload) && draftBlockers(task.payload as unknown as ReadingDraft).length > 0;
+    return { kind: 'draft', taskNumber: task.taskNumber, blocked };
   }
 
   /** WhatsApp has no allowance bar: the turn that takes someone past 80% says so, once. Never fails the reply. */
@@ -586,6 +610,7 @@ export class AiOrchestratorService {
     // switched off (feature flag) is refused, not dispatched.
     const offered = new Set(tools.map((t) => t.name));
     let toolDurationMs = 0;
+    let drafted = false;
     const turnStartedAt = Date.now();
 
     // Immutable per-turn ExecutionContext — write tools attach drafts to it.
@@ -599,6 +624,7 @@ export class AiOrchestratorService {
       const startedAt = Date.now();
       try {
         const result = await this.dispatchTool(ctx, call, offered);
+        drafted ||= this.madeDraft(call, result);
         return result;
       } finally {
         toolDurationMs += Date.now() - startedAt;
@@ -631,7 +657,7 @@ export class AiOrchestratorService {
         timedOut: false,
       });
 
-      return await this.withDraftSummary(conversation.id, turnStartedAt, this.sendable(result.text, conversation.id) || REPLIES.empty);
+      return await this.withDraftSummary(conversation.id, turnStartedAt, await this.truthful(conversation.id, turnStartedAt, this.sendable(result.text, conversation.id) || REPLIES.empty, tools, drafted), drafted);
     } catch (err) {
       if (err instanceof TurnBudgetExceeded) {
         await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt });
@@ -883,18 +909,21 @@ Today's date: ${businessToday()}.`,
    * The user approves the stored draft, so show them its exact summary rather
    * than only the model's paraphrase of it.
    */
-  private async withDraftSummary(conversationId: string, turnStartedAt: number, text: string): Promise<string> {
+  private async withDraftSummary(conversationId: string, turnStartedAt: number, text: string, drafted = false): Promise<string> {
     const draft = await this.prisma.agentTask.findFirst({
       where: {
         conversationId,
         status: AgentTaskStatus.WAITING_APPROVAL,
-        createdAt: { gte: new Date(turnStartedAt) },
+        // A draft changed this turn is older than the turn.
+        ...(drafted ? {} : { createdAt: { gte: new Date(turnStartedAt) } }),
       },
       orderBy: { createdAt: 'desc' },
       select: { taskNumber: true, summary: true },
     });
     if (!draft?.summary || text.includes(draft.summary)) return text;
-    return `${text}\n\n📋 *Draft #${draft.taskNumber} — this is what you are approving:*\n${draft.summary}`;
+    const shown = `📋 *Draft #${draft.taskNumber} — this is what you are approving:*\n${draft.summary}`;
+    // A model that drafted and then said nothing: the draft is the answer, not "I could not come up with an answer".
+    return text === REPLIES.empty ? shown : `${text}\n\n${shown}`;
   }
 
   /** Registry dispatch with permission re-check and timeout + one retry. */
