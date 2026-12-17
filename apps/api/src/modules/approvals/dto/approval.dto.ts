@@ -1,5 +1,6 @@
+import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsOptional, IsEnum, IsUUID, IsDateString, IsNumber } from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsUUID, IsDateString, IsNumber, IsArray } from 'class-validator';
 import { ApprovalStatus, ApprovalType } from '@prisma/client';
 
 export class CreateApprovalRequestDto {
@@ -116,6 +117,17 @@ export class ApprovalRequestResponseDto {
 }
 
 export class ApproveApprovalDto {
+  @ApiProperty({
+    description: 'Stock counts: why each differing line is accepted ({ itemId, reason, note })',
+    required: false,
+    type: [Object],
+  })
+  @IsArray()
+  @IsOptional()
+  // Without this the request's type conversion turns each reason object into an empty array.
+  @Type(() => Object)
+  lineReasons?: Record<string, unknown>[];
+
   @ApiProperty({
     description: 'Comment on approval',
     example: 'Looks good. Items match the PO.',

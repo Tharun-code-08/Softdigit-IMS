@@ -34,7 +34,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     // Stock
     'StorageLocation', 'StockLedger', 'StockSummary', 'CostLayer', 'StockReservation', 'StockRepostRequest',
     'InventoryLot', 'InventoryLotAlert', 'InventoryException', 'LowStockAlert', 'CompanyHealthScoreConfig',
-    'StockCountSession', 'StockCountItem', 'DamagedStock',
+    'StockCountSession', 'StockCountItem', 'StockCountHold', 'StockCountRecount', 'DamagedStock',
     'StockTransferHeader', 'StockTransferItem', 'StockTransferItemLot', 'StockTransferStatusHistory',
     'GoodsIssueHeader', 'GoodsIssueItem', 'GoodsIssueItemLot',
     'MaterialRequest', 'MaterialRequestItem',

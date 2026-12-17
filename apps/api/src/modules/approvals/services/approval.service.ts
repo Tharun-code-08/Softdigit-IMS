@@ -231,6 +231,7 @@ export class ApprovalService {
     approverId: string,
     companyId: string,
     dto: ApproveApprovalDto,
+    options: { fromPhoneApp?: boolean } = {},
   ): Promise<ApprovalRequestResponseDto> {
     const approval = await this.getApproval(approvalId, companyId);
 
@@ -244,14 +245,19 @@ export class ApprovalService {
 
     // Update approval status and write the audit row in one transaction so
     // the state change and its audit trail commit or roll back together.
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const handler = this.handlers.get(approval.approvalType as ApprovalType);
+    const decide = async (tx: Prisma.TransactionClient) => {
       // Decide only a request that is still PENDING. A concurrent decision waits
       // on this row and then finds it decided, so it fails instead of running the
       // document's handler a second time.
       await this.claimPending(tx, approvalId, { status: ApprovalStatus.APPROVED, approvedAt: new Date() });
-      await this.handlers
-        .get(approval.approvalType as ApprovalType)
-        ?.onApproved?.(tx, { request: approval, approverId, companyId });
+      await handler?.onApproved?.(tx, {
+        request: approval,
+        approverId,
+        companyId,
+        lineReasons: dto.lineReasons,
+        fromPhoneApp: options.fromPhoneApp,
+      });
       const result = await tx.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
       await this.notifyDecided(tx, result, 'APPROVED', { deciderId: approverId });
 
@@ -268,7 +274,8 @@ export class ApprovalService {
       );
 
       return result;
-    });
+    };
+    const updated = await this.prisma.$transaction(decide, handler?.timeoutMs ? { timeout: handler.timeoutMs } : undefined);
 
     // Add comment if provided
     if (dto.comment) {

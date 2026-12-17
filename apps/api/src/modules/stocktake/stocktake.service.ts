@@ -1,20 +1,46 @@
 import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { ApprovalService } from '../approvals/services/approval.service';
 
-import { ApprovalStatus, ApprovalType, AuditAction, Prisma, SerialNumberStatus, StockCountStatus, TransactionType } from '@prisma/client';
+import { ApprovalStatus, ApprovalType, AuditAction, MembershipStatus, Prisma, RoleName, SerialNumberStatus, StockCountStatus, TransactionType } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
-import { assertShopScope } from '../../common/utils/shop-scope';
+import { assertShopScope, isShopScopedRole } from '../../common/utils/shop-scope';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { shopToday } from '../../common/utils/tenant-today';
+import { resolveRolePermissions } from '../../common/auth/role-permissions';
+import { buildApproveAudit, buildRejectAudit } from '../../common/state-machines/approval-audit';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
-import type { CreateStocktakeDto, RejectStocktakeDto, UpdateStocktakeItemDto } from './dto/stocktake.dto';
+import type {
+  ApproveStocktakeDto,
+  CancelStocktakeDto,
+  CreateStocktakeDto,
+  RecountStocktakeDto,
+  RejectStocktakeDto,
+  StartStocktakeDto,
+  StocktakeSettingsDto,
+  SubmitStocktakeDto,
+  TakeOverStocktakeDto,
+  UpdateStocktakeItemDto,
+} from './dto/stocktake.dto';
 import { memberOf } from '../../common/auth/company-members';
+import { CANCELLABLE, COUNTABLE, flagFor, parseThresholds, THRESHOLDS_KEY, type CountFlag } from './stocktake-rules';
+
+type Tx = Prisma.TransactionClient;
+
+/** Posting writes one stock movement per differing line; thousands take minutes, not seconds. */
+export const POSTING_TIMEOUT_MS = 180_000;
+
+/** Who may move a product between counts or cancel someone else's count. */
+const MANAGER_ROLES: RoleName[] = [RoleName.OWNER, RoleName.ADMIN, RoleName.INVENTORY_MANAGER];
+
+export type CountClash = { productId: string; productCode: string; description: string; sessionId: string; sessionNumber: string; counted: boolean };
+
+const WITH_ITEMS = { items: { include: { product: true } } } satisfies Prisma.StockCountSessionInclude;
 
 @Injectable()
 export class StocktakeService {
@@ -32,23 +58,25 @@ export class StocktakeService {
   ) {}
 
   async create(user: RequestUser, dto: CreateStocktakeDto) {
-    const shopId = user.shopId;
+    const shopId = dto.shopId ?? user.shopId;
     if (!shopId || !user.companyId) throw new BadRequestException('A company-linked shop is required');
     const companyId = user.companyId;
     assertShopScope(user, shopId);
+    const shop = await this.prisma.shop.findFirst({ where: { id: shopId, companyId }, select: { id: true } });
+    if (!shop) throw new BadRequestException('This shop is not part of your organisation');
     if (dto.approvalAssigneeId === user.id) throw new BadRequestException('The counter cannot approve their own stocktake');
-    // People belong to a company through their membership.
-    const assignee = await this.prisma.user.findFirst({ where: { id: dto.approvalAssigneeId, ...memberOf(companyId), isActive: true, deletedAt: null }, select: { id: true } });
-    if (!assignee) throw new BadRequestException('Approval user must belong to this organisation');
+    if (dto.assignedCounterIds?.includes(dto.approvalAssigneeId)) throw new BadRequestException('The approver cannot also count');
+    const problem = await this.approverProblem(this.prisma, companyId, shopId, dto.approvalAssigneeId);
+    if (problem) throw new BadRequestException(problem);
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
       const number = await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'STC', date: new Date() });
-      const plants = await tx.productPlant.findMany({ where: { shopId, isActive: true, ...(dto.productIds?.length ? { productId: { in: dto.productIds } } : {}), ...(dto.categoryFilter ? { product: { category: dto.categoryFilter, isActive: true } } : { product: { isActive: true } }) }, select: { productId: true, product: { select: { productCode: true, description: true, category: true } } } });
+      const plants = await tx.productPlant.findMany({ where: { shopId, isActive: true, ...(dto.productIds?.length ? { productId: { in: dto.productIds } } : {}), product: { isActive: true, ...(dto.categoryFilter ? { category: dto.categoryFilter } : {}) } }, select: { productId: true } });
       if (!plants.length) throw new BadRequestException('No products match this stocktake');
-      const items = [] as Array<{ productId: string; expectedQty: Prisma.Decimal }>;
-      for (const plant of plants) items.push({ productId: plant.productId, expectedQty: await this.stock.resolveBalance(tx, shopId, plant.productId) });
-      const session = await tx.stockCountSession.create({ data: { sessionNumber: number, companyId, shopId, countType: dto.countType ?? 'FULL', categoryFilter: dto.categoryFilter ?? null, assignedCounterIds: dto.assignedCounterIds ?? [], approvalAssigneeId: dto.approvalAssigneeId, status: StockCountStatus.DRAFT, remarks: dto.remarks ?? null, startedById: user.id, items: { create: items.map((item) => ({ productId: item.productId, expectedQty: item.expectedQty, countedQty: 0 })) } }, include: { items: { include: { product: true } } } });
-      await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'STOCKTAKE', entityId: session.id, newValues: { sessionNumber: number, itemCount: items.length, countType: session.countType } }, tx);
-      return session;
+      // The system quantity is not copied here: each line takes it when its count is saved.
+      const session = await tx.stockCountSession.create({ data: { sessionNumber: number, companyId, shopId, name: dto.name?.trim() || null, scheduledDate: dto.scheduledDate ? new Date(dto.scheduledDate.slice(0, 10)) : null, countType: dto.countType ?? 'FULL', categoryFilter: dto.categoryFilter ?? null, assignedCounterIds: dto.assignedCounterIds ?? [], approvalAssigneeId: dto.approvalAssigneeId, status: StockCountStatus.DRAFT, remarks: dto.remarks ?? null, startedById: user.id, items: { create: plants.map((p) => ({ productId: p.productId, countedQty: 0 })) } }, include: WITH_ITEMS });
+      await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'STOCKTAKE', entityId: session.id, newValues: { sessionNumber: number, itemCount: plants.length, countType: session.countType } }, tx);
+      // A draft only warns about products another count holds; they are held when counting starts.
+      return { ...session, clashes: await this.clashes(tx, companyId, shopId, plants.map((p) => p.productId), session.id) };
     });
   }
 
@@ -57,31 +85,58 @@ export class StocktakeService {
     if (!target) throw new BadRequestException('shopId is required');
     assertShopScope(user, target);
     const sessions = await this.prisma.stockCountSession.findMany({ where: { shopId: target }, orderBy: { createdAt: 'desc' }, take: 100, include: { items: { include: { product: { select: { productCode: true, description: true, isSerialised: true } } } } } });
-    // B3.7d: for serialised products (serials module on), how many units the shop holds by serial, and in all, now.
+    return this.withSerialFigures(target, sessions);
+  }
+
+  /** B3.7d: for serialised products (serials module on), how many units the shop holds by serial, and in all, now. */
+  private async withSerialFigures<S extends { items: { productId: string; product: { isSerialised: boolean } }[] }>(shopId: string, sessions: S[]): Promise<S[]> {
     const serialised = [...new Set(sessions.flatMap((s) => s.items.filter((i) => i.product.isSerialised).map((i) => i.productId)))];
-    const companyId = serialised.length && this.serials ? await this.serials.companyFor(this.prisma as unknown as Prisma.TransactionClient, target) : null;
+    const companyId = serialised.length && this.serials ? await this.serials.companyFor(this.prisma as unknown as Tx, shopId) : null;
     if (!companyId) return sessions;
-    const tracked = new Map((await this.prisma.serialNumber.groupBy({ by: ['productId'], where: { companyId, shopId: target, productId: { in: serialised }, status: SerialNumberStatus.IN_STOCK }, _count: { _all: true } })).map((g) => [g.productId, g._count._all]));
+    const tracked = new Map((await this.prisma.serialNumber.groupBy({ by: ['productId'], where: { companyId, shopId, productId: { in: serialised }, status: SerialNumberStatus.IN_STOCK }, _count: { _all: true } })).map((g) => [g.productId, g._count._all]));
     const onHand = new Map<string, number>();
-    for (const productId of serialised) onHand.set(productId, Number(await this.stock.resolveBalance(this.prisma, target, productId)));
+    for (const productId of serialised) onHand.set(productId, Number(await this.stock.resolveBalance(this.prisma, shopId, productId)));
     return sessions.map((s) => ({ ...s, items: s.items.map((i) => (i.product.isSerialised ? { ...i, serialTracked: tracked.get(i.productId) ?? 0, serialOnHand: onHand.get(i.productId) ?? 0 } : i)) }));
+  }
+
+  /** One count with everything its screen needs. */
+  async detail(user: RequestUser, id: string) {
+    const session = await this.get(user, id);
+    const [withSerials] = await this.withSerialFigures(session.shopId, [session]);
+    const [history, shop, clashes, thresholds] = await Promise.all([
+      this.prisma.stockCountRecount.findMany({ where: { sessionId: id }, orderBy: { sentBackAt: 'asc' } }),
+      this.prisma.shop.findUnique({ where: { id: session.shopId }, select: { id: true, shopName: true } }),
+      session.status === StockCountStatus.DRAFT ? this.clashes(this.prisma, session.companyId, session.shopId, session.items.map((i) => i.productId), id) : Promise.resolve([] as CountClash[]),
+      this.thresholds(this.prisma, session.companyId),
+    ]);
+    const counterIds = Array.isArray(session.assignedCounterIds) ? (session.assignedCounterIds as string[]) : [];
+    const ids = [...new Set([session.startedById, session.approvalAssigneeId, session.approvedById, session.cancelledById, session.rejectedById, ...counterIds, ...session.items.map((i) => i.countedById), ...history.flatMap((h) => [h.countedById, h.sentBackById])].filter((v): v is string => Boolean(v)))];
+    const people = ids.length ? await this.prisma.user.findMany({ where: { id: { in: ids }, ...memberOf(session.companyId, { statuses: [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED, MembershipStatus.REMOVED] }) }, select: { id: true, name: true } }) : [];
+    // Lines counted before flags existed are flagged as they are read.
+    const items = withSerials!.items.map((item) => ({
+      ...item,
+      flag: item.flag ?? (item.countedAt && item.expectedQty ? flagFor({ countedQty: item.countedQty, expectedQty: item.expectedQty, unitCost: item.unitCost, serialised: item.product.isSerialised }, thresholds) : null),
+    }));
+    // The history carries system figures: not for the counter while counting.
+    const visibleHistory = COUNTABLE.includes(session.status) && session.approvalAssigneeId !== user.id ? history.map((h) => ({ ...h, expectedQty: null })) : history;
+    return { ...withSerials!, items, history: visibleHistory, shop, clashes, people };
   }
 
   /**
    * B3.7d: checks every serialised line's serials against the count (serials module on), without writing; throws the
    * first problem. Submit runs it so a count that can't post is never sent for approval.
    */
-  /** B3.7d: also used by the approvals inbox (StocktakeApprovalHandler) before it approves a count. */
-  async checkSerials(tx: Prisma.TransactionClient, session: { shopId: string; sessionNumber: string; items: { productId: string; countedQty: Prisma.Decimal; expectedQty: Prisma.Decimal | null; serialNumbers: string[] }[] }) {
+  async checkSerials(tx: Tx, session: { shopId: string; sessionNumber: string; items: { productId: string; countedQty: Prisma.Decimal; expectedQty: Prisma.Decimal | null; serialNumbers: string[]; countedAt?: Date | null }[] }) {
     const companyId = this.serials ? await this.serials.companyFor(tx, session.shopId) : null;
     if (!companyId) return null;
+    const counted = session.items.filter((i) => i.countedAt !== null);
     // Only the serialised lines, looked up together.
-    const products = await tx.product.findMany({ where: { id: { in: session.items.map((i) => i.productId) }, isSerialised: true }, select: { id: true, isSerialised: true, productCode: true } });
+    const products = await tx.product.findMany({ where: { id: { in: counted.map((i) => i.productId) }, isSerialised: true }, select: { id: true, isSerialised: true, productCode: true } });
     const plans = new Map<string, NonNullable<Awaited<ReturnType<SerialNumbersService['planCount']>>>>();
     if (!products.length) return { companyId, plans };
     const tracked = new Map((await tx.serialNumber.groupBy({ by: ['productId'], where: { companyId, shopId: session.shopId, productId: { in: products.map((p) => p.id) }, status: SerialNumberStatus.IN_STOCK }, _count: { _all: true } })).map((g) => [g.productId, g._count._all]));
     const byId = new Map(products.map((p) => [p.id, p]));
-    for (const item of session.items) {
+    for (const item of counted) {
       const product = byId.get(item.productId);
       if (!product) continue;
       const onHand = await this.stock.resolveBalance(tx, session.shopId, item.productId);
@@ -91,6 +146,105 @@ export class StocktakeService {
     return { companyId, plans };
   }
 
+  // ---------------------------------------------------------------- clashes and holds
+
+  /** Which of these products another count is counting. */
+  async clashes(db: Tx | PrismaService, companyId: string, shopId: string, productIds: string[], sessionId?: string): Promise<CountClash[]> {
+    if (!productIds.length) return [];
+    const holds = await db.stockCountHold.findMany({
+      where: { companyId, shopId, productId: { in: productIds }, ...(sessionId ? { sessionId: { not: sessionId } } : {}) },
+      include: { session: { select: { sessionNumber: true } } },
+    });
+    if (!holds.length) return [];
+    const [products, lines] = await Promise.all([
+      db.product.findMany({ where: { id: { in: holds.map((h) => h.productId) } }, select: { id: true, productCode: true, description: true } }),
+      db.stockCountItem.findMany({ where: { sessionId: { in: [...new Set(holds.map((h) => h.sessionId))] }, productId: { in: holds.map((h) => h.productId) } }, select: { sessionId: true, productId: true, countedAt: true } }),
+    ]);
+    const byId = new Map(products.map((p) => [p.id, p]));
+    return holds.map((h) => ({
+      productId: h.productId,
+      productCode: byId.get(h.productId)?.productCode ?? '',
+      description: byId.get(h.productId)?.description ?? '',
+      sessionId: h.sessionId,
+      sessionNumber: h.session.sessionNumber,
+      counted: lines.some((l) => l.sessionId === h.sessionId && l.productId === h.productId && l.countedAt),
+    }));
+  }
+
+  private clashError(clashes: CountClash[]) {
+    const numbers = [...new Set(clashes.map((c) => c.sessionNumber))].join(', ');
+    return new ConflictException({
+      code: 'STOCK_COUNT_CLASH',
+      message: `${clashes.length} product${clashes.length === 1 ? ' is' : 's are'} already being counted in ${numbers} (${clashes.slice(0, 3).map((c) => c.productCode).join(', ')}${clashes.length > 3 ? ', …' : ''})`,
+      details: { clashes },
+    });
+  }
+
+  /**
+   * Counting starts: the count takes its products, so no second count can count them. Products another count holds
+   * are refused, or left out when the person has confirmed that.
+   */
+  private async hold(tx: Tx, session: { id: string; companyId: string; shopId: string }, productIds: string[], excludeClashes: boolean) {
+    const sorted = [...productIds].sort();
+    await tx.stockCountHold.createMany({ data: sorted.map((productId) => ({ companyId: session.companyId, shopId: session.shopId, productId, sessionId: session.id })), skipDuplicates: true });
+    const clashes = await this.clashes(tx, session.companyId, session.shopId, sorted, session.id);
+    if (!clashes.length) return;
+    if (!excludeClashes) throw this.clashError(clashes);
+    await tx.stockCountItem.deleteMany({ where: { sessionId: session.id, productId: { in: clashes.map((c) => c.productId) } } });
+    if ((await tx.stockCountItem.count({ where: { sessionId: session.id } })) === 0) {
+      throw new BadRequestException('Every product in this count is being counted elsewhere');
+    }
+  }
+
+  private release(tx: Tx, sessionId: string) {
+    return tx.stockCountHold.deleteMany({ where: { sessionId } });
+  }
+
+  /** Draft to counting. */
+  async start(user: RequestUser, sessionId: string, dto: StartStocktakeDto = {}) {
+    const session = await this.get(user, sessionId);
+    if (session.status !== StockCountStatus.DRAFT) throw new BadRequestException('This count has already started');
+    this.assertMayCount(user, session);
+    await this.prisma.$transaction(async (tx) => {
+      const opened = await tx.stockCountSession.updateMany({ where: { id: sessionId, status: StockCountStatus.DRAFT }, data: { status: StockCountStatus.COUNTING } });
+      if (opened.count !== 1) throw new ConflictException('This stocktake changed meanwhile; reload it');
+      await this.hold(tx, session, session.items.map((i) => i.productId), dto.excludeClashes ?? false);
+      await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'STOCKTAKE', entityId: sessionId, newValues: { status: 'COUNTING' } }, tx);
+    }, { timeout: 30_000 });
+    return this.detail(user, sessionId);
+  }
+
+  /** A manager brings products another count holds, but has not counted yet, into this count. */
+  async takeOver(user: RequestUser, sessionId: string, dto: TakeOverStocktakeDto) {
+    if (!MANAGER_ROLES.includes(user.role)) throw new ForbiddenException('Only a manager can move products between counts');
+    const session = await this.get(user, sessionId);
+    if (!([StockCountStatus.DRAFT, StockCountStatus.COUNTING] as StockCountStatus[]).includes(session.status)) throw new BadRequestException('Products can only be added to a count that is open');
+    await this.prisma.$transaction(async (tx) => {
+      const clashes = await this.clashes(tx, session.companyId, session.shopId, dto.productIds, sessionId);
+      if (!clashes.length) throw new BadRequestException('No other count is counting these products');
+      for (const clash of clashes) {
+        const gone = await tx.stockCountItem.deleteMany({ where: { sessionId: clash.sessionId, productId: clash.productId, countedAt: null, session: { status: { in: COUNTABLE } } } });
+        if (gone.count !== 1) throw new ConflictException(`${clash.productCode} has already been counted in ${clash.sessionNumber}`);
+        await tx.stockCountHold.deleteMany({ where: { sessionId: clash.sessionId, productId: clash.productId } });
+        await tx.stockCountItem.upsert({ where: { sessionId_productId: { sessionId, productId: clash.productId } }, create: { sessionId, productId: clash.productId, countedQty: 0 }, update: {} });
+      }
+      if (session.status === StockCountStatus.COUNTING) await this.hold(tx, session, clashes.map((c) => c.productId), false);
+      await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'STOCKTAKE', entityId: sessionId, newValues: { movedFrom: clashes.map((c) => `${c.sessionNumber}:${c.productCode}`) } }, tx);
+    }, { timeout: 30_000 });
+    return this.detail(user, sessionId);
+  }
+
+  // ---------------------------------------------------------------- counting
+
+  private assertMayCount(user: RequestUser, session: { approvalAssigneeId: string | null }) {
+    if (session.approvalAssigneeId === user.id) throw new BadRequestException('You approve this count, so you cannot count it');
+  }
+
+  /**
+   * Saves one line. Saving a quantity takes the line's checkpoint: what the system holds at that moment, read under
+   * the same (shop, product) lock the stock ledger takes, so no sale can slip in between. Notes and serials saved
+   * on their own leave the line's count and checkpoint alone.
+   */
   async updateItem(user: RequestUser, sessionId: string, itemId: string, dto: UpdateStocktakeItemDto) {
     const session = await this.get(user, sessionId);
     const item = session.items.find((row) => row.id === itemId);
@@ -104,122 +258,333 @@ export class StocktakeService {
       // Only while it is still approved: a post that committed meanwhile keeps the serials it posted with.
       const changed = await this.prisma.stockCountItem.updateMany({ where: { id: itemId, sessionId, session: { status: StockCountStatus.APPROVED } }, data: { serialNumbers: cleanSerials(dto.serialNumbers) } });
       if (changed.count !== 1) throw new ConflictException('This stocktake changed meanwhile; reload it');
-      return this.prisma.stockCountItem.findUniqueOrThrow({ where: { id: itemId } });
+      return { item: await this.prisma.stockCountItem.findUniqueOrThrow({ where: { id: itemId }, include: { product: true } }), status: session.status };
     }
-    // A rejected count can be corrected (counts and serials) and submitted again.
-    if (![StockCountStatus.DRAFT, StockCountStatus.COUNTING, StockCountStatus.REJECTED].includes(session.status as 'DRAFT' | 'COUNTING' | 'REJECTED')) throw new BadRequestException('This stocktake is no longer countable');
+    if (!COUNTABLE.includes(session.status)) throw new BadRequestException('This stocktake is no longer countable');
+    this.assertMayCount(user, session);
     if (dto.countedQty === undefined && dto.serialNumbers === undefined && dto.varianceReason === undefined && dto.notes === undefined) throw new BadRequestException('Nothing to update');
-    // Only while still countable: a submit that committed meanwhile keeps the count it sent.
-    const editable = [StockCountStatus.DRAFT, StockCountStatus.COUNTING, StockCountStatus.REJECTED];
-    const opened = await this.prisma.stockCountSession.updateMany({ where: { id: sessionId, status: { in: editable } }, data: { status: StockCountStatus.COUNTING } });
-    if (opened.count !== 1) throw new ConflictException('This stocktake changed meanwhile; reload it');
-    return this.prisma.stockCountItem.update({
-      where: { id: itemId },
-      data: {
-        ...(dto.countedQty !== undefined ? { countedQty: dto.countedQty } : {}),
-        ...(dto.varianceReason !== undefined ? { varianceReason: dto.varianceReason || null } : {}),
-        ...(dto.notes !== undefined ? { notes: dto.notes || null } : {}),
-        ...(dto.serialNumbers !== undefined ? { serialNumbers: cleanSerials(dto.serialNumbers) } : {}),
-        countedById: user.id,
-      },
-    });
+    if (session.items.some((i) => i.recountRequired) && !item.recountRequired) throw new BadRequestException('Only the lines sent back can be changed');
+    const saved = await this.prisma.$transaction(async (tx) => {
+      // Only while still countable: a submit that committed meanwhile keeps the count it sent.
+      const opened = await tx.stockCountSession.updateMany({ where: { id: sessionId, status: { in: COUNTABLE } }, data: { updatedAt: new Date() } });
+      if (opened.count !== 1) throw new ConflictException('This stocktake changed meanwhile; reload it');
+      if (session.status === StockCountStatus.DRAFT) {
+        // The first count saved starts the count.
+        await this.hold(tx, session, session.items.map((i) => i.productId), false);
+        await tx.stockCountSession.update({ where: { id: sessionId }, data: { status: StockCountStatus.COUNTING } });
+      } else if (dto.countedQty !== undefined) {
+        await this.hold(tx, session, [item.productId], false);
+      }
+      const checkpoint = dto.countedQty !== undefined ? await this.checkpoint(tx, session.shopId, item.productId) : null;
+      return tx.stockCountItem.update({
+        where: { id: itemId },
+        data: {
+          ...(checkpoint ? { countedQty: dto.countedQty, ...checkpoint, countedById: user.id } : {}),
+          ...(dto.varianceReason !== undefined ? { varianceReason: dto.varianceReason || null } : {}),
+          ...(dto.notes !== undefined ? { notes: dto.notes || null } : {}),
+          ...(dto.serialNumbers !== undefined ? { serialNumbers: cleanSerials(dto.serialNumbers) } : {}),
+        },
+        include: { product: true },
+      });
+    }, { timeout: 30_000 });
+    return { item: saved, status: StockCountStatus.COUNTING as StockCountStatus };
   }
 
-  async submit(user: RequestUser, sessionId: string) {
+  /** What the system holds right now, locked against movements until this transaction ends. */
+  private async checkpoint(tx: Tx, shopId: string, productId: string) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${shopId}::text || ':' || ${productId}::text))`;
+    const expectedQty = await this.stock.resolveBalance(tx, shopId, productId);
+    const summary = await tx.stockSummary.findUnique({ where: { shopId_productId: { shopId, productId } }, select: { avgCost: true } });
+    return { expectedQty, unitCost: summary?.avgCost ?? new Prisma.Decimal(0), countedAt: new Date() };
+  }
+
+  /**
+   * Records every uncounted line as zero with its checkpoint, in one statement: one consistent reading of the ledger
+   * (the same figure as resolveBalance) for thousands of lines, without a lock per product.
+   */
+  private countRestAsZero(tx: Tx, sessionId: string, shopId: string, userId: string) {
+    return tx.$executeRaw`
+      UPDATE stock_count_items i SET
+        counted_qty = 0, counted_by = ${userId}::uuid, counted_at = now(), updated_at = now(),
+        expected_qty = COALESCE(
+          (SELECT SUM(l.in_qty) - SUM(l.out_qty) FROM stock_ledger l WHERE l.shop_id = ${shopId}::uuid AND l.product_id = i.product_id),
+          (SELECT m.current_stock FROM stock_summary m WHERE m.shop_id = ${shopId}::uuid AND m.product_id = i.product_id),
+          0),
+        unit_cost = COALESCE((SELECT m.avg_cost FROM stock_summary m WHERE m.shop_id = ${shopId}::uuid AND m.product_id = i.product_id), 0)
+      WHERE i.session_id = ${sessionId}::uuid AND i.counted_at IS NULL`;
+  }
+
+  async submit(user: RequestUser, sessionId: string, dto: SubmitStocktakeDto = {}) {
     const session = await this.get(user, sessionId);
-    if (![StockCountStatus.DRAFT, StockCountStatus.COUNTING, StockCountStatus.REJECTED].includes(session.status as 'DRAFT' | 'COUNTING' | 'REJECTED')) throw new BadRequestException('This stocktake cannot be submitted');
+    if (!COUNTABLE.includes(session.status)) throw new BadRequestException('This stocktake cannot be submitted');
     if (!session.approvalAssigneeId || session.approvalAssigneeId === user.id) throw new BadRequestException('A separate approver is required');
-    // B3.7d: serialised lines must name the right serials before the count goes for approval.
-    await this.checkSerials(this.prisma as unknown as Prisma.TransactionClient, session);
+    // Not serializable: the claim below, the holds and the single-statement zeroing cover the races, and a busy shop's
+    // sales would otherwise abort a full count's submit over and over.
     return this.prisma.$transaction(async (tx) => {
+      // Claimed first, so pressing Submit twice makes one approval request.
+      const claimed = await tx.stockCountSession.updateMany({ where: { id: sessionId, status: { in: COUNTABLE } }, data: { status: StockCountStatus.PENDING_APPROVAL, submittedAt: new Date() } });
+      if (claimed.count !== 1) throw new ConflictException('This stocktake was already submitted');
+      await this.hold(tx, session, session.items.map((i) => i.productId), false);
+      const lines = () => tx.stockCountItem.findMany({ where: { sessionId }, include: { product: { select: { isSerialised: true } } } });
+      let items = await lines();
+      const uncounted = items.filter((i) => !i.countedAt);
+      if (uncounted.length) {
+        if (!dto.zeroUncounted) {
+          throw new BadRequestException({ code: 'STOCK_COUNT_UNCOUNTED', message: `${uncounted.length} line${uncounted.length === 1 ? ' has' : 's have'} not been counted. Count every line, or set the rest to 0.`, details: { itemIds: uncounted.map((i) => i.id) } });
+        }
+        await this.countRestAsZero(tx, sessionId, session.shopId, user.id);
+        items = await lines();
+      }
+      // B3.7d: serialised lines must name the right serials before the count goes for approval.
+      await this.checkSerials(tx, { shopId: session.shopId, sessionNumber: session.sessionNumber, items });
+      const thresholds = await this.thresholds(tx, session.companyId);
+      // One write per kind of flag, not one per line: a full count has thousands.
+      const byFlag = new Map<CountFlag | null, string[]>();
+      for (const item of items) {
+        const flag = flagFor({ countedQty: item.countedQty, expectedQty: item.expectedQty ?? 0, unitCost: item.unitCost, serialised: item.product.isSerialised }, thresholds);
+        byFlag.set(flag, [...(byFlag.get(flag) ?? []), item.id]);
+      }
+      for (const [flag, ids] of byFlag) {
+        await tx.stockCountItem.updateMany({ where: { id: { in: ids } }, data: { flag, approvalReason: null, approvalNote: null } });
+      }
       const approval = await tx.approvalRequest.create({ data: { companyId: session.companyId, requestedBy: user.id, assignedTo: session.approvalAssigneeId!, approvalType: ApprovalType.INVENTORY_ADJUSTMENT, referenceId: session.id, documentNumber: session.sessionNumber, description: `Stocktake variance approval for ${session.sessionNumber}`, status: ApprovalStatus.PENDING } });
       await this.approvals?.notifyRequested(tx, approval);
-      return tx.stockCountSession.update({ where: { id: sessionId }, data: { status: StockCountStatus.PENDING_APPROVAL, submittedAt: new Date(), approvalId: approval.id }, include: { items: true } });
-    });
+      await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'STOCKTAKE', entityId: sessionId, newValues: { status: 'PENDING_APPROVAL', setToZero: dto.zeroUncounted ? uncounted.length : 0 } }, tx);
+      return tx.stockCountSession.update({ where: { id: sessionId }, data: { approvalId: approval.id }, include: { items: true } });
+    }, { timeout: 60_000 });
   }
 
-  async approve(user: RequestUser, sessionId: string) {
+  // ---------------------------------------------------------------- the decision
+
+  /** Why this person cannot approve counts for this shop, or null. */
+  async approverProblem(db: Tx | PrismaService, companyId: string, shopId: string, userId: string): Promise<string | null> {
+    const membership = await db.companyMembership.findFirst({
+      where: { companyId, userId, status: MembershipStatus.ACTIVE, user: { isActive: true, deletedAt: null } },
+      select: { defaultShopId: true, role: true },
+    });
+    if (!membership) return 'Approval user must belong to this organisation';
+    const permissions = await resolveRolePermissions(db, companyId, membership.role);
+    if (!permissions.includes('shop:write')) return 'The approver needs permission to change stock';
+    if (isShopScopedRole(membership.role.name) && membership.defaultShopId !== shopId) {
+      const granted = await db.userShopAccess.findFirst({ where: { userId, shopId, companyId }, select: { id: true } });
+      if (!granted) return 'The approver has no access to this shop';
+    }
+    return null;
+  }
+
+  /** People who may be chosen to approve a count in a shop. */
+  async approvers(user: RequestUser, shopId?: string) {
+    const target = shopId ?? user.shopId;
+    if (!target || !user.companyId) throw new BadRequestException('A company-linked shop is required');
+    assertShopScope(user, target);
+    const members = await this.prisma.companyMembership.findMany({
+      where: { companyId: user.companyId, status: MembershipStatus.ACTIVE, userId: { not: user.id }, user: { isActive: true, deletedAt: null } },
+      select: { userId: true, role: { select: { name: true } }, user: { select: { name: true } } },
+      orderBy: { user: { name: 'asc' } },
+      take: 200,
+    });
+    const allowed: { id: string; name: string; role: string }[] = [];
+    for (const m of members) {
+      if (!(await this.approverProblem(this.prisma, user.companyId, target, m.userId))) allowed.push({ id: m.userId, name: m.user.name, role: m.role.name });
+    }
+    return allowed;
+  }
+
+  /**
+   * Approve and post, in the caller's transaction: if posting fails, nothing changes and the count stays pending.
+   * The approver gives a reason for every line that differs; the phone app already installed cannot, so its
+   * approvals are recorded as such.
+   */
+  async applyApproval(tx: Tx, sessionId: string, approverId: string, reasons: ApproveStocktakeDto['reasons'], options: { fromPhoneApp?: boolean } = {}) {
+    const session = await tx.stockCountSession.findUniqueOrThrow({ where: { id: sessionId }, include: { items: { include: { product: { select: { productCode: true } } } } } });
+    const counters = [session.startedById, ...(Array.isArray(session.assignedCounterIds) ? (session.assignedCounterIds as string[]) : []), ...session.items.map((i) => i.countedById)];
+    if (counters.includes(approverId)) throw new BadRequestException('Self-approval is not allowed');
+    const problem = await this.approverProblem(tx, session.companyId, session.shopId, approverId);
+    if (problem) throw new BadRequestException(problem);
+    const uncounted = session.items.filter((i) => !i.countedAt);
+    if (uncounted.length) throw new BadRequestException(`${uncounted.length} line${uncounted.length === 1 ? ' was' : 's were'} never counted. Send the count back.`);
+    const differing = session.items.filter((i) => !new Prisma.Decimal(i.countedQty).eq(i.expectedQty ?? 0));
+    const given = new Map((reasons ?? []).map((r) => [r.itemId, r]));
+    const missing = differing.filter((i) => !given.has(i.id));
+    if (missing.length && !options.fromPhoneApp) {
+      throw new BadRequestException({ code: 'STOCK_COUNT_REASONS', message: `Give a reason for every line that differs (${missing.length} missing: ${missing.slice(0, 3).map((i) => i.product.productCode).join(', ')}${missing.length > 3 ? ', …' : ''})`, details: { itemIds: missing.map((i) => i.id) } });
+    }
+    for (const item of differing) {
+      const reason = given.get(item.id);
+      await tx.stockCountItem.update({ where: { id: item.id }, data: reason ? { approvalReason: reason.reason, approvalNote: reason.note?.trim() || null } : { approvalReason: 'OTHER', approvalNote: 'Approved in the phone app' } });
+    }
+    await tx.stockCountSession.update({ where: { id: sessionId }, data: { status: StockCountStatus.APPROVED, approvedById: approverId, approvedAt: new Date() } });
+    return this.postWithin(tx, sessionId, approverId);
+  }
+
+  async approve(user: RequestUser, sessionId: string, dto: ApproveStocktakeDto = {}, options: { fromPhoneApp?: boolean } = {}) {
     const session = await this.get(user, sessionId);
     if (session.status !== StockCountStatus.PENDING_APPROVAL || session.approvalAssigneeId !== user.id || !session.approvalId) throw new BadRequestException('You are not authorized to approve this stocktake');
-    if (session.startedById === user.id) throw new BadRequestException('Self-approval is not allowed');
-    // B3.7d: the serials must still check out (stock, the module or the product may have changed since submit); the
-    // approver can reject the count for correction instead.
-    await this.checkSerials(this.prisma as unknown as Prisma.TransactionClient, session);
+    // Like a sale, posting relies on the per-product lock each movement takes, not on serializable isolation: a
+    // shop that keeps selling would otherwise abort a large count's posting every time.
     return this.prisma.$transaction(async (tx) => {
       const approval = await tx.approvalRequest.updateMany({ where: { id: session.approvalId!, assignedTo: user.id, status: ApprovalStatus.PENDING }, data: { status: ApprovalStatus.APPROVED, approvedAt: new Date() } });
       if (approval.count !== 1) throw new ConflictException('Approval was already processed');
-      if (this.approvals) await this.approvals.notifyDecided(tx, await tx.approvalRequest.findUniqueOrThrow({ where: { id: session.approvalId! } }), 'APPROVED', { deciderId: user.id });
-      return tx.stockCountSession.update({ where: { id: sessionId }, data: { status: StockCountStatus.APPROVED, approvedById: user.id, approvedAt: new Date() }, include: { items: true } });
-    });
+      const posted = await this.applyApproval(tx, sessionId, user.id, dto.reasons, options);
+      const request = await tx.approvalRequest.findUniqueOrThrow({ where: { id: session.approvalId! } });
+      await this.approvals?.notifyDecided(tx, request, 'APPROVED', { deciderId: user.id });
+      await this.audit.log(buildApproveAudit({ companyId: session.companyId, userId: user.id, approvalId: request.id, approvalType: request.approvalType, documentNumber: request.documentNumber }), tx);
+      return posted;
+    }, { timeout: POSTING_TIMEOUT_MS });
   }
 
-  async reject(user: RequestUser, sessionId: string, dto: RejectStocktakeDto) {
+  /**
+   * The count goes back to the counter. The figures are kept in the history; lines named are cleared to be counted
+   * again, and only those can then be changed. Runs in the caller's transaction.
+   */
+  async sendBack(tx: Tx, sessionId: string, approverId: string, reason: string, itemIds: string[] = []) {
+    const session = await tx.stockCountSession.findUniqueOrThrow({ where: { id: sessionId }, include: { items: true } });
+    const chosen = new Set(itemIds);
+    const lines = chosen.size ? session.items.filter((i) => chosen.has(i.id)) : session.items.filter((i) => i.countedAt);
+    if (chosen.size && lines.length !== chosen.size) throw new BadRequestException('Some of these lines are not part of this count');
+    await tx.stockCountRecount.createMany({ data: lines.map((i) => ({ sessionId, productId: i.productId, countedQty: i.countedQty, expectedQty: i.expectedQty, serialNumbers: i.serialNumbers, countedById: i.countedById, countedAt: i.countedAt, sentBackById: approverId, reason })) });
+    await tx.stockCountItem.updateMany({ where: { sessionId }, data: { recountRequired: false, flag: null } });
+    if (chosen.size) {
+      await tx.stockCountItem.updateMany({ where: { sessionId, id: { in: [...chosen] } }, data: { recountRequired: true, countedQty: 0, expectedQty: null, countedAt: null, countedById: null, unitCost: null, serialNumbers: [] } });
+    }
+    return tx.stockCountSession.update({ where: { id: sessionId }, data: { status: StockCountStatus.REJECTED, rejectedById: approverId, rejectedAt: new Date(), rejectionReason: reason }, include: { items: true } });
+  }
+
+  reject(user: RequestUser, sessionId: string, dto: RejectStocktakeDto) {
+    return this.decideBack(user, sessionId, dto.reason, []);
+  }
+
+  recount(user: RequestUser, sessionId: string, dto: RecountStocktakeDto) {
+    return this.decideBack(user, sessionId, dto.reason, dto.itemIds);
+  }
+
+  private async decideBack(user: RequestUser, sessionId: string, reason: string, itemIds: string[]) {
     const session = await this.get(user, sessionId);
     if (session.status !== StockCountStatus.PENDING_APPROVAL || session.approvalAssigneeId !== user.id || !session.approvalId) throw new BadRequestException('You are not authorized to reject this stocktake');
     return this.prisma.$transaction(async (tx) => {
-      const approval = await tx.approvalRequest.updateMany({ where: { id: session.approvalId!, assignedTo: user.id, status: ApprovalStatus.PENDING }, data: { status: ApprovalStatus.REJECTED, rejectionReason: dto.reason, rejectedAt: new Date() } });
+      const approval = await tx.approvalRequest.updateMany({ where: { id: session.approvalId!, assignedTo: user.id, status: ApprovalStatus.PENDING }, data: { status: ApprovalStatus.REJECTED, rejectionReason: reason, rejectedAt: new Date() } });
       if (approval.count !== 1) throw new ConflictException('Approval was already processed');
-      if (this.approvals) await this.approvals.notifyDecided(tx, await tx.approvalRequest.findUniqueOrThrow({ where: { id: session.approvalId! } }), 'REJECTED', { deciderId: user.id, reason: dto.reason });
-      return tx.stockCountSession.update({ where: { id: sessionId }, data: { status: StockCountStatus.REJECTED, rejectedById: user.id, rejectedAt: new Date(), rejectionReason: dto.reason } });
+      const request = await tx.approvalRequest.findUniqueOrThrow({ where: { id: session.approvalId! } });
+      const updated = await this.sendBack(tx, sessionId, user.id, reason, itemIds);
+      await this.approvals?.notifyDecided(tx, request, 'REJECTED', { deciderId: user.id, reason });
+      await this.audit.log(buildRejectAudit({ companyId: session.companyId, userId: user.id, approvalId: request.id, approvalType: request.approvalType, documentNumber: request.documentNumber, reason }), tx);
+      return updated;
+    }, { timeout: 30_000 });
+  }
+
+  /** Stops a count before it is posted: its products are free again and nothing moves. */
+  async cancel(user: RequestUser, sessionId: string, dto: CancelStocktakeDto) {
+    const session = await this.get(user, sessionId);
+    if (!CANCELLABLE.includes(session.status)) throw new BadRequestException('A posted or cancelled count cannot be cancelled');
+    const counterIds = Array.isArray(session.assignedCounterIds) ? (session.assignedCounterIds as string[]) : [];
+    if (!MANAGER_ROLES.includes(user.role) && ![session.startedById, session.approvalAssigneeId, ...counterIds].includes(user.id)) {
+      throw new ForbiddenException('Only the people on this count or a manager can cancel it');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const cancelled = await tx.stockCountSession.updateMany({ where: { id: sessionId, status: session.status }, data: { status: StockCountStatus.CANCELLED, cancelledById: user.id, cancelledAt: new Date(), cancelReason: dto.reason } });
+      if (cancelled.count !== 1) throw new ConflictException('This stocktake changed meanwhile; reload it');
+      await this.release(tx, sessionId);
+      // A request still waiting leaves the approver's inbox.
+      if (session.approvalId) {
+        await tx.approvalRequest.updateMany({ where: { id: session.approvalId, status: ApprovalStatus.PENDING }, data: { status: ApprovalStatus.REJECTED, rejectionReason: `Count cancelled: ${dto.reason}`, rejectedAt: new Date() } });
+      }
+      await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'STOCKTAKE', entityId: sessionId, newValues: { status: 'CANCELLED', reason: dto.reason } }, tx);
+      return tx.stockCountSession.findUniqueOrThrow({ where: { id: sessionId }, include: { items: true } });
     });
   }
 
+  /** For counts approved before approving also posted. */
   async post(user: RequestUser, sessionId: string) {
     const session = await this.get(user, sessionId);
     if (session.status === StockCountStatus.POSTED) return session;
     if (session.status !== StockCountStatus.APPROVED) throw new BadRequestException('Only an approved stocktake can be posted');
-    return runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const locked = await tx.stockCountSession.findUnique({ where: { id: sessionId }, include: { items: true } });
-      if (!locked || locked.status !== StockCountStatus.APPROVED) { if (locked?.status === StockCountStatus.POSTED) return locked; throw new ConflictException('Stocktake status changed'); }
-      // Variances are valued with the shop's own costing method: a shortfall
-      // consumes FIFO layers in a FIFO shop, and a surplus comes in at the
-      // current average cost.
-      const method = await this.valuation.costingMethodFor(tx, locked.shopId);
-      // The variances move stock today in the shop's own calendar.
-      const postedAt = await shopToday(tx, locked.shopId);
-      // Net book value the count added (surpluses) less what it removed (shortfalls).
-      let netValue = new Prisma.Decimal(0);
-      // B3.7d: a serialised product's difference names its serials (checked again now): missing ones are written off,
-      // found ones (and units registered) come in. A failure leaves the session APPROVED with its serials editable.
-      const serialPlan = await this.checkSerials(tx, locked);
-      if (serialPlan) {
-        const document = { type: 'STOCKTAKE', id: locked.id, number: locked.sessionNumber };
-        for (const item of locked.items) {
-          const plan = serialPlan.plans.get(item.productId);
-          if (!plan) continue;
-          if (plan.missing.length) await this.serials!.move(tx, { companyId: serialPlan.companyId, productId: item.productId, quantity: plan.missing.length, serials: plan.missing, from: [SerialNumberStatus.IN_STOCK], fromShopId: locked.shopId, to: { status: SerialNumberStatus.SCRAPPED }, event: 'LOST_IN_COUNT', document, userId: user.id, label: `${locked.sessionNumber} short` });
-          if (plan.found.length) await this.serials!.found(tx, { companyId: serialPlan.companyId, shopId: locked.shopId, productId: item.productId, quantity: plan.found.length, serials: plan.found, document, userId: user.id, label: `${locked.sessionNumber} over` });
-        }
-      }
+    return this.prisma.$transaction((tx) => this.postWithin(tx, sessionId, user.id), { timeout: POSTING_TIMEOUT_MS });
+  }
+
+  private async postWithin(tx: Tx, sessionId: string, userId: string) {
+    // Locks the count, so two posts of it can't both move stock: the second waits, then finds it posted.
+    await tx.stockCountSession.updateMany({ where: { id: sessionId, status: StockCountStatus.APPROVED }, data: { updatedAt: new Date() } });
+    const locked = await tx.stockCountSession.findUnique({ where: { id: sessionId }, include: { items: { orderBy: { productId: 'asc' } } } });
+    if (!locked || locked.status !== StockCountStatus.APPROVED) {
+      if (locked?.status === StockCountStatus.POSTED) return locked;
+      throw new ConflictException('Stocktake status changed');
+    }
+    // Counts that overlapped before holds existed each carry their own system figure: posting both would take the
+    // same difference off twice. A count started since then holds its products, so this never stops one.
+    const others = await this.clashes(tx, locked.companyId, locked.shopId, locked.items.filter((i) => i.countedAt !== null).map((i) => i.productId), locked.id);
+    if (others.length) throw this.clashError(others);
+    // Variances are valued with the shop's own costing method: a shortfall
+    // consumes FIFO layers in a FIFO shop, and a surplus comes in at the
+    // current average cost.
+    const method = await this.valuation.costingMethodFor(tx, locked.shopId);
+    // The variances move stock today in the shop's own calendar.
+    const postedAt = await shopToday(tx, locked.shopId);
+    // Net book value the count added (surpluses) less what it removed (shortfalls).
+    let netValue = new Prisma.Decimal(0);
+    // B3.7d: a serialised product's difference names its serials (checked again now): missing ones are written off,
+    // found ones (and units registered) come in. A failure leaves the count as it was, its serials editable.
+    const serialPlan = await this.checkSerials(tx, locked);
+    if (serialPlan) {
+      const document = { type: 'STOCKTAKE', id: locked.id, number: locked.sessionNumber };
       for (const item of locked.items) {
-        const expected = item.expectedQty ?? new Prisma.Decimal(0);
-        const variance = new Prisma.Decimal(item.countedQty).sub(expected);
-        if (variance.eq(0)) continue;
-        const qty = variance.abs();
-        const movement = { type: TransactionType.ADJUSTMENT, ref: locked.sessionNumber, date: postedAt, shopId: locked.shopId, productId: item.productId, qty, method, remarks: item.varianceReason ?? 'Approved stocktake variance', sourceType: 'STOCKTAKE', sourceId: locked.id, sourceLineId: item.id, idempotencyKey: `stocktake:${locked.id}:${item.id}`, userId: user.id };
-        if (variance.gt(0)) {
-          const summary = await tx.stockSummary.findUnique({ where: { shopId_productId: { shopId: locked.shopId, productId: item.productId } }, select: { avgCost: true } });
-          const gained = await this.valuation.postInflow(tx, { ...movement, unitCost: summary?.avgCost ?? new Prisma.Decimal(0) });
-          netValue = netValue.add(gained.movement.value ?? 0);
-        } else {
-          const lost = await this.valuation.postOutflow(tx, movement);
-          netValue = netValue.sub(lost.movement.value ?? 0);
-        }
+        const plan = serialPlan.plans.get(item.productId);
+        if (!plan) continue;
+        if (plan.missing.length) await this.serials!.move(tx, { companyId: serialPlan.companyId, productId: item.productId, quantity: plan.missing.length, serials: plan.missing, from: [SerialNumberStatus.IN_STOCK], fromShopId: locked.shopId, to: { status: SerialNumberStatus.SCRAPPED }, event: 'LOST_IN_COUNT', document, userId, label: `${locked.sessionNumber} short` });
+        if (plan.found.length) await this.serials!.found(tx, { companyId: serialPlan.companyId, shopId: locked.shopId, productId: item.productId, quantity: plan.found.length, serials: plan.found, document, userId, label: `${locked.sessionNumber} over` });
       }
-      // Tell the books the count's net effect on stock value (a surplus is positive, a shortfall negative).
-      await this.ledger.onStockCounted(tx, {
-        shopId: locked.shopId,
-        userId: user.id,
-        sessionId: locked.id,
-        sessionNumber: locked.sessionNumber,
-        netValue,
-      });
-      return tx.stockCountSession.update({ where: { id: locked.id }, data: { status: StockCountStatus.POSTED, postedAt: new Date() }, include: { items: true } });
+    }
+    for (const item of locked.items) {
+      // A line nobody counted never moves stock.
+      if (item.countedAt === null) continue;
+      const variance = new Prisma.Decimal(item.countedQty).sub(item.expectedQty ?? 0);
+      if (variance.eq(0)) continue;
+      const qty = variance.abs();
+      const movement = { type: TransactionType.ADJUSTMENT, ref: locked.sessionNumber, date: postedAt, shopId: locked.shopId, productId: item.productId, qty, method, remarks: item.approvalReason ?? item.varianceReason ?? 'Approved stocktake variance', sourceType: 'STOCKTAKE', sourceId: locked.id, sourceLineId: item.id, idempotencyKey: `stocktake:${locked.id}:${item.id}`, userId };
+      if (variance.gt(0)) {
+        const summary = await tx.stockSummary.findUnique({ where: { shopId_productId: { shopId: locked.shopId, productId: item.productId } }, select: { avgCost: true } });
+        const gained = await this.valuation.postInflow(tx, { ...movement, unitCost: summary?.avgCost ?? new Prisma.Decimal(0) });
+        netValue = netValue.add(gained.movement.value ?? 0);
+      } else {
+        const lost = await this.valuation.postOutflow(tx, movement);
+        netValue = netValue.sub(lost.movement.value ?? 0);
+      }
+    }
+    // Tell the books the count's net effect on stock value (a surplus is positive, a shortfall negative).
+    await this.ledger.onStockCounted(tx, {
+      shopId: locked.shopId,
+      userId,
+      sessionId: locked.id,
+      sessionNumber: locked.sessionNumber,
+      netValue,
     });
+    await this.release(tx, locked.id);
+    return tx.stockCountSession.update({ where: { id: locked.id }, data: { status: StockCountStatus.POSTED, postedAt: new Date() }, include: { items: true } });
+  }
+
+  // ---------------------------------------------------------------- settings
+
+  private async thresholds(db: Tx | PrismaService, companyId: string) {
+    const row = await db.companySetting.findUnique({ where: { companyId_key: { companyId, key: THRESHOLDS_KEY } }, select: { value: true } });
+    return parseThresholds(row?.value);
+  }
+
+  async settings(user: RequestUser) {
+    if (!user.companyId) throw new BadRequestException('A company is required');
+    return this.thresholds(this.prisma, user.companyId);
+  }
+
+  async saveSettings(user: RequestUser, dto: StocktakeSettingsDto) {
+    if (!user.companyId) throw new BadRequestException('A company is required');
+    if (user.role !== RoleName.OWNER && user.role !== RoleName.ADMIN) throw new ForbiddenException('Only an owner or admin can change these');
+    const companyId = user.companyId;
+    const value = JSON.stringify({ largeUnits: dto.largeUnits, largePercent: dto.largePercent, largeValue: dto.largeValue });
+    await this.prisma.companySetting.upsert({ where: { companyId_key: { companyId, key: THRESHOLDS_KEY } }, create: { companyId, key: THRESHOLDS_KEY, value }, update: { value } });
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'STOCKTAKE_SETTINGS', entityId: companyId, newValues: JSON.parse(value) });
+    return parseThresholds(value);
   }
 
   async get(user: RequestUser, id: string) {
-    const session = await this.prisma.stockCountSession.findUnique({ where: { id }, include: { items: { include: { product: true } } } });
+    const session = await this.prisma.stockCountSession.findUnique({ where: { id }, include: WITH_ITEMS });
     if (!session) throw new NotFoundException('Stocktake not found');
     assertShopScope(user, session.shopId);
     return session;

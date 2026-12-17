@@ -519,10 +519,17 @@ export class ReadingDraftService implements OnModuleInit {
       blockers: (payload) => blockersOf(payload),
       run: async (user, payload) => {
         const draft = payload as unknown as ReadingDraft;
+        const productIds = activeLines(draft).map((l) => l.productId!);
+        // Before anything is created: a product another count is counting cannot be counted here.
+        const clashes = await this.stocktakes.clashes(this.prisma, user.companyId!, draft.shop.id, productIds);
+        if (clashes.length) {
+          throw new Error(`${clashes.map((c) => c.productCode).join(', ')} already being counted in ${[...new Set(clashes.map((c) => c.sessionNumber))].join(', ')}. Finish or cancel that count first.`);
+        }
         // Only what is on the sheet: a full count would read every other product as zero.
         const session = await this.stocktakes.create({ ...user, shopId: draft.shop.id }, {
           countType: 'PRODUCT',
-          productIds: activeLines(draft).map((l) => l.productId!),
+          name: `WhatsApp photo count #${draft.readingNumber}`,
+          productIds,
           approvalAssigneeId: approverOf(draft).id,
           remarks: draft.remarks ?? `From photo reading #${draft.readingNumber}`,
         } as never);
@@ -556,7 +563,7 @@ export class ReadingDraftService implements OnModuleInit {
       },
       describe: (result) => {
         const r = result as { sessionNumber: string; approver: string };
-        return `✅ Stock count *${r.sessionNumber}* sent to ${r.approver} for approval. Stock changes only after it is approved and posted.`;
+        return `✅ Stock count *${r.sessionNumber}* sent to ${r.approver} for approval. Stock changes when it is approved.`;
       },
     });
   }

@@ -41,22 +41,24 @@ function makeHarness(session: { id: string; startedById: string } | null, claime
     notification: { create: jest.fn().mockResolvedValue({}) },
   };
   const registry = new ApprovalHandlerRegistry();
-  registry.register(new StocktakeApprovalHandler());
+  const stocktakes = { applyApproval: jest.fn().mockResolvedValue(undefined), sendBack: jest.fn().mockResolvedValue(undefined) };
+  registry.register(new StocktakeApprovalHandler(stocktakes as never));
   const service = new ApprovalService(
     prisma as never,
     { create: jest.fn().mockResolvedValue(undefined) } as never,
     { log: jest.fn().mockResolvedValue(undefined) } as never,
     registry,
   );
-  return { service, tx, registry };
+  return { service, tx, registry, stocktakes };
 }
 
 describe('ApprovalService decisions and registered handlers', () => {
-  it('approving claims the PENDING request, then moves the stocktake to APPROVED, in one transaction', async () => {
-    const { service, tx } = makeHarness({ id: 'stc-1', startedById: 'counter-1' });
+  it('approving claims the PENDING request, then approves and posts the stocktake, in one transaction', async () => {
+    const { service, tx, stocktakes } = makeHarness({ id: 'stc-1', startedById: 'counter-1' });
     jest.spyOn(service, 'getApproval').mockResolvedValue(makeApproval() as never);
+    const lineReasons = [{ itemId: '2f0c1a52-1111-4222-8333-444455556666', reason: 'DAMAGE' }];
 
-    await service.approve('appr-1', 'approver-1', 'company-1', {} as never);
+    await service.approve('appr-1', 'approver-1', 'company-1', { lineReasons } as never);
 
     expect(tx.approvalRequest.updateMany).toHaveBeenCalledWith({
       where: { id: 'appr-1', status: ApprovalStatus.PENDING },
@@ -65,17 +67,24 @@ describe('ApprovalService decisions and registered handlers', () => {
     expect(tx.stockCountSession.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { approvalId: 'appr-1', status: StockCountStatus.PENDING_APPROVAL } }),
     );
-    expect(tx.stockCountSession.update).toHaveBeenCalledWith({
-      where: { id: 'stc-1' },
-      data: expect.objectContaining({ status: StockCountStatus.APPROVED, approvedById: 'approver-1' }),
-    });
+    expect(stocktakes.applyApproval).toHaveBeenCalledWith(tx, 'stc-1', 'approver-1', [expect.objectContaining(lineReasons[0]!)], { fromPhoneApp: undefined });
     expect(tx.approvalRequest.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
-      tx.stockCountSession.update.mock.invocationCallOrder[0],
+      stocktakes.applyApproval.mock.invocationCallOrder[0],
     );
   });
 
-  it('rejecting moves the stocktake to REJECTED with the reason', async () => {
-    const { service, tx } = makeHarness({ id: 'stc-1', startedById: 'counter-1' });
+  it('refuses a reason that is not one of the listed ones', async () => {
+    const { service, stocktakes } = makeHarness({ id: 'stc-1', startedById: 'counter-1' });
+    jest.spyOn(service, 'getApproval').mockResolvedValue(makeApproval() as never);
+
+    await expect(
+      service.approve('appr-1', 'approver-1', 'company-1', { lineReasons: [{ itemId: 'x', reason: 'BECAUSE' }] } as never),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(stocktakes.applyApproval).not.toHaveBeenCalled();
+  });
+
+  it('rejecting sends the stocktake back with the reason', async () => {
+    const { service, tx, stocktakes } = makeHarness({ id: 'stc-1', startedById: 'counter-1' });
     jest.spyOn(service, 'getApproval').mockResolvedValue(makeApproval() as never);
 
     await service.reject('appr-1', 'approver-1', 'company-1', { rejectionReason: 'Recount tea' } as never);
@@ -84,24 +93,7 @@ describe('ApprovalService decisions and registered handlers', () => {
       where: { id: 'appr-1', status: ApprovalStatus.PENDING },
       data: expect.objectContaining({ status: ApprovalStatus.REJECTED, rejectionReason: 'Recount tea' }),
     });
-    expect(tx.stockCountSession.update).toHaveBeenCalledWith({
-      where: { id: 'stc-1' },
-      data: expect.objectContaining({
-        status: StockCountStatus.REJECTED,
-        rejectedById: 'approver-1',
-        rejectionReason: 'Recount tea',
-      }),
-    });
-  });
-
-  it('refuses self-approval of a stocktake: the decision throws, so its transaction rolls back', async () => {
-    const { service, tx } = makeHarness({ id: 'stc-1', startedById: 'approver-1' });
-    jest.spyOn(service, 'getApproval').mockResolvedValue(makeApproval() as never);
-
-    await expect(service.approve('appr-1', 'approver-1', 'company-1', {} as never)).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
-    expect(tx.stockCountSession.update).not.toHaveBeenCalled();
+    expect(stocktakes.sendBack).toHaveBeenCalledWith(tx, 'stc-1', 'approver-1', 'Recount tea');
   });
 
   it('a decision that loses a race fails with a conflict and never runs the handler', async () => {
@@ -115,7 +107,6 @@ describe('ApprovalService decisions and registered handlers', () => {
       service.reject('appr-1', 'approver-1', 'company-1', { rejectionReason: 'late' } as never),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(tx.stockCountSession.findFirst).not.toHaveBeenCalled();
-    expect(tx.stockCountSession.update).not.toHaveBeenCalled();
   });
 
   it('decides a type with no registered handler on the request alone', async () => {

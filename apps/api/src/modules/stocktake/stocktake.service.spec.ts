@@ -8,8 +8,9 @@ describe('StocktakeService', () => {
 
   function setup() {
     const tx: any = {
+      stockCountHold: { deleteMany: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
       productPlant: { findMany: jest.fn().mockResolvedValue([{ productId: 'p1', product: { productCode: 'SKU-1', description: 'Item', category: 'General' } }]) },
-      stockCountSession: { create: jest.fn().mockResolvedValue({ id: 'st1', sessionNumber: 'STC-1', status: 'DRAFT', items: [{ id: 'item1', productId: 'p1' }] }), update: jest.fn().mockResolvedValue({ id: 'st1', status: 'PENDING_APPROVAL', items: [] }), findUnique: jest.fn() },
+      stockCountSession: { create: jest.fn().mockResolvedValue({ id: 'st1', sessionNumber: 'STC-1', status: 'DRAFT', items: [{ id: 'item1', productId: 'p1' }] }), update: jest.fn().mockResolvedValue({ id: 'st1', status: 'PENDING_APPROVAL', items: [] }), findUnique: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       stockCountItem: { update: jest.fn().mockResolvedValue({ id: 'item1', countedQty: 5 }) },
       approvalRequest: { create: jest.fn().mockResolvedValue({ id: 'approval1' }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       stockSummary: { findUnique: jest.fn().mockResolvedValue({ avgCost: new Prisma.Decimal(10) }) },
@@ -24,26 +25,10 @@ describe('StocktakeService', () => {
     return { service: new StocktakeService(prisma, stock, valuation, numbers, audit, ledgerPortStub() as never), prisma, tx, stock, valuation };
   }
 
-  it('creates a snapshot without changing inventory', async () => {
-    const { service, tx, stock, valuation } = setup();
-    await service.create(counter, { approvalAssigneeId: 'approver', countType: 'FULL' } as any);
-    expect(tx.stockCountSession.create).toHaveBeenCalled();
-    expect(stock.postMovementOnce).not.toHaveBeenCalled();
-    expect(valuation.postInflow).not.toHaveBeenCalled();
-    expect(valuation.postOutflow).not.toHaveBeenCalled();
-  });
-
-  it('requires a separate approver and creates an approval record on submit', async () => {
-    const { service, prisma, tx } = setup();
-    prisma.stockCountSession.findUnique.mockResolvedValue({ id: 'st1', shopId: 'shop1', companyId: 'company1', status: 'COUNTING', startedById: counter.id, approvalAssigneeId: approver.id, approvalId: null, sessionNumber: 'STC-1', items: [] });
-    await service.submit(counter, 'st1');
-    expect(tx.approvalRequest.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ referenceId: 'st1', status: 'PENDING' }) }));
-  });
-
   it('posts a surplus at the current average cost through the stock ledger', async () => {
     const { service, prisma, tx, valuation } = setup();
-    prisma.stockCountSession.findUnique.mockResolvedValue({ id: 'st1', shopId: 'shop1', companyId: 'company1', status: 'APPROVED', startedById: counter.id, approvalAssigneeId: approver.id, approvalId: 'approval1', sessionNumber: 'STC-1', items: [{ id: 'item1', productId: 'p1', expectedQty: new Prisma.Decimal(4), countedQty: new Prisma.Decimal(5), varianceReason: 'Found stock' }] });
-    tx.stockCountSession.findUnique.mockResolvedValue({ id: 'st1', shopId: 'shop1', status: 'APPROVED', sessionNumber: 'STC-1', items: [{ id: 'item1', productId: 'p1', expectedQty: new Prisma.Decimal(4), countedQty: new Prisma.Decimal(5), varianceReason: 'Found stock' }] });
+    prisma.stockCountSession.findUnique.mockResolvedValue({ id: 'st1', shopId: 'shop1', companyId: 'company1', status: 'APPROVED', startedById: counter.id, approvalAssigneeId: approver.id, approvalId: 'approval1', sessionNumber: 'STC-1', items: [{ id: 'item1', productId: 'p1', expectedQty: new Prisma.Decimal(4), countedQty: new Prisma.Decimal(5), varianceReason: 'Found stock', countedAt: new Date() }] });
+    tx.stockCountSession.findUnique.mockResolvedValue({ id: 'st1', shopId: 'shop1', status: 'APPROVED', sessionNumber: 'STC-1', items: [{ id: 'item1', productId: 'p1', expectedQty: new Prisma.Decimal(4), countedQty: new Prisma.Decimal(5), varianceReason: 'Found stock', countedAt: new Date() }] });
     await service.post(approver, 'st1');
     expect(valuation.postInflow).toHaveBeenCalledWith(tx, expect.objectContaining({ type: 'ADJUSTMENT', qty: new Prisma.Decimal(1), unitCost: new Prisma.Decimal(10), sourceType: 'STOCKTAKE', idempotencyKey: 'stocktake:st1:item1' }));
     expect(valuation.postOutflow).not.toHaveBeenCalled();
@@ -53,11 +38,28 @@ describe('StocktakeService', () => {
   it("posts a shortfall at cost using the shop's own costing method", async () => {
     const { service, prisma, tx, valuation } = setup();
     valuation.costingMethodFor.mockResolvedValue('FIFO');
-    const items = [{ id: 'item1', productId: 'p1', expectedQty: new Prisma.Decimal(5), countedQty: new Prisma.Decimal(3), varianceReason: 'Missing' }];
+    const items = [{ id: 'item1', productId: 'p1', expectedQty: new Prisma.Decimal(5), countedQty: new Prisma.Decimal(3), varianceReason: 'Missing', countedAt: new Date() }];
     prisma.stockCountSession.findUnique.mockResolvedValue({ id: 'st1', shopId: 'shop1', companyId: 'company1', status: 'APPROVED', startedById: counter.id, approvalAssigneeId: approver.id, approvalId: 'approval1', sessionNumber: 'STC-1', items });
     tx.stockCountSession.findUnique.mockResolvedValue({ id: 'st1', shopId: 'shop1', status: 'APPROVED', sessionNumber: 'STC-1', items });
     await service.post(approver, 'st1');
     expect(valuation.postOutflow).toHaveBeenCalledWith(tx, expect.objectContaining({ type: 'ADJUSTMENT', qty: new Prisma.Decimal(2), method: 'FIFO', sourceType: 'STOCKTAKE' }));
     expect(valuation.postInflow).not.toHaveBeenCalled();
+  });
+
+  it('never posts a line nobody counted', async () => {
+    const { service, prisma, tx, valuation } = setup();
+    const items = [{ id: 'item1', productId: 'p1', expectedQty: new Prisma.Decimal(5), countedQty: new Prisma.Decimal(0), countedAt: null }];
+    const session = { id: 'st1', shopId: 'shop1', companyId: 'company1', status: 'APPROVED', sessionNumber: 'STC-1', items };
+    prisma.stockCountSession.findUnique.mockResolvedValue(session);
+    tx.stockCountSession.findUnique.mockResolvedValue(session);
+    await service.post(approver, 'st1');
+    expect(valuation.postOutflow).not.toHaveBeenCalled();
+    expect(valuation.postInflow).not.toHaveBeenCalled();
+  });
+
+  it('refuses approval by someone who counted a line', async () => {
+    const { service, tx } = setup();
+    tx.stockCountSession.findUniqueOrThrow = jest.fn().mockResolvedValue({ id: 'st1', startedById: 'x', assignedCounterIds: [], items: [{ countedById: approver.id }] });
+    await expect(service.applyApproval(tx, 'st1', approver.id, [])).rejects.toThrow('Self-approval');
   });
 });

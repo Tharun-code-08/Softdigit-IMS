@@ -5,6 +5,7 @@ import type { Response } from 'supertest';
 import { ConfigDraftService } from '../src/common/config/config-draft.service';
 import { ConfigPublishService } from '../src/common/config/config-publish.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import { StockService } from '../src/modules/stock/stock.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, futureExpiryDateString, grLineItem, login, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http';
@@ -155,9 +156,9 @@ describe('Stock vouchers (e2e)', () => {
       await api.post('/api/v1/stocktakes').send({ approvalAssigneeId: approver.id, productIds: [ctx.productId] }),
       201,
     );
-    ok(await api.patch(`/api/v1/stocktakes/${session.id}/items/${session.items[0].id}`).send({ countedQty: Number(session.items[0].expectedQty) + 1, varianceReason: 'found one' }), 200);
+    ok(await api.patch(`/api/v1/stocktakes/${session.id}/items/${session.items[0].id}`).send({ countedQty: Number(await asSystem(() => app.get(StockService).resolveBalance(prisma, A, ctx.productId))) + 1, varianceReason: 'found one' }), 200);
     ok(await api.post(`/api/v1/stocktakes/${session.id}/submit`), 201);
-    ok(await approverApi.post(`/api/v1/stocktakes/${session.id}/approve`), 201);
+    ok(await approverApi.post(`/api/v1/stocktakes/${session.id}/approve`).send({ reasons: [{ itemId: session.items[0].id, reason: 'ENTRY_ERROR' }] }), 201);
     ok(await api.post(`/api/v1/stocktakes/${session.id}/post`), 201);
     expect(await voucherOf(ctx.companyId, 'STOCKTAKE', session.id)).toEqual(expect.arrayContaining([{ code: '1161', shopId: A, debit: '30.00', credit: '0.00' }]));
 
