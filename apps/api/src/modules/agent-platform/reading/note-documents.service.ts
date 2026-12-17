@@ -132,12 +132,22 @@ export class NoteDocumentsService {
    */
   private async newProductLocation(draft: ReadingDraft): Promise<void> {
     const before = draft.asks?.find((a) => a.field === 'location')?.chosen?.id;
+    // Which warehouse comes first: its locations are asked about only once it is known.
+    const warehouse = draft.asks?.find((a) => a.field === 'warehouse');
     delete draft.asks;
+    if (warehouse) draft.asks = [warehouse];
+    if (warehouse && !warehouse.chosen) return;
+    if (warehouse?.chosen && warehouse.chosen.id !== draft.shop.id) {
+      const shop = await this.prisma.shop.findFirst({ where: { id: warehouse.chosen.id }, select: { id: true, shopNumber: true, shopName: true } });
+      if (shop) draft.shop = { id: shop.id, number: shop.shopNumber, name: shop.shopName };
+    }
     if (!activeLines(draft).some((l) => l.isNew)) return;
     const locations = await this.prisma.storageLocation.findMany({ where: { shopId: draft.shop.id, isActive: true }, select: { code: true, name: true }, orderBy: { code: 'asc' } });
-    if (locations.length < 2) return;
+    if (locations.length === 0) return;
     const options = locations.map((l) => ({ id: l.code, label: l.name ?? l.code }));
-    draft.asks = [{ field: 'location', label: 'Storage location', question: 'Where should the new products be stored?', none: '', options, chosen: options.find((o) => o.id === before) ?? null }];
+    // The only location needs no choosing: it is filled in, and shown.
+    const chosen = options.find((o) => o.id === before) ?? (options.length === 1 ? options[0]! : null);
+    draft.asks = [...(warehouse ? [warehouse] : []), { field: 'location', label: 'Storage location', question: 'Where should the new products be stored?', none: '', options, chosen }];
   }
 
   /**

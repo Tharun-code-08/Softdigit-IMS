@@ -39,7 +39,7 @@ export function asksForApproval(text: string): boolean {
 
 /** "approve all", "yes approve task 23", "confirm these 57 items": an approval, however it is worded. */
 export const APPROVAL_WORDS =
-  /^\s*(?:(?:yes|ok|okay|please|pls)[,.]?\s+)*(?:approve|approved|confirm|confirmed)(?:\s+(?:all|it|that|this|them|these|the|draft|task|items?|products?|of|now|please|pls|#?\s*\d+))*\s*[.!]*$/i;
+  /^\s*(?:(?:yes|ok|okay|please|pls)[,.]?\s+)*(?:approve|approved|confirm|confirmed)(?:\s+(?:all|it|that|this|them|these|the|draft|task|items?|products?|of|now|please|pls|#\s?\d+|\d+))*\s*[.!]*$/i;
 
 export type LastTask = { taskNumber: number; status: AgentTaskStatus } | null;
 

@@ -1,6 +1,6 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { createHash } from 'crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ChannelLinkStatus, ChatMessageStatus, MessageDirection, type Conversation, type Message, type Prisma, type UserChannelLink } from '@prisma/client';
 import { Queue } from 'bullmq';
@@ -14,6 +14,7 @@ import type { OutboundReply, QuickReply } from '../channels/channel-adapter.inte
 import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { LinkService } from '../link/link.service';
 import { ReadingTurnService } from '../reading/reading-turn.service';
+import { DraftChoiceService } from '../choices/draft-choice.service';
 import { WhatsAppOutboxService } from './whatsapp-outbox.service';
 
 export const READING_QUEUE = 'ai-reading';
@@ -97,6 +98,7 @@ export class WhatsAppPhotoService {
     private readonly links: LinkService,
     @InjectQueue(READING_QUEUE) private readonly queue: Queue<PhotoJob>,
     private readonly storage: StorageService,
+    @Optional() private readonly choices: DraftChoiceService | null = null,
   ) {}
 
   /** How long to wait for more photos of the same note (WHATSAPP_ALBUM_WINDOW_MS, default 4 s). */
@@ -212,7 +214,9 @@ export class WhatsAppPhotoService {
     const reply = await this.orchestrator.respondToPhotos(link, conversation, { attachments: prepared, caption, turnId, excludeMessageId: last.id });
     const extra = leftOut ? `I read the first ${batch.length} photos. ${leftOut} more ${leftOut === 1 ? 'was' : 'were'} left out: send ${leftOut === 1 ? 'it' : 'them'} again in a new message.` : '';
     const webLink = reply.action.kind === 'draft' ? this.webLink(conversation.id) : '';
-    await this.outbox.queueReply(conversation, photoReplyToOutbound(reply, [extra, webLink].filter(Boolean).join('\n\n')));
+    const out = photoReplyToOutbound(reply, [extra, webLink].filter(Boolean).join('\n\n'));
+    // A draft still missing something (a warehouse, where to store it) asks for it here, to tap.
+    await this.outbox.queueReply(conversation, this.choices ? await this.choices.offer(conversation.id, out) : out);
     await this.finish(conversation.id, turnId, ChatMessageStatus.READ);
   }
 

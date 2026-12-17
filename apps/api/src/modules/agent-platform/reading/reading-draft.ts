@@ -18,7 +18,7 @@ export const isQuantityOnly = (action: DraftAction): boolean => isStockFigure(ac
 
 /** Something the person has to pick for the whole draft: who approves a count, which record it is made against, why. */
 export type DraftAsk = {
-  field: 'approver' | 'document' | 'location' | 'reason';
+  field: 'approver' | 'document' | 'warehouse' | 'location' | 'reason';
   label: string;
   question: string;
   /** What to say when there is nothing to pick from. */
@@ -115,7 +115,7 @@ export type DraftEdit =
   | { op: 'add_new_products' }
   | { op: 'selling_price_same_as_purchase' }
   | { op: 'record_opening_stock'; value: boolean }
-  | { op: 'header'; field: 'date' | 'remarks' | 'supplier' | 'customer' | 'approver' | 'document' | 'location' | 'reason'; value: string };
+  | { op: 'header'; field: 'date' | 'remarks' | 'supplier' | 'customer' | 'approver' | 'document' | 'warehouse' | 'location' | 'reason'; value: string };
 
 export class DraftEditError extends Error {
   constructor(message: string) {
@@ -347,10 +347,13 @@ export function draftSummary(draft: ReadingDraft): string {
   if (isCustomerDoc(draft.action) && !sale) out.push(`Customer: ${draft.customer?.name ?? '(not given)'}`);
   if (isSupplierDoc(draft.action)) out.push(`Supplier: ${draft.supplier.name ?? '(not given)'}`);
   for (const ask of draft.asks ?? []) out.push(`${ask.label}: ${ask.chosen?.label ?? '(not chosen)'}`);
+  // A product list says where it goes too, unless that is one of its questions.
+  const asksWarehouse = draft.asks?.some((a) => a.field === 'warehouse');
+  if (draft.action === 'add_products' && !asksWarehouse) out.push(`Warehouse: ${draft.shop.name}`);
   if (po) {
     if (sale) out.push(`Customer: ${draft.customer?.name ?? '(not given)'}${draft.customer?.name ? (draft.customer.id ? ' (on file)' : ' (new: added when you approve)') : ''}`);
     else out.push(`Supplier: ${draft.supplier.name ?? '(not given)'}${draft.supplier.name ? (draft.supplier.id ? ' (on file)' : draft.supplier.create ? ' (new: added when you approve)' : ' (not on file; the order carries this name)') : ''}`);
-    out.push(`Warehouse: ${draft.shop.name}`);
+    if (!asksWarehouse) out.push(`Warehouse: ${draft.shop.name}`);
     out.push(`Date: ${draft.poDate}`);
   }
   for (const line of draft.lines) {
@@ -512,7 +515,7 @@ export function applyDraftEdits(draft: ReadingDraft, edits: DraftEdit[], today: 
           if (!name) throw new DraftEditError('The supplier name cannot be empty.');
           // Another name is another supplier: what the paper said about the first one does not go with it.
           if (next.supplier.name !== name) next.supplier = { id: null, name };
-        } else if (edit.field === 'approver' || edit.field === 'document' || edit.field === 'location' || edit.field === 'reason') {
+        } else if (edit.field === 'approver' || edit.field === 'document' || edit.field === 'warehouse' || edit.field === 'location' || edit.field === 'reason') {
           choose(next, edit.field, edit.value);
         } else if (edit.field === 'customer') {
           if (!isCustomerDoc(next.action)) throw new DraftEditError('This draft has no customer.');
@@ -567,7 +570,7 @@ export function parseDraftEdits(raw: unknown): DraftEdit[] {
         return { op: 'selling_price_same_as_purchase' };
       case 'header': {
         const field = String(e.field);
-        if (field !== 'date' && field !== 'remarks' && field !== 'supplier' && field !== 'customer' && field !== 'approver' && field !== 'document' && field !== 'location' && field !== 'reason') throw new DraftEditError(`"${field}" cannot be changed.`);
+        if (field !== 'date' && field !== 'remarks' && field !== 'supplier' && field !== 'customer' && field !== 'approver' && field !== 'document' && field !== 'warehouse' && field !== 'location' && field !== 'reason') throw new DraftEditError(`"${field}" cannot be changed.`);
         return { op: 'header', field, value: String(e.value ?? '') };
       }
       default:

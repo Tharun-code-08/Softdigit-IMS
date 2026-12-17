@@ -26,6 +26,7 @@ function buildHarness() {
   const registry = new ToolRegistry();
   const executor = { registerRunner: jest.fn() };
   const tasks = {
+    updateDraft: jest.fn().mockResolvedValue(true),
     createDraft: jest.fn(async (input: Record<string, unknown>) => ({
       id: 'task-1',
       taskNumber: 901,
@@ -284,6 +285,8 @@ describe('CatalogWriteToolsService — remove_product', () => {
 });
 
 describe('CatalogWriteToolsService — warehouse and storage location from chat', () => {
+  // The web app's chat has nothing to tap under a draft, so the model asks.
+  const inApp = { user, companyId: 'c1', conversationId: 'conv-1' };
   const shop = '11111111-1111-4111-8111-111111111111';
   const rack = { id: '22222222-2222-4222-8222-222222222222', code: 'RACK', name: 'Rack A' };
   const back = { id: '33333333-3333-4333-8333-333333333333', code: 'BACK', name: null };
@@ -292,7 +295,7 @@ describe('CatalogWriteToolsService — warehouse and storage location from chat'
   it('takes the warehouse by name and uses its only location', async () => {
     const h = buildHarness();
     h.prisma.storageLocation.findMany.mockResolvedValue([rack]);
-    const result = (await h.createTool.handler(ctx, { description: 'Rice', selling_price: 10, shop_id: 'main warehouse' })) as { summary: string };
+    const result = (await h.createTool.handler(inApp, { description: 'Rice', selling_price: 10, shop_id: 'main warehouse' })) as { summary: string };
     expect(plants(h)).toEqual([{ shopId: shop, storageLocationId: rack.id, openingStock: 0 }]);
     expect(result.summary).toContain('Warehouse: Main warehouse');
     expect(result.summary).toContain('Storage location: Rack A');
@@ -301,20 +304,55 @@ describe('CatalogWriteToolsService — warehouse and storage location from chat'
   it('asks which location when there are several, and takes the one named', async () => {
     const h = buildHarness();
     h.prisma.storageLocation.findMany.mockResolvedValue([back, rack]);
-    await expect(h.createTool.handler(ctx, { description: 'Rice', selling_price: 10 })).resolves.toEqual({ clarify: expect.stringContaining('BACK, Rack A') });
+    await expect(h.createTool.handler(inApp, { description: 'Rice', selling_price: 10 })).resolves.toEqual({ clarify: expect.stringContaining('BACK, Rack A') });
     expect(h.tasks.createDraft).not.toHaveBeenCalled();
-    await h.createTool.handler(ctx, { description: 'Rice', selling_price: 10, storage_location: 'back' });
+    await h.createTool.handler(inApp, { description: 'Rice', selling_price: 10, storage_location: 'back' });
     expect(plants(h)).toEqual([{ shopId: shop, storageLocationId: back.id, openingStock: 0 }]);
   });
 
   it('asks about a warehouse that is not one of theirs, and drafts nothing', async () => {
     const h = buildHarness();
-    await expect(h.createTool.handler(ctx, { description: 'Rice', selling_price: 10, shop_id: 'Godown 9' })).resolves.toEqual({ clarify: expect.stringContaining('Main warehouse') });
+    await expect(h.createTool.handler(inApp, { description: 'Rice', selling_price: 10, shop_id: 'Godown 9' })).resolves.toEqual({ clarify: expect.stringContaining('Main warehouse') });
     expect(h.tasks.createDraft).not.toHaveBeenCalled();
   });
 
   it('never takes a missing selling price as zero', async () => {
     const h = buildHarness();
-    await expect(h.createTool.handler(ctx, { description: 'Rice', selling_price: null })).rejects.toThrow(/selling_price/);
+    await expect(h.createTool.handler(inApp, { description: 'Rice', selling_price: null })).rejects.toThrow(/selling_price/);
+  });
+});
+
+describe('CatalogWriteToolsService — a product filled in by tapping (WhatsApp)', () => {
+  const rack = { id: '22222222-2222-4222-8222-222222222222', code: 'RACK', name: 'Rack A' };
+  const back = { id: '33333333-3333-4333-8333-333333333333', code: 'BACK', name: null };
+  const onWhatsApp = { ...ctx, linkId: 'link-1' };
+  type Stored = { version: number; sellingPrice: number | null; purchasePrice: number; asks: Array<{ chosen: unknown }>; plants: unknown };
+
+  it('drafts without a location or price, blocks approval, and unblocks as each is given', async () => {
+    const h = buildHarness();
+    h.prisma.storageLocation.findMany.mockResolvedValue([back, rack]);
+    await h.createTool.handler(onWhatsApp, { description: 'Rice' });
+    const draft = h.tasks.createDraft.mock.calls[0][0];
+    let payload = draft.payload as Stored;
+    const blockers = () => h.runners['catalog.create_product'].blockers(payload);
+    expect(blockers()).toHaveLength(2);
+    expect(draft.summary).toContain('Selling price: (not given)');
+    expect(draft.summary).not.toContain('Reply *approve*');
+
+    await h.service.fillProductDraft(user, { id: 't1', payload }, 'location', rack.id);
+    payload = h.tasks.updateDraft.mock.calls[0][2] as Stored;
+    await h.service.fillProductDraft(user, { id: 't1', payload }, 'price', 45);
+    payload = h.tasks.updateDraft.mock.calls[1][2] as Stored;
+    expect(blockers()).toEqual([]);
+    expect(payload).toMatchObject({ sellingPrice: 45, purchasePrice: 45, plants: [{ storageLocationId: rack.id }] });
+    expect(h.tasks.updateDraft.mock.calls[1][3]).toContain('Storage location: Rack A');
+  });
+
+  it('refuses a choice that was not offered', async () => {
+    const h = buildHarness();
+    h.prisma.storageLocation.findMany.mockResolvedValue([back, rack]);
+    await h.createTool.handler(onWhatsApp, { description: 'Rice', selling_price: 10 });
+    await expect(h.service.fillProductDraft(user, { id: 't1', payload: h.tasks.createDraft.mock.calls[0][0].payload }, 'location', 'other')).rejects.toThrow(/not on this draft/);
+    expect(h.tasks.updateDraft).not.toHaveBeenCalled();
   });
 });

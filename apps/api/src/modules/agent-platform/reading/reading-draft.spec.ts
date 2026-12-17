@@ -175,7 +175,7 @@ describe('editing a draft', () => {
 describe('edits from untrusted input', () => {
   it('lets only known shapes through', () => {
     expect(parseDraftEdits([{ op: 'set', line: 2, field: 'quantity', value: 4 }, { op: 'confirm' }])).toEqual([{ op: 'set', line: 2, field: 'quantity', value: 4 }, { op: 'confirm' }]);
-    for (const bad of [null, [], 'x', [{ op: 'drop_table' }], [{ op: 'set', line: 1, field: 'productId', value: 1 }], [{ op: 'set', line: 'a', field: 'quantity', value: 1 }], [{ op: 'header', field: 'warehouse', value: 'x' }], [{ op: 'use_product', line: 1 }]]) {
+    for (const bad of [null, [], 'x', [{ op: 'drop_table' }], [{ op: 'set', line: 1, field: 'productId', value: 1 }], [{ op: 'set', line: 'a', field: 'quantity', value: 1 }], [{ op: 'header', field: 'stockroom', value: 'x' }], [{ op: 'use_product', line: 1 }]]) {
       expect(() => parseDraftEdits(bad)).toThrow(DraftEditError);
     }
   });
