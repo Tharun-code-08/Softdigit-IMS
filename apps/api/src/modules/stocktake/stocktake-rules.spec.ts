@@ -1,4 +1,4 @@
-import { blindForCounter, DEFAULT_THRESHOLDS, flagFor, parseThresholds } from './stocktake-rules';
+import { blindForCounter, cannotSendReasons, DEFAULT_THRESHOLDS, flagFor, parseThresholds } from './stocktake-rules';
 
 describe('stock count rules', () => {
   it.each([
@@ -12,6 +12,12 @@ describe('stock count rules', () => {
     ['found where the system shows none', 1, 0, 0, false, 'INVESTIGATE'],
   ])('flags %s', (_name, countedQty, expectedQty, unitCost, serialised, flag) => {
     expect(flagFor({ countedQty, expectedQty, unitCost, serialised })).toBe(flag);
+  });
+
+  it('excuses only a phone build that cannot send reasons', () => {
+    expect(cannotSendReasons(null, undefined)).toBe(false);
+    expect(cannotSendReasons('device', 'onboarding')).toBe(true);
+    expect(cannotSendReasons('device', 'onboarding, stocktake-reasons')).toBe(false);
   });
 
   it('keeps the defaults for settings that are missing or broken', () => {

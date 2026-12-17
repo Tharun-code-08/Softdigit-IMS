@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { StocktakeService } from './stocktake.service';
+import { POSTING_TIMEOUT_MS, StocktakeService } from './stocktake.service';
 import { ApprovalType, Prisma, StockCountStatus } from '@prisma/client';
 import type {
   ApprovalDecisionContext,
@@ -17,8 +17,8 @@ import { ApproveStocktakeDto } from './dto/stocktake.dto';
 @Injectable()
 export class StocktakeApprovalHandler implements ApprovalDecisionHandler {
   readonly approvalType = ApprovalType.INVENTORY_ADJUSTMENT;
-  /** Approving posts stock, so it runs as strictly as posting does. */
-  readonly serializable = true;
+  /** Approving posts stock, which takes a while for a large count. */
+  readonly timeoutMs = POSTING_TIMEOUT_MS;
 
   /** B3.7d: absent in unit tests that build the handler by hand. */
   constructor(@Optional() private readonly stocktakes?: StocktakeService) {}

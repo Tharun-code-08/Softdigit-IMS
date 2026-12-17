@@ -31,6 +31,14 @@ export function parseThresholds(value: string | null | undefined): CountThreshol
   }
 }
 
+/**
+ * An installed phone app cannot send a reason per line. A build that can says so in its capabilities, and is then
+ * held to the same rule as the web.
+ */
+export function cannotSendReasons(appDeviceId: string | null | undefined, capabilities: unknown): boolean {
+  return Boolean(appDeviceId) && !String(capabilities ?? '').split(',').map((c) => c.trim()).includes('stocktake-reasons');
+}
+
 type Numeric = Prisma.Decimal | number | string;
 
 /** How much a counted line matters; null when it matches. */

@@ -28,9 +28,12 @@ import type {
   UpdateStocktakeItemDto,
 } from './dto/stocktake.dto';
 import { memberOf } from '../../common/auth/company-members';
-import { CANCELLABLE, COUNTABLE, flagFor, parseThresholds, THRESHOLDS_KEY } from './stocktake-rules';
+import { CANCELLABLE, COUNTABLE, flagFor, parseThresholds, THRESHOLDS_KEY, type CountFlag } from './stocktake-rules';
 
 type Tx = Prisma.TransactionClient;
+
+/** Posting writes one stock movement per differing line; thousands take minutes, not seconds. */
+export const POSTING_TIMEOUT_MS = 180_000;
 
 /** Who may move a product between counts or cancel someone else's count. */
 const MANAGER_ROLES: RoleName[] = [RoleName.OWNER, RoleName.ADMIN, RoleName.INVENTORY_MANAGER];
@@ -295,11 +298,29 @@ export class StocktakeService {
     return { expectedQty, unitCost: summary?.avgCost ?? new Prisma.Decimal(0), countedAt: new Date() };
   }
 
+  /**
+   * Records every uncounted line as zero with its checkpoint, in one statement: one consistent reading of the ledger
+   * (the same figure as resolveBalance) for thousands of lines, without a lock per product.
+   */
+  private countRestAsZero(tx: Tx, sessionId: string, shopId: string, userId: string) {
+    return tx.$executeRaw`
+      UPDATE stock_count_items i SET
+        counted_qty = 0, counted_by = ${userId}::uuid, counted_at = now(), updated_at = now(),
+        expected_qty = COALESCE(
+          (SELECT SUM(l.in_qty) - SUM(l.out_qty) FROM stock_ledger l WHERE l.shop_id = ${shopId}::uuid AND l.product_id = i.product_id),
+          (SELECT m.current_stock FROM stock_summary m WHERE m.shop_id = ${shopId}::uuid AND m.product_id = i.product_id),
+          0),
+        unit_cost = COALESCE((SELECT m.avg_cost FROM stock_summary m WHERE m.shop_id = ${shopId}::uuid AND m.product_id = i.product_id), 0)
+      WHERE i.session_id = ${sessionId}::uuid AND i.counted_at IS NULL`;
+  }
+
   async submit(user: RequestUser, sessionId: string, dto: SubmitStocktakeDto = {}) {
     const session = await this.get(user, sessionId);
     if (!COUNTABLE.includes(session.status)) throw new BadRequestException('This stocktake cannot be submitted');
     if (!session.approvalAssigneeId || session.approvalAssigneeId === user.id) throw new BadRequestException('A separate approver is required');
-    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+    // Not serializable: the claim below, the holds and the single-statement zeroing cover the races, and a busy shop's
+    // sales would otherwise abort a full count's submit over and over.
+    return this.prisma.$transaction(async (tx) => {
       // Claimed first, so pressing Submit twice makes one approval request.
       const claimed = await tx.stockCountSession.updateMany({ where: { id: sessionId, status: { in: COUNTABLE } }, data: { status: StockCountStatus.PENDING_APPROVAL, submittedAt: new Date() } });
       if (claimed.count !== 1) throw new ConflictException('This stocktake was already submitted');
@@ -311,23 +332,26 @@ export class StocktakeService {
         if (!dto.zeroUncounted) {
           throw new BadRequestException({ code: 'STOCK_COUNT_UNCOUNTED', message: `${uncounted.length} line${uncounted.length === 1 ? ' has' : 's have'} not been counted. Count every line, or set the rest to 0.`, details: { itemIds: uncounted.map((i) => i.id) } });
         }
-        for (const item of uncounted) {
-          await tx.stockCountItem.update({ where: { id: item.id }, data: { countedQty: 0, ...(await this.checkpoint(tx, session.shopId, item.productId)), countedById: user.id } });
-        }
+        await this.countRestAsZero(tx, sessionId, session.shopId, user.id);
         items = await lines();
       }
       // B3.7d: serialised lines must name the right serials before the count goes for approval.
       await this.checkSerials(tx, { shopId: session.shopId, sessionNumber: session.sessionNumber, items });
       const thresholds = await this.thresholds(tx, session.companyId);
+      // One write per kind of flag, not one per line: a full count has thousands.
+      const byFlag = new Map<CountFlag | null, string[]>();
       for (const item of items) {
         const flag = flagFor({ countedQty: item.countedQty, expectedQty: item.expectedQty ?? 0, unitCost: item.unitCost, serialised: item.product.isSerialised }, thresholds);
-        await tx.stockCountItem.update({ where: { id: item.id }, data: { flag, approvalReason: null, approvalNote: null } });
+        byFlag.set(flag, [...(byFlag.get(flag) ?? []), item.id]);
+      }
+      for (const [flag, ids] of byFlag) {
+        await tx.stockCountItem.updateMany({ where: { id: { in: ids } }, data: { flag, approvalReason: null, approvalNote: null } });
       }
       const approval = await tx.approvalRequest.create({ data: { companyId: session.companyId, requestedBy: user.id, assignedTo: session.approvalAssigneeId!, approvalType: ApprovalType.INVENTORY_ADJUSTMENT, referenceId: session.id, documentNumber: session.sessionNumber, description: `Stocktake variance approval for ${session.sessionNumber}`, status: ApprovalStatus.PENDING } });
       await this.approvals?.notifyRequested(tx, approval);
       await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'STOCKTAKE', entityId: sessionId, newValues: { status: 'PENDING_APPROVAL', setToZero: dto.zeroUncounted ? uncounted.length : 0 } }, tx);
       return tx.stockCountSession.update({ where: { id: sessionId }, data: { approvalId: approval.id }, include: { items: true } });
-    });
+    }, { timeout: 60_000 });
   }
 
   // ---------------------------------------------------------------- the decision
@@ -396,7 +420,9 @@ export class StocktakeService {
   async approve(user: RequestUser, sessionId: string, dto: ApproveStocktakeDto = {}, options: { fromPhoneApp?: boolean } = {}) {
     const session = await this.get(user, sessionId);
     if (session.status !== StockCountStatus.PENDING_APPROVAL || session.approvalAssigneeId !== user.id || !session.approvalId) throw new BadRequestException('You are not authorized to approve this stocktake');
-    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+    // Like a sale, posting relies on the per-product lock each movement takes, not on serializable isolation: a
+    // shop that keeps selling would otherwise abort a large count's posting every time.
+    return this.prisma.$transaction(async (tx) => {
       const approval = await tx.approvalRequest.updateMany({ where: { id: session.approvalId!, assignedTo: user.id, status: ApprovalStatus.PENDING }, data: { status: ApprovalStatus.APPROVED, approvedAt: new Date() } });
       if (approval.count !== 1) throw new ConflictException('Approval was already processed');
       const posted = await this.applyApproval(tx, sessionId, user.id, dto.reasons, options);
@@ -404,7 +430,7 @@ export class StocktakeService {
       await this.approvals?.notifyDecided(tx, request, 'APPROVED', { deciderId: user.id });
       await this.audit.log(buildApproveAudit({ companyId: session.companyId, userId: user.id, approvalId: request.id, approvalType: request.approvalType, documentNumber: request.documentNumber }), tx);
       return posted;
-    });
+    }, { timeout: POSTING_TIMEOUT_MS });
   }
 
   /**
@@ -472,15 +498,21 @@ export class StocktakeService {
     const session = await this.get(user, sessionId);
     if (session.status === StockCountStatus.POSTED) return session;
     if (session.status !== StockCountStatus.APPROVED) throw new BadRequestException('Only an approved stocktake can be posted');
-    return runSerializableTxWithRetry(this.prisma, (tx) => this.postWithin(tx, sessionId, user.id));
+    return this.prisma.$transaction((tx) => this.postWithin(tx, sessionId, user.id), { timeout: POSTING_TIMEOUT_MS });
   }
 
   private async postWithin(tx: Tx, sessionId: string, userId: string) {
-    const locked = await tx.stockCountSession.findUnique({ where: { id: sessionId }, include: { items: true } });
+    // Locks the count, so two posts of it can't both move stock: the second waits, then finds it posted.
+    await tx.stockCountSession.updateMany({ where: { id: sessionId, status: StockCountStatus.APPROVED }, data: { updatedAt: new Date() } });
+    const locked = await tx.stockCountSession.findUnique({ where: { id: sessionId }, include: { items: { orderBy: { productId: 'asc' } } } });
     if (!locked || locked.status !== StockCountStatus.APPROVED) {
       if (locked?.status === StockCountStatus.POSTED) return locked;
       throw new ConflictException('Stocktake status changed');
     }
+    // Counts that overlapped before holds existed each carry their own system figure: posting both would take the
+    // same difference off twice. A count started since then holds its products, so this never stops one.
+    const others = await this.clashes(tx, locked.companyId, locked.shopId, locked.items.filter((i) => i.countedAt !== null).map((i) => i.productId), locked.id);
+    if (others.length) throw this.clashError(others);
     // Variances are valued with the shop's own costing method: a shortfall
     // consumes FIFO layers in a FIFO shop, and a surplus comes in at the
     // current average cost.

@@ -8,9 +8,9 @@ describe('StocktakeService', () => {
 
   function setup() {
     const tx: any = {
-      stockCountHold: { deleteMany: jest.fn() },
+      stockCountHold: { deleteMany: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
       productPlant: { findMany: jest.fn().mockResolvedValue([{ productId: 'p1', product: { productCode: 'SKU-1', description: 'Item', category: 'General' } }]) },
-      stockCountSession: { create: jest.fn().mockResolvedValue({ id: 'st1', sessionNumber: 'STC-1', status: 'DRAFT', items: [{ id: 'item1', productId: 'p1' }] }), update: jest.fn().mockResolvedValue({ id: 'st1', status: 'PENDING_APPROVAL', items: [] }), findUnique: jest.fn() },
+      stockCountSession: { create: jest.fn().mockResolvedValue({ id: 'st1', sessionNumber: 'STC-1', status: 'DRAFT', items: [{ id: 'item1', productId: 'p1' }] }), update: jest.fn().mockResolvedValue({ id: 'st1', status: 'PENDING_APPROVAL', items: [] }), findUnique: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       stockCountItem: { update: jest.fn().mockResolvedValue({ id: 'item1', countedQty: 5 }) },
       approvalRequest: { create: jest.fn().mockResolvedValue({ id: 'approval1' }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       stockSummary: { findUnique: jest.fn().mockResolvedValue({ avgCost: new Prisma.Decimal(10) }) },

@@ -1,6 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import { CostingMethod, Prisma, RoleName, TransactionType } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { TaskExecutorService, type TaskStepRunner } from '../src/modules/agent-platform/tasks/task-executor.service';
+import type { RequestUser } from '../src/common/types/request-user';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { StockService } from '../src/modules/stock/stock.service';
 import { StockValuationService } from '../src/modules/stock/stock-valuation.service';
@@ -228,6 +230,46 @@ describe('Stock counts (e2e)', () => {
     expect(executed.every((r) => [200, 400, 409].includes(r.status))).toBe(true);
     expect((await request()).status).toBe('APPROVED');
     expect((await read(w.boss, session.id)).status).toBe('POSTED');
+    expect(await onHand(w.a, w.a.productId)).toBe(6);
+  });
+
+  it('does not post two counts that overlapped before holds existed', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const w = await world();
+    await move(w.a, w.a.productId, 7);
+    const older = await create(w, [w.a.productId]);
+    await (await count(w, older, w.a.productId, 5)).body;
+    await submit(w, older.id);
+    // A second count of the same product, as the previous release allowed: it holds nothing.
+    const newer = await create(w, [w.a.productId]);
+    await system(async () => {
+      await prisma.stockCountItem.update({ where: { id: newer.items[0]!.id }, data: { countedQty: 5, expectedQty: 7, countedAt: new Date(), countedById: w.a.user.id } });
+      const request = await prisma.approvalRequest.create({ data: { companyId: w.a.companyId, requestedBy: w.a.user.id, assignedTo: w.approver.id, approvalType: 'INVENTORY_ADJUSTMENT', referenceId: newer.id } });
+      await prisma.stockCountSession.update({ where: { id: newer.id }, data: { status: 'PENDING_APPROVAL', approvalId: request.id } });
+    });
+    const refused = await w.boss.post(`/api/v1/stocktakes/${newer.id}/approve`).send({ reasons: await reasonsFor(w, newer.id) }).expect(409);
+    expect(JSON.stringify(refused.body)).toContain('STOCK_COUNT_CLASH');
+    await w.boss.post(`/api/v1/stocktakes/${older.id}/approve`).send({ reasons: await reasonsFor(w, older.id) }).expect(201);
+    expect(await onHand(w.a, w.a.productId)).toBe(5);
+  });
+
+  it('takes a WhatsApp photo count from the sheet to approval, and creates nothing when a product is taken', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const w = await world();
+    await move(w.a, w.a.productId, 8);
+    const runners = (app.get(TaskExecutorService) as unknown as { runners: Map<string, TaskStepRunner> }).runners;
+    const user = { id: w.a.user.id, companyId: w.a.companyId, shopId: w.a.shopId, role: RoleName.OWNER, permissions: ['shop:write'], tenantShopIds: [w.a.shopId] } as unknown as RequestUser;
+    const draft = { reading: true, version: 1, action: 'stocktake', readingNumber: 7, shop: { id: w.a.shopId }, remarks: null, asks: [{ field: 'approver', chosen: { id: w.approver.id, label: 'Boss' } }], lines: [{ index: 1, name: 'Widget', productId: w.a.productId, quantity: 6, removed: false, isNew: false, doubts: [] }] };
+    const run = (name: string, earlier: Record<string, unknown>) => system(() => runners.get(name)!.run(user, draft as never, { id: 't1' } as never, { order: 1 } as never, earlier));
+    const made = (await run('reading.create_stocktake', {})) as { id: string; sessionNumber: string };
+    await run('reading.submit_stocktake', { 'reading.create_stocktake': made });
+    const session = await read(w.boss, made.id);
+    expect(session.status).toBe('PENDING_APPROVAL');
+    const counts = () => system(() => prisma.stockCountSession.count({ where: { shopId: w.a.shopId } }));
+    const before = await counts();
+    await expect(run('reading.create_stocktake', {})).rejects.toThrow(`already being counted in ${made.sessionNumber}`);
+    expect(await counts()).toBe(before);
+    await w.boss.post(`/api/v1/stocktakes/${made.id}/approve`).send({ reasons: await reasonsFor(w, made.id) }).expect(201);
     expect(await onHand(w.a, w.a.productId)).toBe(6);
   });
 

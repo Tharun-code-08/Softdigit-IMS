@@ -28,8 +28,8 @@ export type ApprovalDecisionContext = {
  */
 export interface ApprovalDecisionHandler {
   readonly approvalType: ApprovalType;
-  /** Set when deciding writes stock or money that needs serializable isolation. */
-  readonly serializable?: boolean;
+  /** How long deciding may take, when longer than usual. */
+  readonly timeoutMs?: number;
   onApproved?(tx: Prisma.TransactionClient, ctx: ApprovalDecisionContext): Promise<void>;
   onRejected?(tx: Prisma.TransactionClient, ctx: ApprovalDecisionContext & { reason: string }): Promise<void>;
 }

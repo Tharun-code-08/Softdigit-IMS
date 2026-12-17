@@ -33,7 +33,6 @@ import {
   buildEscalateAudit,
 } from '../../../common/state-machines/approval-audit';
 import { memberOf } from '../../../common/auth/company-members';
-import { runSerializableTxWithRetry } from '../../../common/utils/serializable-tx';
 
 /** Public-safe user fields for embedding in approval responses (never the full row). */
 const USER_SUMMARY_SELECT = { id: true, name: true, email: true } satisfies Prisma.UserSelect;
@@ -276,9 +275,7 @@ export class ApprovalService {
 
       return result;
     };
-    const updated = handler?.serializable
-      ? await runSerializableTxWithRetry(this.prisma, decide)
-      : await this.prisma.$transaction(decide);
+    const updated = await this.prisma.$transaction(decide, handler?.timeoutMs ? { timeout: handler.timeoutMs } : undefined);
 
     // Add comment if provided
     if (dto.comment) {

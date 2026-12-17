@@ -33,6 +33,7 @@ import {
 } from './dto';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { isShopScopedRole } from '../../common/utils/shop-scope';
+import { cannotSendReasons } from '../stocktake/stocktake-rules';
 
 @ApiTags('Approvals')
 @RequiresModule('approvals')
@@ -133,7 +134,7 @@ export class ApprovalController {
       const approval = await this.approvalService.getApproval(approvalId, requireCompanyId(user), participantOf(user));
       if (ApprovalController.STEP_UP_TYPES.includes(approval.approvalType)) assertStepUp(this.config, req.headers, user);
     }
-    return this.approvalService.approve(approvalId, user.id, requireCompanyId(user), dto, { fromPhoneApp: Boolean(user.appDeviceId) });
+    return this.approvalService.approve(approvalId, user.id, requireCompanyId(user), dto, { fromPhoneApp: cannotSendReasons(user.appDeviceId, req.headers['x-client-capabilities']) });
   }
 
   @Post(':approvalId/reject')

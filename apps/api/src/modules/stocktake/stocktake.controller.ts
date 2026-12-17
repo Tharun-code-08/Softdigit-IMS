@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -16,7 +16,7 @@ import {
   TakeOverStocktakeDto,
   UpdateStocktakeItemDto,
 } from './dto/stocktake.dto';
-import { blindForCounter, blindItem, COUNTABLE } from './stocktake-rules';
+import { blindForCounter, blindItem, cannotSendReasons, COUNTABLE } from './stocktake-rules';
 import { StocktakeService } from './stocktake.service';
 
 @ApiTags('stocktake')
@@ -75,9 +75,8 @@ export class StocktakeController {
 
   @Post(':id/approve')
   @RequirePermission('shop:write')
-  approve(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ApproveStocktakeDto) {
-    // The phone app already installed cannot send a reason per line.
-    return this.service.approve(user, id, dto, { fromPhoneApp: Boolean(user.appDeviceId) });
+  approve(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ApproveStocktakeDto, @Headers('x-client-capabilities') capabilities?: string) {
+    return this.service.approve(user, id, dto, { fromPhoneApp: cannotSendReasons(user.appDeviceId, capabilities) });
   }
 
   @Post(':id/reject')
