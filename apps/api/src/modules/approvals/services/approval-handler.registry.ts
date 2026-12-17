@@ -14,6 +14,10 @@ export type ApprovalDecisionContext = {
   request: ApprovalDecisionRequest;
   approverId: string;
   companyId: string;
+  /** A stock count's reason per differing line, sent with the approval. */
+  lineReasons?: unknown;
+  /** Sent by the installed phone app. */
+  fromPhoneApp?: boolean;
 };
 
 /**
@@ -24,6 +28,8 @@ export type ApprovalDecisionContext = {
  */
 export interface ApprovalDecisionHandler {
   readonly approvalType: ApprovalType;
+  /** Set when deciding writes stock or money that needs serializable isolation. */
+  readonly serializable?: boolean;
   onApproved?(tx: Prisma.TransactionClient, ctx: ApprovalDecisionContext): Promise<void>;
   onRejected?(tx: Prisma.TransactionClient, ctx: ApprovalDecisionContext & { reason: string }): Promise<void>;
 }

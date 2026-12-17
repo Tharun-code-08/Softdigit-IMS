@@ -2350,10 +2350,17 @@ model StockCountSession {
   rejectedById       String?          @map("rejected_by") @db.Uuid
   rejectionReason    String?          @map("rejection_reason")
   postedAt           DateTime?        @map("posted_at") @db.Timestamptz(6)
+  name               String?
+  scheduledDate      DateTime?        @map("scheduled_date") @db.Date
+  cancelledById      String?          @map("cancelled_by") @db.Uuid
+  cancelledAt        DateTime?        @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason       String?          @map("cancel_reason")
   createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  items StockCountItem[]
+  items    StockCountItem[]
+  holds    StockCountHold[]
+  recounts StockCountRecount[]
 
   /// Numbers come from a per-shop document series (STC), so they repeat across shops.
   @@unique([shopId, sessionNumber])
@@ -2370,10 +2377,19 @@ model StockCountItem {
   countedQty     Decimal  @default(0) @map("counted_qty") @db.Decimal(12, 3)
   /// B3.7d: a serialised product's variance by serial: the serials missing (short) or found (over).
   serialNumbers  String[] @default([]) @map("serial_numbers")
-  /**
-   * On-hand snapshot taken when the session moves to review.
-   */
+  /// The checkpoint: what the system held at the moment this line's count was saved. Posting adds
+  /// only countedQty - expectedQty, so movements after the count are kept.
   expectedQty    Decimal? @map("expected_qty") @db.Decimal(12, 3)
+  /// Set when a quantity is saved; null means the line has not been counted and is never posted.
+  countedAt      DateTime? @map("counted_at") @db.Timestamptz(6)
+  /// Average cost at the checkpoint, to value the difference.
+  unitCost       Decimal? @map("unit_cost") @db.Decimal(14, 4)
+  /// Set at submit: NORMAL, LARGE, CRITICAL or INVESTIGATE; null for a match.
+  flag           String?
+  /// The approver sent this line back to be counted again.
+  recountRequired Boolean @default(false) @map("recount_required")
+  approvalReason String?  @map("approval_reason")
+  approvalNote   String?  @map("approval_note")
   varianceReason String?  @map("variance_reason")
   notes          String?
   countedById    String?  @map("counted_by") @db.Uuid
@@ -2386,6 +2402,41 @@ model StockCountItem {
   @@unique([sessionId, productId])
   @@index([productId])
   @@map("stock_count_items")
+}
+
+/// A product being counted: one count at a time per shop. Blocks only other counts, never stock movements.
+model StockCountHold {
+  companyId String   @map("company_id") @db.Uuid
+  shopId    String   @map("shop_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  sessionId String   @map("session_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  session StockCountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, shopId, productId])
+  @@index([sessionId])
+  @@map("stock_count_holds")
+}
+
+/// A line's figures as they were when the approver sent the count back.
+model StockCountRecount {
+  id            String    @id @default(uuid()) @db.Uuid
+  sessionId     String    @map("session_id") @db.Uuid
+  productId     String    @map("product_id") @db.Uuid
+  countedQty    Decimal   @map("counted_qty") @db.Decimal(12, 3)
+  expectedQty   Decimal?  @map("expected_qty") @db.Decimal(12, 3)
+  serialNumbers String[]  @default([]) @map("serial_numbers")
+  countedById   String?   @map("counted_by") @db.Uuid
+  countedAt     DateTime? @map("counted_at") @db.Timestamptz(6)
+  sentBackById  String    @map("sent_back_by") @db.Uuid
+  sentBackAt    DateTime  @default(now()) @map("sent_back_at") @db.Timestamptz(6)
+  reason        String
+
+  session StockCountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@map("stock_count_recounts")
 }
 
 model ProductPlant {

@@ -133,7 +133,7 @@ export class ApprovalController {
       const approval = await this.approvalService.getApproval(approvalId, requireCompanyId(user), participantOf(user));
       if (ApprovalController.STEP_UP_TYPES.includes(approval.approvalType)) assertStepUp(this.config, req.headers, user);
     }
-    return this.approvalService.approve(approvalId, user.id, requireCompanyId(user), dto);
+    return this.approvalService.approve(approvalId, user.id, requireCompanyId(user), dto, { fromPhoneApp: Boolean(user.appDeviceId) });
   }
 
   @Post(':approvalId/reject')

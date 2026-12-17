@@ -70,6 +70,7 @@ function build(lines: MatchedLine[] = [line(1, { english: 'Sugar', match: { prod
     get: jest.fn().mockResolvedValue({ status: 'DRAFT', items: [{ id: 'i1', productId: 'p-sugar' }] }),
     updateItem: jest.fn(),
     submit: jest.fn(),
+    clashes: jest.fn().mockResolvedValue([]),
   };
   const documents = { annotate: jest.fn() };
   const suppliers = { create: jest.fn().mockResolvedValue({ id: 'sup-new' }) };
