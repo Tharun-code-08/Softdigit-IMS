@@ -259,7 +259,7 @@ describe('Config export, import and templates (e2e)', () => {
     const list = unwrap<{ key: string; label: string; modules: object }[]>(
       (await admin().get('/api/v1/platform/templates').expect(200)).body,
     );
-    expect(list.map((t) => t.key).sort()).toEqual(['electronics', 'fashion', 'grocery', 'manufacturing', 'pharmacy', 'restaurant', 'retail', 'supermarket', 'wholesale']);
+    expect(list.map((t) => t.key).sort()).toEqual(['electronics', 'fashion', 'grocery', 'guest-house', 'manufacturing', 'pharmacy', 'restaurant', 'retail', 'supermarket', 'wholesale']);
     expect(list.find((t) => t.key === 'retail')?.label).toBe('Retail & POS');
   });
 

@@ -1,3 +1,4 @@
+import { TenantContext } from '../tenant/tenant-context';
 import { IndustryTemplateService } from './industry-template.service';
 
 const COMPANY = '11111111-1111-4111-8111-111111111111';
@@ -35,5 +36,15 @@ describe('IndustryTemplateService', () => {
     expect((await service.list(COMPANY)).map((t) => t.key)).toContain('guest-house');
     expect((await service.get(COMPANY, 'guest-house')).metadata).toEqual(expect.objectContaining({ label: 'Guest house' }));
     expect((await service.preview(COMPANY, 'guest-house')).valid).toBe(true);
+  });
+
+  it('stores a built-in template as a shared row with system access, and records the install as the company', async () => {
+    const seen: Record<string, boolean | undefined> = {};
+    prisma.industryTemplate.create.mockImplementationOnce(async ({ data }: any) => { seen.template = TenantContext.get()?.systemAccess; return { id: 't1', ...data }; });
+    prisma.templateVersion.create.mockImplementationOnce(async ({ data }: any) => { seen.version = TenantContext.get()?.systemAccess; return { id: 'v1', ...data }; });
+    prisma.templateInstallation.upsert.mockImplementationOnce(async () => { seen.install = TenantContext.get()?.systemAccess; return { id: 'i1' }; });
+    await TenantContext.run({ companyId: COMPANY, inRLSTx: false, systemAccess: false }, () => service.install(COMPANY, 'guest-house', 1, 'user-1'));
+    expect(prisma.industryTemplate.create).toHaveBeenCalledWith({ data: expect.objectContaining({ ownerCompanyId: null, visibility: 'GLOBAL', templateKey: 'guest-house' }) });
+    expect(seen).toEqual({ template: true, version: true, install: false });
   });
 });
