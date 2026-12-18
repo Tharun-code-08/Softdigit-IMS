@@ -12,7 +12,7 @@ const tick = async () => {
 
 function build() {
   const prisma: Record<string, any> = {
-    $queryRaw: jest.fn().mockResolvedValue([]),
+    $executeRaw: jest.fn().mockResolvedValue(0),
     $transaction: jest.fn(async (arg: unknown) => (typeof arg === 'function' ? await (arg as (tx: unknown) => unknown)(prisma) : await Promise.all(arg as Promise<unknown>[]))),
     message: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'msg-1' }) },
     userChannelLink: { findUnique: jest.fn().mockResolvedValue(link) },

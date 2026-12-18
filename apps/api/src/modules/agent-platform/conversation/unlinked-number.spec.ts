@@ -7,7 +7,7 @@ function build(redeemed: unknown = null) {
     message: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'm1' }) },
     userChannelLink: { findUnique: jest.fn().mockResolvedValue(null) },
     conversation: { findFirst: jest.fn().mockResolvedValue({ id: 'conv1' }), create: jest.fn(), update: jest.fn().mockResolvedValue({ id: 'conv1' }) },
-    $queryRaw: jest.fn().mockResolvedValue([]),
+    $executeRaw: jest.fn().mockResolvedValue(0),
     $transaction: jest.fn(((arg: unknown) => (typeof arg === 'function' ? (arg as (tx: unknown) => unknown)(prisma) : Promise.all(arg as Promise<unknown>[]))) as never),
   };
   const links = { redeemLinkToken: jest.fn().mockResolvedValue(redeemed) };
