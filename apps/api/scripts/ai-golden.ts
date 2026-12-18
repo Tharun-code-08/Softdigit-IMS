@@ -7,7 +7,9 @@
  *   npm run ai:eval:chat --workspace=api -- --provider bedrock --model anthropic.claude-sonnet-5-5 --runs 3
  *
  * --provider says how the model is reached: openai (the OpenAI-compatible endpoint in AI_BASE_URL, as DeepSeek is; the
- * default), bedrock (Claude in Amazon Bedrock, with the server's AWS role) or anthropic (direct). The model is called
+ * default), bedrock (Claude through Bedrock's Messages endpoint, with the server's AWS role), converse (a model with tools
+ * through Bedrock's Converse API, which needs only bedrock:InvokeModel; AWS_BEARER_TOKEN_BEDROCK is set from AI_API_KEY
+ * when it is not already set, so the Bedrock API key the chat uses signs the call) or anthropic (direct). The model is called
  * on its own, with no backup model behind it, so a score is that model's.
  *
  * It uses the chat provider from apps/api/.env (AI_PROVIDER, AI_MODEL, AI_API_KEY ...), calls it for real and costs money
@@ -19,6 +21,7 @@ import { config as loadEnv } from 'dotenv';
 import { join } from 'node:path';
 import type { ConfigService } from '@nestjs/config';
 import type { AiProvider } from '../src/modules/agent-platform/ai/provider/ai-provider.interface';
+import { BedrockToolsProvider } from '../src/modules/agent-platform/ai/provider/bedrock-tools.provider';
 import { BedrockProvider } from '../src/modules/agent-platform/ai/provider/bedrock.provider';
 import { AnthropicProvider } from '../src/modules/agent-platform/ai/provider/anthropic.provider';
 import { DeepSeekProvider } from '../src/modules/agent-platform/ai/provider/deepseek.provider';
@@ -43,9 +46,10 @@ async function main() {
   if (flag('--model')) process.env.AI_MODEL = flag('--model');
   const config = { get: (key: string) => process.env[key] } as unknown as ConfigService;
   const how = flag('--provider') ?? 'openai';
-  const providers: Record<string, AiProvider> = { openai: new DeepSeekProvider(config), bedrock: new BedrockProvider(config), anthropic: new AnthropicProvider(config) };
+  if (how === 'converse' && !process.env.AWS_BEARER_TOKEN_BEDROCK && process.env.AI_API_KEY) process.env.AWS_BEARER_TOKEN_BEDROCK = process.env.AI_API_KEY;
+  const providers: Record<string, AiProvider> = { openai: new DeepSeekProvider(config), bedrock: new BedrockProvider(config), converse: new BedrockToolsProvider(config), anthropic: new AnthropicProvider(config) };
   const provider = providers[how];
-  if (!provider) throw new Error(`--provider is openai, bedrock or anthropic, not "${how}"`);
+  if (!provider) throw new Error(`--provider is openai, bedrock, converse or anthropic, not "${how}"`);
   if (!provider.isConfigured()) throw new Error('The chat provider has no key in apps/api/.env.');
   const model = process.env.AI_MODEL ?? '';
   console.log(`Model ${model} via ${how}, ${cases.length} cases x ${runs}\n`);
