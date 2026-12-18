@@ -40,8 +40,6 @@ import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useConfirm } from '@/hooks/use-confirm';
 import { humanizeEnum, labelFor, PROVIDER_LABELS } from '@/lib/labels';
-import { useAuthStore } from '@/store/authStore';
-import { isPlatformAdminUser } from '@/lib/roles';
 
 function formatDate(value: string | null | undefined) {
   if (!value) return 'Never';
@@ -66,7 +64,6 @@ export function SettingsBackupTab() {
   const automationAllowed = subQuery.data?.features?.backupAutomation ?? true;
   const statusQuery = useBackupStatus(allowed);
   const artifactsQuery = useBackupArtifacts(allowed);
-  const isPlatformAdmin = isPlatformAdminUser(useAuthStore((s) => s.user));
   const { confirm, confirmDialog } = useConfirm();
   const createBackup = useCreateBackupJob();
   const connectDrive = useConnectGoogleDrive();
@@ -393,9 +390,6 @@ export function SettingsBackupTab() {
                   {automationAllowed && driveSetupNeeded ? (
                     <div className="mt-1 space-y-1 text-[11px] text-amber-700 dark:text-amber-300">
                       <p>Connect Google Drive to enable.</p>
-                      {isPlatformAdmin && status?.googleDriveConfigMissing?.length ? (
-                        <p>Missing: {status.googleDriveConfigMissing.join(', ')}</p>
-                      ) : null}
                       <Button
                         size="sm"
                         variant="outline"
@@ -594,15 +588,6 @@ export function SettingsBackupTab() {
                     ) : null}
                   </div>
                 </div>
-              ) : null}
-              {isPlatformAdmin ? (
-              <div className="rounded-lg border border-dashed border-amber-200 dark:border-amber-500/30 p-3 text-xs text-foreground">
-                <p className="font-medium text-foreground">Full database disaster recovery</p>
-                <p className="mt-1">
-                  If the entire VPS database is lost, use the server runbook with{' '}
-                  <code>deploy/postgres/scripts/pg-restore-full.sh</code> and uploaded backup artifacts.
-                </p>
-              </div>
               ) : null}
             </CardContent>
           </Card>

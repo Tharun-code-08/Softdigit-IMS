@@ -177,7 +177,6 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/imports': { page: 'Import centre', module: 'System' },
   '/upgrade': { page: 'Upgrade', module: 'System' },
   '/upgrade/checkout': { page: 'Payment', module: 'System' },
-  '/platform/subscriptions': { page: 'Platform admin', module: 'System' },
   '/profile': { page: 'Profile', module: 'System' },
   '/help': { page: 'Help & support', module: 'System' },
 };

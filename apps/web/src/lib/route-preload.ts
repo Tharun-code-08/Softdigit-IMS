@@ -107,7 +107,6 @@ const importers: Record<string, () => Promise<unknown>> = {
   '/approvals': () => import('@/pages/ApprovalsPage'),
   '/upgrade': () => import('@/pages/UpgradePage'),
   '/upgrade/checkout': () => import('@/pages/checkout/BillingCheckoutPage'),
-  '/platform/subscriptions': () => import('@/pages/PlatformSubscriptionsPage'),
   '/barcode-print': () => import('@/pages/BarcodePrintPage'),
   '/settings': () => import('@/pages/SettingsPage'),
   '/tools': () => import('@/pages/ToolsPage'),

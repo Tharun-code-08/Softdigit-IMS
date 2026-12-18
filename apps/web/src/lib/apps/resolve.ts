@@ -1,6 +1,6 @@
 import type { MeConfig } from '@/api/me-config';
 import { hasAnyPermission, hasPermission } from '@/lib/permissions';
-import { isOrgAdminUser, isPlatformAdminUser } from '@/lib/roles';
+import { isOrgAdminUser } from '@/lib/roles';
 import type { AuthUser } from '@/store/authStore';
 import { APP_MANIFEST, SHARED_PATHS } from './manifest';
 import type { AppId, AppLink, AppManifest, ResolvedApp, ResolvedLink } from './types';
@@ -20,7 +20,6 @@ type LinkState = 'show' | 'locked' | 'hide';
  * locks when a plan leaves one out.
  */
 export function linkState(link: AppLink, user: AuthUser | null | undefined, config?: MeConfig | null): LinkState {
-  if (link.requirePlatformAdmin && !isPlatformAdminUser(user)) return 'hide';
   if (link.requireOrgAdmin && !isOrgAdminUser(user)) return 'hide';
   if (link.anyPermission && !hasAnyPermission(user, ...link.anyPermission)) return 'hide';
   // A page's own permission applies with or without a config: the module can be
