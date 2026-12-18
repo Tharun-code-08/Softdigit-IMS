@@ -36,7 +36,10 @@ export type CreateGoodsIssuePayload = {
   giDate: string;
   shopId: string;
   issueType: string;
-  issueReason: string;
+  /** The reason for an issue of type Others. */
+  otherReason?: string;
+  /** Older field kept for drafts queued by earlier versions. */
+  issueReason?: string;
   remarks?: string;
   items: Array<{ productId: string; quantity: number; uom: string; serialNumbers?: string[] }>;
 };
