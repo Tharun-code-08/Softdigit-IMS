@@ -6,6 +6,7 @@ import type {
   StockAdjustedFact,
   StockCountedFact,
   StockIssuedFact,
+  StockIssueReturnedFact,
   StockReceivedFact,
   StockRevaluedFact,
   StockTransferredFact,
@@ -59,6 +60,30 @@ export function stockIssuedVoucher(f: StockIssuedFact): VoucherInput {
     lines: [
       { key: goodsIssueAccount(f.issueType), shopId: f.shopId, amount: f.issuedValue },
       { key: 'stock_in_hand', shopId: f.shopId, amount: f.issuedValue.neg() },
+    ],
+  };
+}
+
+/**
+ * Unused stock back against goods issues: Dr Stock In Hand / Cr the account each issue was charged to (by issue type),
+ * at the cost it left at; what came back damaged or expired then leaves to Stock Damage.
+ */
+export function stockIssueReturnedVoucher(f: StockIssueReturnedFact): VoucherInput {
+  const total = f.returned.reduce((sum, r) => sum.add(r.value), ZERO);
+  return {
+    shopId: f.shopId,
+    sourceType: 'GOODS_ISSUE_RETURN',
+    sourceId: f.returnId,
+    sourceEvent: 'POST',
+    postingDate: f.returnDate,
+    reference: f.returnNumber,
+    description: `Goods issue return ${f.returnNumber}: stock back at cost`,
+    createdById: f.userId,
+    lines: [
+      { key: 'stock_in_hand', shopId: f.shopId, amount: total },
+      ...f.returned.map((r) => ({ key: goodsIssueAccount(r.issueType), shopId: f.shopId, amount: r.value.neg() })),
+      { key: 'stock_damage', shopId: f.shopId, amount: f.writtenOffValue },
+      { key: 'stock_in_hand', shopId: f.shopId, amount: f.writtenOffValue.neg() },
     ],
   };
 }

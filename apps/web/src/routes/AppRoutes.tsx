@@ -2,7 +2,7 @@ import { Suspense, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { onboardingPath } from '@/lib/onboarding-route';
-import { dashboardHomePath, isOrgAdminUser, isPlatformAdminUser } from '@/lib/roles';
+import { dashboardHomePath, isOrgAdminUser } from '@/lib/roles';
 import { isMarketingOnlyHost } from '@/lib/marketing-links';
 import { PageFallback } from '@/components/shared/page-fallback';
 import { lazyPage } from '@/lib/lazy-page';
@@ -183,10 +183,6 @@ const EwayBillsPage = lazyPage(() => import('@/pages/EwayBillsPage'), 'EwayBills
 const HelpSupportPage = lazyPage(() => import('@/pages/HelpSupportPage'), 'HelpSupportPage');
 const OpenSupportRoute = lazyPage(() => import('@/pages/OpenSupportRoute'), 'OpenSupportRoute');
 const UpgradePage = lazyPage(() => import('@/pages/UpgradePage'), 'UpgradePage');
-const PlatformSubscriptionsPage = lazyPage(
-  () => import('@/pages/PlatformSubscriptionsPage'),
-  'PlatformSubscriptionsPage',
-);
 const SettingsPage = lazyPage(() => import('@/pages/SettingsPage'), 'SettingsPage');
 const TenantUsagePage = lazyPage(() => import('@/pages/TenantUsagePage'), 'TenantUsagePage');
 const SupportAccessPage = lazyPage(() => import('@/pages/SupportAccessPage'), 'SupportAccessPage');
@@ -324,14 +320,6 @@ function PermissionOnly({ permission, children }: { permission: string; children
 function AdminOnly({ children }: { children: React.ReactNode }) {
   const user = useAuthStore((s) => s.user);
   if (!isOrgAdminUser(user)) {
-    return <Navigate to="/access-denied" replace />;
-  }
-  return <>{children}</>;
-}
-
-function PlatformAdminOnly({ children }: { children: React.ReactNode }) {
-  const user = useAuthStore((s) => s.user);
-  if (!isPlatformAdminUser(user)) {
     return <Navigate to="/access-denied" replace />;
   }
   return <>{children}</>;
@@ -850,16 +838,6 @@ export function AppRoutes() {
           <Route path="/tools" element={<Protected><ToolsPage /></Protected>} />
           <Route path="/upgrade" element={<Protected><UpgradePage /></Protected>} />
           <Route path="/upgrade/checkout" element={<Protected><BillingCheckoutPage /></Protected>} />
-          <Route
-            path="/platform/subscriptions"
-            element={
-              <Protected>
-                <PlatformAdminOnly>
-                  <PlatformSubscriptionsPage />
-                </PlatformAdminOnly>
-              </Protected>
-            }
-          />
           <Route path="/help" element={<Protected><HelpSupportPage /></Protected>} />
           <Route path="/support" element={<Protected><OpenSupportRoute /></Protected>} />
           <Route path="/barcode-print" element={<Protected><BarcodePrintPage /></Protected>} />

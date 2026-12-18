@@ -243,6 +243,8 @@ export class TenantBackupService {
       await tx.invoiceHeader.deleteMany({ where: { shopId: { in: shopIds } } });
       await tx.salesOrderItem.deleteMany({ where: { header: { shopId: { in: shopIds } } } });
       await tx.salesOrderHeader.deleteMany({ where: { shopId: { in: shopIds } } });
+      // Unused stock returned against these issues points at their lines (RESTRICT), so the returns go first (their lines go with them).
+      await tx.goodsIssueReturn.deleteMany({ where: { shopId: { in: shopIds } } });
       await tx.goodsIssueItem.deleteMany({ where: { header: { shopId: { in: shopIds } } } });
       await tx.goodsIssueHeader.deleteMany({ where: { shopId: { in: shopIds } } });
       await tx.goodsReceiptItem.deleteMany({ where: { header: { shopId: { in: shopIds } } } });

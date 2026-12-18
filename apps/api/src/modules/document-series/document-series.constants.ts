@@ -122,6 +122,15 @@ export const DOCUMENT_SERIES_MODULES: DocumentSeriesModuleDef[] = [
     shopScoped: false,
   },
   {
+    docType: 'GIR',
+    moduleLabel: 'Goods Issue Return',
+    defaultPrefix: 'GIR',
+    defaultStartingNumber: 1,
+    defaultPadWidth: 5,
+    defaultRestartPeriod: DocumentSeriesRestart.NONE,
+    shopScoped: false,
+  },
+  {
     docType: 'SC',
     moduleLabel: 'Stock Count',
     defaultPrefix: 'SC',

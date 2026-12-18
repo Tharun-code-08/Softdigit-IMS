@@ -3,10 +3,10 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BUSINESS_TEMPLATES, templateImport, templateIssues, type BusinessTemplate } from './config-transfer';
 import { ConfigPublishService } from './config-publish.service';
-import { BUSINESS_TEMPLATE_KEY } from '../business-template';
 import { TenantContext } from '../tenant/tenant-context';
 
-const REVIEWED = [
+/** The reviewed industry templates a workspace can be set to: key, label, and the industry whose configuration it is built on. */
+export const REVIEWED = [
   ['retail', 'Retail', 'Retail'], ['wholesale', 'Wholesale', 'Wholesale'], ['pharmacy', 'Pharmacy', 'Retail'],
   ['manufacturing', 'Manufacturing', 'Manufacturing'], ['apparel', 'Apparel', 'Retail'], ['electronics', 'Electronics', 'Retail'],
   ['food-beverage', 'Food & Beverage', 'Retail'], ['automotive-parts', 'Automotive Parts', 'Manufacturing'],
@@ -53,7 +53,8 @@ export class IndustryTemplateService {
     const preview = await this.publisher.importDrafts({ companyId, draft: { mode: 'merge', modules, customFields: [] }, actorId });
     const persisted = await this.ensurePersisted(companyId, selected.key, selected.version, packageData);
     await this.prisma.templateInstallation.upsert({ where: { companyId_templateId: { companyId, templateId: persisted.templateId } }, create: { companyId, templateId: persisted.templateId, versionId: persisted.versionId, installedBy: actorId }, update: { versionId: persisted.versionId, installedBy: actorId, installedAt: new Date(), status: 'DRAFT_APPLIED' } });
-    await this.prisma.companySetting.upsert({ where: { companyId_key: { companyId, key: BUSINESS_TEMPLATE_KEY } }, create: { companyId, key: BUSINESS_TEMPLATE_KEY, value: selected.key }, update: { value: selected.key } });
+    // Installing a template fills the workspace's drafts only. The business template itself (what switches on behaviour such as
+    // the Guest house till and kg/g conversion) is set from the platform admin panel, never from here.
     return { key, version: selected.version, appliedToDraft: modules.map((row) => row.moduleKey), preview, publishedConfigChanged: false };
   }
 

@@ -4,7 +4,7 @@ import type { Prisma, UserChannelLink } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
 import type { OutboundReply } from '../channels/channel-adapter.interface';
-import { ADD_NEW, KEEP, LEAVE_OUT, missingFields, type MissingField } from '../reading/missing-fields';
+import { ADD_NEW, CONDITION_CHOICES, KEEP, LEAVE_OUT, missingFields, type MissingField } from '../reading/missing-fields';
 import { draftBlockers, type ReadingDraft } from '../reading/reading-draft';
 import { isReadingDraft } from '../reading/reading-draft.service';
 import { AgentTaskService, type AgentTaskWithSteps } from '../tasks/agent-task.service';
@@ -115,6 +115,12 @@ export function buildFillForm(draft: ReadingDraft, taskNumber: number, fields: M
         else deferred += 1;
         break;
       }
+      case 'condition': {
+        const slot = choice(`Line ${f.line} (${cut(f.name, 60)}): ${f.why}`, CONDITION_CHOICES.map((c) => ({ id: c.id, title: optionTitle(c.label) })), kept ?? '');
+        if (slot) shown.push({ field: f, slot });
+        else deferred += 1;
+        break;
+      }
       case 'name': {
         const slot = textInput(`Line ${f.line} name`, f.why, kept ?? f.current);
         if (slot) shown.push({ field: f, slot });
@@ -145,6 +151,7 @@ export function typedHelp(taskNumber: number, fields: MissingField[]): string {
     if (f.kind === 'ask') return `• ${f.question} Tap *Edit*, or say which.`;
     if (f.kind === 'figure') return `• Line ${f.line} (${cut(f.name, 30)}): ${f.why}. Type *${f.line} ${f.field === 'quantity' ? 'qty' : f.field === 'rate' ? 'rate' : 'selling'} <number>*`;
     if (f.kind === 'product') return `• Line ${f.line} (${cut(f.name, 30)}) is not in your products. Type *line ${f.line} is <product name>*, or *remove ${f.line}*`;
+    if (f.kind === 'condition') return `• Line ${f.line} (${cut(f.name, 30)}): ${f.why} Type *${f.line} good*, *${f.line} damaged*, *${f.line} expired* or *${f.line} opened* (or *all good*)`;
     if (f.kind === 'leave_out') return `• Line ${f.line} (${cut(f.name, 30)}): ${f.why}. Type *remove ${f.line}*`;
     return `• Line ${f.line}: ${f.why}. Type *line ${f.line} is <product name>*`;
   });

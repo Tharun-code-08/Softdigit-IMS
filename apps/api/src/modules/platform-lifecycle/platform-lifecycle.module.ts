@@ -13,6 +13,8 @@ import { PlatformMoneyController } from './platform-money.controller';
 import { PlatformMoneyService } from './platform-money.service';
 import { PlatformPlanOverrideController } from './platform-plan-override.controller';
 import { PlatformPricingSwitchoverController } from './platform-pricing-switchover.controller';
+import { PlatformBusinessTemplateController } from './platform-business-template.controller';
+import { PlatformBusinessTemplateService } from './platform-business-template.service';
 import { PlatformWhatsAppSenderController } from './platform-whatsapp-sender.controller';
 import { PricingSwitchoverService } from './pricing-switchover.service';
 import { PlatformLifecycleController } from './platform-lifecycle.controller';
@@ -20,7 +22,7 @@ import { PlatformLifecycleService } from './platform-lifecycle.service';
 
 @Module({
   imports: [PrismaModule, AuthModule, BillingModule, PlatformModule, SubscriptionLifecycleModule, EmailSendersModule, WhatsAppBusinessModule],
-  controllers: [PlatformWhatsAppSenderController, PlatformFeatureGrantsController, PlatformLifecycleController, PlatformPlanOverrideController, PlatformPricingSwitchoverController, PlatformMoneyController],
-  providers: [PlatformLifecycleService, PlatformBillingService, PricingSwitchoverService, PlatformMoneyService, EnterpriseTermsService],
+  controllers: [PlatformBusinessTemplateController, PlatformWhatsAppSenderController, PlatformFeatureGrantsController, PlatformLifecycleController, PlatformPlanOverrideController, PlatformPricingSwitchoverController, PlatformMoneyController],
+  providers: [PlatformBusinessTemplateService, PlatformLifecycleService, PlatformBillingService, PricingSwitchoverService, PlatformMoneyService, EnterpriseTermsService],
 })
 export class PlatformLifecycleModule {}

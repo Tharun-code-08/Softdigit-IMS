@@ -30,6 +30,7 @@ function answerAll(fields: MissingField[]): string[] {
     if (f.kind === 'figure') return f.current !== null ? String(f.current) : '5';
     if (f.kind === 'product') return f.choices[0]?.id ?? (f.allowNew ? ADD_NEW : LEAVE_OUT);
     if (f.kind === 'leave_out') return LEAVE_OUT;
+    if (f.kind === 'condition') return 'GOOD';
     return 'Basmati rice 5kg';
   });
 }
@@ -55,6 +56,29 @@ const fillAndCheck = (d: ReadingDraft) => {
   }
   return { next, rounds, blockers: draftBlockers(next) };
 };
+
+describe('missingFields: returned stock asks the condition, per line', () => {
+  const slip = () => draft('gi_return', 'STOCK_RETURN', [line(1, { note: 'G' }), line(2, { note: null }), line(3, { note: 'damaged | GI-5' }), line(4, { note: null })], { party: null });
+
+  it('asks only for the lines whose condition the slip left out, with the four things it can be', () => {
+    const d = applyDraftEdits(slip(), [{ op: 'remove', line: 4 }], TODAY);
+    const fields = missingFields(d, { canCreateProducts: false });
+    expect(fields).toEqual([{ kind: 'condition', line: 2, name: 'Item 2', why: 'what condition did it come back in?' }]);
+    expect(draftBlockers(d).map((b) => b.line)).toEqual([2]);
+  });
+
+  it('GOOD, OPENED, DAMAGED and EXPIRED are the answers; anything else is refused with the line it is about', () => {
+    const fields = missingFields(slip(), { canCreateProducts: false });
+    expect(fields.map((f) => f.kind)).toEqual(['condition', 'condition']);
+    expect(editsForAnswers(fields, ['DAMAGED', 'EXPIRED']).edits).toEqual([{ op: 'set', line: 2, field: 'condition', value: 'DAMAGED' }, { op: 'set', line: 4, field: 'condition', value: 'EXPIRED' }]);
+    expect(editsForAnswers(fields, ['MAYBE', 'GOOD']).problems).toEqual([expect.stringContaining('Line 2')]);
+  });
+
+  it('one filled-in form leaves nothing blocking', () => {
+    const { blockers } = fillAndCheck(slip());
+    expect(blockers).toEqual([]);
+  });
+});
 
 describe('missingFields: one field per thing the person can fill, nothing else', () => {
   it('a complete draft needs nothing', () => {

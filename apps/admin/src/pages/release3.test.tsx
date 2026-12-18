@@ -198,6 +198,7 @@ describe('Tenant 360', () => {
       if (url.endsWith('/overview')) return ok(overview());
       if (url.endsWith('/health')) return ok(panel);
       if (url.endsWith('/whatsapp-sender')) return ok({ choice: null, current: null, options: [], platformMissing: false });
+      if (url.endsWith('/business-template')) return ok({ template: null, options: [], behaviour: {} });
       return ok({ id: CO, companyName: 'Acme Traders', companyCode: 'ACME', shops: [{ id: 's1', shopName: 'Main', shopNumber: 'HQ-1', isActive: true }], activeConfig: null, draftCount: 0 });
     });
     renderAt(`/tenants/${CO}`);
@@ -225,6 +226,7 @@ describe('Tenant 360', () => {
       if (url.endsWith('/overview')) return ok(overview({ company: { ...overview().company, mrrInr: 0, listPriceMrrInr: 349, mrrNotCounted: true } }));
       if (url.endsWith('/health')) return ok(panel);
       if (url.endsWith('/whatsapp-sender')) return ok({ choice: null, current: null, options: [], platformMissing: false });
+      if (url.endsWith('/business-template')) return ok({ template: null, options: [], behaviour: {} });
       return ok({ id: CO, companyName: 'Acme Traders', shops: [], activeConfig: null, draftCount: 0 });
     });
     renderAt(`/tenants/${CO}`);
@@ -237,6 +239,7 @@ describe('Tenant 360', () => {
       if (url.endsWith('/overview')) throw new Error('Network Error');
       if (url.endsWith('/health')) return ok(panel);
       if (url.endsWith('/whatsapp-sender')) return ok({ choice: null, current: null, options: [], platformMissing: false });
+      if (url.endsWith('/business-template')) return ok({ template: null, options: [], behaviour: {} });
       return ok({ id: CO, companyName: 'Acme Traders', shops: [{ id: 's1', shopName: 'Main', shopNumber: 'HQ-1', isActive: true }], activeConfig: null, draftCount: 0 });
     });
     renderAt(`/tenants/${CO}`);

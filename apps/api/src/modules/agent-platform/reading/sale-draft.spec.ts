@@ -154,9 +154,9 @@ describe('notes made against a record', () => {
     const note = (kind: ReadingKind, role: 'customer' | 'supplier' | 'unknown') => reading([line(1, 'p1', 60)], kind, { party: { name: 'X', phone: null, gstin: null, role } });
     expect(photoIntent(note('RETURN_NOTE', 'customer'), '')).toEqual({ kind: 'draft', action: 'customer_return' });
     expect(photoIntent(note('RETURN_NOTE', 'supplier'), '')).toEqual({ kind: 'draft', action: 'supplier_return' });
-    expect(photoIntent(note('RETURN_NOTE', 'unknown'), '')).toEqual({ kind: 'chat' });
+    expect(photoIntent(note('RETURN_NOTE', 'unknown'), '')).toEqual({ kind: 'ask' });
     expect(photoIntent(note('DELIVERY_NOTE', 'customer'), '')).toEqual({ kind: 'draft', action: 'delivery_note' });
-    expect(photoIntent(note('DELIVERY_NOTE', 'supplier'), '')).toEqual({ kind: 'chat' });
+    expect(photoIntent(note('DELIVERY_NOTE', 'supplier'), '')).toEqual({ kind: 'ask' });
     expect(photoIntent(note('SUPPLIER_BILL', 'supplier'), '')).toEqual({ kind: 'draft', action: 'supplier_bill' });
   });
 

@@ -15,6 +15,7 @@ import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapt
 import { LinkService } from '../link/link.service';
 import { ReadingTurnService } from '../reading/reading-turn.service';
 import { DraftChoiceService } from '../choices/draft-choice.service';
+import { PHOTO_CHOICES, choiceId } from '../reading/photo-intent';
 import { WhatsAppOutboxService } from './whatsapp-outbox.service';
 
 export const READING_QUEUE = 'ai-reading';
@@ -65,15 +66,11 @@ export function photoReplyToOutbound(reply: PhotoReply, extra = ''): OutboundRep
     return { body, buttons: draftButtons(action.taskNumber, action.blocked), prompt: action.blocked ? `Task #${action.taskNumber} needs a fix first. What next?` : `Task #${action.taskNumber}: approve it?`, ...(payload ? { payload } : {}) };
   }
   if (action.kind === 'choose') {
-    return {
-      body,
-      buttons: [
-        { id: action.products, title: '🆕 Add as products' },
-        { id: action.po, title: '🛒 Make a PO' },
-      ],
-      prompt: 'What should I do with this list?',
-      ...(payload ? { payload } : {}),
-    };
+    // Every paper a photo can become, in one list (buttons stop at three); what the paper looks like is first.
+    const first = (c: (typeof PHOTO_CHOICES)[number]) => action.suggested.indexOf(c.action);
+    const ordered = [...PHOTO_CHOICES].sort((a, b) => (first(a) === -1 ? 99 : first(a)) - (first(b) === -1 ? 99 : first(b)));
+    const rows = ordered.map((c) => ({ id: choiceId(action.reading, c.action), title: c.title, description: c.description }));
+    return { body, list: { buttonText: 'Choose', rows, sectionTitle: 'What is this paper?', prompt: 'What is this paper?' }, ...(payload ? { payload } : {}) };
   }
   return { body, ...(payload ? { payload } : {}) };
 }

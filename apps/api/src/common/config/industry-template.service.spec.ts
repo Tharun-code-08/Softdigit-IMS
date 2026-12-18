@@ -28,8 +28,13 @@ describe('IndustryTemplateService', () => {
     expect(result.appliedToDraft).toEqual(['products']);
     expect(publisher.importDrafts).toHaveBeenCalledWith(expect.objectContaining({ companyId: COMPANY, actorId: 'user-1', draft: expect.objectContaining({ mode: 'merge' }) }));
     expect(prisma.templateInstallation.upsert).toHaveBeenCalled();
-    // The installed template becomes the company's business template.
-    expect(prisma.companySetting.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { companyId: COMPANY, key: 'business.template', value: 'retail' }, update: { value: 'retail' } }));
+    // The workspace cannot change its business template by installing one: only the platform admin panel sets it.
+    expect(prisma.companySetting.upsert).not.toHaveBeenCalled();
+  });
+
+  it('installing the Guest house template fills the drafts but does not switch on its behaviour', async () => {
+    await service.install(COMPANY, 'guest-house', 1, 'user-1');
+    expect(prisma.companySetting.upsert).not.toHaveBeenCalled();
   });
 
   it('offers the Guest house template', async () => {

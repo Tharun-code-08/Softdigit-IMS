@@ -292,7 +292,7 @@ describe('moduleKeyForPath', () => {
   });
 
   it('ignores pages that are not modules', () => {
-    for (const path of ['/', '/profile', '/help', '/tools', '/platform/subscriptions', '/workflow-engine']) {
+    for (const path of ['/', '/profile', '/help', '/tools', '/workflow-engine']) {
       expect(moduleKeyForPath(path)).toBeNull();
     }
   });

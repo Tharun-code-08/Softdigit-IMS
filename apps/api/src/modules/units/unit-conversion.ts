@@ -180,3 +180,29 @@ export function withEntries<R extends { taxableValue: Prisma.Decimal; discountAm
 export function enteredRate(taxable: Prisma.Decimal, discount: Prisma.Decimal, entryQuantity: Prisma.Decimal) {
   return taxable.add(discount).div(entryQuantity).toDecimalPlaces(4);
 }
+
+/** Ways a shop writes "a piece": any of them is the same as any other. */
+const COUNT_UNITS = new Set(['PCS', 'PC', 'NOS', 'NO', 'EA', 'EACH', 'UNIT', 'UNITS']);
+
+/**
+ * Goods issue lines in the product's stock unit, by the same rules as every other document: a unit the product has
+ * (set up on it, or the built-in kg/g and l/ml of the Guest house template) converts by its factor, so "400 g" of a
+ * product kept in kg is 0.4 kg there; anywhere else a unit the product does not have is not converted.
+ *
+ * `strict` (the WhatsApp paths) refuses such a unit instead of letting the stock move by the number as written: "400 g"
+ * of a kg product would otherwise take 400 kg. The REST path leaves a line as written, as it always did.
+ */
+export async function toStockIssueLines<T extends { productId: string; quantity: number; uom?: string | null }>(db: Db, companyId: string, items: T[], options: { strict?: boolean } = {}): Promise<(Omit<T, 'quantity' | 'uom'> & { quantity: number; uom: string })[]> {
+  const units = await loadProductUnits(db, companyId, items.map((i) => i.productId));
+  return items.map((item, index) => {
+    const at = `Line ${index + 1}`;
+    const info = units.get(item.productId);
+    const entered = item.uom?.trim() || info?.stockUnit || '';
+    const code = unitCode(entered);
+    if (options.strict && info && code && code !== info.stockCode && !info.units.has(code) && !(COUNT_UNITS.has(code) && COUNT_UNITS.has(info.stockCode))) {
+      throw new BadRequestException(`${at}: this product is kept in ${info.stockCode || 'its own unit'}, not ${code}. Give the quantity in ${info.stockCode || 'its own unit'}`);
+    }
+    const terms = stockTerms(info, { quantity: item.quantity, uom: entered, rate: 0 }, at);
+    return { ...item, quantity: terms.quantity.toNumber(), uom: terms.uom };
+  });
+}
