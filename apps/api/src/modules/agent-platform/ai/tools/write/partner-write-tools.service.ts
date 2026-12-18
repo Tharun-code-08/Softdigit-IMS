@@ -68,7 +68,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
       description:
         'Draft a new supplier/vendor for the user to approve. This does NOT create it — the user must reply ' +
         '"approve" first. Required: name. Optional: contact person, phone, email, city, GSTIN (tax id). ' +
-        'Relay the returned summary verbatim.',
+        'The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -95,7 +95,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
       id: CREATE_CUSTOMER,
       description:
         'Draft a new customer for the user to approve. This does NOT create it — the user must reply "approve" ' +
-        'first. Required: name. Optional: phone, email, city, GSTIN (tax id). Relay the returned summary verbatim.',
+        'first. Required: name. Optional: phone, email, city, GSTIN (tax id). The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {

@@ -57,8 +57,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
         'Draft a stock transfer between two warehouses (shops) for the user to approve. This does NOT create ' +
         'the transfer — it creates a pending draft; the user must reply "approve" first. The approved transfer ' +
         'is a DRAFT in the ERP — stock only moves when a human posts it. Provide from_shop and to_shop as shop ' +
-        'names or ids (both required; must be different shops in the same company). Each item needs product_id ' +
-        '(preferred) or exact product_query, plus quantity and uom. Relay the returned summary verbatim.',
+        'names or ids (both required; must be different shops in the same company). Each item needs product_query (the name or code as the person wrote it: the app finds the product, so never look it up first), or product_id when you already have it, plus quantity and uom. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -101,7 +100,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
       id: POST_ST,
       description:
         'Draft the posting of a stock transfer that is still a DRAFT, for the user to approve. This does NOT move stock: the user must reply "approve". ' +
-        'Approving POSTS the transfer: stock leaves the source warehouse and arrives at the destination right away. Provide transfer_id or an exact transfer_number. Relay the returned summary verbatim.',
+        'Approving POSTS the transfer: stock leaves the source warehouse and arrives at the destination right away. Provide transfer_id or an exact transfer_number. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {

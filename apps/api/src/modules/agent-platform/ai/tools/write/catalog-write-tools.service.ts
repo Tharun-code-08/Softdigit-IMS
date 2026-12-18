@@ -139,7 +139,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
         'or location) and the person is offered them; in the web app ask for the price first. Never ask for a product code (the ' +
         "next code of the company's series is given on approval unless the user gives one), and do not ask for " +
         'category or purchase price: pass them when the user says them or they are obvious from the name. The ' +
-        'product starts with zero stock — stock is added later via a goods receipt. Relay the returned summary verbatim.',
+        'product starts with zero stock — stock is added later via a goods receipt. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -172,8 +172,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       description:
         'Draft a product update (price change, rename, category, GST rate, activate/deactivate) for the user to ' +
         'approve. Use for "change selling price of X to 899", "rename product Y", "deactivate Z". This does NOT ' +
-        'apply the change — the user must reply "approve" first. Identify the product with product_id (preferred) ' +
-        'or an exact product_query. Relay the returned summary verbatim.',
+        'apply the change — the user must reply "approve" first. Identify the product with product_query (the name or code as the person wrote it: the app finds the product, so never look it up first), or product_id when you already have it. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -251,8 +250,8 @@ export class CatalogWriteToolsService implements OnModuleInit {
         'Draft removing a product for the user to approve, for "remove/delete item X". A product that was never ' +
         'used (no stock, no documents) is deleted for good; one with stock or history is deactivated instead: it ' +
         'leaves product lists and new documents, and its stock and past documents stay. Nothing changes until the ' +
-        'user approves. Identify the product with product_id (preferred) or an exact product_query. To also clear ' +
-        'its stock, draft write_off_stock separately. Relay the returned summary verbatim.',
+        'user approves. Identify the product with product_query (the name or code as the person wrote it: the app finds the product, so never look it up first), or product_id when you already have it. To also clear ' +
+        'its stock, draft write_off_stock separately. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {

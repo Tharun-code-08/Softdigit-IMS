@@ -5,6 +5,8 @@ import { ReadToolsService } from '../tools/read/read-tools.service';
 import { ReportReadToolsService } from '../tools/read/report-read-tools.service';
 import { GoodsIssueWriteToolsService } from '../tools/write/goods-issue-write-tools.service';
 import { GoodsReceiptWriteToolsService } from '../tools/write/goods-receipt-write-tools.service';
+import { InventoryWriteToolsService } from '../tools/write/inventory-write-tools.service';
+import { StockTransferWriteToolsService } from '../tools/write/stock-transfer-write-tools.service';
 import { PurchaseWriteToolsService } from '../tools/write/purchase-write-tools.service';
 import { ToolRegistry } from '../tools/tool-registry';
 import { pageNote } from '../../assistant/page-context';
@@ -14,7 +16,7 @@ import type { GoldenCase } from './golden-cases';
 export const GOLDEN_USER = {
   id: 'golden-user',
   companyId: 'golden-company',
-  permissions: ['product:read', 'report:view', 'shop:read', 'supplier:read', 'purchase_order:read', 'purchase_order:create', 'goods_issue:create', 'goods_receipt:create'],
+  permissions: ['product:read', 'report:view', 'shop:read', 'supplier:read', 'purchase_order:read', 'purchase_order:create', 'goods_issue:create', 'goods_receipt:create', 'stock_transfer:create', 'damage:create'],
 } as unknown as RequestUser;
 
 /**
@@ -28,9 +30,11 @@ export function goldenToolDefs(draft = false) {
   new ReportReadToolsService(registry, none, none, none).onModuleInit();
   if (draft) {
     const executor = { registerRunner: () => undefined } as never;
-    new PurchaseWriteToolsService(registry, executor, none, none, none, none, none).onModuleInit();
+    new PurchaseWriteToolsService(registry, executor, none, none, none, none, none, none).onModuleInit();
     new GoodsIssueWriteToolsService(registry, executor, none, none, none, none, none).onModuleInit();
     new GoodsReceiptWriteToolsService(registry, executor, none, none, none, none, none, none).onModuleInit();
+    new StockTransferWriteToolsService(registry, executor, none, none, none, none).onModuleInit();
+    new InventoryWriteToolsService(registry, executor, none, none, none, none).onModuleInit();
   }
   return registry.toDefs(registry.listFor(GOLDEN_USER, {}));
 }

@@ -78,9 +78,8 @@ export class SalesWriteToolsService implements OnModuleInit {
       description:
         'Draft a sales order for the user to approve. This does NOT create the SO — it creates a pending draft; ' +
         'the user must reply "approve" before anything is created. Provide customer_id (preferred) or an exact ' +
-        'customer_query (name or code). Each item needs product_id (preferred; find it with check_stock/' +
-        'search_products) or an exact product_query, plus quantity. unit_price is optional and defaults to the ' +
-        "product's selling price. Relay the returned summary to the user verbatim.",
+        'customer_query (name or code). Each item needs product_query (the name or code as the person wrote it: the app finds the product, so never look it up first), or product_id when you already have it, plus quantity. unit_price is optional and defaults to the ' +
+        "product's selling price. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -122,7 +121,7 @@ export class SalesWriteToolsService implements OnModuleInit {
       description:
         'Draft the confirmation of a DRAFT sales order for the user to approve. This does NOT confirm it: the user must reply "approve". ' +
         'Confirming makes the order firm, holds its stock when dispatch is switched on, and may send the customer a copy when order emails are on. ' +
-        'Provide so_id or an exact so_number. Relay the returned summary to the user verbatim.',
+        'Provide so_id or an exact so_number. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {

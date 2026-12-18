@@ -45,3 +45,9 @@ export class ToolMarkupReplyError extends Error {
     this.name = 'ToolMarkupReplyError';
   }
 }
+
+/** Said to the model before it is asked once more, after a turn that ended with nothing said. */
+export const EMPTY_REPLY_NOTE =
+  'You have not said anything to the person yet. Look at what the tools returned and at the conversation: if you now have ' +
+  'what the draft or the answer needs, make the draft or answer in plain words; if something only the person can tell you ' +
+  'is missing, ask for just that, in one short question. Never reply with nothing.';

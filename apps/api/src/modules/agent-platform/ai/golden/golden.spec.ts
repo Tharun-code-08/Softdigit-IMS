@@ -1,6 +1,7 @@
 import { IN_APP_FULL_PROMPT } from '../ai-orchestrator.service';
 import type { AiConversationRequest, AiConversationResult, AiProvider } from '../provider/ai-provider.interface';
 import { GOLDEN_CASES, REPORT_TOOLS, type GoldenCase } from './golden-cases';
+import { CONTEXT_CASES } from './context-cases';
 import { WHATSAPP_CASES } from './whatsapp-cases';
 import { goldenToolDefs, plainNumbers, runGoldenCase, scoreGolden } from './golden-runner';
 
@@ -212,5 +213,49 @@ describe('WhatsApp golden cases', () => {
     expect((await waRun('wa-edit-quantity', edit('Acme Foods', 50))).pass).toBe(false);
     expect((await waRun('wa-edit-supplier', edit('Zenith Traders', 50))).pass).toBe(true);
     expect((await waRun('wa-edit-supplier', edit('Zenith Traders', 40))).pass).toBe(false);
+  });
+});
+
+describe('chat-context golden cases', () => {
+  const tools = new Set(goldenToolDefs(true).map((t) => t.name));
+  const ctxRun = async (id: string, provider: AiProvider) => {
+    const c = CONTEXT_CASES.find((x) => x.id === id)!;
+    return scoreGolden(c, await runGoldenCase(provider, 'test', c));
+  };
+  const po = (supplier: string, items: Record<string, unknown>[]) => ({ name: 'create_purchase_order', input: { supplier, items } });
+
+  it('has unique ids and only names tools the model is offered', () => {
+    const ids = [...GOLDEN_CASES, ...WHATSAPP_CASES, ...CONTEXT_CASES].map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const c of CONTEXT_CASES) {
+      expect(c.draft).toBe(true);
+      for (const name of [...(c.expectTools ?? []), ...(c.forbidTools ?? []), ...Object.keys(c.expectArgs ?? {}), ...Object.keys(c.fixtures)]) {
+        expect({ case: c.id, name, offered: tools.has(name) }).toEqual({ case: c.id, name, offered: true });
+      }
+    }
+  });
+
+  it('"make it 80" passes only with the whole corrected draft', async () => {
+    const said = 'Updated: the draft is ready to review.';
+    expect((await ctxRun('ctx-make-it-80', scripted([po('Acme Foods', [{ product_query: 'Blue Pen', quantity: 80 }])], said))).pass).toBe(true);
+    expect((await ctxRun('ctx-make-it-80', scripted([po('Acme Foods', [{ product_query: 'Blue Pen', quantity: 50 }])], said))).pass).toBe(false);
+    expect((await ctxRun('ctx-make-it-80', scripted([], 'Do you want 80 of the Blue Pen?'))).pass).toBe(false);
+  });
+
+  it('a dozen is 12, and a line added to a draft keeps the old ones', async () => {
+    const said = 'The draft is ready to review.';
+    expect((await ctxRun('ctx-dozen', scripted([po('Acme Foods', [{ product_query: 'blue pen', quantity: 24 }])], said))).pass).toBe(true);
+    expect((await ctxRun('ctx-dozen', scripted([po('Acme Foods', [{ product_query: 'blue pen', quantity: 2 }])], said))).pass).toBe(false);
+    const both = [{ product_query: 'Blue Pen', quantity: 50 }, { product_query: 'Steel Ruler', quantity: 20 }];
+    expect((await ctxRun('ctx-add-a-line', scripted([po('Acme Foods', both)], said))).pass).toBe(true);
+    expect((await ctxRun('ctx-add-a-line', scripted([po('Acme Foods', [both[1]!])], said))).pass).toBe(false);
+  });
+
+  it('"order those" accepts the one-call low-stock draft for the right store, and refuses it for no store', async () => {
+    const said = 'The draft is ready to review.';
+    const low = (shop?: string) => ({ name: 'create_purchase_order', input: { supplier: 'Acme Foods', from_low_stock: true, ...(shop ? { shop_id: shop } : {}) } });
+    expect((await ctxRun('ctx-order-those', scripted([low('s-chn')], said))).pass).toBe(true);
+    expect((await ctxRun('ctx-order-those', scripted([low('Chennai')], said))).pass).toBe(true);
+    expect((await ctxRun('ctx-order-those', scripted([low()], said))).pass).toBe(false);
   });
 });

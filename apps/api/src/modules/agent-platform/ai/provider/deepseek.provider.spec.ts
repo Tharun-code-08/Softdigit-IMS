@@ -217,4 +217,51 @@ describe('DeepSeekProvider', () => {
       expect(result.toolCallCount).toBe(1);
     });
   });
+
+  describe('a turn that ends with nothing said', () => {
+    const bodyOf = (n: number) => JSON.parse(fetchMock.mock.calls[n][1].body as string) as { messages: Array<{ role: string; content: string }>; tools?: unknown[] };
+
+    it('is asked once more with a note, and the tools stay on so it can still draft', async () => {
+      const provider = buildProvider();
+      fetchMock
+        .mockResolvedValueOnce(chatResponse({ toolCalls: [{ id: 'c1', name: 'check_stock', args: '{"query":"pen"}' }] }))
+        .mockResolvedValueOnce(chatResponse({ content: '' }))
+        .mockResolvedValueOnce(chatResponse({ content: 'Blue Pen: 42 in stock.' }));
+      const result = await provider.runConversation(baseRequest());
+      expect(result.text).toBe('Blue Pen: 42 in stock.');
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(bodyOf(2).messages.at(-1)).toEqual({ role: 'system', content: expect.stringMatching(/not said anything/i) });
+      expect(bodyOf(2).tools).toBeDefined();
+    });
+
+    it('asks only once: a second silence is returned as it is', async () => {
+      const provider = buildProvider();
+      fetchMock.mockResolvedValue(chatResponse({ content: '' }));
+      const result = await provider.runConversation(baseRequest());
+      expect(result.text).toBe('');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('at the lookup limit, the extra call is for words only: no tools', async () => {
+      const provider = buildProvider();
+      const again = () => chatResponse({ toolCalls: [{ id: 'c', name: 'check_stock', args: '{"query":"pen"}' }] });
+      fetchMock
+        .mockResolvedValueOnce(again())
+        .mockResolvedValueOnce(again())
+        .mockResolvedValueOnce(again())
+        .mockResolvedValueOnce(again())
+        .mockResolvedValueOnce(chatResponse({ content: 'I found 42 Blue Pens so far.' }));
+      const result = await provider.runConversation(baseRequest({ maxToolRounds: 3 }));
+      expect(result.text).toBe('I found 42 Blue Pens so far.');
+      expect(bodyOf(4).tools).toBeUndefined();
+      expect(bodyOf(3).tools).toBeDefined();
+    });
+
+    it('does not add a note to a turn that did say something', async () => {
+      const provider = buildProvider();
+      fetchMock.mockResolvedValueOnce(chatResponse({ content: 'Hello.' }));
+      await provider.runConversation(baseRequest());
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
 });

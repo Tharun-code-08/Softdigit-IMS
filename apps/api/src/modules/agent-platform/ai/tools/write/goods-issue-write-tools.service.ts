@@ -60,9 +60,9 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
         'Draft a goods issue: stock leaving a store for production, maintenance, a sales order, a transfer, damage or ' +
         'another reason. This REDUCES stock when approved. It does NOT change anything now — the user must approve. ' +
         `issue_type is one of: ${GOODS_ISSUE_TYPES.join(', ')} (ask if unclear; "Others" needs other_reason). ` +
-        'items: up to 50 lines of product_id (preferred) or product_query plus quantity AND unit exactly as written by the person ' +
+        'items: up to 50 lines of product_query (the name or code as the person wrote it: the app finds the product, so never look it up first; product_id only when you already have it) plus quantity AND unit exactly as written by the person ' +
         '("400 g" is quantity 400, unit g: never convert it yourself; where the company converts kg and g the system does it, elsewhere a unit the product is not kept in is refused). If the person wrote no unit, leave it out (the own unit of the product is used) and never ask for it. Use write_off_stock instead ' +
-        'for a plain damaged/lost write-off. Relay the returned summary verbatim.',
+        'for a plain damaged/lost write-off. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {

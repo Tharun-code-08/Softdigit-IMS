@@ -64,7 +64,7 @@ export class InventoryWriteToolsService implements OnModuleInit {
         'It does NOT change stock immediately — the user must reply "approve", which then posts the write-off. ' +
         'A reason is REQUIRED — ask for it if missing. To ADD stock use create_goods_receipt instead. For ' +
         '"set stock of X to N": first call check_stock, then write off the difference if it is a decrease, ' +
-        'or advise a goods receipt if it is an increase. Relay the returned summary verbatim.',
+        'or advise a goods receipt if it is an increase. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {

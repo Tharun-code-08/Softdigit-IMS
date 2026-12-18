@@ -26,6 +26,7 @@ import { BedrockProvider } from '../src/modules/agent-platform/ai/provider/bedro
 import { AnthropicProvider } from '../src/modules/agent-platform/ai/provider/anthropic.provider';
 import { DeepSeekProvider } from '../src/modules/agent-platform/ai/provider/deepseek.provider';
 import { GOLDEN_CASES } from '../src/modules/agent-platform/ai/golden/golden-cases';
+import { CONTEXT_CASES } from '../src/modules/agent-platform/ai/golden/context-cases';
 import { WHATSAPP_CASES } from '../src/modules/agent-platform/ai/golden/whatsapp-cases';
 import { runGoldenCase, scoreGolden } from '../src/modules/agent-platform/ai/golden/golden-runner';
 
@@ -40,7 +41,7 @@ async function main() {
   const wanted = only ? only.split(',') : null;
   // --channel whatsapp: the web questions that make sense without a page, then the WhatsApp ones, under the WhatsApp prompt.
   const channel = flag('--channel') === 'whatsapp' ? 'whatsapp' : 'web';
-  const pool = channel === 'whatsapp' ? [...GOLDEN_CASES.filter((c) => !c.page), ...WHATSAPP_CASES] : GOLDEN_CASES;
+  const pool = channel === 'whatsapp' ? [...GOLDEN_CASES.filter((c) => !c.page), ...CONTEXT_CASES, ...WHATSAPP_CASES] : [...GOLDEN_CASES, ...CONTEXT_CASES];
   const cases = pool.filter((c) => !wanted || wanted.includes(c.id));
   if (!cases.length) throw new Error(`No case "${only}". Cases: ${pool.map((c) => c.id).join(', ')}`);
   if (dryRun) {
