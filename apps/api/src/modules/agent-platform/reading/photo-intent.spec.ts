@@ -1,4 +1,4 @@
-import { choiceId, parseChoice, photoIntent } from './photo-intent';
+import { PHOTO_CHOICES, choiceId, parseChoice, photoIntent, suggestedActions } from './photo-intent';
 import type { MatchedLine, MatchedReading, ReadingKind } from './reading.types';
 
 const line = (index: number): MatchedLine => ({
@@ -37,6 +37,39 @@ describe('photoIntent', () => {
 
   it('has nothing to draft from a paper with no lines', () => {
     expect(photoIntent(reading('PURCHASE_ORDER', 0), 'make a PO')).toEqual({ kind: 'chat' });
+  });
+});
+
+describe('goods issue and the what-is-this menu', () => {
+  it('makes a goods issue from a GI slip, or when the person says GI, whatever the paper looks like', () => {
+    expect(photoIntent(reading('GOODS_ISSUE'), '')).toEqual({ kind: 'draft', action: 'goods_issue' });
+    expect(photoIntent(reading('OTHER'), 'GI')).toEqual({ kind: 'draft', action: 'goods_issue' });
+    expect(photoIntent(reading('STOCK_COUNT'), 'goods issue for production')).toEqual({ kind: 'draft', action: 'goods_issue' });
+    expect(photoIntent(reading('GOODS_ISSUE'), 'what is the total?')).toEqual({ kind: 'chat' });
+  });
+
+  it('asks what a list is when the paper does not say, but not when the person did or asked a question', () => {
+    expect(photoIntent(reading('OTHER'), '')).toEqual({ kind: 'ask' });
+    expect(photoIntent(reading('RETURN_NOTE'), '')).toEqual({ kind: 'ask' });
+    expect(photoIntent(reading('OTHER'), 'what is this?')).toEqual({ kind: 'chat' });
+    expect(photoIntent(reading('OTHER', 0), '')).toEqual({ kind: 'chat' });
+    expect(photoIntent(reading('EXPENSE_SLIP'), '')).toEqual({ kind: 'chat' });
+  });
+
+  it('suggests the papers a return or a delivery note is likely to be', () => {
+    expect(suggestedActions('RETURN_NOTE')).toEqual(['customer_return', 'supplier_return']);
+    expect(suggestedActions('OTHER')).toEqual([]);
+  });
+
+  it('reads every row of the menu back to its paper, for this reading only', () => {
+    for (const c of PHOTO_CHOICES) {
+      expect(parseChoice(choiceId(9, c.action))).toEqual({ number: 9, action: c.action });
+      expect(c.title.length).toBeLessThanOrEqual(24);
+      expect(c.description.length).toBeLessThanOrEqual(72);
+    }
+    expect(parseChoice('reading 9 gi')).toEqual({ number: 9, action: 'goods_issue' });
+    expect(parseChoice('reading 9 gr')).toEqual({ number: 9, action: 'supplier_bill' });
+    expect(parseChoice('reading 9 xx')).toBeNull();
   });
 });
 

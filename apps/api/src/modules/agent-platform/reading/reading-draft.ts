@@ -8,13 +8,13 @@ import type { MatchedLine, MatchedReading, ReadingKind } from './reading.types';
  * before approval. The draft is the payload of an AgentTask and carries a `version` that every edit raises.
  */
 
-export type DraftAction = 'purchase_order' | 'add_products' | 'sales_order' | 'quotation' | 'stocktake' | 'opening_stock' | 'price_change' | 'customer_return' | 'delivery_note' | 'supplier_return' | 'supplier_bill';
+export type DraftAction = 'purchase_order' | 'add_products' | 'sales_order' | 'quotation' | 'stocktake' | 'opening_stock' | 'price_change' | 'customer_return' | 'delivery_note' | 'supplier_return' | 'supplier_bill' | 'goods_issue';
 
 /** Drafts for a customer, and for a supplier that must already be on file. */
 export const isCustomerDoc = (action: DraftAction): boolean => isSale(action) || action === 'customer_return' || action === 'delivery_note';
 export const isSupplierDoc = (action: DraftAction): boolean => action === 'supplier_return' || action === 'supplier_bill';
 /** Drafts whose lines carry a quantity and no price (the price comes from the record they are made against). */
-export const isQuantityOnly = (action: DraftAction): boolean => isStockFigure(action) || action === 'delivery_note' || action === 'supplier_return';
+export const isQuantityOnly = (action: DraftAction): boolean => isStockFigure(action) || action === 'delivery_note' || action === 'supplier_return' || action === 'goods_issue';
 
 /** Something the person has to pick for the whole draft: who approves a count, which record it is made against, why. */
 export type DraftAsk = {
@@ -65,6 +65,8 @@ export type DraftLine = {
   problem?: string | null;
   /** What it is now: the stock on hand (opening stock) or the selling price (price change). */
   was?: number | null;
+  /** A goods issue's line in the product's own unit (400 g of a product kept in kg is 0.4 KG), and what is left once it is posted; null when it could not be worked out. */
+  issue?: { quantity: number; unit: string; left: number | null } | null;
   /** A sales order's line: what the warehouse has now, read when the draft is made and again after every change. Said, never a blocker: an order may be taken ahead of stock. */
   inStock?: number | null;
   /** A new product's selling price. */
@@ -329,8 +331,17 @@ export function draftTotal(draft: ReadingDraft): number {
   return activeLines(draft).reduce((sum, l) => sum + (l.quantity !== null && l.rate !== null ? l.quantity * l.rate : 0), 0);
 }
 
-const DRAFT_TITLE: Record<DraftAction, string> = { purchase_order: 'Purchase order', add_products: 'New products', sales_order: 'Sales order', quotation: 'Quotation', stocktake: 'Stock count', opening_stock: 'Opening stock', price_change: 'Price change', customer_return: 'Customer return', delivery_note: 'Delivery note', supplier_return: 'Supplier return', supplier_bill: 'Supplier bill' };
-const APPROVE_WORDS: Record<DraftAction, string> = { purchase_order: 'create this PO', add_products: 'add these products', sales_order: 'create this sales order', quotation: 'create this quotation', stocktake: 'record this count and send it for approval', opening_stock: 'replace the stock of these products with these figures', price_change: 'change these selling prices', customer_return: 'create this customer return', delivery_note: 'create this delivery note', supplier_return: 'create this supplier return', supplier_bill: 'record this supplier bill' };
+const DRAFT_TITLE: Record<DraftAction, string> = { purchase_order: 'Purchase order', add_products: 'New products', sales_order: 'Sales order', quotation: 'Quotation', stocktake: 'Stock count', opening_stock: 'Opening stock', price_change: 'Price change', customer_return: 'Customer return', delivery_note: 'Delivery note', supplier_return: 'Supplier return', supplier_bill: 'Supplier bill', goods_issue: 'Goods issue' };
+const APPROVE_WORDS: Record<DraftAction, string> = { purchase_order: 'create this PO', add_products: 'add these products', sales_order: 'create this sales order', quotation: 'create this quotation', stocktake: 'record this count and send it for approval', opening_stock: 'replace the stock of these products with these figures', price_change: 'change these selling prices', customer_return: 'create this customer return', delivery_note: 'create this delivery note', supplier_return: 'create this supplier return', supplier_bill: 'record this supplier bill', goods_issue: 'post this goods issue (the stock goes down at once)' };
+
+/** A goods issue's line as the person checks it: what was written, what that is in the product's unit, and what is left after it. */
+function issueText(line: DraftLine): string {
+  const written = qtyText(line);
+  const issue = line.issue;
+  if (!issue) return written;
+  const same = issue.quantity === line.quantity && (!line.unit || line.unit.toUpperCase() === issue.unit.toUpperCase());
+  return `${same ? written : `${written} = ${issue.quantity} ${issue.unit}`}${issue.left !== null ? ` (${issue.left} ${issue.unit} left)` : ''}`;
+}
 
 /** What the warehouse has for a sales order's line: how much, and a warning when the order asks for more. Nothing for any other document. */
 function stockNote(draft: ReadingDraft, line: DraftLine): string {
@@ -346,7 +357,7 @@ export function draftSummary(draft: ReadingDraft): string {
   const sale = isSale(draft.action);
   const po = draft.action === 'purchase_order' || sale;
   out.push(`📝 *${DRAFT_TITLE[draft.action]} draft*${draft.typed ? '' : ` (from photo reading #${draft.readingNumber})`}`);
-  if (isStockFigure(draft.action)) out.push(`Warehouse: ${draft.shop.name}`);
+  if (isStockFigure(draft.action) || draft.action === 'goods_issue') out.push(`Warehouse: ${draft.shop.name}`);
   if (isCustomerDoc(draft.action) && !sale) out.push(`Customer: ${draft.customer?.name ?? '(not given)'}`);
   if (isSupplierDoc(draft.action)) out.push(`Supplier: ${draft.supplier.name ?? '(not given)'}`);
   for (const ask of draft.asks ?? []) out.push(`${ask.label}: ${ask.chosen?.label ?? '(not chosen)'}`);
@@ -368,6 +379,8 @@ export function draftSummary(draft: ReadingDraft): string {
       out.push(`${line.index}. ${line.label ?? line.name}${line.productId ? '' : ' (not in your products)'} — ${qtyText(line)}`);
     } else if (draft.action === 'customer_return' || draft.action === 'supplier_bill') {
       out.push(`${line.index}. ${line.label ?? line.name}${line.productId ? '' : ' (not in your products)'} — ${qtyText(line)}${line.rate !== null ? ` × ${rupees(line.rate)}` : ''}`);
+    } else if (draft.action === 'goods_issue') {
+      out.push(`${line.index}. ${line.label ?? line.name}${line.productId ? '' : ' (not in your products)'} — ${issueText(line)}`);
     } else if (draft.action === 'stocktake') {
       out.push(`${line.index}. ${line.label ?? line.name}${line.productId ? '' : ' (not in your products)'} — counted ${qtyText(line)}`);
     } else if (draft.action === 'opening_stock') {

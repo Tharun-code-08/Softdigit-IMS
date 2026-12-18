@@ -33,8 +33,8 @@ import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, StreamGuard, capReply, leaksPrompt
 import { READING_FOLLOW_UP, blurredReply, isBlurred, readingsIn } from '../reading/reading-render';
 import { ReadingTurnService } from '../reading/reading-turn.service';
 import { ReadingDraftService, isReadingDraft } from '../reading/reading-draft.service';
-import { choiceId, photoIntent } from '../reading/photo-intent';
-import { draftBlockers, type ReadingDraft } from '../reading/reading-draft';
+import { photoIntent, suggestedActions } from '../reading/photo-intent';
+import { draftBlockers, type DraftAction, type ReadingDraft } from '../reading/reading-draft';
 import { TOOL_MARKUP_STARTS, hasToolCallMarkup } from './provider/tool-markup';
 
 export const REPLIES = {
@@ -228,7 +228,8 @@ export type InAppReply = {
 export type PhotoReplyAction =
   | { kind: 'none' }
   | { kind: 'draft'; taskNumber: number; /** The draft cannot be approved yet: something is in doubt. */ blocked: boolean }
-  | { kind: 'choose'; reading: number; products: string; po: string };
+  /** Ask what the paper is: the menu lists every paper a photo can become, `suggested` first. */
+  | { kind: 'choose'; reading: number; suggested: DraftAction[] };
 
 /** The result of a WhatsApp photo turn. */
 export type PhotoReply = {
@@ -472,7 +473,7 @@ export class AiOrchestratorService {
       const intent = photoIntent(read.matched, input.caption);
       if (intent.kind === 'ask') {
         await meter.finish({ toolDurationMs: null, durationMs: Date.now() - startedAt });
-        return { body: `${read.rendering}\n\nWhat should I do with this list?`, action: { kind: 'choose', reading: read.number, products: choiceId(read.number, 'add_products'), po: choiceId(read.number, 'purchase_order') }, readings, failed: false };
+        return { body: `${read.rendering}\n\nWhat is this paper?`, action: { kind: 'choose', reading: read.number, suggested: suggestedActions(read.matched.kind) }, readings, failed: false };
       }
       if (intent.kind === 'draft' && this.readingDrafts) {
         try {

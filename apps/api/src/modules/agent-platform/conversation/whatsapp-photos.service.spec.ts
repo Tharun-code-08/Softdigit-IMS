@@ -238,9 +238,15 @@ describe('the reply as a WhatsApp message', () => {
     expect(photoReplyToOutbound(reply({ kind: 'draft', taskNumber: 8, blocked: false }))).toMatchObject({ body: 'text', payload: { readings: [{ number: 5 }] }, buttons: [{ id: 'approve #8' }, { id: 'edit #8' }, { id: 'cancel #8' }] });
   });
 
-  it('offers the two choices for a list that could be either', () => {
-    const out = photoReplyToOutbound(reply({ kind: 'choose', reading: 5, products: 'reading 5 products', po: 'reading 5 po' }));
-    expect(out.buttons?.map((b) => b.id)).toEqual(['reading 5 products', 'reading 5 po']);
+  it('offers every paper it could be in one list (not three buttons), the likeliest first, each row tied to this reading', () => {
+    const out = photoReplyToOutbound(reply({ kind: 'choose', reading: 5, suggested: ['customer_return', 'supplier_return'] }));
+    expect(out.buttons).toBeUndefined();
+    const rows = out.list!.rows;
+    expect(rows.length).toBeLessThanOrEqual(10);
+    expect(rows.slice(0, 2).map((r) => r.id)).toEqual(['reading 5 cret', 'reading 5 sret']);
+    expect(rows.map((r) => r.id)).toEqual(expect.arrayContaining(['reading 5 po', 'reading 5 so', 'reading 5 gr', 'reading 5 gi', 'reading 5 products', 'reading 5 count']));
+    expect(rows.every((r) => r.title.length <= 24 && (r.description ?? '').length <= 72 && r.id.length <= 200)).toBe(true);
+    expect(out.list!.buttonText.length).toBeLessThanOrEqual(20);
   });
 
   it('is plain text otherwise, and adds what was left out', () => {

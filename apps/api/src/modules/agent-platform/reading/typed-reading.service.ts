@@ -22,6 +22,7 @@ const KIND_OF: Record<DraftAction, ReadingKind> = {
   delivery_note: 'DELIVERY_NOTE',
   supplier_return: 'RETURN_NOTE',
   supplier_bill: 'SUPPLIER_BILL',
+  goods_issue: 'GOODS_ISSUE',
 };
 
 const CUSTOMER_SIDE: ReadonlySet<DraftAction> = new Set(['sales_order', 'quotation', 'customer_return', 'delivery_note']);

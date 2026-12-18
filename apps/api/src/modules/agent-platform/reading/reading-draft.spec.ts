@@ -48,6 +48,45 @@ function reading(lines: MatchedLine[], over: Partial<MatchedReading> = {}): Matc
 const catalog = new Map([['p-sugar', { purchasePrice: 42, uom: 'kg' }]]);
 const base = { readingNumber: 7, shop, today: '2026-12-10', catalog, canCreateProducts: true };
 
+describe('a goods issue draft from a GI slip', () => {
+  const matched = reading(
+    [
+      line(1, { english: 'Rice', productId: 'p-rice', label: 'Rice (RICE)', quantity: 400, unit: 'g', rate: null }),
+      line(2, { english: 'Bolt', productId: 'p-bolt', label: 'Bolt (BOLT)', quantity: 5, unit: 'pcs', rate: null }),
+    ],
+    { kind: 'GOODS_ISSUE', party: null, supplier: null },
+  );
+  const asks = [{ field: 'reason' as const, label: 'Purpose', question: 'What is this goods issue for?', none: '-', options: [{ id: 'Production', label: 'Production' }, { id: 'Damage', label: 'Damage' }], chosen: null }];
+  const make = () => buildReadingDraft({ ...base, action: 'goods_issue', matched, asks, catalog: new Map() });
+
+  it('keeps the unit as written, takes no prices, and waits for the purpose', () => {
+    const draft = make();
+    expect(draft.lines.map((l) => [l.quantity, l.unit, l.rate])).toEqual([[400, 'g', null], [5, 'pcs', null]]);
+    expect(draftBlockers(draft).map((b) => b.text).join(' ')).toContain('What is this goods issue for?');
+    const chosen = applyDraftEdits(draft, [{ op: 'header', field: 'reason', value: 'Production' }], '2026-12-10');
+    expect(draftBlockers(chosen)).toEqual([]);
+  });
+
+  it('says what 400 g is in the product unit and what is left: 2 kg on hand leaves 1.6 kg', () => {
+    const draft = applyDraftEdits(make(), [{ op: 'header', field: 'reason', value: 'Production' }], '2026-12-10');
+    draft.lines[0]!.issue = { quantity: 0.4, unit: 'KG', left: 1.6 };
+    draft.lines[1]!.issue = { quantity: 5, unit: 'pcs', left: 95 };
+    const text = draftSummary(draft);
+    expect(text).toContain('Goods issue draft');
+    expect(text).toContain('Warehouse: Main shop');
+    expect(text).toContain('Purpose: Production');
+    expect(text).toContain('Rice (RICE) — 400 g = 0.4 KG (1.6 KG left)');
+    expect(text).toContain('Bolt (BOLT) — 5 pcs (95 pcs left)');
+    expect(text).toContain('the stock goes down at once');
+  });
+
+  it('refuses to be approved while a line is more than the warehouse holds', () => {
+    const draft = applyDraftEdits(make(), [{ op: 'header', field: 'reason', value: 'Production' }], '2026-12-10');
+    draft.lines[0]!.problem = 'only 0.3 KG in stock here, so 0.4 KG cannot be issued';
+    expect(draftBlockers(draft).map((b) => b.text).join(' ')).toContain('only 0.3 KG in stock');
+  });
+});
+
 describe('a purchase order draft from a reading', () => {
   const matched = reading([
     line(1, { english: 'Sugar 50kg', productId: 'p-sugar', label: 'Sugar 50kg (SUG-1)', quantity: 10, rate: 1200 }),

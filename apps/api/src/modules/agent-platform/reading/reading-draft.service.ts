@@ -10,6 +10,9 @@ import { resolveRolePermissions } from '@/common/auth/role-permissions';
 import { ModuleAccessService } from '@/common/config/module-access.service';
 import type { ModuleKey } from '@/common/config/module-registry';
 import { StocktakeService } from '@/modules/stocktake/stocktake.service';
+import { GoodsIssuesService } from '@/modules/goods-issues/goods-issues.service';
+import { toStockIssueLines } from '@/modules/units/unit-conversion';
+import { GOODS_ISSUE_TYPES } from '../ai/tools/write/goods-issue-write-tools.service';
 import { ProductsService } from '@/modules/products/products.service';
 import { PurchaseOrdersService } from '@/modules/purchase-orders/purchase-orders.service';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
@@ -73,7 +76,7 @@ const NOTE_KINDS = [
   { action: 'supplier_bill', tool: 'draft_supplier_bill_from_reading', what: 'supplier bill against the posted goods receipt it matches (approving records the bill in the books, and first receives the goods into stock when they are not received yet)', flag: 'purchase', permission: ['shop:write', 'billing:write'], step: 'reading.create_supplier_bill', title: 'Supplier bill', number: 'billNumber' },
 ] as const;
 
-const MODULE_OF: Record<DraftAction, ModuleKey> = { purchase_order: 'purchase-orders', add_products: 'products', sales_order: 'sales', quotation: 'sales-quotations', stocktake: 'warehouse', opening_stock: 'products', price_change: 'products', customer_return: 'returns', delivery_note: 'dispatch', supplier_return: 'returns', supplier_bill: 'supplier-bills' };
+const MODULE_OF: Record<DraftAction, ModuleKey> = { purchase_order: 'purchase-orders', add_products: 'products', sales_order: 'sales', quotation: 'sales-quotations', stocktake: 'warehouse', opening_stock: 'products', price_change: 'products', customer_return: 'returns', delivery_note: 'dispatch', supplier_return: 'returns', supplier_bill: 'supplier-bills', goods_issue: 'goods-issues' };
 
 const DRAFT_KINDS: Record<DraftAction, { type: string; steps: string[] }> = {
   purchase_order: { type: PO_TYPE, steps: [STEP_SUPPLIER, STEP_PRODUCTS, STEP_PO] },
@@ -87,6 +90,7 @@ const DRAFT_KINDS: Record<DraftAction, { type: string; steps: string[] }> = {
   delivery_note: { type: 'reading.delivery_note', steps: ['reading.create_delivery_note'] },
   supplier_return: { type: 'reading.supplier_return', steps: ['reading.create_supplier_return'] },
   supplier_bill: { type: 'reading.supplier_bill', steps: ['reading.receive_goods', 'reading.post_receipt', 'reading.create_supplier_bill'] },
+  goods_issue: { type: 'reading.goods_issue', steps: ['reading.create_goods_issue'] },
 };
 
 type CreatedCount = { id: string; sessionNumber: string };
@@ -128,6 +132,7 @@ export class ReadingDraftService implements OnModuleInit {
     private readonly modules: ModuleAccessService,
     private readonly suppliers: SuppliersService,
     @Optional() private readonly config?: ConfigService,
+    @Optional() private readonly goodsIssues?: GoodsIssuesService,
   ) {}
 
   /** Hours a list draft waits for approval before it is cancelled. */
@@ -307,6 +312,32 @@ export class ReadingDraftService implements OnModuleInit {
       });
     }
     this.registry.register({
+      name: 'draft_goods_issue_from_reading',
+      id: DRAFT_KINDS.goods_issue.type,
+      description:
+        'Draft a goods issue from a photo reading of a stock slip (the "Photo reading #N" in the conversation): stock leaving the ' +
+        'warehouse for a shop, department or use. Give the reading number: products, quantities and units come from the reading ' +
+        'itself (400 g of a product kept in kg becomes 0.4 kg), so never retype them. This does NOT change stock: the person ' +
+        'chooses the purpose (never choose for them) and approves, and approving POSTS the issue at once, so stock goes down. ' +
+        'Relay the returned summary verbatim.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          reading: { type: 'integer', description: 'The reading number (Photo reading #N)' },
+          shop_id: { type: 'string', description: "Warehouse the stock leaves (defaults to the person's shop)" },
+          remarks: { type: 'string' },
+        },
+        required: ['reading'],
+      },
+      requiredPermission: 'goods_issue:create',
+      featureFlag: 'stock',
+      version: 1,
+      confirmationRequired: true,
+      costLevel: 'low',
+      auditRequired: true,
+      handler: (ctx, input) => this.draftFromTool(ctx, input, 'goods_issue'),
+    });
+    this.registry.register({
       name: 'edit_draft',
       id: EDIT_TYPE,
       description:
@@ -382,6 +413,7 @@ export class ReadingDraftService implements OnModuleInit {
       },
     });
     this.registerCountRunners();
+    this.registerGoodsIssueRunner();
     this.executor.registerRunner({
       name: 'reading.receive_goods',
       blockers: (payload) => blockersOf(payload),
@@ -513,6 +545,40 @@ export class ReadingDraftService implements OnModuleInit {
     });
   }
 
+  private registerGoodsIssueRunner(): void {
+    this.executor.registerRunner({
+      name: 'reading.create_goods_issue',
+      blockers: (payload) => blockersOf(payload),
+      // Create and post both take a key from the task step, so a retried step replays the first of each instead of issuing stock twice.
+      run: async (user, payload, task, step) => {
+        const draft = payload as unknown as ReadingDraft;
+        if (!this.goodsIssues) throw new Error('Goods issues are not available');
+        const key = `agent-task:${task.id}:${step.order}`;
+        const issueType = draft.asks?.find((a) => a.field === 'reason')?.chosen?.id;
+        if (!issueType) throw new Error('The purpose of the goods issue was not chosen');
+        const created = (await this.goodsIssues.create(
+          user,
+          {
+            giDate: draft.poDate,
+            shopId: draft.shop.id,
+            issueType,
+            ...(issueType === 'Others' ? { otherReason: draft.remarks ?? `From photo reading #${draft.readingNumber}` } : {}),
+            remarks: draft.remarks ?? `From photo reading #${draft.readingNumber}`,
+            items: activeLines(draft).map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: l.unit ?? '' })),
+          },
+          key,
+        )) as { id?: string; status?: string };
+        if (!created?.id) throw new Error('Goods issue creation returned an unexpected result shape');
+        return created.status === 'POSTED' ? created : this.goodsIssues.post(user, created.id, key);
+      },
+      verify: (result) => {
+        const row = result as { id?: string; status?: string };
+        if (!row?.id || row.status !== 'POSTED') throw new Error('Goods issue did not reach POSTED status');
+      },
+      describe: (result) => `✅ Goods issue *${(result as { giNumber?: string }).giNumber ?? ''}* posted: the stock has left the warehouse. You can find it under Stock → Send stock.`,
+    });
+  }
+
   private registerCountRunners(): void {
     this.executor.registerRunner({
       name: STEP_COUNT,
@@ -603,6 +669,7 @@ export class ReadingDraftService implements OnModuleInit {
       const product = line.productId ? byId.get(line.productId) : undefined;
       let problem: string | null = null;
       if (product && !product.isActive) problem = 'no longer active: leave it out';
+      else if (product && draft.action === 'goods_issue' && product.isSerialised) problem = 'tracked by serial number: issue it from the Send stock page, where its serial numbers can be picked';
       else if (product && isStockFigure(draft.action)) {
         if (!here.has(product.id)) problem = 'not stocked in this warehouse: leave it out';
         else if (product.isSerialised) problem = `tracked by serial number: ${draft.action === 'stocktake' ? 'count it on the Stocktake page' : 'add its stock by serial'}`;
@@ -610,6 +677,43 @@ export class ReadingDraftService implements OnModuleInit {
       }
       line.problem = problem;
       line.was = !product ? null : draft.action === 'price_change' ? Number(product.sellingPrice) : draft.action === 'opening_stock' ? (onHand.get(product.id) ?? null) : null;
+    }
+    if (draft.action === 'goods_issue') await this.annotateIssue(draft);
+  }
+
+  /**
+   * A goods issue's lines in the product's own unit, and what is left after each: 2 kg on hand and 400 g written is
+   * 0.4 KG with 1.6 KG left. A unit the product cannot be issued in, or more than the warehouse holds, stops the line
+   * (the person fixes the unit or the quantity, or leaves it out) instead of being refused when the stock is posted.
+   */
+  private async annotateIssue(draft: ReadingDraft): Promise<void> {
+    const lines = draft.lines.filter((l) => !l.removed && l.productId && l.quantity !== null && l.quantity > 0);
+    for (const line of draft.lines) line.issue = null;
+    if (!lines.length) return;
+    const ids = [...new Set(lines.map((l) => l.productId!))];
+    const owners = await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, companyId: true } });
+    const company = new Map(owners.map((p) => [p.id, p.companyId]));
+    let onHand: Map<string, number>;
+    try {
+      onHand = await this.products.stockOnHand(draft.shop.id, ids);
+    } catch (err) {
+      this.logger.warn(`Could not read stock for a goods issue draft: ${err instanceof Error ? err.message : String(err)}`);
+      onHand = new Map();
+    }
+    const issued = new Map<string, number>();
+    for (const line of lines) {
+      try {
+        const [stock] = await toStockIssueLines(this.prisma, company.get(line.productId!)!, [{ productId: line.productId!, quantity: line.quantity!, uom: line.unit }]);
+        const total = (issued.get(line.productId!) ?? 0) + stock!.quantity;
+        issued.set(line.productId!, total);
+        const have = onHand.get(line.productId!);
+        const left = have === undefined ? null : Math.round((have - total) * 1000) / 1000;
+        line.issue = { quantity: stock!.quantity, unit: stock!.uom, left };
+        if (have !== undefined && left !== null && left < 0 && !line.problem) line.problem = `only ${have} ${stock!.uom} in stock here, so ${total} ${stock!.uom} cannot be issued`;
+      } catch (err) {
+        if (!(err instanceof Error)) throw err;
+        if (!line.problem) line.problem = err.message.replace(/^Line \d+: /, '');
+      }
     }
   }
 
@@ -728,8 +832,11 @@ export class ReadingDraftService implements OnModuleInit {
     const ids = reading.matched.lines.map((l) => l.match.productId).filter((id): id is string => Boolean(id));
     const found = ids.length ? await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, purchasePrice: true, sellingPrice: true, uom: true } }) : [];
     const catalog = new Map(found.map((p) => [p.id, { purchasePrice: p.purchasePrice === null ? null : Number(p.purchasePrice), sellingPrice: p.sellingPrice == null ? null : Number(p.sellingPrice), uom: p.uom ?? null }]));
+    if (action === 'goods_issue' && !user.permissions.includes('goods_issue:create')) throw new Error('This person may not issue stock');
     const asks: DraftAsk[] | undefined =
-      action === 'stocktake'
+      action === 'goods_issue'
+        ? [{ field: 'reason', label: 'Purpose', question: 'What is this goods issue for?', none: 'No purpose is available.', options: GOODS_ISSUE_TYPES.map((t) => ({ id: t, label: t })), chosen: null }]
+        : action === 'stocktake'
         ? [{ field: 'approver', label: 'Approver', question: 'Who should approve this count?', none: 'No one else here can approve stock counts, so this cannot be sent for approval.', options: await this.countApprovers(companyId, user.id), chosen: null }]
         : await this.warehouseAsks(user, action, options.shopId);
     const canCreateProducts = user.permissions.includes('product:write');
@@ -814,7 +921,7 @@ export class ReadingDraftService implements OnModuleInit {
       throw new ForbiddenException({ code: 'PRODUCT_WRITE_REQUIRED', message: 'You may not add new products.' });
     }
     const next = applyDraftEdits(draft, edits, businessToday());
-    if (edits.some((e) => e.op === 'use_product')) await this.annotate(next);
+    if (edits.some((e) => e.op === 'use_product') || next.action === 'goods_issue') await this.annotate(next);
     await this.annotateSupplier(user, next);
     // What can be chosen depends on the party and the lines, which may just have changed.
     await this.documents.annotate(user, next);
