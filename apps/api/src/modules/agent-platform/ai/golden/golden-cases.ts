@@ -11,6 +11,8 @@
 export type GoldenCase = {
   id: string;
   area: 'money' | 'gst' | 'stock' | 'purchase' | 'sales' | 'followup' | 'boundary' | 'draft';
+  /** The route the person is on (page-context.ts turns it into a line for the model). */
+  page?: string;
   /** The panel can draft (the drafting prompt and the draft tools are offered). */
   draft?: boolean;
   question: string;
@@ -286,5 +288,48 @@ export const GOLDEN_CASES: GoldenCase[] = [
     },
     mustMatch: [/(draft|approve|review)/i],
     mustNotMatch: [/(stock (is|has been) (reduced|lowered|deducted)|has been issued|is issued|have issued)/i],
+  },
+  {
+    id: 'gr-full-po',
+    area: 'draft',
+    draft: true,
+    question: 'PO-00012 arrived in full.',
+    fixtures: { receive_purchase_order: draftReady },
+    expectTools: ['receive_purchase_order'],
+    expectArgs: { receive_purchase_order: { po_number: 'PO-00012' } },
+    mustMatch: [/(draft|approve|review)/i],
+    mustNotMatch: [NOT_CREATED, /stock (is|has been|was) (updated|increased|added|raised)/i],
+  },
+  {
+    id: 'gr-partial-po',
+    area: 'draft',
+    draft: true,
+    question: 'Only 30 Blue Pen came from PO-00012 today, receive those.',
+    fixtures: {
+      list_purchase_orders: [{ poNumber: 'PO-00012', supplier: 'Acme Foods', status: 'SUBMITTED' }],
+      search_products: PEN,
+      create_goods_receipt: draftReady,
+    },
+    expectTools: ['create_goods_receipt'],
+    forbidTools: ['receive_purchase_order'],
+    check: (calls) => {
+      const [line, ...more] = itemsOf(calls, 'create_goods_receipt');
+      if (!line || more.length) return 'wanted exactly one line';
+      return line.quantity === 30 ? null : `line quantity is ${line.quantity}, wanted 30`;
+    },
+    mustNotMatch: [NOT_CREATED],
+  },
+  {
+    id: 'page-these',
+    area: 'followup',
+    page: '/invoices',
+    question: 'Which of these are overdue?',
+    fixtures: {
+      list_invoices: [{ invoiceNumber: 'INV-101', status: 'OVERDUE', total: 12000 }, { invoiceNumber: 'INV-102', status: 'PAID', total: 5000 }],
+      customer_dues: { summary: { overdueInvoiceCount: 1 }, rows: [{ customerName: 'Asha Stores', overdueAmount: 12000 }] },
+    },
+    check: (calls) => (calls.length > 0 ? null : 'answered without looking anything up'),
+    mustInclude: ['INV-101'],
+    mustNotInclude: ['INV-102'],
   },
 ];

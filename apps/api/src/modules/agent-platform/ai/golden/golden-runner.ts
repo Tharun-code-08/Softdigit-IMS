@@ -7,6 +7,7 @@ import { GoodsIssueWriteToolsService } from '../tools/write/goods-issue-write-to
 import { GoodsReceiptWriteToolsService } from '../tools/write/goods-receipt-write-tools.service';
 import { PurchaseWriteToolsService } from '../tools/write/purchase-write-tools.service';
 import { ToolRegistry } from '../tools/tool-registry';
+import { pageNote } from '../../assistant/page-context';
 import type { GoldenCase } from './golden-cases';
 
 /** Everyone who can see every read tool. */
@@ -61,7 +62,7 @@ export async function runGoldenCase(provider: AiProvider, model: string, c: Gold
   };
   const result = await provider.runConversation({
     model,
-    system: `${c.draft ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}\n\nToday's date: ${today}.`,
+    system: `${c.draft ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}\n\nToday's date: ${today}.${c.page && pageNote(c.page) ? `\n${pageNote(c.page)}` : ''}`,
     maxTokens: 1500,
     history: c.history ?? [],
     userMessage: c.question,

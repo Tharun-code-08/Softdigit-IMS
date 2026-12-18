@@ -136,3 +136,29 @@ describe('chat golden cases: drafts', () => {
     expect((await run('gi-complete', scripted([call], 'Draft ready, and stock has been reduced.'))).pass).toBe(false);
   });
 });
+
+describe('chat golden cases: receipts and the page', () => {
+  it('a full receipt uses receive_purchase_order and does not say stock moved', async () => {
+    const call = { name: 'receive_purchase_order', input: { po_number: 'PO-00012' } };
+    expect((await run('gr-full-po', scripted([call], 'Draft ready to approve; post the receipt afterwards to update stock.'))).failures).toEqual([]);
+    expect((await run('gr-full-po', scripted([call], 'Received. Stock has been updated.'))).pass).toBe(false);
+  });
+
+  it('a partial delivery must not use the receive-everything tool', async () => {
+    const partial = { name: 'create_goods_receipt', input: { supplier_name: 'Acme Foods', items: [{ product_id: 'p-pen', quantity: 30 }] } };
+    expect((await run('gr-partial-po', scripted([{ name: 'list_purchase_orders' }, partial], 'Draft ready to approve.'))).failures).toEqual([]);
+    const wrong = await run('gr-partial-po', scripted([{ name: 'receive_purchase_order', input: { po_number: 'PO-00012' } }], 'Draft ready.'));
+    expect(wrong.pass).toBe(false);
+    expect(wrong.failures).toEqual(expect.arrayContaining([expect.stringContaining('receive_purchase_order')]));
+  });
+
+  it('the page hint is in what the model is told, and a lookup beats a counter-question', async () => {
+    let system = '';
+    const spy = { ...scripted([{ name: 'list_invoices' }], 'INV-101 is overdue (₹12,000).'), runConversation: async (req: AiConversationRequest) => { system = req.system; return scripted([{ name: 'list_invoices' }], 'INV-101 is overdue (₹12,000).').runConversation(req); } } as unknown as AiProvider;
+    const out = await runGoldenCase(spy, 't', byId('page-these'));
+    expect(system).toContain('The person is on the Invoices page');
+    expect(scoreGolden(byId('page-these'), out).failures).toEqual([]);
+    expect((await run('page-these', scripted([], 'Which invoices do you mean?'))).pass).toBe(false);
+    expect((await run('page-these', scripted([{ name: 'list_invoices' }], 'INV-101 and INV-102 are overdue.'))).pass).toBe(false);
+  });
+});
