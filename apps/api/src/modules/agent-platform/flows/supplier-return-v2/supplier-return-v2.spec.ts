@@ -11,6 +11,7 @@ import {
   SUPPLIER_RETURN_V2_FLOW,
   SUPPLIER_RETURN_V2_FLOW_JSON,
 } from './supplier-return-v2.flow';
+import { itemsRouting, itemsScreenId, MAX_ITEM_SCREENS } from '../item-chain';
 import { addLine, linesSummary, MAX_LINES, readLinesStep, readReceiptStep, reviewText, type ReturnFlowContext, type ReturnLine } from './supplier-return-v2.state';
 
 type Json = Record<string, unknown>;
@@ -20,9 +21,21 @@ describe('the live supplier return form (Flow JSON)', () => {
   it('is within Meta’s documented limits, forward-only, and every routed screen exists', () => {
     expect(checkFlowJson(SUPPLIER_RETURN_V2_FLOW_JSON)).toEqual([]);
     expect(SUPPLIER_RETURN_V2_FLOW_JSON.data_api_version).toBe('3.0');
-    expect(SUPPLIER_RETURN_V2_FLOW_JSON.routing_model).toEqual({ RECEIPT: ['LINES'], LINES: ['REVIEW'], REVIEW: [] });
+    expect(SUPPLIER_RETURN_V2_FLOW_JSON.routing_model).toEqual({ RECEIPT: ['ITEMS'], ...itemsRouting('REVIEW'), REVIEW: [] });
     const ids = (SUPPLIER_RETURN_V2_FLOW_JSON.screens as Json[]).map((s) => s.id as string);
-    for (const [from, to] of Object.entries(SUPPLIER_RETURN_V2_FLOW_JSON.routing_model)) for (const next of to) expect([ids.includes(from), ids.includes(next), next === from]).toEqual([true, true, false]);
+    for (const [from, to] of Object.entries(SUPPLIER_RETURN_V2_FLOW_JSON.routing_model)) {
+      expect(to.length).toBeLessThanOrEqual(10);
+      // Every route goes to a screen that exists and comes later: no route to the screen itself, and no loop.
+      for (const next of to) expect([ids.includes(from), ids.includes(next), ids.indexOf(next) > ids.indexOf(from)]).toEqual([true, true, true]);
+    }
+  });
+
+  it('has a chain of item screens, so that adding an item is going on to the next screen', () => {
+    const ids = (SUPPLIER_RETURN_V2_FLOW_JSON.screens as Json[]).map((s) => s.id as string);
+    expect(ids).toEqual(['RECEIPT', ...Array.from({ length: MAX_ITEM_SCREENS }, (_, i) => itemsScreenId(i + 1)), 'REVIEW']);
+    const routes = SUPPLIER_RETURN_V2_FLOW_JSON.routing_model as Record<string, string[]>;
+    expect(routes.ITEMS).toEqual(['ITEMS_2', 'REVIEW']);
+    expect(routes[itemsScreenId(MAX_ITEM_SCREENS)]).toEqual(['REVIEW']);
   });
 
   it('offers the web’s four reasons, with the API’s codes', () => {
@@ -32,7 +45,8 @@ describe('the live supplier return form (Flow JSON)', () => {
   it('sends each screen’s fields to the endpoint by name, with the step that says which screen it was', () => {
     const footer = (id: string) => ((SUPPLIER_RETURN_V2_FLOW_JSON.screens as Json[]).find((s) => s.id === id)!.layout as { children: Json[] }).children.at(-1)!['on-click-action'] as Json;
     expect(Object.keys(footer(RECEIPT_SCREEN).payload as Json)).toEqual(['step', ...RECEIPT_FIELDS]);
-    expect(Object.keys(footer(LINES_SCREEN).payload as Json)).toEqual(['step', ...LINES_FIELDS]);
+    expect(Object.keys(footer(LINES_SCREEN).payload as Json)).toEqual(['step', 'n', ...LINES_FIELDS]);
+    for (let n = 1; n <= MAX_ITEM_SCREENS; n++) expect(footer(itemsScreenId(n)).payload).toMatchObject({ step: 'lines', n: String(n) });
     expect(footer(REVIEW_SCREEN).name).toBe('complete');
   });
 });
@@ -157,15 +171,31 @@ describe('the live supplier return endpoint', () => {
     expect(sessions.saveContext).not.toHaveBeenCalled();
   });
 
-  it('adds a line within what is left, and never lets the same line go over it in two steps', async () => {
+  it('never answers an add with the screen it was asked on, and every answer is a screen the routing model allows from there', async () => {
+    const routes = SUPPLIER_RETURN_V2_FLOW_JSON.routing_model as Record<string, string[]>;
+    let lines: ReturnLine[] = [];
+    for (let n = 1; n <= MAX_ITEM_SCREENS; n++) {
+      const here = itemsScreenId(n);
+      const { handler, sessions } = build({ context: inLines(lines) });
+      const next = n < MAX_ITEM_SCREENS ? 'add' : 'review';
+      const res = await handler.handle({ action: 'data_exchange', screen: here, flow_token: 'tok', data: { step: 'lines', n: String(n), line: 'gi-1', quantity: '0.5', next } });
+      expect(res.data.error_message).toBeUndefined();
+      expect(res.screen).not.toBe(here);
+      expect(routes[here]).toContain(res.screen);
+      lines = (sessions.saveContext.mock.calls.at(-1)![1] as ReturnFlowContext).lines;
+    }
+  });
+
+  it('adds a line within what is left, goes on to the NEXT item screen, and never lets the same line go over it in two steps', async () => {
     const { handler, sessions } = build({ context: inLines() });
-    const first = await handler.handle(request({ step: 'lines', line: 'gi-1', quantity: '4', next: 'add' }));
-    expect(first.screen).toBe(LINES_SCREEN);
+    const first = await handler.handle(request({ step: 'lines', n: '1', line: 'gi-1', quantity: '4', next: 'add' }));
+    expect(first.screen).toBe('ITEMS_2');
     expect(first.data.summary).toBe('Added RICE25.\n\nGoing back (1 item):\n1. RICE25 Rice 25 kg bag · 4 BAG');
     expect(sessions.saveContext.mock.calls.at(-1)![1]).toMatchObject({ lines: [{ grItemId: 'gi-1', productId: 'p-1', quantity: 4, uom: 'BAG' }] });
 
     const line: ReturnLine = { grItemId: 'gi-1', productId: 'p-1', label: 'RICE25 Rice 25 kg bag', uom: 'BAG', quantity: 8 };
-    const over = await build({ context: inLines([line]) }).handler.handle(request({ step: 'lines', line: 'gi-1', quantity: '3', next: 'add' }));
+    const over = await build({ context: inLines([line]) }).handler.handle(request({ step: 'lines', n: '2', line: 'gi-1', quantity: '3', next: 'add' }));
+    expect(over.screen).toBe('ITEMS_2');
     expect(over.data.error_message).toBe('Only 10 BAG of RICE25 can still be returned (8 is already on this return).');
     const tooMany = await build({ context: inLines() }).handler.handle(request({ step: 'lines', line: 'gi-1', quantity: '11', next: 'add' }));
     expect(tooMany.data.error_message).toBe('Only 10 BAG of RICE25 can still be returned.');

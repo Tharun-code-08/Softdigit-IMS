@@ -1,4 +1,5 @@
 import { poOrderTotals } from '@/common/pdf/po-document-defaults';
+import { MAX_ITEM_SCREENS } from '../item-chain';
 import { OTHER_SUPPLIER_V2, PAYMENT_TERMS_OPTIONS } from './purchase-order-v2.flow';
 
 /**
@@ -24,7 +25,7 @@ export type PoFlowContext = {
 };
 
 /** An order of this many lines is as long as the single-screen form's items box ever took. */
-export const MAX_LINES = 200;
+export const MAX_LINES = MAX_ITEM_SCREENS;
 const MAX_QUANTITY = 999_999_999;
 const MAX_RATE = 99_999_999;
 /** A TextBody holds 4096 characters; the list shows the latest lines and says how many came before. */
@@ -69,28 +70,27 @@ export function readOrderStep(form: Record<string, unknown>, offered: PoFlowCont
   return { ok: true, value: { supplier, warehouseId, poDate, paymentTerms, remarks } };
 }
 
-export type ItemsStep =
-  | { action: 'search'; term: string }
-  | { action: 'review'; item: { productId: string; quantity: number; rate: number | null } | null }
-  | { action: 'add'; item: { productId: string; quantity: number; rate: number | null } };
+/** The items screen's answer: what to do next, and the item (a product from the list or typed, a quantity, a rate) when there is one. */
+export type ItemItem = { productId: string; term: string; quantity: number; rate: number | null };
+export type ItemsStep = { action: 'review'; item: null } | { action: 'add' | 'review'; item: ItemItem };
 
-/** The items screen's answer. `rate: null` means "the product's usual price". */
+/**
+ * The items screen's answer. A product is the one chosen from the list or, when something is typed, the one that typing stands for
+ * (the endpoint looks it up: `term`). `rate: null` means "the product's usual price". "Review" with nothing filled in goes straight
+ * to the review.
+ */
 export function readItemsStep(form: Record<string, unknown>, offeredProducts: string[]): Step<ItemsStep> {
   const next = str(form.next);
-  if (next === 'search') {
-    const term = str(form.search);
-    if (!term) return { ok: false, problem: 'Type a name or code to search for.' };
-    return { ok: true, value: { action: 'search', term: term.slice(0, 60) } };
-  }
   if (next !== 'add' && next !== 'review') return { ok: false, problem: 'Choose what to do next.' };
 
+  const term = str(form.search).slice(0, 60);
   const productId = str(form.product);
   const typedQuantity = str(form.quantity);
-  const anyItem = Boolean(productId || typedQuantity || str(form.rate));
+  const anyItem = Boolean(productId || term || typedQuantity || str(form.rate));
   if (next === 'review' && !anyItem) return { ok: true, value: { action: 'review', item: null } };
 
-  if (!productId) return { ok: false, problem: 'Choose the product.' };
-  if (!offeredProducts.includes(productId)) return { ok: false, problem: 'That product is not in the list. Search for it, or choose another.' };
+  if (!productId && !term) return { ok: false, problem: 'Choose the product, or type its code or name.' };
+  if (!term && !offeredProducts.includes(productId)) return { ok: false, problem: 'That product is not in the list. Type its code or name instead.' };
   const quantity = readNumber(form.quantity);
   if (quantity === null || quantity <= 0 || quantity > MAX_QUANTITY) return { ok: false, problem: 'Enter a quantity above 0 (up to 3 decimals).' };
   const typedRate = str(form.rate);
@@ -99,7 +99,7 @@ export function readItemsStep(form: Record<string, unknown>, offeredProducts: st
     rate = readNumber(typedRate, 2);
     if (rate === null || rate <= 0 || rate > MAX_RATE) return { ok: false, problem: 'Enter the rate as a number above 0, or leave it empty for the usual price.' };
   }
-  return { ok: true, value: { action: next, item: { productId, quantity, rate } } as ItemsStep };
+  return { ok: true, value: { action: next, item: { productId: term ? '' : productId, term, quantity, rate } } };
 }
 
 /** ₹ with Indian digit grouping and no needless decimals. */

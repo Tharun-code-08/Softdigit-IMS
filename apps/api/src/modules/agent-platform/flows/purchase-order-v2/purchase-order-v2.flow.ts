@@ -1,4 +1,5 @@
 import { FLOW_JSON_VERSION } from '../add-product.flow';
+import { itemsHeading, itemsRouting, itemsScreenId, MAX_ITEM_SCREENS, nextActions } from '../item-chain';
 import { dataExchangeFooter, dataText, datePicker, dropdown, optionList, radioGroup, text, textInput, completeFooter, type FlowOption } from '../flow-json-builders';
 
 /**
@@ -21,18 +22,14 @@ export const REVIEW_SCREEN = 'REVIEW';
 /** The supplier choice that means "type the name below": a supplier who is not in the list yet. */
 export const OTHER_SUPPLIER_V2: FlowOption = { id: '__other__', title: 'Other (type the name)' };
 
-/** What the person can do after an item: the form's one Footer sends the choice. */
-export const NEXT_ACTIONS: FlowOption[] = [
-  { id: 'add', title: 'Add this item, then another' },
-  { id: 'review', title: 'Review the order' },
-  { id: 'search', title: 'Search products first' },
-];
+/** What the person can do after an item (the last item screen only goes on to the review): the form's one Footer sends the choice. */
+export const NEXT_ACTIONS: FlowOption[] = nextActions(1);
 
 export const PAYMENT_TERMS_OPTIONS: FlowOption[] = ['Immediate', 'Net 15', 'Net 30', 'Net 45', 'Net 60'].map((t) => ({ id: t, title: t }));
 
 /** The fields each screen sends with its Footer, by name. */
 export const ORDER_FIELDS = ['supplier', 'supplier_name', 'warehouse', 'po_date', 'payment_terms', 'remarks'] as const;
-export const ITEMS_FIELDS = ['product', 'quantity', 'rate', 'search', 'next'] as const;
+export const ITEMS_FIELDS = ['product', 'search', 'quantity', 'rate', 'next'] as const;
 
 export type OrderScreenData = {
   suppliers: FlowOption[];
@@ -62,10 +59,10 @@ export type ReviewScreenData = { review: string };
 export const PURCHASE_ORDER_V2_FLOW_JSON = {
   version: FLOW_JSON_VERSION,
   // The form is served by the endpoint, which Meta asks every Flow of that kind to declare, with where each screen may go next.
-  // Forward routes only: Meta refuses a loop (INVALID_ROUTING_MODEL), so the items screen does not list itself. "Add another item"
-  // is the endpoint answering the items screen with the items screen again (Meta: a route can be "refreshed"); the phone test shows if that holds.
+  // Forward routes only: Meta refuses a loop (INVALID_ROUTING_MODEL), and a phone refuses a next screen the model does not list.
+  // So "add another item" is the next screen of a chain of item screens (ITEMS, ITEMS_2 …, see item-chain.ts), never the same screen.
   data_api_version: '3.0',
-  routing_model: { [ORDER_SCREEN]: [ITEMS_SCREEN], [ITEMS_SCREEN]: [REVIEW_SCREEN], [REVIEW_SCREEN]: [] },
+  routing_model: { [ORDER_SCREEN]: [ITEMS_SCREEN], ...itemsRouting(REVIEW_SCREEN), [REVIEW_SCREEN]: [] },
   screens: [
     {
       id: ORDER_SCREEN,
@@ -95,33 +92,7 @@ export const PURCHASE_ORDER_V2_FLOW_JSON = {
         ],
       },
     },
-    {
-      id: ITEMS_SCREEN,
-      title: 'Items',
-      data: {
-        products: optionList([{ id: 'product-1', title: 'RICE25 Rice 25 kg bag' }]),
-        next_actions: optionList(NEXT_ACTIONS),
-        summary: text('No items yet.'),
-        init_product: text(''),
-        init_quantity: text(''),
-        init_rate: text(''),
-        init_search: text(''),
-        init_next: text('add'),
-      },
-      layout: {
-        type: 'SingleColumnLayout',
-        children: [
-          { type: 'TextHeading', text: 'Add an item' },
-          dataText('summary'),
-          dropdown('Product', 'product', 'products', 'init_product', { required: false }),
-          textInput('Quantity', 'quantity', 'init_quantity', { required: false, 'input-type': 'number', 'helper-text': 'In the product’s own unit' }),
-          textInput('Rate', 'rate', 'init_rate', { required: false, 'input-type': 'number', 'helper-text': 'Leave empty for the product’s usual price' }),
-          textInput('Search products', 'search', 'init_search', { required: false, 'input-type': 'text', 'max-chars': 60, 'helper-text': 'A name or code, then choose Search below' }),
-          radioGroup('What next', 'next', 'next_actions', 'init_next', { required: true }),
-          dataExchangeFooter('Continue', ITEMS_FIELDS, { step: 'items' }),
-        ],
-      },
-    },
+    ...Array.from({ length: MAX_ITEM_SCREENS }, (_, i) => itemsScreen(i + 1)),
     {
       id: REVIEW_SCREEN,
       title: 'Review',
@@ -135,3 +106,34 @@ export const PURCHASE_ORDER_V2_FLOW_JSON = {
     },
   ],
 };
+
+/** The nth item screen: the same fields on each, so the endpoint reads them the same way; `n` tells it which screen sent them. */
+function itemsScreen(n: number) {
+  return {
+    id: itemsScreenId(n),
+    title: n === 1 ? 'Items' : `Item ${n}`,
+    data: {
+      products: optionList([{ id: 'product-1', title: 'RICE25 Rice 25 kg bag' }]),
+      next_actions: optionList(nextActions(n)),
+      summary: text('No items yet.'),
+      init_product: text(''),
+      init_quantity: text(''),
+      init_rate: text(''),
+      init_search: text(''),
+      init_next: text(n < MAX_ITEM_SCREENS ? 'add' : 'review'),
+    },
+    layout: {
+      type: 'SingleColumnLayout',
+      children: [
+        { type: 'TextHeading', text: itemsHeading(n) },
+        dataText('summary'),
+        dropdown('Product', 'product', 'products', 'init_product', { required: false }),
+        textInput('Or type code/name', 'search', 'init_search', { required: false, 'input-type': 'text', 'max-chars': 60 }),
+        textInput('Quantity', 'quantity', 'init_quantity', { required: false, 'input-type': 'number', 'helper-text': 'In the product’s own unit' }),
+        textInput('Rate', 'rate', 'init_rate', { required: false, 'input-type': 'number', 'helper-text': 'Leave empty for the product’s usual price' }),
+        radioGroup('What next', 'next', 'next_actions', 'init_next', { required: true }),
+        dataExchangeFooter('Continue', ITEMS_FIELDS, { step: 'items', n: String(n) }),
+      ],
+    },
+  };
+}

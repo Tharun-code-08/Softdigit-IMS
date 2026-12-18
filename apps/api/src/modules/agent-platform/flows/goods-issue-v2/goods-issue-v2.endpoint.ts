@@ -8,6 +8,7 @@ import { FlowEndpointService, FLOW_UNAVAILABLE_MESSAGE, type FlowEndpointHandler
 import type { FlowOption } from '../flow-json-builders';
 import { optionTitle } from '../flow-json-limits';
 import { FlowSessionService } from '../flow-session.service';
+import { itemsScreenId, itemsScreenNumber, MAX_ITEM_SCREENS, nextActions, pickTyped } from '../item-chain';
 import { liveShape, typedValue } from '../live-form';
 import { GoodsIssueV2FormService } from './goods-issue-v2.form.service';
 import {
@@ -16,14 +17,13 @@ import {
   ISSUE_SCREEN,
   ISSUE_TYPE_OPTIONS,
   ITEMS_SCREEN,
-  NEXT_ACTIONS,
   REVIEW_SCREEN,
   type IssueScreenData,
   type ItemsScreenData,
 } from './goods-issue-v2.flow';
 import { addLine, itemsSummary, MAX_LINES, readIssueStep, readItemsStep, reviewText, type GiFlowContext, type GiLine } from './goods-issue-v2.state';
 
-/** A product dropdown holds 200 options; the form lists at most this many and a search narrows them. */
+/** A product dropdown holds 200 options; the form lists at most this many, and typing a code or name finds the rest. */
 const PRODUCT_OPTIONS = 199;
 
 const empty = (): GiFlowContext => ({ offered: { warehouses: [], products: [] }, lines: [] });
@@ -98,38 +98,42 @@ export class GoodsIssueFlowEndpoint implements FlowEndpointHandler, OnModuleInit
   private async onItems(user: RequestUser, sessionId: string, context: GiFlowContext, form: Record<string, unknown>): Promise<FlowEndpointResponse> {
     const issue = context.issue;
     if (!issue) return this.start(user, sessionId);
-    const again = async (note: string | undefined, error: string | undefined, search?: string): Promise<FlowEndpointResponse> => {
-      const products = await this.productOptions(user, issue.warehouseId, search);
+    // Each item has a screen of its own, and the phone says which one it is on. Adding an item goes on to the next; only a problem
+    // shows the same screen again (Meta: a refresh for validation).
+    const here = itemsScreenNumber(form.n);
+    const again = async (error: string): Promise<FlowEndpointResponse> => {
+      const products = await this.productOptions(user, issue.warehouseId);
       await this.save(sessionId, { ...context, offered: { ...context.offered, products: products.map((p) => p.id) } });
-      return liveShape(GOODS_ISSUE_V2_FLOW_JSON, ITEMS_SCREEN, itemsData(products, itemsSummary(context.lines, note), { search }), error);
+      return liveShape(GOODS_ISSUE_V2_FLOW_JSON, itemsScreenId(here), itemsData(products, itemsSummary(context.lines), here), error);
     };
 
     const read = readItemsStep(form, context.offered.products);
-    if (!read.ok) return again(undefined, read.problem);
-    if (read.value.action === 'search') {
-      const found = await this.productOptions(user, issue.warehouseId, read.value.term);
-      if (found.length === 0) return again(`No product matches “${read.value.term}”. Showing the usual list.`, undefined);
-      await this.save(sessionId, { ...context, offered: { ...context.offered, products: found.map((p) => p.id) } });
-      return liveShape(GOODS_ISSUE_V2_FLOW_JSON, ITEMS_SCREEN, itemsData(found, itemsSummary(context.lines, `Showing products matching “${read.value.term}”.`), { search: read.value.term }));
-    }
+    if (!read.ok) return again(read.problem);
 
     let lines = context.lines;
     let note: string | undefined;
     if (read.value.item) {
-      const added = await this.makeLine(user, issue.warehouseId, read.value.item);
-      if (typeof added === 'string') return again(undefined, added);
-      if (!lines.some((l) => l.productId === added.line.productId) && lines.length >= MAX_LINES) return again(undefined, `An issue holds at most ${MAX_LINES} items. Review it, then make the rest as another issue.`);
+      const item = read.value.item;
+      let productId = item.productId;
+      if (item.term) {
+        const typed = await this.typedProduct(user, issue.warehouseId, item.term);
+        if ('problem' in typed) return again(typed.problem);
+        productId = typed.id;
+      }
+      const added = await this.makeLine(user, issue.warehouseId, { productId, quantity: item.quantity });
+      if (typeof added === 'string') return again(added);
+      if (!lines.some((l) => l.productId === added.line.productId) && lines.length >= MAX_LINES) return again(`An issue holds at most ${MAX_LINES} items. Review it, then make the rest as another issue.`);
       lines = addLine(lines, added.line);
       const total = lines.find((l) => l.productId === added.line.productId)!.quantity;
       note = `Added ${added.line.label}.${added.onHand === null ? '' : total > added.onHand ? ` ⚠️ Only ${added.onHand} ${added.line.uom} on hand here.` : ` ${added.onHand} ${added.line.uom} on hand here.`}`;
     }
-    if (read.value.action === 'add') {
-      await this.save(sessionId, { ...context, lines });
-      const products = await this.productOptions(user, issue.warehouseId);
-      return liveShape(GOODS_ISSUE_V2_FLOW_JSON, ITEMS_SCREEN, itemsData(products, itemsSummary(lines, note)));
-    }
-    if (lines.length === 0) return again(undefined, 'Add at least one item first.');
     await this.save(sessionId, { ...context, lines });
+    if (read.value.action === 'add' && here < MAX_ITEM_SCREENS) {
+      const products = await this.productOptions(user, issue.warehouseId);
+      await this.save(sessionId, { ...context, lines, offered: { ...context.offered, products: products.map((p) => p.id) } });
+      return liveShape(GOODS_ISSUE_V2_FLOW_JSON, itemsScreenId(here + 1), itemsData(products, itemsSummary(lines, note), here + 1));
+    }
+    if (lines.length === 0) return again('Add at least one item first.');
     const warehouseName = (await this.prisma.shop.findFirst({ where: { id: issue.warehouseId }, select: { shopName: true } }))?.shopName ?? '';
     return liveShape(GOODS_ISSUE_V2_FLOW_JSON, REVIEW_SCREEN, { review: reviewText({ issue, warehouseName, lines }) });
   }
@@ -153,13 +157,29 @@ export class GoodsIssueFlowEndpoint implements FlowEndpointHandler, OnModuleInit
     return rows.map((p) => ({ id: p.id, title: optionTitle(`${p.productCode} ${p.description}`) }));
   }
 
+  /** The product a typed code or name stands for in this store, or what to tell the person (nothing, or too many). */
+  private async typedProduct(user: RequestUser, shopId: string, term: string): Promise<{ id: string } | { problem: string }> {
+    const rows = await this.prisma.product.findMany({
+      where: {
+        companyId: user.companyId!,
+        isActive: true,
+        plants: { some: { shopId } },
+        OR: [{ productCode: { contains: term, mode: 'insensitive' as const } }, { description: { contains: term, mode: 'insensitive' as const } }],
+      },
+      select: { id: true, productCode: true, description: true },
+      orderBy: { productCode: 'asc' },
+      take: 6,
+    });
+    return pickTyped(term, rows.map((r) => ({ id: r.id, code: r.productCode, label: optionTitle(`${r.productCode} ${r.description}`) })));
+  }
+
   /** A line from a chosen product, read again for this company and store, with what is on hand. A string is what to tell the person. */
   private async makeLine(user: RequestUser, shopId: string, item: { productId: string; quantity: number }): Promise<{ line: GiLine; onHand: number | null } | string> {
     const product = await this.prisma.product.findFirst({
       where: { id: item.productId, companyId: user.companyId!, isActive: true, plants: { some: { shopId } } },
       select: { id: true, productCode: true, description: true, uom: true, isSerialised: true },
     });
-    if (!product) return 'That product is not available for this store. Search for it, or choose another.';
+    if (!product) return 'That product is not available for this store. Type its code or name, or choose another.';
     // A serial-numbered product needs its serial numbers, which this form does not take.
     if (product.isSerialised) return `${product.productCode} is tracked by serial number. Issue it in the app, where its serial numbers are entered.`;
     let onHand: number | null = null;
@@ -200,6 +220,6 @@ export function issueData(warehouses: Array<{ id: string; name: string }>, init:
   };
 }
 
-export function itemsData(products: FlowOption[], summary: string, init: { search?: string } = {}): ItemsScreenData {
-  return { products, next_actions: NEXT_ACTIONS, summary, init_product: '', init_quantity: '', init_search: init.search ?? '', init_next: 'add' };
+export function itemsData(products: FlowOption[], summary: string, n = 1): ItemsScreenData {
+  return { products, next_actions: nextActions(n), summary, init_product: '', init_quantity: '', init_search: '', init_next: n < MAX_ITEM_SCREENS ? 'add' : 'review' };
 }
