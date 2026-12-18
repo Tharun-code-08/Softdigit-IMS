@@ -77,6 +77,8 @@ import { PlatformAiAllowanceService } from './ai/usage/platform-ai-allowance.ser
 import { PlatformAuditService } from '../platform/platform-audit.service';
 import { WorkflowEngineModule } from '@/common/workflow-engine/workflow-engine.module';
 import { WhatsAppWebhookController } from './channels/whatsapp/whatsapp-webhook.controller';
+import { FlowEndpointController } from './flows/endpoint/flow-endpoint.controller';
+import { FlowEndpointService } from './flows/endpoint/flow-endpoint.service';
 import { AiSettingsController } from './settings/ai-settings.controller';
 import { AssistantController } from './assistant/assistant.controller';
 import { AssistantGuardService } from './assistant/assistant-guard';
@@ -198,6 +200,7 @@ import { SummarizationService } from './ai/summarization.service';
   ],
   controllers: [
     WhatsAppWebhookController,
+    FlowEndpointController,
     LinkController,
     AiSettingsController,
     AssistantController,
@@ -287,6 +290,7 @@ import { SummarizationService } from './ai/summarization.service';
     WhatsAppActivityService,
     DocumentFinderService,
     FlowSessionService,
+    FlowEndpointService,
     FlowSessionCleanupService,
     AddProductFormService,
     AddProductAnswerHandler,
