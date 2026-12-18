@@ -3,8 +3,13 @@
 The three-screen purchase order form is served live by the Flow endpoint. It is off until every step below is done, and only the
 companies you name see it. Everyone else keeps the single-screen form. Run this on a test number first.
 
-Needs: the endpoint and the form merged and deployed (pull requests #904 and #905), a WhatsApp number you can test on, and
-`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_PLATFORM_WABA_ID` and `WHATSAPP_APP_SECRET` already set (the forms use them today).
+Needs: the endpoint and the form merged and deployed (pull requests #904 and #905), a phone whose number is linked to an ERP user of the
+test company (it messages the platform number), and `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_PLATFORM_WABA_ID` and
+`WHATSAPP_APP_SECRET` already set (the forms use them today).
+
+Checked at Meta on 2026-12-18 (read-only, with the WhatsApp Business MCP server): the SoftDigit business is verified, its platform number is
+registered on the Cloud API, the "Inventory Assistant" app is published, and the webhook and account subscription are set. So the number is
+ready for the key in step 3. That server has no tools for Flows or the encryption key, so steps 3 and 4 use the scripts here.
 
 ## 1. Make the key
 
@@ -58,10 +63,10 @@ On the server, in `apps/api/.env`:
 ```
 WHATSAPP_FLOW_PURCHASE_ORDER_V2_ID=<the id from step 4>
 WHATSAPP_FLOW_PURCHASE_ORDER_V2_COMPANY_IDS=<your test company id>
-WHATSAPP_FLOWS_MODE=draft
+WHATSAPP_FLOW_PURCHASE_ORDER_V2_MODE=draft
 ```
 
-Restart the API. `WHATSAPP_FLOWS_MODE=draft` opens the unpublished version, so nothing is public yet. (This setting applies to every form while it is set: do it on a test server, or only while you try this.)
+Restart the API. `..._V2_MODE=draft` opens the form's unpublished version, so nothing is public yet. It is this form's own switch: the other forms are not affected (`WHATSAPP_FLOWS_MODE` is the one that applies to every form; leave it alone). On the production server the forms are already limited to one company (`WHATSAPP_FLOWS_COMPANY_IDS`); name that same company here.
 
 ## 6. Try it on the phone
 
@@ -79,7 +84,7 @@ From the test number: menu, Purchase Orders, Create a PO. Then check each of the
 
 ## 7. Go live, or go back
 
-Live: `npm run whatsapp:flows --workspace=api -- --publish`, then remove `WHATSAPP_FLOWS_MODE=draft` and restart.
+Live: `npm run whatsapp:flows --workspace=api -- --publish`, then remove `WHATSAPP_FLOW_PURCHASE_ORDER_V2_MODE=draft` and restart.
 
 Back (at any time, nothing else changes): remove `WHATSAPP_FLOW_PURCHASE_ORDER_V2_COMPANY_IDS` (or the id) and restart. The menu opens the single-screen form again. Orders already drafted or approved are not touched.
 
