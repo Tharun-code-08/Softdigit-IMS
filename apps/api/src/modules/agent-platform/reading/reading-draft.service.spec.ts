@@ -1,3 +1,4 @@
+import { parsePoRemarks } from '@/common/pdf/po-remarks';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry } from '../ai/tools/tool-registry';
@@ -54,7 +55,11 @@ function build(lines: MatchedLine[] = [line(1, { english: 'Sugar', match: { prod
   const store = { findByNumber: jest.fn().mockResolvedValue({ id: 'r1', number: 7, userId: 'u1', matched: matched(lines) }) };
   const prisma = {
     product: { findMany: jest.fn().mockResolvedValue([{ id: 'p-sugar', purchasePrice: 42, uom: 'kg' }]) },
-    shop: { findFirst: jest.fn().mockResolvedValue({ id: 'shop-1', shopNumber: 'S1', shopName: 'Main shop' }) },
+    shop: { findFirst: jest.fn().mockResolvedValue({ id: 'shop-1', shopNumber: 'S1', shopName: 'Main shop', address: '12 MG Road', contactPerson: 'Meena', mobile: '9876500000', email: 'shop@example.test' }) },
+    // What an order's document is worked out from: the HSN rates, the company's pricing mode and who is asking.
+    hsnCode: { findMany: jest.fn().mockResolvedValue([]) },
+    companySetting: { findUnique: jest.fn().mockResolvedValue(null) },
+    user: { findUnique: jest.fn().mockResolvedValue({ name: 'Asha' }) },
   };
   const products = {
     stockOnHand: jest.fn(async (_shop: string, ids: string[]) => new Map(ids.map((id) => [id, 8]))),
@@ -238,15 +243,35 @@ describe('ReadingDraftService: approval runs the steps', () => {
     expect(made).toEqual({ created: [{ index: 2, productId: 'new-1', productCode: 'GEN-1' }] });
     expect(h.runners.get('reading.create_products')!.describe(made)).toBe('✅ Added 1 new product: GEN-1.');
 
+    // The products as the database holds them: sugar is taxable at 5%, the new tea has no GST set.
+    h.prisma.product.findMany.mockResolvedValueOnce([
+      { id: 'p-sugar', description: 'Sugar 1kg', category: 'Grocery', hsnCode: null, gstRate: 5, taxPreference: 'TAXABLE' },
+      { id: 'new-1', description: 'Tea', category: 'General', hsnCode: null, gstRate: 0, taxPreference: 'TAXABLE' },
+    ]);
+    (h.prisma as unknown as { supplier: { findFirst: jest.Mock } }).supplier.findFirst.mockResolvedValueOnce({ paymentTerms: 'Net 45' });
     const po = await h.runners.get('reading.create_po')!.run(user, d as never, task, { order: 2 } as never, { 'reading.create_products': made });
     expect(po).toEqual({ id: 'po1', poNumber: 'PO-1', totalValue: 1400 });
+    const sent = h.purchaseOrders.create.mock.calls[0]![1] as { remarks: string };
     expect(h.purchaseOrders.create).toHaveBeenCalledWith(user, {
       shopId: 'shop-1',
       poDate: '2026-12-10',
       supplier: 'Ravi Traders',
       supplierId: 'sup-1',
-      items: [{ productId: 'p-sugar', orderQty: 10, rate: 100 }, { productId: 'new-1', orderQty: 20, rate: 70 }],
+      remarks: expect.stringContaining('<!--PO_DOCUMENT:'),
+      items: [
+        { productId: 'p-sugar', orderQty: 10, rate: 100, lineDescription: 'Sugar 1kg', lineCategory: 'Grocery' },
+        { productId: 'new-1', orderQty: 20, rate: 70, lineDescription: 'Tea', lineCategory: 'General' },
+      ],
       idempotencyKey: 'agent-task:task-9:2',
+    });
+    // The same document the web writes: the supplier's terms, the plant as ship-to, each line's GST, MRP pricing (on by default).
+    expect(parsePoRemarks(sent.remarks).document).toMatchObject({
+      requisitioner: 'Asha',
+      paymentTerms: 'Net 45',
+      pricesIncludeTax: true,
+      shipToCompany: 'Main shop',
+      shipToAddress: '12 MG Road',
+      lineItemTaxes: [{ lineIndex: 0, productId: 'p-sugar', taxPercent: 5 }, { lineIndex: 1, productId: 'new-1', taxPercent: 0 }],
     });
     expect(h.subscriptions.assertTrialDocumentCap).toHaveBeenCalledWith('c1', 'purchase_orders');
   });
