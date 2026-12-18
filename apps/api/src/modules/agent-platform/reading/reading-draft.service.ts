@@ -939,7 +939,7 @@ export class ReadingDraftService implements OnModuleInit {
     conversationId: string,
     number: number,
     action: DraftAction,
-    options: { supplier?: string; customer?: string; /** The customer is this record (checked by the caller): the draft says it is on file instead of "new". */ customerId?: string; addNewProducts?: boolean; shopId?: string; remarks?: string; priceIs?: 'selling' | 'purchase' },
+    options: { supplier?: string; customer?: string; /** The customer is this record (checked by the caller): the draft says it is on file instead of "new". */ customerId?: string; addNewProducts?: boolean; shopId?: string; remarks?: string; paymentTerms?: string; priceIs?: 'selling' | 'purchase' },
   ): Promise<AgentTaskWithSteps> {
     const reading = await this.store.findByNumber(companyId, number);
     // Only the person who sent the photo drafts from it.
@@ -972,6 +972,7 @@ export class ReadingDraftService implements OnModuleInit {
       customerName: options.customer ?? null,
       asks,
       remarks: options.remarks ?? null,
+      paymentTerms: options.paymentTerms ?? null,
       priceIs: options.priceIs,
     });
     if (options.customerId && draft.customer) draft.customer = { ...draft.customer, id: options.customerId };
@@ -1125,7 +1126,8 @@ export class ReadingDraftService implements OnModuleInit {
         const rate = product ? Number(itemTaxFor(hsnRates, { hsnCode: product.hsnCode, productRate: product.gstRate }).gstRate) : 0;
         return { productId: item.productId, taxPercent: product ? poLineTaxPercent(product, rate) : 0 };
       }),
-      paymentTerms: poPaymentTerms(supplierRow?.paymentTerms),
+      // What the person chose on the form; else the supplier's own terms when the order form offers them, else Net 30.
+      paymentTerms: poPaymentTerms(draft.paymentTerms || supplierRow?.paymentTerms),
       requisitioner: person?.name,
       plant,
       pricesIncludeTax,

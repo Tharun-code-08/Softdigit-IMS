@@ -120,3 +120,30 @@ describe('FlowSessionService sweeps', () => {
     expect(prisma.whatsAppFlowSession.deleteMany).toHaveBeenCalledWith({ where: { status: { not: 'OPEN' }, createdAt: { lt: new Date(now.getTime() - 7 * 24 * 3600_000) } } });
   });
 });
+
+describe('FlowSessionService.peek and saveContext', () => {
+  it('finds an open form by its token without using it up, and does not need the phone number', async () => {
+    const { service, prisma } = build(session());
+    const out = await service.peek('tok', now);
+    expect(out).toMatchObject({ ok: true, session: { id: 's1' } });
+    expect(prisma.whatsAppFlowSession.updateMany).not.toHaveBeenCalled();
+    expect(prisma.whatsAppFlowSession.findUnique).toHaveBeenCalledWith({ where: { tokenHash: FlowSessionService.hashToken('tok') } });
+  });
+
+  it('says why a form cannot be served: not ours, answered, replaced, or too old', async () => {
+    expect(await build(null).service.peek('tok', now)).toEqual({ ok: false, reason: 'unknown' });
+    expect(await build(session()).service.peek(42, now)).toEqual({ ok: false, reason: 'unknown' });
+    expect(await build(session()).service.peek('x'.repeat(500), now)).toEqual({ ok: false, reason: 'unknown' });
+    expect(await build(session({ status: 'SUBMITTED' })).service.peek('tok', now)).toEqual({ ok: false, reason: 'used' });
+    expect(await build(session({ status: 'CANCELLED' })).service.peek('tok', now)).toEqual({ ok: false, reason: 'cancelled' });
+    expect(await build(session({ status: 'EXPIRED' })).service.peek('tok', now)).toEqual({ ok: false, reason: 'expired' });
+    expect(await build(session({ expiresAt: new Date(now.getTime() - 1) })).service.peek('tok', now)).toEqual({ ok: false, reason: 'expired' });
+  });
+
+  it('keeps the form’s progress only while it is open and unexpired', async () => {
+    const open = build(session(), 1);
+    expect(await open.service.saveContext('s1', { step: 'ITEMS' }, now)).toBe(true);
+    expect(open.prisma.whatsAppFlowSession.updateMany).toHaveBeenCalledWith({ where: { id: 's1', status: 'OPEN', expiresAt: { gt: now } }, data: { context: { step: 'ITEMS' } } });
+    expect(await build(session(), 0).service.saveContext('s1', { step: 'ITEMS' }, now)).toBe(false);
+  });
+});

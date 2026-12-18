@@ -112,6 +112,14 @@ describe('WhatsAppAdapter.sendFlow', () => {
     expect(params).not.toHaveProperty('mode');
   });
 
+  it('opens a live form by asking the endpoint for its first screen (data_exchange), with no screen or data of ours', async () => {
+    fetchMock.mockResolvedValueOnce(json({ messages: [{ id: 'wamid.L' }] }));
+    await new WhatsAppAdapter(config as never).sendFlow({ ...flow, flowKey: 'purchase_order_v2', screen: 'ORDER', data: {}, live: true });
+    const params = JSON.parse(fetchMock.mock.calls[0][1].body).interactive.action.parameters;
+    expect(params).toMatchObject({ flow_token: 'tok-abc', flow_id: '1234567890', flow_action: 'data_exchange' });
+    expect(params).not.toHaveProperty('flow_action_payload');
+  });
+
   it('sends the unpublished version for testing when asked', async () => {
     fetchMock.mockResolvedValueOnce(json({ messages: [{ id: 'w' }] }));
     await new WhatsAppAdapter(config as never).sendFlow({ ...flow, mode: 'draft' });

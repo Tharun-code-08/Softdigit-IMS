@@ -26,6 +26,7 @@ describe('the catalogue', () => {
       ['supplier_return', 'WHATSAPP_FLOW_SUPPLIER_RETURN_ID'],
       ['fill_draft', 'WHATSAPP_FLOW_FILL_DRAFT_ID'],
       ['receive_goods', 'WHATSAPP_FLOW_RECEIVE_GOODS_ID'],
+      ['purchase_order_v2', 'WHATSAPP_FLOW_PURCHASE_ORDER_V2_ID'],
     ]);
     expect(new Set(FLOW_CATALOGUE.map((d) => d.name)).size).toBe(FLOW_CATALOGUE.length);
     for (const d of FLOW_CATALOGUE) expect(d.name).toMatch(/^softdigit_[a-z_]+_v\d+$/);
@@ -127,5 +128,40 @@ describe('describeValidationError', () => {
     expect(describeValidationError({ error: 'INVALID_PROPERTY_VALUE', message: 'Bad type.', pointers: [{ path: 'screens[0].layout' }] })).toBe('INVALID_PROPERTY_VALUE at screens[0].layout: Bad type.');
     expect(describeValidationError({ error: 'X', message: 'm', line_start: 12 })).toBe('X at line 12: m');
     expect(describeValidationError({})).toBe('error:');
+  });
+});
+
+describe('a form served live (the Flow endpoint)', () => {
+  const live = FLOW_CATALOGUE.find((d) => d.key === 'purchase_order_v2')!;
+  const withEndpoint = (...replies: Response[]) => {
+    const fetchMock = jest.fn();
+    for (const r of replies) fetchMock.mockResolvedValueOnce(r);
+    return { fetchMock, publisher: new FlowPublisher({ ...settings, endpointUri: 'https://api.example.test/api/v1/agent-platform/whatsapp/flow-endpoint' }, fetchMock as never) };
+  };
+
+  it('is marked live, and the other forms are not', () => {
+    expect(live.live).toBe(true);
+    expect(FLOW_CATALOGUE.filter((d) => d.live).map((d) => d.key)).toEqual(['purchase_order_v2']);
+  });
+
+  it('puts the endpoint’s address on a new Flow, and only on a live one', async () => {
+    const h = withEndpoint(reply({ id: 'flow-1', validation_errors: [] }), reply({ id: 'flow-2', validation_errors: [] }));
+    await h.publisher.create(live);
+    await h.publisher.create(def);
+    expect(JSON.parse(h.fetchMock.mock.calls[0][1].body).endpoint_uri).toBe('https://api.example.test/api/v1/agent-platform/whatsapp/flow-endpoint');
+    expect(JSON.parse(h.fetchMock.mock.calls[1][1].body)).not.toHaveProperty('endpoint_uri');
+  });
+
+  it('sets the address on an existing Flow before uploading its JSON, so Meta can validate a Flow that declares an endpoint', async () => {
+    const h = withEndpoint(reply({ success: true }), reply({ success: true, validation_errors: [] }));
+    await h.publisher.run(live, 'flow-7', false);
+    expect(h.fetchMock.mock.calls.map((c) => c[0])).toEqual(['https://graph.facebook.com/v20.0/flow-7', 'https://graph.facebook.com/v20.0/flow-7/assets']);
+    expect(JSON.parse(h.fetchMock.mock.calls[0][1].body)).toEqual({ endpoint_uri: 'https://api.example.test/api/v1/agent-platform/whatsapp/flow-endpoint' });
+  });
+
+  it('refuses to put a live form at Meta without the endpoint’s address, and touches nothing', async () => {
+    const h = publisher();
+    await expect(h.publisher.run(live, undefined, false)).rejects.toThrow('WHATSAPP_FLOW_ENDPOINT_URL');
+    expect(h.fetchMock).not.toHaveBeenCalled();
   });
 });

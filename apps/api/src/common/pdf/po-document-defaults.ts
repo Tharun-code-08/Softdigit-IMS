@@ -59,3 +59,31 @@ export function purchaseOrderDocument(args: {
 export function purchaseOrderRemarks(humanRemarks: string | null | undefined, document: PoDocumentMeta): string {
   return encodePoRemarks(humanRemarks ?? '', document);
 }
+
+/**
+ * One line's amounts, as the web and phone work them: GST added on top of quantity × rate, or, with MRP pricing (the rate
+ * includes GST), the line total is quantity × rate and the net and GST are worked back out of it.
+ */
+export function poLineAmounts(line: { quantity: number; rate: number; taxPercent: number }, pricesIncludeTax: boolean) {
+  const amount = (Number.isFinite(line.quantity) ? line.quantity : 0) * (Number.isFinite(line.rate) ? line.rate : 0);
+  const taxPercent = Math.max(0, Number.isFinite(line.taxPercent) ? line.taxPercent : 0);
+  if (pricesIncludeTax) {
+    const subtotal = Math.round((amount / (1 + taxPercent / 100)) * 100) / 100;
+    return { subtotal, taxAmount: Math.round((amount - subtotal) * 100) / 100, lineTotal: amount };
+  }
+  const taxAmount = amount * (taxPercent / 100);
+  return { subtotal: amount, taxAmount, lineTotal: amount + taxAmount };
+}
+
+/** An order's Subtotal (Excl. GST), GST / Tax and Gross Amount. */
+export function poOrderTotals(lines: Array<{ quantity: number; rate: number; taxPercent: number }>, pricesIncludeTax: boolean) {
+  const sum = lines.reduce(
+    (acc, line) => {
+      const row = poLineAmounts(line, pricesIncludeTax);
+      return { subtotal: acc.subtotal + row.subtotal, taxTotal: acc.taxTotal + row.taxAmount, grandTotal: acc.grandTotal + row.lineTotal };
+    },
+    { subtotal: 0, taxTotal: 0, grandTotal: 0 },
+  );
+  const round = (n: number) => Math.round(n * 100) / 100;
+  return { subtotal: round(sum.subtotal), taxTotal: round(sum.taxTotal), grandTotal: round(sum.grandTotal) };
+}

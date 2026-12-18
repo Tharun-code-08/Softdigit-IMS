@@ -147,3 +147,26 @@ describe('optionTitle', () => {
     expect(cut.endsWith('…')).toBe(true);
   });
 });
+
+describe('checkFlowJson: other named fields', () => {
+  const screen = (children: unknown[]) => ({ version: '7.3', screens: [{ id: 'A', terminal: true, data: { init: { type: 'string', __example__: 'x' } }, layout: { type: 'SingleColumnLayout', children: [...children, { type: 'Footer', label: 'Go', 'on-click-action': { name: 'complete', payload: {} } }] } }] });
+
+  it('lets a payload refer to a date picker or a radio group by name, and still flags a name that is not there', () => {
+    const ok = screen([
+      { type: 'DatePicker', label: 'Date', name: 'when', 'init-value': '${data.init}' },
+      { type: 'RadioButtonsGroup', label: 'Choice', name: 'pick', 'data-source': [{ id: 'a', title: 'A' }] },
+      { type: 'TextBody', text: '${form.when} ${form.pick}' },
+    ]);
+    expect(checkFlowJson(ok)).toEqual([]);
+    const missing = screen([{ type: 'TextBody', text: '${form.nothing}' }]);
+    expect(checkFlowJson(missing).map((v) => v.message)).toEqual(['${form.nothing} is used but there is no field named nothing']);
+  });
+
+  it('flags two of these fields with one name', () => {
+    const twice = screen([
+      { type: 'DatePicker', label: 'A', name: 'x' },
+      { type: 'RadioButtonsGroup', label: 'B', name: 'x', 'data-source': [{ id: 'a', title: 'A' }] },
+    ]);
+    expect(checkFlowJson(twice).map((v) => v.message)).toContain('field name "x" is used twice');
+  });
+});

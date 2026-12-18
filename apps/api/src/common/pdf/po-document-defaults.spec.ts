@@ -1,6 +1,6 @@
 import { parsePoRemarks } from './po-remarks';
 import { encodePoRemarks } from './po-remarks';
-import { poLineTaxPercent, poPaymentTerms, purchaseOrderDocument, purchaseOrderRemarks } from './po-document-defaults';
+import { poLineAmounts, poLineTaxPercent, poOrderTotals, poPaymentTerms, purchaseOrderDocument, purchaseOrderRemarks } from './po-document-defaults';
 
 const plant = { shopName: 'Main store', address: ' 12 MG Road ', contactPerson: 'Meena', mobile: '9876500000', email: 'store@example.test' };
 
@@ -64,5 +64,25 @@ describe('purchase order document defaults', () => {
     expect(parsed.document.paymentTerms).toBe('Net 30');
     expect(parsed.document.pricesIncludeTax).toBe(true);
     expect(purchaseOrderRemarks(null, {})).toBe('');
+  });
+});
+
+describe('order amounts (the same numbers the web and phone tests pin)', () => {
+  it('adds GST on top of quantity × rate', () => {
+    expect(poLineAmounts({ quantity: 10, rate: 80, taxPercent: 5 }, false)).toEqual({ subtotal: 800, taxAmount: 40, lineTotal: 840 });
+  });
+
+  it('works GST back out of the rate on MRP pricing', () => {
+    expect(poLineAmounts({ quantity: 1, rate: 118, taxPercent: 18 }, true)).toEqual({ subtotal: 100, taxAmount: 18, lineTotal: 118 });
+  });
+
+  it('treats bad numbers as 0 and never a negative GST', () => {
+    expect(poLineAmounts({ quantity: Number.NaN, rate: 5, taxPercent: 5 }, false).lineTotal).toBe(0);
+    expect(poLineAmounts({ quantity: 1, rate: 100, taxPercent: -10 }, false).lineTotal).toBe(100);
+  });
+
+  it('sums the lines into Subtotal, GST and Gross Amount', () => {
+    expect(poOrderTotals([{ quantity: 10, rate: 80, taxPercent: 5 }, { quantity: 2, rate: 100, taxPercent: 0 }], false)).toEqual({ subtotal: 1000, taxTotal: 40, grandTotal: 1040 });
+    expect(poOrderTotals([], true)).toEqual({ subtotal: 0, taxTotal: 0, grandTotal: 0 });
   });
 });

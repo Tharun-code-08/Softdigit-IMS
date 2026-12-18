@@ -4,6 +4,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { Public } from '@/common/decorators/public.decorator';
 import { SkipEnvelope } from '@/common/decorators/skip-envelope.decorator';
+import { SystemAccess } from '@/common/decorators/system-access.decorator';
 import { verifyMetaSignature } from '../../channels/whatsapp/whatsapp-signature.util';
 import { decryptFlowRequest, encryptFlowResponse, FlowDecryptionError, type EncryptedFlowRequest } from './flow-crypto';
 import { FlowEndpointService, FLOW_UNAVAILABLE_MESSAGE, type FlowRequest } from './flow-endpoint.service';
@@ -34,6 +35,7 @@ export class FlowEndpointController {
   }
 
   @Public()
+  @SystemAccess('WhatsApp Flow endpoint: a form is found by its secret token, across companies, before it can be served for one')
   @SkipEnvelope()
   @Post('flow-endpoint')
   @HttpCode(200)

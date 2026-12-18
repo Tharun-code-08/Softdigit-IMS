@@ -8,11 +8,20 @@ import { FILL_DRAFT_FLOW, FILL_DRAFT_FLOW_JSON } from './fill-draft.flow';
 import { LIST_DOCS, LIST_DOC_FLOW_KEYS, listDocFlowJson } from './list-document';
 import { STOCK_TRANSFER_FLOW, STOCK_TRANSFER_FLOW_JSON } from './stock-transfer.flow';
 import { WRITE_OFF_FLOW, WRITE_OFF_FLOW_JSON } from './write-off.flow';
+import { PURCHASE_ORDER_V2_FLOW, PURCHASE_ORDER_V2_FLOW_JSON } from './purchase-order-v2/purchase-order-v2.flow';
 import { SALES_ORDER_FLOW, SALES_ORDER_FLOW_JSON } from './sales-order.flow';
 import { RECEIVE_GOODS_FLOW, RECEIVE_GOODS_FLOW_JSON } from './receive-goods.flow';
 
 /** One form the platform publishes: its Flow JSON, its name at Meta, and the setting that holds its Flow id once it exists. */
-export type FlowDefinition = { key: string; name: string; json: unknown; idSetting: string; categories: string[] };
+export type FlowDefinition = {
+  key: string;
+  name: string;
+  json: unknown;
+  idSetting: string;
+  categories: string[];
+  /** Served live by the Flow endpoint: Meta needs the endpoint's address on the Flow before it can be published. */
+  live?: boolean;
+};
 
 /**
  * Every form. A small fix is an edit of the same Flow (it returns to Draft until published again; messages already sent keep their
@@ -29,6 +38,8 @@ export const FLOW_CATALOGUE: FlowDefinition[] = [
   ...LIST_DOC_FLOW_KEYS.map((kind) => ({ key: kind, name: `softdigit_${kind}_v1`, json: listDocFlowJson(kind), idSetting: LIST_DOCS[kind].settingKey, categories: ['OTHER' as const] })),
   { key: FILL_DRAFT_FLOW, name: 'softdigit_fill_draft_v1', json: FILL_DRAFT_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_FILL_DRAFT_ID', categories: ['OTHER'] },
   { key: RECEIVE_GOODS_FLOW, name: 'softdigit_receive_goods_v1', json: RECEIVE_GOODS_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_RECEIVE_GOODS_ID', categories: ['OTHER'] },
+  // The live three-screen purchase order form. Its own Flow and key: the single-screen form above stays until this one has been tried.
+  { key: PURCHASE_ORDER_V2_FLOW, name: 'softdigit_purchase_order_v2', json: PURCHASE_ORDER_V2_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_PURCHASE_ORDER_V2_ID', categories: ['OTHER'], live: true },
 ];
 
 /** The form's JSON as it goes to Meta: its fields in a Form whose starting values come from `init_values` (form-init.ts). */
@@ -64,13 +75,13 @@ export class FlowApiError extends Error {
  */
 export class FlowPublisher {
   constructor(
-    private readonly settings: { baseUrl: string; token: string; wabaId: string },
+    private readonly settings: { baseUrl: string; token: string; wabaId: string; /** The Flow endpoint's public address, for the forms served live. */ endpointUri?: string },
     private readonly fetchImpl: Fetch = fetch,
   ) {}
 
   /** Creates a draft Flow with this JSON. */
   async create(def: FlowDefinition): Promise<{ flowId: string; validationErrors: MetaValidationError[] }> {
-    const body = await this.request('POST', `${this.settings.wabaId}/flows`, JSON.stringify({ name: def.name, categories: def.categories, flow_json: JSON.stringify(def.json) }), 'application/json');
+    const body = await this.request('POST', `${this.settings.wabaId}/flows`, JSON.stringify({ name: def.name, categories: def.categories, flow_json: JSON.stringify(def.json), ...(def.live && this.settings.endpointUri ? { endpoint_uri: this.settings.endpointUri } : {}) }), 'application/json');
     if (typeof body.id !== 'string' || !body.id) throw new FlowApiError('Meta did not return a Flow id', 502);
     return { flowId: body.id, validationErrors: errorsOf(body) };
   }
@@ -82,6 +93,11 @@ export class FlowPublisher {
     form.append('name', 'flow.json');
     form.append('asset_type', 'FLOW_JSON');
     return errorsOf(await this.request('POST', `${encodeURIComponent(flowId)}/assets`, form));
+  }
+
+  /** Sets the address Meta calls for a form served live (Meta's Flows API: `endpoint_uri` on the Flow). */
+  async updateEndpoint(flowId: string, endpointUri: string): Promise<void> {
+    await this.request('POST', encodeURIComponent(flowId), JSON.stringify({ endpoint_uri: endpointUri }), 'application/json');
   }
 
   /** Publishes the draft. Meta refuses while validation errors remain, or the business is not verified. */
@@ -104,6 +120,9 @@ export class FlowPublisher {
     const json = publishedJson(def);
     const local = checkFlowJson(json);
     if (local.length) throw new Error(`${def.key}: the Flow JSON breaks Meta’s documented limits:\n  - ${local.map((v) => `${v.path || '(root)'}: ${v.message}`).join('\n  - ')}`);
+    if (def.live && !this.settings.endpointUri) throw new Error(`${def.key}: this form is served live, so set WHATSAPP_FLOW_ENDPOINT_URL to the endpoint's public address first.`);
+    // The address goes on the Flow before its JSON, so Meta can validate a Flow that declares a data endpoint.
+    if (def.live && existingId && this.settings.endpointUri) await this.updateEndpoint(existingId, this.settings.endpointUri);
     const done = existingId ? { flowId: existingId, validationErrors: await this.updateJson(existingId, json) } : await this.create({ ...def, json });
     let published = false;
     if (publish && done.validationErrors.length === 0) {

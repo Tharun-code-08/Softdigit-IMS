@@ -65,6 +65,44 @@ describe('TypedReadingService', () => {
     expect(store.save).toHaveBeenCalledWith(expect.objectContaining({ source: 'WEB' }));
   });
 
+  describe('saveChosen (the live form’s lines: the products are already chosen)', () => {
+    const asMatched = (parsed: { reading: { lines: unknown[] } }) => ({
+      ...parsed.reading,
+      lines: parsed.reading.lines.map((l, i) => ({ ...(l as object), index: i + 1, match: { productId: null, label: null, code: null, uom: null, score: 0, method: 'none', suggestions: [] }, issues: [{ code: 'no_product_match' }, { code: 'no_quantity' }] })),
+      truncated: false,
+      supplier: { id: null, label: null, score: 0, suggestions: [] },
+      customer: null,
+    });
+    const chosen = (productId: string, label: string) => ({ name: label, code: null, quantity: 5, unit: 'BAG', rate: 1250, productId, label, uom: 'BAG' });
+
+    it('sets each line to the product that was chosen, and drops the "no product" issue only', async () => {
+      matcher.match.mockImplementationOnce(async (_c: string, parsed: never) => asMatched(parsed) as never);
+      store.save.mockClear();
+      const number = await service.saveChosen({ user: ctx.user as never, companyId: 'c1', conversationId: 'conv1', action: 'purchase_order', lines: [chosen('p-1', 'RICE25 Rice'), chosen('p-2', 'DAL2 Dal')], party: 'Anand Foods', supplierId: 'sup-1', date: '2026-12-18' });
+      expect(number).toBe(42);
+      const saved = (store.save.mock.calls[0] as unknown as [unknown])[0] as unknown as { matched: { lines: Array<{ match: Record<string, unknown>; issues: Array<{ code: string }> }>; supplier: Record<string, unknown> } };
+      expect(saved.matched.lines.map((l) => l.match)).toEqual([
+        { productId: 'p-1', label: 'RICE25 Rice', code: null, uom: 'BAG', score: 1, method: 'manual', suggestions: [] },
+        { productId: 'p-2', label: 'DAL2 Dal', code: null, uom: 'BAG', score: 1, method: 'manual', suggestions: [] },
+      ]);
+      expect(saved.matched.lines[0]!.issues).toEqual([{ code: 'no_quantity' }]);
+      expect(saved.matched.supplier).toEqual({ id: 'sup-1', label: 'Anand Foods', score: 1, suggestions: [] });
+      expect(store.save).toHaveBeenCalledWith(expect.objectContaining({ model: 'typed', images: [], source: 'WHATSAPP' }));
+    });
+
+    it('leaves the supplier to the matcher when the name was typed', async () => {
+      matcher.match.mockImplementationOnce(async (_c: string, parsed: never) => asMatched(parsed) as never);
+      store.save.mockClear();
+      await service.saveChosen({ user: ctx.user as never, companyId: 'c1', conversationId: 'conv1', action: 'purchase_order', lines: [chosen('p-1', 'RICE25 Rice')], party: 'New Co', supplierId: null, date: null });
+      expect(((store.save.mock.calls[0] as unknown as [unknown])[0] as unknown as { matched: { supplier: { id: string | null } } }).matched.supplier.id).toBeNull();
+    });
+
+    it('refuses rather than attach products to the wrong lines when the reading changed the number of lines', async () => {
+      matcher.match.mockImplementationOnce(async (_c: string, parsed: never) => ({ ...asMatched(parsed), lines: [] }) as never);
+      await expect(service.saveChosen({ user: ctx.user as never, companyId: 'c1', conversationId: 'conv1', action: 'purchase_order', lines: [chosen('p-1', 'RICE25 Rice')], party: 'A', supplierId: null, date: null })).rejects.toThrow('line by line');
+    });
+  });
+
   it('refuses an action from another area and an empty list', async () => {
     await expect(registered[0]!.handler(ctx, { action: 'opening_stock', lines: [{ name: 'x', quantity: 1 }] })).rejects.toThrow('action must be one of');
     await expect(registered[2]!.handler(ctx, { action: 'stocktake', lines: [{ quantity: 1 }] })).rejects.toThrow('at least one line');

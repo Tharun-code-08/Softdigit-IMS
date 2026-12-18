@@ -7,7 +7,7 @@ import { ReadingDraftService } from './reading-draft.service';
 import { ReadingMatchService } from './reading-match.service';
 import { ReadingStoreService } from './reading-store.service';
 import { parseReading } from './reading.schema';
-import { MAX_READING_LINES, type Reading, type ReadingKind } from './reading.types';
+import { MAX_READING_LINES, type MatchedReading, type Reading, type ReadingKind } from './reading.types';
 
 /** What kind of paper a typed list stands in for, so matching and the draft treat it the same way. */
 const KIND_OF: Record<DraftAction, ReadingKind> = {
@@ -201,6 +201,41 @@ export class TypedReadingService implements OnModuleInit {
   async saveTyped(input: { user: RequestUser; companyId: string; conversationId: string; action: DraftAction; lines: TypedLine[]; party: string | null; date: string | null }): Promise<number> {
     const reading = typedReading(input.action, input.lines, input.party, input.date);
     const matched = await this.matcher.match(input.companyId, { reading, truncated: false });
+    return this.keep(input, reading, matched);
+  }
+
+  /**
+   * Keeps a list whose products the person already chose (the live purchase order form's lines) as a reading with no photo.
+   * Each line is set to its product as chosen, never guessed from its name, so two products with the same name cannot be mixed
+   * up; a listed supplier is set the same way. Everything else is as for a typed list.
+   */
+  async saveChosen(input: {
+    user: RequestUser;
+    companyId: string;
+    conversationId: string;
+    action: DraftAction;
+    lines: Array<TypedLine & { productId: string; label: string; uom: string }>;
+    party: string | null;
+    supplierId: string | null;
+    date: string | null;
+  }): Promise<number> {
+    const reading = typedReading(input.action, input.lines, input.party, input.date);
+    const matched = await this.matcher.match(input.companyId, { reading, truncated: false });
+    // A line the reading cleaned away would shift every choice after it: refuse rather than attach products to the wrong lines.
+    if (matched.lines.length !== input.lines.length) throw new Error('The order could not be read line by line. Please start the form again.');
+    const chosen: MatchedReading = {
+      ...matched,
+      lines: matched.lines.map((line, i) => ({
+        ...line,
+        match: { productId: input.lines[i]!.productId, label: input.lines[i]!.label, code: input.lines[i]!.code, uom: input.lines[i]!.uom, score: 1, method: 'manual' as const, suggestions: [] },
+        issues: line.issues.filter((issue) => issue.code !== 'no_product_match'),
+      })),
+      ...(input.supplierId ? { supplier: { id: input.supplierId, label: input.party, score: 1, suggestions: [] } } : {}),
+    };
+    return this.keep(input, reading, chosen);
+  }
+
+  private async keep(input: { user: RequestUser; companyId: string; conversationId: string }, reading: Reading, matched: MatchedReading): Promise<number> {
     const conversation = await this.prisma.conversation.findUnique({ where: { id: input.conversationId }, select: { userChannelLink: { select: { channel: true } } } });
     const saved = await this.store.save({
       companyId: input.companyId,

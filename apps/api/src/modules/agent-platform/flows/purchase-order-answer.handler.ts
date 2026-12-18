@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, OnModuleInit, Optional } from '@nestjs/common';
 import type { UserChannelLink } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
@@ -11,6 +11,7 @@ import { TypedReadingService } from '../reading/typed-reading.service';
 import { FlowFormRegistry, problemList, type FlowFormHandler, type FormAnswer } from './flow-form';
 import { checkPurchaseOrderAnswer, type PurchaseOrderAnswer, type PurchaseOrderOffer, type PurchaseOrderPrefill } from './purchase-order-answer';
 import { PurchaseOrderFormService } from './purchase-order-form.service';
+import { PurchaseOrderV2FormService } from './purchase-order-v2/purchase-order-v2.form.service';
 import { PURCHASE_ORDER_FLOW } from './purchase-order.flow';
 
 /**
@@ -30,11 +31,13 @@ export class PurchaseOrderAnswerHandler implements FlowFormHandler, OnModuleInit
     private readonly drafts: ReadingDraftService,
     private readonly form: PurchaseOrderFormService,
     private readonly forms: FlowFormRegistry,
+    // The live three-screen form, when it has been switched on for the person's company (it then opens in place of this one).
+    @Optional() @Inject(PurchaseOrderV2FormService) private readonly live?: PurchaseOrderV2FormService,
   ) {}
 
   onModuleInit(): void {
     this.forms.register(this);
-    this.forms.registerOpener(this.key, ({ link, user, conversationId }) => this.form.open(link, user, conversationId));
+    this.forms.registerOpener(this.key, async ({ link, user, conversationId }) => (await this.live?.open(link, user, conversationId)) ?? this.form.open(link, user, conversationId));
   }
 
   async handle({ link, conversation, session, answer, user }: FormAnswer): Promise<OutboundReply> {

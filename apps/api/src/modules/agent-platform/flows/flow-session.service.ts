@@ -87,6 +87,31 @@ export class FlowSessionService {
     return { ok: true, session: { ...row, status: WhatsAppFlowSessionStatus.SUBMITTED, submittedAt: now } };
   }
 
+  /**
+   * A form that is still being filled in, found by its token without using it up: the live endpoint serves each screen of a
+   * multi-screen form from this. The session must be open and unexpired. The endpoint's requests carry no phone number (Meta
+   * signs them and the token is secret), so unlike `consume` this does not check one; the form is answered, and used up, only
+   * through `consume`.
+   */
+  async peek(token: unknown, now: Date = new Date()): Promise<ConsumeResult> {
+    if (typeof token !== 'string' || !token || token.length > MAX_TOKEN_LENGTH) return { ok: false, reason: 'unknown' };
+    const session = await this.prisma.whatsAppFlowSession.findUnique({ where: { tokenHash: FlowSessionService.hashToken(token) } });
+    if (!session) return { ok: false, reason: 'unknown' };
+    if (session.status === WhatsAppFlowSessionStatus.SUBMITTED) return { ok: false, reason: 'used' };
+    if (session.status === WhatsAppFlowSessionStatus.CANCELLED) return { ok: false, reason: 'cancelled' };
+    if (session.status === WhatsAppFlowSessionStatus.EXPIRED || session.expiresAt.getTime() <= now.getTime()) return { ok: false, reason: 'expired' };
+    return { ok: true, session };
+  }
+
+  /** Keeps what a multi-screen form has so far (its offered lists, the order being built). False when the form is no longer open. */
+  async saveContext(sessionId: string, context: Prisma.InputJsonValue, now: Date = new Date()): Promise<boolean> {
+    const res = await this.prisma.whatsAppFlowSession.updateMany({
+      where: { id: sessionId, status: WhatsAppFlowSessionStatus.OPEN, expiresAt: { gt: now } },
+      data: { context },
+    });
+    return res.count === 1;
+  }
+
   /** Open forms past their time become expired (status then says what is true, not only the expiry check). */
   async expireStale(now: Date = new Date()): Promise<number> {
     const res = await this.prisma.whatsAppFlowSession.updateMany({
