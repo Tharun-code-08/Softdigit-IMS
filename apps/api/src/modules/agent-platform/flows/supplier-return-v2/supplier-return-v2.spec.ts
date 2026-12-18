@@ -83,7 +83,7 @@ describe('the live supplier return endpoint', () => {
     ],
   };
 
-  function build(opts: { context?: unknown; session?: Json | null; allowed?: boolean; receipt?: unknown; taken?: Array<{ goodsReceiptItemId: string; quantity: number }> } = {}) {
+  function build(opts: { context?: unknown; session?: Json | null; allowed?: boolean; receipt?: unknown; taken?: Array<{ goodsReceiptItemId: string; quantity: number }>; supplier?: unknown } = {}) {
     const sessions = {
       peek: jest.fn(async () => (opts.session === null ? { ok: false, reason: 'unknown' } : { ok: true, session: sessionRow(opts.context ?? null, opts.session ?? {}) })),
       saveContext: jest.fn().mockResolvedValue(true),
@@ -92,6 +92,7 @@ describe('the live supplier return endpoint', () => {
       userChannelLink: { findUnique: jest.fn().mockResolvedValue({ id: 'link1' }) },
       goodsReceiptHeader: { findFirst: jest.fn().mockResolvedValue(opts.receipt === undefined ? receipt : opts.receipt) },
       supplierReturnItem: { findMany: jest.fn().mockResolvedValue(opts.taken ?? []) },
+      supplier: { findFirst: jest.fn().mockResolvedValue(opts.supplier === undefined ? { id: 'sup-1' } : opts.supplier) },
     };
     const form = { mayCreate: jest.fn().mockResolvedValue(opts.allowed ?? true), loadReceipts: jest.fn().mockResolvedValue(receipts) };
     const links = { buildRequestUser: jest.fn().mockResolvedValue(user) };
@@ -145,6 +146,15 @@ describe('the live supplier return endpoint', () => {
     expect(used.data.error_message).toContain('serial number');
     const bad = await build({ context: { offered: { receipts: ['gr-1'], lines: [] }, lines: [] } }).handler.handle(request({ step: 'receipt', receipt: 'gr-evil', reason: 'DAMAGED', remarks: '' }));
     expect(bad.data.error_message).toBe('Choose the goods receipt from the list.');
+  });
+
+  it('turns away a receipt whose supplier is not an active supplier on file, on the first screen, instead of drafting something that arrives blocked', async () => {
+    const { handler, sessions, prisma } = build({ context: { offered: { receipts: ['gr-1'], lines: [] }, lines: [] }, supplier: null });
+    const res = await handler.handle(request({ step: 'receipt', receipt: 'gr-1', reason: 'DAMAGED', remarks: '' }));
+    expect(res.screen).toBe(RECEIPT_SCREEN);
+    expect(res.data.error_message).toBe('Anand Foods is not an active supplier on file, so a return cannot be made from here. Return those goods in the app.');
+    expect(prisma.supplier.findFirst.mock.calls[0]![0]).toMatchObject({ where: { companyId: 'c1', isActive: true, supplierName: { equals: 'Anand Foods', mode: 'insensitive' } } });
+    expect(sessions.saveContext).not.toHaveBeenCalled();
   });
 
   it('adds a line within what is left, and never lets the same line go over it in two steps', async () => {

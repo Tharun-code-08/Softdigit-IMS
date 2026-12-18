@@ -34,9 +34,17 @@ in use. Name the forms:
 npm run whatsapp:flows --workspace=api -- --only goods_issue_v2,supplier_return_v2
 ```
 
-(with `WHATSAPP_FLOW_ENDPOINT_URL` set, as for the purchase order form). It creates each as a draft, prints Meta's validation, and prints the
+(with `WHATSAPP_FLOW_ENDPOINT_URL` set, as for the purchase order form).
+
+**One change is not behind a switch:** the Inventory menu has a new **Issue stock** row, shown to everyone who may issue stock. Until the live form is on for the company it opens the chat assistant ("I want to issue stock from a store"), which can already draft a goods issue. It creates each as a draft, prints Meta's validation, and prints the
 `WHATSAPP_FLOW_..._V2_ID=` line to set. `--check --only <keys>` checks the JSON against Meta's documented limits with no network.
 
 Then, per form: set `_ID`, `_COMPANY_IDS` and `_MODE=draft`, restart the API, and try it on a phone (open it from the menu; add two items to see
-"add another" work; review; Create draft; Approve only if you want the real document). To go live: `--only <key> --publish`, then remove `_MODE`.
+"add another" work; review; Create draft; Approve only if you want the real document). What to check on the phone, beyond the obvious screens:
+
+- **Goods issue:** after Create draft, the draft opens with the purpose already chosen (not asked again), the quantities are in the product's own unit, and it is not blocked. This is the first time a typed goods issue reading is made from a form, so look closely.
+- **Supplier return:** the draft shows the receipt and the reason already chosen. Approve one only if you want the real return, then check it on the Returns page with the right lines.
+- **Both:** add a second item and see the same screen come back with the first one listed.
+
+To go live: `--only <key> --publish`, then remove `_MODE`.
 To go back at any time: remove `_COMPANY_IDS` (or the id) and restart; nothing already drafted is touched.

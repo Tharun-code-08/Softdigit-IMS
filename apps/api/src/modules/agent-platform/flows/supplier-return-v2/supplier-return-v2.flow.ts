@@ -72,7 +72,8 @@ export const SUPPLIER_RETURN_V2_FLOW_JSON = {
         type: 'SingleColumnLayout',
         children: [
           { type: 'TextHeading', text: 'Return goods to a supplier' },
-          dropdown('Goods receipt', 'receipt', 'receipts', 'init_receipt', { required: true, 'helper-text': 'The posted receipt the goods came in on, newest first' }),
+          { type: 'TextBody', text: 'Choose the posted goods receipt the goods came in on (newest first), and why they go back.' },
+          dropdown('Goods receipt', 'receipt', 'receipts', 'init_receipt', { required: true }),
           dropdown('Reason', 'reason', 'reasons', 'init_reason', { required: true }),
           textInput('Remarks', 'remarks', 'init_remarks', { required: false, 'input-type': 'text', 'max-chars': 120 }),
           dataExchangeFooter('Next: items', RECEIPT_FIELDS, { step: 'receipt' }),
@@ -95,7 +96,7 @@ export const SUPPLIER_RETURN_V2_FLOW_JSON = {
         children: [
           { type: 'TextHeading', text: 'Add an item' },
           dataText('summary'),
-          dropdown('Item', 'line', 'lines', 'init_line', { required: false, 'helper-text': 'What is left to return is in brackets' }),
+          dropdown('Item (qty left)', 'line', 'lines', 'init_line', { required: false }),
           textInput('Quantity to return', 'quantity', 'init_quantity', { required: false, 'input-type': 'number', 'helper-text': 'In the receipt’s unit, up to what is left' }),
           radioGroup('What next', 'next', 'next_actions', 'init_next', { required: true }),
           dataExchangeFooter('Continue', LINES_FIELDS, { step: 'lines' }),

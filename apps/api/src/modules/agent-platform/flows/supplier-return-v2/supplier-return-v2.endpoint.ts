@@ -97,6 +97,9 @@ export class SupplierReturnFlowEndpoint implements FlowEndpointHandler, OnModule
     if (!read.ok) return redo(read.problem);
     const found = await this.returnableLines(user, read.value.receiptId);
     if (!found) return redo('That goods receipt is no longer available. Choose another.');
+    // The draft is made against the supplier on file (found by the name on the receipt); without one it would arrive blocked.
+    const supplier = await this.prisma.supplier.findFirst({ where: { companyId: user.companyId!, isActive: true, supplierName: { equals: found.supplier, mode: 'insensitive' } }, select: { id: true } });
+    if (!supplier) return redo(`${found.supplier} is not an active supplier on file, so a return cannot be made from here. Return those goods in the app.`);
     if (found.lines.length === 0) {
       return redo(found.serialised > 0 ? 'Nothing on that receipt can be returned here: its items are tracked by serial number. Return them in the app.' : 'Nothing is left to return on that receipt.');
     }
