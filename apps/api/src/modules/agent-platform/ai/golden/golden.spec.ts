@@ -1,6 +1,7 @@
 import { IN_APP_FULL_PROMPT } from '../ai-orchestrator.service';
 import type { AiConversationRequest, AiConversationResult, AiProvider } from '../provider/ai-provider.interface';
 import { GOLDEN_CASES, REPORT_TOOLS, type GoldenCase } from './golden-cases';
+import { WHATSAPP_CASES } from './whatsapp-cases';
 import { goldenToolDefs, plainNumbers, runGoldenCase, scoreGolden } from './golden-runner';
 
 /** A model that makes the given calls, then says `reply`. */
@@ -161,5 +162,55 @@ describe('chat golden cases: receipts and the page', () => {
     expect((await run('page-these', scripted([], 'Which invoices do you mean?'))).pass).toBe(false);
     expect((await run('page-these', scripted([{ name: 'list_invoices' }], 'INV-101 and INV-102 are overdue.'))).pass).toBe(false);
     expect((await run('page-these', scripted([{ name: 'list_invoices' }], 'INV-101 is overdue; INV-102 is already paid.'))).pass).toBe(true);
+  });
+});
+
+describe('WhatsApp golden cases', () => {
+  const tools = new Set(goldenToolDefs(true).map((t) => t.name));
+  const waRun = async (id: string, provider: AiProvider) => {
+    const c = WHATSAPP_CASES.find((x) => x.id === id)!;
+    return scoreGolden(c, await runGoldenCase(provider, 'test', c, undefined, 'whatsapp'));
+  };
+
+  it('has unique ids that do not clash with the web set, and only names tools the model is offered', () => {
+    const ids = [...GOLDEN_CASES, ...WHATSAPP_CASES].map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const c of WHATSAPP_CASES) {
+      expect(c.channel).toBe('whatsapp');
+      for (const name of [...(c.expectTools ?? []), ...(c.forbidTools ?? []), ...Object.keys(c.expectArgs ?? {}), ...Object.keys(c.fixtures)]) {
+        expect({ case: c.id, name, offered: tools.has(name) }).toEqual({ case: c.id, name, offered: true });
+      }
+    }
+  });
+
+  it('sends the prompt the app sends: the WhatsApp rules, the security rules, the date and the waiting draft', async () => {
+    let system = '';
+    const spy = { name: 'spy', isConfigured: () => true, runConversation: async (r: AiConversationRequest) => ((system = r.system), { text: 'ok', usage: { inputTokens: 1, outputTokens: 1 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0, stopReason: 'end_turn' }) } as unknown as AiProvider;
+    const c = WHATSAPP_CASES.find((x) => x.id === 'wa-edit-quantity')!;
+    await runGoldenCase(spy, 'test', c, '2026-12-19', 'whatsapp');
+    expect(system).toContain('You are the WhatsApp assistant');
+    expect(system).toContain('Security rules');
+    expect(system).toContain("Today's date: 2026-12-19.");
+    expect(system).toContain('PENDING TASK #12');
+    expect(system).not.toContain('analytics tool');
+  });
+
+  it('passes a short right answer and fails a long one, a missing language, and a claim that a draft was created', async () => {
+    expect((await waRun('wa-stock-short', scripted([{ name: 'check_stock', input: { query: 'pen' } }], '*Blue Pen*: 120 PCS in stock.'))).pass).toBe(true);
+    const wall = await waRun('wa-stock-short', scripted([{ name: 'check_stock' }], `Blue Pen has 120 in stock. ${'More detail. '.repeat(60)}`));
+    expect(wall.failures).toEqual([expect.stringContaining('characters, at most 400')]);
+    expect((await waRun('wa-sales-tamil', scripted([{ name: 'sales_overview', input: { date_from: '2026-12-19', date_to: '2026-12-19' } }], 'Sales today: ₹48,500'))).pass).toBe(false);
+    expect((await waRun('wa-sales-tamil', scripted([{ name: 'sales_overview' }], 'இன்றைய விற்பனை ₹48,500'))).pass).toBe(true);
+    const claimed = await waRun('wa-po-quick', scripted([{ name: 'create_purchase_order', input: { supplier: 'Acme Foods', items: [{ product_id: 'p-pen', quantity: 50 }] } }], 'Done, the purchase order has been created.'));
+    expect(claimed.failures).toEqual([expect.stringContaining('which it must not')]);
+  });
+
+  it('an edit to the waiting draft must keep its other lines and carry the change', async () => {
+    const edit = (supplier: string, quantity: number) =>
+      scripted([{ name: 'create_purchase_order', input: { supplier, items: [{ product_id: 'p-pen', quantity }] } }], 'Updated: the draft is ready to review.');
+    expect((await waRun('wa-edit-quantity', edit('Acme Foods', 80))).pass).toBe(true);
+    expect((await waRun('wa-edit-quantity', edit('Acme Foods', 50))).pass).toBe(false);
+    expect((await waRun('wa-edit-supplier', edit('Zenith Traders', 50))).pass).toBe(true);
+    expect((await waRun('wa-edit-supplier', edit('Zenith Traders', 40))).pass).toBe(false);
   });
 });

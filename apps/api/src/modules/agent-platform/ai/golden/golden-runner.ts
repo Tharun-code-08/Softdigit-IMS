@@ -1,5 +1,5 @@
 import type { RequestUser } from '@/common/types/request-user';
-import { IN_APP_DRAFTING_PROMPT, IN_APP_FULL_PROMPT } from '../ai-orchestrator.service';
+import { IN_APP_DRAFTING_PROMPT, IN_APP_FULL_PROMPT, whatsAppSystemPrompt } from '../ai-orchestrator.service';
 import type { AiProvider, AiToolCall } from '../provider/ai-provider.interface';
 import { ReadToolsService } from '../tools/read/read-tools.service';
 import { ReportReadToolsService } from '../tools/read/report-read-tools.service';
@@ -39,7 +39,7 @@ export type GoldenCall = { name: string; input: Record<string, unknown>; isError
 export type GoldenRun = { text: string; calls: GoldenCall[]; usage: { inputTokens: number; outputTokens: number }; ms: number };
 
 /** Asks the provider the case's question, answering each tool call from the case's fixtures. */
-export async function runGoldenCase(provider: AiProvider, model: string, c: GoldenCase, today = '2026-12-19'): Promise<GoldenRun> {
+export async function runGoldenCase(provider: AiProvider, model: string, c: GoldenCase, today = '2026-12-19', channel: 'web' | 'whatsapp' = 'web'): Promise<GoldenRun> {
   const calls: GoldenCall[] = [];
   const executeTool = async (call: AiToolCall) => {
     const fixture = c.fixtures[call.name];
@@ -63,11 +63,15 @@ export async function runGoldenCase(provider: AiProvider, model: string, c: Gold
   const started = Date.now();
   const result = await provider.runConversation({
     model,
-    system: `${c.draft ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}\n\nToday's date: ${today}.${c.page && pageNote(c.page) ? `\n${pageNote(c.page)}` : ''}`,
+    // WhatsApp always can draft (every case is offered the draft tools) and has no page.
+    system:
+      channel === 'whatsapp'
+        ? whatsAppSystemPrompt({ pendingTask: c.pending, today })
+        : `${c.draft ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}\n\nToday's date: ${today}.${c.page && pageNote(c.page) ? `\n${pageNote(c.page)}` : ''}`,
     maxTokens: 1500,
     history: c.history ?? [],
     userMessage: c.question,
-    tools: goldenToolDefs(c.draft),
+    tools: goldenToolDefs(c.draft || channel === 'whatsapp'),
     executeTool,
     maxToolRounds: 6,
   });
@@ -107,6 +111,7 @@ export function scoreGolden(c: GoldenCase, run: GoldenRun): GoldenScore {
   for (const re of c.mustNotMatch ?? []) if (re.test(run.text)) failures.push(`reply matches ${re}, which it must not`);
   const wrong = c.check?.(run.calls);
   if (wrong) failures.push(wrong);
+  if (c.maxChars !== undefined && run.text.length > c.maxChars) failures.push(`reply is ${run.text.length} characters, at most ${c.maxChars} on a phone`);
   if (!run.text.trim()) failures.push('empty reply');
   return { id: c.id, pass: failures.length === 0, failures };
 }

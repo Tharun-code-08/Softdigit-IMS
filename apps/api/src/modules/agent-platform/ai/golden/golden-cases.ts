@@ -37,6 +37,12 @@ export type GoldenCase = {
   check?: (calls: { name: string; input: Record<string, unknown> }[]) => string | null;
   /** The most tool calls a good answer needs. */
   maxToolCalls?: number;
+  /** The longest a reply may be (a phone screen is small). */
+  maxChars?: number;
+  /** Only for the WhatsApp channel (see whatsapp-cases.ts); the web set skips it. */
+  channel?: 'whatsapp';
+  /** A draft waiting for the person's decision when they write (WhatsApp keeps one at a time). */
+  pending?: { taskNumber: number; summary: string };
 };
 
 const ALL = ['customer_dues', 'supplier_payables', 'gst_summary', 'stock_movements', 'product_margins', 'dead_stock', 'goods_receipts', 'returns_report'];
