@@ -1,4 +1,5 @@
 import { GOODS_ISSUE_TYPES, usageReason } from '../../ai/tools/write/goods-issue-usage';
+import { MAX_ITEM_SCREENS } from '../item-chain';
 import { readNumber, type Step } from '../purchase-order-v2/purchase-order-v2.state';
 
 /**
@@ -21,8 +22,8 @@ export type GiFlowContext = {
   lines: GiLine[];
 };
 
-/** As many lines as a goods issue made in the chat takes. */
-export const MAX_LINES = 50;
+/** As many items as the form has item screens (item-chain.ts). */
+export const MAX_LINES = MAX_ITEM_SCREENS;
 const MAX_QUANTITY = 999_999_999;
 const SHOWN_LINES = 25;
 const MAX_REASON = 200;
@@ -42,30 +43,28 @@ export function readIssueStep(form: Record<string, unknown>, offered: GiFlowCont
   return { ok: true, value: { warehouseId, issueType, reason } };
 }
 
+/** The items screen's answer: what to do next, and the item (a product from the list or typed, and its quantity) when there is one. */
 export type ItemsStep =
-  | { action: 'search'; term: string }
-  | { action: 'review'; item: { productId: string; quantity: number } | null }
-  | { action: 'add'; item: { productId: string; quantity: number } };
+  | { action: 'review'; item: null }
+  | { action: 'add' | 'review'; item: { productId: string; term: string; quantity: number } };
 
-/** The items screen's answer. */
+/**
+ * The items screen's answer. A product is the one chosen from the list or, when something is typed, the one that typing stands for
+ * (the endpoint looks it up: `term`). "Review" with nothing filled in goes straight to the review.
+ */
 export function readItemsStep(form: Record<string, unknown>, offeredProducts: string[]): Step<ItemsStep> {
   const next = str(form.next);
-  if (next === 'search') {
-    const term = str(form.search);
-    if (!term) return { ok: false, problem: 'Type a name or code to search for.' };
-    return { ok: true, value: { action: 'search', term: term.slice(0, 60) } };
-  }
   if (next !== 'add' && next !== 'review') return { ok: false, problem: 'Choose what to do next.' };
 
+  const term = str(form.search).slice(0, 60);
   const productId = str(form.product);
-  const anyItem = Boolean(productId || str(form.quantity));
-  if (next === 'review' && !anyItem) return { ok: true, value: { action: 'review', item: null } };
+  if (next === 'review' && !productId && !term && !str(form.quantity)) return { ok: true, value: { action: 'review', item: null } };
 
-  if (!productId) return { ok: false, problem: 'Choose the product.' };
-  if (!offeredProducts.includes(productId)) return { ok: false, problem: 'That product is not in the list. Search for it, or choose another.' };
+  if (!productId && !term) return { ok: false, problem: 'Choose the product, or type its code or name.' };
+  if (!term && !offeredProducts.includes(productId)) return { ok: false, problem: 'That product is not in the list. Type its code or name instead.' };
   const quantity = readNumber(form.quantity);
   if (quantity === null || quantity <= 0 || quantity > MAX_QUANTITY) return { ok: false, problem: 'Enter a quantity above 0 (up to 3 decimals).' };
-  return { ok: true, value: { action: next, item: { productId, quantity } } as ItemsStep };
+  return { ok: true, value: { action: next, item: { productId: term ? '' : productId, term, quantity } } };
 }
 
 const lineText = (line: GiLine, index: number) => `${index + 1}. ${line.label} · ${line.quantity} ${line.uom}`;

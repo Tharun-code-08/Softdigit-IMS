@@ -47,6 +47,8 @@ const lowStockRows: LowStockRows = [
 
 function buildHarness() {
   const prisma = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
+    $transaction: jest.fn((async (arg: unknown) => (typeof arg === 'function' ? await (arg as (tx: unknown) => unknown)(prisma) : await Promise.all(arg as Promise<unknown>[]))) as never),
     userChannelLink: { findMany: jest.fn().mockResolvedValue([activeLink]) },
     conversation: {
       findFirst: jest.fn().mockResolvedValue({ id: 'conv-1' }),

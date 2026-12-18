@@ -76,6 +76,8 @@ function buildService() {
     get: jest.fn().mockResolvedValue(null),
     set: jest.fn().mockResolvedValue('OK'),
     del: jest.fn().mockResolvedValue(1),
+    incr: jest.fn().mockResolvedValue(1),
+    expire: jest.fn().mockResolvedValue(1),
   };
   const service = new LinkService(
     prisma as never,
@@ -233,6 +235,30 @@ describe('LinkService.redeemLinkToken', () => {
     prisma.whatsAppLinkToken.findUnique.mockResolvedValue(null);
     await expect(service.redeemLinkToken(PHONE, 'V1-WRONGTOK')).resolves.toBeNull();
     expect(prisma.whatsAppDevice.create).not.toHaveBeenCalled();
+  });
+
+  it('shuts out a phone flooding LINK tries, before any token is read', async () => {
+    const { service, redis, prisma } = buildService();
+    redis.incr.mockResolvedValue(11);
+    await expect(service.redeemLinkToken(PHONE, RAW)).resolves.toBeNull();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('expires the try counter on the first attempt of the hour', async () => {
+    const { service, redis } = buildService();
+    await service.redeemLinkToken(PHONE, RAW);
+    expect(redis.expire).toHaveBeenCalledWith(expect.stringContaining(PHONE), 3_600);
+  });
+
+  it('lets a real user through when Redis is down', async () => {
+    const { service, redis, prisma } = buildService();
+    redis.incr.mockRejectedValue(new Error('redis down'));
+    prisma.whatsAppLinkToken.findUnique.mockResolvedValue(activeToken());
+    prisma.whatsAppDevice.create.mockResolvedValue({ id: 'device-1', userId: user.id, companyId: user.companyId, phoneNumber: PHONE, linkedAt: new Date() });
+    prisma.userChannelLink.upsert.mockResolvedValue({ id: 'link-1', userId: user.id, status: ChannelLinkStatus.ACTIVE, phoneNumber: PHONE });
+    prisma.user.findUnique.mockResolvedValue({ email: 'user@example.com', name: 'U' });
+    const result = await service.redeemLinkToken(PHONE, RAW);
+    expect(result?.device.id).toBe('device-1');
   });
 
   it('returns null and expires the token when past its TTL', async () => {

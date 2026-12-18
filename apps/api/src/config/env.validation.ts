@@ -220,9 +220,11 @@ export const envValidationSchema = Joi.object({
   // webhook rejects unsigned posts and the send adapter reports "not configured".
   WHATSAPP_API_URL: Joi.string().uri().optional(),
   // How long to wait for more photos of the same note before reading them together (milliseconds; default 4000).
+  WHATSAPP_ALBUM_WINDOW_MS: Joi.number().integer().min(0).max(30_000).optional(),
+  // The assistant's number as people dial it, for wa.me links and QRs; read from Meta when unset.
+  WHATSAPP_DISPLAY_NUMBER: Joi.string().trim().empty('').optional(),
   // Hours a list draft made from a photo waits for approval before it is cancelled (default 48).
   AI_LIST_DRAFT_TTL_HOURS: Joi.number().min(1).max(720).optional(),
-  WHATSAPP_ALBUM_WINDOW_MS: Joi.number().integer().min(0).max(30_000).optional(),
   WHATSAPP_PHONE_NUMBER_ID: Joi.string().trim().empty('').optional(),
   WHATSAPP_ACCESS_TOKEN: Joi.string().trim().empty('').optional(),
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: Joi.string().trim().empty('').optional(),
@@ -258,6 +260,18 @@ export const envValidationSchema = Joi.object({
   // Comma-separated company ids: only these workspaces are offered the forms (for trying them on a server others use).
   // Unset or empty: every workspace. A value with no id in it is refused, so a slip cannot open the forms to all.
   WHATSAPP_FLOWS_COMPANY_IDS: Joi.string().trim().empty('').pattern(/^[\w-]+(\s*,\s*[\w-]+)*(\s*,)?$/).optional(),
+  // The document engine's replies outside Meta's 24-hour window: an approved template with the message
+  // as its one body parameter (WHATSAPP_INTAKE_TEMPLATE_LANG its language, default en). Without the
+  // template nothing is sent outside the window.
+  WHATSAPP_INTAKE_TEMPLATE: Joi.string().trim().empty('').pattern(/^[a-z0-9_]{1,512}$/).optional(),
+  WHATSAPP_INTAKE_TEMPLATE_LANG: Joi.string().trim().empty('').pattern(/^[a-z-]{1,16}$/).optional(),
+  // Approved wordings for the daily summary, comma-separated, each taking the same five values
+  // (header name; date, orders, revenue, lowStock, overdue). Default: daily_business_summary.
+  WHATSAPP_SUMMARY_TEMPLATES: Joi.string().trim().empty('').pattern(/^[\w-]+(\s*,\s*[\w-]+)*(\s*,)?$/).optional(),
+  // Virus scanning of uploads (Ask AI files and photos) with a ClamAV daemon: unset = no scanning.
+  // CLAMAV_PORT defaults to 3310. A daemon that is down is fail-open, with a logged warning.
+  CLAMAV_HOST: Joi.string().trim().empty('').hostname().optional(),
+  CLAMAV_PORT: Joi.number().integer().min(1).max(65_535).optional(),
 
   // Agent Platform — AI layer. Provider-neutral config: switching providers is
   // env-only (AI_PROVIDER selects the implementation behind the DI token).

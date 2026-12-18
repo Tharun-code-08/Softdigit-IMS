@@ -1,6 +1,6 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { createHash } from 'crypto';
-import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ChannelLinkStatus, ChatMessageStatus, MessageDirection, type Conversation, type Message, type Prisma, type UserChannelLink } from '@prisma/client';
 import { Queue } from 'bullmq';
@@ -17,6 +17,7 @@ import { ReadingTurnService } from '../reading/reading-turn.service';
 import { DraftChoiceService } from '../choices/draft-choice.service';
 import { PHOTO_CHOICES, choiceId } from '../reading/photo-intent';
 import { WhatsAppOutboxService } from './whatsapp-outbox.service';
+import { isDuplicateMessageError } from './message-errors';
 
 export const READING_QUEUE = 'ai-reading';
 export type PhotoJob = { messageId: string };
@@ -115,20 +116,27 @@ export class WhatsAppPhotoService {
     const label = inbound.kind === 'image' ? '[photo]' : `[file: ${(inbound.filename ?? 'file').slice(0, 80)}]`;
     const caption = inbound.caption?.trim().slice(0, 500) || undefined;
     const stored: StoredPhoto = { mediaId: inbound.mediaId, storageKey: inbound.storageKey, mimeType: inbound.mimeType, filename: inbound.filename, caption };
-    const [message] = await this.prisma.$transaction([
-      this.prisma.message.create({
-        data: {
-          conversationId: conversation.id,
-          direction: MessageDirection.IN,
-          waMessageId: inbound.waMessageId || null,
-          type: inbound.kind,
-          body: caption ? `${label} ${caption}` : label,
-          payload: stored as Prisma.InputJsonValue,
-          status: ChatMessageStatus.RECEIVED,
-        },
-      }),
-      this.prisma.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: inbound.timestamp ?? new Date() } }),
-    ]);
+    let message: Message;
+    try {
+      [message] = await this.prisma.$transaction([
+        this.prisma.message.create({
+          data: {
+            conversationId: conversation.id,
+            direction: MessageDirection.IN,
+            waMessageId: inbound.waMessageId || null,
+            type: inbound.kind,
+            body: caption ? `${label} ${caption}` : label,
+            payload: stored as Prisma.InputJsonValue,
+            status: ChatMessageStatus.RECEIVED,
+          },
+        }),
+        this.prisma.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: inbound.timestamp ?? new Date() } }),
+      ]);
+    } catch (err) {
+      // The same photo arrived twice: the first copy already has its reading job.
+      if (isDuplicateMessageError(err)) return;
+      throw err;
+    }
     void this.links.touchLastSeen(link).catch(() => undefined);
     // The double tick and "typing…" tell the person it arrived and is being worked on, long before the reply.
     if (inbound.waMessageId) void this.adapter.markRead(inbound.waMessageId, { typing: true });
@@ -253,7 +261,11 @@ export class WhatsAppPhotoService {
     try {
       return inspectPhotos(files);
     } catch (err) {
-      await this.outbox.queueText(conversation, err instanceof Error ? err.message : 'That file could not be read.');
+      // Only the refusals the inspector wrote for people may go out; anything else is a general line.
+      await this.outbox.queueText(
+        conversation,
+        err instanceof BadRequestException ? err.message : 'That file could not be read. Please send it again as a clear photo (JPG, PNG) or a PDF.',
+      );
       return null;
     }
   }

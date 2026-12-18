@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { FLOW_UNAVAILABLE_MESSAGE, FlowEndpointService, type FlowEndpointHandler } from './flow-endpoint.service';
 
 const handler = (serves: (t: string) => boolean): FlowEndpointHandler & { handle: jest.Mock } => ({
@@ -17,6 +18,19 @@ describe('FlowEndpointService', () => {
     service.register(h);
     expect(await service.handle({ action: 'data_exchange', flow_token: 't', data: { error: 'INVALID_SCREEN_RESPONSE', error_message: 'x' } })).toEqual({ data: { acknowledged: true } });
     expect(h.handle).not.toHaveBeenCalled();
+  });
+
+  it('logs what the phone said was wrong with an answer (the error, the screen and its message), and never the form’s token', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const service = new FlowEndpointService();
+      await service.handle({ action: 'data_exchange', screen: 'ITEMS', flow_token: 'secret-token', data: { error: 'invalid-screen-transition', error_message: 'Next screen is not in the routing model' } });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]![0]).toBe('Flow client error: invalid-screen-transition on screen ITEMS: Next screen is not in the routing model');
+      expect(String(warn.mock.calls[0]![0])).not.toContain('secret-token');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('hands a request to the form that serves its token', async () => {

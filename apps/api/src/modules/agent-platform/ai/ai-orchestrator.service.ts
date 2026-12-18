@@ -19,6 +19,7 @@ import { TurnBudgetExceeded, isAbort, turnAborted, type AiAttachment, type AiCal
 import type { VisionAi } from './provider/ai-provider.factory';
 import { AI_PROVIDER, AI_VISION } from './provider/ai-provider.token';
 import { ToolRegistry, type AgentTool, type AgentToolContext } from './tools/tool-registry';
+import { toolErrorForModel } from './tools/tool-errors';
 import { callCostMicros, isPriced, microsToCents } from './usage/model-cost';
 import { UsageLimitService, type TurnStats } from './usage/usage-limit.service';
 import { allowanceWarning } from './usage/usage-command.service';
@@ -1052,7 +1053,9 @@ Today's date: ${businessToday()}.${pageNote ? `\n${pageNote}` : ''}${pendingDraf
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Tool ${call.name} failed: ${message}`);
-      return { content: `Tool failed: ${message}`, isError: true };
+      // Only the refusal the tool meant to say reaches the model; a database or provider error's
+      // own words (table names, ids) stay in the log above.
+      return { content: `Tool failed: ${toolErrorForModel(err)}`, isError: true };
     }
   }
 

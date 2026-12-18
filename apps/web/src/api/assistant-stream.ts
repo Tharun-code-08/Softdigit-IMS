@@ -57,7 +57,7 @@ function parseBlock(block: string): SseEvent[] {
 }
 
 /** Reads a byte stream as events. Bytes are decoded as a stream, so a character split between chunks is not garbled. */
-export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<SseEvent> {
+export async function* readSse(body: ReadableStream<Uint8Array>, onBytes?: (count: number) => void): AsyncGenerator<SseEvent> {
   const reader = body.getReader();
   const decoder = new TextDecoder('utf-8');
   const parser = new SseParser();
@@ -65,6 +65,7 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      if (value?.length) onBytes?.(value.length);
       yield* parser.push(decoder.decode(value, { stream: true }));
     }
     yield* parser.push(decoder.decode());
@@ -92,6 +93,9 @@ export class StreamTurnError extends Error {
 }
 
 const LOST = 'The connection was lost before the answer finished. Try again to see it.';
+/** Server pings every 15 s; two missed pings mean the link is quietly gone (a proxy can drop a half-open connection without telling us). */
+const IDLE_TIMEOUT_MS = 60_000;
+const IDLE_LOST = 'The assistant stopped responding. The link to the server went quiet — try again to continue.';
 
 const isStream = (value: unknown): value is ReadableStream<Uint8Array> =>
   typeof ReadableStream !== 'undefined' && value instanceof ReadableStream;
@@ -141,17 +145,32 @@ export async function streamChatTurn(
   signal?: AbortSignal,
 ): Promise<ChatTurnReply> {
   const fallback = () => assistantApi.askInChat(input, signal);
+  // What stops the request: the caller (Stop), or this turn's own watchdog when the link goes
+  // quietly dead and nothing — not even a ping — arrives for a whole minute.
+  const stop = new AbortController();
+  const passThrough = () => stop.abort();
+  signal?.addEventListener('abort', passThrough);
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let idleFired = false;
+  const armIdle = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      idleFired = true;
+      stop.abort();
+    }, IDLE_TIMEOUT_MS);
+  };
   let body: ReadableStream<Uint8Array>;
   try {
     const res = await api.post<unknown>(
       '/assistant/chats/stream',
       { message: input.message, clientKey: input.clientKey, ...(input.chatId ? { chatId: input.chatId } : {}), ...pageField() },
-      { adapter: 'fetch', responseType: 'stream', headers: { Accept: 'text/event-stream' }, signal },
+      { adapter: 'fetch', responseType: 'stream', headers: { Accept: 'text/event-stream' }, signal: stop.signal },
     );
     if (!isStream(res.data)) return await fallback();
     body = res.data;
   } catch (err) {
     if (signal?.aborted) throw err;
+    if (idleFired) throw new StreamTurnError(IDLE_LOST);
     if (isAxiosError(err) && err.response) {
       await readErrorBody(err);
       throw err;
@@ -162,7 +181,8 @@ export async function streamChatTurn(
 
   let started = false;
   try {
-    for await (const { event, data } of readSse(body)) {
+    armIdle();
+    for await (const { event, data } of readSse(body, () => armIdle())) {
       started = true;
       if (event === 'chat') {
         const chat = parse<StreamedChat>(data);
@@ -185,8 +205,12 @@ export async function streamChatTurn(
     }
   } catch (err) {
     if (signal?.aborted || err instanceof StreamTurnError) throw err;
+    if (idleFired) throw new StreamTurnError(IDLE_LOST);
     if (!started) return fallback();
     throw new StreamTurnError(LOST);
+  } finally {
+    clearTimeout(idleTimer);
+    signal?.removeEventListener('abort', passThrough);
   }
   if (!started) return fallback();
   throw new StreamTurnError(LOST);

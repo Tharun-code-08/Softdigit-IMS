@@ -11,8 +11,9 @@ const tick = async () => {
 
 function build(options: { seen?: boolean; link?: unknown; taken?: unknown; withFlows?: boolean } = {}) {
   const created: Array<Record<string, unknown>> = [];
-  const prisma = {
-    $transaction: jest.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
+  const prisma: Record<string, unknown> = {
+    $transaction: jest.fn(async (arg: unknown) => (typeof arg === 'function' ? await (arg as (tx: unknown) => unknown)(prisma) : await Promise.all(arg as Promise<unknown>[]))),
+    $executeRaw: jest.fn().mockResolvedValue(0),
     message: {
       findUnique: jest.fn().mockResolvedValue(options.seen ? { id: 'old' } : null),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -43,7 +44,7 @@ function build(options: { seen?: boolean; link?: unknown; taken?: unknown; withF
     await service.handleInboundFlow({ waMessageId: 'wamid.F1', from: link.phoneNumber, responseJson: response(), timestamp: new Date(), ...over });
     await tick();
   });
-  return { inbound, prisma, created, flowSessions, flowAnswers, seenContext, queued, session };
+  return { inbound, prisma: prisma as { message: { create: jest.Mock } }, created, flowSessions, flowAnswers, seenContext, queued, session };
 }
 
 describe('ConversationService.handleInboundFlow', () => {

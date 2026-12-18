@@ -1,6 +1,7 @@
 import { FLOW_UNAVAILABLE_MESSAGE } from '../endpoint/flow-endpoint.service';
 import { addLine, itemsData, orderData, PurchaseOrderFlowEndpoint, readContext } from './purchase-order-v2.endpoint';
-import { ITEMS_SCREEN, ORDER_SCREEN, PURCHASE_ORDER_V2_FLOW, REVIEW_SCREEN } from './purchase-order-v2.flow';
+import { itemsScreenId, MAX_ITEM_SCREENS } from '../item-chain';
+import { ITEMS_SCREEN, ORDER_SCREEN, PURCHASE_ORDER_V2_FLOW, PURCHASE_ORDER_V2_FLOW_JSON, REVIEW_SCREEN } from './purchase-order-v2.flow';
 import type { FlowLine, PoFlowContext } from './purchase-order-v2.state';
 
 const user = { id: 'u1', companyId: 'c1', shopId: 'w-1', permissions: ['purchase_order:create'] };
@@ -115,13 +116,6 @@ describe('the live purchase order form: products running low come first', () => 
     expect(res.data.summary).toBe('No items yet.');
   });
 
-  it('keeps a search to what matches, with no low-stock lookup', async () => {
-    const { handler, prisma, products } = build({ context: inItems() });
-    await handler.handle(request({ step: 'items', next: 'search', search: 'rice' }));
-    expect(prisma.productPlant.findMany).not.toHaveBeenCalled();
-    expect(products.stockByProduct).not.toHaveBeenCalled();
-  });
-
   it('shows at most 60 low products and ignores a product whose row is gone', async () => {
     const { handler, prisma, products } = build({ context: { offered, lines: [] } });
     const plants = Array.from({ length: 70 }, (_, i) => ({ productId: `low-${i}`, minStockLevel: 100 }));
@@ -135,12 +129,12 @@ describe('the live purchase order form: products running low come first', () => 
 });
 
 describe('the live purchase order form: the items screen', () => {
-  const add = { step: 'items', product: 'p-1', quantity: '50', rate: '', search: '', next: 'add' };
+  const add = { step: 'items', n: '1', product: 'p-1', quantity: '50', rate: '', search: '', next: 'add' };
 
-  it('adds an item at the product’s usual price with its GST, and shows the order so far', async () => {
+  it('adds an item at the product’s usual price with its GST, goes on to the NEXT item screen, and shows the order so far', async () => {
     const { handler, sessions } = build({ context: inItems() });
     const res = await handler.handle(request(add));
-    expect(res.screen).toBe(ITEMS_SCREEN);
+    expect(res.screen).toBe('ITEMS_2');
     expect(res.data.summary).toContain('Added RICE25 Rice 25 kg bag.');
     expect(res.data.summary).toContain('50 BAG × ₹1,250');
     expect((sessions.saveContext.mock.calls.at(-1)![1] as PoFlowContext).lines).toEqual([line()]);
@@ -165,7 +159,9 @@ describe('the live purchase order form: the items screen', () => {
     expect(res.data.error_message).toContain('not in the list');
     expect(notOffered.prisma.product.findFirst).not.toHaveBeenCalled();
     const gone = build({ context: inItems(), product: null });
-    expect((await gone.handler.handle(request(add))).data.error_message).toContain('not available for this warehouse');
+    const goneRes = await gone.handler.handle(request({ ...add, n: '2' }));
+    expect(goneRes.screen).toBe('ITEMS_2');
+    expect(goneRes.data.error_message).toContain('not available for this warehouse');
     expect(gone.sessions.saveContext.mock.calls.every(([, c]) => (c as PoFlowContext).lines.length === 0)).toBe(true);
   });
 
@@ -174,20 +170,45 @@ describe('the live purchase order form: the items screen', () => {
     expect((await handler.handle(request(add))).data.error_message).toBe('RICE25 has no usual price. Type the rate.');
   });
 
-  it('narrows the product list by a search, and falls back to the usual list when nothing matches', async () => {
-    const found = build({ context: inItems() });
-    const res = await found.handler.handle(request({ step: 'items', next: 'search', search: 'rice' }));
-    expect(res.data.summary).toContain('Showing products matching “rice”.');
-    expect((res.data.init_values as Record<string, string>).search).toBe('rice');
-    expect(found.prisma.product.findMany.mock.calls.at(-1)![0].where.OR).toBeDefined();
+  it('finds a typed code or name in this warehouse: one match is taken, none or many are said on the same screen', async () => {
+    const one = build({ context: inItems() });
+    one.prisma.product.findMany.mockResolvedValueOnce([{ id: 'p-1', productCode: 'RICE25', description: 'Rice 25 kg bag' }]);
+    const res = await one.handler.handle(request({ ...add, product: '', search: 'rice' }));
+    expect(res.screen).toBe('ITEMS_2');
+    expect(one.prisma.product.findMany.mock.calls[0]![0]).toMatchObject({ where: { companyId: 'c1', isActive: true, plants: { some: { shopId: 'w-1' } } }, take: 6 });
+    expect(one.prisma.product.findFirst.mock.calls[0]![0]).toMatchObject({ where: { id: 'p-1' } });
+
     const none = build({ context: inItems() });
     none.prisma.product.findMany.mockResolvedValueOnce([]);
-    expect((await none.handler.handle(request({ step: 'items', next: 'search', search: 'zzz' }))).data.summary).toContain('No product matches “zzz”');
+    const missing = await none.handler.handle(request({ ...add, n: '3', product: '', search: 'zzz' }));
+    expect(missing.screen).toBe('ITEMS_3');
+    expect(missing.data.error_message).toContain('No product matches “zzz”');
+
+    const many = build({ context: inItems() });
+    many.prisma.product.findMany.mockResolvedValueOnce([{ id: 'a', productCode: 'RICE1', description: 'Rice small' }, { id: 'b', productCode: 'RICE2', description: 'Rice big' }]);
+    const several = await many.handler.handle(request({ ...add, product: '', search: 'rice' }));
+    expect(several.data.error_message).toContain('2 products match “rice”');
+    expect(many.prisma.product.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('never answers an add with the screen it was asked on, and every answer is a screen the routing model allows from there', async () => {
+    const routes = PURCHASE_ORDER_V2_FLOW_JSON.routing_model as Record<string, string[]>;
+    let lines: FlowLine[] = [];
+    for (let n = 1; n <= MAX_ITEM_SCREENS; n++) {
+      const here = itemsScreenId(n);
+      const { handler, sessions } = build({ context: inItems(lines) });
+      const next = n < MAX_ITEM_SCREENS ? 'add' : 'review';
+      const res = await handler.handle({ action: 'data_exchange', screen: here, flow_token: 'tok', data: { ...add, n: String(n), product: 'p-1', quantity: '1', next } });
+      expect(res.data.error_message).toBeUndefined();
+      expect(res.screen).not.toBe(here);
+      expect(routes[here]).toContain(res.screen);
+      lines = (sessions.saveContext.mock.calls.at(-1)![1] as PoFlowContext).lines;
+    }
   });
 
   it('will not go to the review with nothing on the order', async () => {
     const { handler } = build({ context: inItems() });
-    const res = await handler.handle(request({ step: 'items', next: 'review' }));
+    const res = await handler.handle(request({ step: 'items', n: '1', next: 'review' }));
     expect(res.screen).toBe(ITEMS_SCREEN);
     expect(res.data.error_message).toBe('Add at least one item first.');
   });
@@ -210,10 +231,10 @@ describe('the live purchase order form: the items screen', () => {
     expect(res.data.review).toContain('RICE25 Rice 25 kg bag');
   });
 
-  it('stops an order at 200 lines', async () => {
-    const full = Array.from({ length: 200 }, (_, i) => line({ productId: `p-${i}`, label: `P${i}` }));
+  it('stops an order at as many lines as there are item screens', async () => {
+    const full = Array.from({ length: MAX_ITEM_SCREENS }, (_, i) => line({ productId: `p-${i}`, label: `P${i}` }));
     const { handler } = build({ context: inItems(full) });
-    expect((await handler.handle(request(add))).data.error_message).toContain('at most 200 items');
+    expect((await handler.handle(request(add))).data.error_message).toContain(`at most ${MAX_ITEM_SCREENS} items`);
   });
 
   it('with no order yet (a form restarted mid-way) begins again at the order screen', async () => {

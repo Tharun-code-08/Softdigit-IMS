@@ -25,6 +25,27 @@ supplier the single-screen form; for Issue stock the chat).
   One reason covers the whole return (the chat's draft has one; the web asks per line). Serial-numbered lines are not listed.
 - The customer return, stock count, stock transfer, write-off and sales order forms are unchanged.
 
+## Items are a chain of screens
+
+Meta lets a screen route only forward: a route to the screen itself, or back, is refused ("Loop detected"), and a phone that is given a next
+screen the routing model does not list raises `invalid-screen-transition`. So "add another item" is not the server showing the items screen
+again. Each form has item screens ITEMS, ITEMS_2 … ITEMS_12 (`flows/item-chain.ts`); adding an item goes on to the next one, "review" goes to the
+review, and the last item screen only goes to the review. A form therefore holds at most 12 items; the rest go in a second one. A product is
+chosen from the list (the first 199 of the store; low-stock first on the purchase order) or typed by code or name, which finds any product.
+Only a problem (a missing quantity, say) shows the same screen again, which Meta documents as a refresh for validation.
+
+The server logs what a phone says was wrong with an answer (`Flow client error: <error> on screen <screen>: <message>`, a warning in the API log).
+Look there first if a form stops on someone's phone.
+
+**A Flow that is published cannot be updated** (Meta's error codes: clone it and publish the clone). A change to a form in use is a new Flow:
+
+```
+npm run whatsapp:flows --workspace=api -- --only purchase_order_v2,goods_issue_v2,supplier_return_v2 --new
+```
+
+Set each printed id as the form's `_ID` setting with `_MODE=draft`, try it on a phone (two different items, then Create draft), then publish it:
+with the new id set, `--only <key> --publish` uploads the same JSON to that draft and publishes it. Then remove `_MODE`.
+
 ## Putting the two new forms at Meta
 
 Never run the whole catalogue against production for this: uploading new JSON returns a published Flow to Draft, which would touch the forms

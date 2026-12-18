@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
 /** What Meta sends to a Flow endpoint once decrypted. */
 export type FlowRequest = {
@@ -30,6 +30,7 @@ export const FLOW_UNAVAILABLE_MESSAGE = 'This form is not available right now. P
 
 @Injectable()
 export class FlowEndpointService {
+  private readonly logger = new Logger(FlowEndpointService.name);
   private readonly handlers: FlowEndpointHandler[] = [];
 
   register(handler: FlowEndpointHandler): void {
@@ -43,8 +44,14 @@ export class FlowEndpointService {
    */
   async handle(request: FlowRequest): Promise<FlowEndpointResponse> {
     if (request.action === 'ping') return { data: { status: 'active' } };
-    // Meta tells the endpoint when its previous answer was not valid; the notice is acknowledged and nothing else.
-    if (request.data && typeof request.data === 'object' && 'error' in request.data) return { data: { acknowledged: true } };
+    // Meta tells the endpoint when the phone refused its previous answer (for example a next screen the routing model does not
+    // allow). The notice is acknowledged and logged: it is the only way to see why a form stopped on someone's phone. It carries
+    // no form data, and the form's token is not logged.
+    if (request.data && typeof request.data === 'object' && 'error' in request.data) {
+      const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, 300) : '');
+      this.logger.warn(`Flow client error: ${text(request.data.error)} on screen ${text(request.screen) || '?'}: ${text(request.data.error_message)}`);
+      return { data: { acknowledged: true } };
+    }
 
     const token = typeof request.flow_token === 'string' ? request.flow_token : '';
     if (!token) return { data: { error_message: FLOW_UNAVAILABLE_MESSAGE } };

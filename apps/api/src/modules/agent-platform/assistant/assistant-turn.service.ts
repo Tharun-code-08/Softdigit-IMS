@@ -175,10 +175,10 @@ export class AssistantTurnService {
     page?: string,
   ): Promise<InAppReply> {
     const companyId = user.companyId!;
-    if (this.guard.inCooldown(user.id)) return { status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
+    if (await this.guard.inCooldown(user.id)) return { status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
     const rule = screened ? detectInjection(screened) : null;
     if (rule) {
-      const paused = this.guard.strike(user.id, companyId, rule);
+      const paused = await this.guard.strike(user.id, companyId, rule);
       return { status: 'blocked', reply: paused ? GUARD_COOLDOWN_REPLY : GUARD_REFUSAL };
     }
     try {
@@ -192,7 +192,7 @@ export class AssistantTurnService {
       }
       const pendingDraft = waiting?.status === 'WAITING_APPROVAL' && !waiting.list ? { taskNumber: waiting.taskNumber, summary: appSummary(waiting.summary) } : null;
       const result = await this.orchestrator.respondInApp(user, history, text, chatId, attachments, { turnId, ...(pendingDraft ? { pendingDraft } : {}), ...(stream ? { stream } : {}), ...(caption !== undefined ? { caption } : {}), ...(pageNote(page) ? { pageNote: pageNote(page)! } : {}) });
-      if (result.status === 'blocked') this.guard.strike(user.id, companyId, 'model-declined');
+      if (result.status === 'blocked') await this.guard.strike(user.id, companyId, 'model-declined');
       return result;
     } catch (err) {
       // The question stays saved as failed, so "Try again" asks it once more under the same key.

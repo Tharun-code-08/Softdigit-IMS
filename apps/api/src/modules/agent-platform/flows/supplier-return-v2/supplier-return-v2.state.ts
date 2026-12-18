@@ -1,3 +1,4 @@
+import { MAX_ITEM_SCREENS } from '../item-chain';
 import { readNumber, type Step } from '../purchase-order-v2/purchase-order-v2.state';
 import { RETURN_REASONS } from './supplier-return-v2.flow';
 
@@ -23,7 +24,7 @@ export type ReturnFlowContext = {
   lines: ReturnLine[];
 };
 
-export const MAX_LINES = 50;
+export const MAX_LINES = MAX_ITEM_SCREENS;
 const MAX_QUANTITY = 999_999_999;
 const SHOWN_LINES = 25;
 
