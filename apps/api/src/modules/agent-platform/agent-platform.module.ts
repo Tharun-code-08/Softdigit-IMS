@@ -82,6 +82,12 @@ import { FlowEndpointService } from './flows/endpoint/flow-endpoint.service';
 import { PurchaseOrderV2AnswerHandler } from './flows/purchase-order-v2/purchase-order-v2.answer';
 import { PurchaseOrderV2FormService } from './flows/purchase-order-v2/purchase-order-v2.form.service';
 import { PurchaseOrderFlowEndpoint } from './flows/purchase-order-v2/purchase-order-v2.endpoint';
+import { SupplierReturnV2AnswerHandler } from './flows/supplier-return-v2/supplier-return-v2.answer';
+import { SupplierReturnFlowEndpoint } from './flows/supplier-return-v2/supplier-return-v2.endpoint';
+import { SupplierReturnV2FormService } from './flows/supplier-return-v2/supplier-return-v2.form.service';
+import { GoodsIssueV2AnswerHandler } from './flows/goods-issue-v2/goods-issue-v2.answer';
+import { GoodsIssueFlowEndpoint } from './flows/goods-issue-v2/goods-issue-v2.endpoint';
+import { GoodsIssueV2FormService } from './flows/goods-issue-v2/goods-issue-v2.form.service';
 import { AiSettingsController } from './settings/ai-settings.controller';
 import { AssistantController } from './assistant/assistant.controller';
 import { AssistantGuardService } from './assistant/assistant-guard';
@@ -297,6 +303,12 @@ import { SummarizationService } from './ai/summarization.service';
     PurchaseOrderFlowEndpoint,
     PurchaseOrderV2AnswerHandler,
     PurchaseOrderV2FormService,
+    GoodsIssueFlowEndpoint,
+    GoodsIssueV2AnswerHandler,
+    GoodsIssueV2FormService,
+    SupplierReturnFlowEndpoint,
+    SupplierReturnV2AnswerHandler,
+    SupplierReturnV2FormService,
     FlowSessionCleanupService,
     AddProductFormService,
     AddProductAnswerHandler,

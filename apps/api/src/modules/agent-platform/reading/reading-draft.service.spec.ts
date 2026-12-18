@@ -417,6 +417,24 @@ describe('ReadingDraftService: a goods issue from a GI slip', () => {
     expect(() => runner.verify!({ id: 'gi1', status: 'DRAFT' })).toThrow('POSTED');
   });
 
+  it('takes the purpose a form already asked, so the chat does not ask it again, and ignores one that is not a purpose', async () => {
+    const h = setup(2);
+    const asked = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', { choices: { reason: 'Damage' } });
+    expect((asked.payload as unknown as ReadingDraft).asks![0]!.chosen).toEqual({ id: 'Damage', label: 'Damage' });
+    const odd = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', { choices: { reason: 'Gift' } });
+    expect((odd.payload as unknown as ReadingDraft).asks![0]!.chosen).toBeNull();
+    // Usage is one of the purposes, as on the web.
+    const usage = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', { choices: { reason: 'Usage' } });
+    expect((usage.payload as unknown as ReadingDraft).asks![0]!.options.map((o) => o.id)).toContain('Usage');
+  });
+
+  it('approval of a Usage issue sends its reason (what and when) with the issue, as the web does', async () => {
+    const h = setup(2);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', { remarks: 'Usage of the stock on 18/12/2026 and 10:15 PM', choices: { reason: 'Usage' } });
+    await h.runners.get('reading.create_goods_issue')!.run(giUser, task.payload as never, { id: 't1', taskNumber: 12 } as never, { order: 0 } as never, {});
+    expect(h.goodsIssues.create).toHaveBeenCalledWith(giUser, expect.objectContaining({ issueType: 'Usage', otherReason: 'Usage of the stock on 18/12/2026 and 10:15 PM', remarks: 'Usage of the stock on 18/12/2026 and 10:15 PM' }), 'agent-task:t1:0');
+  });
+
   it('will not post without a purpose', async () => {
     const h = setup(2);
     const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', {});

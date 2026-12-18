@@ -13,6 +13,9 @@ import { checkListDocAnswer, LIST_DOCS, type ListDocKind, type ListDocOffer, typ
 import { ListDocumentFormService } from './list-document-form.service';
 import { findWarehouse } from './warehouses';
 
+/** A live form that opens in place of the single-screen one when it has been switched on for the person's company. */
+export type LiveFormOpener = { open(link: UserChannelLink, user: RequestUser, conversationId: string): Promise<OutboundReply | null> };
+
 /** Who the document is for, and where, as the database has them. */
 type Resolved = { name: string | null; shopId: string; customerId?: string };
 
@@ -32,13 +35,14 @@ export abstract class ListDocumentAnswerHandler implements FlowFormHandler, OnMo
     private readonly drafts: ReadingDraftService,
     private readonly form: ListDocumentFormService,
     private readonly forms: FlowFormRegistry,
+    private readonly live?: LiveFormOpener,
   ) {
     this.key = kind;
   }
 
   onModuleInit(): void {
     this.forms.register(this);
-    this.forms.registerOpener(this.key, ({ link, user, conversationId }) => this.form.open(this.key, link, user, conversationId));
+    this.forms.registerOpener(this.key, async ({ link, user, conversationId }) => (await this.live?.open(link, user, conversationId)) ?? this.form.open(this.key, link, user, conversationId));
   }
 
   async handle({ link, conversation, session, answer, user }: FormAnswer): Promise<OutboundReply> {

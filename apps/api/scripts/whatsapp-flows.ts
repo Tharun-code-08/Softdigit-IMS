@@ -4,6 +4,8 @@
  *   npm run whatsapp:flows --workspace=api                 create or update the drafts, show Meta's validation errors
  *   npm run whatsapp:flows --workspace=api -- --publish    ... and publish what Meta accepts
  *   npm run whatsapp:flows --workspace=api -- --check      only check the JSON against Meta's documented limits (no network)
+ *   npm run whatsapp:flows --workspace=api -- --only goods_issue_v2,supplier_return_v2   only those forms: the way to put a new form at Meta
+ *       without uploading the others again (uploading new JSON returns a published Flow to Draft)
  *
  * Needs, in apps/api/.env or the environment: WHATSAPP_PLATFORM_WABA_ID (the platform's WhatsApp Business Account),
  * WHATSAPP_ACCESS_TOKEN, and optionally WHATSAPP_API_URL. A form served live (the three-screen purchase order) is put at Meta only when
@@ -16,17 +18,21 @@
 import { config as loadEnv } from 'dotenv';
 import { join } from 'path';
 import { checkFlowJson } from '../src/modules/agent-platform/flows/flow-json-limits';
-import { FLOW_CATALOGUE, FlowPublisher, describeValidationError, publishedJson } from '../src/modules/agent-platform/flows/flow-publisher';
+import { FlowPublisher, describeValidationError, publishedJson, selectForms } from '../src/modules/agent-platform/flows/flow-publisher';
 
 async function main() {
   // Like prisma.config.ts: apps/api/.env, with variables already set taking precedence.
   loadEnv({ path: join(__dirname, '..', '.env'), quiet: true });
   const flags = process.argv.slice(2);
   const publish = flags.includes('--publish');
+  const onlyAt = flags.findIndex((f) => f === '--only' || f.startsWith('--only='));
+  const onlyText = onlyAt < 0 ? undefined : flags[onlyAt]!.includes('=') ? flags[onlyAt]!.split('=')[1] : flags[onlyAt + 1];
+  if (onlyAt >= 0 && !onlyText) throw new Error('--only needs the form keys, for example --only goods_issue_v2,supplier_return_v2');
+  const forms = selectForms(onlyText?.split(',').map((k) => k.trim()).filter(Boolean));
 
   if (flags.includes('--check')) {
     let bad = 0;
-    for (const def of FLOW_CATALOGUE) {
+    for (const def of forms) {
       const violations = checkFlowJson(publishedJson(def));
       console.log(`${def.key}: ${violations.length ? `${violations.length} problem(s)` : 'within Meta’s documented limits'}`);
       for (const v of violations) console.log(`  - ${v.path || '(root)'}: ${v.message}`);
@@ -43,7 +49,7 @@ async function main() {
   const publisher = new FlowPublisher({ baseUrl: process.env.WHATSAPP_API_URL?.trim() || 'https://graph.facebook.com/v20.0', token, wabaId, endpointUri });
 
   let failed = false;
-  for (const def of FLOW_CATALOGUE) {
+  for (const def of forms) {
     if (def.live && !endpointUri) {
       console.log(`\n${def.key} (${def.name}): skipped. It is served live: set WHATSAPP_FLOW_ENDPOINT_URL to the endpoint's public address to put it at Meta.`);
       continue;

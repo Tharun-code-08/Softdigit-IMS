@@ -345,7 +345,7 @@ export class NoteDocumentsService {
       activeLines(draft),
       receipt.items.map((i) => ({ id: i.id, productId: i.productId, left: Number(i.quantity) })),
     ).map((x) => ({ goodsReceiptItemId: x.id, returnQty: x.quantity, reasonCode }));
-    return this.returns.createSupplierReturn(user, { goodsReceiptId, items, remarks: `From photo reading #${draft.readingNumber}`, idempotencyKey: key } as never);
+    return this.returns.createSupplierReturn(user, { goodsReceiptId, items, remarks: draft.remarks ?? `From photo reading #${draft.readingNumber}`, idempotencyKey: key } as never);
   }
 
   /**

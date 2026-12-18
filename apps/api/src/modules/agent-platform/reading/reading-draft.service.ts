@@ -117,6 +117,18 @@ export function isReadingDraft(payload: unknown): payload is ReadingDraft {
  * changes lines in the review table or by telling the assistant (`edit_draft`), and approval is refused while
  * something is in doubt.
  */
+/**
+ * A supplier return's questions with the answers a live form already took: the goods receipt and why the goods go back. The
+ * chat's own check (note-documents) keeps a choice that is still possible, so a receipt that no longer fits is asked again.
+ */
+function supplierReturnPresets(choices: { reason?: string; document?: string; documentLabel?: string }): DraftAsk[] {
+  const reasons: Record<string, string> = { DAMAGED: 'Damaged', WRONG_ITEM: 'Wrong item', EXPIRED: 'Expired', EXCESS: 'Excess' };
+  return [
+    { field: 'document', label: 'Goods receipt', question: 'Which goods receipt did these come in on?', none: '', options: [], chosen: choices.document ? { id: choices.document, label: choices.documentLabel ?? choices.document } : null },
+    { field: 'reason', label: 'Reason', question: 'Why are they going back?', none: '', options: [], chosen: choices.reason && reasons[choices.reason] ? { id: choices.reason, label: reasons[choices.reason]! } : null },
+  ];
+}
+
 @Injectable()
 export class ReadingDraftService implements OnModuleInit {
   private readonly logger = new Logger(ReadingDraftService.name);
@@ -627,7 +639,7 @@ export class ReadingDraftService implements OnModuleInit {
             giDate: draft.poDate,
             shopId: draft.shop.id,
             issueType,
-            ...(issueType === 'Others' ? { otherReason: draft.remarks ?? `From photo reading #${draft.readingNumber}` } : {}),
+            ...(issueType === 'Others' || issueType === 'Usage' ? { otherReason: draft.remarks ?? `From photo reading #${draft.readingNumber}` } : {}),
             remarks: draft.remarks ?? `From photo reading #${draft.readingNumber}`,
             items: activeLines(draft).map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: l.unit ?? '' })),
           },
@@ -939,7 +951,7 @@ export class ReadingDraftService implements OnModuleInit {
     conversationId: string,
     number: number,
     action: DraftAction,
-    options: { supplier?: string; customer?: string; /** The customer is this record (checked by the caller): the draft says it is on file instead of "new". */ customerId?: string; addNewProducts?: boolean; shopId?: string; remarks?: string; paymentTerms?: string; priceIs?: 'selling' | 'purchase' },
+    options: { supplier?: string; customer?: string; /** The customer is this record (checked by the caller): the draft says it is on file instead of "new". */ customerId?: string; addNewProducts?: boolean; shopId?: string; remarks?: string; paymentTerms?: string; priceIs?: 'selling' | 'purchase'; /** What a live form already asked, so the chat does not ask it again: a goods issue's purpose, a supplier return's receipt and reason. */ choices?: { reason?: string; document?: string; documentLabel?: string } },
   ): Promise<AgentTaskWithSteps> {
     const reading = await this.store.findByNumber(companyId, number);
     // Only the person who sent the photo drafts from it.
@@ -954,9 +966,11 @@ export class ReadingDraftService implements OnModuleInit {
     if ((action === 'goods_issue' || action === 'gi_return') && !user.permissions.includes('goods_issue:create')) throw new Error(action === 'gi_return' ? 'This person may not return stock to the warehouse' : 'This person may not issue stock');
     const asks: DraftAsk[] | undefined =
       action === 'goods_issue'
-        ? [{ field: 'reason', label: 'Purpose', question: 'What is this goods issue for?', none: 'No purpose is available.', options: GOODS_ISSUE_TYPES.map((t) => ({ id: t, label: t })), chosen: null }]
+        ? [{ field: 'reason', label: 'Purpose', question: 'What is this goods issue for?', none: 'No purpose is available.', options: GOODS_ISSUE_TYPES.map((t) => ({ id: t, label: t })), chosen: GOODS_ISSUE_TYPES.find((t) => t === options.choices?.reason) ? { id: options.choices!.reason!, label: options.choices!.reason! } : null }]
         : action === 'stocktake'
         ? [{ field: 'approver', label: 'Approver', question: 'Who should approve this count?', none: 'No one else here can approve stock counts, so this cannot be sent for approval.', options: await this.countApprovers(companyId, user.id), chosen: null }]
+        : action === 'supplier_return' && options.choices
+        ? supplierReturnPresets(options.choices)
         : await this.warehouseAsks(user, action, options.shopId);
     const canCreateProducts = user.permissions.includes('product:write');
     const draft = buildReadingDraft({

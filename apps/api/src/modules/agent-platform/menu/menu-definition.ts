@@ -160,6 +160,7 @@ export const MENUS: Record<MenuKey, MenuDefinition> = {
       { key: 'stock', title: 'Check stock', description: 'How much of a product is left', action: { type: 'tell', text: CHECK_STOCK }, needs: { tool: 'check_stock' } },
       { key: 'low', title: 'Low stock', description: 'Products at or below minimum', action: { type: 'say', text: 'low_stock' }, needs: { tool: 'low_stock' } },
       { key: 'transfer', title: 'Transfer stock', description: 'Between warehouses', action: { type: 'form', form: 'stock_transfer', fallback: 'I want to transfer stock between warehouses.' }, needs: { tool: 'create_stock_transfer' } },
+      { key: 'issue', title: 'Issue stock', description: 'Usage, production, damage and more', action: { type: 'form', form: 'goods_issue', fallback: 'I want to issue stock from a store.' }, needs: { tool: 'create_goods_issue' } },
       { key: 'writeoff', title: 'Write off stock', description: 'Damaged or lost goods', action: { type: 'form', form: 'write_off', fallback: 'I want to write off damaged stock.' }, needs: { tool: 'write_off_stock' } },
       { key: 'count', title: 'Count stock', description: 'A short form, or a photo of the sheet', action: { type: 'form', form: 'stock_count', fallback: 'I want to do a stock count.' }, needs: { permission: 'shop:write' } },
     ],
