@@ -43,6 +43,7 @@ import { draftBlockers, type ReadingDraft } from '../reading/reading-draft';
 import { isReadingDraft } from '../reading/reading-draft.service';
 import { WhatsAppOutboxService, type WhatsAppSendJob } from './whatsapp-outbox.service';
 import { draftButtons, WhatsAppPhotoService } from './whatsapp-photos.service';
+import { isDuplicateMessageError } from './message-errors';
 
 export type { WhatsAppSendJob };
 
@@ -215,6 +216,8 @@ export class ConversationService {
 
     const conversation = await this.getOrCreateActiveConversation(link);
     const inboundMessage = await this.persistInbound(conversation, inbound);
+    // Meta delivered this one twice: the first copy is already being answered.
+    if (!inboundMessage) return;
 
     // Words typed just after photos ("make a PO") belong to those photos: they are read together, with one reply.
     if (this.isNoteText(inbound.text) && (await this.photos.hasWaitingPhotos(conversation.id))) {
@@ -223,6 +226,7 @@ export class ConversationService {
       return;
     }
 
+    let answered = false;
     void this.links
       .touchLastSeen(link)
       // A tap or a message sent while the last question is still being answered waits for it, rather than being told
@@ -231,11 +235,23 @@ export class ConversationService {
       // The webhook runs with system access to find the sender's company. The turn itself runs inside that company
       // with row-level security on, as the file path does, so an answer or an approval can only touch its own data.
       .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.buildReply(link, conversation, inbound.text, inboundMessage.id).then((reply) => this.withChoices(conversation.id, reply))))
-      .then((reply) => this.queueReply(conversation, reply))
+      .then(async (reply) => {
+        await this.queueReply(conversation, reply);
+        answered = true;
+      })
       .then(() => this.summarization.maybeSummarize(conversation.id, link.companyId))
-      .catch((err: Error) =>
-        this.logger.error(`Conversation turn failed for link ${link.id}: ${err.message}`),
-      );
+      .catch((err: Error) => this.turnFailed(conversation, link.id, err, answered));
+  }
+
+  /**
+   * A turn that failed before its reply was queued must not look like the assistant simply ignored the
+   * person: one plain line goes out (through the outbox, so the window and send rules still apply).
+   * A reply already queued gets nothing extra, even if a later step (the summary) failed.
+   */
+  private turnFailed(conversation: Conversation, linkId: string, err: Error, answered: boolean): void {
+    this.logger.error(`Conversation turn failed for link ${linkId}: ${err.message}`);
+    if (answered) return;
+    void this.outbox.queueText(conversation, REPLIES.failure).catch(() => undefined);
   }
 
   /**
@@ -254,7 +270,8 @@ export class ConversationService {
 
     const conversation = await this.getOrCreateActiveConversation(link);
     // Only that a form came in is kept in the chat, never what was in it.
-    await this.persistInbound(conversation, { waMessageId: inbound.waMessageId, from: inbound.from, text: '[form answered]', timestamp: inbound.timestamp });
+    const saved = await this.persistInbound(conversation, { waMessageId: inbound.waMessageId, from: inbound.from, text: '[form answered]', timestamp: inbound.timestamp });
+    if (!saved) return;
 
     const response = parseFlowResponse(inbound.responseJson);
     if (!response) {
@@ -270,11 +287,15 @@ export class ConversationService {
     }
 
     const answers = this.flowAnswers;
+    let answered = false;
     void this.links
       .touchLastSeen(link)
       .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => answers.handle(link, conversation, taken.session, response.answer).then((reply) => this.withChoices(conversation.id, reply))))
-      .then((reply) => this.queueReply(conversation, reply))
-      .catch((err: Error) => this.logger.error(`Form turn failed for link ${link.id}: ${err.message}`));
+      .then(async (reply) => {
+        await this.queueReply(conversation, reply);
+        answered = true;
+      })
+      .catch((err: Error) => this.turnFailed(conversation, link.id, err, answered));
   }
 
   /** A draft still missing something asks for it under the reply, to tap, instead of Approve. */
@@ -308,8 +329,8 @@ export class ConversationService {
     const conversation = await this.getOrCreateActiveConversation(link);
     // Switched off: say so before anything is downloaded, stored or imported.
     if (await this.orchestrator.switchedOff(link.companyId)) {
-      await this.persistInbound(conversation, { waMessageId: inbound.waMessageId, from: inbound.from, text: `[${inbound.kind}]`, timestamp: inbound.timestamp });
-      await this.queueOutboundText(conversation, REPLIES.switchedOff);
+      const saved = await this.persistInbound(conversation, { waMessageId: inbound.waMessageId, from: inbound.from, text: `[${inbound.kind}]`, timestamp: inbound.timestamp });
+      if (saved) await this.queueOutboundText(conversation, REPLIES.switchedOff);
       return;
     }
     const mime = inbound.mimeType.split(';')[0].trim().toLowerCase();
@@ -327,14 +348,19 @@ export class ConversationService {
       text: inbound.caption ? `${label} ${inbound.caption}` : label,
       timestamp: inbound.timestamp,
     });
+    if (!inboundMessage) return;
 
+    let answered = false;
     void this.links
       .touchLastSeen(link)
       // The webhook runs with system access to find the sender's company; the file itself is handled inside that
       // company (row-level security applies), so an import or a draft can only touch the sender's own data.
       .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.fileReply(link, conversation, inbound, inboundMessage.id)))
-      .then((reply) => this.queueReply(conversation, reply))
-      .catch((err: Error) => this.logger.error(`File turn failed for link ${link.id}: ${err.message}`));
+      .then(async (reply) => {
+        await this.queueReply(conversation, reply);
+        answered = true;
+      })
+      .catch((err: Error) => this.turnFailed(conversation, link.id, err, answered));
   }
 
   /**
@@ -402,13 +428,13 @@ export class ConversationService {
     if (!link || link.status !== ChannelLinkStatus.ACTIVE) return;
 
     const conversation = await this.getOrCreateActiveConversation(link);
-    await this.persistInbound(conversation, {
+    const saved = await this.persistInbound(conversation, {
       waMessageId: inbound.waMessageId,
       from: inbound.from,
       text: `[${inbound.mediaType}]`,
       timestamp: inbound.timestamp,
     });
-    await this.queueOutboundText(conversation, MEDIA_REPLY);
+    if (saved) await this.queueOutboundText(conversation, MEDIA_REPLY);
   }
 
   private async buildReply(
@@ -585,8 +611,8 @@ export class ConversationService {
       return;
     }
     const conversation = await this.getOrCreateActiveConversation(result.link);
-    await this.persistInbound(conversation, inbound);
-    await this.queueOutboundText(conversation, LINKED_REPLY);
+    // A redelivered LINK message already got its welcome the first time.
+    if (await this.persistInbound(conversation, inbound)) await this.queueOutboundText(conversation, LINKED_REPLY);
   }
 
   /** A reply to a number with no account (inside Meta's 24-hour window, so plain text works); never fails the webhook. */
@@ -601,7 +627,7 @@ export class ConversationService {
     // Two messages can be the user's first at once (Meta redelivers, a web send races a message).
     // The lock, like createDraftOnce, makes both find — or both make — the same one, never two.
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`wa-link:${link.id}`}))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wa-link:${link.id}`}))`;
       const existing = await tx.conversation.findFirst({
         where: { userChannelLinkId: link.id, status: ConversationStatus.ACTIVE },
         orderBy: { createdAt: 'desc' },
@@ -613,22 +639,28 @@ export class ConversationService {
     });
   }
 
+  /** Saves the inbound message; null when it was already saved (Meta's redelivery lost the unique-index race). */
   private async persistInbound(conversation: Conversation, inbound: InboundText) {
-    const [message] = await this.prisma.$transaction([
-      this.prisma.message.create({
-        data: {
-          conversationId: conversation.id,
-          direction: MessageDirection.IN,
-          waMessageId: inbound.waMessageId || null,
-          body: inbound.text,
-          status: ChatMessageStatus.RECEIVED,
-        },
-      }),
-      this.prisma.conversation.update({
-        where: { id: conversation.id },
-        data: { lastMessageAt: inbound.timestamp ?? new Date() },
-      }),
-    ]);
-    return message;
+    try {
+      const [message] = await this.prisma.$transaction([
+        this.prisma.message.create({
+          data: {
+            conversationId: conversation.id,
+            direction: MessageDirection.IN,
+            waMessageId: inbound.waMessageId || null,
+            body: inbound.text,
+            status: ChatMessageStatus.RECEIVED,
+          },
+        }),
+        this.prisma.conversation.update({
+          where: { id: conversation.id },
+          data: { lastMessageAt: inbound.timestamp ?? new Date() },
+        }),
+      ]);
+      return message;
+    } catch (err) {
+      if (isDuplicateMessageError(err)) return null;
+      throw err;
+    }
   }
 }

@@ -1,6 +1,7 @@
 import { ChannelLinkStatus } from '@prisma/client';
 import { MediaError } from '../channels/whatsapp/whatsapp.adapter';
 import type { PhotoReply } from '../ai/ai-orchestrator.service';
+import * as attachmentInspection from '../assistant/attachment-inspection';
 import { WhatsAppPhotoService, draftButtons, photoReplyToOutbound, turnIdFor } from './whatsapp-photos.service';
 
 type Row = Record<string, unknown> & { id: string; conversationId: string; direction: string; type: string; status: string; createdAt: Date; turnId?: string | null };
@@ -93,6 +94,14 @@ describe('WhatsAppPhotoService.receive', () => {
     expect(await h.service.hasWaitingPhotos('conv-1')).toBe(true);
     row.createdAt = new Date(Date.now() - 10 * 60_000);
     expect(await h.service.hasWaitingPhotos('conv-1')).toBe(false);
+  });
+
+  it('ignores a redelivered photo whose first copy is already saved and queued', async () => {
+    const h = harness();
+    h.prisma.message.create.mockRejectedValueOnce({ code: 'P2002' });
+    await h.service.receive(link as never, conversation as never, { waMessageId: 'wamid.1', from: '919800000001', kind: 'image', mediaId: 'M1', mimeType: 'image/jpeg' });
+    expect(h.queue.add).not.toHaveBeenCalled();
+    expect(h.adapter.markRead).not.toHaveBeenCalled();
   });
 });
 
@@ -196,6 +205,22 @@ describe('WhatsAppPhotoService.collect', () => {
     h.adapter.downloadMedia.mockRejectedValueOnce(new Error('Meta timeout'));
     await expect(h.service.collect(a.id)).rejects.toThrow('Meta timeout');
     expect(h.outbox.queueText).not.toHaveBeenCalled();
+  });
+
+  it("quotes the inspector's refusal, but never an unexpected internal error", async () => {
+    const h = harness();
+    const a = await h.arrive(1);
+    const spy = jest.spyOn(attachmentInspection, 'inspectPhotos').mockImplementationOnce(() => {
+      throw new TypeError('Cannot read properties of undefined (reading buffer)');
+    });
+    try {
+      await h.service.collect(a.id);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(h.outbox.queueText.mock.calls[0]![1]).toContain('could not be read');
+    expect(h.outbox.queueText.mock.calls[0]![1]).not.toContain('Cannot read properties');
+    expect(h.rows[0]!.status).toBe('FAILED');
   });
 
   it('does nothing for a number that is no longer linked', async () => {
