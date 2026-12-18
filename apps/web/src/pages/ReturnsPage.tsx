@@ -43,6 +43,7 @@ import {
 } from '@/hooks/use-returns';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { uploadAssetUrl } from '@/lib/upload-url';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { SerialPicker } from '@/components/serials/SerialPicker';
 import { supplierReturnGstNote } from '@/lib/supplier-return-gst';
@@ -828,7 +829,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                                 {item.images.map((image) => (
                                   <div key={image.id} className="relative">
                                     <img
-                                      src={image.publicUrl}
+                                      src={uploadAssetUrl(image.publicUrl) ?? undefined}
                                       alt={image.originalFilename}
                                       className="h-16 w-16 rounded-md border object-cover"
                                     />
