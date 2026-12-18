@@ -5,7 +5,8 @@ import { NotificationService } from '../notifications/services/notification.serv
 import * as Handlebars from 'handlebars';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
-import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
+import { assertShopScope, requireCompanyId, shopListWhere } from '../../common/utils/shop-scope';
+import { toStockIssueLines } from '../units/unit-conversion';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { assertNotFuture } from '../../common/utils/date-guards';
 import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, setIdempotentResult } from '../../common/utils/idempotency';
@@ -157,6 +158,8 @@ export class GoodsIssuesService {
       }
 
       await assertProductsInShopCompany(tx, params.shopId, params.items.map((line) => line.productId));
+      // "400 g" of a product kept in kg is 0.4 kg: stock is always checked and moved in the product's own unit.
+      const items = await toStockIssueLines(tx, requireCompanyId(user), params.items);
 
       const giNumber = await this.numbers.nextConfiguredShopScopedNumber(tx, {
         shopId: params.shopId,
@@ -165,7 +168,7 @@ export class GoodsIssuesService {
       });
 
       const lines = [];
-      for (const line of params.items) {
+      for (const line of items) {
         const avail = await this.available(tx, params.shopId, line.productId);
         if (avail.lt(new Prisma.Decimal(line.quantity))) {
           const product = await tx.product.findUnique({ where: { id: line.productId } });
@@ -257,9 +260,10 @@ export class GoodsIssuesService {
 
       if (dto.items) {
         await assertProductsInShopCompany(tx, dto.shopId ?? existing.shopId, dto.items.map((line) => line.productId));
+        const items = await toStockIssueLines(tx, requireCompanyId(user), dto.items);
         await tx.goodsIssueItem.deleteMany({ where: { giHeaderId: id } });
         const creates = [];
-        for (const line of dto.items) {
+        for (const line of items) {
           if (line.quantity <= 0) throw new BadRequestException('Line quantities must be > 0');
           const avail = await this.available(tx, dto.shopId ?? existing.shopId, line.productId);
           if (avail.lt(new Prisma.Decimal(line.quantity))) {

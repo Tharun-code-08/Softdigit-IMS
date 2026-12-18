@@ -28,11 +28,16 @@ function harness() {
     create: jest.fn().mockResolvedValue({ id: 'gi-1', giNumber: 'GI-0001', status: 'DRAFT' }),
     post: jest.fn().mockResolvedValue({ id: 'gi-1', giNumber: 'GI-0001', status: 'POSTED' }),
   };
-  const service = new GoodsIssueWriteToolsService(registry, executor as never, tasks as never, products as never, shops as never, goodsIssues as never);
+  // The units each product is kept in, as the database would say.
+  const prisma = {
+    product: { findMany: jest.fn(async () => [{ id: 'p1', uom: 'PCS', units: [] }]) },
+    uom: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
+  };
+  const service = new GoodsIssueWriteToolsService(registry, executor as never, tasks as never, products as never, shops as never, goodsIssues as never, prisma as never);
   service.onModuleInit();
   const tool = registry.get('inventory.create_goods_issue')!;
   const runner = executor.registerRunner.mock.calls[0][0];
-  return { tool, runner, tasks, products, goodsIssues };
+  return { tool, runner, tasks, products, goodsIssues, prisma };
 }
 
 describe('GoodsIssueWriteToolsService — create_goods_issue', () => {
@@ -60,6 +65,25 @@ describe('GoodsIssueWriteToolsService — create_goods_issue', () => {
     h.products.stockByProduct.mockResolvedValue(new Map([['p1', 2]]));
     const result = (await h.tool.handler(ctx, { issue_type: 'Maintenance', items: [{ product_id: 'p1', quantity: 5 }] })) as { summary: string };
     expect(result.summary).toContain('only 2 in stock');
+  });
+
+  it('400 g from 2 kg: shows 400 g = 0.4 KG and 1.6 KG left, and drafts 0.4 KG', async () => {
+    const h = harness();
+    const rice = { id: 'p1', productCode: 'RICE', description: 'Rice', uom: 'KG' };
+    h.products.get.mockResolvedValue(rice);
+    h.prisma.product.findMany.mockResolvedValue([{ id: 'p1', uom: 'KG', units: [] }]);
+    h.products.stockByProduct.mockResolvedValue(new Map([['p1', 2]]));
+    const result = (await h.tool.handler(ctx, { issue_type: 'Production', items: [{ product_id: 'p1', quantity: 400, unit: 'g' }] })) as { summary: string };
+    expect(result.summary).toContain('Rice (RICE): 400 g = 0.4 KG (1.6 KG left)');
+    expect(h.tasks.createDraft.mock.calls[0][0].payload).toMatchObject({ items: [{ productId: 'p1', quantity: 0.4, uom: 'KG' }] });
+    expect(result.summary).not.toContain('only');
+  });
+
+  it('refuses a unit the product cannot be issued in instead of guessing', async () => {
+    const h = harness();
+    h.prisma.product.findMany.mockResolvedValue([{ id: 'p1', uom: 'KG', units: [] }]);
+    await expect(h.tool.handler(ctx, { issue_type: 'Production', items: [{ product_id: 'p1', quantity: 1, unit: 'L' }] })).rejects.toThrow(/cannot be taken/);
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
   });
 
   it('validates the issue type, the Others reason and quantities', async () => {

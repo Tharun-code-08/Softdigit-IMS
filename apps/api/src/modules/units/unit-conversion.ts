@@ -180,3 +180,72 @@ export function withEntries<R extends { taxableValue: Prisma.Decimal; discountAm
 export function enteredRate(taxable: Prisma.Decimal, discount: Prisma.Decimal, entryQuantity: Prisma.Decimal) {
   return taxable.add(discount).div(entryQuantity).toDecimalPlaces(4);
 }
+
+/** Metric units a person writes on a slip, each with the family it belongs to and its size in that family's base (g, ml). */
+const METRIC_UNITS: Record<string, { family: 'mass' | 'volume'; perBase: number }> = {
+  MG: { family: 'mass', perBase: 0.001 },
+  G: { family: 'mass', perBase: 1 },
+  GM: { family: 'mass', perBase: 1 },
+  GMS: { family: 'mass', perBase: 1 },
+  GRAM: { family: 'mass', perBase: 1 },
+  GRAMS: { family: 'mass', perBase: 1 },
+  KG: { family: 'mass', perBase: 1000 },
+  KGS: { family: 'mass', perBase: 1000 },
+  KILO: { family: 'mass', perBase: 1000 },
+  KILOGRAM: { family: 'mass', perBase: 1000 },
+  KILOGRAMS: { family: 'mass', perBase: 1000 },
+  ML: { family: 'volume', perBase: 1 },
+  L: { family: 'volume', perBase: 1000 },
+  LTR: { family: 'volume', perBase: 1000 },
+  LTRS: { family: 'volume', perBase: 1000 },
+  LITRE: { family: 'volume', perBase: 1000 },
+  LITRES: { family: 'volume', perBase: 1000 },
+  LITER: { family: 'volume', perBase: 1000 },
+  LITERS: { family: 'volume', perBase: 1000 },
+};
+
+/**
+ * A quantity written in one metric unit, in another (400 g in kg is 0.4), for a product that has no unit of its own for
+ * what was written. Null when either unit is not a metric one (the caller keeps the quantity as it is, as it always did);
+ * throws when both are metric but of different kinds (g against litres) or the answer would be lost in the ledger's 3
+ * decimals (0.5 g in kg), so stock is never moved by a guessed figure.
+ */
+export function metricToStock(quantity: Prisma.Decimal.Value, enteredUnit: string, stockUnit: string, at: string): Prisma.Decimal | null {
+  const from = METRIC_UNITS[unitCode(enteredUnit)];
+  const to = METRIC_UNITS[unitCode(stockUnit)];
+  if (!from || !to) return null;
+  if (from.family !== to.family) throw new BadRequestException(`${at}: ${unitCode(enteredUnit)} cannot be taken from stock kept in ${unitCode(stockUnit)}`);
+  const exact = new Prisma.Decimal(quantity).mul(from.perBase).div(to.perBase);
+  const stored = exact.toDecimalPlaces(3, Prisma.Decimal.ROUND_HALF_UP);
+  if (!stored.eq(exact)) throw new BadRequestException(`${at}: ${new Prisma.Decimal(quantity).toString()} ${unitCode(enteredUnit)} is too small to take from stock kept in ${unitCode(stockUnit)}`);
+  return stored;
+}
+
+/**
+ * Goods issue lines in the product's stock unit: "400 g" of a product kept in kg is 0.4 kg. A unit the product defines
+ * converts by its factor (as on every other document); a plain metric unit converts when the product has none of its own
+ * for it; a unit that is the stock unit, or of a product that has no such thing, stays as it is. Fractions of a product
+ * counted in whole numbers are refused.
+ */
+export async function toStockIssueLines<T extends { productId: string; quantity: number; uom?: string | null }>(db: Db, companyId: string, items: T[]): Promise<(Omit<T, 'quantity' | 'uom'> & { quantity: number; uom: string })[]> {
+  const units = await loadProductUnits(db, companyId, items.map((i) => i.productId));
+  const out = [];
+  for (const [index, item] of items.entries()) {
+    const at = `Line ${index + 1}`;
+    const info = units.get(item.productId);
+    const entered = item.uom?.trim() || info?.stockUnit || '';
+    const code = unitCode(entered);
+    if (info && code && code !== info.stockCode && !info.units.has(code)) {
+      const metric = metricToStock(item.quantity, entered, info.stockUnit, at);
+      if (metric) {
+        const whole = info.stockWhole || Boolean(await db.uom.findFirst({ where: { companyId, code: info.stockCode, wholeNumber: true }, select: { code: true } }));
+        if (whole && !isWhole(metric)) throw new BadRequestException(`${at}: ${item.quantity} ${code} is ${metric.toString()} ${info.stockCode}, which is counted in whole numbers`);
+        out.push({ ...item, quantity: metric.toNumber(), uom: info.stockUnit });
+        continue;
+      }
+    }
+    const terms = stockTerms(info, { quantity: item.quantity, uom: entered, rate: 0 }, at);
+    out.push({ ...item, quantity: terms.quantity.toNumber(), uom: terms.uom });
+  }
+  return out;
+}
