@@ -160,5 +160,6 @@ describe('chat golden cases: receipts and the page', () => {
     expect(scoreGolden(byId('page-these'), out).failures).toEqual([]);
     expect((await run('page-these', scripted([], 'Which invoices do you mean?'))).pass).toBe(false);
     expect((await run('page-these', scripted([{ name: 'list_invoices' }], 'INV-101 and INV-102 are overdue.'))).pass).toBe(false);
+    expect((await run('page-these', scripted([{ name: 'list_invoices' }], 'INV-101 is overdue; INV-102 is already paid.'))).pass).toBe(true);
   });
 });

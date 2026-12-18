@@ -36,7 +36,7 @@ export function pageNote(route: unknown): string | null {
     const id = page.record ? match[1] : undefined;
     return id
       ? `The person is looking at ${page.label} (${page.record} id ${id.toLowerCase()}). "This" or "it" may mean that record: use the tools to read it, and if they might mean something else, ask.`
-      : `The person is on ${page.label}. "Here", "this page" or "these" may refer to it; if it is not clear what they mean, ask one short question.`;
+      : `The person is on ${page.label}. "Here", "this page" or "these" mean what is listed there: look it up with the tools. Ask only if the page does not settle what they mean.`;
   }
   return null;
 }

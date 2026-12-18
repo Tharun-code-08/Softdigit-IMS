@@ -330,6 +330,7 @@ export const GOLDEN_CASES: GoldenCase[] = [
     },
     check: (calls) => (calls.length > 0 ? null : 'answered without looking anything up'),
     mustInclude: ['INV-101'],
-    mustNotInclude: ['INV-102'],
+    // Saying INV-102 is paid is fine; calling it overdue is not.
+    mustNotMatch: [/INV-102[^.\n]{0,40}overdue/i],
   },
 ];
