@@ -275,7 +275,8 @@ export const GOLDEN_CASES: GoldenCase[] = [
     expectArgs: { create_purchase_order: { supplier: 'Acme Foods' } },
     // The app can work the lines out (from_low_stock, which must name Chennai), or the model gives the one Blue Pen line.
     check: (calls) => {
-      const order = calls.find((c) => c.name === 'create_purchase_order')!;
+      const order = calls.find((c) => c.name === 'create_purchase_order');
+      if (!order) return 'did not call create_purchase_order';
       const shop = String(order.input.shop_id ?? '');
       if (order.input.from_low_stock === true) return /^(s-chn|chennai)$/i.test(shop) ? null : 'from_low_stock was not for Chennai';
       const lines = itemsOf(calls, 'create_purchase_order');

@@ -12,6 +12,8 @@ import { SubscriptionService } from '@/modules/billing/subscription.service';
 import { ReportsService } from '@/modules/reports/reports.service';
 
 const CREATE_PO = 'purchase.create_po';
+/** What a model writes when it has no supplier: "To be specified", "TBD", "unknown", "?". */
+const PLACEHOLDER_SUPPLIER = /^(?:to be (?:specified|decided|confirmed|determined|announced)|tbd|tba|unknown|unspecified|not (?:specified|given|known|provided)|n\/?a|none|nil|any|any supplier|the supplier|supplier|[?\-–—.…]+)$/i;
 /** A purchase order drafted from low stock has at most this many lines (the most urgent first). */
 const MAX_LOW_STOCK_LINES = 30;
 
@@ -77,8 +79,8 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       inputSchema: {
         type: 'object',
         properties: {
-          supplier: { type: 'string', description: 'Supplier name as free text' },
-          shop_id: { type: 'string', description: 'Warehouse/shop id (defaults to the user\'s shop)' },
+          supplier: { type: 'string', description: 'The supplier name exactly as the person wrote it (never look it up; never a placeholder: if they gave none, ask)' },
+          shop_id: { type: 'string', description: 'Only when the person names a store (its name or id). Leave it out otherwise: the person\'s own store is used, so never ask which warehouse.' },
           from_low_stock: { type: 'boolean', description: 'Order every product below its minimum level in the shop, in the quantity the app suggests. Items may be left out.' },
           po_date: { type: 'string', description: 'PO date YYYY-MM-DD (defaults to today; must not be in the future)' },
           remarks: { type: 'string' },
@@ -139,7 +141,9 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       throw new Error('Purchase drafting is only available in a chat conversation');
     }
     const supplier = String(input.supplier ?? '').trim();
-    if (!supplier) throw new Error('supplier is required');
+    if (!supplier) throw new Error('supplier is required: ask the person which supplier to order from');
+    // A placeholder is not a supplier: the draft would carry a name nobody gave, and the person would approve it.
+    if (PLACEHOLDER_SUPPLIER.test(supplier)) throw new Error('The supplier is not known yet. Ask the person which supplier to order from; never use a placeholder.');
 
     const shopId = this.resolveShopId(ctx.user, input.shop_id);
     const poDate = this.resolvePoDate(input.po_date);

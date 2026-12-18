@@ -237,3 +237,23 @@ describe('PurchaseWriteToolsService — a purchase order from low stock', () => 
     await expect(h.tool.handler(reporterCtx, { supplier: 'Acme Foods' })).rejects.toThrow(/At least one item/);
   });
 });
+
+describe('PurchaseWriteToolsService — a supplier nobody gave', () => {
+  it.each(['To be specified', 'TBD', 'unknown', 'N/A', 'none', '?', '—', 'the supplier', 'Not given'])('refuses the placeholder %j and drafts nothing', async (supplier) => {
+    const h = buildHarness();
+    await expect(h.tool.handler(ctx, { supplier, items: [{ product_id: 'p1', quantity: 5 }] })).rejects.toThrow(/Ask the person which supplier/);
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('refuses an empty supplier with a message that says to ask', async () => {
+    const h = buildHarness();
+    await expect(h.tool.handler(ctx, { supplier: '  ', items: [{ product_id: 'p1', quantity: 5 }] })).rejects.toThrow(/ask the person/);
+  });
+
+  it('still takes a real supplier whose name merely contains such a word', async () => {
+    const h = buildHarness();
+    const out = (await h.tool.handler(ctx, { supplier: 'Unknown Pleasures Traders', items: [{ product_id: 'p1', quantity: 5 }] })) as { task_number: number };
+    expect(out.task_number).toBe(421);
+  });
+});
+

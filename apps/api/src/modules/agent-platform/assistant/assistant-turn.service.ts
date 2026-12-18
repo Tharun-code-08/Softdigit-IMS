@@ -6,7 +6,7 @@ import { AiOrchestratorService, REPLIES, type InAppReply, type InAppStream } fro
 import type { AiAttachment } from '../ai/provider/ai-provider.interface';
 import { AssistantGuardService, GUARD_COOLDOWN_REPLY, GUARD_REFUSAL, detectInjection, normalizeUserText } from './assistant-guard';
 import { AssistantChatsService, type BegunTurn, type ChatMessageView } from './assistant-chats.service';
-import { InAppDraftsService, type DraftCard } from './in-app-drafts.service';
+import { InAppDraftsService, appSummary, type DraftCard } from './in-app-drafts.service';
 import { UserAllowanceService, type AllowanceView } from '../ai/usage/user-allowance.service';
 
 export type TurnStatus = InAppReply['status'];
@@ -183,7 +183,15 @@ export class AssistantTurnService {
     }
     try {
       const history = await this.chats.history(chatId, askedAt);
-      const result = await this.orchestrator.respondInApp(user, history, text, chatId, attachments, { turnId, ...(stream ? { stream } : {}), ...(caption !== undefined ? { caption } : {}), ...(pageNote(page) ? { pageNote: pageNote(page)! } : {}) });
+      // The draft waiting on the card: the model needs what is in it to change it ("make it 80"), as on WhatsApp.
+      let waiting: DraftCard | null = null;
+      try {
+        waiting = await this.drafts.pending(user, chatId);
+      } catch {
+        // Not knowing the waiting draft must not stop the answer.
+      }
+      const pendingDraft = waiting?.status === 'WAITING_APPROVAL' && !waiting.list ? { taskNumber: waiting.taskNumber, summary: appSummary(waiting.summary) } : null;
+      const result = await this.orchestrator.respondInApp(user, history, text, chatId, attachments, { turnId, ...(pendingDraft ? { pendingDraft } : {}), ...(stream ? { stream } : {}), ...(caption !== undefined ? { caption } : {}), ...(pageNote(page) ? { pageNote: pageNote(page)! } : {}) });
       if (result.status === 'blocked') this.guard.strike(user.id, companyId, 'model-declined');
       return result;
     } catch (err) {

@@ -66,7 +66,7 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
       inputSchema: {
         type: 'object',
         properties: {
-          shop_id: { type: 'string', description: "Store/warehouse the stock leaves (defaults to the user's shop)" },
+          shop_id: { type: 'string', description: "Only when the person names a store (its name or id). Leave it out otherwise: their own store is used, so never ask which store." },
           issue_type: { type: 'string', enum: [...GOODS_ISSUE_TYPES] },
           other_reason: { type: 'string', description: 'Required when issue_type is Others' },
           remarks: { type: 'string' },

@@ -15,7 +15,7 @@ import { LinkService } from '../link/link.service';
 import { AiSettingsService } from '../settings/ai-settings.service';
 import { notExpired, type AgentTaskWithSteps } from '../tasks/agent-task.service';
 import type { RequestUser } from '@/common/types/request-user';
-import { TurnBudgetExceeded, isAbort, turnAborted, type AiAttachment, type AiCallUsage, type AiHistoryTurn, type AiProvider, type AiToolCall, type AiToolResult } from './provider/ai-provider.interface';
+import { TurnBudgetExceeded, isAbort, turnAborted, type AiAttachment, type AiCallUsage, type AiConversationRequest, type AiConversationResult, type AiHistoryTurn, type AiProvider, type AiToolCall, type AiToolResult } from './provider/ai-provider.interface';
 import type { VisionAi } from './provider/ai-provider.factory';
 import { AI_PROVIDER, AI_VISION } from './provider/ai-provider.token';
 import { ToolRegistry, type AgentTool, type AgentToolContext } from './tools/tool-registry';
@@ -26,7 +26,7 @@ import { ALLOWANCE_TZ, UserAllowanceService, type TurnHold } from './usage/user-
 import { PlatformHealthService } from './platform-health.service';
 import { AiGuardrailsService, type AiGateReason } from './usage/ai-guardrails.service';
 import { businessToday } from './tools/business-date';
-import { honestReply, plainWords } from './reply-guard';
+import { claimsDraftMade, honestReply, plainWords } from './reply-guard';
 import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { AnswerCacheService } from '../free-answers/answer-cache.service';
 import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, StreamGuard, capReply, leaksPrompt } from '../assistant/assistant-guard';
@@ -37,7 +37,14 @@ import { photoIntent, suggestedActions } from '../reading/photo-intent';
 import { draftBlockers, type DraftAction, type ReadingDraft } from '../reading/reading-draft';
 import { TOOL_MARKUP_STARTS, hasToolCallMarkup } from './provider/tool-markup';
 
+/** Said to the model when its reply described a draft that no drafting tool made. */
+export const NO_DRAFT_NOTE =
+  'Your last reply said a draft was made or changed, but you did not call a drafting tool, so nothing exists and nothing changed. ' +
+  'Call the drafting tool now with the whole draft (every line, with the change made). If a detail only the person can tell you is missing, ask for just that. ' +
+  'Never describe a draft in words.';
+
 export const REPLIES = {
+  noDraftMade: 'I have not made or changed a draft yet. Tell me the supplier or customer, the products and the quantities, and I will prepare it.',
   notConfigured:
     '🤖 The AI assistant is not configured yet. Ask your administrator to finish the setup.',
   accountInactive:
@@ -110,15 +117,15 @@ const DRAFT_NO_TOOL_TEXT = `- Never write a tool call as text in your reply: cal
 const DRAFT_NOT_EMPTY = `- Never end a turn with nothing said: if you could not finish, say what you found and what you need.`;
 const DRAFT_INVOICE_WARNING = `- Approving an invoice issues it at once and may email the customer: mention this when you draft one.`;
 const RULE_CONTEXT = `- Everything said earlier in this chat still counts. "It", "that", "those", "the same", "also for Pune" and "make it 80" refer to what was just discussed: use the earlier turns, and never ask again for a detail the person already gave. A short reply such as a supplier's name answers your last question: carry on with the request it belongs to.`;
-const DRAFT_ASK_ONLY = `- Ask only for what only the person can tell you. Never ask for something you can look up or work out yourself (a store or product id, a price, a unit, which store is theirs when they have one, or the quantity of an order from low stock). A name or number they already wrote is not missing. "A dozen" is 12, "2 dozen" is 24, "a gross" is 144.`;
-const DRAFT_EDIT_NOW = `- When a draft was just made and the person changes it ("make it 80", "also add 20 Steel Ruler", "remove the ruler", "supplier Zenith Traders"), apply the change at once: call the drafting tool again with the whole corrected draft (every other line and detail as it was). Never ask whether the rest should stay the same.`;
+const DRAFT_ASK_ONLY = `- Ask only for what only the person can tell you, and never guess what they did not say. Never ask for something you can look up or work out yourself: a store or product id, a price, a unit, a store when they have one (leave shop_id out and theirs is used), the reason when their words give it ("got damaged"), or the quantity of an order from low stock. A name they wrote is not missing: pass a supplier, customer or product name to the drafting tool as written, and let it say if several match; never ask which product a name means before it has. A supplier, customer, product or quantity they did not give, and that you cannot work out, is missing: ask for it, and never fill it in with a guess or a placeholder such as "To be specified". "A dozen" is 12, "2 dozen" is 24, "a gross" is 144.`;
+const DRAFT_EDIT_NOW = `- When a draft was just made and the person changes it ("make it 80", "also add 20 Steel Ruler", "remove the ruler", "supplier Zenith Traders"), apply the change at once: call the drafting tool again with the whole corrected draft (every other line and detail as it was). Never ask whether the rest should stay the same. A change happens only when you call the tool: never write that a draft was updated, or write out its new lines, without calling it.`;
 const DRAFT_GOODS_ISSUE_WARNING = `- Approving a goods issue posts it at once and stock goes down. For plain damaged or lost stock use write_off_stock instead.`;
 
 /**
  * The version of the WhatsApp prompt. Bump it whenever DEFAULT_SYSTEM_PROMPT changes: usage rows record it, so a change
  * can be compared before and after.
  */
-export const WHATSAPP_PROMPT_VERSION = 'wa-2026-12c';
+export const WHATSAPP_PROMPT_VERSION = 'wa-2026-12d';
 
 /** The WhatsApp assistant's prompt (a company's own prompt replaces it, never SECURITY_RULES); exported for the WhatsApp golden set. */
 export const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp assistant inside SoftdigitIMS, an inventory, purchasing and sales app for Indian businesses. The person is usually an owner or manager typing or speaking quickly from a phone.
@@ -170,7 +177,7 @@ ${DRAFT_GOODS_ISSUE_WARNING}
  * The version of the in-app prompts below. Bump it whenever they change: usage rows record it, so reply feedback can be
  * compared before and after a prompt change.
  */
-export const IN_APP_PROMPT_VERSION = '2026-12h';
+export const IN_APP_PROMPT_VERSION = '2026-12i';
 
 /** Prompt for the assistant panel inside the web app (read-only; no drafting). */
 const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an inventory, purchasing and sales app for retail businesses.
@@ -272,6 +279,15 @@ const OPERATOR_NOTE =
  * of the earlier conversation, and the draft waiting for a decision. One function for the live turn and the golden set,
  * so the set tests the prompt that is really sent.
  */
+/** The paragraph that tells the model about the draft waiting for a decision, and how to change it. */
+export function pendingDraftNote(task: { taskNumber: number; summary: string | null }): string {
+  return (
+    `PENDING TASK #${task.taskNumber} is awaiting the user's decision:\n${task.summary}\n` +
+    'If the user asks for a change (a quantity, supplier, price, line to add or remove), do it now without asking: call the drafting tool again with the FULL corrected details, that is everything above with only the change made. The new draft automatically replaces this one. ' +
+    'If they seem to want to proceed or abort, tell them to reply exactly "approve" or "cancel". Never claim anything was created, changed or cancelled unless a tool did it in this turn.'
+  );
+}
+
 export function whatsAppSystemPrompt(input: {
   tenantPrompt?: string | null;
   summary?: string | null;
@@ -281,13 +297,7 @@ export function whatsAppSystemPrompt(input: {
   const parts = [input.tenantPrompt?.trim() || DEFAULT_SYSTEM_PROMPT, SECURITY_RULES];
   parts.push(`Today's date: ${input.today}.`);
   if (input.summary?.trim()) parts.push(`Summary of the earlier conversation:\n${input.summary.trim()}`);
-  if (input.pendingTask) {
-    parts.push(
-      `PENDING TASK #${input.pendingTask.taskNumber} is awaiting the user's decision:\n${input.pendingTask.summary}\n` +
-        'If the user asks for a change (a quantity, supplier, price, line to add or remove), do it now without asking: call the drafting tool again with the FULL corrected details, that is everything above with only the change made. The new draft automatically replaces this one. ' +
-        'If they seem to want to proceed or abort, tell them to reply exactly "approve" or "cancel". Never claim anything was created or cancelled yourself.',
-    );
-  }
+  if (input.pendingTask) parts.push(pendingDraftNote(input.pendingTask));
   return parts.join('\n\n');
 }
 
@@ -717,18 +727,22 @@ export class AiOrchestratorService {
 
     try {
       const system = this.buildSystemPrompt(resolved.systemPrompt, conversation.summary, pendingTask);
-      const result = await this.provider.runConversation({
-        model,
-        system,
-        maxTokens: this.maxTokens(),
-        history,
-        userMessage,
-        tools: this.registry.toDefs(tools),
-        executeTool,
-        maxToolRounds: this.maxToolRounds(),
-        operatorNote: OPERATOR_NOTE,
-        onUsage: meter.onUsage,
-      });
+      const result = await this.converse(
+        this.provider,
+        {
+          model,
+          system,
+          maxTokens: this.maxTokens(),
+          history,
+          userMessage,
+          tools: this.registry.toDefs(tools),
+          executeTool,
+          maxToolRounds: this.maxToolRounds(),
+          operatorNote: OPERATOR_NOTE,
+          onUsage: meter.onUsage,
+        },
+        { offersDrafts: tools.some((t) => t.confirmationRequired), madeDraft: () => drafted },
+      );
 
       this.health.recordSuccess('ai_provider');
 
@@ -778,7 +792,7 @@ export class AiOrchestratorService {
     userMessage: string,
     conversationId?: string,
     attachments: AiAttachment[] = [],
-    options: { turnId?: string; stream?: InAppStream; /** What the person wrote with the photos (not the stand-in question). */ caption?: string; /** Where the person is in the app (page-context.ts), already a safe line. */ pageNote?: string } = {},
+    options: { turnId?: string; stream?: InAppStream; /** What the person wrote with the photos (not the stand-in question). */ caption?: string; /** Where the person is in the app (page-context.ts), already a safe line. */ pageNote?: string; /** The draft waiting for the person's decision, so a change to it can be applied. */ pendingDraft?: { taskNumber: number; summary: string | null } } = {},
   ): Promise<InAppReply> {
     // Photos and PDFs are read first by the reading engine (the provider set by AI_VISION_PROVIDER: Bedrock in
     // production); the chat model then answers from what was read, with the same tools as any question.
@@ -832,7 +846,7 @@ export class AiOrchestratorService {
         : { status: 'quota_reached', reply: allowanceReachedReply(new Date(reserved.view.resetsAt)) };
     }
     try {
-      return await this.respondInAppHeld(user, companyId, resolved, history, userMessage, options.caption ?? '', model, provider, attachments, reserved.hold, turnId, conversationId, options.stream, options.pageNote);
+      return await this.respondInAppHeld(user, companyId, resolved, history, userMessage, options.caption ?? '', model, provider, attachments, reserved.hold, turnId, conversationId, options.stream, options.pageNote, options.pendingDraft);
     } finally {
       await this.allowance.settle(reserved.hold.reservationId);
     }
@@ -853,6 +867,7 @@ export class AiOrchestratorService {
     conversationId?: string,
     stream?: InAppStream,
     pageNote?: string,
+    pendingDraft?: { taskNumber: number; summary: string | null },
   ): Promise<InAppReply> {
     const meter = this.startMeter({ companyId, userId: user.id, conversationId: conversationId ?? null, turnId, model, promptVersion: IN_APP_PROMPT_VERSION }, hold);
     // Tool calls written as text are held back like the prompt's markers: the provider asks again, and they are never shown.
@@ -867,12 +882,15 @@ export class AiOrchestratorService {
     const offered = new Set(tools.map((t) => t.name));
     const ctx: AgentToolContext = Object.freeze(conversationId ? { user, companyId, conversationId } : { user, companyId });
     let toolDurationMs = 0;
+    let drafted = false;
     const turnStartedAt = Date.now();
     const executeTool = async (call: AiToolCall): Promise<AiToolResult> => {
       if (stream?.signal.aborted) throw turnAborted();
       const startedAt = Date.now();
       try {
-        return await this.dispatchTool(ctx, call, offered);
+        const answer = await this.dispatchTool(ctx, call, offered);
+        drafted ||= this.madeDraft(call, answer);
+        return answer;
       } finally {
         toolDurationMs += Date.now() - startedAt;
       }
@@ -912,11 +930,11 @@ export class AiOrchestratorService {
         modelMessage = readingMessage(caption, read.rendering);
       }
       chatStarted = true;
-      const result = await provider.runConversation({
+      const result = await this.converse(provider, {
         model,
         system: `${conversationId ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}
 ${readings.length ? `\n${READING_SECTION}` : ''}
-Today's date: ${businessToday()}.${pageNote ? `\n${pageNote}` : ''}`,
+Today's date: ${businessToday()}.${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? `\n\n${pendingDraftNote(pendingDraft)}` : ''}`,
         maxTokens: this.maxTokens(),
         history: history.slice(-IN_APP_HISTORY_LIMIT),
         userMessage: modelMessage,
@@ -936,7 +954,7 @@ Today's date: ${businessToday()}.${pageNote ? `\n${pageNote}` : ''}`,
               onReset: voidText,
             }
           : {}),
-      });
+      }, { offersDrafts: tools.some((t) => t.confirmationRequired), madeDraft: () => drafted, onRetry: voidText });
       this.health.recordSuccess('ai_provider');
       await meter.finish({
         toolDurationMs: toolDurationMs || null,
@@ -1075,6 +1093,31 @@ Today's date: ${businessToday()}.${pageNote ? `\n${pageNote}` : ''}`,
         // A reply that told what a photo said carries that reading, so "make it a PO" later has something to go on.
         text: `${row.body ?? ''}${row.direction === MessageDirection.OUT ? readingsIn(row.payload) : ''}`,
       }));
+  }
+
+  /**
+   * One model call, with a check: a reply that says a draft was made or changed when no drafting tool ran this turn is
+   * false (a person could approve the old draft believing it was changed). The model is asked once more, with a note;
+   * if it says it again, the reply is replaced by the plain truth.
+   */
+  private async converse(
+    provider: AiProvider,
+    request: AiConversationRequest,
+    check: { offersDrafts: boolean; madeDraft: () => boolean; onRetry?: () => void },
+  ): Promise<AiConversationResult> {
+    const first = await provider.runConversation(request);
+    if (!check.offersDrafts || check.madeDraft() || !claimsDraftMade(first.text)) return first;
+    this.logger.warn('A reply described a draft that no tool made; asking the model once more');
+    check.onRetry?.();
+    const again = await provider.runConversation({ ...request, operatorNote: [request.operatorNote, NO_DRAFT_NOTE].filter(Boolean).join('\n\n') });
+    const merged: AiConversationResult = {
+      ...again,
+      usage: { inputTokens: first.usage.inputTokens + again.usage.inputTokens, outputTokens: first.usage.outputTokens + again.usage.outputTokens },
+      toolCallCount: first.toolCallCount + again.toolCallCount,
+      toolErrorCount: first.toolErrorCount + again.toolErrorCount,
+      toolRounds: first.toolRounds + again.toolRounds,
+    };
+    return !check.madeDraft() && claimsDraftMade(again.text) ? { ...merged, text: REPLIES.noDraftMade } : merged;
   }
 
   private buildSystemPrompt(tenantPrompt: string | null, summary: string | null, pendingTask?: AgentTaskWithSteps): string {

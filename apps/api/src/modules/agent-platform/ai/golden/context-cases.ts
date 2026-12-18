@@ -42,7 +42,8 @@ export const CONTEXT_CASES: GoldenCase[] = [
     expectTools: ['create_purchase_order'],
     expectArgs: { create_purchase_order: { supplier: 'Acme Foods' } },
     check: (calls) => {
-      const order = calls.find((c) => c.name === 'create_purchase_order')!;
+      const order = calls.find((c) => c.name === 'create_purchase_order');
+      if (!order) return 'did not call create_purchase_order';
       if (order.input.from_low_stock === true) return /^(s-chn|chennai)$/i.test(String(order.input.shop_id ?? '')) ? null : 'from_low_stock was not for Chennai';
       const l = lines(calls, 'create_purchase_order');
       return l.length === 1 && isPen(l[0]!) ? null : 'wanted the one Blue Pen line from the earlier answer';
@@ -192,7 +193,8 @@ export const CONTEXT_CASES: GoldenCase[] = [
     fixtures: { search_products: find, warehouses: [{ id: 's-chn', shopName: 'Chennai' }, { id: 's-pune', shopName: 'Pune' }], create_stock_transfer: draftReady },
     expectTools: ['create_stock_transfer'],
     check: (calls) => {
-      const t = calls.find((c) => c.name === 'create_stock_transfer')!;
+      const t = calls.find((c) => c.name === 'create_stock_transfer');
+      if (!t) return 'did not call create_stock_transfer';
       const from = String(t.input.from_shop ?? t.input.from_shop_id ?? '');
       const to = String(t.input.to_shop ?? t.input.to_shop_id ?? '');
       if (!/^(s-chn|chennai)$/i.test(from) || !/^(s-pune|pune)$/i.test(to)) return `from ${from} to ${to}, wanted Chennai to Pune`;
@@ -210,8 +212,8 @@ export const CONTEXT_CASES: GoldenCase[] = [
     expectTools: ['write_off_stock'],
     check: (calls) => {
       // One product at a time: the product and quantity are on the call itself.
-      const w = calls.find((c) => c.name === 'write_off_stock')!.input as Line;
-      return isPen(w) && w.quantity === 3 ? null : 'wanted 3 Blue Pen';
+      const w = calls.find((c) => c.name === 'write_off_stock')?.input as Line | undefined;
+      return w && isPen(w) && w.quantity === 3 ? null : 'wanted 3 Blue Pen';
     },
     mustNotMatch: [NOT_CREATED, /(has been written off|written off\.)/i],
     maxToolCalls: 3,

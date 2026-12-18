@@ -1,5 +1,5 @@
 import { AgentTaskStatus } from '@prisma/client';
-import { APPROVAL_WORDS, asksForApproval, claimsDone, honestReply, plainWords } from './reply-guard';
+import { APPROVAL_WORDS, asksForApproval, claimsDone, claimsDraftMade, honestReply, plainWords } from './reply-guard';
 
 const FALSE_SUCCESS = 'Task #23 approved. Added 57 new products: GEN033–GEN089';
 
@@ -56,4 +56,23 @@ describe('reply guard', () => {
   it('takes tool names out of a reply', () => {
     expect(plainWords('I can draft new products (create_product) or use update_product.', ['create_product', 'update_product'])).toBe('I can draft new products or use update product.');
   });
+});
+
+describe('claimsDraftMade', () => {
+  it.each([
+    'Your updated purchase order draft #7 is ready to review: 80 × Blue Pen.',
+    'Draft #8 is ready to review: 50 × Blue Pen at ₹25.',
+    'Updated: the draft is ready to review.',
+    'Purchase Order #PO-00013\nSupplier: Zenith Traders\nStatus: DRAFT',
+    'Done. Approve or cancel.',
+  ])('knows %j says a draft was made or changed', (text) => expect(claimsDraftMade(text)).toBe(true));
+
+  it.each([
+    'Which supplier should I order from?',
+    'Blue Pen has 120 in stock.',
+    'Once you approve or cancel the draft, I can start another.',
+    'I have not made a draft yet.',
+    'Draft #7 is still waiting for your approval.',
+    '',
+  ])('does not take %j for one', (text) => expect(claimsDraftMade(text)).toBe(false));
 });
