@@ -3,6 +3,7 @@ import * as puppeteer from 'puppeteer';
 import type { Browser } from 'puppeteer';
 import { windowsHeadlessShellPath } from './pdf-browser';
 import { htmlForPaper, PAPER_PDF_OPTIONS, type PaperSize } from './paper-size';
+import { injectPdfTamilFont } from './pdf-fonts';
 
 let browserPromise: Promise<Browser> | null = null;
 
@@ -100,10 +101,14 @@ export async function closePdfBrowser(): Promise<void> {
 export async function renderHtmlToPdfBuffer(html: string, options: { pageSize?: 'A4' | 'css'; paper?: PaperSize; rollWidthMm?: number } = {}): Promise<Buffer> {
   const paper = options.paper ? PAPER_PDF_OPTIONS[options.paper] : null;
   if (options.paper) html = htmlForPaper(html, options.paper);
+  // Every document draws Tamil names (products, parties, addresses) with a face it carries itself.
+  html = injectPdfTamilFont(html);
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
     await page.setContent(html, { waitUntil: 'load', timeout: 45_000 });
+    // The web font arrives inline, but Chromium must have applied it before printing.
+    await page.evaluate('document.fonts.ready.then(() => true)').catch(() => undefined);
     let roll: { width: string; height: string } | null = null;
     if (options.rollWidthMm) {
       await page.setViewport({ width: Math.round((options.rollWidthMm * 96) / 25.4), height: 100 });

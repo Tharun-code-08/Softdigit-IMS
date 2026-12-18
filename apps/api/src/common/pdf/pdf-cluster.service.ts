@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import { Cluster } from 'puppeteer-cluster';
 import { windowsHeadlessShellPath } from './pdf-browser';
+import { injectPdfTamilFont } from './pdf-fonts';
 
 export interface PdfClusterMetrics {
   activeBrowsers: number;
@@ -127,7 +128,7 @@ export class PdfClusterService implements OnModuleInit, OnModuleDestroy {
           await this.checkBrowserHealth(browser);
 
           // Set content and wait for rendering
-          await page.setContent(html, { waitUntil: 'networkidle0' });
+          await page.setContent(injectPdfTamilFont(html), { waitUntil: 'networkidle0' });
 
           // Generate PDF
           const pdf = await page.pdf({
