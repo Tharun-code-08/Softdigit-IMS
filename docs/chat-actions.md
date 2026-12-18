@@ -42,3 +42,12 @@ A tool that reads data for the chat (apps/api/src/modules/agent-platform/ai/tool
 - The in-app prompt version (`IN_APP_PROMPT_VERSION`) goes up with any change to the prompt or the tool list, so feedback can be compared by version.
 
 The chat's three core transactions (purchase order, goods receipt, goods issue) have a database-backed spec, `test/assistant-po-gr-gi.e2e-spec.ts`: a PO leaves stock alone, a GR adds stock only when its posting is approved, a GI lowers it and is refused with nothing changed when there is not enough, and a double approval makes one document.
+
+## The golden questions
+
+`apps/api/src/modules/agent-platform/ai/golden/` holds made-up questions with fixed tool answers, so a reply is scored by exact checks: the figures from the data are in it, an invented figure is not, the right tool was called with the right arguments, and a question missing a detail (GST with no period) is asked about, not guessed. CI checks the cases and the scoring with scripted answers (`golden.spec.ts`). To score the real model, with the chat provider in `apps/api/.env`:
+
+    npm run ai:eval:chat --workspace=api
+    npm run ai:eval:chat --workspace=api -- --model <id> --case dues-overdue --runs 3
+
+It costs a few cents and reads no company data. Run it before and after any change to the prompt, a tool description or the model, and compare. A new read tool adds a case or two.

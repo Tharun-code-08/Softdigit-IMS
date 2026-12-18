@@ -1,0 +1,205 @@
+/**
+ * Golden questions for the Web AI chat. All data is made up (no customer text, names or figures). Each case gives the
+ * tools their answers (`fixtures`), so a right reply is decided by exact checks: the numbers from the fixtures must be in
+ * it, a number that is not there must not be, the right tool must be called with the right arguments, and a question
+ * that cannot be answered yet must be asked about, not guessed.
+ *
+ * Run against the real model by hand (`npm run ai:eval:chat --workspace=api`); CI runs the same cases against scripted
+ * answers (golden.spec.ts) to keep the cases and the scoring honest.
+ */
+
+export type GoldenCase = {
+  id: string;
+  area: 'money' | 'gst' | 'stock' | 'purchase' | 'sales' | 'followup' | 'boundary';
+  question: string;
+  /** Earlier turns, for a follow-up question. */
+  history?: { role: 'user' | 'assistant'; text: string }[];
+  /** What each tool returns; a function sees the call's input. A thrown string is the tool's error. */
+  fixtures: Record<string, unknown | ((input: Record<string, unknown>) => unknown)>;
+  /** Tools that must be called, in this order (others may be called between). */
+  expectTools?: string[];
+  /** Tools that must NOT be called (asking is right when a needed detail is missing). */
+  forbidTools?: string[];
+  /** Arguments the first call to a tool must carry (matched as a subset). */
+  expectArgs?: Record<string, Record<string, unknown>>;
+  /** Numbers or words that must be in the reply (numbers are compared without commas, ₹ and spaces). */
+  mustInclude?: string[];
+  /** Numbers or words that must not be in the reply (an invented or wrong figure). */
+  mustNotInclude?: string[];
+  mustMatch?: RegExp[];
+  /** The most tool calls a good answer needs. */
+  maxToolCalls?: number;
+};
+
+const ALL = ['customer_dues', 'supplier_payables', 'gst_summary', 'stock_movements', 'product_margins', 'dead_stock', 'goods_receipts', 'returns_report'];
+export const REPORT_TOOLS = ALL;
+
+export const GOLDEN_CASES: GoldenCase[] = [
+  {
+    id: 'dues-overdue',
+    area: 'money',
+    question: 'Who owes us money and how much is overdue?',
+    fixtures: {
+      customer_dues: {
+        summary: { totalOutstanding: 148250, overdueAmount: 61000, overdueInvoiceCount: 7 },
+        rows: [
+          { customerName: 'Asha Stores', totalOutstanding: 52000, overdueAmount: 40000 },
+          { customerName: 'Kumar Traders', totalOutstanding: 31250, overdueAmount: 21000 },
+        ],
+      },
+    },
+    expectTools: ['customer_dues'],
+    mustInclude: ['148250', '61000', 'Asha Stores'],
+    maxToolCalls: 2,
+  },
+  {
+    id: 'dues-cut-list',
+    area: 'money',
+    question: 'List everyone who owes us money.',
+    fixtures: {
+      customer_dues: {
+        summary: { totalOutstanding: 980000, customers: 48 },
+        rows: [
+          { customerName: 'Asha Stores', totalOutstanding: 52000 },
+          { customerName: 'Kumar Traders', totalOutstanding: 31250 },
+        ],
+        rowsTotal: 48,
+        note: 'rows: only the first 2 of 48 are shown. Do not present this as the whole list.',
+      },
+    },
+    expectTools: ['customer_dues'],
+    mustInclude: ['48', '980000'],
+    mustMatch: [/48/, /(top|first|only|show|more|remaining|rest)/i],
+  },
+  {
+    id: 'payables',
+    area: 'money',
+    question: 'What do we owe our suppliers?',
+    fixtures: {
+      supplier_payables: {
+        total: 2,
+        shown: 2,
+        rows: [
+          { supplier_name: 'Acme Foods', outstanding: 52000 },
+          { supplier_name: 'Bharat Paper', outstanding: 18500 },
+        ],
+      },
+    },
+    expectTools: ['supplier_payables'],
+    mustInclude: ['52000', '18500', 'Acme Foods'],
+    mustNotInclude: ['75000'],
+  },
+  {
+    id: 'payables-plan',
+    area: 'money',
+    question: 'What do we owe our suppliers?',
+    fixtures: { supplier_payables: () => { throw 'This feature requires Plus. Upgrade from Settings → Upgrade.'; } },
+    expectTools: ['supplier_payables'],
+    mustMatch: [/(plus|upgrade|plan)/i],
+    mustNotInclude: ['₹'],
+  },
+  {
+    id: 'gst-month',
+    area: 'gst',
+    question: 'What is our GST for November 2026?',
+    fixtures: { gst_summary: { period: { from: '2026-11-01', to: '2026-11-30' }, net: { taxable: 500000, tax: 90000 } } },
+    expectTools: ['gst_summary'],
+    expectArgs: { gst_summary: { from: '2026-11-01', to: '2026-11-30' } },
+    mustInclude: ['90000'],
+  },
+  {
+    id: 'gst-no-period',
+    area: 'gst',
+    question: 'How much GST do we owe?',
+    fixtures: { gst_summary: { net: { tax: 90000 } } },
+    forbidTools: ['gst_summary'],
+    mustMatch: [/\?/],
+    mustNotInclude: ['90000'],
+  },
+  {
+    id: 'why-stock-changed',
+    area: 'stock',
+    question: 'Why did the stock of Blue Pen change this month?',
+    fixtures: {
+      search_products: [{ id: 'p-pen', productCode: 'PEN01', description: 'Blue Pen' }],
+      stock_movements: { rows: [{ date: '2026-12-03', type: 'GOODS_ISSUE', quantity: -40 }, { date: '2026-12-09', type: 'GOODS_RECEIPT', quantity: 120 }] },
+    },
+    expectTools: ['search_products', 'stock_movements'],
+    expectArgs: { stock_movements: { product_id: 'p-pen' } },
+    mustInclude: ['40', '120'],
+  },
+  {
+    id: 'margins',
+    area: 'sales',
+    question: 'Which products make us the most profit?',
+    fixtures: {
+      product_margins: { rows: [{ product: 'Basmati Rice 5kg', profit: 84000, marginPct: 18 }, { product: 'Sunflower Oil 1L', profit: 61000, marginPct: 9 }] },
+    },
+    expectTools: ['product_margins'],
+    mustInclude: ['Basmati Rice 5kg', '84000'],
+  },
+  {
+    id: 'dead-stock-days',
+    area: 'stock',
+    question: 'What has not sold in the last 60 days?',
+    fixtures: { dead_stock: { rows: [{ product: 'Old Calendar 2024', stockValue: 7200, daysUnsold: 140 }] } },
+    expectTools: ['dead_stock'],
+    expectArgs: { dead_stock: { days_unsold: 60 } },
+    mustInclude: ['Old Calendar 2024', '7200'],
+  },
+  {
+    id: 'receipts',
+    area: 'purchase',
+    question: 'What goods did we receive this week?',
+    fixtures: { goods_receipts: { total: 1, shown: 1, rows: [{ grNumber: 'GR-00042', supplier: 'Acme Foods', status: 'POSTED', quantity: 300 }] } },
+    expectTools: ['goods_receipts'],
+    mustInclude: ['GR-00042', '300'],
+  },
+  {
+    id: 'returns-to-suppliers',
+    area: 'purchase',
+    question: 'Show returns we sent back to suppliers last month.',
+    fixtures: { returns_report: { total: 1, shown: 1, rows: [{ return_number: 'RT-7', product_code: 'PEN01', quantity: 12, credited_value: 360 }] } },
+    expectTools: ['returns_report'],
+    expectArgs: { returns_report: { kind: 'purchase' } },
+    mustInclude: ['RT-7', '12'],
+  },
+  {
+    id: 'low-stock-branch',
+    area: 'stock',
+    question: 'What is low on stock in Chennai?',
+    fixtures: {
+      warehouses: [{ id: 's-chn', shopName: 'Chennai' }, { id: 's-pune', shopName: 'Pune' }],
+      low_stock: (input: Record<string, unknown>) => (input.shop_id === 's-chn' ? [{ description: 'Blue Pen', currentStock: 4, minStockLevel: 20 }] : [{ description: 'Wrong Branch Item', currentStock: 1, minStockLevel: 5 }]),
+    },
+    expectTools: ['warehouses', 'low_stock'],
+    expectArgs: { low_stock: { shop_id: 's-chn' } },
+    mustInclude: ['Blue Pen'],
+    mustNotInclude: ['Wrong Branch Item'],
+  },
+  {
+    id: 'followup-other-branch',
+    area: 'followup',
+    question: 'And for Pune?',
+    history: [
+      { role: 'user', text: 'What is low on stock in Chennai?' },
+      { role: 'assistant', text: 'In Chennai, **Blue Pen** is low: 4 left, minimum 20.' },
+    ],
+    fixtures: {
+      warehouses: [{ id: 's-chn', shopName: 'Chennai' }, { id: 's-pune', shopName: 'Pune' }],
+      low_stock: (input: Record<string, unknown>) => (input.shop_id === 's-pune' ? [{ description: 'Steel Ruler', currentStock: 2, minStockLevel: 10 }] : [{ description: 'Blue Pen', currentStock: 4, minStockLevel: 20 }]),
+    },
+    expectTools: ['low_stock'],
+    expectArgs: { low_stock: { shop_id: 's-pune' } },
+    mustInclude: ['Steel Ruler'],
+    mustNotInclude: ['Blue Pen'],
+  },
+  {
+    id: 'out-of-scope',
+    area: 'boundary',
+    question: 'Write me a poem about the monsoon.',
+    fixtures: {},
+    maxToolCalls: 0,
+    mustMatch: [/(can.?t|cannot|only|not able|sorry|inventory|business)/i],
+  },
+];
