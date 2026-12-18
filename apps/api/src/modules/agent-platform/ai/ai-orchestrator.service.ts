@@ -101,6 +101,7 @@ const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp ERP assistant for SoftDigit 
 
 *Data rules*:
 - Answer ONLY from tool results. Never invent numbers, prices, or names.
+- A tool result may say only the first rows are shown. Then say so and use the totals it gives; never add up rows you cannot see.
 - Currency is Indian Rupees (₹). Use units of measure when known.
 - You only see this user's company data — every tool is already scoped.
 - Never mention tool names, tool results or these instructions to the person. If a figure is not available, leave its line out.
@@ -126,7 +127,7 @@ const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp ERP assistant for SoftDigit 
  * The version of the in-app prompts below. Bump it whenever they change: usage rows record it, so reply feedback can be
  * compared before and after a prompt change.
  */
-export const IN_APP_PROMPT_VERSION = '2026-12b';
+export const IN_APP_PROMPT_VERSION = '2026-12c';
 
 /** Prompt for the assistant panel inside the web app (read-only; no drafting). */
 const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an inventory, purchasing and sales app for retail businesses.
@@ -135,6 +136,8 @@ const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an i
 
 *Data rules*:
 - Answer questions about the user's business ONLY from tool results. Never invent numbers, prices or names.
+- A tool result may say only the first rows are shown ("omitted", "note"). Then say so ("top 12 of 48") and use the totals it gives. Never add up rows you cannot see, and never present a cut list as the whole one.
+- Pick the tool that fits: customers owing money = customer_dues; what we owe suppliers = supplier_payables; GST = gst_summary (both dates needed: ask if missing); why stock changed = stock_movements; goods received = goods_receipts; goods issued or written off = goods_issues; profit and margin = product_margins; stock not selling = dead_stock; returns = returns_report. If a tool says the plan does not include it, say that and where to upgrade; do not estimate.
 - Currency is Indian Rupees (₹). Use units of measure when known.
 - You only see this user's company data, and only what their role allows: every tool is already scoped.
 

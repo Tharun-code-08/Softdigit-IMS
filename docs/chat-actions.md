@@ -30,3 +30,15 @@ the kinds of note people send that chat cannot act on: that list is what to buil
 
 Not handled yet: expense slips (there is no expense record), journal entries (accounting stays in Accounting), point of
 sale bills, users and settings.
+
+## Read tools: what a new one must do
+
+A tool that reads data for the chat (apps/api/src/modules/agent-platform/ai/tools/read) follows these rules, each with a spec:
+
+- It wraps the report or service the page already uses and passes the person asking, so shop scope, the subscription check and the company's calendar day are the report's own. It never queries the database itself.
+- Its permission is the one the page needs. A route's plan guard (for example `@RequiresPlanFeature('enterprise_reports')`) does not run for a tool, so the tool checks the same feature (`SubscriptionService.assertFeature`). Read the controller, not only the method names.
+- Its result goes through `fitForModel`. The orchestrator cuts a tool result at 6,000 characters in the middle of the JSON, so a long report would reach the model as half a row with no total. `fitForModel` keeps figures that are not lists whole, keeps whole rows, and says how many it left out.
+- Its spec shows a person without the permission does not get it (`ToolRegistry.listFor`), and, where there is a plan check, that nothing is read when the plan refuses.
+- The in-app prompt version (`IN_APP_PROMPT_VERSION`) goes up with any change to the prompt or the tool list, so feedback can be compared by version.
+
+The chat's three core transactions (purchase order, goods receipt, goods issue) have a database-backed spec, `test/assistant-po-gr-gi.e2e-spec.ts`: a PO leaves stock alone, a GR adds stock only when its posting is approved, a GI lowers it and is refused with nothing changed when there is not enough, and a double approval makes one document.
