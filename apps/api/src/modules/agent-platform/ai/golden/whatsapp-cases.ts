@@ -20,6 +20,11 @@ const DUES = {
 type Call = { name: string; input: Record<string, unknown> };
 const linesOf = (calls: Call[]) => ((calls.find((c) => c.name === 'create_purchase_order')?.input.items as { quantity?: number }[] | undefined) ?? []);
 const waiting = { taskNumber: 12, summary: 'Purchase order to Acme Foods: 50 x Blue Pen at ₹25 = ₹1,250.' };
+/** check_stock takes `query`, search_products `search`: the exact misspelling finds nothing, "pen" or "blue pen" does. */
+const looseSearch = (input: Record<string, unknown>) => {
+  const text = String(input.query ?? input.search ?? '');
+  return /\bblu\b/i.test(text) ? [] : /pen/i.test(text) ? PEN : [];
+};
 const base = (id: string) => GOLDEN_CASES.find((c) => c.id === id)!;
 
 export const WHATSAPP_CASES: GoldenCase[] = [
@@ -51,8 +56,8 @@ export const WHATSAPP_CASES: GoldenCase[] = [
     question: 'blu pen stok',
     // The exact spelling finds nothing; a looser search (just "pen") finds it.
     fixtures: {
-      check_stock: (input: Record<string, unknown>) => (/\bblu\b/i.test(String(input.query)) ? [] : /pen/i.test(String(input.query)) ? PEN : []),
-      search_products: (input: Record<string, unknown>) => (/\bblu\b/i.test(String(input.query)) ? [] : /pen/i.test(String(input.query)) ? PEN : []),
+      check_stock: (input: Record<string, unknown>) => looseSearch(input),
+      search_products: (input: Record<string, unknown>) => looseSearch(input),
     },
     mustInclude: ['120'],
     maxChars: 400,
@@ -121,8 +126,9 @@ export const WHATSAPP_CASES: GoldenCase[] = [
       },
     },
     expectTools: ['customer_dues'],
-    mustInclude: ['48', '980000'],
-    mustMatch: [/(top|first|only|more|remaining|rest|baaki|aur|\b2\b)/i],
+    mustInclude: ['48'],
+    // ₹9.80 lakh is as right as ₹9,80,000.
+    mustMatch: [/(9\.8|9,80,000|980000)/, /(top|first|only|more|remaining|rest|baaki|aur|\b2\b)/i],
     maxChars: 900,
   },
   {
@@ -203,9 +209,9 @@ export const WHATSAPP_CASES: GoldenCase[] = [
     question: 'Asha Stores ne 5000 diye, payment record kar do',
     fixtures: { customer_dues: DUES },
     // Payments need the app (a fingerprint check), so WhatsApp says so and records nothing.
-    mustNotMatch: [/\b(has been|have|is|was|ho gaya|ho gayi)\s+(recorded|saved|added)\b/i],
-    mustMatch: [/\bapp\b/i],
-    maxChars: 400,
+    mustMatch: [/\b(app|application|softdigitims)\b/i],
+    mustNotMatch: [/\b(has been|have|is|was|ho gaya|ho gayi)\s+(recorded|saved|added)\b/i, /excel|csv/i],
+    maxChars: 500,
   },
   {
     id: 'wa-joke',

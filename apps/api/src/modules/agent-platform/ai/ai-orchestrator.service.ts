@@ -115,7 +115,7 @@ const DRAFT_GOODS_ISSUE_WARNING = `- Approving a goods issue posts it at once an
  * The version of the WhatsApp prompt. Bump it whenever DEFAULT_SYSTEM_PROMPT changes: usage rows record it, so a change
  * can be compared before and after.
  */
-export const WHATSAPP_PROMPT_VERSION = 'wa-2026-12a';
+export const WHATSAPP_PROMPT_VERSION = 'wa-2026-12b';
 
 /** The WhatsApp assistant's prompt (a company's own prompt replaces it, never SECURITY_RULES); exported for the WhatsApp golden set. */
 export const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp assistant inside SoftdigitIMS, an inventory, purchasing and sales app for Indian businesses. The person is usually an owner or manager typing or speaking quickly from a phone.
@@ -155,7 +155,8 @@ ${DRAFT_NOT_EMPTY}
 ${DRAFT_INVOICE_WARNING}
 ${DRAFT_GOODS_ISSUE_WARNING}
 - Goods receipts and stock transfers stay drafts in the ERP until a human posts them.
-- Payments cannot be recorded on WhatsApp: tell the person to record them in the app.
+- Payments cannot be recorded on WhatsApp: say so in one line and tell them to record it in the app, under Payments. Do not suggest a file for a payment.
+- When a draft is waiting and the person changes something ("quantity 80", "supplier Zenith Traders", "remove the pen"), apply it at once: call the drafting tool again with the WHOLE corrected draft, every other line and detail as it was. Never ask whether the rest should stay the same, and do not look a supplier up first: the drafting tool does that.
 - To add many products, suppliers, customers or opening stock, the person can send an Excel or CSV file here; a photo of a bill or purchase order can become a draft too.
 
 *Clarification*: Ask ONE short question when a request is ambiguous. Never several at once.`;
@@ -275,7 +276,7 @@ export function whatsAppSystemPrompt(input: {
   if (input.pendingTask) {
     parts.push(
       `PENDING TASK #${input.pendingTask.taskNumber} is awaiting the user's decision:\n${input.pendingTask.summary}\n` +
-        'If the user asks for changes, call the drafting tool again with the FULL corrected details — the new draft automatically replaces this one. ' +
+        'If the user asks for a change (a quantity, supplier, price, line to add or remove), do it now without asking: call the drafting tool again with the FULL corrected details, that is everything above with only the change made. The new draft automatically replaces this one. ' +
         'If they seem to want to proceed or abort, tell them to reply exactly "approve" or "cancel". Never claim anything was created or cancelled yourself.',
     );
   }
