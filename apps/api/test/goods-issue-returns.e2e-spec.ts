@@ -44,7 +44,8 @@ describe('Goods issue returns (e2e)', () => {
     return system(async () => {
       const company = await prisma.company.create({ data: { companyCode: `CO-${suffix}`, companyName: `GIR ${suffix}`, isActive: true } });
       const shop = await prisma.shop.create({ data: { shopNumber: `GR-${suffix}`.slice(0, 20), shopName: `Plant ${suffix}`, address: '1 Road', contactPerson: 'Ops', mobile: '+94771234567', email: `p-${suffix.toLowerCase()}@e2e.local`, companyId: company.id, isActive: true } });
-      await Promise.all(DOCUMENT_SERIES_MODULES.map((m) => prisma.documentSeriesConfig.create({ data: { companyId: company.id, shopId: null, docType: m.docType, moduleLabel: m.moduleLabel, prefix: m.defaultPrefix, startingNumber: m.defaultStartingNumber, padWidth: m.defaultPadWidth, restartPeriod: m.defaultRestartPeriod, shopScoped: true, enabled: true, useCategoryPrefix: m.defaultUseCategoryPrefix ?? false } })));
+      // No numbering row for returns, as in a company that existed before this document type: the first return creates it from the defaults.
+      await Promise.all(DOCUMENT_SERIES_MODULES.filter((m) => m.docType !== 'GIR').map((m) => prisma.documentSeriesConfig.create({ data: { companyId: company.id, shopId: null, docType: m.docType, moduleLabel: m.moduleLabel, prefix: m.defaultPrefix, startingNumber: m.defaultStartingNumber, padWidth: m.defaultPadWidth, restartPeriod: m.defaultRestartPeriod, shopScoped: true, enabled: true, useCategoryPrefix: m.defaultUseCategoryPrefix ?? false } })));
       const product = await prisma.product.create({ data: { companyId: company.id, productCode: `RICE-${suffix}`.slice(0, 40), description: 'Rice', uom: 'KG', category: 'e2e', purchasePrice: 50, sellingPrice: 60, gstRate: 0 } });
       await prisma.productPlant.create({ data: { productId: product.id, shopId: shop.id, minStockLevel: 0, isActive: true } as never });
       if (kg > 0) {

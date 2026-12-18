@@ -19,7 +19,17 @@ export type MissingField =
   /** A line that cannot go on as it is (inactive, serial-numbered, a repeat of another line): it can only be left out. */
   | { kind: 'leave_out'; line: number; name: string; why: string }
   /** A line's name, missing or not read for sure. */
-  | { kind: 'name'; line: number; current: string; why: string };
+  | { kind: 'name'; line: number; current: string; why: string }
+  /** What condition returned stock came back in (good, opened, damaged or expired): the slip did not say. */
+  | { kind: 'condition'; line: number; name: string; why: string };
+
+/** The conditions a person can pick for returned stock, as ids and words. */
+export const CONDITION_CHOICES: DraftChoice[] = [
+  { id: 'GOOD', label: 'Good' },
+  { id: 'OPENED', label: 'Opened, usable' },
+  { id: 'DAMAGED', label: 'Damaged' },
+  { id: 'EXPIRED', label: 'Expired' },
+];
 
 export const LEAVE_OUT = '__remove__';
 export const ADD_NEW = '__new__';
@@ -84,6 +94,7 @@ export function missingFields(draft: ReadingDraft, options: { canCreateProducts:
         figure('quantity', action === 'stocktake' ? 'the counted quantity is missing' : 'the quantity is missing', isStockFigure(action));
       }
       if (action === 'customer_return' && line.rate === null) figure('rate', 'the price is missing', true);
+      if (action === 'gi_return' && !line.condition) add({ kind: 'condition', line: line.index, name: line.label ?? line.name, why: 'what condition did it come back in?' });
       if (!line.productId) {
         add({ kind: 'product', line: line.index, name: line.name, choices: line.suggestions, allowNew: false, why: 'not in your products' });
         continue;
@@ -163,6 +174,11 @@ export function editsForAnswers(fields: MissingField[], answers: FieldAnswer[]):
       case 'leave_out': {
         if (raw === LEAVE_OUT) edits.push({ op: 'remove', line: field.line });
         else if (raw !== KEEP) problems.push(`Line ${field.line} (${field.name.slice(0, 30)}): choose whether to leave it out.`);
+        return;
+      }
+      case 'condition': {
+        if (!CONDITION_CHOICES.some((c) => c.id === raw)) problems.push(`Line ${field.line} (${field.name.slice(0, 30)}): choose good, opened, damaged or expired.`);
+        else edits.push({ op: 'set', line: field.line, field: 'condition', value: raw });
         return;
       }
       case 'name': {

@@ -17,6 +17,17 @@ const baseDraft = (over: Partial<ReadingDraft> = {}): ReadingDraft => ({
 
 const figure = (line: number, field: 'quantity' | 'rate' | 'sellingPrice' = 'quantity'): MissingField => ({ kind: 'figure', line, name: `Item ${line}`, field, current: null, allowZero: false, why: 'the quantity is missing' });
 
+describe('buildFillForm: returned stock asks the condition as a pick', () => {
+  it('a condition is a choice slot with the four conditions, and the typed help says how to answer', () => {
+    const fields: MissingField[] = [{ kind: 'condition', line: 2, name: 'Rice (RICE)', why: 'what condition did it come back in?' }];
+    const { data, shown } = buildFillForm(baseDraft({ action: 'gi_return' }), 12, fields, []);
+    expect(shown.map((s) => [s.field.kind, s.slot])).toEqual([['condition', 'c1']]);
+    expect((data as Record<string, unknown>).c1_options).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'GOOD' }), expect.objectContaining({ id: 'OPENED' }), expect.objectContaining({ id: 'DAMAGED' }), expect.objectContaining({ id: 'EXPIRED' })]));
+    expect(typedHelp(12, fields)).toContain('Type *2 good*');
+    expect(fieldKey(fields[0]!)).toBe('condition:2');
+  });
+});
+
 describe('buildFillForm: only what is missing, each in a slot of its kind', () => {
   it('shows the fields asked and hides every other slot', () => {
     const fields: MissingField[] = [

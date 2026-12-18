@@ -7,7 +7,7 @@ import { LinkService } from '../link/link.service';
 import { DraftEditError, draftBlockers, type DraftEdit, type ReadingDraft } from '../reading/reading-draft';
 import { ReadingDraftService, isReadingDraft } from '../reading/reading-draft.service';
 import { AgentTaskService, type AgentTaskWithSteps } from '../tasks/agent-task.service';
-import { CREATE_PRODUCT_TYPE, nextChoice, offerChoices, parseTap, typedNumber } from './draft-choices';
+import { CREATE_PRODUCT_TYPE, conditionEdits, nextChoice, offerChoices, parseTap, typedNumber } from './draft-choices';
 
 /** A reply whose buttons would act on a draft: the ones a missing detail replaces with its own. */
 const DRAFT_BUTTON = /^(?:approve|fill) #(\d+)$/;
@@ -58,8 +58,9 @@ export class DraftChoiceService {
       if (task.type === CREATE_PRODUCT_TYPE) await this.catalog.fillProductDraft(user, task, field, value);
       else {
         if (!isReadingDraft(task.payload)) return { body: 'That cannot be changed here.' };
-        const edit: DraftEdit = line === undefined ? { op: 'header', field: field as 'location', value: String(value) } : { op: 'set', line, field: field as 'quantity', value };
-        await this.drafts.edit(user, task, [edit], (task.payload as unknown as ReadingDraft).version);
+        const draft = task.payload as unknown as ReadingDraft;
+        const edits: DraftEdit[] = field === 'condition' ? conditionEdits(draft, String(value)) : [line === undefined ? { op: 'header', field: field as 'location', value: String(value) } : { op: 'set', line, field: field as 'quantity', value }];
+        await this.drafts.edit(user, task, edits, draft.version);
       }
     } catch (err) {
       if (err instanceof DraftEditError) return this.decorate({ body: `${err.message} Nothing was changed.` }, task);

@@ -1,6 +1,6 @@
 import type { OutboundReply, QuickReply } from '../channels/channel-adapter.interface';
-import { missingFields } from '../reading/missing-fields';
-import type { DraftChoice, ReadingDraft } from '../reading/reading-draft';
+import { CONDITION_CHOICES, missingFields } from '../reading/missing-fields';
+import { DraftEditError, type DraftChoice, type DraftEdit, type ReadingDraft } from '../reading/reading-draft';
 
 /**
  * What a waiting draft still needs, offered as something to tap: up to three choices are buttons, more are a list, and
@@ -37,11 +37,24 @@ export function nextChoice(task: Task): { choice: NextChoice; missing: number } 
   const fields = missingFields(task.payload, { canCreateProducts: false });
   const first = fields[0];
   if (first?.kind === 'ask') return { choice: { kind: 'pick', field: first.field, question: first.question, options: first.options }, missing: fields.length };
+  if (first?.kind === 'condition') {
+    const several = fields.filter((f) => f.kind === 'condition').length > 1;
+    const options = [...CONDITION_CHOICES.map((c) => ({ id: `${first.line}:${c.id}`, label: c.label })), ...(several ? [{ id: 'all:GOOD', label: 'All left: good' }] : [])];
+    return { choice: { kind: 'pick', field: 'condition', question: `Line ${first.line} (${first.name.slice(0, 40)}): what condition did it come back in?`, options }, missing: fields.length };
+  }
   if (first?.kind === 'figure') {
     const what = first.field === 'quantity' ? 'quantity' : first.field === 'rate' ? 'price' : 'selling price';
     return { choice: { kind: 'type', field: first.field, line: first.line, question: `What is the ${what} of line ${first.line} (${first.name.slice(0, 40)})? Type just the number.` }, missing: fields.length };
   }
   return null;
+}
+
+/** A tap on a condition ("3:DAMAGED", or "all:GOOD" for every line that has none yet) as the edits it means. */
+export function conditionEdits(draft: ReadingDraft, value: string): DraftEdit[] {
+  const m = /^(\d+|all):(GOOD|OPENED|DAMAGED|EXPIRED)$/.exec(value);
+  if (!m) throw new DraftEditError('Choose good, opened, damaged or expired.');
+  if (m[1] === 'all') return draft.lines.filter((l) => !l.removed && !l.condition).map((l) => ({ op: 'set', line: l.index, field: 'condition', value: m[2]! }));
+  return [{ op: 'set', line: Number(m[1]), field: 'condition', value: m[2]! }];
 }
 
 /** A tap on a choice, or on "More". */
