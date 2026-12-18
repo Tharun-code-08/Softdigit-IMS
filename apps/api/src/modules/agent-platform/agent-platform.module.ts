@@ -79,6 +79,7 @@ import { WorkflowEngineModule } from '@/common/workflow-engine/workflow-engine.m
 import { WhatsAppWebhookController } from './channels/whatsapp/whatsapp-webhook.controller';
 import { FlowEndpointController } from './flows/endpoint/flow-endpoint.controller';
 import { FlowEndpointService } from './flows/endpoint/flow-endpoint.service';
+import { PurchaseOrderV2AnswerHandler } from './flows/purchase-order-v2/purchase-order-v2.answer';
 import { PurchaseOrderFlowEndpoint } from './flows/purchase-order-v2/purchase-order-v2.endpoint';
 import { AiSettingsController } from './settings/ai-settings.controller';
 import { AssistantController } from './assistant/assistant.controller';
@@ -293,6 +294,7 @@ import { SummarizationService } from './ai/summarization.service';
     FlowSessionService,
     FlowEndpointService,
     PurchaseOrderFlowEndpoint,
+    PurchaseOrderV2AnswerHandler,
     FlowSessionCleanupService,
     AddProductFormService,
     AddProductAnswerHandler,

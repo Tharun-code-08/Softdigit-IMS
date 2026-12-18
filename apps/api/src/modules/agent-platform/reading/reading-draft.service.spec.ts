@@ -276,6 +276,23 @@ describe('ReadingDraftService: approval runs the steps', () => {
     expect(h.subscriptions.assertTrialDocumentCap).toHaveBeenCalledWith('c1', 'purchase_orders');
   });
 
+  it('puts the payment terms the person chose on the order, over the supplier’s own', async () => {
+    const h = build();
+    const d = { ...draft(), paymentTerms: 'Net 60' };
+    h.prisma.product.findMany.mockResolvedValueOnce([{ id: 'p-sugar', description: 'Sugar 1kg', category: 'Grocery', hsnCode: null, gstRate: 5, taxPreference: 'TAXABLE' }]);
+    (h.prisma as unknown as { supplier: { findFirst: jest.Mock } }).supplier.findFirst.mockResolvedValueOnce({ paymentTerms: 'Net 45' });
+    await h.runners.get('reading.create_po')!.run(user, d as never, { id: 'task-1' } as never, { order: 2 } as never, { 'reading.create_products': { created: [{ index: 2, productId: 'new-1', productCode: 'GEN-1' }] } });
+    const sent = h.purchaseOrders.create.mock.calls[0]![1] as { remarks: string };
+    expect(parsePoRemarks(sent.remarks).document.paymentTerms).toBe('Net 60');
+  });
+
+  it('says the payment terms on a purchase order draft, and not on any other kind', () => {
+    const base = draft();
+    expect(draftSummary({ ...base, paymentTerms: 'Net 60' } as never)).toContain('Payment terms: Net 60');
+    expect(draftSummary(base as never)).not.toContain('Payment terms');
+    expect(draftSummary({ ...base, action: 'sales_order', paymentTerms: 'Net 60' } as never)).not.toContain('Payment terms');
+  });
+
   it('does nothing, and says nothing, for the product step when no product is new', async () => {
     const h = build();
     const d = { ...draft(), lines: draft().lines.map((l) => ({ ...l, isNew: false })) };

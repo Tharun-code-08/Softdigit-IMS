@@ -106,6 +106,8 @@ export type ReadingDraft = {
   /** The number written on the paper (a supplier's bill number). */
   reference?: string | null;
   remarks: string | null;
+  /** A purchase order's payment terms, when the person chose them (the supplier's, else Net 30, otherwise). */
+  paymentTerms?: string | null;
   lines: DraftLine[];
   /** Permissions the person needs besides the draft tool's own (checked again when approving). */
   requires: string[];
@@ -187,6 +189,7 @@ export type BuildDraftInput = {
   addNewProducts?: boolean;
   canCreateProducts: boolean;
   remarks?: string | null;
+  paymentTerms?: string | null;
 };
 
 export function buildReadingDraft(input: BuildDraftInput): ReadingDraft {
@@ -260,6 +263,7 @@ export function buildReadingDraft(input: BuildDraftInput): ReadingDraft {
     ...(input.asks?.length ? { asks: input.asks } : {}),
     ...(matched.reference ? { reference: matched.reference.slice(0, 60) } : {}),
     remarks: input.remarks?.trim() || null,
+    ...(input.paymentTerms?.trim() ? { paymentTerms: input.paymentTerms.trim() } : {}),
     lines,
     requires: action === 'purchase_order' && lines.some((l) => l.isNew) ? ['product:write'] : [],
   };
@@ -440,6 +444,7 @@ export function draftSummary(draft: ReadingDraft): string {
   if (draft.action === 'add_products' && !draft.openingStock && activeLines(draft).some((l) => l.quantity)) {
     out.push('', 'The quantities are not recorded as stock. Say "record opening stock" to add them.');
   }
+  if (draft.paymentTerms && draft.action === 'purchase_order') out.push(`Payment terms: ${draft.paymentTerms}`);
   if (draft.remarks) out.push(`Remarks: ${draft.remarks}`);
   const blockers = draftBlockers(draft);
   if (blockers.length) {
