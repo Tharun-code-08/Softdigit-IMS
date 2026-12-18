@@ -9,8 +9,10 @@ import {
   oneTimeSupplierProblem,
   orderTotals,
   poDateProblem,
+  orderPricesIncludeTax,
   purchaseOrderBody,
   purchaseOrderProblem,
+  receiptRate,
   restorePoDraft,
   savedOrderTotals,
   serviceLine,
@@ -278,5 +280,30 @@ describe('a draft kept on the phone by an earlier version', () => {
     expect(restorePoDraft('x', fresh)).toBe(fresh);
     expect(restorePoDraft({ lines: ['x', null, { key: 'a' }], supplier: 'nope' }, fresh).lines).toHaveLength(1);
     expect(restorePoDraft({ supplier: 'nope' }, fresh).supplier).toBeNull();
+  });
+});
+
+describe('receiving goods against an order', () => {
+  const mrp = (taxes: Array<{ productId: string; taxPercent: number }>) =>
+    encodePoRemarks('', { pricesIncludeTax: true, lineItemTaxes: taxes.map((t, lineIndex) => ({ lineIndex, ...t })) });
+
+  it('takes the GST out of an MRP order’s rate, as the web’s receipt does', () => {
+    expect(receiptRate(mrp([{ productId: 'p1', taxPercent: 18 }]), 'p1', 118)).toBe(100);
+    expect(receiptRate(mrp([{ productId: 'p1', taxPercent: 5 }]), 'p1', 1312.5)).toBe(1250);
+    expect(receiptRate(mrp([{ productId: 'p1', taxPercent: 12 }]), 'p1', 100)).toBe(89.29);
+  });
+
+  it('leaves the rate alone when the order is priced without GST, has none for the line, or has no document', () => {
+    expect(receiptRate(encodePoRemarks('', { lineItemTaxes: [{ lineIndex: 0, productId: 'p1', taxPercent: 18 }] }), 'p1', 118)).toBe(118);
+    expect(receiptRate(mrp([{ productId: 'p1', taxPercent: 0 }]), 'p1', 118)).toBe(118);
+    expect(receiptRate(mrp([{ productId: 'p2', taxPercent: 18 }]), 'p1', 118)).toBe(118);
+    expect(receiptRate('Deliver soon', 'p1', 118)).toBe(118);
+    expect(receiptRate(null, 'p1', 118)).toBe(118);
+  });
+
+  it('says whether the order’s rates include GST', () => {
+    expect(orderPricesIncludeTax(mrp([{ productId: 'p1', taxPercent: 18 }]))).toBe(true);
+    expect(orderPricesIncludeTax(encodePoRemarks('x', { paymentTerms: 'Net 30' }))).toBe(false);
+    expect(orderPricesIncludeTax(undefined)).toBe(false);
   });
 });

@@ -240,11 +240,23 @@ echo "✓ Dependencies installed"
 # Step 3: Build
 CURRENT_STEP="npm-build"
 echo -e "\n${GREEN}Building...${NC}"
-# The api's nest build needs about 2.4GB of heap (2.2GB runs out of memory; measured 2026-11-25), more
-# than Node's default on this 3.9GB server, and turbo builds api, web and admin side by side. Build one
-# package at a time with a bigger heap. NODE_OPTIONS is set for this command only, so the PM2 restart
-# below (--update-env) does not hand the larger heap to the running app.
-NODE_OPTIONS="--max-old-space-size=${BUILD_HEAP_MB:-3072}" npm run build --quiet -- --concurrency=1
+# The api's nest build needs a large heap, and it grows with the code: about 2.4GB in 2026-11, and by 2026-12-18 a
+# 3GB heap ran out of memory on the release that added the stock count engine (V8 "heap out of memory", exit 134, the
+# deploy rolled back). 4.5GB built that same release. The server has 7.8GB of RAM and 4GB of swap, and turbo builds
+# api, web and admin side by side unless told otherwise, so build one package at a time with a bigger heap.
+# NODE_OPTIONS is set for this command only, so the PM2 restart below (--update-env) does not hand the larger heap to
+# the running app. Set BUILD_HEAP_MB to override (in MB); a warning is printed below if the server has too little memory free for it.
+BUILD_HEAP_MB="${BUILD_HEAP_MB:-4608}"
+if ! [[ "$BUILD_HEAP_MB" =~ ^[0-9]+$ ]]; then
+  echo -e "${RED}✗ BUILD_HEAP_MB must be a number of megabytes${NC}"
+  false
+fi
+# Real memory plus swap must cover the heap with room for the running API (about 0.6GB) and the system.
+AVAILABLE_MB=$(awk '/^MemAvailable:/ {a=$2} /^SwapFree:/ {s=$2} END {printf "%d", (a+s)/1024}' /proc/meminfo 2>/dev/null || echo 0)
+if [ "${AVAILABLE_MB:-0}" -gt 0 ] && [ "$AVAILABLE_MB" -lt $((BUILD_HEAP_MB + 1024)) ]; then
+  echo -e "${YELLOW}⚠ Only ${AVAILABLE_MB}MB of memory and swap are free for a ${BUILD_HEAP_MB}MB build heap; the build may be killed.${NC}"
+fi
+NODE_OPTIONS="--max-old-space-size=${BUILD_HEAP_MB}" npm run build --quiet -- --concurrency=1
 echo "✓ Build complete"
 
 # Step 4: Migrate database

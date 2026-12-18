@@ -1,4 +1,5 @@
 export const ISSUE_TYPES = [
+  'Usage',
   'Sales Order',
   'Production',
   'Maintenance',
@@ -6,6 +7,16 @@ export const ISSUE_TYPES = [
   'Damage',
   'Others',
 ] as const;
+
+/**
+ * The standard Usage reason: what was issued, and the date and time it was
+ * entered. Auto-filled so the clerk doesn't have to type it.
+ */
+export function buildUsageReason(at: Date = new Date()): string {
+  const date = at.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const time = at.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+  return `Usage of the stock on ${date} and ${time}`;
+}
 
 export type IssueType = (typeof ISSUE_TYPES)[number];
 

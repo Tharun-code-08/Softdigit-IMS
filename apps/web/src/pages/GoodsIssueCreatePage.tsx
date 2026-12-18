@@ -2,7 +2,7 @@ import { SerialPicker } from '@/components/serials/SerialPicker';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Ban, CheckCircle2, Loader2, Save } from '@/components/ui/icons';
+import { ArrowLeft, Ban, CheckCircle2, Loader2, Save, Trash2 } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
@@ -51,6 +51,7 @@ import {
   ISSUE_TYPES,
   buildBatchRemark,
   buildGiRemarks,
+  buildUsageReason,
   type IssueType,
 } from '@/lib/goods-issue';
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
@@ -77,6 +78,38 @@ type LineDraft = {
   /** B3.7d: a serialised product's serials (serials module), and whether it is one (from its product or SO line). */
   serialNumbers?: string[];
   isSerialised?: boolean;
+  /** kg/l lines are typed in two parts (kg + g, l + ml); issueQty always holds the combined total. */
+  mainQty?: string;
+  subQty?: string;
+}
+
+type SplitUnit = { main: string; sub: string };
+
+/** kg and litre get a second, smaller unit in the quantity column (1000 of it tops up the main one). */
+function splitQtyUnit(uom: string | undefined): SplitUnit | null {
+  const code = (uom ?? '').trim().toLowerCase();
+  if (['kg', 'kgs'].includes(code)) return { main: 'kg', sub: 'g' };
+  if (['l', 'ltr'].includes(code)) return { main: 'l', sub: 'ml' };
+  return null;
+}
+
+/** A combined kg value as it is typed: whole part in kg, the rest in g/ml. */
+function splitForInput(total: number): { main: string; sub: string } {
+  const main = Math.floor(total);
+  const sub = Math.round((total - main) * 1000 * 1000) / 1000;
+  return { main: main ? String(main) : '', sub: sub ? String(sub) : '' };
+}
+
+/** Lines restored from a draft get their two-part quantity filled in again. */
+function normalizeMeasuredLine(line: LineDraft): LineDraft {
+  if (!splitQtyUnit(line.uom) || line.mainQty !== undefined) return line;
+  const split = splitForInput(Number(line.issueQty) || 0);
+  return { ...line, mainQty: split.main, subQty: split.sub };
+}
+
+/** Stock quantities can be fractional ("in points"); shown without trailing zeros. */
+function formatStock(value: number): string {
+  return String(Math.round(value * 1000) / 1000);
 };
 
 function todayISO() {
@@ -95,7 +128,8 @@ export function GoodsIssueCreatePage() {
   const user = useAuthStore((s) => s.user);
   const lockedShopId = isShopOnlyUser(user) ? user!.shopId! : '';
 
-  const [issueType, setIssueType] = useState<IssueType>('Sales Order');
+  // Usage is the everyday case: type, reason and plant/storage are pre-filled.
+  const [issueType, setIssueType] = useState<IssueType>('Usage');
   const [salesOrderId, setSalesOrderId] = useState('');
   const [shopId, setShopId] = useState(lockedShopId);
   // B3.7d: serialised products leave by serial.
@@ -159,9 +193,32 @@ export function GoodsIssueCreatePage() {
   useEffect(() => {
     if (issueType !== 'Sales Order') {
       setSalesOrderId('');
-      if (issueType !== 'Others') setOtherReason('');
+      // Usage keeps its reason (it is auto-filled below); other types have none.
+      if (issueType !== 'Others' && issueType !== 'Usage') setOtherReason('');
+    }
+    if (issueType === 'Usage') {
+      // Standard usage reason with the date and time it was entered; a draft's
+      // saved reason (set by the draft restore below) is left untouched.
+      setOtherReason((prev) => prev.trim() || buildUsageReason());
     }
   }, [issueType]);
+
+  // Default to the Head Office plant when nothing is picked yet (a locked
+  // shop-bound user or a restored draft keeps its own value).
+  useEffect(() => {
+    if (lockedShopId || shopId) return;
+    if (shopsQuery.isLoading) return;
+    const headOffice = shops.find((s) => s.shopName?.trim().toLowerCase() === 'head office');
+    if (headOffice) setShopId(headOffice.id);
+  }, [shops, shopsQuery.isLoading, lockedShopId, shopId]);
+
+  // Default to the MAIN storage location once a plant is chosen and nothing picked yet.
+  useEffect(() => {
+    if (!shopId || storageLocationId) return;
+    if (locationsQuery.isLoading) return;
+    const main = locations.find((l) => l.code?.trim().toLowerCase() === 'main');
+    if (main) setStorageLocationId(main.id);
+  }, [locations, locationsQuery.isLoading, shopId, storageLocationId]);
 
   useEffect(() => {
     const order = salesOrderQuery.data;
@@ -202,16 +259,30 @@ export function GoodsIssueCreatePage() {
       const nextShopId = lockedShopId || saved.shopId || '';
       if (nextShopId !== shopId) restoringLocationRef.current = true;
       restoredSalesOrderRef.current = saved.salesOrderId || null;
-      setIssueType(saved.issueType ?? 'Sales Order');
+      setIssueType(saved.issueType ?? 'Usage');
       setSalesOrderId(saved.salesOrderId ?? '');
       setShopId(nextShopId);
       setGiDate(saved.giDate || todayISO());
       setStorageLocationId(saved.storageLocationId ?? '');
       setNotes(saved.notes ?? '');
       setOtherReason(saved.otherReason ?? '');
-      setLines(saved.lines ?? []);
+      setLines((saved.lines ?? []).map(normalizeMeasuredLine));
     },
   );
+
+  function blankLine(): LineDraft {
+    return { productId: '', productLabel: '', soQty: 0, batch: '', issueQty: '1', uom: '' };
+  }
+
+  function lineDefaultsFor(product: Product): Partial<LineDraft> {
+    // kg/l products start at 1 main unit with an empty small unit.
+    return splitQtyUnit(product.uom) ? { mainQty: '1', subQty: '' } : {};
+  }
+
+  /** After a product was picked, the next empty line opens on its own (unless one is already open). */
+  function openNextLine() {
+    setLines((prev) => (prev.length > 0 && !prev[prev.length - 1].productId ? prev : [...prev, blankLine()]));
+  }
 
   function addManualLine(productId = manualProductId) {
     if (productId) {
@@ -219,6 +290,7 @@ export function GoodsIssueCreatePage() {
       if (!product) return;
       if (lines.some((l) => l.productId === product.id)) {
         toast.error('Product already added');
+        setManualProductId('');
         return;
       }
       setLines((prev) => [
@@ -230,23 +302,32 @@ export function GoodsIssueCreatePage() {
           batch: '',
           issueQty: '1',
           uom: product.uom,
+          ...lineDefaultsFor(product),
         },
       ]);
       setManualProductId('');
+      openNextLine();
       return;
     }
 
-    setLines((prev) => [
-      ...prev,
-      {
-        productId: '',
-        productLabel: '',
-        soQty: 0,
-        batch: '',
-        issueQty: '1',
-        uom: '',
-      },
-    ]);
+    setLines((prev) => [...prev, blankLine()]);
+  }
+
+  /**
+   * The two-part quantity of a kg/l line: what is typed in the small unit is
+   * folded into the total (and carried into the main unit past 1000), so the
+   * issueQty that is submitted is always one number.
+   */
+  function setMeasuredQty(index: number, mainRaw: string, subRaw: string) {
+    let sub = subRaw;
+    if (Number(sub) >= 1000) {
+      const carry = Math.floor(Number(sub) / 1000);
+      const rest = Math.round((Number(sub) - carry * 1000) * 100) / 100;
+      mainRaw = String((Number(mainRaw) || 0) + carry);
+      sub = rest ? String(rest) : '';
+    }
+    const total = Math.round(((Number(mainRaw) || 0) + (Number(sub) || 0) / 1000) * 1000) / 1000;
+    updateLine(index, { mainQty: mainRaw, subQty: sub, issueQty: String(total) });
   }
 
   function updateLine(index: number, patch: Partial<LineDraft>) {
@@ -269,8 +350,8 @@ export function GoodsIssueCreatePage() {
       toast.error('Issue date cannot be in the future');
       return;
     }
-    if (issueType === 'Others' && !otherReason.trim()) {
-      toast.error('Enter the other reason for this issue');
+    if ((issueType === 'Others' || issueType === 'Usage') && !otherReason.trim()) {
+      toast.error('Enter the reason for this issue');
       return;
     }
     const payloadItems = lines
@@ -314,7 +395,7 @@ export function GoodsIssueCreatePage() {
       giDate,
       shopId,
       issueType,
-      otherReason: issueType === 'Others' ? otherReason.trim() : undefined,
+      otherReason: issueType === 'Others' || issueType === 'Usage' ? otherReason.trim() : undefined,
       remarks: remarks || undefined,
       items: payloadItems,
       ...customFieldForm.payload(),
@@ -365,7 +446,7 @@ export function GoodsIssueCreatePage() {
 
   return (
     <AppLayout>
-      <div className="space-y-6" {...draft.bind}>
+      <div className="space-y-6 pb-24" {...draft.bind}>
         <PageHeader
           title="Create goods issue"
           description="Issue stock for production, maintenance, or sales orders. Saving a draft does not reduce warehouse stock; posting will reduce stock."
@@ -402,14 +483,14 @@ export function GoodsIssueCreatePage() {
               </Select>
             </div>
 
-            {issueType === 'Others' ? (
+            {issueType === 'Others' || issueType === 'Usage' ? (
               <div className="fr-lg">
-                <Label htmlFor="gi-other-reason">Other Reason *</Label>
+                <Label htmlFor="gi-other-reason">{issueType === 'Usage' ? 'Reason' : 'Other Reason'} *</Label>
                 <Input
                   id="gi-other-reason"
                   value={otherReason}
                   onChange={(e) => setOtherReason(e.target.value)}
-                  placeholder="Describe why this issue is being raised"
+                  placeholder={issueType === 'Usage' ? 'Pre-filled: usage of the stock on date and time' : 'Describe why this issue is being raised'}
                 />
               </div>
             ) : null}
@@ -531,15 +612,17 @@ export function GoodsIssueCreatePage() {
             )}
           </CardHeader>
           <CardContent className="p-0">
-            <Table>
+            {/* Fixed layout: the product column takes the remaining width and the
+                action column always stays on screen, no horizontal scrolling. */}
+            <Table className="table-fixed">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Product</TableHead>
+                  <TableHead className="w-[38%]">Product</TableHead>
                   {showSoTable && <TableHead className="w-24 text-right">SO Qty</TableHead>}
-                  <TableHead className="w-36">Batch</TableHead>
-                  <TableHead className="w-28">Issue Qty</TableHead>
+                  <TableHead className="w-[30%] text-center">Batch</TableHead>
+                  <TableHead className="w-[24%]">Issue Qty</TableHead>
                   {!showSoTable && (
-                    <TableHead className="w-16">
+                    <TableHead className="w-14">
                       <span className="sr-only">Actions</span>
                     </TableHead>
                   )}
@@ -560,19 +643,22 @@ export function GoodsIssueCreatePage() {
                 ) : (
                   lines.map((line, index) => (
                     <TableRow key={`${line.productId}-${index}`}>
-                      <TableCell className="font-medium text-foreground">
+                      <TableCell className="overflow-hidden font-medium text-foreground">
                           {!showSoTable ? (
                             <ProductPicker
                               products={products}
                               value={line.productId}
                               ariaLabel={`Product, line ${index + 1}`}
-                              className="min-w-[200px]"
+                              className="w-full max-w-[340px] min-w-0"
                               onSelect={(product) => {
                                 updateLine(index, {
                                   productId: product.id,
                                   productLabel: `${product.productCode} — ${product.description}`,
                                   uom: product.uom ?? line.uom,
+                                  ...(line.mainQty === undefined ? lineDefaultsFor(product) : {}),
                                 });
+                                // A new empty line opens for the next product.
+                                openNextLine();
                               }}
                             />
                           ) : (
@@ -582,41 +668,97 @@ export function GoodsIssueCreatePage() {
                       {showSoTable && (
                         <TableCell className="text-right tabular-nums text-muted-foreground">{line.soQty}</TableCell>
                       )}
-                      <TableCell>
+                      <TableCell className="text-center">
                         <Input
                           aria-label={`Batch, line ${index + 1}`}
                           value={line.batch}
                           onChange={(e) => updateLine(index, { batch: e.target.value })}
                           placeholder="Optional"
                           title="Recorded in the issue remarks"
-                          className="h-9"
+                          className="mx-auto h-9 w-full min-w-0"
                         />
                       </TableCell>
                       <TableCell>
-                        <div className="relative max-w-28">
-                          <Input
-                            type="number"
-                            min={0}
-                            step="any"
-                            inputMode="decimal"
-                            aria-label={`Issue quantity, line ${index + 1}`}
-                            value={line.issueQty}
-                            onChange={(e) => updateLine(index, { issueQty: e.target.value })}
-                            className={cn(
-                              'h-9 min-w-20 pr-8 text-right tabular-nums',
-                              Number(line.issueQty) >
-                                (stockByProductId.get(line.productId) ?? 0) &&
-                                'border-destructive focus-visible:ring-destructive/30',
-                            )}
-                          />
-                          {Number(line.issueQty) >
-                            (stockByProductId.get(line.productId) ?? 0) && (
-                            <Ban
-                              className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-red-500"
-                              aria-hidden
-                            />
-                          )}
-                        </div>
+                        {(() => {
+                          const units = splitQtyUnit(line.uom);
+                          const stock = stockByProductId.get(line.productId) ?? 0;
+                          const over = Number(line.issueQty) > stock;
+                          if (!units) {
+                            return (
+                              <div className="relative max-w-28">
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  step="any"
+                                  inputMode="decimal"
+                                  aria-label={`Issue quantity, line ${index + 1}`}
+                                  value={line.issueQty}
+                                  onChange={(e) => updateLine(index, { issueQty: e.target.value })}
+                                  className={cn(
+                                    'h-9 min-w-20 pr-8 text-right tabular-nums',
+                                    over && 'border-destructive focus-visible:ring-destructive/30',
+                                  )}
+                                />
+                                {over && (
+                                  <Ban
+                                    className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-red-500"
+                                    aria-hidden
+                                  />
+                                )}
+                              </div>
+                            );
+                          }
+                          // kg/l: the total is typed in main unit + small unit; 1000 g/ml carries over.
+                          return (
+                            <div className="flex flex-wrap items-start gap-1">
+                              <div className="relative w-20 shrink-0">
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  step="any"
+                                  inputMode="decimal"
+                                  aria-label={`Quantity in ${units.main}, line ${index + 1}`}
+                                  value={line.mainQty ?? ''}
+                                  placeholder="0"
+                                  onChange={(e) => setMeasuredQty(index, e.target.value, line.subQty ?? '')}
+                                  className={cn(
+                                    'h-9 w-full min-w-0 pr-8 text-right tabular-nums',
+                                    over && 'border-destructive focus-visible:ring-destructive/30',
+                                  )}
+                                />
+                                <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground">
+                                  {units.main}
+                                </span>
+                              </div>
+                              <div className="relative w-20 shrink-0">
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  max={999}
+                                  step="any"
+                                  inputMode="decimal"
+                                  aria-label={`Extra in ${units.sub}, line ${index + 1}`}
+                                  value={line.subQty ?? ''}
+                                  placeholder="0"
+                                  title={`The ${units.sub} part; 1000 ${units.sub} = 1 ${units.main}`}
+                                  onChange={(e) => setMeasuredQty(index, line.mainQty || '0', e.target.value)}
+                                  className="h-9 w-full min-w-0 pr-8 text-right tabular-nums"
+                                />
+                                <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground">
+                                  {units.sub}
+                                </span>
+                              </div>
+                              {over && (
+                                <p className="flex w-full items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400">
+                                  <Ban className="h-3.5 w-3.5" aria-hidden /> Above the stock at this plant
+                                </p>
+                              )}
+                              <p className="w-full text-[10px] text-muted-foreground">
+                                = {line.issueQty || '0'} {units.main}
+                              </p>
+                            </div>
+                          );
+                        })()}
                         {serialsOn && shopId && (line.isSerialised ?? products.find((p) => p.id === line.productId)?.isSerialised) ? (
                           <SerialPicker
                             className="mt-1 w-56"
@@ -636,20 +778,21 @@ export function GoodsIssueCreatePage() {
                               : 'text-muted-foreground',
                           )}
                         >
-                          Avail: {stockByProductId.get(line.productId) ?? 0}
+                          Avail: {formatStock(stockByProductId.get(line.productId) ?? 0)}
                         </p>
                       </TableCell>
                       {!showSoTable && (
-                        <TableCell>
+                        <TableCell className="text-center">
                           <Button
                             type="button"
                             variant="ghost"
                             size="sm"
                             className="text-destructive"
                             aria-label={`Remove line ${index + 1}`}
+                            title="Delete this line"
                             onClick={() => removeLine(index)}
                           >
-                            Remove
+                            <Trash2 className="h-4 w-4" aria-hidden />
                           </Button>
                         </TableCell>
                       )}
@@ -672,7 +815,8 @@ export function GoodsIssueCreatePage() {
               variant="outline"
               type="button"
               onClick={() => {
-                const hasData = lines.some((l) => l.productId || Number(l.issueQty) > 0) || notes.trim() || otherReason.trim();
+                // The Usage reason is auto-filled, so it alone doesn't count as entered data.
+                const hasData = lines.some((l) => l.productId || Number(l.issueQty) > 0) || notes.trim() || (issueType === 'Others' && otherReason.trim());
                 if (hasData) {
                   setCancelConfirmOpen(true);
                 } else {
