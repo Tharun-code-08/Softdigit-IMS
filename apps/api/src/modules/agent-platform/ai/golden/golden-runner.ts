@@ -36,7 +36,7 @@ export function goldenToolDefs(draft = false) {
 }
 
 export type GoldenCall = { name: string; input: Record<string, unknown>; isError: boolean };
-export type GoldenRun = { text: string; calls: GoldenCall[] };
+export type GoldenRun = { text: string; calls: GoldenCall[]; usage: { inputTokens: number; outputTokens: number }; ms: number };
 
 /** Asks the provider the case's question, answering each tool call from the case's fixtures. */
 export async function runGoldenCase(provider: AiProvider, model: string, c: GoldenCase, today = '2026-12-19'): Promise<GoldenRun> {
@@ -60,6 +60,7 @@ export async function runGoldenCase(provider: AiProvider, model: string, c: Gold
     calls.push({ name: call.name, input: call.input, isError });
     return { content, isError };
   };
+  const started = Date.now();
   const result = await provider.runConversation({
     model,
     system: `${c.draft ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}\n\nToday's date: ${today}.${c.page && pageNote(c.page) ? `\n${pageNote(c.page)}` : ''}`,
@@ -70,7 +71,7 @@ export async function runGoldenCase(provider: AiProvider, model: string, c: Gold
     executeTool,
     maxToolRounds: 6,
   });
-  return { text: result.text, calls };
+  return { text: result.text, calls, usage: result.usage, ms: Date.now() - started };
 }
 
 /** Digits compared without commas, ₹, and spaces inside numbers: "₹1,48,250" matches "148250". */

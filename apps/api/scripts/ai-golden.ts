@@ -4,6 +4,11 @@
  *
  *   npm run ai:eval:chat --workspace=api
  *   npm run ai:eval:chat --workspace=api -- --model <id> --case dues-overdue --runs 3 --dry-run
+ *   npm run ai:eval:chat --workspace=api -- --provider bedrock --model anthropic.claude-sonnet-5-5 --runs 3
+ *
+ * --provider says how the model is reached: openai (the OpenAI-compatible endpoint in AI_BASE_URL, as DeepSeek is; the
+ * default), bedrock (Claude in Amazon Bedrock, with the server's AWS role) or anthropic (direct). The model is called
+ * on its own, with no backup model behind it, so a score is that model's.
  *
  * It uses the chat provider from apps/api/.env (AI_PROVIDER, AI_MODEL, AI_API_KEY ...), calls it for real and costs money
  * (about 15 questions, each a few thousand tokens); --dry-run lists the cases and sends nothing. Nothing is saved, and no
@@ -13,7 +18,8 @@
 import { config as loadEnv } from 'dotenv';
 import { join } from 'node:path';
 import type { ConfigService } from '@nestjs/config';
-import { selectAiProvider } from '../src/modules/agent-platform/ai/provider/ai-provider.factory';
+import type { AiProvider } from '../src/modules/agent-platform/ai/provider/ai-provider.interface';
+import { BedrockProvider } from '../src/modules/agent-platform/ai/provider/bedrock.provider';
 import { AnthropicProvider } from '../src/modules/agent-platform/ai/provider/anthropic.provider';
 import { DeepSeekProvider } from '../src/modules/agent-platform/ai/provider/deepseek.provider';
 import { GOLDEN_CASES } from '../src/modules/agent-platform/ai/golden/golden-cases';
@@ -36,10 +42,16 @@ async function main() {
   }
   if (flag('--model')) process.env.AI_MODEL = flag('--model');
   const config = { get: (key: string) => process.env[key] } as unknown as ConfigService;
-  const provider = selectAiProvider(config, new DeepSeekProvider(config), new AnthropicProvider(config));
+  const how = flag('--provider') ?? 'openai';
+  const providers: Record<string, AiProvider> = { openai: new DeepSeekProvider(config), bedrock: new BedrockProvider(config), anthropic: new AnthropicProvider(config) };
+  const provider = providers[how];
+  if (!provider) throw new Error(`--provider is openai, bedrock or anthropic, not "${how}"`);
   if (!provider.isConfigured()) throw new Error('The chat provider has no key in apps/api/.env.');
   const model = process.env.AI_MODEL ?? '';
-  console.log(`Model ${model} via ${provider.name}, ${cases.length} cases x ${runs}\n`);
+  console.log(`Model ${model} via ${how}, ${cases.length} cases x ${runs}\n`);
+  let inTok = 0;
+  let outTok = 0;
+  let ms = 0;
 
   let passed = 0;
   let total = 0;
@@ -51,6 +63,9 @@ async function main() {
       try {
         ran = await runGoldenCase(provider, model, c);
         score = scoreGolden(c, ran);
+        inTok += ran.usage.inputTokens;
+        outTok += ran.usage.outputTokens;
+        ms += ran.ms;
       } catch (err) {
         score = { id: c.id, pass: false, failures: [`the call failed: ${err instanceof Error ? err.message : String(err)}`] };
       }
@@ -68,7 +83,8 @@ async function main() {
       }
     }
   }
-  console.log(`\n${passed}/${total} passed`);
+  console.log(`\n${passed}/${total} passed (${Math.round((passed / total) * 100)}%)`);
+  console.log(`  tokens in/out ${inTok}/${outTok}, ${(ms / total / 1000).toFixed(1)}s per question`);
   for (const [area, [ok, all]] of Object.entries(byArea)) console.log(`  ${area.padEnd(10)} ${ok}/${all}`);
   if (passed < total) process.exitCode = 1;
 }
