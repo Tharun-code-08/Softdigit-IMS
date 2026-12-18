@@ -1,5 +1,6 @@
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
+import { businessToday } from '../business-date';
 import { GoodsReceiptWriteToolsService } from './goods-receipt-write-tools.service';
 
 const user = {
@@ -248,7 +249,9 @@ describe('GoodsReceiptWriteToolsService — create_goods_receipt tool', () => {
   });
 });
 
-const today = new Date().toISOString().slice(0, 10);
+// The tool dates its draft in India time (business date), so the expected value is computed the same way:
+// a UTC `new Date()` disagrees with it every night between 00:00 IST and 05:30 IST.
+const today = businessToday();
 const po = {
   id: 'po1',
   poNumber: 'PO-00042',

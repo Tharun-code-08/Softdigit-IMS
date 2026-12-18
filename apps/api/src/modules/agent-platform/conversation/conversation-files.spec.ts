@@ -16,6 +16,8 @@ function harness() {
   };
   const photos = { receive: jest.fn().mockResolvedValue(undefined) };
   const prisma = {
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    $transaction: jest.fn(((arg: unknown) => (typeof arg === 'function' ? (arg as (tx: unknown) => unknown)(prisma) : Promise.all(arg as Promise<unknown>[]))) as never),
     message: { findUnique: jest.fn().mockResolvedValue(null) },
     userChannelLink: { findUnique: jest.fn().mockResolvedValue({ ...link, status: 'ACTIVE' }) },
     conversation: { findFirst: jest.fn().mockResolvedValue(conversation) },

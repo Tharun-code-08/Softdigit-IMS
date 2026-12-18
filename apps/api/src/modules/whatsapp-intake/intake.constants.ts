@@ -148,8 +148,9 @@ export const MEDIA_EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/p
 export const RATE_LIMIT = 30;
 export const RATE_WINDOW_MS = 10 * 60_000;
 
-/** Meta's customer service window: free-form replies only within 24 hours of the person's last message. */
-export const SERVICE_WINDOW_MS = 24 * 60 * 60_000;
+/** Meta's customer service window: free-form replies only within 24 hours of the person's last message — an hour is
+ * kept back, like the chat assistant's own rule, so a reply queued at the edge cannot be refused for being late. */
+export const SERVICE_WINDOW_MS = 23 * 60 * 60_000;
 
 /** Matching thresholds live with the matching code, shared with the chat assistant's photo reading. */
 export { AUTO_MATCH, SUGGEST_MATCH } from '../../common/matching/name-matching';

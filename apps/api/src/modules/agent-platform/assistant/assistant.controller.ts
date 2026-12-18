@@ -23,6 +23,7 @@ import { InAppDraftsService, type DraftCard, type DraftDecision } from './in-app
 import { AssistantChatsService, type ChatMessageView } from './assistant-chats.service';
 import { UserAllowanceService, type AllowanceView } from '../ai/usage/user-allowance.service';
 import { AssistantTurnService, type ChatTurnReply } from './assistant-turn.service';
+import { ClamavScannerService } from '@/common/scanning/clamav-scanner.service';
 
 export class AssistantTurnDto {
   @ApiProperty({ enum: ['user', 'assistant'] })
@@ -128,6 +129,7 @@ export class AssistantController {
     private readonly chats: AssistantChatsService,
     private readonly turns: AssistantTurnService,
     private readonly allowance: UserAllowanceService,
+    private readonly scanner: ClamavScannerService,
     @Optional() private readonly progress?: ReadingProgressService,
   ) {}
 
@@ -161,10 +163,10 @@ export class AssistantController {
     const message = normalizeUserText(dto.message);
     if (!message) throw new ForbiddenException('Ask a question to get an answer.');
 
-    if (this.guard.inCooldown(user.id)) return { status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
+    if (await this.guard.inCooldown(user.id)) return { status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
     const rule = detectInjection(message);
     if (rule) {
-      const paused = this.guard.strike(user.id, user.companyId, rule);
+      const paused = await this.guard.strike(user.id, user.companyId, rule);
       return { status: 'blocked', reply: paused ? GUARD_COOLDOWN_REPLY : GUARD_REFUSAL };
     }
 
@@ -172,7 +174,7 @@ export class AssistantController {
     // AI-1: the user's in-app conversation, so write tools can draft (approved on a card, never by text).
     const conversationId = await this.drafts.conversationFor(user);
     const result = await this.orchestrator.respondInApp(user, history, message, conversationId);
-    if (result.status === 'blocked') this.guard.strike(user.id, user.companyId, 'model-declined');
+    if (result.status === 'blocked') await this.guard.strike(user.id, user.companyId, 'model-declined');
     const draft = await this.drafts.pending(user);
     // Only real answers are signed: they are the only replies worth sending back as history.
     return result.status === 'ok' ? { ...result, sig: this.guard.sign(user.id, result.reply), draft } : { ...result, draft };
@@ -260,6 +262,12 @@ export class AssistantController {
       throw new BadRequestException({ code: 'IDEMPOTENCY_KEY_REQUIRED', message: 'Send an Idempotency-Key of 8-128 letters, digits, - or _' });
     }
     const note = dto.message ? normalizeUserText(dto.message) : '';
+    return this.legalAttachment(user, file, note, key, dto);
+  }
+
+  /** Scanned, then answered: a spreadsheet goes to Data import, a photo or PDF is read. */
+  private async legalAttachment(user: RequestUser, file: Express.Multer.File, note: string, key: string, dto: AssistantFileDto): Promise<FileReply | AssistantDocumentReply | ChatFileReply> {
+    await this.scanner.scan(file.buffer, `Assistant file ${file.originalname ?? ''}`);
     if (dto.clientKey) return this.attachInChat(user, file, note, key, dto.clientKey, dto.chatId);
     if (isSpreadsheet(file.originalname ?? '')) return this.files.receive(user, file, note || undefined, key);
     return this.readDocument(user, file, note);
@@ -287,6 +295,7 @@ export class AssistantController {
   async photos(@CurrentUser() user: RequestUser, @UploadedFiles() files: Express.Multer.File[] | undefined, @Body() dto: AssistantFileDto): Promise<ChatFileReply> {
     if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
     if (!dto.clientKey) throw new BadRequestException({ code: 'CLIENT_KEY_REQUIRED', message: 'Send a clientKey that names this message' });
+    await this.scanner.scanMany((files ?? []).map((f) => f.buffer), 'Assistant photos');
     const attachments = inspectPhotos(files ?? []);
     const note = dto.message ? normalizeUserText(dto.message) : '';
     const names = attachments.map((a) => displayName(a.name));
@@ -298,15 +307,15 @@ export class AssistantController {
   /** A photo or PDF (AI-3): checked, screened like a chat message, then read by the provider that reads documents. */
   private async readDocument(user: RequestUser, file: Express.Multer.File, note: string): Promise<AssistantDocumentReply> {
     const attachment = inspectDocument(file);
-    if (this.guard.inCooldown(user.id)) return { kind: 'document', status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
+    if (await this.guard.inCooldown(user.id)) return { kind: 'document', status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
     const rule = note ? detectInjection(note) : null;
     if (rule) {
-      const paused = this.guard.strike(user.id, user.companyId!, rule);
+      const paused = await this.guard.strike(user.id, user.companyId!, rule);
       return { kind: 'document', status: 'blocked', reply: paused ? GUARD_COOLDOWN_REPLY : GUARD_REFUSAL };
     }
     const conversationId = await this.drafts.conversationFor(user);
     const result = await this.orchestrator.respondInApp(user, [], note || READ_DOCUMENT, conversationId, [attachment], { caption: note });
-    if (result.status === 'blocked') this.guard.strike(user.id, user.companyId!, 'model-declined');
+    if (result.status === 'blocked') await this.guard.strike(user.id, user.companyId!, 'model-declined');
     const draft = await this.drafts.pending(user);
     return result.status === 'ok' ? { kind: 'document', ...result, sig: this.guard.sign(user.id, result.reply), draft } : { kind: 'document', ...result, draft };
   }

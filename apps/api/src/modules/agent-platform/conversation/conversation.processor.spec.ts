@@ -24,9 +24,10 @@ function build(options: { windowOpen?: boolean; message?: Record<string, unknown
   };
   const links = { buildRequestUser: jest.fn().mockResolvedValue(user) };
   const pdfs = { renderPdf: options.render ?? jest.fn().mockResolvedValue({ buffer: Buffer.from('%PDF'), filename: 'INV-42.pdf', contentType: 'application/pdf' }) };
-  const processor = new ConversationProcessor(prisma as never, adapter as never, { record: jest.fn() } as never, { bullJobDuration: { labels: () => ({ observe: jest.fn() }) } } as never, links as never, pdfs as never);
+  const redis = { set: jest.fn().mockResolvedValue('OK'), del: jest.fn().mockResolvedValue(1) };
+  const processor = new ConversationProcessor(prisma as never, adapter as never, { record: jest.fn() } as never, { bullJobDuration: { labels: () => ({ observe: jest.fn() }) } } as never, links as never, pdfs as never, redis as never);
   const run = (name: string) => processor.process({ name, data: { messageId: 'm1' } } as Job<{ messageId: string }>);
-  return { run, prisma, adapter, links, pdfs, processor };
+  return { run, prisma, adapter, links, pdfs, redis, processor };
 }
 
 describe('ConversationProcessor: list messages', () => {
@@ -118,6 +119,34 @@ describe('ConversationProcessor: plain messages are unchanged', () => {
     const sent = build({ message: { status: 'SENT' } });
     await expect(sent.run('send-text')).resolves.toEqual({ sent: false });
   });
+
+  it('does not retry when Meta’s 24-hour window is closed', async () => {
+    const h = build({ windowOpen: false });
+    await expect(h.run('send-text')).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(h.adapter.sendText).not.toHaveBeenCalled();
+  });
+
+  it('does not retry buttons outside the 24-hour window either', async () => {
+    const h = build({ windowOpen: false, message: { type: 'interactive', body: 'What next?', payload: { buttons: [{ id: 'ok', text: 'OK' }] } } });
+    await expect(h.run('send-interactive')).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(h.adapter.sendInteractive).not.toHaveBeenCalled();
+    expect(h.adapter.sendText).not.toHaveBeenCalled();
+  });
+
+  it('one in-flight send claims the message, and a second worker waits instead of racing it', async () => {
+    const h = build();
+    h.redis.set.mockResolvedValueOnce('OK').mockResolvedValueOnce(null);
+    await expect(h.run('send-text')).resolves.toEqual({ sent: true, providerMessageId: 'wamid.T' });
+    await expect(h.run('send-text')).rejects.toThrow('still in flight');
+    expect(h.adapter.sendText).toHaveBeenCalledTimes(1);
+    expect(h.redis.del).toHaveBeenCalledWith('wa-send-inflight:m1');
+  });
+
+  it('still sends when Redis is unreachable', async () => {
+    const h = build();
+    h.redis.set.mockRejectedValue(new Error('redis down'));
+    await expect(h.run('send-text')).resolves.toEqual({ sent: true, providerMessageId: 'wamid.T' });
+  });
 });
 
 describe('ConversationProcessor: forms', () => {
@@ -152,10 +181,22 @@ describe('ConversationProcessor: forms', () => {
 
   it('a form that could not be sent keeps no token either, and is marked failed', async () => {
     const h = build({ message });
-    await h.processor.onFailed({ name: 'send-flow', data: { messageId: 'm1' }, processedOn: Date.now() } as never, new Error('Meta send failed (400): boom'));
+    await h.processor.onFailed({ name: 'send-flow', data: { messageId: 'm1' }, processedOn: Date.now(), attemptsMade: 5, opts: { attempts: 5 } } as never, new Error('Meta send failed (400): boom'));
     const update = h.prisma.message.update.mock.calls[0][0];
     expect(update.data).toMatchObject({ status: 'FAILED', error: 'Meta send failed (400): boom' });
     expect(JSON.stringify(update.data.payload)).not.toContain('secret-token');
     expect(update.data.payload).toEqual({ flow: { flowKey: 'add_product', flowId: '123', screen: 'ADD_PRODUCT' } });
+  });
+
+  it('a form still being retried keeps its token and says nothing of failure yet', async () => {
+    const h = build({ message });
+    await h.processor.onFailed({ name: 'send-flow', data: { messageId: 'm1' }, processedOn: Date.now(), attemptsMade: 1, opts: { attempts: 5 } } as never, new Error('Meta send failed (503): try again'));
+    expect(h.prisma.message.update).not.toHaveBeenCalled();
+  });
+
+  it('a failure with no attempts left is final even early in the count', async () => {
+    const h = build({ message });
+    await h.processor.onFailed({ name: 'send-flow', data: { messageId: 'm1' }, processedOn: Date.now(), attemptsMade: 2, opts: { attempts: 5 } } as never, new UnrecoverableError('window closed'));
+    expect(h.prisma.message.update).toHaveBeenCalledWith({ where: { id: 'm1' }, data: expect.objectContaining({ status: 'FAILED' }) });
   });
 });
