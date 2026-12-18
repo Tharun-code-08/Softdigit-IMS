@@ -8,11 +8,11 @@ import { FlowEndpointService, FLOW_UNAVAILABLE_MESSAGE, type FlowEndpointHandler
 import type { FlowOption } from '../flow-json-builders';
 import { optionTitle } from '../flow-json-limits';
 import { FlowSessionService } from '../flow-session.service';
+import { itemsScreenId, itemsScreenNumber, MAX_ITEM_SCREENS, nextActions } from '../item-chain';
 import { liveShape, typedValue } from '../live-form';
 import { SupplierReturnV2FormService } from './supplier-return-v2.form.service';
 import {
   LINES_SCREEN,
-  NEXT_ACTIONS,
   RECEIPT_SCREEN,
   RETURN_REASONS,
   REVIEW_SCREEN,
@@ -113,31 +113,34 @@ export class SupplierReturnFlowEndpoint implements FlowEndpointHandler, OnModule
     const found = await this.returnableLines(user, header.receiptId);
     if (!found) return { data: { error_message: 'That goods receipt is no longer available. Open the menu and start again.' } };
     const left = new Map(found.lines.map((l) => [l.grItemId, l]));
-    const again = async (note: string | undefined, error: string | undefined): Promise<FlowEndpointResponse> => {
+    // Each item has a screen of its own, and the phone says which one it is on. Adding an item goes on to the next; only a problem
+    // shows the same screen again (Meta: a refresh for validation).
+    const here = itemsScreenNumber(form.n);
+    const again = async (error: string): Promise<FlowEndpointResponse> => {
       await this.save(sessionId, { ...context, offered: { ...context.offered, lines: found.lines.map((l) => l.grItemId) } });
-      return liveShape(SUPPLIER_RETURN_V2_FLOW_JSON, LINES_SCREEN, linesData(found.lines, linesSummary(context.lines, note)), error);
+      return liveShape(SUPPLIER_RETURN_V2_FLOW_JSON, itemsScreenId(here), linesData(found.lines, linesSummary(context.lines), here), error);
     };
 
     const read = readLinesStep(form, context.offered.lines);
-    if (!read.ok) return again(undefined, read.problem);
+    if (!read.ok) return again(read.problem);
 
     let lines = context.lines;
     let note: string | undefined;
     if (read.value.item) {
       const item = read.value.item;
       const line = left.get(item.grItemId);
-      if (!line) return again(undefined, 'That item has nothing left to return. Choose another.');
+      if (!line) return again('That item has nothing left to return. Choose another.');
       const already = lines.find((l) => l.grItemId === item.grItemId)?.quantity ?? 0;
-      if (already + item.quantity > line.left) return again(undefined, `Only ${line.left} ${line.uom} of ${line.code} can still be returned${already > 0 ? ` (${already} is already on this return)` : ''}.`);
-      if (!lines.some((l) => l.grItemId === item.grItemId) && lines.length >= MAX_LINES) return again(undefined, `A return holds at most ${MAX_LINES} items. Review it, then make the rest as another return.`);
+      if (already + item.quantity > line.left) return again(`Only ${line.left} ${line.uom} of ${line.code} can still be returned${already > 0 ? ` (${already} is already on this return)` : ''}.`);
+      if (!lines.some((l) => l.grItemId === item.grItemId) && lines.length >= MAX_LINES) return again(`A return holds at most ${MAX_LINES} items. Review it, then make the rest as another return.`);
       lines = addLine(lines, { grItemId: line.grItemId, productId: line.productId, label: `${line.code} ${line.description}`.slice(0, 60), uom: line.uom, quantity: item.quantity });
       note = `Added ${line.code}.`;
     }
-    if (read.value.action === 'add') {
-      await this.save(sessionId, { ...context, lines });
-      return liveShape(SUPPLIER_RETURN_V2_FLOW_JSON, LINES_SCREEN, linesData(found.lines, linesSummary(lines, note)));
+    if (read.value.action === 'add' && here < MAX_ITEM_SCREENS) {
+      await this.save(sessionId, { ...context, lines, offered: { ...context.offered, lines: found.lines.map((l) => l.grItemId) } });
+      return liveShape(SUPPLIER_RETURN_V2_FLOW_JSON, itemsScreenId(here + 1), linesData(found.lines, linesSummary(lines, note), here + 1));
     }
-    if (lines.length === 0) return again(undefined, 'Add at least one item first.');
+    if (lines.length === 0) return again('Add at least one item first.');
     await this.save(sessionId, { ...context, lines });
     return liveShape(SUPPLIER_RETURN_V2_FLOW_JSON, REVIEW_SCREEN, { review: reviewText({ header, receiptNumber: found.number, supplierName: found.supplier, lines }) });
   }
@@ -209,7 +212,7 @@ export function receiptData(receipts: Array<{ id: string; number: string; suppli
   };
 }
 
-export function linesData(lines: ReturnableLine[], summary: string): LinesScreenData {
+export function linesData(lines: ReturnableLine[], summary: string, n = 1): LinesScreenData {
   const options: FlowOption[] = lines.map((l) => ({ id: l.grItemId, title: optionTitle(`${l.code} (${l.left} ${l.uom} left)`) }));
-  return { lines: options, next_actions: NEXT_ACTIONS, summary, init_line: '', init_quantity: '', init_next: 'add' };
+  return { lines: options, next_actions: nextActions(n), summary, init_line: '', init_quantity: '', init_next: n < MAX_ITEM_SCREENS ? 'add' : 'review' };
 }

@@ -1,3 +1,4 @@
+import { MAX_ITEM_SCREENS } from '../item-chain';
 import { itemsSummary, inr, MAX_LINES, readItemsStep, readNumber, readOrderStep, reviewText, type FlowLine } from './purchase-order-v2.state';
 
 const offered = { suppliers: ['sup-1', 'sup-2'], warehouses: ['w-1'], products: ['p-1', 'p-2'] };
@@ -42,7 +43,7 @@ describe('the items step', () => {
   const add = { product: 'p-1', quantity: '50', rate: '', search: '', next: 'add' };
 
   it('adds an item at the product’s usual price when no rate is typed', () => {
-    expect(readItemsStep(add, offered.products)).toEqual({ ok: true, value: { action: 'add', item: { productId: 'p-1', quantity: 50, rate: null } } });
+    expect(readItemsStep(add, offered.products)).toEqual({ ok: true, value: { action: 'add', item: { productId: 'p-1', term: '', quantity: 50, rate: null } } });
     expect(readItemsStep({ ...add, rate: '1,250.50' }, offered.products)).toMatchObject({ value: { item: { rate: 1250.5 } } });
   });
 
@@ -51,14 +52,15 @@ describe('the items step', () => {
     expect(readItemsStep({ ...add, next: 'review' }, offered.products)).toMatchObject({ ok: true, value: { action: 'review', item: { productId: 'p-1' } } });
   });
 
-  it('searches only when something is typed', () => {
-    expect(readItemsStep({ next: 'search', search: ' rice ' }, offered.products)).toEqual({ ok: true, value: { action: 'search', term: 'rice' } });
-    expect(readItemsStep({ next: 'search', search: '  ' }, offered.products)).toMatchObject({ ok: false });
+  it('takes a typed code or name over the list, and does not need the product to have been offered', () => {
+    expect(readItemsStep({ ...add, product: 'p-evil', search: ' rice ' }, offered.products)).toEqual({ ok: true, value: { action: 'add', item: { productId: '', term: 'rice', quantity: 50, rate: null } } });
+    expect(readItemsStep({ ...add, product: '', search: '  ' }, offered.products)).toMatchObject({ ok: false });
+    expect(readItemsStep({ next: 'search', search: 'rice' }, offered.products)).toEqual({ ok: false, problem: 'Choose what to do next.' });
   });
 
   it('refuses a product that was not offered, and a bad quantity or rate, with the reason', () => {
     expect(readItemsStep({ ...add, product: 'p-9' }, offered.products)).toMatchObject({ ok: false, problem: expect.stringContaining('not in the list') });
-    expect(readItemsStep({ ...add, product: '' }, offered.products)).toMatchObject({ ok: false, problem: 'Choose the product.' });
+    expect(readItemsStep({ ...add, product: '' }, offered.products)).toMatchObject({ ok: false, problem: 'Choose the product, or type its code or name.' });
     expect(readItemsStep({ ...add, quantity: '0' }, offered.products)).toMatchObject({ ok: false });
     expect(readItemsStep({ ...add, quantity: '' }, offered.products)).toMatchObject({ ok: false });
     expect(readItemsStep({ ...add, quantity: '9999999999' }, offered.products)).toMatchObject({ ok: false });
@@ -101,7 +103,7 @@ describe('what the screens say', () => {
     expect(mrp).toContain('Total: ₹118');
   });
 
-  it('caps an order at as many lines as the typed form ever took', () => {
-    expect(MAX_LINES).toBe(200);
+  it('caps an order at as many lines as the form has item screens', () => {
+    expect(MAX_LINES).toBe(MAX_ITEM_SCREENS);
   });
 });
