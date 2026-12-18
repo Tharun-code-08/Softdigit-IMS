@@ -1,6 +1,6 @@
 import { parseItemLines } from '../flows/item-lines';
 import { parseCorrections } from './draft-corrections';
-import { DraftEditError, applyDraftEdits, buildReadingDraft, draftBlockers, draftSummary, draftTotal, parseDraftEdits, type ReadingDraft } from './reading-draft';
+import { DraftEditError, applyDraftEdits, buildReadingDraft, draftBlockers, draftSummary, draftTotal, parseDraftEdits, slipFields, type ReadingDraft } from './reading-draft';
 import type { MatchedLine, MatchedReading } from './reading.types';
 
 const shop = { id: 'shop-1', number: 'S1', name: 'Main shop' };
@@ -47,6 +47,52 @@ function reading(lines: MatchedLine[], over: Partial<MatchedReading> = {}): Matc
 
 const catalog = new Map([['p-sugar', { purchasePrice: 42, uom: 'kg' }]]);
 const base = { readingNumber: 7, shop, today: '2026-12-10', catalog, canCreateProducts: true };
+
+describe('an unused stock return draft', () => {
+  const matched = reading(
+    [
+      line(1, { english: 'Rice', productId: 'p-rice', label: 'Rice (RICE)', quantity: 400, unit: 'g', rate: null, note: 'G | GI-00012' }),
+      line(2, { english: 'Bolt', productId: 'p-bolt', label: 'Bolt (BOLT)', quantity: 5, unit: 'pcs', rate: null, note: 'damaged' }),
+      line(3, { english: 'Tea', productId: 'p-tea', label: 'Tea (TEA)', quantity: 1, unit: 'kg', rate: null, note: null }),
+    ],
+    { kind: 'STOCK_RETURN', party: null, supplier: null },
+  );
+  const make = () => buildReadingDraft({ ...base, action: 'gi_return', matched, catalog: new Map() });
+
+  it('reads each line\'s condition and goods issue off the slip, and asks only where the slip says nothing', () => {
+    const draft = make();
+    expect(draft.lines.map((l) => [l.condition, l.giRef])).toEqual([['GOOD', 'GI-00012'], ['DAMAGED', null], [null, null]]);
+    expect(draftBlockers(draft)).toHaveLength(1);
+    expect(draftBlockers(draft)[0]!.text).toContain('Line 3 (Tea)');
+    expect(draftBlockers(draft)[0]!.text).toContain('good, opened, damaged or expired');
+  });
+
+  it('the person says the condition, or which issue, in plain words', () => {
+    const fixed = applyDraftEdits(make(), [{ op: 'set', line: 3, field: 'condition', value: 'expired' }, { op: 'set', line: 2, field: 'giRef', value: 'GI-7' }], '2026-12-10');
+    expect(fixed.lines.map((l) => l.condition)).toEqual(['GOOD', 'DAMAGED', 'EXPIRED']);
+    expect(fixed.lines[1]!.giRef).toBe('GI-7');
+    expect(draftBlockers(fixed)).toEqual([]);
+    expect(() => applyDraftEdits(make(), [{ op: 'set', line: 1, field: 'condition', value: 'sticky' }], '2026-12-10')).toThrow(DraftEditError);
+  });
+
+  it('says what 400 g is, that damaged stock goes to damaged stock, and what the shelf becomes', () => {
+    const draft = applyDraftEdits(make(), [{ op: 'set', line: 3, field: 'condition', value: 'good' }], '2026-12-10');
+    draft.lines[0]!.back = { quantity: 0.4, unit: 'KG', outstanding: 1.6, after: 1.6 };
+    draft.lines[1]!.back = { quantity: 5, unit: 'pcs', outstanding: 5, after: null };
+    const text = draftSummary(draft);
+    expect(text).toContain('Unused stock return draft');
+    expect(text).toContain('Rice (RICE) — 400 g = 0.4 KG, good (stock becomes 1.6 KG), on GI-00012');
+    expect(text).toContain('Bolt (BOLT) — 5 pcs, damaged (to damaged stock, not sellable)');
+    expect(text).toContain('Reply *approve* to post this return');
+  });
+
+  it('slipFields takes the code and the issue number in any order, and the header number when it is a GI', () => {
+    expect(slipFields('D | GI-12', null)).toEqual({ condition: 'DAMAGED', giRef: 'GI-12' });
+    expect(slipFields('GI 5, opened but usable', null)).toEqual({ condition: 'OPENED', giRef: 'GI 5' });
+    expect(slipFields('E', 'GI-00099')).toEqual({ condition: 'EXPIRED', giRef: 'GI-00099' });
+    expect(slipFields(null, 'INV-4')).toEqual({ condition: null, giRef: null });
+  });
+});
 
 describe('a goods issue draft from a GI slip', () => {
   const matched = reading(

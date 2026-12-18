@@ -11,6 +11,8 @@ import { ModuleAccessService } from '@/common/config/module-access.service';
 import type { ModuleKey } from '@/common/config/module-registry';
 import { StocktakeService } from '@/modules/stocktake/stocktake.service';
 import { GoodsIssuesService } from '@/modules/goods-issues/goods-issues.service';
+import { GoodsIssueReturnsService } from '@/modules/goods-issues/goods-issue-returns.service';
+import { allocateReturn, isWrittenOff } from '@/modules/goods-issues/goods-issue-return-allocation';
 import { toStockIssueLines } from '@/modules/units/unit-conversion';
 import { GOODS_ISSUE_TYPES } from '../ai/tools/write/goods-issue-write-tools.service';
 import { ProductsService } from '@/modules/products/products.service';
@@ -76,7 +78,7 @@ const NOTE_KINDS = [
   { action: 'supplier_bill', tool: 'draft_supplier_bill_from_reading', what: 'supplier bill against the posted goods receipt it matches (approving records the bill in the books, and first receives the goods into stock when they are not received yet)', flag: 'purchase', permission: ['shop:write', 'billing:write'], step: 'reading.create_supplier_bill', title: 'Supplier bill', number: 'billNumber' },
 ] as const;
 
-const MODULE_OF: Record<DraftAction, ModuleKey> = { purchase_order: 'purchase-orders', add_products: 'products', sales_order: 'sales', quotation: 'sales-quotations', stocktake: 'warehouse', opening_stock: 'products', price_change: 'products', customer_return: 'returns', delivery_note: 'dispatch', supplier_return: 'returns', supplier_bill: 'supplier-bills', goods_issue: 'goods-issues' };
+const MODULE_OF: Record<DraftAction, ModuleKey> = { purchase_order: 'purchase-orders', add_products: 'products', sales_order: 'sales', quotation: 'sales-quotations', stocktake: 'warehouse', opening_stock: 'products', price_change: 'products', customer_return: 'returns', delivery_note: 'dispatch', supplier_return: 'returns', supplier_bill: 'supplier-bills', goods_issue: 'goods-issues', gi_return: 'goods-issues' };
 
 const DRAFT_KINDS: Record<DraftAction, { type: string; steps: string[] }> = {
   purchase_order: { type: PO_TYPE, steps: [STEP_SUPPLIER, STEP_PRODUCTS, STEP_PO] },
@@ -91,6 +93,7 @@ const DRAFT_KINDS: Record<DraftAction, { type: string; steps: string[] }> = {
   supplier_return: { type: 'reading.supplier_return', steps: ['reading.create_supplier_return'] },
   supplier_bill: { type: 'reading.supplier_bill', steps: ['reading.receive_goods', 'reading.post_receipt', 'reading.create_supplier_bill'] },
   goods_issue: { type: 'reading.goods_issue', steps: ['reading.create_goods_issue'] },
+  gi_return: { type: 'reading.gi_return', steps: ['reading.create_gi_return'] },
 };
 
 type CreatedCount = { id: string; sessionNumber: string };
@@ -133,6 +136,7 @@ export class ReadingDraftService implements OnModuleInit {
     private readonly suppliers: SuppliersService,
     @Optional() private readonly config?: ConfigService,
     @Optional() private readonly goodsIssues?: GoodsIssuesService,
+    @Optional() private readonly goodsIssueReturns?: GoodsIssueReturnsService,
   ) {}
 
   /** Hours a list draft waits for approval before it is cancelled. */
@@ -338,6 +342,33 @@ export class ReadingDraftService implements OnModuleInit {
       handler: (ctx, input) => this.draftFromTool(ctx, input, 'goods_issue'),
     });
     this.registry.register({
+      name: 'draft_stock_return_from_reading',
+      id: DRAFT_KINDS.gi_return.type,
+      description:
+        'Draft an unused stock return from a photo reading of a return slip (the "Photo reading #N" in the conversation): extra or unused ' +
+        'stock coming back from a shop or department to the warehouse, against the goods issues it left on. Give the reading number: ' +
+        'products, quantities, units, conditions and GI numbers come from the reading itself (400 g of a product kept in kg becomes ' +
+        '0.4 kg), so never retype them. Never more than was issued minus earlier returns. This does NOT change stock until the person ' +
+        'approves; approving puts good stock back on the shelf and writes damaged or expired stock off. If a condition is missing ask ' +
+        'the person ONE short question (good, opened, damaged or expired) and use edit_draft. Relay the returned summary verbatim.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          reading: { type: 'integer', description: 'The reading number (Photo reading #N)' },
+          shop_id: { type: 'string', description: "Warehouse the stock comes back to (defaults to the person's shop)" },
+          remarks: { type: 'string' },
+        },
+        required: ['reading'],
+      },
+      requiredPermission: 'goods_issue:create',
+      featureFlag: 'stock',
+      version: 1,
+      confirmationRequired: true,
+      costLevel: 'low',
+      auditRequired: true,
+      handler: (ctx, input) => this.draftFromTool(ctx, input, 'gi_return'),
+    });
+    this.registry.register({
       name: 'edit_draft',
       id: EDIT_TYPE,
       description:
@@ -414,6 +445,7 @@ export class ReadingDraftService implements OnModuleInit {
     });
     this.registerCountRunners();
     this.registerGoodsIssueRunner();
+    this.registerStockReturnRunner();
     this.executor.registerRunner({
       name: 'reading.receive_goods',
       blockers: (payload) => blockersOf(payload),
@@ -542,6 +574,36 @@ export class ReadingDraftService implements OnModuleInit {
         if (!q?.id || !q?.quoteNumber) throw new Error('Quotation creation returned an unexpected result shape');
       },
       describe: (result) => `✅ Quotation *${(result as { quoteNumber?: string }).quoteNumber}* created as a draft. You can check and send it under Sales.`,
+    });
+  }
+
+  private registerStockReturnRunner(): void {
+    this.executor.registerRunner({
+      name: 'reading.create_gi_return',
+      blockers: (payload) => blockersOf(payload),
+      // Create and post both take a key from the task step, so a retried step replays the first of each instead of returning stock twice.
+      run: async (user, payload, task, step) => {
+        const draft = payload as unknown as ReadingDraft;
+        if (!this.goodsIssueReturns) throw new Error('Goods issue returns are not available');
+        const key = `agent-task:${task.id}:${step.order}`;
+        const created = await this.goodsIssueReturns.create(
+          user,
+          {
+            returnDate: draft.poDate,
+            shopId: draft.shop.id,
+            remarks: draft.remarks ?? `From photo reading #${draft.readingNumber}`,
+            source: 'WHATSAPP',
+            items: activeLines(draft).map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: l.unit ?? '', condition: l.condition!, giNumber: l.giRef ?? null })),
+          },
+          key,
+        );
+        return created.status === 'POSTED' ? created : this.goodsIssueReturns.post(user, created.id, key);
+      },
+      verify: (result) => {
+        const row = result as { id?: string; status?: string };
+        if (!row?.id || row.status !== 'POSTED') throw new Error('Goods issue return did not reach POSTED status');
+      },
+      describe: (result) => `✅ Unused stock return *${(result as { returnNumber?: string }).returnNumber ?? ''}* posted: good stock is back on the shelf, damaged or expired stock was written off.`,
     });
   }
 
@@ -679,6 +741,60 @@ export class ReadingDraftService implements OnModuleInit {
       line.was = !product ? null : draft.action === 'price_change' ? Number(product.sellingPrice) : draft.action === 'opening_stock' ? (onHand.get(product.id) ?? null) : null;
     }
     if (draft.action === 'goods_issue') await this.annotateIssue(draft);
+    if (draft.action === 'gi_return') await this.annotateReturn(draft);
+  }
+
+  /**
+   * An unused-stock return's lines checked against what was really issued from this warehouse: in the product's own unit,
+   * against the issues the line names (or the latest), never more than issued minus earlier returns, and what the stock
+   * becomes once it is back. A line that cannot go back is stopped here, not refused when the stock is posted.
+   */
+  private async annotateReturn(draft: ReadingDraft): Promise<void> {
+    for (const line of draft.lines) line.back = null;
+    const lines = draft.lines.filter((l) => !l.removed && l.productId && l.quantity !== null && l.quantity > 0);
+    if (!lines.length || !this.goodsIssueReturns) return;
+    const ids = [...new Set(lines.map((l) => l.productId!))];
+    const owners = await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, companyId: true, expiryTracking: true } });
+    const company = new Map(owners.map((p) => [p.id, p.companyId]));
+    const batchTracked = new Set(owners.filter((p) => p.expiryTracking === 'MANDATORY').map((p) => p.id));
+    const converted: Array<{ line: (typeof lines)[number]; quantity: number; unit: string }> = [];
+    for (const line of lines) {
+      if (batchTracked.has(line.productId!)) {
+        if (!line.problem) line.problem = 'needs its batch and expiry date: return it from the app, not by quantity';
+        continue;
+      }
+      try {
+        const [stock] = await toStockIssueLines(this.prisma, company.get(line.productId!)!, [{ productId: line.productId!, quantity: line.quantity!, uom: line.unit }], { strict: true });
+        converted.push({ line, quantity: stock!.quantity, unit: stock!.uom });
+      } catch (err) {
+        if (!(err instanceof Error)) throw err;
+        if (!line.problem) line.problem = err.message.replace(/^Line \d+: /, '');
+      }
+    }
+    if (!converted.length) return;
+    const outstanding = await this.goodsIssueReturns.outstanding(this.prisma, draft.shop.id, converted.map((c) => c.line.productId!));
+    const label = (id: string) => draft.lines.find((l) => l.productId === id)?.label ?? 'this product';
+    const placed = allocateReturn(converted.map((c) => ({ productId: c.line.productId!, quantity: c.quantity, giRef: c.line.giRef ?? null })), outstanding, label);
+    let onHand: Map<string, number>;
+    try {
+      onHand = await this.products.stockOnHand(draft.shop.id, ids);
+    } catch (err) {
+      this.logger.warn(`Could not read stock for a return draft: ${err instanceof Error ? err.message : String(err)}`);
+      onHand = new Map();
+    }
+    const stays = new Map<string, number>();
+    converted.forEach((c, i) => {
+      const why = placed.problems.get(i);
+      const out = (outstanding.get(c.line.productId!) ?? []).reduce((sum, o) => sum + o.outstanding, 0);
+      if (why) {
+        if (!c.line.problem) c.line.problem = why;
+        return;
+      }
+      const goesToShelf = c.line.condition ? !isWrittenOff(c.line.condition) : true;
+      if (goesToShelf) stays.set(c.line.productId!, (stays.get(c.line.productId!) ?? 0) + c.quantity);
+      const have = onHand.get(c.line.productId!);
+      c.line.back = { quantity: c.quantity, unit: c.unit, outstanding: Math.round(out * 1000) / 1000, after: have === undefined ? null : Math.round((have + (stays.get(c.line.productId!) ?? 0)) * 1000) / 1000 };
+    });
   }
 
   /**
@@ -832,7 +948,7 @@ export class ReadingDraftService implements OnModuleInit {
     const ids = reading.matched.lines.map((l) => l.match.productId).filter((id): id is string => Boolean(id));
     const found = ids.length ? await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, purchasePrice: true, sellingPrice: true, uom: true } }) : [];
     const catalog = new Map(found.map((p) => [p.id, { purchasePrice: p.purchasePrice === null ? null : Number(p.purchasePrice), sellingPrice: p.sellingPrice == null ? null : Number(p.sellingPrice), uom: p.uom ?? null }]));
-    if (action === 'goods_issue' && !user.permissions.includes('goods_issue:create')) throw new Error('This person may not issue stock');
+    if ((action === 'goods_issue' || action === 'gi_return') && !user.permissions.includes('goods_issue:create')) throw new Error(action === 'gi_return' ? 'This person may not return stock to the warehouse' : 'This person may not issue stock');
     const asks: DraftAsk[] | undefined =
       action === 'goods_issue'
         ? [{ field: 'reason', label: 'Purpose', question: 'What is this goods issue for?', none: 'No purpose is available.', options: GOODS_ISSUE_TYPES.map((t) => ({ id: t, label: t })), chosen: null }]

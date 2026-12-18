@@ -10,9 +10,9 @@ export type MatchCandidates = {
 };
 
 /** Papers whose lines are counted or ordered, so a line without a quantity is a problem. */
-const QUANTITY_KINDS: ReadonlySet<ReadingKind> = new Set(['PURCHASE_ORDER', 'SUPPLIER_BILL', 'SALES_ORDER', 'QUOTATION_REQUEST', 'STOCK_COUNT', 'OPENING_STOCK', 'RETURN_NOTE', 'DELIVERY_NOTE', 'GOODS_ISSUE']);
+const QUANTITY_KINDS: ReadonlySet<ReadingKind> = new Set(['PURCHASE_ORDER', 'SUPPLIER_BILL', 'SALES_ORDER', 'QUOTATION_REQUEST', 'STOCK_COUNT', 'OPENING_STOCK', 'RETURN_NOTE', 'DELIVERY_NOTE', 'GOODS_ISSUE', 'STOCK_RETURN']);
 /** Papers whose lines must be products the workspace already has (or will be asked to create). */
-const KNOWN_PRODUCT_KINDS: ReadonlySet<ReadingKind> = new Set(['PURCHASE_ORDER', 'SUPPLIER_BILL', 'SALES_ORDER', 'QUOTATION_REQUEST', 'PRICE_LIST', 'STOCK_COUNT', 'RETURN_NOTE', 'DELIVERY_NOTE', 'GOODS_ISSUE']);
+const KNOWN_PRODUCT_KINDS: ReadonlySet<ReadingKind> = new Set(['PURCHASE_ORDER', 'SUPPLIER_BILL', 'SALES_ORDER', 'QUOTATION_REQUEST', 'PRICE_LIST', 'STOCK_COUNT', 'RETURN_NOTE', 'DELIVERY_NOTE', 'GOODS_ISSUE', 'STOCK_RETURN']);
 
 /** quantity × rate against the line total, when the paper gives all three: a rupee, or 1%, of give. */
 export function amountIssue(quantity: number | null, rate: number | null, amount: number | null): LineIssue | null {

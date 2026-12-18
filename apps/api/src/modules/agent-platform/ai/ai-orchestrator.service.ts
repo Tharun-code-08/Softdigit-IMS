@@ -473,7 +473,7 @@ export class AiOrchestratorService {
       const intent = photoIntent(read.matched, input.caption);
       if (intent.kind === 'ask') {
         await meter.finish({ toolDurationMs: null, durationMs: Date.now() - startedAt });
-        return { body: `${read.rendering}\n\n${read.matched.kind === 'RETURN_NOTE' ? 'Unused stock coming back from a shop to the warehouse cannot be made from WhatsApp yet: use the app for that. Otherwise, what is this paper?' : 'What is this paper?'}`, action: { kind: 'choose', reading: read.number, suggested: suggestedActions(read.matched.kind) }, readings, failed: false };
+        return { body: `${read.rendering}\n\nWhat is this paper?`, action: { kind: 'choose', reading: read.number, suggested: suggestedActions(read.matched.kind) }, readings, failed: false };
       }
       if (intent.kind === 'draft' && this.readingDrafts) {
         try {

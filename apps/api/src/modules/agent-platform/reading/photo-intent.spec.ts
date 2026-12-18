@@ -57,7 +57,7 @@ describe('goods issue and the what-is-this menu', () => {
   });
 
   it('suggests the papers a return or a delivery note is likely to be', () => {
-    expect(suggestedActions('RETURN_NOTE')).toEqual(['customer_return', 'supplier_return']);
+    expect(suggestedActions('RETURN_NOTE')).toEqual(['gi_return', 'customer_return', 'supplier_return']);
     expect(suggestedActions('OTHER')).toEqual([]);
   });
 
@@ -70,6 +70,23 @@ describe('goods issue and the what-is-this menu', () => {
     expect(parseChoice('reading 9 gi')).toEqual({ number: 9, action: 'goods_issue' });
     expect(parseChoice('reading 9 gr')).toEqual({ number: 9, action: 'supplier_bill' });
     expect(parseChoice('reading 9 xx')).toBeNull();
+  });
+});
+
+describe('unused stock returns', () => {
+  it('makes one from a return slip, or from the words, but not from a customer\'s or a supplier\'s return', () => {
+    expect(photoIntent(reading('STOCK_RETURN'), '')).toEqual({ kind: 'draft', action: 'gi_return' });
+    for (const said of ['unused stock return', 'return the extra stock', 'GI return', 'return them to the warehouse', 'leftover return']) {
+      expect(photoIntent(reading('OTHER'), said)).toEqual({ kind: 'draft', action: 'gi_return' });
+    }
+    expect(photoIntent({ ...reading('OTHER'), party: { name: 'Ravi', phone: null, gstin: null, role: 'supplier' } }, 'supplier return')).toEqual({ kind: 'draft', action: 'supplier_return' });
+    expect(photoIntent(reading('STOCK_RETURN'), 'how much is returned?')).toEqual({ kind: 'chat' });
+  });
+
+  it('is a row of the menu, after the papers a return slip could be mistaken for', () => {
+    expect(PHOTO_CHOICES.some((c) => c.action === 'gi_return' && c.title === 'Unused stock return')).toBe(true);
+    expect(PHOTO_CHOICES.length).toBeLessThanOrEqual(10);
+    expect(parseChoice('reading 3 gir')).toEqual({ number: 3, action: 'gi_return' });
   });
 });
 

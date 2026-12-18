@@ -9,6 +9,7 @@ import type {
   StockAdjustedFact,
   StockCountedFact,
   StockIssuedFact,
+  StockIssueReturnedFact,
   StockReceivedFact,
   StockRevaluedFact,
   StockTransferredFact,
@@ -24,6 +25,7 @@ import {
   stockAdjustedVoucher,
   stockCountedVoucher,
   stockIssuedVoucher,
+  stockIssueReturnedVoucher,
   stockReceivedVoucher,
   stockRevaluedVoucher,
   stockTransferredVoucher,
@@ -47,6 +49,10 @@ export class StockLedgerAdapter implements LedgerPort {
 
   async onStockIssued(tx: LedgerTx, fact: StockIssuedFact): Promise<void> {
     await this.vouchers.post(tx, stockIssuedVoucher(fact));
+  }
+
+  async onStockIssueReturned(tx: LedgerTx, fact: StockIssueReturnedFact): Promise<void> {
+    await this.vouchers.post(tx, stockIssueReturnedVoucher(fact));
   }
 
   async onStockTransferred(tx: LedgerTx, fact: StockTransferredFact): Promise<void> {

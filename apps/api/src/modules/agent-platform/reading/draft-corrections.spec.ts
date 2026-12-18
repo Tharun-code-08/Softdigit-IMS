@@ -91,3 +91,24 @@ describe('EDIT_WORD', () => {
     expect(EDIT_WORD.test('edit the quantity of line 3')).toBe(false);
   });
 });
+
+describe('parseCorrections for returned stock and goods issues', () => {
+  const back = (text: string) => parseCorrections(text, 'gi_return');
+  it('says the condition of a line, or of all of them, and which issue a line came from', () => {
+    expect(back('2 damaged')).toEqual([{ op: 'set', line: 2, field: 'condition', value: 'damaged' }]);
+    expect(back('line 3 is expired')).toEqual([{ op: 'set', line: 3, field: 'condition', value: 'expired' }]);
+    expect(back('all good')).toEqual([{ op: 'condition_all', value: 'good' }]);
+    expect(back('4 gi 12')).toEqual([{ op: 'set', line: 4, field: 'giRef', value: 'GI-12' }]);
+    expect(back('2 damaged; 3 good')).toHaveLength(2);
+  });
+  it('only on a return, so a PO line is not mistaken for one', () => {
+    expect(parseCorrections('2 damaged', 'purchase_order')).toBeNull();
+    expect(parseCorrections('2 damaged', 'goods_issue')).toBeNull();
+  });
+  it('a goods issue\'s purpose', () => {
+    expect(parseCorrections('purpose production', 'goods_issue')).toEqual([{ op: 'header', field: 'reason', value: 'production' }]);
+    expect(parseCorrections('for sales order', 'goods_issue')).toEqual([{ op: 'header', field: 'reason', value: 'sales order' }]);
+    expect(parseCorrections('reason: others', 'goods_issue')).toEqual([{ op: 'header', field: 'reason', value: 'others' }]);
+    expect(parseCorrections('purpose production', 'gi_return')).toBeNull();
+  });
+});

@@ -49,6 +49,19 @@ export interface StockIssuedFact {
   issuedValue: Money;
 }
 
+/** Unused stock came back against goods issues: it returns at what it cost, against the account each issue was charged to. */
+export interface StockIssueReturnedFact {
+  shopId: string;
+  userId: Actor;
+  returnId: string;
+  returnNumber: string;
+  returnDate: Date;
+  /** What came back at cost, by the issue type of the issue it came back against (that issue's account is credited). */
+  returned: Array<{ issueType: string | null; value: Money }>;
+  /** The part of it written off as damaged or expired straight away. */
+  writtenOffValue: Money;
+}
+
 /** A stock transfer was posted: stock left one store at its cost and arrived in the other at what it cost there. */
 export interface StockTransferredFact {
   fromShopId: string;
@@ -194,6 +207,7 @@ export interface SupplierReturnShippedFact {
 export interface LedgerPort {
   onStockReceived(tx: LedgerTx, fact: StockReceivedFact): Promise<void>;
   onStockIssued(tx: LedgerTx, fact: StockIssuedFact): Promise<void>;
+  onStockIssueReturned(tx: LedgerTx, fact: StockIssueReturnedFact): Promise<void>;
   onStockTransferred(tx: LedgerTx, fact: StockTransferredFact): Promise<void>;
   onStockCounted(tx: LedgerTx, fact: StockCountedFact): Promise<void>;
   onStockWrittenOff(tx: LedgerTx, fact: StockWrittenOffFact): Promise<void>;

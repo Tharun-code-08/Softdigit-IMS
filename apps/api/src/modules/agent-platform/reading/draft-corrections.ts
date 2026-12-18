@@ -6,7 +6,7 @@ import { isSale, type DraftAction, type DraftEdit } from './reading-draft';
  * person said is what changes. Anything that is not clearly one of these returns null and goes to the assistant as an
  * ordinary message; a message that is only partly understood is never half applied.
  */
-export type CorrectionStep = DraftEdit | { op: 'name_is'; line: number; text: string };
+export type CorrectionStep = DraftEdit | { op: 'name_is'; line: number; text: string } | { op: 'condition_all'; value: string };
 
 const LINE = String.raw`(?:line\s*|item\s*|no\.?\s*|#)?`;
 const NUM = String.raw`(\d[\d,]*(?:\.\d+)?)`;
@@ -23,6 +23,16 @@ const NOT_A_UNIT = new Set(['please', 'pls', 'only', 'ok', 'okay', 'thanks', 'th
 type Rule = (text: string, action: DraftAction) => CorrectionStep[] | null;
 
 const RULES: Rule[] = [
+  // First, so "line 3 is expired" is not read as "line 3 is the product expired". An unused stock return: "2 damaged", "3 is expired", "all good", "4 gi 12" (which issue a line came from)
+  (t, action) => {
+    if (action !== 'gi_return') return null;
+    const all = /^all\s*(?:are\s+|is\s+)?(good|opened|open|damaged|expired)$/i.exec(t);
+    if (all) return [{ op: 'condition_all', value: all[1]! }];
+    const one = new RegExp(`^${LINE}(\\d+)\\s*(?:is\\s*|=|:)?\\s*(good|opened|open|damaged|damage|broken|expired)$`, 'i').exec(t);
+    if (one) return [{ op: 'set', line: Number(one[1]), field: 'condition', value: one[2]! }];
+    const gi = new RegExp(`^${LINE}(\\d+)\\s*(?:on\\s+)?gi\\s*[-#:]?\\s*(\\d[\\w-]*)$`, 'i').exec(t);
+    return gi ? [{ op: 'set', line: Number(gi[1]), field: 'giRef', value: `GI-${gi[2]}` }] : null;
+  },
   // "3 qty 20", "line 3 quantity 20 kg", "3 qty to 20", "qty of 3 is 20"
   (t) => {
     const m = new RegExp(`^${LINE}(\\d+)\\s*(?:qty|quantity|qnty|q)\\.?\\s*(?:to|=|:|is)?\\s*${NUM}(?:\\s*(${WORD}))?$`, 'iu').exec(t) ?? new RegExp(`^(?:change\\s+)?(?:qty|quantity)\\s*(?:of|for)?\\s*${LINE}(\\d+)\\s*(?:to|=|:|is)?\\s*${NUM}(?:\\s*(${WORD}))?$`, 'iu').exec(t);
@@ -125,6 +135,12 @@ const RULES: Rule[] = [
     const m = /^customer\s*(?:is|=|:)?\s*(.{2,60})$/i.exec(t);
     return m ? [{ op: 'header', field: 'customer', value: m[1]!.trim() }] : null;
   },
+  // A goods issue's purpose: "purpose production", "for maintenance", "reason: damage"
+  (t, action) => {
+    if (action !== 'goods_issue') return null;
+    const m = /^(?:purpose|reason|for)\s*(?:is|=|:)?\s*(sales\s*order|production|maintenance|transfer|damage|others?)$/i.exec(t);
+    return m ? [{ op: 'header', field: 'reason', value: m[1]!.replace(/^others$/i, 'Others') }] : null;
+  },
   // "date 12/12/2026", "date 2026-12-12"
   (t) => {
     const iso = /^date\s*(?:is|=|:)?\s*(\d{4})-(\d{2})-(\d{2})$/i.exec(t);
@@ -167,4 +183,5 @@ export const EDIT_HELP =
   '• *remove 5* (or *keep 5* to put it back)\n' +
   '• *line 2 is Parle-G 100g*: line 2 is that product\n' +
   '• *ok 3*: line 3 is right\n' +
+  '• For returned stock: *2 damaged*, *all good*, *3 gi 12*. For a goods issue: *purpose production*\n' +
   'Send several on separate lines. Or just say it in your own words.';
