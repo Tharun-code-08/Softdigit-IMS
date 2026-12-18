@@ -700,7 +700,7 @@ export class AiOrchestratorService {
     userMessage: string,
     conversationId?: string,
     attachments: AiAttachment[] = [],
-    options: { turnId?: string; stream?: InAppStream; /** What the person wrote with the photos (not the stand-in question). */ caption?: string } = {},
+    options: { turnId?: string; stream?: InAppStream; /** What the person wrote with the photos (not the stand-in question). */ caption?: string; /** Where the person is in the app (page-context.ts), already a safe line. */ pageNote?: string } = {},
   ): Promise<InAppReply> {
     // Photos and PDFs are read first by the reading engine (the provider set by AI_VISION_PROVIDER: Bedrock in
     // production); the chat model then answers from what was read, with the same tools as any question.
@@ -754,7 +754,7 @@ export class AiOrchestratorService {
         : { status: 'quota_reached', reply: allowanceReachedReply(new Date(reserved.view.resetsAt)) };
     }
     try {
-      return await this.respondInAppHeld(user, companyId, resolved, history, userMessage, options.caption ?? '', model, provider, attachments, reserved.hold, turnId, conversationId, options.stream);
+      return await this.respondInAppHeld(user, companyId, resolved, history, userMessage, options.caption ?? '', model, provider, attachments, reserved.hold, turnId, conversationId, options.stream, options.pageNote);
     } finally {
       await this.allowance.settle(reserved.hold.reservationId);
     }
@@ -774,6 +774,7 @@ export class AiOrchestratorService {
     turnId: string,
     conversationId?: string,
     stream?: InAppStream,
+    pageNote?: string,
   ): Promise<InAppReply> {
     const meter = this.startMeter({ companyId, userId: user.id, conversationId: conversationId ?? null, turnId, model, promptVersion: IN_APP_PROMPT_VERSION }, hold);
     // Tool calls written as text are held back like the prompt's markers: the provider asks again, and they are never shown.
@@ -837,7 +838,7 @@ export class AiOrchestratorService {
         model,
         system: `${conversationId ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}
 ${readings.length ? `\n${READING_SECTION}` : ''}
-Today's date: ${businessToday()}.`,
+Today's date: ${businessToday()}.${pageNote ? `\n${pageNote}` : ''}`,
         maxTokens: this.maxTokens(),
         history: history.slice(-IN_APP_HISTORY_LIMIT),
         userMessage: modelMessage,

@@ -1,6 +1,7 @@
 import { isAxiosError } from 'axios';
 import { api } from '@/api/client';
 import { assistantApi, type ChatTurnReply } from '@/api/assistant';
+import { pageField } from '@/api/page-field';
 
 /**
  * A question answered as it is written: `POST /assistant/chats/stream` sends server-sent events.
@@ -144,7 +145,7 @@ export async function streamChatTurn(
   try {
     const res = await api.post<unknown>(
       '/assistant/chats/stream',
-      { message: input.message, clientKey: input.clientKey, ...(input.chatId ? { chatId: input.chatId } : {}) },
+      { message: input.message, clientKey: input.clientKey, ...(input.chatId ? { chatId: input.chatId } : {}), ...pageField() },
       { adapter: 'fetch', responseType: 'stream', headers: { Accept: 'text/event-stream' }, signal },
     );
     if (!isStream(res.data)) return await fallback();

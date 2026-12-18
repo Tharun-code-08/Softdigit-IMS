@@ -320,6 +320,20 @@ describe('AiOrchestratorService.respondInApp drafting (AI-1)', () => {
   });
 });
 
+describe('AiOrchestratorService.respondInApp page context', () => {
+  const systemOf = (h: ReturnType<typeof buildHarness>) => h.provider.runConversation.mock.calls[0][0].system as string;
+
+  it('tells the model which page the person is on, and says nothing about one when it was not sent', async () => {
+    const withPage = buildHarness();
+    await withPage.service.respondInApp(requestUser, [], 'which of these is overdue?', undefined, [], { pageNote: 'The person is on the Invoices page.' });
+    expect(systemOf(withPage)).toContain('The person is on the Invoices page.');
+
+    const without = buildHarness();
+    await without.service.respondInApp(requestUser, [], 'which of these is overdue?');
+    expect(systemOf(without)).not.toContain('The person is on');
+  });
+});
+
 describe('AiOrchestratorService.respondInApp with a photo or PDF (AI-3)', () => {
   const attachment = { kind: 'image' as const, mediaType: 'image/jpeg' as const, data: 'aGk=', name: 'bill.jpg' };
   const rendering = '[Photo reading #7] Purchase order, written in English, clear to read.\n1. Sugar 50 kg: 10 bag — matches Sugar 50kg';

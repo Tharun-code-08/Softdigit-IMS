@@ -55,6 +55,12 @@ export class ChatMessageDto {
   @MinLength(1)
   @MaxLength(2_000)
   message!: string;
+
+  @ApiPropertyOptional({ description: 'The route the person is on (for example /invoices); only known pages are used, so "these" can point somewhere' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  page?: string;
 }
 
 export class RenameChatDto {
