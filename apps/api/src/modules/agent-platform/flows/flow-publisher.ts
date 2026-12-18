@@ -8,6 +8,8 @@ import { FILL_DRAFT_FLOW, FILL_DRAFT_FLOW_JSON } from './fill-draft.flow';
 import { LIST_DOCS, LIST_DOC_FLOW_KEYS, listDocFlowJson } from './list-document';
 import { STOCK_TRANSFER_FLOW, STOCK_TRANSFER_FLOW_JSON } from './stock-transfer.flow';
 import { WRITE_OFF_FLOW, WRITE_OFF_FLOW_JSON } from './write-off.flow';
+import { GOODS_ISSUE_V2_FLOW, GOODS_ISSUE_V2_FLOW_JSON } from './goods-issue-v2/goods-issue-v2.flow';
+import { SUPPLIER_RETURN_V2_FLOW, SUPPLIER_RETURN_V2_FLOW_JSON } from './supplier-return-v2/supplier-return-v2.flow';
 import { PURCHASE_ORDER_V2_FLOW, PURCHASE_ORDER_V2_FLOW_JSON } from './purchase-order-v2/purchase-order-v2.flow';
 import { SALES_ORDER_FLOW, SALES_ORDER_FLOW_JSON } from './sales-order.flow';
 import { RECEIVE_GOODS_FLOW, RECEIVE_GOODS_FLOW_JSON } from './receive-goods.flow';
@@ -40,9 +42,25 @@ export const FLOW_CATALOGUE: FlowDefinition[] = [
   { key: RECEIVE_GOODS_FLOW, name: 'softdigit_receive_goods_v1', json: RECEIVE_GOODS_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_RECEIVE_GOODS_ID', categories: ['OTHER'] },
   // The live three-screen purchase order form. Its own Flow and key: the single-screen form above stays until this one has been tried.
   { key: PURCHASE_ORDER_V2_FLOW, name: 'softdigit_purchase_order_v2', json: PURCHASE_ORDER_V2_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_PURCHASE_ORDER_V2_ID', categories: ['OTHER'], live: true },
+  // The live goods issue form: stock leaving a store, as a draft to approve in the chat.
+  { key: GOODS_ISSUE_V2_FLOW, name: 'softdigit_goods_issue_v2', json: GOODS_ISSUE_V2_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_GOODS_ISSUE_V2_ID', categories: ['OTHER'], live: true },
+  // The live supplier return form: goods going back against a posted goods receipt, as a draft to approve in the chat.
+  { key: SUPPLIER_RETURN_V2_FLOW, name: 'softdigit_supplier_return_v2', json: SUPPLIER_RETURN_V2_FLOW_JSON, idSetting: 'WHATSAPP_FLOW_SUPPLIER_RETURN_V2_ID', categories: ['OTHER'], live: true },
 ];
 
 /** The form's JSON as it goes to Meta: its fields in a Form whose starting values come from `init_values` (form-init.ts). */
+/**
+ * The forms a run covers: all of them, or only those named (`--only goods_issue_v2,supplier_return_v2`). Naming the forms is how a
+ * new form is put at Meta without uploading the others again: uploading JSON returns a published Flow to Draft, so a run over every
+ * form would touch the forms people are using. An unknown name is refused rather than ignored.
+ */
+export function selectForms(only: readonly string[] | undefined, catalogue: FlowDefinition[] = FLOW_CATALOGUE): FlowDefinition[] {
+  if (!only || only.length === 0) return catalogue;
+  const unknown = only.filter((key) => !catalogue.some((d) => d.key === key));
+  if (unknown.length > 0) throw new Error(`No such form: ${unknown.join(', ')}. The forms are: ${catalogue.map((d) => d.key).join(', ')}.`);
+  return catalogue.filter((d) => only.includes(d.key));
+}
+
 export function publishedJson(def: FlowDefinition): unknown {
   return withFormInit(def.json);
 }

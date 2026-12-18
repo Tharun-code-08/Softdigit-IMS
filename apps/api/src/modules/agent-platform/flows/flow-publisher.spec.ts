@@ -1,5 +1,5 @@
 import { ADD_PRODUCT_FLOW_JSON } from './add-product.flow';
-import { FLOW_CATALOGUE, FlowApiError, FlowPublisher, describeValidationError, type FlowDefinition } from './flow-publisher';
+import { FLOW_CATALOGUE, FlowApiError, FlowPublisher, describeValidationError, selectForms, type FlowDefinition } from './flow-publisher';
 
 const settings = { baseUrl: 'https://graph.facebook.com/v20.0/', token: 'tok', wabaId: 'waba-1' };
 const reply = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as Response;
@@ -10,6 +10,18 @@ function publisher(...replies: Response[]) {
   for (const r of replies) fetchMock.mockResolvedValueOnce(r);
   return { fetchMock, publisher: new FlowPublisher(settings, fetchMock as never) };
 }
+
+describe('selecting the forms of a run', () => {
+  it('is every form with no names, and only those named with --only', () => {
+    expect(selectForms(undefined)).toBe(FLOW_CATALOGUE);
+    expect(selectForms([])).toBe(FLOW_CATALOGUE);
+    expect(selectForms(['supplier_return_v2', 'goods_issue_v2']).map((d) => d.key)).toEqual(['goods_issue_v2', 'supplier_return_v2']);
+  });
+
+  it('refuses a name that is not a form, so a typo never means "all of them" or "none"', () => {
+    expect(() => selectForms(['goods_issue_v3'])).toThrow(/No such form: goods_issue_v3/);
+  });
+});
 
 describe('the catalogue', () => {
   it('names every form, with the setting that holds its Flow id', () => {
@@ -27,6 +39,8 @@ describe('the catalogue', () => {
       ['fill_draft', 'WHATSAPP_FLOW_FILL_DRAFT_ID'],
       ['receive_goods', 'WHATSAPP_FLOW_RECEIVE_GOODS_ID'],
       ['purchase_order_v2', 'WHATSAPP_FLOW_PURCHASE_ORDER_V2_ID'],
+      ['goods_issue_v2', 'WHATSAPP_FLOW_GOODS_ISSUE_V2_ID'],
+      ['supplier_return_v2', 'WHATSAPP_FLOW_SUPPLIER_RETURN_V2_ID'],
     ]);
     expect(new Set(FLOW_CATALOGUE.map((d) => d.name)).size).toBe(FLOW_CATALOGUE.length);
     for (const d of FLOW_CATALOGUE) expect(d.name).toMatch(/^softdigit_[a-z_]+_v\d+$/);
@@ -141,7 +155,7 @@ describe('a form served live (the Flow endpoint)', () => {
 
   it('is marked live, and the other forms are not', () => {
     expect(live.live).toBe(true);
-    expect(FLOW_CATALOGUE.filter((d) => d.live).map((d) => d.key)).toEqual(['purchase_order_v2']);
+    expect(FLOW_CATALOGUE.filter((d) => d.live).map((d) => d.key)).toEqual(['purchase_order_v2', 'goods_issue_v2', 'supplier_return_v2']);
   });
 
   it('puts the endpoint’s address on a new Flow, and only on a live one', async () => {

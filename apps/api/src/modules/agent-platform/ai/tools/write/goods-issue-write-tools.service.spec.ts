@@ -96,6 +96,14 @@ describe('GoodsIssueWriteToolsService — create_goods_issue', () => {
     await expect(h.tool.handler(ctx, { issue_type: 'Production', items: [{ product_id: 'p1', quantity: 2, unit: 'bag' }] })).rejects.toThrow(/kept in KG, not BAG/);
   });
 
+  it('fills the reason of a Usage issue itself (what and when), as the web does, and keeps one that was given', async () => {
+    const h = harness();
+    await h.tool.handler(ctx, { issue_type: 'Usage', items: [{ product_id: 'p1', quantity: 5 }] });
+    expect(h.tasks.createDraft.mock.calls.at(-1)![0].payload).toMatchObject({ issueType: 'Usage', otherReason: expect.stringMatching(/^Usage of the stock on \d{2}\/\d{2}\/\d{4} and \d{2}:\d{2} (AM|PM)$/) });
+    await h.tool.handler(ctx, { issue_type: 'Usage', other_reason: 'Kitchen, lunch', items: [{ product_id: 'p1', quantity: 5 }] });
+    expect(h.tasks.createDraft.mock.calls.at(-1)![0].payload).toMatchObject({ issueType: 'Usage', otherReason: 'Kitchen, lunch' });
+  });
+
   it('validates the issue type, the Others reason and quantities', async () => {
     const h = harness();
     await expect(h.tool.handler(ctx, { issue_type: 'Gift', items: [{ product_id: 'p1', quantity: 1 }] })).rejects.toThrow(/issue_type/);

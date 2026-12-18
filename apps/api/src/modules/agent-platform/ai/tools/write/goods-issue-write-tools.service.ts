@@ -10,10 +10,10 @@ import { AgentTaskService } from '../../../tasks/agent-task.service';
 import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
+import { GOODS_ISSUE_TYPES, usageReason } from './goods-issue-usage';
 
 const CREATE_GOODS_ISSUE = 'inventory.create_goods_issue';
-/** Issue types the goods issue form offers. */
-export const GOODS_ISSUE_TYPES = ['Sales Order', 'Production', 'Maintenance', 'Transfer', 'Damage', 'Others'] as const;
+export { GOODS_ISSUE_TYPES };
 const MAX_LINES = 50;
 
 type ProductRow = { id: string; productCode?: string; description?: string; uom?: string };
@@ -136,7 +136,9 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
     if (!(GOODS_ISSUE_TYPES as readonly string[]).includes(issueType)) {
       throw new Error(`issue_type must be one of: ${GOODS_ISSUE_TYPES.join(', ')}`);
     }
-    const otherReason = typeof input.other_reason === 'string' ? input.other_reason.trim() : '';
+    // Usage fills its own reason (what and when), as on the web; Others must say why.
+    const typedReason = typeof input.other_reason === 'string' ? input.other_reason.trim() : '';
+    const otherReason = issueType === 'Usage' && !typedReason ? usageReason() : typedReason;
     if (issueType === 'Others' && !otherReason) {
       return { clarify: 'Issue type "Others" needs a reason. Ask the user why the stock is being issued.' };
     }
