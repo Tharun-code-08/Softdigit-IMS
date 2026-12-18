@@ -28,6 +28,7 @@ import { DateField } from '@/components/DateField';
 import { FormSection } from '@/components/FormSection';
 import { SelectField } from '@/components/SelectField';
 import { formatMoney, humanizeCode } from '@/lib/format';
+import { orderPricesIncludeTax, receiptRate } from '@/lib/po-form';
 import { LineHeader } from '@/components/LineHeader';
 import { SerialLineButton } from '@/components/SerialLineButton';
 import { useSerialsOn } from '@/hooks/use-serials';
@@ -184,7 +185,8 @@ export default function NewGoodsReceiptScreen() {
             label: `${item.product?.productCode ?? ''} — ${item.product?.description ?? item.lineDescription ?? ''}`,
             quantity: String(remaining),
             uom: (item.product as { uom?: string } | undefined)?.uom ?? 'UNIT',
-            purchaseRate: String(item.rate ?? 0),
+            // MRP pricing: the order's rate includes GST, which is not part of stock value, so the receipt starts without it (as on the web).
+            purchaseRate: String(receiptRate(po.remarks, item.productId, Number(item.rate ?? 0))),
             storageLocationId: '',
             // Chosen per line: defaulting to today would record goods as expiring now.
             expiryDate: '',
@@ -416,6 +418,7 @@ export default function NewGoodsReceiptScreen() {
         <KeyboardAvoider resetKey={scannerOpen}>
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           {po ? <Title>{`Receive against ${po.poNumber}`}</Title> : null}
+          {po && orderPricesIncludeTax(po.remarks) ? <Muted>The order’s rates include GST. Each purchase rate below is without it, because GST is not part of what the stock costs.</Muted> : null}
           {draft.restored ? (
             <Card>
               <Muted>Restored the receipt you were entering.</Muted>
