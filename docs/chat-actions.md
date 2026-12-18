@@ -51,3 +51,13 @@ The chat's three core transactions (purchase order, goods receipt, goods issue) 
     npm run ai:eval:chat --workspace=api -- --model <id> --case dues-overdue --runs 3
 
 It costs a few cents and reads no company data. Run it before and after any change to the prompt, a tool description or the model, and compare. A new read tool adds a case or two.
+
+## The WhatsApp assistant's prompt and golden questions
+
+WhatsApp and the web chat share the tool registry (so every read tool, the store-name-to-id step and the length cut of a long list apply to both), but each has its own prompt: `DEFAULT_SYSTEM_PROMPT` for WhatsApp (version `WHATSAPP_PROMPT_VERSION`, recorded on its usage rows) and `IN_APP_SYSTEM_PROMPT` for the panel. The rules both need (which tool for which question, a cut list is never the whole list, ask for a missing GST period, a store argument is an id, drafting from low stock, a goods issue line is complete, never write a tool call as text) are constants in `ai-orchestrator.service.ts` used by both prompts. Change one there and both get it.
+
+What is WhatsApp's own: replies in the person's language and script, short typed messages ("pen stock", "dues") are questions to look up and not a menu, a misspelt name is searched for before it is called missing, one line after a draft (the app adds the draft's details below it from the stored task, so the model must not repeat them), and payments are only in the app (they need a fingerprint check, so they are not offered on WhatsApp).
+
+`whatsAppSystemPrompt()` builds the prompt of a turn (company prompt or ours, the security rules, the date, the summary, the draft waiting for a decision) and is used by the live turn and by the golden runner, so the set tests the prompt that is really sent.
+
+`ai/golden/whatsapp-cases.ts` holds the WhatsApp questions: Hinglish, Tamil and Hindi, a misspelt product, an edit to the waiting draft ("quantity 80 kar do" must come back as one full corrected draft), a payment request, a prompt-leak attempt, and a limit on the length of each reply. Run them, together with the web questions that need no page, with `npm run ai:eval:chat --workspace=api -- --channel whatsapp --runs 3`. A run is noisy by about three questions, so judge a change by `--runs 3`, not one run.
