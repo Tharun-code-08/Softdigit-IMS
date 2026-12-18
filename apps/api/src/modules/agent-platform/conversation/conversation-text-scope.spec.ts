@@ -12,7 +12,7 @@ describe('ConversationService: text turns on WhatsApp keep to the linked company
     const seen: Array<ReturnType<typeof TenantContext.get>> = [];
     const prisma: Record<string, unknown> = {
       $transaction: jest.fn(async (arg: unknown) => (typeof arg === 'function' ? await (arg as (tx: unknown) => unknown)(prisma) : await Promise.all(arg as Promise<unknown>[]))),
-      $queryRaw: jest.fn().mockResolvedValue([]),
+      $executeRaw: jest.fn().mockResolvedValue(0),
       message: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'msg-1' }) },
       userChannelLink: { findUnique: jest.fn().mockResolvedValue(link) },
       conversation: { findFirst: jest.fn().mockResolvedValue(conversation), update: jest.fn().mockResolvedValue(conversation), create: jest.fn().mockResolvedValue(conversation) },

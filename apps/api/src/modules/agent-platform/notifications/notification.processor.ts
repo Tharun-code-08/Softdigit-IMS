@@ -378,7 +378,7 @@ export class NotificationProcessor extends WorkerHost {
     // A notification can race a message from the person for their first conversation; the lock
     // (like getOrCreateActiveConversation) keeps one ACTIVE conversation per number, not two.
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`wa-link:${link.id}`}))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wa-link:${link.id}`}))`;
       const existing = await tx.conversation.findFirst({
         where: { userChannelLinkId: link.id, status: ConversationStatus.ACTIVE },
         orderBy: { createdAt: 'desc' },

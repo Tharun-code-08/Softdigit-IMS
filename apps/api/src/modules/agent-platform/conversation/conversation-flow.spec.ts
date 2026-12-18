@@ -13,7 +13,7 @@ function build(options: { seen?: boolean; link?: unknown; taken?: unknown; withF
   const created: Array<Record<string, unknown>> = [];
   const prisma: Record<string, unknown> = {
     $transaction: jest.fn(async (arg: unknown) => (typeof arg === 'function' ? await (arg as (tx: unknown) => unknown)(prisma) : await Promise.all(arg as Promise<unknown>[]))),
-    $queryRaw: jest.fn().mockResolvedValue([]),
+    $executeRaw: jest.fn().mockResolvedValue(0),
     message: {
       findUnique: jest.fn().mockResolvedValue(options.seen ? { id: 'old' } : null),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {

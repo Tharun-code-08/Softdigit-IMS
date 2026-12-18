@@ -68,7 +68,7 @@ function harness(opts: { reply?: Partial<PhotoReply>; listFix?: (text: string) =
     },
     userChannelLink: { findUnique: jest.fn().mockResolvedValue(link) },
     conversation: { findFirst: jest.fn().mockResolvedValue(conversation), create: jest.fn(), update: jest.fn().mockResolvedValue(conversation) },
-    $queryRaw: jest.fn().mockResolvedValue([]),
+    $executeRaw: jest.fn().mockResolvedValue(0),
     $transaction: jest.fn(((arg: unknown) => (typeof arg === 'function' ? (arg as (tx: unknown) => unknown)(prisma) : Promise.all(arg as Promise<unknown>[]))) as never),
   };
   const jobs: Array<{ messageId: string }> = [];
