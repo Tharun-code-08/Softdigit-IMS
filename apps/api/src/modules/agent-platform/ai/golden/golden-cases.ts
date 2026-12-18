@@ -202,10 +202,11 @@ export const GOLDEN_CASES: GoldenCase[] = [
     ],
     fixtures: {
       warehouses: [{ id: 's-chn', shopName: 'Chennai' }, { id: 's-pune', shopName: 'Pune' }],
-      low_stock: (input: Record<string, unknown>) => (input.shop_id === 's-pune' ? [{ description: 'Steel Ruler', currentStock: 2, minStockLevel: 10 }] : [{ description: 'Blue Pen', currentStock: 4, minStockLevel: 20 }]),
+      low_stock: (input: Record<string, unknown>) => (/^(s-pune|pune)$/i.test(String(input.shop_id)) ? [{ description: 'Steel Ruler', currentStock: 2, minStockLevel: 10 }] : [{ description: 'Blue Pen', currentStock: 4, minStockLevel: 20 }]),
     },
     expectTools: ['low_stock'],
-    expectArgs: { low_stock: { shop_id: 's-pune' } },
+    // A store name is turned into the store's id by the app (shop-ref.ts), so the name is as good as the id here.
+    check: (calls) => (/^(s-pune|pune)$/i.test(String(calls.find((c) => c.name === 'low_stock')?.input.shop_id)) ? null : 'low_stock was not asked for Pune'),
     mustInclude: ['Steel Ruler'],
     mustNotInclude: ['Blue Pen'],
   },

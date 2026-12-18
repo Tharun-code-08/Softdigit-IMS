@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
 import type { AiToolDef } from '../provider/ai-provider.interface';
+import { looksLikeShopId } from './shop-ref';
 
 /**
  * Immutable per-turn execution context (Phase 3). Read tools only need `user`;
@@ -65,6 +66,23 @@ export class ToolRegistry {
   private readonly tools = new Map<string, AgentTool>();
   /** Canonical `domain.action` id → tool (aliases the wire name). */
   private readonly byId = new Map<string, AgentTool>();
+  /** Turns a store name into the id of one of the person's stores (set once ShopsService is up; see ShopRefService). */
+  private shopResolver: ((user: RequestUser, name: string) => Promise<string>) | null = null;
+
+  setShopResolver(resolver: (user: RequestUser, name: string) => Promise<string>): void {
+    this.shopResolver = resolver;
+  }
+
+  /**
+   * The input with a store name in `shop_id` replaced by that store's id. An id, no `shop_id`, or a tool without the
+   * argument is left as it is. Throws (to the model, as a tool error) when the name means no store or several.
+   */
+  async resolveShopRefs(tool: AgentTool, user: RequestUser, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const value = input.shop_id;
+    const takesShop = Boolean((tool.inputSchema.properties as Record<string, unknown> | undefined)?.shop_id);
+    if (!this.shopResolver || !takesShop || typeof value !== 'string' || !value.trim() || looksLikeShopId(value)) return input;
+    return { ...input, shop_id: await this.shopResolver(user, value) };
+  }
 
   register(tool: AgentTool): void {
     if (this.tools.has(tool.name)) {

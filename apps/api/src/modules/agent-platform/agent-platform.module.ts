@@ -32,6 +32,7 @@ import { DeepSeekProvider } from './ai/provider/deepseek.provider';
 import { StorageModule } from '@/common/storage/storage.module';
 import { AnthropicProvider } from './ai/provider/anthropic.provider';
 import { ReadToolsService } from './ai/tools/read/read-tools.service';
+import { ShopRefService } from './ai/tools/shop-ref.service';
 import { ReportReadToolsService } from './ai/tools/read/report-read-tools.service';
 import { CatalogWriteToolsService } from './ai/tools/write/catalog-write-tools.service';
 import { GoodsReceiptWriteToolsService } from './ai/tools/write/goods-receipt-write-tools.service';
@@ -232,6 +233,7 @@ import { SummarizationService } from './ai/summarization.service';
     IntentService,
     ToolRegistry,
     ReadToolsService,
+    ShopRefService,
     ReportReadToolsService,
     AgentTaskService,
     TaskExecutorService,

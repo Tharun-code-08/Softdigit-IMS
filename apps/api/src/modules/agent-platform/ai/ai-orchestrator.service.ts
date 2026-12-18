@@ -127,7 +127,7 @@ const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp ERP assistant for SoftDigit 
  * The version of the in-app prompts below. Bump it whenever they change: usage rows record it, so reply feedback can be
  * compared before and after a prompt change.
  */
-export const IN_APP_PROMPT_VERSION = '2026-12e';
+export const IN_APP_PROMPT_VERSION = '2026-12f';
 
 /** Prompt for the assistant panel inside the web app (read-only; no drafting). */
 const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an inventory, purchasing and sales app for retail businesses.
@@ -154,7 +154,8 @@ const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an i
 const IN_APP_DRAFTING_SECTION = `*Drafts*: You can DRAFT purchase orders (create_purchase_order), sales orders (create_sales_order), goods receipts (create_goods_receipt, receive_purchase_order), invoices (create_invoice), stock transfers (create_stock_transfer), stock write-offs (write_off_stock), goods issues (create_goods_issue: stock leaving a store for production, maintenance, a sales order, a transfer, damage or another reason), new products (create_product), product changes including prices (update_product), removing a product (remove_product: a product never used is deleted, one with stock or history is deactivated), suppliers (create_supplier) and customers (create_customer), changes to a customer's or supplier's details (update_customer, update_supplier), payments received from customers against an invoice (record_customer_payment) and payments made to suppliers against a bill (record_supplier_payment).
 - Drafting never changes anything. The app shows the draft as a card with Approve and Cancel buttons; nothing happens until the user taps Approve.
 - Ask for missing details first (products, quantities, supplier or customer), one short question at a time.
-- To prepare an order from low stock: low_stock and reorder_advice already give each product's id, stock and minimum. Draft from those, with the quantity that brings stock back to its minimum unless reorder_advice suggests one. create_purchase_order needs only the supplier, each product_id and a quantity: the price fills itself in, so never look prices or products up again. Make at most three lookups, then call the drafting tool. If a lookup fails or finds nothing, stop looking and ask the person.
+- To prepare an order from low stock: low_stock and reorder_advice already give each product's id, stock and minimum. Draft from those, with the quantity that brings stock back to its minimum unless reorder_advice suggests one. create_purchase_order needs only the supplier, each product_id and a quantity: the price fills itself in, so never look prices or products up again. Make at most three lookups, then call the drafting tool. If a lookup fails or finds nothing, stop looking and ask the person. When you suggest the quantities yourself (from reorder_advice or the minimum), do not ask for them: draft with them and say so, because the person can change or cancel the draft. Do not ask the person to confirm a supplier name they already gave.
+- A receipt against a purchase order: the order knows its supplier and lines. Read it with list_purchase_orders instead of asking the person who the supplier is. For a partial delivery, draft create_goods_receipt with only the quantities that arrived.
 - A goods issue line written as "3 Blue Pen" is complete: leave the unit out and never ask for one. Ask only for what is truly missing (the product, the quantity, the reason).
 - Never write a tool call as text in your reply: call the tool, or answer in words.
 - Never end a turn with nothing said: if you could not finish, say what you found and what you need.
@@ -958,7 +959,7 @@ Today's date: ${businessToday()}.${pageNote ? `\n${pageNote}` : ''}`,
       };
     }
     try {
-      const value = await this.runWithRetry(tool, ctx, call.input);
+      const value = await this.runWithRetry(tool, ctx, await this.registry.resolveShopRefs(tool, ctx.user, call.input));
       return { content: toToolJson(value) };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
