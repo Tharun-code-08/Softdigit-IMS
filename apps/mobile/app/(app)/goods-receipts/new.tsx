@@ -24,9 +24,10 @@ import { useFormDraft } from '@/hooks/use-form-draft';
 import { QueuedOfflineError } from '@/lib/warehouse-queue';
 import { parseQuantity } from '@/lib/quantity';
 import { showToast } from '@/components/Toast';
-import { ShopChips } from '@/components/ShopChips';
 import { DateField } from '@/components/DateField';
-import { humanizeCode } from '@/lib/format';
+import { FormSection } from '@/components/FormSection';
+import { SelectField } from '@/components/SelectField';
+import { formatMoney, humanizeCode } from '@/lib/format';
 import { LineHeader } from '@/components/LineHeader';
 import { SerialLineButton } from '@/components/SerialLineButton';
 import { useSerialsOn } from '@/hooks/use-serials';
@@ -51,16 +52,15 @@ type LineDraft = {
 
 type GoodsReceiptDraft = {
   shopId: string;
+  grDate?: string;
+  receiptType?: 'FULL' | 'PARTIAL' | null;
+  inwardShift?: 'DAY_SHIFT' | 'NIGHT_SHIFT' | '';
   supplierName: string;
   supplierRef: string;
   remarks: string;
   lines: LineDraft[];
   idempotencyKey: string;
 };
-
-function todayISO() {
-  return localDateString();
-}
 
 export default function NewGoodsReceiptScreen() {
   const user = useAuthStore((s) => s.user);
@@ -72,6 +72,10 @@ export default function NewGoodsReceiptScreen() {
   const [supplierName, setSupplierName] = useState('');
   const [supplierRef, setSupplierRef] = useState('');
   const [remarks, setRemarks] = useState('');
+  const [grDate, setGrDate] = useState(localDateString);
+  // Chosen by the person; until then the type follows the quantities against the purchase order.
+  const [receiptTypeChoice, setReceiptTypeChoice] = useState<'FULL' | 'PARTIAL' | null>(null);
+  const [inwardShift, setInwardShift] = useState<'DAY_SHIFT' | 'NIGHT_SHIFT' | ''>('');
   const serialsOn = useSerialsOn();
   const [lines, setLines] = useState<LineDraft[]>([]);
   const [productSearch, setProductSearch] = useState('');
@@ -113,10 +117,13 @@ export default function NewGoodsReceiptScreen() {
   // against a purchase order are rebuilt from the order's open lines instead.
   const draft = useFormDraft<GoodsReceiptDraft>({
     key: poId ? null : draftKey('goods-receipt', user?.id),
-    value: { shopId, supplierName, supplierRef, remarks, lines, idempotencyKey },
+    value: { shopId, grDate, receiptType: receiptTypeChoice, inwardShift, supplierName, supplierRef, remarks, lines, idempotencyKey },
     isEmpty: (d) => d.lines.length === 0 && !d.supplierName.trim() && !d.remarks.trim() && !d.supplierRef.trim(),
     restore: useCallback((d: GoodsReceiptDraft) => {
       if (d.shopId) setShopId(d.shopId);
+      if (d.grDate) setGrDate(d.grDate);
+      setReceiptTypeChoice(d.receiptType ?? null);
+      setInwardShift(d.inwardShift ?? '');
       setSupplierName(d.supplierName ?? '');
       setSupplierRef(d.supplierRef ?? '');
       setRemarks(d.remarks ?? '');
@@ -131,6 +138,9 @@ export default function NewGoodsReceiptScreen() {
     setSupplierName('');
     setSupplierRef('');
     setRemarks('');
+    setGrDate(localDateString());
+    setReceiptTypeChoice(null);
+    setInwardShift('');
     setIdempotencyKey(newIdempotencyKey());
   }
 
@@ -294,8 +304,12 @@ export default function NewGoodsReceiptScreen() {
       Alert.alert('Shop required', 'Select a shop.');
       return;
     }
+    if (!grDate || grDate > localDateString()) {
+      Alert.alert('Date needed', !grDate ? 'Date is required' : 'The receipt date cannot be in the future.');
+      return;
+    }
     if (!supplierName.trim()) {
-      Alert.alert('Supplier required', 'Enter the supplier name.');
+      Alert.alert('Supplier required', 'Supplier name is required');
       return;
     }
     if (locations.length === 0) {
@@ -350,16 +364,18 @@ export default function NewGoodsReceiptScreen() {
       return;
     }
     // FULL only when every open PO line is received in full by this receipt.
-    const receiptType: 'FULL' | 'PARTIAL' = !po
+    const derivedType: 'FULL' | 'PARTIAL' = !po
       ? 'FULL'
       : lines.every((l) => l.remainingQty == null || Number(l.quantity) === l.remainingQty)
         ? 'FULL'
         : 'PARTIAL';
+    const receiptType = receiptTypeChoice ?? derivedType;
     try {
       const gr = await createGr.mutateAsync({
-        grDate: todayISO(),
+        grDate,
         shopId,
         receiptType,
+        ...(!po && inwardShift ? { inwardShift } : {}),
         receiptSource: po ? 'PURCHASE_ORDER' : 'OUTSIDE',
         purchaseOrderId: po?.id,
         supplierName: supplierName.trim(),
@@ -407,44 +423,73 @@ export default function NewGoodsReceiptScreen() {
               {`This purchase order is ${humanizeCode(po.lifecycleStatus).toLowerCase()}. Goods can only be received against confirmed or partly received orders.`}
             </Muted>
           ) : null}
-          {po ? (
-            <Card>
-              <Subtitle>Purchase order</Subtitle>
-              <Muted>{`${po.poNumber} · ${po.supplier}`}</Muted>
-              <Muted>{`Shop: ${po.shop?.shopName ?? po.shopId}`}</Muted>
-            </Card>
-          ) : null}
+          <FormSection title="Receipt Details">
+            {!poId ? (
+              <SelectField
+                label="Purchase Order"
+                placeholder="Select PO (Confirmed / Partially Received)"
+                value=""
+                options={eligiblePos.map((p) => ({ value: p.id, label: p.poNumber, description: `${p.supplier} · ${humanizeCode(p.lifecycleStatus)}` }))}
+                onChange={(id) => router.setParams({ poId: id })}
+              />
+            ) : (
+              <SelectField
+                label="Purchase Order"
+                value={po?.id ?? poId}
+                options={[{ value: po?.id ?? poId, label: po ? `${po.poNumber} · ${po.supplier}` : 'Loading…' }, { value: '', label: 'None: goods bought outside a purchase order' }]}
+                onChange={(id) => {
+                  // Leaving the order starts a plain receipt again.
+                  if (!id) {
+                    router.setParams({ poId: undefined });
+                    setLines([]);
+                    setSupplierName('');
+                  }
+                }}
+              />
+            )}
+            {!poId && eligiblePosQuery.isSuccess && eligiblePos.length === 0 ? <Muted>No confirmed purchase orders to receive against for this plant.</Muted> : null}
+            <Input label="Supplier Name *" placeholder="Supplier name" value={supplierName} editable={!po} onChangeText={setSupplierName} />
+            {shops.length > 0 ? (
+              <SelectField
+                label="Receiving plant"
+                required
+                placeholder="Select plant"
+                value={shopId}
+                options={shops.map((s) => ({ value: s.id, label: s.shopName }))}
+                disabled={Boolean(po) || isShopOnlyUser(user)}
+                onChange={setShopId}
+              />
+            ) : null}
+            <Input label="Supplier reference" placeholder="Invoice/PO reference" value={supplierRef} onChangeText={setSupplierRef} />
+            <DateField label="GR Date *" value={grDate} onChange={setGrDate} error={grDate > localDateString() ? 'The receipt date cannot be in the future' : null} />
+            <SelectField
+              label="Receipt Type"
+              required
+              placeholder="Select receipt type"
+              value={receiptTypeChoice ?? (!po || lines.every((l) => l.remainingQty == null || parseQuantity(String(l.quantity)) === l.remainingQty) ? 'FULL' : 'PARTIAL')}
+              options={[
+                { value: 'FULL', label: 'Full Receipt' },
+                { value: 'PARTIAL', label: 'Partial Receipt' },
+              ]}
+              onChange={(t) => setReceiptTypeChoice(t as 'FULL' | 'PARTIAL')}
+            />
+            {!po ? (
+              <SelectField
+                label="Inward Shift"
+                placeholder="Select inward shift"
+                value={inwardShift}
+                options={[
+                  { value: '', label: 'None' },
+                  { value: 'DAY_SHIFT', label: 'Day Shift' },
+                  { value: 'NIGHT_SHIFT', label: 'Night Shift' },
+                ]}
+                onChange={(v) => setInwardShift(v as 'DAY_SHIFT' | 'NIGHT_SHIFT' | '')}
+              />
+            ) : null}
+            <Input label="Remarks" placeholder="Optional notes" value={remarks} multiline onChangeText={setRemarks} />
+          </FormSection>
 
-          {!po && !isShopOnlyUser(user) ? (
-            <>
-              <Subtitle>Shop</Subtitle>
-              <ShopChips shops={shops} value={shopId} onChange={setShopId} />
-            </>
-          ) : null}
-
-          {!po && eligiblePos.length > 0 ? (
-            <Card>
-              <Subtitle>Receive against a purchase order</Subtitle>
-              {eligiblePos.map((p) => (
-                <Pressable
-                  key={p.id}
-                  onPress={() => router.setParams({ poId: p.id })}
-                  style={styles.productPick}
-                >
-                  <Text style={styles.productCode}>{p.poNumber}</Text>
-                  <Muted>{`${p.supplier} · ${p.lifecycleStatus}`}</Muted>
-                </Pressable>
-              ))}
-            </Card>
-          ) : null}
-
-          {!po ? (
-            <Input placeholder="Supplier name *" value={supplierName} onChangeText={setSupplierName} />
-          ) : null}
-          <Input placeholder="Supplier reference (optional)" value={supplierRef} onChangeText={setSupplierRef} />
-          <Input placeholder="Remarks (optional)" value={remarks} onChangeText={setRemarks} />
-
-          <Subtitle>Lines ({lines.length})</Subtitle>
+          <FormSection title={`Items (${lines.length})`}>
           {scanError ? <Muted style={styles.error}>{scanError}</Muted> : null}
           {lines.map((line) => (
             <Card key={line.productId}>
@@ -456,15 +501,20 @@ export default function NewGoodsReceiptScreen() {
               <View style={styles.lineRow}>
                 <View style={styles.lineField}>
                   <Input
-                    label={`Quantity (${line.uom})`}
+                    label="Received quantity"
                     keyboardType="decimal-pad"
                     value={line.quantity}
                     onChangeText={(q) => updateLine(line.productId, { quantity: q })}
                   />
                 </View>
                 <View style={styles.lineField}>
+                  <Input label="UOM" value={line.uom} editable={false} accessibilityLabel={`Unit for ${line.label}`} />
+                </View>
+              </View>
+              <View style={styles.lineRow}>
+                <View style={styles.lineField}>
                   <Input
-                    label="Rate"
+                    label="Purchase rate"
                     keyboardType="decimal-pad"
                     value={line.purchaseRate}
                     onChangeText={(r) => updateLine(line.productId, { purchaseRate: r })}
@@ -483,29 +533,26 @@ export default function NewGoodsReceiptScreen() {
                 </View>
                 <View style={styles.lineField}>
                   <Input
-                    label="Batch (optional)"
+                    label="Batch number"
+                    placeholder="Batch no."
                     autoCapitalize="characters"
                     value={line.batchNumber}
                     onChangeText={(b) => updateLine(line.productId, { batchNumber: b })}
                   />
                 </View>
               </View>
-              {locations.length > 1 ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.locationsRow}>
-                  {locations.map((loc) => (
-                    <Pressable
-                      key={loc.id}
-                      onPress={() => updateLine(line.productId, { storageLocationId: loc.id })}
-                      style={[
-                        styles.chip,
-                        (line.storageLocationId || defaultLocationId) === loc.id && styles.chipActive,
-                      ]}
-                    >
-                      <Text style={styles.chipText}>{loc.name || loc.code}</Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              ) : null}
+              <SelectField
+                label="Storage location"
+                required
+                placeholder="Location"
+                value={line.storageLocationId || defaultLocationId}
+                options={locations.map((loc) => ({ value: loc.id, label: loc.name || loc.code }))}
+                onChange={(storageLocationId) => updateLine(line.productId, { storageLocationId })}
+              />
+              <View style={styles.lineTotal}>
+                <Muted>Total value</Muted>
+                <Text style={styles.productCode}>{formatMoney((parseQuantity(String(line.quantity)) || 0) * (Number(line.purchaseRate) || 0))}</Text>
+              </View>
               {line.serialised ? (
                 <SerialLineButton
                   label={line.label}
@@ -576,6 +623,7 @@ export default function NewGoodsReceiptScreen() {
               )}
             </>
           ) : null}
+          </FormSection>
 
           <Button
             label="Save draft"
@@ -633,7 +681,7 @@ const styles = StyleSheet.create({
   error: { color: colors.danger, marginBottom: spacing.md },
   lineRow: { flexDirection: 'row', gap: spacing.md },
   lineField: { flex: 1 },
-  locationsRow: { marginBottom: spacing.sm },
+  lineTotal: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm },
   scanRow: { marginBottom: spacing.md },
   productPick: {
     padding: 12,
