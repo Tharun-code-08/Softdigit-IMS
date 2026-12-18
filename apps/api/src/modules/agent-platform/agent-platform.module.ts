@@ -95,6 +95,7 @@ import { AssistantFilesService } from './assistant/assistant-files.service';
 import { InAppDraftsService } from './assistant/in-app-drafts.service';
 import { AssistantFeedbackController, PlatformAssistantFeedbackController } from './assistant/assistant-feedback.controller';
 import { AssistantFeedbackService } from './assistant/assistant-feedback.service';
+import { ClamavScannerService } from '@/common/scanning/clamav-scanner.service';
 import { AssistantChatsController } from './assistant/assistant-chats.controller';
 import { AssistantChatsService } from './assistant/assistant-chats.service';
 import { AssistantTurnService } from './assistant/assistant-turn.service';
@@ -220,6 +221,7 @@ import { SummarizationService } from './ai/summarization.service';
   ],
   providers: [
     AssistantFeedbackService,
+    ClamavScannerService,
     WhatsAppAdapter,
     ConversationService,
     ConversationProcessor,

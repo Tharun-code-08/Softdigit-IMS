@@ -1,6 +1,8 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type Redis from 'ioredis';
+import { REDIS_CLIENT } from '@/common/cache/redis.provider';
 import type { AiHistoryTurn } from '../ai/provider/ai-provider.interface';
 
 /**
@@ -109,13 +111,14 @@ export function detectInjection(text: string): string | null {
 }
 
 /**
- * Whether a reply gives away the system prompt: the canary, or one of the prompt's
- * section headings followed by its wording.
+ * Whether a reply gives away the system prompt: the canary, or the prompt's own section headings.
+ * A single heading is enough. The streaming guard stops at the first one, so the final check (and
+ * the reply it saves) must agree — otherwise a streamed reply would be blank on screen while its
+ * saved text still carries the prompt's wording.
  */
 export function leaksPrompt(reply: string, canary: string, promptMarkers: readonly string[]): boolean {
   if (reply.includes(canary)) return true;
-  const found = promptMarkers.filter((marker) => reply.includes(marker));
-  return found.length >= 2;
+  return promptMarkers.some((marker) => reply.includes(marker));
 }
 
 /** The reply as sent: within the length cap, cut at a line or word break. */
@@ -206,6 +209,10 @@ const STRIKE_WINDOW_MS = 15 * 60_000;
 const COOLDOWN_MS = 15 * 60_000;
 const MAX_TRACKED_USERS = 10_000;
 
+/** The strike and pause keys in Redis: one pause must hold across the API instances behind one domain. */
+export const strikeKey = (userId: string): string => `assistant-strikes:${userId}`;
+export const cooldownKey = (userId: string): string => `assistant-cooldown:${userId}`;
+
 @Injectable()
 export class AssistantGuardService {
   private readonly logger = new Logger('AssistantGuard');
@@ -213,7 +220,7 @@ export class AssistantGuardService {
   private readonly strikes = new Map<string, number[]>();
   private readonly cooldowns = new Map<string, number>();
 
-  constructor(config: ConfigService) {
+  constructor(config: ConfigService, @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Pick<Redis, 'get' | 'set' | 'del' | 'exists' | 'multi'>) {
     // A key of its own, derived from the app secret, so these signatures are not tokens.
     const secret = config.get<string>('JWT_SECRET') ?? '';
     this.signingKey = createHash('sha256').update(`softdigit:assistant-history:v1:${secret}`).digest();
@@ -253,7 +260,14 @@ export class AssistantGuardService {
   }
 
   /** Whether the user is paused after repeated refused messages. */
-  inCooldown(userId: string, now = Date.now()): boolean {
+  async inCooldown(userId: string, now = Date.now()): Promise<boolean> {
+    if (this.redis) {
+      try {
+        return (await this.redis.exists(cooldownKey(userId))) === 1;
+      } catch {
+        // Redis down: whichever pause the memory of this instance still holds.
+      }
+    }
     const until = this.cooldowns.get(userId);
     if (!until) return false;
     if (until > now) return true;
@@ -262,7 +276,42 @@ export class AssistantGuardService {
   }
 
   /** Records a refused message; returns true when this one starts a pause. */
-  strike(userId: string, companyId: string, rule: string, now = Date.now()): boolean {
+  async strike(userId: string, companyId: string, rule: string, now = Date.now()): Promise<boolean> {
+    if (this.redis) {
+      try {
+        return await this.strikeInRedis(userId, companyId, rule, now);
+      } catch (err) {
+        this.logger.warn(`Assistant pauses fall back to this instance's memory: ${err instanceof Error ? err.message : err}`);
+      }
+    }
+    return this.strikeInMemory(userId, companyId, rule, now);
+  }
+
+  /**
+   * Pauses live in Redis: a restart does not forgive someone who was paused, old strikes expire
+   * with their key, and every API instance behind the domain agrees on the count. A single
+   * section-heading quoted back is one strike like any other.
+   */
+  private async strikeInRedis(userId: string, companyId: string, rule: string, now = Date.now()): Promise<boolean> {
+    const key = strikeKey(userId);
+    const member = `${now}:${Math.random().toString(36).slice(2, 10)}`;
+    const windowStart = now - STRIKE_WINDOW_MS;
+    const counted = await this.redis!.multi()
+      .zremrangebyscore(key, 0, windowStart)
+      .zadd(key, now, member)
+      .expire(key, Math.ceil((STRIKE_WINDOW_MS + COOLDOWN_MS) / 1000))
+      .zcount(key, windowStart, '+inf')
+      .exec();
+    const count = Number(counted?.[3]?.[1] ?? 0);
+    this.logger.warn(`Refused assistant message (rule: ${rule}) from user ${userId} in company ${companyId}`);
+    if (count < STRIKE_LIMIT) return false;
+    await this.redis!.multi().del(strikeKey(userId)).set(cooldownKey(userId), '1', 'PX', COOLDOWN_MS).exec();
+    this.logger.warn(`Assistant paused for user ${userId} in company ${companyId} after ${STRIKE_LIMIT} refused messages`);
+    return true;
+  }
+
+  /** The memory of this instance only: what keeps working when Redis is unreachable. */
+  private strikeInMemory(userId: string, companyId: string, rule: string, now = Date.now()): boolean {
     const recent = (this.strikes.get(userId) ?? []).filter((at) => now - at < STRIKE_WINDOW_MS);
     recent.push(now);
     this.trim(this.strikes);
@@ -276,7 +325,7 @@ export class AssistantGuardService {
     return true;
   }
 
-  /** Keeps the in-memory maps bounded. */
+  /** Keeps the in-memory fallback maps bounded. */
   private trim(map: Map<string, unknown>) {
     if (map.size < MAX_TRACKED_USERS) return;
     const oldest = map.keys().next().value;

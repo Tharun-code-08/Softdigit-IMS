@@ -171,16 +171,16 @@ export class AssistantTurnService {
     caption?: string,
   ): Promise<InAppReply> {
     const companyId = user.companyId!;
-    if (this.guard.inCooldown(user.id)) return { status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
+    if (await this.guard.inCooldown(user.id)) return { status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
     const rule = screened ? detectInjection(screened) : null;
     if (rule) {
-      const paused = this.guard.strike(user.id, companyId, rule);
+      const paused = await this.guard.strike(user.id, companyId, rule);
       return { status: 'blocked', reply: paused ? GUARD_COOLDOWN_REPLY : GUARD_REFUSAL };
     }
     try {
       const history = await this.chats.history(chatId, askedAt);
       const result = await this.orchestrator.respondInApp(user, history, text, chatId, attachments, { turnId, ...(stream ? { stream } : {}), ...(caption !== undefined ? { caption } : {}) });
-      if (result.status === 'blocked') this.guard.strike(user.id, companyId, 'model-declined');
+      if (result.status === 'blocked') await this.guard.strike(user.id, companyId, 'model-declined');
       return result;
     } catch (err) {
       // The question stays saved as failed, so "Try again" asks it once more under the same key.

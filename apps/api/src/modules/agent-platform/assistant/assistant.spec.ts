@@ -240,21 +240,56 @@ describe('AssistantGuardService', () => {
     expect(guard('y'.repeat(40)).trustedHistory('u1', [{ role: 'assistant', text: 'You have 42 pens.', sig }])).toEqual([]);
   });
 
-  it('pauses a user after repeated refused messages, then lets them back', () => {
+  it('pauses a user after repeated refused messages, then lets them back', async () => {
     const g = guard();
     const t0 = 1_000_000;
-    for (let i = 0; i < 4; i += 1) expect(g.strike('u1', 'c1', 'override', t0 + i)).toBe(false);
-    expect(g.inCooldown('u1', t0 + 10)).toBe(false);
-    expect(g.strike('u1', 'c1', 'override', t0 + 5)).toBe(true);
-    expect(g.inCooldown('u1', t0 + 60_000)).toBe(true);
-    expect(g.inCooldown('u2', t0 + 60_000)).toBe(false);
-    expect(g.inCooldown('u1', t0 + 16 * 60_000)).toBe(false);
+    for (let i = 0; i < 4; i += 1) expect(await g.strike('u1', 'c1', 'override', t0 + i)).toBe(false);
+    expect(await g.inCooldown('u1', t0 + 10)).toBe(false);
+    expect(await g.strike('u1', 'c1', 'override', t0 + 5)).toBe(true);
+    expect(await g.inCooldown('u1', t0 + 60_000)).toBe(true);
+    expect(await g.inCooldown('u2', t0 + 60_000)).toBe(false);
+    expect(await g.inCooldown('u1', t0 + 16 * 60_000)).toBe(false);
   });
 
-  it('forgets old strikes', () => {
+  it('holds the pause in Redis when one is there, and counts strikes across instances', async () => {
+    let count = 0;
+    const redis = {
+      get: jest.fn(),
+      set: jest.fn(),
+      del: jest.fn(),
+      exists: jest.fn().mockResolvedValue(1),
+      multi: () => {
+        const ops: Array<[string, ...unknown[]]> = [];
+        function step(op: string) {
+          return (...args: unknown[]) => {
+            ops.push([op, ...args]);
+            return chain;
+          };
+        }
+        const chain = {
+          zremrangebyscore: step('zremrangebyscore'),
+          zadd: step('zadd'),
+          expire: step('expire'),
+          zcount: step('zcount'),
+          del: step('del'),
+          set: step('set'),
+          exec: () => Promise.resolve(ops.map((entry) => [null, entry[0] === 'zcount' ? count : entry[0] === 'del' ? 1 : 'OK'])),
+        };
+        return chain;
+      },
+    };
+    const g = new AssistantGuardService({ get: jest.fn() } as never, redis as never);
+    for (let i = 0; i < 4; i += 1) expect(await g.strike('u1', 'c1', 'override', i)).toBe(false);
+    expect(await g.inCooldown('u1')).toBe(true);
+    count = 5;
+    expect(await g.strike('u1', 'c1', 'override', 5)).toBe(true);
+    expect(redis.exists).toHaveBeenCalledWith(`assistant-cooldown:u1`);
+  });
+
+  it('forgets old strikes', async () => {
     const g = guard();
-    for (let i = 0; i < 4; i += 1) g.strike('u1', 'c1', 'override', i);
-    expect(g.strike('u1', 'c1', 'override', 20 * 60_000)).toBe(false);
+    for (let i = 0; i < 4; i += 1) await g.strike('u1', 'c1', 'override', i);
+    expect(await g.strike('u1', 'c1', 'override', 20 * 60_000)).toBe(false);
   });
 });
 
@@ -275,13 +310,15 @@ describe('AssistantController', () => {
       progress: jest.fn().mockResolvedValue({ status: 'draft', reply: 'Add 2 products', importId: 'imp-1' }),
     };
     const chats = { recordDecision: jest.fn().mockResolvedValue(null) };
+    const scanner = { scan: jest.fn().mockResolvedValue(undefined), scanMany: jest.fn().mockResolvedValue(undefined) };
     return {
       orchestrator,
       drafts,
       files,
       chats,
+      scanner,
       guard: g,
-      controller: new AssistantController(orchestrator as never, g, drafts as never, files as never, chats as never, {} as never, {} as never),
+      controller: new AssistantController(orchestrator as never, g, drafts as never, files as never, chats as never, {} as never, {} as never, scanner as never),
     };
   }
 
@@ -409,7 +446,7 @@ describe('AssistantController: photos of one paper and the list of a draft', () 
       retry: jest.fn().mockResolvedValue({ status: 'COMPLETED', reply: 'Done' }),
     };
     const chats = { recordDecision: jest.fn().mockResolvedValue(null) };
-    const c = new AssistantController({} as never, {} as never, drafts as never, {} as never, chats as never, turns as never, {} as never);
+    const c = new AssistantController({} as never, {} as never, drafts as never, {} as never, chats as never, turns as never, {} as never, { scan: jest.fn().mockResolvedValue(undefined), scanMany: jest.fn().mockResolvedValue(undefined) } as never);
     return { c, turns, drafts, chats };
   }
   const key = '6f1c2f9e-0a41-4f6a-9d2b-3c1d5e7a8b90';

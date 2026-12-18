@@ -598,13 +598,18 @@ export class ConversationService {
   }
 
   private async getOrCreateActiveConversation(link: UserChannelLink): Promise<Conversation> {
-    const existing = await this.prisma.conversation.findFirst({
-      where: { userChannelLinkId: link.id, status: ConversationStatus.ACTIVE },
-      orderBy: { createdAt: 'desc' },
-    });
-    if (existing) return existing;
-    return this.prisma.conversation.create({
-      data: { companyId: link.companyId, userChannelLinkId: link.id },
+    // Two messages can be the user's first at once (Meta redelivers, a web send races a message).
+    // The lock, like createDraftOnce, makes both find — or both make — the same one, never two.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`wa-link:${link.id}`}))`;
+      const existing = await tx.conversation.findFirst({
+        where: { userChannelLinkId: link.id, status: ConversationStatus.ACTIVE },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (existing) return existing;
+      return tx.conversation.create({
+        data: { companyId: link.companyId, userChannelLinkId: link.id },
+      });
     });
   }
 

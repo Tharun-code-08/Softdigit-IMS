@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { AgentTaskStepStatus, type AgentTask, type AgentTaskStep } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { TaskExecutorService, type TaskStepRunner } from './task-executor.service';
@@ -123,10 +124,12 @@ describe('TaskExecutorService', () => {
     );
 
     const outcome = await service.execute(user, task([step({})]));
-    expect(outcome).toEqual({ ok: false, error: 'bad shape', done: [] });
+    // A plain Error is not written for a person (only the runners' refusals are), so the person is
+    // told a general line and the real message stays in the server log.
+    expect(outcome).toEqual({ ok: false, error: 'An internal error stopped that lookup.', done: [] });
     expect(prisma.agentTaskStep.update).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ status: AgentTaskStepStatus.FAILED, error: 'bad shape' }),
+        data: expect.objectContaining({ status: AgentTaskStepStatus.FAILED, error: 'An internal error stopped that lookup.' }),
       }),
     );
   });
@@ -141,7 +144,7 @@ describe('TaskExecutorService', () => {
       user,
       task([step({ id: 's1', order: 1, name: 'a' }), step({ id: 's2', order: 2, name: 'b' })]),
     );
-    expect(outcome).toEqual({ ok: false, error: 'db down', done: [] });
+    expect(outcome).toEqual({ ok: false, error: 'An internal error stopped that lookup.', done: [] });
     expect(runB).not.toHaveBeenCalled();
   });
 
@@ -169,9 +172,10 @@ describe('TaskExecutorService', () => {
   it('reports what the finished steps did when a later step fails, and keeps them done', async () => {
     const { service, prisma } = buildHarness();
     service.registerRunner(runner({ name: 'a', run: jest.fn().mockResolvedValue({}), describe: () => '✅ Added 3 products.' }));
-    service.registerRunner(runner({ name: 'b', run: jest.fn().mockRejectedValue(new Error('supplier closed')) }));
+    // A runner's own refusal (a Nest exception) is written for people and goes through unchanged.
+    service.registerRunner(runner({ name: 'b', run: jest.fn().mockRejectedValue(new ForbiddenException('The supplier is closed.')) }));
     const outcome = await service.execute(user, task([step({ id: 's1', order: 1, name: 'a' }), step({ id: 's2', order: 2, name: 'b' })]));
-    expect(outcome).toEqual({ ok: false, error: 'supplier closed', done: ['✅ Added 3 products.'] });
+    expect(outcome).toEqual({ ok: false, error: 'The supplier is closed.', done: ['✅ Added 3 products.'] });
     expect(prisma.agentTaskStep.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 's1' }, data: expect.objectContaining({ status: AgentTaskStepStatus.COMPLETED }) }));
   });
 
