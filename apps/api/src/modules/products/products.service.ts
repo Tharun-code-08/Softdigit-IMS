@@ -577,6 +577,8 @@ export class ProductsService {
     // Every assignment is new on create, whatever `id` a client sends.
     dto.plants.forEach((plant) => this.assertOpeningBatch(plant, dto.expiryTracking ?? ExpiryTracking.OPTIONAL));
     const companyId = requireCompanyId(user);
+    // With no rate given, the Guest house template starts a product at 0% GST; everyone else gets the suggested rate.
+    const defaultGstRate = dto.gstRate ?? ((await companyIsGuestHouse(this.prisma, companyId)) ? 0 : suggestGstRate(dto).rate);
 
     return this.prisma.$transaction(async (tx) => {
       // In the creating transaction, so concurrent creates can't both pass the limit.
@@ -597,8 +599,8 @@ export class ProductsService {
           drawingReference: dto.drawingReference ?? null,
           brand: dto.brand ?? null,
           taxPreference: dto.taxPreference ?? TaxPreference.TAXABLE,
-          // An explicit rate from the client wins; otherwise suggest one from the category and name.
-          gstRate: new Prisma.Decimal(dto.gstRate ?? suggestGstRate(dto).rate),
+          // An explicit rate from the client wins; otherwise the default above.
+          gstRate: new Prisma.Decimal(defaultGstRate),
           purchasePrice: new Prisma.Decimal(dto.purchasePrice),
           sellingPrice: new Prisma.Decimal(dto.sellingPrice),
           mrp: dto.mrp === undefined || dto.mrp === null ? null : new Prisma.Decimal(dto.mrp),
@@ -1371,7 +1373,9 @@ export class ProductsService {
   async bulkUpsert(user: RequestUser, dto: BulkProductUpsertDto, options: { atomic?: boolean } = {}) {
     const validateOnly = dto.validateOnly ?? false;
     // Blank cells are kept blank only on the Guest house template; everyone else must fill in every row as before.
-    if (!(await companyIsGuestHouse(this.prisma, user.companyId))) {
+    // The Guest house template sells without GST: its new products start at 0% instead of the suggested rate.
+    const guestHouse = await companyIsGuestHouse(this.prisma, user.companyId);
+    if (!guestHouse) {
       const problems = standardImportProblems(dto.rows);
       if (problems.length) throw new BadRequestException(problems);
     }
@@ -1448,6 +1452,7 @@ export class ProductsService {
             locationByKey,
             locationsByShop,
             stockBalances,
+            guestHouse,
           );
           results.push(result);
           if (result.status === 'created') created += 1;
@@ -1507,6 +1512,8 @@ export class ProductsService {
       Array<{ id: string; shopId: string; code: string; name: string; isActive: boolean }>
     >,
     stockBalances: Map<string, number>,
+    /** The Guest house template: a new product starts at 0% GST. */
+    guestHouse = false,
   ): Promise<BulkUpsertRowResult> {
     const shop = this.resolveShopForImportRow(user, row, shops);
     const warnings: string[] = [];
@@ -1585,7 +1592,7 @@ export class ProductsService {
             drawingReference: row.drawingReference ?? null,
             brand: row.brand ?? null,
             taxPreference: row.taxPreference ?? TaxPreference.TAXABLE,
-            gstRate: new Prisma.Decimal(suggestGstRate(row).rate),
+            gstRate: new Prisma.Decimal(guestHouse ? 0 : suggestGstRate(row).rate),
             purchasePrice: new Prisma.Decimal(row.purchasePrice ?? 0),
             sellingPrice: new Prisma.Decimal(row.sellingPrice ?? 0),
             isActive: row.isActive ?? true,

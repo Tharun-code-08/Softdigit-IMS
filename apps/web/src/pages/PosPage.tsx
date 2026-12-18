@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { useProducts, type Product } from '@/hooks/use-products';
 import { useCustomers } from '@/hooks/use-customers';
@@ -33,7 +34,7 @@ import { VariantGridDialog, type VariantPick } from '@/components/products/Varia
 import { SerialPicker } from '@/components/serials/SerialPicker';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
-import { Plus, Trash2 } from '@/components/ui/icons';
+import { Minus, Plus, Trash2 } from '@/components/ui/icons';
 
 /** `isFree`: units a pricing rule gives (B2.1c-2), sold at no charge. */
 /** `uom`/`uomFactor` (B3.1c-3): the unit the line is sold in (a box of 12), when not the product's stock unit. */
@@ -43,7 +44,8 @@ import { Plus, Trash2 } from '@/components/ui/icons';
  */
 type ServiceDraft = { description: string; quantity: string; uom: string; unitPrice: string; gstRate: string; discount: string; hsnCode: string };
 /** A product line has `product`; a service line has `service` and its own `key`. */
-type CartLine = { product?: Product; service?: ServiceDraft; key?: string; quantity: number; discountAmount: number; isFree?: boolean; uom?: string; uomFactor?: number; serialNumbers?: string[] };
+/** `menu`: a line from the canteen menu (its name is the menu item's, not typed). */
+type CartLine = { product?: Product; service?: ServiceDraft; key?: string; menu?: boolean; quantity: number; discountAmount: number; isFree?: boolean; uom?: string; uomFactor?: number; serialNumbers?: string[] };
 
 const toNumber = (value: string) => {
   const n = Number(value);
@@ -72,6 +74,9 @@ function StockLeft({ left, min, uom, testId }: { left: number; min: number; uom:
 /** Products per "page" of the till's grid; the API returns at most 500 at once (search finds the rest). */
 const POS_PAGE_SIZE = 30;
 const POS_MAX_SHOWN = 500;
+
+/** A phone-sized screen (no keyboard pops up for a search box that is focused on its own there). */
+const phoneScreen = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639px)').matches;
 
 function money(value: number) {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(value);
@@ -225,7 +230,8 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
   function addService(description = '') {
     serviceSeq.current += 1;
     const key = `service:${serviceSeq.current}`;
-    setCart((items) => [...items, { key, service: { description, quantity: '1', uom: 'NOS', unitPrice: '', gstRate: '18', discount: '', hsnCode: '' }, quantity: 1, discountAmount: 0 }]);
+    // The Guest house template sells without GST, so its typed items start at 0%.
+    setCart((items) => [...items, { key, service: { description, quantity: '1', uom: 'NOS', unitPrice: '', gstRate: guestHouse ? '0' : '18', discount: '', hsnCode: '' }, quantity: 1, discountAmount: 0 }]);
   }
   /** A canteen menu item: a line at its executive price, no GST and no stock; tapping it again adds one more. */
   function addMenuItem(item: MenuItem) {
@@ -238,7 +244,7 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
         return items.map((line) => (line === same ? { ...line, service: { ...same.service!, quantity }, quantity: toNumber(quantity) } : line));
       }
       serviceSeq.current += 1;
-      return [...items, { key: `service:${serviceSeq.current}`, service: { description, quantity: '1', uom: 'NOS', unitPrice, gstRate: '0', discount: '', hsnCode: '' }, quantity: 1, discountAmount: 0 }];
+      return [...items, { key: `service:${serviceSeq.current}`, menu: true, service: { description, quantity: '1', uom: 'NOS', unitPrice, gstRate: '0', discount: '', hsnCode: '' }, quantity: 1, discountAmount: 0 }];
     });
   }
   function editService(target: CartLine, patch: Partial<ServiceDraft>) {
@@ -248,6 +254,31 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
       return { ...item, service, quantity: toNumber(service.quantity) };
     }));
   }
+
+  /** One more or one less of a typed or menu line; one less of the last one takes it out of the cart. */
+  function stepService(target: CartLine, by: number) {
+    const next = Math.round((toNumber(target.service!.quantity) + by) * 1000) / 1000;
+    if (next <= 0) removeLines(new Set([lineKey(target)]));
+    else editService(target, { quantity: String(next) });
+  }
+  // How many of each menu item are in the cart, by its line name (shown on the menu's tiles).
+  const menuCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const line of cart) if (line.menu && line.service) counts.set(line.service.description, (counts.get(line.service.description) ?? 0) + toNumber(line.service.quantity));
+    return counts;
+  }, [cart]);
+  const cartRef = useRef<HTMLDivElement>(null);
+  // Whether the cart is on screen (the phone's cart bar is hidden then; it only leads to the cart).
+  const [cartInView, setCartInView] = useState(false);
+  const cartShown = cart.length > 0;
+  useEffect(() => {
+    const node = cartRef.current;
+    if (!guestHouse || !cartShown || !node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(([entry]) => setCartInView(entry.isIntersecting), { threshold: 0.2 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [guestHouse, cartShown]);
+  const itemCount = cart.reduce((sum, line) => sum + line.quantity, 0);
 
   const lineKey = (line: CartLine) => line.key ?? `${line.product!.id}${line.isFree ? ':free' : ''}`;
   function toggleSelected(line: CartLine) {
@@ -371,7 +402,33 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
     return left == null ? null : <StockLeft left={left} min={minStock(product)} uom={product.uom ?? ''} testId={testId} />;
   };
 
+  /**
+   * The Guest house till's cart line: the item, its quantity (− / +) and its price, on one line. No unit, GST,
+   * discount or HSN: the menu sells by the piece at its executive price with no GST.
+   */
+  const renderCompactLine = (line: CartLine) => {
+    const service = line.service!;
+    const name = lineName(line);
+    const stepButton = 'flex h-9 w-8 items-center justify-center text-muted-foreground transition hover:bg-accent hover:text-foreground';
+    return <div key={line.key} className="flex items-center gap-1.5 border-b py-2 last:border-b-0" data-testid="pos-service-line">
+      {line.menu
+        ? <p className="min-w-0 flex-1 break-words text-sm font-medium leading-snug" title={name}>{name}</p>
+        : <Input aria-label="Service description" placeholder="Item name" className="h-9 min-w-0 flex-1 px-2" maxLength={300} value={service.description} autoFocus={!service.description} onChange={(event) => editService(line, { description: event.target.value })} />}
+      <div className="flex shrink-0 items-center overflow-hidden rounded-md border">
+        <button type="button" className={stepButton} aria-label={`One less ${name}`} onClick={() => stepService(line, -1)}><Minus className="h-3.5 w-3.5" /></button>
+        <input aria-label={`Quantity for ${name}`} className="h-9 w-9 border-x bg-transparent text-center text-sm tabular-nums outline-none [appearance:textfield] focus:bg-accent [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" type="number" min="0" step="any" inputMode="decimal" value={service.quantity} onChange={(event) => editService(line, { quantity: event.target.value })} />
+        <button type="button" className={stepButton} aria-label={`One more ${name}`} onClick={() => stepService(line, 1)}><Plus className="h-3.5 w-3.5" /></button>
+      </div>
+      <div className="relative w-[4.75rem] shrink-0">
+        <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">₹</span>
+        <Input aria-label={`Price for ${name}`} className="h-9 pl-5 pr-2 text-right tabular-nums" type="number" min="0" step="0.01" inputMode="decimal" placeholder="0.00" value={service.unitPrice} onChange={(event) => editService(line, { unitPrice: event.target.value })} />
+      </div>
+      <Button type="button" variant="ghost" size="icon" className="h-9 w-7 shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Remove ${name}`} onClick={() => removeLines(new Set([lineKey(line)]))}><Trash2 className="h-4 w-4" /></Button>
+    </div>;
+  };
+
   const renderService = (line: CartLine, index: number) => {
+    if (guestHouse) return renderCompactLine(line);
     const service = line.service!;
     const name = lineName(line);
     const label = 'space-y-1 text-[11px] font-medium text-muted-foreground';
@@ -399,25 +456,40 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
     </div>;
   };
 
-  return <AppLayout active="Point of sale"><div className="space-y-6">
-    <PageHeader title="Point of sale" description="Scan or search products, take payment, and issue a GST invoice.">{hasPermission(user, 'report:view') ? <Button variant="outline" asChild><Link to="/pos/day-summary">Day summary</Link></Button> : null}{hasPermission(user, 'shop:write') ? <Button variant="outline" asChild><Link to="/pos/profiles">Till profiles</Link></Button> : null}<Button variant="outline" onClick={() => navigate('/invoices')}>View invoices</Button></PageHeader>
+  // The Guest house till keeps its header buttons small, so they fit on one line on a phone.
+  const headerButtonSize = guestHouse ? 'sm' : 'default';
+  const paymentField = <div className="space-y-2"><Label htmlFor="pos-payment-method">Payment method</Label><Select value={paymentMethod} onValueChange={setPaymentMethod}><SelectTrigger id="pos-payment-method"><SelectValue /></SelectTrigger><SelectContent>{methods.map((m) => <SelectItem key={m} value={m}>{paymentMethodLabel(m)}</SelectItem>)}</SelectContent></Select></div>;
+  // What to give back (or how much is short) once an amount received is typed.
+  const changeNote = cart.length && tendered.trim() !== '' ? (shortBy > 0 ? <p className="text-sm font-medium text-destructive" data-testid="pos-change">Short by {money(shortBy)}</p> : <p className="flex justify-between rounded-md bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300" data-testid="pos-change"><span>Change to give back</span><span className="tabular-nums">{money(Math.max(0, changeDue))}</span></p>) : null;
+  const amountField = <div className="space-y-2"><Label htmlFor="pos-tendered">Amount received</Label><Input id="pos-tendered" type="number" inputMode="decimal" min="0" step="0.01" value={tendered} placeholder={total.toFixed(2)} onChange={(event) => setTendered(event.target.value)} />{guestHouse ? null : changeNote}</div>;
+
+  return <AppLayout active="Point of sale"><div className={guestHouse ? 'space-y-4 pb-24 sm:space-y-6 sm:pb-0' : 'space-y-6'}>
+    <PageHeader title="Point of sale" description={guestHouse ? 'Tap menu items to bill them, then take payment.' : 'Scan or search products, take payment, and issue a GST invoice.'}>{hasPermission(user, 'report:view') ? <Button variant="outline" size={headerButtonSize} asChild><Link to="/pos/day-summary">Day summary</Link></Button> : null}{hasPermission(user, 'shop:write') ? <Button variant="outline" size={headerButtonSize} asChild><Link to="/pos/profiles">Till profiles</Link></Button> : null}<Button variant="outline" size={headerButtonSize} onClick={() => navigate('/invoices')}>{guestHouse ? 'Invoices' : 'View invoices'}</Button></PageHeader>
     {profiles.length > 1 ? <div className="flex flex-wrap items-center gap-2" data-testid="pos-profile-picker"><Label htmlFor="pos-profile">Till</Label><select id="pos-profile" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={profile?.id ?? ''} onChange={(event) => pickProfile(event.target.value)}>{profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>{profile?.priceList ? <span className="text-xs text-muted-foreground">Prices from {profile.priceList.name}</span> : null}</div> : profile ? <p className="text-sm text-muted-foreground" data-testid="pos-profile-picker">Till: {profile.name}{profile.priceList ? ` · prices from ${profile.priceList.name}` : ''}</p> : null}
     <ShiftPanel shopId={shopId || undefined} profile={profile} shift={shift} canEdit={hasPermission(user, 'shop:write')} />
     <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
-      {mode === 'menu' ? <Card><CardHeader><CardTitle>Menu</CardTitle><Input aria-label="Search the menu" placeholder="Search the menu" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus /></CardHeader><CardContent><CanteenMenu companyId={user?.companyId ?? user?.id ?? 'local'} search={search} onPick={addMenuItem} /></CardContent></Card> : mode === 'products' ? <Card><CardHeader><CardTitle>Products</CardTitle><Input aria-label="Search by product or barcode" placeholder="Search by product or barcode" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus /></CardHeader><CardContent><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{listed.map((product) => <button key={product.id} type="button" className="rounded-lg border p-3 text-left transition hover:border-primary hover:bg-accent" onClick={() => (product.isTemplate ? setGridFor(product) : add(product))}><p className="font-medium">{product.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{product.productCode}</span> · GST {product.gstRate ?? 0}%</p><p className="mt-2 font-semibold tabular-nums">{money(product.sellingPrice)}{product.isTemplate ? <span className="ml-2 text-xs font-normal text-primary">Pick a variant</span> : null}</p>{productStock(product, 'pos-stock-left')}{product.reservedStock ? <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="pos-reserved">{product.availableStock ?? 0} free · {product.reservedStock} reserved for orders</p> : null}</button>)}</div>{listed.length > 0 && <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground" data-testid="pos-product-count"><span>{listed.length} of {totalListed} products in stock</span>{totalListed > listed.length && shown < POS_MAX_SHOWN ? <Button type="button" variant="outline" size="sm" disabled={products.isFetching} onClick={() => setShown((n) => Math.min(POS_MAX_SHOWN, n + POS_PAGE_SIZE))}>{products.isFetching ? 'Loading…' : 'Show more'}</Button> : totalListed > listed.length ? <span>Search to find the rest</span> : null}</div>}{products.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}{!products.isLoading && !listed.length && <div className="space-y-3 py-8 text-center"><p className="text-sm text-muted-foreground">{search.trim() ? 'No product in stock matches.' : 'No products in stock.'}</p>{search.trim() ? <Button type="button" variant="outline" size="sm" onClick={() => { addService(search.trim()); setSearch(''); }}><Plus className="mr-1 h-3.5 w-3.5" />Add “{search.trim()}” as a service</Button> : null}</div>}</CardContent></Card> : null}
-      <Card><CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0"><CardTitle>Cart</CardTitle><div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" size="sm" onClick={() => addService()}><Plus className="mr-1 h-3.5 w-3.5" />Service line</Button>{cart.length ? <><label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground"><input type="checkbox" className="h-4 w-4 accent-primary" aria-label="Select all items" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(cart.map(lineKey)))} />Select all</label><Button type="button" variant="outline" size="sm" className="text-destructive" disabled={!selectedCount} onClick={() => removeLines(new Set(cart.filter((line) => selected.has(lineKey(line))).map(lineKey)))}><Trash2 className="mr-1 h-3.5 w-3.5" />Remove selected{selectedCount ? ` (${selectedCount})` : ''}</Button></> : null}</div></CardHeader><CardContent className="space-y-4">{cart.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Your cart is empty.</p> : <div className="space-y-3">{cart.map((line, index) => line.service ? renderService(line, index) : <div key={lineKey(line)} className="space-y-2 border-b pb-3"><div className="flex items-start gap-2"><input type="checkbox" className="mt-2.5 h-4 w-4 shrink-0 accent-primary" aria-label={`Select ${line.product!.description}${line.isFree ? ' (free)' : ''}`} checked={selected.has(lineKey(line))} onChange={() => toggleSelected(line)} /><div className="min-w-0 flex-1 pt-1"><p className="break-words font-medium leading-snug" title={line.product!.description}>{line.product!.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{line.product!.productCode}</span> · {line.isFree ? <span className="font-medium text-emerald-700 dark:text-emerald-400">Free</span> : <>{money(priceOf(line, index))} each{suggestions.get(String(index))?.appliedRuleIds.length ? <span className="ml-1 text-emerald-700 dark:text-emerald-400">offer</span> : null}</>}</p>{line.isFree ? null : productStock(line.product!, 'pos-cart-stock-left')}</div><div className="flex w-20 shrink-0 flex-col items-end gap-1"><Input aria-label={`Quantity for ${line.product!.description}${line.isFree ? ' (free)' : ''}`} className="h-9 w-20 text-right tabular-nums" type="number" min="1" inputMode="numeric" value={line.quantity} onChange={(event) => update(line, Number(event.target.value))} /><p className="whitespace-nowrap text-right text-sm font-medium tabular-nums">{money(lineTax[index].taxable)}</p></div><Button type="button" variant="ghost" size="icon" className="h-9 w-8 shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Remove ${line.product!.description}${line.isFree ? ' (free)' : ''}`} onClick={() => removeLines(new Set([lineKey(line)]))}><Trash2 className="h-4 w-4" /></Button></div>{serialsOn && line.product!.isSerialised ? <SerialPicker className="pl-6" productId={line.product!.id} shopId={shopId} quantity={line.quantity} value={line.serialNumbers ?? []} onChange={(serialNumbers) => setCart((items) => items.map((item) => (item === line ? { ...item, serialNumbers } : item)))} label={`Serials of ${line.product!.description}`} /> : null}</div>)}</div>}
+      {mode === 'menu' ? <Card><CardHeader className="space-y-3 p-4 sm:p-6"><CardTitle>Menu</CardTitle><Input aria-label="Search the menu" type="search" placeholder="Search the menu" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus={!phoneScreen()} /></CardHeader><CardContent className="p-4 pt-0 sm:p-6 sm:pt-0"><CanteenMenu companyId={user?.companyId ?? user?.id ?? 'local'} search={search} onPick={addMenuItem} counts={menuCounts} /></CardContent></Card> : mode === 'products' ? <Card><CardHeader><CardTitle>Products</CardTitle><Input aria-label="Search by product or barcode" placeholder="Search by product or barcode" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus /></CardHeader><CardContent><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{listed.map((product) => <button key={product.id} type="button" className="rounded-lg border p-3 text-left transition hover:border-primary hover:bg-accent" onClick={() => (product.isTemplate ? setGridFor(product) : add(product))}><p className="font-medium">{product.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{product.productCode}</span> · GST {product.gstRate ?? 0}%</p><p className="mt-2 font-semibold tabular-nums">{money(product.sellingPrice)}{product.isTemplate ? <span className="ml-2 text-xs font-normal text-primary">Pick a variant</span> : null}</p>{productStock(product, 'pos-stock-left')}{product.reservedStock ? <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="pos-reserved">{product.availableStock ?? 0} free · {product.reservedStock} reserved for orders</p> : null}</button>)}</div>{listed.length > 0 && <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground" data-testid="pos-product-count"><span>{listed.length} of {totalListed} products in stock</span>{totalListed > listed.length && shown < POS_MAX_SHOWN ? <Button type="button" variant="outline" size="sm" disabled={products.isFetching} onClick={() => setShown((n) => Math.min(POS_MAX_SHOWN, n + POS_PAGE_SIZE))}>{products.isFetching ? 'Loading…' : 'Show more'}</Button> : totalListed > listed.length ? <span>Search to find the rest</span> : null}</div>}{products.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}{!products.isLoading && !listed.length && <div className="space-y-3 py-8 text-center"><p className="text-sm text-muted-foreground">{search.trim() ? 'No product in stock matches.' : 'No products in stock.'}</p>{search.trim() ? <Button type="button" variant="outline" size="sm" onClick={() => { addService(search.trim()); setSearch(''); }}><Plus className="mr-1 h-3.5 w-3.5" />Add “{search.trim()}” as a service</Button> : null}</div>}</CardContent></Card> : null}
+      <Card ref={cartRef} className="scroll-mt-28"><CardHeader className={guestHouse ? 'flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 p-4 sm:p-6' : 'flex flex-row flex-wrap items-center justify-between gap-2 space-y-0'}><CardTitle>{guestHouse && cart.length ? `Cart · ${qtyText(itemCount)} item${itemCount === 1 ? '' : 's'}` : 'Cart'}</CardTitle><div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" size="sm" onClick={() => addService()}><Plus className="mr-1 h-3.5 w-3.5" />{guestHouse ? 'Other item' : 'Service line'}</Button>{cart.length && !guestHouse ? <><label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground"><input type="checkbox" className="h-4 w-4 accent-primary" aria-label="Select all items" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(cart.map(lineKey)))} />Select all</label><Button type="button" variant="outline" size="sm" className="text-destructive" disabled={!selectedCount} onClick={() => removeLines(new Set(cart.filter((line) => selected.has(lineKey(line))).map(lineKey)))}><Trash2 className="mr-1 h-3.5 w-3.5" />Remove selected{selectedCount ? ` (${selectedCount})` : ''}</Button></> : null}</div></CardHeader><CardContent className={guestHouse ? 'space-y-4 p-4 pt-0 sm:p-6 sm:pt-0' : 'space-y-4'}>{cart.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">{guestHouse ? 'Tap a menu item to add it.' : 'Your cart is empty.'}</p> : <div className={guestHouse ? '' : 'space-y-3'}>{cart.map((line, index) => line.service ? renderService(line, index) : <div key={lineKey(line)} className="space-y-2 border-b pb-3"><div className="flex items-start gap-2"><input type="checkbox" className="mt-2.5 h-4 w-4 shrink-0 accent-primary" aria-label={`Select ${line.product!.description}${line.isFree ? ' (free)' : ''}`} checked={selected.has(lineKey(line))} onChange={() => toggleSelected(line)} /><div className="min-w-0 flex-1 pt-1"><p className="break-words font-medium leading-snug" title={line.product!.description}>{line.product!.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{line.product!.productCode}</span> · {line.isFree ? <span className="font-medium text-emerald-700 dark:text-emerald-400">Free</span> : <>{money(priceOf(line, index))} each{suggestions.get(String(index))?.appliedRuleIds.length ? <span className="ml-1 text-emerald-700 dark:text-emerald-400">offer</span> : null}</>}</p>{line.isFree ? null : productStock(line.product!, 'pos-cart-stock-left')}</div><div className="flex w-20 shrink-0 flex-col items-end gap-1"><Input aria-label={`Quantity for ${line.product!.description}${line.isFree ? ' (free)' : ''}`} className="h-9 w-20 text-right tabular-nums" type="number" min="1" inputMode="numeric" value={line.quantity} onChange={(event) => update(line, Number(event.target.value))} /><p className="whitespace-nowrap text-right text-sm font-medium tabular-nums">{money(lineTax[index].taxable)}</p></div><Button type="button" variant="ghost" size="icon" className="h-9 w-8 shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Remove ${line.product!.description}${line.isFree ? ' (free)' : ''}`} onClick={() => removeLines(new Set([lineKey(line)]))}><Trash2 className="h-4 w-4" /></Button></div>{serialsOn && line.product!.isSerialised ? <SerialPicker className="pl-6" productId={line.product!.id} shopId={shopId} quantity={line.quantity} value={line.serialNumbers ?? []} onChange={(serialNumbers) => setCart((items) => items.map((item) => (item === line ? { ...item, serialNumbers } : item)))} label={`Serials of ${line.product!.description}`} /> : null}</div>)}</div>}
         <FreeOffers offers={offers} products={cart.flatMap((line) => (line.product ? [line.product] : []))} onAdd={(offer) => addFree(offer.productId, offer.quantity)} />
-        <div className="space-y-1 border-t pt-4" data-testid="pos-totals"><div className="flex justify-between text-sm text-muted-foreground"><span>Before tax</span><span className="tabular-nums">{money(totals.subtotalBeforeTax)}</span></div><div className="flex justify-between text-sm text-muted-foreground"><span>GST{totals.totalCess ? ' and cess' : ''}</span><span className="tabular-nums">{money(totals.totalTax)}</span></div><div className="flex justify-between text-lg font-semibold"><span>Total</span><span className="tabular-nums">{money(total)}</span></div></div>
+        {/* The Guest house till shows only the total when nothing in the cart has GST. */}
+        <div className="space-y-1 border-t pt-4" data-testid="pos-totals">{guestHouse && !totals.totalTax ? null : <><div className="flex justify-between text-sm text-muted-foreground"><span>Before tax</span><span className="tabular-nums">{money(totals.subtotalBeforeTax)}</span></div><div className="flex justify-between text-sm text-muted-foreground"><span>GST{totals.totalCess ? ' and cess' : ''}</span><span className="tabular-nums">{money(totals.totalTax)}</span></div></>}<div className="flex justify-between text-lg font-semibold"><span>Total</span><span className="tabular-nums">{money(total)}</span></div></div>
         {guestHouse ? <ParcelTimingField manualId={manualSlotId} onManualChange={setManualSlotId} onChange={setParcelSlot} /> : null}
         <div className="space-y-2"><Label htmlFor="pos-customer">Customer</Label><Select value={customerId} onValueChange={setCustomerId}><SelectTrigger id="pos-customer"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={WALK_IN_OPTION}>Walk-in customer</SelectItem>{namedCustomers.map((customer) => <SelectItem key={customer.id} value={customer.id}>{customer.customerName}</SelectItem>)}</SelectContent></Select></div>
         {customerId === WALK_IN_OPTION ? <div className="grid gap-3 sm:grid-cols-2" data-testid="pos-walk-in"><div className="space-y-2"><Label htmlFor="pos-walk-in-name">{guestHouse ? "Customer's name (optional)" : "Customer's name *"}</Label><Input id="pos-walk-in-name" required={!guestHouse} maxLength={120} autoComplete="off" value={walkInName} onChange={(event) => setWalkInName(event.target.value)} /></div><div className="space-y-2"><Label htmlFor="pos-walk-in-phone">Mobile number (optional)</Label><Input id="pos-walk-in-phone" type="tel" inputMode="tel" maxLength={20} autoComplete="off" value={walkInPhone} onChange={(event) => setWalkInPhone(event.target.value)} /></div></div> : null}
-        <div className="space-y-2"><Label htmlFor="pos-payment-method">Payment method</Label><Select value={paymentMethod} onValueChange={setPaymentMethod}><SelectTrigger id="pos-payment-method"><SelectValue /></SelectTrigger><SelectContent>{methods.map((m) => <SelectItem key={m} value={m}>{paymentMethodLabel(m)}</SelectItem>)}</SelectContent></Select></div>
-        <div className="space-y-2"><Label htmlFor="pos-tendered">Amount received</Label><Input id="pos-tendered" type="number" inputMode="decimal" min="0" step="0.01" value={tendered} placeholder={total.toFixed(2)} onChange={(event) => setTendered(event.target.value)} />{cart.length && tendered.trim() !== '' ? (shortBy > 0 ? <p className="text-sm font-medium text-destructive" data-testid="pos-change">Short by {money(shortBy)}</p> : <p className="flex justify-between rounded-md bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300" data-testid="pos-change"><span>Change to give back</span><span className="tabular-nums">{money(Math.max(0, changeDue))}</span></p>) : null}</div>
-        <Button className="w-full" disabled={busy || !cart.length || needsShift} onClick={() => void complete()}>{busy ? 'Completing sale…' : 'Complete sale'}</Button>
+        {guestHouse ? <div className="grid grid-cols-2 items-start gap-3">{paymentField}{amountField}</div> : <>{paymentField}{amountField}</>}
+        {guestHouse ? changeNote : null}
+        <Button className={guestHouse ? 'h-12 w-full text-base' : 'w-full'} disabled={busy || !cart.length || needsShift} onClick={() => void complete()}>{busy ? 'Completing sale…' : 'Complete sale'}</Button>
         {needsShift ? <p className="text-center text-xs text-muted-foreground">Open a shift on this till to sell.</p> : null}
         {lastReceipt && !cart.length ? <Button variant="outline" className="w-full" onClick={() => { if (!printReceipt(lastReceipt)) toast.error('Allow pop-ups to print the receipt'); }}>Print receipt {lastReceipt.invoiceNumber}</Button> : null}
       </CardContent></Card>
     </div>
+    {/* Guest house, phone only: the cart is below the menu, so its count and total stay in view with a way to it.
+        Put on the body: the page's enter animation transforms its content, which would pin a fixed bar to it.
+        Under the floating Ask AI button (bottom right), with room kept for it. */}
+    {guestHouse && cart.length && !cartInView ? createPortal(<div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t bg-background/95 py-3 pl-4 pr-20 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] backdrop-blur sm:hidden" data-testid="pos-cart-bar">
+      <div className="min-w-0"><p className="text-xs text-muted-foreground">{qtyText(itemCount)} item{itemCount === 1 ? '' : 's'}</p><p className="text-lg font-semibold tabular-nums">{money(total)}</p></div>
+      <Button type="button" className="h-11 px-5" onClick={() => cartRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>View cart</Button>
+    </div>, document.body) : null}
     <VariantGridDialog template={gridFor} shopId={shopId || undefined} onClose={() => setGridFor(null)} onAdd={(picks) => { if (gridFor) addVariants(gridFor, picks); }} />
   </div></AppLayout>;
 }

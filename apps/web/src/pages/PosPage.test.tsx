@@ -358,7 +358,9 @@ describe('PosPage on the Guest house template', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Tea/ }));
     fireEvent.click(screen.getByRole('button', { name: /^Tea/ }));
     expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('14.14');
-    expect(within(totals()).getByText('GST').nextSibling).toHaveTextContent('0');
+    // No GST on the menu: only the total is shown.
+    expect(within(totals()).queryByText('GST')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Tea/ })).toHaveTextContent('2');
     fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0][1].lines).toEqual([
@@ -386,6 +388,39 @@ describe('PosPage on the Guest house template', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0][1]).toMatchObject({ remarks: 'POS sale · Lunch (12:30 PM – 1:30 PM)' });
+  });
+
+  it('shows each cart item on one line with only its name, quantity and price', () => {
+    renderMenu();
+    fireEvent.click(screen.getByRole('button', { name: /^Idly/ }));
+    const line = screen.getByTestId('pos-service-line');
+    expect(line).toHaveTextContent('Idly');
+    expect(within(line).getByLabelText(/^Quantity for Idly/)).toHaveValue(1);
+    expect(within(line).getByLabelText(/^Price for Idly/)).toHaveValue(9.39);
+    for (const gone of [/^Unit for/, /^GST for/, /^Discount for/, /^SAC or HSN for/]) expect(within(line).queryByLabelText(gone)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Select all items')).not.toBeInTheDocument();
+
+    fireEvent.click(within(line).getByRole('button', { name: /^One more Idly/ }));
+    expect(within(line).getByLabelText(/^Quantity for Idly/)).toHaveValue(2);
+    expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('18.78');
+    expect(screen.getByTestId('pos-cart-bar')).toHaveTextContent('2 items');
+    fireEvent.change(within(line).getByLabelText(/^Price for Idly/), { target: { value: '10' } });
+    expect(within(totals()).getByText('Total').nextSibling).toHaveTextContent('20.00');
+
+    fireEvent.click(within(line).getByRole('button', { name: /^One less Idly/ }));
+    fireEvent.click(within(line).getByRole('button', { name: /^One less Idly/ }));
+    expect(screen.queryByTestId('pos-service-line')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pos-cart-bar')).not.toBeInTheDocument();
+  });
+
+  it('sells a typed item with no GST', async () => {
+    renderMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Other item' }));
+    fireEvent.change(screen.getByLabelText('Service description'), { target: { value: 'Parcel cover' } });
+    fireEvent.change(screen.getByLabelText('Price for Parcel cover'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1].lines).toEqual([expect.objectContaining({ quantity: 1, service: expect.objectContaining({ description: 'Parcel cover', unitPrice: 2, gstRate: 0 }) })]);
   });
 
   it('adds a new item to the menu and keeps it', () => {

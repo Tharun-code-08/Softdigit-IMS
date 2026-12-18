@@ -975,6 +975,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   const productFields = useModuleFields('products');
   const guestHouse = useIsGuestHouse();
+  // A new product starts at 0% GST on the Guest house template (it sells without GST); others start at the usual rate.
+  const createDefaults = useMemo<FormShape>(() => (guestHouse ? { ...defaultValues, gstRate: 0 } : defaultValues), [guestHouse]);
   const customFieldForm = useCustomFieldForm('products');
   const form = useForm<FormShape>({
     resolver: formResolver(productSchema),
@@ -1046,7 +1048,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     [gstRules.data, selectedCategory, watchedDescription],
   );
   useEffect(() => {
-    if (!gstSuggestion || gstManual) return;
+    // The Guest house template keeps 0% unless the rate is typed or the suggestion is applied.
+    if (!gstSuggestion || gstManual || guestHouse) return;
     // Editing: keep the saved rate until the category or name is changed.
     if (
       editingProduct &&
@@ -1058,10 +1061,17 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     if (Number(form.getValues('gstRate')) !== gstSuggestion.rate) {
       form.setValue('gstRate', gstSuggestion.rate, { shouldValidate: true, shouldDirty: true });
     }
-  }, [gstSuggestion, gstManual, editingProduct, selectedCategory, watchedDescription, form]);
+  }, [gstSuggestion, gstManual, guestHouse, editingProduct, selectedCategory, watchedDescription, form]);
+  // The template is read after the form opens: a new product not yet given a rate moves to 0% once it is known.
+  useEffect(() => {
+    if (guestHouse && !editingProduct && !gstManual && Number(form.getValues('gstRate')) !== 0) {
+      form.setValue('gstRate', 0, { shouldValidate: true });
+    }
+  }, [guestHouse, editingProduct, gstManual, form]);
   const applyGstSuggestion = () => {
     if (!gstSuggestion) return;
-    setGstManual(false);
+    // On the Guest house template the applied rate is kept (not put back to 0%).
+    setGstManual(guestHouse);
     form.setValue('gstRate', gstSuggestion.rate, { shouldValidate: true, shouldDirty: true });
   };
 
@@ -1163,7 +1173,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     const defaultPlantShopId = isShopOnlyUser(user) ? user!.shopId! : '';
     customFieldForm.reset();
     form.reset({
-      ...defaultValues,
+      ...createDefaults,
       plants: [
         {
           ...emptyPlant,
@@ -1197,7 +1207,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     createOnly ? 'product' : null,
     { form: watchedForm, skuNumber, gstManual, custom: customFieldForm.values },
     (saved) => {
-      form.reset({ ...defaultValues, ...(saved.form as Partial<FormShape>) });
+      form.reset({ ...createDefaults, ...(saved.form as Partial<FormShape>) });
       setSkuNumber(saved.skuNumber ?? '');
       setGstManual(Boolean(saved.gstManual));
       for (const [key, value] of Object.entries(saved.custom ?? {})) customFieldForm.setValue(key, value);
@@ -1295,7 +1305,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           setSheetOpen(false);
         }
       }
-      form.reset(defaultValues);
+      form.reset(createDefaults);
       customFieldForm.reset();
       setEditingProduct(null);
     } catch (err: unknown) {
