@@ -107,6 +107,7 @@ const EXEMPT: Record<string, string> = {
   PlatformAssistantFeedbackController: 'platform admin (assistant feedback totals)',
   PlatformAiAllowanceController: 'platform admin (tenant AI allowance and top-ups)',
   PlatformWhatsAppSenderController: 'platform admin (which WhatsApp account a tenant sends documents from)',
+  PlatformBusinessTemplateController: 'platform admin (the industry template a tenant runs on; tenants cannot change it)',
   SecretVaultController: 'integration credentials must stay manageable, like billing',
   ConnectionsController: 'integration connections must stay manageable, like billing',
   ConnectorExecutionsController: 'what integrations did must stay readable, like the connections',
