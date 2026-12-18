@@ -43,7 +43,7 @@ export const ASSISTANT_SUGGESTIONS = [
 
 /** Spreadsheets the panel accepts (the same as Data import), and photos and PDFs when the server reads them (AI-3). */
 export const ATTACH_ACCEPT = '.csv,.xlsx,.xls';
-export const DOCUMENT_ACCEPT = '.jpg,.jpeg,.png,.webp,.heic,.heif,.pdf';
+export const DOCUMENT_ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.pdf';
 const isSpreadsheet = (name: string) => /\.(csv|xlsx|xls)$/i.test(name);
 
 /** A UUID: the server needs one to name each question, so a retry never asks twice. */
