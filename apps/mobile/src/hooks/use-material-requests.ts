@@ -57,7 +57,7 @@ export function useApprovers(enabled: boolean) {
   });
 }
 
-export type MaterialRequestBody = { shopId: string; purpose: 'PURCHASE' | 'TRANSFER'; requiredBy?: string; notes?: string; items: { productId: string; quantity: number }[] };
+export type MaterialRequestBody = { shopId: string; purpose: 'PURCHASE' | 'TRANSFER'; requiredBy?: string; notes?: string; items: { productId: string; quantity: number; notes?: string }[] };
 
 /** Saves a draft request; the key makes a retry return the request it already made (A17). */
 export function useCreateMaterialRequest() {

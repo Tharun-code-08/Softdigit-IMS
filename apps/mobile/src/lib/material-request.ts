@@ -1,18 +1,36 @@
-/** Lines of a material request (mobile 3.3, T2): products and quantities only. */
-export type RequestLine = { productId: string; label: string; uom: string; quantity: string };
+/**
+ * Lines of a material request, as on the web (apps/web/src/pages/MaterialRequestsPage.tsx): a product, a quantity, its
+ * unit and an optional note.
+ */
+export type RequestLine = { productId: string; label: string; uom: string; quantity: string; notes: string };
+
+/** What the request is for, as the web words it ("To"). */
+export const PURPOSES = [
+  { value: 'PURCHASE', label: 'Buy' },
+  { value: 'TRANSFER', label: 'Move from another shop' },
+] as const;
 
 export function addRequestLine(lines: RequestLine[], product: { id: string; productCode: string; description: string; uom: string }): RequestLine[] {
   if (lines.some((l) => l.productId === product.id)) return lines;
-  return [...lines, { productId: product.id, label: `${product.productCode} — ${product.description}`, uom: product.uom, quantity: '1' }];
+  return [...lines, { productId: product.id, label: `${product.productCode} — ${product.description}`, uom: product.uom, quantity: '1', notes: '' }];
 }
 
-export function requestItems(lines: RequestLine[]): { items: { productId: string; quantity: number }[]; problem: null } | { items: null; problem: string } {
-  if (!lines.length) return { items: null, problem: 'Add the products you need.' };
-  const items = [];
+export type RequestItem = { productId: string; quantity: number; notes?: string };
+
+/** The items to send, or the first problem in the web's words. */
+export function requestItems(lines: RequestLine[]): { items: RequestItem[]; problem: null } | { items: null; problem: string } {
+  if (!lines.length) return { items: null, problem: 'Add at least one product' };
+  const items: RequestItem[] = [];
   for (const line of lines) {
     const text = line.quantity.trim();
-    if (!/^\d+(\.\d{1,3})?$/.test(text) || Number(text) <= 0) return { items: null, problem: `${line.label}: enter a quantity greater than 0.` };
-    items.push({ productId: line.productId, quantity: Number(text) });
+    if (!/^\d+(\.\d{1,3})?$/.test(text) || Number(text) <= 0) return { items: null, problem: `${line.label}: every line needs a quantity above zero` };
+    items.push({ productId: line.productId, quantity: Number(text), ...(line.notes.trim() ? { notes: line.notes.trim() } : {}) });
   }
   return { items, problem: null };
+}
+
+/** The first thing to fix on the whole form, or null: the shop first, then the lines. */
+export function requestProblem(shopId: string, lines: RequestLine[]): string | null {
+  if (!shopId) return 'Choose the shop the goods are for';
+  return requestItems(lines).problem;
 }

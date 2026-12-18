@@ -138,6 +138,8 @@ export function useStockTransfer(id: string) {
 export type CreateTransferPayload = {
   fromShopId: string;
   toShopId: string;
+  fromStorageLocationId?: string;
+  toStorageLocationId?: string;
   transferDate: string;
   notes?: string;
   items: Array<{ productId: string; quantity: number; uom: string; serialNumbers?: string[] }>;
