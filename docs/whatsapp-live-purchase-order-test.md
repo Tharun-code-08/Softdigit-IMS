@@ -50,7 +50,7 @@ npm run whatsapp:flows --workspace=api
 
 It creates the draft Flow `softdigit_purchase_order_v2`, prints its id (`WHATSAPP_FLOW_PURCHASE_ORDER_V2_ID=...`), and prints anything Meta's own validator finds wrong. **This is the first time Meta reads the form.** Three things are the likeliest to need a change, so read Meta's messages for them first:
 
-- The items screen routes back to itself ("add another item") in `routing_model`.
+- ~~The items screen routes back to itself in `routing_model`.~~ Meta refused this on 2026-12-18 ("Loop detected"). The routing model is now forward-only, and "add another item" is the endpoint answering the items screen with the items screen again. Meta then reported no problems. The phone test (step 6) is where it shows whether Meta accepts that at run time.
 - The date picker's starting value and the format it sends back.
 - A `data_exchange` button inside the form's field group.
 
@@ -77,6 +77,7 @@ From the test number: menu, Purchase Orders, Create a PO. Then check each of the
 - Add an item with the quantity only: the rate is the product's usual price and the GST is the product's. The screen shows "Added …" and the order so far.
 - Choose "Search products first" with part of a name: the list narrows.
 - Add the same product again: it becomes one line with the quantity added. Add a few different ones.
+- **The one thing only a phone can settle:** add a first item, then a second, then Review. "Add another item" is the endpoint answering the items screen with the items screen again (the routing model has no self-route, as Meta forbids loops). If the second add shows an error or the form stops, send me the screen and the `Flow endpoint:` log lines. Also check that the fields are empty (not holding the first item) on the second pass.
 - Type nonsense (quantity 0, an empty product): you get a message on the same screen, and nothing is added.
 - Review shows every line, the Subtotal, GST and Total. Create order closes the form, and the chat shows the usual draft with Approve, Edit and Cancel, with the payment terms you picked.
 - Approve: the purchase order exists on the website with the supplier, warehouse, date, terms and each line's GST.

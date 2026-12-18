@@ -13,12 +13,15 @@ describe('the live purchase order form (Flow JSON)', () => {
 
   it('declares what an endpoint form must: the data API version and where each screen may go', () => {
     expect(PURCHASE_ORDER_V2_FLOW_JSON.data_api_version).toBe('3.0');
-    expect(PURCHASE_ORDER_V2_FLOW_JSON.routing_model).toEqual({ ORDER: ['ITEMS'], ITEMS: ['ITEMS', 'REVIEW'], REVIEW: [] });
-    // Only forward routes end at a terminal screen, and every routed screen exists.
+    expect(PURCHASE_ORDER_V2_FLOW_JSON.routing_model).toEqual({ ORDER: ['ITEMS'], ITEMS: ['REVIEW'], REVIEW: [] });
+    // Only forward routes end at a terminal screen, no screen routes to itself (Meta: loop detected), and every routed screen exists.
     const ids = (PURCHASE_ORDER_V2_FLOW_JSON.screens as Json[]).map((s) => s.id as string);
     for (const [from, to] of Object.entries(PURCHASE_ORDER_V2_FLOW_JSON.routing_model)) {
       expect(ids).toContain(from);
-      for (const next of to) expect(ids).toContain(next);
+      for (const next of to) {
+        expect(ids).toContain(next);
+        expect(next).not.toBe(from);
+      }
     }
   });
 
