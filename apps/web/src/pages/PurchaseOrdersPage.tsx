@@ -116,6 +116,9 @@ import { isPoServiceLine, isServiceLinePlaceholder, poLineDisplay } from '@/lib/
 import { resolvePoDeliveryAddress } from '@/lib/po-document-defaults';
 import { downloadDocumentPdf } from '@/lib/document-pdf';
 import { DEPARTMENT_OPTIONS } from '@/lib/po-form-options';
+import { useIsGuestHouse } from '@/hooks/use-business-template';
+
+const GUEST_HOUSE_PO_DEPARTMENT = 'Warehouse';
 import { PoLogisticsTaxFields } from '@/components/purchase-orders/PoLogisticsTaxFields';
 import type { PoDocumentMeta } from '@/lib/po-document';
 import { computeGstAmounts } from '@/lib/po-form-document';
@@ -240,10 +243,11 @@ function getProductPlant(product: Product, shopId: string) {
   return product.plants.find((p) => p.shopId === shopId);
 }
 
-function defaultPoLogisticsFields(userName?: string) {
+/** `department`: the new PO's department (Warehouse on the Guest house template, else blank). */
+function defaultPoLogisticsFields(userName?: string, department = '') {
   return {
     requisitioner: userName ?? '',
-    department: '',
+    department,
     shipVia: '',
     fob: '',
     shippingTerms: '',
@@ -533,6 +537,9 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
   // ---- form ----
   const customFieldForm = useCustomFieldForm('purchase-orders');
   const { reset: resetCustomFields } = customFieldForm;
+  // The Guest house template buys for its store: a new PO's department starts as Warehouse.
+  const guestHouse = useIsGuestHouse();
+  const poDefaultDepartment = guestHouse ? GUEST_HOUSE_PO_DEPARTMENT : '';
   const form = useForm<POFormValues>({
     resolver: formResolver(poFormSchema),
     defaultValues: {
@@ -544,10 +551,15 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       storageLocationId: '',
       deliveryAddress: resolvePoDeliveryAddress(shops.find((s) => s.id === shopId)),
       remarks: '',
-      ...defaultPoLogisticsFields(user?.name),
+      ...defaultPoLogisticsFields(user?.name, poDefaultDepartment),
       items: [defaultPoLineItem()],
     },
   });
+
+  // The template is read after the form opens: a new PO with no department yet gets the template's one then.
+  useEffect(() => {
+    if (poDefaultDepartment && !editingPO && !form.getValues('department')) form.setValue('department', poDefaultDepartment);
+  }, [poDefaultDepartment, editingPO, form]);
 
   const { fields, append, remove, replace } = useFieldArray({ control: form.control, name: 'items' });
   const watchedItemsRaw = useWatch({ control: form.control, name: 'items' });
@@ -773,14 +785,14 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       remarks: '',
       useManualPoNumber: false,
       poNumberManual: '',
-      ...defaultPoLogisticsFields(user?.name),
+      ...defaultPoLogisticsFields(user?.name, poDefaultDepartment),
       items: [defaultPoLineItem()],
     });
     setSourceType('DIRECT');
     setOneTimeSupplier(EMPTY_ONE_TIME_SUPPLIER);
     setSourceRfqId('');
     setSourceContractId('');
-  }, [form, resetCustomFields, shopId, shops, user?.name]);
+  }, [form, resetCustomFields, shopId, shops, user?.name, poDefaultDepartment]);
 
   useEffect(() => {
     const rfqPrefill = (location.state as PoPrefillState | null)?.rfqPrefill;
@@ -826,7 +838,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       remarks: '',
       useManualPoNumber: false,
       poNumberManual: '',
-      ...defaultPoLogisticsFields(user?.name),
+      ...defaultPoLogisticsFields(user?.name, poDefaultDepartment),
       items,
     });
     setSourceType('RFQ');
@@ -834,7 +846,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     setSourceContractId('');
     replace(items);
     navigate(location.pathname, { replace: true, state: null });
-  }, [location.pathname, location.state, productMap, form, shops, user?.name, user?.shopId, plantLocked, navigate, replace]);
+  }, [location.pathname, location.state, productMap, form, shops, user?.name, user?.shopId, plantLocked, navigate, replace, poDefaultDepartment]);
 
   type PoPrefillState = {
     poPrefill?: {

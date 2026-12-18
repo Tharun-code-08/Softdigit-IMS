@@ -317,6 +317,8 @@ describe('ProductsService bulk workflow', () => {
     expect(data).toMatchObject({ description: 'Masala tea', category: '', uom: 'ml', productCode: 'PRD001' });
     expect(Number(data.purchasePrice)).toBe(0);
     expect(Number(data.sellingPrice)).toBe(0);
+    // No GST on the Guest house template: not the rate suggested for tea.
+    expect(Number(data.gstRate)).toBe(0);
     expect(valuation.postInflow).not.toHaveBeenCalled();
   });
 
