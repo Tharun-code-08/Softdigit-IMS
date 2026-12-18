@@ -99,6 +99,7 @@ const EXEMPT: Record<string, string> = {
   OpeningBalancesController: 'opening balances across customers, suppliers, cash and bank',
   // WhatsApp assistant has its own settings and plan gate.
   WhatsAppWebhookController: 'provider webhook',
+  FlowEndpointController: 'provider webhook (WhatsApp Flow data endpoint)',
   LinkController: 'WhatsApp account link',
   AiSettingsController: 'assistant settings',
   AssistantController: 'in-app assistant: read-only tools filtered by the user permissions, like the WhatsApp assistant',
