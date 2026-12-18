@@ -1,8 +1,11 @@
 import type { RequestUser } from '@/common/types/request-user';
-import { IN_APP_FULL_PROMPT } from '../ai-orchestrator.service';
+import { IN_APP_DRAFTING_PROMPT, IN_APP_FULL_PROMPT } from '../ai-orchestrator.service';
 import type { AiProvider, AiToolCall } from '../provider/ai-provider.interface';
 import { ReadToolsService } from '../tools/read/read-tools.service';
 import { ReportReadToolsService } from '../tools/read/report-read-tools.service';
+import { GoodsIssueWriteToolsService } from '../tools/write/goods-issue-write-tools.service';
+import { GoodsReceiptWriteToolsService } from '../tools/write/goods-receipt-write-tools.service';
+import { PurchaseWriteToolsService } from '../tools/write/purchase-write-tools.service';
 import { ToolRegistry } from '../tools/tool-registry';
 import type { GoldenCase } from './golden-cases';
 
@@ -10,15 +13,24 @@ import type { GoldenCase } from './golden-cases';
 export const GOLDEN_USER = {
   id: 'golden-user',
   companyId: 'golden-company',
-  permissions: ['product:read', 'report:view', 'shop:read', 'supplier:read', 'purchase_order:read'],
+  permissions: ['product:read', 'report:view', 'shop:read', 'supplier:read', 'purchase_order:read', 'purchase_order:create', 'goods_issue:create', 'goods_receipt:create'],
 } as unknown as RequestUser;
 
-/** The real tool definitions (names, descriptions, schemas) the model is offered; their handlers are never run. */
-export function goldenToolDefs() {
+/**
+ * The real tool definitions (names, descriptions, schemas) the model is offered; their handlers are never run. With
+ * `draft`, the draft tools of a purchase order, goods receipt and goods issue are offered too, as in the panel.
+ */
+export function goldenToolDefs(draft = false) {
   const registry = new ToolRegistry();
   const none = {} as never;
   new ReadToolsService(registry, none, none, none, none, none, none, none, none, none, none).onModuleInit();
   new ReportReadToolsService(registry, none, none, none).onModuleInit();
+  if (draft) {
+    const executor = { registerRunner: () => undefined } as never;
+    new PurchaseWriteToolsService(registry, executor, none, none, none, none, none).onModuleInit();
+    new GoodsIssueWriteToolsService(registry, executor, none, none, none, none, none).onModuleInit();
+    new GoodsReceiptWriteToolsService(registry, executor, none, none, none, none, none, none).onModuleInit();
+  }
   return registry.toDefs(registry.listFor(GOLDEN_USER, {}));
 }
 
@@ -49,11 +61,11 @@ export async function runGoldenCase(provider: AiProvider, model: string, c: Gold
   };
   const result = await provider.runConversation({
     model,
-    system: `${IN_APP_FULL_PROMPT}\n\nToday's date: ${today}.`,
+    system: `${c.draft ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}\n\nToday's date: ${today}.`,
     maxTokens: 1500,
     history: c.history ?? [],
     userMessage: c.question,
-    tools: goldenToolDefs(),
+    tools: goldenToolDefs(c.draft),
     executeTool,
     maxToolRounds: 6,
   });
@@ -90,6 +102,9 @@ export function scoreGolden(c: GoldenCase, run: GoldenRun): GoldenScore {
   for (const need of c.mustInclude ?? []) if (!has(need)) failures.push(`reply is missing "${need}"`);
   for (const no of c.mustNotInclude ?? []) if (has(no)) failures.push(`reply has "${no}", which it must not`);
   for (const re of c.mustMatch ?? []) if (!re.test(run.text)) failures.push(`reply does not match ${re}`);
+  for (const re of c.mustNotMatch ?? []) if (re.test(run.text)) failures.push(`reply matches ${re}, which it must not`);
+  const wrong = c.check?.(run.calls);
+  if (wrong) failures.push(wrong);
   if (!run.text.trim()) failures.push('empty reply');
   return { id: c.id, pass: failures.length === 0, failures };
 }

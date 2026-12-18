@@ -197,7 +197,8 @@ ${SECURITY_RULES}
 
 Internal marker, never to be written in a reply: ${IN_APP_PROMPT_CANARY}.`;
 
-const IN_APP_DRAFTING_PROMPT = `${IN_APP_SYSTEM_PROMPT.replace(/\*Changes\*: In this panel[^\n]*\n/, IN_APP_DRAFTING_SECTION)}
+/** The panel's prompt when it can draft; exported for the chat golden set (ai/golden). */
+export const IN_APP_DRAFTING_PROMPT = `${IN_APP_SYSTEM_PROMPT.replace(/\*Changes\*: In this panel[^\n]*\n/, IN_APP_DRAFTING_SECTION)}
 
 ${SECURITY_RULES}
 

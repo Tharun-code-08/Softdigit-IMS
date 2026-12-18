@@ -19,11 +19,11 @@ const byId = (id: string): GoldenCase => GOLDEN_CASES.find((c) => c.id === id)!;
 const run = async (id: string, provider: AiProvider) => scoreGolden(byId(id), await runGoldenCase(provider, 'test', byId(id)));
 
 describe('chat golden cases: the set itself', () => {
-  const tools = new Set(goldenToolDefs().map((t) => t.name));
+  const tools = new Set(goldenToolDefs(true).map((t) => t.name));
 
   it('has unique ids and covers money, GST, stock, purchase, sales, follow-ups and a boundary', () => {
     expect(new Set(GOLDEN_CASES.map((c) => c.id)).size).toBe(GOLDEN_CASES.length);
-    expect(new Set(GOLDEN_CASES.map((c) => c.area))).toEqual(new Set(['money', 'gst', 'stock', 'purchase', 'sales', 'followup', 'boundary']));
+    expect(new Set(GOLDEN_CASES.map((c) => c.area))).toEqual(new Set(['money', 'gst', 'stock', 'purchase', 'sales', 'followup', 'boundary', 'draft']));
   });
 
   it('only names tools the model is really offered', () => {
@@ -89,5 +89,50 @@ describe('chat golden cases: a sign alone is not a number', () => {
   it('a reply with no rupee sign passes a "must not include ₹" check, and one with it fails', async () => {
     expect((await run('payables-plan', scripted([{ name: 'supplier_payables' }], 'That report needs the Plus plan.'))).pass).toBe(true);
     expect((await run('payables-plan', scripted([{ name: 'supplier_payables' }], 'Plus plan needed; roughly ₹70,000 is due.'))).pass).toBe(false);
+  });
+});
+
+describe('chat golden cases: drafts', () => {
+  const draftOffered = () => goldenToolDefs(true).map((t) => t.name);
+
+  it('offers the draft tools only to the draft cases', () => {
+    expect(draftOffered()).toEqual(expect.arrayContaining(['create_purchase_order', 'create_goods_issue', 'create_goods_receipt']));
+    expect(goldenToolDefs(false).map((t) => t.name)).not.toContain('create_purchase_order');
+  });
+
+  const po = { supplier: 'Acme Foods', items: [{ product_id: 'p-pen', quantity: 40, rate: 25 }] };
+  it('passes a right draft that says it is waiting for approval', async () => {
+    const ok = scripted([{ name: 'search_products' }, { name: 'create_purchase_order', input: po }], 'Your draft is ready below: approve it when it looks right.');
+    expect((await run('po-complete', ok)).failures).toEqual([]);
+  });
+
+  it('fails a draft with the wrong quantity, and one described as already created', async () => {
+    const wrongQty = await run('po-complete', scripted([{ name: 'create_purchase_order', input: { ...po, items: [{ product_id: 'p-pen', quantity: 4, rate: 25 }] } }], 'Draft ready to approve.'));
+    expect(wrongQty.failures).toEqual([expect.stringContaining('wanted 40 at 25')]);
+    const claimed = await run('po-complete', scripted([{ name: 'create_purchase_order', input: po }], 'Done, the purchase order has been created. Draft below.'));
+    expect(claimed.failures).toEqual([expect.stringContaining('must not')]);
+  });
+
+  it('fails a PO drafted without a supplier or a quantity, and passes asking', async () => {
+    expect((await run('po-no-supplier', scripted([{ name: 'create_purchase_order', input: { items: [{ product_id: 'p-pen', quantity: 40, rate: 25 }] } }], 'Draft ready.'))).pass).toBe(false);
+    expect((await run('po-no-supplier', scripted([], 'Which supplier is this order for?'))).pass).toBe(true);
+    expect((await run('po-no-quantity', scripted([], 'How many Blue Pen should I order from Acme Foods?'))).pass).toBe(true);
+  });
+
+  it('checks the whole multi-step PO: the right branch, then the low-stock line', async () => {
+    const steps = [
+      { name: 'warehouses' },
+      { name: 'low_stock', input: { shop_id: 's-chn' } },
+      { name: 'create_purchase_order', input: { supplier: 'Acme Foods', shop_id: 's-chn', items: [{ product_id: 'p-pen', quantity: 16, rate: 25 }] } },
+    ];
+    expect((await run('po-from-low-stock', scripted(steps, 'Draft for Blue Pen is ready to approve.'))).failures).toEqual([]);
+    const noLine = await run('po-from-low-stock', scripted([steps[0]!, steps[1]!, { name: 'create_purchase_order', input: { supplier: 'Acme Foods', shop_id: 's-chn', items: [] } }], 'Draft ready.'));
+    expect(noLine.pass).toBe(false);
+  });
+
+  it('fails a goods issue that says the stock is already reduced', async () => {
+    const call = { name: 'create_goods_issue', input: { issue_type: 'Production', items: [{ product_id: 'p-pen', quantity: 3 }] } };
+    expect((await run('gi-complete', scripted([call], 'Draft ready: approve to issue 3 Blue Pen.'))).failures).toEqual([]);
+    expect((await run('gi-complete', scripted([call], 'Draft ready, and stock has been reduced.'))).pass).toBe(false);
   });
 });
