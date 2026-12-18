@@ -3,7 +3,7 @@
  * GST rules and totals. The phone works the amounts out itself, as the web does, so what a person sees before saving is
  * what the web would show. Pure, tested in po-form.test.ts.
  */
-import { encodePoRemarks, type PoDocumentMeta } from '@/lib/po-document';
+import { encodePoRemarks, parsePoRemarks, type PoDocumentMeta } from '@/lib/po-document';
 
 export const PAYMENT_TERMS = ['Immediate', 'Net 15', 'Net 30', 'Net 45', 'Net 60'] as const;
 export const DEFAULT_PAYMENT_TERMS = 'Net 30';
@@ -443,4 +443,23 @@ export function restorePoDraft<T extends PoFormValues>(saved: unknown, fresh: T)
     remarks: text(s.remarks),
     lines: Array.isArray(s.lines) ? s.lines.map(restoreLine).filter((l): l is PoLineDraft => l !== null) : [],
   };
+}
+
+// ---------------------------------------------------------------- receiving goods against an order
+
+/**
+ * The rate to receive a line at. With MRP pricing a purchase order's rate includes GST, which is input tax and not part of what
+ * the stock costs, so the receipt takes the rate without it (the web's receive-against-an-order form does the same). A rate on an
+ * order priced without GST, or a line with no GST, is used as it is.
+ */
+export function receiptRate(remarks: string | null | undefined, productId: string, rate: number): number {
+  const { document } = parsePoRemarks(remarks);
+  if (!document.pricesIncludeTax) return rate;
+  const taxPercent = Number(document.lineItemTaxes?.find((t) => t.productId === productId)?.taxPercent ?? 0);
+  return taxPercent > 0 ? Math.round((rate / (1 + taxPercent / 100)) * 100) / 100 : rate;
+}
+
+/** Whether the order's rates include GST (MRP pricing), so the receipt shows them without it. */
+export function orderPricesIncludeTax(remarks: string | null | undefined): boolean {
+  return parsePoRemarks(remarks).document.pricesIncludeTax === true;
 }
