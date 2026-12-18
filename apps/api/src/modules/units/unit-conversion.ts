@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { roundMoney } from '../../common/utils/money';
 import type { PrismaService } from '../../prisma/prisma.service';
-import { builtInUnits, toStockQuantity, unitCode } from './units.service';
+import { builtInUnits, measureOf, toStockQuantity, unitCode } from './units.service';
 import { companyIsGuestHouse } from '../../common/business-template';
 
 type Db = Prisma.TransactionClient | PrismaService;
@@ -181,29 +181,6 @@ export function enteredRate(taxable: Prisma.Decimal, discount: Prisma.Decimal, e
   return taxable.add(discount).div(entryQuantity).toDecimalPlaces(4);
 }
 
-/** Metric units a person writes on a slip, each with the family it belongs to and its size in that family's base (g, ml). */
-const METRIC_UNITS: Record<string, { family: 'mass' | 'volume'; perBase: number }> = {
-  MG: { family: 'mass', perBase: 0.001 },
-  G: { family: 'mass', perBase: 1 },
-  GM: { family: 'mass', perBase: 1 },
-  GMS: { family: 'mass', perBase: 1 },
-  GRAM: { family: 'mass', perBase: 1 },
-  GRAMS: { family: 'mass', perBase: 1 },
-  KG: { family: 'mass', perBase: 1000 },
-  KGS: { family: 'mass', perBase: 1000 },
-  KILO: { family: 'mass', perBase: 1000 },
-  KILOGRAM: { family: 'mass', perBase: 1000 },
-  KILOGRAMS: { family: 'mass', perBase: 1000 },
-  ML: { family: 'volume', perBase: 1 },
-  L: { family: 'volume', perBase: 1000 },
-  LTR: { family: 'volume', perBase: 1000 },
-  LTRS: { family: 'volume', perBase: 1000 },
-  LITRE: { family: 'volume', perBase: 1000 },
-  LITRES: { family: 'volume', perBase: 1000 },
-  LITER: { family: 'volume', perBase: 1000 },
-  LITERS: { family: 'volume', perBase: 1000 },
-};
-
 /**
  * A quantity written in one metric unit, in another (400 g in kg is 0.4), for a product that has no unit of its own for
  * what was written. Null when either unit is not a metric one (the caller keeps the quantity as it is, as it always did);
@@ -211,11 +188,11 @@ const METRIC_UNITS: Record<string, { family: 'mass' | 'volume'; perBase: number 
  * decimals (0.5 g in kg), so stock is never moved by a guessed figure.
  */
 export function metricToStock(quantity: Prisma.Decimal.Value, enteredUnit: string, stockUnit: string, at: string): Prisma.Decimal | null {
-  const from = METRIC_UNITS[unitCode(enteredUnit)];
-  const to = METRIC_UNITS[unitCode(stockUnit)];
+  const from = measureOf(enteredUnit);
+  const to = measureOf(stockUnit);
   if (!from || !to) return null;
   if (from.family !== to.family) throw new BadRequestException(`${at}: ${unitCode(enteredUnit)} cannot be taken from stock kept in ${unitCode(stockUnit)}`);
-  const exact = new Prisma.Decimal(quantity).mul(from.perBase).div(to.perBase);
+  const exact = new Prisma.Decimal(quantity).mul(from.size).div(to.size);
   const stored = exact.toDecimalPlaces(3, Prisma.Decimal.ROUND_HALF_UP);
   if (!stored.eq(exact)) throw new BadRequestException(`${at}: ${new Prisma.Decimal(quantity).toString()} ${unitCode(enteredUnit)} is too small to take from stock kept in ${unitCode(stockUnit)}`);
   return stored;
@@ -227,7 +204,10 @@ export function metricToStock(quantity: Prisma.Decimal.Value, enteredUnit: strin
  * for it; a unit that is the stock unit, or of a product that has no such thing, stays as it is. Fractions of a product
  * counted in whole numbers are refused.
  */
-export async function toStockIssueLines<T extends { productId: string; quantity: number; uom?: string | null }>(db: Db, companyId: string, items: T[]): Promise<(Omit<T, 'quantity' | 'uom'> & { quantity: number; uom: string })[]> {
+/** Ways a shop writes "a piece": any of them is the same as any other. */
+const COUNT_UNITS = new Set(['PCS', 'PC', 'NOS', 'NO', 'EA', 'EACH', 'UNIT', 'UNITS']);
+
+export async function toStockIssueLines<T extends { productId: string; quantity: number; uom?: string | null }>(db: Db, companyId: string, items: T[], options: { strict?: boolean } = {}): Promise<(Omit<T, 'quantity' | 'uom'> & { quantity: number; uom: string })[]> {
   const units = await loadProductUnits(db, companyId, items.map((i) => i.productId));
   const out = [];
   for (const [index, item] of items.entries()) {
@@ -243,6 +223,10 @@ export async function toStockIssueLines<T extends { productId: string; quantity:
         out.push({ ...item, quantity: metric.toNumber(), uom: info.stockUnit });
         continue;
       }
+    }
+    // A paper's unit the product cannot be issued in ("2 bag" of a product kept in kg) is not guessed at: the stock would go down by 2 kg.
+    if (options.strict && info && code && code !== info.stockCode && !info.units.has(code) && !(COUNT_UNITS.has(code) && COUNT_UNITS.has(info.stockCode))) {
+      throw new BadRequestException(`${at}: this product is kept in ${info.stockCode || 'its own unit'}, not ${code}`);
     }
     const terms = stockTerms(info, { quantity: item.quantity, uom: entered, rate: 0 }, at);
     out.push({ ...item, quantity: terms.quantity.toNumber(), uom: terms.uom });

@@ -703,7 +703,7 @@ export class ReadingDraftService implements OnModuleInit {
     const issued = new Map<string, number>();
     for (const line of lines) {
       try {
-        const [stock] = await toStockIssueLines(this.prisma, company.get(line.productId!)!, [{ productId: line.productId!, quantity: line.quantity!, uom: line.unit }]);
+        const [stock] = await toStockIssueLines(this.prisma, company.get(line.productId!)!, [{ productId: line.productId!, quantity: line.quantity!, uom: line.unit }], { strict: true });
         const total = (issued.get(line.productId!) ?? 0) + stock!.quantity;
         issued.set(line.productId!, total);
         const have = onHand.get(line.productId!);

@@ -48,6 +48,13 @@ const MEASURE_FAMILIES: { offer: { code: string; name: string }[]; size: Record<
   },
 ];
 
+/** Which weight or volume family a unit code is in (0 weight, 1 volume) and its size in that family's smallest unit; null for any other unit. */
+export function measureOf(code: string | null | undefined): { family: number; size: number } | null {
+  const c = unitCode(code);
+  const family = MEASURE_FAMILIES.findIndex((f) => f.size[c] !== undefined);
+  return family < 0 ? null : { family, size: MEASURE_FAMILIES[family]!.size[c]! };
+}
+
 export type BuiltInUnit = { code: string; name: string; factor: number };
 
 /**

@@ -42,6 +42,13 @@ describe('toStockIssueLines', () => {
   it('refuses a fraction of a product counted in whole numbers', async () => {
     await expect(toStockIssueLines(db(product('KG'), ['KG']), 'co-1', [{ productId: 'p1', quantity: 400, uom: 'g' }])).rejects.toThrow('whole numbers');
   });
+  it('in strict mode refuses a unit the product is not kept in ("2 bag" of a kg product), but lets "nos" stand for "pcs"', async () => {
+    await expect(toStockIssueLines(db(product('KG')), 'co-1', [{ productId: 'p1', quantity: 2, uom: 'bag' }], { strict: true })).rejects.toThrow('kept in KG, not BAG');
+    const [line] = await toStockIssueLines(db(product('PCS')), 'co-1', [{ productId: 'p1', quantity: 2, uom: 'nos' }], { strict: true });
+    expect(line).toMatchObject({ quantity: 2 });
+    // Without strict (the REST path) a line is left as written, as it always was.
+    await expect(toStockIssueLines(db(product('KG')), 'co-1', [{ productId: 'p1', quantity: 2, uom: 'bag' }])).resolves.toHaveLength(1);
+  });
   it('refuses litres taken from a product kept in kg', async () => {
     await expect(toStockIssueLines(db(product('KG')), 'co-1', [{ productId: 'p1', quantity: 1, uom: 'L' }])).rejects.toThrow('cannot be taken');
   });

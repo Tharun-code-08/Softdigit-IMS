@@ -155,7 +155,7 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
       entered.push({ productId: product.id, productLabel: this.label(product), quantity, uom: unit || product.uom || 'NOS', unit });
     }
     // What leaves the store is counted in each product's own unit: 400 g of a product kept in kg is 0.4 kg.
-    const converted = await toStockIssueLines(this.prisma, ctx.companyId, entered);
+    const converted = await toStockIssueLines(this.prisma, ctx.companyId, entered, { strict: true });
     const lines: GoodsIssueLine[] = converted.map((line, i) => {
       const { unit, ...rest } = entered[i]!;
       return { ...rest, quantity: line.quantity, uom: line.uom, ...(unit && unit.toUpperCase() !== line.uom.toUpperCase() ? { written: `${entered[i]!.quantity} ${unit}` } : {}) };

@@ -87,6 +87,12 @@ describe('GoodsIssueWriteToolsService — create_goods_issue', () => {
     expect(h.tasks.createDraft).not.toHaveBeenCalled();
   });
 
+  it('refuses "2 bag" of a product kept in kg instead of taking 2 kg', async () => {
+    const h = harness();
+    h.prisma.product.findMany.mockResolvedValue([{ id: 'p1', uom: 'KG', units: [] }]);
+    await expect(h.tool.handler(ctx, { issue_type: 'Production', items: [{ product_id: 'p1', quantity: 2, unit: 'bag' }] })).rejects.toThrow(/kept in KG, not BAG/);
+  });
+
   it('validates the issue type, the Others reason and quantities', async () => {
     const h = harness();
     await expect(h.tool.handler(ctx, { issue_type: 'Gift', items: [{ product_id: 'p1', quantity: 1 }] })).rejects.toThrow(/issue_type/);

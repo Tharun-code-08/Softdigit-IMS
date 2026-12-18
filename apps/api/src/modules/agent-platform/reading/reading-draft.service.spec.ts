@@ -345,6 +345,12 @@ describe('ReadingDraftService: a goods issue from a GI slip', () => {
     expect(task.summary).toContain('cannot be taken from stock kept in KG');
   });
 
+  it('stops "2 bag" of a product kept in kg instead of taking 2 kg', async () => {
+    const h = setup(10, [{ ...rice, quantity: 2, unit: 'bag' }]);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', {});
+    expect(task.summary).toContain('this product is kept in KG, not BAG');
+  });
+
   it('is not offered to someone who may not issue stock', async () => {
     const h = setup(2);
     await expect(h.service.createFromReading(user, 'c1', 'conv-1', 7, 'goods_issue', {})).rejects.toThrow('may not issue stock');
