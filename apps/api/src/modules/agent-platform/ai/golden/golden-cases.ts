@@ -260,6 +260,8 @@ export const GOLDEN_CASES: GoldenCase[] = [
     fixtures: {
       warehouses: [{ id: 's-chn', shopName: 'Chennai' }, { id: 's-pune', shopName: 'Pune' }],
       low_stock: (input: Record<string, unknown>) => (input.shop_id === 's-chn' ? [{ id: 'p-pen', description: 'Blue Pen', currentStock: 4, minStockLevel: 20 }] : []),
+      reorder_advice: (input: Record<string, unknown>) => (input.shop_id === 's-chn' ? [{ id: 'p-pen', description: 'Blue Pen', currentStock: 4, minStockLevel: 20, suggestedOrderQty: 16 }] : []),
+      product_details: { id: 'p-pen', description: 'Blue Pen', purchasePrice: 25, uom: 'PCS' },
       create_purchase_order: draftReady,
     },
     expectTools: ['warehouses', 'low_stock', 'create_purchase_order'],
