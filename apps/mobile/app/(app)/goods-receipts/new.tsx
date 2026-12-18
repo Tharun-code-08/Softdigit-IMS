@@ -6,7 +6,7 @@ import { ProductImage } from '@/components/ProductImage';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { UnknownBarcodeSheet } from '@/components/UnknownBarcodeSheet';
 import { lookupBarcode } from '@/hooks/use-barcodes';
-import { useCreateGoodsReceipt } from '@/hooks/use-goods-receipts';
+import { useCreateGoodsReceipt, usePostGoodsReceipt } from '@/hooks/use-goods-receipts';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { usePurchaseOrder, usePurchaseOrders } from '@/hooks/use-purchase-orders';
 import { useProducts, type Product } from '@/hooks/use-products';
@@ -110,6 +110,8 @@ export default function NewGoodsReceiptScreen() {
     page: 1,
   });
   const createGr = useCreateGoodsReceipt();
+  const postGr = usePostGoodsReceipt();
+  const busy = createGr.isPending || postGr.isPending;
   // One key per receipt being entered, reused if the save is retried.
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
 
@@ -299,7 +301,7 @@ export default function NewGoodsReceiptScreen() {
     setLines((prev) => prev.map((l) => (l.productId === productId ? { ...l, ...patch } : l)));
   }
 
-  async function onSave() {
+  async function onSave(mode: 'draft' | 'post' = 'draft') {
     if (!shopId) {
       Alert.alert('Shop required', 'Select a shop.');
       return;
@@ -384,8 +386,17 @@ export default function NewGoodsReceiptScreen() {
         items,
         idempotencyKey,
       });
-      showToast('Goods receipt saved as draft');
       await resetForm();
+      if (mode === 'post') {
+        try {
+          await postGr.mutateAsync(gr.id);
+          showToast(`${gr.grNumber ?? 'Goods receipt'} saved and posted. Stock updated.`);
+        } catch (postErr) {
+          Alert.alert('Posting failed', `${getApiErrorMessage(postErr, 'Posting failed')} — saved as draft ${gr.grNumber ?? ''}; post it from the receipt.`);
+        }
+      } else {
+        showToast('Goods receipt saved as draft');
+      }
       router.replace(`/goods-receipts/${gr.id}`);
     } catch (err) {
       if (err instanceof QueuedOfflineError) {
@@ -625,12 +636,11 @@ export default function NewGoodsReceiptScreen() {
           ) : null}
           </FormSection>
 
-          <Button
-            label="Save draft"
-            onPress={onSave}
-            loading={createGr.isPending}
-            disabled={!poReceivable}
-          />
+          <Muted style={styles.postNote}>Draft receipts do not update warehouse stock. Use Save & Post to increase on-hand quantity at the receiving plant.</Muted>
+          <View style={styles.saveRow}>
+            <Button label="Save as Draft" variant="secondary" onPress={() => void onSave('draft')} loading={createGr.isPending && !postGr.isPending} disabled={!poReceivable || busy} />
+            <Button label="Save & Post" onPress={() => void onSave('post')} loading={busy} disabled={!poReceivable || busy} />
+          </View>
         </ScrollView>
         </KeyboardAvoider>
 
@@ -681,6 +691,8 @@ const styles = StyleSheet.create({
   error: { color: colors.danger, marginBottom: spacing.md },
   lineRow: { flexDirection: 'row', gap: spacing.md },
   lineField: { flex: 1 },
+  postNote: { marginBottom: spacing.sm },
+  saveRow: { gap: spacing.sm, marginBottom: spacing.xl },
   lineTotal: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm },
   scanRow: { marginBottom: spacing.md },
   productPick: {

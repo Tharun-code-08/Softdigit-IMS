@@ -82,8 +82,14 @@ export default function NewGoodsIssueScreen() {
   const productsQuery = useProducts({ shopId: shopId || undefined, isActive: true, limit: 500, page: 1 });
   const stock = useMemo(() => {
     const map = new Map<string, number>();
-    for (const product of productsQuery.data?.items ?? []) map.set(product.id, shopId ? (product.stockByShop?.[shopId] ?? 0) : (product.totalStock ?? product.currentStock ?? 0));
-    for (const [id, qty] of Object.entries(addedStock)) map.set(id, qty);
+    // Products saved on the device (offline) may not carry stock: then it is unknown, and the server decides.
+    if (!productsQuery.data?.fromSaved) {
+      for (const product of productsQuery.data?.items ?? []) {
+        const known = shopId ? product.stockByShop?.[shopId] : (product.totalStock ?? product.currentStock);
+        if (known !== undefined) map.set(product.id, known);
+      }
+      for (const [id, qty] of Object.entries(addedStock)) map.set(id, qty);
+    }
     return map;
   }, [productsQuery.data, addedStock, shopId]);
 

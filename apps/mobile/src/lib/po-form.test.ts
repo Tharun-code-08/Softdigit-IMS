@@ -11,6 +11,7 @@ import {
   poDateProblem,
   purchaseOrderBody,
   purchaseOrderProblem,
+  restorePoDraft,
   savedOrderTotals,
   serviceLine,
   taxPercentForLine,
@@ -237,5 +238,45 @@ describe('a saved order read back (as the web shows it)', () => {
 
   it('adds a stored shipping amount', () => {
     expect(savedOrderTotals(items, { shippingAmount: 50 }).grossTotal).toBe(1050);
+  });
+});
+
+describe('a draft kept on the phone by an earlier version', () => {
+  const fresh = values({ lines: [], supplier: null, remarks: '', requisitioner: 'Asha' });
+
+  it('turns the earlier form’s lines into this form’s lines instead of failing on them', () => {
+    const old = {
+      shopId: 's9',
+      supplier: { id: 'sup1', supplierName: 'Sri Traders' },
+      poDate: '2026-12-10',
+      remarks: 'Urgent',
+      lines: [{ key: 'p1', productId: 'p1', label: 'RICE1 — Basmati rice', uom: 'KG', quantity: '4', unitPrice: '', discount: '', gstRate: '', defaultPrice: '80' }],
+      key: 'po-123',
+      unconfirmed: false,
+    };
+    const restored = restorePoDraft(old, fresh);
+    expect(restored.shopId).toBe('s9');
+    expect(restored.supplier).toEqual({ id: 'sup1', supplierName: 'Sri Traders' });
+    expect(restored.lines[0]).toMatchObject({ productId: 'p1', lineDescription: 'Basmati rice', orderQty: '4', rate: '80', uom: 'KG', taxPercent: '' });
+    // Fields the earlier form had no place for take the fresh form's values, so nothing reads undefined.
+    expect(restored.oneTime).toEqual({ name: '', phone: '', email: '' });
+    expect(restored.deliveryAddress).toBe(fresh.deliveryAddress);
+    expect(restored.requisitioner).toBe('Asha');
+    // And the result can be saved.
+    expect(() => purchaseOrderBody(restored, null)).not.toThrow();
+  });
+
+  it('keeps a draft of this form as it is', () => {
+    const mine = values({ poType: 'ONE_TIME', supplier: null, oneTime: { name: 'Ravi', phone: '9876543210', email: '' }, department: 'IT', lines: [line({ taxPercent: '12' })] });
+    const restored = restorePoDraft(JSON.parse(JSON.stringify(mine)), fresh);
+    expect(restored).toMatchObject({ poType: 'ONE_TIME', department: 'IT', oneTime: { name: 'Ravi' } });
+    expect(restored.lines[0]).toMatchObject({ taxPercent: '12', orderQty: '1', rate: '80' });
+  });
+
+  it('survives rubbish', () => {
+    expect(restorePoDraft(null, fresh)).toBe(fresh);
+    expect(restorePoDraft('x', fresh)).toBe(fresh);
+    expect(restorePoDraft({ lines: ['x', null, { key: 'a' }], supplier: 'nope' }, fresh).lines).toHaveLength(1);
+    expect(restorePoDraft({ supplier: 'nope' }, fresh).supplier).toBeNull();
   });
 });

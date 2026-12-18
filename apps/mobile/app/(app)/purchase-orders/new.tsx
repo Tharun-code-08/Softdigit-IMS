@@ -11,7 +11,7 @@ import { showToast } from '@/components/Toast';
 import { Button, Card, EmptyState, Input, KeyboardAvoider, Muted, Screen } from '@/components/ui';
 import { useFormDraft } from '@/hooks/use-form-draft';
 import { useSupplier } from '@/hooks/use-master-data';
-import { useCreatePO } from '@/hooks/use-purchase-orders';
+import { useConfirmPO, useCreatePO, useSendPO } from '@/hooks/use-purchase-orders';
 import { useShops } from '@/hooks/use-shops';
 import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -29,6 +29,7 @@ import {
   poDateProblem,
   purchaseOrderBody,
   purchaseOrderProblem,
+  restorePoDraft,
   SHIP_VIA_OPTIONS,
   SHIPPING_TERMS_OPTIONS,
   type PoFormValues,
@@ -82,14 +83,18 @@ export default function NewPurchaseOrderScreen() {
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const lineSeq = useRef(0);
   const create = useCreatePO();
+  const confirmPO = useConfirmPO();
+  const sendPO = useSendPO();
 
   const drafts = useFormDraft<Draft>({
     key: draftKey('purchase-order-new', user?.id),
     value: draft,
-    isEmpty: (d) => !d.supplier && !d.oneTime.name && d.lines.length === 0,
-    restore: (d) => setDraft(d),
+    isEmpty: (d) => !d.supplier && !d.oneTime?.name && (d.lines?.length ?? 0) === 0,
+    // A draft kept by an earlier version of the form has other fields and lines: lay it over a fresh one.
+    restore: (d) => setDraft((current) => ({ ...restorePoDraft(d, current), key: typeof d.key === 'string' && d.key ? d.key : current.key, unconfirmed: Boolean(d.unconfirmed) })),
   });
 
+  const chosenSupplier = useSupplier(draft.supplier?.id ?? '');
   const linked = useSupplier(params.supplierId ?? '');
   useEffect(() => {
     if (!drafts.ready || drafts.restored || draft.supplier || !linked.data) return;
@@ -113,21 +118,26 @@ export default function NewPurchaseOrderScreen() {
     );
   }
 
-  const editable = !draft.unconfirmed && !create.isPending;
+  const editable = !draft.unconfirmed && !create.isPending && !sendPO.isPending && !confirmPO.isPending;
+  // Sending confirms the order, which needs approval permission (as on the web).
+  const canSend = hasPermission(user, 'purchase_order:approve');
   const today = localDateString();
+  const busy = create.isPending || confirmPO.isPending || sendPO.isPending;
   const values: PoFormValues = { ...draft, pricesIncludeTax };
   const problem = !online ? 'You’re offline. The order is kept on this phone until you’re connected.' : purchaseOrderProblem(values, today);
 
-  async function save() {
+  async function save(sendNow = false) {
     if (problem) return;
     if (!online) return void Alert.alert('You’re offline', 'Purchase orders are saved only while connected. This one is kept on your phone.');
+    if (sendNow) {
+      // The same checks as the web's Save & Send, before anything is saved.
+      if (draft.poType === 'ONE_TIME' && !draft.oneTime.email.trim()) return void Alert.alert('Email needed', 'Add the one-time supplier’s email to send them the purchase order.');
+      if (draft.poType !== 'ONE_TIME' && chosenSupplier.data && !chosenSupplier.data.email) return void Alert.alert('Email needed', 'Add an email address to the supplier before sending.');
+    }
+    let po;
     try {
       const body = purchaseOrderBody(values, plant ? { shopName: plant.shopName, address: plant.address, contactPerson: plant.contactPerson, mobile: plant.mobile, email: plant.email } : null);
-      const po = await create.mutateAsync({ key: draft.key, body });
-      await drafts.clear();
-      setDraft(freshDraft(draft.shopId, user?.name ?? '', plant?.address?.trim() ?? ''));
-      showToast(`Purchase order ${po.poNumber} saved as a draft`);
-      router.replace(`/purchase-orders/${po.id}` as Href);
+      po = await create.mutateAsync({ key: draft.key, body });
     } catch (error) {
       if (saveOutcome(error) === 'refused') {
         set({ unconfirmed: false });
@@ -136,7 +146,23 @@ export default function NewPurchaseOrderScreen() {
         set({ unconfirmed: true });
         Alert.alert('Not confirmed', 'We couldn’t confirm the purchase order was saved. Tap Save again to check: it won’t be saved twice.');
       }
+      return;
     }
+    await drafts.clear();
+    setDraft(freshDraft(draft.shopId, user?.name ?? '', plant?.address?.trim() ?? ''));
+    if (sendNow) {
+      try {
+        // Confirm the draft first, then email it with its PDF.
+        await confirmPO.mutateAsync(po.id);
+        await sendPO.mutateAsync(po.id);
+        showToast(`Purchase order ${po.poNumber} confirmed and emailed`);
+      } catch (error) {
+        Alert.alert('Saved, not sent', `${po.poNumber} is saved as a draft. ${getApiErrorMessage(error, 'It could not be confirmed and sent.')} Send it from the order.`);
+      }
+    } else {
+      showToast(`Purchase order ${po.poNumber} saved as a draft`);
+    }
+    router.replace(`/purchase-orders/${po.id}` as Href);
   }
 
   return (
@@ -234,7 +260,8 @@ export default function NewPurchaseOrderScreen() {
 
           <View style={styles.save}>
             {problem ? <Muted>{problem}</Muted> : null}
-            <Button label={draft.unconfirmed ? 'Save again' : 'Save as Draft'} onPress={save} loading={create.isPending} disabled={!!problem || create.isPending} />
+            <Button label={draft.unconfirmed ? 'Save again' : 'Save as Draft'} variant={canSend ? 'secondary' : 'primary'} onPress={() => void save(false)} loading={create.isPending && !sendPO.isPending} disabled={!!problem || busy} />
+            {canSend && !draft.unconfirmed ? <Button label="Save & Send" icon="send-outline" onPress={() => void save(true)} loading={busy} disabled={!!problem || busy} /> : null}
           </View>
         </ScrollView>
       </KeyboardAvoider>

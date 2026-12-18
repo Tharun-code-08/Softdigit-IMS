@@ -370,3 +370,77 @@ export function savedOrderTotals(items: SavedLine[], document: PoDocumentMeta, s
   const shippingAmount = Math.max(0, num(document.shippingAmount));
   return { subtotal, taxTotal, shippingAmount, grossTotal: Math.max(subtotal + taxTotal + shippingAmount, num(serverTotal)) };
 }
+
+// ---------------------------------------------------------------- a draft kept on the phone
+
+const text = (value: unknown, fallback = ''): string => (typeof value === 'string' ? value : fallback);
+
+/** A saved line, from this form or from the earlier one (quantity, unit price, no description or tax). */
+function restoreLine(raw: unknown, index: number): PoLineDraft | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const l = raw as Record<string, unknown>;
+  const key = text(l.key, `restored-${index}`);
+  if ('orderQty' in l) {
+    return {
+      key,
+      productId: typeof l.productId === 'string' && l.productId ? l.productId : undefined,
+      label: text(l.label, 'Item'),
+      lineDescription: text(l.lineDescription),
+      lineCategory: text(l.lineCategory),
+      currentStock: num(l.currentStock),
+      minStock: num(l.minStock),
+      orderQty: text(l.orderQty, '1'),
+      uom: text(l.uom),
+      rate: text(l.rate),
+      taxPercent: text(l.taxPercent),
+      nonTaxable: Boolean(l.nonTaxable),
+    };
+  }
+  // The earlier form: "CODE — Name", a quantity, and the typed price or the product's usual one.
+  const label = text(l.label, 'Item');
+  return {
+    key,
+    productId: typeof l.productId === 'string' && l.productId ? l.productId : undefined,
+    label,
+    lineDescription: label.includes(' — ') ? label.slice(label.indexOf(' — ') + 3) : label,
+    lineCategory: '',
+    currentStock: 0,
+    minStock: 0,
+    orderQty: text(l.quantity, '1'),
+    uom: text(l.uom),
+    rate: text(l.unitPrice) || text(l.defaultPrice),
+    taxPercent: '',
+    nonTaxable: false,
+  };
+}
+
+/**
+ * A draft kept on the phone, laid over a fresh form. It may have been saved by an earlier version of the form, with
+ * other fields and another kind of line, so every field is checked and anything missing takes the fresh value.
+ */
+export function restorePoDraft<T extends PoFormValues>(saved: unknown, fresh: T): T {
+  if (!saved || typeof saved !== 'object') return fresh;
+  const s = saved as Record<string, unknown>;
+  const supplier = s.supplier && typeof s.supplier === 'object' ? (s.supplier as { id?: unknown; supplierName?: unknown }) : null;
+  const oneTime = s.oneTime && typeof s.oneTime === 'object' ? (s.oneTime as Record<string, unknown>) : {};
+  const poType: PoType = s.poType === 'ONE_TIME' ? 'ONE_TIME' : 'DIRECT';
+  return {
+    ...fresh,
+    shopId: text(s.shopId, fresh.shopId),
+    poDate: text(s.poDate, fresh.poDate),
+    poType,
+    supplier: supplier && typeof supplier.id === 'string' && typeof supplier.supplierName === 'string' ? { id: supplier.id, supplierName: supplier.supplierName } : null,
+    oneTime: { name: text(oneTime.name), phone: text(oneTime.phone), email: text(oneTime.email) },
+    deliveryAddress: text(s.deliveryAddress, fresh.deliveryAddress),
+    paymentTerms: text(s.paymentTerms, fresh.paymentTerms),
+    requisitioner: text(s.requisitioner, fresh.requisitioner),
+    department: text(s.department),
+    shipVia: text(s.shipVia),
+    fob: text(s.fob),
+    shippingTerms: text(s.shippingTerms),
+    useManualPoNumber: Boolean(s.useManualPoNumber),
+    poNumber: text(s.poNumber),
+    remarks: text(s.remarks),
+    lines: Array.isArray(s.lines) ? s.lines.map(restoreLine).filter((l): l is PoLineDraft => l !== null) : [],
+  };
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
@@ -48,12 +48,16 @@ export default function NewSupplierReturnScreen() {
     [receipts.data],
   );
 
-  // Choosing another receipt starts its lines afresh, as on the web.
+  // Choosing another receipt starts its lines afresh, as on the web. Only the receipt changing does this: a setting
+  // that loads late (serial numbers) must not wipe the lines already picked.
+  const serialsOnRef = useRef(serialsOn);
+  serialsOnRef.current = serialsOn;
   useEffect(() => {
     if (!gr) {
       setLines([]);
       return;
     }
+    const serialsOn = serialsOnRef.current;
     setLines(
       gr.items.map((i) => ({
         grItemId: i.id,
@@ -68,7 +72,7 @@ export default function NewSupplierReturnScreen() {
       })),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gr?.id, serialsOn]);
+  }, [gr?.id]);
 
   if (!hasPermission(user, 'shop:write')) {
     return (
