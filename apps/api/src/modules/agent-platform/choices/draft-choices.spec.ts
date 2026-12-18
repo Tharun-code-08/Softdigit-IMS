@@ -1,4 +1,4 @@
-import { applyDraftEdits, DraftEditError, type ReadingDraft } from '../reading/reading-draft';
+import { DraftEditError, type ReadingDraft } from '../reading/reading-draft';
 import { CREATE_PRODUCT_TYPE, conditionEdits, offerChoices, parseTap, typedNumber } from './draft-choices';
 
 const options = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `id-${i + 1}`, label: `Rack ${i + 1}` }));

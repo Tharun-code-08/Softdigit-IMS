@@ -10,7 +10,6 @@ const user: RequestUser = { id: 'u1', email: 'a@x.com', role: RoleName.ADMIN, sh
 /** One issue line: 2 kg of rice issued on GI-00001 for Production, of which `returned` has already come back. */
 function build(over: { returned?: number; issueType?: string; issued?: number; product?: Record<string, unknown>; template?: string } = {}) {
   const issueLine = { id: 'gi-line-1', productId: 'rice', quantity: D(over.issued ?? 2), uom: 'KG', header: { id: 'gi-1', giNumber: 'GI-00001', giDate: new Date('2026-12-18'), issueType: over.issueType ?? 'Production' } };
-  const posted = new Map<string, { status: DocumentStatus; items: any[] }>();
   const created: any[] = [];
   const tx: any = {
     companySetting: { findUnique: jest.fn().mockResolvedValue(over.template ? { value: over.template } : null) },
