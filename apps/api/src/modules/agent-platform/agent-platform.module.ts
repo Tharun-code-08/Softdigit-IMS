@@ -80,6 +80,7 @@ import { WhatsAppWebhookController } from './channels/whatsapp/whatsapp-webhook.
 import { FlowEndpointController } from './flows/endpoint/flow-endpoint.controller';
 import { FlowEndpointService } from './flows/endpoint/flow-endpoint.service';
 import { PurchaseOrderV2AnswerHandler } from './flows/purchase-order-v2/purchase-order-v2.answer';
+import { PurchaseOrderV2FormService } from './flows/purchase-order-v2/purchase-order-v2.form.service';
 import { PurchaseOrderFlowEndpoint } from './flows/purchase-order-v2/purchase-order-v2.endpoint';
 import { AiSettingsController } from './settings/ai-settings.controller';
 import { AssistantController } from './assistant/assistant.controller';
@@ -295,6 +296,7 @@ import { SummarizationService } from './ai/summarization.service';
     FlowEndpointService,
     PurchaseOrderFlowEndpoint,
     PurchaseOrderV2AnswerHandler,
+    PurchaseOrderV2FormService,
     FlowSessionCleanupService,
     AddProductFormService,
     AddProductAnswerHandler,

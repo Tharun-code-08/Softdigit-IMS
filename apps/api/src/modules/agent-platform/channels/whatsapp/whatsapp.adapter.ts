@@ -145,7 +145,8 @@ export class WhatsAppAdapter implements ChannelAdapter {
    * Free-form like any non-template message, so it needs the 24-hour window.
    */
   async sendFlow(message: OutboundFlow): Promise<SendResult> {
-    if (!Object.keys(message.data).length) throw new Error('A form needs data to fill its first screen');
+    // A live form is opened by the endpoint (flow_action data_exchange), which answers with its first screen.
+    if (!message.live && !Object.keys(message.data).length) throw new Error('A form needs data to fill its first screen');
     return this.postMessage({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
@@ -161,8 +162,9 @@ export class WhatsAppAdapter implements ChannelAdapter {
             flow_token: message.token,
             flow_id: message.flowId,
             flow_cta: message.cta.slice(0, 30),
-            flow_action: 'navigate',
-            flow_action_payload: { screen: message.screen, data: JSON.stringify(messageData(message.flowKey, message.screen, message.data)) },
+            ...(message.live
+              ? { flow_action: 'data_exchange' }
+              : { flow_action: 'navigate', flow_action_payload: { screen: message.screen, data: JSON.stringify(messageData(message.flowKey, message.screen, message.data)) } }),
             ...(message.mode === 'draft' ? { mode: 'draft' } : {}),
           },
         },

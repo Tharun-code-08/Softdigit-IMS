@@ -76,6 +76,8 @@ export type FlowReply = {
   data: Record<string, unknown>;
   /** `draft` opens the unpublished version, for testing. Default: published. */
   mode?: 'draft' | 'published';
+  /** A form served live by the Flow endpoint: it opens by asking the endpoint for its first screen, so `screen` and `data` are not sent. */
+  live?: boolean;
 };
 
 /** A form message: the flow plus the words above its button (to a recipient). */

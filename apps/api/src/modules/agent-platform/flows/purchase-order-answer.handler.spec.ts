@@ -145,4 +145,16 @@ describe('PurchaseOrderAnswerHandler: who may, and when', () => {
     await opener({ link, user, conversationId: 'conv9' });
     expect(h.form.open).toHaveBeenCalledWith(link, user, 'conv9');
   });
+
+  it('opens the live three-screen form in its place when it is on for the company, and the single-screen form when it is not', async () => {
+    const h = build();
+    const live = { open: jest.fn().mockResolvedValueOnce({ body: 'live form' }).mockResolvedValueOnce(null) };
+    const handler = new PurchaseOrderAnswerHandler(h.prisma as never, h.typed as never, h.drafts as never, h.form as never, h.forms as never, live as never);
+    handler.onModuleInit();
+    const opener = h.forms.registerOpener.mock.calls[0][1];
+    expect(await opener({ link, user, conversationId: 'conv9' })).toEqual({ body: 'live form' });
+    expect(h.form.open).not.toHaveBeenCalled();
+    await opener({ link, user, conversationId: 'conv9' });
+    expect(h.form.open).toHaveBeenCalledWith(link, user, 'conv9');
+  });
 });

@@ -6,7 +6,8 @@
  *   npm run whatsapp:flows --workspace=api -- --check      only check the JSON against Meta's documented limits (no network)
  *
  * Needs, in apps/api/.env or the environment: WHATSAPP_PLATFORM_WABA_ID (the platform's WhatsApp Business Account),
- * WHATSAPP_ACCESS_TOKEN, and optionally WHATSAPP_API_URL. A new Flow is created as a draft and its id is printed: put it in
+ * WHATSAPP_ACCESS_TOKEN, and optionally WHATSAPP_API_URL. A form served live (the three-screen purchase order) is put at Meta only when
+ * WHATSAPP_FLOW_ENDPOINT_URL is set to the Flow endpoint's public address (https://<api host>/api/v1/agent-platform/whatsapp/flow-endpoint). A new Flow is created as a draft and its id is printed: put it in
  * WHATSAPP_FLOW_ADD_PRODUCT_ID (and so on) for the app to send the form. While it is a draft, set WHATSAPP_FLOWS_MODE=draft to
  * try it on a phone before publishing. Editing a published Flow is allowed (Meta's lifecycle guide): uploading new JSON returns
  * it to Draft, and messages already sent keep their old content; run this again with --publish. For a significant change, raise
@@ -37,10 +38,16 @@ async function main() {
   const wabaId = process.env.WHATSAPP_PLATFORM_WABA_ID?.trim();
   const token = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
   if (!wabaId || !token) throw new Error('Set WHATSAPP_PLATFORM_WABA_ID and WHATSAPP_ACCESS_TOKEN first.');
-  const publisher = new FlowPublisher({ baseUrl: process.env.WHATSAPP_API_URL?.trim() || 'https://graph.facebook.com/v20.0', token, wabaId });
+  // A live form needs the endpoint's public address on its Flow (the app answers at /api/v1/agent-platform/whatsapp/flow-endpoint).
+  const endpointUri = process.env.WHATSAPP_FLOW_ENDPOINT_URL?.trim() || undefined;
+  const publisher = new FlowPublisher({ baseUrl: process.env.WHATSAPP_API_URL?.trim() || 'https://graph.facebook.com/v20.0', token, wabaId, endpointUri });
 
   let failed = false;
   for (const def of FLOW_CATALOGUE) {
+    if (def.live && !endpointUri) {
+      console.log(`\n${def.key} (${def.name}): skipped. It is served live: set WHATSAPP_FLOW_ENDPOINT_URL to the endpoint's public address to put it at Meta.`);
+      continue;
+    }
     const existing = process.env[def.idSetting]?.trim() || undefined;
     console.log(`\n${def.key} (${def.name}): ${existing ? `updating Flow ${existing}` : 'creating a new draft'}`);
     const result = await publisher.run(def, existing, publish);

@@ -8,12 +8,14 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { LinkService } from '../../link/link.service';
 import { FlowEndpointService, FLOW_UNAVAILABLE_MESSAGE, type FlowEndpointHandler, type FlowEndpointResponse, type FlowRequest } from '../endpoint/flow-endpoint.service';
 import { optionTitle } from '../flow-json-limits';
+import { formInitData } from '../form-init';
 import type { FlowOption } from '../flow-json-builders';
 import { PurchaseOrderFormService } from '../purchase-order-form.service';
 import { FlowSessionService } from '../flow-session.service';
 import {
   ITEMS_SCREEN,
   NEXT_ACTIONS,
+  PURCHASE_ORDER_V2_FLOW_JSON,
   ORDER_SCREEN,
   OTHER_SUPPLIER_V2,
   PAYMENT_TERMS_OPTIONS,
@@ -86,7 +88,7 @@ export class PurchaseOrderFlowEndpoint implements FlowEndpointHandler, OnModuleI
     const warehouse = warehouses.find((w) => w.id === user.shopId) ?? (warehouses.length === 1 ? warehouses[0] : undefined);
     const context: PoFlowContext = { offered: { suppliers: suppliers.map((s) => s.id), warehouses: warehouses.map((w) => w.id), products: [] }, lines: [] };
     await this.save(sessionId, context);
-    return { screen: ORDER_SCREEN, data: orderData({ suppliers, warehouses }, { warehouse: warehouse?.id ?? '' }) as unknown as Record<string, unknown> };
+    return shape(ORDER_SCREEN, orderData({ suppliers, warehouses }, { warehouse: warehouse?.id ?? '' }));
   }
 
   private async onOrder(user: RequestUser, sessionId: string, context: PoFlowContext, form: Record<string, unknown>): Promise<FlowEndpointResponse> {
@@ -94,16 +96,13 @@ export class PurchaseOrderFlowEndpoint implements FlowEndpointHandler, OnModuleI
     if (!read.ok) {
       const lists = await this.form.loadLists(user);
       const typed = (k: string) => (typeof form[k] === 'string' ? (form[k] as string) : '');
-      return {
-        screen: ORDER_SCREEN,
-        data: { ...orderData({ suppliers: lists.suppliers.filter((s) => context.offered.suppliers.includes(s.id)), warehouses: lists.warehouses.filter((w) => context.offered.warehouses.includes(w.id)) }, { supplier: typed('supplier'), supplierName: typed('supplier_name'), warehouse: typed('warehouse'), poDate: typed('po_date'), paymentTerms: typed('payment_terms'), remarks: typed('remarks') }), error_message: read.problem } as unknown as Record<string, unknown>,
-      };
+      return shape(ORDER_SCREEN, orderData({ suppliers: lists.suppliers.filter((s) => context.offered.suppliers.includes(s.id)), warehouses: lists.warehouses.filter((w) => context.offered.warehouses.includes(w.id)) }, { supplier: typed('supplier'), supplierName: typed('supplier_name'), warehouse: typed('warehouse'), poDate: typed('po_date'), paymentTerms: typed('payment_terms'), remarks: typed('remarks') }), read.problem);
     }
     const next: PoFlowContext = { ...context, order: read.value, lines: [] };
     const products = await this.productOptions(user, read.value.warehouseId);
     next.offered.products = products.map((p) => p.id);
     await this.save(sessionId, next);
-    return { screen: ITEMS_SCREEN, data: itemsData(products, itemsSummary([])) as unknown as Record<string, unknown> };
+    return shape(ITEMS_SCREEN, itemsData(products, itemsSummary([])));
   }
 
   private async onItems(user: RequestUser, sessionId: string, context: PoFlowContext, form: Record<string, unknown>): Promise<FlowEndpointResponse> {
@@ -113,7 +112,7 @@ export class PurchaseOrderFlowEndpoint implements FlowEndpointHandler, OnModuleI
       const products = await this.productOptions(user, order.warehouseId, search);
       const keep = { ...context, offered: { ...context.offered, products: products.map((p) => p.id) } };
       await this.save(sessionId, keep);
-      return { screen: ITEMS_SCREEN, data: { ...itemsData(products, itemsSummary(context.lines, note), { search }), ...(error ? { error_message: error } : {}) } as unknown as Record<string, unknown> };
+      return shape(ITEMS_SCREEN, itemsData(products, itemsSummary(context.lines, note), { search }), error);
     };
 
     const read = readItemsStep(form, context.offered.products);
@@ -121,7 +120,7 @@ export class PurchaseOrderFlowEndpoint implements FlowEndpointHandler, OnModuleI
     if (read.value.action === 'search') {
       const found = await this.productOptions(user, order.warehouseId, read.value.term);
       if (found.length === 0) return again(`No product matches “${read.value.term}”. Showing the usual list.`, undefined);
-      return { screen: ITEMS_SCREEN, data: await this.keepProducts(sessionId, context, found, `Showing products matching “${read.value.term}”.`, read.value.term) };
+      return shape(ITEMS_SCREEN, await this.keepProducts(sessionId, context, found, `Showing products matching “${read.value.term}”.`, read.value.term));
     }
 
     let lines = context.lines;
@@ -136,21 +135,21 @@ export class PurchaseOrderFlowEndpoint implements FlowEndpointHandler, OnModuleI
     if (read.value.action === 'add') {
       await this.save(sessionId, { ...context, lines });
       const products = await this.productOptions(user, order.warehouseId);
-      return { screen: ITEMS_SCREEN, data: { ...itemsData(products, itemsSummary(lines, note)) } as unknown as Record<string, unknown> };
+      return shape(ITEMS_SCREEN, itemsData(products, itemsSummary(lines, note)));
     }
     if (lines.length === 0) return again(undefined, 'Add at least one item first.');
     await this.save(sessionId, { ...context, lines });
     const supplierName = order.supplier.kind === 'typed' ? order.supplier.name : ((await this.prisma.supplier.findFirst({ where: { id: order.supplier.id, companyId: user.companyId! }, select: { supplierName: true } }))?.supplierName ?? '');
     const warehouseName = (await this.prisma.shop.findFirst({ where: { id: order.warehouseId }, select: { shopName: true } }))?.shopName ?? '';
     const pricesIncludeTax = await companyPricesIncludeTax(this.prisma, user.companyId);
-    return { screen: REVIEW_SCREEN, data: { review: reviewText({ order, supplierName, warehouseName, lines, pricesIncludeTax }) } };
+    return shape(REVIEW_SCREEN, { review: reviewText({ order, supplierName, warehouseName, lines, pricesIncludeTax }) });
   }
 
   // ------------------------------------------------------------------ data
 
-  private async keepProducts(sessionId: string, context: PoFlowContext, products: FlowOption[], note: string, search: string): Promise<Record<string, unknown>> {
+  private async keepProducts(sessionId: string, context: PoFlowContext, products: FlowOption[], note: string, search: string): Promise<ItemsScreenData> {
     await this.save(sessionId, { ...context, offered: { ...context.offered, products: products.map((p) => p.id) } });
-    return { ...itemsData(products, itemsSummary(context.lines, note), { search }) } as unknown as Record<string, unknown>;
+    return itemsData(products, itemsSummary(context.lines, note), { search });
   }
 
   /** The products of this company that the warehouse stocks, by code, narrowed by a search when there is one. */
@@ -187,6 +186,15 @@ export class PurchaseOrderFlowEndpoint implements FlowEndpointHandler, OnModuleI
   private async save(sessionId: string, context: PoFlowContext): Promise<void> {
     if (!(await this.sessions.saveContext(sessionId, context as unknown as Prisma.InputJsonValue))) this.logger.warn(`Purchase order form: the session ${sessionId} was no longer open when it was saved`);
   }
+}
+
+/**
+ * A screen's reply as the form is published: the starting values go into `init_values` and an empty one is left out, so a required
+ * field opens clean (form-init.ts, the same as for a form sent as a message). An error is shown on the screen it is on.
+ */
+export function shape(screen: string, data: object, error?: string): FlowEndpointResponse {
+  const shaped = formInitData(PURCHASE_ORDER_V2_FLOW_JSON, screen, data as Record<string, unknown>);
+  return { screen, data: { ...shaped, ...(error ? { error_message: error } : {}) } };
 }
 
 const unavailable = (): FlowEndpointResponse => ({ data: { error_message: FLOW_UNAVAILABLE_MESSAGE } });

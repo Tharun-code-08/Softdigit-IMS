@@ -54,7 +54,9 @@ describe('the live purchase order form: opening and the order screen', () => {
     const res = await handler.handle({ action: 'INIT', flow_token: 'tok' });
     expect(res.screen).toBe(ORDER_SCREEN);
     expect((res.data.suppliers as Array<{ id: string }>).map((s) => s.id)).toEqual(['sup-1', 'sup-2', '__other__']);
-    expect(res.data).toMatchObject({ init_warehouse: 'w-1', init_payment_terms: 'Net 30', init_po_date: today });
+    // The starting values travel in `init_values`, as for every published form, so a required field opens without a red warning.
+    expect(res.data.init_values).toEqual({ warehouse: 'w-1', po_date: today, payment_terms: 'Net 30' });
+    expect(res.data).not.toHaveProperty('init_warehouse');
     expect(sessions.saveContext).toHaveBeenCalledWith('s1', { offered: { suppliers: ['sup-1', 'sup-2'], warehouses: ['w-1'], products: [] }, lines: [] });
   });
 
@@ -82,7 +84,7 @@ describe('the live purchase order form: opening and the order screen', () => {
     const res = await handler.handle(request({ step: 'order', supplier: 'sup-evil', warehouse: 'w-1', po_date: today, payment_terms: 'Net 30', remarks: 'keep me' }));
     expect(res.screen).toBe(ORDER_SCREEN);
     expect(res.data.error_message).toBe('Choose the supplier from the list.');
-    expect(res.data.init_remarks).toBe('keep me');
+    expect((res.data.init_values as Record<string, string>).remarks).toBe('keep me');
     expect(sessions.saveContext).not.toHaveBeenCalled();
   });
 });
@@ -131,7 +133,7 @@ describe('the live purchase order form: the items screen', () => {
     const found = build({ context: inItems() });
     const res = await found.handler.handle(request({ step: 'items', next: 'search', search: 'rice' }));
     expect(res.data.summary).toContain('Showing products matching “rice”.');
-    expect(res.data.init_search).toBe('rice');
+    expect((res.data.init_values as Record<string, string>).search).toBe('rice');
     expect(found.prisma.product.findMany.mock.calls.at(-1)![0].where.OR).toBeDefined();
     const none = build({ context: inItems() });
     none.prisma.product.findMany.mockResolvedValueOnce([]);
