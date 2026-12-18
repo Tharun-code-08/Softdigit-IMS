@@ -9,6 +9,9 @@
  */
 export const FLOW_LIMITS = { components: 50, label: 20, helperText: 80, optionTitle: 30, options: 200, footerLabel: 35, heading: 80 } as const;
 
+/** Components whose answer is sent back under a `name`, so `${form.<name>}` can refer to them. */
+const NAMED_FIELDS = new Set(['TextInput', 'TextArea', 'Dropdown', 'DatePicker', 'CalendarPicker', 'RadioButtonsGroup', 'CheckboxGroup', 'ChipsSelector', 'OptIn']);
+
 export type FlowViolation = { path: string; message: string };
 
 type Json = Record<string, unknown>;
@@ -91,7 +94,7 @@ export function checkFlowJson(flow: unknown): FlowViolation[] {
       if ((type === 'TextHeading' || type === 'TextSubheading') && typeof component.text === 'string' && component.text.length > FLOW_LIMITS.heading) out.push({ path, message: `heading is ${component.text.length} characters; at most ${FLOW_LIMITS.heading}` });
       const helper = component['helper-text'];
       if (typeof helper === 'string' && helper.length > FLOW_LIMITS.helperText) out.push({ path, message: `helper text is ${helper.length} characters; at most ${FLOW_LIMITS.helperText}` });
-      if (type === 'TextInput' || type === 'TextArea' || type === 'Dropdown') {
+      if (NAMED_FIELDS.has(type)) {
         const name = component.name;
         if (typeof name !== 'string' || !name) out.push({ path, message: `${type} needs a name` });
         else if (names.has(name)) out.push({ path, message: `field name "${name}" is used twice` });

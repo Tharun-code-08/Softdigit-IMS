@@ -46,7 +46,7 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'EmailPreferencesController.preview': 'system',
   'EmailPreferencesController.resubscribe': 'system',
   'EmailPreferencesController.unsubscribe': 'system',
-  'FlowEndpointController.handle': 'none',
+  'FlowEndpointController.handle': 'system',
   'GoogleOnboardingController.appBegin': 'system',
   'GoogleOnboardingController.callback': 'system',
   'GoogleOnboardingController.cancel': 'system',
