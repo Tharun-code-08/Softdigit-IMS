@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APPROVAL_TYPES, approvalLabel, approvalTitle, approveHint, canApproveFromList, commentProblem, documentRoute, isMoneyApproval, isOverdue, pendingFor, rejectionReasonProblem } from './approval-rules';
+import { APPROVAL_TYPES, approvalLabel, approvalTitle, approveHint, canApproveFromList, commentProblem, documentRoute, isMoneyApproval, needsCountReview, isOverdue, pendingFor, rejectionReasonProblem } from './approval-rules';
 
 const ID = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
 
@@ -19,6 +19,13 @@ describe('Approvals on the phone (mobile P14)', () => {
     expect(canApproveFromList('GOODS_RECEIPT')).toBe(true);
   });
 
+  it('approves a stock count only on its review screen, where each difference gets a reason', () => {
+    expect(needsCountReview('INVENTORY_ADJUSTMENT')).toBe(true);
+    expect(needsCountReview('GOODS_RECEIPT')).toBe(false);
+    expect(canApproveFromList('INVENTORY_ADJUSTMENT')).toBe(false);
+    expect(approveHint('INVENTORY_ADJUSTMENT')).toMatch(/cannot be undone/);
+  });
+
   it('says what approving does where it matters', () => {
     expect(approveHint('INVOICE_DUNNING')).toMatch(/reminder/);
     expect(approveHint('JOURNAL_ENTRY')).toMatch(/books/);
@@ -27,7 +34,7 @@ describe('Approvals on the phone (mobile P14)', () => {
 
   it('opens the document where the phone has its screen', () => {
     expect(documentRoute({ approvalType: 'GOODS_RECEIPT', referenceId: ID })).toBe(`/goods-receipts/${ID}`);
-    expect(documentRoute({ approvalType: 'INVENTORY_ADJUSTMENT', referenceId: ID })).toBe(`/stock-count/${ID}`);
+    expect(documentRoute({ approvalType: 'INVENTORY_ADJUSTMENT', referenceId: ID })).toBe(`/stock-count/${ID}/review`);
     expect(documentRoute({ approvalType: 'INVOICE_DUNNING', referenceId: ID })).toBe(`/invoices/${ID}`);
     expect(documentRoute({ approvalType: 'JOURNAL_ENTRY', referenceId: ID })).toBeNull();
     expect(documentRoute({ approvalType: 'GOODS_RECEIPT', referenceId: '../x' })).toBeNull();

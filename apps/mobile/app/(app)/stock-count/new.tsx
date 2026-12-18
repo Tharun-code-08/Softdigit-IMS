@@ -4,7 +4,8 @@ import { router, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ErrorState } from '@/components/ErrorState';
 import { Button, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
-import { useApprovers, useCreateStocktake, type CountType } from '@/hooks/use-stock-count';
+import { useApprovers, useCreateStocktake } from '@/hooks/use-stock-count';
+import type { CountType } from '@/lib/stock-count';
 import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { colors, spacing, typography } from '@/theme';
@@ -23,8 +24,8 @@ export default function NewStockCountScreen() {
   const [remarks, setRemarks] = useState('');
   const approvers = useApprovers(true);
   const create = useCreateStocktake();
-  // The API refuses a counter approving their own count.
-  const choices = (approvers.data ?? []).filter((a) => a.id !== user?.id);
+  // The server lists only people who may approve counts in this shop, and leaves out the person asking.
+  const choices = approvers.data ?? [];
 
   async function onStart() {
     if (!user) return;
@@ -85,11 +86,11 @@ export default function NewStockCountScreen() {
               <Muted>Loading users…</Muted>
             ) : approvers.isError ? (
               <ErrorState
-                message="Could not load users. Starting a count needs permission to see the user list."
+                message="Could not load the people who can approve a count."
                 onRetry={() => approvers.refetch()}
               />
             ) : choices.length === 0 ? (
-              <Muted>There is no other active user to approve a count. Add one on the web app first.</Muted>
+              <Muted>Nobody else can approve a count in this shop yet. Give another user stock permission on the web app first.</Muted>
             ) : (
               <View accessibilityRole="radiogroup">
                 {choices.map((a) => {
@@ -103,7 +104,7 @@ export default function NewStockCountScreen() {
                       accessibilityState={{ selected }}
                     >
                       <Text style={[styles.optionTitle, selected && styles.optionTitleSelected]}>{a.name}</Text>
-                      <Muted>{a.email}</Muted>
+                      <Muted>{a.role.replace(/_/g, ' ').toLowerCase()}</Muted>
                     </Pressable>
                   );
                 })}

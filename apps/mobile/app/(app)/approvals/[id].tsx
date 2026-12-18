@@ -6,7 +6,7 @@ import { RejectApprovalSheet } from '@/components/RejectApprovalSheet';
 import { confirmAlert } from '@/components/ConfirmSheet';
 import { showToast } from '@/components/Toast';
 import { useAddApprovalComment, useApproval, useApprovalComments, useApproveApproval } from '@/hooks/use-approvals';
-import { approvalLabel, approvalTitle, approveHint, commentProblem, documentRoute, isMoneyApproval, isOverdue, pendingFor } from '@/lib/approval-rules';
+import { approvalLabel, approvalTitle, approveHint, commentProblem, documentRoute, isMoneyApproval, isOverdue, needsCountReview, pendingFor } from '@/lib/approval-rules';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { colors, spacing, typography } from '@/theme';
@@ -38,6 +38,8 @@ export default function ApprovalScreen() {
   const money = isMoneyApproval(a.approvalType);
   const route = documentRoute(a);
   const hint = approveHint(a.approvalType);
+  // A stock count is approved on its own review screen, with a reason for each difference.
+  const countReview = needsCountReview(a.approvalType) && route;
 
   function onApprove() {
     const amount = a.amount != null ? ` for ${formatCurrency(Number(a.amount))}` : '';
@@ -96,7 +98,7 @@ export default function ApprovalScreen() {
             </Card>
           ) : null}
 
-          {route ? <Button label="Open the document" icon="document-text-outline" variant="secondary" onPress={() => router.push(route as Href)} /> : null}
+          {route && !(pending && countReview) ? <Button label="Open the document" icon="document-text-outline" variant="secondary" onPress={() => router.push(route as Href)} /> : null}
 
           <Card style={styles.card}>
             <Subtitle>Comments</Subtitle>
@@ -128,7 +130,13 @@ export default function ApprovalScreen() {
               {hint ? <Muted style={styles.hint}>{hint}</Muted> : null}
               <View style={styles.actions}>
                 <View style={styles.flex}><Button label="Reject" variant="secondary" fullWidth onPress={() => setRejecting(true)} /></View>
-                <View style={styles.flex}><Button label="Approve" fullWidth loading={approve.isPending} onPress={onApprove} /></View>
+                <View style={styles.flex}>
+                  {countReview ? (
+                    <Button label="Review and approve" fullWidth onPress={() => router.push(route as Href)} />
+                  ) : (
+                    <Button label="Approve" fullWidth loading={approve.isPending} onPress={onApprove} />
+                  )}
+                </View>
               </View>
             </>
           ) : null}

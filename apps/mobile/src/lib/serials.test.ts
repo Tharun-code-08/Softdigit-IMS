@@ -32,5 +32,7 @@ describe('serials on a stock count', () => {
     expect(countSerials(5, 3)).toEqual({ quantity: 2, mode: 'out' });
     expect(countSerials(5, 6)).toEqual({ quantity: 1, mode: 'in' });
     expect(countSerials(5, 5)).toBeNull();
+    // Hidden system quantity: nothing to name yet.
+    expect(countSerials(null, 5)).toBeNull();
   });
 });
