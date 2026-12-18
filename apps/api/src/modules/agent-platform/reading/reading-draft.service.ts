@@ -17,6 +17,9 @@ import { toStockIssueLines } from '@/modules/units/unit-conversion';
 import { GOODS_ISSUE_TYPES } from '../ai/tools/write/goods-issue-write-tools.service';
 import { ProductsService } from '@/modules/products/products.service';
 import { PurchaseOrdersService } from '@/modules/purchase-orders/purchase-orders.service';
+import { companyPricesIncludeTax } from '@/common/gst/prices-include-tax';
+import { poLineTaxPercent, poPaymentTerms, purchaseOrderDocument, purchaseOrderRemarks } from '@/common/pdf/po-document-defaults';
+import { itemTaxFor, loadHsnRates } from '@/common/tax/item-tax';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ConfigService } from '@nestjs/config';
@@ -1084,16 +1087,51 @@ export class ReadingDraftService implements OnModuleInit {
       return { productId, orderQty: l.quantity, rate: l.rate };
     });
     if (!items.length) throw new NotFoundException('There are no lines to order');
+    const supplierId = supplier?.supplierId ?? draft.supplier.id ?? undefined;
+    const { remarks, descriptions } = await this.purchaseOrderDocument(user, draft, items, supplierId);
     return this.purchaseOrders.create(user, {
       shopId: draft.shop.id,
       poDate: draft.poDate,
       supplier: draft.supplier.name ?? '',
-      ...((supplier?.supplierId ?? draft.supplier.id) ? { supplierId: supplier?.supplierId ?? draft.supplier.id } : {}),
-      ...(draft.remarks ? { remarks: draft.remarks } : {}),
-      items,
+      ...(supplierId ? { supplierId } : {}),
+      // The same document the web writes: payment terms, ship-to and each line's GST (no GST is charged without it).
+      ...(remarks ? { remarks } : {}),
+      items: items.map((item) => ({ ...item, ...(descriptions.get(item.productId) ?? {}) })),
       // Deterministic per step: a retry after a failure returns the order already made instead of a second one.
       idempotencyKey: `agent-task:${task.id}:${order}`,
     } as never);
+  }
+
+  /**
+   * What the web form gives an order that a typed list or a photo does not: the payment terms (the supplier's, else
+   * Net 30), the plant as ship-to, who asked, and each line's GST from its product (the HSN code's rate first, none for
+   * a non-taxable product), with MRP pricing as the company has it. Stored in the remarks the way the web stores it.
+   */
+  private async purchaseOrderDocument(user: RequestUser, draft: ReadingDraft, items: Array<{ productId: string }>, supplierId: string | undefined) {
+    const companyId = user.companyId!;
+    const productIds = items.map((i) => i.productId);
+    const [products, plant, supplierRow, person, hsnRates, pricesIncludeTax] = await Promise.all([
+      this.prisma.product.findMany({ where: { id: { in: productIds }, companyId }, select: { id: true, description: true, category: true, hsnCode: true, gstRate: true, taxPreference: true } }),
+      this.prisma.shop.findFirst({ where: { id: draft.shop.id }, select: { shopName: true, address: true, contactPerson: true, mobile: true, email: true } }),
+      supplierId ? this.prisma.supplier.findFirst({ where: { id: supplierId, companyId }, select: { paymentTerms: true } }) : Promise.resolve(null),
+      this.prisma.user.findUnique({ where: { id: user.id }, select: { name: true } }),
+      loadHsnRates(this.prisma, companyId),
+      companyPricesIncludeTax(this.prisma, companyId),
+    ]);
+    const byId = new Map(products.map((p) => [p.id, p]));
+    const document = purchaseOrderDocument({
+      lines: items.map((item) => {
+        const product = byId.get(item.productId);
+        const rate = product ? Number(itemTaxFor(hsnRates, { hsnCode: product.hsnCode, productRate: product.gstRate }).gstRate) : 0;
+        return { productId: item.productId, taxPercent: product ? poLineTaxPercent(product, rate) : 0 };
+      }),
+      paymentTerms: poPaymentTerms(supplierRow?.paymentTerms),
+      requisitioner: person?.name,
+      plant,
+      pricesIncludeTax,
+    });
+    const descriptions = new Map(products.map((p) => [p.id, { lineDescription: p.description, lineCategory: p.category }]));
+    return { remarks: purchaseOrderRemarks(draft.remarks, document), descriptions };
   }
 }
 
