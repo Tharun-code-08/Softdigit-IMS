@@ -599,7 +599,7 @@ describe('GoodsIssuesService tenant and store isolation', () => {
 describe('GoodsIssuesService units', () => {
   const rice = { id: 'rice', uom: 'KG', units: [] };
   const withStock = (kg: number) => {
-    const tx = buildTx({ uom: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) } });
+    const tx = buildTx({ companySetting: { findUnique: jest.fn().mockResolvedValue(null) }, uom: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) } });
     tx.product.findMany.mockImplementation((async () => [rice]) as never);
     (tx.goodsIssueHeader.create as jest.Mock).mockImplementation(async ({ data }: { data: { items: { create: unknown[] } } }) => ({ id: 'gi-1', shopId: 'shop-1', items: data.items.create }));
     const made = makeService(tx);

@@ -7,7 +7,7 @@ const product = (uom: string, units: { code: string; factor: number; whole?: boo
   units: units.map((u) => ({ factor: new Prisma.Decimal(u.factor), uom: { code: u.code, wholeNumber: Boolean(u.whole) } })),
 });
 const db = (p: ReturnType<typeof product>, wholeStock: string[] = []) =>
-  ({ product: { findMany: jest.fn().mockResolvedValue([p]) }, uom: { findMany: jest.fn().mockResolvedValue(wholeStock.map((code) => ({ code }))), findFirst: jest.fn(async ({ where }: { where: { code: string } }) => (wholeStock.includes(where.code) ? { code: where.code } : null)) } }) as never;
+  ({ companySetting: { findUnique: jest.fn().mockResolvedValue(null) }, product: { findMany: jest.fn().mockResolvedValue([p]) }, uom: { findMany: jest.fn().mockResolvedValue(wholeStock.map((code) => ({ code }))), findFirst: jest.fn(async ({ where }: { where: { code: string } }) => (wholeStock.includes(where.code) ? { code: where.code } : null)) } }) as never;
 
 describe('metricToStock', () => {
   it('400 g is 0.4 kg, 1.5 kg is 1500 g, 250 ml is 0.25 l', () => {

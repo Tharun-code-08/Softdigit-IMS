@@ -30,6 +30,7 @@ function harness() {
   };
   // The units each product is kept in, as the database would say.
   const prisma = {
+    companySetting: { findUnique: jest.fn().mockResolvedValue(null) },
     product: { findMany: jest.fn(async () => [{ id: 'p1', uom: 'PCS', units: [] }]) },
     uom: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
   };

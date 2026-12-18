@@ -317,6 +317,7 @@ describe('ReadingDraftService: a goods issue from a GI slip', () => {
   const setup = (onHand: number, lines = [rice]) => {
     const h = build(lines);
     h.prisma.product.findMany.mockResolvedValue([{ id: 'p-rice', uom: 'KG', units: [], companyId: 'c1', isActive: true, isSerialised: false, purchasePrice: null, sellingPrice: null, expiryTracking: 'NONE' }]);
+    (h.prisma as Record<string, unknown>).companySetting = { findUnique: jest.fn().mockResolvedValue(null) };
     (h.prisma as Record<string, unknown>).uom = { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) };
     h.products.stockOnHand.mockImplementation(async () => new Map([['p-rice', onHand]]));
     return h;
