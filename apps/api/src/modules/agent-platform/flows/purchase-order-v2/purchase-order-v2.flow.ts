@@ -62,8 +62,10 @@ export type ReviewScreenData = { review: string };
 export const PURCHASE_ORDER_V2_FLOW_JSON = {
   version: FLOW_JSON_VERSION,
   // The form is served by the endpoint, which Meta asks every Flow of that kind to declare, with where each screen may go next.
+  // Forward routes only: Meta refuses a loop (INVALID_ROUTING_MODEL), so the items screen does not list itself. "Add another item"
+  // is the endpoint answering the items screen with the items screen again (Meta: a route can be "refreshed"); the phone test shows if that holds.
   data_api_version: '3.0',
-  routing_model: { [ORDER_SCREEN]: [ITEMS_SCREEN], [ITEMS_SCREEN]: [ITEMS_SCREEN, REVIEW_SCREEN], [REVIEW_SCREEN]: [] },
+  routing_model: { [ORDER_SCREEN]: [ITEMS_SCREEN], [ITEMS_SCREEN]: [REVIEW_SCREEN], [REVIEW_SCREEN]: [] },
   screens: [
     {
       id: ORDER_SCREEN,
