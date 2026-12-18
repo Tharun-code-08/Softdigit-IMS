@@ -40,6 +40,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useAuthStore } from '@/store/authStore';
+import { GUEST_HOUSE_TEMPLATE, useBusinessTemplate } from '@/hooks/use-business-template';
 import { useCreateGoodsIssue, usePostGoodsIssue, type CreateGoodsIssuePayload } from '@/hooks/use-goods-issues';
 import { useSalesOrder, useSalesOrders } from '@/hooks/use-sales-orders';
 import { useShops } from '@/hooks/use-shops';
@@ -57,6 +58,7 @@ import {
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { combineSplitQty, formatStockQty, splitForInput, splitQtyUnit } from '@/lib/split-qty';
 import { useFormDraft } from '@/hooks/use-form-draft';
 import { DraftNotice } from '@/components/shared/draft-notice';
 import { localDateString } from '@/lib/local-date';
@@ -83,33 +85,11 @@ type LineDraft = {
   subQty?: string;
 }
 
-type SplitUnit = { main: string; sub: string };
-
-/** kg and litre get a second, smaller unit in the quantity column (1000 of it tops up the main one). */
-function splitQtyUnit(uom: string | undefined): SplitUnit | null {
-  const code = (uom ?? '').trim().toLowerCase();
-  if (['kg', 'kgs'].includes(code)) return { main: 'kg', sub: 'g' };
-  if (['l', 'ltr'].includes(code)) return { main: 'l', sub: 'ml' };
-  return null;
-}
-
-/** A combined kg value as it is typed: whole part in kg, the rest in g/ml. */
-function splitForInput(total: number): { main: string; sub: string } {
-  const main = Math.floor(total);
-  const sub = Math.round((total - main) * 1000 * 1000) / 1000;
-  return { main: main ? String(main) : '', sub: sub ? String(sub) : '' };
-}
-
 /** Lines restored from a draft get their two-part quantity filled in again. */
 function normalizeMeasuredLine(line: LineDraft): LineDraft {
   if (!splitQtyUnit(line.uom) || line.mainQty !== undefined) return line;
   const split = splitForInput(Number(line.issueQty) || 0);
   return { ...line, mainQty: split.main, subQty: split.sub };
-}
-
-/** Stock quantities can be fractional ("in points"); shown without trailing zeros. */
-function formatStock(value: number): string {
-  return String(Math.round(value * 1000) / 1000);
 };
 
 function todayISO() {
@@ -127,8 +107,12 @@ export function GoodsIssueCreatePage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const lockedShopId = isShopOnlyUser(user) ? user!.shopId! : '';
+  // The guest house gets the pre-filled defaults (Usage, Head Office, MAIN,
+  // kg/g and l/ml boxes); other templates keep the plain goods issue form.
+  const { template: businessTemplate, isLoading: templateLoading } = useBusinessTemplate();
+  const guestHouse = businessTemplate === GUEST_HOUSE_TEMPLATE;
 
-  // Usage is the everyday case: type, reason and plant/storage are pre-filled.
+  // Usage is the everyday case in the guest house: type, reason and plant/storage are pre-filled.
   const [issueType, setIssueType] = useState<IssueType>('Usage');
   const [salesOrderId, setSalesOrderId] = useState('');
   const [shopId, setShopId] = useState(lockedShopId);
@@ -203,22 +187,31 @@ export function GoodsIssueCreatePage() {
     }
   }, [issueType]);
 
+  // The guest house lands on Usage once its template is known; other templates
+  // keep the plain form (Sales Order) unless the person or a draft chose otherwise.
+  useEffect(() => {
+    if (templateLoading || guestHouse) return;
+    if (issueType === 'Usage') setIssueType('Sales Order');
+  }, [templateLoading, guestHouse, issueType]);
+
   // Default to the Head Office plant when nothing is picked yet (a locked
   // shop-bound user or a restored draft keeps its own value).
   useEffect(() => {
+    if (!guestHouse) return;
     if (lockedShopId || shopId) return;
     if (shopsQuery.isLoading) return;
     const headOffice = shops.find((s) => s.shopName?.trim().toLowerCase() === 'head office');
     if (headOffice) setShopId(headOffice.id);
-  }, [shops, shopsQuery.isLoading, lockedShopId, shopId]);
+  }, [guestHouse, shops, shopsQuery.isLoading, lockedShopId, shopId]);
 
   // Default to the MAIN storage location once a plant is chosen and nothing picked yet.
   useEffect(() => {
+    if (!guestHouse) return;
     if (!shopId || storageLocationId) return;
     if (locationsQuery.isLoading) return;
     const main = locations.find((l) => l.code?.trim().toLowerCase() === 'main');
     if (main) setStorageLocationId(main.id);
-  }, [locations, locationsQuery.isLoading, shopId, storageLocationId]);
+  }, [guestHouse, locations, locationsQuery.isLoading, shopId, storageLocationId]);
 
   useEffect(() => {
     const order = salesOrderQuery.data;
@@ -259,7 +252,7 @@ export function GoodsIssueCreatePage() {
       const nextShopId = lockedShopId || saved.shopId || '';
       if (nextShopId !== shopId) restoringLocationRef.current = true;
       restoredSalesOrderRef.current = saved.salesOrderId || null;
-      setIssueType(saved.issueType ?? 'Usage');
+      setIssueType(saved.issueType ?? (guestHouse ? 'Usage' : 'Sales Order'));
       setSalesOrderId(saved.salesOrderId ?? '');
       setShopId(nextShopId);
       setGiDate(saved.giDate || todayISO());
@@ -275,8 +268,8 @@ export function GoodsIssueCreatePage() {
   }
 
   function lineDefaultsFor(product: Product): Partial<LineDraft> {
-    // kg/l products start at 1 main unit with an empty small unit.
-    return splitQtyUnit(product.uom) ? { mainQty: '1', subQty: '' } : {};
+    // kg/l products start at 1 main unit with an empty small unit (guest house only).
+    return guestHouse && splitQtyUnit(product.uom) ? { mainQty: '1', subQty: '' } : {};
   }
 
   /** After a product was picked, the next empty line opens on its own (unless one is already open). */
@@ -319,15 +312,8 @@ export function GoodsIssueCreatePage() {
    * issueQty that is submitted is always one number.
    */
   function setMeasuredQty(index: number, mainRaw: string, subRaw: string) {
-    let sub = subRaw;
-    if (Number(sub) >= 1000) {
-      const carry = Math.floor(Number(sub) / 1000);
-      const rest = Math.round((Number(sub) - carry * 1000) * 100) / 100;
-      mainRaw = String((Number(mainRaw) || 0) + carry);
-      sub = rest ? String(rest) : '';
-    }
-    const total = Math.round(((Number(mainRaw) || 0) + (Number(sub) || 0) / 1000) * 1000) / 1000;
-    updateLine(index, { mainQty: mainRaw, subQty: sub, issueQty: String(total) });
+    const next = combineSplitQty(mainRaw, subRaw);
+    updateLine(index, { mainQty: next.main, subQty: next.sub, issueQty: String(next.total) });
   }
 
   function updateLine(index: number, patch: Partial<LineDraft>) {
@@ -680,7 +666,7 @@ export function GoodsIssueCreatePage() {
                       </TableCell>
                       <TableCell>
                         {(() => {
-                          const units = splitQtyUnit(line.uom);
+                          const units = guestHouse ? splitQtyUnit(line.uom) : null;
                           const stock = stockByProductId.get(line.productId) ?? 0;
                           const over = Number(line.issueQty) > stock;
                           if (!units) {
@@ -778,7 +764,7 @@ export function GoodsIssueCreatePage() {
                               : 'text-muted-foreground',
                           )}
                         >
-                          Avail: {formatStock(stockByProductId.get(line.productId) ?? 0)}
+                          Avail: {formatStockQty(stockByProductId.get(line.productId) ?? 0)}
                         </p>
                       </TableCell>
                       {!showSoTable && (
