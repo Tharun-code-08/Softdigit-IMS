@@ -3,6 +3,8 @@ import type { RequestUser } from '@/common/types/request-user';
 import { GoodsIssuesService } from '@/modules/goods-issues/goods-issues.service';
 import { ProductsService } from '@/modules/products/products.service';
 import { ShopsService } from '@/modules/shops/shops.service';
+import { PrismaService } from '@/prisma/prisma.service';
+import { toStockIssueLines } from '@/modules/units/unit-conversion';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { AgentTaskService } from '../../../tasks/agent-task.service';
 import { TaskExecutorService } from '../../../tasks/task-executor.service';
@@ -16,7 +18,8 @@ const MAX_LINES = 50;
 
 type ProductRow = { id: string; productCode?: string; description?: string; uom?: string };
 
-type GoodsIssueLine = { productId: string; productLabel: string; quantity: number; uom: string };
+/** `quantity`/`uom` are in the product's stock unit (what leaves the store); `written` is what the person wrote ("400 g"). */
+type GoodsIssueLine = { productId: string; productLabel: string; quantity: number; uom: string; written?: string };
 
 type GoodsIssuePayload = {
   shopId: string;
@@ -46,6 +49,7 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
     private readonly products: ProductsService,
     private readonly shops: ShopsService,
     private readonly goodsIssues: GoodsIssuesService,
+    private readonly prisma: PrismaService,
   ) {}
 
   onModuleInit(): void {
@@ -56,7 +60,8 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
         'Draft a goods issue: stock leaving a store for production, maintenance, a sales order, a transfer, damage or ' +
         'another reason. This REDUCES stock when approved. It does NOT change anything now — the user must approve. ' +
         `issue_type is one of: ${GOODS_ISSUE_TYPES.join(', ')} (ask if unclear; "Others" needs other_reason). ` +
-        'items: up to 50 lines of product_id (preferred) or product_query plus quantity. Use write_off_stock instead ' +
+        'items: up to 50 lines of product_id (preferred) or product_query plus quantity AND unit exactly as written by the person ' +
+        '("400 g" is quantity 400, unit g: never convert it yourself, the system converts to the product unit). Use write_off_stock instead ' +
         'for a plain damaged/lost write-off. Relay the returned summary verbatim.',
       inputSchema: {
         type: 'object',
@@ -74,6 +79,7 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
                 product_id: { type: 'string' },
                 product_query: { type: 'string', description: 'Product name or code, used when product_id is unknown' },
                 quantity: { type: 'number', exclusiveMinimum: 0 },
+                unit: { type: 'string', description: 'The unit written next to the quantity (g, kg, ml, l, pcs, box...). Leave out only when none was written.' },
               },
               required: ['quantity'],
             },
@@ -139,17 +145,25 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
     if (rawItems.length > MAX_LINES) throw new Error(`A goods issue can have at most ${MAX_LINES} lines`);
 
     const shopId = this.resolveShopId(ctx.user, input.shop_id);
-    const lines: GoodsIssueLine[] = [];
+    const entered: Array<GoodsIssueLine & { unit: string }> = [];
     for (const [index, item] of rawItems.entries()) {
       const quantity = Number(item?.quantity);
       if (!Number.isFinite(quantity) || quantity <= 0) throw new Error(`Line ${index + 1}: quantity must be a positive number`);
       const product = await this.resolveProduct(ctx.user, shopId, item ?? {});
       if ('clarify' in product) return { ...product, line: index + 1 };
-      lines.push({ productId: product.id, productLabel: this.label(product), quantity, uom: product.uom || 'NOS' });
+      const unit = typeof item?.unit === 'string' ? item.unit.trim() : '';
+      entered.push({ productId: product.id, productLabel: this.label(product), quantity, uom: unit || product.uom || 'NOS', unit });
     }
+    // What leaves the store is counted in each product's own unit: 400 g of a product kept in kg is 0.4 kg.
+    const converted = await toStockIssueLines(this.prisma, ctx.companyId, entered);
+    const lines: GoodsIssueLine[] = converted.map((line, i) => {
+      const { unit, ...rest } = entered[i]!;
+      return { ...rest, quantity: line.quantity, uom: line.uom, ...(unit && unit.toUpperCase() !== line.uom.toUpperCase() ? { written: `${entered[i]!.quantity} ${unit}` } : {}) };
+    });
 
     // Warn (do not block: posting re-checks) when a line asks for more than the store holds.
     const shortages = await this.shortages(ctx.user, shopId, lines);
+    const left = await this.remaining(ctx.user, shopId, lines);
 
     const payload: GoodsIssuePayload = {
       shopId,
@@ -170,7 +184,7 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
         `📤 *Goods issue draft*`,
         `Store: ${shopName}`,
         `Type: ${issueType}${otherReason ? ` (${otherReason})` : ''}`,
-        ...lines.map((line) => `- ${line.productLabel}: ${line.quantity} ${line.uom}`),
+        ...lines.map((line) => `- ${line.productLabel}: ${line.written ? `${line.written} = ${line.quantity} ${line.uom}` : `${line.quantity} ${line.uom}`}${left.has(line.productId) ? ` (${left.get(line.productId)} ${line.uom} left)` : ''}`),
         ...(payload.remarks ? [`Notes: ${payload.remarks}`] : []),
         ...shortages.map((text) => `⚠️ ${text}`),
         '',
@@ -186,6 +200,23 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
       summary: task.summary,
       note: 'Draft created. The user must reply "approve" to post the goods issue, "cancel" to discard, or describe changes.',
     };
+  }
+
+  /** What each product has left once this issue is posted, for the draft (2 kg on hand, 400 g issued: 1.6). Empty when the stock cannot be read. */
+  private async remaining(user: RequestUser, shopId: string, lines: GoodsIssueLine[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    try {
+      const totals = await this.products.stockByProduct(user, [...new Set(lines.map((l) => l.productId))], shopId);
+      const issued = new Map<string, number>();
+      for (const line of lines) issued.set(line.productId, (issued.get(line.productId) ?? 0) + line.quantity);
+      for (const [productId, qty] of issued) {
+        const onHand = totals.get(productId);
+        if (onHand !== undefined && onHand >= qty) out.set(productId, Math.round((onHand - qty) * 1000) / 1000);
+      }
+    } catch {
+      /* the draft is still useful without it */
+    }
+    return out;
   }
 
   private async shortages(user: RequestUser, shopId: string, lines: GoodsIssueLine[]): Promise<string[]> {
