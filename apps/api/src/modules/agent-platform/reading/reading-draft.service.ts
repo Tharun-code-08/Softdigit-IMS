@@ -321,7 +321,7 @@ export class ReadingDraftService implements OnModuleInit {
       description:
         'Draft a goods issue from a photo reading of a stock slip (the "Photo reading #N" in the conversation): stock leaving the ' +
         'warehouse for a shop, department or use. Give the reading number: products, quantities and units come from the reading ' +
-        'itself (400 g of a product kept in kg becomes 0.4 kg), so never retype them. This does NOT change stock: the person ' +
+        'itself (on the Guest house template 400 g of a product kept in kg becomes 0.4 kg; elsewhere a unit the product is not kept in is refused), so never retype them. This does NOT change stock: the person ' +
         'chooses the purpose (never choose for them) and approves, and approving POSTS the issue at once, so stock goes down. ' +
         'Relay the returned summary verbatim.',
       inputSchema: {
@@ -348,7 +348,7 @@ export class ReadingDraftService implements OnModuleInit {
         'Draft an unused stock return from a photo reading of a return slip (the "Photo reading #N" in the conversation): extra or unused ' +
         'stock coming back from a shop or department to the warehouse, against the goods issues it left on. Give the reading number: ' +
         'products, quantities, units, conditions and GI numbers come from the reading itself (400 g of a product kept in kg becomes ' +
-        '0.4 kg), so never retype them. Never more than was issued minus earlier returns. This does NOT change stock until the person ' +
+        '0.4 kg on the Guest house template; elsewhere a unit the product is not kept in is refused), so never retype them. Never more than was issued minus earlier returns. This does NOT change stock until the person ' +
         'approves; approving puts good stock back on the shelf and writes damaged or expired stock off. If a condition is missing ask ' +
         'the person ONE short question (good, opened, damaged or expired) and use edit_draft. Relay the returned summary verbatim.',
       inputSchema: {

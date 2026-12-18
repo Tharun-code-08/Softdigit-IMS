@@ -8,12 +8,12 @@ const D = (n: number | string) => new Prisma.Decimal(n);
 const user: RequestUser = { id: 'u1', email: 'a@x.com', role: RoleName.ADMIN, shopId: 'shop-1', companyId: 'co-1', tenantShopIds: ['shop-1'], permissions: [] };
 
 /** One issue line: 2 kg of rice issued on GI-00001 for Production, of which `returned` has already come back. */
-function build(over: { returned?: number; issueType?: string; issued?: number; product?: Record<string, unknown> } = {}) {
+function build(over: { returned?: number; issueType?: string; issued?: number; product?: Record<string, unknown>; template?: string } = {}) {
   const issueLine = { id: 'gi-line-1', productId: 'rice', quantity: D(over.issued ?? 2), uom: 'KG', header: { id: 'gi-1', giNumber: 'GI-00001', giDate: new Date('2026-12-18'), issueType: over.issueType ?? 'Production' } };
   const posted = new Map<string, { status: DocumentStatus; items: any[] }>();
   const created: any[] = [];
   const tx: any = {
-    companySetting: { findUnique: jest.fn().mockResolvedValue(null) },
+    companySetting: { findUnique: jest.fn().mockResolvedValue(over.template ? { value: over.template } : null) },
     shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
     uom: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
     product: {
@@ -56,16 +56,20 @@ function build(over: { returned?: number; issueType?: string; issued?: number; p
 const input = (items: any[]) => ({ shopId: 'shop-1', returnDate: '2026-12-18', items });
 
 describe('GoodsIssueReturnsService.create', () => {
-  it('400 g back against a 2 kg issue is stored as 0.4 KG against that issue line', async () => {
-    const h = build();
+  it('400 g back against a 2 kg issue is stored as 0.4 KG against that issue line (Guest house, where kg and g convert by themselves)', async () => {
+    const h = build({ template: 'guest-house' });
     // The runner's `create` runs in a serializable transaction through prisma.$transaction.
     const row = await h.service.create(user, input([{ productId: 'rice', quantity: 400, uom: 'g', condition: 'GOOD' }]));
     expect(row.items).toEqual([expect.objectContaining({ giItemId: 'gi-line-1', quantity: D('0.4'), uom: 'KG', condition: 'GOOD' })]);
     expect(h.tx.goodsIssueReturn.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ returnNumber: 'GIR-00001', status: DocumentStatus.DRAFT }) }));
   });
 
+  it('anywhere else "400 g" of a kg product is refused, not returned as 400 kg', async () => {
+    await expect(build().service.create(user, input([{ productId: 'rice', quantity: 400, uom: 'g', condition: 'GOOD' }]))).rejects.toThrow(/kept in KG, not G/);
+  });
+
   it('refuses more than issued minus what already came back', async () => {
-    const h = build({ returned: 1.7 });
+    const h = build({ returned: 1.7, template: 'guest-house' });
     await expect(h.service.create(user, input([{ productId: 'rice', quantity: 400, uom: 'g', condition: 'GOOD' }]))).rejects.toThrow(/only 0.3 KG of Rice is still out/);
     expect(h.tx.goodsIssueReturn.create).not.toHaveBeenCalled();
   });

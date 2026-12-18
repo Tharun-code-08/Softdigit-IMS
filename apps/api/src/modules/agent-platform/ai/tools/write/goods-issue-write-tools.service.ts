@@ -61,7 +61,7 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
         'another reason. This REDUCES stock when approved. It does NOT change anything now — the user must approve. ' +
         `issue_type is one of: ${GOODS_ISSUE_TYPES.join(', ')} (ask if unclear; "Others" needs other_reason). ` +
         'items: up to 50 lines of product_id (preferred) or product_query plus quantity AND unit exactly as written by the person ' +
-        '("400 g" is quantity 400, unit g: never convert it yourself, the system converts to the product unit). Use write_off_stock instead ' +
+        '("400 g" is quantity 400, unit g: never convert it yourself; where the company converts kg and g the system does it, elsewhere a unit the product is not kept in is refused). Use write_off_stock instead ' +
         'for a plain damaged/lost write-off. Relay the returned summary verbatim.',
       inputSchema: {
         type: 'object',
@@ -154,7 +154,7 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
       const unit = typeof item?.unit === 'string' ? item.unit.trim() : '';
       entered.push({ productId: product.id, productLabel: this.label(product), quantity, uom: unit || product.uom || 'NOS', unit });
     }
-    // What leaves the store is counted in each product's own unit: 400 g of a product kept in kg is 0.4 kg.
+    // What leaves the store is counted in each product's own unit: on the Guest house template 400 g of a product kept in kg is 0.4 kg; elsewhere a unit the product is not kept in is refused.
     const converted = await toStockIssueLines(this.prisma, ctx.companyId, entered, { strict: true });
     const lines: GoodsIssueLine[] = converted.map((line, i) => {
       const { unit, ...rest } = entered[i]!;

@@ -598,8 +598,8 @@ describe('GoodsIssuesService tenant and store isolation', () => {
 
 describe('GoodsIssuesService units', () => {
   const rice = { id: 'rice', uom: 'KG', units: [] };
-  const withStock = (kg: number) => {
-    const tx = buildTx({ companySetting: { findUnique: jest.fn().mockResolvedValue(null) }, uom: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) } });
+  const withStock = (kg: number, template: string | null = 'guest-house') => {
+    const tx = buildTx({ companySetting: { findUnique: jest.fn().mockResolvedValue(template ? { value: template } : null) }, uom: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) } });
     tx.product.findMany.mockImplementation((async () => [rice]) as never);
     (tx.goodsIssueHeader.create as jest.Mock).mockImplementation(async ({ data }: { data: { items: { create: unknown[] } } }) => ({ id: 'gi-1', shopId: 'shop-1', items: data.items.create }));
     const made = makeService(tx);
@@ -608,7 +608,7 @@ describe('GoodsIssuesService units', () => {
   };
   const issue = (items: { quantity: number; uom: string }[]) => ({ giDate: '2026-05-26', shopId: 'shop-1', issueType: 'Production', items: items.map((i) => ({ productId: 'rice', ...i })) });
 
-  it('400 g issued from 2 kg is stored as 0.4 KG, so 1.6 kg is left', async () => {
+  it('on the Guest house template, 400 g issued from 2 kg is stored as 0.4 KG, so 1.6 kg is left', async () => {
     const { service, tx } = withStock(2);
     await service.create(orgAdmin, issue([{ quantity: 400, uom: 'g' }]));
     const line = (tx.goodsIssueHeader.create as jest.Mock).mock.calls[0][0].data.items.create[0];
@@ -622,6 +622,13 @@ describe('GoodsIssuesService units', () => {
     const { service, tx } = withStock(2);
     await expect(service.create(orgAdmin, issue([{ quantity: 2500, uom: 'g' }]))).rejects.toBeInstanceOf(InsufficientStockException);
     expect(tx.goodsIssueHeader.create).not.toHaveBeenCalled();
+  });
+
+  it('any other company is not converted by itself: the REST path keeps the line as written', async () => {
+    const { service, tx } = withStock(2000, null);
+    await service.create(orgAdmin, issue([{ quantity: 400, uom: 'g' }]));
+    const line = (tx.goodsIssueHeader.create as jest.Mock).mock.calls[0][0].data.items.create[0];
+    expect([line.uom, line.quantity.toString()]).toEqual(['g', '400']);
   });
 
   it('1.5 kg written in kg is unchanged', async () => {

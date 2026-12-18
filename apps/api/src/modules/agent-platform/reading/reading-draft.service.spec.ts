@@ -319,10 +319,10 @@ describe('ReadingDraftService: editing', () => {
 describe('ReadingDraftService: a goods issue from a GI slip', () => {
   const giUser = { ...user, permissions: ['goods_issue:create', 'shop:write'] } as unknown as RequestUser;
   const rice = line(1, { english: 'Rice', quantity: 400, unit: 'g', rate: null, match: { productId: 'p-rice', label: 'Rice (RICE)', code: null, uom: 'KG', score: 1, method: 'name', suggestions: [] } });
-  const setup = (onHand: number, lines = [rice]) => {
+  const setup = (onHand: number, lines = [rice], template: string | null = 'guest-house') => {
     const h = build(lines);
     h.prisma.product.findMany.mockResolvedValue([{ id: 'p-rice', uom: 'KG', units: [], companyId: 'c1', isActive: true, isSerialised: false, purchasePrice: null, sellingPrice: null, expiryTracking: 'NONE' }]);
-    (h.prisma as Record<string, unknown>).companySetting = { findUnique: jest.fn().mockResolvedValue(null) };
+    (h.prisma as Record<string, unknown>).companySetting = { findUnique: jest.fn().mockResolvedValue(template ? { value: template } : null) };
     (h.prisma as Record<string, unknown>).uom = { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) };
     h.products.stockOnHand.mockImplementation(async () => new Map([['p-rice', onHand]]));
     return h;
@@ -344,10 +344,11 @@ describe('ReadingDraftService: a goods issue from a GI slip', () => {
     expect(draftSummary(task.payload as unknown as ReadingDraft)).toContain('only 2 KG in stock here, so 2.5 KG cannot be issued');
   });
 
-  it('refuses a unit the product cannot be issued in', async () => {
+  it('refuses a unit the product cannot be issued in, and outside Guest house kg and g do not convert by themselves', async () => {
     const h = setup(2, [{ ...rice, quantity: 1, unit: 'L' }]);
-    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', {});
-    expect(task.summary).toContain('cannot be taken from stock kept in KG');
+    expect((await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', {})).summary).toContain('this product is kept in KG, not L');
+    const other = setup(2, [rice], null);
+    expect((await other.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', {})).summary).toContain('this product is kept in KG, not G');
   });
 
   it('stops "2 bag" of a product kept in kg instead of taking 2 kg', async () => {
@@ -386,17 +387,22 @@ describe('ReadingDraftService: unused stock returned from a slip', () => {
   const giUser = { ...user, permissions: ['goods_issue:create', 'shop:write'] } as unknown as RequestUser;
   const rice = (over: Partial<MatchedLine> = {}) => line(1, { english: 'Rice', quantity: 400, unit: 'g', rate: null, note: 'G | GI-00001', match: { productId: 'p-rice', label: 'Rice (RICE)', code: null, uom: 'KG', score: 1, method: 'name', suggestions: [] }, ...over });
   const issue = (over: Record<string, unknown> = {}) => ({ giItemId: 'gil1', giNumber: 'GI-00001', giDate: '2026-12-18', issueType: 'Production', uom: 'KG', issued: 2, returned: 0, outstanding: 2, ...over });
-  const setup = (lines: MatchedLine[], outstanding: Array<Record<string, unknown>>, onHand = 1.6) => {
+  const setup = (lines: MatchedLine[], outstanding: Array<Record<string, unknown>>, onHand = 1.6, template: string | null = 'guest-house') => {
     const h = build(lines);
     h.prisma.product.findMany.mockResolvedValue([{ id: 'p-rice', uom: 'KG', units: [], companyId: 'c1', isActive: true, isSerialised: false, purchasePrice: null, sellingPrice: null, expiryTracking: 'NONE' }]);
-    (h.prisma as Record<string, unknown>).companySetting = { findUnique: jest.fn().mockResolvedValue(null) };
+    (h.prisma as Record<string, unknown>).companySetting = { findUnique: jest.fn().mockResolvedValue(template ? { value: template } : null) };
     (h.prisma as Record<string, unknown>).uom = { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) };
     h.products.stockOnHand.mockImplementation(async () => new Map([['p-rice', onHand]]));
     h.goodsIssueReturns.outstanding.mockResolvedValue(new Map([['p-rice', outstanding]]));
     return h;
   };
 
-  it('2 kg issued, 1.6 kg on the shelf: 400 g back is 0.4 KG and the shelf becomes 2 KG', async () => {
+  it('outside Guest house "400 g" of a kg product is not converted: the line is stopped, not returned as 400 kg', async () => {
+    const h = setup([rice()], [issue()], 1.6, null);
+    expect((await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {})).summary).toContain('this product is kept in KG, not G');
+  });
+
+  it('on the Guest house template, 2 kg issued and 1.6 kg on the shelf: 400 g back is 0.4 KG and the shelf becomes 2 KG', async () => {
     const h = setup([rice()], [issue()]);
     const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {});
     const draft = task.payload as unknown as ReadingDraft;

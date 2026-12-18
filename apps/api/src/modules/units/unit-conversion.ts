@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { roundMoney } from '../../common/utils/money';
 import type { PrismaService } from '../../prisma/prisma.service';
-import { builtInUnits, measureOf, toStockQuantity, unitCode } from './units.service';
+import { builtInUnits, toStockQuantity, unitCode } from './units.service';
 import { companyIsGuestHouse } from '../../common/business-template';
 
 type Db = Prisma.TransactionClient | PrismaService;
@@ -181,55 +181,28 @@ export function enteredRate(taxable: Prisma.Decimal, discount: Prisma.Decimal, e
   return taxable.add(discount).div(entryQuantity).toDecimalPlaces(4);
 }
 
-/**
- * A quantity written in one metric unit, in another (400 g in kg is 0.4), for a product that has no unit of its own for
- * what was written. Null when either unit is not a metric one (the caller keeps the quantity as it is, as it always did);
- * throws when both are metric but of different kinds (g against litres) or the answer would be lost in the ledger's 3
- * decimals (0.5 g in kg), so stock is never moved by a guessed figure.
- */
-export function metricToStock(quantity: Prisma.Decimal.Value, enteredUnit: string, stockUnit: string, at: string): Prisma.Decimal | null {
-  const from = measureOf(enteredUnit);
-  const to = measureOf(stockUnit);
-  if (!from || !to) return null;
-  if (from.family !== to.family) throw new BadRequestException(`${at}: ${unitCode(enteredUnit)} cannot be taken from stock kept in ${unitCode(stockUnit)}`);
-  const exact = new Prisma.Decimal(quantity).mul(from.size).div(to.size);
-  const stored = exact.toDecimalPlaces(3, Prisma.Decimal.ROUND_HALF_UP);
-  if (!stored.eq(exact)) throw new BadRequestException(`${at}: ${new Prisma.Decimal(quantity).toString()} ${unitCode(enteredUnit)} is too small to take from stock kept in ${unitCode(stockUnit)}`);
-  return stored;
-}
-
-/**
- * Goods issue lines in the product's stock unit: "400 g" of a product kept in kg is 0.4 kg. A unit the product defines
- * converts by its factor (as on every other document); a plain metric unit converts when the product has none of its own
- * for it; a unit that is the stock unit, or of a product that has no such thing, stays as it is. Fractions of a product
- * counted in whole numbers are refused.
- */
 /** Ways a shop writes "a piece": any of them is the same as any other. */
 const COUNT_UNITS = new Set(['PCS', 'PC', 'NOS', 'NO', 'EA', 'EACH', 'UNIT', 'UNITS']);
 
+/**
+ * Goods issue lines in the product's stock unit, by the same rules as every other document: a unit the product has
+ * (set up on it, or the built-in kg/g and l/ml of the Guest house template) converts by its factor, so "400 g" of a
+ * product kept in kg is 0.4 kg there; anywhere else a unit the product does not have is not converted.
+ *
+ * `strict` (the WhatsApp paths) refuses such a unit instead of letting the stock move by the number as written: "400 g"
+ * of a kg product would otherwise take 400 kg. The REST path leaves a line as written, as it always did.
+ */
 export async function toStockIssueLines<T extends { productId: string; quantity: number; uom?: string | null }>(db: Db, companyId: string, items: T[], options: { strict?: boolean } = {}): Promise<(Omit<T, 'quantity' | 'uom'> & { quantity: number; uom: string })[]> {
   const units = await loadProductUnits(db, companyId, items.map((i) => i.productId));
-  const out = [];
-  for (const [index, item] of items.entries()) {
+  return items.map((item, index) => {
     const at = `Line ${index + 1}`;
     const info = units.get(item.productId);
     const entered = item.uom?.trim() || info?.stockUnit || '';
     const code = unitCode(entered);
-    if (info && code && code !== info.stockCode && !info.units.has(code)) {
-      const metric = metricToStock(item.quantity, entered, info.stockUnit, at);
-      if (metric) {
-        const whole = info.stockWhole || Boolean(await db.uom.findFirst({ where: { companyId, code: info.stockCode, wholeNumber: true }, select: { code: true } }));
-        if (whole && !isWhole(metric)) throw new BadRequestException(`${at}: ${item.quantity} ${code} is ${metric.toString()} ${info.stockCode}, which is counted in whole numbers`);
-        out.push({ ...item, quantity: metric.toNumber(), uom: info.stockUnit });
-        continue;
-      }
-    }
-    // A paper's unit the product cannot be issued in ("2 bag" of a product kept in kg) is not guessed at: the stock would go down by 2 kg.
     if (options.strict && info && code && code !== info.stockCode && !info.units.has(code) && !(COUNT_UNITS.has(code) && COUNT_UNITS.has(info.stockCode))) {
-      throw new BadRequestException(`${at}: this product is kept in ${info.stockCode || 'its own unit'}, not ${code}`);
+      throw new BadRequestException(`${at}: this product is kept in ${info.stockCode || 'its own unit'}, not ${code}. Give the quantity in ${info.stockCode || 'its own unit'}`);
     }
     const terms = stockTerms(info, { quantity: item.quantity, uom: entered, rate: 0 }, at);
-    out.push({ ...item, quantity: terms.quantity.toNumber(), uom: terms.uom });
-  }
-  return out;
+    return { ...item, quantity: terms.quantity.toNumber(), uom: terms.uom };
+  });
 }

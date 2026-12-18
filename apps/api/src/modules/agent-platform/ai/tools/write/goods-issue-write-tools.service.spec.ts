@@ -68,8 +68,9 @@ describe('GoodsIssueWriteToolsService — create_goods_issue', () => {
     expect(result.summary).toContain('only 2 in stock');
   });
 
-  it('400 g from 2 kg: shows 400 g = 0.4 KG and 1.6 KG left, and drafts 0.4 KG', async () => {
+  it('400 g from 2 kg on the Guest house template: shows 400 g = 0.4 KG and 1.6 KG left, and drafts 0.4 KG', async () => {
     const h = harness();
+    h.prisma.companySetting.findUnique.mockResolvedValue({ value: 'guest-house' });
     const rice = { id: 'p1', productCode: 'RICE', description: 'Rice', uom: 'KG' };
     h.products.get.mockResolvedValue(rice);
     h.prisma.product.findMany.mockResolvedValue([{ id: 'p1', uom: 'KG', units: [] }]);
@@ -80,10 +81,12 @@ describe('GoodsIssueWriteToolsService — create_goods_issue', () => {
     expect(result.summary).not.toContain('only');
   });
 
-  it('refuses a unit the product cannot be issued in instead of guessing', async () => {
+  it('refuses a unit the product cannot be issued in instead of guessing (litres of a kg product, and g of a kg product outside Guest house)', async () => {
     const h = harness();
     h.prisma.product.findMany.mockResolvedValue([{ id: 'p1', uom: 'KG', units: [] }]);
-    await expect(h.tool.handler(ctx, { issue_type: 'Production', items: [{ product_id: 'p1', quantity: 1, unit: 'L' }] })).rejects.toThrow(/cannot be taken/);
+    await expect(h.tool.handler(ctx, { issue_type: 'Production', items: [{ product_id: 'p1', quantity: 400, unit: 'g' }] })).rejects.toThrow(/kept in KG, not G/);
+    h.prisma.companySetting.findUnique.mockResolvedValue({ value: 'guest-house' });
+    await expect(h.tool.handler(ctx, { issue_type: 'Production', items: [{ product_id: 'p1', quantity: 1, unit: 'L' }] })).rejects.toThrow(/kept in KG, not L/);
     expect(h.tasks.createDraft).not.toHaveBeenCalled();
   });
 

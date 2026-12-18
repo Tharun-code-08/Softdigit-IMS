@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { DocumentStatus, Prisma, RoleName, TransactionType } from '@prisma/client';
 import { DOCUMENT_SERIES_MODULES } from '../src/modules/document-series/document-series.constants';
+import { BUSINESS_TEMPLATE_KEY, GUEST_HOUSE_TEMPLATE } from '../src/common/business-template';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
 import { GoodsIssueReturnsService } from '../src/modules/goods-issues/goods-issue-returns.service';
@@ -39,13 +40,15 @@ describe('Goods issue returns (e2e)', () => {
   const stockOf = (shopId: string, productId: string) => system(async () => Number((await prisma.stockSummary.findUnique({ where: { shopId_productId: { shopId, productId } } }))?.currentStock ?? 0));
 
   /** A company with one store and one product kept in kg, with `kg` on hand at 50 a kg. */
-  async function seed(kg = 2) {
+  async function seed(kg = 2, guestHouse = false) {
     const suffix = uniqueCode('GIR');
     return system(async () => {
       const company = await prisma.company.create({ data: { companyCode: `CO-${suffix}`, companyName: `GIR ${suffix}`, isActive: true } });
       const shop = await prisma.shop.create({ data: { shopNumber: `GR-${suffix}`.slice(0, 20), shopName: `Plant ${suffix}`, address: '1 Road', contactPerson: 'Ops', mobile: '+94771234567', email: `p-${suffix.toLowerCase()}@e2e.local`, companyId: company.id, isActive: true } });
       // No numbering row for returns, as in a company that existed before this document type: the first return creates it from the defaults.
       await Promise.all(DOCUMENT_SERIES_MODULES.filter((m) => m.docType !== 'GIR').map((m) => prisma.documentSeriesConfig.create({ data: { companyId: company.id, shopId: null, docType: m.docType, moduleLabel: m.moduleLabel, prefix: m.defaultPrefix, startingNumber: m.defaultStartingNumber, padWidth: m.defaultPadWidth, restartPeriod: m.defaultRestartPeriod, shopScoped: true, enabled: true, useCategoryPrefix: m.defaultUseCategoryPrefix ?? false } })));
+      // kg and g convert by themselves on the Guest house template only.
+      if (guestHouse) await prisma.companySetting.create({ data: { companyId: company.id, key: BUSINESS_TEMPLATE_KEY, value: GUEST_HOUSE_TEMPLATE } });
       const product = await prisma.product.create({ data: { companyId: company.id, productCode: `RICE-${suffix}`.slice(0, 40), description: 'Rice', uom: 'KG', category: 'e2e', purchasePrice: 50, sellingPrice: 60, gstRate: 0 } });
       await prisma.productPlant.create({ data: { productId: product.id, shopId: shop.id, minStockLevel: 0, isActive: true } as never });
       if (kg > 0) {
@@ -71,10 +74,10 @@ describe('Goods issue returns (e2e)', () => {
     asTenant(ctx.company.id, () => returns.create(ctx.user, { shopId: ctx.shop.id, returnDate: todayDateString(), source: 'E2E', items: items.map((i) => ({ productId: ctx.product.id, ...i })) }, key));
   const post = (ctx: Awaited<ReturnType<typeof seed>>, id: string, key?: string) => asTenant(ctx.company.id, () => returns.post(ctx.user, id, key));
 
-  it('2 kg on hand, GI of 400 g leaves 1.6 kg; returning 400 g good puts 2 kg back, at the cost it left at', async () => {
+  it('Guest house: 2 kg on hand, GI of 400 g leaves 1.6 kg; returning 400 g good puts 2 kg back, at the cost it left at', async () => {
     if (!E2E_DB_ENABLED) return;
-    const ctx = await seed(2);
-    // The issue is written in grams: the system converts (the Guest house-only built-in table is not what does it).
+    const ctx = await seed(2, true);
+    // The issue is written in grams: on this template kg and g convert by themselves.
     const gi = await asTenant(ctx.company.id, async () => {
       const created = (await issues.create(ctx.user, { giDate: todayDateString(), shopId: ctx.shop.id, issueType: 'Production', items: [{ productId: ctx.product.id, quantity: 400, uom: 'g' }] })) as { id: string };
       return (await issues.post(ctx.user, created.id)) as { giNumber: string };
@@ -99,6 +102,14 @@ describe('Goods issue returns (e2e)', () => {
     expect((await post(ctx, draft.id, 'k1')).status).toBe(DocumentStatus.POSTED);
     await expect(post(ctx, draft.id, 'other')).rejects.toThrow(/already posted/);
     expect(await stockOf(ctx.shop.id, ctx.product.id)).toBeCloseTo(2, 6);
+  });
+
+  it('any other company: grams are not converted into a kg product, so a return in grams is refused rather than taken as kg', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seed(2);
+    await issue(ctx, 1);
+    await expect(giReturn(ctx, [{ quantity: 400, uom: 'g', condition: 'GOOD' }])).rejects.toThrow(/kept in KG, not G/);
+    expect(await stockOf(ctx.shop.id, ctx.product.id)).toBeCloseTo(1, 6);
   });
 
   it('never returns more than issued minus earlier returns, across drafts, at creation and at posting', async () => {
