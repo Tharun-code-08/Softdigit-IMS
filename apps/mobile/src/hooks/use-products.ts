@@ -22,6 +22,11 @@ export type Product = {
   totalStock?: number;
   currentStock?: number;
   plants?: Array<{ shopId: string; minStockLevel: number }>;
+  /** GST: the product's own rate, and the effective one (its HSN code's rate first). */
+  gstRate?: number;
+  effectiveGstRate?: number;
+  /** NON_TAXABLE products charge no GST. */
+  taxPreference?: string | null;
 };
 
 export type ProductFilters = {
@@ -87,6 +92,9 @@ function normalizeProduct(raw: unknown): Product {
         p.availableQuantity != null ? normalizeNumber(p.availableQuantity) : undefined,
     currentStock: p.currentStock != null ? normalizeNumber(p.currentStock) : undefined,
     plants: Array.isArray(p.plants) ? (p.plants as Product['plants']) : [],
+    gstRate: p.gstRate != null ? normalizeNumber(p.gstRate) : undefined,
+    effectiveGstRate: p.effectiveGstRate != null ? normalizeNumber(p.effectiveGstRate) : undefined,
+    taxPreference: (p.taxPreference as string) ?? null,
   };
 }
 

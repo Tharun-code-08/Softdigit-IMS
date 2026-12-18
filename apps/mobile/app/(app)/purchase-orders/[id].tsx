@@ -17,6 +17,8 @@ import { Button, Card, Muted, Screen, Title } from '@/components/ui';
 import { spacing } from '@/theme';
 import { showToast } from '@/components/Toast';
 import { confirmAlert } from '@/components/ConfirmSheet';
+import { parsePoRemarks } from '@/lib/po-document';
+import { lineAmounts, savedOrderTotals, taxPercentForLine } from '@/lib/po-form';
 
 export default function PurchaseOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -30,6 +32,10 @@ export default function PurchaseOrderDetailScreen() {
   const canSend = canWrite || canConfirm;
   const sendPO = useSendPO();
   const po = query.data;
+  // The web keeps payment terms, shipping, per-line GST and the like inside the remarks; show them, not the raw text.
+  const parsed = parsePoRemarks(po?.remarks);
+  const doc = parsed.document;
+  const totals = po ? savedOrderTotals(po.items, doc, po.totalValue) : null;
 
   function onSend() {
     if (!po) return;
@@ -111,23 +117,44 @@ export default function PurchaseOrderDetailScreen() {
                 {po.oneTimeSupplierName ? (
                   <DetailField label="One-time supplier" value={[po.oneTimeSupplierPhone, po.oneTimeSupplierEmail].filter(Boolean).join(' · ') || '—'} />
                 ) : null}
-                <DetailField label="Order date" value={formatDate(po.poDate)} />
-                <DetailField label="Shop" value={po.shop?.shopName ?? po.shopId} />
+                <DetailField label="Delivery Plant" value={po.shop?.shopName ?? po.shopId} />
+                {doc.shipToAddress ? <DetailField label="Delivery address" value={doc.shipToAddress} /> : null}
+                <DetailField label="PO Date" value={formatDate(po.poDate)} />
+                {doc.paymentTerms ? <DetailField label="Payment Terms" value={doc.paymentTerms} /> : null}
+                {doc.requisitioner ? <DetailField label="Requested By" value={doc.requisitioner} /> : null}
+                {doc.department ? <DetailField label="Department" value={doc.department} /> : null}
+                {doc.shipVia ? <DetailField label="Ship via" value={doc.shipVia} /> : null}
+                {doc.fob ? <DetailField label="F.O.B." value={doc.fob} /> : null}
+                {doc.shippingTerms ? <DetailField label="Shipping terms" value={doc.shippingTerms} /> : null}
                 <DetailField label="Currency" value={po.currency} />
-                <DetailField label="Total value" value={formatMoney(po.totalValue, po.currency)} />
-                {po.remarks ? <DetailField label="Remarks" value={po.remarks} /> : null}
+                {parsed.humanRemarks ? <DetailField label="Remarks" value={parsed.humanRemarks} /> : null}
               </Card>
 
-              <SectionHeader title="Lines" count={po.items.length} icon="list-outline" />
-              {po.items.map((item) => (
-                <Card key={item.id}>
-                  <Muted>{item.product?.productCode ?? item.lineDescription ?? '—'}</Muted>
-                  <Muted>{item.product?.description ?? ''}</Muted>
-                  <DetailField label="Quantity" value={`${item.orderQty}`} />
-                  <DetailField label="Rate" value={formatMoney(item.rate, po.currency)} />
-                  <DetailField label="Value" value={formatMoney(item.lineValue, po.currency)} />
+              <SectionHeader title="Line Items" count={po.items.length} icon="list-outline" />
+              {po.items.map((item, index) => {
+                const gst = taxPercentForLine(doc.lineItemTaxes, item, index);
+                const amounts = lineAmounts({ orderQty: String(item.orderQty), rate: String(item.rate), taxPercent: String(gst), nonTaxable: false }, doc.pricesIncludeTax === true);
+                return (
+                  <Card key={item.id}>
+                    <Muted>{`${index + 1}. ${item.product?.productCode ?? item.lineCategory ?? '—'}`}</Muted>
+                    <Muted>{item.lineDescription ?? item.product?.description ?? ''}</Muted>
+                    <DetailField label="Stock" value={`${item.currentStock}`} />
+                    <DetailField label="Order Qty" value={`${item.orderQty}`} />
+                    <DetailField label="Rate" value={formatMoney(item.rate, po.currency)} />
+                    <DetailField label="GST %" value={`${gst}`} />
+                    <DetailField label="Line Total" value={formatMoney(item.lineValue != null && !gst ? item.lineValue : amounts.lineTotal, po.currency)} />
+                  </Card>
+                );
+              })}
+
+              {totals ? (
+                <Card>
+                  <DetailField label="Subtotal (Excl. GST)" value={formatMoney(totals.subtotal, po.currency)} />
+                  <DetailField label="GST / Tax" value={formatMoney(totals.taxTotal, po.currency)} />
+                  {totals.shippingAmount > 0 ? <DetailField label="Shipping" value={formatMoney(totals.shippingAmount, po.currency)} /> : null}
+                  <DetailField label="Gross Amount" value={formatMoney(totals.grossTotal, po.currency)} />
                 </Card>
-              ))}
+              ) : null}
 
               {po.receiptProgress && po.receiptProgress.length > 0 ? (
                 <>
