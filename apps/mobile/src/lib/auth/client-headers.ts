@@ -9,8 +9,11 @@ export const CLIENT_NAME = 'mobile-app';
 /**
  * What this build can handle. 'onboarding': it shows the set-up screens (about you and plan, P6;
  * two-step set-up, P12), so the server gives a set-up-limited session instead of refusing it.
+ * 'stocktake-reasons': approving a stock count sends a reason for every line that differs, so the server holds
+ * this build to the same rule as the web app. (Sign-in ignores values it does not know; the count routes read
+ * this header themselves.)
  */
-export const CLIENT_CAPABILITIES: readonly string[] = ['onboarding'];
+export const CLIENT_CAPABILITIES: readonly string[] = ['onboarding', 'stocktake-reasons'];
 
 export type ClientIdentity = { deviceId: string; deviceName?: string | null; capabilities?: readonly string[] };
 

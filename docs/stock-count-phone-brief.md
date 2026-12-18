@@ -2,6 +2,14 @@
 
 Follows the stock count and approvals release (API and web). The installed app keeps working against it, with the limits below, until this is built. Screens are in `apps/mobile/app/(app)/stock-count/`; data is in `apps/mobile/src/hooks/use-stock-count.ts`.
 
+## Status
+
+Built in `feat/phone-stock-counts`: everything below, in `apps/mobile`. Not yet in a store build; the installed app behaves as described in the next section until people update.
+
+- The new build sends `stocktake-reasons` in `CLIENT_CAPABILITIES`, so the server requires a reason per differing line from it. That rule also covers `POST /approvals/:id/approve`, so the phone's approvals screen no longer approves a count in place: "Review and approve" opens the count's review screen, and `documentRoute` for a count now points there.
+- Left for later, on purpose: remove the server exemption (`cannotSendReasons`) only once every supported build sends the capability.
+- Not built here: choosing lines to send back (the phone sends the whole count back for a recount), spot counts, and counting by bin or batch (Phase 2 of the plan).
+
 ## What the installed app gets wrong after the release
 
 - The review screen **before Submit** shows "System 0" and every line as different, because the system quantity is now hidden while counting. Stock is not affected.

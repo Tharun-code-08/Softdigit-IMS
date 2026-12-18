@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { accessStateFromError, moduleBlockedMessage } from './access-state';
-import { buildClientHeaders } from './client-headers';
+import { buildClientHeaders, CLIENT_CAPABILITIES } from './client-headers';
 import { needsSetup, setupCopy, startRoute } from './start-route';
 
 describe('start route', () => {
@@ -83,6 +83,10 @@ describe('client headers', () => {
       'X-Device-Name': 'Tharun%E2%80%99s%20Pixel',
       'X-Client-Capabilities': 'onboarding',
     });
+  });
+  it('tells the server this build sends a reason for every stock count difference', () => {
+    expect(CLIENT_CAPABILITIES).toContain('stocktake-reasons');
+    expect(buildClientHeaders({ deviceId: 'abc-123-def', capabilities: CLIENT_CAPABILITIES })['X-Client-Capabilities']).toBe('onboarding,stocktake-reasons');
   });
   it('drops an empty device name', () => {
     expect(buildClientHeaders({ deviceId: 'abc-123-def', deviceName: '  ' })).not.toHaveProperty('X-Device-Name');

@@ -1,133 +1,43 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
-import { dashboardKeys, productKeys } from '@/lib/query-keys';
+import { approvalKeys, dashboardKeys, productKeys } from '@/lib/query-keys';
+import { toStocktake, toStocktakeItem, type CountType, type LineReason, type Stocktake } from '@/lib/stock-count';
 
 /**
  * Stock counts use the API's stocktake workflow:
- * DRAFT -> COUNTING (after the first saved count) -> PENDING_APPROVAL
- * (submitted) -> APPROVED -> POSTED, or REJECTED by the approver. A rejected
- * count can be submitted again but not recounted.
+ * DRAFT -> COUNTING (the first saved count) -> PENDING_APPROVAL (submitted) -> POSTED. The approver's
+ * "Approve and post" is one step; REJECTED means "Recount required" and can be counted again.
+ * A count never overwrites stock: posting adds the difference to the stock ledger.
+ * Statuses, labels and the rules the screens use are in `@/lib/stock-count`.
  */
-export type StocktakeStatus = 'DRAFT' | 'COUNTING' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'POSTED' | string;
-/** Quantities can still be entered. */
-export function isCountable(status: StocktakeStatus): boolean {
-  return status === 'DRAFT' || status === 'COUNTING';
-}
-
-/** Can be sent (or sent again) for approval. */
-export function isSubmittable(status: StocktakeStatus): boolean {
-  return isCountable(status) || status === 'REJECTED';
-}
-
-export type CountType = 'FULL' | 'CYCLE' | 'CATEGORY' | 'PRODUCT';
-
-export type StocktakeItem = {
-  id: string;
-  productId: string;
-  productCode: string;
-  description: string;
-  countedQty: number;
-  expectedQty: number;
-  /** False until someone saves a count for the line. The API stores 0 for uncounted lines. */
-  counted: boolean;
-  varianceReason?: string | null;
-  /** Mobile 3.4: a serial-numbered product names the serials missing (short) or found (over). */
-  isSerialised?: boolean;
-  serialNumbers?: string[];
-};
-
-export type Stocktake = {
-  id: string;
-  sessionNumber: string;
-  status: StocktakeStatus;
-  countType: CountType;
-  categoryFilter?: string | null;
-  shopId: string;
-  remarks?: string | null;
-  approvalAssigneeId?: string | null;
-  assignedCounterIds: string[];
-  startedById?: string | null;
-  rejectionReason?: string | null;
-  createdAt: string;
-  submittedAt?: string | null;
-  postedAt?: string | null;
-  items: StocktakeItem[];
-};
-
 export const stockCountKeys = {
   all: ['stock-count'] as const,
   list: () => [...stockCountKeys.all, 'list'] as const,
+  detail: (id: string) => [...stockCountKeys.all, 'detail', id] as const,
   approvers: () => [...stockCountKeys.all, 'approvers'] as const,
 };
 
-const num = (value: unknown): number => {
-  const n = Number(value ?? 0);
-  return Number.isFinite(n) ? n : 0;
-};
-
-function toStocktake(r: Record<string, unknown>): Stocktake {
-  return {
-    id: String(r.id ?? ''),
-    sessionNumber: String(r.sessionNumber ?? ''),
-    status: String(r.status ?? 'DRAFT'),
-    countType: (r.countType as CountType) ?? 'FULL',
-    categoryFilter: (r.categoryFilter as string) ?? null,
-    shopId: String(r.shopId ?? ''),
-    remarks: (r.remarks as string) ?? null,
-    approvalAssigneeId: (r.approvalAssigneeId as string) ?? null,
-    assignedCounterIds: Array.isArray(r.assignedCounterIds) ? (r.assignedCounterIds as string[]) : [],
-    startedById: (r.startedById as string) ?? null,
-    rejectionReason: (r.rejectionReason as string) ?? null,
-    createdAt: String(r.createdAt ?? ''),
-    submittedAt: (r.submittedAt as string) ?? null,
-    postedAt: (r.postedAt as string) ?? null,
-    items: Array.isArray(r.items)
-      ? (r.items as Record<string, unknown>[]).map((item) => {
-          const product = (item.product ?? {}) as { productCode?: string; description?: string; isSerialised?: boolean };
-          return {
-            id: String(item.id ?? ''),
-            productId: String(item.productId ?? ''),
-            productCode: String(product.productCode ?? ''),
-            description: String(product.description ?? ''),
-            countedQty: num(item.countedQty),
-            expectedQty: num(item.expectedQty),
-            counted: item.countedById != null,
-            varianceReason: (item.varianceReason as string) ?? null,
-            isSerialised: Boolean(product.isSerialised),
-            serialNumbers: Array.isArray(item.serialNumbers) ? (item.serialNumbers as string[]) : [],
-          };
-        })
-      : [],
-  };
-}
-
-/** Counted and uncounted line totals, and how many counted lines differ from the system quantity. */
-export function countProgress(items: StocktakeItem[]): { total: number; counted: number; uncounted: number; variances: number } {
-  const counted = items.filter((item) => item.counted).length;
-  return {
-    total: items.length,
-    counted,
-    uncounted: items.length - counted,
-    variances: items.filter((item) => item.counted && item.countedQty !== item.expectedQty).length,
-  };
-}
-
+/** Every count with its totals but not its lines: a full count has thousands of them. */
 export function useStocktakes(shopId?: string) {
   return useQuery({
     queryKey: [...stockCountKeys.list(), shopId ?? 'all'],
     queryFn: async () => {
-      const rows = unwrapData<unknown>((await api.get('/stocktakes', { params: shopId ? { shop_id: shopId } : {} })).data);
+      const rows = unwrapData<unknown>((await api.get('/stocktakes', { params: { summary: 'true', ...(shopId ? { shop_id: shopId } : {}) } })).data);
       return Array.isArray(rows) ? rows.map((row) => toStocktake(row as Record<string, unknown>)) : [];
     },
     staleTime: 10_000,
   });
 }
 
-/** One stocktake, taken from the list (the API has no single-stocktake endpoint). */
+/** One count with its lines. The system quantity comes back hidden while the person is counting. */
 export function useStocktake(id: string) {
-  const list = useStocktakes();
-  return { ...list, data: list.data?.find((s) => s.id === id) };
+  return useQuery({
+    queryKey: stockCountKeys.detail(id),
+    enabled: !!id,
+    queryFn: async () => toStocktake(unwrapData<Record<string, unknown>>((await api.get(`/stocktakes/${id}`)).data)),
+    staleTime: 5_000,
+  });
 }
 
 export type CreateStocktakePayload = {
@@ -137,12 +47,17 @@ export type CreateStocktakePayload = {
   remarks?: string;
 };
 
-function useStocktakeMutation<TArgs>(run: (args: TArgs) => Promise<unknown>, touchesStock = false) {
+/**
+ * Counts, the approvals inbox and (when stock moved) products and the dashboard all change with a count.
+ * Called after every action so the next screen shows the server's state, not a guess.
+ */
+function useStocktakeMutation<TArgs, TResult = unknown>(run: (args: TArgs) => Promise<TResult>, touchesStock = false) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: run,
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: stockCountKeys.list() });
+      void qc.invalidateQueries({ queryKey: stockCountKeys.all });
+      void qc.invalidateQueries({ queryKey: approvalKeys.all });
       if (touchesStock) {
         void qc.invalidateQueries({ queryKey: productKeys.all });
         void qc.invalidateQueries({ queryKey: dashboardKeys.all });
@@ -152,70 +67,103 @@ function useStocktakeMutation<TArgs>(run: (args: TArgs) => Promise<unknown>, tou
 }
 
 export function useCreateStocktake() {
-  return useStocktakeMutation(async (payload: CreateStocktakePayload & { counterId: string }) => {
+  return useStocktakeMutation(async (payload: CreateStocktakePayload & { counterId: string }): Promise<Stocktake> => {
     const { counterId, ...rest } = payload;
     const res = await api.post('/stocktakes', { ...rest, assignedCounterIds: [counterId] });
     return toStocktake(unwrapData<Record<string, unknown>>(res.data));
-  }) as ReturnType<typeof useMutation<Stocktake, unknown, CreateStocktakePayload & { counterId: string }>>;
+  });
+}
+
+/**
+ * Starts counting. When other counts hold some of the products, the API refuses (STOCK_COUNT_CLASH)
+ * unless the person has agreed to leave those products out.
+ */
+export function useStartStocktake() {
+  return useStocktakeMutation(async ({ id, excludeClashes }: { id: string; excludeClashes?: boolean }) =>
+    api.post(`/stocktakes/${id}/start`, excludeClashes ? { excludeClashes: true } : {}),
+  );
+}
+
+type LineSave = { stocktakeId: string; itemId: string; body: { countedQty: number } | { serialNumbers: string[] } };
+
+/**
+ * Saves one line. A full count has thousands of lines, so the saved line is put into the count already on the
+ * screen instead of loading the whole count again after every save. Each saved quantity takes a fresh system figure
+ * on the server, so only save a number that changed.
+ */
+function useSaveLine() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ stocktakeId, itemId, body }: LineSave) =>
+      toStocktakeItem(unwrapData<Record<string, unknown>>((await api.patch(`/stocktakes/${stocktakeId}/items/${itemId}`, body)).data)),
+    onSuccess: (saved, { stocktakeId }) => {
+      qc.setQueryData<Stocktake>(stockCountKeys.detail(stocktakeId), (count) => {
+        if (!count) return count;
+        const items = count.items.map((item) => (item.id === saved.id ? { ...item, ...saved } : item));
+        // The first saved count starts a draft count.
+        return { ...count, status: count.status === 'DRAFT' ? 'COUNTING' : count.status, items, countedCount: items.filter((i) => i.counted).length };
+      });
+      void qc.invalidateQueries({ queryKey: stockCountKeys.list() });
+    },
+  });
 }
 
 export function useCountItem() {
-  return useStocktakeMutation(
-    async ({ stocktakeId, itemId, countedQty }: { stocktakeId: string; itemId: string; countedQty: number }) =>
-      api.patch(`/stocktakes/${stocktakeId}/items/${itemId}`, { countedQty }),
-  );
+  const save = useSaveLine();
+  return { ...save, mutateAsync: (v: { stocktakeId: string; itemId: string; countedQty: number }) => save.mutateAsync({ stocktakeId: v.stocktakeId, itemId: v.itemId, body: { countedQty: v.countedQty } }) };
 }
 
 /** Mobile 3.4: the serials missing or found on a counted line (one per unit of the difference). */
 export function useCountSerials() {
-  return useStocktakeMutation(
-    async ({ stocktakeId, itemId, serialNumbers }: { stocktakeId: string; itemId: string; serialNumbers: string[] }) =>
-      api.patch(`/stocktakes/${stocktakeId}/items/${itemId}`, { serialNumbers }),
-  );
+  const save = useSaveLine();
+  return { ...save, mutateAsync: (v: { stocktakeId: string; itemId: string; serialNumbers: string[] }) => save.mutateAsync({ stocktakeId: v.stocktakeId, itemId: v.itemId, body: { serialNumbers: v.serialNumbers } }) };
 }
 
+/** `zeroUncounted` records every line not yet counted as 0; the screen asks first. */
 export function useSubmitStocktake() {
-  return useStocktakeMutation(async (id: string) => api.post(`/stocktakes/${id}/submit`));
-}
-
-export function useApproveStocktake() {
-  return useStocktakeMutation(async (id: string) => api.post(`/stocktakes/${id}/approve`));
-}
-
-export function useRejectStocktake() {
-  return useStocktakeMutation(async ({ id, reason }: { id: string; reason: string }) =>
-    api.post(`/stocktakes/${id}/reject`, { reason }),
+  return useStocktakeMutation(async ({ id, zeroUncounted }: { id: string; zeroUncounted?: boolean }) =>
+    api.post(`/stocktakes/${id}/submit`, zeroUncounted ? { zeroUncounted: true } : {}),
   );
 }
 
+/** Approve and post, in one step. The approver gives a reason for every line that differs. */
+export function useApproveStocktake() {
+  return useStocktakeMutation(
+    async ({ id, reasons }: { id: string; reasons: LineReason[] }) => api.post(`/stocktakes/${id}/approve`, { reasons }),
+    true,
+  );
+}
+
+/** Sends the count back to be counted again ("Recount required"). */
+export function useRejectStocktake() {
+  return useStocktakeMutation(async ({ id, reason }: { id: string; reason: string }) => api.post(`/stocktakes/${id}/reject`, { reason }));
+}
+
+/** Stops a count before it is posted: nothing moves and its products are free again. */
+export function useCancelStocktake() {
+  return useStocktakeMutation(async ({ id, reason }: { id: string; reason: string }) => api.post(`/stocktakes/${id}/cancel`, { reason }));
+}
+
+/** Only for a count approved before approving also posted. */
 export function usePostStocktake() {
   return useStocktakeMutation(async (id: string) => api.post(`/stocktakes/${id}/post`), true);
 }
 
-export type Approver = { id: string; name: string; email: string };
-
-const rowsOf = (payload: unknown): Record<string, unknown>[] =>
-  (Array.isArray(payload) ? payload : ((payload as { items?: unknown[] })?.items ?? [])) as Record<string, unknown>[];
+export type Approver = { id: string; name: string; role: string };
 
 /**
- * Active users who can approve a count: approving needs shop:write on the API,
- * so a read-only user picked here would leave the count waiting for good.
- * Needs the user-management permission (users and roles lists).
+ * People who may approve a count in this shop. The server checks stock permission and shop access,
+ * so nobody is offered who would then be refused; the person starting the count is left out.
  */
 export function useApprovers(enabled: boolean) {
   return useQuery({
     queryKey: stockCountKeys.approvers(),
     enabled,
     queryFn: async () => {
-      const [usersRes, rolesRes] = await Promise.all([api.get('/users'), api.get('/users/roles/list')]);
-      const canApprove = new Set(
-        rowsOf(unwrapData<unknown>(rolesRes.data))
-          .filter((r) => Array.isArray(r.permissions) && (r.permissions as unknown[]).includes('shop:write'))
-          .map((r) => String(r.id)),
+      const rows = unwrapData<unknown>((await api.get('/stocktakes/approvers')).data);
+      return (Array.isArray(rows) ? (rows as Record<string, unknown>[]) : []).map(
+        (u): Approver => ({ id: String(u.id ?? ''), name: String(u.name ?? ''), role: String(u.role ?? '') }),
       );
-      return rowsOf(unwrapData<unknown>(usersRes.data))
-        .filter((u) => u.isActive !== false && !u.deletedAt && canApprove.has(String(u.roleId)))
-        .map((u): Approver => ({ id: String(u.id), name: String(u.name ?? ''), email: String(u.email ?? '') }));
     },
   });
 }

@@ -65,14 +65,22 @@ export function isMoneyApproval(type: string): boolean {
  * and description are shown. Other types may still be approved straight from the list.
  */
 export function canApproveFromList(type: string): boolean {
-  return !isMoneyApproval(type);
+  return !isMoneyApproval(type) && !needsCountReview(type);
+}
+
+/**
+ * A stock count is approved only on its review screen: approving posts the adjustments, and the approver gives a
+ * reason for every line that differs. The server refuses an approval without them from this build.
+ */
+export function needsCountReview(type: string): boolean {
+  return type === 'INVENTORY_ADJUSTMENT';
 }
 
 /** What the request says about the payment reminder: approving sends it. */
 export function approveHint(type: string): string | null {
   if (type === 'INVOICE_DUNNING') return 'Approving sends the payment reminder to the customer.';
   if (isMoneyApproval(type)) return 'Approving posts it to the books.';
-  if (type === 'INVENTORY_ADJUSTMENT') return 'Approving adjusts stock to the counted quantities.';
+  if (type === 'INVENTORY_ADJUSTMENT') return 'Approving posts the count: stock changes to the counted quantities and this cannot be undone. Open the count to give a reason for each difference.';
   return null;
 }
 
@@ -89,7 +97,8 @@ export function documentRoute(approval: Pick<ApprovalRequest, 'approvalType' | '
     case 'WAREHOUSE_TRANSFER':
       return `/stock-transfers/${approval.referenceId}`;
     case 'INVENTORY_ADJUSTMENT':
-      return `/stock-count/${approval.referenceId}`;
+      // A submitted count is reviewed, not counted.
+      return `/stock-count/${approval.referenceId}/review`;
     case 'INVOICE_DUNNING':
       return `/invoices/${approval.referenceId}`;
     default:
