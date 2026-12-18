@@ -37,6 +37,12 @@ export type PoDocumentMeta = {
   requisitioner?: string;
   department?: string;
   paymentTerms?: string;
+  shipVia?: string;
+  fob?: string;
+  shippingTerms?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactEmail?: string;
   shippingAmount?: number;
   taxAmount?: number;
   /** One entry per line: matched by position, then by product (or a service line's description). */
@@ -68,4 +74,20 @@ export function parsePoRemarks(remarks?: string | null): {
   } catch {
     return { humanRemarks: remarks.trim(), document: {} };
   }
+}
+
+/**
+ * The remarks to store for an order: the person's own text, then the document fields as the web writes them, so an
+ * order made from any channel (web, phone, WhatsApp) reads the same everywhere. Same format as the web's
+ * `encodePoRemarks`; nothing is added when there are no document fields.
+ */
+export function encodePoRemarks(humanRemarks: string, document: PoDocumentMeta): string {
+  const trimmed = humanRemarks.trim();
+  const hasDoc = Object.entries(document).some(([key, v]) => {
+    if (key === 'lineItemTaxes') return Array.isArray(v) && v.length > 0;
+    return v !== undefined && v !== null && String(v).trim() !== '';
+  });
+  if (!hasDoc) return trimmed;
+  const payload = `${MARKER}${JSON.stringify(document)}${MARKER_END}`;
+  return trimmed ? `${trimmed}\n${payload}` : payload;
 }
