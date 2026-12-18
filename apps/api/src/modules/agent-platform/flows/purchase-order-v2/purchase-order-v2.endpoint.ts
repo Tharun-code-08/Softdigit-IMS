@@ -1,9 +1,10 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { companyPricesIncludeTax } from '@/common/gst/prices-include-tax';
 import { DEFAULT_PO_PAYMENT_TERMS, poLineTaxPercent } from '@/common/pdf/po-document-defaults';
 import { itemTaxFor, loadHsnRates } from '@/common/tax/item-tax';
+import { ProductsService } from '@/modules/products/products.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { LinkService } from '../../link/link.service';
 import { FlowEndpointService, FLOW_UNAVAILABLE_MESSAGE, type FlowEndpointHandler, type FlowEndpointResponse, type FlowRequest } from '../endpoint/flow-endpoint.service';
@@ -28,6 +29,8 @@ import { itemsSummary, MAX_LINES, readItemsStep, readOrderStep, reviewText, type
 
 /** A product dropdown holds 200 options; the form lists at most this many and a search narrows them. */
 const PRODUCT_OPTIONS = 199;
+/** Products running below their minimum are listed first, the most short first, up to this many. */
+const LOW_STOCK_FIRST = 60;
 const today = () => new Date().toISOString().slice(0, 10);
 
 const empty = (): PoFlowContext => ({ offered: { suppliers: [], warehouses: [], products: [] }, lines: [] });
@@ -50,6 +53,7 @@ export class PurchaseOrderFlowEndpoint implements FlowEndpointHandler, OnModuleI
     private readonly form: PurchaseOrderFormService,
     private readonly links: LinkService,
     private readonly endpoint: FlowEndpointService,
+    @Inject(ProductsService) private readonly products: ProductsService,
   ) {}
 
   onModuleInit(): void {
@@ -99,10 +103,10 @@ export class PurchaseOrderFlowEndpoint implements FlowEndpointHandler, OnModuleI
       return shape(ORDER_SCREEN, orderData({ suppliers: lists.suppliers.filter((s) => context.offered.suppliers.includes(s.id)), warehouses: lists.warehouses.filter((w) => context.offered.warehouses.includes(w.id)) }, { supplier: typed('supplier'), supplierName: typed('supplier_name'), warehouse: typed('warehouse'), poDate: typed('po_date'), paymentTerms: typed('payment_terms'), remarks: typed('remarks') }), read.problem);
     }
     const next: PoFlowContext = { ...context, order: read.value, lines: [] };
-    const products = await this.productOptions(user, read.value.warehouseId);
+    const { options: products, low } = await this.productList(user, read.value.warehouseId);
     next.offered.products = products.map((p) => p.id);
     await this.save(sessionId, next);
-    return shape(ITEMS_SCREEN, itemsData(products, itemsSummary([])));
+    return shape(ITEMS_SCREEN, itemsData(products, itemsSummary([], low > 0 ? `${low} product${low === 1 ? ' is' : 's are'} below the minimum stock here. They are listed first.` : undefined)));
   }
 
   private async onItems(user: RequestUser, sessionId: string, context: PoFlowContext, form: Record<string, unknown>): Promise<FlowEndpointResponse> {
@@ -152,21 +156,51 @@ export class PurchaseOrderFlowEndpoint implements FlowEndpointHandler, OnModuleI
     return itemsData(products, itemsSummary(context.lines, note), { search });
   }
 
-  /** The products of this company that the warehouse stocks, by code, narrowed by a search when there is one. */
   private async productOptions(user: RequestUser, shopId: string, search?: string): Promise<FlowOption[]> {
+    return (await this.productList(user, shopId, search)).options;
+  }
+
+  /**
+   * The products of this company that the warehouse stocks. With no search, those running below their minimum come first (the most
+   * short first), then the rest by code; a search lists what matches, by code. `low` is how many are running low.
+   */
+  private async productList(user: RequestUser, shopId: string, search?: string): Promise<{ options: FlowOption[]; low: number }> {
     const term = search?.trim();
-    const rows = await this.prisma.product.findMany({
-      where: {
-        companyId: user.companyId!,
-        isActive: true,
-        plants: { some: { shopId } },
-        ...(term ? { OR: [{ productCode: { contains: term, mode: 'insensitive' as const } }, { description: { contains: term, mode: 'insensitive' as const } }] } : {}),
-      },
-      select: { id: true, productCode: true, description: true },
-      orderBy: { productCode: 'asc' },
-      take: PRODUCT_OPTIONS,
+    const where = { companyId: user.companyId!, isActive: true, plants: { some: { shopId } } };
+    const select = { id: true, productCode: true, description: true } as const;
+    const option = (p: { id: string; productCode: string; description: string }): FlowOption => ({ id: p.id, title: optionTitle(`${p.productCode} ${p.description}`) });
+    if (term) {
+      const rows = await this.prisma.product.findMany({
+        where: { ...where, OR: [{ productCode: { contains: term, mode: 'insensitive' as const } }, { description: { contains: term, mode: 'insensitive' as const } }] },
+        select,
+        orderBy: { productCode: 'asc' },
+        take: PRODUCT_OPTIONS,
+      });
+      return { options: rows.map(option), low: 0 };
+    }
+    const lowIds = await this.lowStock(user, shopId);
+    const lowRows = lowIds.length ? await this.prisma.product.findMany({ where: { ...where, id: { in: lowIds } }, select }) : [];
+    const byId = new Map(lowRows.map((p) => [p.id, p]));
+    const lowFirst = lowIds.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
+    const rest = await this.prisma.product.findMany({ where: { ...where, ...(lowFirst.length ? { id: { notIn: lowFirst.map((p) => p.id) } } : {}) }, select, orderBy: { productCode: 'asc' }, take: PRODUCT_OPTIONS - lowFirst.length });
+    return { options: [...lowFirst, ...rest].map(option), low: lowFirst.length };
+  }
+
+  /** Ids of the products below their minimum stock in this warehouse, the most short first. Stock is counted as the product list counts it. */
+  private async lowStock(user: RequestUser, shopId: string): Promise<string[]> {
+    const plants = await this.prisma.productPlant.findMany({
+      where: { shopId, isActive: true, minStockLevel: { gt: 0 }, product: { companyId: user.companyId!, isActive: true } },
+      select: { productId: true, minStockLevel: true },
+      take: 1000,
     });
-    return rows.map((p) => ({ id: p.id, title: optionTitle(`${p.productCode} ${p.description}`) }));
+    if (plants.length === 0) return [];
+    const stock = await this.products.stockByProduct(user, plants.map((p) => p.productId), shopId);
+    return plants
+      .map((p) => ({ id: p.productId, short: Number(p.minStockLevel) - (stock.get(p.productId) ?? 0) }))
+      .filter((p) => p.short > 0)
+      .sort((a, b) => b.short - a.short)
+      .slice(0, LOW_STOCK_FIRST)
+      .map((p) => p.id);
   }
 
   /** A line from a chosen product, read again for this company and warehouse. A string is what to tell the person. */

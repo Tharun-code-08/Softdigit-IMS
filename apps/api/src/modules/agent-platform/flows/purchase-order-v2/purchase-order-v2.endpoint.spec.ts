@@ -23,14 +23,16 @@ function build(opts: { context?: unknown; session?: Record<string, unknown> | nu
     },
     supplier: { findFirst: jest.fn().mockResolvedValue({ supplierName: 'Anand Foods' }) },
     shop: { findFirst: jest.fn().mockResolvedValue({ shopName: 'Main warehouse' }) },
+    productPlant: { findMany: jest.fn().mockResolvedValue([]) },
     hsnCode: { findMany: jest.fn().mockResolvedValue([]) },
     companySetting: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   const form = { mayCreate: jest.fn().mockResolvedValue(opts.allowed ?? true), loadLists: jest.fn().mockResolvedValue(lists) };
   const links = { buildRequestUser: jest.fn().mockResolvedValue(user) };
   const endpoint = { register: jest.fn() };
-  const handler = new PurchaseOrderFlowEndpoint(prisma as never, sessions as never, form as never, links as never, endpoint as never);
-  return { handler, sessions, prisma, form, links, endpoint };
+  const products = { stockByProduct: jest.fn().mockResolvedValue(new Map<string, number>()) };
+  const handler = new PurchaseOrderFlowEndpoint(prisma as never, sessions as never, form as never, links as never, endpoint as never, products as never);
+  return { handler, sessions, prisma, form, links, endpoint, products };
 }
 
 const offered = { suppliers: ['sup-1', 'sup-2'], warehouses: ['w-1'], products: ['p-1', 'p-2'] };
@@ -86,6 +88,49 @@ describe('the live purchase order form: opening and the order screen', () => {
     expect(res.data.error_message).toBe('Choose the supplier from the list.');
     expect((res.data.init_values as Record<string, string>).remarks).toBe('keep me');
     expect(sessions.saveContext).not.toHaveBeenCalled();
+  });
+});
+
+describe('the live purchase order form: products running low come first', () => {
+  const orderStep = { step: 'order', supplier: 'sup-1', supplier_name: '', warehouse: 'w-1', po_date: today, payment_terms: 'Net 30', remarks: '' };
+  const rows = (...ids: string[]) => ids.map((id) => ({ id, productCode: id.toUpperCase(), description: `Product ${id}` }));
+
+  it('lists the products below their minimum first, the most short first, then the rest by code, and says so', async () => {
+    const { handler, prisma, products } = build({ context: { offered, lines: [] } });
+    prisma.productPlant.findMany.mockResolvedValueOnce([{ productId: 'p-2', minStockLevel: 10 }, { productId: 'p-3', minStockLevel: 10 }, { productId: 'p-1', minStockLevel: 5 }]);
+    // p-2 is 8 short, p-3 is 2 short, p-1 is above its minimum.
+    products.stockByProduct.mockResolvedValueOnce(new Map([['p-2', 2], ['p-3', 8], ['p-1', 9]]));
+    prisma.product.findMany.mockResolvedValueOnce(rows('p-3', 'p-2')).mockResolvedValueOnce(rows('p-1', 'p-4'));
+    const res = await handler.handle(request(orderStep));
+    expect((res.data.products as Array<{ id: string }>).map((p) => p.id)).toEqual(['p-2', 'p-3', 'p-1', 'p-4']);
+    expect(res.data.summary).toContain('2 products are below the minimum stock here. They are listed first.');
+    // The rest are asked for without the low ones, up to what the dropdown holds.
+    expect(prisma.product.findMany.mock.calls[1]![0]).toMatchObject({ where: { id: { notIn: ['p-2', 'p-3'] } }, take: 197 });
+    expect(products.stockByProduct).toHaveBeenCalledWith(expect.objectContaining({ id: 'u1' }), ['p-2', 'p-3', 'p-1'], 'w-1');
+  });
+
+  it('says nothing and lists by code when nothing is running low', async () => {
+    const { handler } = build({ context: { offered, lines: [] } });
+    const res = await handler.handle(request(orderStep));
+    expect(res.data.summary).toBe('No items yet.');
+  });
+
+  it('keeps a search to what matches, with no low-stock lookup', async () => {
+    const { handler, prisma, products } = build({ context: inItems() });
+    await handler.handle(request({ step: 'items', next: 'search', search: 'rice' }));
+    expect(prisma.productPlant.findMany).not.toHaveBeenCalled();
+    expect(products.stockByProduct).not.toHaveBeenCalled();
+  });
+
+  it('shows at most 60 low products and ignores a product whose row is gone', async () => {
+    const { handler, prisma, products } = build({ context: { offered, lines: [] } });
+    const plants = Array.from({ length: 70 }, (_, i) => ({ productId: `low-${i}`, minStockLevel: 100 }));
+    prisma.productPlant.findMany.mockResolvedValueOnce(plants);
+    products.stockByProduct.mockResolvedValueOnce(new Map(plants.map((p, i) => [p.productId, i])));
+    prisma.product.findMany.mockResolvedValueOnce(rows(...plants.slice(0, 5).map((p) => p.productId))).mockResolvedValueOnce([]);
+    const res = await handler.handle(request(orderStep));
+    expect((prisma.product.findMany.mock.calls[0]![0].where.id.in as string[]).length).toBe(60);
+    expect((res.data.products as unknown[]).length).toBe(5);
   });
 });
 
