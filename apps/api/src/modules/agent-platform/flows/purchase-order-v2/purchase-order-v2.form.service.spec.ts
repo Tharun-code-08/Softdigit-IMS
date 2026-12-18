@@ -37,9 +37,14 @@ describe('PurchaseOrderV2FormService', () => {
     expect(reply?.flow).toEqual({ flowKey: 'purchase_order_v2', flowId: '555', token: 'tok-1', cta: 'New purchase order', screen: 'ORDER', data: {}, live: true, mode: 'published' });
   });
 
-  it('opens the unpublished version while it is being tried', async () => {
-    const reply = await build({ ...on, WHATSAPP_FLOWS_MODE: 'draft' }).service.open(link, user, 'conv1');
+  it('opens the unpublished version while it is being tried, by its own switch', async () => {
+    const reply = await build({ ...on, WHATSAPP_FLOW_PURCHASE_ORDER_V2_MODE: 'draft' }).service.open(link, user, 'conv1');
     expect(reply?.flow?.mode).toBe('draft');
+  });
+
+  it('is not put in draft by the setting that applies to every other form', async () => {
+    const reply = await build({ ...on, WHATSAPP_FLOWS_MODE: 'draft' }).service.open(link, user, 'conv1');
+    expect(reply?.flow?.mode).toBe('published');
   });
 
   it('opens nothing, and starts no session, when it is off, the person may not, or there is no warehouse', async () => {

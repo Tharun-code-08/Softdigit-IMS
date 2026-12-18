@@ -29,8 +29,9 @@ export class PurchaseOrderV2FormService {
     return this.config.get<string>('WHATSAPP_FLOW_PURCHASE_ORDER_V2_ID')?.trim() ?? '';
   }
 
+  /** This form's own switch (not WHATSAPP_FLOWS_MODE, which applies to every form): `draft` opens its unpublished version, to try it on a phone. */
   private mode(): 'draft' | 'published' {
-    return this.config.get<string>('WHATSAPP_FLOWS_MODE')?.trim().toLowerCase() === 'draft' ? 'draft' : 'published';
+    return this.config.get<string>('WHATSAPP_FLOW_PURCHASE_ORDER_V2_MODE')?.trim().toLowerCase() === 'draft' ? 'draft' : 'published';
   }
 
   /** Whether this company is offered the live form. */
