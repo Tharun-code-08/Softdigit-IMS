@@ -7,7 +7,8 @@
  *
  * It uses the chat provider from apps/api/.env (AI_PROVIDER, AI_MODEL, AI_API_KEY ...), calls it for real and costs money
  * (about 15 questions, each a few thousand tokens); --dry-run lists the cases and sends nothing. Nothing is saved, and no
- * company data is read: the tools never touch the database. Exit code 1 when any case fails.
+ * company data is read: the tools never touch the database. Exit code 1 when any case fails. --show prints, for a case that
+ * fails, the tools it called and what it said (made-up data only), to tell a model fault from a case that is too strict.
  */
 import { config as loadEnv } from 'dotenv';
 import { join } from 'node:path';
@@ -24,8 +25,10 @@ async function main() {
   const flag = (name: string) => (args.indexOf(name) >= 0 ? args[args.indexOf(name) + 1] : undefined);
   const dryRun = args.includes('--dry-run');
   const only = flag('--case');
+  const show = args.includes('--show');
   const runs = Math.max(1, Number(flag('--runs') ?? 1));
-  const cases = GOLDEN_CASES.filter((c) => !only || c.id === only);
+  const wanted = only ? only.split(',') : null;
+  const cases = GOLDEN_CASES.filter((c) => !wanted || wanted.includes(c.id));
   if (!cases.length) throw new Error(`No case "${only}". Cases: ${GOLDEN_CASES.map((c) => c.id).join(', ')}`);
   if (dryRun) {
     for (const c of cases) console.log(`${c.id.padEnd(24)} ${c.area.padEnd(9)} ${c.question}`);
@@ -44,8 +47,10 @@ async function main() {
   for (const c of cases) {
     for (let i = 0; i < runs; i++) {
       let score;
+      let ran;
       try {
-        score = scoreGolden(c, await runGoldenCase(provider, model, c));
+        ran = await runGoldenCase(provider, model, c);
+        score = scoreGolden(c, ran);
       } catch (err) {
         score = { id: c.id, pass: false, failures: [`the call failed: ${err instanceof Error ? err.message : String(err)}`] };
       }
@@ -57,6 +62,10 @@ async function main() {
         byArea[c.area]![0]++;
       }
       console.log(`${score.pass ? 'PASS' : 'FAIL'}  ${c.id}${score.failures.map((f) => `\n        - ${f}`).join('')}`);
+      if (show && !score.pass && ran) {
+        console.log(`        calls: ${ran.calls.map((x) => `${x.name}(${JSON.stringify(x.input)})`).join(' -> ') || '(none)'}`);
+        console.log(`        said:  ${ran.text.replace(/\s+/g, ' ').slice(0, 600)}`);
+      }
     }
   }
   console.log(`\n${passed}/${total} passed`);
