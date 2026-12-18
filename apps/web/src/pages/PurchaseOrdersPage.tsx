@@ -116,9 +116,6 @@ import { isPoServiceLine, isServiceLinePlaceholder, poLineDisplay } from '@/lib/
 import { resolvePoDeliveryAddress } from '@/lib/po-document-defaults';
 import { downloadDocumentPdf } from '@/lib/document-pdf';
 import { DEPARTMENT_OPTIONS } from '@/lib/po-form-options';
-import { useIsGuestHouse } from '@/hooks/use-business-template';
-
-const GUEST_HOUSE_PO_DEPARTMENT = 'Warehouse';
 import { PoLogisticsTaxFields } from '@/components/purchase-orders/PoLogisticsTaxFields';
 import type { PoDocumentMeta } from '@/lib/po-document';
 import { computeGstAmounts } from '@/lib/po-form-document';
@@ -130,7 +127,9 @@ import {
 } from '@/lib/po-line-calculations';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { combineSplitQty, formatStockQty, splitForInput, splitQtyUnit } from '@/lib/split-qty';
 import { useModuleFields } from '@/hooks/use-module-config';
+import { useIsGuestHouse } from '@/hooks/use-business-template';
 import { missingFieldsMessage, visibleCsvColumns, withoutHiddenFields } from '@/lib/module-field-ui';
 import { useTableColumns } from '@/hooks/use-table-columns';
 import { ColumnPicker } from '@/components/shared/column-picker';
@@ -243,11 +242,10 @@ function getProductPlant(product: Product, shopId: string) {
   return product.plants.find((p) => p.shopId === shopId);
 }
 
-/** `department`: the new PO's department (Warehouse on the Guest house template, else blank). */
-function defaultPoLogisticsFields(userName?: string, department = '') {
+function defaultPoLogisticsFields(userName?: string) {
   return {
     requisitioner: userName ?? '',
-    department,
+    department: '',
     shipVia: '',
     fob: '',
     shippingTerms: '',
@@ -537,9 +535,6 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
   // ---- form ----
   const customFieldForm = useCustomFieldForm('purchase-orders');
   const { reset: resetCustomFields } = customFieldForm;
-  // The Guest house template buys for its store: a new PO's department starts as Warehouse.
-  const guestHouse = useIsGuestHouse();
-  const poDefaultDepartment = guestHouse ? GUEST_HOUSE_PO_DEPARTMENT : '';
   const form = useForm<POFormValues>({
     resolver: formResolver(poFormSchema),
     defaultValues: {
@@ -551,15 +546,10 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       storageLocationId: '',
       deliveryAddress: resolvePoDeliveryAddress(shops.find((s) => s.id === shopId)),
       remarks: '',
-      ...defaultPoLogisticsFields(user?.name, poDefaultDepartment),
+      ...defaultPoLogisticsFields(user?.name),
       items: [defaultPoLineItem()],
     },
   });
-
-  // The template is read after the form opens: a new PO with no department yet gets the template's one then.
-  useEffect(() => {
-    if (poDefaultDepartment && !editingPO && !form.getValues('department')) form.setValue('department', poDefaultDepartment);
-  }, [poDefaultDepartment, editingPO, form]);
 
   const { fields, append, remove, replace } = useFieldArray({ control: form.control, name: 'items' });
   const watchedItemsRaw = useWatch({ control: form.control, name: 'items' });
@@ -785,14 +775,14 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       remarks: '',
       useManualPoNumber: false,
       poNumberManual: '',
-      ...defaultPoLogisticsFields(user?.name, poDefaultDepartment),
+      ...defaultPoLogisticsFields(user?.name),
       items: [defaultPoLineItem()],
     });
     setSourceType('DIRECT');
     setOneTimeSupplier(EMPTY_ONE_TIME_SUPPLIER);
     setSourceRfqId('');
     setSourceContractId('');
-  }, [form, resetCustomFields, shopId, shops, user?.name, poDefaultDepartment]);
+  }, [form, resetCustomFields, shopId, shops, user?.name]);
 
   useEffect(() => {
     const rfqPrefill = (location.state as PoPrefillState | null)?.rfqPrefill;
@@ -838,7 +828,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       remarks: '',
       useManualPoNumber: false,
       poNumberManual: '',
-      ...defaultPoLogisticsFields(user?.name, poDefaultDepartment),
+      ...defaultPoLogisticsFields(user?.name),
       items,
     });
     setSourceType('RFQ');
@@ -846,7 +836,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     setSourceContractId('');
     replace(items);
     navigate(location.pathname, { replace: true, state: null });
-  }, [location.pathname, location.state, productMap, form, shops, user?.name, user?.shopId, plantLocked, navigate, replace, poDefaultDepartment]);
+  }, [location.pathname, location.state, productMap, form, shops, user?.name, user?.shopId, plantLocked, navigate, replace]);
 
   type PoPrefillState = {
     poPrefill?: {
@@ -891,7 +881,23 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     if (!productMap.has(prefill.productId)) return;
 
     prefillAppliedRef.current = true;
+    // The new form is set up by this prefill: without this, the next run (the delivery plant
+    // changing below re-creates openCreate) found no prefill and reset the form to a blank PO.
+    newRouteInitializedRef.current = true;
     if (!plantLocked) setSelectedShopId(prefill.shopId);
+    const prefillItems: POFormValues['items'] = [
+      {
+        productId: prefill.productId,
+        lineDescription: productMap.get(prefill.productId)?.description ?? '',
+        lineCategory: productMap.get(prefill.productId)?.category ?? '',
+        currentStock: prefill.currentStock,
+        minStock: prefill.minStockLevel,
+        suggestedQty: prefill.suggestedQty,
+        orderQty: prefill.orderQty,
+        rate: prefill.rate,
+        taxPercent: '',
+      },
+    ];
     form.reset({
       poDate: todayDateString(),
       priority: 'Medium',
@@ -906,25 +912,15 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           : 'Reorder (low stock)',
       useManualPoNumber: false,
       poNumberManual: '',
-      items: [
-        {
-          productId: prefill.productId,
-          lineDescription: productMap.get(prefill.productId)?.description ?? '',
-          lineCategory: productMap.get(prefill.productId)?.category ?? '',
-          currentStock: prefill.currentStock,
-          minStock: prefill.minStockLevel,
-          suggestedQty: prefill.suggestedQty,
-          orderQty: prefill.orderQty,
-          rate: prefill.rate,
-          taxPercent: '',
-        },
-      ],
+      items: prefillItems,
     });
     setSourceType('DIRECT');
     setSourceRfqId('');
     setSourceContractId('');
+    // The line items are a field array: show the prefilled line, as the RFQ prefill does.
+    replace(prefillItems);
     navigate(location.pathname, { replace: true, state: null });
-  }, [location.pathname, location.state, openCreate, productMap, form, navigate, shops, user?.shopId, plantLocked]);
+  }, [location.pathname, location.state, openCreate, productMap, form, navigate, shops, user?.shopId, plantLocked, replace]);
 
   const openEdit = useCallback(
     (po: PurchaseOrder) => {
@@ -1005,6 +1001,10 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
 
   // B3.2c: variants picked from a template's grid, each at its own purchase price (else the template's).
   const [variantGrid, setVariantGrid] = useState<{ idx: number; template: Product } | null>(null);
+  /** kg/l lines: the two-part quantity as typed, per line (and unit), like the goods issue's boxes. */
+  const [splitQtyState, setSplitQtyState] = useState<Record<string, { main: string; sub: string }>>({});
+  /** The guest house runs without GST: picked products order at 0%. */
+  const guestHouseTax = useIsGuestHouse();
   function addVariants(idx: number, template: Product, picks: VariantPick[]) {
     const next = placeVariantLines(form.getValues('items'), idx, picks, {
       // In the stock unit: a line ordered in another unit (boxes) stays apart.
@@ -1050,12 +1050,49 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     form.setValue(`items.${idx}.lineCategory`, p.category ?? '', { shouldDirty: true });
     form.setValue(`items.${idx}.rate`, p.purchasePrice ?? 0, { shouldDirty: true });
     // GST from the product: its effective rate (HSN code's, else its own, which follows its category).
+    // The guest house orders without GST, so its lines tax at 0.
     const productGst = Number(p.effectiveGstRate ?? p.gstRate ?? 0);
-    form.setValue(`items.${idx}.taxPercent`, p.taxPreference === 'NON_TAXABLE' ? 0 : productGst > 0 ? productGst : '', {
+    const lineGst = guestHouseTax ? 0 : p.taxPreference === 'NON_TAXABLE' ? 0 : productGst > 0 ? productGst : '';
+    form.setValue(`items.${idx}.taxPercent`, lineGst, {
       shouldDirty: true,
       shouldValidate: true,
     });
     form.setValue(`items.${idx}.rfqItemId`, rfqItemId, { shouldDirty: true });
+    clearSplitQty(idx);
+  }
+
+  /**
+   * After a product was picked, the next empty line opens on its own — unless
+   * one is already open at the bottom, or the source blocks new lines.
+   */
+  function openNextLine() {
+    if (!canAddLineItems) return;
+    const items = form.getValues('items') ?? [];
+    const last = items[items.length - 1];
+    if (last && !String(last.productId ?? '').trim() && !String(last.lineDescription ?? '').trim()) return;
+    append(defaultPoLineItem());
+  }
+
+  /**
+   * kg/l lines are typed in two parts (kg + g, l + ml), kept as typed per line
+   * (keyed by the line and its unit) so the boxes behave like the goods issue's:
+   * what is typed stays, 1000 of the small unit carries into the main one, and
+   * the combined total lands in `orderQty` as one number.
+   */
+  function setSplitOrderQty(idx: number, key: string, mainRaw: string, subRaw: string) {
+    const next = combineSplitQty(mainRaw, subRaw);
+    setSplitQtyState((prev) => ({ ...prev, [key]: { main: next.main, sub: next.sub } }));
+    form.setValue(`items.${idx}.orderQty`, next.total, { shouldDirty: true, shouldValidate: true });
+  }
+
+  /** A changed product fills the quantities anew, so the typed split is dropped. */
+  function clearSplitQty(idx: number) {
+    const lineId = fields[idx]?.id;
+    if (!lineId) return;
+    setSplitQtyState((prev) => {
+      const rest = Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(`${lineId}:`)));
+      return Object.keys(rest).length === Object.keys(prev).length ? prev : rest;
+    });
   }
 
   async function handleQuickSupplierCreate() {
@@ -1983,14 +2020,14 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           <Table className="table-fixed w-full min-w-[860px] [&_td]:align-top">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-[22%]">Product</TableHead>
+                <TableHead className="w-[20%]">Product</TableHead>
                 <TableHead className="w-[6%] text-right">Stock</TableHead>
-                <TableHead className="w-[19%]">Description</TableHead>
-                <TableHead className="w-[9%] text-right">Order Qty</TableHead>
+                <TableHead className="w-[16%]">Description</TableHead>
+                <TableHead className="w-[15%] text-right">Order Qty</TableHead>
                 <TableHead className="w-[9%]">UOM</TableHead>
-                <TableHead className="w-[11%] text-right">Rate</TableHead>
-                <TableHead className="w-[9%] text-right">GST %</TableHead>
-                <TableHead className="w-[12%] text-right">Line Total</TableHead>
+                <TableHead className="w-[10%] text-right">Rate</TableHead>
+                <TableHead className="w-[8%] text-right">GST %</TableHead>
+                <TableHead className="w-[10%] text-right">Line Total</TableHead>
                 <TableHead className="w-10"><span className="sr-only">Remove</span></TableHead>
               </TableRow>
             </TableHeader>
@@ -1998,6 +2035,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               {fields.map((field, idx) => {
                 const row = watchedItems[idx] ?? {};
                 const product = productMap.get(row.productId ?? '');
+                // kg/l lines get the two-part quantity in the guest house only.
+                const rowUnits = guestHouseTax ? splitQtyUnit(row.uom || product?.uom || '') : null;
                 const isNonTaxable = product?.taxPreference === 'NON_TAXABLE';
                 const line = computePoLineAmounts({
                   ...row,
@@ -2050,6 +2089,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                               }
                               f.onChange(picked.id);
                               handleProductChange(idx, picked.id);
+                              // A new empty line opens for the next product.
+                              openNextLine();
                             }}
                           />
                         )}
@@ -2064,7 +2105,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                     {/* Current Stock (read-only) */}
                     <TableCell className="text-right">
                       <span className="block py-2 text-xs tabular-nums text-muted-foreground" aria-label={`Stock, line ${idx + 1}`}>
-                        {numPo(row.currentStock)}
+                        {formatStockQty(row.currentStock)}
                       </span>
                     </TableCell>
 
@@ -2109,18 +2150,68 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                       </div>
                     </TableCell>
 
-                    {/* Order Qty (editable) */}
-                    <TableCell className="text-right">
-                      <Input
-                        type="number"
-                        min={1}
-                        step={1}
-                        aria-label={`Order quantity, line ${idx + 1}`}
-                        className="h-9 w-full text-right"
-                        {...form.register(`items.${idx}.orderQty`, {
-                          onChange: () => form.trigger(`items.${idx}.orderQty`),
-                        })}
-                      />
+                    {/* Order Qty (editable) — kg/l lines in two parts, typed straight into the boxes */}
+                    <TableCell>
+                      {(() => {
+                        const units = rowUnits;
+                        if (!units) return null;
+                        const key = `${field.id}:${units.main}`;
+                        const splitBox = splitQtyState[key] ?? splitForInput(numPo(row.orderQty));
+                        return (
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-1">
+                              <div className="relative min-w-[72px] flex-1">
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  step="any"
+                                  inputMode="decimal"
+                                  aria-label={`Quantity in ${units.main}, line ${idx + 1}`}
+                                  className="h-9 w-full min-w-0 pr-6 text-right"
+                                  value={splitBox.main}
+                                  placeholder="0"
+                                  onChange={(e) => setSplitOrderQty(idx, key, e.target.value, splitBox.sub)}
+                                />
+                                <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground">
+                                  {units.main}
+                                </span>
+                              </div>
+                              <div className="relative min-w-[64px] flex-1">
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  step="any"
+                                  inputMode="decimal"
+                                  aria-label={`Extra in ${units.sub}, line ${idx + 1}`}
+                                  className="h-9 w-full min-w-0 pr-6 text-right"
+                                  value={splitBox.sub}
+                                  placeholder="0"
+                                  title={`The ${units.sub} part; 1000 ${units.sub} = 1 ${units.main}`}
+                                  onChange={(e) => setSplitOrderQty(idx, key, splitBox.main, e.target.value)}
+                                />
+                                <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground">
+                                  {units.sub}
+                                </span>
+                              </div>
+                            </div>
+                            <p className="text-[10px] text-muted-foreground">
+                              = {numPo(row.orderQty)} {units.main}
+                            </p>
+                          </div>
+                        );
+                      })()}
+                      {!rowUnits && (
+                        <Input
+                          type="number"
+                          min={1}
+                          step={1}
+                          aria-label={`Order quantity, line ${idx + 1}`}
+                          className="h-9 w-full text-right"
+                          {...form.register(`items.${idx}.orderQty`, {
+                            onChange: () => form.trigger(`items.${idx}.orderQty`),
+                          })}
+                        />
+                      )}
                       {form.formState.errors.items?.[idx]?.orderQty && (
                         <p className="mt-0.5 text-xs text-destructive">
                           {form.formState.errors.items[idx]?.orderQty?.message}
