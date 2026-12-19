@@ -86,7 +86,8 @@ describe('streamChatTurn', () => {
     expect(result).toEqual(reply);
     const [url, sent, config] = mocks.post.mock.calls[0];
     expect(url).toBe('/assistant/chats/stream');
-    expect(sent).toEqual({ message: 'What is low?', clientKey: input.clientKey });
+    // The route the person is on goes with the question (jsdom starts at /).
+    expect(sent).toEqual({ message: 'What is low?', clientKey: input.clientKey, page: '/' });
     expect(config).toMatchObject({ adapter: 'fetch', responseType: 'stream' });
     expect(mocks.askInChat).not.toHaveBeenCalled();
   });

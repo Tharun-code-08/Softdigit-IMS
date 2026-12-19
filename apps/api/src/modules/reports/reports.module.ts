@@ -10,6 +10,6 @@ import { EnterpriseReportingService } from './enterprise-reporting.service';
   imports: [BillingModule, StockModule],
   controllers: [ReportsController],
   providers: [ReportsService, EnterpriseReportingService, GstSummaryService],
-  exports: [ReportsService],
+  exports: [ReportsService, GstSummaryService],
 })
 export class ReportsModule {}

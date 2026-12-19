@@ -119,10 +119,10 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       description:
         'Draft a goods receipt (GRN) for the user to approve. This does NOT create the receipt — it creates a ' +
         'pending draft; the user must reply "approve" before anything is created, and even then the receipt is a ' +
-        'DRAFT that must be posted in the ERP before stock changes. Each item needs product_id (preferred) or an ' +
-        "exact product_query, plus quantity. purchase_rate defaults to the product's purchase price. " +
+        'DRAFT that must be posted in the ERP before stock changes. Each item needs product_query (the name or code as the person wrote it: the app finds the product, so never look it up first), or product_id when you already have it, plus quantity.' +
+        " purchase_rate defaults to the product's purchase price. " +
         'purchase_order_id may link the receipt to a CONFIRMED purchase order (quantities are validated against ' +
-        'it). Relay the returned summary to the user verbatim.',
+        'it). The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -169,7 +169,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         'use when the user says "received PO-00012 in full", "PO-00012 arrived", "receive my last PO". Takes the ' +
         'PO number (e.g. PO-00012) or po_id. This does NOT create the receipt — the user must reply "approve", ' +
         'and even then the receipt is an ERP DRAFT that must be posted before stock changes. For a PARTIAL ' +
-        'delivery use create_goods_receipt with explicit items instead. Relay the returned summary verbatim.',
+        'delivery use create_goods_receipt with explicit items instead. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -217,7 +217,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       description:
         'Draft POSTING a goods receipt that was created as a draft, which puts its goods into stock. Use when the user says "post GR-00012" ' +
         'or taps to post a receipt. Takes the receipt number (e.g. GR-00012) or gr_id. This does NOT post it: the user must reply "approve" ' +
-        'first. Only a receipt that is still a draft can be posted. Relay the returned summary verbatim.',
+        'first. Only a receipt that is still a draft can be posted. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {

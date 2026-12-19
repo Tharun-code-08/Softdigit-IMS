@@ -69,8 +69,7 @@ export class InvoiceWriteToolsService implements OnModuleInit {
         'immediately (not an ERP draft) and, when invoice emails are enabled, the customer is emailed a copy ' +
         'automatically — make sure the user understands this. Two ways to use it: (a) pass sales_order_id or an ' +
         'exact sales_order_number to invoice a confirmed sales order — customer and total default from the order; ' +
-        'or (b) pass customer_id / exact customer_query plus total_value for a standalone invoice. Relay the ' +
-        'returned summary to the user verbatim.',
+        'or (b) pass customer_id / exact customer_query plus total_value for a standalone invoice. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {

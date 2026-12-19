@@ -1,4 +1,5 @@
 import { api } from '@/api/client';
+import { pageField } from '@/api/page-field';
 import { apiData } from '@/lib/api-data';
 
 /** A chat turn. Replies keep the signature the API gave them: unsigned replies are not trusted as history. */
@@ -193,7 +194,7 @@ export const assistantApi = {
     apiData<ChatTurnReply>(
       await api.post(
         '/assistant/chats/messages',
-        { message: input.message, clientKey: input.clientKey, ...(input.chatId ? { chatId: input.chatId } : {}) },
+        { message: input.message, clientKey: input.clientKey, ...(input.chatId ? { chatId: input.chatId } : {}), ...pageField() },
         signal ? { signal } : undefined,
       ),
     ),

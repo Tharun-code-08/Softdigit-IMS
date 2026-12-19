@@ -10,6 +10,9 @@ const user = {
   permissions: ['purchase_order:create', 'product:read'],
 } as unknown as RequestUser;
 
+const reporter = { ...user, permissions: ['purchase_order:create', 'product:read', 'report:view'] } as unknown as RequestUser;
+const reporterCtx: AgentToolContext = { user: reporter, companyId: 'c1', conversationId: 'conv-1', linkId: 'link-1' };
+
 const ctx: AgentToolContext = {
   user,
   companyId: 'c1',
@@ -37,6 +40,17 @@ function buildHarness() {
   };
   const shops = { list: jest.fn().mockResolvedValue({ data: [{ id: 'shop-1', shopName: 'Main' }] }) };
   const purchaseOrders = { create: jest.fn().mockResolvedValue({ id: 'po1', poNumber: 'PO-1', totalValue: 200 }) };
+  // Two products below their minimum, one that is not, one that sells fast but is above its minimum.
+  const reports = {
+    reorderIntelligence: jest.fn().mockResolvedValue({
+      items: [
+        { productId: 'p1', currentStock: 4, minStockLevel: 20, suggestedOrderQty: 16 },
+        { productId: 'p2', currentStock: 1, minStockLevel: 5, suggestedOrderQty: 9 },
+        { productId: 'p3', currentStock: 50, minStockLevel: 10, suggestedOrderQty: 0 },
+        { productId: 'p4', currentStock: 30, minStockLevel: 10, suggestedOrderQty: 25 },
+      ],
+    }),
+  };
 
   const service = new PurchaseWriteToolsService(
     registry,
@@ -46,10 +60,11 @@ function buildHarness() {
     shops as never,
     purchaseOrders as never,
     { assertTrialDocumentCap: jest.fn().mockResolvedValue(undefined) } as never,
+    reports as never,
   );
   service.onModuleInit();
   const tool = registry.get('purchase.create_po')!;
-  return { registry, executor, tasks, products, shops, purchaseOrders, tool };
+  return { registry, executor, tasks, products, shops, purchaseOrders, reports, tool };
 }
 
 describe('PurchaseWriteToolsService — create_purchase_order tool', () => {
@@ -179,3 +194,66 @@ describe('PurchaseWriteToolsService — create_purchase_order tool', () => {
     expect(runner.describe(result)).toContain('PO-1');
   });
 });
+
+describe('PurchaseWriteToolsService — a purchase order from low stock', () => {
+  it('drafts one line per product below its minimum, in the suggested quantity, and nothing for the rest', async () => {
+    const h = buildHarness();
+    h.products.get.mockImplementation(async (_u: unknown, id: string) => (id === 'p2' ? pencil : pen));
+    const out = (await h.tool.handler(reporterCtx, { supplier: 'Acme Foods', from_low_stock: true })) as { task_number: number };
+    expect(out.task_number).toBe(421);
+    expect(h.reports.reorderIntelligence).toHaveBeenCalledWith(reporter, expect.objectContaining({ shop_id: 'shop-1' }));
+    const payload = h.tasks.createDraft.mock.calls[0]![0].payload as { items: { productId: string; orderQty: number; rate: number }[] };
+    expect(payload.items).toEqual([
+      { productId: 'p1', orderQty: 16, rate: 8 },
+      { productId: 'p2', orderQty: 9, rate: 4 },
+    ]);
+  });
+
+  it('keeps a line the person gave, and does not add that product a second time', async () => {
+    const h = buildHarness();
+    h.products.get.mockImplementation(async (_u: unknown, id: string) => (id === 'p2' ? pencil : pen));
+    await h.tool.handler(reporterCtx, { supplier: 'Acme Foods', from_low_stock: true, items: [{ product_id: 'p1', quantity: 100 }] });
+    const items = (h.tasks.createDraft.mock.calls[0]![0].payload as { items: { productId: string; orderQty: number }[] }).items;
+    expect(items.map((i) => [i.productId, i.orderQty])).toEqual([['p1', 100], ['p2', 9]]);
+  });
+
+  it('refuses someone who may not read reports: low stock is a report', async () => {
+    const h = buildHarness();
+    await expect(h.tool.handler(ctx, { supplier: 'Acme Foods', from_low_stock: true })).rejects.toThrow(/report:view/);
+    expect(h.reports.reorderIntelligence).not.toHaveBeenCalled();
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('says so, and drafts nothing, when nothing is below its minimum', async () => {
+    const h = buildHarness();
+    h.reports.reorderIntelligence.mockResolvedValue({ items: [{ productId: 'p3', currentStock: 50, minStockLevel: 10, suggestedOrderQty: 0 }] });
+    const out = (await h.tool.handler(reporterCtx, { supplier: 'Acme Foods', from_low_stock: true })) as { clarify: string };
+    expect(out.clarify).toMatch(/nothing/i);
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('still needs items when from_low_stock is not set', async () => {
+    const h = buildHarness();
+    await expect(h.tool.handler(reporterCtx, { supplier: 'Acme Foods' })).rejects.toThrow(/At least one item/);
+  });
+});
+
+describe('PurchaseWriteToolsService — a supplier nobody gave', () => {
+  it.each(['To be specified', 'TBD', 'unknown', 'N/A', 'none', '?', '—', 'the supplier', 'Not given'])('refuses the placeholder %j and drafts nothing', async (supplier) => {
+    const h = buildHarness();
+    await expect(h.tool.handler(ctx, { supplier, items: [{ product_id: 'p1', quantity: 5 }] })).rejects.toThrow(/Ask the person which supplier/);
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('refuses an empty supplier with a message that says to ask', async () => {
+    const h = buildHarness();
+    await expect(h.tool.handler(ctx, { supplier: '  ', items: [{ product_id: 'p1', quantity: 5 }] })).rejects.toThrow(/ask the person/);
+  });
+
+  it('still takes a real supplier whose name merely contains such a word', async () => {
+    const h = buildHarness();
+    const out = (await h.tool.handler(ctx, { supplier: 'Unknown Pleasures Traders', items: [{ product_id: 'p1', quantity: 5 }] })) as { task_number: number };
+    expect(out.task_number).toBe(421);
+  });
+});
+

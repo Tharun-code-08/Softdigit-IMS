@@ -8,7 +8,7 @@ import type {
 } from './ai-provider.interface';
 import { turnAborted } from './ai-provider.interface';
 import { readCompletionStream, type StreamedCompletion } from './openai-stream';
-import { TOOL_MARKUP_RETRY_NOTE, ToolMarkupReplyError, hasToolCallMarkup } from './tool-markup';
+import { EMPTY_REPLY_NOTE, TOOL_MARKUP_RETRY_NOTE, ToolMarkupReplyError, hasToolCallMarkup } from './tool-markup';
 
 /** OpenAI-compatible chat-completions wire types (the subset DeepSeek uses). */
 type WireToolCall = {
@@ -69,6 +69,10 @@ export class DeepSeekProvider implements AiProvider {
     let rounds = 0;
     /** A reply that wrote a tool call as text is asked again once per turn. */
     let markupRetried = false;
+    /** A turn that ends with nothing said is asked once more per turn. */
+    let emptyRetried = false;
+    /** After the lookup limit, the one more call is for words: no tools. */
+    let wordsOnly = false;
 
     const tools = request.tools.map((tool) => ({
       type: 'function' as const,
@@ -91,11 +95,11 @@ ${request.operatorNote}` : request.system,
 
     for (;;) {
       if (request.signal?.aborted) throw turnAborted();
-      const body = {
+      const body: Record<string, unknown> = {
         model: request.model,
         max_tokens: request.maxTokens,
         messages,
-        ...(tools.length ? { tools } : {}),
+        ...(tools.length && !wordsOnly ? { tools } : {}),
       };
       const response = request.onText
         ? await this.streamedCompletion(body, request, rounds)
@@ -109,6 +113,16 @@ ${request.operatorNote}` : request.system,
 
       if (toolCalls.length === 0 || rounds >= request.maxToolRounds) {
         const text = (choice?.message?.content ?? '').trim();
+        if (!text && !emptyRetried) {
+          // Nothing was said (after lookups, or at the lookup limit). Ask once more so the person is never left with silence:
+          // at the limit with words only, otherwise with the tools still on (it may now be ready to draft).
+          emptyRetried = true;
+          wordsOnly = toolCalls.length > 0;
+          this.logger.warn(`${request.model} said nothing (round ${rounds}${wordsOnly ? ', at the lookup limit' : ''}); asking once more`);
+          if (request.onText) request.onReset?.();
+          messages.push({ role: 'system', content: EMPTY_REPLY_NOTE });
+          continue;
+        }
         if (hasToolCallMarkup(text)) {
           // The model wrote its tool call into the reply instead of calling the tool. Never send that: ask once more,
           // with a note, without keeping the bad reply in the conversation.

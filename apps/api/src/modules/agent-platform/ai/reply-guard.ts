@@ -33,6 +33,23 @@ export function claimsDone(text: string): boolean {
   return EXCUSE.test(text) || sentences(text).some((s) => !NOT_A_CLAIM.test(s) && DONE.some((pattern) => pattern.test(s)));
 }
 
+/** Words that say a draft was made or changed ("updated draft #7 is ready to review", "approve or cancel", "Status: DRAFT"). */
+const DRAFT_MADE: RegExp[] = [
+  /\bdraft\s*#?\s*\d*[^.\n]{0,25}\b(?:is|are)\s+ready\b/i,
+  /\b(?:updated|revised|corrected|new)\b[^.\n]{0,40}\bdraft\b/i,
+  /\bready\s+to\s+review\b/i,
+  /\bapprove\s+or\s+cancel\b/i,
+  /\bstatus:\s*draft\b/i,
+];
+
+/**
+ * Whether the reply says a draft was made or changed. Said without a drafting tool having run this turn, it is false:
+ * nothing was made, and an older draft that is still waiting is unchanged.
+ */
+export function claimsDraftMade(text: string): boolean {
+  return sentences(text).some((s) => !NOT_A_CLAIM.test(s) && DRAFT_MADE.some((pattern) => pattern.test(s)));
+}
+
 export function asksForApproval(text: string): boolean {
   return ASKS_APPROVAL.test(text);
 }

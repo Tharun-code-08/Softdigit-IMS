@@ -30,3 +30,34 @@ the kinds of note people send that chat cannot act on: that list is what to buil
 
 Not handled yet: expense slips (there is no expense record), journal entries (accounting stays in Accounting), point of
 sale bills, users and settings.
+
+## Read tools: what a new one must do
+
+A tool that reads data for the chat (apps/api/src/modules/agent-platform/ai/tools/read) follows these rules, each with a spec:
+
+- It wraps the report or service the page already uses and passes the person asking, so shop scope, the subscription check and the company's calendar day are the report's own. It never queries the database itself.
+- Its permission is the one the page needs. A route's plan guard (for example `@RequiresPlanFeature('enterprise_reports')`) does not run for a tool, so the tool checks the same feature (`SubscriptionService.assertFeature`). Read the controller, not only the method names.
+- Its result goes through `fitForModel`. The orchestrator cuts a tool result at 6,000 characters in the middle of the JSON, so a long report would reach the model as half a row with no total. `fitForModel` keeps figures that are not lists whole, keeps whole rows, and says how many it left out.
+- Its spec shows a person without the permission does not get it (`ToolRegistry.listFor`), and, where there is a plan check, that nothing is read when the plan refuses.
+- The in-app prompt version (`IN_APP_PROMPT_VERSION`) goes up with any change to the prompt or the tool list, so feedback can be compared by version.
+
+The chat's three core transactions (purchase order, goods receipt, goods issue) have a database-backed spec, `test/assistant-po-gr-gi.e2e-spec.ts`: a PO leaves stock alone, a GR adds stock only when its posting is approved, a GI lowers it and is refused with nothing changed when there is not enough, and a double approval makes one document.
+
+## The golden questions
+
+`apps/api/src/modules/agent-platform/ai/golden/` holds made-up questions with fixed tool answers, so a reply is scored by exact checks: the figures from the data are in it, an invented figure is not, the right tool was called with the right arguments, and a question missing a detail (GST with no period) is asked about, not guessed. CI checks the cases and the scoring with scripted answers (`golden.spec.ts`). To score the real model, with the chat provider in `apps/api/.env`:
+
+    npm run ai:eval:chat --workspace=api
+    npm run ai:eval:chat --workspace=api -- --model <id> --case dues-overdue --runs 3
+
+It costs a few cents and reads no company data. Run it before and after any change to the prompt, a tool description or the model, and compare. A new read tool adds a case or two.
+
+## The WhatsApp assistant's prompt and golden questions
+
+WhatsApp and the web chat share the tool registry (so every read tool, the store-name-to-id step and the length cut of a long list apply to both), but each has its own prompt: `DEFAULT_SYSTEM_PROMPT` for WhatsApp (version `WHATSAPP_PROMPT_VERSION`, recorded on its usage rows) and `IN_APP_SYSTEM_PROMPT` for the panel. The rules both need (which tool for which question, a cut list is never the whole list, ask for a missing GST period, a store argument is an id, drafting from low stock, a goods issue line is complete, never write a tool call as text) are constants in `ai-orchestrator.service.ts` used by both prompts. Change one there and both get it.
+
+What is WhatsApp's own: replies in the person's language and script, short typed messages ("pen stock", "dues") are questions to look up and not a menu, a misspelt name is searched for before it is called missing, one line after a draft (the app adds the draft's details below it from the stored task, so the model must not repeat them), and payments are only in the app (they need a fingerprint check, so they are not offered on WhatsApp).
+
+`whatsAppSystemPrompt()` builds the prompt of a turn (company prompt or ours, the security rules, the date, the summary, the draft waiting for a decision) and is used by the live turn and by the golden runner, so the set tests the prompt that is really sent.
+
+`ai/golden/whatsapp-cases.ts` holds the WhatsApp questions: Hinglish, Tamil and Hindi, a misspelt product, an edit to the waiting draft ("quantity 80 kar do" must come back as one full corrected draft), a payment request, a prompt-leak attempt, and a limit on the length of each reply. Run them, together with the web questions that need no page, with `npm run ai:eval:chat --workspace=api -- --channel whatsapp --runs 3`. A run is noisy by about three questions, so judge a change by `--runs 3`, not one run.

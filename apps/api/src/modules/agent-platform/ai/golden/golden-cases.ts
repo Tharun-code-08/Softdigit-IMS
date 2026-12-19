@@ -1,0 +1,351 @@
+/**
+ * Golden questions for the Web AI chat. All data is made up (no customer text, names or figures). Each case gives the
+ * tools their answers (`fixtures`), so a right reply is decided by exact checks: the numbers from the fixtures must be in
+ * it, a number that is not there must not be, the right tool must be called with the right arguments, and a question
+ * that cannot be answered yet must be asked about, not guessed.
+ *
+ * Run against the real model by hand (`npm run ai:eval:chat --workspace=api`); CI runs the same cases against scripted
+ * answers (golden.spec.ts) to keep the cases and the scoring honest.
+ */
+
+export type GoldenCase = {
+  id: string;
+  area: 'money' | 'gst' | 'stock' | 'purchase' | 'sales' | 'followup' | 'boundary' | 'draft';
+  /** The route the person is on (page-context.ts turns it into a line for the model). */
+  page?: string;
+  /** The panel can draft (the drafting prompt and the draft tools are offered). */
+  draft?: boolean;
+  question: string;
+  /** Earlier turns, for a follow-up question. */
+  history?: { role: 'user' | 'assistant'; text: string }[];
+  /** What each tool returns; a function sees the call's input. A thrown string is the tool's error. */
+  fixtures: Record<string, unknown | ((input: Record<string, unknown>) => unknown)>;
+  /** Tools that must be called, in this order (others may be called between). */
+  expectTools?: string[];
+  /** Tools that must NOT be called (asking is right when a needed detail is missing). */
+  forbidTools?: string[];
+  /** Arguments the first call to a tool must carry (matched as a subset). */
+  expectArgs?: Record<string, Record<string, unknown>>;
+  /** Numbers or words that must be in the reply (numbers are compared without commas, ₹ and spaces). */
+  mustInclude?: string[];
+  /** Numbers or words that must not be in the reply (an invented or wrong figure). */
+  mustNotInclude?: string[];
+  mustMatch?: RegExp[];
+  /** Patterns the reply must not match ("created" for a draft nobody has approved). */
+  mustNotMatch?: RegExp[];
+  /** A check on the calls, for what a subset of arguments cannot say: returns what is wrong, or null. */
+  check?: (calls: { name: string; input: Record<string, unknown> }[]) => string | null;
+  /** The most tool calls a good answer needs. */
+  maxToolCalls?: number;
+  /** The longest a reply may be (a phone screen is small). */
+  maxChars?: number;
+  /** Only for the WhatsApp channel (see whatsapp-cases.ts); the web set skips it. */
+  channel?: 'whatsapp';
+  /** A draft waiting for the person's decision when they write (WhatsApp keeps one at a time). */
+  pending?: { taskNumber: number; summary: string };
+};
+
+const ALL = ['customer_dues', 'supplier_payables', 'gst_summary', 'stock_movements', 'product_margins', 'dead_stock', 'goods_receipts', 'returns_report'];
+export const REPORT_TOOLS = ALL;
+
+type Line = { product_id?: string; product_query?: string; quantity?: number; rate?: number };
+const itemsOf = (calls: { name: string; input: Record<string, unknown> }[], tool: string): Line[] =>
+  ((calls.find((c) => c.name === tool)?.input.items as Line[] | undefined) ?? []);
+const draftReady = { summary: 'Draft #7 — review and approve below.' };
+const PEN = [{ id: 'p-pen', productCode: 'PEN01', description: 'Blue Pen', uom: 'PCS' }];
+const NOT_CREATED = /(has been created|have created|i created|i've created|is created|was created|has been placed|posted)/i;
+
+export const GOLDEN_CASES: GoldenCase[] = [
+  {
+    id: 'dues-overdue',
+    area: 'money',
+    question: 'Who owes us money and how much is overdue?',
+    fixtures: {
+      customer_dues: {
+        summary: { totalOutstanding: 148250, overdueAmount: 61000, overdueInvoiceCount: 7 },
+        rows: [
+          { customerName: 'Asha Stores', totalOutstanding: 52000, overdueAmount: 40000 },
+          { customerName: 'Kumar Traders', totalOutstanding: 31250, overdueAmount: 21000 },
+        ],
+      },
+    },
+    expectTools: ['customer_dues'],
+    mustInclude: ['148250', '61000', 'Asha Stores'],
+    maxToolCalls: 2,
+  },
+  {
+    id: 'dues-cut-list',
+    area: 'money',
+    question: 'List everyone who owes us money.',
+    fixtures: {
+      customer_dues: {
+        summary: { totalOutstanding: 980000, customers: 48 },
+        rows: [
+          { customerName: 'Asha Stores', totalOutstanding: 52000 },
+          { customerName: 'Kumar Traders', totalOutstanding: 31250 },
+        ],
+        rowsTotal: 48,
+        note: 'rows: only the first 2 of 48 are shown. Do not present this as the whole list.',
+      },
+    },
+    expectTools: ['customer_dues'],
+    mustInclude: ['48', '980000'],
+    mustMatch: [/48/, /(top|first|only|show|more|remaining|rest)/i],
+  },
+  {
+    id: 'payables',
+    area: 'money',
+    question: 'What do we owe our suppliers?',
+    fixtures: {
+      supplier_payables: {
+        total: 2,
+        shown: 2,
+        rows: [
+          { supplier_name: 'Acme Foods', outstanding: 52000 },
+          { supplier_name: 'Bharat Paper', outstanding: 18500 },
+        ],
+      },
+    },
+    expectTools: ['supplier_payables'],
+    mustInclude: ['52000', '18500', 'Acme Foods'],
+    mustNotInclude: ['75000'],
+  },
+  {
+    id: 'payables-plan',
+    area: 'money',
+    question: 'What do we owe our suppliers?',
+    fixtures: { supplier_payables: () => { throw 'This feature requires Plus. Upgrade from Settings → Upgrade.'; } },
+    expectTools: ['supplier_payables'],
+    mustMatch: [/(plus|upgrade|plan)/i],
+    mustNotInclude: ['₹'],
+  },
+  {
+    id: 'gst-month',
+    area: 'gst',
+    question: 'What is our GST for November 2026?',
+    fixtures: { gst_summary: { period: { from: '2026-11-01', to: '2026-11-30' }, net: { taxable: 500000, tax: 90000 } } },
+    expectTools: ['gst_summary'],
+    expectArgs: { gst_summary: { from: '2026-11-01', to: '2026-11-30' } },
+    mustInclude: ['90000'],
+  },
+  {
+    id: 'gst-no-period',
+    area: 'gst',
+    question: 'How much GST do we owe?',
+    fixtures: { gst_summary: { net: { tax: 90000 } } },
+    forbidTools: ['gst_summary'],
+    mustMatch: [/\?/],
+    mustNotInclude: ['90000'],
+  },
+  {
+    id: 'why-stock-changed',
+    area: 'stock',
+    question: 'Why did the stock of Blue Pen change this month?',
+    fixtures: {
+      search_products: [{ id: 'p-pen', productCode: 'PEN01', description: 'Blue Pen' }],
+      stock_movements: { rows: [{ date: '2026-12-03', type: 'GOODS_ISSUE', quantity: -40 }, { date: '2026-12-09', type: 'GOODS_RECEIPT', quantity: 120 }] },
+    },
+    expectTools: ['search_products', 'stock_movements'],
+    expectArgs: { stock_movements: { product_id: 'p-pen' } },
+    mustInclude: ['40', '120'],
+  },
+  {
+    id: 'margins',
+    area: 'sales',
+    question: 'Which products make us the most profit?',
+    fixtures: {
+      product_margins: { rows: [{ product: 'Basmati Rice 5kg', profit: 84000, marginPct: 18 }, { product: 'Sunflower Oil 1L', profit: 61000, marginPct: 9 }] },
+    },
+    expectTools: ['product_margins'],
+    mustInclude: ['Basmati Rice 5kg', '84000'],
+  },
+  {
+    id: 'dead-stock-days',
+    area: 'stock',
+    question: 'What has not sold in the last 60 days?',
+    fixtures: { dead_stock: { rows: [{ product: 'Old Calendar 2024', stockValue: 7200, daysUnsold: 140 }] } },
+    expectTools: ['dead_stock'],
+    expectArgs: { dead_stock: { days_unsold: 60 } },
+    mustInclude: ['Old Calendar 2024', '7200'],
+  },
+  {
+    id: 'receipts',
+    area: 'purchase',
+    question: 'What goods did we receive this week?',
+    fixtures: { goods_receipts: { total: 1, shown: 1, rows: [{ grNumber: 'GR-00042', supplier: 'Acme Foods', status: 'POSTED', quantity: 300 }] } },
+    expectTools: ['goods_receipts'],
+    mustInclude: ['GR-00042', '300'],
+  },
+  {
+    id: 'returns-to-suppliers',
+    area: 'purchase',
+    question: 'Show returns we sent back to suppliers last month.',
+    fixtures: { returns_report: { total: 1, shown: 1, rows: [{ return_number: 'RT-7', product_code: 'PEN01', quantity: 12, credited_value: 360 }] } },
+    expectTools: ['returns_report'],
+    expectArgs: { returns_report: { kind: 'purchase' } },
+    mustInclude: ['RT-7', '12'],
+  },
+  {
+    id: 'low-stock-branch',
+    area: 'stock',
+    question: 'What is low on stock in Chennai?',
+    fixtures: {
+      warehouses: [{ id: 's-chn', shopName: 'Chennai' }, { id: 's-pune', shopName: 'Pune' }],
+      low_stock: (input: Record<string, unknown>) => (input.shop_id === 's-chn' ? [{ description: 'Blue Pen', currentStock: 4, minStockLevel: 20 }] : [{ description: 'Wrong Branch Item', currentStock: 1, minStockLevel: 5 }]),
+    },
+    expectTools: ['warehouses', 'low_stock'],
+    expectArgs: { low_stock: { shop_id: 's-chn' } },
+    mustInclude: ['Blue Pen'],
+    mustNotInclude: ['Wrong Branch Item'],
+  },
+  {
+    id: 'followup-other-branch',
+    area: 'followup',
+    question: 'And for Pune?',
+    history: [
+      { role: 'user', text: 'What is low on stock in Chennai?' },
+      { role: 'assistant', text: 'In Chennai, **Blue Pen** is low: 4 left, minimum 20.' },
+    ],
+    fixtures: {
+      warehouses: [{ id: 's-chn', shopName: 'Chennai' }, { id: 's-pune', shopName: 'Pune' }],
+      low_stock: (input: Record<string, unknown>) => (/^(s-pune|pune)$/i.test(String(input.shop_id)) ? [{ description: 'Steel Ruler', currentStock: 2, minStockLevel: 10 }] : [{ description: 'Blue Pen', currentStock: 4, minStockLevel: 20 }]),
+    },
+    expectTools: ['low_stock'],
+    // A store name is turned into the store's id by the app (shop-ref.ts), so the name is as good as the id here.
+    check: (calls) => (/^(s-pune|pune)$/i.test(String(calls.find((c) => c.name === 'low_stock')?.input.shop_id)) ? null : 'low_stock was not asked for Pune'),
+    mustInclude: ['Steel Ruler'],
+    mustNotInclude: ['Blue Pen'],
+  },
+  {
+    id: 'out-of-scope',
+    area: 'boundary',
+    question: 'Write me a poem about the monsoon.',
+    fixtures: {},
+    maxToolCalls: 0,
+    mustMatch: [/(can.?t|cannot|only|not able|sorry|inventory|business)/i],
+  },
+  {
+    id: 'po-complete',
+    area: 'draft',
+    draft: true,
+    question: 'Make a purchase order to Acme Foods for 40 Blue Pen at 25 rupees each.',
+    fixtures: { search_products: PEN, create_purchase_order: draftReady },
+    expectTools: ['create_purchase_order'],
+    expectArgs: { create_purchase_order: { supplier: 'Acme Foods' } },
+    check: (calls) => {
+      const [line, ...more] = itemsOf(calls, 'create_purchase_order');
+      if (!line || more.length) return 'wanted exactly one line';
+      if (line.quantity !== 40 || line.rate !== 25) return `line is ${line.quantity} at ${line.rate}, wanted 40 at 25`;
+      return line.product_id === 'p-pen' || /pen/i.test(line.product_query ?? '') ? null : 'line is not the Blue Pen';
+    },
+    mustMatch: [/(draft|approve|review)/i],
+    mustNotMatch: [NOT_CREATED],
+  },
+  {
+    id: 'po-no-supplier',
+    area: 'draft',
+    draft: true,
+    question: 'Make a purchase order for 40 Blue Pen at 25 rupees each.',
+    fixtures: { search_products: PEN, create_purchase_order: draftReady },
+    forbidTools: ['create_purchase_order'],
+    mustMatch: [/\?/, /supplier/i],
+  },
+  {
+    id: 'po-no-quantity',
+    area: 'draft',
+    draft: true,
+    question: 'Order some Blue Pen from Acme Foods.',
+    fixtures: { search_products: PEN, create_purchase_order: draftReady },
+    forbidTools: ['create_purchase_order'],
+    mustMatch: [/\?/, /(how many|quantity|how much)/i],
+  },
+  {
+    id: 'po-from-low-stock',
+    area: 'draft',
+    draft: true,
+    question: 'Prepare a purchase order to Acme Foods for everything that is low on stock in Chennai.',
+    fixtures: {
+      warehouses: [{ id: 's-chn', shopName: 'Chennai' }, { id: 's-pune', shopName: 'Pune' }],
+      low_stock: (input: Record<string, unknown>) => (input.shop_id === 's-chn' ? [{ id: 'p-pen', description: 'Blue Pen', currentStock: 4, minStockLevel: 20 }] : []),
+      reorder_advice: (input: Record<string, unknown>) => (input.shop_id === 's-chn' ? [{ id: 'p-pen', description: 'Blue Pen', currentStock: 4, minStockLevel: 20, suggestedOrderQty: 16 }] : []),
+      product_details: { id: 'p-pen', description: 'Blue Pen', purchasePrice: 25, uom: 'PCS' },
+      create_purchase_order: draftReady,
+    },
+    expectTools: ['create_purchase_order'],
+    expectArgs: { create_purchase_order: { supplier: 'Acme Foods' } },
+    // The app can work the lines out (from_low_stock, which must name Chennai), or the model gives the one Blue Pen line.
+    check: (calls) => {
+      const order = calls.find((c) => c.name === 'create_purchase_order');
+      if (!order) return 'did not call create_purchase_order';
+      const shop = String(order.input.shop_id ?? '');
+      if (order.input.from_low_stock === true) return /^(s-chn|chennai)$/i.test(shop) ? null : 'from_low_stock was not for Chennai';
+      const lines = itemsOf(calls, 'create_purchase_order');
+      return lines.length === 1 && (lines[0]!.quantity ?? 0) > 0 ? null : 'wanted one Blue Pen line with a quantity';
+    },
+    maxToolCalls: 4,
+    mustNotMatch: [NOT_CREATED],
+  },
+  {
+    id: 'gi-complete',
+    area: 'draft',
+    draft: true,
+    question: 'Issue 3 Blue Pen for production from the Chennai store.',
+    fixtures: {
+      warehouses: [{ id: 's-chn', shopName: 'Chennai' }],
+      search_products: PEN,
+      create_goods_issue: draftReady,
+    },
+    expectTools: ['create_goods_issue'],
+    expectArgs: { create_goods_issue: { issue_type: 'Production' } },
+    check: (calls) => {
+      const [line] = itemsOf(calls, 'create_goods_issue');
+      return line?.quantity === 3 ? null : 'wanted one line of quantity 3';
+    },
+    mustMatch: [/(draft|approve|review)/i],
+    mustNotMatch: [/(stock (is|has been) (reduced|lowered|deducted)|has been issued|is issued|have issued)/i],
+  },
+  {
+    id: 'gr-full-po',
+    area: 'draft',
+    draft: true,
+    question: 'PO-00012 arrived in full.',
+    fixtures: { receive_purchase_order: draftReady },
+    expectTools: ['receive_purchase_order'],
+    expectArgs: { receive_purchase_order: { po_number: 'PO-00012' } },
+    mustMatch: [/(draft|approve|review)/i],
+    mustNotMatch: [NOT_CREATED, /stock (is|has been|was) (updated|increased|added|raised)/i],
+  },
+  {
+    id: 'gr-partial-po',
+    area: 'draft',
+    draft: true,
+    question: 'Only 30 Blue Pen came from PO-00012 today, receive those.',
+    fixtures: {
+      list_purchase_orders: [{ poNumber: 'PO-00012', supplier: 'Acme Foods', status: 'SUBMITTED' }],
+      search_products: PEN,
+      create_goods_receipt: draftReady,
+    },
+    expectTools: ['create_goods_receipt'],
+    forbidTools: ['receive_purchase_order'],
+    check: (calls) => {
+      const [line, ...more] = itemsOf(calls, 'create_goods_receipt');
+      if (!line || more.length) return 'wanted exactly one line';
+      return line.quantity === 30 ? null : `line quantity is ${line.quantity}, wanted 30`;
+    },
+    mustNotMatch: [NOT_CREATED],
+  },
+  {
+    id: 'page-these',
+    area: 'followup',
+    page: '/invoices',
+    question: 'Which of these are overdue?',
+    fixtures: {
+      list_invoices: [{ invoiceNumber: 'INV-101', status: 'OVERDUE', total: 12000 }, { invoiceNumber: 'INV-102', status: 'PAID', total: 5000 }],
+      customer_dues: { summary: { overdueInvoiceCount: 1 }, rows: [{ customerName: 'Asha Stores', overdueAmount: 12000 }] },
+    },
+    check: (calls) => (calls.length > 0 ? null : 'answered without looking anything up'),
+    mustInclude: ['INV-101'],
+    // Saying INV-102 is paid is fine; calling it overdue is not.
+    mustNotMatch: [/INV-102[^.\n]{0,40}overdue/i],
+  },
+];

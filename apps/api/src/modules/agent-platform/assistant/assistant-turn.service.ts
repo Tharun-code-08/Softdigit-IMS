@@ -1,11 +1,12 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { pageNote } from './page-context';
 import { AssistantMessageKind, AssistantOutcome } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { AiOrchestratorService, REPLIES, type InAppReply, type InAppStream } from '../ai/ai-orchestrator.service';
 import type { AiAttachment } from '../ai/provider/ai-provider.interface';
 import { AssistantGuardService, GUARD_COOLDOWN_REPLY, GUARD_REFUSAL, detectInjection, normalizeUserText } from './assistant-guard';
 import { AssistantChatsService, type BegunTurn, type ChatMessageView } from './assistant-chats.service';
-import { InAppDraftsService, type DraftCard } from './in-app-drafts.service';
+import { InAppDraftsService, appSummary, type DraftCard } from './in-app-drafts.service';
 import { UserAllowanceService, type AllowanceView } from '../ai/usage/user-allowance.service';
 
 export type TurnStatus = InAppReply['status'];
@@ -28,6 +29,8 @@ export type ChatTurnInput = {
   /** The app's id for this question (a UUID), so a retry never asks twice. */
   clientKey: string;
   message: string;
+  /** The route the person is on, for "this" and "these" (see page-context.ts). */
+  page?: string;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -54,7 +57,7 @@ function statusOf(outcome: ChatMessageView['outcome'] | undefined): TurnStatus {
 }
 
 /** A question saved and ready to answer (or already answered, for a retry of a finished one). */
-export type BegunChatTurn = { turn: Exclude<BegunTurn, { state: 'in_progress' }>; chat: { id: string; title: string }; text: string };
+export type BegunChatTurn = { turn: Exclude<BegunTurn, { state: 'in_progress' }>; chat: { id: string; title: string }; text: string; page?: string };
 
 /**
  * Runs one question of a saved chat (Assistant v2): saves the question under its key, screens it, asks the model with
@@ -92,12 +95,12 @@ export class AssistantTurnService {
     if (turn.state === 'in_progress') {
       throw new ConflictException({ code: 'TURN_IN_PROGRESS', message: 'That question is still being answered.', chatId: chat.id });
     }
-    return { turn, chat, text };
+    return { turn, chat, text, ...(input.page ? { page: input.page } : {}) };
   }
 
   /** Answers a begun question (streaming its progress when `stream` is given) and saves the reply with how it ended. */
   async complete(user: RequestUser, begun: BegunChatTurn, stream?: InAppStream): Promise<ChatTurnReply> {
-    const { turn, chat, text } = begun;
+    const { turn, chat, text, page } = begun;
     if (turn.state === 'done') {
       return {
         status: statusOf(turn.reply?.outcome),
@@ -110,7 +113,7 @@ export class AssistantTurnService {
       };
     }
 
-    const result = await this.answer(user, chat.id, turn.turnId, text, new Date(turn.userMessage.createdAt), [], text, stream);
+    const result = await this.answer(user, chat.id, turn.turnId, text, new Date(turn.userMessage.createdAt), [], text, stream, undefined, page);
     const message = await this.chats.finishTurn(user, { chatId: chat.id, turnId: turn.turnId, text: result.reply, outcome: outcomeOf(result.status), ...(result.instant ? { payload: { instant: true, ...(result.cacheEntryId ? { cacheEntryId: result.cacheEntryId } : {}) } } : {}) });
     return {
       status: result.status,
@@ -169,6 +172,7 @@ export class AssistantTurnService {
     screened: string = text,
     stream?: InAppStream,
     caption?: string,
+    page?: string,
   ): Promise<InAppReply> {
     const companyId = user.companyId!;
     if (await this.guard.inCooldown(user.id)) return { status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
@@ -179,7 +183,15 @@ export class AssistantTurnService {
     }
     try {
       const history = await this.chats.history(chatId, askedAt);
-      const result = await this.orchestrator.respondInApp(user, history, text, chatId, attachments, { turnId, ...(stream ? { stream } : {}), ...(caption !== undefined ? { caption } : {}) });
+      // The draft waiting on the card: the model needs what is in it to change it ("make it 80"), as on WhatsApp.
+      let waiting: DraftCard | null = null;
+      try {
+        waiting = await this.drafts.pending(user, chatId);
+      } catch {
+        // Not knowing the waiting draft must not stop the answer.
+      }
+      const pendingDraft = waiting?.status === 'WAITING_APPROVAL' && !waiting.list ? { taskNumber: waiting.taskNumber, summary: appSummary(waiting.summary) } : null;
+      const result = await this.orchestrator.respondInApp(user, history, text, chatId, attachments, { turnId, ...(pendingDraft ? { pendingDraft } : {}), ...(stream ? { stream } : {}), ...(caption !== undefined ? { caption } : {}), ...(pageNote(page) ? { pageNote: pageNote(page)! } : {}) });
       if (result.status === 'blocked') await this.guard.strike(user.id, companyId, 'model-declined');
       return result;
     } catch (err) {

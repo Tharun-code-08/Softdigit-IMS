@@ -320,6 +320,20 @@ describe('AiOrchestratorService.respondInApp drafting (AI-1)', () => {
   });
 });
 
+describe('AiOrchestratorService.respondInApp page context', () => {
+  const systemOf = (h: ReturnType<typeof buildHarness>) => h.provider.runConversation.mock.calls[0][0].system as string;
+
+  it('tells the model which page the person is on, and says nothing about one when it was not sent', async () => {
+    const withPage = buildHarness();
+    await withPage.service.respondInApp(requestUser, [], 'which of these is overdue?', undefined, [], { pageNote: 'The person is on the Invoices page.' });
+    expect(systemOf(withPage)).toContain('The person is on the Invoices page.');
+
+    const without = buildHarness();
+    await without.service.respondInApp(requestUser, [], 'which of these is overdue?');
+    expect(systemOf(without)).not.toContain('The person is on');
+  });
+});
+
 describe('AiOrchestratorService.respondInApp with a photo or PDF (AI-3)', () => {
   const attachment = { kind: 'image' as const, mediaType: 'image/jpeg' as const, data: 'aGk=', name: 'bill.jpg' };
   const rendering = '[Photo reading #7] Purchase order, written in English, clear to read.\n1. Sugar 50 kg: 10 bag — matches Sugar 50kg';
@@ -502,6 +516,81 @@ describe('AiOrchestratorService.respondInApp free answers', () => {
     h.guardrails.tenantControl.mockResolvedValue({ mode: 'paused' });
     await expect(h.service.respondInApp(requestUser, [], 'hi')).resolves.toEqual({ status: 'not_configured', reply: REPLIES.switchedOff });
     expect(h.tryAnswer).not.toHaveBeenCalled();
+  });
+});
+
+describe('AiOrchestratorService: a reply that describes a draft no tool made', () => {
+  function withWriteTool() {
+    const h = buildHarness();
+    const draftHandler = jest.fn().mockResolvedValue({ summary: 'PO draft' });
+    const registry = (h.service as unknown as { registry: ToolRegistry }).registry;
+    registry.register({ name: 'create_purchase_order', description: 'draft a PO', inputSchema: { type: 'object', properties: {} }, requiredPermission: 'product:read', featureFlag: 'purchase', confirmationRequired: true, auditRequired: true, handler: draftHandler });
+    return { ...h, draftHandler };
+  }
+  const done = (text: string, tools = 0): AiConversationResult => ({ text, usage: { inputTokens: 10, outputTokens: 5 }, toolCallCount: tools, toolErrorCount: 0, toolRounds: tools ? 1 : 0, stopReason: 'end_turn' });
+  const lie = 'Your updated purchase order draft #7 is ready to review: 80 × Blue Pen. Approve or cancel.';
+
+  it('asks the model once more with a note, and uses the answer that really drafted (web chat)', async () => {
+    const h = withWriteTool();
+    h.provider.runConversation
+      .mockImplementationOnce(async () => done(lie))
+      .mockImplementationOnce(async (req: AiConversationRequest) => {
+        await req.executeTool({ id: 't1', name: 'create_purchase_order', input: {} });
+        return done('The draft is ready to review below.', 1);
+      });
+    const out = await h.service.respondInApp(requestUser, [], 'make it 80', 'conv-app-1');
+    expect(h.provider.runConversation).toHaveBeenCalledTimes(2);
+    expect(h.provider.runConversation.mock.calls[1]![0].operatorNote).toContain('you did not call a drafting tool');
+    expect(h.draftHandler).toHaveBeenCalledTimes(1);
+    expect(out.reply).toBe('The draft is ready to review below.');
+  });
+
+  it('says plainly that nothing was made when the model says it again', async () => {
+    const h = withWriteTool();
+    h.provider.runConversation.mockImplementation(async () => done(lie));
+    const out = await h.service.respondInApp(requestUser, [], 'make it 80', 'conv-app-1');
+    expect(h.provider.runConversation).toHaveBeenCalledTimes(2);
+    expect(out.reply).toBe(REPLIES.noDraftMade);
+    expect(h.draftHandler).not.toHaveBeenCalled();
+  });
+
+  it('does not ask again when a drafting tool ran, or when the reply claims no draft', async () => {
+    const made = withWriteTool();
+    made.provider.runConversation.mockImplementationOnce(async (req: AiConversationRequest) => {
+      await req.executeTool({ id: 't1', name: 'create_purchase_order', input: {} });
+      return done(lie, 1);
+    });
+    await made.service.respondInApp(requestUser, [], 'make it 80', 'conv-app-1');
+    expect(made.provider.runConversation).toHaveBeenCalledTimes(1);
+
+    const plain = withWriteTool();
+    plain.provider.runConversation.mockImplementationOnce(async () => done('Which supplier should I order from?'));
+    await plain.service.respondInApp(requestUser, [], 'make a PO', 'conv-app-1');
+    expect(plain.provider.runConversation).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not check a read-only turn (no drafting tool offered)', async () => {
+    const h = buildHarness();
+    h.provider.runConversation.mockImplementation(async () => done(lie));
+    await h.service.respondInApp(requestUser, [], 'anything');
+    expect(h.provider.runConversation).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the web model what the waiting draft holds, so "make it 80" can be applied', async () => {
+    const h = withWriteTool();
+    await h.service.respondInApp(requestUser, [], 'make it 80', 'conv-app-1', [], { pendingDraft: { taskNumber: 7, summary: 'Supplier: Acme Foods\n- 50 × Blue Pen @ ₹25' } });
+    const system = h.provider.runConversation.mock.calls[0]![0].system as string;
+    expect(system).toContain('PENDING TASK #7');
+    expect(system).toContain('50 × Blue Pen');
+  });
+
+  it('says the same on WhatsApp: the guard retries there too', async () => {
+    const h = withWriteTool();
+    h.prisma.agentTask.findFirst.mockResolvedValue(null);
+    h.provider.runConversation.mockImplementation(async () => done(lie));
+    const reply = await h.service.respond({ id: 'link-1', userId: 'u1', companyId: 'c1' } as never, { id: 'conv-1', summary: null } as never, 'make it 80');
+    expect(h.provider.runConversation).toHaveBeenCalledTimes(2);
+    expect(reply).toContain(REPLIES.noDraftMade);
   });
 });
 
