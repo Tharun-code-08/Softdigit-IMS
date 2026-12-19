@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { useProducts, type Product } from '@/hooks/use-products';
@@ -34,7 +34,8 @@ import { VariantGridDialog, type VariantPick } from '@/components/products/Varia
 import { SerialPicker } from '@/components/serials/SerialPicker';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
-import { Minus, Plus, Trash2 } from '@/components/ui/icons';
+import { Minus, Plus, Trash2, GripVertical } from '@/components/ui/icons';
+import { cn } from '@/lib/cn';
 
 /** `isFree`: units a pricing rule gives (B2.1c-2), sold at no charge. */
 /** `uom`/`uomFactor` (B3.1c-3): the unit the line is sold in (a box of 12), when not the product's stock unit. */
@@ -92,6 +93,9 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
   const mode: 'menu' | 'products' | null = catalogue ?? (businessTemplate.isLoading ? null : guestHouse ? 'menu' : 'products');
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
+  /** Editing the bill: when on, the lines show drag handles and drop to reorder (the receipt prints in this order). */
+  const [arranging, setArranging] = useState(false);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [customerId, setCustomerId] = useState(WALK_IN_OPTION);
   // A walk-in sale's buyer: their name (asked for, optional on the Guest house template) and mobile number (optional), printed on the bill.
   const [walkInName, setWalkInName] = useState('');
@@ -294,6 +298,45 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
     setCart((items) => items.filter((item) => !keys.has(lineKey(item))));
     setSelected(new Set());
   }
+
+  /** Drag-and-rearrange: move one line to another position in the bill. */
+  function reorderCart(from: number, to: number) {
+    if (from === to) return;
+    setCart((items) => {
+      if (from < 0 || to < 0 || from >= items.length || to >= items.length) return items;
+      const next = [...items];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      return next;
+    });
+  }
+
+  /** The drag handle's row props: drag from the handle, drop anywhere on a line. */
+  const cartDragProps = (index: number) => ({
+    onDragOver: (event: DragEvent) => {
+      if (arranging && dragIndex !== null && dragIndex !== index) event.preventDefault();
+    },
+    onDrop: (event: DragEvent) => {
+      event.preventDefault();
+      const from = dragIndex;
+      setDragIndex(null);
+      if (arranging && from !== null) reorderCart(from, index);
+    },
+  });
+
+  const cartHandle = (index: number, name: string) => (
+    <button
+      type="button"
+      draggable
+      onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; setDragIndex(index); }}
+      onDragEnd={() => setDragIndex(null)}
+      className="shrink-0 cursor-grab touch-none rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground active:cursor-grabbing"
+      aria-label={`Reorder ${name}: drag to move`}
+      title="Drag to move this item"
+    >
+      <GripVertical className="h-4 w-4" />
+    </button>
+  );
   const selectedCount = cart.filter((line) => selected.has(lineKey(line))).length;
   const allSelected = cart.length > 0 && selectedCount === cart.length;
 
@@ -406,11 +449,12 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
    * The Guest house till's cart line: the item, its quantity (− / +) and its price, on one line. No unit, GST,
    * discount or HSN: the menu sells by the piece at its executive price with no GST.
    */
-  const renderCompactLine = (line: CartLine) => {
+  const renderCompactLine = (line: CartLine, index: number, dropProps: Record<string, unknown> = {}) => {
     const service = line.service!;
     const name = lineName(line);
     const stepButton = 'flex h-9 w-8 items-center justify-center text-muted-foreground transition hover:bg-accent hover:text-foreground';
-    return <div key={line.key} className="flex items-center gap-1.5 border-b py-2 last:border-b-0" data-testid="pos-service-line">
+    return <div key={line.key} className={cn('flex items-center gap-1.5 border-b py-2 last:border-b-0', dragIndex === index && 'opacity-40')} data-testid="pos-service-line" {...dropProps}>
+      {arranging ? cartHandle(index, name) : null}
       {line.menu
         ? <p className="min-w-0 flex-1 break-words text-sm font-medium leading-snug" title={name}>{name}</p>
         : <Input aria-label="Service description" placeholder="Item name" className="h-9 min-w-0 flex-1 px-2" maxLength={300} value={service.description} autoFocus={!service.description} onChange={(event) => editService(line, { description: event.target.value })} />}
@@ -427,14 +471,15 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
     </div>;
   };
 
-  const renderService = (line: CartLine, index: number) => {
-    if (guestHouse) return renderCompactLine(line);
+  const renderService = (line: CartLine, index: number, dropProps: Record<string, unknown> = {}) => {
+    if (guestHouse) return renderCompactLine(line, index, dropProps);
     const service = line.service!;
     const name = lineName(line);
     const label = 'space-y-1 text-[11px] font-medium text-muted-foreground';
     const numberField = 'h-9 px-2 tabular-nums';
-    return <div key={line.key} className="space-y-2 border-b pb-3" data-testid="pos-service-line">
+    return <div key={line.key} className={cn('space-y-2 border-b pb-3', dragIndex === index && 'opacity-40')} data-testid="pos-service-line" {...dropProps}>
       <div className="flex items-start gap-2">
+        {arranging ? cartHandle(index, name) : null}
         <input type="checkbox" className="mt-2.5 h-4 w-4 shrink-0 accent-primary" aria-label={`Select ${name}`} checked={selected.has(lineKey(line))} onChange={() => toggleSelected(line)} />
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex items-center gap-2">
@@ -469,7 +514,7 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
     <ShiftPanel shopId={shopId || undefined} profile={profile} shift={shift} canEdit={hasPermission(user, 'shop:write')} />
     <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
       {mode === 'menu' ? <Card><CardHeader className="space-y-3 p-4 sm:p-6"><CardTitle>Menu</CardTitle><Input aria-label="Search the menu" type="search" placeholder="Search the menu" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus={!phoneScreen()} /></CardHeader><CardContent className="p-4 pt-0 sm:p-6 sm:pt-0"><CanteenMenu companyId={user?.companyId ?? user?.id ?? 'local'} search={search} onPick={addMenuItem} counts={menuCounts} /></CardContent></Card> : mode === 'products' ? <Card><CardHeader><CardTitle>Products</CardTitle><Input aria-label="Search by product or barcode" placeholder="Search by product or barcode" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus /></CardHeader><CardContent><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{listed.map((product) => <button key={product.id} type="button" className="rounded-lg border p-3 text-left transition hover:border-primary hover:bg-accent" onClick={() => (product.isTemplate ? setGridFor(product) : add(product))}><p className="font-medium">{product.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{product.productCode}</span> · GST {product.gstRate ?? 0}%</p><p className="mt-2 font-semibold tabular-nums">{money(product.sellingPrice)}{product.isTemplate ? <span className="ml-2 text-xs font-normal text-primary">Pick a variant</span> : null}</p>{productStock(product, 'pos-stock-left')}{product.reservedStock ? <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="pos-reserved">{product.availableStock ?? 0} free · {product.reservedStock} reserved for orders</p> : null}</button>)}</div>{listed.length > 0 && <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground" data-testid="pos-product-count"><span>{listed.length} of {totalListed} products in stock</span>{totalListed > listed.length && shown < POS_MAX_SHOWN ? <Button type="button" variant="outline" size="sm" disabled={products.isFetching} onClick={() => setShown((n) => Math.min(POS_MAX_SHOWN, n + POS_PAGE_SIZE))}>{products.isFetching ? 'Loading…' : 'Show more'}</Button> : totalListed > listed.length ? <span>Search to find the rest</span> : null}</div>}{products.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}{!products.isLoading && !listed.length && <div className="space-y-3 py-8 text-center"><p className="text-sm text-muted-foreground">{search.trim() ? 'No product in stock matches.' : 'No products in stock.'}</p>{search.trim() ? <Button type="button" variant="outline" size="sm" onClick={() => { addService(search.trim()); setSearch(''); }}><Plus className="mr-1 h-3.5 w-3.5" />Add “{search.trim()}” as a service</Button> : null}</div>}</CardContent></Card> : null}
-      <Card ref={cartRef} className="scroll-mt-28"><CardHeader className={guestHouse ? 'flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 p-4 sm:p-6' : 'flex flex-row flex-wrap items-center justify-between gap-2 space-y-0'}><CardTitle>{guestHouse && cart.length ? `Cart · ${qtyText(itemCount)} item${itemCount === 1 ? '' : 's'}` : 'Cart'}</CardTitle><div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" size="sm" onClick={() => addService()}><Plus className="mr-1 h-3.5 w-3.5" />{guestHouse ? 'Other item' : 'Service line'}</Button>{cart.length && !guestHouse ? <><label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground"><input type="checkbox" className="h-4 w-4 accent-primary" aria-label="Select all items" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(cart.map(lineKey)))} />Select all</label><Button type="button" variant="outline" size="sm" className="text-destructive" disabled={!selectedCount} onClick={() => removeLines(new Set(cart.filter((line) => selected.has(lineKey(line))).map(lineKey)))}><Trash2 className="mr-1 h-3.5 w-3.5" />Remove selected{selectedCount ? ` (${selectedCount})` : ''}</Button></> : null}</div></CardHeader><CardContent className={guestHouse ? 'space-y-4 p-4 pt-0 sm:p-6 sm:pt-0' : 'space-y-4'}>{cart.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">{guestHouse ? 'Tap a menu item to add it.' : 'Your cart is empty.'}</p> : <div className={guestHouse ? '' : 'space-y-3'}>{cart.map((line, index) => line.service ? renderService(line, index) : <div key={lineKey(line)} className="space-y-2 border-b pb-3"><div className="flex items-start gap-2"><input type="checkbox" className="mt-2.5 h-4 w-4 shrink-0 accent-primary" aria-label={`Select ${line.product!.description}${line.isFree ? ' (free)' : ''}`} checked={selected.has(lineKey(line))} onChange={() => toggleSelected(line)} /><div className="min-w-0 flex-1 pt-1"><p className="break-words font-medium leading-snug" title={line.product!.description}>{line.product!.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{line.product!.productCode}</span> · {line.isFree ? <span className="font-medium text-emerald-700 dark:text-emerald-400">Free</span> : <>{money(priceOf(line, index))} each{suggestions.get(String(index))?.appliedRuleIds.length ? <span className="ml-1 text-emerald-700 dark:text-emerald-400">offer</span> : null}</>}</p>{line.isFree ? null : productStock(line.product!, 'pos-cart-stock-left')}</div><div className="flex w-20 shrink-0 flex-col items-end gap-1"><Input aria-label={`Quantity for ${line.product!.description}${line.isFree ? ' (free)' : ''}`} className="h-9 w-20 text-right tabular-nums" type="number" min="1" inputMode="numeric" value={line.quantity} onChange={(event) => update(line, Number(event.target.value))} /><p className="whitespace-nowrap text-right text-sm font-medium tabular-nums">{money(lineTax[index].taxable)}</p></div><Button type="button" variant="ghost" size="icon" className="h-9 w-8 shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Remove ${line.product!.description}${line.isFree ? ' (free)' : ''}`} onClick={() => removeLines(new Set([lineKey(line)]))}><Trash2 className="h-4 w-4" /></Button></div>{serialsOn && line.product!.isSerialised ? <SerialPicker className="pl-6" productId={line.product!.id} shopId={shopId} quantity={line.quantity} value={line.serialNumbers ?? []} onChange={(serialNumbers) => setCart((items) => items.map((item) => (item === line ? { ...item, serialNumbers } : item)))} label={`Serials of ${line.product!.description}`} /> : null}</div>)}</div>}
+      <Card ref={cartRef} className="scroll-mt-28"><CardHeader className={guestHouse ? 'flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 p-4 sm:p-6' : 'flex flex-row flex-wrap items-center justify-between gap-2 space-y-0'}><CardTitle>{guestHouse && cart.length ? `Cart · ${qtyText(itemCount)} item${itemCount === 1 ? '' : 's'}` : 'Cart'}</CardTitle><div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" size="sm" onClick={() => addService()}><Plus className="mr-1 h-3.5 w-3.5" />{guestHouse ? 'Other item' : 'Service line'}</Button>{cart.length > 1 ? <Button type="button" variant={arranging ? 'default' : 'outline'} size={headerButtonSize} onClick={() => { setArranging((on) => !on); setDragIndex(null); }} aria-pressed={arranging} title={arranging ? 'Finish rearranging the bill' : 'Rearrange the bill: drag the items'}>{arranging ? 'Done arranging' : 'Edit order'}</Button> : null}{cart.length && !guestHouse ? <><label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground"><input type="checkbox" className="h-4 w-4 accent-primary" aria-label="Select all items" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(cart.map(lineKey)))} />Select all</label><Button type="button" variant="outline" size="sm" className="text-destructive" disabled={!selectedCount} onClick={() => removeLines(new Set(cart.filter((line) => selected.has(lineKey(line))).map(lineKey)))}><Trash2 className="mr-1 h-3.5 w-3.5" />Remove selected{selectedCount ? ` (${selectedCount})` : ''}</Button></> : null}</div></CardHeader><CardContent className={guestHouse ? 'space-y-4 p-4 pt-0 sm:p-6 sm:pt-0' : 'space-y-4'}>{cart.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">{guestHouse ? 'Tap a menu item to add it.' : 'Your cart is empty.'}</p> : <div className={guestHouse ? '' : 'space-y-3'}>{cart.map((line, index) => { const dropProps = arranging ? cartDragProps(index) : {} as Record<string, unknown>; const itemName = line.service ? lineName(line) : line.product!.description; return line.service ? renderService(line, index, dropProps) : <div key={lineKey(line)} {...dropProps} className={cn('space-y-2 border-b pb-3', dragIndex === index && 'opacity-40')}><div className="flex items-start gap-2">{arranging ? cartHandle(index, `${itemName}${line.isFree ? ' (free)' : ''}`) : null}<input type="checkbox" className="mt-2.5 h-4 w-4 shrink-0 accent-primary" aria-label={`Select ${line.product!.description}${line.isFree ? ' (free)' : ''}`} checked={selected.has(lineKey(line))} onChange={() => toggleSelected(line)} /><div className="min-w-0 flex-1 pt-1"><p className="break-words font-medium leading-snug" title={line.product!.description}>{line.product!.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{line.product!.productCode}</span> · {line.isFree ? <span className="font-medium text-emerald-700 dark:text-emerald-400">Free</span> : <>{money(priceOf(line, index))} each{suggestions.get(String(index))?.appliedRuleIds.length ? <span className="ml-1 text-emerald-700 dark:text-emerald-400">offer</span> : null}</>}</p>{line.isFree ? null : productStock(line.product!, 'pos-cart-stock-left')}</div><div className="flex w-20 shrink-0 flex-col items-end gap-1"><Input aria-label={`Quantity for ${line.product!.description}${line.isFree ? ' (free)' : ''}`} className="h-9 w-20 text-right tabular-nums" type="number" min="1" inputMode="numeric" value={line.quantity} onChange={(event) => update(line, Number(event.target.value))} /><p className="whitespace-nowrap text-right text-sm font-medium tabular-nums">{money(lineTax[index].taxable)}</p></div><Button type="button" variant="ghost" size="icon" className="h-9 w-8 shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Remove ${line.product!.description}${line.isFree ? ' (free)' : ''}`} onClick={() => removeLines(new Set([lineKey(line)]))}><Trash2 className="h-4 w-4" /></Button></div>{serialsOn && line.product!.isSerialised ? <SerialPicker className="pl-6" productId={line.product!.id} shopId={shopId} quantity={line.quantity} value={line.serialNumbers ?? []} onChange={(serialNumbers) => setCart((items) => items.map((item) => (item === line ? { ...item, serialNumbers } : item)))} label={`Serials of ${line.product!.description}`} /> : null}</div>; })}</div>}
         <FreeOffers offers={offers} products={cart.flatMap((line) => (line.product ? [line.product] : []))} onAdd={(offer) => addFree(offer.productId, offer.quantity)} />
         {/* The Guest house till shows only the total when nothing in the cart has GST. */}
         <div className="space-y-1 border-t pt-4" data-testid="pos-totals">{guestHouse && !totals.totalTax ? null : <><div className="flex justify-between text-sm text-muted-foreground"><span>Before tax</span><span className="tabular-nums">{money(totals.subtotalBeforeTax)}</span></div><div className="flex justify-between text-sm text-muted-foreground"><span>GST{totals.totalCess ? ' and cess' : ''}</span><span className="tabular-nums">{money(totals.totalTax)}</span></div></>}<div className="flex justify-between text-lg font-semibold"><span>Total</span><span className="tabular-nums">{money(total)}</span></div></div>

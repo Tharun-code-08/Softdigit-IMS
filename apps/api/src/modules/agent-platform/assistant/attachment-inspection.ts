@@ -11,8 +11,20 @@ export const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
 const SPREADSHEET = /\.(csv|xlsx|xls)$/i;
 const DOCUMENT = /\.(jpe?g|png|webp|pdf)$/i;
+/** The image types a phone's picker declares — by MIME, because phones often send names with no extension. */
+const IMAGE_MIME = /^image\/(jpe?g|pjpeg|jpg|png|webp|hei[cf])$/i;
 
 export const isSpreadsheet = (name: string) => SPREADSHEET.test(name);
+
+/** An upload the reading engine can take: by its name OR by the MIME its phone's picker declared. */
+export function isAcceptableDocumentUpload(file: Pick<Express.Multer.File, 'originalname' | 'mimetype'>): boolean {
+  const name = file.originalname ?? '';
+  if (SPREADSHEET.test(name) || DOCUMENT.test(name)) return true;
+  const mime = (file.mimetype ?? '').toLowerCase();
+  if (IMAGE_MIME.test(mime) || mime === 'application/pdf') return true;
+  // A name with no extension at all, with an image or PDF content type: an Android camera or chat app.
+  return !/\.[a-z0-9]+$/i.test(name) && (mime.startsWith('image/') || mime === 'application/pdf');
+}
 
 /** The most photos one message may carry (the reading engine's own limit, AI_READING_MAX_IMAGES, is checked after). */
 export const MAX_UPLOAD_PHOTOS = 6;
@@ -30,8 +42,7 @@ export const assistantAttachmentMulterOptions: MulterOptions = {
   storage: memoryStorage(),
   limits: { fileSize: Math.max(IMPORT_UPLOAD_HARD_LIMIT, MAX_PDF_BYTES), files: 1, fields: 5, fieldSize: 2048, parts: 7 },
   fileFilter: (_req, file, cb) => {
-    const name = file.originalname ?? '';
-    if (!SPREADSHEET.test(name) && !DOCUMENT.test(name)) {
+    if (!isAcceptableDocumentUpload(file)) {
       cb(new BadRequestException({ code: 'UNSUPPORTED_FILE_TYPE', message: 'Attach an Excel or CSV file, a photo (JPG, PNG, WebP) or a PDF' }), false);
       return;
     }
@@ -44,7 +55,8 @@ export const assistantPhotosMulterOptions: MulterOptions = {
   storage: memoryStorage(),
   limits: { fileSize: MAX_UPLOAD_PHOTO_BYTES + 1024, files: MAX_UPLOAD_PHOTOS, fields: 5, fieldSize: 2048, parts: MAX_UPLOAD_PHOTOS + 6 },
   fileFilter: (_req, file, cb) => {
-    if (!DOCUMENT.test(file.originalname ?? '')) {
+    const mime = (file.mimetype ?? '').toLowerCase();
+    if (!DOCUMENT.test(file.originalname ?? '') && !IMAGE_MIME.test(mime) && !(mime.startsWith('image/') || mime === 'application/pdf')) {
       cb(new BadRequestException({ code: 'UNSUPPORTED_FILE_TYPE', message: 'Attach photos (JPG, PNG, WebP) or a PDF of the paper.' }), false);
       return;
     }
@@ -68,8 +80,11 @@ function sniff(buffer: Buffer): AiAttachment['mediaType'] | null {
 export function inspectDocument(file: Pick<Express.Multer.File, 'originalname' | 'buffer' | 'size'>, limits: { image?: number } = {}): AiAttachment {
   const mediaType = sniff(file.buffer);
   const name = (file.originalname ?? 'document').replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'document';
-  const claimsPdf = /\.pdf$/i.test(name);
-  if (!mediaType || claimsPdf !== (mediaType === 'application/pdf')) {
+  // A phone's picker can send a picture with no extension at all; the ending only matters when it contradicts the bytes.
+  const ending = name.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase() ?? null;
+  const saysPdf = ending === 'pdf';
+  const saysOther = ending != null && ending !== 'pdf';
+  if (!mediaType || (saysPdf && mediaType !== 'application/pdf') || (saysOther && mediaType === 'application/pdf')) {
     throw new BadRequestException({ code: 'FILE_CONTENT_MISMATCH', message: 'That file is not the photo or PDF its name says. Save it again as JPG, PNG or PDF.' });
   }
   const kind = mediaType === 'application/pdf' ? 'pdf' : 'image';
