@@ -552,6 +552,7 @@ model Company {
   documentWhatsAppOutbox   DocumentWhatsAppOutbox[]
   userChannelLinks         UserChannelLink[]
   whatsAppLinkTokens       WhatsAppLinkToken[]
+  whatsAppFlowSessions     WhatsAppFlowSession[]
   whatsAppDevices          WhatsAppDevice[]
   conversations            Conversation[]
   aiSettings               AiSettings?
@@ -1042,6 +1043,7 @@ model Shop {
   productPlants         ProductPlant[]
   goodsReceipts         GoodsReceiptHeader[]
   goodsIssues           GoodsIssueHeader[]
+  goodsIssueReturns     GoodsIssueReturn[]
   damagedStocks         DamagedStock[]
   purchaseOrders        PurchaseOrderHeader[]
   stockLedgers          StockLedger[]
@@ -1679,6 +1681,7 @@ model User {
   agentTasksRequested    AgentTask[]         @relation("AgentTasksRequested")
   agentTasksApproved     AgentTask[]         @relation("AgentTasksApproved")
   whatsAppLinkTokens     WhatsAppLinkToken[]
+  whatsAppFlowSessions   WhatsAppFlowSession[]
   whatsAppDevices        WhatsAppDevice[]
   whatsAppDevicesRevoked WhatsAppDevice[]    @relation("WhatsAppDeviceRevoker")
   consents               UserConsent[]
@@ -2104,6 +2107,7 @@ model Product {
   specifications         ProductSpecification[]
   goodsReceiptItems      GoodsReceiptItem[]
   goodsIssueItems        GoodsIssueItem[]
+  goodsIssueReturnItems  GoodsIssueReturnItem[]
   damagedStocks          DamagedStock[]
   purchaseOrderItems     PurchaseOrderItem[]
   stockLedgers           StockLedger[]
@@ -2348,10 +2352,17 @@ model StockCountSession {
   rejectedById       String?          @map("rejected_by") @db.Uuid
   rejectionReason    String?          @map("rejection_reason")
   postedAt           DateTime?        @map("posted_at") @db.Timestamptz(6)
+  name               String?
+  scheduledDate      DateTime?        @map("scheduled_date") @db.Date
+  cancelledById      String?          @map("cancelled_by") @db.Uuid
+  cancelledAt        DateTime?        @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason       String?          @map("cancel_reason")
   createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  items StockCountItem[]
+  items    StockCountItem[]
+  holds    StockCountHold[]
+  recounts StockCountRecount[]
 
   /// Numbers come from a per-shop document series (STC), so they repeat across shops.
   @@unique([shopId, sessionNumber])
@@ -2368,10 +2379,19 @@ model StockCountItem {
   countedQty     Decimal  @default(0) @map("counted_qty") @db.Decimal(12, 3)
   /// B3.7d: a serialised product's variance by serial: the serials missing (short) or found (over).
   serialNumbers  String[] @default([]) @map("serial_numbers")
-  /**
-   * On-hand snapshot taken when the session moves to review.
-   */
+  /// The checkpoint: what the system held at the moment this line's count was saved. Posting adds
+  /// only countedQty - expectedQty, so movements after the count are kept.
   expectedQty    Decimal? @map("expected_qty") @db.Decimal(12, 3)
+  /// Set when a quantity is saved; null means the line has not been counted and is never posted.
+  countedAt      DateTime? @map("counted_at") @db.Timestamptz(6)
+  /// Average cost at the checkpoint, to value the difference.
+  unitCost       Decimal? @map("unit_cost") @db.Decimal(14, 4)
+  /// Set at submit: NORMAL, LARGE, CRITICAL or INVESTIGATE; null for a match.
+  flag           String?
+  /// The approver sent this line back to be counted again.
+  recountRequired Boolean @default(false) @map("recount_required")
+  approvalReason String?  @map("approval_reason")
+  approvalNote   String?  @map("approval_note")
   varianceReason String?  @map("variance_reason")
   notes          String?
   countedById    String?  @map("counted_by") @db.Uuid
@@ -2384,6 +2404,41 @@ model StockCountItem {
   @@unique([sessionId, productId])
   @@index([productId])
   @@map("stock_count_items")
+}
+
+/// A product being counted: one count at a time per shop. Blocks only other counts, never stock movements.
+model StockCountHold {
+  companyId String   @map("company_id") @db.Uuid
+  shopId    String   @map("shop_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  sessionId String   @map("session_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  session StockCountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, shopId, productId])
+  @@index([sessionId])
+  @@map("stock_count_holds")
+}
+
+/// A line's figures as they were when the approver sent the count back.
+model StockCountRecount {
+  id            String    @id @default(uuid()) @db.Uuid
+  sessionId     String    @map("session_id") @db.Uuid
+  productId     String    @map("product_id") @db.Uuid
+  countedQty    Decimal   @map("counted_qty") @db.Decimal(12, 3)
+  expectedQty   Decimal?  @map("expected_qty") @db.Decimal(12, 3)
+  serialNumbers String[]  @default([]) @map("serial_numbers")
+  countedById   String?   @map("counted_by") @db.Uuid
+  countedAt     DateTime? @map("counted_at") @db.Timestamptz(6)
+  sentBackById  String    @map("sent_back_by") @db.Uuid
+  sentBackAt    DateTime  @default(now()) @map("sent_back_at") @db.Timestamptz(6)
+  reason        String
+
+  session StockCountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@map("stock_count_recounts")
 }
 
 model ProductPlant {
@@ -2839,9 +2894,10 @@ model GoodsIssueItem {
   createdById            String?  @map("created_by") @db.Uuid
   updatedById            String?  @map("updated_by") @db.Uuid
 
-  header  GoodsIssueHeader    @relation(fields: [giHeaderId], references: [id], onDelete: Cascade)
-  product Product             @relation(fields: [productId], references: [id])
-  lots    GoodsIssueItemLot[]
+  header      GoodsIssueHeader        @relation(fields: [giHeaderId], references: [id], onDelete: Cascade)
+  product     Product                 @relation(fields: [productId], references: [id])
+  lots        GoodsIssueItemLot[]
+  returnItems GoodsIssueReturnItem[]
 
   @@index([giHeaderId])
   @@index([productId])
@@ -5095,6 +5151,55 @@ model GoodsIssueItemLot {
   @@map("goods_issue_item_lots")
 }
 
+/// Unused stock coming back to the warehouse against what a goods issue took out. A return is one document that can
+/// span several issues (end of day); every line names the issue line it goes back against, and what an issue line has
+/// had returned so far is the sum of its POSTED return lines (never more than it issued).
+model GoodsIssueReturn {
+  id               String         @id @default(uuid()) @db.Uuid
+  returnNumber     String         @map("return_number")
+  returnDate       DateTime       @map("return_date") @db.Date
+  shopId           String         @map("shop_id") @db.Uuid
+  remarks          String?
+  /// Where the return was made (WHATSAPP, WEB): for the audit trail only.
+  source           String?
+  status           DocumentStatus @default(DRAFT)
+  postedAt         DateTime?      @map("posted_at") @db.Timestamptz(6)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById      String?        @map("created_by") @db.Uuid
+  updatedById      String?        @map("updated_by") @db.Uuid
+
+  shop  Shop                   @relation(fields: [shopId], references: [id])
+  items GoodsIssueReturnItem[]
+
+  @@unique([shopId, returnNumber])
+  @@index([shopId, returnDate])
+  @@index([shopId, status])
+  @@map("goods_issue_returns")
+}
+
+model GoodsIssueReturnItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  returnId    String   @map("return_id") @db.Uuid
+  giItemId    String   @map("gi_item_id") @db.Uuid
+  productId   String   @map("product_id") @db.Uuid
+  /// In the product's stock unit (the unit the issue line is in).
+  quantity    Decimal  @db.Decimal(12, 3)
+  uom         String
+  /// GOOD or OPENED stay in stock; DAMAGED or EXPIRED come back and are written off to damaged stock.
+  condition   String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  header  GoodsIssueReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  giItem  GoodsIssueItem   @relation(fields: [giItemId], references: [id])
+  product Product          @relation(fields: [productId], references: [id])
+
+  @@index([returnId])
+  @@index([giItemId])
+  @@index([productId])
+  @@map("goods_issue_return_items")
+}
+
 model StockTransferItemLot {
   id             String  @id @default(uuid()) @db.Uuid
   transferItemId String  @map("transfer_item_id") @db.Uuid
@@ -5944,6 +6049,8 @@ model DocumentWhatsAppOutbox {
   attempts          Int       @default(0)
   lastError         String?   @map("last_error")
   providerMessageId String?   @map("provider_message_id")
+  /// The number it went from (Meta's id), so a STOP on a shared number reaches the right shops. Null on older sends.
+  senderPhoneNumberId String? @map("sender_phone_number_id")
   sentAt            DateTime? @map("sent_at") @db.Timestamptz(6)
   deliveredAt       DateTime? @map("delivered_at") @db.Timestamptz(6)
   readAt            DateTime? @map("read_at") @db.Timestamptz(6)
@@ -5967,6 +6074,8 @@ model WhatsAppDocumentSettings {
   documentKinds String[] @default([]) @map("document_kinds")
   /// Numbers that replied STOP (walk-in buyers have no customer record to mark).
   optedOutNumbers String[] @default([]) @map("opted_out_numbers")
+  /// The sender a platform administrator chose (Meta's phone number id); null: the workspace's own number, else the default.
+  senderPhoneNumberId String? @map("sender_phone_number_id")
   updatedById   String?  @map("updated_by_id") @db.Uuid
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -6193,6 +6302,7 @@ model UserChannelLink {
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   conversations Conversation[]
+  flowSessions  WhatsAppFlowSession[]
 
   @@unique([channel, phoneNumber])
   @@index([userId])
@@ -6307,6 +6417,7 @@ model Conversation {
   userChannelLink UserChannelLink @relation(fields: [userChannelLinkId], references: [id], onDelete: Cascade)
   messages        Message[]
   agentTasks      AgentTask[]
+  flowSessions    WhatsAppFlowSession[]
 
   @@index([companyId, lastMessageAt])
   @@index([userChannelLinkId, status])
@@ -6668,6 +6779,44 @@ model AgentTaskStep {
 
   @@unique([taskId, order])
   @@map("agent_task_steps")
+}
+
+/// A WhatsApp form (a Flow) sent to a linked person, waiting for its answer. The Flow token is random and kept only as a
+/// hash; the form is answered once, by the number it was sent to, before it expires. What the form was opened with is kept in
+/// `context` so an answer can be checked against what was offered (the database stays the authority).
+model WhatsAppFlowSession {
+  id                String                    @id @default(uuid()) @db.Uuid
+  companyId         String                    @map("company_id") @db.Uuid
+  userId            String                    @map("user_id") @db.Uuid
+  userChannelLinkId String                    @map("user_channel_link_id") @db.Uuid
+  conversationId    String                    @map("conversation_id") @db.Uuid
+  /// Which form: "add_product".
+  flowKey           String                    @map("flow_key") @db.VarChar(40)
+  /// SHA-256 of the flow_token sent with the form. The token itself is never stored.
+  tokenHash         String                    @unique @map("token_hash")
+  status            WhatsAppFlowSessionStatus @default(OPEN)
+  /// What was offered: the ids of the warehouses, storage locations, categories and units in the form.
+  context           Json?
+  expiresAt         DateTime                  @map("expires_at") @db.Timestamptz(6)
+  submittedAt       DateTime?                 @map("submitted_at") @db.Timestamptz(6)
+  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company         Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userChannelLink UserChannelLink @relation(fields: [userChannelLinkId], references: [id], onDelete: Cascade)
+  conversation    Conversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([status, expiresAt])
+  @@index([userChannelLinkId, flowKey, status])
+  @@index([companyId, createdAt])
+  @@map("whatsapp_flow_sessions")
+}
+
+enum WhatsAppFlowSessionStatus {
+  OPEN
+  SUBMITTED
+  EXPIRED
+  CANCELLED
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

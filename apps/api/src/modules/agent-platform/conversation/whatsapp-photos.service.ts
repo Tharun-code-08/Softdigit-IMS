@@ -1,6 +1,6 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { createHash } from 'crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ChannelLinkStatus, ChatMessageStatus, MessageDirection, type Conversation, type Message, type Prisma, type UserChannelLink } from '@prisma/client';
 import { Queue } from 'bullmq';
@@ -14,7 +14,10 @@ import type { OutboundReply, QuickReply } from '../channels/channel-adapter.inte
 import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { LinkService } from '../link/link.service';
 import { ReadingTurnService } from '../reading/reading-turn.service';
+import { DraftChoiceService } from '../choices/draft-choice.service';
+import { PHOTO_CHOICES, choiceId } from '../reading/photo-intent';
 import { WhatsAppOutboxService } from './whatsapp-outbox.service';
+import { isDuplicateMessageError } from './message-errors';
 
 export const READING_QUEUE = 'ai-reading';
 export type PhotoJob = { messageId: string };
@@ -51,7 +54,8 @@ export function turnIdFor(messageId: string): string {
 export function draftButtons(taskNumber: number, blocked: boolean): [QuickReply, ...QuickReply[]] {
   const edit = { id: `edit #${taskNumber}`, title: '✏️ Edit' };
   const cancel = { id: `cancel #${taskNumber}`, title: '❌ Cancel' };
-  return blocked ? [edit, cancel] : [{ id: `approve #${taskNumber}`, title: '✅ Approve' }, edit, cancel];
+  // A draft that cannot be approved yet offers to fill in just what it is missing, in a form (or as words to type).
+  return blocked ? [{ id: `fill #${taskNumber}`, title: '📝 Fill in' }, edit, cancel] : [{ id: `approve #${taskNumber}`, title: '✅ Approve' }, edit, cancel];
 }
 
 /** A photo turn's result as the WhatsApp message: its text, the buttons that go with it, and the readings kept with it. */
@@ -63,15 +67,11 @@ export function photoReplyToOutbound(reply: PhotoReply, extra = ''): OutboundRep
     return { body, buttons: draftButtons(action.taskNumber, action.blocked), prompt: action.blocked ? `Task #${action.taskNumber} needs a fix first. What next?` : `Task #${action.taskNumber}: approve it?`, ...(payload ? { payload } : {}) };
   }
   if (action.kind === 'choose') {
-    return {
-      body,
-      buttons: [
-        { id: action.products, title: '🆕 Add as products' },
-        { id: action.po, title: '🛒 Make a PO' },
-      ],
-      prompt: 'What should I do with this list?',
-      ...(payload ? { payload } : {}),
-    };
+    // Every paper a photo can become, in one list (buttons stop at three); what the paper looks like is first.
+    const first = (c: (typeof PHOTO_CHOICES)[number]) => action.suggested.indexOf(c.action);
+    const ordered = [...PHOTO_CHOICES].sort((a, b) => (first(a) === -1 ? 99 : first(a)) - (first(b) === -1 ? 99 : first(b)));
+    const rows = ordered.map((c) => ({ id: choiceId(action.reading, c.action), title: c.title, description: c.description }));
+    return { body, list: { buttonText: 'Choose', rows, sectionTitle: 'What is this paper?', prompt: 'What is this paper?' }, ...(payload ? { payload } : {}) };
   }
   return { body, ...(payload ? { payload } : {}) };
 }
@@ -96,6 +96,7 @@ export class WhatsAppPhotoService {
     private readonly links: LinkService,
     @InjectQueue(READING_QUEUE) private readonly queue: Queue<PhotoJob>,
     private readonly storage: StorageService,
+    @Optional() @Inject(DraftChoiceService) private readonly choices: DraftChoiceService | null = null,
   ) {}
 
   /** How long to wait for more photos of the same note (WHATSAPP_ALBUM_WINDOW_MS, default 4 s). */
@@ -115,20 +116,27 @@ export class WhatsAppPhotoService {
     const label = inbound.kind === 'image' ? '[photo]' : `[file: ${(inbound.filename ?? 'file').slice(0, 80)}]`;
     const caption = inbound.caption?.trim().slice(0, 500) || undefined;
     const stored: StoredPhoto = { mediaId: inbound.mediaId, storageKey: inbound.storageKey, mimeType: inbound.mimeType, filename: inbound.filename, caption };
-    const [message] = await this.prisma.$transaction([
-      this.prisma.message.create({
-        data: {
-          conversationId: conversation.id,
-          direction: MessageDirection.IN,
-          waMessageId: inbound.waMessageId || null,
-          type: inbound.kind,
-          body: caption ? `${label} ${caption}` : label,
-          payload: stored as Prisma.InputJsonValue,
-          status: ChatMessageStatus.RECEIVED,
-        },
-      }),
-      this.prisma.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: inbound.timestamp ?? new Date() } }),
-    ]);
+    let message: Message;
+    try {
+      [message] = await this.prisma.$transaction([
+        this.prisma.message.create({
+          data: {
+            conversationId: conversation.id,
+            direction: MessageDirection.IN,
+            waMessageId: inbound.waMessageId || null,
+            type: inbound.kind,
+            body: caption ? `${label} ${caption}` : label,
+            payload: stored as Prisma.InputJsonValue,
+            status: ChatMessageStatus.RECEIVED,
+          },
+        }),
+        this.prisma.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: inbound.timestamp ?? new Date() } }),
+      ]);
+    } catch (err) {
+      // The same photo arrived twice: the first copy already has its reading job.
+      if (isDuplicateMessageError(err)) return;
+      throw err;
+    }
     void this.links.touchLastSeen(link).catch(() => undefined);
     // The double tick and "typing…" tell the person it arrived and is being worked on, long before the reply.
     if (inbound.waMessageId) void this.adapter.markRead(inbound.waMessageId, { typing: true });
@@ -211,7 +219,9 @@ export class WhatsAppPhotoService {
     const reply = await this.orchestrator.respondToPhotos(link, conversation, { attachments: prepared, caption, turnId, excludeMessageId: last.id });
     const extra = leftOut ? `I read the first ${batch.length} photos. ${leftOut} more ${leftOut === 1 ? 'was' : 'were'} left out: send ${leftOut === 1 ? 'it' : 'them'} again in a new message.` : '';
     const webLink = reply.action.kind === 'draft' ? this.webLink(conversation.id) : '';
-    await this.outbox.queueReply(conversation, photoReplyToOutbound(reply, [extra, webLink].filter(Boolean).join('\n\n')));
+    const out = photoReplyToOutbound(reply, [extra, webLink].filter(Boolean).join('\n\n'));
+    // A draft still missing something (a warehouse, where to store it) asks for it here, to tap.
+    await this.outbox.queueReply(conversation, this.choices ? await this.choices.offer(conversation.id, out) : out);
     await this.finish(conversation.id, turnId, ChatMessageStatus.READ);
   }
 
@@ -251,7 +261,11 @@ export class WhatsAppPhotoService {
     try {
       return inspectPhotos(files);
     } catch (err) {
-      await this.outbox.queueText(conversation, err instanceof Error ? err.message : 'That file could not be read.');
+      // Only the refusals the inspector wrote for people may go out; anything else is a general line.
+      await this.outbox.queueText(
+        conversation,
+        err instanceof BadRequestException ? err.message : 'That file could not be read. Please send it again as a clear photo (JPG, PNG) or a PDF.',
+      );
       return null;
     }
   }

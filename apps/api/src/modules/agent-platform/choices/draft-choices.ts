@@ -1,0 +1,132 @@
+import type { OutboundReply, QuickReply } from '../channels/channel-adapter.interface';
+import { CONDITION_CHOICES, missingFields } from '../reading/missing-fields';
+import { DraftEditError, type DraftChoice, type DraftEdit, type ReadingDraft } from '../reading/reading-draft';
+
+/**
+ * What a waiting draft still needs, offered as something to tap: up to three choices are buttons, more are a list, and
+ * a number (a price, a quantity) is just typed. One question at a time; Approve comes only when nothing is missing.
+ * Everything here is pure.
+ */
+
+export const CREATE_PRODUCT_TYPE = 'catalog.create_product';
+
+export type ProductAsk = { field: 'warehouse' | 'location'; question: string; options: DraftChoice[]; chosen: DraftChoice | null };
+
+type ProductDraft = { asks?: ProductAsk[]; sellingPrice?: number | null };
+
+export type NextChoice =
+  | { kind: 'pick'; field: string; question: string; options: DraftChoice[] }
+  | { kind: 'type'; field: 'price' | 'quantity' | 'rate' | 'sellingPrice'; line?: number; question: string };
+
+type Task = { type: string; taskNumber: number; payload: unknown };
+
+const isReading = (payload: unknown): payload is ReadingDraft => Boolean(payload && typeof payload === 'object' && (payload as { reading?: unknown }).reading === true);
+
+/** The first thing missing that a tap or a typed number can give, and how many things are missing in all. */
+export function nextChoice(task: Task): { choice: NextChoice; missing: number } | null {
+  if (task.type === CREATE_PRODUCT_TYPE) {
+    const draft = (task.payload ?? {}) as ProductDraft;
+    const open = (draft.asks ?? []).filter((a) => !a.chosen);
+    const noPrice = draft.sellingPrice === null;
+    const missing = open.length + (noPrice ? 1 : 0);
+    const ask = open[0];
+    if (ask) return { choice: { kind: 'pick', field: ask.field, question: ask.question, options: ask.options }, missing };
+    return noPrice ? { choice: { kind: 'type', field: 'price', question: 'What is the selling price? Type just the number.' }, missing } : null;
+  }
+  if (!isReading(task.payload)) return null;
+  const fields = missingFields(task.payload, { canCreateProducts: false });
+  const first = fields[0];
+  if (first?.kind === 'ask') return { choice: { kind: 'pick', field: first.field, question: first.question, options: first.options }, missing: fields.length };
+  if (first?.kind === 'condition') {
+    const several = fields.filter((f) => f.kind === 'condition').length > 1;
+    const options = [...CONDITION_CHOICES.map((c) => ({ id: `${first.line}:${c.id}`, label: c.label })), ...(several ? [{ id: 'all:GOOD', label: 'All left: good' }] : [])];
+    return { choice: { kind: 'pick', field: 'condition', question: `Line ${first.line} (${first.name.slice(0, 40)}): what condition did it come back in?`, options }, missing: fields.length };
+  }
+  if (first?.kind === 'figure') {
+    const what = first.field === 'quantity' ? 'quantity' : first.field === 'rate' ? 'price' : 'selling price';
+    return { choice: { kind: 'type', field: first.field, line: first.line, question: `What is the ${what} of line ${first.line} (${first.name.slice(0, 40)})? Type just the number.` }, missing: fields.length };
+  }
+  return null;
+}
+
+/** A tap on a condition ("3:DAMAGED", or "all:GOOD" for every line that has none yet) as the edits it means. */
+export function conditionEdits(draft: ReadingDraft, value: string): DraftEdit[] {
+  const m = /^(\d+|all):(GOOD|OPENED|DAMAGED|EXPIRED)$/.exec(value);
+  if (!m) throw new DraftEditError('Choose good, opened, damaged or expired.');
+  if (m[1] === 'all') return draft.lines.filter((l) => !l.removed && !l.condition).map((l) => ({ op: 'set', line: l.index, field: 'condition', value: m[2]! }));
+  return [{ op: 'set', line: Number(m[1]), field: 'condition', value: m[2]! }];
+}
+
+/** A tap on a choice, or on "More". */
+export type Tap = { kind: 'pick'; task: number; field: string; value: string } | { kind: 'more'; task: number; page: number };
+
+const PICK_RE = /^pick #(\d{1,9}) ([a-z]{1,20}) (.{1,150})$/;
+const MORE_RE = /^more #(\d{1,9}) (\d{1,3})$/;
+
+export function parseTap(text: string): Tap | null {
+  const pick = PICK_RE.exec(text.trim());
+  if (pick) return { kind: 'pick', task: Number(pick[1]), field: pick[2]!, value: pick[3]! };
+  const more = MORE_RE.exec(text.trim());
+  return more ? { kind: 'more', task: Number(more[1]), page: Number(more[2]) } : null;
+}
+
+/** The words a person may put before each number asked for. */
+const LEAD_WORDS: Record<'price' | 'quantity' | 'rate' | 'sellingPrice', RegExp> = {
+  price: /^(?:selling price|selling|price)\b/,
+  sellingPrice: /^(?:selling price|selling|price)\b/,
+  rate: /^(?:rate|price)\b/,
+  quantity: /^(?:quantity|qty)\b/,
+};
+
+/** The number asked for, typed on its own, perhaps with its word or "₹": "450", "₹ 1,250.50", "price 45". */
+export function typedNumber(text: string, field: keyof typeof LEAD_WORDS): number | null {
+  // Short messages only, and each part is taken off in turn, so no long text can be slow to read.
+  if (text.length > 40) return null;
+  let rest = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  for (const part of [LEAD_WORDS[field], /^(?:is\b|=|:)/, /^(?:₹|rs\.?)/]) rest = rest.replace(part, '').trimStart();
+  rest = rest.replace(/\/-$/, '').trimEnd();
+  return /^\d[\d,]*(?:\.\d{1,4})?$/.test(rest) ? Number(rest.replace(/,/g, '')) : null;
+}
+
+const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n - 1).trimEnd()}…`);
+
+/** Button titles must differ, also after they are cut short. */
+function titles(labels: string[], max: number): string[] {
+  const cuts = labels.map((l) => cut(l, max));
+  return cuts.map((t, i) => (cuts.indexOf(t) === cuts.lastIndexOf(t) ? t : `${i + 1}. ${cut(labels[i]!, max - 4)}`));
+}
+
+/** Rows left for choices in a list of ten, beside "More" and "Cancel". */
+const PAGE = 8;
+
+/**
+ * The reply with the draft's next question and the things to tap. `formAvailable`: a photo draft missing several things
+ * keeps its "Fill in" form, which takes them all at once.
+ */
+export function offerChoices(reply: OutboundReply, task: Task, options: { formAvailable: boolean; page?: number }): OutboundReply {
+  const next = nextChoice(task);
+  if (!next || (options.formAvailable && next.missing > 1 && task.type !== CREATE_PRODUCT_TYPE)) return reply;
+  const { choice } = next;
+  const n = task.taskNumber;
+  const cancel: QuickReply = { id: `cancel #${n}`, title: '❌ Cancel' };
+  const base = { body: `${reply.body}\n\n👉 ${choice.question}`, ...(reply.payload ? { payload: reply.payload } : {}) };
+  const prompt = cut(choice.question, 1000);
+  if (choice.kind === 'type') return { ...base, buttons: [cancel], prompt };
+
+  const all = choice.options;
+  const id = (o: DraftChoice) => `pick #${n} ${choice.field} ${o.id}`;
+  if (all.length <= 3) {
+    const shown = titles(all.map((o) => o.label), 20);
+    const buttons = all.map((o, i) => ({ id: id(o), title: shown[i]! }));
+    if (buttons.length < 3) buttons.push(cancel);
+    return { ...base, buttons: buttons as [QuickReply, ...QuickReply[]], prompt };
+  }
+  const pages = all.length <= PAGE + 1 ? 1 : Math.ceil(all.length / PAGE);
+  const page = pages === 1 ? 0 : (options.page ?? 0) % pages;
+  const slice = pages === 1 ? all : all.slice(page * PAGE, (page + 1) * PAGE);
+  const shown = titles(slice.map((o) => o.label), 24);
+  const rows = slice.map((o, i) => ({ id: id(o), title: shown[i]!, ...(shown[i] !== o.label ? { description: cut(o.label, 72) } : {}) }));
+  if (pages > 1) rows.push({ id: `more #${n} ${(page + 1) % pages}`, title: '➡️ More choices' });
+  rows.push({ id: cancel.id, title: cancel.title });
+  return { ...base, list: { buttonText: 'Choose', rows, prompt } };
+}

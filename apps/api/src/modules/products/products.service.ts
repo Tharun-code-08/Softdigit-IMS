@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { companyIsGuestHouse } from '../../common/business-template';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, ExpiryTracking, Prisma, PurchaseOrderStatus, TaxPreference, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -576,6 +577,8 @@ export class ProductsService {
     // Every assignment is new on create, whatever `id` a client sends.
     dto.plants.forEach((plant) => this.assertOpeningBatch(plant, dto.expiryTracking ?? ExpiryTracking.OPTIONAL));
     const companyId = requireCompanyId(user);
+    // With no rate given, the Guest house template starts a product at 0% GST; everyone else gets the suggested rate.
+    const defaultGstRate = dto.gstRate ?? ((await companyIsGuestHouse(this.prisma, companyId)) ? 0 : suggestGstRate(dto).rate);
 
     return this.prisma.$transaction(async (tx) => {
       // In the creating transaction, so concurrent creates can't both pass the limit.
@@ -596,8 +599,8 @@ export class ProductsService {
           drawingReference: dto.drawingReference ?? null,
           brand: dto.brand ?? null,
           taxPreference: dto.taxPreference ?? TaxPreference.TAXABLE,
-          // An explicit rate from the client wins; otherwise suggest one from the category and name.
-          gstRate: new Prisma.Decimal(dto.gstRate ?? suggestGstRate(dto).rate),
+          // An explicit rate from the client wins; otherwise the default above.
+          gstRate: new Prisma.Decimal(defaultGstRate),
           purchasePrice: new Prisma.Decimal(dto.purchasePrice),
           sellingPrice: new Prisma.Decimal(dto.sellingPrice),
           mrp: dto.mrp === undefined || dto.mrp === null ? null : new Prisma.Decimal(dto.mrp),
@@ -1369,6 +1372,13 @@ export class ProductsService {
    */
   async bulkUpsert(user: RequestUser, dto: BulkProductUpsertDto, options: { atomic?: boolean } = {}) {
     const validateOnly = dto.validateOnly ?? false;
+    // Blank cells are kept blank only on the Guest house template; everyone else must fill in every row as before.
+    // The Guest house template sells without GST: its new products start at 0% instead of the suggested rate.
+    const guestHouse = await companyIsGuestHouse(this.prisma, user.companyId);
+    if (!guestHouse) {
+      const problems = standardImportProblems(dto.rows);
+      if (problems.length) throw new BadRequestException(problems);
+    }
     const accessibleShops = await this.getAccessibleShops(user);
     const explicitCodes = [
       ...new Set(dto.rows.map((row) => row.productCode?.trim().toUpperCase()).filter(Boolean) as string[]),
@@ -1442,6 +1452,7 @@ export class ProductsService {
             locationByKey,
             locationsByShop,
             stockBalances,
+            guestHouse,
           );
           results.push(result);
           if (result.status === 'created') created += 1;
@@ -1501,10 +1512,12 @@ export class ProductsService {
       Array<{ id: string; shopId: string; code: string; name: string; isActive: boolean }>
     >,
     stockBalances: Map<string, number>,
+    /** The Guest house template: a new product starts at 0% GST. */
+    guestHouse = false,
   ): Promise<BulkUpsertRowResult> {
     const shop = this.resolveShopForImportRow(user, row, shops);
     const warnings: string[] = [];
-    if (Number(row.sellingPrice) < Number(row.purchasePrice)) {
+    if (row.sellingPrice !== undefined && row.purchasePrice !== undefined && row.sellingPrice < row.purchasePrice) {
       warnings.push('Selling price is lower than purchase price.');
     }
 
@@ -1579,9 +1592,9 @@ export class ProductsService {
             drawingReference: row.drawingReference ?? null,
             brand: row.brand ?? null,
             taxPreference: row.taxPreference ?? TaxPreference.TAXABLE,
-            gstRate: new Prisma.Decimal(suggestGstRate(row).rate),
-            purchasePrice: new Prisma.Decimal(row.purchasePrice),
-            sellingPrice: new Prisma.Decimal(row.sellingPrice),
+            gstRate: new Prisma.Decimal(guestHouse ? 0 : suggestGstRate(row).rate),
+            purchasePrice: new Prisma.Decimal(row.purchasePrice ?? 0),
+            sellingPrice: new Prisma.Decimal(row.sellingPrice ?? 0),
             isActive: row.isActive ?? true,
             createdById: user.id,
             plants: {
@@ -1629,8 +1642,8 @@ export class ProductsService {
           drawingReference: row.drawingReference ?? null,
           brand: row.brand ?? null,
           taxPreference: row.taxPreference ?? TaxPreference.TAXABLE,
-          purchasePrice: new Prisma.Decimal(row.purchasePrice),
-          sellingPrice: new Prisma.Decimal(row.sellingPrice),
+          purchasePrice: new Prisma.Decimal(row.purchasePrice ?? 0),
+          sellingPrice: new Prisma.Decimal(row.sellingPrice ?? 0),
           isActive: row.isActive ?? true,
           createdAt: new Date(),
           updatedAt: new Date(),
@@ -1695,9 +1708,19 @@ export class ProductsService {
     }
 
     const currentStock = stockBalances.get(`${existingProduct.id}:${shop.id}`) ?? 0;
-    if (Number(row.openingStock ?? 0) !== currentStock) {
+    // A cell left blank on an update keeps what the product already has (it never wipes a name, price or stock).
+    const kept = {
+      description: row.description || existingProduct.description,
+      category: row.category || existingProduct.category,
+      purchasePrice: row.purchasePrice ?? Number(existingProduct.purchasePrice),
+      sellingPrice: row.sellingPrice ?? Number(existingProduct.sellingPrice),
+      targetStock: row.openingStock ?? currentStock,
+      plantOpeningStock: row.openingStock ?? Number(existingPlant?.openingStock ?? currentStock),
+      minStockLevel: row.minStockLevel ?? Number(existingPlant?.minStockLevel ?? 0),
+    };
+    if (kept.targetStock !== currentStock) {
       warnings.push(
-        `Current stock will be synchronized from ${currentStock} to ${Number(row.openingStock ?? 0)}.`,
+        `Current stock will be synchronized from ${currentStock} to ${kept.targetStock}.`,
       );
     }
 
@@ -1705,16 +1728,16 @@ export class ProductsService {
       await tx.product.update({
         where: { id: existingProduct.id },
         data: {
-          description: row.description,
+          description: kept.description,
           uom: row.uom,
-          category: row.category,
+          category: kept.category,
           hsnCode: row.hsnCode ?? null,
           materialGroup: row.materialGroup ?? null,
           drawingReference: row.drawingReference ?? null,
           brand: row.brand ?? null,
           taxPreference: row.taxPreference ?? TaxPreference.TAXABLE,
-          purchasePrice: new Prisma.Decimal(row.purchasePrice),
-          sellingPrice: new Prisma.Decimal(row.sellingPrice),
+          purchasePrice: new Prisma.Decimal(kept.purchasePrice),
+          sellingPrice: new Prisma.Decimal(kept.sellingPrice),
           isActive: row.isActive ?? true,
           updatedById: user.id,
         },
@@ -1725,9 +1748,9 @@ export class ProductsService {
           where: { id: existingPlant.id },
           data: {
             storageLocationId: resolvedStorageLocationId,
-            openingStock: new Prisma.Decimal(row.openingStock ?? 0),
+            openingStock: new Prisma.Decimal(kept.plantOpeningStock),
             ...this.plantBatchExpiryFields(row),
-            minStockLevel: new Prisma.Decimal(row.minStockLevel ?? 0),
+            minStockLevel: new Prisma.Decimal(kept.minStockLevel),
             maxStockLevel:
               row.maxStockLevel === undefined ? null : new Prisma.Decimal(row.maxStockLevel),
             reorderQty: row.reorderQty === undefined ? null : new Prisma.Decimal(row.reorderQty),
@@ -1741,9 +1764,9 @@ export class ProductsService {
             productId: existingProduct.id,
             shopId: shop.id,
             storageLocationId: resolvedStorageLocationId,
-            openingStock: new Prisma.Decimal(row.openingStock ?? 0),
+            openingStock: new Prisma.Decimal(kept.plantOpeningStock),
             ...this.plantBatchExpiryFields(row),
-            minStockLevel: new Prisma.Decimal(row.minStockLevel ?? 0),
+            minStockLevel: new Prisma.Decimal(kept.minStockLevel),
             maxStockLevel:
               row.maxStockLevel === undefined ? null : new Prisma.Decimal(row.maxStockLevel),
             reorderQty: row.reorderQty === undefined ? null : new Prisma.Decimal(row.reorderQty),
@@ -1758,17 +1781,17 @@ export class ProductsService {
         productCode,
         shopId: shop.id,
         currentStock,
-        targetStock: Number(row.openingStock ?? 0),
-        unitCost: new Prisma.Decimal(row.purchasePrice),
+        targetStock: kept.targetStock,
+        unitCost: new Prisma.Decimal(kept.purchasePrice),
       });
     }
 
     const balanceKey = `${existingProduct.id}:${shop.id}`;
-    stockBalances.set(balanceKey, Number(row.openingStock ?? 0));
+    stockBalances.set(balanceKey, kept.targetStock);
     if (existingPlant) {
       existingPlant.storageLocationId = resolvedStorageLocationId;
-      existingPlant.openingStock = new Prisma.Decimal(row.openingStock ?? 0);
-      existingPlant.minStockLevel = new Prisma.Decimal(row.minStockLevel ?? 0);
+      existingPlant.openingStock = new Prisma.Decimal(kept.plantOpeningStock);
+      existingPlant.minStockLevel = new Prisma.Decimal(kept.minStockLevel);
       existingPlant.maxStockLevel =
         row.maxStockLevel === undefined ? null : new Prisma.Decimal(row.maxStockLevel);
       existingPlant.reorderQty =
@@ -1780,8 +1803,8 @@ export class ProductsService {
         productId: existingProduct.id,
         shopId: shop.id,
         storageLocationId: resolvedStorageLocationId,
-        openingStock: new Prisma.Decimal(row.openingStock ?? 0),
-        minStockLevel: new Prisma.Decimal(row.minStockLevel ?? 0),
+        openingStock: new Prisma.Decimal(kept.plantOpeningStock),
+        minStockLevel: new Prisma.Decimal(kept.minStockLevel),
         maxStockLevel:
           row.maxStockLevel === undefined ? null : new Prisma.Decimal(row.maxStockLevel),
         reorderQty: row.reorderQty === undefined ? null : new Prisma.Decimal(row.reorderQty),
@@ -1964,4 +1987,19 @@ export class ProductsService {
     const { items, meta } = buildMeta(rows, take);
     return { data: items, meta };
   }
+}
+
+/** The cells every imported row must fill in when the company is not on the Guest house template. */
+export function standardImportProblems(rows: ReadonlyArray<{ description?: string; category?: string; purchasePrice?: number; sellingPrice?: number; openingStock?: number; minStockLevel?: number }>): string[] {
+  const problems: string[] = [];
+  rows.forEach((row, index) => {
+    const at = `Row ${index + 1}`;
+    if ((row.description ?? '').trim().length < 2) problems.push(`${at}: Description is required (at least 2 characters)`);
+    if (!(row.category ?? '').trim()) problems.push(`${at}: Category is required`);
+    if (row.purchasePrice === undefined) problems.push(`${at}: Purchase Price is required`);
+    if (row.sellingPrice === undefined) problems.push(`${at}: Selling Price is required`);
+    if (row.openingStock === undefined) problems.push(`${at}: Opening Stock is required`);
+    if (row.minStockLevel === undefined) problems.push(`${at}: Min Stock Level is required`);
+  });
+  return problems;
 }

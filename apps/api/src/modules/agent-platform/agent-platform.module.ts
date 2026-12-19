@@ -32,6 +32,8 @@ import { DeepSeekProvider } from './ai/provider/deepseek.provider';
 import { StorageModule } from '@/common/storage/storage.module';
 import { AnthropicProvider } from './ai/provider/anthropic.provider';
 import { ReadToolsService } from './ai/tools/read/read-tools.service';
+import { ShopRefService } from './ai/tools/shop-ref.service';
+import { ReportReadToolsService } from './ai/tools/read/report-read-tools.service';
 import { CatalogWriteToolsService } from './ai/tools/write/catalog-write-tools.service';
 import { GoodsReceiptWriteToolsService } from './ai/tools/write/goods-receipt-write-tools.service';
 import { GoodsIssueWriteToolsService } from './ai/tools/write/goods-issue-write-tools.service';
@@ -70,12 +72,24 @@ import { TextToSpeechService } from './voice/text-to-speech.service';
 import { VoiceReplyService } from './voice/voice-reply.service';
 import { WhatsAppWebMessageService } from './assistant/whatsapp-web-message.service';
 import { ListDraftChatService } from './reading/list-draft-chat.service';
+import { DraftChoiceService } from './choices/draft-choice.service';
 import { UserAllowanceService } from './ai/usage/user-allowance.service';
 import { PlatformAiAllowanceController } from './ai/usage/platform-ai-allowance.controller';
 import { PlatformAiAllowanceService } from './ai/usage/platform-ai-allowance.service';
 import { PlatformAuditService } from '../platform/platform-audit.service';
 import { WorkflowEngineModule } from '@/common/workflow-engine/workflow-engine.module';
 import { WhatsAppWebhookController } from './channels/whatsapp/whatsapp-webhook.controller';
+import { FlowEndpointController } from './flows/endpoint/flow-endpoint.controller';
+import { FlowEndpointService } from './flows/endpoint/flow-endpoint.service';
+import { PurchaseOrderV2AnswerHandler } from './flows/purchase-order-v2/purchase-order-v2.answer';
+import { PurchaseOrderV2FormService } from './flows/purchase-order-v2/purchase-order-v2.form.service';
+import { PurchaseOrderFlowEndpoint } from './flows/purchase-order-v2/purchase-order-v2.endpoint';
+import { SupplierReturnV2AnswerHandler } from './flows/supplier-return-v2/supplier-return-v2.answer';
+import { SupplierReturnFlowEndpoint } from './flows/supplier-return-v2/supplier-return-v2.endpoint';
+import { SupplierReturnV2FormService } from './flows/supplier-return-v2/supplier-return-v2.form.service';
+import { GoodsIssueV2AnswerHandler } from './flows/goods-issue-v2/goods-issue-v2.answer';
+import { GoodsIssueFlowEndpoint } from './flows/goods-issue-v2/goods-issue-v2.endpoint';
+import { GoodsIssueV2FormService } from './flows/goods-issue-v2/goods-issue-v2.form.service';
 import { AiSettingsController } from './settings/ai-settings.controller';
 import { AssistantController } from './assistant/assistant.controller';
 import { AssistantGuardService } from './assistant/assistant-guard';
@@ -83,10 +97,12 @@ import { AssistantFilesService } from './assistant/assistant-files.service';
 import { InAppDraftsService } from './assistant/in-app-drafts.service';
 import { AssistantFeedbackController, PlatformAssistantFeedbackController } from './assistant/assistant-feedback.controller';
 import { AssistantFeedbackService } from './assistant/assistant-feedback.service';
+import { ClamavScannerService } from '@/common/scanning/clamav-scanner.service';
 import { AssistantChatsController } from './assistant/assistant-chats.controller';
 import { AssistantChatsService } from './assistant/assistant-chats.service';
 import { AssistantTurnService } from './assistant/assistant-turn.service';
 import { DataImportModule } from '../data-import/data-import.module';
+import { CommonPdfModule } from '../../common/pdf/common-pdf.module';
 import { WhatsAppAdapter } from './channels/whatsapp/whatsapp.adapter';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ConversationProcessor } from './conversation/conversation.processor';
@@ -105,6 +121,33 @@ import { AnswerPromotionService } from './free-answers/answer-promotion.service'
 import { FreeAnswerControlsService } from './free-answers/free-answer-controls.service';
 import { LinkController } from './link/link.controller';
 import { LinkService } from './link/link.service';
+import { AddProductFormService } from './flows/add-product-form.service';
+import { AddProductAnswerHandler } from './flows/add-product-answer.handler';
+import { EditProductAnswerHandler } from './flows/edit-product-answer.handler';
+import { EditProductFormService } from './flows/edit-product-form.service';
+import { FlowAnswerService } from './flows/flow-answer.service';
+import { FlowFormRegistry } from './flows/flow-form';
+import { CustomerReturnAnswerHandler, StockCountAnswerHandler, SupplierReturnAnswerHandler } from './flows/list-document-handlers';
+import { ListDocumentFormService } from './flows/list-document-form.service';
+import { StockTransferAnswerHandler } from './flows/stock-transfer-answer.handler';
+import { StockTransferFormService } from './flows/stock-transfer-form.service';
+import { WriteOffAnswerHandler } from './flows/write-off-answer.handler';
+import { WriteOffFormService } from './flows/write-off-form.service';
+import { FillDraftAnswerHandler } from './flows/fill-draft-answer.handler';
+import { FillDraftFormService } from './flows/fill-draft-form.service';
+import { InvoiceAnswerHandler } from './flows/invoice-answer.handler';
+import { InvoiceFormService } from './flows/invoice-form.service';
+import { PurchaseOrderAnswerHandler } from './flows/purchase-order-answer.handler';
+import { ReceiveGoodsAnswerHandler } from './flows/receive-goods-answer.handler';
+import { ReceiveGoodsFormService } from './flows/receive-goods-form.service';
+import { PurchaseOrderFormService } from './flows/purchase-order-form.service';
+import { SalesOrderAnswerHandler } from './flows/sales-order-answer.handler';
+import { SalesOrderFormService } from './flows/sales-order-form.service';
+import { FlowSessionCleanupService, FlowSessionService } from './flows/flow-session.service';
+import { DocumentFinderService } from './menu/document-finder.service';
+import { WhatsAppActivityService } from './insights/whatsapp-activity.service';
+import { MenuService } from './menu/menu.service';
+import { SalesMenuService } from './menu/sales-menu.service';
 import { LinkTokenCleanupService } from './link/link-token-cleanup.service';
 import { CacheModule } from '@/common/cache/cache.module';
 import { AiSettingsService } from './settings/ai-settings.service';
@@ -165,9 +208,11 @@ import { SummarizationService } from './ai/summarization.service';
     BillingModule,
     DamagedStockModule,
     GoodsIssuesModule,
+    CommonPdfModule,
   ],
   controllers: [
     WhatsAppWebhookController,
+    FlowEndpointController,
     LinkController,
     AiSettingsController,
     AssistantController,
@@ -178,6 +223,7 @@ import { SummarizationService } from './ai/summarization.service';
   ],
   providers: [
     AssistantFeedbackService,
+    ClamavScannerService,
     WhatsAppAdapter,
     ConversationService,
     ConversationProcessor,
@@ -189,6 +235,8 @@ import { SummarizationService } from './ai/summarization.service';
     IntentService,
     ToolRegistry,
     ReadToolsService,
+    ShopRefService,
+    ReportReadToolsService,
     AgentTaskService,
     TaskExecutorService,
     TaskFlowService,
@@ -251,6 +299,47 @@ import { SummarizationService } from './ai/summarization.service';
     ReadingProgressService,
     NoteDocumentsService,
     ListDraftChatService,
+    DraftChoiceService,
+    MenuService,
+    SalesMenuService,
+    WhatsAppActivityService,
+    DocumentFinderService,
+    FlowSessionService,
+    FlowEndpointService,
+    PurchaseOrderFlowEndpoint,
+    PurchaseOrderV2AnswerHandler,
+    PurchaseOrderV2FormService,
+    GoodsIssueFlowEndpoint,
+    GoodsIssueV2AnswerHandler,
+    GoodsIssueV2FormService,
+    SupplierReturnFlowEndpoint,
+    SupplierReturnV2AnswerHandler,
+    SupplierReturnV2FormService,
+    FlowSessionCleanupService,
+    AddProductFormService,
+    AddProductAnswerHandler,
+    EditProductFormService,
+    EditProductAnswerHandler,
+    PurchaseOrderFormService,
+    PurchaseOrderAnswerHandler,
+    StockTransferFormService,
+    StockTransferAnswerHandler,
+    WriteOffFormService,
+    WriteOffAnswerHandler,
+    ListDocumentFormService,
+    StockCountAnswerHandler,
+    CustomerReturnAnswerHandler,
+    SupplierReturnAnswerHandler,
+    FillDraftFormService,
+    FillDraftAnswerHandler,
+    InvoiceFormService,
+    InvoiceAnswerHandler,
+    SalesOrderFormService,
+    SalesOrderAnswerHandler,
+    ReceiveGoodsFormService,
+    ReceiveGoodsAnswerHandler,
+    FlowFormRegistry,
+    FlowAnswerService,
     PlatformAiAllowanceService,
     PlatformAuditService,
     AiOrchestratorService,

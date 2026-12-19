@@ -43,6 +43,25 @@ describe('parseCorrections: what people write to fix a list', () => {
     expect(po('date 2026-12-13')).toEqual([{ op: 'header', field: 'date', value: '2026-12-13' }]);
   });
 
+  it('storage location, said the ways people say it (the "Update storage to main" message)', () => {
+    const at = (value: string) => [{ op: 'header', field: 'location', value }];
+    expect(po('location Main')).toEqual(at('Main'));
+    expect(po('Update storage to main')).toEqual(at('main'));
+    expect(po('update the storage location to Main Rack')).toEqual(at('Main Rack'));
+    expect(po('change location to Cold Room.')).toEqual(at('Cold Room'));
+    expect(po('storage: Main')).toEqual(at('Main'));
+    expect(po('store it in Main')).toEqual(at('Main'));
+    expect(po('keep them in the Back Store')).toEqual(at('Back Store'));
+    expect(po('move all of them to Main')).toEqual(at('Main'));
+  });
+
+  it('does not take other sentences for a storage location', () => {
+    expect(po('storage')).toBeNull();
+    expect(po('update storage')).toBeNull();
+    expect(po('store')).toBeNull();
+    expect(po('where is the storage located and what is in it, tell me everything you know please')).toBeNull();
+  });
+
   it('several corrections, one per line, in order', () => {
     expect(po('3 qty 20\nremove 5; 4 rate 45')).toEqual([
       { op: 'set', line: 3, field: 'quantity', value: 20 },
@@ -70,5 +89,26 @@ describe('EDIT_WORD', () => {
     expect(EDIT_WORD.exec('edit')?.[1]).toBeUndefined();
     expect(EDIT_WORD.exec('Edit #12')?.[1]).toBe('12');
     expect(EDIT_WORD.test('edit the quantity of line 3')).toBe(false);
+  });
+});
+
+describe('parseCorrections for returned stock and goods issues', () => {
+  const back = (text: string) => parseCorrections(text, 'gi_return');
+  it('says the condition of a line, or of all of them, and which issue a line came from', () => {
+    expect(back('2 damaged')).toEqual([{ op: 'set', line: 2, field: 'condition', value: 'damaged' }]);
+    expect(back('line 3 is expired')).toEqual([{ op: 'set', line: 3, field: 'condition', value: 'expired' }]);
+    expect(back('all good')).toEqual([{ op: 'condition_all', value: 'good' }]);
+    expect(back('4 gi 12')).toEqual([{ op: 'set', line: 4, field: 'giRef', value: 'GI-12' }]);
+    expect(back('2 damaged; 3 good')).toHaveLength(2);
+  });
+  it('only on a return, so a PO line is not mistaken for one', () => {
+    expect(parseCorrections('2 damaged', 'purchase_order')).toBeNull();
+    expect(parseCorrections('2 damaged', 'goods_issue')).toBeNull();
+  });
+  it('a goods issue\'s purpose', () => {
+    expect(parseCorrections('purpose production', 'goods_issue')).toEqual([{ op: 'header', field: 'reason', value: 'production' }]);
+    expect(parseCorrections('for sales order', 'goods_issue')).toEqual([{ op: 'header', field: 'reason', value: 'sales order' }]);
+    expect(parseCorrections('reason: others', 'goods_issue')).toEqual([{ op: 'header', field: 'reason', value: 'others' }]);
+    expect(parseCorrections('purpose production', 'gi_return')).toBeNull();
   });
 });

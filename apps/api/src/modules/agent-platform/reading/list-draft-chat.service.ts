@@ -85,6 +85,10 @@ export class ListDraftChatService {
       const edits: DraftEdit[] = [];
       const notes: string[] = [];
       for (const step of steps) {
+        if (step.op === 'condition_all') {
+          for (const l of draft.lines.filter((x) => !x.removed)) edits.push({ op: 'set', line: l.index, field: 'condition', value: step.value });
+          continue;
+        }
         if (step.op !== 'name_is') {
           edits.push(step);
           continue;

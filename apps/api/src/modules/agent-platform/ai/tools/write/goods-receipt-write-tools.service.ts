@@ -13,6 +13,7 @@ import { accessibleShopIds } from '@/common/utils/shop-scope';
 
 const CREATE_GR = 'purchase.create_gr';
 const RECEIVE_PO = 'purchase.receive_po';
+const POST_GR = 'purchase.post_gr';
 
 type DraftLineInput = {
   product_id?: unknown;
@@ -32,6 +33,15 @@ type ResolvedLine = {
   uom: string;
   batchNumber?: string;
   expiryDate?: string;
+};
+
+type GrDetail = {
+  id: string;
+  grNumber: string;
+  status: string;
+  supplierName?: string;
+  shop?: { shopName?: string };
+  items?: Array<{ quantity: unknown; uom?: string; batchNumber?: string | null; product?: { description?: string } }>;
 };
 
 type GrResult = {
@@ -109,10 +119,10 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       description:
         'Draft a goods receipt (GRN) for the user to approve. This does NOT create the receipt — it creates a ' +
         'pending draft; the user must reply "approve" before anything is created, and even then the receipt is a ' +
-        'DRAFT that must be posted in the ERP before stock changes. Each item needs product_id (preferred) or an ' +
-        "exact product_query, plus quantity. purchase_rate defaults to the product's purchase price. " +
+        'DRAFT that must be posted in the ERP before stock changes. Each item needs product_query (the name or code as the person wrote it: the app finds the product, so never look it up first), or product_id when you already have it, plus quantity.' +
+        " purchase_rate defaults to the product's purchase price. " +
         'purchase_order_id may link the receipt to a CONFIRMED purchase order (quantities are validated against ' +
-        'it). Relay the returned summary to the user verbatim.',
+        'it). The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -159,7 +169,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         'use when the user says "received PO-00012 in full", "PO-00012 arrived", "receive my last PO". Takes the ' +
         'PO number (e.g. PO-00012) or po_id. This does NOT create the receipt — the user must reply "approve", ' +
         'and even then the receipt is an ERP DRAFT that must be posted before stock changes. For a PARTIAL ' +
-        'delivery use create_goods_receipt with explicit items instead. Relay the returned summary verbatim.',
+        'delivery use create_goods_receipt with explicit items instead. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -198,6 +208,44 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         const gr = result as GrResult;
         const total = (gr.items ?? []).reduce((sum, line) => sum + Number(line.lineValue ?? 0), 0);
         return `✅ Goods receipt *${gr.grNumber}* created as a draft (total ${money(total)}). Post it under Goods Receipts in the ERP to update stock.`;
+      },
+    });
+
+    this.registry.register({
+      name: 'post_goods_receipt',
+      id: POST_GR,
+      description:
+        'Draft POSTING a goods receipt that was created as a draft, which puts its goods into stock. Use when the user says "post GR-00012" ' +
+        'or taps to post a receipt. Takes the receipt number (e.g. GR-00012) or gr_id. This does NOT post it: the user must reply "approve" ' +
+        'first. Only a receipt that is still a draft can be posted. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          gr_number: { type: 'string', description: 'Goods receipt number, e.g. GR-00012' },
+          gr_id: { type: 'string', description: 'Goods receipt id, if known' },
+        },
+      },
+      requiredPermission: 'goods_receipt:create',
+      featureFlag: 'purchase',
+      version: 1,
+      confirmationRequired: true,
+      costLevel: 'low',
+      auditRequired: true,
+      handler: (ctx, input) => this.draftPostGoodsReceipt(ctx, input),
+    });
+
+    this.executor.registerRunner({
+      name: POST_GR,
+      run: (user, payload, task, step) =>
+        // The same service the Goods receipts page uses, with a key per step: posting twice posts once.
+        this.goodsReceipts.post(user, (payload as { goodsReceiptId: string }).goodsReceiptId, `agent-task:${task.id}:${step.order}`),
+      verify: (result) => {
+        const gr = result as { id?: string; status?: string };
+        if (!gr?.id || gr.status !== 'POSTED') throw new Error('Posting the goods receipt returned an unexpected result');
+      },
+      describe: (result) => {
+        const number = (result as { grNumber?: string }).grNumber;
+        return number ? `✅ Goods receipt *${number}* posted: its goods are now in stock.` : '✅ Goods receipt posted: its goods are now in stock.';
       },
     });
   }
@@ -304,6 +352,141 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       summary: task.summary,
       note: 'Draft created. The user must reply "approve" to create the goods receipt, "cancel" to discard, or describe changes.',
     };
+  }
+
+  /**
+   * Drafts a goods receipt against a purchase order from the WhatsApp receive form. The order is read again now, as this person:
+   * it must still be confirmed, and no line may take more than is left on it. Lines the person gave no quantity for are not
+   * received. A line's expiry starts at the receipt date unless one was given (posting needs one on every line, as the Goods
+   * receipts page and the bill flow also do). The receipt is created as a DRAFT on approval; posting is a separate approval.
+   */
+  async draftReceiptFromForm(
+    ctx: AgentToolContext,
+    input: { po_id: string; storage_location_id: string; lines: Array<{ productId: string; quantity: number; batchNumber?: string; expiryDate?: string }>; supplier_ref?: string; remarks?: string; full: boolean },
+  ): Promise<{ task_number: number; summary: string } | { clarify: string }> {
+    if (!ctx.conversationId || !ctx.companyId) throw new Error('Goods receipt drafting is only available in a chat conversation');
+    const po = (await this.purchaseOrders.get(ctx.user, input.po_id)) as unknown as PoDetail;
+    if (!po?.id) throw new Error('Purchase order could not be resolved');
+    if (po.status !== 'CONFIRMED') return { clarify: `Purchase order ${po.poNumber} is ${po.status}: only confirmed orders can be received.` };
+
+    const remaining = new Map<string, number>();
+    for (const row of po.receiptProgress ?? []) remaining.set(row.productId, Number(row.remainingQty));
+    if (!po.receiptProgress?.length) for (const item of po.items) remaining.set(item.productId, Number(item.orderQty));
+
+    const grDate = this.resolveGrDate(undefined);
+    const lines: ResolvedLine[] = [];
+    for (const want of input.lines) {
+      const item = po.items.find((i) => i.productId === want.productId);
+      if (!item) return { clarify: `A product is not on purchase order ${po.poNumber} any more.` };
+      const left = remaining.get(want.productId) ?? 0;
+      if (want.quantity > left + 0.00005) {
+        return { clarify: `${item.product?.description ?? 'A product'}: only ${left} left on ${po.poNumber}, not ${want.quantity}. The order changed since the form was opened.` };
+      }
+      let uom = 'NOS';
+      try {
+        const product = (await this.products.get(ctx.user, want.productId)) as unknown as ProductRow;
+        if (product?.uom) uom = product.uom;
+      } catch {
+        // keep default
+      }
+      lines.push({
+        productId: want.productId,
+        label: `${item.product?.description ?? 'product'}${item.product?.productCode ? ` (${item.product.productCode})` : ''}`,
+        quantity: want.quantity,
+        purchaseRate: Number(item.rate),
+        uom,
+        ...(want.batchNumber ? { batchNumber: want.batchNumber } : {}),
+        expiryDate: want.expiryDate ?? grDate,
+      });
+    }
+    if (lines.length === 0) return { clarify: 'Nothing was given to receive.' };
+
+    const location = await this.storageLocations.list(ctx.user, { shop_id: po.shopId }) as unknown as StorageLocationRow[];
+    const chosen = location.find((l) => l.id === input.storage_location_id && l.isActive !== false);
+    if (!chosen) return { clarify: 'That storage location is not an active one of this order’s warehouse.' };
+
+    const payload = {
+      shopId: po.shopId,
+      grDate,
+      supplierName: po.supplier,
+      purchaseOrderId: po.id,
+      receiptType: input.full ? 'FULL' : 'PARTIAL',
+      ...(input.supplier_ref ? { supplierRef: input.supplier_ref } : {}),
+      remarks: input.remarks?.trim() || `${input.full ? 'Full' : 'Partial'} receipt against ${po.poNumber} (via WhatsApp)`,
+      items: lines.map((l) => ({
+        productId: l.productId,
+        quantity: l.quantity,
+        uom: l.uom,
+        purchaseRate: l.purchaseRate,
+        storageLocationId: chosen.id,
+        ...(l.batchNumber ? { batchNumber: l.batchNumber } : {}),
+        expiryDate: l.expiryDate,
+      })),
+    };
+    const total = lines.reduce((sum, l) => sum + l.quantity * l.purchaseRate, 0);
+    const task = await this.tasks.createDraft({
+      companyId: ctx.companyId,
+      conversationId: ctx.conversationId,
+      requestedById: ctx.user.id,
+      type: RECEIVE_PO,
+      payload,
+      summary: this.buildSummary({
+        supplierName: `${po.supplier}: ${input.full ? 'all of' : 'part of'} *${po.poNumber}*`,
+        shopName: await this.shopName(ctx.user, po.shopId),
+        locationLabel: chosen.code ?? chosen.name ?? chosen.id,
+        grDate,
+        poLinked: true,
+        lines,
+        total,
+        remarks: payload.remarks,
+      }),
+      steps: [CREATE_GR],
+    });
+    return { task_number: task.taskNumber, summary: task.summary ?? '' };
+  }
+
+  /** Drafts posting a receipt that is still a draft. The receipt is read as this person; one already posted is said, not posted again. */
+  async draftPostGoodsReceipt(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+    if (!ctx.conversationId || !ctx.companyId) throw new Error('Goods receipt posting is only available in a chat conversation');
+    const gr = await this.resolveGr(ctx.user, input);
+    if ('clarify' in gr) return gr;
+    if (gr.status !== 'DRAFT') return { clarify: `Goods receipt ${gr.grNumber} is already ${String(gr.status).toLowerCase()}: nothing to post.` };
+    const items = gr.items ?? [];
+    if (items.length === 0) return { clarify: `Goods receipt ${gr.grNumber} has no lines to post.` };
+
+    const lines = items.map((i) => `- ${[Number(i.quantity), i.uom].filter(Boolean).join(' ')} × ${i.product?.description ?? 'product'}${i.batchNumber ? ` (batch ${i.batchNumber})` : ''}`);
+    const task = await this.tasks.createDraft({
+      companyId: ctx.companyId,
+      conversationId: ctx.conversationId,
+      requestedById: ctx.user.id,
+      type: POST_GR,
+      payload: { goodsReceiptId: gr.id, grNumber: gr.grNumber },
+      summary: [
+        `📦 *Post goods receipt ${gr.grNumber}*`,
+        `Supplier: ${gr.supplierName ?? '—'}`,
+        `Warehouse: ${gr.shop?.shopName ?? '—'}`,
+        ...lines,
+        '',
+        'Posting puts these goods into stock now. Reply *approve* to post it, or *cancel* to leave it as a draft.',
+      ].join('\n'),
+      steps: [POST_GR],
+    });
+    return { task_number: task.taskNumber, status: task.status, summary: task.summary, note: 'Draft created. The user must reply "approve" to post the receipt, or "cancel".' };
+  }
+
+  private async resolveGr(user: RequestUser, input: Record<string, unknown>): Promise<GrDetail | { clarify: string }> {
+    if (typeof input.gr_id === 'string' && input.gr_id.trim()) {
+      const gr = (await this.goodsReceipts.get(user, input.gr_id.trim())) as unknown as GrDetail;
+      if (!gr?.id) throw new Error('Goods receipt could not be resolved');
+      return gr;
+    }
+    const query = String(input.gr_number ?? '').trim();
+    if (!query) throw new Error('gr_number or gr_id is required');
+    const found = (await this.goodsReceipts.list(user, { search: query, limit: 10 } as never)) as { data?: Array<{ id: string; grNumber?: string }> };
+    const rows = found.data ?? [];
+    const match = rows.find((r) => r.grNumber?.toLowerCase() === query.toLowerCase()) ?? (rows.length === 1 ? rows[0] : undefined);
+    if (!match) return { clarify: rows.length > 1 ? `Several goods receipts match "${query}". Ask the user which one.` : `No goods receipt matches "${query}". Ask the user for the exact number.` };
+    return (await this.goodsReceipts.get(user, match.id)) as unknown as GrDetail;
   }
 
   private async resolvePo(
@@ -422,7 +605,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
   }): string {
     const lines = draft.lines.map(
       (l) =>
-        `- ${l.quantity} ${l.uom} × ${l.label} @ ${money(l.purchaseRate)} = ${money(l.quantity * l.purchaseRate)}`,
+        `- ${l.quantity} ${l.uom} × ${l.label} @ ${money(l.purchaseRate)} = ${money(l.quantity * l.purchaseRate)}${l.batchNumber ? ` (batch ${l.batchNumber})` : ''}${l.expiryDate && l.expiryDate !== draft.grDate ? ` (expires ${l.expiryDate})` : ''}`,
     );
     return [
       `📦 *Goods receipt draft*`,

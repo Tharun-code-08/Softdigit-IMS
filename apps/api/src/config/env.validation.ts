@@ -40,6 +40,13 @@ export const envValidationSchema = Joi.object({
   ENABLE_SWAGGER: Joi.boolean().truthy('true', '1').falsy('false', '0').default(false),
   // The mock GST portal provider issues test IRNs: offered outside production, and in production only when set.
   GSP_ALLOW_MOCK: Joi.boolean().truthy('true', '1', 'yes').falsy('false', '0', 'no').default(false),
+  /** Which Masters India environment the GSP adapter calls: its sandbox (default) or production. */
+  MASTERSINDIA_ENV: Joi.string().valid('sandbox', 'production').default('sandbox'),
+  /** SoftDigit's Adaequare GSP app ID and secret; Adaequare is offered as a provider only when both are set. */
+  ADAEQUARE_APP_ID: Joi.string().allow('').optional(),
+  ADAEQUARE_APP_SECRET: Joi.string().allow('').optional(),
+  /** Which Adaequare environment the GSP adapter calls: its sandbox (default) or production. */
+  ADAEQUARE_ENV: Joi.string().valid('sandbox', 'production').default('sandbox'),
 
   // SMTP for the product's own mail (password reset, welcome, billing, alerts, invitations
   // from workspaces without a sender). Amazon SES, Zoho or any SMTP provider.
@@ -213,9 +220,11 @@ export const envValidationSchema = Joi.object({
   // webhook rejects unsigned posts and the send adapter reports "not configured".
   WHATSAPP_API_URL: Joi.string().uri().optional(),
   // How long to wait for more photos of the same note before reading them together (milliseconds; default 4000).
+  WHATSAPP_ALBUM_WINDOW_MS: Joi.number().integer().min(0).max(30_000).optional(),
+  // The assistant's number as people dial it, for wa.me links and QRs; read from Meta when unset.
+  WHATSAPP_DISPLAY_NUMBER: Joi.string().trim().empty('').optional(),
   // Hours a list draft made from a photo waits for approval before it is cancelled (default 48).
   AI_LIST_DRAFT_TTL_HOURS: Joi.number().min(1).max(720).optional(),
-  WHATSAPP_ALBUM_WINDOW_MS: Joi.number().integer().min(0).max(30_000).optional(),
   WHATSAPP_PHONE_NUMBER_ID: Joi.string().trim().empty('').optional(),
   WHATSAPP_ACCESS_TOKEN: Joi.string().trim().empty('').optional(),
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: Joi.string().trim().empty('').optional(),
@@ -225,8 +234,44 @@ export const envValidationSchema = Joi.object({
   META_APP_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
   WHATSAPP_BUSINESS_GRAPH_URL: Joi.string().uri().optional(),
-  // A connected number that also sends documents for workspaces that have none of their own.
+  // Workspaces with no number of their own send documents from Softdigit's number (WHATSAPP_PHONE_NUMBER_ID), once
+  // WHATSAPP_PLATFORM_WABA_ID names its business account. Set this to a connected number's id to use that one instead.
   WHATSAPP_DEFAULT_SENDER_PHONE_NUMBER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_PLATFORM_WABA_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  // Comma-separated phone number ids of connected numbers an administrator may give to other workspaces.
+  WHATSAPP_SHARED_SENDER_PHONE_NUMBER_IDS: Joi.string().trim().empty('').pattern(/^\d+(\s*,\s*\d+)*$/).optional(),
+  // WhatsApp forms (Flows) the assistant sends: the id Meta gives a Flow once `npm run whatsapp:flows` has created it. Without
+  // it the form is not offered and the assistant asks in chat as before. WHATSAPP_FLOWS_MODE=draft opens the unpublished
+  // version, for trying a form on a phone before it is published. WHATSAPP_PLATFORM_WABA_ID (already used for the sign-in
+  // code template) is also what the script needs to create the Flow.
+  WHATSAPP_FLOW_ADD_PRODUCT_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_EDIT_PRODUCT_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_PURCHASE_ORDER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_SALES_ORDER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_INVOICE_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_STOCK_TRANSFER_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_WRITE_OFF_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_STOCK_COUNT_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_CUSTOMER_RETURN_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_SUPPLIER_RETURN_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_FILL_DRAFT_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOW_RECEIVE_GOODS_ID: Joi.string().trim().empty('').pattern(/^\d+$/).optional(),
+  WHATSAPP_FLOWS_MODE: Joi.string().trim().lowercase().valid('draft', 'published').optional(),
+  // Comma-separated company ids: only these workspaces are offered the forms (for trying them on a server others use).
+  // Unset or empty: every workspace. A value with no id in it is refused, so a slip cannot open the forms to all.
+  WHATSAPP_FLOWS_COMPANY_IDS: Joi.string().trim().empty('').pattern(/^[\w-]+(\s*,\s*[\w-]+)*(\s*,)?$/).optional(),
+  // The document engine's replies outside Meta's 24-hour window: an approved template with the message
+  // as its one body parameter (WHATSAPP_INTAKE_TEMPLATE_LANG its language, default en). Without the
+  // template nothing is sent outside the window.
+  WHATSAPP_INTAKE_TEMPLATE: Joi.string().trim().empty('').pattern(/^[a-z0-9_]{1,512}$/).optional(),
+  WHATSAPP_INTAKE_TEMPLATE_LANG: Joi.string().trim().empty('').pattern(/^[a-z-]{1,16}$/).optional(),
+  // Approved wordings for the daily summary, comma-separated, each taking the same five values
+  // (header name; date, orders, revenue, lowStock, overdue). Default: daily_business_summary.
+  WHATSAPP_SUMMARY_TEMPLATES: Joi.string().trim().empty('').pattern(/^[\w-]+(\s*,\s*[\w-]+)*(\s*,)?$/).optional(),
+  // Virus scanning of uploads (Ask AI files and photos) with a ClamAV daemon: unset = no scanning.
+  // CLAMAV_PORT defaults to 3310. A daemon that is down is fail-open, with a logged warning.
+  CLAMAV_HOST: Joi.string().trim().empty('').hostname().optional(),
+  CLAMAV_PORT: Joi.number().integer().min(1).max(65_535).optional(),
 
   // Agent Platform — AI layer. Provider-neutral config: switching providers is
   // env-only (AI_PROVIDER selects the implementation behind the DI token).
@@ -238,6 +283,8 @@ export const envValidationSchema = Joi.object({
   ANTHROPIC_API_KEY: Joi.string().trim().empty('').optional(),
   /** Claude effort level (low | medium | high | xhigh | max); unset = the model's default. */
   AI_EFFORT: Joi.string().trim().lowercase().valid('low', 'medium', 'high', 'xhigh', 'max').empty('').optional(),
+  /** How random the model may be, 0 to 2 (default 0.2: the same question, the same answer); "off" leaves it to the model. */
+  AI_TEMPERATURE: Joi.alternatives(Joi.number().min(0).max(2), Joi.string().trim().lowercase().valid('off')).empty('').optional(),
   AI_BASE_URL: Joi.string().uri().optional(),
   /**
    * Voice notes on WhatsApp. `transcribe` hears them with Amazon Transcribe (the instance role needs

@@ -91,7 +91,7 @@ describe('E-way bills through the GST portal (e2e)', () => {
     const newCustomer = (name: string, data: { taxId?: string; street?: string; city?: string; postalCode?: string; state?: string }) =>
       asSystem(() => prisma.customer.create({ data: { shopId: ctx.shopId, customerCode: uniqueCode('C'), customerName: `${name} ${uniqueCode('')}`, ...data } }));
     const puneBuyer = await newCustomer('Pune Mart', { taxId: gstin('27AAPFU0939F1Z'), street: '9 FC Road', city: 'Pune', postalCode: '411004', state: 'Maharashtra' });
-    const saree = (quantity: number) => ({ description: 'Silk saree', quantity, unitPrice: 10000, gstRate: 5, hsnCode: '5007' });
+    const saree = (quantity: number) => ({ description: 'Silk saree', quantity, unitPrice: 10000, gstRate: 5, hsnCode: '500710' });
     const invoice = ok<Invoice>(await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: puneBuyer.id, invoiceDate: today, items: [saree(2)] }));
 
     // A draft from the invoice: dispatched under the shop's GSTIN, from its registration's city and PIN code.
@@ -188,7 +188,7 @@ describe('E-way bills through the GST portal (e2e)', () => {
     const buyer = await asSystem(() =>
       prisma.customer.create({ data: { shopId: ctx.shopId, customerCode: uniqueCode('C'), customerName: `Pune Mart ${uniqueCode('')}`, taxId: gstin('27AAPFU0939F1Z'), street: '9 FC Road', city: 'Pune', postalCode: '411004', state: 'Maharashtra' } }),
     );
-    const invoice = ok<Invoice>(await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: buyer.id, invoiceDate: todayDateString(), items: [{ description: 'Silk saree', quantity: 1, unitPrice: 10000, gstRate: 5, hsnCode: '5007' }] }));
+    const invoice = ok<Invoice>(await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: buyer.id, invoiceDate: todayDateString(), items: [{ description: 'Silk saree', quantity: 1, unitPrice: 10000, gstRate: 5, hsnCode: '500710' }] }));
     const draft = ok<EwayBill>(await api.post('/api/v1/eway-bills/from-invoice').send({ invoiceId: invoice.id, vehicleNumber: 'KA01AB1234', distanceKm: 840 }));
     const bill = ok<EwayBill>(await api.post(`/api/v1/eway-bills/${draft.id}/portal/generate`));
     const extend = `/api/v1/eway-bills/${bill.id}/portal/extend`;

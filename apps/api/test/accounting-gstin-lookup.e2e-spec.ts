@@ -104,7 +104,7 @@ describe('GSTIN lookups through the GST portal (e2e)', () => {
       prisma.customer.create({ data: { shopId: ctx.shopId, customerCode: uniqueCode('C'), customerName: `Closed Traders ${uniqueCode('')}`, taxId: cancelledGstin, street: '1 Old Road', city: 'Pune', postalCode: '411001', state: 'Maharashtra' } }),
     );
     const invoice = ok<{ id: string; invoiceNumber: string }>(
-      await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: customer.id, invoiceDate: todayDateString(), items: [{ description: 'Silk saree', quantity: 1, unitPrice: 10000, gstRate: 5, hsnCode: '5007' }] }),
+      await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: customer.id, invoiceDate: todayDateString(), items: [{ description: 'Silk saree', quantity: 1, unitPrice: 10000, gstRate: 5, hsnCode: '500710' }] }),
     );
     await settleRelay(app, ctx.companyId);
     const deadline = Date.now() + 20_000;

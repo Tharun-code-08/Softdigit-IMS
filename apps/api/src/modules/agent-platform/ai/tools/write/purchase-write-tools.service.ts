@@ -9,8 +9,13 @@ import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
+import { ReportsService } from '@/modules/reports/reports.service';
 
 const CREATE_PO = 'purchase.create_po';
+/** What a model writes when it has no supplier: "To be specified", "TBD", "unknown", "?". */
+const PLACEHOLDER_SUPPLIER = /^(?:to be (?:specified|decided|confirmed|determined|announced|provided|selected)\b.*|(?:please|kindly) (?:specify|provide|tell|confirm|choose)\b.*|tbd|tba|unknown|unspecified|not (?:specified|given|known|provided|decided|yet)\b.*|n\/?a|none|nil|any|any supplier|the supplier|supplier|[?\-–—.…]+)$/i;
+/** A purchase order drafted from low stock has at most this many lines (the most urgent first). */
+const MAX_LOW_STOCK_LINES = 30;
 
 type DraftLineInput = {
   product_id?: unknown;
@@ -57,6 +62,7 @@ export class PurchaseWriteToolsService implements OnModuleInit {
     private readonly shops: ShopsService,
     private readonly purchaseOrders: PurchaseOrdersService,
     private readonly subscriptions: SubscriptionService,
+    private readonly reports: ReportsService,
   ) {}
 
   onModuleInit(): void {
@@ -65,32 +71,34 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       id: CREATE_PO,
       description:
         'Draft a purchase order for the user to approve. This does NOT create the PO — it creates a pending draft; ' +
-        'the user must reply "approve" before anything is created. Each item needs product_id (preferred; find it ' +
-        'with check_stock/search_products) or an exact product_query, plus quantity. rate (unit price) is optional ' +
-        'and defaults to the product\'s purchase price. Relay the returned summary to the user verbatim.',
+        'the user must reply "approve" before anything is created. Each item is a product_query (the name or code as the person wrote it: the app finds the product, so never look it up first; ' +
+        'product_id only when you already have it) plus quantity. rate (unit price) is optional and defaults to the ' +
+        "product's purchase price. To order everything that is below its minimum level, set from_low_stock to true " +
+        '(with shop_id when a store is named) and leave items out: the app works out each quantity, so do not look up ' +
+        'low stock or prices first. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
-          supplier: { type: 'string', description: 'Supplier name as free text' },
-          shop_id: { type: 'string', description: 'Warehouse/shop id (defaults to the user\'s shop)' },
+          supplier: { type: 'string', description: 'The supplier name exactly as the person wrote it (never look it up; never a placeholder: if they gave none, ask)' },
+          shop_id: { type: 'string', description: 'Only when the person names a store (its name or id). Leave it out otherwise: the person\'s own store is used, so never ask which warehouse.' },
+          from_low_stock: { type: 'boolean', description: 'Order every product below its minimum level in the shop, in the quantity the app suggests. Items may be left out.' },
           po_date: { type: 'string', description: 'PO date YYYY-MM-DD (defaults to today; must not be in the future)' },
           remarks: { type: 'string' },
           items: {
             type: 'array',
-            minItems: 1,
             items: {
               type: 'object',
               properties: {
                 product_id: { type: 'string' },
                 product_query: { type: 'string', description: 'Product name or code, used when product_id is unknown' },
-                quantity: { type: 'number', exclusiveMinimum: 0 },
+                quantity: { type: 'number', exclusiveMinimum: 0, description: 'The number the person said. If they gave no number, do not call this tool and never use 1 or any default: ask how many.' },
                 rate: { type: 'number', minimum: 0, description: 'Unit price in ₹' },
               },
               required: ['quantity'],
             },
           },
         },
-        required: ['supplier', 'items'],
+        required: ['supplier'],
       },
       requiredPermission: 'purchase_order:create',
       featureFlag: 'purchase',
@@ -133,12 +141,23 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       throw new Error('Purchase drafting is only available in a chat conversation');
     }
     const supplier = String(input.supplier ?? '').trim();
-    if (!supplier) throw new Error('supplier is required');
+    if (!supplier) throw new Error('supplier is required: ask the person which supplier to order from');
+    // A placeholder is not a supplier: the draft would carry a name nobody gave, and the person would approve it.
+    if (PLACEHOLDER_SUPPLIER.test(supplier)) throw new Error('The supplier is not known yet. Ask the person which supplier to order from; never use a placeholder.');
 
     const shopId = this.resolveShopId(ctx.user, input.shop_id);
     const poDate = this.resolvePoDate(input.po_date);
-    const rawItems = Array.isArray(input.items) ? (input.items as DraftLineInput[]) : [];
-    if (rawItems.length === 0) throw new Error('At least one item is required');
+    const rawItems = Array.isArray(input.items) ? [...(input.items as DraftLineInput[])] : [];
+    if (input.from_low_stock === true) {
+      const missing = ToolRegistry.missingPermission(ctx.user, { requiredPermission: 'report:view' });
+      if (missing) throw new Error(`Ordering from low stock needs the ${missing} permission, which this person does not have. Ask for the products and quantities instead.`);
+      const low = await this.lowStockLines(ctx.user, shopId, rawItems);
+      if (low.length === 0 && rawItems.length === 0) {
+        return { clarify: 'Nothing in this store is below its minimum level, so there is nothing to order. Tell the person that.' };
+      }
+      rawItems.push(...low);
+    }
+    if (rawItems.length === 0) throw new Error('At least one item is required (or set from_low_stock)');
 
     const lines: ResolvedLine[] = [];
     for (const raw of rawItems) {
@@ -199,6 +218,19 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       '',
       'Reply *approve* to create this PO, *cancel* to discard, or tell me what to change.',
     ].join('\n');
+  }
+
+  /**
+   * One line per product below its minimum level in the store, in the quantity the reorder report suggests (the same
+   * figure the person sees in the app), most urgent first. A product already given as an item is left to that line.
+   */
+  private async lowStockLines(user: RequestUser, shopId: string, given: DraftLineInput[]): Promise<DraftLineInput[]> {
+    const advice = await this.reports.reorderIntelligence(user, { shop_id: shopId, sort_by: 'urgency', limit: 200 });
+    const taken = new Set(given.map((g) => (typeof g.product_id === 'string' ? g.product_id : '')).filter(Boolean));
+    return advice.items
+      .filter((i) => i.suggestedOrderQty > 0 && i.currentStock < i.minStockLevel && !taken.has(i.productId))
+      .slice(0, MAX_LOW_STOCK_LINES)
+      .map((i) => ({ product_id: i.productId, quantity: i.suggestedOrderQty }));
   }
 
   private async resolveLine(

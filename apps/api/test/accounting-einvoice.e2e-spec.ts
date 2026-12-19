@@ -92,7 +92,8 @@ describe('E-invoicing (e2e)', () => {
     const secretName = `gsp.${registration.id}`;
 
     const overview = ok<{ providers: { name: string; testOnly: boolean }[]; registrations: PortalRegistration[] }>(await api.get('/api/v1/accounting/gst-portal'));
-    expect(overview.providers).toEqual([expect.objectContaining({ name: 'MOCK', testOnly: true })]);
+    // Other providers may be offered too (Masters India always, Adaequare once configured); the mock one must be there.
+    expect(overview.providers).toContainEqual(expect.objectContaining({ name: 'MOCK', testOnly: true }));
     expect(overview.registrations.find((r) => r.id === registration.id)).toMatchObject({
       gstin: ownGstin,
       einvoiceEnabled: false,
@@ -128,7 +129,7 @@ describe('E-invoicing (e2e)', () => {
     const buyerGstin = gstin('27AAPFU0939F1Z');
     const puneBuyer = await newCustomer('Pune Mart', { taxId: buyerGstin, street: '9 FC Road', city: 'Pune', postalCode: '411004', state: 'Maharashtra', email: `pune-${uniqueCode('m')}@example.test` });
     const consumer = await newCustomer('Walk-in', { state: 'Karnataka', email: `walkin-${uniqueCode('m')}@example.test` });
-    const saree = (quantity: number, unitPrice = 10000) => ({ description: 'Silk saree', quantity, unitPrice, gstRate: 5, hsnCode: '5007' });
+    const saree = (quantity: number, unitPrice = 10000) => ({ description: 'Silk saree', quantity, unitPrice, gstRate: 5, hsnCode: '500710' });
 
     // A B2B invoice asks for its e-invoice in its own transaction; a B2C invoice gets none.
     const b2b = ok<Invoice>(await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: puneBuyer.id, invoiceDate: today, items: [saree(2)] }));
@@ -146,7 +147,7 @@ describe('E-invoicing (e2e)', () => {
     expect(generated).toMatchObject({ provider: 'MOCK', errorCode: null });
     expect(generated.irn).toMatch(/^[0-9a-f]{64}$/);
     expect(generated.ackNumber).toMatch(/^1\d{14}$/);
-    expect(signedData(generated.signedQrCode!)).toMatchObject({ SellerGstin: ownGstin, BuyerGstin: buyerGstin, DocNo: b2b.invoiceNumber, DocTyp: 'INV', TotInvVal: 21000, ItemCnt: 1, MainHsnCode: '5007', Irn: generated.irn });
+    expect(signedData(generated.signedQrCode!)).toMatchObject({ SellerGstin: ownGstin, BuyerGstin: buyerGstin, DocNo: b2b.invoiceNumber, DocTyp: 'INV', TotInvVal: 21000, ItemCnt: 1, MainHsnCode: '500710', Irn: generated.irn });
     expect(signedData(generated.signedInvoice!)).toMatchObject({
       SellerDtls: { Gstin: ownGstin, LglNm: 'Welsolved Retail Pvt Ltd', Loc: 'Bengaluru', Pin: 560001, Stcd: '29' },
       BuyerDtls: { Gstin: buyerGstin, Loc: 'Pune', Pin: 411004, Stcd: '27', Pos: '27' },
@@ -212,7 +213,7 @@ describe('E-invoicing (e2e)', () => {
     expect(renderCreditNoteHtml(creditPdf)).toContain(crn.irn!);
 
     // A POS sale to a registered business: its lines come from its sales order.
-    await asSystem(() => prisma.product.update({ where: { id: ctx.productId }, data: { sellingPrice: 1000, gstRate: 18, hsnCode: '6109' } }));
+    await asSystem(() => prisma.product.update({ where: { id: ctx.productId }, data: { sellingPrice: 1000, gstRate: 18, hsnCode: '610910' } }));
     const gr = ok<{ id: string }>(
       await api.post('/api/v1/goods-receipts').send({ grDate: today, shopId: ctx.shopId, supplierName: 'Stock Supplier', items: [grLineItem({ productId: ctx.productId, storageLocationId: ctx.storageLocationId, quantity: 5, purchaseRate: 600 })] }),
     );
@@ -224,7 +225,7 @@ describe('E-invoicing (e2e)', () => {
     const posIrn = await einvoiceOf('INVOICE', pos.id, 'GENERATED');
     expect(posIrn.emailPending).toBe(false);
     expect(await emailsOf(pos.id)).toEqual([]);
-    expect(signedData(posIrn.signedInvoice!)).toMatchObject({ ItemList: [expect.objectContaining({ HsnCd: '6109', Qty: 2, AssAmt: 2000, IgstAmt: 360 })], ValDtls: { TotInvVal: 2360 } });
+    expect(signedData(posIrn.signedInvoice!)).toMatchObject({ ItemList: [expect.objectContaining({ HsnCd: '610910', Qty: 2, AssAmt: 2000, IgstAmt: 360 })], ValDtls: { TotInvVal: 2360 } });
 
     // A failed request is withdrawn when its document is voided, and the worker leaves it alone.
     const third = ok<Invoice>(await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: consumer.id, invoiceDate: today, items: [saree(1)] }));

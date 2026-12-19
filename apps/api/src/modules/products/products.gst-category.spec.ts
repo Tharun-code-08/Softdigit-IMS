@@ -72,6 +72,7 @@ function makeHarness(products: unknown[] = [], existing = makeExisting()) {
       findMany: jest.fn().mockResolvedValue(products),
     },
     shop: { findMany: jest.fn().mockResolvedValue([{ id: SHOP, companyId: 'company-1' }]) },
+    companySetting: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   const audit = { log: jest.fn().mockResolvedValue(undefined) };
   const service = new ProductsService(
@@ -117,6 +118,20 @@ describe('ProductsService GST by category', () => {
       const { service, tx } = makeHarness();
       await service.create(makeUser(), createPayload({ gstRate: 12 }));
       expect(Number(tx.product.create.mock.calls[0][0].data.gstRate)).toBe(12);
+    });
+
+    it('starts at 0% on the Guest house template when no rate is sent', async () => {
+      const { service, prisma, tx } = makeHarness();
+      prisma.companySetting.findUnique.mockResolvedValue({ value: 'guest-house' });
+      await service.create(makeUser(), createPayload());
+      expect(Number(tx.product.create.mock.calls[0][0].data.gstRate)).toBe(0);
+    });
+
+    it('keeps an explicit rate on the Guest house template', async () => {
+      const { service, prisma, tx } = makeHarness();
+      prisma.companySetting.findUnique.mockResolvedValue({ value: 'guest-house' });
+      await service.create(makeUser(), createPayload({ gstRate: 5 }));
+      expect(Number(tx.product.create.mock.calls[0][0].data.gstRate)).toBe(5);
     });
 
     it('keeps an explicit 0%', async () => {

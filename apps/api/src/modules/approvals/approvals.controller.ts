@@ -30,9 +30,11 @@ import {
   ApprovalCommentResponseDto,
   ApprovalListResponseDto,
   ApprovalFilterDto,
+  ReassignApprovalDto,
 } from './dto';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { isShopScopedRole } from '../../common/utils/shop-scope';
+import { cannotSendReasons } from '../stocktake/stocktake-rules';
 
 @ApiTags('Approvals')
 @RequiresModule('approvals')
@@ -73,7 +75,7 @@ export class ApprovalController {
     @Query() filter: ApprovalFilterDto,
     @CurrentUser() user: RequestUser,
   ): Promise<ApprovalListResponseDto> {
-    const { data, total, pendingCount } = await this.approvalService.getApprovals(user.id, requireCompanyId(user), filter);
+    const { data, total, pendingCount } = await this.approvalService.getApprovals(user.id, requireCompanyId(user), filter, participantOf(user));
 
     const page = filter.page || 1;
     const limit = filter.limit || 20;
@@ -94,8 +96,9 @@ export class ApprovalController {
   @ApiResponse({ status: 200 })
   async getApprovalStats(
     @CurrentUser() user: RequestUser,
+    @Query('box') box?: string,
   ): Promise<{ pending: number; approved: number; rejected: number }> {
-    return this.approvalService.getApprovalStats(requireCompanyId(user), participantOf(user));
+    return this.approvalService.getApprovalStats(requireCompanyId(user), user.id, box === 'sent' || box === 'all' ? box : 'mine', participantOf(user));
   }
 
   @Get('/count/pending')
@@ -104,7 +107,7 @@ export class ApprovalController {
   async getPendingCount(
     @CurrentUser() user: RequestUser,
   ): Promise<{ count: number }> {
-    const count = await this.approvalService.getPendingApprovalsCount(requireCompanyId(user), participantOf(user));
+    const count = await this.approvalService.getPendingApprovalsCount(requireCompanyId(user), user.id);
     return { count };
   }
 
@@ -133,7 +136,7 @@ export class ApprovalController {
       const approval = await this.approvalService.getApproval(approvalId, requireCompanyId(user), participantOf(user));
       if (ApprovalController.STEP_UP_TYPES.includes(approval.approvalType)) assertStepUp(this.config, req.headers, user);
     }
-    return this.approvalService.approve(approvalId, user.id, requireCompanyId(user), dto);
+    return this.approvalService.approve(approvalId, user.id, requireCompanyId(user), dto, { fromPhoneApp: cannotSendReasons(user.appDeviceId, req.headers['x-client-capabilities']) });
   }
 
   @Post(':approvalId/reject')
@@ -171,6 +174,27 @@ export class ApprovalController {
     @CurrentUser() user: RequestUser,
   ): Promise<ApprovalCommentResponseDto> {
     return this.approvalService.addComment(approvalId, user.id, requireCompanyId(user), dto.comment, participantOf(user));
+  }
+
+  // ========== REASSIGNING ==========
+
+  @Get(':approvalId/assignees')
+  @ApiOperation({ summary: 'People this request could be given to' })
+  async assignees(@Param('approvalId') approvalId: string, @CurrentUser() user: RequestUser): Promise<{ id: string; name: string }[]> {
+    await this.approvalService.getApproval(approvalId, requireCompanyId(user), participantOf(user));
+    return this.approvalService.assignees(approvalId, requireCompanyId(user));
+  }
+
+  @Post(':approvalId/reassign')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Give a pending request to another approver' })
+  async reassign(
+    @Param('approvalId') approvalId: string,
+    @Body() dto: ReassignApprovalDto,
+    @CurrentUser() user: RequestUser,
+  ): Promise<ApprovalRequestResponseDto> {
+    await this.approvalService.getApproval(approvalId, requireCompanyId(user), participantOf(user));
+    return this.approvalService.reassign(approvalId, requireCompanyId(user), dto, { id: user.id, role: user.role });
   }
 
   // ========== ESCALATION ENDPOINTS ==========

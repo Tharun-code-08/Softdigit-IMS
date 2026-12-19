@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
-import { DocumentStatus, SalesOrderStatus, SupplierBillStatus, SupplierReturnReasonCode } from '@prisma/client';
+import { DocumentStatus, ReturnStatus, SalesOrderStatus, SupplierBillStatus, SupplierReturnReasonCode } from '@prisma/client';
 import { ModuleAccessService } from '@/common/config/module-access.service';
 import type { RequestUser } from '@/common/types/request-user';
 import { DeliveryNotesService } from '@/modules/dispatch/delivery-notes.service';
@@ -132,12 +132,22 @@ export class NoteDocumentsService {
    */
   private async newProductLocation(draft: ReadingDraft): Promise<void> {
     const before = draft.asks?.find((a) => a.field === 'location')?.chosen?.id;
+    // Which warehouse comes first: its locations are asked about only once it is known.
+    const warehouse = draft.asks?.find((a) => a.field === 'warehouse');
     delete draft.asks;
+    if (warehouse) draft.asks = [warehouse];
+    if (warehouse && !warehouse.chosen) return;
+    if (warehouse?.chosen && warehouse.chosen.id !== draft.shop.id) {
+      const shop = await this.prisma.shop.findFirst({ where: { id: warehouse.chosen.id }, select: { id: true, shopNumber: true, shopName: true } });
+      if (shop) draft.shop = { id: shop.id, number: shop.shopNumber, name: shop.shopName };
+    }
     if (!activeLines(draft).some((l) => l.isNew)) return;
     const locations = await this.prisma.storageLocation.findMany({ where: { shopId: draft.shop.id, isActive: true }, select: { code: true, name: true }, orderBy: { code: 'asc' } });
-    if (locations.length < 2) return;
+    if (locations.length === 0) return;
     const options = locations.map((l) => ({ id: l.code, label: l.name ?? l.code }));
-    draft.asks = [{ field: 'location', label: 'Storage location', question: 'Where should the new products be stored?', none: '', options, chosen: options.find((o) => o.id === before) ?? null }];
+    // The only location needs no choosing: it is filled in, and shown.
+    const chosen = options.find((o) => o.id === before) ?? (options.length === 1 ? options[0]! : null);
+    draft.asks = [...(warehouse ? [warehouse] : []), { field: 'location', label: 'Storage location', question: 'Where should the new products be stored?', none: '', options, chosen }];
   }
 
   /**
@@ -331,11 +341,18 @@ export class NoteDocumentsService {
     const goodsReceiptId = this.chosen(draft, 'document');
     const reasonCode = this.chosen(draft, 'reason') as SupplierReturnReasonCode;
     const receipt = await this.prisma.goodsReceiptHeader.findUniqueOrThrow({ where: { id: goodsReceiptId }, include: { items: true } });
+    // A line can take back what was received less what every earlier return that still holds goods took (the count ReturnsService checks).
+    const taken = await this.prisma.supplierReturnItem.findMany({
+      where: { goodsReceiptItemId: { in: receipt.items.map((i) => i.id) }, header: { status: { in: [ReturnStatus.DRAFT, ReturnStatus.SUBMITTED, ReturnStatus.ACKNOWLEDGED, ReturnStatus.DONE, ReturnStatus.POSTED] } } },
+      select: { goodsReceiptItemId: true, quantity: true },
+    });
+    const reserved = new Map<string, number>();
+    for (const t of taken) if (t.goodsReceiptItemId) reserved.set(t.goodsReceiptItemId, (reserved.get(t.goodsReceiptItemId) ?? 0) + Number(t.quantity));
     const items = this.spread(
       activeLines(draft),
-      receipt.items.map((i) => ({ id: i.id, productId: i.productId, left: Number(i.quantity) })),
+      receipt.items.map((i) => ({ id: i.id, productId: i.productId, left: Number(i.quantity) - (reserved.get(i.id) ?? 0) })),
     ).map((x) => ({ goodsReceiptItemId: x.id, returnQty: x.quantity, reasonCode }));
-    return this.returns.createSupplierReturn(user, { goodsReceiptId, items, remarks: `From photo reading #${draft.readingNumber}`, idempotencyKey: key } as never);
+    return this.returns.createSupplierReturn(user, { goodsReceiptId, items, remarks: draft.remarks ?? `From photo reading #${draft.readingNumber}`, idempotencyKey: key } as never);
   }
 
   /**

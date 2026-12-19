@@ -17,6 +17,12 @@ import type { OutboundReply, QuickReply } from '../channels/channel-adapter.inte
 import { IntentService, MAIN_BUTTONS } from '../intent/intent.service';
 import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { matchRule } from '../free-answers/rules';
+import { matchShortcut } from '../free-answers/data-shortcuts.service';
+import { parseTextShortcut } from '../free-answers/text-shortcuts';
+import { MenuService } from '../menu/menu.service';
+import { FlowAnswerService, SESSION_PROBLEM_REPLY } from '../flows/flow-answer.service';
+import { FlowSessionService } from '../flows/flow-session.service';
+import { parseFlowResponse } from '../flows/flow-response';
 import { LinkService } from '../link/link.service';
 import { NotificationCommandService } from '../notifications/notification-command.service';
 import { UsageCommandService } from '../ai/usage/usage-command.service';
@@ -27,10 +33,17 @@ import { isSpreadsheet } from '../assistant/attachment-inspection';
 import { MediaError, WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { IMPORT_UPLOAD_HARD_LIMIT } from '@/modules/data-import/import-multer.options';
 import { parseDecision } from '../tasks/approval';
+import { DraftChoiceService } from '../choices/draft-choice.service';
+import { nextChoice, parseTap } from '../choices/draft-choices';
+import { APPROVAL_WORDS, NOTHING_WAITING, asksForApproval, lastTaskNote } from '../ai/reply-guard';
+import { documentOfTask, followUpOfTask } from '../tasks/task-documents';
 import { parseChoice } from '../reading/photo-intent';
 import { ListDraftChatService } from '../reading/list-draft-chat.service';
+import { draftBlockers, type ReadingDraft } from '../reading/reading-draft';
+import { isReadingDraft } from '../reading/reading-draft.service';
 import { WhatsAppOutboxService, type WhatsAppSendJob } from './whatsapp-outbox.service';
-import { WhatsAppPhotoService } from './whatsapp-photos.service';
+import { draftButtons, WhatsAppPhotoService } from './whatsapp-photos.service';
+import { isDuplicateMessageError } from './message-errors';
 
 export type { WhatsAppSendJob };
 
@@ -45,6 +58,14 @@ export type InboundMedia = {
   waMessageId: string;
   from: string;
   mediaType: string;
+  timestamp?: Date;
+};
+
+/** A finished WhatsApp form: the `nfm_reply` message's `response_json`, as Meta sent it. */
+export type InboundFlow = {
+  waMessageId: string;
+  from: string;
+  responseJson: string;
   timestamp?: Date;
 };
 
@@ -118,6 +139,12 @@ const SALES_BUTTONS: [QuickReply, QuickReply, QuickReply] = [
  * Buttons bound to one waiting draft, so a stale tap can't decide a newer one. There is no number-less version: an
  * Approve button with nothing behind it is how "Approve what? I haven't drafted anything yet" happened.
  */
+/** The buttons under a waiting task: a list draft gets its own (Fill in while something is missing, Approve once nothing is). */
+function pendingButtons(pending: { taskNumber: number; payload: unknown }): [QuickReply, ...QuickReply[]] {
+  if (isReadingDraft(pending.payload)) return draftButtons(pending.taskNumber, draftBlockers(pending.payload as unknown as ReadingDraft).length > 0);
+  return taskButtons(pending.taskNumber);
+}
+
 function taskButtons(taskNumber: number): [QuickReply, QuickReply] {
   return [
     { id: `approve #${taskNumber}`, title: `✅ Approve #${taskNumber}`.slice(0, 20) },
@@ -163,6 +190,10 @@ export class ConversationService {
     private readonly photos: WhatsAppPhotoService,
     private readonly listDrafts: ListDraftChatService,
     @Optional() @Inject(FreeAnswerService) private readonly freeAnswers: FreeAnswerService | null = null,
+    @Optional() @Inject(MenuService) private readonly menus: MenuService | null = null,
+    @Optional() @Inject(FlowSessionService) private readonly flowSessions: FlowSessionService | null = null,
+    @Optional() @Inject(FlowAnswerService) private readonly flowAnswers: FlowAnswerService | null = null,
+    @Optional() @Inject(DraftChoiceService) private readonly choices: DraftChoiceService | null = null,
   ) {}
 
   async handleInboundText(inbound: InboundText): Promise<void> {
@@ -185,6 +216,8 @@ export class ConversationService {
 
     const conversation = await this.getOrCreateActiveConversation(link);
     const inboundMessage = await this.persistInbound(conversation, inbound);
+    // Meta delivered this one twice: the first copy is already being answered.
+    if (!inboundMessage) return;
 
     // Words typed just after photos ("make a PO") belong to those photos: they are read together, with one reply.
     if (this.isNoteText(inbound.text) && (await this.photos.hasWaitingPhotos(conversation.id))) {
@@ -193,6 +226,7 @@ export class ConversationService {
       return;
     }
 
+    let answered = false;
     void this.links
       .touchLastSeen(link)
       // A tap or a message sent while the last question is still being answered waits for it, rather than being told
@@ -200,12 +234,73 @@ export class ConversationService {
       .then(() => this.waitForEarlierTurn(link.userId))
       // The webhook runs with system access to find the sender's company. The turn itself runs inside that company
       // with row-level security on, as the file path does, so an answer or an approval can only touch its own data.
-      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.buildReply(link, conversation, inbound.text, inboundMessage.id)))
-      .then((reply) => this.queueReply(conversation, reply))
+      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.buildReply(link, conversation, inbound.text, inboundMessage.id).then((reply) => this.withChoices(conversation.id, reply))))
+      .then(async (reply) => {
+        await this.queueReply(conversation, reply);
+        answered = true;
+      })
       .then(() => this.summarization.maybeSummarize(conversation.id, link.companyId))
-      .catch((err: Error) =>
-        this.logger.error(`Conversation turn failed for link ${link.id}: ${err.message}`),
-      );
+      .catch((err: Error) => this.turnFailed(conversation, link.id, err, answered));
+  }
+
+  /**
+   * A turn that failed before its reply was queued must not look like the assistant simply ignored the
+   * person: one plain line goes out (through the outbox, so the window and send rules still apply).
+   * A reply already queued gets nothing extra, even if a later step (the summary) failed.
+   */
+  private turnFailed(conversation: Conversation, linkId: string, err: Error, answered: boolean): void {
+    this.logger.error(`Conversation turn failed for link ${linkId}: ${err.message}`);
+    if (answered) return;
+    void this.outbox.queueText(conversation, REPLIES.failure).catch(() => undefined);
+  }
+
+  /**
+   * A form the person finished (a WhatsApp Flow). The session is found by the token inside the answer, must be open and meant
+   * for this number, and is used up here, before anything else happens (so a repeated delivery does nothing twice). The answer
+   * is then checked and turned into a draft inside the person's company, as a text turn is.
+   */
+  async handleInboundFlow(inbound: InboundFlow): Promise<void> {
+    if (!this.flowSessions || !this.flowAnswers) return;
+    if (inbound.waMessageId) {
+      const seen = await this.prisma.message.findUnique({ where: { waMessageId: inbound.waMessageId }, select: { id: true } });
+      if (seen) return;
+    }
+    const link = await this.prisma.userChannelLink.findUnique({ where: { channel_phoneNumber: { channel: ChatChannel.WHATSAPP, phoneNumber: inbound.from } } });
+    if (!link || link.status !== ChannelLinkStatus.ACTIVE) return;
+
+    const conversation = await this.getOrCreateActiveConversation(link);
+    // Only that a form came in is kept in the chat, never what was in it.
+    const saved = await this.persistInbound(conversation, { waMessageId: inbound.waMessageId, from: inbound.from, text: '[form answered]', timestamp: inbound.timestamp });
+    if (!saved) return;
+
+    const response = parseFlowResponse(inbound.responseJson);
+    if (!response) {
+      await this.queueReply(conversation, FlowAnswerService.unreadable());
+      return;
+    }
+    const taken = await this.flowSessions.consume(response.token, inbound.from);
+    if (!taken.ok) {
+      const said = SESSION_PROBLEM_REPLY[taken.reason];
+      if (said) await this.queueReply(conversation, { body: said });
+      else this.logger.debug(`Form answer not taken (${taken.reason}) for link ${link.id}`);
+      return;
+    }
+
+    const answers = this.flowAnswers;
+    let answered = false;
+    void this.links
+      .touchLastSeen(link)
+      .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => answers.handle(link, conversation, taken.session, response.answer).then((reply) => this.withChoices(conversation.id, reply))))
+      .then(async (reply) => {
+        await this.queueReply(conversation, reply);
+        answered = true;
+      })
+      .catch((err: Error) => this.turnFailed(conversation, link.id, err, answered));
+  }
+
+  /** A draft still missing something asks for it under the reply, to tap, instead of Approve. */
+  private withChoices(conversationId: string, reply: OutboundReply): Promise<OutboundReply> | OutboundReply {
+    return this.choices ? this.choices.offer(conversationId, reply) : reply;
   }
 
   /** Waits (up to BUSY_WAIT_MS) while an earlier question of this person is being answered. */
@@ -234,8 +329,8 @@ export class ConversationService {
     const conversation = await this.getOrCreateActiveConversation(link);
     // Switched off: say so before anything is downloaded, stored or imported.
     if (await this.orchestrator.switchedOff(link.companyId)) {
-      await this.persistInbound(conversation, { waMessageId: inbound.waMessageId, from: inbound.from, text: `[${inbound.kind}]`, timestamp: inbound.timestamp });
-      await this.queueOutboundText(conversation, REPLIES.switchedOff);
+      const saved = await this.persistInbound(conversation, { waMessageId: inbound.waMessageId, from: inbound.from, text: `[${inbound.kind}]`, timestamp: inbound.timestamp });
+      if (saved) await this.queueOutboundText(conversation, REPLIES.switchedOff);
       return;
     }
     const mime = inbound.mimeType.split(';')[0].trim().toLowerCase();
@@ -253,14 +348,19 @@ export class ConversationService {
       text: inbound.caption ? `${label} ${inbound.caption}` : label,
       timestamp: inbound.timestamp,
     });
+    if (!inboundMessage) return;
 
+    let answered = false;
     void this.links
       .touchLastSeen(link)
       // The webhook runs with system access to find the sender's company; the file itself is handled inside that
       // company (row-level security applies), so an import or a draft can only touch the sender's own data.
       .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.fileReply(link, conversation, inbound, inboundMessage.id)))
-      .then((reply) => this.queueReply(conversation, reply))
-      .catch((err: Error) => this.logger.error(`File turn failed for link ${link.id}: ${err.message}`));
+      .then(async (reply) => {
+        await this.queueReply(conversation, reply);
+        answered = true;
+      })
+      .catch((err: Error) => this.turnFailed(conversation, link.id, err, answered));
   }
 
   /**
@@ -328,21 +428,22 @@ export class ConversationService {
     if (!link || link.status !== ChannelLinkStatus.ACTIVE) return;
 
     const conversation = await this.getOrCreateActiveConversation(link);
-    await this.persistInbound(conversation, {
+    const saved = await this.persistInbound(conversation, {
       waMessageId: inbound.waMessageId,
       from: inbound.from,
       text: `[${inbound.mediaType}]`,
       timestamp: inbound.timestamp,
     });
-    await this.queueOutboundText(conversation, MEDIA_REPLY);
+    if (saved) await this.queueOutboundText(conversation, MEDIA_REPLY);
   }
 
   private async buildReply(
     link: UserChannelLink,
     conversation: Conversation,
-    rawText: string,
+    typedText: string,
     inboundMessageId: string,
   ): Promise<OutboundReply> {
+    let rawText = typedText;
     // 1. Notification preference commands — must execute before intent/AI.
     const notifCommand = this.notifCommands.detect(rawText);
     if (notifCommand) return this.notifCommands.execute(link, notifCommand);
@@ -351,16 +452,47 @@ export class ConversationService {
     // 1b. "usage" / "limit": what is left of the month's AI allowance. No AI call, so it answers even at 100%.
     if (this.usageCommand.detect(rawText)) return this.usageCommand.reply(link);
 
-    // 2. Task pending — approve/cancel takes priority.
-    const pending = await this.tasks.findPending(conversation.id);
-    if (pending) {
-      const decision = await this.taskFlow.handleDecision(link, pending, rawText);
-      if (decision) return { body: decision };
+    // 1c. The menu and document retrieval, with no AI call: a tapped menu row or list pick, or "send invoice 42". A row that
+    // is a report or a request to draft carries on below as if the person had typed it. Taps are answered even while a draft
+    // is waiting, so the menu can always be used to get around.
+    let menuTap = false;
+    if (this.menus && MenuService.recognises(rawText)) {
+      const outcome = await this.menus.handle(link, rawText, conversation.id);
+      if (outcome && 'reply' in outcome) return outcome.reply;
+      if (outcome && 'rewrite' in outcome) {
+        rawText = outcome.rewrite;
+        menuTap = true;
+      }
     }
+    // A read-only report tapped from the menu is not a reply to the waiting draft: it is answered, and the draft keeps waiting.
+    // (Both the fixed report buttons and the typed ones, such as "sales this month" and "top selling this month".)
+    const readOnlyTap = menuTap && (matchShortcut(rawText) !== null || parseTextShortcut(rawText) !== null);
+
+    // 2. Task pending — approve/cancel takes priority.
+    const pending = readOnlyTap ? null : await this.tasks.findPending(conversation.id);
+    if (pending) {
+      const decision = await this.taskFlow.decide(link, pending, rawText);
+      if (decision) {
+        // Refused because something is still missing: the buttons to fill it in come with the reason.
+        if (parseDecision(rawText) === 'approve' && (nextChoice(pending) || (isReadingDraft(pending.payload) && draftBlockers(pending.payload as unknown as ReadingDraft).length > 0))) return { body: decision.reply, buttons: pendingButtons(pending) };
+        // What an approval made may come with its document (a purchase order's PDF), sent after the confirmation.
+        const made = decision.result === undefined ? null : documentOfTask(pending.type, decision.result);
+        const attachment = made ? { attachment: { kind: made.kind, id: made.id, filename: made.filename, caption: made.caption } } : {};
+        // A goods receipt saved as a draft comes with a button to post it to stock (its own approval, not this one).
+        const next = made?.followUp ?? (decision.result === undefined ? null : followUpOfTask(pending.type, decision.result));
+        if (next) return { body: decision.reply, buttons: [{ id: next.id, title: next.title }], prompt: next.prompt, ...attachment };
+        return { body: decision.reply, ...attachment };
+      }
+    }
+    // A choice tapped under a draft, or the number it asked for: filled in here, no AI call.
+    const filled = await this.choices?.handle(link, conversation.id, rawText, pending);
+    if (filled) return filled;
     // Choosing products or a PO for a reading, Edit, a correction in plain words, or "retry": answered here, no AI call.
     const listReply = await this.listDrafts.handle(link, conversation, rawText, pending);
     if (listReply) return listReply;
     if (pending) {
+      // "approve all the items" is not a plain decision, and never the AI's to act on: the draft and its buttons again.
+      if (APPROVAL_WORDS.test(rawText)) return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
       // Only route to AI when the message looks like a modification ("change qty to 5",
       // "use supplier X instead"). Greetings, thanks, and unrelated messages get the
       // task reminder so approve/cancel buttons always appear on meaningful context —
@@ -368,18 +500,18 @@ export class ConversationService {
       if (this.looksLikeTaskModification(rawText)) {
         const reply = await this.orchestrator.respond(link, conversation, rawText, inboundMessageId, pending);
         const body = reply === REPLIES.notConfigured ? this.taskFlow.pendingReminder(pending) : reply;
-        return { body, buttons: taskButtons(pending.taskNumber) };
+        // The turn may have drafted again or changed this draft: the buttons are for what is waiting now.
+        return { body, buttons: pendingButtons((await this.tasks.findPending(conversation.id)) ?? pending) };
       }
-      return { body: this.taskFlow.pendingReminder(pending), buttons: taskButtons(pending.taskNumber) };
+      return { body: this.taskFlow.pendingReminder(pending), buttons: pendingButtons(pending) };
     }
 
-    // 2b. Nothing is waiting: an "approve" or a stale button's tap is answered here, not by the AI.
-    if (BARE_DECISION_RE.test(rawText)) {
-      const cancelling = /cancel/i.test(rawText);
-      return {
-        body: cancelling ? 'There’s nothing waiting to cancel, so nothing was changed.' : 'There’s nothing waiting for your approval right now. Tell me what to create and I’ll draft it.',
-        buttons: MAIN_BUTTONS,
-      };
+    // 2b. Nothing is waiting: an "approve", however worded, or a stale button's tap is answered here, not by the AI. A "yes"
+    // counts too when the last message asked for an approval that no draft stands behind.
+    if (BARE_DECISION_RE.test(rawText) || APPROVAL_WORDS.test(rawText) || (parseDecision(rawText) === 'approve' && asksForApproval((await this.lastReply(conversation.id)) ?? ''))) {
+      if (/cancel/i.test(rawText)) return { body: 'There’s nothing waiting to cancel, so nothing was changed.', buttons: MAIN_BUTTONS };
+      const last = await this.prisma.agentTask.findFirst({ where: { conversationId: conversation.id }, orderBy: { createdAt: 'desc' }, select: { taskNumber: true, status: true } });
+      return { body: [NOTHING_WAITING, lastTaskNote(last), 'Tell me what to create and I’ll draft it.'].filter(Boolean).join(' '), buttons: MAIN_BUTTONS };
     }
 
     // 3. Free answers (no AI call): greetings and help, tapped questions filled from live data, how-to questions.
@@ -394,7 +526,15 @@ export class ConversationService {
           lastReply: matchRule(rawText)?.name === 'thanks' ? await this.lastReply(conversation.id) : null,
         })
       : this.intents.match(rawText);
-    if (free) return 'live' in free && free.live ? this.postProcessAiReply(free.body) : free;
+    if (free) {
+      // A greeting or "help" opens the menu: the same words above it, the eight sections to choose from.
+      const rule = matchRule(rawText)?.name;
+      if (this.menus && (rule === 'greeting' || rule === 'help')) {
+        const menu = await this.menus.mainMenu(link, free.body);
+        if (menu) return menu;
+      }
+      return 'live' in free && free.live ? this.postProcessAiReply(free.body) : free;
+    }
 
     // 4. Translate button IDs to natural-language queries for the AI.
     const text = this.intents.resolveButtonId(rawText);
@@ -403,7 +543,7 @@ export class ConversationService {
     const aiText = await this.orchestrator.respond(link, conversation, text, inboundMessageId);
     // Approve / Cancel only for a draft that is really waiting (none was before this turn, so any is from it).
     const drafted = await this.tasks.findPending(conversation.id);
-    return this.postProcessAiReply(aiText, drafted?.taskNumber);
+    return this.postProcessAiReply(aiText, drafted);
   }
 
   private async lastReply(conversationId: string): Promise<string | null> {
@@ -426,8 +566,8 @@ export class ConversationService {
    * Attach context-aware quick-reply buttons to an AI response based on the
    * topic of the reply, so the user can naturally continue the conversation.
    */
-  private postProcessAiReply(text: string, taskNumber?: number): OutboundReply {
-    if (taskNumber != null)     return { body: text, buttons: taskButtons(taskNumber) };
+  private postProcessAiReply(text: string, drafted?: { taskNumber: number; payload: unknown } | null): OutboundReply {
+    if (drafted)                return { body: text, buttons: pendingButtons(drafted) };
     if (SNAPSHOT_RE.test(text)) return { body: text, buttons: SNAPSHOT_BUTTONS };
     if (INVOICE_RE.test(text))  return { body: text, buttons: INVOICE_BUTTONS };
     if (SALES_RE.test(text))    return { body: text, buttons: SALES_BUTTONS };
@@ -451,7 +591,7 @@ export class ConversationService {
   /** Words that may be the caption of photos just sent: not an approval, a button, or a command with its own answer. */
   private isNoteText(text: string): boolean {
     const t = text.trim();
-    if (!t || parseDecision(t) !== null || parseChoice(t)) return false;
+    if (!t || parseDecision(t) !== null || parseChoice(t) || parseTap(t) || MenuService.recognises(t)) return false;
     if (/^(edit|retry)\b/i.test(t)) return false;
     return !this.usageCommand.detect(t) && !this.notifCommands.detect(t);
   }
@@ -471,8 +611,8 @@ export class ConversationService {
       return;
     }
     const conversation = await this.getOrCreateActiveConversation(result.link);
-    await this.persistInbound(conversation, inbound);
-    await this.queueOutboundText(conversation, LINKED_REPLY);
+    // A redelivered LINK message already got its welcome the first time.
+    if (await this.persistInbound(conversation, inbound)) await this.queueOutboundText(conversation, LINKED_REPLY);
   }
 
   /** A reply to a number with no account (inside Meta's 24-hour window, so plain text works); never fails the webhook. */
@@ -484,32 +624,43 @@ export class ConversationService {
   }
 
   private async getOrCreateActiveConversation(link: UserChannelLink): Promise<Conversation> {
-    const existing = await this.prisma.conversation.findFirst({
-      where: { userChannelLinkId: link.id, status: ConversationStatus.ACTIVE },
-      orderBy: { createdAt: 'desc' },
-    });
-    if (existing) return existing;
-    return this.prisma.conversation.create({
-      data: { companyId: link.companyId, userChannelLinkId: link.id },
+    // Two messages can be the user's first at once (Meta redelivers, a web send races a message).
+    // The lock, like createDraftOnce, makes both find — or both make — the same one, never two.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wa-link:${link.id}`}))`;
+      const existing = await tx.conversation.findFirst({
+        where: { userChannelLinkId: link.id, status: ConversationStatus.ACTIVE },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (existing) return existing;
+      return tx.conversation.create({
+        data: { companyId: link.companyId, userChannelLinkId: link.id },
+      });
     });
   }
 
+  /** Saves the inbound message; null when it was already saved (Meta's redelivery lost the unique-index race). */
   private async persistInbound(conversation: Conversation, inbound: InboundText) {
-    const [message] = await this.prisma.$transaction([
-      this.prisma.message.create({
-        data: {
-          conversationId: conversation.id,
-          direction: MessageDirection.IN,
-          waMessageId: inbound.waMessageId || null,
-          body: inbound.text,
-          status: ChatMessageStatus.RECEIVED,
-        },
-      }),
-      this.prisma.conversation.update({
-        where: { id: conversation.id },
-        data: { lastMessageAt: inbound.timestamp ?? new Date() },
-      }),
-    ]);
-    return message;
+    try {
+      const [message] = await this.prisma.$transaction([
+        this.prisma.message.create({
+          data: {
+            conversationId: conversation.id,
+            direction: MessageDirection.IN,
+            waMessageId: inbound.waMessageId || null,
+            body: inbound.text,
+            status: ChatMessageStatus.RECEIVED,
+          },
+        }),
+        this.prisma.conversation.update({
+          where: { id: conversation.id },
+          data: { lastMessageAt: inbound.timestamp ?? new Date() },
+        }),
+      ]);
+      return message;
+    } catch (err) {
+      if (isDuplicateMessageError(err)) return null;
+      throw err;
+    }
   }
 }

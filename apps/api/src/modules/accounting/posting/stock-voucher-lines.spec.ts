@@ -9,6 +9,7 @@ import {
   stockAdjustedVoucher,
   stockCountedVoucher,
   stockIssuedVoucher,
+  stockIssueReturnedVoucher,
   stockReceivedVoucher,
   stockRevaluedVoucher,
   stockTransferredVoucher,
@@ -492,6 +493,7 @@ describe('stock voucher parity with the inline postings it replaces', () => {
       stockTransferredVoucher({ fromShopId: SHOP, toShopId: OTHER_SHOP, userId: USER, transferId: 't', transferNumber: 'T', transferDate: DAY, valueOut: D('100'), valueIn: D('99.99') }),
       stockCountedVoucher({ shopId: SHOP, userId: USER, sessionId: 's', sessionNumber: 'S', netValue: D('-3.3') }),
       customerReturnReceivedVoucher({ shopId: SHOP, userId: USER, returnId: 'r', returnNumber: 'R', returnDate: DAY, returnedValue: D('9'), writtenOffValue: D('4') }),
+      stockIssueReturnedVoucher({ shopId: SHOP, userId: USER, returnId: 'g', returnNumber: 'GIR', returnDate: DAY, returned: [{ issueType: 'Production', value: D('20') }, { issueType: 'Sales Order', value: D('5.5') }], writtenOffValue: D('7.5') }),
     ];
     for (const input of inputs) {
       const lines = typeof input.lines === 'function' ? await input.lines() : input.lines;
@@ -499,4 +501,30 @@ describe('stock voucher parity with the inline postings it replaces', () => {
       expect(total.toString()).toBe('0');
     }
   });
+
+  describe('unused stock returned against goods issues', () => {
+    const fact = (over: Partial<Parameters<typeof stockIssueReturnedVoucher>[0]> = {}) => ({ shopId: SHOP, userId: USER, returnId: 'gir-1', returnNumber: 'GIR-00001', returnDate: DAY, returned: [{ issueType: 'Production', value: D('20') }], writtenOffValue: D(0), ...over });
+
+    it('puts the stock back and credits the account each issue was charged to, by issue type', async () => {
+      const v = await plain(stockIssueReturnedVoucher(fact({ returned: [{ issueType: 'Production', value: D('20') }, { issueType: 'Sales Order', value: D('5') }, { issueType: 'Damage', value: D('1') }] })));
+      expect(v).toMatchObject({ sourceType: 'GOODS_ISSUE_RETURN', sourceId: 'gir-1', sourceEvent: 'POST', reference: 'GIR-00001', postingDate: DAY });
+      expect(v.lines).toEqual([
+        { key: 'stock_in_hand', shopId: SHOP, amount: '26' },
+        { key: goodsIssueAccount('Production'), shopId: SHOP, amount: '-20' },
+        { key: goodsIssueAccount('Sales Order'), shopId: SHOP, amount: '-5' },
+        { key: goodsIssueAccount('Damage'), shopId: SHOP, amount: '-1' },
+        { key: 'stock_damage', shopId: SHOP, amount: '0' },
+        { key: 'stock_in_hand', shopId: SHOP, amount: '0' },
+      ]);
+      expect(v.lines.map((l) => l.key)).toEqual(['stock_in_hand', 'stock_adjustment', 'cost_of_goods_sold', 'stock_damage', 'stock_damage', 'stock_in_hand']);
+    });
+
+    it('what came back damaged or expired then leaves to Stock Damage, and the voucher still balances', async () => {
+      const v = await stockIssueReturnedVoucher(fact({ writtenOffValue: D('7.5') }));
+      const lines = typeof v.lines === 'function' ? await v.lines() : v.lines;
+      expect(lines.reduce((sum, l) => sum.add(l.amount), D(0)).toString()).toBe('0');
+      expect(lines.filter((l) => l.key === 'stock_damage').map((l) => l.amount.toString())).toEqual(['7.5']);
+    });
+  });
 });
+

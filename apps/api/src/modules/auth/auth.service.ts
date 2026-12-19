@@ -399,6 +399,18 @@ export class AuthService {
     });
   }
 
+  private dummyPasswordHash?: Promise<string>;
+
+  /** Compares against a throwaway hash (made once, at the configured cost) and ignores the result. */
+  private async equalizeLoginTiming(password: string | undefined): Promise<void> {
+    this.dummyPasswordHash ??= bcrypt.hash('timing-equalizer-not-a-password', this.bcryptRounds());
+    try {
+      await bcrypt.compare(String(password ?? ''), await this.dummyPasswordHash);
+    } catch {
+      // Timing only: a failure here must never change the answer.
+    }
+  }
+
   async validateCredentials(
     dto: LoginDto,
     ctx: LoginContext = {},
@@ -420,6 +432,8 @@ export class AuthService {
           reason: 'USER_NOT_FOUND',
         }),
       );
+      // Spend the same time as a real password check, so the response time does not reveal whether the address has an account.
+      await this.equalizeLoginTiming(dto.password);
       // No address is kept: an unknown address is often a typo of someone's real one.
       void this.securityEvents?.record({ kind: 'sign_in_unknown_account', ipAddress: ctx.ip ?? null, requestId: ctx.requestId ?? null, detail: user ? 'inactive_account' : null, userId: user?.id ?? null });
       throw new UnauthorizedException(generic);

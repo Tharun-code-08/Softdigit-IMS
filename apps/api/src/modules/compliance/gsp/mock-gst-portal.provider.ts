@@ -308,6 +308,8 @@ export class MockGstPortalProvider implements GstPortalProvider {
     if (!payload.ItemList.length) throw new GspError('2172', 'The invoice has no items');
     for (const item of payload.ItemList) {
       if (!/^\d{4}(\d{2}){0,2}$/.test(item.HsnCd)) throw new GspError('2176', `The HSN code ${item.HsnCd} of item ${item.SlNo} is not valid`);
+      // As the IRP answers a business with turnover of ₹5 crore or more (every business that must e-invoice).
+      if (item.HsnCd.length < 6) throw new GspError('2311', '6 digits HSN code is mandatory for tax payers with AATO greater than or equal to 5 Crores.');
     }
     const items = payload.ItemList.reduce((sum, i) => sum + i.TotItemVal, 0);
     if (Math.abs(items + payload.ValDtls.RndOffAmt - payload.ValDtls.TotInvVal) > 1) throw new GspError('2189', 'The total invoice value does not match the items');

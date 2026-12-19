@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/cn';
+import { uploadAssetUrl } from '@/lib/upload-url';
 import { portalGet, portalPost } from '@/lib/portal-api';
 
 type PortalReturnOrder = {
@@ -201,13 +202,13 @@ export function ReturnAcknowledgementPage() {
                             item.images.map((image) => (
                               <a
                                 key={image.id}
-                                href={image.url}
+                                href={uploadAssetUrl(image.url) ?? undefined}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="overflow-hidden rounded-md border"
                               >
                                 <img
-                                  src={image.url}
+                                  src={uploadAssetUrl(image.url) ?? undefined}
                                   alt={image.filename}
                                   className="h-16 w-16 object-cover"
                                 />

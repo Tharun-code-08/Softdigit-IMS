@@ -1,7 +1,6 @@
+import { formatRegionalDate } from '@/lib/format-money';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { toast } from 'sonner';
-import { api } from '@/api/client';
 import {
   BarChart,
   Bar,
@@ -15,16 +14,14 @@ import {
 import {
   Package,
   ArrowRightLeft,
-  TrendingDown,
-  TrendingUp,
-  ArrowRight,
   Plus,
   ClipboardList,
   BarChart3,
+  ShoppingCart,
+  Truck,
   ReceiptText,
 } from '@/components/ui/icons';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Table,
@@ -49,14 +46,19 @@ import {
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { DashboardInsightsPanel } from '@/components/dashboard/DashboardInsightsPanel';
 import { DashboardQuickActions } from '@/components/dashboard/DashboardQuickActions';
-import { DashboardRecentDocuments } from '@/components/dashboard/DashboardRecentDocuments';
 import { CategoryMixCard } from '@/components/dashboard/CategoryMixCard';
+import {
+  DASHBOARD_PERIODS,
+  DASHBOARD_PERIOD_LABELS,
+  dashboardPeriodRange,
+  periodKpiLabel,
+  type DashboardPeriodKey,
+} from '@/components/dashboard/dashboard-period';
 import { computePeriodTrend } from '@/lib/kpi-trend';
 import { useShops } from '@/hooks/use-shops';
 import { useAuthStore } from '@/store/authStore';
 import { AppLayout } from '@/components/AppLayout';
 import { isAdminUser, productListShopId } from '@/lib/shop-scope';
-import { formatRegionalDate } from '@/lib/format-money';
 import {
   Select,
   SelectContent,
@@ -76,6 +78,17 @@ const CHART_THEME = {
 
 /** Legend text in the page's foreground colour; the series colour stays on the swatch (light series fail contrast as text). */
 const legendLabel = (value: string) => <span className="text-foreground">{value}</span>;
+
+/** Money in the tenant's accounting currency (the API converts period totals into it). */
+function moneyFormatter(currency: string): (value: number) => string {
+  let format: Intl.NumberFormat;
+  try {
+    format = new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 2 });
+  } catch {
+    format = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
+  }
+  return (value: number) => format.format(value);
+}
 
 const MOVEMENT_LABELS: Record<string, string> = {
   OPENING: 'Opening',
@@ -103,19 +116,6 @@ function TableSkeleton({ rows = 5 }: { rows?: number }) {
   );
 }
 
-type ReorderSuggestion = {
-  productId: string;
-  shopId: string;
-  supplier: string | null;
-  orderQty: number;
-  rate: number;
-  currentStock: number;
-  minStockLevel: number;
-  suggestedQty: number;
-  hasPriorOrder: boolean;
-  lastPoNumber: string | null;
-};
-
 /** Rows the dashboard lists show; each links to its full page. */
 const DASHBOARD_LIST_ROWS = 5;
 
@@ -126,57 +126,65 @@ export function DashboardPage() {
   const isAdmin = isAdminUser(user);
   const { data: shopList = [] } = useShops();
   const [shopFilter, setShopFilter] = useState<string>('all');
+  const [periodKey, setPeriodKey] = useState<DashboardPeriodKey>('today');
+  const period = useMemo(() => dashboardPeriodRange(periodKey), [periodKey]);
   const dashboardShopId = productListShopId(user, shopFilter);
-  const { data, isLoading, isError, error, refetch, isFetching } = useDashboard(dashboardShopId);
+  const { data, isLoading, isError, error, refetch, isFetching } = useDashboard(dashboardShopId, period);
   const dashboardLayout = useDashboardLayout();
   const widgetVisible = (id: string) => dashboardLayout.isLoading || dashboardLayout.widgets.length === 0 || dashboardLayout.widgets.some((widget) => widget.id === id);
   const chart = CHART_THEME;
   const reducedMotion = usePrefersReducedMotion();
   const chartAnimate = !reducedMotion;
 
-  const handleLowStockReorder = async (p: {
-    id: string;
-    shopId: string;
-  }) => {
-    try {
-      const res = await api.get(`/products/${p.id}/reorder-suggestion`, {
-        params: { shop_id: p.shopId },
-      });
-      const suggestion = res.data?.data as ReorderSuggestion;
-      navigate('/purchase-orders/new', { state: { poPrefill: suggestion } });
-      if (suggestion.hasPriorOrder && suggestion.supplier) {
-        toast.success(`Opening PO with supplier ${suggestion.supplier}`);
-      } else {
-        toast.message('No prior PO for this product — pick a supplier on the order form');
-      }
-    } catch {
-      toast.error('Could not load reorder details');
-    }
-  };
-
   const dashboard = data as DashboardViewData | undefined;
-  // With "All plants" the same product appears once per plant, so the plant is shown to tell the rows apart.
-  const showPlant = !dashboardShopId && shopList.length > 1;
-  const plantName = (shopId?: string) => shopList.find((s) => s.id === shopId)?.shopName ?? '—';
-  // Top products carry a plant only once the API returns shopId per row; until then the column stays hidden there.
-  const topProducts = (dashboard?.topProducts ?? []) as Array<DashboardViewData['topProducts'][number] & { shopId?: string }>;
-  const showTopPlant = showPlant && topProducts.some((p) => p.shopId);
 
-  const lowStockReportPath = useMemo(() => {
-    const params = new URLSearchParams({ tab: 'low-stock' });
-    if (dashboardShopId) params.set('shopId', dashboardShopId);
-    return `/reports?${params.toString()}`;
-  }, [dashboardShopId]);
+  const money = useMemo(
+    () => moneyFormatter(dashboard?.baseCurrency ?? EMPTY_DASHBOARD.baseCurrency),
+    [dashboard?.baseCurrency],
+  );
 
-  // One strip of counts. Money figures (sales, purchases, stock value) belong to Accounting and Reports, not Inventory.
+  // One strip of four tiles: the selected period's activity.
   const { activityCards } = useMemo(() => {
     const ctx = dashboard?.kpiContext ?? EMPTY_DASHBOARD.kpiContext;
+    const periodData = dashboard?.period ?? EMPTY_DASHBOARD.period;
     const transactionTrend = computePeriodTrend(
       dashboard?.recentTransactions ?? 0,
       ctx.transactionsPriorPeriod,
     );
+    const salesLabel = periodKpiLabel(periodKey, 'sales');
+    const purchasesLabel = periodKpiLabel(periodKey, 'purchases');
+    const salesContext = `${periodData.salesCount.toLocaleString('en-IN')} invoice${periodData.salesCount === 1 ? '' : 's'}${
+      periodData.salesReturns > 0 ? ` · ${money(periodData.salesReturns)} returned` : ''
+    }`;
+
     // Only tiles whose module this user can actually use.
     const activity = [
+      {
+        key: 'sales',
+        label: salesLabel,
+        numericValue: periodData.salesTotal,
+        format: money,
+        context: salesContext,
+        icon: ShoppingCart,
+        accent: 'indigo' as const,
+        tooltip: 'Billed invoice value (tax included) for the period; returns are credit notes issued in the period.',
+        ariaLabel: `${salesLabel}: ${money(periodData.salesTotal)} from ${periodData.salesCount} invoices. View invoices.`,
+        path: '/invoices',
+        onClick: () => navigate('/invoices'),
+      },
+      {
+        key: 'purchases',
+        label: purchasesLabel,
+        numericValue: periodData.purchasesTotal,
+        format: money,
+        context: `${periodData.purchasesCount.toLocaleString('en-IN')} purchase order${periodData.purchasesCount === 1 ? '' : 's'} confirmed`,
+        icon: Truck,
+        accent: 'sky' as const,
+        tooltip: 'Value of confirmed purchase orders dated in the period.',
+        ariaLabel: `${purchasesLabel}: ${money(periodData.purchasesTotal)} from ${periodData.purchasesCount} purchase orders. View purchase orders.`,
+        path: '/purchase-orders',
+        onClick: () => navigate('/purchase-orders'),
+      },
       {
         key: 'pending-pos',
         label: 'Pending Purchase Orders',
@@ -203,7 +211,7 @@ export function DashboardPage() {
     ].filter((card) => usable(card.path));
 
     return { activityCards: activity };
-  }, [dashboard, navigate, usable]);
+  }, [dashboard, money, navigate, periodKey, usable]);
 
   return (
     <AppLayout active="Dashboard">
@@ -218,6 +226,18 @@ export function DashboardPage() {
           {usable('/products') && (
             <Button onClick={() => navigate('/products/new')}><Plus className="h-4 w-4" /> Add product</Button>
           )}
+          <Select value={periodKey} onValueChange={(value) => setPeriodKey(value as DashboardPeriodKey)}>
+            <SelectTrigger className="h-9 w-full sm:w-[160px]" aria-label="Sales and purchases period">
+              <SelectValue placeholder="Period" />
+            </SelectTrigger>
+            <SelectContent>
+              {DASHBOARD_PERIODS.map((key) => (
+                <SelectItem key={key} value={key}>
+                  {DASHBOARD_PERIOD_LABELS[key]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           {isAdmin && shopList.length > 0 && (
             <Select value={shopFilter} onValueChange={setShopFilter}>
               <SelectTrigger className="h-9 w-full sm:w-[200px]" aria-label="Plant">
@@ -253,11 +273,11 @@ export function DashboardPage() {
         )}
 
         {!isError && <>
-        {/* KPI strip: open purchase orders and recent stock transactions. */}
+        {/* KPI strip: the selected period's activity. Two columns until the content area is wide enough for four. */}
         {widgetVisible('kpis') && <>
-          <div className="metric-strip grid-cols-2!" aria-label="Activity">
+          <div className="metric-strip grid-cols-2! xl:grid-cols-4! max-xl:[&>*:nth-child(2n)]:border-r-0! max-xl:[&>*:nth-child(n+3)]:border-t! max-xl:[&>*:nth-child(n+3)]:border-t-border!" aria-label={`Activity · ${DASHBOARD_PERIOD_LABELS[periodKey]}`}>
             {isLoading
-              ? Array.from({ length: 2 }).map((_, i) => <DashboardKpiCardSkeleton key={i} />)
+              ? Array.from({ length: 4 }).map((_, i) => <DashboardKpiCardSkeleton key={i} />)
               : activityCards.map((card) => <DashboardKpiCard {...card} key={card.key} />)}
           </div>
         </>}
@@ -345,42 +365,6 @@ export function DashboardPage() {
         </div>
 
         {widgetVisible('attention') && <DashboardInsightsPanel dashboard={dashboard} shopId={dashboardShopId} isLoading={isLoading} />}
-        {/* Recent activity: the newest few receipts and issues, side by side once there is room. */}
-        {(widgetVisible('receipts') || widgetVisible('issues')) && (
-          <div className="grid gap-4 xl:grid-cols-2">
-            {widgetVisible('receipts') && (
-              <DashboardRecentDocuments
-                title="Recent Goods Receipts"
-                isLoading={isLoading}
-                emptyText="No recent goods receipts."
-                viewAllHref={usable('/goods-receipts') ? '/goods-receipts' : undefined}
-                rows={dashboard?.recentGoodsReceipts?.map((gr) => ({
-                  id: gr.id,
-                  number: gr.grNumber,
-                  date: formatRegionalDate(gr.grDate),
-                  detail: gr.supplier,
-                  status: gr.status,
-                }))}
-              />
-            )}
-            {widgetVisible('issues') && (
-              <DashboardRecentDocuments
-                title="Recent Goods Issues"
-                isLoading={isLoading}
-                emptyText="No recent goods issues."
-                viewAllHref={usable('/goods-issues') ? '/goods-issues' : undefined}
-                rows={dashboard?.recentGoodsIssues?.map((gi) => ({
-                  id: gi.id,
-                  number: gi.giNumber,
-                  date: formatRegionalDate(gi.giDate),
-                  detail: gi.issueReason,
-                  status: gi.status,
-                }))}
-              />
-            )}
-          </div>
-        )}
-
         {/* Recent sales and stock movements, from invoices and the stock ledger */}
         <div className="grid gap-4 lg:grid-cols-2">
           {widgetVisible('kpis') && usable('/invoices') && <Card interactive className="surface-1">
@@ -408,6 +392,7 @@ export function DashboardPage() {
                       <TableHead>Invoice</TableHead>
                       <TableHead>Date</TableHead>
                       <TableHead>Customer</TableHead>
+                      <TableHead className="text-right">Amount</TableHead>
                       <TableHead>Status</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -421,6 +406,9 @@ export function DashboardPage() {
                         <TableCell className="font-medium">{sale.invoiceNumber}</TableCell>
                         <TableCell>{formatRegionalDate(sale.invoiceDate)}</TableCell>
                         <TableCell className="max-w-[160px] truncate">{sale.customer}</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {moneyFormatter(sale.currency)(sale.totalValue)}
+                        </TableCell>
                         <TableCell>
                           <StatusBadge status={sale.status} />
                         </TableCell>
@@ -485,153 +473,6 @@ export function DashboardPage() {
           </Card>}
         </div>
 
-        {/* Top products by stock: ranked by value, shown in units (the money is in Accounting) */}
-        {widgetVisible('top-products') && <Card className="surface-1">
-          <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0 pb-2">
-            <div className="space-y-1">
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                <TrendingUp className="h-4 w-4 text-emerald-500" />
-                Top Products by Stock
-              </CardTitle>
-              <p className="text-xs font-normal text-muted-foreground">
-                Your biggest stock lines, ranked by what they are worth. The values are in Accounting.
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="shrink-0"
-              onClick={() => navigate('/products')}
-            >
-              View all products
-              <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
-            </Button>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <TableSkeleton rows={5} />
-            ) : !dashboard?.topProducts?.length ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                No products in stock yet. Add products and post goods receipts to see rankings.
-              </p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-10">#</TableHead>
-                    <TableHead>Product Code</TableHead>
-                    <TableHead>Description</TableHead>
-                    {showTopPlant && <TableHead>Plant</TableHead>}
-                    <TableHead>Category</TableHead>
-                    <TableHead className="text-right">Stock</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {topProducts.slice(0, DASHBOARD_LIST_ROWS).map((p, index) => (
-                    <TableRow
-                      key={`${p.id}-${p.shopId ?? index}`}
-                      className="cursor-pointer hover:bg-muted/50"
-                      onClick={() => navigate('/products')}
-                    >
-                      <TableCell className="text-muted-foreground tabular-nums">
-                        {index + 1}
-                      </TableCell>
-                      <TableCell className="font-medium">{p.productCode}</TableCell>
-                      <TableCell className="max-w-[200px] truncate">{p.description}</TableCell>
-                      {showTopPlant && <TableCell className="whitespace-nowrap">{plantName(p.shopId)}</TableCell>}
-                      <TableCell>
-                        <Badge variant="secondary" className="font-normal">
-                          {p.category}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{p.currentStock}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </CardContent>
-        </Card>}
-
-        {/* Low stock alerts */}
-        {widgetVisible('low-stock') && <Card className="surface-1">
-          <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0 pb-2">
-            <div className="space-y-1">
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                <TrendingDown className="h-4 w-4 text-amber-500" />
-                Low Stock Alerts
-              </CardTitle>
-              <p className="text-xs text-muted-foreground font-normal">
-                Click a row to start a purchase order with your last supplier and suggested qty.
-              </p>
-            </div>
-            {usable(lowStockReportPath) && (dashboard?.lowStockProducts?.length ?? 0) > DASHBOARD_LIST_ROWS && (
-              <Button variant="outline" size="sm" className="shrink-0" onClick={() => navigate(lowStockReportPath)}>
-                View all
-                <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
-              </Button>
-            )}
-          </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <TableSkeleton rows={3} />
-            ) : !dashboard?.lowStockProducts?.length ? (
-              <p className="text-sm text-muted-foreground py-8 text-center">
-                All products are sufficiently stocked.
-              </p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Product Code</TableHead>
-                    <TableHead>Description</TableHead>
-                    {showPlant && <TableHead>Plant</TableHead>}
-                    <TableHead>Category</TableHead>
-                    <TableHead className="text-right">Current Stock</TableHead>
-                    <TableHead className="text-right">Min Level</TableHead>
-                    <TableHead>Severity</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {dashboard.lowStockProducts.slice(0, DASHBOARD_LIST_ROWS).map((p) => {
-                    const isCritical =
-                      p.currentStock === 0 ||
-                      (p.minStockLevel > 0 && p.currentStock < 0.25 * p.minStockLevel);
-                    const severity = isCritical ? 'Critical' : 'Warning';
-                    const variant: 'destructive' | 'warning' = isCritical ? 'destructive' : 'warning';
-                    return (
-                      <TableRow
-                        key={`${p.id}-${p.shopId}`}
-                        className="cursor-pointer hover:bg-muted/50"
-                        onClick={() => handleLowStockReorder(p)}
-                      >
-                        <TableCell className="font-medium">
-                          {p.productCode}
-                        </TableCell>
-                        <TableCell>{p.description}</TableCell>
-                        {showPlant && <TableCell className="whitespace-nowrap">{plantName(p.shopId)}</TableCell>}
-                        <TableCell>
-                          <Badge variant="secondary" className="font-normal">
-                            {p.category}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right font-medium">
-                          {p.currentStock}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {p.minStockLevel}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={variant}>{severity}</Badge>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            )}
-          </CardContent>
-        </Card>}
         </div>
         <aside className="dashboard-context" aria-label="Workspace shortcuts">
           <section className="context-panel">

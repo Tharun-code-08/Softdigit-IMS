@@ -1,7 +1,7 @@
 /**
  * First path segment of each tenant module's pages -> its module registry key
  * (apps/api/src/common/config/module-registry.ts). Paths not listed are not
- * module pages (profile, help, tools, platform admin…) and are never gated.
+ * module pages (profile, help, tools…) and are never gated.
  */
 const MODULE_BY_SEGMENT: Record<string, string> = {
   dashboard: 'dashboard',

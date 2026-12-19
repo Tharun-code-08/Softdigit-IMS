@@ -1,3 +1,4 @@
+import { parsePoRemarks } from '@/common/pdf/po-remarks';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry } from '../ai/tools/tool-registry';
@@ -54,9 +55,14 @@ function build(lines: MatchedLine[] = [line(1, { english: 'Sugar', match: { prod
   const store = { findByNumber: jest.fn().mockResolvedValue({ id: 'r1', number: 7, userId: 'u1', matched: matched(lines) }) };
   const prisma = {
     product: { findMany: jest.fn().mockResolvedValue([{ id: 'p-sugar', purchasePrice: 42, uom: 'kg' }]) },
-    shop: { findFirst: jest.fn().mockResolvedValue({ id: 'shop-1', shopNumber: 'S1', shopName: 'Main shop' }) },
+    shop: { findFirst: jest.fn().mockResolvedValue({ id: 'shop-1', shopNumber: 'S1', shopName: 'Main shop', address: '12 MG Road', contactPerson: 'Meena', mobile: '9876500000', email: 'shop@example.test' }) },
+    // What an order's document is worked out from: the HSN rates, the company's pricing mode and who is asking.
+    hsnCode: { findMany: jest.fn().mockResolvedValue([]) },
+    companySetting: { findUnique: jest.fn().mockResolvedValue(null) },
+    user: { findUnique: jest.fn().mockResolvedValue({ name: 'Asha' }) },
   };
   const products = {
+    stockOnHand: jest.fn(async (_shop: string, ids: string[]) => new Map(ids.map((id) => [id, 8]))),
     bulkUpsert: jest.fn(async (_u: unknown, dto: { rows: Array<{ description: string }> }) => ({ results: dto.rows.map((r, i) => ({ productId: `new-${i + 1}`, productCode: `GEN-${i + 1}`, status: 'created', description: r.description })) })),
   };
   const purchaseOrders = { create: jest.fn().mockResolvedValue({ id: 'po1', poNumber: 'PO-1', totalValue: 1400 }) };
@@ -69,15 +75,25 @@ function build(lines: MatchedLine[] = [line(1, { english: 'Sugar', match: { prod
     get: jest.fn().mockResolvedValue({ status: 'DRAFT', items: [{ id: 'i1', productId: 'p-sugar' }] }),
     updateItem: jest.fn(),
     submit: jest.fn(),
+    clashes: jest.fn().mockResolvedValue([]),
   };
   const documents = { annotate: jest.fn() };
   const suppliers = { create: jest.fn().mockResolvedValue({ id: 'sup-new' }) };
   (prisma as Record<string, unknown>).supplier = { findFirst: jest.fn().mockResolvedValue(null) };
+  const goodsIssueReturns = {
+    outstanding: jest.fn().mockResolvedValue(new Map()),
+    create: jest.fn().mockResolvedValue({ id: 'gir1', returnNumber: 'GIR-1', status: 'DRAFT' }),
+    post: jest.fn().mockResolvedValue({ id: 'gir1', returnNumber: 'GIR-1', status: 'POSTED' }),
+  };
+  const goodsIssues = {
+    create: jest.fn().mockResolvedValue({ id: 'gi1', giNumber: 'GI-1', status: 'DRAFT' }),
+    post: jest.fn().mockResolvedValue({ id: 'gi1', giNumber: 'GI-1', status: 'POSTED' }),
+  };
   const modules = { assertEnabled: jest.fn().mockResolvedValue(undefined) };
   const subscriptions = { assertTrialDocumentCap: jest.fn().mockResolvedValue(undefined) };
-  const service = new ReadingDraftService(registry, executor as never, tasks as never, store as never, prisma as never, products as never, purchaseOrders as never, subscriptions as never, customers as never, salesOrders as never, quotations as never, stocktakes as never, documents as never, modules as never, suppliers as never);
+  const service = new ReadingDraftService(registry, executor as never, tasks as never, store as never, prisma as never, products as never, purchaseOrders as never, subscriptions as never, customers as never, salesOrders as never, quotations as never, stocktakes as never, documents as never, modules as never, suppliers as never, undefined, goodsIssues as never, goodsIssueReturns as never);
   service.onModuleInit();
-  return { service, registry, runners, tasks, store, prisma, products, purchaseOrders, subscriptions, customers, salesOrders, quotations, stocktakes, modules, suppliers };
+  return { goodsIssueReturns, goodsIssues, service, registry, runners, tasks, store, prisma, products, purchaseOrders, subscriptions, customers, salesOrders, quotations, stocktakes, modules, suppliers };
 }
 
 const ctx = { user, companyId: 'c1', conversationId: 'conv-1' };
@@ -87,7 +103,7 @@ describe('ReadingDraftService: making a draft from a reading', () => {
     const h = build();
     const tools = ['draft_po_from_reading', 'draft_products_from_reading', 'draft_sales_order_from_reading', 'draft_quotation_from_reading', 'draft_stocktake_from_reading', 'draft_opening_stock_from_reading', 'draft_price_change_from_reading', 'draft_customer_return_from_reading', 'draft_delivery_note_from_reading', 'draft_supplier_return_from_reading', 'draft_supplier_bill_from_reading', 'edit_draft'];
     expect(tools.map((n) => h.registry.get(n)?.confirmationRequired)).toEqual(tools.map(() => true));
-    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_supplier', 'reading.create_po', 'reading.create_stocktake', 'reading.submit_stocktake', 'reading.receive_goods', 'reading.post_receipt', 'reading.create_customer_return', 'reading.create_delivery_note', 'reading.create_supplier_return', 'reading.create_supplier_bill', 'reading.set_stock', 'reading.set_prices', 'reading.create_customer', 'reading.create_so', 'reading.create_quotation']);
+    expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_supplier', 'reading.create_po', 'reading.create_stocktake', 'reading.submit_stocktake', 'reading.create_goods_issue', 'reading.create_gi_return', 'reading.receive_goods', 'reading.post_receipt', 'reading.create_customer_return', 'reading.create_delivery_note', 'reading.create_supplier_return', 'reading.create_supplier_bill', 'reading.set_stock', 'reading.set_prices', 'reading.create_customer', 'reading.create_so', 'reading.create_quotation']);
   });
 
   it('adds a new customer first, then makes the sales order for them', async () => {
@@ -128,6 +144,41 @@ describe('ReadingDraftService: making a draft from a reading', () => {
   it('does not let someone without sales permission draft an order', async () => {
     const h = build();
     await expect(h.service.createFromReading({ ...user, permissions: ['purchase_order:create'] } as RequestUser, 'c1', 'conv-1', 7, 'sales_order', {})).rejects.toThrow('may not');
+  });
+
+  it('a sales order draft says what the warehouse has, and a stock figure that cannot be read is left unsaid, not guessed', async () => {
+    const sale = (lines: MatchedLine[]) => ({ ...matched(lines), kind: 'SALES_ORDER' as const, party: { name: 'Selvi', phone: null, gstin: null, role: 'customer' as const }, supplier: null });
+    const sugar = line(1, { english: 'Sugar', quantity: 10, match: { productId: 'p-sugar', label: 'Sugar 50kg', code: null, uom: 'kg', score: 1, method: 'name', suggestions: [] } });
+    const h = build([sugar]);
+    h.store.findByNumber.mockResolvedValue({ id: 'r1', number: 7, userId: 'u1', matched: sale([sugar]) });
+    const seller = { ...user, permissions: [...user.permissions, 'shop:write'] } as RequestUser;
+    const task = await h.service.createFromReading(seller, 'c1', 'conv-1', 7, 'sales_order', {});
+    expect(h.products.stockOnHand).toHaveBeenCalledWith('shop-1', ['p-sugar']);
+    expect(task.summary).toContain('⚠️ only 8 in stock');
+    // The same list as a purchase order says nothing about stock, and reads none.
+    h.products.stockOnHand.mockClear();
+    h.store.findByNumber.mockResolvedValue({ id: 'r1', number: 7, userId: 'u1', matched: matched([sugar]) });
+    const po = await h.service.createFromReading(user, 'c1', 'conv-1', 7, 'purchase_order', {});
+    expect(h.products.stockOnHand).not.toHaveBeenCalled();
+    expect(po.summary).not.toContain('in stock');
+    // A failure reading stock does not stop the draft.
+    h.store.findByNumber.mockResolvedValue({ id: 'r1', number: 7, userId: 'u1', matched: sale([sugar]) });
+    h.products.stockOnHand.mockRejectedValue(new Error('database is down'));
+    const unsaid = await h.service.createFromReading(seller, 'c1', 'conv-1', 7, 'sales_order', {});
+    expect(unsaid.summary).toContain('Sales order draft');
+    expect(unsaid.summary).not.toContain('in stock');
+  });
+
+  it('a customer the caller has already checked is on file in the draft, instead of "new"', async () => {
+    const sugar = line(1, { english: 'Sugar', quantity: 1, match: { productId: 'p-sugar', label: 'Sugar 50kg', code: null, uom: 'kg', score: 1, method: 'name', suggestions: [] } });
+    const h = build([sugar]);
+    h.store.findByNumber.mockResolvedValue({ id: 'r1', number: 7, userId: 'u1', matched: { ...matched([sugar]), kind: 'SALES_ORDER', supplier: null } });
+    const seller = { ...user, permissions: [...user.permissions, 'shop:write'] } as RequestUser;
+    const known = await h.service.createFromReading(seller, 'c1', 'conv-1', 7, 'sales_order', { customer: 'Kumar Stores', customerId: 'cust-9' });
+    expect((known.payload as unknown as ReadingDraft).customer).toMatchObject({ id: 'cust-9', name: 'Kumar Stores' });
+    expect(known.summary).toContain('Kumar Stores (on file)');
+    const typed = await h.service.createFromReading(seller, 'c1', 'conv-1', 7, 'sales_order', { customer: 'New Buyer' });
+    expect(typed.summary).toContain('New Buyer (new: added when you approve)');
   });
 
   it('builds the PO draft in code from the stored reading: the model gives only the number', async () => {
@@ -192,17 +243,54 @@ describe('ReadingDraftService: approval runs the steps', () => {
     expect(made).toEqual({ created: [{ index: 2, productId: 'new-1', productCode: 'GEN-1' }] });
     expect(h.runners.get('reading.create_products')!.describe(made)).toBe('✅ Added 1 new product: GEN-1.');
 
+    // The products as the database holds them: sugar is taxable at 5%, the new tea has no GST set.
+    h.prisma.product.findMany.mockResolvedValueOnce([
+      { id: 'p-sugar', description: 'Sugar 1kg', category: 'Grocery', hsnCode: null, gstRate: 5, taxPreference: 'TAXABLE' },
+      { id: 'new-1', description: 'Tea', category: 'General', hsnCode: null, gstRate: 0, taxPreference: 'TAXABLE' },
+    ]);
+    (h.prisma as unknown as { supplier: { findFirst: jest.Mock } }).supplier.findFirst.mockResolvedValueOnce({ paymentTerms: 'Net 45' });
     const po = await h.runners.get('reading.create_po')!.run(user, d as never, task, { order: 2 } as never, { 'reading.create_products': made });
     expect(po).toEqual({ id: 'po1', poNumber: 'PO-1', totalValue: 1400 });
+    const sent = h.purchaseOrders.create.mock.calls[0]![1] as { remarks: string };
     expect(h.purchaseOrders.create).toHaveBeenCalledWith(user, {
       shopId: 'shop-1',
       poDate: '2026-12-10',
       supplier: 'Ravi Traders',
       supplierId: 'sup-1',
-      items: [{ productId: 'p-sugar', orderQty: 10, rate: 100 }, { productId: 'new-1', orderQty: 20, rate: 70 }],
+      remarks: expect.stringContaining('<!--PO_DOCUMENT:'),
+      items: [
+        { productId: 'p-sugar', orderQty: 10, rate: 100, lineDescription: 'Sugar 1kg', lineCategory: 'Grocery' },
+        { productId: 'new-1', orderQty: 20, rate: 70, lineDescription: 'Tea', lineCategory: 'General' },
+      ],
       idempotencyKey: 'agent-task:task-9:2',
     });
+    // The same document the web writes: the supplier's terms, the plant as ship-to, each line's GST, MRP pricing (on by default).
+    expect(parsePoRemarks(sent.remarks).document).toMatchObject({
+      requisitioner: 'Asha',
+      paymentTerms: 'Net 45',
+      pricesIncludeTax: true,
+      shipToCompany: 'Main shop',
+      shipToAddress: '12 MG Road',
+      lineItemTaxes: [{ lineIndex: 0, productId: 'p-sugar', taxPercent: 5 }, { lineIndex: 1, productId: 'new-1', taxPercent: 0 }],
+    });
     expect(h.subscriptions.assertTrialDocumentCap).toHaveBeenCalledWith('c1', 'purchase_orders');
+  });
+
+  it('puts the payment terms the person chose on the order, over the supplier’s own', async () => {
+    const h = build();
+    const d = { ...draft(), paymentTerms: 'Net 60' };
+    h.prisma.product.findMany.mockResolvedValueOnce([{ id: 'p-sugar', description: 'Sugar 1kg', category: 'Grocery', hsnCode: null, gstRate: 5, taxPreference: 'TAXABLE' }]);
+    (h.prisma as unknown as { supplier: { findFirst: jest.Mock } }).supplier.findFirst.mockResolvedValueOnce({ paymentTerms: 'Net 45' });
+    await h.runners.get('reading.create_po')!.run(user, d as never, { id: 'task-1' } as never, { order: 2 } as never, { 'reading.create_products': { created: [{ index: 2, productId: 'new-1', productCode: 'GEN-1' }] } });
+    const sent = h.purchaseOrders.create.mock.calls[0]![1] as { remarks: string };
+    expect(parsePoRemarks(sent.remarks).document.paymentTerms).toBe('Net 60');
+  });
+
+  it('says the payment terms on a purchase order draft, and not on any other kind', () => {
+    const base = draft();
+    expect(draftSummary({ ...base, paymentTerms: 'Net 60' } as never)).toContain('Payment terms: Net 60');
+    expect(draftSummary(base as never)).not.toContain('Payment terms');
+    expect(draftSummary({ ...base, action: 'sales_order', paymentTerms: 'Net 60' } as never)).not.toContain('Payment terms');
   });
 
   it('does nothing, and says nothing, for the product step when no product is new', async () => {
@@ -267,5 +355,154 @@ describe('ReadingDraftService: editing', () => {
     expect(await h.registry.get('edit_draft')!.handler(ctx, { edits: [{ op: 'set', line: 9, field: 'quantity', value: 4 }] })).toEqual({ error: 'There is no line 9 in this list.' });
     h.tasks.findPending.mockResolvedValue({ id: 't2', payload: { supplier: 'x' } });
     await expect(h.registry.get('edit_draft')!.handler(ctx, { edits: [{ op: 'confirm' }] })).rejects.toThrow('no draft from a photo reading');
+  });
+});
+
+describe('ReadingDraftService: a goods issue from a GI slip', () => {
+  const giUser = { ...user, permissions: ['goods_issue:create', 'shop:write'] } as unknown as RequestUser;
+  const rice = line(1, { english: 'Rice', quantity: 400, unit: 'g', rate: null, match: { productId: 'p-rice', label: 'Rice (RICE)', code: null, uom: 'KG', score: 1, method: 'name', suggestions: [] } });
+  const setup = (onHand: number, lines = [rice], template: string | null = 'guest-house') => {
+    const h = build(lines);
+    h.prisma.product.findMany.mockResolvedValue([{ id: 'p-rice', uom: 'KG', units: [], companyId: 'c1', isActive: true, isSerialised: false, purchasePrice: null, sellingPrice: null, expiryTracking: 'NONE' }]);
+    (h.prisma as Record<string, unknown>).companySetting = { findUnique: jest.fn().mockResolvedValue(template ? { value: template } : null) };
+    (h.prisma as Record<string, unknown>).uom = { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) };
+    h.products.stockOnHand.mockImplementation(async () => new Map([['p-rice', onHand]]));
+    return h;
+  };
+
+  it('shows 400 g as 0.4 KG with 1.6 KG left when 2 kg is on hand, and asks the purpose before it can be approved', async () => {
+    const h = setup(2);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', {});
+    const draft = task.payload as unknown as ReadingDraft;
+    expect(draft.lines[0]!.issue).toEqual({ quantity: 0.4, unit: 'KG', left: 1.6 });
+    expect(task.summary).toContain('Rice (RICE) — 400 g = 0.4 KG (1.6 KG left)');
+    expect(task.summary).toContain('What is this goods issue for?');
+    expect(task.steps).toEqual(['reading.create_goods_issue']);
+  });
+
+  it('stops a line that is more than the warehouse holds, instead of failing when stock is posted', async () => {
+    const h = setup(2, [{ ...rice, quantity: 2500 }]);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', {});
+    expect(draftSummary(task.payload as unknown as ReadingDraft)).toContain('only 2 KG in stock here, so 2.5 KG cannot be issued');
+  });
+
+  it('refuses a unit the product cannot be issued in, and outside Guest house kg and g do not convert by themselves', async () => {
+    const h = setup(2, [{ ...rice, quantity: 1, unit: 'L' }]);
+    expect((await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', {})).summary).toContain('this product is kept in KG, not L');
+    const other = setup(2, [rice], null);
+    expect((await other.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', {})).summary).toContain('this product is kept in KG, not G');
+  });
+
+  it('stops "2 bag" of a product kept in kg instead of taking 2 kg', async () => {
+    const h = setup(10, [{ ...rice, quantity: 2, unit: 'bag' }]);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', {});
+    expect(task.summary).toContain('this product is kept in KG, not BAG');
+  });
+
+  it('is not offered to someone who may not issue stock', async () => {
+    const h = setup(2);
+    await expect(h.service.createFromReading(user, 'c1', 'conv-1', 7, 'goods_issue', {})).rejects.toThrow('may not issue stock');
+  });
+
+  it('approval creates and posts the issue with the written unit and the chosen purpose, keyed to the step', async () => {
+    const h = setup(2);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', {});
+    const draft = task.payload as unknown as ReadingDraft;
+    draft.asks![0]!.chosen = { id: 'Production', label: 'Production' };
+    const runner = h.runners.get('reading.create_goods_issue')!;
+    const out = await runner.run(giUser, draft as never, { id: 't1', taskNumber: 12 } as never, { order: 0 } as never, {});
+    expect(h.goodsIssues.create).toHaveBeenCalledWith(giUser, expect.objectContaining({ shopId: 'shop-1', issueType: 'Production', items: [{ productId: 'p-rice', quantity: 400, uom: 'g' }] }), 'agent-task:t1:0');
+    expect(h.goodsIssues.post).toHaveBeenCalledWith(giUser, 'gi1', 'agent-task:t1:0');
+    expect(() => runner.verify!(out)).not.toThrow();
+    expect(() => runner.verify!({ id: 'gi1', status: 'DRAFT' })).toThrow('POSTED');
+  });
+
+  it('takes the purpose a form already asked, so the chat does not ask it again, and ignores one that is not a purpose', async () => {
+    const h = setup(2);
+    const asked = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', { choices: { reason: 'Damage' } });
+    expect((asked.payload as unknown as ReadingDraft).asks![0]!.chosen).toEqual({ id: 'Damage', label: 'Damage' });
+    const odd = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', { choices: { reason: 'Gift' } });
+    expect((odd.payload as unknown as ReadingDraft).asks![0]!.chosen).toBeNull();
+    // Usage is one of the purposes, as on the web.
+    const usage = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', { choices: { reason: 'Usage' } });
+    expect((usage.payload as unknown as ReadingDraft).asks![0]!.options.map((o) => o.id)).toContain('Usage');
+  });
+
+  it('approval of a Usage issue sends its reason (what and when) with the issue, as the web does', async () => {
+    const h = setup(2);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', { remarks: 'Usage of the stock on 18/12/2026 and 10:15 PM', choices: { reason: 'Usage' } });
+    await h.runners.get('reading.create_goods_issue')!.run(giUser, task.payload as never, { id: 't1', taskNumber: 12 } as never, { order: 0 } as never, {});
+    expect(h.goodsIssues.create).toHaveBeenCalledWith(giUser, expect.objectContaining({ issueType: 'Usage', otherReason: 'Usage of the stock on 18/12/2026 and 10:15 PM', remarks: 'Usage of the stock on 18/12/2026 and 10:15 PM' }), 'agent-task:t1:0');
+  });
+
+  it('will not post without a purpose', async () => {
+    const h = setup(2);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'goods_issue', {});
+    await expect(h.runners.get('reading.create_goods_issue')!.run(giUser, task.payload as never, { id: 't1' } as never, { order: 0 } as never, {})).rejects.toThrow('purpose');
+    expect(h.goodsIssues.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReadingDraftService: unused stock returned from a slip', () => {
+  const giUser = { ...user, permissions: ['goods_issue:create', 'shop:write'] } as unknown as RequestUser;
+  const rice = (over: Partial<MatchedLine> = {}) => line(1, { english: 'Rice', quantity: 400, unit: 'g', rate: null, note: 'G | GI-00001', match: { productId: 'p-rice', label: 'Rice (RICE)', code: null, uom: 'KG', score: 1, method: 'name', suggestions: [] }, ...over });
+  const issue = (over: Record<string, unknown> = {}) => ({ giItemId: 'gil1', giNumber: 'GI-00001', giDate: '2026-12-18', issueType: 'Production', uom: 'KG', issued: 2, returned: 0, outstanding: 2, ...over });
+  const setup = (lines: MatchedLine[], outstanding: Array<Record<string, unknown>>, onHand = 1.6, template: string | null = 'guest-house') => {
+    const h = build(lines);
+    h.prisma.product.findMany.mockResolvedValue([{ id: 'p-rice', uom: 'KG', units: [], companyId: 'c1', isActive: true, isSerialised: false, purchasePrice: null, sellingPrice: null, expiryTracking: 'NONE' }]);
+    (h.prisma as Record<string, unknown>).companySetting = { findUnique: jest.fn().mockResolvedValue(template ? { value: template } : null) };
+    (h.prisma as Record<string, unknown>).uom = { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) };
+    h.products.stockOnHand.mockImplementation(async () => new Map([['p-rice', onHand]]));
+    h.goodsIssueReturns.outstanding.mockResolvedValue(new Map([['p-rice', outstanding]]));
+    return h;
+  };
+
+  it('outside Guest house "400 g" of a kg product is not converted: the line is stopped, not returned as 400 kg', async () => {
+    const h = setup([rice()], [issue()], 1.6, null);
+    expect((await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {})).summary).toContain('this product is kept in KG, not G');
+  });
+
+  it('on the Guest house template, 2 kg issued and 1.6 kg on the shelf: 400 g back is 0.4 KG and the shelf becomes 2 KG', async () => {
+    const h = setup([rice()], [issue()]);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {});
+    const draft = task.payload as unknown as ReadingDraft;
+    expect(draft.lines[0]!.back).toEqual({ quantity: 0.4, unit: 'KG', outstanding: 2, after: 2 });
+    expect(task.summary).toContain('Rice (RICE) — 400 g = 0.4 KG, good (stock becomes 2 KG), on GI-00001');
+    expect(task.steps).toEqual(['reading.create_gi_return']);
+    expect(draftSummary(draft)).not.toContain('Fix these');
+  });
+
+  it('stops a line that is more than issued minus earlier returns, and one for an issue that is not there', async () => {
+    const h = setup([rice({ quantity: 500 })], [issue({ issued: 2, returned: 1.7, outstanding: 0.3 })]);
+    expect((await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {})).summary).toContain('only 0.3 KG of Rice (RICE) is still out');
+    const none = setup([rice()], []);
+    expect((await none.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {})).summary).toContain('nothing of Rice (RICE) was issued from this warehouse');
+  });
+
+  it('a damaged line does not raise the shelf, and a line with no condition waits for one', async () => {
+    const h = setup([rice({ note: 'D' }), line(2, { english: 'Rice again', quantity: 100, unit: 'g', rate: null, note: null, match: { productId: 'p-rice', label: 'Rice (RICE)', code: null, uom: 'KG', score: 1, method: 'name', suggestions: [] } })], [issue()]);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {});
+    expect(task.summary).toContain('damaged (to damaged stock, not sellable)');
+    expect(task.summary).toContain('good, opened, damaged or expired');
+  });
+
+  it('is only for someone who may issue stock, and approval creates and posts the return with the slip\'s units, keyed to the step', async () => {
+    const h = setup([rice()], [issue()]);
+    await expect(h.service.createFromReading(user, 'c1', 'conv-1', 7, 'gi_return', {})).rejects.toThrow('may not return stock');
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {});
+    const runner = h.runners.get('reading.create_gi_return')!;
+    const out = await runner.run(giUser, task.payload as never, { id: 't1', taskNumber: 12 } as never, { order: 0 } as never, {});
+    expect(h.goodsIssueReturns.create).toHaveBeenCalledWith(giUser, expect.objectContaining({ shopId: 'shop-1', source: 'WHATSAPP', items: [{ productId: 'p-rice', quantity: 400, uom: 'g', condition: 'GOOD', giNumber: 'GI-00001' }] }), 'agent-task:t1:0');
+    expect(h.goodsIssueReturns.post).toHaveBeenCalledWith(giUser, 'gir1', 'agent-task:t1:0');
+    expect(() => runner.verify!(out)).not.toThrow();
+    expect(() => runner.verify!({ id: 'gir1', status: 'DRAFT' })).toThrow('POSTED');
+  });
+
+  it('a draft whose condition is missing cannot be approved', async () => {
+    const h = setup([rice({ note: null })], [issue()]);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {});
+    expect(task.summary).toContain('Fix these before approving');
+    const blockers = (h.runners.get('reading.create_gi_return')!.blockers as (p: unknown) => unknown[])(task.payload);
+    expect(blockers.length).toBeGreaterThan(0);
   });
 });

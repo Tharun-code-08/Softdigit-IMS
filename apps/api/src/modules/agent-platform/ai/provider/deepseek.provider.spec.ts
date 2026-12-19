@@ -179,4 +179,108 @@ describe('DeepSeekProvider', () => {
     expect(result.toolCallCount).toBe(2);
     expect(result.text).toBe('still working');
   });
+  describe('a reply that wrote a tool call as text', () => {
+    const leaked = 'Let me check what warehouses are available:\n\n< | DSML | function_calls';
+
+    it('is never returned: the model is asked once more, with a note, and the good answer is used', async () => {
+      const provider = buildProvider();
+      fetchMock
+        .mockResolvedValueOnce(chatResponse({ content: leaked }))
+        .mockResolvedValueOnce(chatResponse({ content: 'Your warehouses are Main and Back Store.' }));
+      const request = baseRequest();
+      const result = await provider.runConversation(request);
+
+      expect(result.text).toBe('Your warehouses are Main and Back Store.');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      // The bad reply is not kept in the conversation; a note says what went wrong.
+      const second = JSON.parse(fetchMock.mock.calls[1][1].body as string) as { messages: Array<{ role: string; content: string }> };
+      expect(second.messages.some((m) => m.content.includes('DSML'))).toBe(false);
+      expect(second.messages.at(-1)).toEqual({ role: 'system', content: expect.stringMatching(/tool call as text/i) });
+      expect(request.executeTool).not.toHaveBeenCalled();
+    });
+
+    it('throws when it happens again before any tool ran, so the backup provider can take the turn', async () => {
+      const provider = buildProvider();
+      fetchMock.mockResolvedValue(chatResponse({ content: leaked }));
+      await expect(provider.runConversation(baseRequest())).rejects.toThrow(/tool call as text twice/);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('after a tool has run, keeps that work and returns no text instead of the markup', async () => {
+      const provider = buildProvider();
+      fetchMock
+        .mockResolvedValueOnce(chatResponse({ toolCalls: [{ id: 'c1', name: 'check_stock', args: '{"query":"pen"}' }] }))
+        .mockResolvedValue(chatResponse({ content: leaked }));
+      const result = await provider.runConversation(baseRequest());
+      expect(result.text).toBe('');
+      expect(result.stopReason).toBe('tool_markup');
+      expect(result.toolCallCount).toBe(1);
+    });
+  });
+
+  describe('a turn that ends with nothing said', () => {
+    const bodyOf = (n: number) => JSON.parse(fetchMock.mock.calls[n][1].body as string) as { messages: Array<{ role: string; content: string }>; tools?: unknown[] };
+
+    it('is asked once more with a note, and the tools stay on so it can still draft', async () => {
+      const provider = buildProvider();
+      fetchMock
+        .mockResolvedValueOnce(chatResponse({ toolCalls: [{ id: 'c1', name: 'check_stock', args: '{"query":"pen"}' }] }))
+        .mockResolvedValueOnce(chatResponse({ content: '' }))
+        .mockResolvedValueOnce(chatResponse({ content: 'Blue Pen: 42 in stock.' }));
+      const result = await provider.runConversation(baseRequest());
+      expect(result.text).toBe('Blue Pen: 42 in stock.');
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(bodyOf(2).messages.at(-1)).toEqual({ role: 'system', content: expect.stringMatching(/not said anything/i) });
+      expect(bodyOf(2).tools).toBeDefined();
+    });
+
+    it('asks only once: a second silence is returned as it is', async () => {
+      const provider = buildProvider();
+      fetchMock.mockResolvedValue(chatResponse({ content: '' }));
+      const result = await provider.runConversation(baseRequest());
+      expect(result.text).toBe('');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('at the lookup limit, the extra call is for words only: no tools', async () => {
+      const provider = buildProvider();
+      const again = () => chatResponse({ toolCalls: [{ id: 'c', name: 'check_stock', args: '{"query":"pen"}' }] });
+      fetchMock
+        .mockResolvedValueOnce(again())
+        .mockResolvedValueOnce(again())
+        .mockResolvedValueOnce(again())
+        .mockResolvedValueOnce(again())
+        .mockResolvedValueOnce(chatResponse({ content: 'I found 42 Blue Pens so far.' }));
+      const result = await provider.runConversation(baseRequest({ maxToolRounds: 3 }));
+      expect(result.text).toBe('I found 42 Blue Pens so far.');
+      expect(bodyOf(4).tools).toBeUndefined();
+      expect(bodyOf(3).tools).toBeDefined();
+    });
+
+    it('does not add a note to a turn that did say something', async () => {
+      const provider = buildProvider();
+      fetchMock.mockResolvedValueOnce(chatResponse({ content: 'Hello.' }));
+      await provider.runConversation(baseRequest());
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('temperature', () => {
+    const sentTemperature = async (values: Record<string, unknown>) => {
+      fetchMock.mockResolvedValueOnce(chatResponse({ content: 'ok' }));
+      await buildProvider({ AI_API_KEY: 'sk-test', ...values }).runConversation(baseRequest());
+      return JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body)).temperature;
+    };
+    it('is low unless set: the same question gets the same answer', async () => {
+      expect(await sentTemperature({})).toBe(0.2);
+    });
+    it('follows AI_TEMPERATURE, including 0', async () => {
+      expect(await sentTemperature({ AI_TEMPERATURE: '0' })).toBe(0);
+    });
+    it('is left out when AI_TEMPERATURE is off, and falls back to the default when it is nonsense', async () => {
+      expect(await sentTemperature({ AI_TEMPERATURE: 'off' })).toBeUndefined();
+      fetchMock.mockReset();
+      expect(await sentTemperature({ AI_TEMPERATURE: '9' })).toBe(0.2);
+    });
+  });
 });

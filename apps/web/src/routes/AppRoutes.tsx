@@ -2,7 +2,7 @@ import { Suspense, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { onboardingPath } from '@/lib/onboarding-route';
-import { dashboardHomePath, isOrgAdminUser, isPlatformAdminUser } from '@/lib/roles';
+import { dashboardHomePath, isOrgAdminUser } from '@/lib/roles';
 import { isMarketingOnlyHost } from '@/lib/marketing-links';
 import { PageFallback } from '@/components/shared/page-fallback';
 import { lazyPage } from '@/lib/lazy-page';
@@ -148,6 +148,9 @@ const SalesOrderDetailPage = lazyPage(
 const WarehousePage = lazyPage(() => import('@/pages/WarehousePage'), 'WarehousePage');
 const StoreClosingPage = lazyPage(() => import('@/pages/StoreClosingPage'), 'StoreClosingPage');
 const StocktakePage = lazyPage(() => import('@/pages/StocktakePage'), 'StocktakePage');
+const NewStocktakePage = lazyPage(() => import('@/pages/stocktake/NewStocktakePage'), 'NewStocktakePage');
+const StocktakeDetailPage = lazyPage(() => import('@/pages/stocktake/StocktakeDetailPage'), 'StocktakeDetailPage');
+const StocktakeReportPage = lazyPage(() => import('@/pages/stocktake/StocktakeReportPage'), 'StocktakeReportPage');
 const MaterialRequestsPage = lazyPage(() => import('@/pages/MaterialRequestsPage'), 'MaterialRequestsPage');
 const LandedCostsPage = lazyPage(() => import('@/pages/LandedCostsPage'), 'LandedCostsPage');
 const DeliveryNotesPage = lazyPage(() => import('@/pages/DeliveryNotesPage'), 'DeliveryNotesPage');
@@ -180,10 +183,6 @@ const EwayBillsPage = lazyPage(() => import('@/pages/EwayBillsPage'), 'EwayBills
 const HelpSupportPage = lazyPage(() => import('@/pages/HelpSupportPage'), 'HelpSupportPage');
 const OpenSupportRoute = lazyPage(() => import('@/pages/OpenSupportRoute'), 'OpenSupportRoute');
 const UpgradePage = lazyPage(() => import('@/pages/UpgradePage'), 'UpgradePage');
-const PlatformSubscriptionsPage = lazyPage(
-  () => import('@/pages/PlatformSubscriptionsPage'),
-  'PlatformSubscriptionsPage',
-);
 const SettingsPage = lazyPage(() => import('@/pages/SettingsPage'), 'SettingsPage');
 const TenantUsagePage = lazyPage(() => import('@/pages/TenantUsagePage'), 'TenantUsagePage');
 const SupportAccessPage = lazyPage(() => import('@/pages/SupportAccessPage'), 'SupportAccessPage');
@@ -321,14 +320,6 @@ function PermissionOnly({ permission, children }: { permission: string; children
 function AdminOnly({ children }: { children: React.ReactNode }) {
   const user = useAuthStore((s) => s.user);
   if (!isOrgAdminUser(user)) {
-    return <Navigate to="/access-denied" replace />;
-  }
-  return <>{children}</>;
-}
-
-function PlatformAdminOnly({ children }: { children: React.ReactNode }) {
-  const user = useAuthStore((s) => s.user);
-  if (!isPlatformAdminUser(user)) {
     return <Navigate to="/access-denied" replace />;
   }
   return <>{children}</>;
@@ -700,6 +691,9 @@ export function AppRoutes() {
           <Route path="/warehouse" element={<Protected><WarehousePage /></Protected>} />
           <Route path="/store-closing" element={<Protected><StoreClosingPage /></Protected>} />
           <Route path="/stocktakes" element={<Protected><StocktakePage /></Protected>} />
+          <Route path="/stocktakes/new" element={<Protected><NewStocktakePage /></Protected>} />
+          <Route path="/stocktakes/:id" element={<Protected><StocktakeDetailPage /></Protected>} />
+          <Route path="/stocktakes/:id/report" element={<Protected><StocktakeReportPage /></Protected>} />
           <Route path="/material-requests" element={<Protected><MaterialRequestsPage /></Protected>} />
           <Route path="/landed-costs" element={<Protected><LandedCostsPage /></Protected>} />
           <Route path="/delivery-notes" element={<Protected><DeliveryNotesPage /></Protected>} />
@@ -844,16 +838,6 @@ export function AppRoutes() {
           <Route path="/tools" element={<Protected><ToolsPage /></Protected>} />
           <Route path="/upgrade" element={<Protected><UpgradePage /></Protected>} />
           <Route path="/upgrade/checkout" element={<Protected><BillingCheckoutPage /></Protected>} />
-          <Route
-            path="/platform/subscriptions"
-            element={
-              <Protected>
-                <PlatformAdminOnly>
-                  <PlatformSubscriptionsPage />
-                </PlatformAdminOnly>
-              </Protected>
-            }
-          />
           <Route path="/help" element={<Protected><HelpSupportPage /></Protected>} />
           <Route path="/support" element={<Protected><OpenSupportRoute /></Protected>} />
           <Route path="/barcode-print" element={<Protected><BarcodePrintPage /></Protected>} />

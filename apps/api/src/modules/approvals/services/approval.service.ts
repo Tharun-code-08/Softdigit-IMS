@@ -14,6 +14,8 @@ import {
   RejectApprovalDto,
   ApprovalFilterDto,
   ApprovalRequestResponseDto,
+  ReassignApprovalDto,
+  type ApprovalBox,
 } from '../dto';
 import {
   ApprovalRequest,
@@ -31,6 +33,7 @@ import {
   buildApproveAudit,
   buildRejectAudit,
   buildEscalateAudit,
+  buildReassignAudit,
 } from '../../../common/state-machines/approval-audit';
 import { memberOf } from '../../../common/auth/company-members';
 
@@ -157,21 +160,27 @@ export class ApprovalService {
   }
 
   /**
-   * Get pending approvals for a user
+   * The requests in one box: waiting on the person, sent by them, or every one they may see (a shop-scoped person,
+   * participantId, sees only the ones they take part in). Search and filters cover every page.
    */
   async getApprovals(
     userId: string,
     companyId: string,
     filter: ApprovalFilterDto,
+    participantId?: string,
   ): Promise<{ data: ApprovalRequest[]; total: number; pendingCount: number }> {
     const page = filter.page || 1;
-    const limit = filter.limit || 10;
+    const limit = filter.limit || 20;
     const skip = (page - 1) * limit;
 
-    const where: any = {
-      companyId,
-      assignedTo: userId,
-    };
+    const where: Prisma.ApprovalRequestWhereInput = { companyId, ...boxWhere(filter.box ?? 'mine', userId, participantId) };
+    const search = filter.search?.trim();
+    if (search) {
+      where.AND = [{ OR: [{ documentNumber: { contains: search, mode: 'insensitive' } }, { description: { contains: search, mode: 'insensitive' } }] }];
+    }
+    if (filter.requiredFrom) {
+      where.requiredAt = { gte: new Date(filter.requiredFrom) };
+    }
 
     if (filter.status) {
       where.status = filter.status;
@@ -188,8 +197,8 @@ export class ApprovalService {
         where,
         orderBy: { [filter.sortBy || 'createdAt']: sortOrder },
         skip,
-        take: filter.limit,
-        include: { comments: true, requester: { select: REQUESTER_SELECT } },
+        take: limit,
+        include: { comments: true, requester: { select: REQUESTER_SELECT }, approver: { select: REQUESTER_SELECT } },
       }),
       this.prisma.approvalRequest.count({ where }),
       this.prisma.approvalRequest.count({
@@ -213,6 +222,7 @@ export class ApprovalService {
         },
         escalations: true,
         requester: { select: REQUESTER_SELECT },
+        approver: { select: REQUESTER_SELECT },
       },
     });
 
@@ -231,6 +241,7 @@ export class ApprovalService {
     approverId: string,
     companyId: string,
     dto: ApproveApprovalDto,
+    options: { fromPhoneApp?: boolean } = {},
   ): Promise<ApprovalRequestResponseDto> {
     const approval = await this.getApproval(approvalId, companyId);
 
@@ -244,14 +255,19 @@ export class ApprovalService {
 
     // Update approval status and write the audit row in one transaction so
     // the state change and its audit trail commit or roll back together.
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const handler = this.handlers.get(approval.approvalType as ApprovalType);
+    const decide = async (tx: Prisma.TransactionClient) => {
       // Decide only a request that is still PENDING. A concurrent decision waits
       // on this row and then finds it decided, so it fails instead of running the
       // document's handler a second time.
       await this.claimPending(tx, approvalId, { status: ApprovalStatus.APPROVED, approvedAt: new Date() });
-      await this.handlers
-        .get(approval.approvalType as ApprovalType)
-        ?.onApproved?.(tx, { request: approval, approverId, companyId });
+      await handler?.onApproved?.(tx, {
+        request: approval,
+        approverId,
+        companyId,
+        lineReasons: dto.lineReasons,
+        fromPhoneApp: options.fromPhoneApp,
+      });
       const result = await tx.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
       await this.notifyDecided(tx, result, 'APPROVED', { deciderId: approverId });
 
@@ -268,7 +284,8 @@ export class ApprovalService {
       );
 
       return result;
-    });
+    };
+    const updated = await this.prisma.$transaction(decide, handler?.timeoutMs ? { timeout: handler.timeoutMs } : undefined);
 
     // Add comment if provided
     if (dto.comment) {
@@ -368,6 +385,69 @@ export class ApprovalService {
       include: { user: { select: USER_SUMMARY_SELECT } },
       orderBy: { createdAt: 'asc' },
     });
+  }
+
+  /** Who this pending request could be given to. */
+  async assignees(approvalId: string, companyId: string): Promise<{ id: string; name: string }[]> {
+    const approval = await this.getApproval(approvalId, companyId);
+    if (approval.status !== ApprovalStatus.PENDING) return [];
+    const people = await this.prisma.user.findMany({
+      where: { ...memberOf(companyId), isActive: true, deletedAt: null, id: { notIn: [approval.requestedBy, approval.assignedTo] } },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+      take: 200,
+    });
+    const handler = this.handlers.get(approval.approvalType as ApprovalType);
+    if (!handler?.assigneeProblem) return people;
+    const allowed: { id: string; name: string }[] = [];
+    await this.prisma.$transaction(async (tx) => {
+      for (const person of people) {
+        if (!(await handler.assigneeProblem!(tx, { request: approval, companyId, assigneeId: person.id }))) allowed.push(person);
+      }
+    }, { timeout: 30_000 });
+    return allowed;
+  }
+
+  /** Gives a pending request to another approver. The approver, the requester or an Owner/Admin may. */
+  async reassign(
+    approvalId: string,
+    companyId: string,
+    dto: ReassignApprovalDto,
+    actor: { id: string; role: string },
+  ): Promise<ApprovalRequestResponseDto> {
+    const approval = await this.getApproval(approvalId, companyId);
+    if (actor.role !== 'OWNER' && actor.role !== 'ADMIN' && actor.id !== approval.requestedBy && actor.id !== approval.assignedTo) {
+      throw new ForbiddenException('You cannot reassign this approval');
+    }
+    if (approval.status !== ApprovalStatus.PENDING) throw new BadRequestException('Only pending approvals can be reassigned');
+    if (dto.assignedTo === approval.requestedBy) throw new BadRequestException('The requester cannot approve their own request');
+    if (dto.assignedTo === approval.assignedTo) throw new BadRequestException('This person already has the request');
+    const person = await this.prisma.user.findFirst({ where: { id: dto.assignedTo, ...memberOf(companyId), isActive: true, deletedAt: null }, select: { id: true, name: true } });
+    if (!person) throw new NotFoundException('Approver user not found');
+    const handler = this.handlers.get(approval.approvalType as ApprovalType);
+    const context = { request: approval, companyId, assigneeId: person.id };
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const problem = await handler?.assigneeProblem?.(tx, context);
+      if (problem) throw new BadRequestException(problem);
+      const moved = await tx.approvalRequest.updateMany({
+        where: { id: approvalId, status: ApprovalStatus.PENDING, assignedTo: approval.assignedTo },
+        data: { assignedTo: person.id },
+      });
+      if (moved.count !== 1) throw new ConflictException('This approval request changed meanwhile; reload it');
+      await handler?.onReassigned?.(tx, context);
+      await tx.approvalComment.create({
+        data: { approvalId, userId: actor.id, comment: `Reassigned to ${person.name}${dto.reason?.trim() ? `: ${dto.reason.trim()}` : ''}` },
+      });
+      const result = await tx.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
+      await this.notifyRequested(tx, result);
+      await this.audit.log(
+        buildReassignAudit({ companyId, userId: actor.id, approvalId, approvalType: approval.approvalType, documentNumber: approval.documentNumber, from: approval.assignedTo, to: person.id, reason: dto.reason }),
+        tx,
+      );
+      return result;
+    });
+    return this.formatApprovalResponse(updated);
   }
 
   /**
@@ -512,13 +592,10 @@ export class ApprovalService {
     }
   }
 
-  async getPendingApprovalsCount(companyId: string, participantId?: string): Promise<number> {
+  /** How many requests wait on this person: the number on the Approvals button. */
+  async getPendingApprovalsCount(companyId: string, userId: string): Promise<number> {
     return this.prisma.approvalRequest.count({
-      where: {
-        companyId,
-        status: ApprovalStatus.PENDING,
-        ...participantWhere(participantId),
-      },
+      where: { companyId, status: ApprovalStatus.PENDING, assignedTo: userId },
     });
   }
 
@@ -527,9 +604,11 @@ export class ApprovalService {
    */
   async getApprovalStats(
     companyId: string,
+    userId: string,
+    box: ApprovalBox = 'mine',
     participantId?: string,
   ): Promise<{ pending: number; approved: number; rejected: number }> {
-    const mine = participantWhere(participantId);
+    const mine = boxWhere(box, userId, participantId);
     const [pending, approved, rejected] = await Promise.all([
       this.prisma.approvalRequest.count({
         where: { companyId, status: ApprovalStatus.PENDING, ...mine },
@@ -576,4 +655,11 @@ export type ApprovalEventRow = { id: string; companyId: string; requestedBy: str
 /** B6.1a-3: the approvals a person takes part in (requested or assigned), or every one when undefined. */
 export function participantWhere(participantId?: string): { OR?: { requestedBy?: string; assignedTo?: string }[] } {
   return participantId ? { OR: [{ requestedBy: participantId }, { assignedTo: participantId }] } : {};
+}
+
+/** The requests a box holds. */
+function boxWhere(box: ApprovalBox, userId: string, participantId?: string) {
+  if (box === 'mine') return { assignedTo: userId };
+  if (box === 'sent') return { requestedBy: userId };
+  return participantWhere(participantId);
 }

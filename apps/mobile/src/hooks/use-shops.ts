@@ -8,6 +8,11 @@ export type Shop = {
   shopNumber: string;
   shopName: string;
   isActive: boolean;
+  /** The plant's address and contact: the ship-to of a purchase order made for it. */
+  address?: string | null;
+  contactPerson?: string | null;
+  mobile?: string | null;
+  email?: string | null;
 };
 
 export const shopKeys = {

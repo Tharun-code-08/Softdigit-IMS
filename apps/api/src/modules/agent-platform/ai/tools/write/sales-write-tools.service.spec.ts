@@ -40,7 +40,13 @@ function buildHarness() {
   };
   const customers = { list: jest.fn().mockResolvedValue({ data: [acme] }) };
   const shops = { list: jest.fn().mockResolvedValue({ data: [{ id: 'shop-1', shopName: 'Main' }] }) };
-  const salesOrders = { create: jest.fn().mockResolvedValue({ id: 'so1', soNumber: 'SO-1', totalValue: 300 }) };
+  const draftSo = { id: 'so1', soNumber: 'SO-00007', status: 'DRAFT', totalValue: 1500, customer: { customerName: 'Acme Retail' }, items: [{ quantity: 10, product: { description: 'LED Bulb 9W' } }] };
+  const salesOrders = {
+    create: jest.fn().mockResolvedValue({ id: 'so1', soNumber: 'SO-1', totalValue: 300 }),
+    get: jest.fn().mockResolvedValue(draftSo),
+    list: jest.fn().mockResolvedValue({ data: [draftSo] }),
+    confirm: jest.fn().mockResolvedValue({ id: 'so1', soNumber: 'SO-00007', status: 'CONFIRMED' }),
+  };
 
   const service = new SalesWriteToolsService(
     registry,
@@ -54,7 +60,7 @@ function buildHarness() {
   );
   service.onModuleInit();
   const tool = registry.get('sales.create_so')!;
-  return { registry, executor, tasks, products, customers, shops, salesOrders, tool };
+  return { registry, executor, tasks, products, customers, shops, salesOrders, tool, service, draftSo };
 }
 
 describe('SalesWriteToolsService — create_sales_order tool', () => {
@@ -208,5 +214,57 @@ describe('SalesWriteToolsService — create_sales_order tool', () => {
     expect(() => runner.verify(result)).not.toThrow();
     expect(() => runner.verify({})).toThrow(/unexpected result/);
     expect(runner.describe(result)).toContain('SO-1');
+  });
+});
+
+describe('SalesWriteToolsService — confirm_sales_order', () => {
+  it('registers a confirmation-required tool that needs the sales write permission', () => {
+    const h = buildHarness();
+    expect(h.registry.get('sales.confirm_so')).toMatchObject({ name: 'confirm_sales_order', requiredPermission: 'shop:write', confirmationRequired: true, featureFlag: 'sales' });
+  });
+
+  it('drafts the confirmation of a draft order, read as this person, and confirms nothing', async () => {
+    const h = buildHarness();
+    const out = (await h.service.draftConfirmSalesOrder(ctx, { so_id: 'so1' })) as { task_number: number; summary: string };
+    expect(h.salesOrders.get).toHaveBeenCalledWith(user, 'so1');
+    expect(h.salesOrders.confirm).not.toHaveBeenCalled();
+    const input = h.tasks.createDraft.mock.calls[0][0] as { type: string; payload: unknown; steps: string[] };
+    expect(input).toMatchObject({ type: 'sales.confirm_so', payload: { salesOrderId: 'so1', soNumber: 'SO-00007' }, steps: ['sales.confirm_so'] });
+    expect(out.summary).toContain('Confirm sales order SO-00007');
+    expect(out.summary).toContain('10 × LED Bulb 9W');
+    expect(out.summary).toContain('Reply *approve*');
+  });
+
+  it('finds a draft by its exact number, case-insensitively, and asks when there is none', async () => {
+    const h = buildHarness();
+    await h.service.draftConfirmSalesOrder(ctx, { so_number: 'so-00007' });
+    expect(h.salesOrders.list).toHaveBeenCalledWith(user, { status: 'DRAFT', take: 50 });
+    expect(h.tasks.createDraft).toHaveBeenCalledTimes(1);
+    expect(await h.service.draftConfirmSalesOrder(ctx, { so_number: 'SO-99' })).toMatchObject({ clarify: expect.stringContaining('SO-99') });
+    await expect(h.service.draftConfirmSalesOrder(ctx, {})).rejects.toThrow('so_id or so_number');
+  });
+
+  it('only a draft can be confirmed, and an empty one cannot', async () => {
+    const h = buildHarness();
+    h.salesOrders.get.mockResolvedValue({ ...h.draftSo, status: 'CONFIRMED' });
+    expect(await h.service.draftConfirmSalesOrder(ctx, { so_id: 'so1' })).toMatchObject({ clarify: expect.stringContaining('only a draft can be confirmed') });
+    h.salesOrders.get.mockResolvedValue({ ...h.draftSo, items: [] });
+    expect(await h.service.draftConfirmSalesOrder(ctx, { so_id: 'so1' })).toMatchObject({ clarify: expect.stringContaining('no lines') });
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('needs a chat conversation', async () => {
+    const h = buildHarness();
+    await expect(h.service.draftConfirmSalesOrder({ ...ctx, conversationId: undefined }, { so_id: 'so1' })).rejects.toThrow('chat conversation');
+  });
+
+  it('the runner confirms through SalesOrdersService with the id in the task, and checks the result', async () => {
+    const h = buildHarness();
+    const runner = h.executor.registerRunner.mock.calls.map((c) => c[0] as { name: string; run: (...a: unknown[]) => Promise<unknown>; verify: (r: unknown) => void; describe: (r: unknown) => string }).find((r) => r.name === 'sales.confirm_so')!;
+    const result = await runner.run(user, { salesOrderId: 'so1' }, { id: 't1' }, { order: 1 });
+    expect(h.salesOrders.confirm).toHaveBeenCalledWith(user, 'so1');
+    expect(() => runner.verify(result)).not.toThrow();
+    expect(() => runner.verify({ id: 'so1', status: 'DRAFT' })).toThrow('unexpected');
+    expect(runner.describe(result)).toBe('✅ Sales order *SO-00007* confirmed.');
   });
 });

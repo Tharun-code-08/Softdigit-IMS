@@ -99,6 +99,7 @@ const EXEMPT: Record<string, string> = {
   OpeningBalancesController: 'opening balances across customers, suppliers, cash and bank',
   // WhatsApp assistant has its own settings and plan gate.
   WhatsAppWebhookController: 'provider webhook',
+  FlowEndpointController: 'provider webhook (WhatsApp Flow data endpoint)',
   LinkController: 'WhatsApp account link',
   AiSettingsController: 'assistant settings',
   AssistantController: 'in-app assistant: read-only tools filtered by the user permissions, like the WhatsApp assistant',
@@ -106,6 +107,8 @@ const EXEMPT: Record<string, string> = {
   AssistantFeedbackController: "thumbs up or down on the person's own assistant replies, under the same rules as AssistantController",
   PlatformAssistantFeedbackController: 'platform admin (assistant feedback totals)',
   PlatformAiAllowanceController: 'platform admin (tenant AI allowance and top-ups)',
+  PlatformWhatsAppSenderController: 'platform admin (which WhatsApp account a tenant sends documents from)',
+  PlatformBusinessTemplateController: 'platform admin (the industry template a tenant runs on; tenants cannot change it)',
   SecretVaultController: 'integration credentials must stay manageable, like billing',
   ConnectionsController: 'integration connections must stay manageable, like billing',
   ConnectorExecutionsController: 'what integrations did must stay readable, like the connections',

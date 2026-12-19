@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { poKeys, dashboardKeys, alertKeys } from '@/lib/query-keys';
 import { PAGE_SIZE, QUERY_STALE_TIME } from '@/lib/constants';
+import type { PurchaseOrderCreateBody } from '@/lib/po-form';
 
 export type PurchaseOrderItem = {
   id: string;
@@ -190,13 +191,13 @@ export function useCancelPO() {
   });
 }
 
-export type PurchaseOrderBody = { shopId: string; poDate: string; supplierId: string; supplier: string; remarks?: string; items: { productId: string; orderQty: number; rate: number; uom?: string }[] };
+export type { PurchaseOrderCreateBody as PurchaseOrderBody } from '@/lib/po-form';
 
 /** Mobile 3.3: saves a draft purchase order; the key makes a retry return the order it already made. */
 export function useCreatePO() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ key, body }: { key: string; body: PurchaseOrderBody }) =>
+    mutationFn: async ({ key, body }: { key: string; body: PurchaseOrderCreateBody }) =>
       normalizePO(unwrapData((await api.post('/purchase-orders', body, { headers: { 'x-idempotency-key': key } })).data)),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: poKeys.all });

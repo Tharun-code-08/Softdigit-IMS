@@ -2,8 +2,12 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
+import { BUSINESS_TEMPLATE_KEY } from '../../common/business-template';
 
 const INTERNAL_PREFIXES = ['dashboard-layout-', 'document-design:', 'tenant-quota-', 'tenant-rate-', 'tenant-operational-alerts-', 'tenant-usage-', 'storage-ledger-'];
+
+/** Settings a workspace can read (the app decides what to show from them) but never write: only the platform admin panel sets them. */
+const PLATFORM_SET_KEYS = [BUSINESS_TEMPLATE_KEY];
 
 @Injectable()
 export class CompanySettingsService {
@@ -32,6 +36,7 @@ export class CompanySettingsService {
   async upsert(user: RequestUser, key: string, value: string) {
     const companyId = requireCompanyId(user);
     this.assertPublicKey(key);
+    if (PLATFORM_SET_KEYS.includes(key)) throw new ForbiddenException('The business template is set by Softdigit. Ask us to change it for your workspace.');
     return this.prisma.companySetting.upsert({
       where: { companyId_key: { companyId, key } },
       create: { companyId, key, value },

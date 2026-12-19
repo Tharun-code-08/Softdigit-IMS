@@ -46,6 +46,8 @@ const MAX_TOKENS_PER_HOUR = 5;
 const MAX_ACTIVE_DEVICES = 5;
 const AUTH_CACHE_TTL_S = 300;
 const LAST_SEEN_THROTTLE_MS = 5 * 60_000;
+/** "LINK <code>" tries one phone may make per hour; the code space is big, this only closes the slow road. */
+const MAX_REDEEM_TRIES_PER_HOUR = 10;
 
 export const waAuthCacheKey = (phoneNumber: string) => `wa:auth:${phoneNumber}`;
 
@@ -154,6 +156,18 @@ export class LinkService {
    * caller stays silent so unknown numbers learn nothing.
    */
   async redeemLinkToken(phoneNumber: string, rawToken: string): Promise<RedeemResult | null> {
+    // Count the tries per phone before anything else: a flood of guesses is shut out early, and a
+    // real user mistyping (well inside this cap) is untouched. Redis down: no throttle, as before.
+    const triesKey = `wa-link-tries:${phoneNumber}`;
+    try {
+      const tries = await this.redis.incr(triesKey);
+      if (tries === 1) await this.redis.expire(triesKey, 3_600);
+      if (tries > MAX_REDEEM_TRIES_PER_HOUR) return null;
+    } catch {
+      // Nothing to fall back to in memory here; the token's own limits (entropy, 10 minutes,
+      // one outstanding token) are what make guessing impractical anyway.
+    }
+
     const tokenHash = this.hashToken(this.canonicalizeToken(rawToken));
     const now = new Date();
 

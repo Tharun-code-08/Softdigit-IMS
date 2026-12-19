@@ -1,10 +1,25 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsEnum, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { VARIANCE_REASONS, type VarianceReason } from '../stocktake-rules';
 
-export enum StocktakeMode { FULL = 'FULL', CYCLE = 'CYCLE', CATEGORY = 'CATEGORY', PRODUCT = 'PRODUCT' }
+export enum StocktakeMode { FULL = 'FULL', CYCLE = 'CYCLE', CATEGORY = 'CATEGORY', PRODUCT = 'PRODUCT', SPOT = 'SPOT' }
+
+const trimmed = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
 
 export class CreateStocktakeDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  name?: string;
+
+  /** Left out for the shop the person is working in. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  shopId?: string;
+
   @ApiPropertyOptional({ enum: StocktakeMode, default: StocktakeMode.FULL })
   @IsOptional()
   @IsEnum(StocktakeMode)
@@ -33,8 +48,22 @@ export class CreateStocktakeDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @IsDateString()
+  scheduledDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
+  @MaxLength(1000)
   remarks?: string;
+}
+
+export class StartStocktakeDto {
+  /** Leave out the products another count is already counting. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  excludeClashes?: boolean;
 }
 
 export class UpdateStocktakeItemDto {
@@ -42,17 +71,21 @@ export class UpdateStocktakeItemDto {
   @ApiPropertyOptional()
   @IsOptional()
   @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3 })
   @Min(0)
+  @Max(999_999_999)
   countedQty?: number;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   varianceReason?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(1000)
   notes?: string;
 
   /** B3.7d: a serialised product's serials, the ones missing (short) or found (over), one per unit of the difference (serials module). */
@@ -65,8 +98,88 @@ export class UpdateStocktakeItemDto {
   serialNumbers?: string[];
 }
 
+export class SubmitStocktakeDto {
+  /** Record every line not yet counted as zero. The screen asks before sending this. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  zeroUncounted?: boolean;
+}
+
+export class LineReasonDto {
+  @ApiProperty()
+  @IsUUID()
+  itemId!: string;
+
+  @ApiProperty({ enum: VARIANCE_REASONS })
+  @IsIn(VARIANCE_REASONS as unknown as string[])
+  reason!: VarianceReason;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export class ApproveStocktakeDto {
+  @ApiPropertyOptional({ type: [LineReasonDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10_000)
+  @ValidateNested({ each: true })
+  @Type(() => LineReasonDto)
+  reasons?: LineReasonDto[];
+}
+
 export class RejectStocktakeDto {
   @ApiProperty()
+  @trimmed()
   @IsString()
+  @IsNotEmpty({ message: 'Say why this count is sent back' })
+  @MaxLength(500)
   reason!: string;
+}
+
+export class RecountStocktakeDto extends RejectStocktakeDto {
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsUUID('4', { each: true })
+  itemIds!: string[];
+}
+
+export class CancelStocktakeDto {
+  @ApiProperty()
+  @trimmed()
+  @IsString()
+  @IsNotEmpty({ message: 'Say why this count is cancelled' })
+  @MaxLength(500)
+  reason!: string;
+}
+
+export class TakeOverStocktakeDto {
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsUUID('4', { each: true })
+  productIds!: string[];
+}
+
+export class StocktakeSettingsDto {
+  @ApiProperty()
+  @IsNumber()
+  @Min(0.001)
+  largeUnits!: number;
+
+  @ApiProperty()
+  @IsNumber()
+  @Min(0.01)
+  @Max(100)
+  largePercent!: number;
+
+  @ApiProperty()
+  @IsNumber()
+  @Min(1)
+  largeValue!: number;
 }

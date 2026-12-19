@@ -1,4 +1,6 @@
-import { DraftEditError, applyDraftEdits, buildReadingDraft, draftBlockers, draftSummary, draftTotal, parseDraftEdits, type ReadingDraft } from './reading-draft';
+import { parseItemLines } from '../flows/item-lines';
+import { parseCorrections } from './draft-corrections';
+import { DraftEditError, applyDraftEdits, buildReadingDraft, draftBlockers, draftSummary, draftTotal, parseDraftEdits, slipFields, type ReadingDraft } from './reading-draft';
 import type { MatchedLine, MatchedReading } from './reading.types';
 
 const shop = { id: 'shop-1', number: 'S1', name: 'Main shop' };
@@ -45,6 +47,91 @@ function reading(lines: MatchedLine[], over: Partial<MatchedReading> = {}): Matc
 
 const catalog = new Map([['p-sugar', { purchasePrice: 42, uom: 'kg' }]]);
 const base = { readingNumber: 7, shop, today: '2026-12-10', catalog, canCreateProducts: true };
+
+describe('an unused stock return draft', () => {
+  const matched = reading(
+    [
+      line(1, { english: 'Rice', productId: 'p-rice', label: 'Rice (RICE)', quantity: 400, unit: 'g', rate: null, note: 'G | GI-00012' }),
+      line(2, { english: 'Bolt', productId: 'p-bolt', label: 'Bolt (BOLT)', quantity: 5, unit: 'pcs', rate: null, note: 'damaged' }),
+      line(3, { english: 'Tea', productId: 'p-tea', label: 'Tea (TEA)', quantity: 1, unit: 'kg', rate: null, note: null }),
+    ],
+    { kind: 'STOCK_RETURN', party: null, supplier: null },
+  );
+  const make = () => buildReadingDraft({ ...base, action: 'gi_return', matched, catalog: new Map() });
+
+  it('reads each line\'s condition and goods issue off the slip, and asks only where the slip says nothing', () => {
+    const draft = make();
+    expect(draft.lines.map((l) => [l.condition, l.giRef])).toEqual([['GOOD', 'GI-00012'], ['DAMAGED', null], [null, null]]);
+    expect(draftBlockers(draft)).toHaveLength(1);
+    expect(draftBlockers(draft)[0]!.text).toContain('Line 3 (Tea)');
+    expect(draftBlockers(draft)[0]!.text).toContain('good, opened, damaged or expired');
+  });
+
+  it('the person says the condition, or which issue, in plain words', () => {
+    const fixed = applyDraftEdits(make(), [{ op: 'set', line: 3, field: 'condition', value: 'expired' }, { op: 'set', line: 2, field: 'giRef', value: 'GI-7' }], '2026-12-10');
+    expect(fixed.lines.map((l) => l.condition)).toEqual(['GOOD', 'DAMAGED', 'EXPIRED']);
+    expect(fixed.lines[1]!.giRef).toBe('GI-7');
+    expect(draftBlockers(fixed)).toEqual([]);
+    expect(() => applyDraftEdits(make(), [{ op: 'set', line: 1, field: 'condition', value: 'sticky' }], '2026-12-10')).toThrow(DraftEditError);
+  });
+
+  it('says what 400 g is, that damaged stock goes to damaged stock, and what the shelf becomes', () => {
+    const draft = applyDraftEdits(make(), [{ op: 'set', line: 3, field: 'condition', value: 'good' }], '2026-12-10');
+    draft.lines[0]!.back = { quantity: 0.4, unit: 'KG', outstanding: 1.6, after: 1.6 };
+    draft.lines[1]!.back = { quantity: 5, unit: 'pcs', outstanding: 5, after: null };
+    const text = draftSummary(draft);
+    expect(text).toContain('Unused stock return draft');
+    expect(text).toContain('Rice (RICE) — 400 g = 0.4 KG, good (stock becomes 1.6 KG), on GI-00012');
+    expect(text).toContain('Bolt (BOLT) — 5 pcs, damaged (to damaged stock, not sellable)');
+    expect(text).toContain('Reply *approve* to post this return');
+  });
+
+  it('slipFields takes the code and the issue number in any order, and the header number when it is a GI', () => {
+    expect(slipFields('D | GI-12', null)).toEqual({ condition: 'DAMAGED', giRef: 'GI-12' });
+    expect(slipFields('GI 5, opened but usable', null)).toEqual({ condition: 'OPENED', giRef: 'GI 5' });
+    expect(slipFields('E', 'GI-00099')).toEqual({ condition: 'EXPIRED', giRef: 'GI-00099' });
+    expect(slipFields(null, 'INV-4')).toEqual({ condition: null, giRef: null });
+  });
+});
+
+describe('a goods issue draft from a GI slip', () => {
+  const matched = reading(
+    [
+      line(1, { english: 'Rice', productId: 'p-rice', label: 'Rice (RICE)', quantity: 400, unit: 'g', rate: null }),
+      line(2, { english: 'Bolt', productId: 'p-bolt', label: 'Bolt (BOLT)', quantity: 5, unit: 'pcs', rate: null }),
+    ],
+    { kind: 'GOODS_ISSUE', party: null, supplier: null },
+  );
+  const asks = [{ field: 'reason' as const, label: 'Purpose', question: 'What is this goods issue for?', none: '-', options: [{ id: 'Production', label: 'Production' }, { id: 'Damage', label: 'Damage' }], chosen: null }];
+  const make = () => buildReadingDraft({ ...base, action: 'goods_issue', matched, asks, catalog: new Map() });
+
+  it('keeps the unit as written, takes no prices, and waits for the purpose', () => {
+    const draft = make();
+    expect(draft.lines.map((l) => [l.quantity, l.unit, l.rate])).toEqual([[400, 'g', null], [5, 'pcs', null]]);
+    expect(draftBlockers(draft).map((b) => b.text).join(' ')).toContain('What is this goods issue for?');
+    const chosen = applyDraftEdits(draft, [{ op: 'header', field: 'reason', value: 'Production' }], '2026-12-10');
+    expect(draftBlockers(chosen)).toEqual([]);
+  });
+
+  it('says what 400 g is in the product unit and what is left: 2 kg on hand leaves 1.6 kg', () => {
+    const draft = applyDraftEdits(make(), [{ op: 'header', field: 'reason', value: 'Production' }], '2026-12-10');
+    draft.lines[0]!.issue = { quantity: 0.4, unit: 'KG', left: 1.6 };
+    draft.lines[1]!.issue = { quantity: 5, unit: 'pcs', left: 95 };
+    const text = draftSummary(draft);
+    expect(text).toContain('Goods issue draft');
+    expect(text).toContain('Warehouse: Main shop');
+    expect(text).toContain('Purpose: Production');
+    expect(text).toContain('Rice (RICE) — 400 g = 0.4 KG (1.6 KG left)');
+    expect(text).toContain('Bolt (BOLT) — 5 pcs (95 pcs left)');
+    expect(text).toContain('the stock goes down at once');
+  });
+
+  it('refuses to be approved while a line is more than the warehouse holds', () => {
+    const draft = applyDraftEdits(make(), [{ op: 'header', field: 'reason', value: 'Production' }], '2026-12-10');
+    draft.lines[0]!.problem = 'only 0.3 KG in stock here, so 0.4 KG cannot be issued';
+    expect(draftBlockers(draft).map((b) => b.text).join(' ')).toContain('only 0.3 KG in stock');
+  });
+});
 
 describe('a purchase order draft from a reading', () => {
   const matched = reading([
@@ -175,8 +262,28 @@ describe('editing a draft', () => {
 describe('edits from untrusted input', () => {
   it('lets only known shapes through', () => {
     expect(parseDraftEdits([{ op: 'set', line: 2, field: 'quantity', value: 4 }, { op: 'confirm' }])).toEqual([{ op: 'set', line: 2, field: 'quantity', value: 4 }, { op: 'confirm' }]);
-    for (const bad of [null, [], 'x', [{ op: 'drop_table' }], [{ op: 'set', line: 1, field: 'productId', value: 1 }], [{ op: 'set', line: 'a', field: 'quantity', value: 1 }], [{ op: 'header', field: 'warehouse', value: 'x' }], [{ op: 'use_product', line: 1 }]]) {
+    for (const bad of [null, [], 'x', [{ op: 'drop_table' }], [{ op: 'set', line: 1, field: 'productId', value: 1 }], [{ op: 'set', line: 'a', field: 'quantity', value: 1 }], [{ op: 'header', field: 'stockroom', value: 'x' }], [{ op: 'use_product', line: 1 }]]) {
       expect(() => parseDraftEdits(bad)).toThrow(DraftEditError);
     }
   });
+});
+
+describe('a list written in Tamil', () => {
+  it('keeps the Tamil name of a new product, and its Tamil unit', () => {
+    const { lines } = parseItemLines('அரிசி 5kg, 10 கிலோ, 450\nபருப்பு x 2 பாக்கெட் @ 90');
+    expect(lines).toEqual([
+      expect.objectContaining({ name: 'அரிசி 5kg', quantity: 10, unit: 'கிலோ', rate: 450 }),
+      expect.objectContaining({ name: 'பருப்பு', quantity: 2, unit: 'பாக்கெட்', rate: 90 }),
+    ]);
+    expect(parseCorrections('3 qty 20 கிலோ', 'add_products')).toEqual([{ op: 'set', line: 3, field: 'quantity', value: 20 }, { op: 'set', line: 3, field: 'unit', value: 'கிலோ' }]);
+  });
+});
+
+describe('a Tamil item on a photographed list', () => {
+  const built = (action: 'add_products' | 'stocktake') =>
+    buildReadingDraft({ action, matched: reading([line(1, { written: 'அரிசி 5kg', english: 'Rice 5kg' })]), readingNumber: 1, shop, today: '2026-12-17', catalog: new Map(), canCreateProducts: true });
+
+  it('is added under its Tamil name', () => expect(built('add_products').lines[0]).toMatchObject({ name: 'அரிசி 5kg', isNew: true }));
+
+  it('shows the words on the paper where only existing products can be used', () => expect(built('stocktake').lines[0]!.name).toBe('அரிசி 5kg'));
 });

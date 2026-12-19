@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { toast } from 'sonner';
 import { assistantApi, type AssistantDraft, type AssistantUsage, DraftListEdit, ChatFilter, ChatMessage, ChatSummary, FeedbackReason, ReplyFeedback } from '@/api/assistant';
 import { Button } from '@/components/ui/button';
@@ -189,23 +189,45 @@ function shownText(turn: MessageLike): string {
   return template ? `Sent on WhatsApp as the approved message “${template[1]!.replace(/_/g, ' ')}”.` : turn.text;
 }
 
+/** Photos already fetched this session (a chat refetch or re-render shows them again, not downloads them). */
+const photoUrlCache = new Map<string, { url: string; at: number }>();
+const PHOTO_CACHE_LIMIT = 300;
+
 /** The photos a reply read, as small pictures (fetched with your sign-in, shown only while they are still kept). */
 export function MessagePhotos({ photos }: { photos: NonNullable<ChatMessage['photos']> }) {
   const [urls, setUrls] = useState<Array<{ key: string; url: string }>>([]);
+  // The effect works from the photos' identity in content, not in reference: a refetch makes a new
+  // array of the same readings every 5 s (WhatsApp chats poll), and only content changes refetch.
+  const photosKey = useMemo(() => photos.map((p) => `${p.reading}:${p.count}`).join('|'), [photos]);
+  const photosOfKey = useRef(photos);
+  photosOfKey.current = photos;
   useEffect(() => {
     let cancelled = false;
-    const made: string[] = [];
     void (async () => {
       const found: Array<{ key: string; url: string }> = [];
-      for (const p of photos) {
+      for (const p of photosOfKey.current) {
         for (let i = 0; i < Math.min(p.count, 4); i += 1) {
+          const cacheKey = `${p.reading}-${i}`;
+          const cached = photoUrlCache.get(cacheKey);
+          if (cached) {
+            cached.at = Date.now();
+            found.push({ key: cacheKey, url: cached.url });
+            continue;
+          }
           try {
             const blob = await assistantApi.photo(p.reading, i);
-            if (blob.type.startsWith('image/')) {
-              const url = URL.createObjectURL(blob);
-              made.push(url);
-              found.push({ key: `${p.reading}-${i}`, url });
+            if (!blob.type.startsWith('image/')) continue;
+            const url = URL.createObjectURL(blob);
+            photoUrlCache.set(cacheKey, { url, at: Date.now() });
+            // Bounded cache: the least recently set picture's url is revoked when it is evicted.
+            while (photoUrlCache.size > PHOTO_CACHE_LIMIT) {
+              const oldest = photoUrlCache.keys().next().value;
+              if (oldest === undefined) break;
+              const evicted = photoUrlCache.get(oldest);
+              photoUrlCache.delete(oldest);
+              if (evicted) URL.revokeObjectURL(evicted.url);
             }
+            found.push({ key: cacheKey, url });
           } catch {
             // Gone (older than 30 days) or not yours: nothing to show.
           }
@@ -215,9 +237,8 @@ export function MessagePhotos({ photos }: { photos: NonNullable<ChatMessage['pho
     })();
     return () => {
       cancelled = true;
-      made.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [photos]);
+  }, [photosKey]);
   if (!urls.length) return null;
   return (
     <div className="mt-2 flex flex-wrap gap-2" data-testid="message-photos">

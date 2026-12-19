@@ -1,6 +1,7 @@
 import { PosProfilesService } from './pos-profiles.service';
 import { SO_LINE_ORDER } from '../sales-orders/line-order';
 import { companyPricesIncludeTax } from '../../common/gst/prices-include-tax';
+import { companyIsGuestHouse } from '../../common/business-template';
 import { PosShiftsService } from './pos-shifts.service';
 import { enteredRate, toStockLines } from '../units/unit-conversion';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -292,10 +293,11 @@ export class PosService {
   }
 
   async completeSale(user: RequestUser, dto: CompletePosSaleDto) {
-    // The walk-in buyer's name (required on a walk-in sale) and mobile number, printed on the bill. A sale from an
-    // older till that leaves them out is still taken.
+    // The walk-in buyer's name (required on a walk-in sale, optional on the Guest house template) and mobile number,
+    // printed on the bill. A sale from an older till that leaves them out is still taken.
     const namesGiven = Boolean(dto.walkInName?.trim() || dto.walkInPhone?.trim());
-    const walkIn = dto.walkIn || namesGiven ? walkInDetails(dto) : { walkInName: null, walkInPhone: null };
+    const nameRequired = !(await companyIsGuestHouse(this.prisma, user.companyId));
+    const walkIn = dto.walkIn || namesGiven ? walkInDetails(dto, nameRequired) : { walkInName: null, walkInPhone: null };
     const prepared = await this.prepareSale(user, dto);
     const { shopId, profile } = prepared;
     const idemScope = user.companyId ? `company:${user.companyId}` : `shop:${shopId}`;

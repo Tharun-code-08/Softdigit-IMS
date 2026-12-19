@@ -48,10 +48,16 @@ const PIN = /^[1-9]\d{5}$/;
 /** The IRP's document numbers: up to 16 letters, digits, "/" or "-", not starting with 0, "/" or "-". */
 const DOCUMENT_NUMBER = /^[A-Za-z1-9][A-Za-z0-9/-]{0,15}$/;
 const TYPE = { INVOICE: 'INV', DEBIT_NOTE: 'DBN', CREDIT_NOTE: 'CRN' } as const;
+/**
+ * The IRP refuses an HSN code shorter than 6 digits from a business whose turnover (AATO) is ₹5 crore or more (error
+ * 2311), and that is every business that must e-invoice. 6 or 8 digits.
+ */
+const EINVOICE_HSN = /^\d{6}(\d{2})?$/;
 
 /**
  * A document as an e-invoice (the NIC schema, version 1.1), or what it lacks: the seller's legal name, address, city or
- * PIN code (from the GST registration), the buyer's GSTIN, address, city or PIN code, and an HSN code on every line.
+ * PIN code (from the GST registration), the buyer's GSTIN, address, city or PIN code, and a 6- or 8-digit HSN code on
+ * every line.
  * Items carry the line's taxable value and taxes; the invoice value is the document's total, and what that differs from
  * the items by is the rounding (more than a rupee means the lines do not add up).
  *
@@ -87,6 +93,14 @@ export function buildEinvoicePayload(src: EinvoiceSource): { payload: EinvoicePa
   if (!src.lines.length) problems.push('The document has no lines.');
   const missingHsn = src.lines.filter((l) => !l.hsn).length;
   if (missingHsn) problems.push(`${missingHsn} line${missingHsn === 1 ? ' has' : 's have'} no HSN code.`);
+  const shortHsn = src.lines.filter((l) => l.hsn && !EINVOICE_HSN.test(l.hsn.trim()));
+  if (shortHsn.length) {
+    const named = shortHsn.slice(0, 3).map((l) => `${l.description?.trim() || 'a line'} (${l.hsn})`);
+    const more = shortHsn.length > 3 ? ` and ${shortHsn.length - 3} more` : '';
+    problems.push(
+      `The e-invoice portal needs a 6- or 8-digit HSN code on every line (from businesses with turnover of ₹5 crore or more, which is every business that must e-invoice): ${named.join(', ')}${more}. Set the full code on the product.`,
+    );
+  }
   if (problems.length) return { payload: null, problems };
 
   const seller: EinvoiceParty = { Gstin: s.gstin, LglNm: s.legalName!.trim(), ...(s.tradeName?.trim() ? { TrdNm: s.tradeName.trim() } : {}), Addr1: s.address!.trim().slice(0, 100), Loc: s.location!.trim(), Pin: Number(s.pincode!.trim()), Stcd: s.gstin.slice(0, 2) };
@@ -119,7 +133,7 @@ export function buildEinvoicePayload(src: EinvoiceSource): { payload: EinvoicePa
       SlNo: String(i + 1),
       PrdDesc: (line.description || line.hsn!).slice(0, 300),
       IsServc: line.hsn!.startsWith('99') ? 'Y' : 'N',
-      HsnCd: line.hsn!,
+      HsnCd: line.hsn!.trim(),
       Qty: n3(qty),
       Unit: unit === 'NA' ? 'OTH' : unit,
       UnitPrice: n3(unitPrice),

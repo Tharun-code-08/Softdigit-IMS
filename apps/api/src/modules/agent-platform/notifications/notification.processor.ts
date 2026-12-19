@@ -25,6 +25,7 @@ import { NotificationPrefsService } from './notification-prefs.service';
 import { dailySummaryText, lowStockText, overdueText, pick } from './notification-messages';
 import { businessDate } from '../ai/tools/business-date';
 import { runJobAsCompany } from '../../../common/tenant/job-tenant';
+import { isWindowOpen } from '../conversation/whatsapp-window';
 
 type TemplateParam = { type: 'text'; text: string };
 type TemplateComponent = { type: string; parameters?: TemplateParam[] };
@@ -34,12 +35,23 @@ type NotificationPayload =
   /** `text` is sent instead of the template when the person has written to us recently enough (Meta's 24 hours). */
   | { kind: 'template'; name: string; components: TemplateComponent[]; text: string };
 
-/** A little under Meta's 24 hours, so a message queued at the edge is not refused. */
-const FREE_TEXT_WINDOW_MS = 23 * 60 * 60 * 1000;
-
 /** Meta refuses a template value with a line break, a tab or a run of spaces (#132018). */
 function p(text: string): TemplateParam {
   return { type: 'text', text: String(text).replace(/\s+/g, ' ').trim().slice(0, 900) };
+}
+
+/**
+ * Meta refuses a template whose header, wording plus value, runs past 60 characters (#132005 "Translated text too
+ * long"). The longest approved summary header is "{{1}}: your day in numbers 📊" (docs/whatsapp-templates.md), which
+ * leaves about 36 for the value, so a longer company or person name is shortened to 32 with an ellipsis.
+ */
+const HEADER_VALUE_MAX = 32;
+
+function headerParam(text: string): TemplateParam {
+  const { text: clean } = p(text);
+  const chars = Array.from(clean);
+  if (chars.length <= HEADER_VALUE_MAX) return { type: 'text', text: clean };
+  return { type: 'text', text: `${chars.slice(0, HEADER_VALUE_MAX - 1).join('').trimEnd()}…` };
 }
 
 /** "Fri, 11 Dec" for the business day "2026-12-11". */
@@ -177,7 +189,7 @@ export class NotificationProcessor extends WorkerHost {
       components: [
         {
           type: 'header',
-          parameters: [p(companyName)],
+          parameters: [headerParam(companyName)],
         },
         {
           type: 'body',
@@ -252,7 +264,7 @@ export class NotificationProcessor extends WorkerHost {
       components: [
         {
           type: 'header',
-          parameters: [p(userName)],
+          parameters: [headerParam(userName)],
         },
         {
           type: 'body',
@@ -311,18 +323,8 @@ export class NotificationProcessor extends WorkerHost {
     return listed.length ? listed : ['daily_business_summary'];
   }
 
-  private async wroteRecently(linkId: string): Promise<boolean> {
-    const last = await this.prisma.message.findFirst({
-      where: {
-        direction: MessageDirection.IN,
-        conversation: { userChannelLinkId: linkId },
-        createdAt: { gte: new Date(Date.now() - FREE_TEXT_WINDOW_MS) },
-        // A message typed on the website (stored with a "web:" id) does not open Meta's window: only a WhatsApp one does.
-        OR: [{ waMessageId: null }, { NOT: { waMessageId: { startsWith: 'web:' } } }],
-      },
-      select: { id: true },
-    });
-    return Boolean(last);
+  private wroteRecently(linkId: string): Promise<boolean> {
+    return isWindowOpen(this.prisma, linkId);
   }
 
   private async sendToLink(link: UserChannelLink, payload: NotificationPayload, scheduled: NotificationJob['type']): Promise<void> {
@@ -373,13 +375,18 @@ export class NotificationProcessor extends WorkerHost {
   }
 
   private async getOrCreateConversation(link: UserChannelLink): Promise<Conversation> {
-    const existing = await this.prisma.conversation.findFirst({
-      where: { userChannelLinkId: link.id, status: ConversationStatus.ACTIVE },
-      orderBy: { createdAt: 'desc' },
-    });
-    if (existing) return existing;
-    return this.prisma.conversation.create({
-      data: { companyId: link.companyId, userChannelLinkId: link.id },
+    // A notification can race a message from the person for their first conversation; the lock
+    // (like getOrCreateActiveConversation) keeps one ACTIVE conversation per number, not two.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wa-link:${link.id}`}))`;
+      const existing = await tx.conversation.findFirst({
+        where: { userChannelLinkId: link.id, status: ConversationStatus.ACTIVE },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (existing) return existing;
+      return tx.conversation.create({
+        data: { companyId: link.companyId, userChannelLinkId: link.id },
+      });
     });
   }
 }

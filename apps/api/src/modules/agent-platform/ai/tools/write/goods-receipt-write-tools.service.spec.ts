@@ -1,5 +1,6 @@
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
+import { businessToday } from '../business-date';
 import { GoodsReceiptWriteToolsService } from './goods-receipt-write-tools.service';
 
 const user = {
@@ -41,6 +42,9 @@ function buildHarness() {
   const storageLocations = { list: jest.fn().mockResolvedValue([rack]) };
   const shops = { list: jest.fn().mockResolvedValue({ data: [{ id: 'shop-1', shopName: 'Main' }] }) };
   const goodsReceipts = {
+    get: jest.fn(),
+    list: jest.fn().mockResolvedValue({ data: [] }),
+    post: jest.fn().mockResolvedValue({ id: 'gr1', grNumber: 'GR-1', status: 'POSTED' }),
     create: jest.fn().mockResolvedValue({
       id: 'gr1',
       grNumber: 'GR-1',
@@ -64,7 +68,7 @@ function buildHarness() {
   );
   service.onModuleInit();
   const tool = registry.get('purchase.create_gr')!;
-  return { registry, executor, tasks, products, storageLocations, shops, goodsReceipts, purchaseOrders, tool };
+  return { service, registry, executor, tasks, products, storageLocations, shops, goodsReceipts, purchaseOrders, tool };
 }
 
 describe('GoodsReceiptWriteToolsService — create_goods_receipt tool', () => {
@@ -242,5 +246,143 @@ describe('GoodsReceiptWriteToolsService — create_goods_receipt tool', () => {
     expect(() => runner.verify({})).toThrow(/unexpected result/);
     expect(runner.describe(result)).toContain('GR-1');
     expect(runner.describe(result)).toContain('₹500');
+  });
+});
+
+// The tool dates its draft in India time (business date), so the expected value is computed the same way:
+// a UTC `new Date()` disagrees with it every night between 00:00 IST and 05:30 IST.
+const today = businessToday();
+const po = {
+  id: 'po1',
+  poNumber: 'PO-00042',
+  status: 'CONFIRMED',
+  supplier: 'Anand Foods',
+  shopId: 'shop-1',
+  items: [
+    { productId: 'p1', orderQty: 10, rate: 100, product: { id: 'p1', description: 'LED Bulb 9W', productCode: 'ELEC0001' } },
+    { productId: 'p2', orderQty: 4, rate: 180, product: { id: 'p2', description: 'LED Tube 20W', productCode: 'ELEC0002' } },
+  ],
+  receiptProgress: [
+    { productId: 'p1', orderedQty: 10, receivedQty: 0, remainingQty: 10 },
+    { productId: 'p2', orderedQty: 4, receivedQty: 1, remainingQty: 3 },
+  ],
+};
+const form = { po_id: 'po1', storage_location_id: 'loc-1', lines: [{ productId: 'p1', quantity: 6 }, { productId: 'p2', quantity: 3, batchNumber: 'B7', expiryDate: '2028-03-31' }], full: false };
+
+describe('GoodsReceiptWriteToolsService.draftReceiptFromForm', () => {
+  function harness(over: Record<string, unknown> = {}) {
+    const h = buildHarness();
+    h.purchaseOrders.get.mockResolvedValue({ ...po, ...over });
+    return h;
+  }
+
+  it('drafts a receipt against the order (never creates it) with the order link, partial type, batch, and an expiry that starts at the receipt date', async () => {
+    const h = harness();
+    const out = (await h.service.draftReceiptFromForm(ctx, { ...form, supplier_ref: 'INV-77', remarks: 'by van' })) as { task_number: number; summary: string };
+    expect(h.goodsReceipts.create).not.toHaveBeenCalled();
+    expect(out.task_number).toBe(600);
+    const draft = h.tasks.createDraft.mock.calls[0][0];
+    expect(draft).toMatchObject({ companyId: 'c1', conversationId: 'conv-1', requestedById: 'u1', type: 'purchase.receive_po', steps: ['purchase.create_gr'] });
+    expect(draft.payload).toMatchObject({ shopId: 'shop-1', supplierName: 'Anand Foods', purchaseOrderId: 'po1', receiptType: 'PARTIAL', supplierRef: 'INV-77', remarks: 'by van', grDate: today });
+    expect((draft.payload as { items: unknown[] }).items).toEqual([
+      { productId: 'p1', quantity: 6, uom: 'PCS', purchaseRate: 100, storageLocationId: 'loc-1', expiryDate: today },
+      { productId: 'p2', quantity: 3, uom: 'PCS', purchaseRate: 180, storageLocationId: 'loc-1', batchNumber: 'B7', expiryDate: '2028-03-31' },
+    ]);
+    expect(out.summary).toContain('part of *PO-00042*');
+    expect(out.summary).toContain('6 PCS × LED Bulb 9W (ELEC0001)');
+    expect(out.summary).toContain('(batch B7) (expires 2028-03-31)');
+  });
+
+  it('a full receipt says so, and gets a plain remark when none was given', async () => {
+    const h = harness();
+    await h.service.draftReceiptFromForm(ctx, { ...form, lines: [form.lines[0]!], full: true });
+    const draft = h.tasks.createDraft.mock.calls[0][0];
+    expect(draft.payload).toMatchObject({ receiptType: 'FULL', remarks: expect.stringContaining('Full receipt against PO-00042') });
+    expect(draft.summary).toContain('all of *PO-00042*');
+  });
+
+  it('reads the order again now, as this person, and takes no more than is left on a line', async () => {
+    const h = harness({ receiptProgress: [{ productId: 'p1', orderedQty: 10, receivedQty: 7, remainingQty: 3 }, po.receiptProgress[1]] });
+    const out = await h.service.draftReceiptFromForm(ctx, form);
+    expect(h.purchaseOrders.get).toHaveBeenCalledWith(user, 'po1');
+    expect(out).toEqual({ clarify: expect.stringContaining('only 3 left on PO-00042, not 6') });
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('refuses an order that is not confirmed, a product no longer on it, an empty list and a location that is not the warehouse’s', async () => {
+    expect(await harness({ status: 'CANCELLED' }).service.draftReceiptFromForm(ctx, form)).toEqual({ clarify: expect.stringContaining('only confirmed orders can be received') });
+    expect(await harness().service.draftReceiptFromForm(ctx, { ...form, lines: [{ productId: 'p-gone', quantity: 1 }] })).toEqual({ clarify: expect.stringContaining('not on purchase order PO-00042') });
+    expect(await harness().service.draftReceiptFromForm(ctx, { ...form, lines: [] })).toEqual({ clarify: 'Nothing was given to receive.' });
+    expect(await harness().service.draftReceiptFromForm(ctx, { ...form, storage_location_id: 'loc-other' })).toEqual({ clarify: expect.stringContaining('not an active one of this order’s warehouse') });
+    const inactive = harness();
+    inactive.storageLocations.list.mockResolvedValue([{ ...rack, isActive: false }]);
+    expect(await inactive.service.draftReceiptFromForm(ctx, form)).toEqual({ clarify: expect.stringContaining('not an active one') });
+  });
+
+  it('needs a chat to answer in', async () => {
+    const h = harness();
+    await expect(h.service.draftReceiptFromForm({ ...ctx, conversationId: undefined }, form)).rejects.toThrow('chat conversation');
+  });
+});
+
+describe('GoodsReceiptWriteToolsService — post_goods_receipt', () => {
+  const draftGr = { id: 'gr1', grNumber: 'GR-00007', status: 'DRAFT', supplierName: 'Anand Foods', shop: { shopName: 'Main' }, items: [{ quantity: '6', uom: 'PCS', batchNumber: 'B7', product: { description: 'LED Bulb 9W' } }, { quantity: 3, uom: 'PCS', product: { description: 'LED Tube 20W' } }] };
+
+  it('is a tool with the same permission as creating a receipt, and a runner', () => {
+    const h = buildHarness();
+    const tool = h.registry.get('post_goods_receipt')!;
+    expect(tool).toBe(h.registry.get('purchase.post_gr'));
+    expect(tool).toMatchObject({ requiredPermission: 'goods_receipt:create', featureFlag: 'purchase', confirmationRequired: true, auditRequired: true });
+    expect(h.executor.registerRunner).toHaveBeenCalledWith(expect.objectContaining({ name: 'purchase.post_gr' }));
+  });
+
+  it('drafts posting a receipt that is still a draft, and says what it puts into stock; it posts nothing yet', async () => {
+    const h = buildHarness();
+    h.goodsReceipts.get.mockResolvedValue(draftGr);
+    const out = (await h.service.draftPostGoodsReceipt(ctx, { gr_id: 'gr1' })) as { task_number: number; summary: string };
+    expect(h.goodsReceipts.get).toHaveBeenCalledWith(user, 'gr1');
+    expect(h.goodsReceipts.post).not.toHaveBeenCalled();
+    expect(h.tasks.createDraft).toHaveBeenCalledWith(expect.objectContaining({ type: 'purchase.post_gr', payload: { goodsReceiptId: 'gr1', grNumber: 'GR-00007' }, steps: ['purchase.post_gr'] }));
+    expect(out.summary).toContain('Post goods receipt GR-00007');
+    expect(out.summary).toContain('- 6 PCS × LED Bulb 9W (batch B7)');
+    expect(out.summary).toContain('puts these goods into stock now');
+  });
+
+  it('finds a receipt by its number', async () => {
+    const h = buildHarness();
+    h.goodsReceipts.list.mockResolvedValue({ data: [{ id: 'gr1', grNumber: 'GR-00007' }, { id: 'gr2', grNumber: 'GR-00070' }] });
+    h.goodsReceipts.get.mockResolvedValue(draftGr);
+    await h.service.draftPostGoodsReceipt(ctx, { gr_number: 'gr-00007' });
+    expect(h.goodsReceipts.get).toHaveBeenCalledWith(user, 'gr1');
+    h.goodsReceipts.list.mockResolvedValue({ data: [{ id: 'a', grNumber: 'GR-1' }, { id: 'b', grNumber: 'GR-2' }] });
+    expect(await h.service.draftPostGoodsReceipt(ctx, { gr_number: 'GR' })).toEqual({ clarify: expect.stringContaining('Several goods receipts') });
+    h.goodsReceipts.list.mockResolvedValue({ data: [] });
+    expect(await h.service.draftPostGoodsReceipt(ctx, { gr_number: 'GR-9' })).toEqual({ clarify: expect.stringContaining('No goods receipt matches') });
+  });
+
+  it('a receipt already posted is said, not posted again; an empty one cannot be posted', async () => {
+    const h = buildHarness();
+    h.goodsReceipts.get.mockResolvedValue({ ...draftGr, status: 'POSTED' });
+    expect(await h.service.draftPostGoodsReceipt(ctx, { gr_id: 'gr1' })).toEqual({ clarify: expect.stringContaining('already posted') });
+    h.goodsReceipts.get.mockResolvedValue({ ...draftGr, items: [] });
+    expect(await h.service.draftPostGoodsReceipt(ctx, { gr_id: 'gr1' })).toEqual({ clarify: expect.stringContaining('no lines to post') });
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('needs a number or an id, and a chat', async () => {
+    const h = buildHarness();
+    await expect(h.service.draftPostGoodsReceipt(ctx, {})).rejects.toThrow('gr_number or gr_id is required');
+    await expect(h.service.draftPostGoodsReceipt({ ...ctx, conversationId: undefined }, { gr_id: 'x' })).rejects.toThrow('chat conversation');
+  });
+
+  it('the runner posts through the same service the Goods receipts page uses, with a key per step', async () => {
+    const h = buildHarness();
+    const runner = h.executor.registerRunner.mock.calls.map((c) => c[0]).find((r) => r.name === 'purchase.post_gr');
+    const result = await runner.run(user, { goodsReceiptId: 'gr1' }, { id: 'task-9' }, { order: 1 }, {});
+    expect(h.goodsReceipts.post).toHaveBeenCalledWith(user, 'gr1', 'agent-task:task-9:1');
+    expect(() => runner.verify(result)).not.toThrow();
+    expect(() => runner.verify({ id: 'gr1', status: 'DRAFT' })).toThrow('unexpected result');
+    expect(runner.describe(result)).toBe('✅ Goods receipt *GR-1* posted: its goods are now in stock.');
+    expect(runner.describe({ id: 'gr1', status: 'POSTED' })).toBe('✅ Goods receipt posted: its goods are now in stock.');
   });
 });

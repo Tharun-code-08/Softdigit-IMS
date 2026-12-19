@@ -1,0 +1,189 @@
+import { AgentTaskStatus } from '@prisma/client';
+import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, plainWords, quantityOneNeverSaid, statedFigures, statesFiguresWithoutLookup, ungroundedFigures, ungroundedNumbers, wrongScript } from './reply-guard';
+
+const FALSE_SUCCESS = 'Task #23 approved. Added 57 new products: GEN033–GEN089';
+
+describe('reply guard', () => {
+  it.each([
+    FALSE_SUCCESS,
+    '✅ Added 57 new products.',
+    'I have added all the items to your catalogue.',
+    "I've successfully created the purchase order.",
+    'Your products have been added.',
+    'They may not show yet because of a search indexing delay.',
+  ])('knows "%s" for a claim', (text) => expect(claimsDone(text)).toBe(true));
+
+  it.each([
+    'There are 42 pens in stock.',
+    'PO-00012 was created on 3 December for Ravi Traders.',
+    'Nothing has been added yet.',
+    'Once you approve, the products will be created.',
+    "I've made a draft for you: reply *approve* to add it.",
+    '3 orders today, ₹4,500 in all.',
+    'I can draft it, but I have not saved anything.',
+    'Yes, the goods receipt GR-5 has been posted.',
+    '✅ PO-12 approved on 3 December.',
+  ])('lets "%s" through', (text) => expect(claimsDone(text)).toBe(false));
+
+  it('replaces the false success with the true state', () => {
+    const reply = honestReply(FALSE_SUCCESS, { pending: null, last: { taskNumber: 22, status: AgentTaskStatus.COMPLETED } });
+    expect(reply).toContain('nothing waiting for your approval');
+    expect(reply).toContain('nothing was added');
+    expect(reply).toContain('Task #22');
+    expect(reply).not.toContain('GEN033');
+  });
+
+  it('does not let a written-out draft stand for a real one', () => {
+    const fake = '📝 New products\n1. Rice 5kg — ₹450\nReply *approve* to add these.';
+    expect(asksForApproval(fake)).toBe(true);
+    expect(honestReply(fake, { pending: null, last: null })).toContain('haven’t made a draft');
+    expect(honestReply(fake, { pending: { taskNumber: 24, fromThisTurn: true }, last: null })).toBe(fake);
+  });
+
+  it('lets a clarifying yes/no question through', () => {
+    const question = 'Shall I draft it for Ravi Traders? Reply yes to confirm.';
+    expect(honestReply(question, { pending: null, last: null })).toBe(question);
+  });
+
+  it('keeps a waiting draft waiting', () => {
+    expect(honestReply(FALSE_SUCCESS, { pending: { taskNumber: 24, fromThisTurn: false }, last: null })).toContain('Task #24 is still waiting');
+  });
+
+  it.each(['approve all', 'yes approve', 'Approve task 23', 'approve all the items', 'ok confirm these 57 products'])('reads "%s" as an approval', (text) => expect(APPROVAL_WORDS.test(text)).toBe(true));
+
+  it.each(['yes', 'confirm sales order SO-12', 'approved by Ravi', 'approve the PO for Ravi Traders'])('leaves "%s" to the rest', (text) => expect(APPROVAL_WORDS.test(text)).toBe(false));
+
+  it('takes tool names out of a reply', () => {
+    expect(plainWords('I can draft new products (create_product) or use update_product.', ['create_product', 'update_product'])).toBe('I can draft new products or use update product.');
+  });
+});
+
+describe('claimsDraftMade', () => {
+  it.each([
+    'Your updated purchase order draft #7 is ready to review: 80 × Blue Pen.',
+    'Draft #8 is ready to review: 50 × Blue Pen at ₹25.',
+    'Updated: the draft is ready to review.',
+    'Purchase Order #PO-00013\nSupplier: Zenith Traders\nStatus: DRAFT',
+    'Done. Approve or cancel.',
+  ])('knows %j says a draft was made or changed', (text) => expect(claimsDraftMade(text)).toBe(true));
+
+  it.each([
+    'Which supplier should I order from?',
+    'Blue Pen has 120 in stock.',
+    'Once you approve or cancel the draft, I can start another.',
+    'I have not made a draft yet.',
+    'Draft #7 is still waiting for your approval.',
+    '',
+  ])('does not take %j for one', (text) => expect(claimsDraftMade(text)).toBe(false));
+});
+
+describe('asksWhichStore and the "Draft ready" claim', () => {
+  it.each(['Which warehouse should I write them off from?', 'I need to know which store this is for. Which location?', 'Which warehouse/store do you mean?'])('sees a store question: %s', (text) => {
+    expect(asksWhichStore(text)).toBe(true);
+  });
+  it.each(['Blue Pen has 4 left in the Chennai warehouse.', 'Do you want me to order it?', 'Which supplier should I use?', 'Chennai store is low on pens, which pen do you mean?'])('leaves other replies alone: %s', (text) => {
+    expect(asksWhichStore(text)).toBe(false);
+  });
+  it('sees "Draft ready: 50 × Blue Pen" and "Draft #8 ready" as a claim, but not a refusal', () => {
+    expect(claimsDraftMade('Draft ready: 50 Blue Pen at ₹25 to Acme Foods.')).toBe(true);
+    expect(claimsDraftMade('Draft #8 ready to approve.')).toBe(true);
+    expect(claimsDraftMade('The draft is not ready yet, which supplier?')).toBe(false);
+  });
+});
+
+describe('draft claims in Hindi, Hinglish and Tamil', () => {
+  it.each([
+    'Acme Foods के लिए पर्चेज़ ऑर्डर ड्राफ्ट तैयार है, जिसमें 50 ब्लू पेन शामिल हैं।',
+    'Acme Foods se 2 dozen (24) Blue Pen ka order draft tayyar hai.',
+    'Draft ban gaya, review karke approve karein.',
+    'ड्राफ्ट बन गया है, कृपया देखें।',
+    'வரைவு தயார், பார்க்கவும்.',
+  ])('sees a claim: %s', (text) => {
+    expect(claimsDraftMade(text)).toBe(true);
+  });
+  it.each([
+    'Draft abhi tayyar nahi hai, pehle supplier ka naam batao.',
+    'अगर आप चाहें तो मैं ड्राफ्ट तैयार कर दूँगा, सप्लायर बताइए।',
+    'Kitne blue pen chahiye?',
+    'Blue Pen ka stock 120 hai.',
+  ])('leaves a question or a refusal alone: %s', (text) => {
+    expect(claimsDraftMade(text)).toBe(false);
+  });
+});
+
+describe('figures stated with no lookup', () => {
+  it('finds ₹ amounts and big numbers, in English or Devanagari digits, and skips dates and years', () => {
+    expect(statedFigures('आज (19 दिसंबर 2026) की बिक्री: ₹58,650, 2026-12-19')).toEqual(['58650']);
+    expect(statedFigures('Revenue ₹३६,०००, stock 120, GST 90000')).toEqual(['36000', '120', '90000'].filter((f) => f !== '120'));
+    expect(statedFigures('Blue Pen: 12 pcs at ₹25')).toEqual([]);
+  });
+  it('flags a figure that is nowhere in what the model was given, and not one that is', () => {
+    expect(statesFiguresWithoutLookup('Aaj ₹58,650 ki sales hui.', 'kal kitna maal bika')).toBe(true);
+    expect(statesFiguresWithoutLookup('Draft #7: 50 × Blue Pen = ₹1,250 to Acme Foods.', 'PENDING TASK #7: 50 x Blue Pen at ₹25 = ₹1,250.')).toBe(false);
+    expect(statesFiguresWithoutLookup('Kal ₹36,000 ki sales hui.', 'Yesterday: ₹36000 revenue\nkal ki sales?')).toBe(false);
+  });
+});
+
+describe('the wrong script', () => {
+  it('is Devanagari or Tamil back to a person who wrote in English letters', () => {
+    expect(wrongScript('kal kitna maal bika', 'आज की बिक्री ₹36,000 है और 12 ऑर्डर हुए हैं')).toBe(true);
+    expect(wrongScript('blue pen evlo stock irukku', 'நீல பேனா 120 உள்ளது, இன்னும் வேண்டுமா')).toBe(true);
+  });
+  it('is fine when the person wrote in that script, or the reply is in English letters', () => {
+    expect(wrongScript('आज की बिक्री कितनी है?', 'आज की बिक्री ₹36,000 है')).toBe(false);
+    expect(wrongScript('kal kitna maal bika', 'Kal ₹36,000 ka maal bika, 12 orders.')).toBe(false);
+    expect(wrongScript('👍', 'ठीक है, धन्यवाद आपका')).toBe(false);
+  });
+});
+
+describe('more ways a draft is claimed and a store is asked about', () => {
+  it.each(['Draft updated from 50 to 80. Confirm "approve" kar dijiye.', 'Draft changed: 80 × Blue Pen.', 'Draft badal diya, 80 pen ke saath.'])('sees a claim with the draft word first: %s', (text) => {
+    expect(claimsDraftMade(text)).toBe(true);
+  });
+  it.each([
+    'Aap kis store ya warehouse ke baare mein puch rahe hain?',
+    'Kaun se store ke liye order karna hai?',
+    'Acme Foods से कम स्टॉक वाले सभी आइटम ऑर्डर करने के लिए, किस स्टोर या वेयरहाउस के लिए ऑर्डर करना है?',
+    'इसे किस वेयरहाउस से निकालना है?',
+  ])('sees a store question in Hinglish or Hindi: %s', (text) => {
+    expect(asksWhichStore(text.includes('?') ? text : `${text}?`)).toBe(true);
+  });
+  it('does not take a plain statement about a store for a question', () => {
+    expect(asksWhichStore('Chennai store mein 120 pen hai.')).toBe(false);
+  });
+});
+
+describe('figures that nothing supports', () => {
+  const given = 'kis kis se paisa lena hai';
+  it('counts a list of small numbers with no lookup as made up', () => {
+    const listed = 'Main store me 4 products khatam hone ko hai: Canon A4 - 5 bache, 26 chahiye; Stapler - 0 bache, 18 chahiye; Pen - 4 bache, 10 chahiye.';
+    expect(ungroundedNumbers(listed, given)).toEqual(['26', '18', '10']);
+    expect(statesFiguresWithoutLookup(listed, given)).toBe(true);
+  });
+  it('does not count a task number, a date, a year, list numbering or the person\'s own numbers', () => {
+    expect(ungroundedNumbers('Draft #12 ready. 1. Pen 2. Ruler, on 2026-12-19 in 2026.', given)).toEqual([]);
+    expect(statesFiguresWithoutLookup('Ok, 50 Blue Pen to Acme Foods.', 'acme ko 50 blue pen ka order')).toBe(false);
+  });
+  it('finds amounts that the tool never returned', () => {
+    const tool = '{"rows":[{"supplier_name":"Acme Foods","outstanding":52000},{"supplier_name":"Bharat Paper","outstanding":18500}]}';
+    expect(ungroundedFigures('Total ₹4,104.08: Bharat Electricals ₹2,617.50, Exel Prima ₹1,486.58', `${given}\n${tool}`)).toEqual(['4104.08', '2617.50', '1486.58']);
+    expect(ungroundedFigures('Acme Foods ₹52,000 and Bharat Paper ₹18,500, total ₹70,500', `${given}\n${tool}`)).toEqual(['70500']);
+  });
+});
+
+describe('a quantity of 1 that nobody said', () => {
+  const po = (quantity: number) => ({ supplier: 'Acme Foods', items: [{ product_query: 'blue pen', quantity }] });
+  it('is a guess when no 1 was said anywhere in the chat', () => {
+    expect(quantityOneNeverSaid(po(1), 'acme foods se blue pen mangwa do')).toBe(true);
+    expect(quantityOneNeverSaid({ product_query: 'blue pen', quantity: 1, reason: 'toot gaye' }, '3 blue pen toot gaye'.replace('3', ''))).toBe(true);
+  });
+  it('is fine when the person meant one, in any of the usual ways, or gave another number', () => {
+    for (const said of ['1 blue pen acme se', 'order one blue pen', 'ek blue pen mangwao', 'order a blue pen from acme', 'ஒரு பேனா வேண்டும்', 'एक पेन भेजो', '५० नहीं १ चाहिए']) {
+      expect(quantityOneNeverSaid(po(1), said)).toBe(false);
+    }
+    expect(quantityOneNeverSaid(po(50), 'acme foods se 50 blue pen')).toBe(false);
+  });
+  it('counts a 1 said earlier in the chat or in the waiting draft', () => {
+    expect(quantityOneNeverSaid(po(1), 'PENDING TASK #12 awaiting: 1 x Blue Pen\nmake the supplier Zenith')).toBe(false);
+  });
+});

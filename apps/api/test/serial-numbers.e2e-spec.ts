@@ -5,6 +5,7 @@ import type { Response } from 'supertest';
 import { ConfigDraftService } from '../src/common/config/config-draft.service';
 import { ConfigPublishService } from '../src/common/config/config-publish.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import { StockService } from '../src/modules/stock/stock.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, grLineItem, login, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http';
@@ -44,6 +45,15 @@ describe('Serial numbers (e2e)', () => {
   const ok = <T>(res: Response): T => {
     if (res.status >= 300) throw new Error(`${res.request.method} ${res.request.url} → ${res.status}: ${JSON.stringify(res.body)}`);
     return unwrap<T>(res.body);
+  };
+
+  /** A new count no longer copies the system figure: the tests read what the shop holds. */
+  const held = (ctx: WorkflowContext) => TenantContext.runWithSystemAccess(async () => Number(await app.get(StockService).resolveBalance(prisma, ctx.shopId, ctx.productId)));
+  /** Approves (and so posts) a count, giving a reason for each line that differs. */
+  const approveCount = async (approverApi: ReturnType<typeof authed>, id: string) => {
+    const { items } = ok<{ items: { id: string; countedQty: string; expectedQty: string }[] }>(await approverApi.get(`/api/v1/stocktakes/${id}`));
+    const reasons = items.filter((i) => Number(i.countedQty) !== Number(i.expectedQty)).map((i) => ({ itemId: i.id, reason: 'ENTRY_ERROR' }));
+    return approverApi.post(`/api/v1/stocktakes/${id}/approve`).send({ reasons });
   };
 
   async function enableSerials(ctx: WorkflowContext, also: string[] = []) {
@@ -325,9 +335,9 @@ describe('Serial numbers (e2e)', () => {
     const approverApi = authed(app, (await login(app, approver.email, 'E2eApprover@123')).accessToken);
     const count = async (delta: number, serialNumbers: string[]) => {
       const session = ok<{ id: string; sessionNumber: string; items: { id: string; expectedQty: string }[] }>(await api.post('/api/v1/stocktakes').send({ approvalAssigneeId: approver.id, productIds: [ctx.productId] }));
-      ok(await api.patch(`/api/v1/stocktakes/${session.id}/items/${session.items[0].id}`).send({ countedQty: Number(session.items[0].expectedQty) + delta, varianceReason: 'count', serialNumbers }));
+      ok(await api.patch(`/api/v1/stocktakes/${session.id}/items/${session.items[0].id}`).send({ countedQty: (await held(ctx)) + delta, varianceReason: 'count', serialNumbers }));
       ok(await api.post(`/api/v1/stocktakes/${session.id}/submit`));
-      ok(await approverApi.post(`/api/v1/stocktakes/${session.id}/approve`));
+      ok(await approveCount(approverApi, session.id));
       return { ...session, post: await api.post(`/api/v1/stocktakes/${session.id}/post`) };
     };
     const short = await count(-1, ['T-5']);
@@ -339,7 +349,7 @@ describe('Serial numbers (e2e)', () => {
     expect(await last('T-NEW')).toMatchObject({ event: 'FOUND_IN_COUNT', documentNumber: over.sessionNumber });
     // A count over by a serial still in stock is refused when it is sent for approval.
     const wrong = ok<{ id: string; items: { id: string; expectedQty: string }[] }>(await api.post('/api/v1/stocktakes').send({ approvalAssigneeId: approver.id, productIds: [ctx.productId] }));
-    ok(await api.patch(`/api/v1/stocktakes/${wrong.id}/items/${wrong.items[0].id}`).send({ countedQty: Number(wrong.items[0].expectedQty) + 1, varianceReason: 'count', serialNumbers: ['T-6'] }));
+    ok(await api.patch(`/api/v1/stocktakes/${wrong.id}/items/${wrong.items[0].id}`).send({ countedQty: (await held(ctx)) + 1, varianceReason: 'count', serialNumbers: ['T-6'] }));
     const notSent = await api.post(`/api/v1/stocktakes/${wrong.id}/submit`);
     expect(notSent.status).toBe(400);
     expect(JSON.stringify(notSent.body)).toMatch(/T-6 is already in stock/);
@@ -361,12 +371,12 @@ describe('Serial numbers (e2e)', () => {
     const approverApi = authed(app, (await login(app, approver.email, 'E2eApprover@123')).accessToken);
     const start = async (delta: number, serialNumbers: string[]) => {
       const session = ok<{ id: string; sessionNumber: string; items: { id: string; expectedQty: string }[] }>(await api.post('/api/v1/stocktakes').send({ approvalAssigneeId: approver.id, productIds: [ctx.productId] }));
-      ok(await api.patch(`/api/v1/stocktakes/${session.id}/items/${session.items[0].id}`).send({ countedQty: Number(session.items[0].expectedQty) + delta, varianceReason: 'count', serialNumbers }));
+      ok(await api.patch(`/api/v1/stocktakes/${session.id}/items/${session.items[0].id}`).send({ countedQty: (await held(ctx)) + delta, varianceReason: 'count', serialNumbers }));
       return session;
     };
     const approveAndPost = async (session: { id: string }) => {
       ok(await api.post(`/api/v1/stocktakes/${session.id}/submit`));
-      ok(await approverApi.post(`/api/v1/stocktakes/${session.id}/approve`));
+      ok(await approveCount(approverApi, session.id));
       return api.post(`/api/v1/stocktakes/${session.id}/post`);
     };
 
@@ -387,11 +397,16 @@ describe('Serial numbers (e2e)', () => {
     const refused = await api.post(`/api/v1/stocktakes/${unnamed.id}/submit`);
     expect(refused.status).toBe(400);
     expect(JSON.stringify(refused.body)).toMatch(/name at least 1 missing serial number/);
+    // It still holds the product until it is cancelled.
+    ok(await api.post(`/api/v1/stocktakes/${unnamed.id}/cancel`).send({ reason: 'start again' }));
 
     // Approved with L-1 named missing, but L-1 is sold meanwhile on a sales goods issue (sale date and warranty set).
     const counted = await start(-1, ['L-1']);
     ok(await api.post(`/api/v1/stocktakes/${counted.id}/submit`));
-    ok(await approverApi.post(`/api/v1/stocktakes/${counted.id}/approve`));
+    await TenantContext.runWithSystemAccess(async () => {
+      await prisma.stockCountSession.update({ where: { id: counted.id }, data: { status: 'APPROVED', approvedById: approver.id, approvedAt: new Date() } });
+      await prisma.approvalRequest.updateMany({ where: { referenceId: counted.id }, data: { status: 'APPROVED', approvedAt: new Date() } });
+    });
     const gi = ok<{ id: string }>(await api.post('/api/v1/goods-issues').send({ giDate: todayDateString(), shopId: ctx.shopId, issueType: 'Sales Order', issueReason: 'Sales Order', items: [{ productId: ctx.productId, quantity: 1, uom: 'PCS', serialNumbers: ['L-1'] }] }));
     ok(await api.post(`/api/v1/goods-issues/${gi.id}/post`));
     const sold = (await byName('L-1'))!;
@@ -407,7 +422,7 @@ describe('Serial numbers (e2e)', () => {
     expect((await byName('L-2'))!.status).toBe('SCRAPPED');
 
     // A transfer drafted without serials (as from a material request) is posted with them.
-    expect((await receipt(ctx, 1, ['M-1'])).post.status).toBeLessThan(300);
+    ok((await receipt(ctx, 1, ['M-1'])).post);
     const tag = uniqueCode('SM');
     const shopB = ok<{ id: string }>(
       await api.post('/api/v1/shops').send({ shopNumber: `B-${tag}`.slice(0, 20), shopName: `Serial B2 ${tag}`, address: 'B Street', contactPerson: 'B lead', mobile: '+919000000002', email: `serial-b2-${tag.toLowerCase()}@e2e.local` }),
@@ -439,14 +454,14 @@ describe('Serial numbers (e2e)', () => {
     // R-A is sold before the approver looks: approval is refused, so the approver rejects the count instead.
     const gi = ok<{ id: string }>(await api.post('/api/v1/goods-issues').send({ giDate: todayDateString(), shopId: ctx.shopId, issueType: 'Sales Order', issueReason: 'Sales Order', items: [{ productId: ctx.productId, quantity: 1, uom: 'PCS', serialNumbers: ['R-A'] }] }));
     ok(await api.post(`/api/v1/goods-issues/${gi.id}/post`));
-    const refused = await approverApi.post(`/api/v1/stocktakes/${session.id}/approve`);
+    const refused = await approveCount(approverApi, session.id);
     expect(refused.status).toBe(400);
     expect(JSON.stringify(refused.body)).toMatch(/R-A is not in stock/);
     ok(await approverApi.post(`/api/v1/stocktakes/${session.id}/reject`).send({ reason: 'R-A was sold' }));
     // Rejected: the count can be corrected (R-B is the missing one) and sent again.
     ok(await api.patch(item).send({ serialNumbers: ['R-B'] }));
     ok(await api.post(`/api/v1/stocktakes/${session.id}/submit`));
-    ok(await approverApi.post(`/api/v1/stocktakes/${session.id}/approve`));
+    ok(await approveCount(approverApi, session.id));
     expect((await api.post(`/api/v1/stocktakes/${session.id}/post`)).status).toBeLessThan(300);
     const rb = ok<Serial[]>(await api.get('/api/v1/serial-numbers').query({ q: 'R-B' })).find((x) => x.serial === 'R-B')!;
     expect(rb.status).toBe('SCRAPPED');

@@ -9,7 +9,7 @@ const BUYER_KA = gstin('29AABCT1332L1Z');
 const BUYER_MH = gstin('27AAPFU0939F1Z');
 
 const line = (over: Partial<EinvoiceLine> = {}): EinvoiceLine => ({
-  hsn: '6109',
+  hsn: '610910',
   description: 'Cotton T-shirt',
   quantity: D(10),
   uom: 'PCS',
@@ -51,7 +51,7 @@ describe('buildEinvoicePayload', () => {
         SlNo: '1',
         PrdDesc: 'Cotton T-shirt',
         IsServc: 'N',
-        HsnCd: '6109',
+        HsnCd: '610910',
         Qty: 10,
         Unit: 'PCS',
         UnitPrice: 110,
@@ -90,7 +90,7 @@ describe('buildEinvoicePayload', () => {
   it('marks services, works the unit price out from the line, and maps units', () => {
     const { payload } = buildEinvoicePayload(
       source({
-        lines: [line({ hsn: '998314', description: 'Support', quantity: D(2), uom: 'HRS', discount: null, taxable: D(1000) }), line({ hsn: '1006', uom: 'kg', quantity: D(0) })],
+        lines: [line({ hsn: '998314', description: 'Support', quantity: D(2), uom: 'HRS', discount: null, taxable: D(1000) }), line({ hsn: '100630', uom: 'kg', quantity: D(0) })],
         total: D(2100),
       }),
     );
@@ -132,6 +132,12 @@ describe('buildEinvoicePayload', () => {
       '2 lines have no HSN code.',
     ]);
     expect(buildEinvoicePayload(source({ lines: [] })).problems).toEqual(['The document has no lines.']);
+    // The IRP's error 2311: a 4-digit code is refused from every business that must e-invoice.
+    const short = buildEinvoicePayload(source({ lines: [line({ hsn: '6109' }), line({ hsn: '10063010', description: 'Rice' }), line({ hsn: '5007', description: 'Silk saree' }), line({ hsn: '9983', description: ' ' })], total: D(4200) }));
+    expect(short.payload).toBeNull();
+    expect(short.problems).toEqual([
+      'The e-invoice portal needs a 6- or 8-digit HSN code on every line (from businesses with turnover of ₹5 crore or more, which is every business that must e-invoice): Cotton T-shirt (6109), Silk saree (5007), a line (9983). Set the full code on the product.',
+    ]);
     expect(buildEinvoicePayload(source({ number: '0001/26' })).problems).toEqual(['The document number 0001/26 is not one the portal takes (up to 16 letters, digits, "/" or "-", not starting with 0, "/" or "-").']);
     expect(buildEinvoicePayload(source({ number: 'INV/2026-27/00001' })).problems).toHaveLength(1);
   });

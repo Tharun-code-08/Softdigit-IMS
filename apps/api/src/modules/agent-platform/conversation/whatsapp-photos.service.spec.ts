@@ -1,6 +1,7 @@
 import { ChannelLinkStatus } from '@prisma/client';
 import { MediaError } from '../channels/whatsapp/whatsapp.adapter';
 import type { PhotoReply } from '../ai/ai-orchestrator.service';
+import * as attachmentInspection from '../assistant/attachment-inspection';
 import { WhatsAppPhotoService, draftButtons, photoReplyToOutbound, turnIdFor } from './whatsapp-photos.service';
 
 type Row = Record<string, unknown> & { id: string; conversationId: string; direction: string; type: string; status: string; createdAt: Date; turnId?: string | null };
@@ -93,6 +94,14 @@ describe('WhatsAppPhotoService.receive', () => {
     expect(await h.service.hasWaitingPhotos('conv-1')).toBe(true);
     row.createdAt = new Date(Date.now() - 10 * 60_000);
     expect(await h.service.hasWaitingPhotos('conv-1')).toBe(false);
+  });
+
+  it('ignores a redelivered photo whose first copy is already saved and queued', async () => {
+    const h = harness();
+    h.prisma.message.create.mockRejectedValueOnce({ code: 'P2002' });
+    await h.service.receive(link as never, conversation as never, { waMessageId: 'wamid.1', from: '919800000001', kind: 'image', mediaId: 'M1', mimeType: 'image/jpeg' });
+    expect(h.queue.add).not.toHaveBeenCalled();
+    expect(h.adapter.markRead).not.toHaveBeenCalled();
   });
 });
 
@@ -198,6 +207,22 @@ describe('WhatsAppPhotoService.collect', () => {
     expect(h.outbox.queueText).not.toHaveBeenCalled();
   });
 
+  it("quotes the inspector's refusal, but never an unexpected internal error", async () => {
+    const h = harness();
+    const a = await h.arrive(1);
+    const spy = jest.spyOn(attachmentInspection, 'inspectPhotos').mockImplementationOnce(() => {
+      throw new TypeError('Cannot read properties of undefined (reading buffer)');
+    });
+    try {
+      await h.service.collect(a.id);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(h.outbox.queueText.mock.calls[0]![1]).toContain('could not be read');
+    expect(h.outbox.queueText.mock.calls[0]![1]).not.toContain('Cannot read properties');
+    expect(h.rows[0]!.status).toBe('FAILED');
+  });
+
   it('does nothing for a number that is no longer linked', async () => {
     const h = harness();
     const a = await h.arrive(1);
@@ -234,13 +259,19 @@ describe('the reply as a WhatsApp message', () => {
 
   it('offers Approve, Edit and Cancel for a draft that can be approved, and Edit and Cancel when something needs fixing', () => {
     expect(draftButtons(8, false).map((b) => b.id)).toEqual(['approve #8', 'edit #8', 'cancel #8']);
-    expect(draftButtons(8, true).map((b) => b.id)).toEqual(['edit #8', 'cancel #8']);
+    expect(draftButtons(8, true).map((b) => b.id)).toEqual(['fill #8', 'edit #8', 'cancel #8']);
     expect(photoReplyToOutbound(reply({ kind: 'draft', taskNumber: 8, blocked: false }))).toMatchObject({ body: 'text', payload: { readings: [{ number: 5 }] }, buttons: [{ id: 'approve #8' }, { id: 'edit #8' }, { id: 'cancel #8' }] });
   });
 
-  it('offers the two choices for a list that could be either', () => {
-    const out = photoReplyToOutbound(reply({ kind: 'choose', reading: 5, products: 'reading 5 products', po: 'reading 5 po' }));
-    expect(out.buttons?.map((b) => b.id)).toEqual(['reading 5 products', 'reading 5 po']);
+  it('offers every paper it could be in one list (not three buttons), the likeliest first, each row tied to this reading', () => {
+    const out = photoReplyToOutbound(reply({ kind: 'choose', reading: 5, suggested: ['customer_return', 'supplier_return'] }));
+    expect(out.buttons).toBeUndefined();
+    const rows = out.list!.rows;
+    expect(rows.length).toBeLessThanOrEqual(10);
+    expect(rows.slice(0, 2).map((r) => r.id)).toEqual(['reading 5 cret', 'reading 5 sret']);
+    expect(rows.map((r) => r.id)).toEqual(expect.arrayContaining(['reading 5 po', 'reading 5 so', 'reading 5 gr', 'reading 5 gi', 'reading 5 products', 'reading 5 count']));
+    expect(rows.every((r) => r.title.length <= 24 && (r.description ?? '').length <= 72 && r.id.length <= 200)).toBe(true);
+    expect(out.list!.buttonText.length).toBeLessThanOrEqual(20);
   });
 
   it('is plain text otherwise, and adds what was left out', () => {

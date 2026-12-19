@@ -15,3 +15,17 @@ describe('reserved tenant metering settings', () => {
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ companyId: '11111111-1111-4111-8111-111111111111', AND: expect.arrayContaining([{ NOT: { key: { startsWith: 'tenant-quota-' } } }]) }) }));
   });
 });
+
+describe('the business template', () => {
+  const user = { companyId: '11111111-1111-4111-8111-111111111111' } as never;
+  it('is readable by the workspace (the app shows its screens from it) but cannot be written by it', async () => {
+    const upsert = jest.fn();
+    const findUnique = jest.fn().mockResolvedValue({ key: 'business.template', value: 'guest-house' });
+    const service = new CompanySettingsService({ companySetting: { upsert, findUnique } } as never);
+    await expect(service.get(user, 'business.template')).resolves.toMatchObject({ value: 'guest-house' });
+    await expect(service.upsert(user, 'business.template', 'guest-house')).rejects.toMatchObject({ status: 403 });
+    await expect(service.upsert(user, 'business.template', '')).rejects.toMatchObject({ status: 403 });
+    expect(upsert).not.toHaveBeenCalled();
+  });
+});
+

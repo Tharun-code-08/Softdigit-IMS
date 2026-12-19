@@ -1,4 +1,5 @@
 import { api } from '@/api/client';
+import { pageField } from '@/api/page-field';
 import { apiData } from '@/lib/api-data';
 
 /** A chat turn. Replies keep the signature the API gave them: unsigned replies are not trusted as history. */
@@ -30,7 +31,7 @@ export type DraftListLine = {
 /** A draft made from a photo: its lines and what still blocks approval. */
 export type DraftList = {
   version: number;
-  action: 'purchase_order' | 'add_products' | 'sales_order' | 'quotation' | 'stocktake' | 'opening_stock' | 'price_change' | 'customer_return' | 'delivery_note' | 'supplier_return' | 'supplier_bill';
+  action: 'purchase_order' | 'add_products' | 'sales_order' | 'quotation' | 'stocktake' | 'opening_stock' | 'price_change' | 'customer_return' | 'delivery_note' | 'supplier_return' | 'supplier_bill' | 'goods_issue' | 'gi_return';
   /** What has to be picked for the whole draft: an approver, the record it is against, a reason. */
   asks?: Array<{ field: 'approver' | 'document' | 'location' | 'reason'; label: string; question: string; none: string; options: Array<{ id: string; label: string }>; chosen: { id: string; label: string } | null }>;
   /** Sales orders and quotations. */
@@ -193,7 +194,7 @@ export const assistantApi = {
     apiData<ChatTurnReply>(
       await api.post(
         '/assistant/chats/messages',
-        { message: input.message, clientKey: input.clientKey, ...(input.chatId ? { chatId: input.chatId } : {}) },
+        { message: input.message, clientKey: input.clientKey, ...(input.chatId ? { chatId: input.chatId } : {}), ...pageField() },
         signal ? { signal } : undefined,
       ),
     ),

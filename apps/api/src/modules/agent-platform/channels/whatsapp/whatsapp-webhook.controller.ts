@@ -20,7 +20,7 @@ import { Public } from '@/common/decorators/public.decorator';
 import { SystemAccess } from '../../../../common/decorators/system-access.decorator';
 import { SkipEnvelope } from '@/common/decorators/skip-envelope.decorator';
 import { ConversationService } from '../../conversation/conversation.service';
-import { WhatsAppInboundService, type WorkspaceNumberChange } from '../../../whatsapp-business/whatsapp-inbound.service';
+import { WhatsAppInboundService, type WorkspaceNumberChange, type MetaInboundEvent, type MetaStatusEvent } from '../../../whatsapp-business/whatsapp-inbound.service';
 import { verifyMetaSignature } from './whatsapp-signature.util';
 // The engine's module imports this one, so the service is looked up at run time rather than injected.
 import { IntakeService } from '../../../whatsapp-intake/intake.service';
@@ -38,6 +38,8 @@ type MetaWebhookMessage = {
     button_reply?: { id?: string; title?: string };
     /** A row picked from a list message (the WhatsApp document engine's "What is this?"). */
     list_reply?: { id?: string; title?: string };
+    /** A finished WhatsApp form (Flow): its answer is the JSON string in `response_json`. */
+    nfm_reply?: { name?: string; body?: string; response_json?: string };
   };
   /** A photo (AI-5). */
   image?: { id?: string; mime_type?: string; caption?: string };
@@ -163,8 +165,14 @@ export class WhatsAppWebhookController {
           await this.workspaceNumbers?.handleChange((rest === value.messages ? value : { ...value, messages: rest }) as WorkspaceNumberChange);
           continue;
         }
+        // Documents also go from the platform number: its delivery reports tick those sends.
+        if (change.value?.statuses?.length) {
+          await this.workspaceNumbers?.recordPlatformStatuses(change.value.statuses as MetaStatusEvent[]);
+        }
         for (const message of change.value?.messages ?? []) {
           if (!message.from) continue;
+          // A customer's STOP or START about documents is not for the assistant.
+          if (await this.workspaceNumbers?.claimPlatformConsent(message as MetaInboundEvent)) continue;
 
           const ts = message.timestamp
             ? new Date(Number(message.timestamp) * 1000)
@@ -183,12 +191,12 @@ export class WhatsAppWebhookController {
               });
             } else if (
               message.type === 'interactive' &&
-              message.interactive?.type === 'button_reply'
+              (message.interactive?.type === 'button_reply' || message.interactive?.type === 'list_reply')
             ) {
-              // Button tap: use the machine-readable ID as inbound text so the
-              // conversation layer can translate it to a natural-language query
+              // Button tap or a row picked from a list: use the machine-readable ID as inbound text so the
+              // conversation layer can translate it to a natural-language query, open a menu or a document,
               // or route it to the approval flow (id="approve"/"cancel").
-              const buttonId = message.interactive.button_reply?.id?.trim();
+              const buttonId = (message.interactive.type === 'list_reply' ? message.interactive.list_reply?.id : message.interactive.button_reply?.id)?.trim();
               if (buttonId) {
                 await this.conversations.handleInboundText({
                   waMessageId: message.id ?? '',
@@ -196,6 +204,12 @@ export class WhatsAppWebhookController {
                   text: buttonId,
                   timestamp: ts,
                 });
+              }
+            } else if (message.type === 'interactive' && message.interactive?.type === 'nfm_reply') {
+              // A form the person finished: its token finds the session; the values are checked there, never here.
+              const responseJson = message.interactive.nfm_reply?.response_json;
+              if (typeof responseJson === 'string') {
+                await this.conversations.handleInboundFlow({ waMessageId: message.id ?? '', from: message.from, responseJson, timestamp: ts });
               }
             } else if ((message.type === 'image' && message.image?.id) || (message.type === 'document' && message.document?.id)) {
               // A photo or a file: read it, or import it (AI-5).

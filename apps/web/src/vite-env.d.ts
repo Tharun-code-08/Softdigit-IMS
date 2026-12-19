@@ -2,8 +2,6 @@
 
 interface ImportMetaEnv {
   readonly VITE_API_URL: string;
-  /** The Control Center (apps/admin) address; the old platform page links to it when set. */
-  readonly VITE_ADMIN_URL?: string;
   readonly VITE_GOOGLE_ANALYTICS_ID?: string;
   /**
    * The sales WhatsApp number for the "Chat on WhatsApp" button, digits only with the country code

@@ -103,3 +103,28 @@ export function buildEscalateAudit(params: {
     },
   };
 }
+
+/** A pending request given to another approver. */
+export function buildReassignAudit(params: {
+  companyId: string;
+  userId: string;
+  approvalId: string;
+  approvalType: string;
+  documentNumber?: string | null;
+  from: string;
+  to: string;
+  reason?: string | null;
+}): AuditLogParams {
+  const meta = auditRequestMetadata();
+  return {
+    companyId: params.companyId,
+    userId: params.userId,
+    action: AuditAction.UPDATE,
+    entityType: params.approvalType,
+    entityId: params.approvalId,
+    ipAddress: meta.ipAddress ?? undefined,
+    userAgent: meta.userAgent ?? undefined,
+    requestId: meta.requestId ?? undefined,
+    metadata: { approvalId: params.approvalId, documentNumber: params.documentNumber ?? null, reassignedFrom: params.from, reassignedTo: params.to, reason: params.reason ?? null },
+  };
+}

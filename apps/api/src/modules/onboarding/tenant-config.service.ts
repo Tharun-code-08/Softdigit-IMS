@@ -252,6 +252,8 @@ export class TenantConfigService {
     let numbering: { applied: string[]; kept: string[] } = { applied: [], kept: [] };
     const latest = drafted.sort((a, b) => b.installedAt.getTime() - a.installedAt.getTime())[0];
     if (body.applyNumbering && latest) numbering = await this.applyNumbering(user, latest.templateKey);
+    // Publishing a template's configuration does not set the company's business template: that decides behaviour (the Guest house
+    // till, import rules and kg/g conversion) and is set only from the platform admin panel.
     for (const d of drafted) {
       await this.audit.log({ companyId, userId: user.id, action: AuditAction.TEMPLATE_PUBLISHED, entityType: 'TenantTemplateInstallation', entityId: d.id, newValues: { templateKey: d.templateKey, templateVersion: d.templateVersion, configVersion: result.version.version, numberingApplied: numbering.applied } });
     }

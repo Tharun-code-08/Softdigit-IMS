@@ -54,6 +54,8 @@ export type Receipt = {
   buyer?: ReceiptBuyer | null;
   /** The sales order the till created for the sale. */
   orderNumber?: string | null;
+  /** The parcel timing the sale is for, e.g. "Lunch (12:30 PM – 1:30 PM)". */
+  timing?: string | null;
   /** CGST + SGST within the state, IGST across states. */
   taxType?: 'CGST+SGST' | 'IGST';
   /** Cash handed over, and what was given back. */
@@ -135,6 +137,7 @@ export function receiptHtml(r: Receipt): string {
 
   const orderBlock = [
     r.orderNumber ? `<div><span class="strong">Order Number:</span> ${esc(r.orderNumber)}</div>` : '',
+    r.timing ? `<div><span class="strong">Timing:</span> ${esc(r.timing)}</div>` : '',
     `<div><span class="strong">Order Date:</span> ${esc(r.date)}</div>`,
   ].join('');
   const invoiceBlock = [

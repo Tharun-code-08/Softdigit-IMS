@@ -20,6 +20,16 @@ import {
 import { normalizeSpaces } from '../../../common/utils/normalize';
 import { IsExpiryDate, normalizeUom, trimToUndefined } from '../product-normalize';
 
+/**
+ * A spreadsheet cell left blank is "not given" (undefined); anything else is read as a number. Reads the value as sent
+ * (obj[key]): implicit conversion would already have turned '' into 0.
+ */
+const blankAsUndefined = ({ obj, key }: { obj: Record<string, unknown>; key: string }) => {
+  const raw = obj[key];
+  if (raw === '' || raw === null || raw === undefined || (typeof raw === 'string' && !raw.trim())) return undefined;
+  return typeof raw === 'number' ? raw : Number(raw);
+};
+
 export class BulkProductUpsertRowDto {
   @ApiPropertyOptional({ example: 'SKU-001', description: 'Existing SKU to update. Leave blank to create a new product.' })
   @IsOptional()
@@ -52,18 +62,17 @@ export class BulkProductUpsertRowDto {
   @MaxLength(60)
   storageLocationCode?: string;
 
-  @ApiProperty({ description: 'Product name / description' })
-  @Transform(({ value }) => (typeof value === 'string' ? normalizeSpaces(value) : value))
+  @ApiPropertyOptional({ description: 'Product name / description. Blank is kept blank on a new product (an update keeps the current one).' })
+  @Transform(({ value }) => (typeof value === 'string' ? normalizeSpaces(value) : value ?? ''))
   @IsString()
-  @MinLength(2)
   @MaxLength(200)
-  description!: string;
+  description: string = '';
 
-  @ApiProperty()
-  @Transform(({ value }) => (typeof value === 'string' ? normalizeSpaces(value) : value))
+  @ApiPropertyOptional({ description: 'Blank is kept blank on a new product (an update keeps the current one).' })
+  @Transform(({ value }) => (typeof value === 'string' ? normalizeSpaces(value) : value ?? ''))
   @IsString()
   @MaxLength(120)
-  category!: string;
+  category: string = '';
 
   @ApiProperty({ example: 'pcs', description: 'Unit of measure; stored in lower case (PCS -> pcs).' })
   @Transform(({ value }) => normalizeUom(value))
@@ -121,20 +130,23 @@ export class BulkProductUpsertRowDto {
   @IsEnum(TaxPreference)
   taxPreference?: TaxPreference;
 
-  @ApiProperty()
-  @Type(() => Number)
+  @ApiPropertyOptional({ description: 'Blank: 0 on a new product; an update keeps the current price.' })
+  @Transform(blankAsUndefined)
+  @IsOptional()
   @Min(0)
-  purchasePrice!: number;
+  purchasePrice?: number;
 
-  @ApiProperty()
-  @Type(() => Number)
+  @ApiPropertyOptional({ description: 'Blank: 0 on a new product; an update keeps the current price.' })
+  @Transform(blankAsUndefined)
+  @IsOptional()
   @Min(0)
-  sellingPrice!: number;
+  sellingPrice?: number;
 
-  @ApiProperty({ description: 'Target stock after import for the selected plant.' })
-  @Type(() => Number)
+  @ApiPropertyOptional({ description: 'Target stock after import for the selected plant. Blank: 0 on a new product; an update leaves the stock as it is.' })
+  @Transform(blankAsUndefined)
+  @IsOptional()
   @Min(0)
-  openingStock!: number;
+  openingStock?: number;
 
   @ApiPropertyOptional({ description: 'Batch number of the opening stock (optional).' })
   @Transform(({ value }) => trimToUndefined(value))
@@ -151,10 +163,11 @@ export class BulkProductUpsertRowDto {
   @IsExpiryDate()
   expiryDate?: string;
 
-  @ApiProperty()
-  @Type(() => Number)
+  @ApiPropertyOptional({ description: 'Blank: 0 on a new product; an update keeps the current level.' })
+  @Transform(blankAsUndefined)
+  @IsOptional()
   @Min(0)
-  minStockLevel!: number;
+  minStockLevel?: number;
 
   @ApiPropertyOptional()
   @IsOptional()

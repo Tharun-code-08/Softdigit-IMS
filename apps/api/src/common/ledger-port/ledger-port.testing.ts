@@ -6,6 +6,7 @@ export function ledgerPortStub(): { [K in keyof LedgerPort]: jest.Mock<Promise<v
   return {
     onStockReceived: resolved(),
     onStockIssued: resolved(),
+    onStockIssueReturned: resolved(),
     onStockTransferred: resolved(),
     onStockCounted: resolved(),
     onStockWrittenOff: resolved(),

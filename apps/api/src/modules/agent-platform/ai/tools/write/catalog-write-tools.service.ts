@@ -1,6 +1,9 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { ConflictException, Injectable, OnModuleInit } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
 import { ProductsService } from '@/modules/products/products.service';
+import { PrismaService } from '@/prisma/prisma.service';
+import type { ProductAsk } from '../../../choices/draft-choices';
+import { DraftEditError } from '../../../reading/reading-draft';
 import { AgentTaskService } from '../../../tasks/agent-task.service';
 import { TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
@@ -31,12 +34,35 @@ type CreateProductPayload = {
   category: string;
   uom: string;
   purchasePrice: number;
-  sellingPrice: number;
+  /** Null while the person has not said it: the draft cannot be approved until they do. */
+  sellingPrice: number | null;
   gstRate?: number;
   brand?: string;
   hsnCode?: string;
-  plants: Array<{ shopId: string; openingStock: number }>;
+  plants: Array<{ shopId: string; storageLocationId?: string; openingStock: number }>;
+  /** These are only on a draft still being filled in by tapping (WhatsApp chat). None is saved on the product. */
+  version?: number;
+  asks?: ProductAsk[];
+  buyGiven?: boolean;
+  warehouseLabel?: string;
+  locationLabel?: string;
 };
+
+type Location = { id: string; code: string; name: string | null };
+
+const locationName = (l: Location) => l.name?.trim() || l.code;
+
+const locationAsk = (locations: Location[]): ProductAsk => ({
+  field: 'location',
+  question: 'Which storage location?',
+  options: locations.map((l) => ({ id: l.id, label: locationName(l) })),
+  chosen: null,
+});
+
+const stillMissing = (payload: CreateProductPayload): string[] => [
+  ...(payload.asks ?? []).filter((a) => !a.chosen).map((a) => (a.field === 'warehouse' ? 'The warehouse is not chosen.' : 'The storage location is not chosen.')),
+  ...(payload.sellingPrice === null ? ['The selling price is missing.'] : []),
+];
 
 type UpdateProductPayload = {
   productId: string;
@@ -47,6 +73,27 @@ type UpdateProductPayload = {
 function money(value: unknown): string {
   const num = Number(value ?? 0);
   return `₹${Number.isFinite(num) ? num.toLocaleString('en-IN') : String(value)}`;
+}
+
+function productSummary(p: CreateProductPayload, buyGiven: boolean, warehouse: string | null, location: string | null): string {
+  const openingStock = p.plants[0]?.openingStock ?? 0;
+  return [
+    `🆕 *New product draft*`,
+    `Code: ${p.productCode || 'given when you approve'}`,
+    `Name: ${p.description}`,
+    `Category: ${p.category} | UoM: ${p.uom}`,
+    p.sellingPrice === null
+      ? 'Selling price: (not given)'
+      : `Buy: ${money(p.purchasePrice)}${buyGiven ? '' : ' (same as selling: tell me if it’s different)'} | Sell: ${money(p.sellingPrice)}`,
+    ...(p.gstRate !== undefined ? [`GST: ${p.gstRate}%`] : []),
+    ...(p.brand ? [`Brand: ${p.brand}`] : []),
+    ...(p.hsnCode ? [`HSN: ${p.hsnCode}`] : []),
+    ...(warehouse ? [`Warehouse: ${warehouse}`] : []),
+    ...(location ? [`Storage location: ${location}`] : []),
+    openingStock > 0 ? `Opening stock: ${openingStock.toLocaleString('en-IN')} ${p.uom}` : `Starts with zero stock — add stock later with Receive goods.`,
+    '',
+    stillMissing(p).length ? 'A few details are still needed.' : 'Reply *approve* to create this product, *cancel* to discard, or tell me what to change.',
+  ].join('\n');
 }
 
 /** delete: never used, so it goes for good. deactivate: it has stock or history, so it is hidden instead (as the Products page does). */
@@ -60,6 +107,7 @@ const UPDATABLE_FIELDS: Record<string, string> = {
   description: 'description',
   category: 'category',
   gst_rate: 'gstRate',
+  hsn_code: 'hsnCode',
   brand: 'brand',
   is_active: 'isActive',
 };
@@ -78,6 +126,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
     private readonly executor: TaskExecutorService,
     private readonly tasks: AgentTaskService,
     private readonly products: ProductsService,
+    private readonly prisma: PrismaService,
   ) {}
 
   onModuleInit(): void {
@@ -86,15 +135,16 @@ export class CatalogWriteToolsService implements OnModuleInit {
       id: CREATE_PRODUCT,
       description:
         'Draft a new catalog product for the user to approve. This does NOT create it — the user must reply ' +
-        '"approve" first. Only the product name and selling price are needed: never ask for a product code (the ' +
+        '"approve" first. The product name is needed, and the selling price: on WhatsApp draft without it (and without a warehouse ' +
+        'or location) and the person is offered them; in the web app ask for the price first. Never ask for a product code (the ' +
         "next code of the company's series is given on approval unless the user gives one), and do not ask for " +
         'category or purchase price: pass them when the user says them or they are obvious from the name. The ' +
-        'product starts with zero stock — stock is added later via a goods receipt. Relay the returned summary verbatim.',
+        'product starts with zero stock — stock is added later via a goods receipt. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
           product_code: { type: 'string', description: 'Only when the user gives one; otherwise the next code is given on approval' },
-          description: { type: 'string', description: 'Product name/description' },
+          description: { type: 'string', description: 'Product name/description, in the language and script the person wrote it (a Tamil name stays in Tamil)' },
           category: { type: 'string', description: 'Product category, e.g. Electrical (default General)' },
           uom: { type: 'string', description: 'Unit of measure (defaults to NOS)' },
           purchase_price: { type: 'number', minimum: 0, description: 'Buy price in ₹ (default: the selling price)' },
@@ -102,9 +152,10 @@ export class CatalogWriteToolsService implements OnModuleInit {
           gst_rate: { type: 'number', minimum: 0, maximum: 28, description: 'GST % (optional)' },
           brand: { type: 'string' },
           hsn_code: { type: 'string' },
-          shop_id: { type: 'string', description: "Warehouse to assign the product to (defaults to the user's shop)" },
+          shop_id: { type: 'string', description: "Warehouse to assign the product to, as the user names it (defaults to the user's shop)" },
+          storage_location: { type: 'string', description: 'Storage location in that warehouse, as the user names it' },
         },
-        required: ['description', 'selling_price'],
+        required: ['description'],
       },
       requiredPermission: 'product:write',
       featureFlag: 'stock',
@@ -121,8 +172,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       description:
         'Draft a product update (price change, rename, category, GST rate, activate/deactivate) for the user to ' +
         'approve. Use for "change selling price of X to 899", "rename product Y", "deactivate Z". This does NOT ' +
-        'apply the change — the user must reply "approve" first. Identify the product with product_id (preferred) ' +
-        'or an exact product_query. Relay the returned summary verbatim.',
+        'apply the change — the user must reply "approve" first. Identify the product with product_query (the name or code as the person wrote it: the app finds the product, so never look it up first), or product_id when you already have it. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -134,6 +184,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
           category: { type: 'string' },
           gst_rate: { type: 'number', minimum: 0, maximum: 28 },
           brand: { type: 'string' },
+          hsn_code: { type: 'string', description: 'HSN code (4 to 8 digits)' },
           is_active: { type: 'boolean', description: 'false to deactivate, true to reactivate' },
         },
       },
@@ -148,6 +199,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
 
     this.executor.registerRunner({
       name: CREATE_PRODUCT,
+      blockers: (payload) => stillMissing(payload as CreateProductPayload),
       run: async (user, payload) => {
         const dto = payload as CreateProductPayload;
         // A draft without a code gets the next one of the company's series now, not when drafted (a cancelled draft
@@ -171,7 +223,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       },
       describe: (result) => {
         const product = result as ProductRow;
-        return `✅ Product *${product.description}* (${product.productCode}) created with selling price ${money(product.sellingPrice)}. Add stock via a goods receipt when it arrives.`;
+        return `✅ Product *${product.description}* (${product.productCode}) created with selling price ${money(product.sellingPrice)}. Add stock with Receive goods when it arrives.`;
       },
     });
 
@@ -198,8 +250,8 @@ export class CatalogWriteToolsService implements OnModuleInit {
         'Draft removing a product for the user to approve, for "remove/delete item X". A product that was never ' +
         'used (no stock, no documents) is deleted for good; one with stock or history is deactivated instead: it ' +
         'leaves product lists and new documents, and its stock and past documents stay. Nothing changes until the ' +
-        'user approves. Identify the product with product_id (preferred) or an exact product_query. To also clear ' +
-        'its stock, draft write_off_stock separately. Relay the returned summary verbatim.',
+        'user approves. Identify the product with product_query (the name or code as the person wrote it: the app finds the product, so never look it up first), or product_id when you already have it. To also clear ' +
+        'its stock, draft write_off_stock separately. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -248,7 +300,12 @@ export class CatalogWriteToolsService implements OnModuleInit {
     });
   }
 
-  private async draftCreateProduct(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+  /**
+   * Drafts a new product for approval. The assistant's `create_product` tool calls it, and so does the WhatsApp form's answer,
+   * which also gives `storage_location_id` and `opening_stock` (checked against the database before it gets here) and
+   * `warehouse_label` / `storage_location_label` (shown in the summary only).
+   */
+  async draftCreateProduct(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
     if (!ctx.conversationId || !ctx.companyId) {
       throw new Error('Product drafting is only available in a chat conversation');
     }
@@ -256,10 +313,15 @@ export class CatalogWriteToolsService implements OnModuleInit {
     const description = String(input.description ?? '').trim();
     const category = String(input.category ?? '').trim() || 'General';
     if (!description) throw new Error('description (the product name) is required');
-    const sellingPrice = Number(input.selling_price);
-    if (!Number.isFinite(sellingPrice) || sellingPrice < 0) throw new Error('selling_price must be ≥ 0');
+    // An empty value is not a price of zero: the person is asked for it.
+    const sellingGiven = input.selling_price !== undefined && input.selling_price !== null && input.selling_price !== '';
+    const sellingPrice = sellingGiven ? Number(input.selling_price) : Number.NaN;
+    // On WhatsApp a missing detail is asked for under the draft, to tap or type; elsewhere the model asks first.
+    const fillable = Boolean(ctx.linkId) && typeof input.warehouse_label !== 'string';
+    const noPrice = !sellingGiven && fillable;
+    if (!noPrice && (!Number.isFinite(sellingPrice) || sellingPrice < 0)) throw new Error('selling_price must be ≥ 0. Ask the user for the selling price.');
     const buyGiven = input.purchase_price !== undefined && input.purchase_price !== null && input.purchase_price !== '';
-    const purchasePrice = buyGiven ? Number(input.purchase_price) : sellingPrice;
+    const purchasePrice = buyGiven ? Number(input.purchase_price) : noPrice ? 0 : sellingPrice;
     if (!Number.isFinite(purchasePrice) || purchasePrice < 0) throw new Error('purchase_price must be ≥ 0');
 
     const existing = productCode ? await this.findByCode(ctx.user, productCode) : null;
@@ -269,21 +331,38 @@ export class CatalogWriteToolsService implements OnModuleInit {
       };
     }
 
-    const shopId = this.resolveShopId(ctx.user, input.shop_id);
+    // The WhatsApp form already checked its warehouse and location; what the model gives is looked up here.
+    const fromForm = typeof input.warehouse_label === 'string';
+    const place = fromForm ? null : await this.resolvePlace(ctx.user, input, fillable);
+    if (place && 'clarify' in place) return place;
+    const shopId = place ? place.shopId : this.resolveShopId(ctx.user, input.shop_id);
+    const warehouseLabel = place ? place.warehouse : input.warehouse_label;
+    const locationLabel = place ? place.storageLabel : input.storage_location_label;
+    const openingGiven = input.opening_stock !== undefined && input.opening_stock !== null && input.opening_stock !== '';
+    const openingStock = openingGiven ? Number(input.opening_stock) : 0;
+    if (!Number.isFinite(openingStock) || openingStock < 0) throw new Error('opening_stock must be ≥ 0');
+    const storageLocationId = place ? place.storageLocationId : typeof input.storage_location_id === 'string' && input.storage_location_id.trim() ? input.storage_location_id.trim() : undefined;
+    const label = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
     const payload: CreateProductPayload = {
       ...(productCode ? { productCode } : {}),
       description,
       category,
       uom: (typeof input.uom === 'string' && input.uom.trim()) || 'NOS',
       purchasePrice,
-      sellingPrice,
+      sellingPrice: noPrice ? null : sellingPrice,
       ...(Number.isFinite(Number(input.gst_rate)) && input.gst_rate !== undefined
         ? { gstRate: Number(input.gst_rate) }
         : {}),
       ...(typeof input.brand === 'string' && input.brand.trim() ? { brand: input.brand.trim() } : {}),
       ...(typeof input.hsn_code === 'string' && input.hsn_code.trim() ? { hsnCode: input.hsn_code.trim() } : {}),
-      plants: [{ shopId, openingStock: 0 }],
+      plants: [{ shopId, ...(storageLocationId ? { storageLocationId } : {}), openingStock }],
     };
+    const asks = place?.asks ?? [];
+    // The checks approval will run, run now (with a stand-in for a price still to come): a draft that could only fail is never offered.
+    await validateAsDto(CreateProductDto, { ...payload, productCode: productCode || 'AUTO', sellingPrice: payload.sellingPrice ?? 0 });
+    const warehouse = label(warehouseLabel);
+    const location = label(locationLabel);
+    if (asks.length || noPrice) Object.assign(payload, { version: 1, asks, buyGiven, ...(warehouse ? { warehouseLabel: warehouse } : {}), ...(location ? { locationLabel: location } : {}) });
 
     const task = await this.tasks.createDraft({
       companyId: ctx.companyId,
@@ -291,17 +370,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       requestedById: ctx.user.id,
       type: CREATE_PRODUCT,
       payload,
-      summary: [
-        `🆕 *New product draft*`,
-        `Code: ${productCode || 'given when you approve'}`,
-        `Name: ${description}`,
-        `Category: ${category} | UoM: ${payload.uom}`,
-        `Buy: ${money(purchasePrice)}${buyGiven ? '' : ' (same as selling: tell me if it’s different)'} | Sell: ${money(sellingPrice)}`,
-        ...(payload.gstRate !== undefined ? [`GST: ${payload.gstRate}%`] : []),
-        `Starts with zero stock — add stock via a goods receipt.`,
-        '',
-        'Reply *approve* to create this product, *cancel* to discard, or tell me what to change.',
-      ].join('\n'),
+      summary: productSummary(payload, buyGiven, warehouse, location),
       steps: [CREATE_PRODUCT],
     });
 
@@ -309,11 +378,51 @@ export class CatalogWriteToolsService implements OnModuleInit {
       task_number: task.taskNumber,
       status: task.status,
       summary: task.summary,
-      note: 'Draft created. The user must reply "approve" to create the product, "cancel" to discard, or describe changes.',
+      note: stillMissing(payload).length
+        ? 'Draft created, but details are missing: the person is offered them to tap or type under your reply. Do not ask them to approve yet.'
+        : 'Draft created. The user must reply "approve" to create the product, "cancel" to discard, or describe changes.',
     };
   }
 
-  private async draftUpdateProduct(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+  /** One detail tapped or typed for a product draft still being filled in: the warehouse, its location, or the price. */
+  async fillProductDraft(user: RequestUser, task: { id: string; payload: unknown }, field: string, value: string | number): Promise<void> {
+    const payload = JSON.parse(JSON.stringify(task.payload)) as CreateProductPayload;
+    const version = payload.version ?? 1;
+    const plant = payload.plants[0]!;
+    if (field === 'price') {
+      const price = Number(value);
+      if (!Number.isFinite(price) || price < 0) throw new DraftEditError('The price must be a number.');
+      payload.sellingPrice = price;
+      if (!payload.buyGiven) payload.purchasePrice = price;
+    } else {
+      const ask = payload.asks?.find((a) => a.field === field);
+      const option = ask?.options.find((o) => o.id === String(value));
+      if (!ask || !option || (field === 'warehouse' && !accessibleShopIds(user).includes(option.id))) throw new DraftEditError('That choice is not on this draft.');
+      ask.chosen = option;
+      if (ask.field === 'location') {
+        plant.storageLocationId = option.id;
+        payload.locationLabel = option.label;
+      } else {
+        plant.shopId = option.id;
+        delete plant.storageLocationId;
+        delete payload.locationLabel;
+        payload.warehouseLabel = option.label;
+        // The locations asked about are those of the warehouse now chosen.
+        const locations = await this.locationsOf(option.id);
+        payload.asks = [ask, ...(locations.length > 1 ? [locationAsk(locations)] : [])];
+        if (locations.length === 1) {
+          plant.storageLocationId = locations[0]!.id;
+          payload.locationLabel = locationName(locations[0]!);
+        }
+      }
+    }
+    payload.version = version + 1;
+    const summary = productSummary(payload, Boolean(payload.buyGiven), payload.warehouseLabel ?? null, payload.locationLabel ?? null);
+    if (!(await this.tasks.updateDraft(task.id, version, payload as unknown as Record<string, unknown>, summary))) throw new ConflictException('The draft changed in the meantime.');
+  }
+
+  /** Drafts a product update for approval. The assistant's `update_product` tool calls it, and so does the WhatsApp edit form's answer. */
+  async draftUpdateProduct(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
     if (!ctx.conversationId || !ctx.companyId) {
       throw new Error('Product drafting is only available in a chat conversation');
     }
@@ -475,6 +584,46 @@ export class CatalogWriteToolsService implements OnModuleInit {
       };
     }
     return exact[0] ?? candidates[0];
+  }
+
+  /**
+   * The warehouse and storage location of a product drafted in chat. A model passes names, numbers or nothing, so both are
+   * looked up among the person's own. What cannot be told is asked: under the draft when it can be tapped there (`fillable`),
+   * else by the model.
+   */
+  private async resolvePlace(
+    user: RequestUser,
+    input: Record<string, unknown>,
+    fillable: boolean,
+  ): Promise<{ shopId: string; warehouse?: string; storageLocationId?: string; storageLabel?: string; asks: ProductAsk[] } | { clarify: string }> {
+    const said = (value: unknown) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+    const shops = await this.prisma.shop.findMany({
+      where: { id: { in: accessibleShopIds(user) }, isActive: true },
+      select: { id: true, shopName: true, shopNumber: true },
+      orderBy: { shopName: 'asc' },
+    });
+    if (!shops.length) throw new Error('No warehouse/shop is accessible for this account');
+    const wanted = said(input.shop_id);
+    const home = shops.find((s) => s.id === user.shopId);
+    // With no home warehouse and several to choose from, none is picked for them when they can tap one.
+    const shop = wanted ? shops.find((s) => [s.id, s.shopName, s.shopNumber].some((v) => said(v) === wanted)) : (home ?? (shops.length === 1 || !fillable ? shops[0] : undefined));
+    if (!shop) {
+      if (!fillable) return { clarify: `There is no warehouse "${String(input.shop_id)}". Ask the user which one: ${shops.map((s) => s.shopName).join(', ')}.` };
+      const ask: ProductAsk = { field: 'warehouse', question: 'Which warehouse?', options: shops.map((s) => ({ id: s.id, label: s.shopName })), chosen: null };
+      return { shopId: shops[0]!.id, asks: [ask] };
+    }
+    const locations = await this.locationsOf(shop.id);
+    const place = { shopId: shop.id, warehouse: shop.shopName, asks: [] as ProductAsk[] };
+    const asked = said(input.storage_location) || said(input.storage_location_id);
+    const found = asked ? locations.find((l) => [l.id, l.code, l.name].some((v) => said(v) === asked)) : locations.length === 1 ? locations[0] : undefined;
+    if (found) return { ...place, storageLocationId: found.id, storageLabel: locationName(found) };
+    if (!locations.length) return place;
+    if (!fillable) return { clarify: `Ask the user which storage location in ${shop.shopName} to use: ${locations.map(locationName).join(', ')}.` };
+    return { ...place, asks: [locationAsk(locations)] };
+  }
+
+  private locationsOf(shopId: string): Promise<Location[]> {
+    return this.prisma.storageLocation.findMany({ where: { shopId, isActive: true }, select: { id: true, code: true, name: true }, orderBy: { code: 'asc' } });
   }
 
   private resolveShopId(user: RequestUser, requested: unknown): string {

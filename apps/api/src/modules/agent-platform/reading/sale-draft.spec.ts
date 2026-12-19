@@ -25,6 +25,29 @@ describe('a sales order or quotation draft from a reading', () => {
     expect(draftSummary(draft)).toContain('Reply *approve* to create this sales order');
   });
 
+  it('says what is in stock for each line of a sales order, and warns when the order asks for more', () => {
+    const draft = buildReadingDraft({ ...base, action: 'sales_order', matched: reading([line(1, 'p1', 60), line(2, 'p1', 60), line(3, 'p1', 60), line(4, null, 60)]) });
+    draft.lines[0]!.inStock = 5;
+    draft.lines[1]!.inStock = 1.5;
+    draft.lines[2]!.inStock = 0;
+    const summary = draftSummary(draft);
+    expect(summary).toContain('(in stock: 5)');
+    expect(summary).toContain('⚠️ only 1.5 in stock');
+    expect(summary).toContain('⚠️ none in stock');
+    // A shortage is a note, not a blocker: an order may be taken ahead of stock.
+    expect(draftBlockers(draft)).toEqual(expect.not.arrayContaining([expect.objectContaining({ text: expect.stringContaining('stock') })]));
+    // Unread, or a product not in the shop: nothing is said.
+    draft.lines[0]!.inStock = null;
+    expect(draftSummary(draft).split('\n').filter((l) => l.startsWith('1.'))[0]).not.toContain('stock');
+    expect(draftSummary(draft).split('\n').filter((l) => l.startsWith('4.'))[0]).not.toContain('stock');
+  });
+
+  it('a quotation, which holds no stock, says nothing about it', () => {
+    const draft = buildReadingDraft({ ...base, action: 'quotation', matched: reading([line(1, 'p1', 60)], 'QUOTATION_REQUEST') });
+    draft.lines[0]!.inStock = 0;
+    expect(draftSummary(draft)).not.toContain('stock');
+  });
+
   it('uses the customer on file', () => {
     const matched = reading([line(1, 'p1', 60)], 'QUOTATION_REQUEST', { customer: { id: 'c1', label: 'Kumar Stores Pvt', score: 1, suggestions: [] } });
     const draft = buildReadingDraft({ ...base, action: 'quotation', matched });
@@ -131,9 +154,9 @@ describe('notes made against a record', () => {
     const note = (kind: ReadingKind, role: 'customer' | 'supplier' | 'unknown') => reading([line(1, 'p1', 60)], kind, { party: { name: 'X', phone: null, gstin: null, role } });
     expect(photoIntent(note('RETURN_NOTE', 'customer'), '')).toEqual({ kind: 'draft', action: 'customer_return' });
     expect(photoIntent(note('RETURN_NOTE', 'supplier'), '')).toEqual({ kind: 'draft', action: 'supplier_return' });
-    expect(photoIntent(note('RETURN_NOTE', 'unknown'), '')).toEqual({ kind: 'chat' });
+    expect(photoIntent(note('RETURN_NOTE', 'unknown'), '')).toEqual({ kind: 'ask' });
     expect(photoIntent(note('DELIVERY_NOTE', 'customer'), '')).toEqual({ kind: 'draft', action: 'delivery_note' });
-    expect(photoIntent(note('DELIVERY_NOTE', 'supplier'), '')).toEqual({ kind: 'chat' });
+    expect(photoIntent(note('DELIVERY_NOTE', 'supplier'), '')).toEqual({ kind: 'ask' });
     expect(photoIntent(note('SUPPLIER_BILL', 'supplier'), '')).toEqual({ kind: 'draft', action: 'supplier_bill' });
   });
 

@@ -12,6 +12,7 @@ import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
 
 const CREATE_SO = 'sales.create_so';
+const CONFIRM_SO = 'sales.confirm_so';
 
 type DraftLineInput = {
   product_id?: unknown;
@@ -26,6 +27,8 @@ type ResolvedLine = {
   quantity: number;
   unitPrice: number;
 };
+
+type ConfirmableSo = { id: string; soNumber?: string; status?: string; totalValue?: unknown; customer?: { customerName?: string | null } | null; items?: Array<{ quantity: unknown; product?: { description?: string | null } | null }> };
 
 type SoResult = { id?: string; soNumber?: string; totalValue?: unknown };
 
@@ -75,9 +78,8 @@ export class SalesWriteToolsService implements OnModuleInit {
       description:
         'Draft a sales order for the user to approve. This does NOT create the SO — it creates a pending draft; ' +
         'the user must reply "approve" before anything is created. Provide customer_id (preferred) or an exact ' +
-        'customer_query (name or code). Each item needs product_id (preferred; find it with check_stock/' +
-        'search_products) or an exact product_query, plus quantity. unit_price is optional and defaults to the ' +
-        "product's selling price. Relay the returned summary to the user verbatim.",
+        'customer_query (name or code). Each item needs product_query (the name or code as the person wrote it: the app finds the product, so never look it up first), or product_id when you already have it, plus quantity. unit_price is optional and defaults to the ' +
+        "product's selling price. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -113,6 +115,30 @@ export class SalesWriteToolsService implements OnModuleInit {
       handler: (ctx, input) => this.draftSalesOrder(ctx, input),
     });
 
+    this.registry.register({
+      name: 'confirm_sales_order',
+      id: CONFIRM_SO,
+      description:
+        'Draft the confirmation of a DRAFT sales order for the user to approve. This does NOT confirm it: the user must reply "approve". ' +
+        'Confirming makes the order firm, holds its stock when dispatch is switched on, and may send the customer a copy when order emails are on. ' +
+        'Provide so_id or an exact so_number. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          so_id: { type: 'string', description: 'Sales order id, if known' },
+          so_number: { type: 'string', description: 'Exact sales order number, e.g. SO-00042' },
+        },
+        required: [],
+      },
+      requiredPermission: 'shop:write',
+      featureFlag: 'sales',
+      version: 1,
+      confirmationRequired: true,
+      costLevel: 'low',
+      auditRequired: true,
+      handler: (ctx, input) => this.draftConfirmSalesOrder(ctx, input),
+    });
+
     this.executor.registerRunner({
       name: CREATE_SO,
       run: async (user, payload, task, step) => {
@@ -135,6 +161,62 @@ export class SalesWriteToolsService implements OnModuleInit {
         return `✅ Sales order *${so.soNumber}* created as a draft (total ${money(so.totalValue)}). You can confirm and fulfill it under Sales in the ERP.`;
       },
     });
+
+    this.executor.registerRunner({
+      name: CONFIRM_SO,
+      run: async (user, payload) => this.salesOrders.confirm(user, String((payload as { salesOrderId?: unknown }).salesOrderId ?? '')),
+      verify: (result) => {
+        const so = result as { id?: string; status?: string };
+        if (!so?.id || so.status !== 'CONFIRMED') throw new Error('Confirming the sales order returned an unexpected result');
+      },
+      describe: (result) => {
+        const number = (result as { soNumber?: string }).soNumber;
+        return number ? `✅ Sales order *${number}* confirmed.` : '✅ Sales order confirmed.';
+      },
+    });
+  }
+
+  /**
+   * The draft of confirming a sales order that was saved as a draft: the order is read as this person, must still be a draft, and the
+   * task keeps only its id. Approving it runs `SalesOrdersService.confirm` (the same call as the app's Confirm button).
+   */
+  async draftConfirmSalesOrder(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+    if (!ctx.conversationId || !ctx.companyId) throw new Error('Confirming a sales order is only available in a chat conversation');
+    let so: ConfirmableSo | undefined;
+    if (typeof input.so_id === 'string' && input.so_id.trim()) {
+      so = (await this.salesOrders.get(ctx.user, input.so_id.trim())) as unknown as ConfirmableSo;
+    } else {
+      const query = String(input.so_number ?? '').trim().toLowerCase();
+      if (!query) throw new Error('so_id or so_number is required');
+      const found = (await this.salesOrders.list(ctx.user, { status: 'DRAFT', take: 50 } as never)) as { data?: ConfirmableSo[] };
+      so = (found.data ?? []).find((row) => row.soNumber?.toLowerCase() === query);
+      if (!so) return { clarify: `No draft sales order is numbered "${input.so_number}". Ask the user for the exact number.` };
+      so = (await this.salesOrders.get(ctx.user, so.id)) as unknown as ConfirmableSo;
+    }
+    if (!so?.id) throw new Error('Sales order could not be resolved');
+    if (so.status !== 'DRAFT') return { clarify: `Sales order ${so.soNumber ?? so.id} is ${String(so.status).toLowerCase()}: only a draft can be confirmed.` };
+    const items = so.items ?? [];
+    if (items.length === 0) return { clarify: `Sales order ${so.soNumber ?? so.id} has no lines to confirm.` };
+
+    const lines = items.map((i) => `- ${Number(i.quantity)} × ${i.product?.description ?? 'product'}`);
+    const task = await this.tasks.createDraft({
+      companyId: ctx.companyId,
+      conversationId: ctx.conversationId,
+      requestedById: ctx.user.id,
+      type: CONFIRM_SO,
+      payload: { salesOrderId: so.id, soNumber: so.soNumber },
+      summary: [
+        `✔️ *Confirm sales order ${so.soNumber ?? ''}*`.trim(),
+        `Customer: ${so.customer?.customerName ?? '—'}`,
+        ...lines,
+        `Total: ${money(so.totalValue)}`,
+        '',
+        'Confirming makes the order firm. It holds the stock for these lines when dispatch is on, and the customer may be sent a copy if order emails or WhatsApp are enabled.',
+        'Reply *approve* to confirm it, or *cancel* to leave it as a draft.',
+      ].join('\n'),
+      steps: [CONFIRM_SO],
+    });
+    return { task_number: task.taskNumber, status: task.status, summary: task.summary, note: 'Draft created. The user must reply "approve" to confirm the order, or "cancel".' };
   }
 
   private async draftSalesOrder(

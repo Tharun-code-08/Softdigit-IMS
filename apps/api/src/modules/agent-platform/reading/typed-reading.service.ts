@@ -1,4 +1,5 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
+import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ToolRegistry, type AgentFeatureFlag, type AgentToolContext } from '../ai/tools/tool-registry';
 import type { DraftAction } from './reading-draft';
@@ -6,7 +7,7 @@ import { ReadingDraftService } from './reading-draft.service';
 import { ReadingMatchService } from './reading-match.service';
 import { ReadingStoreService } from './reading-store.service';
 import { parseReading } from './reading.schema';
-import { MAX_READING_LINES, type Reading, type ReadingKind } from './reading.types';
+import { MAX_READING_LINES, type MatchedReading, type Reading, type ReadingKind } from './reading.types';
 
 /** What kind of paper a typed list stands in for, so matching and the draft treat it the same way. */
 const KIND_OF: Record<DraftAction, ReadingKind> = {
@@ -21,6 +22,8 @@ const KIND_OF: Record<DraftAction, ReadingKind> = {
   delivery_note: 'DELIVERY_NOTE',
   supplier_return: 'RETURN_NOTE',
   supplier_bill: 'SUPPLIER_BILL',
+  goods_issue: 'GOODS_ISSUE',
+  gi_return: 'STOCK_RETURN',
 };
 
 const CUSTOMER_SIDE: ReadonlySet<DraftAction> = new Set(['sales_order', 'quotation', 'customer_return', 'delivery_note']);
@@ -63,7 +66,7 @@ const GROUPS: ReadonlyArray<{ name: string; flag: AgentFeatureFlag; permission: 
   },
 ];
 
-type TypedLine = { name: string; quantity: number | null; unit: string | null; rate: number | null; code: string | null };
+export type TypedLine = { name: string; quantity: number | null; unit: string | null; rate: number | null; code: string | null };
 
 const text = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 const figure = (v: unknown): number | null => {
@@ -187,13 +190,57 @@ export class TypedReadingService implements OnModuleInit {
     const lines = typedLines(input.lines);
     if (!lines.length) throw new Error('Give at least one line with the item name');
     const party = text(input.customer, 120) ?? text(input.supplier, 120);
-    const reading = typedReading(action, lines, party, text(input.date, 10));
-    const matched = await this.matcher.match(ctx.companyId, { reading, truncated: false });
-    const conversation = await this.prisma.conversation.findUnique({ where: { id: ctx.conversationId }, select: { userChannelLink: { select: { channel: true } } } });
+    const number = await this.saveTyped({ user: ctx.user, companyId: ctx.companyId, conversationId: ctx.conversationId, action, lines, party, date: text(input.date, 10) });
+    return this.drafts.draftFromTool(ctx, { ...input, reading: number }, action);
+  }
+
+  /**
+   * Keeps a typed list as a reading with no photo, matched to the company's products, and returns its number. The assistant's
+   * tools and the WhatsApp purchase order form both come through here, so a typed list is drafted like a photo of it.
+   */
+  async saveTyped(input: { user: RequestUser; companyId: string; conversationId: string; action: DraftAction; lines: TypedLine[]; party: string | null; date: string | null }): Promise<number> {
+    const reading = typedReading(input.action, input.lines, input.party, input.date);
+    const matched = await this.matcher.match(input.companyId, { reading, truncated: false });
+    return this.keep(input, reading, matched);
+  }
+
+  /**
+   * Keeps a list whose products the person already chose (the live purchase order form's lines) as a reading with no photo.
+   * Each line is set to its product as chosen, never guessed from its name, so two products with the same name cannot be mixed
+   * up; a listed supplier is set the same way. Everything else is as for a typed list.
+   */
+  async saveChosen(input: {
+    user: RequestUser;
+    companyId: string;
+    conversationId: string;
+    action: DraftAction;
+    lines: Array<TypedLine & { productId: string; label: string; uom: string }>;
+    party: string | null;
+    supplierId: string | null;
+    date: string | null;
+  }): Promise<number> {
+    const reading = typedReading(input.action, input.lines, input.party, input.date);
+    const matched = await this.matcher.match(input.companyId, { reading, truncated: false });
+    // A line the reading cleaned away would shift every choice after it: refuse rather than attach products to the wrong lines.
+    if (matched.lines.length !== input.lines.length) throw new Error('The order could not be read line by line. Please start the form again.');
+    const chosen: MatchedReading = {
+      ...matched,
+      lines: matched.lines.map((line, i) => ({
+        ...line,
+        match: { productId: input.lines[i]!.productId, label: input.lines[i]!.label, code: input.lines[i]!.code, uom: input.lines[i]!.uom, score: 1, method: 'manual' as const, suggestions: [] },
+        issues: line.issues.filter((issue) => issue.code !== 'no_product_match'),
+      })),
+      ...(input.supplierId ? { supplier: { id: input.supplierId, label: input.party, score: 1, suggestions: [] } } : {}),
+    };
+    return this.keep(input, reading, chosen);
+  }
+
+  private async keep(input: { user: RequestUser; companyId: string; conversationId: string }, reading: Reading, matched: MatchedReading): Promise<number> {
+    const conversation = await this.prisma.conversation.findUnique({ where: { id: input.conversationId }, select: { userChannelLink: { select: { channel: true } } } });
     const saved = await this.store.save({
-      companyId: ctx.companyId,
-      userId: ctx.user.id,
-      conversationId: ctx.conversationId,
+      companyId: input.companyId,
+      userId: input.user.id,
+      conversationId: input.conversationId,
       turnId: null,
       source: conversation?.userChannelLink.channel === 'WHATSAPP' ? 'WHATSAPP' : 'WEB',
       images: [],
@@ -202,6 +249,6 @@ export class TypedReadingService implements OnModuleInit {
       model: 'typed',
       costMicros: 0,
     });
-    return this.drafts.draftFromTool(ctx, { ...input, reading: saved.number }, action);
+    return saved.number;
   }
 }

@@ -1,10 +1,22 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
-import { CreateStocktakeDto, RejectStocktakeDto, UpdateStocktakeItemDto } from './dto/stocktake.dto';
+import {
+  ApproveStocktakeDto,
+  CancelStocktakeDto,
+  CreateStocktakeDto,
+  RecountStocktakeDto,
+  RejectStocktakeDto,
+  StartStocktakeDto,
+  StocktakeSettingsDto,
+  SubmitStocktakeDto,
+  TakeOverStocktakeDto,
+  UpdateStocktakeItemDto,
+} from './dto/stocktake.dto';
+import { blindForCounter, blindItem, cannotSendReasons, COUNTABLE } from './stocktake-rules';
 import { StocktakeService } from './stocktake.service';
 
 @ApiTags('stocktake')
@@ -16,29 +28,77 @@ export class StocktakeController {
 
   @Post()
   @RequirePermission('shop:write')
-  create(@CurrentUser() user: RequestUser, @Body() dto: CreateStocktakeDto) { return this.service.create(user, dto); }
+  async create(@CurrentUser() user: RequestUser, @Body() dto: CreateStocktakeDto) {
+    return blindForCounter(user.id, await this.service.create(user, dto));
+  }
 
   @Get()
   @RequirePermission('shop:read')
-  list(@CurrentUser() user: RequestUser, @Query('shop_id') shopId?: string) { return this.service.list(user, shopId); }
+  async list(@CurrentUser() user: RequestUser, @Query('shop_id') shopId?: string, @Query('summary') summary?: string) {
+    if (summary === 'true') return this.service.summaries(user, shopId);
+    return (await this.service.list(user, shopId)).map((session) => blindForCounter(user.id, session));
+  }
+
+  @Get('settings')
+  @RequirePermission('shop:read')
+  settings(@CurrentUser() user: RequestUser) { return this.service.settings(user); }
+
+  @Put('settings')
+  @RequirePermission('shop:write')
+  saveSettings(@CurrentUser() user: RequestUser, @Body() dto: StocktakeSettingsDto) { return this.service.saveSettings(user, dto); }
+
+  @Get('approvers')
+  @RequirePermission('shop:write')
+  approvers(@CurrentUser() user: RequestUser, @Query('shop_id') shopId?: string) { return this.service.approvers(user, shopId); }
+
+  @Get(':id')
+  @RequirePermission('shop:read')
+  async detail(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string) {
+    return blindForCounter(user.id, await this.service.detail(user, id));
+  }
+
+  @Post(':id/start')
+  @RequirePermission('shop:write')
+  async start(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: StartStocktakeDto) {
+    return blindForCounter(user.id, await this.service.start(user, id, dto));
+  }
 
   @Patch(':id/items/:itemId')
   @RequirePermission('shop:write')
-  updateItem(@CurrentUser() user: RequestUser, @Param('id') id: string, @Param('itemId') itemId: string, @Body() dto: UpdateStocktakeItemDto) { return this.service.updateItem(user, id, itemId, dto); }
+  async updateItem(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Param('itemId', ParseUUIDPipe) itemId: string, @Body() dto: UpdateStocktakeItemDto) {
+    const { item, status } = await this.service.updateItem(user, id, itemId, dto);
+    return COUNTABLE.includes(status) ? blindItem(item) : item;
+  }
 
   @Post(':id/submit')
   @RequirePermission('shop:write')
-  submit(@CurrentUser() user: RequestUser, @Param('id') id: string) { return this.service.submit(user, id); }
+  submit(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SubmitStocktakeDto) { return this.service.submit(user, id, dto); }
 
   @Post(':id/approve')
   @RequirePermission('shop:write')
-  approve(@CurrentUser() user: RequestUser, @Param('id') id: string) { return this.service.approve(user, id); }
+  approve(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ApproveStocktakeDto, @Headers('x-client-capabilities') capabilities?: string) {
+    return this.service.approve(user, id, dto, { fromPhoneApp: cannotSendReasons(user.appDeviceId, capabilities) });
+  }
 
   @Post(':id/reject')
   @RequirePermission('shop:write')
-  reject(@CurrentUser() user: RequestUser, @Param('id') id: string, @Body() dto: RejectStocktakeDto) { return this.service.reject(user, id, dto); }
+  reject(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RejectStocktakeDto) { return this.service.reject(user, id, dto); }
+
+  @Post(':id/recount')
+  @RequirePermission('shop:write')
+  recount(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RecountStocktakeDto) { return this.service.recount(user, id, dto); }
+
+  @Post(':id/cancel')
+  @RequirePermission('shop:write')
+  cancel(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelStocktakeDto) { return this.service.cancel(user, id, dto); }
+
+  @Post(':id/take-over')
+  @RequirePermission('shop:write')
+  async takeOver(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: TakeOverStocktakeDto) {
+    return blindForCounter(user.id, await this.service.takeOver(user, id, dto));
+  }
 
   @Post(':id/post')
   @RequirePermission('shop:write')
-  post(@CurrentUser() user: RequestUser, @Param('id') id: string) { return this.service.post(user, id); }
+  post(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string) { return this.service.post(user, id); }
 }

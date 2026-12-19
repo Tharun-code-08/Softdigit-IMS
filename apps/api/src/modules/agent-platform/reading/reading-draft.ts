@@ -1,4 +1,5 @@
 import type { MatchedLine, MatchedReading, ReadingKind } from './reading.types';
+import { parseCondition, type ReturnCondition } from '@/modules/goods-issues/goods-issue-return-allocation';
 
 /**
  * A draft made from a reading: the lines of a note, ready to become a purchase order or new products once a person
@@ -8,17 +9,17 @@ import type { MatchedLine, MatchedReading, ReadingKind } from './reading.types';
  * before approval. The draft is the payload of an AgentTask and carries a `version` that every edit raises.
  */
 
-export type DraftAction = 'purchase_order' | 'add_products' | 'sales_order' | 'quotation' | 'stocktake' | 'opening_stock' | 'price_change' | 'customer_return' | 'delivery_note' | 'supplier_return' | 'supplier_bill';
+export type DraftAction = 'purchase_order' | 'add_products' | 'sales_order' | 'quotation' | 'stocktake' | 'opening_stock' | 'price_change' | 'customer_return' | 'delivery_note' | 'supplier_return' | 'supplier_bill' | 'goods_issue' | 'gi_return';
 
 /** Drafts for a customer, and for a supplier that must already be on file. */
 export const isCustomerDoc = (action: DraftAction): boolean => isSale(action) || action === 'customer_return' || action === 'delivery_note';
 export const isSupplierDoc = (action: DraftAction): boolean => action === 'supplier_return' || action === 'supplier_bill';
 /** Drafts whose lines carry a quantity and no price (the price comes from the record they are made against). */
-export const isQuantityOnly = (action: DraftAction): boolean => isStockFigure(action) || action === 'delivery_note' || action === 'supplier_return';
+export const isQuantityOnly = (action: DraftAction): boolean => isStockFigure(action) || action === 'delivery_note' || action === 'supplier_return' || action === 'goods_issue' || action === 'gi_return';
 
 /** Something the person has to pick for the whole draft: who approves a count, which record it is made against, why. */
 export type DraftAsk = {
-  field: 'approver' | 'document' | 'location' | 'reason';
+  field: 'approver' | 'document' | 'warehouse' | 'location' | 'reason';
   label: string;
   question: string;
   /** What to say when there is nothing to pick from. */
@@ -65,6 +66,16 @@ export type DraftLine = {
   problem?: string | null;
   /** What it is now: the stock on hand (opening stock) or the selling price (price change). */
   was?: number | null;
+  /** A goods issue's line in the product's own unit (400 g of a product kept in kg is 0.4 KG), and what is left once it is posted; null when it could not be worked out. */
+  issue?: { quantity: number; unit: string; left: number | null } | null;
+  /** An unused-stock return's line: what condition it came back in (GOOD, OPENED, DAMAGED, EXPIRED); null until the paper or the person says. */
+  condition?: ReturnCondition | null;
+  /** The goods issue the paper names for this line (any spelling of its number); empty means the latest issues of the product. */
+  giRef?: string | null;
+  /** An unused-stock return's line in the product's own unit, what is still out against its issues, and the stock once it is back; null when it could not be worked out. */
+  back?: { quantity: number; unit: string; outstanding: number; after: number | null } | null;
+  /** A sales order's line: what the warehouse has now, read when the draft is made and again after every change. Said, never a blocker: an order may be taken ahead of stock. */
+  inStock?: number | null;
   /** A new product's selling price. */
   sellingPrice: number | null;
   removed: boolean;
@@ -95,6 +106,8 @@ export type ReadingDraft = {
   /** The number written on the paper (a supplier's bill number). */
   reference?: string | null;
   remarks: string | null;
+  /** A purchase order's payment terms, when the person chose them (the supplier's, else Net 30, otherwise). */
+  paymentTerms?: string | null;
   lines: DraftLine[];
   /** Permissions the person needs besides the draft tool's own (checked again when approving). */
   requires: string[];
@@ -104,7 +117,7 @@ export type DraftBlocker = { line: number | null; text: string };
 
 /** A person's (or the assistant's) change to a draft. */
 export type DraftEdit =
-  | { op: 'set'; line: number; field: 'quantity' | 'rate' | 'sellingPrice' | 'unit' | 'name'; value: number | string }
+  | { op: 'set'; line: number; field: 'quantity' | 'rate' | 'sellingPrice' | 'unit' | 'name' | 'condition' | 'giRef'; value: number | string }
   | { op: 'remove'; line: number }
   | { op: 'restore'; line: number }
   | { op: 'use_product'; line: number; productId: string; label: string }
@@ -113,7 +126,7 @@ export type DraftEdit =
   | { op: 'add_new_products' }
   | { op: 'selling_price_same_as_purchase' }
   | { op: 'record_opening_stock'; value: boolean }
-  | { op: 'header'; field: 'date' | 'remarks' | 'supplier' | 'customer' | 'approver' | 'document' | 'location' | 'reason'; value: string };
+  | { op: 'header'; field: 'date' | 'remarks' | 'supplier' | 'customer' | 'approver' | 'document' | 'warehouse' | 'location' | 'reason'; value: string };
 
 export class DraftEditError extends Error {
   constructor(message: string) {
@@ -121,6 +134,9 @@ export class DraftEditError extends Error {
     this.name = 'DraftEditError';
   }
 }
+
+/** A name written in Tamil is kept as written: the shop's own word for it, not our translation. */
+const TAMIL = /\p{Script=Tamil}/u;
 
 const PRICE_IS_SELLING: ReadonlySet<ReadingKind> = new Set(['PRODUCT_LIST', 'PRICE_LIST', 'SALES_ORDER']);
 const MAX_SUGGESTIONS = 5;
@@ -144,6 +160,18 @@ function doubtsOf(line: MatchedLine): DraftDoubt[] {
   return out;
 }
 
+/**
+ * What an unused-stock return slip writes against a line besides the product: the condition (G, O, D, E or a word) and the
+ * goods issue it came from. The reading puts both in the line's note ("D | GI-00012"); the paper's header number is the
+ * issue for every line that names none, when it is one.
+ */
+export function slipFields(note: string | null, headerReference: string | null): { condition: ReturnCondition | null; giRef: string | null } {
+  const parts = (note ?? '').split(/[|;,\n]/).map((p) => p.trim()).filter(Boolean);
+  const giRef = parts.map((p) => /\bGI[-\s]?[A-Z0-9-]*\d[A-Z0-9-]*/i.exec(p)?.[0]).find(Boolean) ?? (headerReference && /\bGI\b/i.test(headerReference) ? headerReference.trim().slice(0, 40) : null);
+  const condition = parts.filter((p) => !/\bGI\b/i.test(p)).map(parseCondition).find(Boolean) ?? null;
+  return { condition, giRef: giRef ? giRef.trim() : null };
+}
+
 export type BuildDraftInput = {
   action: DraftAction;
   matched: MatchedReading;
@@ -161,6 +189,7 @@ export type BuildDraftInput = {
   addNewProducts?: boolean;
   canCreateProducts: boolean;
   remarks?: string | null;
+  paymentTerms?: string | null;
 };
 
 export function buildReadingDraft(input: BuildDraftInput): ReadingDraft {
@@ -192,7 +221,7 @@ export function buildReadingDraft(input: BuildDraftInput): ReadingDraft {
     }
     return {
       index: l.index,
-      name: l.english,
+      name: TAMIL.test(l.written) ? l.written : l.english,
       written: l.written,
       productId: l.match.productId,
       label: l.match.label,
@@ -204,6 +233,7 @@ export function buildReadingDraft(input: BuildDraftInput): ReadingDraft {
       rate,
       rateFromCatalog,
       sellingPrice,
+      ...(action === 'gi_return' ? slipFields(l.note, matched.reference) : {}),
       removed: l.crossedOut,
       removedWhy: l.crossedOut ? 'crossed_out' : null,
       // Only the doubts about what this draft uses: a count has no prices, a price change no quantities.
@@ -233,6 +263,7 @@ export function buildReadingDraft(input: BuildDraftInput): ReadingDraft {
     ...(input.asks?.length ? { asks: input.asks } : {}),
     ...(matched.reference ? { reference: matched.reference.slice(0, 60) } : {}),
     remarks: input.remarks?.trim() || null,
+    ...(input.paymentTerms?.trim() ? { paymentTerms: input.paymentTerms.trim() } : {}),
     lines,
     requires: action === 'purchase_order' && lines.some((l) => l.isNew) ? ['product:write'] : [],
   };
@@ -308,6 +339,7 @@ function productBlockers(draft: ReadingDraft, lines: DraftLine[]): DraftBlocker[
       at(draft.action === 'stocktake' ? 'the counted quantity is missing' : 'the quantity is missing');
     }
     if (draft.action === 'customer_return' && line.rate === null) at('the price is missing');
+    if (draft.action === 'gi_return' && !line.condition) at('what condition did it come back in: good, opened, damaged or expired?');
     if (!line.productId) {
       at(line.suggestions.length ? 'not in your products: pick the right one, or leave it out' : 'not in your products: leave it out');
       continue;
@@ -324,8 +356,37 @@ export function draftTotal(draft: ReadingDraft): number {
   return activeLines(draft).reduce((sum, l) => sum + (l.quantity !== null && l.rate !== null ? l.quantity * l.rate : 0), 0);
 }
 
-const DRAFT_TITLE: Record<DraftAction, string> = { purchase_order: 'Purchase order', add_products: 'New products', sales_order: 'Sales order', quotation: 'Quotation', stocktake: 'Stock count', opening_stock: 'Opening stock', price_change: 'Price change', customer_return: 'Customer return', delivery_note: 'Delivery note', supplier_return: 'Supplier return', supplier_bill: 'Supplier bill' };
-const APPROVE_WORDS: Record<DraftAction, string> = { purchase_order: 'create this PO', add_products: 'add these products', sales_order: 'create this sales order', quotation: 'create this quotation', stocktake: 'record this count and send it for approval', opening_stock: 'replace the stock of these products with these figures', price_change: 'change these selling prices', customer_return: 'create this customer return', delivery_note: 'create this delivery note', supplier_return: 'create this supplier return', supplier_bill: 'record this supplier bill' };
+const DRAFT_TITLE: Record<DraftAction, string> = { purchase_order: 'Purchase order', add_products: 'New products', sales_order: 'Sales order', quotation: 'Quotation', stocktake: 'Stock count', opening_stock: 'Opening stock', price_change: 'Price change', customer_return: 'Customer return', delivery_note: 'Delivery note', supplier_return: 'Supplier return', supplier_bill: 'Supplier bill', goods_issue: 'Goods issue', gi_return: 'Unused stock return' };
+const APPROVE_WORDS: Record<DraftAction, string> = { purchase_order: 'create this PO', add_products: 'add these products', sales_order: 'create this sales order', quotation: 'create this quotation', stocktake: 'record this count and send it for approval', opening_stock: 'replace the stock of these products with these figures', price_change: 'change these selling prices', customer_return: 'create this customer return', delivery_note: 'create this delivery note', supplier_return: 'create this supplier return', supplier_bill: 'record this supplier bill', goods_issue: 'post this goods issue (the stock goes down at once)', gi_return: 'post this return (good stock goes back on the shelf, damaged or expired stock is written off)' };
+
+/** A goods issue's line as the person checks it: what was written, what that is in the product's unit, and what is left after it. */
+function issueText(line: DraftLine): string {
+  const written = qtyText(line);
+  const issue = line.issue;
+  if (!issue) return written;
+  const same = issue.quantity === line.quantity && (!line.unit || line.unit.toUpperCase() === issue.unit.toUpperCase());
+  return `${same ? written : `${written} = ${issue.quantity} ${issue.unit}`}${issue.left !== null ? ` (${issue.left} ${issue.unit} left)` : ''}`;
+}
+
+const CONDITION_WORD: Record<ReturnCondition, string> = { GOOD: 'good', OPENED: 'opened, usable', DAMAGED: 'damaged', EXPIRED: 'expired' };
+
+/** An unused-stock return's line as the person checks it: what was written, in the product's unit, in what condition, and where the stock ends up. */
+function returnText(line: DraftLine): string {
+  const written = qtyText(line);
+  const back = line.back;
+  const same = !back || (back.quantity === line.quantity && (!line.unit || line.unit.toUpperCase() === back.unit.toUpperCase()));
+  const amount = back && !same ? `${written} = ${back.quantity} ${back.unit}` : written;
+  const where = !line.condition ? '' : line.condition === 'DAMAGED' || line.condition === 'EXPIRED' ? ' (to damaged stock, not sellable)' : back?.after != null ? ` (stock becomes ${back.after} ${back.unit})` : '';
+  return `${amount}, ${line.condition ? CONDITION_WORD[line.condition] : 'condition?'}${where}${line.giRef ? `, on ${line.giRef}` : ''}`;
+}
+
+/** What the warehouse has for a sales order's line: how much, and a warning when the order asks for more. Nothing for any other document. */
+function stockNote(draft: ReadingDraft, line: DraftLine): string {
+  if (draft.action !== 'sales_order' || !line.productId || line.inStock === undefined || line.inStock === null) return '';
+  const have = Math.round(line.inStock * 10_000) / 10_000;
+  if (line.quantity !== null && line.quantity > have) return have > 0 ? ` ⚠️ only ${have} in stock` : ' ⚠️ none in stock';
+  return ` (in stock: ${have})`;
+}
 
 /** The draft as the person approves it: short, with every line and what still has to be fixed. */
 export function draftSummary(draft: ReadingDraft): string {
@@ -333,14 +394,17 @@ export function draftSummary(draft: ReadingDraft): string {
   const sale = isSale(draft.action);
   const po = draft.action === 'purchase_order' || sale;
   out.push(`📝 *${DRAFT_TITLE[draft.action]} draft*${draft.typed ? '' : ` (from photo reading #${draft.readingNumber})`}`);
-  if (isStockFigure(draft.action)) out.push(`Warehouse: ${draft.shop.name}`);
+  if (isStockFigure(draft.action) || draft.action === 'goods_issue' || draft.action === 'gi_return') out.push(`Warehouse: ${draft.shop.name}`);
   if (isCustomerDoc(draft.action) && !sale) out.push(`Customer: ${draft.customer?.name ?? '(not given)'}`);
   if (isSupplierDoc(draft.action)) out.push(`Supplier: ${draft.supplier.name ?? '(not given)'}`);
   for (const ask of draft.asks ?? []) out.push(`${ask.label}: ${ask.chosen?.label ?? '(not chosen)'}`);
+  // A product list says where it goes too, unless that is one of its questions.
+  const asksWarehouse = draft.asks?.some((a) => a.field === 'warehouse');
+  if (draft.action === 'add_products' && !asksWarehouse) out.push(`Warehouse: ${draft.shop.name}`);
   if (po) {
     if (sale) out.push(`Customer: ${draft.customer?.name ?? '(not given)'}${draft.customer?.name ? (draft.customer.id ? ' (on file)' : ' (new: added when you approve)') : ''}`);
     else out.push(`Supplier: ${draft.supplier.name ?? '(not given)'}${draft.supplier.name ? (draft.supplier.id ? ' (on file)' : draft.supplier.create ? ' (new: added when you approve)' : ' (not on file; the order carries this name)') : ''}`);
-    out.push(`Warehouse: ${draft.shop.name}`);
+    if (!asksWarehouse) out.push(`Warehouse: ${draft.shop.name}`);
     out.push(`Date: ${draft.poDate}`);
   }
   for (const line of draft.lines) {
@@ -352,6 +416,10 @@ export function draftSummary(draft: ReadingDraft): string {
       out.push(`${line.index}. ${line.label ?? line.name}${line.productId ? '' : ' (not in your products)'} — ${qtyText(line)}`);
     } else if (draft.action === 'customer_return' || draft.action === 'supplier_bill') {
       out.push(`${line.index}. ${line.label ?? line.name}${line.productId ? '' : ' (not in your products)'} — ${qtyText(line)}${line.rate !== null ? ` × ${rupees(line.rate)}` : ''}`);
+    } else if (draft.action === 'gi_return') {
+      out.push(`${line.index}. ${line.label ?? line.name}${line.productId ? '' : ' (not in your products)'} — ${returnText(line)}`);
+    } else if (draft.action === 'goods_issue') {
+      out.push(`${line.index}. ${line.label ?? line.name}${line.productId ? '' : ' (not in your products)'} — ${issueText(line)}`);
     } else if (draft.action === 'stocktake') {
       out.push(`${line.index}. ${line.label ?? line.name}${line.productId ? '' : ' (not in your products)'} — counted ${qtyText(line)}`);
     } else if (draft.action === 'opening_stock') {
@@ -361,7 +429,7 @@ export function draftSummary(draft: ReadingDraft): string {
     } else if (po) {
       const money = line.quantity !== null && line.rate !== null ? ` × ${rupees(line.rate)} = ${rupees(line.quantity * line.rate)}` : line.rate !== null ? ` × ${rupees(line.rate)}` : '';
       const state = line.isNew ? ' (new product)' : line.productId ? '' : ' (not in your products)';
-      out.push(`${line.index}. ${line.label ?? line.name}${state} — ${qtyText(line)}${money}${line.rateFromCatalog ? ' (your price)' : ''}`);
+      out.push(`${line.index}. ${line.label ?? line.name}${state} — ${qtyText(line)}${money}${line.rateFromCatalog ? ' (your price)' : ''}${stockNote(draft, line)}`);
     } else if (line.productId && !line.isNew) {
       out.push(`${line.index}. ${line.label ?? line.name} — already in your products, left as it is`);
     } else {
@@ -376,6 +444,7 @@ export function draftSummary(draft: ReadingDraft): string {
   if (draft.action === 'add_products' && !draft.openingStock && activeLines(draft).some((l) => l.quantity)) {
     out.push('', 'The quantities are not recorded as stock. Say "record opening stock" to add them.');
   }
+  if (draft.paymentTerms && draft.action === 'purchase_order') out.push(`Payment terms: ${draft.paymentTerms}`);
   if (draft.remarks) out.push(`Remarks: ${draft.remarks}`);
   const blockers = draftBlockers(draft);
   if (blockers.length) {
@@ -431,6 +500,15 @@ export function applyDraftEdits(draft: ReadingDraft, edits: DraftEdit[], today: 
           line.rateFromCatalog = false;
         } else if (edit.field === 'sellingPrice') line.sellingPrice = positive(edit.value, 'The selling price', true);
         else if (edit.field === 'unit') line.unit = String(edit.value).trim().slice(0, 20) || null;
+        else if (edit.field === 'condition') {
+          const condition = parseCondition(String(edit.value));
+          if (!condition) throw new DraftEditError('The condition must be good, opened, damaged or expired.');
+          if (next.action !== 'gi_return') throw new DraftEditError('Only an unused stock return has a condition.');
+          line.condition = condition;
+        } else if (edit.field === 'giRef') {
+          if (next.action !== 'gi_return') throw new DraftEditError('Only an unused stock return names a goods issue.');
+          line.giRef = String(edit.value).trim().slice(0, 40) || null;
+        }
         else {
           const name = String(edit.value).trim().slice(0, 200);
           if (!name) throw new DraftEditError('The name cannot be empty.');
@@ -502,7 +580,7 @@ export function applyDraftEdits(draft: ReadingDraft, edits: DraftEdit[], today: 
           if (!name) throw new DraftEditError('The supplier name cannot be empty.');
           // Another name is another supplier: what the paper said about the first one does not go with it.
           if (next.supplier.name !== name) next.supplier = { id: null, name };
-        } else if (edit.field === 'approver' || edit.field === 'document' || edit.field === 'location' || edit.field === 'reason') {
+        } else if (edit.field === 'approver' || edit.field === 'document' || edit.field === 'warehouse' || edit.field === 'location' || edit.field === 'reason') {
           choose(next, edit.field, edit.value);
         } else if (edit.field === 'customer') {
           if (!isCustomerDoc(next.action)) throw new DraftEditError('This draft has no customer.');
@@ -534,7 +612,7 @@ export function parseDraftEdits(raw: unknown): DraftEdit[] {
     switch (e.op) {
       case 'set': {
         const field = String(e.field);
-        if (!['quantity', 'rate', 'sellingPrice', 'unit', 'name'].includes(field)) throw new DraftEditError(`"${field}" cannot be changed.`);
+        if (!['quantity', 'rate', 'sellingPrice', 'unit', 'name', 'condition', 'giRef'].includes(field)) throw new DraftEditError(`"${field}" cannot be changed.`);
         if (typeof e.value !== 'number' && typeof e.value !== 'string') throw new DraftEditError('A change needs a value.');
         return { op: 'set', line: line(), field: field as 'quantity', value: e.value };
       }
@@ -557,7 +635,7 @@ export function parseDraftEdits(raw: unknown): DraftEdit[] {
         return { op: 'selling_price_same_as_purchase' };
       case 'header': {
         const field = String(e.field);
-        if (field !== 'date' && field !== 'remarks' && field !== 'supplier' && field !== 'customer' && field !== 'approver' && field !== 'document' && field !== 'location' && field !== 'reason') throw new DraftEditError(`"${field}" cannot be changed.`);
+        if (field !== 'date' && field !== 'remarks' && field !== 'supplier' && field !== 'customer' && field !== 'approver' && field !== 'document' && field !== 'warehouse' && field !== 'location' && field !== 'reason') throw new DraftEditError(`"${field}" cannot be changed.`);
         return { op: 'header', field, value: String(e.value ?? '') };
       }
       default:

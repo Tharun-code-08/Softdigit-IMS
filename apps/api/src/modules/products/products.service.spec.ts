@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, TaxPreference, TransactionType } from '@prisma/client';
-import { ProductsService } from './products.service';
+import { ProductsService, standardImportProblems } from './products.service';
 import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 
 type Mock = jest.Mock;
@@ -83,6 +83,8 @@ function makePrisma() {
       }
       return callback;
     }),
+    // No business template: the standard import rules (a test switches on the Guest house template).
+    companySetting: { findUnique: jest.fn().mockResolvedValue(null) },
     shop: {
       findMany: jest.fn(),
     },
@@ -116,6 +118,7 @@ function makePrisma() {
     __tx: tx,
   } as unknown as {
     $transaction: Mock;
+    companySetting: { findUnique: Mock };
     shop: { findMany: Mock };
     product: { findUnique: Mock; findMany: Mock; delete: Mock };
     goodsReceiptItem: { count: Mock };
@@ -256,6 +259,79 @@ describe('ProductsService bulk workflow', () => {
     expect(prisma.__tx.product.create).not.toHaveBeenCalled();
     expect(stock.postMovement).not.toHaveBeenCalled();
     expect(valuation.postInflow).not.toHaveBeenCalled();
+  });
+
+  it('keeps the name, category, prices, stock and minimum of an existing SKU when those cells are blank (Guest house)', async () => {
+    const prisma = makePrisma();
+    prisma.companySetting.findUnique.mockResolvedValue({ value: 'guest-house' });
+    prisma.shop.findMany.mockResolvedValue([{ id: 'shop-1', shopNumber: 'S1', shopName: 'Main' }]);
+    prisma.__tx.product.findMany.mockResolvedValue([makeProduct()]);
+    prisma.__tx.storageLocation.findMany.mockResolvedValue([]);
+    prisma.__tx.stockSummary.findMany.mockResolvedValue([]);
+    prisma.__tx.stockLedger.groupBy.mockResolvedValue([]);
+    prisma.__tx.product.update.mockResolvedValue(undefined);
+    prisma.__tx.productPlant.update.mockResolvedValue(undefined);
+    const stock = { postMovement: jest.fn(), buildStockBalanceMap: jest.fn().mockResolvedValue(new Map([['prod-1:shop-1', 2]])) };
+    const valuation = { postInflow: jest.fn(), postOutflow: jest.fn() };
+    const service = new ProductsService(prisma as never, stock as never, { assertSkuLimit: jest.fn() } as never, {} as never, {} as never, {} as never, { log: jest.fn() } as never, valuation as never, ledgerPortStub() as never);
+
+    const result = await service.bulkUpsert(makeUser(), {
+      validateOnly: false,
+      rows: [{ productCode: 'SKU1', description: '', category: '', uom: 'pcs', shopNumber: 'S1' }],
+    });
+
+    expect(result).toEqual(expect.objectContaining({ updated: 1, failed: 0 }));
+    const data = prisma.__tx.product.update.mock.calls[0][0].data;
+    expect(data).toMatchObject({ description: 'Widget', category: 'Pump' });
+    expect(Number(data.purchasePrice)).toBe(10);
+    expect(Number(data.sellingPrice)).toBe(12);
+    const plant = prisma.__tx.productPlant.update.mock.calls[0][0].data;
+    expect(Number(plant.openingStock)).toBe(2);
+    expect(Number(plant.minStockLevel)).toBe(1);
+    // Stock is left as it is: nothing posted in or out.
+    expect(valuation.postInflow).not.toHaveBeenCalled();
+    expect(valuation.postOutflow).not.toHaveBeenCalled();
+  });
+
+  it('creates a new product with blank cells kept blank (text) or zero (numbers) (Guest house)', async () => {
+    const prisma = makePrisma();
+    prisma.companySetting.findUnique.mockResolvedValue({ value: 'guest-house' });
+    prisma.shop.findMany.mockResolvedValue([{ id: 'shop-1', shopNumber: 'S1', shopName: 'Main' }]);
+    prisma.__tx.product.findMany.mockResolvedValue([]);
+    prisma.__tx.storageLocation.findMany.mockResolvedValue([]);
+    prisma.__tx.stockSummary.findMany.mockResolvedValue([]);
+    prisma.__tx.stockLedger.groupBy.mockResolvedValue([]);
+    prisma.__tx.product.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...makeProduct({ id: 'new-1' }), ...data, plants: [] }));
+    const stock = { postMovement: jest.fn(), buildStockBalanceMap: jest.fn().mockResolvedValue(new Map()) };
+    const valuation = { postInflow: jest.fn(), postOutflow: jest.fn() };
+    const series = { resolveEffectiveConfigInTx: jest.fn().mockResolvedValue({ useCategoryPrefix: true }) };
+    const service = new ProductsService(prisma as never, stock as never, { assertSkuLimit: jest.fn() } as never, {} as never, series as never, {} as never, { log: jest.fn() } as never, valuation as never, ledgerPortStub() as never);
+
+    const result = await service.bulkUpsert(makeUser(), {
+      validateOnly: false,
+      rows: [{ description: 'Masala tea', category: '', uom: 'ml', shopNumber: 'S1' }],
+    });
+
+    expect(result).toEqual(expect.objectContaining({ created: 1, failed: 0 }));
+    const data = prisma.__tx.product.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ description: 'Masala tea', category: '', uom: 'ml', productCode: 'PRD001' });
+    expect(Number(data.purchasePrice)).toBe(0);
+    expect(Number(data.sellingPrice)).toBe(0);
+    // No GST on the Guest house template: not the rate suggested for tea.
+    expect(Number(data.gstRate)).toBe(0);
+    expect(valuation.postInflow).not.toHaveBeenCalled();
+  });
+
+  it('asks for every cell of a row when the company is not on the Guest house template', async () => {
+    const prisma = makePrisma();
+    const service = new ProductsService(prisma as never, {} as never, { assertSkuLimit: jest.fn() } as never, {} as never, {} as never, {} as never, { log: jest.fn() } as never, {} as never, ledgerPortStub() as never);
+    await expect(service.bulkUpsert(makeUser(), { validateOnly: false, rows: [{ description: '', category: '', uom: 'pcs', shopNumber: 'S1' }] })).rejects.toThrow(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(standardImportProblems([{ description: 'Tea', category: 'Drinks', purchasePrice: 1, sellingPrice: 2, openingStock: 0, minStockLevel: 0 }])).toEqual([]);
+    expect(standardImportProblems([{ description: 'T', category: '' }])).toEqual([
+      'Row 1: Description is required (at least 2 characters)', 'Row 1: Category is required', 'Row 1: Purchase Price is required',
+      'Row 1: Selling Price is required', 'Row 1: Opening Stock is required', 'Row 1: Min Stock Level is required',
+    ]);
   });
 
   it('updates an existing SKU and synchronizes stock during commit mode', async () => {

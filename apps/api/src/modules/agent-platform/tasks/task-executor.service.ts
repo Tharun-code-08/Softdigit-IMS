@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { AgentTaskStepStatus, Prisma, type AgentTask, type AgentTaskStep } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
+import { toolErrorForModel } from '../ai/tools/tool-errors';
 
 /**
  * Executor + Verifier halves of the Planner/Executor/Verifier split.
@@ -112,8 +113,10 @@ export class TaskExecutorService {
         lastResult = result;
         this.pushReply(replies, runner.describe(result));
       } catch (err) {
-        const error = err instanceof Error ? err.message : String(err);
-        this.logger.warn(`Task ${task.id} step ${step.name} failed: ${error}`);
+        this.logger.warn(`Task ${task.id} step ${step.name} failed: ${err instanceof Error ? err.message : String(err)}`);
+        // The refusal a runner threw on purpose goes to the person as it is; a database or
+        // provider error's own words stay in the log above.
+        const error = toolErrorForModel(err);
         await this.markStep(step.id, AgentTaskStepStatus.FAILED, { error });
         return { ok: false, error, done: replies };
       }

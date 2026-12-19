@@ -35,6 +35,7 @@ class ResizeObserverStub {
 }
 globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
 
+vi.mock('@/hooks/use-business-template', () => ({ useIsGuestHouse: () => false }));
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-products', async (importOriginal) => {
@@ -189,6 +190,10 @@ describe('ProductsPage edit product', () => {
 
     expect(within(sheet).getByLabelText('Product Name *')).toHaveValue('Widget');
     expect(within(sheet).getByLabelText('HSN Code')).toHaveValue('8431');
+    // A 4-digit code is fine for the product, but the e-invoice portal needs 6 or 8 digits.
+    expect(within(sheet).getByTestId('hsn-short-hint')).toHaveTextContent('E-invoices need the 6- or 8-digit code.');
+    fireEvent.change(within(sheet).getByLabelText('HSN Code'), { target: { value: '84314900' } });
+    await waitFor(() => expect(within(sheet).queryByTestId('hsn-short-hint')).toBeNull());
     expect(within(sheet).getByLabelText('Brand')).toHaveValue('Bosch');
     expect(within(sheet).getByLabelText('Selling Price *')).toHaveValue(12);
     expect(within(sheet).getByLabelText('Cost Price *')).toHaveValue(10);

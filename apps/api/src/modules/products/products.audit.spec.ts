@@ -92,6 +92,7 @@ function makeHarness() {
         : cb,
     ),
     product: { findUnique: jest.fn(), delete: jest.fn() },
+    companySetting: { findUnique: jest.fn().mockResolvedValue(null) },
   };
 
   const stock = {

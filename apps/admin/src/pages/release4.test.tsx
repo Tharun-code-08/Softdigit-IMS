@@ -131,6 +131,37 @@ describe('lifecycle dialogs', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(change.mock.calls[0][1]).toMatchObject({ plan: 'PLUS', billingCycle: 'MONTHLY', reason: 'Pilot customer', complimentaryUntil: expect.any(String) });
   });
+
+  it('a complimentary tenant starts from its own plan and end date, and the date can be moved', async () => {
+    const dayFromNow = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+    const current = dayFromNow(40);
+    const later = dayFromNow(70);
+    const comped = { ...tenant, complimentary: true, billingCycle: 'YEARLY' as const, subscriptionEndsAt: `${current}T18:29:59.000Z` };
+    const previewSpy = vi.spyOn(lifecycleApi, 'preview').mockImplementation(async (_id, _action, params) =>
+      params?.complimentaryUntil
+        ? preview({ action: 'plan', change: { before: { subscriptionEndsAt: comped.subscriptionEndsAt }, after: { subscriptionEndsAt: params.complimentaryUntil } } })
+        : preview({ action: 'plan', change: null, blocked: { code: 'PLAN_UNCHANGED', message: 'The tenant is already on this plan and cycle.' } }),
+    );
+    const change = vi.spyOn(lifecycleApi, 'changePlan').mockResolvedValue({ action: 'plan', company: { id: CO, companyCode: 'ACME' }, replayed: false });
+    const onClose = vi.fn();
+    wrap(<LifecycleDialog tenant={comped} action="plan" onClose={onClose} />);
+
+    const dialog = await screen.findByRole('dialog');
+    const until = within(dialog).getByLabelText('Complimentary until');
+    expect(until).toHaveValue(current);
+    expect(within(dialog).getByLabelText('Plan')).toHaveValue('PLUS');
+    expect(within(dialog).getByLabelText('Billing cycle')).toHaveValue('YEARLY');
+    expect(await within(dialog).findByText('Change the plan, cycle or date to continue.')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), { target: { value: 'Extended pilot' } });
+    expect(within(dialog).getByRole('button', { name: 'Change plan' })).toBeDisabled();
+    expect(previewSpy).toHaveBeenLastCalledWith(CO, 'plan', { plan: 'PLUS', billingCycle: 'YEARLY' });
+
+    fireEvent.change(until, { target: { value: later } });
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Change plan' })).toBeEnabled());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change plan' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(change.mock.calls[0][1]).toMatchObject({ plan: 'PLUS', billingCycle: 'YEARLY', complimentaryUntil: `${later}T18:29:59.000Z` });
+  });
 });
 
 describe('tenant header', () => {

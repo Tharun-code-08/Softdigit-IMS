@@ -170,3 +170,23 @@ describe('expiryDay', () => {
     expect(expiryDay(undefined)).toBeNull();
   });
 });
+
+describe('BulkProductUpsertRowDto blank cells', () => {
+  it('takes a row with only some columns filled; blanks stay blank (text) or not given (numbers)', () => {
+    const { dto, errors } = parse(BulkProductUpsertRowDto, { description: 'Tea', category: '', uom: 'pcs', purchasePrice: '', sellingPrice: ' ', openingStock: null, minStockLevel: '' });
+    expect(errors).toEqual([]);
+    expect(dto).toMatchObject({ description: 'Tea', category: '' });
+    expect(dto.purchasePrice).toBeUndefined();
+    expect(dto.sellingPrice).toBeUndefined();
+    expect(dto.openingStock).toBeUndefined();
+    expect(dto.minStockLevel).toBeUndefined();
+  });
+
+  it('takes a blank name and category, and still refuses a negative or non-numeric number', () => {
+    const { dto, errors } = parse(BulkProductUpsertRowDto, { uom: 'kg', sellingPrice: 40 });
+    expect(errors).toEqual([]);
+    expect(dto).toMatchObject({ description: '', category: '', sellingPrice: 40 });
+    expect(errorPaths(parse(BulkProductUpsertRowDto, { uom: 'kg', sellingPrice: -1 }).errors)).toEqual(['sellingPrice']);
+    expect(errorPaths(parse(BulkProductUpsertRowDto, { uom: 'kg', purchasePrice: 'abc' }).errors)).toEqual(['purchasePrice']);
+  });
+});

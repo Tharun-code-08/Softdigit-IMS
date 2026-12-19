@@ -76,6 +76,7 @@ import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useModuleFields, useModuleUsable } from '@/hooks/use-module-config';
 import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/module-field-ui';
+import { useIsGuestHouse } from '@/hooks/use-business-template';
 import { useTableColumns } from '@/hooks/use-table-columns';
 import { ColumnPicker } from '@/components/shared/column-picker';
 import type { TableColumn } from '@/lib/table-columns';
@@ -973,6 +974,9 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   }
 
   const productFields = useModuleFields('products');
+  const guestHouse = useIsGuestHouse();
+  // A new product starts at 0% GST on the Guest house template (it sells without GST); others start at the usual rate.
+  const createDefaults = useMemo<FormShape>(() => (guestHouse ? { ...defaultValues, gstRate: 0 } : defaultValues), [guestHouse]);
   const customFieldForm = useCustomFieldForm('products');
   const form = useForm<FormShape>({
     resolver: formResolver(productSchema),
@@ -1044,7 +1048,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     [gstRules.data, selectedCategory, watchedDescription],
   );
   useEffect(() => {
-    if (!gstSuggestion || gstManual) return;
+    // The Guest house template keeps 0% unless the rate is typed or the suggestion is applied.
+    if (!gstSuggestion || gstManual || guestHouse) return;
     // Editing: keep the saved rate until the category or name is changed.
     if (
       editingProduct &&
@@ -1056,10 +1061,17 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     if (Number(form.getValues('gstRate')) !== gstSuggestion.rate) {
       form.setValue('gstRate', gstSuggestion.rate, { shouldValidate: true, shouldDirty: true });
     }
-  }, [gstSuggestion, gstManual, editingProduct, selectedCategory, watchedDescription, form]);
+  }, [gstSuggestion, gstManual, guestHouse, editingProduct, selectedCategory, watchedDescription, form]);
+  // The template is read after the form opens: a new product not yet given a rate moves to 0% once it is known.
+  useEffect(() => {
+    if (guestHouse && !editingProduct && !gstManual && Number(form.getValues('gstRate')) !== 0) {
+      form.setValue('gstRate', 0, { shouldValidate: true });
+    }
+  }, [guestHouse, editingProduct, gstManual, form]);
   const applyGstSuggestion = () => {
     if (!gstSuggestion) return;
-    setGstManual(false);
+    // On the Guest house template the applied rate is kept (not put back to 0%).
+    setGstManual(guestHouse);
     form.setValue('gstRate', gstSuggestion.rate, { shouldValidate: true, shouldDirty: true });
   };
 
@@ -1161,7 +1173,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     const defaultPlantShopId = isShopOnlyUser(user) ? user!.shopId! : '';
     customFieldForm.reset();
     form.reset({
-      ...defaultValues,
+      ...createDefaults,
       plants: [
         {
           ...emptyPlant,
@@ -1195,7 +1207,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     createOnly ? 'product' : null,
     { form: watchedForm, skuNumber, gstManual, custom: customFieldForm.values },
     (saved) => {
-      form.reset({ ...defaultValues, ...(saved.form as Partial<FormShape>) });
+      form.reset({ ...createDefaults, ...(saved.form as Partial<FormShape>) });
       setSkuNumber(saved.skuNumber ?? '');
       setGstManual(Boolean(saved.gstManual));
       for (const [key, value] of Object.entries(saved.custom ?? {})) customFieldForm.setValue(key, value);
@@ -1293,7 +1305,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           setSheetOpen(false);
         }
       }
-      form.reset(defaultValues);
+      form.reset(createDefaults);
       customFieldForm.reset();
       setEditingProduct(null);
     } catch (err: unknown) {
@@ -1365,6 +1377,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
       (loc) => loc.isActive && (!sampleShopId || loc.shopId === sampleShopId),
     );
     void downloadProductImportTemplate({
+      blanksAllowed: guestHouse,
       fixedShopNumber: fixedShop,
       sampleShopNumber,
       sampleStorageLocationCode: sampleLocation?.code ?? '',
@@ -1416,6 +1429,10 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     }
     return undefined;
   };
+
+  // Blank cells stay blank only on the Guest house template; elsewhere every row must be filled in.
+  const blanksAllowed = guestHouse;
+  const isBlankCell = (value: unknown) => value === '' || value === undefined || value === null || (typeof value === 'string' && !value.trim());
 
   const parseImportNumber = (value: unknown, fallback = 0) => {
     if (value === '' || value === undefined || value === null) return fallback;
@@ -1479,22 +1496,18 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         const category = String(getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.category) ?? '').trim();
         const uom =
           normalizeUom(String(getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.uom) ?? '')) || 'pcs';
-        const purchasePrice = parseImportNumber(
-          getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.purchasePrice),
-          Number.NaN,
-        );
-        const sellingPrice = parseImportNumber(
-          getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.sellingPrice),
-          Number.NaN,
-        );
-        const openingStock = parseImportNumber(
-          getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.openingStock),
-          Number.NaN,
-        );
-        const minStockLevel = parseImportNumber(
-          getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.minStockLevel),
-          Number.NaN,
-        );
+        // Guest house: a blank cell is not sent (0 on a new product, the current value on an update); elsewhere it is required.
+        const purchasePriceRaw = getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.purchasePrice);
+        const purchasePrice = blanksAllowed && isBlankCell(purchasePriceRaw) ? undefined : parseImportNumber(purchasePriceRaw, Number.NaN);
+        // Guest house: a blank cell is not sent (0 on a new product, the current value on an update); elsewhere it is required.
+        const sellingPriceRaw = getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.sellingPrice);
+        const sellingPrice = blanksAllowed && isBlankCell(sellingPriceRaw) ? undefined : parseImportNumber(sellingPriceRaw, Number.NaN);
+        // Guest house: a blank cell is not sent (0 on a new product, the current value on an update); elsewhere it is required.
+        const openingStockRaw = getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.openingStock);
+        const openingStock = blanksAllowed && isBlankCell(openingStockRaw) ? undefined : parseImportNumber(openingStockRaw, Number.NaN);
+        // Guest house: a blank cell is not sent (0 on a new product, the current value on an update); elsewhere it is required.
+        const minStockLevelRaw = getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.minStockLevel);
+        const minStockLevel = blanksAllowed && isBlankCell(minStockLevelRaw) ? undefined : parseImportNumber(minStockLevelRaw, Number.NaN);
         const reorderQtyRaw = getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.reorderQty);
         const reorderQty =
           reorderQtyRaw === '' || reorderQtyRaw === undefined || reorderQtyRaw === null
@@ -1534,24 +1547,23 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           getImportValue(row, PRODUCT_IMPORT_FIELD_ALIASES.storageLocation) ?? '',
         ).trim();
 
-        if (!description) throw new Error(`Row ${rowNumber}: Description is required`);
-        if (!category) throw new Error(`Row ${rowNumber}: Category is required`);
+        if (!blanksAllowed && !description) throw new Error(`Row ${rowNumber}: Description is required`);
+        if (!blanksAllowed && !category) throw new Error(`Row ${rowNumber}: Category is required`);
         if (hsnCode && !/^\d{4}(\d{2}){0,2}$/.test(hsnCode)) {
           throw new Error(`Row ${rowNumber}: HSN code must be 4, 6, or 8 digits`);
         }
         if (!uom) throw new Error(`Row ${rowNumber}: Unit of Measure is required`);
-        const importMissing = missingFieldsMessage(
-          productFields.missing({ hsnCode, materialGroup, drawingReference, brand }),
-          PRODUCT_FIELD_LABELS,
-        );
+        const importMissing = blanksAllowed
+          ? null
+          : missingFieldsMessage(productFields.missing({ hsnCode, materialGroup, drawingReference, brand }), PRODUCT_FIELD_LABELS);
         if (importMissing) throw new Error(`Row ${rowNumber}: ${importMissing}`);
-        if (!Number.isFinite(purchasePrice) || purchasePrice < 0) {
+        if (purchasePrice !== undefined && (!Number.isFinite(purchasePrice) || purchasePrice < 0)) {
           throw new Error(`Row ${rowNumber}: Invalid Purchase Price`);
         }
-        if (!Number.isFinite(sellingPrice) || sellingPrice < 0) {
+        if (sellingPrice !== undefined && (!Number.isFinite(sellingPrice) || sellingPrice < 0)) {
           throw new Error(`Row ${rowNumber}: Invalid Selling Price`);
         }
-        if (!Number.isFinite(openingStock) || openingStock < 0) {
+        if (openingStock !== undefined && (!Number.isFinite(openingStock) || openingStock < 0)) {
           throw new Error(`Row ${rowNumber}: Invalid Opening Stock`);
         }
         const batchNumber = String(
@@ -1566,7 +1578,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         if (rawExpiry !== undefined && rawExpiry !== null && String(rawExpiry).trim() !== '' && !expiryDate) {
           throw new Error(`Row ${rowNumber}: Expiry Date is not a date (use YYYY-MM-DD)`);
         }
-        if (!Number.isFinite(minStockLevel) || minStockLevel < 0) {
+        if (minStockLevel !== undefined && (!Number.isFinite(minStockLevel) || minStockLevel < 0)) {
           throw new Error(`Row ${rowNumber}: Invalid Min Stock Level`);
         }
         if (
@@ -1785,11 +1797,15 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             {...form.register('hsnCode')}
             placeholder="e.g. 84314900"
           />
-          {form.formState.errors.hsnCode && (
+          {form.formState.errors.hsnCode ? (
             <p className="text-xs text-destructive">
               {form.formState.errors.hsnCode.message}
             </p>
-          )}
+          ) : /^\d{4}$/.test((watchedHsnCode ?? '').trim()) ? (
+            <p className="text-xs text-muted-foreground" data-testid="hsn-short-hint">
+              E-invoices need the 6- or 8-digit code.
+            </p>
+          ) : null}
           {/* Lookups and suggestions need more room than the code: they open under the field, over the page. */}
           <div className="absolute right-0 top-full z-20 mt-1 w-[440px] max-w-[80vw] space-y-2 empty:hidden [&:has(>*)]:rounded-md [&:has(>*)]:bg-card [&:has(>*)]:p-2 [&:has(>*)]:shadow-lg">
           {gstHsnQuery.isFetching && hsnLookupDebounced.length >= 3 ? (

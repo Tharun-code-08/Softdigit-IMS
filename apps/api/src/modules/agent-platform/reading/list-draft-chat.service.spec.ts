@@ -46,6 +46,14 @@ describe('ListDraftChatService', () => {
     expect(out?.buttons).toBeUndefined();
   });
 
+  it('"all good" sets the condition of every line that is still in a returned-stock draft, and a menu tap makes the return', async () => {
+    const h = harness();
+    await h.service.handle(link, conversation, 'all good', pending({ action: 'gi_return', lines: [{ index: 1, removed: false }, { index: 2, removed: true }, { index: 3, removed: false }] }));
+    expect(h.drafts.edit).toHaveBeenCalledWith(user, expect.anything(), [{ op: 'set', line: 1, field: 'condition', value: 'good' }, { op: 'set', line: 3, field: 'condition', value: 'good' }], 3);
+    await h.service.handle(link, conversation, 'reading 41 gir', null);
+    expect(h.drafts.createFromReading).toHaveBeenLastCalledWith(user, 'c1', 'conv-1', 41, 'gi_return', {});
+  });
+
   it('retries a task that stopped partway, and says so when nothing did', async () => {
     const h = harness();
     expect((await h.service.handle(link, conversation, 'retry', null))?.body).toContain('nothing to retry');
@@ -59,7 +67,7 @@ describe('ListDraftChatService', () => {
     const out = await h.service.handle(link, conversation, 'edit #8', pending());
     expect(out?.body).toContain('3 qty 20');
     expect(ids(out)).toEqual(['approve #8', 'edit #8', 'cancel #8']);
-    expect(ids(await h.service.handle(link, conversation, 'edit', pending({ blockers: ['x'] })))).toEqual(['edit #8', 'cancel #8']);
+    expect(ids(await h.service.handle(link, conversation, 'edit', pending({ blockers: ['x'] })))).toEqual(['fill #8', 'edit #8', 'cancel #8']);
     expect((await h.service.handle(link, conversation, 'edit #3', pending()))?.body).toContain('not the one waiting');
   });
 

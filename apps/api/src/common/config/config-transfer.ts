@@ -17,6 +17,7 @@ import fashion = require('./templates/fashion.json');
 import grocery = require('./templates/grocery.json');
 import manufacturing = require('./templates/manufacturing.json');
 import pharmacy = require('./templates/pharmacy.json');
+import guestHouse = require('./templates/guest-house.json');
 import restaurant = require('./templates/restaurant.json');
 import retail = require('./templates/retail.json');
 import supermarket = require('./templates/supermarket.json');
@@ -202,7 +203,7 @@ const templateSchema = z.strictObject({
 export type BusinessTemplate = z.infer<typeof templateSchema>;
 
 /** Template files, reviewed like code. A release that changes one does not touch existing tenants. */
-export const TEMPLATE_FILES: readonly unknown[] = [retail, supermarket, grocery, electronics, fashion, pharmacy, wholesale, restaurant, manufacturing];
+export const TEMPLATE_FILES: readonly unknown[] = [retail, supermarket, grocery, electronics, fashion, pharmacy, wholesale, restaurant, manufacturing, guestHouse];
 
 const templateRows = (template: BusinessTemplate): DraftRow[] =>
   Object.entries(template.configuration.modules).map(([moduleKey, mod]) => ({

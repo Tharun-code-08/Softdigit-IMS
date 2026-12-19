@@ -1,0 +1,173 @@
+{
+  "key": "guest-house",
+  "version": 1,
+  "schemaVersion": 1,
+  "metadata": {
+    "label": "Guest house",
+    "description": "For guest houses and canteens: a canteen menu at the till at executive prices with no GST, parcel timings, an optional walk-in name, product imports that keep blank cells blank, and kg/g and litre/ml worked out by themselves.",
+    "icon": "restaurant",
+    "industry": "Guest house and canteen",
+    "tags": [
+      "guest house",
+      "canteen",
+      "parcel",
+      "menu"
+    ]
+  },
+  "compatibility": {
+    "minConfigSchemaVersion": 1
+  },
+  "configuration": {
+    "modules": {
+      "products": {
+        "enabled": true,
+        "config": {
+          "label": "Products"
+        }
+      },
+      "suppliers": {
+        "enabled": true
+      },
+      "purchase-orders": {
+        "enabled": true
+      },
+      "goods-receipts": {
+        "enabled": true
+      },
+      "goods-issues": {
+        "enabled": true
+      },
+      "storage-locations": {
+        "enabled": true
+      },
+      "reports": {
+        "enabled": true
+      },
+      "sales": {
+        "enabled": true
+      },
+      "rfqs": {
+        "enabled": false
+      },
+      "contracts": {
+        "enabled": false
+      },
+      "eway-bills": {
+        "enabled": false
+      }
+    }
+  },
+  "catalog": {
+    "businessTypes": [
+      "Guest house",
+      "Canteen",
+      "Mess",
+      "Lodge"
+    ],
+    "categories": [
+      "Groceries",
+      "Vegetables",
+      "Dairy",
+      "Beverages",
+      "Snacks",
+      "Packaging",
+      "Cleaning supplies"
+    ],
+    "units": [
+      "KG",
+      "G",
+      "L",
+      "ML",
+      "PCS",
+      "NOS",
+      "PKT",
+      "BOX"
+    ],
+    "tax": {
+      "regime": "GST",
+      "defaultRate": 0,
+      "rates": [
+        0,
+        5,
+        12,
+        18,
+        28
+      ]
+    },
+    "numbering": {
+      "PO": {
+        "prefix": "PO"
+      },
+      "GR": {
+        "prefix": "GRN"
+      },
+      "GI": {
+        "prefix": "ISS"
+      }
+    },
+    "paymentMethods": [
+      "Cash",
+      "UPI",
+      "Card"
+    ],
+    "importFormats": {
+      "PRODUCTS": [
+        "sku",
+        "name",
+        "category",
+        "unit",
+        "purchasePrice",
+        "sellingPrice",
+        "taxRate",
+        "reorderLevel",
+        "supplier"
+      ],
+      "SUPPLIERS": [
+        "code",
+        "name",
+        "contactPerson",
+        "email",
+        "phone",
+        "street",
+        "city",
+        "state",
+        "postalCode",
+        "taxId",
+        "paymentTerms"
+      ],
+      "CUSTOMERS": [
+        "code",
+        "name",
+        "email",
+        "phone",
+        "street",
+        "city",
+        "state",
+        "postalCode",
+        "taxId",
+        "creditLimit",
+        "paymentTerms"
+      ],
+      "OPENING_STOCK": [
+        "sku",
+        "store",
+        "quantity",
+        "unitCost",
+        "effectiveDate"
+      ],
+      "OPENING_BALANCES": [
+        "accountType",
+        "account",
+        "debit",
+        "credit",
+        "date",
+        "memo"
+      ]
+    },
+    "requiredModules": [
+      "products",
+      "suppliers",
+      "goods-receipts"
+    ]
+  }
+}

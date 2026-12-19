@@ -28,12 +28,12 @@ export function ShiftPanel({ shopId, profile, shift, canEdit }: { shopId?: strin
   if (!shift) {
     return (
       <div className="flex flex-wrap items-end gap-3 rounded-lg border border-dashed p-3" data-testid="pos-shift">
-        <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+        <p className="min-w-0 basis-full text-sm text-muted-foreground sm:basis-0 sm:flex-1">
           No shift is open on {till}.{profile?.requiresShift ? ' This till needs an open shift to sell.' : ''}
         </p>
         {canEdit ? (
           <form
-            className="flex flex-wrap items-end gap-2"
+            className="flex w-full items-end gap-2 sm:w-auto sm:flex-wrap"
             onSubmit={(event) => {
               event.preventDefault();
               openShift.mutate(
@@ -42,9 +42,9 @@ export function ShiftPanel({ shopId, profile, shift, canEdit }: { shopId?: strin
               );
             }}
           >
-            <div className="space-y-1">
+            <div className="min-w-0 flex-1 space-y-1 sm:flex-none">
               <Label htmlFor="shift-float">Opening cash</Label>
-              <Input id="shift-float" className="w-32" type="number" inputMode="decimal" min="0" step="0.01" placeholder="0.00" value={float} onChange={(event) => setFloat(event.target.value)} />
+              <Input id="shift-float" className="w-full sm:w-32" type="number" inputMode="decimal" min="0" step="0.01" placeholder="0.00" value={float} onChange={(event) => setFloat(event.target.value)} />
             </div>
             <Button type="submit" disabled={openShift.isPending}>Open shift</Button>
           </form>

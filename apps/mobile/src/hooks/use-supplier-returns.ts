@@ -47,6 +47,9 @@ export function useSupplierReturn(id: string) {
 
 export type SupplierReturnBody = {
   goodsReceiptId: string;
+  returnDate?: string;
+  supplierRef?: string;
+  internalCcEmail?: string;
   remarks?: string;
   items: { goodsReceiptItemId: string; returnQty: number; reasonCode: ReturnReason; serialNumbers?: string[] }[];
 };

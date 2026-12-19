@@ -33,9 +33,10 @@ export function serialProblem(label: string, quantity: string | number, serials:
 
 /**
  * A counted line's serials (stock counts): one per unit of the difference, the serials missing when short (going out
- * of stock) or found when over (coming in); null when the count matches.
+ * of stock) or found when over (coming in); null when the count matches, or the system quantity is hidden (null).
  */
-export function countSerials(expected: number, counted: number): { quantity: number; mode: 'in' | 'out' } | null {
+export function countSerials(expected: number | null, counted: number): { quantity: number; mode: 'in' | 'out' } | null {
+  if (expected === null) return null;
   const diff = Math.round((counted - expected) * 1000) / 1000;
   if (diff === 0) return null;
   return { quantity: Math.abs(diff), mode: diff < 0 ? 'out' : 'in' };

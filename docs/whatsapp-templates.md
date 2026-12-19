@@ -41,4 +41,8 @@ To look at: {{4}} items are running low and {{5}} invoices are overdue.
 Ask me anything about these, any time.
 ```
 
+A header, its wording plus the value, may not run past 60 characters (Meta refuses it with #132005 "Translated text
+too long"). The server shortens a company or person name in a header to 32 characters, so keep a header's own wording
+under about 26 characters.
+
 Meta may move a template to the Marketing category if it reads as promotion; keep them about the person's own figures.

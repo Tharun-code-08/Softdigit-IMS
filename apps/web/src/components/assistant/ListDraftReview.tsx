@@ -198,7 +198,7 @@ export function ListDraftReview({
   const supplierNote = list.action === 'supplier_return' || list.action === 'supplier_bill';
   // Orders and quotations have quantities, prices, a party and a date; a new-products list has none of those.
   // A stock count or opening stock is quantities only; a price change is prices only.
-  const count = ['stocktake', 'opening_stock', 'delivery_note', 'supplier_return'].includes(list.action);
+  const count = ['stocktake', 'opening_stock', 'delivery_note', 'supplier_return', 'goods_issue', 'gi_return'].includes(list.action);
   const price = list.action === 'price_change';
   const po = list.action !== 'add_products' && !count && !price;
   const party = sale ? (list.customer ?? null) : list.supplier;

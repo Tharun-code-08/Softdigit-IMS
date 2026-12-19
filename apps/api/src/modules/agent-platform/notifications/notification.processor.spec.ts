@@ -47,6 +47,8 @@ const lowStockRows: LowStockRows = [
 
 function buildHarness() {
   const prisma = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
+    $transaction: jest.fn((async (arg: unknown) => (typeof arg === 'function' ? await (arg as (tx: unknown) => unknown)(prisma) : await Promise.all(arg as Promise<unknown>[]))) as never),
     userChannelLink: { findMany: jest.fn().mockResolvedValue([activeLink]) },
     conversation: {
       findFirst: jest.fn().mockResolvedValue({ id: 'conv-1' }),
@@ -117,6 +119,30 @@ describe('NotificationProcessor', () => {
     expect(texts(call.components[0].parameters)).toEqual(['Test Co']);
     // date, orders (salesOrderCount), revenue (salesValue), low stock, overdue invoices (the aging card)
     expect(texts(call.components[1].parameters)).toEqual(['Sat, 14 Nov', '4', '5,000', '2', '3']);
+  });
+
+  it('shortens a long company name in the summary header, so Meta does not refuse it as too long (#132005)', async () => {
+    const h = buildHarness();
+    // 37 characters: with the header "{{1}}: your day in numbers 📊" this ran past Meta's 60 on production.
+    const longName = 'Sri Lakshmi Ganapathy Traders Pvt Ltd';
+    h.prisma.company.findUnique.mockResolvedValue({ companyName: longName });
+    await h.processor.process(makeJob({ type: 'daily_summary', companyId: 'c1' }));
+
+    const [header] = texts(h.adapter.sendTemplate.mock.calls[0][0].components[0].parameters) ?? [];
+    expect(Array.from(header).length).toBeLessThanOrEqual(32);
+    expect(header).toBe('Sri Lakshmi Ganapathy Traders P…');
+    expect(longName.startsWith(header.slice(0, -1))).toBe(true);
+  });
+
+  it('keeps a long person name whole in the reminder body but shortens it in the header', async () => {
+    const h = buildHarness();
+    const longName = 'Venkatasubramanian Ramakrishnan Iyer';
+    h.prisma.user.findUnique.mockResolvedValue({ name: longName });
+    await h.processor.process(makeJob({ type: 'overdue_payment', companyId: 'c1' }));
+
+    const call = h.adapter.sendTemplate.mock.calls[0][0];
+    expect(Array.from(texts(call.components[0].parameters)![0]).length).toBeLessThanOrEqual(32);
+    expect(texts(call.components[1].parameters)![0]).toBe(longName);
   });
 
   it('sends low-stock alert as a template with item list', async () => {

@@ -6,11 +6,11 @@ import { isSale, type DraftAction, type DraftEdit } from './reading-draft';
  * person said is what changes. Anything that is not clearly one of these returns null and goes to the assistant as an
  * ordinary message; a message that is only partly understood is never half applied.
  */
-export type CorrectionStep = DraftEdit | { op: 'name_is'; line: number; text: string };
+export type CorrectionStep = DraftEdit | { op: 'name_is'; line: number; text: string } | { op: 'condition_all'; value: string };
 
 const LINE = String.raw`(?:line\s*|item\s*|no\.?\s*|#)?`;
 const NUM = String.raw`(\d[\d,]*(?:\.\d+)?)`;
-const WORD = String.raw`[a-zA-Z][a-zA-Z.]{0,11}`;
+const WORD = String.raw`\p{L}[\p{L}\p{M}.]{0,11}`;
 const LIST = String.raw`(\d+(?:\s*(?:,|and|&|\+)\s*\d+|\s+\d+)*)`;
 const MONEY = String.raw`(?:rs\.?\s*|₹\s*|inr\s*)?`;
 
@@ -23,9 +23,19 @@ const NOT_A_UNIT = new Set(['please', 'pls', 'only', 'ok', 'okay', 'thanks', 'th
 type Rule = (text: string, action: DraftAction) => CorrectionStep[] | null;
 
 const RULES: Rule[] = [
+  // First, so "line 3 is expired" is not read as "line 3 is the product expired". An unused stock return: "2 damaged", "3 is expired", "all good", "4 gi 12" (which issue a line came from)
+  (t, action) => {
+    if (action !== 'gi_return') return null;
+    const all = /^all\s*(?:are\s+|is\s+)?(good|opened|open|damaged|expired)$/i.exec(t);
+    if (all) return [{ op: 'condition_all', value: all[1]! }];
+    const one = new RegExp(`^${LINE}(\\d+)\\s*(?:is\\s*|=|:)?\\s*(good|opened|open|damaged|damage|broken|expired)$`, 'i').exec(t);
+    if (one) return [{ op: 'set', line: Number(one[1]), field: 'condition', value: one[2]! }];
+    const gi = new RegExp(`^${LINE}(\\d+)\\s*(?:on\\s+)?gi\\s*[-#:]?\\s*(\\d[\\w-]*)$`, 'i').exec(t);
+    return gi ? [{ op: 'set', line: Number(gi[1]), field: 'giRef', value: `GI-${gi[2]}` }] : null;
+  },
   // "3 qty 20", "line 3 quantity 20 kg", "3 qty to 20", "qty of 3 is 20"
   (t) => {
-    const m = new RegExp(`^${LINE}(\\d+)\\s*(?:qty|quantity|qnty|q)\\.?\\s*(?:to|=|:|is)?\\s*${NUM}(?:\\s*(${WORD}))?$`, 'i').exec(t) ?? new RegExp(`^(?:change\\s+)?(?:qty|quantity)\\s*(?:of|for)?\\s*${LINE}(\\d+)\\s*(?:to|=|:|is)?\\s*${NUM}(?:\\s*(${WORD}))?$`, 'i').exec(t);
+    const m = new RegExp(`^${LINE}(\\d+)\\s*(?:qty|quantity|qnty|q)\\.?\\s*(?:to|=|:|is)?\\s*${NUM}(?:\\s*(${WORD}))?$`, 'iu').exec(t) ?? new RegExp(`^(?:change\\s+)?(?:qty|quantity)\\s*(?:of|for)?\\s*${LINE}(\\d+)\\s*(?:to|=|:|is)?\\s*${NUM}(?:\\s*(${WORD}))?$`, 'iu').exec(t);
     if (!m) return null;
     const steps: CorrectionStep[] = [{ op: 'set', line: Number(m[1]), field: 'quantity', value: num(m[2]!) }];
     const unit = m[3]?.toLowerCase();
@@ -34,7 +44,7 @@ const RULES: Rule[] = [
   },
   // "3 is 20", "3 is 20 bags" (figures after "is": the quantity, with its unit when one follows)
   (t) => {
-    const m = new RegExp(`^${LINE}(\\d+)\\s*(?:=|:|is)\\s*${NUM}(?:\\s*(${WORD}))?$`, 'i').exec(t);
+    const m = new RegExp(`^${LINE}(\\d+)\\s*(?:=|:|is)\\s*${NUM}(?:\\s*(${WORD}))?$`, 'iu').exec(t);
     if (!m) return null;
     const steps: CorrectionStep[] = [{ op: 'set', line: Number(m[1]), field: 'quantity', value: num(m[2]!) }];
     const unit = m[3]?.toLowerCase();
@@ -52,7 +62,7 @@ const RULES: Rule[] = [
   },
   // "5 unit kg"
   (t) => {
-    const m = new RegExp(`^${LINE}(\\d+)\\s*unit\\s*(?:to|=|:|is)?\\s*(${WORD})$`, 'i').exec(t);
+    const m = new RegExp(`^${LINE}(\\d+)\\s*unit\\s*(?:to|=|:|is)?\\s*(${WORD})$`, 'iu').exec(t);
     return m ? [{ op: 'set', line: Number(m[1]), field: 'unit', value: m[2]!.toLowerCase() }] : null;
   },
   // "remove 5", "delete lines 2 and 4", "drop 3, 5", "leave out 7"
@@ -100,9 +110,14 @@ const RULES: Rule[] = [
     const m = /^(?:(?:sales\s+)?order|(?:goods\s+)?receipt|against)\s*(?:is|=|:|no\.?|number|#)?\s*([A-Za-z]{0,8}[-/]?\d[\w/-]*)$/i.exec(t);
     return m ? [{ op: 'header', field: 'document', value: m[1]! }] : null;
   },
+  // "location Main", "storage Main", "storage location is Main", "update storage to Main", "change the location to
+  // Main", "store it in Main", "keep them in Main", "move them to Main"
   (t) => {
-    const m = /^(?:location|store(?:\s+it)?\s+(?:in|at))\s*(?:is|=|:)?\s*(.{1,40})$/i.exec(t);
-    return m ? [{ op: 'header', field: 'location', value: m[1]!.trim() }] : null;
+    const m =
+      /^(?:(?:please\s+)?(?:update|change|set|make|switch)\s+(?:the\s+)?)?(?:storage\s+location|store\s+location|storage|location)\s*(?:to|as|is|=|:|->|→)?\s*(?:the\s+)?(.{1,40})$/i.exec(t) ??
+      /^(?:store|keep|put|move)\s+(?:(?:it|them|these|those|all(?:\s+of\s+them)?)\s+)?(?:in|at|to|into)\s+(?:the\s+)?(.{1,40})$/i.exec(t);
+    const value = m?.[1]?.trim().replace(/[.!]+$/, '');
+    return value ? [{ op: 'header', field: 'location', value }] : null;
   },
   // "record opening stock" on a product list
   (t, action) => {
@@ -119,6 +134,12 @@ const RULES: Rule[] = [
   (t) => {
     const m = /^customer\s*(?:is|=|:)?\s*(.{2,60})$/i.exec(t);
     return m ? [{ op: 'header', field: 'customer', value: m[1]!.trim() }] : null;
+  },
+  // A goods issue's purpose: "purpose production", "for maintenance", "reason: damage"
+  (t, action) => {
+    if (action !== 'goods_issue') return null;
+    const m = /^(?:purpose|reason|for)\s*(?:is|=|:)?\s*(sales\s*order|production|maintenance|transfer|damage|others?)$/i.exec(t);
+    return m ? [{ op: 'header', field: 'reason', value: m[1]!.replace(/^others$/i, 'Others') }] : null;
   },
   // "date 12/12/2026", "date 2026-12-12"
   (t) => {
@@ -162,4 +183,5 @@ export const EDIT_HELP =
   '• *remove 5* (or *keep 5* to put it back)\n' +
   '• *line 2 is Parle-G 100g*: line 2 is that product\n' +
   '• *ok 3*: line 3 is right\n' +
+  '• For returned stock: *2 damaged*, *all good*, *3 gi 12*. For a goods issue: *purpose production*\n' +
   'Send several on separate lines. Or just say it in your own words.';

@@ -119,6 +119,11 @@ export const paise = (value: number) => `INR ${(value / 100).toLocaleString('en-
 /** A date for people: "5 Dec 2026", or a dash. */
 export const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
+/** The last second of a yyyy-mm-dd day in India, so the day picked is the day shown. */
+export const endOfDayIst = (dayText: string) => new Date(`${dayText}T23:59:59+05:30`).toISOString();
+/** The yyyy-mm-dd day an instant falls on in India. */
+export const istDay = (iso: string) => new Date(new Date(iso).getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+
 /** Saves a downloaded file in the browser. */
 export function saveFile(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);

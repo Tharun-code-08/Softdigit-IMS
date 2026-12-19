@@ -21,6 +21,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { SkipEnvelope } from '../../common/decorators/skip-envelope.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { BackupService } from './backup.service';
 import { BackupScheduleDto } from './dto/backup-schedule.dto';
@@ -86,6 +87,8 @@ export class BackupController {
   }
 
   @Post('artifacts/upload')
+  // Checked by the guard before the upload is read into memory (the service checks again).
+  @RequirePermission('security:manage')
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),

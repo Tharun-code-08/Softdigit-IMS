@@ -45,6 +45,7 @@ const PRODUCT_DOCUMENTS: [model: string, label: string][] = [
   ['purchaseOrderItem', 'purchase orders'],
   ['goodsReceiptItem', 'goods receipts'],
   ['goodsIssueItem', 'goods issues'],
+  ['goodsIssueReturnItem', 'goods issue returns'],
   ['salesOrderItem', 'sales orders'],
   ['salesQuotationItem', 'sales quotations'],
   ['stockTransferItem', 'stock transfers'],

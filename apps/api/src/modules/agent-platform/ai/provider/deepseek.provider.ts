@@ -8,6 +8,7 @@ import type {
 } from './ai-provider.interface';
 import { turnAborted } from './ai-provider.interface';
 import { readCompletionStream, type StreamedCompletion } from './openai-stream';
+import { EMPTY_REPLY_NOTE, TOOL_MARKUP_RETRY_NOTE, ToolMarkupReplyError, hasToolCallMarkup } from './tool-markup';
 
 /** OpenAI-compatible chat-completions wire types (the subset DeepSeek uses). */
 type WireToolCall = {
@@ -52,6 +53,18 @@ export class DeepSeekProvider implements AiProvider {
 
   constructor(private readonly config: ConfigService) {}
 
+  /**
+   * How random the model may be. A business assistant that reads figures and picks a tool should answer the same thing
+   * to the same question, so the default is low (0.2); AI_TEMPERATURE sets it (0 to 2), or "off" leaves it to the model.
+   */
+  private temperature(): number | undefined {
+    const raw = this.config.get<string | number>('AI_TEMPERATURE');
+    if (raw === undefined || raw === null || String(raw).trim() === '') return 0.2;
+    if (String(raw).trim().toLowerCase() === 'off') return undefined;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 && value <= 2 ? value : 0.2;
+  }
+
   isConfigured(): boolean {
     return Boolean(this.apiKey());
   }
@@ -66,6 +79,12 @@ export class DeepSeekProvider implements AiProvider {
     let toolCallCount = 0;
     let toolErrorCount = 0;
     let rounds = 0;
+    /** A reply that wrote a tool call as text is asked again once per turn. */
+    let markupRetried = false;
+    /** A turn that ends with nothing said is asked once more per turn. */
+    let emptyRetried = false;
+    /** After the lookup limit, the one more call is for words: no tools. */
+    let wordsOnly = false;
 
     const tools = request.tools.map((tool) => ({
       type: 'function' as const,
@@ -88,11 +107,12 @@ ${request.operatorNote}` : request.system,
 
     for (;;) {
       if (request.signal?.aborted) throw turnAborted();
-      const body = {
+      const body: Record<string, unknown> = {
         model: request.model,
         max_tokens: request.maxTokens,
         messages,
-        ...(tools.length ? { tools } : {}),
+        ...(this.temperature() === undefined ? {} : { temperature: this.temperature() }),
+        ...(tools.length && !wordsOnly ? { tools } : {}),
       };
       const response = request.onText
         ? await this.streamedCompletion(body, request, rounds)
@@ -105,8 +125,36 @@ ${request.operatorNote}` : request.system,
       request.onUsage?.({ model: request.model, provider: this.name, attempt: 1, round: rounds, ...call });
 
       if (toolCalls.length === 0 || rounds >= request.maxToolRounds) {
+        const text = (choice?.message?.content ?? '').trim();
+        if (!text && !emptyRetried) {
+          // Nothing was said (after lookups, or at the lookup limit). Ask once more so the person is never left with silence:
+          // at the limit with words only, otherwise with the tools still on (it may now be ready to draft).
+          emptyRetried = true;
+          wordsOnly = toolCalls.length > 0;
+          this.logger.warn(`${request.model} said nothing (round ${rounds}${wordsOnly ? ', at the lookup limit' : ''}); asking once more`);
+          if (request.onText) request.onReset?.();
+          messages.push({ role: 'system', content: EMPTY_REPLY_NOTE });
+          continue;
+        }
+        if (hasToolCallMarkup(text)) {
+          // The model wrote its tool call into the reply instead of calling the tool. Never send that: ask once more,
+          // with a note, without keeping the bad reply in the conversation.
+          if (!markupRetried && toolCalls.length === 0) {
+            markupRetried = true;
+            this.logger.warn(`${request.model} wrote a tool call as text (round ${rounds}); asking once more`);
+            if (request.onText) request.onReset?.();
+            messages.push({ role: 'system', content: TOOL_MARKUP_RETRY_NOTE });
+            continue;
+          }
+          this.logger.warn(`${request.model} wrote a tool call as text again (round ${rounds}); the reply is withheld`);
+          // Nothing has run yet: a backup provider (or the caller's failure reply) can take the whole turn safely.
+          if (toolCallCount === 0) throw new ToolMarkupReplyError(this.name);
+          // A tool has run (a draft may be waiting): keep that work, and let the caller say what it has without the markup.
+          if (request.onText) request.onReset?.();
+          return { text: '', usage, toolCallCount, toolErrorCount, toolRounds: rounds, stopReason: 'tool_markup' };
+        }
         return {
-          text: (choice?.message?.content ?? '').trim(),
+          text,
           usage,
           toolCallCount,
           toolErrorCount,

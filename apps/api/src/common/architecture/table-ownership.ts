@@ -34,9 +34,9 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     // Stock
     'StorageLocation', 'StockLedger', 'StockSummary', 'CostLayer', 'StockReservation', 'StockRepostRequest',
     'InventoryLot', 'InventoryLotAlert', 'InventoryException', 'LowStockAlert', 'CompanyHealthScoreConfig',
-    'StockCountSession', 'StockCountItem', 'DamagedStock',
+    'StockCountSession', 'StockCountItem', 'StockCountHold', 'StockCountRecount', 'DamagedStock',
     'StockTransferHeader', 'StockTransferItem', 'StockTransferItemLot', 'StockTransferStatusHistory',
-    'GoodsIssueHeader', 'GoodsIssueItem', 'GoodsIssueItemLot',
+    'GoodsIssueHeader', 'GoodsIssueItem', 'GoodsIssueItemLot', 'GoodsIssueReturn', 'GoodsIssueReturnItem',
     'MaterialRequest', 'MaterialRequestItem',
     // Buying
     'Supplier', 'SupplierContact', 'SupplierBankAccount',
@@ -122,7 +122,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'EmailSenderDomain', 'EmailSenderIdentity', 'EmailSenderVerification', 'EmailSuppression', 'EmailDeliveryLog',
     'SystemEmailMessage', 'CompanyEmailSuppression', 'DocumentEmailOutbox', 'WorkspaceMailAddress', 'WorkspaceMailStats', 'MailThread', 'MailMessage', 'MailAttachment',
     'ChannelAccount', 'WhatsAppMessageTemplate', 'DocumentWhatsAppOutbox', 'WhatsAppDocumentSettings',
-    'CustomerContactChannel', 'UserChannelLink', 'WhatsAppLinkToken', 'WhatsAppDevice',
+    'CustomerContactChannel', 'UserChannelLink', 'WhatsAppLinkToken', 'WhatsAppFlowSession', 'WhatsAppDevice',
     'WhatsAppIntakeSettings', 'WhatsAppIntakeSender', 'WhatsAppIntakeSession', 'WhatsAppIntakeMessage',
     'WhatsAppIntakeDocument', 'WhatsAppIntakeEvent', 'WhatsAppIntakeProductAlias',
     // The assistant

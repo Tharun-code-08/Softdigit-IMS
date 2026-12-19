@@ -92,7 +92,7 @@ describe('Compliance module (e2e)', () => {
 
   const customer = (ctx: WorkflowContext, name: string, data: { taxId?: string; street?: string; city?: string; postalCode?: string; state?: string; country?: string }) =>
     asSystem(() => prisma.customer.create({ data: { shopId: ctx.shopId, customerCode: uniqueCode('C'), customerName: `${name} ${uniqueCode('')}`, ...data } }));
-  const saree = (quantity: number, unitPrice = 10000) => ({ description: 'Silk saree', quantity, unitPrice, gstRate: 5, hsnCode: '5007' });
+  const saree = (quantity: number, unitPrice = 10000) => ({ description: 'Silk saree', quantity, unitPrice, gstRate: 5, hsnCode: '500710' });
   /** What an invoice charged, to compare documents made with Compliance on and off. */
   const taxOf = (i: Invoice) => ({
     type: i.invoiceType,
@@ -193,7 +193,7 @@ describe('Compliance module (e2e)', () => {
     expect(sale.get(jewellery.invoiceNumber)).toMatchObject({ taxable: '60000.00', cgst: '900.00', sgst: '900.00' });
     expect(sales.totals).toMatchObject({ documents: 3, taxable: '90000.00', cgst: '1150.00', sgst: '1150.00', igst: '1000.00' });
     const hsn = ok<{ rows: { b2b?: boolean; hsn: string; rate: string; taxable: string; igst: string; cgst: string }[] }>(await api.get('/api/v1/accounting/gst-reports/hsn-summary'));
-    expect(hsn.rows.find((r) => r.b2b === true && r.hsn === '5007')).toMatchObject({ rate: '5', taxable: '20000.00', igst: '1000.00' });
+    expect(hsn.rows.find((r) => r.b2b === true && r.hsn === '500710')).toMatchObject({ rate: '5', taxable: '20000.00', igst: '1000.00' });
     expect(hsn.rows.find((r) => r.b2b === false && r.hsn.startsWith('7113'))).toMatchObject({ rate: '3', taxable: '60000.00', cgst: '900.00' });
     const g1 = ok<{ gstin: string | null; b2b: { number: string }[]; b2cs: { taxable: string }[] }>(await api.get('/api/v1/accounting/gst-reports/gstr1'));
     expect(g1.gstin).toBe(OWN_GSTIN);
