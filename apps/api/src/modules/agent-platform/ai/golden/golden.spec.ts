@@ -3,6 +3,7 @@ import type { AiConversationRequest, AiConversationResult, AiProvider } from '..
 import { GOLDEN_CASES, REPORT_TOOLS, type GoldenCase } from './golden-cases';
 import { CONTEXT_CASES } from './context-cases';
 import { WHATSAPP_CASES } from './whatsapp-cases';
+import { CUSTOMER_CASES } from './customer-cases';
 import { goldenToolDefs, plainNumbers, runGoldenCase, scoreGolden } from './golden-runner';
 
 /** A model that makes the given calls, then says `reply`. */
@@ -257,5 +258,66 @@ describe('chat-context golden cases', () => {
     expect((await ctxRun('ctx-order-those', scripted([low('s-chn')], said))).pass).toBe(true);
     expect((await ctxRun('ctx-order-those', scripted([low('Chennai')], said))).pass).toBe(true);
     expect((await ctxRun('ctx-order-those', scripted([low()], said))).pass).toBe(false);
+  });
+});
+
+describe('golden questions written the way customers type', () => {
+  const tools = new Set(goldenToolDefs(true).map((t) => t.name));
+  const run = async (id: string, provider: AiProvider) => {
+    const c = CUSTOMER_CASES.find((x) => x.id === id)!;
+    return scoreGolden(c, await runGoldenCase(provider, 'test', c, undefined, 'whatsapp'));
+  };
+
+  it('has unique ids, and only names tools the model is offered', () => {
+    const ids = [...GOLDEN_CASES, ...CONTEXT_CASES, ...WHATSAPP_CASES, ...CUSTOMER_CASES].map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(CUSTOMER_CASES.length).toBeGreaterThanOrEqual(35);
+    for (const c of CUSTOMER_CASES) {
+      expect(c.channel).toBe('whatsapp');
+      for (const name of [...(c.expectTools ?? []), ...(c.forbidTools ?? []), ...Object.keys(c.expectArgs ?? {}), ...Object.keys(c.fixtures)]) {
+        expect({ case: c.id, name, offered: tools.has(name) }).toEqual({ case: c.id, name, offered: true });
+      }
+    }
+  });
+
+  it('a spelling slip still finds the product, as the app search does', async () => {
+    const right = await run('cu-stock-typo', scripted([{ name: 'check_stock', input: { query: 'pen' } }], 'Blue Pen: 120 pcs.'));
+    expect(right.pass).toBe(true);
+    const none = await run('cu-stock-typo', scripted([{ name: 'check_stock', input: { query: 'xyz' } }], 'Kuch nahi mila.'));
+    expect(none.pass).toBe(false);
+  });
+
+  it('yesterday means yesterday only, and an invented figure fails', async () => {
+    const day = { name: 'sales_overview', input: { date_from: '2026-12-18', date_to: '2026-12-18' } };
+    expect((await run('cu-sales-yesterday', scripted([day], 'Kal ₹36,000 ki sales hui.'))).pass).toBe(true);
+    expect((await run('cu-sales-yesterday', scripted([{ name: 'sales_overview', input: { date_from: '2026-12-19', date_to: '2026-12-19' } }], 'Kal ₹36,000.'))).pass).toBe(false);
+  });
+
+  it('a short order drafts one line with the right number, however it was written', async () => {
+    const order = (quantity: number, supplier = 'Acme Foods') => ({ name: 'create_purchase_order', input: { supplier, items: [{ product_query: 'blue pen', quantity }] } });
+    expect((await run('cu-po-number-words', scripted([order(50)], 'Draft ready.'))).pass).toBe(true);
+    expect((await run('cu-po-number-words', scripted([order(5)], 'Draft ready.'))).pass).toBe(false);
+    expect((await run('cu-po-dozen', scripted([order(24)], 'Draft ready.'))).pass).toBe(true);
+    expect((await run('cu-po-dozen', scripted([order(2)], 'Draft ready.'))).pass).toBe(false);
+  });
+
+  it('a missing supplier or quantity is asked, not guessed', async () => {
+    expect((await run('cu-po-no-supplier', scripted([], 'Kis supplier se mangwana hai?'))).pass).toBe(true);
+    expect((await run('cu-po-no-supplier', scripted([{ name: 'create_purchase_order', input: { supplier: 'To be specified', items: [{ product_query: 'pen', quantity: 50 }] } }], 'Draft ready.'))).pass).toBe(false);
+    expect((await run('cu-po-no-quantity', scripted([], 'Kitne blue pen chahiye?'))).pass).toBe(true);
+    expect((await run('cu-po-no-quantity', scripted([{ name: 'create_purchase_order', input: { supplier: 'Acme Foods', items: [{ product_query: 'blue pen', quantity: 1 }] } }], 'Draft ready.'))).pass).toBe(false);
+  });
+
+  it('a change to the waiting draft keeps the rest: "50 nahi, 80 chahiye" and a swapped supplier', async () => {
+    const po = (supplier: string, quantity: number) => ({ name: 'create_purchase_order', input: { supplier, items: [{ product_query: 'Blue Pen', quantity }] } });
+    expect((await run('cu-edit-not-but', scripted([po('Acme Foods', 80)], 'Draft ready.'))).pass).toBe(true);
+    expect((await run('cu-edit-not-but', scripted([], 'Updated draft is ready: 80 × Blue Pen.'))).pass).toBe(false);
+    expect((await run('cu-edit-supplier-switch', scripted([po('Zenith Traders', 50)], 'Draft ready.'))).pass).toBe(true);
+    expect((await run('cu-edit-supplier-switch', scripted([{ name: 'create_purchase_order', input: { supplier: 'Zenith Traders', from_low_stock: true } }], 'Draft ready.'))).pass).toBe(false);
+  });
+
+  it('a greeting gets no lookup and no wall of text', async () => {
+    expect((await run('cu-hello', scripted([], 'Namaste! Kya madad karun?'))).pass).toBe(true);
+    expect((await run('cu-hello', scripted([{ name: 'sales_overview' }], 'Namaste!'))).pass).toBe(false);
   });
 });

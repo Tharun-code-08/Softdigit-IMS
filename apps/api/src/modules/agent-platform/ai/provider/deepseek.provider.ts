@@ -53,6 +53,18 @@ export class DeepSeekProvider implements AiProvider {
 
   constructor(private readonly config: ConfigService) {}
 
+  /**
+   * How random the model may be. A business assistant that reads figures and picks a tool should answer the same thing
+   * to the same question, so the default is low (0.2); AI_TEMPERATURE sets it (0 to 2), or "off" leaves it to the model.
+   */
+  private temperature(): number | undefined {
+    const raw = this.config.get<string | number>('AI_TEMPERATURE');
+    if (raw === undefined || raw === null || String(raw).trim() === '') return 0.2;
+    if (String(raw).trim().toLowerCase() === 'off') return undefined;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 && value <= 2 ? value : 0.2;
+  }
+
   isConfigured(): boolean {
     return Boolean(this.apiKey());
   }
@@ -99,6 +111,7 @@ ${request.operatorNote}` : request.system,
         model: request.model,
         max_tokens: request.maxTokens,
         messages,
+        ...(this.temperature() === undefined ? {} : { temperature: this.temperature() }),
         ...(tools.length && !wordsOnly ? { tools } : {}),
       };
       const response = request.onText
