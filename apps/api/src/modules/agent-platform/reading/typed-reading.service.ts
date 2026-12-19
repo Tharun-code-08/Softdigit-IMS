@@ -190,7 +190,7 @@ export class TypedReadingService implements OnModuleInit {
     const lines = typedLines(input.lines);
     if (!lines.length) throw new Error('Give at least one line with the item name');
     const party = text(input.customer, 120) ?? text(input.supplier, 120);
-    const number = await this.saveTyped({ user: ctx.user, companyId: ctx.companyId, conversationId: ctx.conversationId, action, lines, party, date: text(input.date, 10) });
+    const number = await this.saveTyped({ user: ctx.user, companyId: ctx.companyId, conversationId: ctx.conversationId, turnId: ctx.turnId, action, lines, party, date: text(input.date, 10) });
     return this.drafts.draftFromTool(ctx, { ...input, reading: number }, action);
   }
 
@@ -198,7 +198,7 @@ export class TypedReadingService implements OnModuleInit {
    * Keeps a typed list as a reading with no photo, matched to the company's products, and returns its number. The assistant's
    * tools and the WhatsApp purchase order form both come through here, so a typed list is drafted like a photo of it.
    */
-  async saveTyped(input: { user: RequestUser; companyId: string; conversationId: string; action: DraftAction; lines: TypedLine[]; party: string | null; date: string | null }): Promise<number> {
+  async saveTyped(input: { user: RequestUser; companyId: string; conversationId: string; turnId?: string; action: DraftAction; lines: TypedLine[]; party: string | null; date: string | null }): Promise<number> {
     const reading = typedReading(input.action, input.lines, input.party, input.date);
     const matched = await this.matcher.match(input.companyId, { reading, truncated: false });
     return this.keep(input, reading, matched);
@@ -232,16 +232,22 @@ export class TypedReadingService implements OnModuleInit {
       })),
       ...(input.supplierId ? { supplier: { id: input.supplierId, label: input.party, score: 1, suggestions: [] } } : {}),
     };
-    return this.keep(input, reading, chosen);
+    return this.keep(input, reading, chosen, 'USER_FORM');
   }
 
-  private async keep(input: { user: RequestUser; companyId: string; conversationId: string }, reading: Reading, matched: MatchedReading): Promise<number> {
+  private async keep(
+    input: { user: RequestUser; companyId: string; conversationId: string; turnId?: string },
+    reading: Reading,
+    matched: MatchedReading,
+    derivation: 'USER_TEXT' | 'USER_FORM' = 'USER_TEXT',
+  ): Promise<number> {
     const conversation = await this.prisma.conversation.findUnique({ where: { id: input.conversationId }, select: { userChannelLink: { select: { channel: true } } } });
     const saved = await this.store.save({
       companyId: input.companyId,
       userId: input.user.id,
       conversationId: input.conversationId,
-      turnId: null,
+      turnId: input.turnId ?? null,
+      derivation,
       source: conversation?.userChannelLink.channel === 'WHATSAPP' ? 'WHATSAPP' : 'WEB',
       images: [],
       reading,

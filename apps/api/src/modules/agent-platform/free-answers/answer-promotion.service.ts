@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
 import { IN_APP_PROMPT_VERSION } from '../ai/ai-orchestrator.service';
-import { AnswerCacheService, DEFAULT_MATCH } from './answer-cache.service';
+import { AnswerCacheService, answerHashOf, DEFAULT_MATCH, LEGACY_CONTEXT_HASH, validatedProvenance } from './answer-cache.service';
 import { findPromotions } from './answer-promotion';
 import { FreeAnswerControlsService } from './free-answer-controls.service';
 import { normalizeQuestion } from './normalize';
@@ -58,7 +58,7 @@ export class AnswerPromotionService implements OnModuleInit, OnModuleDestroy {
       this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${LOCK}, 0))`;
         const [entries, shared] = await Promise.all([
-          tx.aiAnswerCache.findMany({ where: { companyId: { not: null }, promptVersion, status: { not: 'RETIRED' } }, orderBy: { createdAt: 'asc' }, take: SCAN_LIMIT }),
+          tx.aiAnswerCache.findMany({ where: { companyId: { not: null }, promptVersion, contextHash: { not: LEGACY_CONTEXT_HASH }, status: { not: 'RETIRED' } }, orderBy: { createdAt: 'asc' }, take: SCAN_LIMIT }),
           // Retired ones too: what was found wrong is not shared again.
           tx.aiAnswerCache.findMany({ where: { companyId: null, promptVersion } }),
         ]);
@@ -78,14 +78,16 @@ export class AnswerPromotionService implements OnModuleInit, OnModuleDestroy {
               questionHash: entry.questionHash,
               language: entry.language,
               promptVersion,
+              contextHash: entry.contextHash,
               embedding: entry.embedding,
               answer: entry.answer,
+              answerHash: answerHashOf(entry.answer),
               answerEmbedding: entry.answerEmbedding,
+              provenance: validatedProvenance({ derivation: 'promotion', sourceCacheEntryIds: sources.map((s) => s.id) }),
               status: 'ACTIVE',
               seen: sources.length,
             },
           });
-          await tx.aiAnswerCache.deleteMany({ where: { id: { in: sources.map((s) => s.id) } } });
         }
         if (promotions.length) this.logger.log(`Shared ${promotions.length} answer(s) with every workspace`);
         return promotions.length;

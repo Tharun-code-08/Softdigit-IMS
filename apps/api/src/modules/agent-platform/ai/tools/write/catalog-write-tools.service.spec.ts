@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { CatalogWriteToolsService } from './catalog-write-tools.service';
@@ -112,6 +112,15 @@ describe('CatalogWriteToolsService.draftCreateProduct — from the WhatsApp form
   });
 });
 
+describe('CatalogWriteToolsService registrations', () => {
+  it('binds every product task to the products module', () => {
+    const h = buildHarness();
+    for (const id of ['catalog.create_product', 'catalog.update_product', 'catalog.remove_product']) {
+      expect(h.registry.get(id)?.requiredModule).toBe('products');
+    }
+  });
+});
+
 describe('CatalogWriteToolsService — create_product', () => {
   it('drafts a task with code, prices and zero opening stock', async () => {
     const h = buildHarness();
@@ -162,14 +171,30 @@ describe('CatalogWriteToolsService — create_product', () => {
     h.products.list.mockResolvedValue({ data: [panel] });
     const result = await h.runners['catalog.create_product'].run(user, {
       productCode: 'ELEC0501',
-      description: 'LED bulb 9W',
+      description: 'LED Panel 20W',
       category: 'Electrical',
       uom: 'NOS',
-      purchasePrice: 40,
-      sellingPrice: 60,
+      purchasePrice: 300,
+      sellingPrice: 450,
       plants: [{ shopId: '0f8fad5b-d9cb-469f-a165-70867728950e', openingStock: 0 }],
     });
     expect((result as { id: string }).id).toBe('p9');
+  });
+
+  it('runner rejects an existing product whose approved payload differs', async () => {
+    const h = buildHarness();
+    h.products.create.mockRejectedValue(new Error('unique constraint'));
+    h.products.list.mockResolvedValue({ data: [panel] });
+    await expect(h.runners['catalog.create_product'].run(user, {
+      productCode: 'ELEC0501',
+      description: 'LED bulb 9W',
+      category: 'Electrical',
+      uom: 'NOS',
+      purchasePrice: 300,
+      sellingPrice: 450,
+      plants: [{ shopId: '0f8fad5b-d9cb-469f-a165-70867728950e', openingStock: 0 }],
+    })).rejects.toThrow(/does not match/);
+    expect(h.products.create).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -254,8 +279,8 @@ describe('CatalogWriteToolsService — remove_product', () => {
     expect(h.products.remove).toHaveBeenCalledWith(user, 'p9');
     expect(runner.describe(result)).toBe('✅ *LED Panel 20W (ELEC0501)* was deleted.');
 
-    h.products.remove.mockRejectedValue(new Error('Product not found'));
-    h.products.get.mockRejectedValue(new Error('Product not found'));
+    h.products.remove.mockRejectedValue(new NotFoundException('Product not found'));
+    h.products.get.mockRejectedValue(new NotFoundException('Product not found'));
     expect(await runner.run(user, payload)).toMatchObject({ outcome: 'deleted' });
     expect(h.products.update).not.toHaveBeenCalled();
   });
@@ -280,6 +305,16 @@ describe('CatalogWriteToolsService — remove_product', () => {
     await expect(
       h.runners['catalog.remove_product'].run(user, { productId: 'p9', productLabel: 'LED Panel 20W (ELEC0501)', action: 'delete' }),
     ).rejects.toThrow('Database is down');
+    expect(h.products.update).not.toHaveBeenCalled();
+  });
+
+  it('does not treat deletion verification database failures as proof of deletion', async () => {
+    const h = buildHarness();
+    h.products.remove.mockRejectedValue(new Error('Delete failed'));
+    h.products.get.mockRejectedValue(new Error('Verification database is down'));
+    await expect(
+      h.runners['catalog.remove_product'].run(user, { productId: 'p9', productLabel: 'LED Panel 20W (ELEC0501)', action: 'delete' }),
+    ).rejects.toThrow('Verification database is down');
     expect(h.products.update).not.toHaveBeenCalled();
   });
 });

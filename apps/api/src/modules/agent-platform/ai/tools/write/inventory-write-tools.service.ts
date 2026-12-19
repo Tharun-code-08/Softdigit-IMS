@@ -1,4 +1,5 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { ConflictException, Injectable, OnModuleInit } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { DamagedStockService } from '@/modules/damaged-stock/damaged-stock.service';
 import { ProductsService } from '@/modules/products/products.service';
@@ -33,6 +34,11 @@ type DamagedRow = {
   damageNumber?: string;
   status?: string;
   remarks?: string | null;
+  shopId?: string;
+  productId?: string;
+  damagedQuantity?: number | string | Prisma.Decimal;
+  reason?: string;
+  damageDate?: string | Date;
 };
 
 /**
@@ -95,6 +101,9 @@ export class InventoryWriteToolsService implements OnModuleInit {
         // Re-run safety: find a row this exact step already created.
         const prior = await this.findByMarker(user, data.shopId, marker);
         if (prior?.id) {
+          if (!this.matchesWriteOff(prior, data, marker)) {
+            throw new ConflictException('The existing write-off does not match the approved operation');
+          }
           if (prior.status !== 'POSTED') await this.damaged.post(user, prior.id);
           return this.damaged.get(user, prior.id);
         }
@@ -157,6 +166,7 @@ export class InventoryWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: WRITE_OFF,
       payload,
       summary: [
@@ -181,12 +191,21 @@ export class InventoryWriteToolsService implements OnModuleInit {
   }
 
   private async findByMarker(user: RequestUser, shopId: string, marker: string): Promise<DamagedRow | null> {
-    try {
-      const result = (await this.damaged.list(user, { shop_id: shopId, take: 50 })) as { data?: DamagedRow[] };
-      return (result.data ?? []).find((row) => row.remarks?.includes(marker)) ?? null;
-    } catch {
-      return null;
-    }
+    const result = (await this.damaged.list(user, { shop_id: shopId, take: 50 })) as { data?: DamagedRow[] };
+    return (result.data ?? []).find((row) => row.remarks?.split(' | ').includes(marker)) ?? null;
+  }
+
+  private matchesWriteOff(row: DamagedRow, approved: WriteOffPayload, marker: string): boolean {
+    if (row.shopId !== undefined && row.shopId !== approved.shopId) return false;
+    if (row.productId !== undefined && row.productId !== approved.productId) return false;
+    if (row.damagedQuantity !== undefined && Number(row.damagedQuantity) !== approved.damagedQuantity) return false;
+    if (row.reason !== undefined && row.reason !== approved.reason) return false;
+    const damageDate = row.damageDate instanceof Date
+      ? row.damageDate.toISOString().slice(0, 10)
+      : row.damageDate?.slice(0, 10);
+    if (damageDate !== undefined && damageDate !== approved.damageDate) return false;
+    const expectedRemarks = [approved.remarks, marker].filter(Boolean).join(' | ');
+    return row.remarks === undefined || row.remarks === expectedRemarks;
   }
 
   private async resolveProduct(

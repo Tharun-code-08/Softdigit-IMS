@@ -261,7 +261,17 @@ export class LinkService {
               },
               data: { status: AgentTaskStatus.CANCELLED },
             });
-            await tx.conversation.updateMany({ where: open, data: { status: ConversationStatus.CLOSED } });
+            await tx.conversation.updateMany({
+              where: { userChannelLinkId: previousLink.id, deletedAt: null },
+              data: {
+                deletedAt: now,
+                title: null,
+                status: ConversationStatus.CLOSED,
+                summary: null,
+                summaryProvenance: Prisma.DbNull,
+                summaryVersion: { increment: 1 },
+              },
+            });
           }
 
           const link = await tx.userChannelLink.upsert({

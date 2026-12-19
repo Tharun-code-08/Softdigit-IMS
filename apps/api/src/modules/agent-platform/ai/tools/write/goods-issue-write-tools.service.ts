@@ -89,6 +89,7 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
       },
       requiredPermission: 'goods_issue:create',
       featureFlag: 'stock',
+      requiredModule: 'goods-issues',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -180,6 +181,7 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: CREATE_GOODS_ISSUE,
       payload,
       summary: [

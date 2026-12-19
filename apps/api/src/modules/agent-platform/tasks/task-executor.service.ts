@@ -1,8 +1,19 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { MetricsService } from '@/common/observability/metrics.service';
 import { AgentTaskStepStatus, Prisma, type AgentTask, type AgentTaskStep } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
 import { toolErrorForModel } from '../ai/tools/tool-errors';
+
+const DEFAULT_TASK_STEP_TIMEOUT_MS = 120_000;
+
+class TaskStepTimeoutError extends Error {
+  constructor(readonly timeoutMs: number) {
+    super(`Task step timed out after ${timeoutMs} ms`);
+    this.name = 'TaskStepTimeoutError';
+  }
+}
 
 /**
  * Executor + Verifier halves of the Planner/Executor/Verifier split.
@@ -11,6 +22,14 @@ import { toolErrorForModel } from '../ai/tools/tool-errors';
  */
 /** The results of the steps that finished before this one, by step name (also those finished on an earlier attempt). */
 export type EarlierResults = Readonly<Record<string, unknown>>;
+
+/** A runner may throw this only when it knows the step failed before committing any change. */
+export class PreCommitTaskStepError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PreCommitTaskStepError';
+  }
+}
 
 export type TaskStepRunner = {
   /** Step name as stored on AgentTaskStep, e.g. "purchase.create_po". */
@@ -32,9 +51,9 @@ export type TaskStepRunner = {
 };
 
 export type ExecutionOutcome =
-  | { ok: true; reply: string; result: unknown }
-  /** `done`: what the steps that finished before the failure did (they stay done), one line each. */
-  | { ok: false; error: string; done: string[] };
+  | { ok: true; reply: string; result: unknown; outcomeUnknown: false; completedCount: number }
+  /** `done`: human-readable lines only; `completedCount` also includes silent completed steps. */
+  | { ok: false; error: string; done: string[]; outcomeUnknown: boolean; completedCount: number };
 
 /**
  * Runs an approved AgentTask's steps in order. Each step has its own status
@@ -48,7 +67,11 @@ export class TaskExecutorService {
   private readonly logger = new Logger(TaskExecutorService.name);
   private readonly runners = new Map<string, TaskStepRunner>();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly metrics: MetricsService | null = null,
+    @Optional() private readonly config: ConfigService | null = null,
+  ) {}
 
   registerRunner(runner: TaskStepRunner): void {
     if (this.runners.has(runner.name)) {
@@ -76,14 +99,17 @@ export class TaskExecutorService {
     const payload = (task.payload ?? {}) as Record<string, unknown>;
     const replies: string[] = [];
     let lastResult: unknown = null;
+    let completedCount = 0;
     // Results of the steps that finished (also on an earlier attempt), for the steps that follow.
     const earlier: Record<string, unknown> = {};
     const ordered = [...task.steps].sort((a, b) => a.order - b.order);
     for (const step of ordered) {
       if (step.status !== AgentTaskStepStatus.COMPLETED) continue;
+      completedCount += 1;
+      this.metrics?.recordTaskStepOutcome('skipped');
       earlier[step.name] = step.result ?? null;
       const runner = this.runners.get(step.name);
-      if (runner) this.pushReply(replies, this.describeSafely(runner, step.result));
+      if (runner) this.pushReply(replies, this.describeSafely(runner, step.result, `${runner.name} was done earlier.`));
     }
 
     for (const step of ordered) {
@@ -92,37 +118,96 @@ export class TaskExecutorService {
       const runner = this.runners.get(step.name);
       if (!runner) {
         const error = `No runner registered for step "${step.name}"`;
-        await this.markStep(step.id, AgentTaskStepStatus.FAILED, { error });
-        return { ok: false, error, done: replies };
+        await this.markStep(step.id, AgentTaskStepStatus.FAILED, { error }, [AgentTaskStepStatus.PENDING, AgentTaskStepStatus.FAILED]);
+        return { ok: false, error, done: replies, outcomeUnknown: false, completedCount };
       }
 
-      await this.prisma.agentTaskStep.update({
-        where: { id: step.id },
+      const { count } = await this.prisma.agentTaskStep.updateMany({
+        where: { id: step.id, status: { in: [AgentTaskStepStatus.PENDING, AgentTaskStepStatus.FAILED] } },
         data: {
           status: AgentTaskStepStatus.RUNNING,
           attempts: { increment: 1 },
           startedAt: new Date(),
+          completedAt: null,
+          error: null,
+          failureKind: null,
         },
       });
+      if (count !== 1) {
+        const error = `Step "${step.name}" is already being executed or has changed state.`;
+        return { ok: false, error, done: replies, outcomeUnknown: true, completedCount };
+      }
+
+      let result: unknown;
+      try {
+        const timeoutMs = this.taskStepTimeoutMs();
+        const running = runner.run(user, payload, task, step, { ...earlier });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const deadline = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new TaskStepTimeoutError(timeoutMs)), timeoutMs);
+        });
+        try {
+          // The race keeps rejection handlers on the runner after the deadline wins.
+          result = await Promise.race([running, deadline]);
+        } finally {
+          if (timer !== undefined) clearTimeout(timer);
+        }
+      } catch (err) {
+        this.logStepFailure(task.id, step.name, err);
+        if (err instanceof TaskStepTimeoutError) {
+          const error = `Step "${step.name}" timed out after ${err.timeoutMs} ms; the operation may still be running and its outcome is unknown.`;
+          await this.markStep(step.id, AgentTaskStepStatus.FAILED, { error, failureKind: 'timeout' });
+          return { ok: false, error, done: replies, outcomeUnknown: true, completedCount };
+        }
+        const preCommit = err instanceof PreCommitTaskStepError;
+        // Only the explicit pre-commit contract proves that no change was made. Even a business
+        // exception can come from a composite runner after one of its operations has committed.
+        const error = preCommit ? (err.message.trim() || 'That step was refused.').slice(0, 300) : toolErrorForModel(err);
+        await this.markStep(step.id, AgentTaskStepStatus.FAILED, {
+          error,
+          failureKind: preCommit ? null : 'runner_outcome_unknown',
+        });
+        return { ok: false, error, done: replies, outcomeUnknown: !preCommit, completedCount };
+      }
 
       try {
-        const result = await runner.run(user, payload, task, step, { ...earlier });
         runner.verify(result);
-        await this.markStep(step.id, AgentTaskStepStatus.COMPLETED, { result });
-        earlier[step.name] = result;
-        lastResult = result;
-        this.pushReply(replies, runner.describe(result));
       } catch (err) {
-        this.logger.warn(`Task ${task.id} step ${step.name} failed: ${err instanceof Error ? err.message : String(err)}`);
-        // The refusal a runner threw on purpose goes to the person as it is; a database or
-        // provider error's own words stay in the log above.
+        this.logStepFailure(task.id, step.name, err);
         const error = toolErrorForModel(err);
-        await this.markStep(step.id, AgentTaskStepStatus.FAILED, { error });
-        return { ok: false, error, done: replies };
+        await this.markStep(step.id, AgentTaskStepStatus.FAILED, {
+          ...this.resultEvidence(result),
+          error,
+          failureKind: 'verifier_failed',
+        });
+        return { ok: false, error, done: replies, outcomeUnknown: true, completedCount };
       }
+
+      try {
+        await this.markStep(step.id, AgentTaskStepStatus.COMPLETED, { result, failureKind: null });
+      } catch (err) {
+        this.logStepFailure(task.id, step.name, err);
+        const error = toolErrorForModel(err);
+        try {
+          await this.markStep(step.id, AgentTaskStepStatus.FAILED, {
+            ...this.resultEvidence(result),
+            error,
+            failureKind: 'completion_persistence_failed',
+          });
+        } catch (persistenceError) {
+          this.logger.error(`Task ${task.id} step ${step.name} failure state could not be saved: ${persistenceError instanceof Error ? persistenceError.message : String(persistenceError)}`);
+        }
+        return { ok: false, error, done: replies, outcomeUnknown: true, completedCount };
+      }
+
+      completedCount += 1;
+      earlier[step.name] = result;
+      lastResult = result;
+      // Describing an already-persisted success is presentation only and cannot change its state.
+      this.pushReply(replies, this.describeSafely(runner, result, `${runner.name} completed.`));
     }
 
-    return { ok: true, reply: replies.join('\n'), result: lastResult };
+    return { ok: true, reply: replies.join('\n'), result: lastResult, outcomeUnknown: false, completedCount };
   }
 
   /** A step with nothing to say (it had nothing to do) adds no line. */
@@ -130,27 +215,54 @@ export class TaskExecutorService {
     if (text.trim()) replies.push(text);
   }
 
-  private describeSafely(runner: TaskStepRunner, result: unknown): string {
+  private logStepFailure(taskId: string, stepName: string, err: unknown): void {
+    this.logger.warn(`Task ${taskId} step ${stepName} failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  private taskStepTimeoutMs(): number {
+    const configured = Number(this.config?.get<string | number>('AI_TASK_STEP_TIMEOUT_MS') ?? DEFAULT_TASK_STEP_TIMEOUT_MS);
+    return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_TASK_STEP_TIMEOUT_MS;
+  }
+
+  private describeSafely(runner: TaskStepRunner, result: unknown, fallback: string): string {
     try {
       return runner.describe(result);
     } catch {
-      return `${runner.name} was done earlier.`;
+      return fallback;
+    }
+  }
+
+  /** Preserve JSON-safe runner evidence without allowing non-JSON values to obscure the original failure. */
+  private resultEvidence(result: unknown): { result?: Prisma.InputJsonValue } {
+    try {
+      const serialized = JSON.stringify(result);
+      return serialized === undefined ? {} : { result: JSON.parse(serialized) as Prisma.InputJsonValue };
+    } catch {
+      return {};
     }
   }
 
   private async markStep(
     stepId: string,
     status: AgentTaskStepStatus,
-    data: { result?: unknown; error?: string },
+    data: { result?: unknown; error?: string; failureKind?: string | null },
+    from: AgentTaskStepStatus[] = [AgentTaskStepStatus.RUNNING],
   ): Promise<void> {
-    await this.prisma.agentTaskStep.update({
-      where: { id: stepId },
+    const { count } = await this.prisma.agentTaskStep.updateMany({
+      where: { id: stepId, status: { in: from } },
       data: {
         status,
         ...(data.result !== undefined ? { result: data.result as Prisma.InputJsonValue } : {}),
-        ...(data.error ? { error: data.error.slice(0, 500) } : {}),
+        ...(data.error !== undefined ? { error: data.error.slice(0, 500) } : {}),
+        ...(data.failureKind !== undefined ? { failureKind: data.failureKind } : {}),
+        ...(status === AgentTaskStepStatus.COMPLETED ? { error: null, failureKind: null } : {}),
         completedAt: new Date(),
       },
     });
+    if (count !== 1) throw new Error(`Step ${stepId} changed state before ${status} could be saved.`);
+    if (status === AgentTaskStepStatus.COMPLETED) this.metrics?.recordTaskStepOutcome('success');
+    if (status === AgentTaskStepStatus.FAILED) {
+      this.metrics?.recordTaskStepOutcome(data.failureKind ? 'unknown' : 'failure');
+    }
   }
 }

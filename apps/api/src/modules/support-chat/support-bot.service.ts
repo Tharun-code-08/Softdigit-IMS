@@ -138,7 +138,6 @@ export class SupportBotService {
 
   private async generate(conv: SupportConversation, signal: AbortSignal): Promise<Outcome> {
     if (!this.provider.isConfigured()) return { kind: 'fallback', reason: 'not_configured' };
-    if (this.health.isOpen('ai_provider')) return { kind: 'fallback', reason: 'provider_down' };
     const model = (await this.settings.forCompany(conv.companyId)).models.reasoning;
     if (!isPriced(model)) return { kind: 'fallback', reason: 'unpriced_model' };
     // Emergency stop, global budget or support budget (AI Command Center): the customer goes to a person instead.
@@ -161,6 +160,10 @@ export class SupportBotService {
     const turnId = randomUUID();
     const citations = new Set<string>();
     let escalation: { reason: string; category?: string } | null = null;
+    if (signal.aborted) return { kind: 'fallback', reason: 'stopped' };
+    const admission = this.health.acquire('ai_provider');
+    if (!admission.allowed) return { kind: 'fallback', reason: 'provider_down' };
+    let providerCompleted = false;
     try {
       const result = await this.provider.runConversation({
         model,
@@ -207,19 +210,24 @@ export class SupportBotService {
             .catch((err: unknown) => this.logger.error(`Failed to record support AI usage: ${err instanceof Error ? err.message : String(err)}`));
         },
       });
-      this.health.recordSuccess('ai_provider');
+      this.health.recordSuccess('ai_provider', admission);
+      providerCompleted = true;
       const text = result.text.trim().slice(0, 4_000);
       const escalated = escalation as { reason: string; category?: string } | null;
       if (escalated) return { kind: 'escalate', text, reason: escalated.reason, category: escalated.category };
       if (!text) return { kind: 'fallback', reason: 'empty_reply' };
       return { kind: 'reply', text, citations: [...citations] };
     } catch (err) {
-      if (signal.aborted) return { kind: 'fallback', reason: 'stopped' };
+      if (signal.aborted) {
+        if (!providerCompleted) this.health.abandon('ai_provider', admission);
+        return { kind: 'fallback', reason: 'stopped' };
+      }
       if (timeout.aborted || isAbort(err)) {
+        if (!providerCompleted) this.health.recordFailure('ai_provider', admission);
         await this.recordFailedTurn(conv, turnId, model, true);
         return { kind: 'fallback', reason: 'timeout' };
       }
-      this.health.recordFailure('ai_provider');
+      if (!providerCompleted) this.health.recordFailure('ai_provider', admission);
       await this.recordFailedTurn(conv, turnId, model, false);
       // The error's class only: provider errors can quote the request, and the request holds the customer's words.
       this.logger.warn(`Support bot provider call failed (${err instanceof Error ? err.name : 'unknown'}) for conversation ${conv.id}`);

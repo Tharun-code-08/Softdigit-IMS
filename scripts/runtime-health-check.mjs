@@ -5,10 +5,10 @@ async function check(path) {
   if (!res.ok) {
     throw new Error(`Health check failed for ${path}: ${res.status}`);
   }
-  // Responses use the API envelope: { success, data: { status: 'ok' | 'ready', ... } }.
   const body = await res.json();
-  const status = body?.data?.status;
-  if (body?.success !== true || (status !== 'ok' && status !== 'ready')) {
+  const enveloped = body?.success !== undefined || body?.data !== undefined;
+  const status = enveloped ? body?.data?.status : body?.status;
+  if ((enveloped && body?.success !== true) || (status !== 'ok' && status !== 'ready')) {
     throw new Error(`Health check returned non-ok payload for ${path}: ${JSON.stringify(body)}`);
   }
 }

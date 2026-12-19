@@ -27,6 +27,7 @@ import { AI_USAGE_MAX_DAYS, type AiControlsDto, type AiUsageQueryDto, type Tenan
 import { KIND_LABEL, UNHANDLED_KINDS } from '../agent-platform/reading/reading-render';
 
 const DAY = 86_400_000;
+const REVIEWER_TASK_STALE_MINUTES = 15;
 const SCOPE = 'platform-ai';
 const num = (v: bigint | number | null | undefined) => Number(v ?? 0);
 const rate = (part: number, whole: number) => (whole > 0 ? Math.round((10_000 * part) / whole) / 100 : null);
@@ -55,11 +56,24 @@ export function resolveRange(q: AiUsageQueryDto, now = new Date()): { from: Date
 type TurnRow = { purpose: AiUsagePurpose; turns: bigint; failed: bigint; timed_out: bigint; avg_ms: number | null; p50_ms: number | null; p95_ms: number | null; timed: bigint };
 type DayRow = { day: Date; purpose: AiUsagePurpose; micros: bigint | null; turns: bigint; failed: bigint; timed_out: bigint; avg_ms: number | null };
 type VersionRow = { purpose: AiUsagePurpose; prompt_version: string | null; model: string; micros: bigint | null; calls: bigint; turns: bigint; failed: bigint };
+type ReviewerTaskRow = {
+  tasks_created: bigint;
+  completed: bigint;
+  failed: bigint;
+  cancelled: bigint;
+  waiting_approval: bigint;
+  running: bigint;
+  stale_running: bigint;
+  approval_decisions: bigint;
+  approval_p50_ms: number | null;
+  approval_p95_ms: number | null;
+  step_retries: bigint;
+};
 
 /**
  * The AI Command Center (release 6): usage, cost, quality and budgets across every tenant, and the platform AI
- * controls. Every figure is an aggregate of ai_usage_logs and assistant_feedback; no query here reads a message, a
- * prompt or a reply, and nothing returned carries one.
+ * controls. Every figure is an aggregate of AI usage, feedback, task status, timestamps or step attempts; no query
+ * here reads a message, a prompt, a reply or a task payload, and nothing returned carries one.
  */
 @Injectable()
 export class PlatformAiService {
@@ -113,7 +127,7 @@ export class PlatformAiService {
     return this.sys(async () => {
       const where: Prisma.AiUsageLogWhereInput = { createdAt: { gte: from, lt: to } };
       const sum = { costMicros: true, inputTokens: true, outputTokens: true, cacheReadTokens: true, cacheWrite5mTokens: true, cacheWrite1hTokens: true } as const;
-      const [totals, estimated, photos, byPurpose, byModel, byProvider, byCompany, turnRows, failovers, dayRows, versionRows, pricingVersions, feedback] = await Promise.all([
+      const [totals, estimated, photos, byPurpose, byModel, byProvider, byCompany, turnRows, failovers, dayRows, versionRows, pricingVersions, feedback, reviewerTaskRows] = await Promise.all([
         this.prisma.aiUsageLog.aggregate({ where, _sum: sum, _count: { _all: true } }),
         this.prisma.aiUsageLog.aggregate({ where: { ...where, estimated: true }, _sum: { costMicros: true }, _count: { _all: true } }),
         // Photos read: the calls that carried documents, with what they cost (a reading is the dear call).
@@ -154,6 +168,36 @@ export class PlatformAiService {
           GROUP BY 1, 2, 3 ORDER BY SUM(cost_micros) DESC NULLS LAST LIMIT 30`,
         this.prisma.aiUsageLog.groupBy({ by: ['pricingVersion'], where, _sum: { costMicros: true }, _count: { _all: true } }),
         this.prisma.assistantFeedback.groupBy({ by: ['promptVersion', 'model', 'value'], where: { createdAt: { gte: from, lt: to } }, _count: { _all: true } }),
+        // Current outcomes for tasks created in the range. Approval latency uses only valid, recorded decisions;
+        // percentile_cont interpolates, and a zero denominator yields null percentiles and measured = 0.
+        this.prisma.$queryRaw<ReviewerTaskRow[]>`
+          WITH scoped_tasks AS (
+            SELECT id, status, approved_at, created_at, updated_at
+            FROM agent_tasks
+            WHERE created_at >= ${from} AND created_at < ${to}
+          ), task_stats AS (
+            SELECT COUNT(*) AS tasks_created,
+                   COUNT(*) FILTER (WHERE status = 'COMPLETED') AS completed,
+                   COUNT(*) FILTER (WHERE status = 'FAILED') AS failed,
+                   COUNT(*) FILTER (WHERE status = 'CANCELLED') AS cancelled,
+                   COUNT(*) FILTER (WHERE status = 'WAITING_APPROVAL') AS waiting_approval,
+                   COUNT(*) FILTER (WHERE status = 'RUNNING') AS running,
+                   COUNT(*) FILTER (WHERE status = 'RUNNING' AND updated_at < ${new Date(now.getTime() - REVIEWER_TASK_STALE_MINUTES * 60_000)}) AS stale_running,
+                   COUNT(*) FILTER (WHERE approved_at IS NOT NULL AND approved_at >= created_at) AS approval_decisions,
+                   (percentile_cont(0.5) WITHIN GROUP (
+                     ORDER BY (EXTRACT(EPOCH FROM (approved_at - created_at)) * 1000)::float
+                   ) FILTER (WHERE approved_at IS NOT NULL AND approved_at >= created_at))::float AS approval_p50_ms,
+                   (percentile_cont(0.95) WITHIN GROUP (
+                     ORDER BY (EXTRACT(EPOCH FROM (approved_at - created_at)) * 1000)::float
+                   ) FILTER (WHERE approved_at IS NOT NULL AND approved_at >= created_at))::float AS approval_p95_ms
+            FROM scoped_tasks
+          ), step_stats AS (
+            SELECT COALESCE(SUM(GREATEST(s.attempts - 1, 0)), 0)::bigint AS step_retries
+            FROM agent_task_steps s
+            JOIN scoped_tasks t ON t.id = s.task_id
+          )
+          SELECT task_stats.*, step_stats.step_retries
+          FROM task_stats CROSS JOIN step_stats`,
       ]);
 
       const unhandled = await this.prisma.documentReading.groupBy({ by: ['kind', 'companyId'], where: { createdAt: { gte: from, lt: to }, kind: { in: UNHANDLED_KINDS } }, _count: { _all: true } });
@@ -230,6 +274,7 @@ export class PlatformAiService {
       const feedbackRows = [...feedbackBy.values()].map((f) => ({ ...f, total: f.up + f.down, positiveRate: rate(f.up, f.up + f.down) }));
 
       const [budgets, tenantCaps, controls] = await Promise.all([this.guardrails.budgets(now), this.guardrails.tenantCapUse(now), this.guardrails.controls()]);
+      const reviewerTask = reviewerTaskRows[0];
 
       return {
         generatedAt: now.toISOString(),
@@ -251,6 +296,22 @@ export class PlatformAiService {
           failoverTurns: num(failovers[0]?.n),
           latencyMs: lat && num(lat.timed) > 0 ? { avg: round(lat.avg_ms), p50: round(lat.p50_ms), p95: round(lat.p95_ms), measured: num(lat.timed) } : null,
           byPurpose: Object.values(AiUsagePurpose).map((purpose) => ({ purpose, ...quality(turnRows.filter((r) => r.purpose === purpose)) })),
+        },
+        reviewerTasks: {
+          tasksCreated: num(reviewerTask.tasks_created),
+          completed: num(reviewerTask.completed),
+          failed: num(reviewerTask.failed),
+          cancelled: num(reviewerTask.cancelled),
+          waitingApproval: num(reviewerTask.waiting_approval),
+          running: num(reviewerTask.running),
+          staleRunning: num(reviewerTask.stale_running),
+          staleRunningThresholdMinutes: REVIEWER_TASK_STALE_MINUTES,
+          approvalDecisionLatencyMs: {
+            p50: round(reviewerTask.approval_p50_ms),
+            p95: round(reviewerTask.approval_p95_ms),
+            measured: num(reviewerTask.approval_decisions),
+          },
+          stepRetries: num(reviewerTask.step_retries),
         },
         byPurpose: Object.values(AiUsagePurpose).map((purpose) => {
           const row = byPurpose.find((r) => r.purpose === purpose);

@@ -1,5 +1,8 @@
 import { ConflictException } from '@nestjs/common';
-import { SupportStatus as S, type SupportConversation } from '@prisma/client';
+import { SupportSender, SupportStatus as S, type SupportConversation } from '@prisma/client';
+import { PlatformHealthService } from '../agent-platform/ai/platform-health.service';
+import type { AiConversationResult } from '../agent-platform/ai/provider/ai-provider.interface';
+import { SupportBotService } from './support-bot.service';
 import { assertTransition, canTransition } from './support-state';
 import { SUPPORT_PROMPT_VERSION } from './support-prompt';
 import { transitionData } from './support-store';
@@ -70,5 +73,93 @@ describe('transitionData', () => {
 describe('support prompt version', () => {
   it('fits the usage log column (VarChar 16)', () => {
     expect(SUPPORT_PROMPT_VERSION.length).toBeLessThanOrEqual(16);
+  });
+});
+
+describe('SupportBotService provider admission', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(10_000);
+  });
+
+  afterEach(() => jest.useRealTimers());
+
+  function harness(fail = false) {
+    const health = new PlatformHealthService({ get: (key: string) => key === 'CIRCUIT_BREAKER_THRESHOLD' ? 1 : key === 'CIRCUIT_BREAKER_RESET_MS' ? 1000 : undefined } as never);
+    const initial = health.acquire('ai_provider');
+    health.recordFailure('ai_provider', initial);
+    jest.advanceTimersByTime(1000);
+    const provider = {
+      name: 'deepseek',
+      isConfigured: jest.fn().mockReturnValue(true),
+      runConversation: jest.fn(async (): Promise<AiConversationResult> => {
+        if (fail) throw new Error('provider down');
+        return { text: 'Open Procurement, then Purchase Orders.', usage: { inputTokens: 10, outputTokens: 5 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0, stopReason: 'end_turn' };
+      }),
+    };
+    const prisma = { supportMessage: { findMany: jest.fn().mockResolvedValue([{ sender: SupportSender.USER, body: 'How do I make a PO?' }]) } };
+    const usage = { record: jest.fn().mockResolvedValue('usage-1') };
+    const bot = new SupportBotService(
+      prisma as never,
+      { get: jest.fn().mockReturnValue(undefined) } as never,
+      provider as never,
+      { forCompany: jest.fn().mockResolvedValue({ models: { reasoning: 'deepseek-chat' } }) } as never,
+      usage as never,
+      health,
+      { gate: jest.fn().mockResolvedValue({ allowed: true }) } as never,
+      {} as never,
+    );
+    const conv = { id: 'support-1', companyId: 'c1', userId: 'u1' } as SupportConversation;
+    return { bot, health, provider, prisma, conv };
+  }
+
+  function generate(h: ReturnType<typeof harness>) {
+    return (h.bot as unknown as { generate: (conv: SupportConversation, signal: AbortSignal) => Promise<{ kind: string }> })
+      .generate(h.conv, new AbortController().signal);
+  }
+
+  it('closes the admitted half-open probe after support provider success exactly once', async () => {
+    const h = harness();
+    const acquire = jest.spyOn(h.health, 'acquire');
+    const success = jest.spyOn(h.health, 'recordSuccess');
+    const failure = jest.spyOn(h.health, 'recordFailure');
+
+    await expect(generate(h)).resolves.toMatchObject({ kind: 'reply' });
+
+    expect(acquire).toHaveBeenCalledTimes(1);
+    const admission = acquire.mock.results[0]!.value;
+    expect(admission.probeToken).toEqual(expect.any(String));
+    expect(success).toHaveBeenCalledTimes(1);
+    expect(success).toHaveBeenCalledWith('ai_provider', admission);
+    expect(success.mock.calls[0][1]).toBe(admission);
+    expect(failure).not.toHaveBeenCalled();
+    expect(h.health.status().ai_provider).toMatchObject({ state: 'closed', consecutiveFailures: 0 });
+  });
+
+  it('reopens after support provider failure with the same admission exactly once', async () => {
+    const h = harness(true);
+    const acquire = jest.spyOn(h.health, 'acquire');
+    const success = jest.spyOn(h.health, 'recordSuccess');
+    const failure = jest.spyOn(h.health, 'recordFailure');
+
+    await expect(generate(h)).resolves.toMatchObject({ kind: 'fallback', reason: 'error' });
+
+    expect(acquire).toHaveBeenCalledTimes(1);
+    const admission = acquire.mock.results[0]!.value;
+    expect(failure).toHaveBeenCalledTimes(1);
+    expect(failure).toHaveBeenCalledWith('ai_provider', admission);
+    expect(failure.mock.calls[0][1]).toBe(admission);
+    expect(success).not.toHaveBeenCalled();
+    expect(h.health.status().ai_provider.state).toBe('open');
+  });
+
+  it('does not acquire when there is no customer message to answer', async () => {
+    const h = harness();
+    h.prisma.supportMessage.findMany.mockResolvedValue([]);
+    const acquire = jest.spyOn(h.health, 'acquire');
+
+    await expect(generate(h)).resolves.toMatchObject({ kind: 'fallback', reason: 'nothing_to_answer' });
+    expect(acquire).not.toHaveBeenCalled();
+    expect(h.provider.runConversation).not.toHaveBeenCalled();
   });
 });

@@ -709,6 +709,7 @@ model Company {
 
   aiFreeAnswerLogs AiFreeAnswerLog[]
   aiAnswerCache    AiAnswerCache[]
+
   @@map("companies")
 }
 
@@ -1388,8 +1389,8 @@ model SubscriptionInvoice {
   createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
 
   /// Restrict (release 13): invoices are tax records, so a company with invoices cannot be deleted with them.
-  company  Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  payments SubscriptionPayment[]
+  company        Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  payments       SubscriptionPayment[]
   relatedInvoice SubscriptionInvoice?  @relation("InvoiceCreditNotes", fields: [relatedInvoiceId], references: [id], onDelete: SetNull)
   creditNotes    SubscriptionInvoice[] @relation("InvoiceCreditNotes")
 
@@ -1678,12 +1679,12 @@ model User {
 
   // Agent Platform (WhatsApp assistant)
   channelLinks           UserChannelLink[]
-  agentTasksRequested    AgentTask[]         @relation("AgentTasksRequested")
-  agentTasksApproved     AgentTask[]         @relation("AgentTasksApproved")
+  agentTasksRequested    AgentTask[]           @relation("AgentTasksRequested")
+  agentTasksApproved     AgentTask[]           @relation("AgentTasksApproved")
   whatsAppLinkTokens     WhatsAppLinkToken[]
   whatsAppFlowSessions   WhatsAppFlowSession[]
   whatsAppDevices        WhatsAppDevice[]
-  whatsAppDevicesRevoked WhatsAppDevice[]    @relation("WhatsAppDeviceRevoker")
+  whatsAppDevicesRevoked WhatsAppDevice[]      @relation("WhatsAppDeviceRevoker")
   consents               UserConsent[]
 
   // Unused legacy table, kept for existing data
@@ -1709,6 +1710,7 @@ model User {
   supportAssigned          SupportConversation[]  @relation("SupportAssignee")
 
   aiFreeAnswerLogs AiFreeAnswerLog[]
+
   @@index([deletedAt])
   @@index([phoneE164])
   @@map("users")
@@ -1770,60 +1772,60 @@ model OAuthAccount {
 }
 
 model SignupIntent {
-  loginOnly          Boolean            @default(false) @map("login_only")
-  id                 String             @id @default(uuid()) @db.Uuid
+  loginOnly          Boolean             @default(false) @map("login_only")
+  id                 String              @id @default(uuid()) @db.Uuid
   plan               SubscriptionPlan
-  billingCycle       BillingCycle       @map("billing_cycle")
-  amountPaise        Int                @map("amount_paise")
-  pricingVersion     String             @map("pricing_version")
+  billingCycle       BillingCycle        @map("billing_cycle")
+  amountPaise        Int                 @map("amount_paise")
+  pricingVersion     String              @map("pricing_version")
   /// Coupon applied at checkout; amountPaise is already the discounted price.
-  couponId           String?            @map("coupon_id") @db.Uuid
+  couponId           String?             @map("coupon_id") @db.Uuid
   /// amountPaise is the total charged; the breakdown is kept for the payment and invoice (see SubscriptionPayment).
-  netPaise           Int?               @map("net_paise")
-  taxPaise           Int                @default(0) @map("tax_paise")
-  gstPercent         Int                @default(0) @map("gst_percent")
-  discountPaise      Int                @default(0) @map("discount_paise")
-  bonusMonths        Int                @default(0) @map("bonus_months")
-  billingDetails     Json?              @map("billing_details")
-  status             SignupIntentStatus @default(OAUTH_PENDING)
-  sessionHash        String             @unique @map("session_hash")
-  stateHash          String             @unique @map("state_hash")
-  nonceHash          String             @map("nonce_hash")
-  pkceVerifier       String?            @map("pkce_verifier")
-  oauthExpiresAt     DateTime           @map("oauth_expires_at") @db.Timestamptz(6)
-  expiresAt          DateTime           @map("expires_at") @db.Timestamptz(6)
-  userId             String?            @map("user_id") @db.Uuid
-  companyId          String?            @map("company_id") @db.Uuid
-  googleSubject      String?            @map("google_subject")
-  verifiedEmail      String?            @map("verified_email")
-  profileName        String?            @map("profile_name")
-  profilePicture     String?            @map("profile_picture")
-  securityVerifiedAt DateTime?          @map("security_verified_at") @db.Timestamptz(6)
-  linkAttempts       Int                @default(0) @map("link_attempts")
-  orderId            String?            @unique @map("order_id")
+  netPaise           Int?                @map("net_paise")
+  taxPaise           Int                 @default(0) @map("tax_paise")
+  gstPercent         Int                 @default(0) @map("gst_percent")
+  discountPaise      Int                 @default(0) @map("discount_paise")
+  bonusMonths        Int                 @default(0) @map("bonus_months")
+  billingDetails     Json?               @map("billing_details")
+  status             SignupIntentStatus  @default(OAUTH_PENDING)
+  sessionHash        String              @unique @map("session_hash")
+  stateHash          String              @unique @map("state_hash")
+  nonceHash          String              @map("nonce_hash")
+  pkceVerifier       String?             @map("pkce_verifier")
+  oauthExpiresAt     DateTime            @map("oauth_expires_at") @db.Timestamptz(6)
+  expiresAt          DateTime            @map("expires_at") @db.Timestamptz(6)
+  userId             String?             @map("user_id") @db.Uuid
+  companyId          String?             @map("company_id") @db.Uuid
+  googleSubject      String?             @map("google_subject")
+  verifiedEmail      String?             @map("verified_email")
+  profileName        String?             @map("profile_name")
+  profilePicture     String?             @map("profile_picture")
+  securityVerifiedAt DateTime?           @map("security_verified_at") @db.Timestamptz(6)
+  linkAttempts       Int                 @default(0) @map("link_attempts")
+  orderId            String?             @unique @map("order_id")
   /// Why this Google round trip started; the identity resolver never creates an account for LOGIN.
-  purpose            SignupPurpose      @default(SIGNUP)
+  purpose            SignupPurpose       @default(SIGNUP)
   /// INVITE: the invitation being accepted (its email must match the Google email).
-  inviteId           String?            @map("invite_id") @db.Uuid
+  inviteId           String?             @map("invite_id") @db.Uuid
   /// Acquisition data captured on the landing page (utm_*, referrer); never shown to the user.
   attribution        Json?
   /// Phone app hand-off (mobile A8): set only on a round trip the phone app started; the web flow leaves these empty.
   /// The phone that started it (X-Device-Id); the code is exchanged only from that phone.
-  appDeviceId        String?            @map("app_device_id")
+  appDeviceId        String?             @map("app_device_id")
   /// S256 hash of the secret the phone keeps; the exchange must present the secret.
-  appCodeChallenge   String?            @map("app_code_challenge")
+  appCodeChallenge   String?             @map("app_code_challenge")
   /// Where the browser tab sends the one-time code (allow-listed app address).
-  appReturnUrl       String?            @map("app_return_url")
+  appReturnUrl       String?             @map("app_return_url")
   /// Single-use link the browser tab opens to begin the Google round trip (2 minutes).
-  appBeginTokenHash  String?            @unique @map("app_begin_token_hash")
-  appBeginExpiresAt  DateTime?          @map("app_begin_expires_at") @db.Timestamptz(6)
+  appBeginTokenHash  String?             @unique @map("app_begin_token_hash")
+  appBeginExpiresAt  DateTime?           @map("app_begin_expires_at") @db.Timestamptz(6)
   /// One-time code handed back to the app after Google answered (120 seconds, used once).
-  appCodeHash        String?            @unique @map("app_code_hash")
-  appCodeExpiresAt   DateTime?          @map("app_code_expires_at") @db.Timestamptz(6)
-  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
-  user               User?              @relation(fields: [userId], references: [id])
-  company            Company?           @relation(fields: [companyId], references: [id])
+  appCodeHash        String?             @unique @map("app_code_hash")
+  appCodeExpiresAt   DateTime?           @map("app_code_expires_at") @db.Timestamptz(6)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user               User?               @relation(fields: [userId], references: [id])
+  company            Company?            @relation(fields: [companyId], references: [id])
   coupon             SubscriptionCoupon? @relation(fields: [couponId], references: [id], onDelete: SetNull)
 
   @@index([expiresAt])
@@ -2373,30 +2375,30 @@ model StockCountSession {
 }
 
 model StockCountItem {
-  id             String   @id @default(uuid()) @db.Uuid
-  sessionId      String   @map("session_id") @db.Uuid
-  productId      String   @map("product_id") @db.Uuid
-  countedQty     Decimal  @default(0) @map("counted_qty") @db.Decimal(12, 3)
+  id              String    @id @default(uuid()) @db.Uuid
+  sessionId       String    @map("session_id") @db.Uuid
+  productId       String    @map("product_id") @db.Uuid
+  countedQty      Decimal   @default(0) @map("counted_qty") @db.Decimal(12, 3)
   /// B3.7d: a serialised product's variance by serial: the serials missing (short) or found (over).
-  serialNumbers  String[] @default([]) @map("serial_numbers")
+  serialNumbers   String[]  @default([]) @map("serial_numbers")
   /// The checkpoint: what the system held at the moment this line's count was saved. Posting adds
   /// only countedQty - expectedQty, so movements after the count are kept.
-  expectedQty    Decimal? @map("expected_qty") @db.Decimal(12, 3)
+  expectedQty     Decimal?  @map("expected_qty") @db.Decimal(12, 3)
   /// Set when a quantity is saved; null means the line has not been counted and is never posted.
-  countedAt      DateTime? @map("counted_at") @db.Timestamptz(6)
+  countedAt       DateTime? @map("counted_at") @db.Timestamptz(6)
   /// Average cost at the checkpoint, to value the difference.
-  unitCost       Decimal? @map("unit_cost") @db.Decimal(14, 4)
+  unitCost        Decimal?  @map("unit_cost") @db.Decimal(14, 4)
   /// Set at submit: NORMAL, LARGE, CRITICAL or INVESTIGATE; null for a match.
-  flag           String?
+  flag            String?
   /// The approver sent this line back to be counted again.
-  recountRequired Boolean @default(false) @map("recount_required")
-  approvalReason String?  @map("approval_reason")
-  approvalNote   String?  @map("approval_note")
-  varianceReason String?  @map("variance_reason")
-  notes          String?
-  countedById    String?  @map("counted_by") @db.Uuid
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  recountRequired Boolean   @default(false) @map("recount_required")
+  approvalReason  String?   @map("approval_reason")
+  approvalNote    String?   @map("approval_note")
+  varianceReason  String?   @map("variance_reason")
+  notes           String?
+  countedById     String?   @map("counted_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   session StockCountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   product Product           @relation("ProductStockCountItems", fields: [productId], references: [id])
@@ -2894,8 +2896,8 @@ model GoodsIssueItem {
   createdById            String?  @map("created_by") @db.Uuid
   updatedById            String?  @map("updated_by") @db.Uuid
 
-  header      GoodsIssueHeader        @relation(fields: [giHeaderId], references: [id], onDelete: Cascade)
-  product     Product                 @relation(fields: [productId], references: [id])
+  header      GoodsIssueHeader       @relation(fields: [giHeaderId], references: [id], onDelete: Cascade)
+  product     Product                @relation(fields: [productId], references: [id])
   lots        GoodsIssueItemLot[]
   returnItems GoodsIssueReturnItem[]
 
@@ -5155,19 +5157,19 @@ model GoodsIssueItemLot {
 /// span several issues (end of day); every line names the issue line it goes back against, and what an issue line has
 /// had returned so far is the sum of its POSTED return lines (never more than it issued).
 model GoodsIssueReturn {
-  id               String         @id @default(uuid()) @db.Uuid
-  returnNumber     String         @map("return_number")
-  returnDate       DateTime       @map("return_date") @db.Date
-  shopId           String         @map("shop_id") @db.Uuid
-  remarks          String?
+  id           String         @id @default(uuid()) @db.Uuid
+  returnNumber String         @map("return_number")
+  returnDate   DateTime       @map("return_date") @db.Date
+  shopId       String         @map("shop_id") @db.Uuid
+  remarks      String?
   /// Where the return was made (WHATSAPP, WEB): for the audit trail only.
-  source           String?
-  status           DocumentStatus @default(DRAFT)
-  postedAt         DateTime?      @map("posted_at") @db.Timestamptz(6)
-  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
-  createdById      String?        @map("created_by") @db.Uuid
-  updatedById      String?        @map("updated_by") @db.Uuid
+  source       String?
+  status       DocumentStatus @default(DRAFT)
+  postedAt     DateTime?      @map("posted_at") @db.Timestamptz(6)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById  String?        @map("created_by") @db.Uuid
+  updatedById  String?        @map("updated_by") @db.Uuid
 
   shop  Shop                   @relation(fields: [shopId], references: [id])
   items GoodsIssueReturnItem[]
@@ -5179,16 +5181,16 @@ model GoodsIssueReturn {
 }
 
 model GoodsIssueReturnItem {
-  id          String   @id @default(uuid()) @db.Uuid
-  returnId    String   @map("return_id") @db.Uuid
-  giItemId    String   @map("gi_item_id") @db.Uuid
-  productId   String   @map("product_id") @db.Uuid
+  id        String   @id @default(uuid()) @db.Uuid
+  returnId  String   @map("return_id") @db.Uuid
+  giItemId  String   @map("gi_item_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
   /// In the product's stock unit (the unit the issue line is in).
-  quantity    Decimal  @db.Decimal(12, 3)
-  uom         String
+  quantity  Decimal  @db.Decimal(12, 3)
+  uom       String
   /// GOOD or OPENED stay in stock; DAMAGED or EXPIRED come back and are written off to damaged stock.
-  condition   String
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  condition String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   header  GoodsIssueReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
   giItem  GoodsIssueItem   @relation(fields: [giItemId], references: [id])
@@ -6033,30 +6035,30 @@ model WhatsAppMessageTemplate {
 
 /// A customer document sent (or to be sent) on a workspace's own WhatsApp number.
 model DocumentWhatsAppOutbox {
-  id                String    @id @default(uuid()) @db.Uuid
-  companyId         String    @map("company_id") @db.Uuid
+  id                  String    @id @default(uuid()) @db.Uuid
+  companyId           String    @map("company_id") @db.Uuid
   /// Document kind, e.g. "invoice", "payment".
-  entityType        String    @map("entity_type")
-  entityId          String    @map("entity_id") @db.Uuid
-  documentNumber    String    @map("document_number")
-  customerId        String?   @map("customer_id") @db.Uuid
+  entityType          String    @map("entity_type")
+  entityId            String    @map("entity_id") @db.Uuid
+  documentNumber      String    @map("document_number")
+  customerId          String?   @map("customer_id") @db.Uuid
   /// The customer's number, E.164 digits without "+"; null when the customer has none.
-  recipient         String?
+  recipient           String?
   /// QUEUED | SENT | DELIVERED | READ | FAILED | SKIPPED
-  status            String    @default("QUEUED")
+  status              String    @default("QUEUED")
   /// AUTO | MANUAL | RESEND
-  trigger           String    @default("AUTO")
-  attempts          Int       @default(0)
-  lastError         String?   @map("last_error")
-  providerMessageId String?   @map("provider_message_id")
+  trigger             String    @default("AUTO")
+  attempts            Int       @default(0)
+  lastError           String?   @map("last_error")
+  providerMessageId   String?   @map("provider_message_id")
   /// The number it went from (Meta's id), so a STOP on a shared number reaches the right shops. Null on older sends.
-  senderPhoneNumberId String? @map("sender_phone_number_id")
-  sentAt            DateTime? @map("sent_at") @db.Timestamptz(6)
-  deliveredAt       DateTime? @map("delivered_at") @db.Timestamptz(6)
-  readAt            DateTime? @map("read_at") @db.Timestamptz(6)
-  createdById       String?   @map("created_by_id") @db.Uuid
-  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  senderPhoneNumberId String?   @map("sender_phone_number_id")
+  sentAt              DateTime? @map("sent_at") @db.Timestamptz(6)
+  deliveredAt         DateTime? @map("delivered_at") @db.Timestamptz(6)
+  readAt              DateTime? @map("read_at") @db.Timestamptz(6)
+  createdById         String?   @map("created_by_id") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
@@ -6069,16 +6071,16 @@ model DocumentWhatsAppOutbox {
 
 /// Which customer documents a workspace sends on its own WhatsApp number automatically.
 model WhatsAppDocumentSettings {
-  companyId     String   @id @map("company_id") @db.Uuid
+  companyId           String   @id @map("company_id") @db.Uuid
   /// Document kinds, e.g. "invoice", "payment" (see whatsapp-business.constants.ts).
-  documentKinds String[] @default([]) @map("document_kinds")
+  documentKinds       String[] @default([]) @map("document_kinds")
   /// Numbers that replied STOP (walk-in buyers have no customer record to mark).
-  optedOutNumbers String[] @default([]) @map("opted_out_numbers")
+  optedOutNumbers     String[] @default([]) @map("opted_out_numbers")
   /// The sender a platform administrator chose (Meta's phone number id); null: the workspace's own number, else the default.
-  senderPhoneNumberId String? @map("sender_phone_number_id")
-  updatedById   String?  @map("updated_by_id") @db.Uuid
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  senderPhoneNumberId String?  @map("sender_phone_number_id")
+  updatedById         String?  @map("updated_by_id") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
@@ -6299,8 +6301,8 @@ model UserChannelLink {
   createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company       Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
   conversations Conversation[]
   flowSessions  WhatsAppFlowSession[]
 
@@ -6402,8 +6404,12 @@ model Conversation {
   companyId         String             @map("company_id") @db.Uuid
   userChannelLinkId String             @map("user_channel_link_id") @db.Uuid
   status            ConversationStatus @default(ACTIVE)
-  /// Rolling summary for AI context hydration (Phase 2).
+  /// Rolling, model-generated summary used only as untrusted reference data.
   summary           String?            @db.Text
+  /// Optimistic version preventing a late summarizer from overwriting deletion or newer memory.
+  summaryVersion    Int                @default(0) @map("summary_version")
+  /// Source message IDs, model/provider, prompt version and generation watermark; never raw secrets.
+  summaryProvenance Json?              @map("summary_provenance")
   lastMessageAt     DateTime?          @map("last_message_at") @db.Timestamptz(6)
   /// In-app assistant chats only: the chat's name in the history (its first question, or what the user renamed it to).
   /// The person's original in-app conversation (drafts from the phone app) has none.
@@ -6413,8 +6419,8 @@ model Conversation {
   createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  company         Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  userChannelLink UserChannelLink @relation(fields: [userChannelLinkId], references: [id], onDelete: Cascade)
+  company         Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userChannelLink UserChannelLink       @relation(fields: [userChannelLinkId], references: [id], onDelete: Cascade)
   messages        Message[]
   agentTasks      AgentTask[]
   flowSessions    WhatsAppFlowSession[]
@@ -6480,30 +6486,37 @@ model AiFreeAnswerLog {
 
 /// A model answer to a general question, reused for the same question. No company: shared with every workspace.
 model AiAnswerCache {
-  id              String    @id @default(uuid()) @db.Uuid
-  companyId       String?   @map("company_id") @db.Uuid
-  question        String    @db.Text
-  questionHash    String    @map("question_hash") @db.VarChar(64)
+  id                   String    @id @default(uuid()) @db.Uuid
+  companyId            String?   @map("company_id") @db.Uuid
+  question             String    @db.Text
+  questionHash         String    @map("question_hash") @db.VarChar(64)
   /// en | hi
-  language        String    @db.VarChar(8)
-  promptVersion   String    @map("prompt_version") @db.VarChar(16)
-  embedding       Bytes?
-  answer          String    @db.Text
-  answerEmbedding Bytes?    @map("answer_embedding")
+  language             String    @db.VarChar(8)
+  promptVersion        String    @map("prompt_version") @db.VarChar(16)
+  /// SHA-256 of the security, tenant, model and surface context; legacy rows use a nonmatching marker.
+  contextHash          String    @map("context_hash") @db.VarChar(64)
+  embedding            Bytes?
+  answer               String    @db.Text
+  answerEmbedding      Bytes?    @map("answer_embedding")
+  /// SHA-256 of the exact answer; changed content must earn activation again.
+  answerHash           String?   @map("answer_hash") @db.VarChar(64)
+  /// Optional origin and derivation evidence for lifecycle revocation and audit.
+  sourceConversationId String?   @map("source_conversation_id") @db.Uuid
+  provenance           Json?     @map("provenance")
   /// CANDIDATE | ACTIVE | RETIRED
-  status          String    @default("CANDIDATE") @db.VarChar(16)
-  seen            Int       @default(1)
-  hits            Int       @default(0)
+  status               String    @default("CANDIDATE") @db.VarChar(16)
+  seen                 Int       @default(1)
+  hits                 Int       @default(0)
   /// Times a fresh paid answer was compared with this one, and the sum of their similarities.
-  shadowHits      Int       @default(0) @map("shadow_hits")
-  shadowAgreement Float     @default(0) @map("shadow_agreement")
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
-  lastHitAt       DateTime? @map("last_hit_at") @db.Timestamptz(6)
+  shadowHits           Int       @default(0) @map("shadow_hits")
+  shadowAgreement      Float     @default(0) @map("shadow_agreement")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  lastHitAt            DateTime? @map("last_hit_at") @db.Timestamptz(6)
 
   company Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  @@unique([companyId, questionHash, language, promptVersion])
+  @@unique([companyId, questionHash, language, promptVersion, contextHash], map: "ai_answer_cache_company_question_prompt_context_key")
   @@index([language, promptVersion, companyId])
   @@map("ai_answer_cache")
 }
@@ -6687,33 +6700,40 @@ enum AgentTaskStepStatus {
 /// paper says, matched to the workspace's records at that time; drafts are made from it and approved by a person.
 /// Photos are kept privately for AI_READING_RETENTION_DAYS (30), then deleted; the text reading stays.
 model DocumentReading {
-  id              String    @id @default(uuid()) @db.Uuid
+  id                     String    @id @default(uuid()) @db.Uuid
   /// Human-friendly reference used in chat ("photo reading #421"). Global sequence.
-  number          Int       @unique @default(autoincrement())
-  companyId       String    @map("company_id") @db.Uuid
-  userId          String    @map("user_id") @db.Uuid
+  number                 Int       @unique @default(autoincrement())
+  companyId              String    @map("company_id") @db.Uuid
+  userId                 String    @map("user_id") @db.Uuid
   /// The chat it was read in (web saved chat or WhatsApp conversation).
-  conversationId  String?   @map("conversation_id") @db.Uuid
-  turnId          String?   @map("turn_id") @db.Uuid
+  conversationId         String?   @map("conversation_id") @db.Uuid
+  turnId                 String?   @map("turn_id") @db.Uuid
   /// WEB or WHATSAPP.
-  source          String    @db.VarChar(12)
-  kind            String    @db.VarChar(24)
-  imageCount      Int       @default(1) @map("image_count") @db.SmallInt
+  source                 String    @db.VarChar(12)
+  kind                   String    @db.VarChar(24)
+  imageCount             Int       @default(1) @map("image_count") @db.SmallInt
   /// Private storage keys of the photos (tenant-<company>/ai-readings/...); emptied when the photos are deleted.
-  imageKeys       String[]  @map("image_keys")
-  imagesDeletedAt DateTime? @map("images_deleted_at") @db.Timestamptz(6)
+  imageKeys              String[]  @map("image_keys")
+  imagesDeletedAt        DateTime? @map("images_deleted_at") @db.Timestamptz(6)
   /// What the model read (Reading), and that matched to the workspace's records when it was read (MatchedReading).
-  reading         Json
-  matched         Json
-  model           String
-  promptVersion   String    @map("prompt_version") @db.VarChar(16)
-  costMicros      BigInt    @default(0) @map("cost_micros")
+  reading                Json
+  matched                Json
+  model                  String
+  promptVersion          String    @map("prompt_version") @db.VarChar(16)
+  /// VISION_MODEL | USER_TEXT | USER_FORM; distinguishes model extraction from user-entered evidence.
+  derivation             String    @default("VISION_MODEL") @db.VarChar(24)
+  sourceMessageIds       String[]  @default([]) @map("source_message_ids") @db.Uuid
+  sourceIntakeDocumentId String?   @map("source_intake_document_id") @db.Uuid
+  /// SHA-256 hashes of the original inputs, before image conversion or model extraction.
+  inputSha256            String[]  @default([]) @map("input_sha256")
+  costMicros             BigInt    @default(0) @map("cost_micros")
   /// When the photos are deleted.
-  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt              DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks   AgentTask[]
 
   @@index([companyId, createdAt])
   @@index([conversationId])
@@ -6722,40 +6742,48 @@ model DocumentReading {
 }
 
 model AgentTask {
-  id             String          @id @default(uuid()) @db.Uuid
+  id              String          @id @default(uuid()) @db.Uuid
   /// Human-friendly reference used in chat ("task #421"). Global sequence.
-  taskNumber     Int             @unique @default(autoincrement()) @map("task_number")
-  companyId      String          @map("company_id") @db.Uuid
-  conversationId String          @map("conversation_id") @db.Uuid
+  taskNumber      Int             @unique @default(autoincrement()) @map("task_number")
+  companyId       String          @map("company_id") @db.Uuid
+  conversationId  String          @map("conversation_id") @db.Uuid
   /// Linked user who asked for the action (executes with THEIR permissions).
-  requestedById  String          @map("requested_by") @db.Uuid
+  requestedById   String          @map("requested_by") @db.Uuid
   /// Registry action id, e.g. "purchase.create_po".
-  type           String
-  status         AgentTaskStatus @default(DRAFT)
+  type            String
+  status          AgentTaskStatus @default(DRAFT)
   /// Validated service-layer payload (e.g. CreatePurchaseOrderDto shape).
-  payload        Json
+  payload         Json
   /// Human-readable draft summary exactly as presented for approval.
-  summary        String          @db.Text
+  summary         String          @db.Text
   /// Execution result surfaced to chat (e.g. { poId, poNumber, totalValue }).
-  result         Json?
-  approvedById   String?         @map("approved_by") @db.Uuid
-  approvedAt     DateTime?       @map("approved_at") @db.Timestamptz(6)
-  completedAt    DateTime?       @map("completed_at") @db.Timestamptz(6)
-  failureReason  String?         @map("failure_reason")
+  result          Json?
+  approvedById    String?         @map("approved_by") @db.Uuid
+  approvedAt      DateTime?       @map("approved_at") @db.Timestamptz(6)
+  completedAt     DateTime?       @map("completed_at") @db.Timestamptz(6)
+  failureReason   String?         @map("failure_reason")
+  /// A failed or interrupted execution may have committed; blind retry is forbidden until reconciliation.
+  outcomeUnknown  Boolean         @default(false) @map("outcome_unknown")
+  /// Direct origin evidence joins the task to its turn and, where applicable, immutable reading history.
+  originTurnId    String?         @map("origin_turn_id") @db.Uuid
+  originReadingId String?         @map("origin_reading_id") @db.Uuid
   /// A draft nobody approved by then is cancelled (list drafts from photos: 48 hours). Null: it does not expire.
-  expiresAt      DateTime?       @map("expires_at") @db.Timestamptz(6)
-  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  expiresAt       DateTime?       @map("expires_at") @db.Timestamptz(6)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  company      Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  conversation Conversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  requestedBy  User            @relation("AgentTasksRequested", fields: [requestedById], references: [id], onDelete: Cascade)
-  approvedBy   User?           @relation("AgentTasksApproved", fields: [approvedById], references: [id], onDelete: SetNull)
-  steps        AgentTaskStep[]
+  company       Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  conversation  Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  requestedBy   User             @relation("AgentTasksRequested", fields: [requestedById], references: [id], onDelete: Cascade)
+  approvedBy    User?            @relation("AgentTasksApproved", fields: [approvedById], references: [id], onDelete: SetNull)
+  originReading DocumentReading? @relation(fields: [originReadingId], references: [id], onDelete: SetNull)
+  steps         AgentTaskStep[]
 
   @@index([conversationId, status])
   @@index([companyId, createdAt])
   @@index([status, expiresAt])
+  @@index([originTurnId])
+  @@index([originReadingId])
   @@map("agent_tasks")
 }
 
@@ -6770,6 +6798,8 @@ model AgentTaskStep {
   attempts    Int                 @default(0)
   result      Json?
   error       String?
+  /// Bounded operational classification; error text remains diagnostic evidence, not a control signal.
+  failureKind String?             @map("failure_kind") @db.VarChar(32)
   startedAt   DateTime?           @map("started_at") @db.Timestamptz(6)
   completedAt DateTime?           @map("completed_at") @db.Timestamptz(6)
   createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)

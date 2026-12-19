@@ -102,11 +102,66 @@ describe('InventoryWriteToolsService — write_off_stock tool', () => {
 
   it('runner is idempotent: a re-run finds the marker and does not create twice', async () => {
     const h = buildHarness();
+    const payload = {
+      shopId: 'shop-1',
+      productId: 'p1',
+      productLabel: 'LED Bulb 9W (ELEC0001)',
+      damagedQuantity: 10,
+      reason: 'damaged in transit',
+      damageDate: '2026-07-07',
+    };
     h.damaged.list.mockResolvedValue({
-      data: [{ id: 'dmg-1', status: 'POSTED', remarks: 'x | agent-task:task-1:1' }],
+      data: [{
+        id: 'dmg-1',
+        status: 'POSTED',
+        remarks: 'agent-task:task-1:1',
+        shopId: 'shop-1',
+        productId: 'p1',
+        damagedQuantity: '10',
+        reason: 'damaged in transit',
+        damageDate: new Date('2026-07-07T00:00:00.000Z'),
+      }],
     });
-    await h.runner.run(user, { shopId: 'shop-1' }, { id: 'task-1' }, { order: 1 });
+    await h.runner.run(user, payload, { id: 'task-1' }, { order: 1 });
     expect(h.damaged.create).not.toHaveBeenCalled();
+    expect(h.damaged.post).not.toHaveBeenCalled();
+  });
+
+  it('runner propagates marker lookup failures without creating or posting', async () => {
+    const h = buildHarness();
+    const failure = new Error('Database is unavailable');
+    h.damaged.list.mockRejectedValue(failure);
+    await expect(
+      h.runner.run(user, { shopId: 'shop-1' }, { id: 'task-1' }, { order: 1 }),
+    ).rejects.toBe(failure);
+    expect(h.damaged.create).not.toHaveBeenCalled();
+    expect(h.damaged.post).not.toHaveBeenCalled();
+  });
+
+  it('runner rejects a marked record that does not match the approved write-off', async () => {
+    const h = buildHarness();
+    h.damaged.list.mockResolvedValue({
+      data: [{
+        id: 'dmg-1',
+        status: 'POSTED',
+        remarks: 'agent-task:task-1:1',
+        shopId: 'shop-1',
+        productId: 'another-product',
+        damagedQuantity: 10,
+        reason: 'damaged in transit',
+        damageDate: new Date('2026-07-07T00:00:00.000Z'),
+      }],
+    });
+    await expect(h.runner.run(user, {
+      shopId: 'shop-1',
+      productId: 'p1',
+      productLabel: 'LED Bulb 9W (ELEC0001)',
+      damagedQuantity: 10,
+      reason: 'damaged in transit',
+      damageDate: '2026-07-07',
+    }, { id: 'task-1' }, { order: 1 })).rejects.toThrow(/does not match/);
+    expect(h.damaged.create).not.toHaveBeenCalled();
+    expect(h.damaged.post).not.toHaveBeenCalled();
   });
 
   it('verify rejects a non-POSTED result', () => {

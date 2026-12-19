@@ -8,11 +8,18 @@ import { CHECK_TIMEOUT_MS, OpsHealthService } from './ops-health.service';
 
 const LEAK = 'postgresql://app:hunter2@db.internal:5432';
 
-function setup(over: { db?: () => Promise<unknown>; ping?: () => Promise<string>; workers?: number | Error; storage?: () => Promise<boolean>; mail?: boolean; email?: { status: string; n: number }[]; ai?: [number, number] } = {}) {
+function setup(over: { db?: () => Promise<unknown>; ping?: () => Promise<string>; workers?: number | Error; storage?: () => Promise<boolean>; mail?: boolean; email?: { status: string; n: number }[]; ai?: [number, number]; aiFailure?: Error } = {}) {
+  const aiCount = over.aiFailure
+    ? jest.fn().mockRejectedValue(over.aiFailure)
+    : jest.fn().mockResolvedValueOnce(over.ai?.[0] ?? 0).mockResolvedValueOnce(over.ai?.[1] ?? 0);
   const prisma = {
     $queryRaw: jest.fn(over.db ?? (async () => [{ '?column?': 1 }])),
     documentEmailOutbox: { groupBy: jest.fn(async () => (over.email ?? []).map((e) => ({ status: e.status, _count: { _all: e.n } }))) },
-    aiUsageLog: { count: jest.fn().mockResolvedValueOnce(over.ai?.[0] ?? 0).mockResolvedValueOnce(over.ai?.[1] ?? 0) },
+    aiUsageLog: { count: aiCount },
+    platformHealthCheck: {
+      createMany: jest.fn(async (_args: { data: unknown[] }) => ({ count: _args.data.length })),
+      deleteMany: jest.fn(async () => ({ count: 0 })),
+    },
   };
   const queue = { getWorkersCount: jest.fn(async () => { if (over.workers instanceof Error) throw over.workers; return over.workers ?? 1; }) };
   const queues = { get: jest.fn(() => queue) };
@@ -80,6 +87,35 @@ describe('OpsHealthService', () => {
     expect(by(bad, 'email').status).toBe('down');
     expect(by(bad, 'ai_provider').status).toBe('down');
     expect(by(await setup({ mail: false }).service.checkAll(), 'email').status).toBe('not_configured');
+  });
+
+  it('distinguishes an AI health-query failure from provider down and zero-sample health', async () => {
+    const failed = await setup({ aiFailure: new Error(`query failed ${LEAK}`) }).service.checkAll();
+    expect(by(failed, 'ai_provider')).toEqual(expect.objectContaining({
+      status: 'not_checked',
+      detail: 'Could not read recent AI turns: the check failed.',
+    }));
+    expect(failed.ready).toBe(true);
+    expect(JSON.stringify(failed)).not.toContain('hunter2');
+
+    const empty = await setup().service.checkAll();
+    expect(by(empty, 'ai_provider')).toEqual(expect.objectContaining({ status: 'ok', detail: '0 AI turns in the last 15 minutes, too few to judge.' }));
+    const down = await setup({ ai: [10, 10] }).service.checkAll();
+    expect(by(down, 'ai_provider').status).toBe('down');
+    expect(down.ready).toBe(true);
+  });
+
+  it('persists AI not_checked evidence without storing intentionally unchecked components', async () => {
+    const { service, prisma } = setup({ aiFailure: new Error('query failed') });
+    const health = await service.checkAll();
+    await service.record(health.components, new Date(health.checkedAt));
+
+    const rows = prisma.platformHealthCheck.createMany.mock.calls[0][0].data as { component: string; status: string; detail: string }[];
+    expect(rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ component: 'ai_provider', status: 'not_checked', detail: 'Could not read recent AI turns: the check failed.' }),
+    ]));
+    expect(rows.filter((row) => row.status === 'not_checked').map((row) => row.component)).toEqual(['ai_provider']);
+    expect(rows.map((row) => row.component)).not.toEqual(expect.arrayContaining(['web', 'admin']));
   });
 
   it('marks storage down when the store errors', async () => {

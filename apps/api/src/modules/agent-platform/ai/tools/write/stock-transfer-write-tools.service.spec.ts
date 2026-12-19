@@ -72,6 +72,7 @@ describe('StockTransferWriteToolsService — create_stock_transfer tool', () => 
     expect(h.tool.auditRequired).toBe(true);
     expect(h.tool.requiredPermission).toBe('stock_transfer:create');
     expect(h.tool.featureFlag).toBe('stock');
+    expect(h.tool.requiredModule).toBe('stock-transfers');
     expect(h.executor.registerRunner).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'inventory.create_stock_transfer' }),
     );
@@ -229,7 +230,7 @@ describe('StockTransferWriteToolsService — create_stock_transfer tool', () => 
 describe('StockTransferWriteToolsService — post_stock_transfer', () => {
   it('registers a confirmation-required tool with the same permission as creating', () => {
     const h = buildHarness();
-    expect(h.registry.get('inventory.post_stock_transfer')).toMatchObject({ name: 'post_stock_transfer', requiredPermission: 'stock_transfer:create', confirmationRequired: true, featureFlag: 'stock' });
+    expect(h.registry.get('inventory.post_stock_transfer')).toMatchObject({ name: 'post_stock_transfer', requiredPermission: 'stock_transfer:create', confirmationRequired: true, featureFlag: 'stock', requiredModule: 'stock-transfers' });
   });
 
   it('drafts the posting of a draft transfer, read as this person, and moves nothing', async () => {

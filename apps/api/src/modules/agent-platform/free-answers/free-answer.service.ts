@@ -30,6 +30,8 @@ export type FreeAnswerInput = {
   lastReply?: string | null;
   /** The prompt version stored answers belong to (IN_APP_PROMPT_VERSION). */
   promptVersion: string;
+  /** WhatsApp drafts by default; the panel drafts only in a saved conversation. */
+  drafting?: boolean;
 };
 
 const whatsApp = (body: string) => body.replace(/\*\*/g, '*');
@@ -58,6 +60,15 @@ export class FreeAnswerService {
     @Optional() @Inject(AnswerCacheService) private readonly cache: AnswerCacheService | null = null,
     @Optional() @Inject(FreeAnswerControlsService) private readonly controls: FreeAnswerControlsService | null = null,
   ) {}
+
+  /** Builds the cache identity internally so callers never need tenant prompt text or settings. */
+  async cacheContext(input: FreeAnswerInput): Promise<string | null> {
+    if (!this.cache) return null;
+    const user = await input.loadUser();
+    if (!user) return null;
+    const settings = await this.settings.forCompany(input.companyId);
+    return this.cache.contextHash({ channel: input.channel, drafting: input.drafting ?? input.channel === 'WHATSAPP', user, settings });
+  }
 
   async tryAnswer(input: FreeAnswerInput): Promise<FreeAnswer | null> {
     try {
@@ -117,7 +128,9 @@ export class FreeAnswerService {
 
     // Last: an answer the model already gave. Not when the person is answering the assistant's question.
     if (!this.cache || asksSomething(input.lastReply)) return null;
-    const hit = await this.cache.lookup(input.companyId, text, input.promptVersion);
+    const contextHash = await this.cacheContext(input);
+    if (!contextHash) return null;
+    const hit = await this.cache.lookup(input.companyId, text, input.promptVersion, contextHash);
     // Stored answers were written for the panel: one that talks about the panel means nothing on a phone.
     if (!hit || (!inApp && /\b(panel|paperclip|below the chat|card)\b/i.test(hit.answer))) return null;
     return { tier: 'cache', key: hit.id, reply: { body: inApp ? hit.answer : whatsApp(hit.answer), cacheEntryId: hit.id } };

@@ -12,6 +12,7 @@ const LOCK_KEY = 'platform.ops_alerts';
 
 export type RuleId =
   | 'component_down'
+  | 'ai_monitor_not_checked'
   | 'db_storage_pct'
   | 'disk_free_pct'
   | 'cpu_pct'
@@ -41,6 +42,7 @@ type RuleSpec = { label: string; unit: string; severity: 'WARNING' | 'CRITICAL';
 /** Every rule, its default threshold and the range an admin may set. */
 export const RULES: Record<RuleId, RuleSpec> = {
   component_down: { label: 'A dependency check fails', unit: 'check', severity: 'CRITICAL', threshold: 1, min: 1, max: 1, fixed: true },
+  ai_monitor_not_checked: { label: 'AI health monitoring cannot be read', unit: 'check', severity: 'CRITICAL', threshold: 1, min: 1, max: 1, fixed: true },
   db_storage_pct: { label: 'Database size, share of its limit', unit: '%', severity: 'WARNING', threshold: 80, min: 10, max: 100 },
   disk_free_pct: { label: 'Free disk space below', unit: '%', severity: 'CRITICAL', threshold: 15, min: 1, max: 90, below: true },
   cpu_pct: { label: 'Server CPU load', unit: '%', severity: 'WARNING', threshold: 80, min: 10, max: 100 },
@@ -148,6 +150,11 @@ export function breaches(input: CheckInput, rules: AlertRules): Breach[] {
 
   if (on('component_down')) {
     for (const c of input.components) if (c.status === 'down') add('component_down', c.component, `${c.label} is down`, c.detail, '/operations');
+  }
+  if (on('ai_monitor_not_checked')) {
+    for (const c of input.components) if (c.component === 'ai_provider' && c.status === 'not_checked') {
+      add('ai_monitor_not_checked', c.component, 'AI health monitoring is not working', c.detail, '/operations');
+    }
   }
   const s = input.snapshot;
   if (on('db_storage_pct') && s.database.usagePct >= t('db_storage_pct')) add('db_storage_pct', null, 'Database storage high', `${s.database.usagePct}% of the configured limit`, '/operations');

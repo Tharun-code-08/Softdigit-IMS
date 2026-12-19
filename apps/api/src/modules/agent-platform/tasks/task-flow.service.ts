@@ -1,12 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { UserChannelLink } from '@prisma/client';
+import { Prisma, type UserChannelLink } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
+import { holdsPermission } from '@/common/auth/permission-catalog';
+import { ModuleAccessService } from '@/common/config/module-access.service';
 import { LinkService } from '../link/link.service';
-import { ToolRegistry } from '../ai/tools/tool-registry';
+import { ToolRegistry, type AgentTool } from '../ai/tools/tool-registry';
 import { decisionTaskNumber, parseDecision } from './approval';
 import { nextChoice } from '../choices/draft-choices';
 import { AgentTaskService, type AgentTaskWithSteps } from './agent-task.service';
-import { TaskExecutorService } from './task-executor.service';
+import { TaskExecutorService, type ExecutionOutcome } from './task-executor.service';
+import { toolErrorForModel } from '../ai/tools/tool-errors';
+import { AiSettingsService } from '../settings/ai-settings.service';
 
 export const TASK_REPLIES = {
   accountInactive:
@@ -19,6 +23,9 @@ export const TASK_REPLIES = {
   expired: (n: number) => `⌛ Task #${n} was not approved in time, so it was cancelled and nothing was created. Send the photo again, or ask me to draft it again.`,
   permissionLost: (n: number, permission: string) =>
     `⛔ Task #${n} cannot be executed: your account no longer has the required permission (${permission}). The draft was cancelled.`,
+  decisionDisabled: (n: number, gate: string) =>
+    `⛔ Task #${n} cannot be executed: ${gate} is disabled for this organisation.`,
+  notAvailable: (n: number) => `Task #${n} is not available for this account.`,
   approveInApp: (n: number) =>
     `🔒 Task #${n} moves money, so it can only be approved in the SoftdigitIMS app (Ask AI), where you confirm it's you. Reply *cancel* to discard it.`,
   failed: (n: number, reason: string) =>
@@ -26,6 +33,14 @@ export const TASK_REPLIES = {
   /** Some steps finished before one failed: say what is done, what is not, and that a retry continues from there. */
   partlyFailed: (n: number, done: string[], reason: string) =>
     `⚠️ Task #${n} stopped partway.\n${done.join('\n')}\n❌ The next step failed: ${reason}\nWhat is done above stays done. Say *retry* to carry on from there.`,
+  partlyFailedSilent: (n: number, completedCount: number, reason: string) =>
+    `⚠️ Task #${n} stopped partway.\n${completedCount} step${completedCount === 1 ? '' : 's'} completed without a status line.\n❌ The next step failed: ${reason}\nWhat is done stays done. Say *retry* to carry on from there.`,
+  unknown: (n: number, reason: string) =>
+    `⚠️ Task #${n} has an unknown outcome: ${reason}\nChanges may have been saved. Check the latest task status and related records before taking any further action.`,
+  partlyUnknown: (n: number, done: string[], completedCount: number, reason: string) =>
+    `⚠️ Task #${n} stopped with an unknown outcome.\n${done.length ? done.join('\n') : `${completedCount} step${completedCount === 1 ? '' : 's'} completed without a status line.`}\n❌ ${reason}\nThe current step may also have made changes. Check the related records before taking any further action.`,
+  unknownRetry: (n: number) =>
+    `Task #${n} has an unknown outcome, so it cannot be retried automatically. Check the related records and reconcile the task before another attempt.`,
   needsFixing: (n: number, blockers: string[]) =>
     `✋ Task #${n} cannot be approved yet:\n${blockers.map((b) => `• ${b}`).join('\n')}`,
   notFailed: (n: number) => `Task #${n} did not fail, so there is nothing to retry.`,
@@ -47,6 +62,8 @@ export class TaskFlowService {
     private readonly tasks: AgentTaskService,
     private readonly executor: TaskExecutorService,
     private readonly registry: ToolRegistry,
+    private readonly settings: AiSettingsService,
+    private readonly modules: ModuleAccessService,
   ) {}
 
   /**
@@ -101,12 +118,18 @@ export class TaskFlowService {
    * permission re-checked now, the task moved to RUNNING exactly once, executed, then completed or failed.
    */
   async approveAs(user: RequestUser, task: AgentTaskWithSteps): Promise<{ ok: boolean; reply: string; result?: unknown }> {
-    // Permissions may have changed between draft and decision.
+    if (!this.ownsTask(user, task)) return { ok: false, reply: TASK_REPLIES.notAvailable(task.taskNumber) };
+    // Permissions and tenant switches may have changed between draft and decision.
     const tool = this.registry.get(task.type);
     const permission = ToolRegistry.missingPermission(user, tool) ?? this.missingExtraPermission(user, task);
     if (permission) {
       await this.tasks.cancel(task.id, `Permission ${permission} missing at approval`);
       return { ok: false, reply: TASK_REPLIES.permissionLost(task.taskNumber, permission) };
+    }
+    const disabled = await this.disabledAtDecision(user, task, tool);
+    if (disabled) {
+      await this.tasks.cancel(task.id, `${disabled} disabled at approval`);
+      return { ok: false, reply: TASK_REPLIES.decisionDisabled(task.taskNumber, disabled) };
     }
     // A list left waiting too long is cancelled rather than approved on old prices and quantities.
     if (task.expiresAt && task.expiresAt.getTime() <= Date.now()) {
@@ -117,38 +140,123 @@ export class TaskFlowService {
     const blockers = this.executor.blockersFor(task);
     if (blockers.length) return { ok: false, reply: TASK_REPLIES.needsFixing(task.taskNumber, blockers) };
 
-    const transitioned = await this.tasks.approveTransition(task.id, user.id);
+    const transitioned = await this.tasks.approveTransition(task.id, user.id, task.payload as Prisma.InputJsonValue);
     if (!transitioned) return { ok: false, reply: TASK_REPLIES.alreadyDecided(task.taskNumber) };
-    return this.run(user, task);
+    return this.run(this.executionUser(user, tool, task), task);
   }
 
   /** Carries on a task that stopped partway: the steps already done are kept, the rest run again (same guards). */
   async retryAs(user: RequestUser, task: AgentTaskWithSteps): Promise<{ ok: boolean; reply: string; result?: unknown }> {
-    const permission = ToolRegistry.missingPermission(user, this.registry.get(task.type)) ?? this.missingExtraPermission(user, task);
+    if (!this.ownsTask(user, task)) return { ok: false, reply: TASK_REPLIES.notAvailable(task.taskNumber) };
+    const tool = this.registry.get(task.type);
+    const permission = ToolRegistry.missingPermission(user, tool) ?? this.missingExtraPermission(user, task);
     if (permission) return { ok: false, reply: TASK_REPLIES.permissionLost(task.taskNumber, permission) };
+    const disabled = await this.disabledAtDecision(user, task, tool);
+    if (disabled) return { ok: false, reply: TASK_REPLIES.decisionDisabled(task.taskNumber, disabled) };
+    if (task.outcomeUnknown) return { ok: false, reply: TASK_REPLIES.unknownRetry(task.taskNumber) };
     const transitioned = await this.tasks.retryTransition(task.id, user.id);
     if (!transitioned) return { ok: false, reply: TASK_REPLIES.notFailed(task.taskNumber) };
-    return this.run(user, task);
+    return this.run(this.executionUser(user, tool, task), task);
+  }
+
+  private ownsTask(user: RequestUser, task: AgentTaskWithSteps): boolean {
+    return Boolean(user.companyId) && user.companyId === task.companyId && user.id === task.requestedById;
+  }
+
+  private async disabledAtDecision(user: RequestUser, task: AgentTaskWithSteps, tool: AgentTool | undefined): Promise<string | null> {
+    if (tool?.featureFlag) {
+      const settings = await this.settings.forCompany(task.companyId);
+      if (settings.featureFlags[tool.featureFlag] === false) return `AI feature ${tool.featureFlag}`;
+    }
+    if (tool?.requiredModule) {
+      for (const shopId of this.operationShopIds(user, task)) {
+        if (!(await this.modules.isEnabled(task.companyId, shopId, tool.requiredModule))) {
+          return `module ${tool.requiredModule}`;
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Only the approved payload's operation fields select shops; unrelated JSON and model prose do not. */
+  private operationShopIds(user: RequestUser, task: AgentTaskWithSteps): Array<string | null> {
+    const payload = (task.payload ?? {}) as Record<string, unknown>;
+    const shop = payload.shop;
+    const nestedShopId = shop && typeof shop === 'object' && !Array.isArray(shop)
+      ? (shop as Record<string, unknown>).id
+      : undefined;
+    const shopIds = [
+      ...['shopId', 'fromShopId', 'toShopId'].map((field) => payload[field]),
+      ...(typeof nestedShopId === 'string' && nestedShopId.length ? [nestedShopId] : []),
+    ].filter((shopId): shopId is string => typeof shopId === 'string');
+    return shopIds.length ? [...new Set(shopIds)] : [user.shopId ?? null];
+  }
+
+  /** Shop-scoped services apply the same route requirements as REST, including extra permissions carried by the draft. */
+  private executionUser(user: RequestUser, tool: AgentTool | undefined, task: AgentTaskWithSteps): RequestUser {
+    const required = tool?.requiredPermission;
+    const extra = this.extraPermissions(task);
+    if (!required && extra.length === 0) return user;
+    return {
+      ...user,
+      routePermissions: {
+        all: [...new Set([...(typeof required === 'string' ? [required] : []), ...extra])],
+        any: required && typeof required !== 'string' ? [...required] : [],
+      },
+    };
   }
 
   private async run(user: RequestUser, task: AgentTaskWithSteps): Promise<{ ok: boolean; reply: string; result?: unknown }> {
-    const outcome = await this.executor.execute(user, task);
-    if (!outcome.ok) {
-      await this.tasks.fail(task.id, outcome.error);
-      return {
-        ok: false,
-        reply: outcome.done.length ? TASK_REPLIES.partlyFailed(task.taskNumber, outcome.done, outcome.error) : TASK_REPLIES.failed(task.taskNumber, outcome.error),
-      };
+    try {
+      const outcome = await this.executor.execute(user, task);
+      if (!outcome.ok) {
+        const transitioned = await this.tasks.fail(task.id, outcome.error, outcome.outcomeUnknown);
+        if (!transitioned) return this.unsavedOutcome(task, outcome, 'The task status changed before its outcome could be saved.');
+        return { ok: false, reply: this.failureReply(task, outcome) };
+      }
+      const transitioned = await this.tasks.complete(task.id, outcome.result);
+      if (!transitioned) return this.unsavedOutcome(task, outcome, 'The task status changed before its completion could be saved.');
+      return { ok: true, reply: outcome.reply, result: outcome.result };
+    } catch (err) {
+      this.logger.warn(`Task ${task.id} execution or finalization failed: ${err instanceof Error ? err.message : String(err)}`);
+      const error = toolErrorForModel(err);
+      try {
+        await this.tasks.fail(task.id, error, true);
+      } catch (persistenceError) {
+        this.logger.error(`Task ${task.id} unknown outcome could not be saved: ${persistenceError instanceof Error ? persistenceError.message : String(persistenceError)}`);
+      }
+      return { ok: false, reply: TASK_REPLIES.unknown(task.taskNumber, error) };
     }
-    await this.tasks.complete(task.id, outcome.result);
-    return { ok: true, reply: outcome.reply, result: outcome.result };
+  }
+
+  private failureReply(task: AgentTaskWithSteps, outcome: Extract<ExecutionOutcome, { ok: false }>): string {
+    if (outcome.outcomeUnknown) {
+      return outcome.completedCount
+        ? TASK_REPLIES.partlyUnknown(task.taskNumber, outcome.done, outcome.completedCount, outcome.error)
+        : TASK_REPLIES.unknown(task.taskNumber, outcome.error);
+    }
+    if (!outcome.completedCount) return TASK_REPLIES.failed(task.taskNumber, outcome.error);
+    return outcome.done.length
+      ? TASK_REPLIES.partlyFailed(task.taskNumber, outcome.done, outcome.error)
+      : TASK_REPLIES.partlyFailedSilent(task.taskNumber, outcome.completedCount, outcome.error);
+  }
+
+  private unsavedOutcome(task: AgentTaskWithSteps, outcome: ExecutionOutcome, error: string): { ok: false; reply: string } {
+    const done = outcome.ok ? (outcome.reply.trim() ? [outcome.reply] : []) : outcome.done;
+    const reply = outcome.completedCount
+      ? TASK_REPLIES.partlyUnknown(task.taskNumber, done, outcome.completedCount, error)
+      : TASK_REPLIES.unknown(task.taskNumber, error);
+    return { ok: false, reply };
   }
 
   /** A draft can need more than its tool's permission (a purchase order that also adds products): `payload.requires`. */
   private missingExtraPermission(user: RequestUser, task: AgentTaskWithSteps): string | null {
-    const requires = (task.payload as { requires?: unknown } | null)?.requires;
-    if (!Array.isArray(requires)) return null;
-    const missing = requires.filter((p): p is string => typeof p === 'string' && !user.permissions.includes(p));
+    const missing = this.extraPermissions(task).filter((permission) => !holdsPermission(user.permissions, permission));
     return missing.length ? missing.join(' and ') : null;
+  }
+
+  private extraPermissions(task: AgentTaskWithSteps): string[] {
+    const requires = (task.payload as { requires?: unknown } | null)?.requires;
+    return Array.isArray(requires) ? requires.filter((permission): permission is string => typeof permission === 'string') : [];
   }
 }

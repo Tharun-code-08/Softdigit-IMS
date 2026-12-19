@@ -108,6 +108,7 @@ export class SalesWriteToolsService implements OnModuleInit {
       },
       requiredPermission: 'shop:write',
       featureFlag: 'sales',
+      requiredModule: 'sales',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -132,6 +133,7 @@ export class SalesWriteToolsService implements OnModuleInit {
       },
       requiredPermission: 'shop:write',
       featureFlag: 'sales',
+      requiredModule: 'sales',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -203,6 +205,7 @@ export class SalesWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: CONFIRM_SO,
       payload: { salesOrderId: so.id, soNumber: so.soNumber },
       summary: [
@@ -265,6 +268,7 @@ export class SalesWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: CREATE_SO,
       payload,
       summary: this.buildSummary({

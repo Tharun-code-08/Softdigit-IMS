@@ -117,6 +117,7 @@ export class PaymentWriteToolsService implements OnModuleInit {
       },
       requiredPermission: PAYMENT_PERMISSIONS,
       featureFlag: 'sales',
+      requiredModule: 'payments',
       version: 1,
       confirmationRequired: true,
       stepUp: true,
@@ -144,6 +145,7 @@ export class PaymentWriteToolsService implements OnModuleInit {
       },
       requiredPermission: PAYMENT_PERMISSIONS,
       featureFlag: 'purchase',
+      requiredModule: 'supplier-payments',
       version: 1,
       confirmationRequired: true,
       stepUp: true,
@@ -214,6 +216,7 @@ export class PaymentWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: RECORD_PAYMENT,
       payload,
       summary: [
@@ -273,6 +276,7 @@ export class PaymentWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: RECORD_SUPPLIER_PAYMENT,
       payload,
       summary: [

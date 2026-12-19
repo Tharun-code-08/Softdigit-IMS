@@ -31,6 +31,38 @@ the kinds of note people send that chat cannot act on: that list is what to buil
 Not handled yet: expense slips (there is no expense record), journal entries (accounting stays in Accounting), point of
 sale bills, users and settings.
 
+## Reliability and recovery contract
+
+- Approval is bound to the exact stored JSON payload. Before approval or retry, the task service rechecks ownership,
+  current permissions, AI feature flags, business modules and every operation shop (`shopId`, `fromShopId`, `toShopId`
+  and a reading draft's `shop.id`). Shop-scoped execution carries the equivalent route permissions.
+- A failed step is not automatically evidence that nothing changed. Only `PreCommitTaskStepError` explicitly marks a
+  known pre-commit failure. Other runner errors, verifier failures, completion-persistence failures and timeouts record
+  an unknown outcome and block blind retry until the related records are reconciled.
+- `AI_TOOL_TIMEOUT_MS` and `AI_TASK_STEP_TIMEOUT_MS` bound waiting, not the underlying handler or database operation.
+  Cancellation is cooperative; late work may finish and must be reconciled. Multi-step execution resumes from verified
+  completed steps; it is not a generic rollback or compensation protocol.
+- Tasks retain their originating turn and, where applicable, document-reading ID. Readings retain original-input hashes,
+  derivation kind and source-message lineage. Conversation summaries have source provenance and optimistic versions,
+  are invalidated on deletion or ownership transfer, and enter later prompts only as untrusted derived memory.
+- Cached answers are activated only after the same answer hash earns the existing sightings threshold. Cache lookup,
+  learning and promotion use the same behavior-context hash; tenant isolation remains enforced by company and RLS.
+  Promotion preserves source rows and their ancestry.
+- Agent outcome metrics use bounded labels. The offline manifest gate is
+  `npm run check:agent-slo -- --input <manifest.json> --requirements <requirements.json>`; thresholds and evidence are
+  supplied by the caller, and a missing denominator fails rather than inventing a rate.
+
+### Operational limits
+
+- Exactly-once external effects are not assumed. Each runner still needs its service-level idempotency or outcome lookup;
+  lookup failures cannot be treated as absence, and an irreversible email, payment, deletion or physical action cannot be
+  undone by task rollback.
+- Unknown or interrupted `RUNNING` work requires reconciliation. Do not mark it successful or automatically rerun it
+  merely because a process restarted.
+- Apply the reliability migration and run database-backed approval, tenant-isolation and recovery tests in staging before
+  release. Live model quality, paid vision evaluation and Meta/WhatsApp delivery are separate evidence gates; offline
+  control tests do not establish them.
+
 ## Read tools: what a new one must do
 
 A tool that reads data for the chat (apps/api/src/modules/agent-platform/ai/tools/read) follows these rules, each with a spec:

@@ -75,6 +75,7 @@ describe('PurchaseWriteToolsService — create_purchase_order tool', () => {
     expect(h.tool.auditRequired).toBe(true);
     expect(h.tool.requiredPermission).toBe('purchase_order:create');
     expect(h.tool.featureFlag).toBe('purchase');
+    expect(h.tool.requiredModule).toBe('purchase-orders');
     expect(h.executor.registerRunner).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'purchase.create_po' }),
     );

@@ -407,7 +407,14 @@ export class AssistantChatsService {
       }
       await tx.conversation.update({
         where: { id: chat.id },
-        data: { deletedAt: chat.deletedAt ?? new Date(), title: null, status: ConversationStatus.CLOSED },
+        data: {
+          deletedAt: chat.deletedAt ?? new Date(),
+          title: null,
+          status: ConversationStatus.CLOSED,
+          summary: null,
+          summaryProvenance: Prisma.DbNull,
+          summaryVersion: { increment: 1 },
+        },
       });
       await tx.agentTask.updateMany({
         where: { conversationId: chat.id, status: AgentTaskStatus.WAITING_APPROVAL },

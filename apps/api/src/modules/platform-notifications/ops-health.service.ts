@@ -198,7 +198,8 @@ export class OpsHealthService {
     await this.sys(async () => {
       await this.prisma.platformHealthCheck.createMany({
         data: components
-          .filter((c) => c.status !== 'not_checked')
+          // An AI query failure is monitoring evidence; intentionally unchecked components still have no history rows.
+          .filter((c) => c.status !== 'not_checked' || c.component === 'ai_provider')
           .map((c) => ({ checkedAt: at, component: c.component, status: c.status, durationMs: c.durationMs, detail: c.detail })),
       });
       await this.prisma.platformHealthCheck.deleteMany({ where: { checkedAt: { lt: new Date(at.getTime() - HEALTH_HISTORY_DAYS * 86_400_000) } } });

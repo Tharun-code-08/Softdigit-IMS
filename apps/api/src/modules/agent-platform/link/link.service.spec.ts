@@ -1,5 +1,5 @@
 import { BadRequestException, HttpException } from '@nestjs/common';
-import { ChannelLinkStatus, LinkTokenStatus, WhatsAppDeviceStatus } from '@prisma/client';
+import { ChannelLinkStatus, LinkTokenStatus, Prisma, WhatsAppDeviceStatus } from '@prisma/client';
 import { createHash } from 'crypto';
 import type { RequestUser } from '@/common/types/request-user';
 import { LinkService } from './link.service';
@@ -48,6 +48,7 @@ function buildPrismaMock() {
     },
     agentTask: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      deleteMany: jest.fn(),
     },
     user: {
       findUnique: jest.fn(),
@@ -187,7 +188,7 @@ describe('LinkService.redeemLinkToken', () => {
     expect(redis.del).toHaveBeenCalledWith(`wa:auth:${PHONE}`);
   });
 
-  it('closes the previous owner\'s conversations when the number moves to another user', async () => {
+  it('hides previous conversations and invalidates summary memory on same-company reassignment', async () => {
     const { service, prisma } = buildService();
     prisma.whatsAppLinkToken.findUnique.mockResolvedValue(activeToken());
     prisma.whatsAppDevice.create.mockResolvedValue({ id: 'device-1', userId: user.id, companyId: user.companyId, phoneNumber: PHONE, linkedAt: new Date() });
@@ -198,9 +199,47 @@ describe('LinkService.redeemLinkToken', () => {
     await service.redeemLinkToken(PHONE, RAW);
 
     const open = { userChannelLinkId: 'link-old', status: { not: 'CLOSED' } };
-    expect(prisma.conversation.updateMany).toHaveBeenCalledWith({ where: open, data: { status: 'CLOSED' } });
+    expect(prisma.conversation.updateMany).toHaveBeenCalledWith({
+      where: { userChannelLinkId: 'link-old', deletedAt: null },
+      data: {
+        deletedAt: expect.any(Date),
+        title: null,
+        status: 'CLOSED',
+        summary: null,
+        summaryProvenance: Prisma.DbNull,
+        summaryVersion: { increment: 1 },
+      },
+    });
     expect(prisma.agentTask.updateMany).toHaveBeenCalledWith({
       where: { status: { in: ['DRAFT', 'WAITING_APPROVAL'] }, conversation: open },
+      data: { status: 'CANCELLED' },
+    });
+    expect(prisma.agentTask.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('preserves conversation cleanup when reassignment crosses companies', async () => {
+    const { service, prisma } = buildService();
+    prisma.whatsAppLinkToken.findUnique.mockResolvedValue(activeToken());
+    prisma.whatsAppDevice.create.mockResolvedValue({ id: 'device-1', userId: user.id, companyId: user.companyId, phoneNumber: PHONE, linkedAt: new Date() });
+    prisma.userChannelLink.findUnique.mockResolvedValue({ id: 'link-old', userId: 'someone-else', companyId: 'company-2' });
+    prisma.userChannelLink.upsert.mockResolvedValue({ id: 'link-old' });
+    prisma.user.findUnique.mockResolvedValue({ email: 'user@example.com', name: 'U' });
+
+    await service.redeemLinkToken(PHONE, RAW);
+
+    expect(prisma.conversation.updateMany).toHaveBeenCalledWith({
+      where: { userChannelLinkId: 'link-old', deletedAt: null },
+      data: expect.objectContaining({
+        deletedAt: expect.any(Date),
+        status: 'CLOSED',
+        summaryVersion: { increment: 1 },
+      }),
+    });
+    expect(prisma.agentTask.updateMany).toHaveBeenCalledWith({
+      where: {
+        status: { in: ['DRAFT', 'WAITING_APPROVAL'] },
+        conversation: { userChannelLinkId: 'link-old', status: { not: 'CLOSED' } },
+      },
       data: { status: 'CANCELLED' },
     });
   });

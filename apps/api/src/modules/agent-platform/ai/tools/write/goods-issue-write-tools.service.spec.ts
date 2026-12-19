@@ -47,6 +47,7 @@ describe('GoodsIssueWriteToolsService — create_goods_issue', () => {
     expect(tool.name).toBe('create_goods_issue');
     expect(tool.confirmationRequired).toBe(true);
     expect(tool.requiredPermission).toBe('goods_issue:create');
+    expect(tool.requiredModule).toBe('goods-issues');
   });
 
   it('drafts a goods issue that warns stock will go down, without touching stock', async () => {

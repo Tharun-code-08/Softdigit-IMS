@@ -1,5 +1,6 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { AgentTaskStatus, Prisma, type AgentTask, type AgentTaskStep } from '@prisma/client';
+import { isDeepStrictEqual } from 'node:util';
 import { PrismaService } from '@/prisma/prisma.service';
 import { TenantContext } from '@/common/tenant/tenant-context';
 
@@ -26,6 +27,9 @@ export type CreateDraftInput = {
   steps: string[];
   /** When an unapproved draft stops being approvable (and is cancelled). Leave out for no limit. */
   expiresAt?: Date;
+  /** Originating turn and, for document workflows, the exact reading used to build this draft. */
+  originTurnId?: string;
+  originReadingId?: string;
 };
 
 /**
@@ -73,6 +77,8 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
           companyId: input.companyId,
           conversationId: input.conversationId,
           requestedById: input.requestedById,
+          originTurnId: input.originTurnId ?? null,
+          originReadingId: input.originReadingId ?? null,
           type: input.type,
           status: AgentTaskStatus.WAITING_APPROVAL,
           payload: input.payload as Prisma.InputJsonValue,
@@ -90,9 +96,9 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * `createDraft` at most once per `key` in a conversation: a retry, or two requests at once, get the task the first
-   * one made (whatever its status now). The key is kept in the payload as `draftKey`; a transaction-scoped advisory
-   * lock on it serialises concurrent callers.
+   * `createDraft` at most once per `key` in a conversation: an identical retry, or two identical requests at once,
+   * get the task the first one made (whatever its status now). Reusing the key for another operation is rejected.
+   * The key is kept in the payload as `draftKey`; a transaction-scoped advisory lock serialises concurrent callers.
    */
   async createDraftOnce(input: CreateDraftInput, key: string): Promise<AgentTaskWithSteps> {
     return this.prisma.$transaction(async (tx) => {
@@ -102,12 +108,20 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
         orderBy: { createdAt: 'asc' },
         include: { steps: { orderBy: { order: 'asc' } } },
       });
-      if (existing) return existing;
+      if (existing) {
+        const expectedPayload = { ...input.payload, draftKey: key };
+        if (existing.type !== input.type || existing.requestedById !== input.requestedById || !isDeepStrictEqual(existing.payload, expectedPayload)) {
+          throw new ConflictException({ code: 'DRAFT_KEY_REUSED', message: 'This draft key was already used for a different request.' });
+        }
+        return existing;
+      }
       const task = await tx.agentTask.create({
         data: {
           companyId: input.companyId,
           conversationId: input.conversationId,
           requestedById: input.requestedById,
+          originTurnId: input.originTurnId ?? null,
+          originReadingId: input.originReadingId ?? null,
           type: input.type,
           status: AgentTaskStatus.WAITING_APPROVAL,
           payload: { ...input.payload, draftKey: key } as Prisma.InputJsonValue,
@@ -159,16 +173,22 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * WAITING_APPROVAL → RUNNING, exactly once. Returns false when the task was
-   * already approved/cancelled (the concurrent-approve guard).
+   * WAITING_APPROVAL → RUNNING, exactly once, only while the stored payload still
+   * equals the approved payload. Returns false when it was decided, expired or edited.
    */
-  async approveTransition(taskId: string, approvedById: string): Promise<boolean> {
+  async approveTransition(taskId: string, approvedById: string, expectedPayload: Prisma.InputJsonValue): Promise<boolean> {
     const { count } = await this.prisma.agentTask.updateMany({
-      where: { id: taskId, status: AgentTaskStatus.WAITING_APPROVAL, ...notExpired() },
+      where: {
+        id: taskId,
+        status: AgentTaskStatus.WAITING_APPROVAL,
+        payload: { equals: expectedPayload },
+        ...notExpired(),
+      },
       data: {
         status: AgentTaskStatus.RUNNING,
         approvedById,
         approvedAt: new Date(),
+        outcomeUnknown: false,
       },
     });
     return count === 1;
@@ -185,12 +205,12 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * FAILED → RUNNING, exactly once, to run the steps that did not finish (the finished ones are kept and skipped).
-   * Returns false when the task is not failed any more (someone else retried it).
+   * Returns false when the task is not failed any more, someone else retried it, or its outcome is unknown.
    */
   async retryTransition(taskId: string, requestedById: string): Promise<boolean> {
     const { count } = await this.prisma.agentTask.updateMany({
-      where: { id: taskId, status: AgentTaskStatus.FAILED },
-      data: { status: AgentTaskStatus.RUNNING, failureReason: null, completedAt: null, approvedById: requestedById, approvedAt: new Date() },
+      where: { id: taskId, status: AgentTaskStatus.FAILED, outcomeUnknown: false },
+      data: { status: AgentTaskStatus.RUNNING, failureReason: null, completedAt: null, approvedById: requestedById, approvedAt: new Date(), outcomeUnknown: false },
     });
     return count === 1;
   }
@@ -207,25 +227,30 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
     return count === 1;
   }
 
-  async complete(taskId: string, result: unknown): Promise<void> {
-    await this.prisma.agentTask.update({
-      where: { id: taskId },
+  async complete(taskId: string, result: unknown): Promise<boolean> {
+    const { count } = await this.prisma.agentTask.updateMany({
+      where: { id: taskId, status: AgentTaskStatus.RUNNING },
       data: {
         status: AgentTaskStatus.COMPLETED,
         result: result as Prisma.InputJsonValue,
+        failureReason: null,
+        outcomeUnknown: false,
         completedAt: new Date(),
       },
     });
+    return count === 1;
   }
 
-  async fail(taskId: string, reason: string): Promise<void> {
-    await this.prisma.agentTask.update({
-      where: { id: taskId },
+  async fail(taskId: string, reason: string, outcomeUnknown = false): Promise<boolean> {
+    const { count } = await this.prisma.agentTask.updateMany({
+      where: { id: taskId, status: AgentTaskStatus.RUNNING },
       data: {
         status: AgentTaskStatus.FAILED,
         failureReason: reason.slice(0, 500),
+        outcomeUnknown,
         completedAt: new Date(),
       },
     });
+    return count === 1;
   }
 }

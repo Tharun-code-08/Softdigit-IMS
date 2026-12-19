@@ -106,6 +106,27 @@ describe('ReadingDraftService: making a draft from a reading', () => {
     expect([...h.runners.keys()]).toEqual(['reading.create_products', 'reading.create_supplier', 'reading.create_po', 'reading.create_stocktake', 'reading.submit_stocktake', 'reading.create_goods_issue', 'reading.create_gi_return', 'reading.receive_goods', 'reading.post_receipt', 'reading.create_customer_return', 'reading.create_delivery_note', 'reading.create_supplier_return', 'reading.create_supplier_bill', 'reading.set_stock', 'reading.set_prices', 'reading.create_customer', 'reading.create_so', 'reading.create_quotation']);
   });
 
+  it('binds each final reading task to its business module, but not draft editing', () => {
+    const h = build();
+    const expected = {
+      'reading.po': 'purchase-orders',
+      'reading.so': 'sales',
+      'reading.quotation': 'sales-quotations',
+      'reading.goods_issue': 'goods-issues',
+      'reading.gi_return': 'goods-issues',
+      'reading.add_products': 'products',
+      'reading.opening_stock': 'products',
+      'reading.price_change': 'products',
+      'reading.stocktake': 'warehouse',
+      'reading.customer_return': 'returns',
+      'reading.supplier_return': 'returns',
+      'reading.delivery_note': 'dispatch',
+      'reading.supplier_bill': 'supplier-bills',
+    };
+    expect(Object.fromEntries(Object.keys(expected).map((id) => [id, h.registry.get(id)?.requiredModule]))).toEqual(expected);
+    expect(h.registry.get('reading.edit_draft')?.requiredModule).toBeUndefined();
+  });
+
   it('adds a new customer first, then makes the sales order for them', async () => {
     const h = build();
     const draft = { reading: true, version: 1, action: 'sales_order', shop: { id: 'shop-1' }, poDate: '2026-12-12', remarks: null, customer: { id: null, name: 'Selvi', phone: '9876543210', gstin: null }, supplier: { id: null, name: null }, lines: [{ index: 1, name: 'Sugar', productId: 'p-sugar', quantity: 2, rate: 55, removed: false, isNew: false, doubts: [] }] };

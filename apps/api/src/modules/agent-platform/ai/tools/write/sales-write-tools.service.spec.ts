@@ -71,6 +71,7 @@ describe('SalesWriteToolsService — create_sales_order tool', () => {
     expect(h.tool.auditRequired).toBe(true);
     expect(h.tool.requiredPermission).toBe('shop:write');
     expect(h.tool.featureFlag).toBe('sales');
+    expect(h.tool.requiredModule).toBe('sales');
     expect(h.executor.registerRunner).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'sales.create_so' }),
     );
@@ -220,7 +221,7 @@ describe('SalesWriteToolsService — create_sales_order tool', () => {
 describe('SalesWriteToolsService — confirm_sales_order', () => {
   it('registers a confirmation-required tool that needs the sales write permission', () => {
     const h = buildHarness();
-    expect(h.registry.get('sales.confirm_so')).toMatchObject({ name: 'confirm_sales_order', requiredPermission: 'shop:write', confirmationRequired: true, featureFlag: 'sales' });
+    expect(h.registry.get('sales.confirm_so')).toMatchObject({ name: 'confirm_sales_order', requiredPermission: 'shop:write', confirmationRequired: true, featureFlag: 'sales', requiredModule: 'sales' });
   });
 
   it('drafts the confirmation of a draft order, read as this person, and confirms nothing', async () => {

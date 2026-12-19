@@ -13,6 +13,8 @@ export type Learnt = {
   question: string;
   questionHash: string;
   language: string;
+  promptVersion: string;
+  contextHash: string;
   embedding: Uint8Array | null;
   answer: string;
   answerEmbedding: Uint8Array | null;
@@ -22,7 +24,7 @@ export type Promotion<T extends Learnt> = { entry: T; sources: T[] };
 
 /** The same question: word for word, or the same meaning with the same words of its own. */
 export function sameQuestion(a: Learnt, b: Learnt, match: number): boolean {
-  if (a.language !== b.language) return false;
+  if (a.promptVersion !== b.promptVersion || a.contextHash !== b.contextHash || a.language !== b.language) return false;
   return a.questionHash === b.questionHash || (ownWords(a.question) === ownWords(b.question) && similarity(a.embedding, b.embedding) >= match);
 }
 
