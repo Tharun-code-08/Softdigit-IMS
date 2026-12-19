@@ -1,5 +1,5 @@
 import { AgentTaskStatus } from '@prisma/client';
-import { APPROVAL_WORDS, asksForApproval, claimsDone, claimsDraftMade, honestReply, plainWords } from './reply-guard';
+import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, plainWords } from './reply-guard';
 
 const FALSE_SUCCESS = 'Task #23 approved. Added 57 new products: GEN033–GEN089';
 
@@ -75,4 +75,18 @@ describe('claimsDraftMade', () => {
     'Draft #7 is still waiting for your approval.',
     '',
   ])('does not take %j for one', (text) => expect(claimsDraftMade(text)).toBe(false));
+});
+
+describe('asksWhichStore and the "Draft ready" claim', () => {
+  it.each(['Which warehouse should I write them off from?', 'I need to know which store this is for. Which location?', 'Which warehouse/store do you mean?'])('sees a store question: %s', (text) => {
+    expect(asksWhichStore(text)).toBe(true);
+  });
+  it.each(['Blue Pen has 4 left in the Chennai warehouse.', 'Do you want me to order it?', 'Which supplier should I use?', 'Chennai store is low on pens, which pen do you mean?'])('leaves other replies alone: %s', (text) => {
+    expect(asksWhichStore(text)).toBe(false);
+  });
+  it('sees "Draft ready: 50 × Blue Pen" and "Draft #8 ready" as a claim, but not a refusal', () => {
+    expect(claimsDraftMade('Draft ready: 50 Blue Pen at ₹25 to Acme Foods.')).toBe(true);
+    expect(claimsDraftMade('Draft #8 ready to approve.')).toBe(true);
+    expect(claimsDraftMade('The draft is not ready yet, which supplier?')).toBe(false);
+  });
 });

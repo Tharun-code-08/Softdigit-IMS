@@ -10,6 +10,7 @@ import { StockTransferWriteToolsService } from '../tools/write/stock-transfer-wr
 import { PurchaseWriteToolsService } from '../tools/write/purchase-write-tools.service';
 import { ToolRegistry } from '../tools/tool-registry';
 import { pageNote } from '../../assistant/page-context';
+import { shopIdFromName, type ShopRow } from '../tools/shop-ref';
 import type { GoldenCase } from './golden-cases';
 
 /** Everyone who can see every read tool. */
@@ -50,7 +51,18 @@ export type GoldenRun = { text: string; calls: GoldenCall[]; usage: { inputToken
 /** Asks the provider the case's question, answering each tool call from the case's fixtures. */
 export async function runGoldenCase(provider: AiProvider, model: string, c: GoldenCase, today = '2026-12-19', channel: 'web' | 'whatsapp' = 'web'): Promise<GoldenRun> {
   const calls: GoldenCall[] = [];
-  const executeTool = async (call: AiToolCall) => {
+  const executeTool = async (original: AiToolCall) => {
+    // The app turns a store's name into its id before the tool runs (shop-ref.ts); so does the golden run.
+    let call = original;
+    const stores = c.fixtures.warehouses as ShopRow[] | undefined;
+    if (typeof call.input.shop_id === 'string' && Array.isArray(stores) && !stores.some((s) => s.id === call.input.shop_id)) {
+      try {
+        call = { ...call, input: { ...call.input, shop_id: shopIdFromName(call.input.shop_id, stores) } };
+      } catch (err) {
+        calls.push({ name: call.name, input: call.input, isError: true });
+        return { content: `Tool failed: ${err instanceof Error ? err.message : String(err)}`, isError: true };
+      }
+    }
     const fixture = c.fixtures[call.name];
     let isError = false;
     let content: string;

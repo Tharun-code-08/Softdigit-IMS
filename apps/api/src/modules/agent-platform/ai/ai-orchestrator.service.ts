@@ -27,7 +27,7 @@ import { ALLOWANCE_TZ, UserAllowanceService, type TurnHold } from './usage/user-
 import { PlatformHealthService } from './platform-health.service';
 import { AiGuardrailsService, type AiGateReason } from './usage/ai-guardrails.service';
 import { businessToday } from './tools/business-date';
-import { claimsDraftMade, honestReply, plainWords } from './reply-guard';
+import { asksWhichStore, claimsDraftMade, honestReply, plainWords } from './reply-guard';
 import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { AnswerCacheService } from '../free-answers/answer-cache.service';
 import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, StreamGuard, capReply, leaksPrompt } from '../assistant/assistant-guard';
@@ -39,6 +39,10 @@ import { draftBlockers, type DraftAction, type ReadingDraft } from '../reading/r
 import { TOOL_MARKUP_STARTS, hasToolCallMarkup } from './provider/tool-markup';
 
 /** Said to the model when its reply described a draft that no drafting tool made. */
+/** For a reply that asked which store before trying the drafting tool. */
+export const NO_STORE_QUESTION_NOTE =
+  "Do not ask which warehouse or store: the person's own store is used when none is named, and the drafting tool asks by itself if there is a real choice. " +
+  'Call the drafting tool now with what you have.';
 export const NO_DRAFT_NOTE =
   'Your last reply said a draft was made or changed, but you did not call a drafting tool, so nothing exists and nothing changed. ' +
   'Call the drafting tool now with the whole draft (every line, with the change made). If a detail only the person can tell you is missing, ask for just that. ' +
@@ -119,7 +123,7 @@ const DRAFT_NOT_EMPTY = `- Never end a turn with nothing said: if you could not 
 const DRAFT_INVOICE_WARNING = `- Approving an invoice issues it at once and may email the customer: mention this when you draft one.`;
 const RULE_CONTEXT = `- Everything said earlier in this chat still counts. "It", "that", "those", "the same", "also for Pune" and "make it 80" refer to what was just discussed: use the earlier turns, and never ask again for a detail the person already gave. A short reply such as a supplier's name answers your last question: carry on with the request it belongs to.`;
 const DRAFT_ASK_ONLY = `- Ask only for what only the person can tell you, and never guess what they did not say. Never ask for something you can look up or work out yourself: a store or product id, a price, a unit, a store when they have one (leave shop_id out and theirs is used), the reason when their words give it ("got damaged"), or the quantity of an order from low stock. A name they wrote is not missing: pass a supplier, customer or product name to the drafting tool as written, and let it say if several match; never ask which product a name means before it has. The party named in a purchase order ("PO for Acme Foods", "Acme Foods ke liye") is the supplier: never ask whether it is. With a supplier, a product and a quantity, call the tool at once: never ask which store, which variant or whether they are sure, because the tool asks when something is unclear. A supplier, customer, product or quantity they did not give, and that you cannot work out, is missing: ask for it, and never fill it in with a guess or a placeholder such as "To be specified". "A dozen" is 12, "2 dozen" is 24, "a gross" is 144.`;
-const DRAFT_EDIT_NOW = `- When a draft was just made and the person changes it ("make it 80", "also add 20 Steel Ruler", "remove the ruler", "supplier Zenith Traders"), apply the change at once: call the drafting tool again with the whole corrected draft (every other line and detail as it was). Never ask whether the rest should stay the same. Words alone change nothing: the draft changes only when you call the tool, so do not write out the new draft in your reply. A change happens only when you call the tool: never write that a draft was updated, or write out its new lines, without calling it.`;
+const DRAFT_EDIT_NOW = `- When a draft was just made and the person changes it ("make it 80", "also add 20 Steel Ruler", "remove the ruler", "supplier Zenith Traders"), apply the change at once: call the drafting tool again with the whole corrected draft, copying every other line and detail from the draft as it was (a change of supplier or quantity keeps the same products; never swap the lines for from_low_stock). Never ask whether the rest should stay the same. Words alone change nothing: the draft changes only when you call the tool, so do not write out the new draft in your reply. A change happens only when you call the tool: never write that a draft was updated, or write out its new lines, without calling it.`;
 const DRAFT_GOODS_ISSUE_WARNING = `- Approving a goods issue posts it at once and stock goes down. For plain damaged or lost stock use write_off_stock instead.`;
 
 /**
@@ -294,10 +298,13 @@ export async function runWithDraftGuard(
   onWarn?: () => void,
 ): Promise<AiConversationResult> {
   const first = await provider.runConversation(request);
-  if (!check.offersDrafts || check.madeDraft() || !claimsDraftMade(first.text)) return first;
+  if (!check.offersDrafts || check.madeDraft()) return first;
+  const claimed = claimsDraftMade(first.text);
+  // A question about which store, asked before the drafting tool was tried, gets one more go with a note.
+  if (!claimed && !asksWhichStore(first.text)) return first;
   onWarn?.();
   check.onRetry?.();
-  const again = await provider.runConversation({ ...request, operatorNote: [request.operatorNote, NO_DRAFT_NOTE].filter(Boolean).join('\n\n') });
+  const again = await provider.runConversation({ ...request, operatorNote: [request.operatorNote, claimed ? NO_DRAFT_NOTE : NO_STORE_QUESTION_NOTE].filter(Boolean).join('\n\n') });
   const merged: AiConversationResult = {
     ...again,
     usage: { inputTokens: first.usage.inputTokens + again.usage.inputTokens, outputTokens: first.usage.outputTokens + again.usage.outputTokens },
@@ -311,7 +318,7 @@ export async function runWithDraftGuard(
 export function pendingDraftNote(task: { taskNumber: number; summary: string | null }): string {
   return (
     `PENDING TASK #${task.taskNumber} is awaiting the user's decision:\n${task.summary}\n` +
-    'If the user asks for a change (a quantity, supplier, price, line to add or remove), do it now without asking: call the drafting tool again with the FULL corrected details, that is everything above with only the change made. The new draft automatically replaces this one. ' +
+    'If the user asks for a change (a quantity, supplier, price, line to add or remove), do it now without asking: call the drafting tool again with the FULL corrected details, that is every line above copied into items with only the change made (never replace the lines with from_low_stock). The new draft automatically replaces this one. ' +
     'If they seem to want to proceed or abort, tell them to reply exactly "approve" or "cancel". Words alone change nothing: only calling the drafting tool changes the draft, so never write the new lines in your reply instead of calling it. Never claim anything was created, changed or cancelled unless a tool did it in this turn.'
   );
 }

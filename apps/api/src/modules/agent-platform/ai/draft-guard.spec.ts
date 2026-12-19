@@ -1,4 +1,4 @@
-import { NO_DRAFT_NOTE, REPLIES, runWithDraftGuard } from './ai-orchestrator.service';
+import { NO_DRAFT_NOTE, NO_STORE_QUESTION_NOTE, REPLIES, runWithDraftGuard } from './ai-orchestrator.service';
 import type { AiConversationRequest, AiConversationResult, AiProvider } from './provider/ai-provider.interface';
 
 const result = (text: string): AiConversationResult => ({ text, usage: { inputTokens: 10, outputTokens: 5 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0 }) as AiConversationResult;
@@ -44,6 +44,20 @@ describe('runWithDraftGuard', () => {
   it('does not check a chat that cannot draft', async () => {
     const { provider, seen } = providerOf('Updated draft #7 is ready.');
     await runWithDraftGuard(provider, request, { offersDrafts: false, madeDraft: () => false });
+    expect(seen).toHaveLength(1);
+  });
+
+  it('asks again with the store note when the model asks which warehouse before trying the tool', async () => {
+    const { provider, seen } = providerOf('Which warehouse should I write them off from?', 'Write-off draft is with you to approve.');
+    const out = await runWithDraftGuard(provider, request, { offersDrafts: true, madeDraft: () => false });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]!.operatorNote).toContain(NO_STORE_QUESTION_NOTE);
+    expect(out.text).toContain('Write-off draft');
+  });
+
+  it('does not ask again about a store question once a drafting tool ran', async () => {
+    const { provider, seen } = providerOf('Which warehouse do you mean?');
+    await runWithDraftGuard(provider, request, { offersDrafts: true, madeDraft: () => true });
     expect(seen).toHaveLength(1);
   });
 });

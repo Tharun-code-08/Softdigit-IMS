@@ -38,6 +38,7 @@ const DRAFT_MADE: RegExp[] = [
   /\bdraft\s*#?\s*\d*[^.\n]{0,25}\b(?:is|are)\s+ready\b/i,
   /\b(?:updated|revised|corrected|new)\b[^.\n]{0,40}\bdraft\b/i,
   /\bready\s+to\s+review\b/i,
+  /\bdraft\s*#?\s*\d*\s*(?:is\s+|has\s+been\s+)?ready\b/i,
   /\bapprove\s+or\s+cancel\b/i,
   /\bstatus:\s*draft\b/i,
 ];
@@ -48,6 +49,17 @@ const DRAFT_MADE: RegExp[] = [
  */
 export function claimsDraftMade(text: string): boolean {
   return sentences(text).some((s) => !NOT_A_CLAIM.test(s) && DRAFT_MADE.some((pattern) => pattern.test(s)));
+}
+
+/** A question about which store, warehouse or location ("which warehouse?", "which store should this be issued from?"). */
+const ASKS_STORE = /\bwhich\s+(?:specific\s+)?(?:warehouse|store|shop|location|branch|godown)\b|\b(?:warehouse|store|shop)\s*\/\s*(?:warehouse|store|shop|location)\b|\bwhat\s+(?:warehouse|store|location)\b/i;
+
+/**
+ * Whether the reply asks which store a draft is for. The person's own store is used when none is named, and the drafting
+ * tool asks when there is a real choice, so the question is needless before the tool has been tried.
+ */
+export function asksWhichStore(text: string): boolean {
+  return text.includes('?') && ASKS_STORE.test(text);
 }
 
 export function asksForApproval(text: string): boolean {
