@@ -916,7 +916,7 @@ describe('attached files (AI-2)', () => {
     renderAssistant();
     openPanel();
     const button = await panel().findByRole('button', { name: 'Attach a file, photo or PDF' });
-    expect(screen.getByTestId('ai-assistant-file')).toHaveAttribute('accept', '.csv,.xlsx,.xls,.jpg,.jpeg,.png,.webp,.heic,.heif,.pdf');
+    expect(screen.getByTestId('ai-assistant-file')).toHaveAttribute('accept', '.csv,.xlsx,.xls,image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.pdf');
     expect(button).toBeEnabled();
     fireEvent.change(screen.getByTestId('ai-assistant-file'), { target: { files: [new File(['x'], 'bill.jpg', { type: 'image/jpeg' })] } });
     expect(await panel().findByText('A bill from Acme for ₹1,200. I drafted the goods receipt.')).toBeInTheDocument();

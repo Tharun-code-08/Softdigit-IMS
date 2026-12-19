@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_PHOTOS, fitWithin, isHeic, isPhotoName, jpegName, preparePhoto, sortPicked, PhotoPrepError } from './photo-prep';
+import { MAX_PHOTOS, fitWithin, isHeic, isPhotoFile, isPhotoName, jpegName, namedForUpload, preparePhoto, sortPicked, PhotoPrepError } from './photo-prep';
 
 const file = (name: string, type = '', size = 10) => new File([new Uint8Array(size)], name, { type });
 const isSheet = (name: string) => /\.(csv|xlsx|xls)$/i.test(name);
@@ -33,6 +33,24 @@ describe('photo-prep', () => {
     await expect(preparePhoto(file('IMG_1.heic'))).rejects.toBeInstanceOf(PhotoPrepError);
     const huge = file('big.jpg', 'image/jpeg', 13 * 1024 * 1024);
     await expect(preparePhoto(huge)).rejects.toThrow(/too large/);
+  });
+
+  describe('phone picks without a file extension', () => {
+    it('accepts them by the type the phone declared', () => {
+      expect(isPhotoFile({ name: 'blob', type: 'image/jpeg' })).toBe(true);
+      expect(isPhotoFile({ name: 'image', type: 'image/jpg' })).toBe(true);
+      expect(isPhotoFile({ name: 'IMG_2026', type: 'image/png' })).toBe(true);
+      expect(isPhotoFile({ name: 'photo', type: 'application/pdf' })).toBe(true);
+      expect(sortPicked([new File([new Uint8Array(10)], 'blob', { type: 'image/jpeg' })], { readsDocuments: true, isSpreadsheet: isSheet })).toMatchObject({ kind: 'photos' });
+    });
+
+    it('names them by their type before sending', () => {
+      const jpeg = namedForUpload(new File([new Uint8Array(10)], 'blob', { type: 'image/jpeg' }));
+      expect(jpeg.name).toBe('blob.jpg');
+      const paper = namedForUpload(new File([new Uint8Array(10)], 'photo', { type: 'application/pdf' }));
+      expect(paper.name).toBe('photo.pdf');
+      expect(namedForUpload(new File([new Uint8Array(10)], 'shot.png', { type: 'image/png' })).name).toBe('shot.png');
+    });
   });
 
   describe('sortPicked', () => {

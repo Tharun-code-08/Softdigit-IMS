@@ -66,6 +66,8 @@ const paths: Record<string, string> = {
   arrowUp: 'M12 19V5 M6 11l6-6 6 6',
   thumbUp: 'M7 10v11 M15 5.9L14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 8a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9z',
   network: 'M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M5 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M19 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M12 9v3 M12 12l-5 3 M12 12l5 3',
+  /** Six dots in two columns: the drag-to-reorder handle. */
+  grip: 'M9 4.4a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M15 4.4a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M9 10.9a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M15 10.9a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M9 17.4a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M15 17.4a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z',
 };
 function makeIcon(name: string, glyph = 'file', rotation = 0) {
   const Icon = forwardRef<SVGSVGElement, IconProps>(({ size = 20, strokeWidth = 1.7, absoluteStrokeWidth: _absolute, ...props }, ref) => (
@@ -95,6 +97,7 @@ export const Plus=makeIcon('Add','plus'), Minus=makeIcon('Remove','minus'), X=ma
 export const ChevronRight=makeIcon('Expand','chevron'), ChevronLeft=makeIcon('Back','chevron',180), ChevronDown=makeIcon('Down','chevron',90), ChevronUp=makeIcon('Up','chevron',-90), ChevronsLeft=makeIcon('Collapse','chevron',180), ChevronsRight=makeIcon('Expand','chevron');
 export const DollarSign=makeIcon('Value','money'), IndianRupee=makeIcon('Amount','money'), Banknote=makeIcon('Payment','money'), HandCoins=makeIcon('Supplier payment','money'), Wallet=makeIcon('Wallet','money'), CreditCard=makeIcon('Billing','money');
 export const Menu=makeIcon('Menu','menu'), RefreshCw=makeIcon('Refresh','refresh'), Repeat2=makeIcon('Repeat','refresh'), Loader2=makeIcon('Loading','refresh'), Trash2=makeIcon('Delete','trash'), Download=makeIcon('Download','download'), Upload=makeIcon('Upload','upload'), HardDriveDownload=makeIcon('Backup','download'), Cloud=makeIcon('Cloud','download');
+export const GripVertical=makeIcon('Drag','grip');
 export const Edit=makeIcon('Edit','edit'), Pencil=makeIcon('Pencil','edit'), Paintbrush=makeIcon('Appearance','edit'), Lock=makeIcon('Lock','lock'), LockKeyhole=makeIcon('Lock','lock'), KeyRound=makeIcon('Key','lock'), Shield=makeIcon('Shield','lock'), Eye=makeIcon('Show','eye'), EyeOff=makeIcon('Hide','eyeOff');
 export const FileText=makeIcon('Document'), FileCheck=makeIcon('Approved document'), FileCheck2=makeIcon('Verified document'), FileDown=makeIcon('Export'), FileSpreadsheet=makeIcon('Spreadsheet'), FileSignature=makeIcon('Contract'), FileSearch=makeIcon('Find document'), ScrollText=makeIcon('Quote'), ClipboardList=makeIcon('Orders'), ClipboardCheck=makeIcon('Approved order'), Receipt=makeIcon('Receipt'), ReceiptText=makeIcon('Invoice'), Copy=makeIcon('Copy','copy'), Save=makeIcon('Save'), Printer=makeIcon('Print','printer');
 export const ShoppingCart=makeIcon('Sales','cart'), Truck=makeIcon('Delivery','cart'), Route=makeIcon('Route','arrow'), GitBranch=makeIcon('Workflow','arrow'), Link2=makeIcon('Link','arrow'), CornerDownLeft=makeIcon('Return','arrow',180);
