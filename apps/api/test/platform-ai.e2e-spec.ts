@@ -58,7 +58,15 @@ describe('AI Command Center (e2e)', () => {
       request.onUsage?.({ model: request.model, provider: 'deepseek', attempt: 1, round: 0, inputTokens: 1_000, outputTokens: 200, cacheReadTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, estimated: false });
       return { text: 'Three items are low.', usage: { inputTokens: 1_000, outputTokens: 200 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0, stopReason: 'end_turn' } as unknown as AiConversationResult;
     });
-    jest.spyOn(app.get(PlatformHealthService), 'isOpen').mockImplementation(() => providerDown);
+    const health = app.get(PlatformHealthService);
+    const circuit = (open: boolean) => ({ open, state: open ? 'open' as const : 'closed' as const, consecutiveFailures: 0, totalFailures: 0, totalSuccesses: 0 });
+    jest.spyOn(health, 'isOpen').mockImplementation(() => providerDown);
+    jest.spyOn(health, 'acquire').mockImplementation(() => ({ allowed: !providerDown, generation: 0, probeToken: null }));
+    jest.spyOn(health, 'status').mockImplementation(() => ({
+      ai_provider: circuit(providerDown),
+      whatsapp_api: circuit(false),
+      database: circuit(false),
+    }));
     jest.spyOn(app.get(FeatureFlagsService), 'isEnabled').mockImplementation(async (_companyId, feature) => feature === 'support-chat');
     savedControls = await asSystem(() => prisma.systemSetting.findUnique({ where: { key: AI_CONTROLS_KEY }, select: { value: true } }));
   });
