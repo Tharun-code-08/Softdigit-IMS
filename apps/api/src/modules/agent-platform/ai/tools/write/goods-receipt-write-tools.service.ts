@@ -324,6 +324,8 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         uom: line.uom,
         purchaseRate: line.purchaseRate,
         storageLocationId: location.id,
+        // Posting needs an expiry on every line: start at the receipt date.
+        expiryDate: grDate,
       })),
     };
 
@@ -562,7 +564,8 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         purchaseRate: line.purchaseRate,
         storageLocationId: location.id,
         ...(line.batchNumber ? { batchNumber: line.batchNumber } : {}),
-        ...(line.expiryDate ? { expiryDate: line.expiryDate } : {}),
+        // Posting needs an expiry on every line: start at the receipt date unless one was given.
+        expiryDate: line.expiryDate ?? grDate,
       })),
     };
 
