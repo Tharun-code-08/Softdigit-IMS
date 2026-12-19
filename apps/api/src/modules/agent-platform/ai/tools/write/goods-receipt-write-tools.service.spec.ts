@@ -117,6 +117,8 @@ describe('GoodsReceiptWriteToolsService — create_goods_receipt tool', () => {
               uom: 'PCS',
               purchaseRate: 100,
               storageLocationId: 'loc-1',
+              // Posting needs an expiry on every line: it starts at the receipt date.
+              expiryDate: businessToday(),
             },
           ],
         }),
@@ -149,6 +151,25 @@ describe('GoodsReceiptWriteToolsService — create_goods_receipt tool', () => {
         storageLocationId: 'loc-1',
         batchNumber: 'B-42',
         expiryDate: '2027-01-01',
+      },
+    ]);
+  });
+
+  it('starts the expiry at the receipt date when none was given, so the draft can be posted from the chat', async () => {
+    const h = buildHarness();
+    await h.tool.handler(ctx, {
+      supplier_name: 'Acme',
+      items: [{ product_id: 'p1', quantity: 4 }],
+    });
+    const payload = (h.tasks.createDraft.mock.calls[0][0] as { payload: { items: unknown[] } }).payload;
+    expect(payload.items).toEqual([
+      {
+        productId: 'p1',
+        quantity: 4,
+        uom: 'PCS',
+        purchaseRate: 100,
+        storageLocationId: 'loc-1',
+        expiryDate: businessToday(),
       },
     ]);
   });
