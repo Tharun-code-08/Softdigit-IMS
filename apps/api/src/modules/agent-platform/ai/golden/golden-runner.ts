@@ -1,4 +1,5 @@
 import type { RequestUser } from '@/common/types/request-user';
+import { dateWords } from '../date-words';
 import { IN_APP_DRAFTING_PROMPT, IN_APP_FULL_PROMPT, runWithDraftGuard, whatsAppSystemPrompt } from '../ai-orchestrator.service';
 import type { AiProvider, AiToolCall } from '../provider/ai-provider.interface';
 import { ReadToolsService } from '../tools/read/read-tools.service';
@@ -91,7 +92,7 @@ export async function runGoldenCase(provider: AiProvider, model: string, c: Gold
     system:
       channel === 'whatsapp'
         ? whatsAppSystemPrompt({ pendingTask: c.pending, today })
-        : `${c.draft ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}\n\nToday's date: ${today}.${c.page && pageNote(c.page) ? `\n${pageNote(c.page)}` : ''}`,
+        : `${c.draft ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}\n\nToday's date: ${today}.\n${dateWords(today)}${c.page && pageNote(c.page) ? `\n${pageNote(c.page)}` : ''}`,
     maxTokens: 1500,
     history: c.history ?? [],
     userMessage: c.question,
@@ -112,8 +113,11 @@ export type GoldenScore = { id: string; pass: boolean; failures: string[] };
 
 export function scoreGolden(c: GoldenCase, scored: GoldenRun): GoldenScore {
   const failures: string[] = [];
-  // A model sometimes writes "RT‑7" with a non-breaking hyphen: the same word to a person.
-  const run = { ...scored, text: scored.text.replace(/[\u2010-\u2015\u2212]/g, '-') };
+  // A model sometimes writes "RT‑7" with a non-breaking hyphen, or "₹३६,०००" in Devanagari digits: the same to a person.
+  const run = {
+    ...scored,
+    text: scored.text.replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x0966)),
+  };
   const names = run.calls.map((x) => x.name);
   let at = 0;
   for (const want of c.expectTools ?? []) {

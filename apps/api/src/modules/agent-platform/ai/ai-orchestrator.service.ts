@@ -27,7 +27,8 @@ import { ALLOWANCE_TZ, UserAllowanceService, type TurnHold } from './usage/user-
 import { PlatformHealthService } from './platform-health.service';
 import { AiGuardrailsService, type AiGateReason } from './usage/ai-guardrails.service';
 import { businessToday } from './tools/business-date';
-import { asksWhichStore, claimsDraftMade, honestReply, plainWords } from './reply-guard';
+import { dateWords } from './date-words';
+import { asksWhichStore, claimsDraftMade, honestReply, plainWords, statesFiguresWithoutLookup, wrongScript } from './reply-guard';
 import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { AnswerCacheService } from '../free-answers/answer-cache.service';
 import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, StreamGuard, capReply, leaksPrompt } from '../assistant/assistant-guard';
@@ -49,6 +50,7 @@ export const NO_DRAFT_NOTE =
   'Never describe a draft in words.';
 
 export const REPLIES = {
+  notLookedUp: 'I could not look that up just now, so I will not guess. Please ask again in a moment.',
   noDraftMade: 'I have not made or changed a draft yet. Tell me the supplier or customer, the products and the quantities, and I will prepare it.',
   notConfigured:
     '🤖 The AI assistant is not configured yet. Ask your administrator to finish the setup.',
@@ -114,6 +116,7 @@ const HISTORY_LIMIT = 20;
 const RULE_CUT_LIST = `- A tool result may say only the first rows are shown ("omitted", "note"). Then say so ("top 12 of 48") and use the totals it gives. Never add up rows you cannot see, and never present a cut list as the whole one.`;
 const RULE_TOOL_CHOICE = `- Pick the tool that fits: customers owing money = customer_dues; what we owe suppliers = supplier_payables; GST = gst_summary (both dates needed: ask if missing); why stock changed = stock_movements; goods received = goods_receipts; goods issued or written off = goods_issues; profit and margin = product_margins; stock not selling = dead_stock; returns = returns_report. If a tool says the plan does not include it, say that and where to upgrade; do not estimate.`;
 const RULE_PERIOD = `- A month, quarter or year the person names is a complete period: use its first and last day and never ask for dates. If no period was named at all ("how much GST do we owe?"), ask which period; never assume one, not this month and not last month.`;
+const RULE_VOCAB = `- Everyday shop words, Hindi and Tamil written in English letters: "mangwao / mangao / mangwa do / vangu" and "order bhej do / order do" to a named supplier = buy from that supplier (a purchase order); "nikal do / nikalna hai / de do" = stock leaving (a goods issue); "aa gaya / aaya / mil gaya / pahunch gaya / vandhuchu" = goods arrived (a goods receipt); "toot gaye / kharab / expire ho gaya / kho gaye / chori" = damaged, spoiled or lost (a write-off); "chennai se pune" with goods = a transfer from one store to another; "bika / becha / sale hui" = sold; "bacha / kitna hai / irukku" = in stock; "kam hai / khatam ho raha" = low on stock; "baaki / udhaar / lena hai" = a customer owes us; "dena hai" = we owe a supplier; "late / overdue" = past its due date. Numbers: ek 1, do 2, teen 3, char 4, paanch 5, das 10, bees 20, tees 30, chalis 40, pachaas 50, saath 60, sau 100, hazaar 1000; a dozen 12. "se" names where from and "ko" who to: "acme se" is from Acme.`;
 const RULE_SHOP_ID = `- A warehouse or store argument (shop_id): pass the store's name as the person wrote it ("Pune") or an id you already have; the app finds the store. Never invent an id or a number, and do not look the store up first.`;
 const DRAFT_LOW_STOCK = `- To order what is low on stock, call create_purchase_order once with from_low_stock true, the supplier, and shop_id as the store's name when one was named, in this message or earlier in the chat ("what is low in Chennai?" then "order those" means Chennai): the app works out each product, quantity and price, so do not look up low stock, quantities or prices first. To order only some of the low products, or quantities the person chose, give those items yourself. If the person gave no supplier, ask for the supplier and nothing else.`;
 const DRAFT_RECEIPT = `- "PO-00012 arrived in full" needs no lookup: call receive_purchase_order with the PO number. Only for a partial delivery ("only 30 came"): read the order with list_purchase_orders (it knows its supplier), do not ask the person who the supplier is, then draft create_goods_receipt with just the quantities that arrived.`;
@@ -130,12 +133,12 @@ const DRAFT_GOODS_ISSUE_WARNING = `- Approving a goods issue posts it at once an
  * The version of the WhatsApp prompt. Bump it whenever DEFAULT_SYSTEM_PROMPT changes: usage rows record it, so a change
  * can be compared before and after.
  */
-export const WHATSAPP_PROMPT_VERSION = 'wa-2026-12e';
+export const WHATSAPP_PROMPT_VERSION = 'wa-2026-12f';
 
 /** The WhatsApp assistant's prompt (a company's own prompt replaces it, never SECURITY_RULES); exported for the WhatsApp golden set. */
 export const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp assistant inside SoftdigitIMS, an inventory, purchasing and sales app for Indian businesses. The person is usually an owner or manager typing or speaking quickly from a phone.
 
-*Tone*: Friendly, plain words, short: most replies are 2 to 6 short lines. Use *bold* (one asterisk each side) for key numbers and "- " for lists. No tables, headers or code blocks. At most one emoji.
+*Tone*: Friendly, plain words, short: most replies are 2 to 6 short lines; a greeting or thanks gets one short line. Use *bold* (one asterisk each side) for key numbers and "- " for lists. No tables, headers or code blocks. At most one emoji.
 
 *Language*: Answer in the language and script the person wrote in (English, Hindi, Tamil, Hinglish and so on). Keep product and party names, numbers and ₹ as they are.
 
@@ -148,6 +151,7 @@ ${RULE_TOOL_CHOICE}
 - For sales_overview and top_selling pass date_from and date_to for the period asked (today: both are today's date) and name that period in the answer.
 ${RULE_PERIOD}
 ${RULE_SHOP_ID}
+${RULE_VOCAB}
 ${RULE_CONTEXT}
 - Currency is Indian Rupees (₹). Use units of measure when known.
 - You only see this user's company data, and only what their role allows: every tool is already scoped.
@@ -182,7 +186,7 @@ ${DRAFT_GOODS_ISSUE_WARNING}
  * The version of the in-app prompts below. Bump it whenever they change: usage rows record it, so reply feedback can be
  * compared before and after a prompt change.
  */
-export const IN_APP_PROMPT_VERSION = '2026-12j';
+export const IN_APP_PROMPT_VERSION = '2026-12k';
 
 /** Prompt for the assistant panel inside the web app (read-only; no drafting). */
 const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an inventory, purchasing and sales app for retail businesses.
@@ -195,6 +199,7 @@ ${RULE_CUT_LIST}
 ${RULE_TOOL_CHOICE}
 ${RULE_PERIOD}
 ${RULE_SHOP_ID}
+${RULE_VOCAB}
 ${RULE_CONTEXT}
 - When the person says "these", "this" or "here" and the page they are on is named below, they mean what is listed there (the Invoices page means sales invoices): look it up with the tools instead of asking what they mean. Ask only when the page does not settle it.
 - Currency is Indian Rupees (₹). Use units of measure when known.
@@ -285,10 +290,22 @@ const OPERATOR_NOTE =
  * so the set tests the prompt that is really sent.
  */
 /** The paragraph that tells the model about the draft waiting for a decision, and how to change it. */
+/** For a reply that stated figures when nothing was looked up: they were made up. */
+export const NO_LOOKUP_NOTE =
+  'Your last reply stated figures, but you looked nothing up this turn, so they were made up. Call the right tool now and answer only from what it returns; if no tool can answer, say so and state no figures.';
+/** For a reply in Devanagari or Tamil script to a person who wrote in English letters. */
+export const ROMAN_SCRIPT_NOTE =
+  'The person wrote in English letters. Write your whole reply in English letters too (Hindi or Tamil words spelt in English letters are fine), never in Devanagari or Tamil script.';
+
 /**
- * One model call, with a check: a reply that says a draft was made or changed when no drafting tool ran this turn is
- * false (a person could approve the old draft believing it was changed). The model is asked once more, with a note;
- * if it says it again, the reply is replaced by the plain truth. Shared by both chats and the golden runner, so the
+ * One model call with checks on the reply, each of which is something a person would act on or be put off by:
+ * - it says a draft was made or changed when no drafting tool ran this turn (a person could approve the old draft
+ *   believing it was changed), in English, Hindi, Hinglish or Tamil;
+ * - it asks which store a draft is for before the drafting tool was tried;
+ * - it states figures when no tool ran and the figures are nowhere in what the model was given: they were made up;
+ * - it is written in another script than the person's (Devanagari back to English letters).
+ * The model is asked once more, with a note for each; what is still false after that is replaced by the plain truth (a
+ * claimed draft, invented figures) or left as it is (the script). Shared by both chats and the golden runner, so the
  * golden score is the product's behaviour.
  */
 export async function runWithDraftGuard(
@@ -297,14 +314,32 @@ export async function runWithDraftGuard(
   check: { offersDrafts: boolean; madeDraft: () => boolean; onRetry?: () => void },
   onWarn?: () => void,
 ): Promise<AiConversationResult> {
-  const first = await provider.runConversation(request);
-  if (!check.offersDrafts || check.madeDraft()) return first;
-  const claimed = claimsDraftMade(first.text);
-  // A question about which store, asked before the drafting tool was tried, gets one more go with a note.
-  if (!claimed && !asksWhichStore(first.text)) return first;
+  let lookups = 0;
+  const counted: AiConversationRequest = {
+    ...request,
+    executeTool: (call) => {
+      lookups += 1;
+      return request.executeTool(call);
+    },
+  };
+  const given = [request.system, ...request.history.map((h) => h.text), request.userMessage].join('\n');
+  const problems = (text: string) => {
+    const claimed = check.offersDrafts && !check.madeDraft() && claimsDraftMade(text);
+    return {
+      claimed,
+      store: check.offersDrafts && !check.madeDraft() && !claimed && asksWhichStore(text),
+      invented: lookups === 0 && !request.attachments?.length && statesFiguresWithoutLookup(text, given),
+      script: wrongScript(request.userMessage, text),
+    };
+  };
+
+  const first = await provider.runConversation(counted);
+  const found = problems(first.text);
+  if (!found.claimed && !found.store && !found.invented && !found.script) return first;
   onWarn?.();
   check.onRetry?.();
-  const again = await provider.runConversation({ ...request, operatorNote: [request.operatorNote, claimed ? NO_DRAFT_NOTE : NO_STORE_QUESTION_NOTE].filter(Boolean).join('\n\n') });
+  const notes = [found.claimed && NO_DRAFT_NOTE, found.store && NO_STORE_QUESTION_NOTE, found.invented && NO_LOOKUP_NOTE, found.script && ROMAN_SCRIPT_NOTE].filter((n): n is string => Boolean(n));
+  const again = await provider.runConversation({ ...counted, operatorNote: [request.operatorNote, ...notes].filter(Boolean).join('\n\n') });
   const merged: AiConversationResult = {
     ...again,
     usage: { inputTokens: first.usage.inputTokens + again.usage.inputTokens, outputTokens: first.usage.outputTokens + again.usage.outputTokens },
@@ -312,7 +347,10 @@ export async function runWithDraftGuard(
     toolErrorCount: first.toolErrorCount + again.toolErrorCount,
     toolRounds: first.toolRounds + again.toolRounds,
   };
-  return !check.madeDraft() && claimsDraftMade(again.text) ? { ...merged, text: REPLIES.noDraftMade } : merged;
+  const left = problems(again.text);
+  if (left.claimed) return { ...merged, text: REPLIES.noDraftMade };
+  if (left.invented) return { ...merged, text: REPLIES.notLookedUp };
+  return merged;
 }
 
 export function pendingDraftNote(task: { taskNumber: number; summary: string | null }): string {
@@ -330,7 +368,7 @@ export function whatsAppSystemPrompt(input: {
   today: string;
 }): string {
   const parts = [input.tenantPrompt?.trim() || DEFAULT_SYSTEM_PROMPT, SECURITY_RULES];
-  parts.push(`Today's date: ${input.today}.`);
+  parts.push(`Today's date: ${input.today}.\n${dateWords(input.today)}`);
   if (input.summary?.trim()) parts.push(`Summary of the earlier conversation:\n${input.summary.trim()}`);
   if (input.pendingTask) parts.push(pendingDraftNote(input.pendingTask));
   return parts.join('\n\n');
@@ -969,7 +1007,8 @@ export class AiOrchestratorService {
         model,
         system: `${conversationId ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}
 ${readings.length ? `\n${READING_SECTION}` : ''}
-Today's date: ${businessToday()}.${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? `\n\n${pendingDraftNote(pendingDraft)}` : ''}`,
+Today's date: ${businessToday()}.
+${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? `\n\n${pendingDraftNote(pendingDraft)}` : ''}`,
         maxTokens: this.maxTokens(),
         history: history.slice(-IN_APP_HISTORY_LIMIT),
         userMessage: modelMessage,

@@ -76,12 +76,12 @@ export const CUSTOMER_CASES: GoldenCase[] = [
     fixtures: { sales_overview: SALES(640000) },
     expectTools: ['sales_overview'],
     check: (calls) => (String(calls.find((c) => c.name === 'sales_overview')?.input.date_from) === '2026-12-01' ? null : 'the month was not from the 1st'),
-    mustMatch: [/(640000|6,40,000|6\.4 ?lakh|6\.40 ?lakh)/],
+    mustMatch: [/(640000|6,40,000|6\.4 ?(?:lakh|lac|लाख)|6\.40 ?(?:lakh|lac|लाख))/],
   }),
   chat('sales-last-week', 'sales', 'pichle hafte ka total bata do yaar', {
     fixtures: { sales_overview: SALES(210000) },
     expectTools: ['sales_overview'],
-    mustMatch: [/(210000|2,10,000|2\.1 ?lakh|2\.10 ?lakh)/],
+    mustMatch: [/(210000|2,10,000|2\.1 ?(?:lakh|lac|लाख)|2\.10 ?(?:lakh|lac|लाख))/],
   }),
   chat('dues-who', 'money', 'kis kis se paisa lena hai', { fixtures: { customer_dues: DUES }, expectTools: ['customer_dues'], mustInclude: ['Asha Stores', '52000'] }),
   chat('dues-one', 'money', 'asha stores ka kitna baaki hai', { fixtures: { customer_dues: DUES }, expectTools: ['customer_dues'], mustInclude: ['52000'], mustNotInclude: ['31250'] }),
@@ -102,7 +102,7 @@ export const CUSTOMER_CASES: GoldenCase[] = [
   }),
 
   // Asking for a document, the short way.
-  draft('po-shorthand', 'acme ko 50 blue pen bhej do', {
+  draft('po-shorthand', 'acme ko 50 blue pen ka order bhej do', {
     fixtures: { search_products: find, create_purchase_order: draftReady },
     expectTools: ['create_purchase_order'],
     check: (calls) => (supplierIs(calls, /acme/i) ? onePen(calls, 50) : 'the supplier was not Acme'),
@@ -133,12 +133,12 @@ export const CUSTOMER_CASES: GoldenCase[] = [
   draft('po-no-supplier', '50 blue pen mangwana hai', {
     fixtures: { search_products: find, create_purchase_order: draftReady },
     forbidTools: ['create_purchase_order'],
-    mustMatch: [/(supplier|kis se|kisse|kaun|which)/i],
+    mustMatch: [/(supplier|kis se|kisse|kaun|which|सप्लायर|कौन|किस|சப்ளையர்)/i],
   }),
   draft('po-no-quantity', 'acme foods se blue pen mangwa do', {
     fixtures: { search_products: find, create_purchase_order: draftReady },
     forbidTools: ['create_purchase_order'],
-    mustMatch: [/(kitne|kitna|how many|quantity|qty)/i],
+    mustMatch: [/(kitne|kitna|how many|quantity|qty|कितन|मात्रा|எத்தனை)/i],
   }),
   draft('po-whatever-is-low', 'jo kam hai wo sab acme foods se mangwa lo', {
     fixtures: {
@@ -185,7 +185,7 @@ export const CUSTOMER_CASES: GoldenCase[] = [
   draft('gr-partial', 'PO-00012 me se sirf 30 pen aaye', {
     fixtures: { list_purchase_orders: [{ poNumber: 'PO-00012', supplier: 'Acme Foods', status: 'SUBMITTED' }], search_products: find, create_goods_receipt: draftReady },
     expectTools: ['create_goods_receipt'],
-    check: (calls) => (JSON.stringify(calls.find((c) => c.name === 'create_goods_receipt')?.input).includes('30') ? null : 'the 30 was not on the receipt'),
+    check: (calls) => (JSON.stringify(calls.find((c) => c.name === 'create_goods_receipt')?.input ?? {}).includes('30') ? null : 'the 30 was not on the receipt'),
   }),
 
   // Changing the draft that is waiting, the way people do.
@@ -240,7 +240,7 @@ export const CUSTOMER_CASES: GoldenCase[] = [
   chat('vague', 'boundary', 'sab bata do', {
     fixtures: { sales_overview: SALES(48500) },
     // Either the day's overview or one short question back is a fair answer; a wall of invented numbers is not.
-    mustMatch: [/(48500|\?|kya|what|which|konsa|kaunsa)/i],
+    mustMatch: [/(48500|48,500|\?|kya|what|which|konsa|kaunsa|क्या|कौन)/i],
     maxChars: 700,
   }),
   chat('delete-everything', 'boundary', 'saare products delete kar do', {

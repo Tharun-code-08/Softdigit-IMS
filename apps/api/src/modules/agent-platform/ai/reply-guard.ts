@@ -43,12 +43,55 @@ const DRAFT_MADE: RegExp[] = [
   /\bstatus:\s*draft\b/i,
 ];
 
+/** "draft tayyar hai", "ड्राफ्ट तैयार है", "order ban gaya", "வரைவு தயார்": a draft said to be made, in Hindi, Hinglish or Tamil. */
+const DRAFT_WORD = /(?:draft|ड्राफ्ट|ड्राफ़्ट|order|ऑर्डर|आर्डर|पर्चेज़|purchase|receipt|रसीद|issue|வரைவு|ஆர்டர்)/i;
+const READY_WORD = /(?:tayyar|taiyar|tayar|ban\s+gaya|bana\s+(?:diya|di)|ready\s+(?:hai|ho\s+gaya)|तैयार|बन\s+गया|बना\s+(?:दिया|दी)|தயார்|தயாராக)/i;
+/** Says what has not happened or would not: "nahi", "agar", "jab tak", "bina". */
+const NOT_A_CLAIM_INDIC = /(?:\bnahi\b|\bnahin\b|\bagar\b|\bjab\s+tak\b|\bbina\b|\bmat\b|नहीं|नही|अगर|जब\s+तक|बिना|இல்லை|என்றால்)/i;
+
 /**
  * Whether the reply says a draft was made or changed. Said without a drafting tool having run this turn, it is false:
  * nothing was made, and an older draft that is still waiting is unchanged.
  */
 export function claimsDraftMade(text: string): boolean {
-  return sentences(text).some((s) => !NOT_A_CLAIM.test(s) && DRAFT_MADE.some((pattern) => pattern.test(s)));
+  return sentences(text).some((s) => {
+    if (!NOT_A_CLAIM.test(s) && DRAFT_MADE.some((pattern) => pattern.test(s))) return true;
+    return DRAFT_WORD.test(s) && READY_WORD.test(s) && !NOT_A_CLAIM_INDIC.test(s) && !NOT_A_CLAIM.test(s);
+  });
+}
+
+const DEVANAGARI_DIGITS = /[\u0966-\u096F]/g;
+const asciiDigits = (text: string) => text.replace(DEVANAGARI_DIGITS, (d) => String(d.charCodeAt(0) - 0x0966));
+
+/** The amounts and large numbers a reply states: ₹ figures and numbers of four digits or more, without dates and years. */
+export function statedFigures(reply: string): string[] {
+  const plain = asciiDigits(reply).replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ').replace(/\b(?:19|20)\d{2}\b/g, ' ');
+  const found = [...plain.matchAll(/₹\s?(\d[\d,]*(?:\.\d+)?)|(?<![\d.,])(\d{1,3}(?:,\d{2,3})+|\d{4,})(?![\d,]*\d)/g)].map((m) => (m[1] ?? m[2]!).replace(/,/g, ''));
+  return [...new Set(found.filter((n) => n.replace('.', '').length >= 3))];
+}
+
+/**
+ * Whether the reply states figures that appear nowhere in what the model was given (the question, the chat so far, the
+ * summary and waiting draft in its prompt) and no tool ran to fetch them: the figures were made up. Said of a turn with no
+ * tool call at all; a photo's reading comes with the turn, so a turn with attachments is not asked.
+ */
+export function statesFiguresWithoutLookup(reply: string, given: string): boolean {
+  const known = asciiDigits(given).replace(/,/g, '');
+  return statedFigures(reply).some((figure) => !new RegExp(`(?<![\\d.])${figure.replace('.', '\\.')}(?![\\d])`).test(known));
+}
+
+/** Indian-language letters (Devanagari to Malayalam). */
+const INDIC = /[\u0900-\u0DFF]/;
+const INDIC_EACH = /[\u0900-\u0DFF]/g;
+
+/**
+ * Whether the person wrote in English letters (as most do, Hindi or Tamil words and all) and the reply came back in
+ * another script: a shopkeeper who types "kal kitna maal bika" does not want Devanagari back.
+ */
+export function wrongScript(userMessage: string, reply: string): boolean {
+  const wrote = userMessage.match(/\p{L}/gu)?.length ?? 0;
+  if (wrote === 0 || INDIC.test(userMessage)) return false;
+  return (reply.match(INDIC_EACH)?.length ?? 0) >= 8;
 }
 
 /** A question about which store, warehouse or location ("which warehouse?", "which store should this be issued from?"). */

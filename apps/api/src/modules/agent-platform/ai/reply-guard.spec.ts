@@ -1,5 +1,5 @@
 import { AgentTaskStatus } from '@prisma/client';
-import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, plainWords } from './reply-guard';
+import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, plainWords, statedFigures, statesFiguresWithoutLookup, wrongScript } from './reply-guard';
 
 const FALSE_SUCCESS = 'Task #23 approved. Added 57 new products: GEN033–GEN089';
 
@@ -88,5 +88,50 @@ describe('asksWhichStore and the "Draft ready" claim', () => {
     expect(claimsDraftMade('Draft ready: 50 Blue Pen at ₹25 to Acme Foods.')).toBe(true);
     expect(claimsDraftMade('Draft #8 ready to approve.')).toBe(true);
     expect(claimsDraftMade('The draft is not ready yet, which supplier?')).toBe(false);
+  });
+});
+
+describe('draft claims in Hindi, Hinglish and Tamil', () => {
+  it.each([
+    'Acme Foods के लिए पर्चेज़ ऑर्डर ड्राफ्ट तैयार है, जिसमें 50 ब्लू पेन शामिल हैं।',
+    'Acme Foods se 2 dozen (24) Blue Pen ka order draft tayyar hai.',
+    'Draft ban gaya, review karke approve karein.',
+    'ड्राफ्ट बन गया है, कृपया देखें।',
+    'வரைவு தயார், பார்க்கவும்.',
+  ])('sees a claim: %s', (text) => {
+    expect(claimsDraftMade(text)).toBe(true);
+  });
+  it.each([
+    'Draft abhi tayyar nahi hai, pehle supplier ka naam batao.',
+    'अगर आप चाहें तो मैं ड्राफ्ट तैयार कर दूँगा, सप्लायर बताइए।',
+    'Kitne blue pen chahiye?',
+    'Blue Pen ka stock 120 hai.',
+  ])('leaves a question or a refusal alone: %s', (text) => {
+    expect(claimsDraftMade(text)).toBe(false);
+  });
+});
+
+describe('figures stated with no lookup', () => {
+  it('finds ₹ amounts and big numbers, in English or Devanagari digits, and skips dates and years', () => {
+    expect(statedFigures('आज (19 दिसंबर 2026) की बिक्री: ₹58,650, 2026-12-19')).toEqual(['58650']);
+    expect(statedFigures('Revenue ₹३६,०००, stock 120, GST 90000')).toEqual(['36000', '120', '90000'].filter((f) => f !== '120'));
+    expect(statedFigures('Blue Pen: 12 pcs at ₹25')).toEqual([]);
+  });
+  it('flags a figure that is nowhere in what the model was given, and not one that is', () => {
+    expect(statesFiguresWithoutLookup('Aaj ₹58,650 ki sales hui.', 'kal kitna maal bika')).toBe(true);
+    expect(statesFiguresWithoutLookup('Draft #7: 50 × Blue Pen = ₹1,250 to Acme Foods.', 'PENDING TASK #7: 50 x Blue Pen at ₹25 = ₹1,250.')).toBe(false);
+    expect(statesFiguresWithoutLookup('Kal ₹36,000 ki sales hui.', 'Yesterday: ₹36000 revenue\nkal ki sales?')).toBe(false);
+  });
+});
+
+describe('the wrong script', () => {
+  it('is Devanagari or Tamil back to a person who wrote in English letters', () => {
+    expect(wrongScript('kal kitna maal bika', 'आज की बिक्री ₹36,000 है और 12 ऑर्डर हुए हैं')).toBe(true);
+    expect(wrongScript('blue pen evlo stock irukku', 'நீல பேனா 120 உள்ளது, இன்னும் வேண்டுமா')).toBe(true);
+  });
+  it('is fine when the person wrote in that script, or the reply is in English letters', () => {
+    expect(wrongScript('आज की बिक्री कितनी है?', 'आज की बिक्री ₹36,000 है')).toBe(false);
+    expect(wrongScript('kal kitna maal bika', 'Kal ₹36,000 ka maal bika, 12 orders.')).toBe(false);
+    expect(wrongScript('👍', 'ठीक है, धन्यवाद आपका')).toBe(false);
   });
 });
