@@ -240,7 +240,7 @@ describe('PurchaseWriteToolsService — a purchase order from low stock', () => 
 });
 
 describe('PurchaseWriteToolsService — a supplier nobody gave', () => {
-  it.each(['To be specified', 'TBD', 'unknown', 'N/A', 'none', '?', '—', 'the supplier', 'Not given'])('refuses the placeholder %j and drafts nothing', async (supplier) => {
+  it.each(['To be specified', 'TBD', 'unknown', 'N/A', 'none', '?', '—', 'the supplier', 'Not given', 'To be determined - please specify the supplier', 'Please specify the supplier', 'Not decided yet'])('refuses the placeholder %j and drafts nothing', async (supplier) => {
     const h = buildHarness();
     await expect(h.tool.handler(ctx, { supplier, items: [{ product_id: 'p1', quantity: 5 }] })).rejects.toThrow(/Ask the person which supplier/);
     expect(h.tasks.createDraft).not.toHaveBeenCalled();

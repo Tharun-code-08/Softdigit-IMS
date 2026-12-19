@@ -28,6 +28,7 @@ import { DeepSeekProvider } from '../src/modules/agent-platform/ai/provider/deep
 import { GOLDEN_CASES } from '../src/modules/agent-platform/ai/golden/golden-cases';
 import { CONTEXT_CASES } from '../src/modules/agent-platform/ai/golden/context-cases';
 import { WHATSAPP_CASES } from '../src/modules/agent-platform/ai/golden/whatsapp-cases';
+import { CUSTOMER_CASES } from '../src/modules/agent-platform/ai/golden/customer-cases';
 import { runGoldenCase, scoreGolden } from '../src/modules/agent-platform/ai/golden/golden-runner';
 
 async function main() {
@@ -41,7 +42,8 @@ async function main() {
   const wanted = only ? only.split(',') : null;
   // --channel whatsapp: the web questions that make sense without a page, then the WhatsApp ones, under the WhatsApp prompt.
   const channel = flag('--channel') === 'whatsapp' ? 'whatsapp' : 'web';
-  const pool = channel === 'whatsapp' ? [...GOLDEN_CASES.filter((c) => !c.page), ...CONTEXT_CASES, ...WHATSAPP_CASES] : [...GOLDEN_CASES, ...CONTEXT_CASES];
+  // --set customer: only the questions written the way shopkeepers type (customer-cases.ts).
+  const pool = flag('--set') === 'customer' ? CUSTOMER_CASES : channel === 'whatsapp' ? [...GOLDEN_CASES.filter((c) => !c.page), ...CONTEXT_CASES, ...WHATSAPP_CASES] : [...GOLDEN_CASES, ...CONTEXT_CASES];
   const cases = pool.filter((c) => !wanted || wanted.includes(c.id));
   if (!cases.length) throw new Error(`No case "${only}". Cases: ${pool.map((c) => c.id).join(', ')}`);
   if (dryRun) {

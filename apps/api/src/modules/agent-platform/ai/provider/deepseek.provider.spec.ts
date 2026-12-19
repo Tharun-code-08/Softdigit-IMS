@@ -264,4 +264,23 @@ describe('DeepSeekProvider', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('temperature', () => {
+    const sentTemperature = async (values: Record<string, unknown>) => {
+      fetchMock.mockResolvedValueOnce(chatResponse({ content: 'ok' }));
+      await buildProvider({ AI_API_KEY: 'sk-test', ...values }).runConversation(baseRequest());
+      return JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body)).temperature;
+    };
+    it('is low unless set: the same question gets the same answer', async () => {
+      expect(await sentTemperature({})).toBe(0.2);
+    });
+    it('follows AI_TEMPERATURE, including 0', async () => {
+      expect(await sentTemperature({ AI_TEMPERATURE: '0' })).toBe(0);
+    });
+    it('is left out when AI_TEMPERATURE is off, and falls back to the default when it is nonsense', async () => {
+      expect(await sentTemperature({ AI_TEMPERATURE: 'off' })).toBeUndefined();
+      fetchMock.mockReset();
+      expect(await sentTemperature({ AI_TEMPERATURE: '9' })).toBe(0.2);
+    });
+  });
 });

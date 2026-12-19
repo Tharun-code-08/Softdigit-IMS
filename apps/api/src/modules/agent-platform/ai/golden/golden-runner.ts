@@ -1,5 +1,6 @@
 import type { RequestUser } from '@/common/types/request-user';
-import { IN_APP_DRAFTING_PROMPT, IN_APP_FULL_PROMPT, whatsAppSystemPrompt } from '../ai-orchestrator.service';
+import { dateWords } from '../date-words';
+import { IN_APP_DRAFTING_PROMPT, IN_APP_FULL_PROMPT, runWithDraftGuard, whatsAppSystemPrompt } from '../ai-orchestrator.service';
 import type { AiProvider, AiToolCall } from '../provider/ai-provider.interface';
 import { ReadToolsService } from '../tools/read/read-tools.service';
 import { ReportReadToolsService } from '../tools/read/report-read-tools.service';
@@ -10,6 +11,7 @@ import { StockTransferWriteToolsService } from '../tools/write/stock-transfer-wr
 import { PurchaseWriteToolsService } from '../tools/write/purchase-write-tools.service';
 import { ToolRegistry } from '../tools/tool-registry';
 import { pageNote } from '../../assistant/page-context';
+import { shopIdFromName, type ShopRow } from '../tools/shop-ref';
 import type { GoldenCase } from './golden-cases';
 
 /** Everyone who can see every read tool. */
@@ -39,13 +41,29 @@ export function goldenToolDefs(draft = false) {
   return registry.toDefs(registry.listFor(GOLDEN_USER, {}));
 }
 
+/** The names of the tools that only draft (the person must approve): what the app counts as "a draft was made". */
+export function goldenDraftToolNames(): Set<string> {
+  return new Set(goldenToolDefs(true).map((d) => d.name).filter((n) => !goldenToolDefs(false).some((r) => r.name === n)));
+}
+
 export type GoldenCall = { name: string; input: Record<string, unknown>; isError: boolean };
 export type GoldenRun = { text: string; calls: GoldenCall[]; usage: { inputTokens: number; outputTokens: number }; ms: number };
 
 /** Asks the provider the case's question, answering each tool call from the case's fixtures. */
 export async function runGoldenCase(provider: AiProvider, model: string, c: GoldenCase, today = '2026-12-19', channel: 'web' | 'whatsapp' = 'web'): Promise<GoldenRun> {
   const calls: GoldenCall[] = [];
-  const executeTool = async (call: AiToolCall) => {
+  const executeTool = async (original: AiToolCall) => {
+    // The app turns a store's name into its id before the tool runs (shop-ref.ts); so does the golden run.
+    let call = original;
+    const stores = c.fixtures.warehouses as ShopRow[] | undefined;
+    if (typeof call.input.shop_id === 'string' && Array.isArray(stores) && !stores.some((s) => s.id === call.input.shop_id)) {
+      try {
+        call = { ...call, input: { ...call.input, shop_id: shopIdFromName(call.input.shop_id, stores) } };
+      } catch (err) {
+        calls.push({ name: call.name, input: call.input, isError: true });
+        return { content: `Tool failed: ${err instanceof Error ? err.message : String(err)}`, isError: true };
+      }
+    }
     const fixture = c.fixtures[call.name];
     let isError = false;
     let content: string;
@@ -65,20 +83,23 @@ export async function runGoldenCase(provider: AiProvider, model: string, c: Gold
     return { content, isError };
   };
   const started = Date.now();
-  const result = await provider.runConversation({
+  const draftNames = goldenDraftToolNames();
+  const offersDrafts = Boolean(c.draft) || channel === 'whatsapp';
+  // The same check the app runs on every reply, so the score is what a person would get.
+  const result = await runWithDraftGuard(provider, {
     model,
     // WhatsApp always can draft (every case is offered the draft tools) and has no page.
     system:
       channel === 'whatsapp'
         ? whatsAppSystemPrompt({ pendingTask: c.pending, today })
-        : `${c.draft ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}\n\nToday's date: ${today}.${c.page && pageNote(c.page) ? `\n${pageNote(c.page)}` : ''}`,
+        : `${c.draft ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}\n\nToday's date: ${today}.\n${dateWords(today)}${c.page && pageNote(c.page) ? `\n${pageNote(c.page)}` : ''}`,
     maxTokens: 1500,
     history: c.history ?? [],
     userMessage: c.question,
     tools: goldenToolDefs(c.draft || channel === 'whatsapp'),
     executeTool,
     maxToolRounds: 6,
-  });
+  }, { offersDrafts, madeDraft: () => calls.some((x) => !x.isError && draftNames.has(x.name)) });
   return { text: result.text, calls, usage: result.usage, ms: Date.now() - started };
 }
 
@@ -90,8 +111,13 @@ const subset = (actual: Record<string, unknown>, wanted: Record<string, unknown>
 
 export type GoldenScore = { id: string; pass: boolean; failures: string[] };
 
-export function scoreGolden(c: GoldenCase, run: GoldenRun): GoldenScore {
+export function scoreGolden(c: GoldenCase, scored: GoldenRun): GoldenScore {
   const failures: string[] = [];
+  // A model sometimes writes "RT‑7" with a non-breaking hyphen, or "₹३६,०००" in Devanagari digits: the same to a person.
+  const run = {
+    ...scored,
+    text: scored.text.replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x0966)),
+  };
   const names = run.calls.map((x) => x.name);
   let at = 0;
   for (const want of c.expectTools ?? []) {
