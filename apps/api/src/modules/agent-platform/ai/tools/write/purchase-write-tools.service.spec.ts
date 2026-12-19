@@ -257,4 +257,3 @@ describe('PurchaseWriteToolsService — a supplier nobody gave', () => {
     expect(out.task_number).toBe(421);
   });
 });
-
