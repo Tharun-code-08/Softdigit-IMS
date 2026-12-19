@@ -9,10 +9,11 @@ import { UsageLimitService } from './usage/usage-limit.service';
 import { callCostMicros, isPriced, microsToCents } from './usage/model-cost';
 import { UserAllowanceService } from './usage/user-allowance.service';
 import { AiGuardrailsService } from './usage/ai-guardrails.service';
-import type { AiCallUsage } from './provider/ai-provider.interface';
+import type { AiCallUsage, AiConversationResult } from './provider/ai-provider.interface';
 import { hasToolCallMarkup } from './provider/tool-markup';
 
 const SUMMARIZE_AFTER = 14; // trigger when history reaches this many messages
+export const SUMMARY_PROMPT_VERSION = '2026-12a';
 const SUMMARIZE_SYSTEM = `You are a conversation summarizer for an ERP WhatsApp assistant.
 Produce a concise 3–6 bullet summary of the conversation below. Focus on:
 - ERP operations discussed (stock checks, POs, SOs, invoices, transfers)
@@ -51,8 +52,10 @@ export class SummarizationService {
         where: { conversationId, body: { not: null } },
         orderBy: { createdAt: 'desc' },
         take: SUMMARIZE_AFTER,
-        select: { direction: true, body: true },
+        select: { id: true, direction: true, body: true, createdAt: true },
       });
+      if (!rows.length) return;
+      const sourceWatermark = rows[0]!.createdAt.toISOString();
 
       const history = rows.reverse().map((r) => ({
         role: r.direction === MessageDirection.IN ? ('user' as const) : ('assistant' as const),
@@ -62,7 +65,6 @@ export class SummarizationService {
       const resolved = await this.settings.forCompany(companyId);
       // Summaries use the same paid provider: respect the tenant's quota and
       // the provider circuit breaker, and meter what they spend.
-      if (this.health.isOpen('ai_provider')) return;
       const gate = await this.guardrails.gate(AiUsagePurpose.WHATSAPP, companyId);
       if (!gate.allowed) return;
       const quota = await this.usage.check(companyId, this.guardrails.tighten(resolved, gate.tenant));
@@ -70,22 +72,37 @@ export class SummarizationService {
       const model = resolved.models.reasoning;
       if (!isPriced(model)) return;
       // Billed to the person whose conversation it is; skipped (not refused) once their allowance is used up.
-      const owner = await this.prisma.conversation.findUnique({ where: { id: conversationId }, select: { userChannelLink: { select: { userId: true } } } });
-      const userId = owner?.userChannelLink?.userId ?? null;
+      const owner = await this.prisma.conversation.findFirst({
+        where: { id: conversationId, companyId, deletedAt: null },
+        select: { summaryVersion: true, userChannelLink: { select: { userId: true } } },
+      });
+      if (!owner) return;
+      const expectedVersion = owner.summaryVersion;
+      const userId = owner.userChannelLink?.userId ?? null;
       if (userId && !(await this.allowance.hasRoom(userId))) return;
       const startedAt = Date.now();
       const calls: AiCallUsage[] = [];
-      const result = await this.provider.runConversation({
-        model: resolved.models.reasoning,
-        system: SUMMARIZE_SYSTEM,
-        maxTokens: 512,
-        history,
-        userMessage: 'Summarize the conversation above.',
-        tools: [],
-        executeTool: async () => ({ content: '' }),
-        maxToolRounds: 0,
-        onUsage: (usage) => calls.push(usage),
-      });
+      const admission = this.health.acquire('ai_provider');
+      if (!admission.allowed) return;
+      let result: AiConversationResult;
+      try {
+        result = await this.provider.runConversation({
+          model: resolved.models.reasoning,
+          system: SUMMARIZE_SYSTEM,
+          maxTokens: 512,
+          history,
+          userMessage: 'Summarize the conversation above.',
+          tools: [],
+          executeTool: async () => ({ content: '' }),
+          maxToolRounds: 0,
+          onUsage: (usage) => calls.push(usage),
+        });
+      } catch (err) {
+        this.health.recordFailure('ai_provider', admission);
+        throw err;
+      }
+      this.health.recordSuccess('ai_provider', admission);
+      const generatedAt = new Date().toISOString();
       // One row per call, as for questions (a backup provider's call included).
       for (const [i, usage] of calls.entries()) {
         const cost = callCostMicros(usage.model, usage);
@@ -115,11 +132,24 @@ export class SummarizationService {
 
       // A summary is put into later prompts: one that wrote a tool call as text is not kept.
       if (result.text?.trim() && !hasToolCallMarkup(result.text)) {
-        await this.prisma.conversation.update({
-          where: { id: conversationId },
-          data: { summary: result.text.trim() },
+        const lastCall = calls[calls.length - 1];
+        const saved = await this.prisma.conversation.updateMany({
+          where: { id: conversationId, summaryVersion: expectedVersion, deletedAt: null },
+          data: {
+            summary: result.text.trim(),
+            summaryVersion: { increment: 1 },
+            summaryProvenance: {
+              sourceMessageIds: rows.map((row) => row.id),
+              sourceWatermark,
+              model: result.model ?? lastCall?.model ?? model,
+              provider: lastCall?.provider ?? this.provider.name,
+              promptVersion: SUMMARY_PROMPT_VERSION,
+              generatedAt,
+              summaryVersion: expectedVersion,
+            },
+          },
         });
-        this.logger.debug(`Summarized conversation ${conversationId} (${count} messages)`);
+        if (saved.count) this.logger.debug(`Summarized conversation ${conversationId} (${count} messages)`);
       }
     } catch (err) {
       this.logger.warn(`Summarization failed for ${conversationId}: ${(err as Error).message}`);

@@ -87,6 +87,7 @@ export class InvoiceWriteToolsService implements OnModuleInit {
       },
       requiredPermission: 'shop:write',
       featureFlag: 'sales',
+      requiredModule: 'invoices',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -190,6 +191,7 @@ export class InvoiceWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: CREATE_INVOICE,
       payload,
       summary: this.buildSummary({

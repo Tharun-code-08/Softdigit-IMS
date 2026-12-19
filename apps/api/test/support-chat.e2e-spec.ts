@@ -51,7 +51,7 @@ describe('Support Center (e2e)', () => {
     const provider = app.get<AiProvider>(AI_PROVIDER);
     jest.spyOn(provider, 'isConfigured').mockReturnValue(true);
     jest.spyOn(provider, 'runConversation').mockImplementation((request) => run(request));
-    jest.spyOn(app.get(PlatformHealthService), 'isOpen').mockImplementation(() => providerDown);
+    jest.spyOn(app.get(PlatformHealthService), 'acquire').mockImplementation(() => ({ allowed: !providerDown, generation: 0, probeToken: null }));
     jest.spyOn(app.get(FeatureFlagsService), 'isEnabled').mockImplementation(async (_companyId, feature) => feature === 'support-chat' && flagOn);
     const config = app.get(ConfigService);
     const get = config.get.bind(config);

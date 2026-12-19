@@ -67,7 +67,7 @@ describe('tapped questions', () => {
   });
 });
 
-function harness(overrides: { rows?: unknown[]; currency?: string } = {}) {
+function harness(overrides: { rows?: unknown[]; currency?: string; cache?: { contextHash: jest.Mock; lookup: jest.Mock } } = {}) {
   const registry = new ToolRegistry();
   const lowStock = jest.fn().mockResolvedValue(overrides.rows ?? [{ description: 'Blue pen', current_stock: '2', min_stock_level: '10' }]);
   const overview = jest.fn().mockResolvedValue({ salesCount: 3, salesValue: 125000, lowStockCount: 1, overdueInvoiceCount: 2 });
@@ -87,10 +87,10 @@ function harness(overrides: { rows?: unknown[]; currency?: string } = {}) {
   const usageCommand = { detect: jest.fn((t: string) => t === 'usage'), replyFor: jest.fn().mockResolvedValue({ body: 'You have used 10%.', buttons: [] }) };
   const log = { record: jest.fn().mockResolvedValue(undefined) };
   const config = { get: jest.fn().mockReturnValue(undefined) };
-  const service = new FreeAnswerService(shortcuts, settings as never, usageCommand as never, log as never, config as never);
+  const service = new FreeAnswerService(shortcuts, settings as never, usageCommand as never, log as never, config as never, overrides.cache as never);
   const ask = (text: string, input: Partial<FreeAnswerInput> = {}) =>
     service.tryAnswer({ channel: 'WHATSAPP', companyId: 'c1', userId: 'u1', promptVersion: 'v1', text, loadUser: () => Promise.resolve(user), ...input });
-  return { ask, log, config, lowStock, overview, reports, registry };
+  return { ask, log, config, lowStock, overview, reports, registry, settings };
 }
 
 describe('FreeAnswerService', () => {
@@ -158,6 +158,22 @@ describe('FreeAnswerService', () => {
     await expect(h.ask('low_stock')).resolves.toBeNull();
     await expect(h.ask('hi', { channel: 'ASSISTANT' })).resolves.toBeNull();
     await expect(h.ask('thanks')).resolves.toEqual({ body: 'Anytime! 👍' });
+  });
+
+  it('loads the user and settings to bind lookup to the channel and prompt mode', async () => {
+    const cache = {
+      contextHash: jest.fn().mockReturnValue('b'.repeat(64)),
+      lookup: jest.fn().mockResolvedValue({ id: 'entry-1', answer: 'Open Settings and choose Document templates.', shared: false }),
+    };
+    const h = harness({ cache });
+    await expect(h.ask('what does goods receipt mean', { channel: 'ASSISTANT', drafting: false })).resolves.toMatchObject({ cacheEntryId: 'entry-1' });
+    expect(cache.contextHash).toHaveBeenCalledWith({
+      channel: 'ASSISTANT',
+      drafting: false,
+      user,
+      settings: { featureFlags: {} },
+    });
+    expect(cache.lookup).toHaveBeenCalledWith('c1', 'what does goods receipt mean', 'v1', 'b'.repeat(64));
   });
 });
 

@@ -1,6 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
-import { breaches, type CheckInput, DEFAULT_RULES, parseRules, RULES, validateRules } from './ops-alerts.service';
+import type { PrismaService } from '../../prisma/prisma.service';
+import { breaches, type CheckInput, DEFAULT_RULES, OpsAlertsService, parseRules, RULES, validateRules } from './ops-alerts.service';
 import type { ComponentCheck } from './ops-health.service';
+import type { PlatformNotificationService } from './platform-notification.service';
 import type { QueueRow } from './ops-queues.service';
 
 const quiet: CheckInput['snapshot'] = { database: { usagePct: 10 }, disk: [{ path: '/', freePct: 60 }], cpuLoadPct: 5, memoryUsagePct: 20, httpErrorsDelta5m: 0 };
@@ -55,6 +57,24 @@ describe('alert rules', () => {
     expect(found).toEqual([expect.objectContaining({ key: 'component_down:database', severity: 'CRITICAL', actionUrl: '/operations' })]);
   });
 
+  it('flags AI health-query failures without alerting for unrelated unchecked components', () => {
+    const found = breaches(input({ components: [
+      component('not_checked', 'ai_provider'),
+      component('not_checked', 'web'),
+      component('not_checked', 'admin'),
+      component('not_checked', 'queues'),
+      component('not_checked', 'storage'),
+    ] }), DEFAULT_RULES);
+    expect(found).toEqual([expect.objectContaining({
+      key: 'ai_monitor_not_checked:ai_provider',
+      rule: 'ai_monitor_not_checked',
+      severity: 'CRITICAL',
+      title: 'AI health monitoring is not working',
+      observed: 'Query failed: the check failed.',
+      actionUrl: '/operations',
+    })]);
+  });
+
   it('applies each threshold at its edge, including the "below" rule for free disk', () => {
     const t = DEFAULT_RULES.rules;
     const at = breaches(input({ snapshot: { database: { usagePct: t.db_storage_pct.threshold }, disk: [{ path: '/', freePct: t.disk_free_pct.threshold - 1 }, { path: '/d', freePct: -1 }], cpuLoadPct: t.cpu_pct.threshold, memoryUsagePct: t.memory_pct.threshold, httpErrorsDelta5m: t.api_errors_5m.threshold } }), DEFAULT_RULES);
@@ -105,5 +125,53 @@ describe('alert rules', () => {
       expect(breaches(input({ support: { overdue: 2 } }), DEFAULT_RULES)).toEqual([]);
       expect(breaches(input(), DEFAULT_RULES)).toEqual([]);
     });
+  });
+});
+
+describe('AI monitor alert timing', () => {
+  it('suppresses a transient failure, opens when sustained, and resolves on recovery', async () => {
+    let streaks: Record<string, number> | undefined;
+    const alerts: Record<string, unknown>[] = [];
+    const tx = {
+      $executeRaw: jest.fn(),
+      systemSetting: {
+        findUnique: jest.fn(async () => ({ value: streaks })),
+        upsert: jest.fn(async (args: { create: { value: Record<string, number> } }) => { streaks = args.create.value; }),
+      },
+      platformOpsAlert: {
+        findMany: jest.fn(async () => alerts.filter((alert) => alert.status !== 'RESOLVED')),
+        update: jest.fn(async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+          const alert = alerts.find((row) => row.id === args.where.id)!;
+          Object.assign(alert, args.data);
+          return alert;
+        }),
+        findFirst: jest.fn(async () => null),
+        create: jest.fn(async (args: { data: Record<string, unknown> }) => {
+          const alert = { ...args.data, id: `alert-${alerts.length + 1}`, status: 'OPEN' };
+          alerts.push(alert);
+          return alert;
+        }),
+      },
+    };
+    const prisma = {
+      systemSetting: { findUnique: jest.fn(async () => ({ value: DEFAULT_RULES })) },
+      $transaction: jest.fn(async (work: (transaction: typeof tx) => unknown) => work(tx)),
+    };
+    const notifications = { dispatch: jest.fn(async () => ({})) };
+    const service = new OpsAlertsService(prisma as unknown as PrismaService, notifications as unknown as PlatformNotificationService);
+    const failing = input({ components: [component('not_checked', 'ai_provider')] });
+    const started = new Date('2026-12-19T00:00:00.000Z');
+
+    const first = await service.evaluate(failing, started);
+    expect(first).toEqual(expect.objectContaining({ opened: [], pending: ['ai_monitor_not_checked:ai_provider'], notified: 0 }));
+    expect(notifications.dispatch).not.toHaveBeenCalled();
+
+    const sustained = await service.evaluate(failing, new Date(started.getTime() + 5 * 60_000));
+    expect(sustained).toEqual(expect.objectContaining({ opened: ['ai_monitor_not_checked:ai_provider'], pending: [], notified: 1 }));
+    expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+
+    const recovered = await service.evaluate(input({ components: [component('ok', 'ai_provider')] }), new Date(started.getTime() + 10 * 60_000));
+    expect(recovered).toEqual(expect.objectContaining({ opened: [], resolved: ['ai_monitor_not_checked:ai_provider'], notified: 0 }));
+    expect(notifications.dispatch).toHaveBeenCalledTimes(1);
   });
 });

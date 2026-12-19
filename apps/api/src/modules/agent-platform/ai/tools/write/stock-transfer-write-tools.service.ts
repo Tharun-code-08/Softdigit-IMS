@@ -88,6 +88,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
       },
       requiredPermission: 'stock_transfer:create',
       featureFlag: 'stock',
+      requiredModule: 'stock-transfers',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -111,6 +112,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
       },
       requiredPermission: 'stock_transfer:create',
       featureFlag: 'stock',
+      requiredModule: 'stock-transfers',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -187,6 +189,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: POST_ST,
       payload: { transferId: transfer.id, transferNumber: transfer.transferNumber },
       summary: [
@@ -255,6 +258,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: CREATE_ST,
       payload,
       summary: this.buildSummary({

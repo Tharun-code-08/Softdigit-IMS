@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { ConflictException, Injectable, OnModuleInit } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
 import { CustomersService } from '@/modules/customers/customers.service';
 import { SuppliersService } from '@/modules/suppliers/suppliers.service';
@@ -18,8 +18,11 @@ type PartnerRow = {
   supplierName?: string;
   customerCode?: string;
   customerName?: string;
-  phone?: string;
-  email?: string;
+  contactPerson?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  city?: string | null;
+  taxId?: string | null;
 };
 
 type SupplierPayload = {
@@ -83,6 +86,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
       },
       requiredPermission: 'supplier:write',
       featureFlag: 'purchase',
+      requiredModule: 'suppliers',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -109,6 +113,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
       },
       requiredPermission: 'shop:write',
       featureFlag: 'sales',
+      requiredModule: 'customers',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -121,7 +126,12 @@ export class PartnerWriteToolsService implements OnModuleInit {
       run: async (user, payload) => {
         const dto = payload as SupplierPayload;
         const existing = await this.findSupplier(user, dto.supplierName);
-        if (existing) return existing;
+        if (existing) {
+          if (!this.matchesSupplier(existing, dto)) {
+            throw new ConflictException('The existing supplier does not match the approved operation');
+          }
+          return existing;
+        }
         return this.suppliers.create(user, await validateAsDto(CreateSupplierDto, dto));
       },
       verify: (result) => {
@@ -139,7 +149,12 @@ export class PartnerWriteToolsService implements OnModuleInit {
       run: async (user, payload) => {
         const dto = payload as CustomerPayload;
         const existing = await this.findCustomer(user, dto.customerName);
-        if (existing) return existing;
+        if (existing) {
+          if (!this.matchesCustomer(existing, dto)) {
+            throw new ConflictException('The existing customer does not match the approved operation');
+          }
+          return existing;
+        }
         return this.customers.create(user, await validateAsDto(CreateCustomerDto, dto));
       },
       verify: (result) => {
@@ -180,6 +195,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: CREATE_SUPPLIER,
       payload,
       summary: [
@@ -230,6 +246,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: CREATE_CUSTOMER,
       payload,
       summary: [
@@ -253,23 +270,36 @@ export class PartnerWriteToolsService implements OnModuleInit {
     };
   }
 
+  private matchesSupplier(existing: PartnerRow, approved: SupplierPayload): boolean {
+    if (existing.supplierName?.trim().toLowerCase() !== approved.supplierName.trim().toLowerCase()) return false;
+    return (['contactPerson', 'phone', 'email', 'city', 'taxId'] as const).every((field) =>
+      this.optionalValueMatches(existing[field], approved[field], field === 'email'));
+  }
+
+  private matchesCustomer(existing: PartnerRow, approved: CustomerPayload): boolean {
+    if (existing.customerName?.trim().toLowerCase() !== approved.customerName.trim().toLowerCase()) return false;
+    return (['phone', 'email', 'city', 'taxId'] as const).every((field) =>
+      this.optionalValueMatches(existing[field], approved[field], field === 'email'));
+  }
+
+  private optionalValueMatches(stored: string | null | undefined, approved: string | undefined, foldCase: boolean): boolean {
+    if (approved === undefined) return true;
+    const actualValue = (stored ?? '').trim();
+    const approvedValue = approved.trim();
+    return foldCase
+      ? actualValue.toLowerCase() === approvedValue.toLowerCase()
+      : actualValue === approvedValue;
+  }
+
   private async findSupplier(user: RequestUser, name: string): Promise<PartnerRow | null> {
-    try {
-      const result = await this.suppliers.list(user, { search: name, take: 5 });
-      const rows = (result as { data?: PartnerRow[] }).data ?? [];
-      return rows.find((row) => row.supplierName?.toLowerCase() === name.toLowerCase()) ?? null;
-    } catch {
-      return null;
-    }
+    const result = await this.suppliers.list(user, { search: name, take: 5 });
+    const rows = (result as { data?: PartnerRow[] }).data ?? [];
+    return rows.find((row) => row.supplierName?.toLowerCase() === name.toLowerCase()) ?? null;
   }
 
   private async findCustomer(user: RequestUser, name: string): Promise<PartnerRow | null> {
-    try {
-      const result = await this.customers.list(user, { search: name, take: 5 } as never);
-      const rows = (result as { data?: PartnerRow[] }).data ?? [];
-      return rows.find((row) => row.customerName?.toLowerCase() === name.toLowerCase()) ?? null;
-    } catch {
-      return null;
-    }
+    const result = await this.customers.list(user, { search: name, take: 5 } as never);
+    const rows = (result as { data?: PartnerRow[] }).data ?? [];
+    return rows.find((row) => row.customerName?.toLowerCase() === name.toLowerCase()) ?? null;
   }
 }

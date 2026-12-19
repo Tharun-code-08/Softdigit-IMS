@@ -216,7 +216,13 @@ export class WhatsAppPhotoService {
       await this.finish(conversation.id, turnId, ChatMessageStatus.FAILED);
       return;
     }
-    const reply = await this.orchestrator.respondToPhotos(link, conversation, { attachments: prepared, caption, turnId, excludeMessageId: last.id });
+    const reply = await this.orchestrator.respondToPhotos(link, conversation, {
+      attachments: prepared,
+      caption,
+      turnId,
+      excludeMessageId: last.id,
+      sourceMessageIds: batch.map((message) => message.id),
+    });
     const extra = leftOut ? `I read the first ${batch.length} photos. ${leftOut} more ${leftOut === 1 ? 'was' : 'were'} left out: send ${leftOut === 1 ? 'it' : 'them'} again in a new message.` : '';
     const webLink = reply.action.kind === 'draft' ? this.webLink(conversation.id) : '';
     const out = photoReplyToOutbound(reply, [extra, webLink].filter(Boolean).join('\n\n'));

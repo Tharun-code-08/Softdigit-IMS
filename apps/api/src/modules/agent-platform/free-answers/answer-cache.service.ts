@@ -3,11 +3,14 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AssistantFeedbackValue, type AiAnswerCache, type Prisma } from '@prisma/client';
 import { TenantContext } from '@/common/tenant/tenant-context';
+import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
 import { AiGuardrailsService } from '../ai/usage/ai-guardrails.service';
+import type { ResolvedAiSettings } from '../settings/ai-settings.service';
 import { cacheableAnswer, cacheableQuestion, languageOf, ownWords } from './answer-cache.eligibility';
 import { EmbeddingService, similarity, toBytes } from './embedding.service';
 import { FreeAnswerControlsService } from './free-answer-controls.service';
+import type { FreeAnswerChannel } from './free-answer-log.service';
 
 /** off: nothing is kept or served. shadow: kept and measured, the model still answers. enforce: served. */
 export type CacheMode = 'off' | 'shadow' | 'enforce';
@@ -27,11 +30,30 @@ export const DOWNS_TO_RETIRE = { own: 1, shared: 2 } as const;
 
 export type CacheHit = { id: string; answer: string; shared: boolean };
 
+export type AnswerProvenance = {
+  derivation?: 'model' | 'promotion';
+  sourceTurnId?: string;
+  sourceMessageId?: string;
+  model?: string;
+  provider?: string;
+  sourceCacheEntryIds?: string[];
+};
+
+export type CacheContextInput = {
+  channel: FreeAnswerChannel;
+  drafting: boolean;
+  user: RequestUser;
+  settings: ResolvedAiSettings;
+};
+
 export type PaidTurn = {
   companyId: string;
   question: string;
   answer: string;
   promptVersion: string;
+  contextHash: string;
+  sourceConversationId?: string;
+  provenance?: AnswerProvenance;
 };
 
 type Asked = { question: string; hash: string; language: string; words: string };
@@ -43,6 +65,35 @@ const fresh = (days: number) => {
 };
 
 const hashOf = (question: string) => createHash('sha256').update(question).digest('hex');
+export const answerHashOf = (answer: string) => createHash('sha256').update(answer).digest('hex');
+export const LEGACY_CONTEXT_HASH = '0'.repeat(64);
+
+const sortedStrings = (values: readonly string[] | undefined) => [...new Set((values ?? []).map((value) => value.trim()).filter(Boolean))].sort();
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
+const safeText = (value: unknown, max: number): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  return text && text.length <= max && !/\p{Cc}/u.test(text) ? text : undefined;
+};
+
+/** Only the named, bounded lineage fields are stored; provider payloads and message text are never accepted. */
+export function validatedProvenance(input: AnswerProvenance | undefined): Prisma.InputJsonObject {
+  const value: AnswerProvenance = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const out: Record<string, Prisma.InputJsonValue> = { derivation: value.derivation === 'promotion' ? 'promotion' : 'model' };
+  if (isUuid(value.sourceTurnId)) out.sourceTurnId = value.sourceTurnId;
+  if (isUuid(value.sourceMessageId)) out.sourceMessageId = value.sourceMessageId;
+  const model = safeText(value.model, 128);
+  const provider = safeText(value.provider, 64);
+  if (model) out.model = model;
+  if (provider) out.provider = provider;
+  if (Array.isArray(value.sourceCacheEntryIds)) {
+    const ids = [...new Set(value.sourceCacheEntryIds)];
+    if (ids.length <= 5_000 && ids.every(isUuid)) out.sourceCacheEntryIds = ids;
+  }
+  return out;
+}
 
 /**
  * Answers the model has already given, reused for the same question. A company's own entries are its alone (row-level
@@ -60,6 +111,28 @@ export class AnswerCacheService {
     @Optional() @Inject(FreeAnswerControlsService) private readonly controls: FreeAnswerControlsService | null = null,
   ) {}
 
+  /**
+   * One canonical, domain-separated hash for every cache path. Company/RLS supplies tenant isolation, so shop identity
+   * is excluded. Sensitive values exist only here; rows persist just SHA-256, never permissions, roles or prompt text.
+   */
+  contextHash(input: CacheContextInput): string {
+    const { user, settings } = input;
+    const context = {
+      version: 2,
+      surface: input.channel,
+      promptMode: input.drafting ? 'drafting' : 'read_only',
+      permissions: sortedStrings(user.permissions),
+      role: user.role,
+      shopRolePermissions: sortedStrings(Object.values(user.shopPermissions ?? {}).flat()),
+      featureFlags: Object.entries(settings.featureFlags)
+        .filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean')
+        .sort(([a], [b]) => a.localeCompare(b)),
+      tenantPrompt: { version: settings.promptVersion, sha256: hashOf(settings.systemPrompt?.trim() ?? '') },
+      reasoning: { provider: settings.provider, model: settings.models.reasoning },
+      embedding: this.embeddings.context(),
+    };
+    return createHash('sha256').update(`ai-answer-cache-context:v2\0${JSON.stringify(context)}`).digest('hex');
+  }
 
   async mode(): Promise<CacheMode> {
     // The emergency stop stops stored model answers too.
@@ -76,10 +149,10 @@ export class AnswerCacheService {
   }
 
   /** A stored answer for this question, when serving is on. */
-  async lookup(companyId: string, text: string, promptVersion: string): Promise<CacheHit | null> {
+  async lookup(companyId: string, text: string, promptVersion: string, contextHash: string): Promise<CacheHit | null> {
     const asked = this.asked(text);
     if (!asked || (await this.mode()) !== 'enforce') return null;
-    const entries = await this.candidates(companyId, asked, promptVersion);
+    const entries = await this.candidates(companyId, asked, promptVersion, contextHash);
     const entry = this.best(entries, asked, await this.embeddings.embed(asked.question), ['ACTIVE']);
     if (!entry) return null;
     await this.count(entry.id, { hits: { increment: 1 }, lastHitAt: new Date() }).catch(() => undefined);
@@ -96,28 +169,42 @@ export class AnswerCacheService {
       if (!asked || !cacheableAnswer(turn.answer) || (await this.mode()) === 'off') return;
       const vector = await this.embeddings.embed(asked.question);
       const answerVector = await this.embeddings.embed(turn.answer);
-      const entries = await this.candidates(turn.companyId, asked, turn.promptVersion);
+      const answerHash = answerHashOf(turn.answer);
+      const entries = await this.candidates(turn.companyId, asked, turn.promptVersion, turn.contextHash);
       // An entry that lapsed is no longer matched, but still holds this exact question's place: it is revived.
       const known =
         this.best(entries, asked, vector, ['ACTIVE', 'CANDIDATE', 'RETIRED']) ??
         (await this.prisma.aiAnswerCache.findFirst({
-          where: { companyId: turn.companyId, questionHash: asked.hash, language: asked.language, promptVersion: turn.promptVersion },
+          where: { companyId: turn.companyId, questionHash: asked.hash, language: asked.language, promptVersion: turn.promptVersion, contextHash: turn.contextHash },
         }));
       // Retired means someone found it wrong: it is not learnt again until the prompt changes.
       if (known?.status === 'RETIRED') return;
+      // A null hash is legacy data: its exact stored text still establishes whether the answer changed.
+      const changed = known !== null && (known.answerHash ?? answerHashOf(known.answer)) !== answerHash;
       // Without both vectors there is nothing to compare: a 0 would read as "the answers differ".
-      if (known?.status === 'ACTIVE' && known.answerEmbedding && answerVector) {
+      if (!changed && known?.status === 'ACTIVE' && known.answerEmbedding && answerVector) {
         const agreement = similarity(known.answerEmbedding, answerVector);
         await this.count(known.id, { shadowHits: { increment: 1 }, shadowAgreement: { increment: agreement } });
         this.logger.log(`Answer cache matched entry ${known.id}; fresh answer similarity ${agreement.toFixed(2)}`);
       }
       if (known && known.companyId === null) return;
-      const answer = { answer: turn.answer, answerEmbedding: answerVector ? toBytes(answerVector) : null };
+      const answer = { answer: turn.answer, answerHash, answerEmbedding: answerVector ? toBytes(answerVector) : null };
+      const lineage = {
+        sourceConversationId: isUuid(turn.sourceConversationId) ? turn.sourceConversationId : null,
+        provenance: validatedProvenance(turn.provenance),
+      };
       if (known) {
-        const seen = known.seen + 1;
+        const seen = changed ? 1 : known.seen + 1;
+        const hasNewLineage = turn.sourceConversationId !== undefined || turn.provenance !== undefined;
         await this.prisma.aiAnswerCache.updateMany({
           where: { id: known.id },
-          data: { ...answer, seen, status: seen >= SIGHTINGS_TO_SERVE ? 'ACTIVE' : 'CANDIDATE' },
+          data: {
+            ...answer,
+            seen,
+            status: seen >= SIGHTINGS_TO_SERVE ? 'ACTIVE' : 'CANDIDATE',
+            ...(changed ? { shadowHits: 0, shadowAgreement: 0 } : {}),
+            ...(changed || hasNewLineage ? lineage : {}),
+          },
         });
         return;
       }
@@ -131,8 +218,10 @@ export class AnswerCacheService {
             questionHash: asked.hash,
             language: asked.language,
             promptVersion: turn.promptVersion,
+            contextHash: turn.contextHash,
             embedding: vector ? toBytes(vector) : null,
             ...answer,
+            ...lineage,
           },
         ],
         skipDuplicates: true,
@@ -193,8 +282,8 @@ export class AnswerCacheService {
     });
   }
 
-  private async candidates(companyId: string, asked: Asked, promptVersion: string): Promise<AiAnswerCache[]> {
-    const same = { language: asked.language, promptVersion };
+  private async candidates(companyId: string, asked: Asked, promptVersion: string, contextHash: string): Promise<AiAnswerCache[]> {
+    const same = { language: asked.language, promptVersion, contextHash };
     const [own, shared] = await Promise.all([
       this.prisma.aiAnswerCache.findMany({ where: { ...same, companyId, ...fresh(COMPANY_DAYS) }, take: COMPANY_ENTRY_LIMIT }),
       this.prisma.aiAnswerCache.findMany({ where: { ...same, companyId: null, ...fresh(SHARED_DAYS) }, take: SHARED_ENTRY_LIMIT }),

@@ -144,7 +144,22 @@ describe('ReadingStoreService', () => {
     return { prisma, storage, service: new ReadingStoreService(prisma as never, storage as never, { get: (k: string) => env[k] } as unknown as ConfigService) };
   }
   const save = (service: ReadingStoreService) =>
-    service.save({ companyId: 'c1', userId: 'u1', conversationId: 'conv1', turnId: 't1', source: 'WEB', images, reading: {} as never, matched: matched(), model: 'm', costMicros: 123_456.7 }, new Date('2026-12-10T00:00:00Z'));
+    service.save({
+      companyId: 'c1',
+      userId: 'u1',
+      conversationId: 'conv1',
+      turnId: 't1',
+      source: 'WEB',
+      images,
+      reading: {} as never,
+      matched: matched(),
+      model: 'm',
+      costMicros: 123_456.7,
+      derivation: 'VISION_MODEL',
+      sourceMessageIds: ['message-1'],
+      sourceIntakeDocumentId: 'intake-1',
+      inputSha256: ['a'.repeat(64)],
+    }, new Date('2026-12-10T00:00:00Z'));
 
   it('keeps the photos privately under the company, and the reading until the photos expire in 30 days', async () => {
     const { service, prisma, storage } = store();
@@ -154,7 +169,20 @@ describe('ReadingStoreService', () => {
     expect(keys[1]).toMatch(/\/2\.pdf$/);
     expect(storage.writeBuffer.mock.calls[0]![2]).toEqual({ companyId: 'c1', contentType: 'image/jpeg' });
     const data = prisma.documentReading.create.mock.calls[0]![0].data;
-    expect(data).toMatchObject({ companyId: 'c1', userId: 'u1', conversationId: 'conv1', source: 'WEB', kind: 'PURCHASE_ORDER', imageCount: 2, imageKeys: keys, costMicros: 123_457n });
+    expect(data).toMatchObject({
+      companyId: 'c1',
+      userId: 'u1',
+      conversationId: 'conv1',
+      source: 'WEB',
+      kind: 'PURCHASE_ORDER',
+      imageCount: 2,
+      imageKeys: keys,
+      costMicros: 123_457n,
+      derivation: 'VISION_MODEL',
+      sourceMessageIds: ['message-1'],
+      sourceIntakeDocumentId: 'intake-1',
+      inputSha256: ['a'.repeat(64)],
+    });
     expect(data.expiresAt).toEqual(new Date('2027-01-09T00:00:00Z'));
   });
 
@@ -188,5 +216,53 @@ describe('ReadingStoreService', () => {
     expect(prisma.documentReading.deleteMany).not.toHaveBeenCalled();
     prisma.documentReading.findMany.mockRejectedValue(new Error('db'));
     expect(await service.sweepExpired(now)).toBe(0);
+  });
+
+  it('keeps reading rows and their keys after an object deletion failure so a retry can finish', async () => {
+    const { service, prisma, storage } = store();
+    prisma.documentReading.findMany.mockResolvedValue([
+      { id: 'r1', imageKeys: ['a', 'b'] },
+      { id: 'r2', imageKeys: ['c'] },
+    ]);
+    storage.deleteObject.mockImplementation(async (key: string) => {
+      if (key === 'b') throw new Error('storage unavailable');
+    });
+
+    await expect(service.deleteForConversation('c1', 'conv1')).rejects.toBeInstanceOf(AggregateError);
+    expect(storage.deleteObject.mock.calls.map((call) => call[0])).toEqual(['a', 'b', 'c']);
+    expect(prisma.documentReading.deleteMany).not.toHaveBeenCalled();
+
+    storage.deleteObject.mockResolvedValue(undefined);
+    await expect(service.deleteForConversation('c1', 'conv1')).resolves.toBe(2);
+    expect(prisma.documentReading.deleteMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not clear expired image keys after a deletion failure, and retries the same keys', async () => {
+    const { service, prisma, storage } = store();
+    const now = new Date('2027-02-01T00:00:00Z');
+    prisma.documentReading.findMany.mockResolvedValue([{ id: 'r1', companyId: 'c1' }]);
+    prisma.documentReading.findFirst.mockResolvedValue({ imageKeys: ['a', 'b'] });
+    storage.deleteObject.mockImplementation(async (key: string) => {
+      if (key === 'b') throw new Error('storage unavailable');
+    });
+
+    await expect(service.sweepExpired(now)).resolves.toBe(0);
+    expect(storage.deleteObject.mock.calls.map((call) => call[0])).toEqual(['a', 'b']);
+    expect(prisma.documentReading.update).not.toHaveBeenCalled();
+
+    storage.deleteObject.mockResolvedValue(undefined);
+    await expect(service.sweepExpired(now)).resolves.toBe(1);
+    expect(prisma.documentReading.update).toHaveBeenCalledWith({ where: { id: 'r1' }, data: { imageKeys: [], imagesDeletedAt: now } });
+  });
+
+  it('cleans up every object written by a save whose DB insert fails without masking that error', async () => {
+    const { service, prisma, storage } = store();
+    const original = new Error('database unavailable');
+    prisma.documentReading.create.mockRejectedValue(original);
+    storage.deleteObject.mockRejectedValueOnce(new Error('cleanup failed'));
+
+    await expect(save(service)).rejects.toBe(original);
+    const keys = storage.writeBuffer.mock.calls.map((call) => call[0]);
+    expect(storage.deleteObject.mock.calls.map((call) => call[0])).toEqual(keys);
   });
 });

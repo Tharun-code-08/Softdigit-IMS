@@ -79,6 +79,8 @@ describe('GoodsReceiptWriteToolsService — create_goods_receipt tool', () => {
     expect(h.tool.auditRequired).toBe(true);
     expect(h.tool.requiredPermission).toBe('goods_receipt:create');
     expect(h.tool.featureFlag).toBe('purchase');
+    expect(h.tool.requiredModule).toBe('goods-receipts');
+    expect(h.registry.get('purchase.receive_po')?.requiredModule).toBe('goods-receipts');
     expect(h.executor.registerRunner).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'purchase.create_gr' }),
     );
@@ -332,7 +334,7 @@ describe('GoodsReceiptWriteToolsService — post_goods_receipt', () => {
     const h = buildHarness();
     const tool = h.registry.get('post_goods_receipt')!;
     expect(tool).toBe(h.registry.get('purchase.post_gr'));
-    expect(tool).toMatchObject({ requiredPermission: 'goods_receipt:create', featureFlag: 'purchase', confirmationRequired: true, auditRequired: true });
+    expect(tool).toMatchObject({ requiredPermission: 'goods_receipt:create', featureFlag: 'purchase', requiredModule: 'goods-receipts', confirmationRequired: true, auditRequired: true });
     expect(h.executor.registerRunner).toHaveBeenCalledWith(expect.objectContaining({ name: 'purchase.post_gr' }));
   });
 

@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, OnModuleInit } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
 import { ProductsService } from '@/modules/products/products.service';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -25,6 +25,9 @@ type ProductRow = {
   purchasePrice?: unknown;
   sellingPrice?: unknown;
   gstRate?: unknown;
+  brand?: string | null;
+  hsnCode?: string | null;
+  plants?: Array<{ shopId: string; storageLocationId?: string | null; openingStock?: unknown }>;
   isActive?: boolean;
 };
 
@@ -159,6 +162,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       },
       requiredPermission: 'product:write',
       featureFlag: 'stock',
+      requiredModule: 'products',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -190,6 +194,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       },
       requiredPermission: 'product:write',
       featureFlag: 'stock',
+      requiredModule: 'products',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -212,8 +217,13 @@ export class CatalogWriteToolsService implements OnModuleInit {
         } catch (err) {
           // Retry safety: the unique product code means a duplicate create can
           // only mean the earlier attempt succeeded — return that product.
-          const existing = await this.findByCode(user, dto.productCode ?? "");
-          if (existing) return existing;
+          const existing = await this.findByCode(user, dto.productCode ?? '');
+          if (existing) {
+            if (!this.matchesProduct(existing, validated)) {
+              throw new ConflictException('The existing product code does not match the approved product');
+            }
+            return existing;
+          }
           throw err;
         }
       },
@@ -261,6 +271,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       },
       requiredPermission: 'product:write',
       featureFlag: 'stock',
+      requiredModule: 'products',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -368,6 +379,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: CREATE_PRODUCT,
       payload,
       summary: productSummary(payload, buyGiven, warehouse, location),
@@ -466,6 +478,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: UPDATE_PRODUCT,
       payload,
       summary: [
@@ -509,6 +522,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: REMOVE_PRODUCT,
       payload,
       summary: [
@@ -537,9 +551,33 @@ export class CatalogWriteToolsService implements OnModuleInit {
     try {
       await this.products.get(user, productId);
       return false;
-    } catch {
-      return true;
+    } catch (err) {
+      if (err instanceof NotFoundException) return true;
+      throw err;
     }
+  }
+
+  private matchesProduct(existing: ProductRow, approved: CreateProductDto): boolean {
+    if (existing.productCode?.toLowerCase() !== approved.productCode.toLowerCase()) return false;
+    const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
+    for (const field of ['description', 'category', 'brand', 'hsnCode'] as const) {
+      if (approved[field] === undefined || existing[field] === undefined) continue;
+      if (text(existing[field]) !== text(approved[field])) return false;
+    }
+    if (existing.uom !== undefined && existing.uom.toLowerCase() !== approved.uom.toLowerCase()) return false;
+    for (const field of ['purchasePrice', 'sellingPrice', 'gstRate'] as const) {
+      if (approved[field] === undefined || existing[field] === undefined) continue;
+      if (existing[field] === null || Number(existing[field]) !== approved[field]) return false;
+    }
+    if (existing.plants) {
+      if (existing.plants.length !== approved.plants.length) return false;
+      for (const plant of approved.plants) {
+        const stored = existing.plants.find((row) =>
+          row.shopId === plant.shopId && (row.storageLocationId ?? null) === (plant.storageLocationId ?? null));
+        if (!stored || Number(stored.openingStock ?? 0) !== Number(plant.openingStock ?? 0)) return false;
+      }
+    }
+    return true;
   }
 
   /** ProductsService.remove refuses a product with stock or history with PRODUCT_DELETE_BLOCKED. */

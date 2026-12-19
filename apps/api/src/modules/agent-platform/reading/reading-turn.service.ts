@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { TurnBudgetExceeded, type AiAttachment, type AiCallUsage } from '../ai/provider/ai-provider.interface';
 import { callCostMicros } from '../ai/usage/model-cost';
@@ -20,6 +21,8 @@ export type ReadTurnInput = {
   note: string;
   /** Bills each provider call (usage row, allowance). May throw to stop the turn; see `overBudget`. */
   onUsage: (usage: AiCallUsage) => void;
+  /** Provider/message IDs that supplied the original attachments. */
+  sourceMessageIds?: string[];
   signal?: AbortSignal;
   /** A turn that may run again (a queued job retried): a reading it already made is reused, not read and billed twice. */
   reuseTurn?: boolean;
@@ -144,6 +147,9 @@ export class ReadingTurnService {
       matched,
       model: outcome.model,
       costMicros,
+      derivation: 'VISION_MODEL',
+      sourceMessageIds: input.sourceMessageIds ?? [],
+      inputSha256: files.map((file) => createHash('sha256').update(file.buffer).digest('hex')),
     });
     await stage('answering', matched.lines.length);
     this.logger.log(`Read ${images.length} photo(s) as ${matched.kind} with ${matched.lines.length} line(s) (reading #${saved.number})`);

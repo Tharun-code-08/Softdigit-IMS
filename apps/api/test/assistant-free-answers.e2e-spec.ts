@@ -150,7 +150,7 @@ describe('Assistant free answers (e2e)', () => {
     expect(calls).toHaveLength(1);
     expect(await asTenant(b.companyId, () => prisma.aiAnswerCache.count({ where: { companyId: a.companyId } }))).toBe(0);
 
-    const shared = { question: 'q', questionHash: randomUUID(), language: 'en', promptVersion: 'e2e', answer: 'x' };
+    const shared = { question: 'q', questionHash: randomUUID(), language: 'en', promptVersion: 'e2e', contextHash: 'e2e', answer: 'x' };
     await expect(asTenant(b.companyId, () => prisma.aiAnswerCache.create({ data: shared }))).rejects.toThrow();
     const row = await asSystem(() => prisma.aiAnswerCache.create({ data: shared }));
     expect(await asTenant(b.companyId, () => prisma.aiAnswerCache.count({ where: { id: row.id } }))).toBe(1);
@@ -172,8 +172,13 @@ describe('Assistant free answers (e2e)', () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     expect(await app.get(AnswerPromotionService).run()).toBe(1);
-    // The three companies' own copies are gone: one shared answer, holding none of their ids.
-    expect(await asSystem(() => prisma.aiAnswerCache.findMany({ select: { companyId: true, status: true } }))).toEqual([{ companyId: null, status: 'ACTIVE' }]);
+    // The shared answer keeps the three source rows and their lineage for later revocation and audit.
+    const retained = await asSystem(() => prisma.aiAnswerCache.findMany({ select: { companyId: true, status: true } }));
+    expect(retained).toHaveLength(4);
+    expect(retained).toEqual(expect.arrayContaining([
+      { companyId: null, status: 'ACTIVE' },
+      ...companies.map((company) => ({ companyId: company.companyId, status: 'CANDIDATE' })),
+    ]));
 
     const fourth = await seedWorkflowMasterData(app);
     const fifth = await seedWorkflowMasterData(app);
@@ -210,7 +215,7 @@ describe('Assistant free answers (e2e)', () => {
 
   it('clears out lapsed entries and older prompts, and keeps retired ones', async () => {
     if (!E2E_DB_ENABLED) return;
-    const row = (promptVersion: string, status: string) => ({ question: 'q', questionHash: randomUUID(), language: 'en', promptVersion, answer: 'x', status });
+    const row = (promptVersion: string, status: string) => ({ question: 'q', questionHash: randomUUID(), language: 'en', promptVersion, contextHash: 'e2e', answer: 'x', status });
     await asSystem(() => prisma.aiAnswerCache.createMany({ data: [row('now', 'ACTIVE'), row('old', 'ACTIVE'), row('now', 'RETIRED'), row('now', 'CANDIDATE')] }));
     await asSystem(() => prisma.$executeRaw`UPDATE ai_answer_cache SET updated_at = now() - interval '91 days' WHERE status <> 'ACTIVE'`);
     expect(await app.get(AnswerCacheService).purge('now')).toBe(2);

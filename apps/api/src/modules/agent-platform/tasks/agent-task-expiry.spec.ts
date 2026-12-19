@@ -23,7 +23,7 @@ describe('drafts that expire', () => {
     const { service, agentTask } = build();
     await service.findPending('conv-1');
     expect(agentTask.findFirst.mock.calls[0]![0].where).toMatchObject({ conversationId: 'conv-1', status: AgentTaskStatus.WAITING_APPROVAL, OR: expect.any(Array) });
-    await service.approveTransition('t1', 'u1');
+    await service.approveTransition('t1', 'u1', {});
     expect(agentTask.updateMany.mock.calls[0]![0].where).toMatchObject({ id: 't1', status: AgentTaskStatus.WAITING_APPROVAL, OR: expect.any(Array) });
     await service.updateDraft('t1', 2, {}, 's');
     expect(agentTask.updateMany.mock.calls[1]![0].where).toMatchObject({ OR: expect.any(Array) });

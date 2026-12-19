@@ -24,6 +24,11 @@ export type SaveReadingInput = {
   matched: MatchedReading;
   model: string;
   costMicros: number;
+  derivation?: 'VISION_MODEL' | 'USER_TEXT' | 'USER_FORM';
+  sourceMessageIds?: string[];
+  sourceIntakeDocumentId?: string;
+  /** SHA-256 of each original attachment, before image conversion and model extraction. */
+  inputSha256?: string[];
 };
 
 export type StoredReading = {
@@ -32,6 +37,7 @@ export type StoredReading = {
   companyId: string;
   userId: string;
   conversationId: string | null;
+  turnId: string | null;
   source: string;
   imageCount: number;
   imageKeys: string[];
@@ -83,27 +89,37 @@ export class ReadingStoreService implements OnModuleInit, OnModuleDestroy {
         this.logger.warn(`Could not keep photo ${i + 1} of reading ${id}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
-    const row = await this.prisma.documentReading.create({
-      data: {
-        id,
-        companyId: input.companyId,
-        userId: input.userId,
-        conversationId: input.conversationId,
-        turnId: input.turnId,
-        source: input.source,
-        kind: input.matched.kind,
-        imageCount: input.images.length,
-        imageKeys: keys,
-        reading: input.reading as unknown as Prisma.InputJsonValue,
-        matched: input.matched as unknown as Prisma.InputJsonValue,
-        model: input.model,
-        promptVersion: READING_PROMPT_VERSION,
-        costMicros: BigInt(Math.max(0, Math.round(input.costMicros))),
-        expiresAt: new Date(now.getTime() + this.retentionDays() * 86_400_000),
-      },
-      select: { id: true, number: true },
-    });
-    return row;
+    try {
+      return await this.prisma.documentReading.create({
+        data: {
+          id,
+          companyId: input.companyId,
+          userId: input.userId,
+          conversationId: input.conversationId,
+          turnId: input.turnId,
+          source: input.source,
+          kind: input.matched.kind,
+          imageCount: input.images.length,
+          imageKeys: keys,
+          reading: input.reading as unknown as Prisma.InputJsonValue,
+          matched: input.matched as unknown as Prisma.InputJsonValue,
+          model: input.model,
+          promptVersion: READING_PROMPT_VERSION,
+          derivation: input.derivation ?? 'VISION_MODEL',
+          sourceMessageIds: input.sourceMessageIds ?? [],
+          sourceIntakeDocumentId: input.sourceIntakeDocumentId ?? null,
+          inputSha256: input.inputSha256 ?? [],
+          costMicros: BigInt(Math.max(0, Math.round(input.costMicros))),
+          expiresAt: new Date(now.getTime() + this.retentionDays() * 86_400_000),
+        },
+        select: { id: true, number: true },
+      });
+    } catch (err) {
+      await this.deleteObjects(keys).catch((cleanupErr: unknown) => {
+        this.logger.warn(`Could not clean up photos of unsaved reading ${id}: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`);
+      });
+      throw err;
+    }
   }
 
   /** One kept photo of a reading, for the person who sent it only; null when it is gone (older than the retention) or not theirs. */
@@ -141,7 +157,7 @@ export class ReadingStoreService implements OnModuleInit, OnModuleDestroy {
   /** A deleted chat takes its photos and readings with it. */
   async deleteForConversation(companyId: string, conversationId: string): Promise<number> {
     const rows = await this.prisma.documentReading.findMany({ where: { companyId, conversationId }, select: { id: true, imageKeys: true } });
-    for (const row of rows) await this.deleteObjects(row.imageKeys);
+    await this.deleteObjects(rows.flatMap((row) => row.imageKeys));
     await this.prisma.documentReading.deleteMany({ where: { companyId, conversationId } });
     return rows.length;
   }
@@ -179,9 +195,16 @@ export class ReadingStoreService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async deleteObjects(keys: string[]): Promise<void> {
+    const failures: unknown[] = [];
     for (const key of keys) {
-      await this.storage.deleteObject(key).catch((err: Error) => this.logger.warn(`Could not delete ${key}: ${err.message}`));
+      try {
+        await this.storage.deleteObject(key);
+      } catch (err) {
+        failures.push(err);
+        this.logger.warn(`Could not delete ${key}: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
+    if (failures.length) throw new AggregateError(failures, `Could not delete ${failures.length} reading photo(s)`);
   }
 
   private toStored(row: {
@@ -190,6 +213,7 @@ export class ReadingStoreService implements OnModuleInit, OnModuleDestroy {
     companyId: string;
     userId: string;
     conversationId: string | null;
+    turnId: string | null;
     source: string;
     imageCount: number;
     imageKeys: string[];

@@ -27,6 +27,20 @@ export class EmbeddingService {
     return this.config.get<string>('BEDROCK_REGION')?.trim() || this.config.get<string>('AWS_REGION')?.trim() || '';
   }
 
+  private model(): string {
+    return this.config.get<string>('AI_EMBEDDING_MODEL')?.trim() || DEFAULT_MODEL;
+  }
+
+  /** The embedding identity in a cache context. The model id carries its provider version (for example, Titan v2). */
+  context(): { model: string; dimensions: number; normalize: boolean; enabled: boolean } {
+    return {
+      model: this.model(),
+      dimensions: EMBEDDING_DIMENSIONS,
+      normalize: true,
+      enabled: Boolean(this.region()) && String(this.config.get('AI_ANSWER_EMBEDDINGS') ?? '') !== 'false',
+    };
+  }
+
   async embed(text: string): Promise<Float32Array | null> {
     const region = this.region();
     if (!region || String(this.config.get('AI_ANSWER_EMBEDDINGS') ?? '') === 'false') return null;
@@ -36,7 +50,7 @@ export class EmbeddingService {
       this.client ??= new BedrockRuntimeClient({ region, maxAttempts: 1 });
       const response = await this.client.send(
         new InvokeModelCommand({
-          modelId: this.config.get<string>('AI_EMBEDDING_MODEL')?.trim() || DEFAULT_MODEL,
+          modelId: this.model(),
           contentType: 'application/json',
           accept: 'application/json',
           body: JSON.stringify({ inputText: text, dimensions: EMBEDDING_DIMENSIONS, normalize: true }),

@@ -29,9 +29,10 @@ const bill = (over: Record<string, unknown> = {}) => ({ id: 'b1', billNumber: 'B
 describe('payment write tools (AI-4)', () => {
   it('are money tools: step-up, any of the REST route’s permissions', () => {
     const { registry } = harness();
-    for (const id of [RECORD_PAYMENT, RECORD_SUPPLIER_PAYMENT]) {
+    for (const [id, requiredModule] of [[RECORD_PAYMENT, 'payments'], [RECORD_SUPPLIER_PAYMENT, 'supplier-payments']] as const) {
       const tool = registry.get(id)!;
       expect(tool.stepUp).toBe(true);
+      expect(tool.requiredModule).toBe(requiredModule);
       expect(ToolRegistry.missingPermission(user, tool)).toBeNull();
       expect(ToolRegistry.missingPermission({ ...user, permissions: ['shop:read'] } as RequestUser, tool)).toBe('shop:write or billing:write');
     }

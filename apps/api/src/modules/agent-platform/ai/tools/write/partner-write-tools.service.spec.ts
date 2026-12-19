@@ -48,6 +48,14 @@ function buildHarness() {
   return { registry, tasks, suppliers, customers, supplierTool, customerTool, runners };
 }
 
+describe('PartnerWriteToolsService registrations', () => {
+  it('binds supplier and customer tasks to their own modules', () => {
+    const h = buildHarness();
+    expect(h.supplierTool.requiredModule).toBe('suppliers');
+    expect(h.customerTool.requiredModule).toBe('customers');
+  });
+});
+
 describe('PartnerWriteToolsService — create_supplier', () => {
   it('drafts a task without creating the supplier', async () => {
     const h = buildHarness();
@@ -75,6 +83,28 @@ describe('PartnerWriteToolsService — create_supplier', () => {
     expect((result as { id: string }).id).toBe('s1');
     expect(h.suppliers.create).not.toHaveBeenCalled();
   });
+
+  it('runner propagates lookup failures without creating a supplier', async () => {
+    const h = buildHarness();
+    const failure = new Error('Database is unavailable');
+    h.suppliers.list.mockRejectedValue(failure);
+    await expect(
+      h.runners['partner.create_supplier'].run(user, { supplierName: 'Tharun Supplies' }),
+    ).rejects.toBe(failure);
+    expect(h.suppliers.create).not.toHaveBeenCalled();
+  });
+
+  it('runner rejects an existing supplier whose approved details differ', async () => {
+    const h = buildHarness();
+    h.suppliers.list.mockResolvedValue({
+      data: [{ id: 's1', supplierName: 'Tharun Supplies', phone: '1111111111' }],
+    });
+    await expect(h.runners['partner.create_supplier'].run(user, {
+      supplierName: 'Tharun Supplies',
+      phone: '9025560686',
+    })).rejects.toThrow(/does not match/);
+    expect(h.suppliers.create).not.toHaveBeenCalled();
+  });
 });
 
 describe('PartnerWriteToolsService — create_customer', () => {
@@ -90,5 +120,15 @@ describe('PartnerWriteToolsService — create_customer', () => {
     const result = await h.runners['partner.create_customer'].run(user, { customerName: 'Acme Traders' });
     expect(h.customers.create).toHaveBeenCalled();
     expect((result as { id: string }).id).toBe('cu1');
+  });
+
+  it('runner propagates lookup failures without creating a customer', async () => {
+    const h = buildHarness();
+    const failure = new Error('Database is unavailable');
+    h.customers.list.mockRejectedValue(failure);
+    await expect(
+      h.runners['partner.create_customer'].run(user, { customerName: 'Acme Traders' }),
+    ).rejects.toBe(failure);
+    expect(h.customers.create).not.toHaveBeenCalled();
   });
 });

@@ -63,7 +63,12 @@ function harness(options?: { configured?: boolean; allowed?: boolean; fail?: boo
     }),
   };
   const usage = { check: jest.fn().mockResolvedValue({ allowed: options?.allowed ?? true, reason: 'daily' }), record: jest.fn().mockResolvedValue('row-1'), recordTurnStats: jest.fn().mockResolvedValue(undefined) };
-  const health = { isOpen: jest.fn().mockReturnValue(false), recordSuccess: jest.fn(), recordFailure: jest.fn() };
+  const health = {
+    isOpen: jest.fn().mockReturnValue(false),
+    acquire: jest.fn().mockReturnValue({ allowed: true, generation: 0, probeToken: null }),
+    recordSuccess: jest.fn(),
+    recordFailure: jest.fn(),
+  };
   const guardrails = guardrailsMock();
   const service = new AiOrchestratorService(
     {} as never,
@@ -123,7 +128,7 @@ describe('AiOrchestratorService.respondInApp', () => {
   it('degrades to a friendly failure and still meters it when the provider fails', async () => {
     const { service, usage, health } = harness({ fail: true });
     expect(await service.respondInApp(user, [], 'hi')).toEqual({ status: 'failure', reply: REPLIES.failure });
-    expect(health.recordFailure).toHaveBeenCalledWith('ai_provider');
+    expect(health.recordFailure).toHaveBeenCalledWith('ai_provider', expect.objectContaining({ allowed: true }));
     expect(usage.record).toHaveBeenCalledWith(expect.objectContaining({ conversationId: null, toolErrors: 1 }));
   });
 

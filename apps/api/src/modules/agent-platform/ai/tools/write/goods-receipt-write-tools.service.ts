@@ -154,6 +154,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       },
       requiredPermission: 'goods_receipt:create',
       featureFlag: 'purchase',
+      requiredModule: 'goods-receipts',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -182,6 +183,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       },
       requiredPermission: 'goods_receipt:create',
       featureFlag: 'purchase',
+      requiredModule: 'goods-receipts',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -227,6 +229,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       },
       requiredPermission: 'goods_receipt:create',
       featureFlag: 'purchase',
+      requiredModule: 'goods-receipts',
       version: 1,
       confirmationRequired: true,
       costLevel: 'low',
@@ -331,6 +334,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: RECEIVE_PO,
       payload,
       summary: this.buildSummary({
@@ -428,6 +432,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: RECEIVE_PO,
       payload,
       summary: this.buildSummary({
@@ -459,6 +464,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: POST_GR,
       payload: { goodsReceiptId: gr.id, grNumber: gr.grNumber },
       summary: [
@@ -570,6 +576,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
       type: CREATE_GR,
       payload,
       summary: this.buildSummary({

@@ -74,6 +74,7 @@ describe('InvoiceWriteToolsService — create_invoice tool', () => {
     expect(h.tool.auditRequired).toBe(true);
     expect(h.tool.requiredPermission).toBe('shop:write');
     expect(h.tool.featureFlag).toBe('sales');
+    expect(h.tool.requiredModule).toBe('invoices');
     expect(h.executor.registerRunner).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'sales.create_invoice' }),
     );

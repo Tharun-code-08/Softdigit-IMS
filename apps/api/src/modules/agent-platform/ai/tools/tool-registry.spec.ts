@@ -27,6 +27,47 @@ describe('ToolRegistry', () => {
     expect(() => registry.register(tool({ name: 'a' }))).toThrow(/already registered/);
   });
 
+  it('rejects duplicate canonical ids', () => {
+    const registry = new ToolRegistry();
+    registry.register(tool({ name: 'a', id: 'shared.action' }));
+    expect(() => registry.register(tool({ name: 'b', id: 'shared.action' }))).toThrow(/already registered/);
+  });
+
+  it('rejects a wire name that collides with an existing canonical id', () => {
+    const registry = new ToolRegistry();
+    registry.register(tool({ name: 'a', id: 'shared.action' }));
+    expect(() => registry.register(tool({ name: 'shared.action', id: 'other.action' }))).toThrow(/already registered/);
+  });
+
+  it('rejects a canonical id that collides with an existing wire name', () => {
+    const registry = new ToolRegistry();
+    registry.register(tool({ name: 'shared_action', id: 'a.action' }));
+    expect(() => registry.register(tool({ name: 'b', id: 'shared_action' }))).toThrow(/already registered/);
+  });
+
+  it('retains the module metadata used by decision-time checks', () => {
+    const registry = new ToolRegistry();
+    registry.register(tool({ name: 'gated', requiredModule: 'products' }));
+
+    expect(registry.get('gated')?.requiredModule).toBe('products');
+  });
+
+  it('honours the wildcard permission when listing and checking tools', () => {
+    const registry = new ToolRegistry();
+    registry.register(tool({ name: 'gated', requiredPermission: 'report:view' }));
+
+    expect(registry.listFor(user(['*']), {}).map((t) => t.name)).toEqual(['gated']);
+    expect(ToolRegistry.missingPermission(user(['*']), registry.get('gated'))).toBeNull();
+  });
+
+  it('allows any one of a tool’s required permissions', () => {
+    const registry = new ToolRegistry();
+    registry.register(tool({ name: 'gated', requiredPermission: ['report:view', 'accounting:read'] }));
+
+    expect(registry.listFor(user(['accounting:read']), {}).map((t) => t.name)).toEqual(['gated']);
+    expect(registry.listFor(user(['product:read']), {})).toEqual([]);
+  });
+
   it('hides tools the user lacks permission for', () => {
     const registry = new ToolRegistry();
     registry.register(tool({ name: 'open' }));

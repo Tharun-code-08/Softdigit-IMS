@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
+import type { ModuleKey } from '@/common/config/module-registry';
 import type { AiToolDef } from '../provider/ai-provider.interface';
+import { holdsPermission } from '@/common/auth/permission-catalog';
 import { looksLikeShopId } from './shop-ref';
 
 /**
@@ -14,6 +16,10 @@ export type AgentToolContext = Readonly<{
   companyId?: string;
   conversationId?: string;
   linkId?: string;
+  /** Stable turn identifier persisted as draft provenance when a tool creates a task. */
+  turnId?: string;
+  /** Cooperative cancellation from the caller and the tool timeout; handlers may ignore it. */
+  signal?: AbortSignal;
 }>;
 
 /**
@@ -37,6 +43,8 @@ export type AgentTool = {
   requiredPermission?: string | readonly string[];
   /** Left out only by a tool that serves several areas and whose targets each check their own (editing a draft). */
   featureFlag?: AgentFeatureFlag;
+  /** Business module re-checked when a drafted task is approved or retried. */
+  requiredModule?: ModuleKey;
   /** Phase 3 metadata. */
   version?: number;
   /** Tool drafts a business action that requires explicit user approval. */
@@ -85,11 +93,11 @@ export class ToolRegistry {
   }
 
   register(tool: AgentTool): void {
-    if (this.tools.has(tool.name)) {
+    const id = tool.id ?? tool.name;
+    if (this.tools.has(tool.name) || this.byId.has(tool.name)) {
       throw new Error(`Agent tool "${tool.name}" is already registered`);
     }
-    const id = tool.id ?? tool.name;
-    if (this.byId.has(id)) {
+    if (this.byId.has(id) || this.tools.has(id)) {
       throw new Error(`Agent tool id "${id}" is already registered`);
     }
     this.tools.set(tool.name, tool);
@@ -107,7 +115,7 @@ export class ToolRegistry {
     const required = tool?.requiredPermission;
     if (!required) return null;
     const any = typeof required === 'string' ? [required] : required;
-    if (any.some((p) => user.permissions.includes(p))) return null;
+    if (any.some((permission) => holdsPermission(user.permissions, permission))) return null;
     return any.join(' or ');
   }
 
