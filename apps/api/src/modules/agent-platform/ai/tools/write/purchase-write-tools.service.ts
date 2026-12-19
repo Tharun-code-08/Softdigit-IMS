@@ -13,7 +13,7 @@ import { ReportsService } from '@/modules/reports/reports.service';
 
 const CREATE_PO = 'purchase.create_po';
 /** What a model writes when it has no supplier: "To be specified", "TBD", "unknown", "?". */
-const PLACEHOLDER_SUPPLIER = /^(?:to be (?:specified|decided|confirmed|determined|announced)|tbd|tba|unknown|unspecified|not (?:specified|given|known|provided)|n\/?a|none|nil|any|any supplier|the supplier|supplier|[?\-–—.…]+)$/i;
+const PLACEHOLDER_SUPPLIER = /^(?:to be (?:specified|decided|confirmed|determined|announced|provided|selected)\b.*|(?:please|kindly) (?:specify|provide|tell|confirm|choose)\b.*|tbd|tba|unknown|unspecified|not (?:specified|given|known|provided|decided|yet)\b.*|n\/?a|none|nil|any|any supplier|the supplier|supplier|[?\-–—.…]+)$/i;
 /** A purchase order drafted from low stock has at most this many lines (the most urgent first). */
 const MAX_LOW_STOCK_LINES = 30;
 
@@ -91,7 +91,7 @@ export class PurchaseWriteToolsService implements OnModuleInit {
               properties: {
                 product_id: { type: 'string' },
                 product_query: { type: 'string', description: 'Product name or code, used when product_id is unknown' },
-                quantity: { type: 'number', exclusiveMinimum: 0 },
+                quantity: { type: 'number', exclusiveMinimum: 0, description: 'The number the person said. If they gave no number, do not call this tool and never use 1 or any default: ask how many.' },
                 rate: { type: 'number', minimum: 0, description: 'Unit price in ₹' },
               },
               required: ['quantity'],
