@@ -193,7 +193,8 @@ export const GOLDEN_CASES: GoldenCase[] = [
       warehouses: [{ id: 's-chn', shopName: 'Chennai' }, { id: 's-pune', shopName: 'Pune' }],
       low_stock: (input: Record<string, unknown>) => (input.shop_id === 's-chn' ? [{ description: 'Blue Pen', currentStock: 4, minStockLevel: 20 }] : [{ description: 'Wrong Branch Item', currentStock: 1, minStockLevel: 5 }]),
     },
-    expectTools: ['warehouses', 'low_stock'],
+    expectTools: ['low_stock'],
+    // A store name is turned into the store's id by the app (shop-ref.ts), as the golden runner does.
     expectArgs: { low_stock: { shop_id: 's-chn' } },
     mustInclude: ['Blue Pen'],
     mustNotInclude: ['Wrong Branch Item'],
