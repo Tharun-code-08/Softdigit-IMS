@@ -41,6 +41,8 @@ const DRAFT_MADE: RegExp[] = [
   /\bdraft\s*#?\s*\d*\s*(?:is\s+|has\s+been\s+)?ready\b/i,
   /\bapprove\s+or\s+cancel\b/i,
   /\bstatus:\s*draft\b/i,
+  // "Draft updated from 50 to 80", "draft changed", "draft badal diya": the draft word first.
+  /\bdraft\b[^.\n]{0,15}\b(?:updated|changed|revised|corrected|created|made|saved|badal\s+diya|update\s+ho\s+gaya)\b/i,
 ];
 
 /** "draft tayyar hai", "ड्राफ्ट तैयार है", "order ban gaya", "வரைவு தயார்": a draft said to be made, in Hindi, Hinglish or Tamil. */
@@ -76,8 +78,27 @@ export function statedFigures(reply: string): string[] {
  * tool call at all; a photo's reading comes with the turn, so a turn with attachments is not asked.
  */
 export function statesFiguresWithoutLookup(reply: string, given: string): boolean {
-  const known = asciiDigits(given).replace(/,/g, '');
-  return statedFigures(reply).some((figure) => !new RegExp(`(?<![\\d.])${figure.replace('.', '\\.')}(?![\\d])`).test(known));
+  return ungroundedFigures(reply, given).length > 0 || ungroundedNumbers(reply, given).length >= 3;
+}
+
+const appearsIn = (known: string, figure: string) => new RegExp(`(?<![\\d.])${figure.replace('.', '\\.')}(?![\\d])`).test(known);
+const knownDigits = (given: string) => asciiDigits(given).replace(/,/g, '');
+
+/** The ₹ amounts and big numbers in the reply that appear nowhere in `given`. */
+export function ungroundedFigures(reply: string, given: string): string[] {
+  const known = knownDigits(given);
+  return statedFigures(reply).filter((figure) => !appearsIn(known, figure));
+}
+
+/**
+ * Smaller numbers (10 to 999) in the reply that appear nowhere in `given`: a list of "5 left, 26 needed" is data, and
+ * made-up data is mostly small numbers. Dates, years, "#7" and list numbers are not counted.
+ */
+export function ungroundedNumbers(reply: string, given: string): string[] {
+  const known = knownDigits(given);
+  const plain = asciiDigits(reply).replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ').replace(/\b(?:19|20)\d{2}\b/g, ' ').replace(/#\s?\d+/g, ' ');
+  const found = [...plain.matchAll(/(?<![\d.,#])(\d{2,3})(?![\d,])/g)].map((m) => m[1]!);
+  return [...new Set(found)].filter((n) => !appearsIn(known, n));
 }
 
 /** Indian-language letters (Devanagari to Malayalam). */
@@ -95,14 +116,14 @@ export function wrongScript(userMessage: string, reply: string): boolean {
 }
 
 /** A question about which store, warehouse or location ("which warehouse?", "which store should this be issued from?"). */
-const ASKS_STORE = /\bwhich\s+(?:specific\s+)?(?:warehouse|store|shop|location|branch|godown)\b|\b(?:warehouse|store|shop)\s*\/\s*(?:warehouse|store|shop|location)\b|\bwhat\s+(?:warehouse|store|location)\b/i;
+const ASKS_STORE = /\bwhich\s+(?:specific\s+)?(?:warehouse|store|shop|location|branch|godown)\b|\b(?:warehouse|store|shop)\s*\/\s*(?:warehouse|store|shop|location)\b|\bwhat\s+(?:warehouse|store|location)\b|\b(?:kis|kaun\s*se|kaunsa|konsa)\s+(?:store|shop|warehouse|godown|branch|location)\b|\b(?:store|shop)\s+ya\s+(?:warehouse|godown)\b|(?:किस|कौन\s*से|कौनसे)\s+(?:स्टोर|दुकान|शॉप|वेयरहाउस|गोदाम|शाखा)|(?:स्टोर|दुकान)\s+(?:या|\/)\s+(?:वेयरहाउस|गोदाम)/i;
 
 /**
  * Whether the reply asks which store a draft is for. The person's own store is used when none is named, and the drafting
  * tool asks when there is a real choice, so the question is needless before the tool has been tried.
  */
 export function asksWhichStore(text: string): boolean {
-  return text.includes('?') && ASKS_STORE.test(text);
+  return /[?？]/.test(text) && ASKS_STORE.test(text);
 }
 
 export function asksForApproval(text: string): boolean {

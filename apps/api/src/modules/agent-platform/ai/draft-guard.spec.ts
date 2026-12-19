@@ -1,4 +1,4 @@
-import { NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NO_STORE_QUESTION_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, runWithDraftGuard } from './ai-orchestrator.service';
+import { NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NOT_FROM_TOOLS_NOTE, NO_STORE_QUESTION_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, runWithDraftGuard } from './ai-orchestrator.service';
 import type { AiConversationRequest, AiConversationResult, AiProvider } from './provider/ai-provider.interface';
 
 const result = (text: string): AiConversationResult => ({ text, usage: { inputTokens: 10, outputTokens: 5 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0 }) as AiConversationResult;
@@ -93,5 +93,41 @@ describe('runWithDraftGuard', () => {
     const out = await runWithDraftGuard(provider, { ...request, userMessage: 'aaj ki sales kitni hui', history: [{ role: 'assistant', text: '₹36,000' }] as never }, { offersDrafts: false, madeDraft: () => false });
     expect(seen[1]!.operatorNote).toContain(ROMAN_SCRIPT_NOTE);
     expect(out.text).toBe('Aaj ki sales ₹36,000 hai.');
+  });
+
+  it('replaces a list of small made-up numbers when nothing was looked up', async () => {
+    const list = 'Main store me 4 products khatam hone ko hai: Canon A4 - 5 bache, 26 chahiye; Stapler - 0 bache, 18 chahiye; Pen - 4 bache, 10 chahiye.';
+    const { provider, seen } = providerOf(list, list);
+    const out = await runWithDraftGuard(provider, { ...request, userMessage: 'kya kya khatam ho raha hai' }, { offersDrafts: true, madeDraft: () => false });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]!.operatorNote).toContain(NO_LOOKUP_NOTE);
+    expect(out.text).toBe(REPLIES.notLookedUp);
+  });
+
+  it('asks again, but never replaces, when figures after a lookup are not the tool\'s', async () => {
+    let round = 0;
+    const answers = ['Total ₹4,104.08: Bharat Electricals ₹2,617.50, Exel Prima ₹1,486.58', 'Acme Foods ₹52,000, Bharat Paper ₹18,500.'];
+    const seen: AiConversationRequest[] = [];
+    const provider = {
+      name: 'p',
+      isConfigured: () => true,
+      runConversation: async (r: AiConversationRequest) => {
+        seen.push(r);
+        await r.executeTool({ id: '1', name: 'supplier_payables', input: {} });
+        return result(answers[Math.min(round++, 1)]!);
+      },
+    } as unknown as AiProvider;
+    const withTool = { ...request, userMessage: 'supplier ko kitna dena hai', executeTool: async () => ({ content: '{"rows":[{"supplier_name":"Acme Foods","outstanding":52000},{"supplier_name":"Bharat Paper","outstanding":18500}]}', isError: false }) };
+    const out = await runWithDraftGuard(provider, withTool, { offersDrafts: false, madeDraft: () => false });
+    expect(seen[1]!.operatorNote).toContain(NOT_FROM_TOOLS_NOTE);
+    expect(out.text).toContain('52,000');
+    // A second answer that is still off is kept: a plain sum or total is not made up.
+    const keep = {
+      name: 'p',
+      isConfigured: () => true,
+      runConversation: async (r: AiConversationRequest) => (await r.executeTool({ id: '1', name: 't', input: {} }), result('Total ₹4,104.08: A ₹2,617.50, B ₹1,486.58')),
+    } as unknown as AiProvider;
+    const kept = await runWithDraftGuard(keep, withTool, { offersDrafts: false, madeDraft: () => false });
+    expect(kept.text).toContain('4,104.08');
   });
 });

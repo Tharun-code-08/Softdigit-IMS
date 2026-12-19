@@ -1,5 +1,5 @@
 import { AgentTaskStatus } from '@prisma/client';
-import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, plainWords, statedFigures, statesFiguresWithoutLookup, wrongScript } from './reply-guard';
+import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, plainWords, statedFigures, statesFiguresWithoutLookup, ungroundedFigures, ungroundedNumbers, wrongScript } from './reply-guard';
 
 const FALSE_SUCCESS = 'Task #23 approved. Added 57 new products: GEN033–GEN089';
 
@@ -133,5 +133,40 @@ describe('the wrong script', () => {
     expect(wrongScript('आज की बिक्री कितनी है?', 'आज की बिक्री ₹36,000 है')).toBe(false);
     expect(wrongScript('kal kitna maal bika', 'Kal ₹36,000 ka maal bika, 12 orders.')).toBe(false);
     expect(wrongScript('👍', 'ठीक है, धन्यवाद आपका')).toBe(false);
+  });
+});
+
+describe('more ways a draft is claimed and a store is asked about', () => {
+  it.each(['Draft updated from 50 to 80. Confirm "approve" kar dijiye.', 'Draft changed: 80 × Blue Pen.', 'Draft badal diya, 80 pen ke saath.'])('sees a claim with the draft word first: %s', (text) => {
+    expect(claimsDraftMade(text)).toBe(true);
+  });
+  it.each([
+    'Aap kis store ya warehouse ke baare mein puch rahe hain?',
+    'Kaun se store ke liye order karna hai?',
+    'Acme Foods से कम स्टॉक वाले सभी आइटम ऑर्डर करने के लिए, किस स्टोर या वेयरहाउस के लिए ऑर्डर करना है?',
+    'इसे किस वेयरहाउस से निकालना है?',
+  ])('sees a store question in Hinglish or Hindi: %s', (text) => {
+    expect(asksWhichStore(text.includes('?') ? text : `${text}?`)).toBe(true);
+  });
+  it('does not take a plain statement about a store for a question', () => {
+    expect(asksWhichStore('Chennai store mein 120 pen hai.')).toBe(false);
+  });
+});
+
+describe('figures that nothing supports', () => {
+  const given = 'kis kis se paisa lena hai';
+  it('counts a list of small numbers with no lookup as made up', () => {
+    const listed = 'Main store me 4 products khatam hone ko hai: Canon A4 - 5 bache, 26 chahiye; Stapler - 0 bache, 18 chahiye; Pen - 4 bache, 10 chahiye.';
+    expect(ungroundedNumbers(listed, given)).toEqual(['26', '18', '10']);
+    expect(statesFiguresWithoutLookup(listed, given)).toBe(true);
+  });
+  it('does not count a task number, a date, a year, list numbering or the person\'s own numbers', () => {
+    expect(ungroundedNumbers('Draft #12 ready. 1. Pen 2. Ruler, on 2026-12-19 in 2026.', given)).toEqual([]);
+    expect(statesFiguresWithoutLookup('Ok, 50 Blue Pen to Acme Foods.', 'acme ko 50 blue pen ka order')).toBe(false);
+  });
+  it('finds amounts that the tool never returned', () => {
+    const tool = '{"rows":[{"supplier_name":"Acme Foods","outstanding":52000},{"supplier_name":"Bharat Paper","outstanding":18500}]}';
+    expect(ungroundedFigures('Total ₹4,104.08: Bharat Electricals ₹2,617.50, Exel Prima ₹1,486.58', `${given}\n${tool}`)).toEqual(['4104.08', '2617.50', '1486.58']);
+    expect(ungroundedFigures('Acme Foods ₹52,000 and Bharat Paper ₹18,500, total ₹70,500', `${given}\n${tool}`)).toEqual(['70500']);
   });
 });

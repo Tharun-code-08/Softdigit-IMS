@@ -283,6 +283,8 @@ export const envValidationSchema = Joi.object({
   ANTHROPIC_API_KEY: Joi.string().trim().empty('').optional(),
   /** Claude effort level (low | medium | high | xhigh | max); unset = the model's default. */
   AI_EFFORT: Joi.string().trim().lowercase().valid('low', 'medium', 'high', 'xhigh', 'max').empty('').optional(),
+  /** How random the model may be, 0 to 2 (default 0.2: the same question, the same answer); "off" leaves it to the model. */
+  AI_TEMPERATURE: Joi.alternatives(Joi.number().min(0).max(2), Joi.string().trim().lowercase().valid('off')).empty('').optional(),
   AI_BASE_URL: Joi.string().uri().optional(),
   /**
    * Voice notes on WhatsApp. `transcribe` hears them with Amazon Transcribe (the instance role needs
