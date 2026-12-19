@@ -1482,7 +1482,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     try {
       const buffer = await file.arrayBuffer();
       const XLSX = await import('xlsx');
-      const workbook = XLSX.read(buffer, { type: 'array' });
+      // codepage 65001: CSV files are UTF-8 — without it Tamil and other scripts come out as question marks.
+      const workbook = XLSX.read(buffer, { type: 'array', raw: file.name.toLowerCase().endsWith('.csv'), dateNF: 'yyyy-mm-dd', codepage: 65001 });
       const productsSheetName =
         workbook.SheetNames.find((name) => name.trim().toLowerCase() === 'products') ??
         workbook.SheetNames[0];

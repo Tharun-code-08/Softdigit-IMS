@@ -759,26 +759,39 @@ function PlantsCreateView() {
       return;
     }
 
+    // Entry ease: a row needs only one of the two. The other fills itself —
+    // from the name's initials when they make a safe code, else LOC-2, LOC-3…
+    const usedLocationCodes = new Set<string>();
+    let codeFallback = 1;
+    const nextLocationCode = (typed: string, name: string) => {
+      const initials = name
+        .split(/\s+/)
+        .map((word) => word.charAt(0))
+        .join('')
+        .replace(/[^A-Za-z0-9]/g, '')
+        .toUpperCase();
+      let base = (typed || initials).replace(/[^A-Za-z0-9_-]/g, '').toUpperCase().slice(0, 30);
+      if (!/^[A-Z0-9_-]{2,30}$/.test(base)) base = `LOC${++codeFallback}`;
+      let code = base;
+      while (usedLocationCodes.has(code) || existingStorageCodes.includes(code)) {
+        code = `${base}${++codeFallback}`.slice(0, 30);
+      }
+      usedLocationCodes.add(code);
+      return code;
+    };
     const validLocations = storageLocations
-      .filter((row) => row.code.trim() && row.name.trim())
-      .map((row) => ({
-        ...row,
-        code: row.code.trim().toUpperCase(),
-        name: row.name.trim(),
-        description: row.description.trim(),
-      }));
-    const hasInvalidLocation = storageLocations.some(
-      (row) => (row.code.trim() && !row.name.trim()) || (!row.code.trim() && row.name.trim()),
-    );
-    if (hasInvalidLocation) {
-      toast.error('Each storage location must include both code and name');
-      return;
-    }
-    const locationCodes = validLocations.map((row) => row.code);
-    if (new Set(locationCodes).size !== locationCodes.length) {
-      toast.error('Each storage location code must be unique within this plant');
-      return;
-    }
+      .filter((row) => row.code.trim() || row.name.trim())
+      .map((row) => {
+        const name = row.name.trim();
+        const code = nextLocationCode(row.code.trim(), name);
+        return {
+          ...row,
+          code,
+          // A code typed alone names the location; a name typed alone gets the code from it.
+          name: name || (row.code.trim().charAt(0) + row.code.trim().slice(1).toLowerCase()),
+          description: row.description.trim(),
+        };
+      });
 
     setIsSubmitting(true);
     try {

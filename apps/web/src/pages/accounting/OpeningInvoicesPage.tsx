@@ -48,7 +48,8 @@ function downloadTemplate(kind: OpeningKind) {
  * Excel dates in the default format come as YYYY-MM-DD).
  */
 async function readSheet(file: File): Promise<Record<string, unknown>[]> {
-  const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', raw: file.name.toLowerCase().endsWith('.csv'), dateNF: 'yyyy-mm-dd' });
+  // codepage 65001: CSV files are UTF-8 — without it Tamil and other scripts come out as question marks.
+  const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', raw: file.name.toLowerCase().endsWith('.csv'), dateNF: 'yyyy-mm-dd', codepage: 65001 });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   return sheet ? XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '', raw: false, dateNF: 'yyyy-mm-dd' }) : [];
 }
