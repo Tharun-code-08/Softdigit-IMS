@@ -150,6 +150,10 @@ export class DashboardService {
     // least one assignment to the selected plant(s).
     const productWhere: Prisma.ProductWhereInput = {
       isActive: true,
+      // A template stands for its variants and placeholders stand in for typed
+      // service lines: neither is a product on its own, so neither is counted.
+      isTemplate: false,
+      description: { not: { in: ['Service line (PO)', 'Service line (POS)'] } },
       plants: {
         some:
           typeof shopFilter === 'string'

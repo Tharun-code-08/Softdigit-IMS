@@ -1,6 +1,7 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm, useFieldArray, Controller } from 'react-hook-form';
+import type { FormEvent } from 'react';
 import { formResolver } from '@/lib/form-resolver';
 import { CustomFieldFilters } from '@/components/shared/custom-field-filters';
 import { CustomFieldCells, CustomFieldHeads, CustomFieldsSection, CustomFieldValuesList } from '@/components/shared/custom-fields-section';
@@ -103,6 +104,7 @@ import { isShopOnlyUser } from '@/lib/shop-scope';
 import { BarcodeInput, BarcodeNotFoundDialog, P2PFlowTimeline, PageHeader, type P2PStep } from '@/components/shared';
 import { FormRows } from '@/components/shared/form-section';
 import { lookupBarcode, type BarcodeProduct } from '@/hooks/use-barcodes';
+import { useSuppliers } from '@/hooks/use-suppliers';
 import { playScanError, playScanSuccess } from '@/lib/scan-feedback';
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
 import { displayDocumentNumber } from '@/lib/document-display';
@@ -275,6 +277,9 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     for (const p of productList) map.set(p.id, p);
     return map;
   }, [productList]);
+
+  // The supplier name field suggests from the suppliers on file (the till still takes any name).
+  const supplierOptions = useSuppliers(undefined, undefined, { fetchAll: true }).data ?? [];
 
   const items: GoodsReceipt[] = data?.items ?? [];
   const meta = data?.meta ?? { total: 0, page: 1, limit: PAGE_SIZE, totalPages: 1 };
@@ -568,6 +573,11 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
       form.setValue(`items.${index}.uom`, product.uom);
       form.setValue(`items.${index}.purchaseRate`, product.purchasePrice);
     }
+    // One line filled opens the next one below it (a trailing blank line is reused).
+    const current = form.getValues('items') ?? [];
+    const last = current[current.length - 1];
+    if (last && !String(last.productId ?? '').trim()) return;
+    append({ ...emptyItem, storageLocationId: defaultStorageLocationId });
   };
 
   /**
@@ -640,6 +650,17 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     return posted;
   };
 
+  /** Skip at validation time, not with an error: a line opened on its own is dropped when nothing was picked on it. */
+  function dropBlankItems() {
+    const current = form.getValues('items') ?? [];
+    const kept = current.filter((item) => String(item.productId ?? '').trim());
+    if (kept.length !== current.length && kept.length > 0) {
+      form.setValue('items', kept, { shouldDirty: true, shouldValidate: true });
+    }
+  }
+  const submitDraft = (event?: FormEvent) => { dropBlankItems(); form.handleSubmit((values) => onSubmit(values, false))(event); };
+  const submitPost = (event?: FormEvent) => { dropBlankItems(); form.handleSubmit((values) => onSubmit(values, true))(event); };
+
   const onSubmit = async (values: GRFormValues, postAfter = false) => {
     if (submittingRef.current) return;
     submittingRef.current = true;
@@ -654,7 +675,10 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
       if (!customFieldForm.validate()) return;
       setSubmitMode(postAfter ? 'post' : 'draft');
 
-      const payloadItems = values.items.map((item) => ({
+      // A trailing line opened on its own is dropped when nothing was picked on it.
+      const payloadItems = values.items
+        .filter((item) => item.productId?.trim())
+        .map((item) => ({
         productId: item.productId,
         quantity: item.quantity,
         uom: item.uom,
@@ -793,7 +817,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
   /** The receipt form: inline on the new-receipt page (inPage), or inside the draft edit sheet. */
   const renderReceiptForm = (inPage: boolean) => (
           <form
-            onSubmit={form.handleSubmit((values) => onSubmit(values, false))}
+            onSubmit={submitDraft}
             className={inPage ? 'rounded-[10px] border border-border bg-card' : 'flex min-h-0 flex-1 flex-col'}
             data-testid={inPage ? 'goods-receipt-editor' : undefined}
             noValidate
@@ -844,11 +868,20 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 <Label htmlFor="supplierName">Supplier Name *</Label>
                 <Input
                   id="supplierName"
+                  list="gr-supplier-options"
                   {...form.register('supplierName')}
                   placeholder="Supplier name"
                   // A one-time supplier's receipt stays on the One Time Supplier record (its bill finds it by name).
                   readOnly={Boolean(selectedPo?.oneTimeSupplierName)}
                 />
+                {/* A dropdown of the suppliers on file; typing a new name still works (a receipt without an order takes any name). */}
+                <datalist id="gr-supplier-options">
+                  {(supplierOptions ?? []).map((supplier) => (
+                    <option key={supplier.id} value={supplier.supplierName}>
+                      {supplier.supplierCode ? `${supplier.supplierCode} — ${supplier.supplierName}` : supplier.supplierName}
+                    </option>
+                  ))}
+                </datalist>
                 {selectedPo?.oneTimeSupplierName ? (
                   <p className="text-xs text-muted-foreground" data-testid="gr-one-time-supplier">
                     One-time supplier: {[selectedPo.oneTimeSupplierName, selectedPo.oneTimeSupplierPhone, selectedPo.oneTimeSupplierEmail].filter(Boolean).join(' · ')}
@@ -1177,7 +1210,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 <Button
                   type="button"
                   disabled={isMutating}
-                  onClick={() => void form.handleSubmit((values) => onSubmit(values, true))()}
+                  onClick={() => submitPost()}
                 >
                   {submitMode === 'post' && <Loader2 className="h-4 w-4 animate-spin" />}
                   Save &amp; Post

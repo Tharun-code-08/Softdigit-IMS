@@ -747,6 +747,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const lowStockFilter = searchParams.get('filter') === 'low-stock';
+  const outOfStockFilter = searchParams.get('filter') === 'out-of-stock';
   const user = useAuthStore((s) => s.user);
   const isAdmin = isAdminUser(user);
   const shops = useShops();
@@ -858,7 +859,17 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     return rows.filter((product) => product.isActive && lowStockPlantCount(product, listShopId) > 0);
   }, [statsQuery.data?.items, items, listShopId]);
 
-  const tableItems = lowStockFilter ? sortProductsInMemory(lowStockRows, sort) : items;
+  // The Out of Stock card's list: the products with nothing on hand.
+  const outOfStockRows = useMemo(() => {
+    const rows = statsQuery.data?.items ?? items;
+    return rows.filter((product) => product.isActive && isOutOfStock(resolveProductStock(product, listShopId)));
+  }, [statsQuery.data?.items, items, listShopId]);
+
+  const tableItems = lowStockFilter
+    ? sortProductsInMemory(lowStockRows, sort)
+    : outOfStockFilter
+      ? sortProductsInMemory(outOfStockRows, sort)
+      : items;
 
   const stats = useMemo(() => {
     const statsRows = statsQuery.data?.items ?? [];
@@ -2479,11 +2490,12 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
         </PageHeader>
         {canEditProducts ? <GstCategoryDialog open={gstDialogOpen} onOpenChange={setGstDialogOpen} /> : null}
 
-        {lowStockFilter ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-300">
+        {lowStockFilter || outOfStockFilter ? (
+          <div className={cn('flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-3 text-sm', lowStockFilter ? 'border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 text-amber-900 dark:text-amber-300' : 'border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-900 dark:text-red-300')}>
             <span>
-              Showing <strong>{lowStockRows.length}</strong> low-stock product
-              {lowStockRows.length === 1 ? '' : 's'} (at or below reorder level).
+              {lowStockFilter
+                ? <>Showing <strong>{lowStockRows.length}</strong> low-stock product{lowStockRows.length === 1 ? '' : 's'} (at or below reorder level).</>
+                : <>Showing <strong>{outOfStockRows.length}</strong> product{outOfStockRows.length === 1 ? '' : 's'} out of stock (nothing on hand).</>}
             </span>
             <Button
               type="button"
@@ -2564,6 +2576,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           <KpiCard
             label="Out of Stock"
             value={stats.outOfStock}
+            onClick={() => setSearchParams({ filter: 'out-of-stock' })}
+            title="Products with nothing on hand. Click to show them."
             accent="bg-red-500"
             icon={<ShoppingCart className="h-5 w-5 text-red-600 dark:text-red-400" />}
           />

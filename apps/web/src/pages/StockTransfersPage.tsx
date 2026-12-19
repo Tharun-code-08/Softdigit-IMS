@@ -2,7 +2,7 @@ import { SerialPicker } from '@/components/serials/SerialPicker';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeftRight, Plus, Send } from '@/components/ui/icons';
+import { ArrowLeftRight, Plus, Send, Trash2 } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { formatRegionalDate } from '@/lib/format-money';
 import { AppLayout } from '@/components/AppLayout';
@@ -38,6 +38,7 @@ import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { localDateString } from '@/lib/local-date';
+import { useAuthStore } from '@/store/authStore';
 import { GUEST_HOUSE_TEMPLATE, useBusinessTemplate } from '@/hooks/use-business-template';
 import { combineSplitQty, splitForInput, splitQtyUnit } from '@/lib/split-qty';
 
@@ -64,7 +65,9 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   const postTransfer = usePostStockTransfer();
   const { data: shops = [] } = useShops();
 
-  const [fromShopId, setFromShopId] = useState('');
+  // The signed-in person's plant is where a transfer starts from by default.
+  const user = useAuthStore((s) => s.user);
+  const [fromShopId, setFromShopId] = useState(() => user?.shopId ?? '');
   // B3.7d: serialised products move by serial.
   const serialsOn = useModuleUsable()('serials');
   // The guest house till types kg and l quantities in two parts (kg + g, l + ml).
@@ -86,7 +89,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
     createOnly ? 'stock-transfer' : null,
     { fromShopId, toShopId, fromStorageLocationId, toStorageLocationId, transferDate, notes, lines },
     (saved) => {
-      setFromShopId(saved.fromShopId ?? '');
+      setFromShopId(saved.fromShopId ?? user?.shopId ?? '');
       setToShopId(saved.toShopId ?? '');
       setFromStorageLocationId(saved.fromStorageLocationId ?? '');
       setToStorageLocationId(saved.toStorageLocationId ?? '');
@@ -103,7 +106,9 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   const { data: fromLocations = [] } = useStorageLocations(fromShopId || undefined);
   const { data: toLocations = [] } = useStorageLocations(toShopId || undefined);
   const { data: productsRaw } = useProducts({
-    shopId: fromShopId || undefined,
+    // The picker shows the from-plant's stock; without a plant chosen yet, the
+    // workspace catalog so Add line works from the first keystroke.
+    shopId: fromShopId || user?.shopId || undefined,
     isActive: true,
     limit: 500,
     page: 1,
@@ -387,6 +392,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                         <TableHead>Product</TableHead>
                         <TableHead className="text-right">Qty</TableHead>
                         <TableHead>UOM</TableHead>
+                        <TableHead className="w-10"><span className="sr-only">Remove</span></TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -477,6 +483,21 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                               value={line.uom}
                               onChange={(e) => updateLine(index, { uom: e.target.value })}
                             />
+                          </TableCell>
+                          <TableCell className="text-center">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="text-destructive"
+                              aria-label={`Remove line ${index + 1}`}
+                              title="Delete this line"
+                              onClick={() => {
+                                setLines((prev) => prev.filter((_, i) => i !== index));
+                              }}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
                           </TableCell>
                         </TableRow>
                       ))}

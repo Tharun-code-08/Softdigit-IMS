@@ -160,8 +160,9 @@ export function formToPayload(form: SupplierFormState): CreateSupplierPayload {
       .map((item) => item.trim())
       .filter(Boolean),
     contactPerson: form.contactPerson,
-    email: form.email,
-    phone: form.phone,
+    // Email and phone are optional: empty is sent as absent, not as '' (the API validates a non-empty value as an email).
+    email: form.email.trim() || undefined,
+    phone: form.phone.trim() || undefined,
     street: form.street || undefined,
     city: form.city || undefined,
     state: form.state || undefined,
@@ -425,18 +426,17 @@ function SupplierFormFields({
           </div>
             <div className={rows ? 'fr-pair' : 'contents'}>
             <div className={rows ? 'fr-md' : 'space-y-2'}>
-              <Label htmlFor={fid('email')}>Email *</Label>
+              <Label htmlFor={fid('email')}>Email</Label>
               <Input
                 id={fid('email')}
-                required
                 type="email"
                 value={form.email}
                 onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
               />
             </div>
             <div className={rows ? 'fr-sm' : 'space-y-2'}>
-              <Label htmlFor={fid('phone')}>Phone *</Label>
-              <Input id={fid('phone')} required type="tel" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} />
+              <Label htmlFor={fid('phone')}>Phone</Label>
+              <Input id={fid('phone')} type="tel" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} />
             </div>
             </div>
         </div>
@@ -555,7 +555,7 @@ function SuppliersCreateView() {
       return false;
     }
     if (!form.contactPerson.trim() || !form.email.trim() || !form.phone.trim()) {
-      toast.error('Contact person, email, and phone are required');
+      toast.error('Contact person is required');
       return false;
     }
     return true;
@@ -671,8 +671,8 @@ function SuppliersListView() {
       toast.error('Supplier name is required');
       return false;
     }
-    if (!form.contactPerson.trim() || !form.email.trim() || !form.phone.trim()) {
-      toast.error('Contact person, email, and phone are required');
+    if (!form.contactPerson.trim()) {
+      toast.error('Contact person is required');
       return false;
     }
     return true;
