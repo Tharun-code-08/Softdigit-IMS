@@ -24,12 +24,15 @@ const find = (input: Record<string, unknown>) => {
 };
 const SHOPS = [{ id: 's-chn', shopName: 'Chennai' }, { id: 's-pune', shopName: 'Pune' }];
 const SALES = (revenue: number) => ({ period: '2026-12-19', orderCount: 12, revenue, lowStockCount: 3, overdueInvoiceCount: 7 });
-const DUES = {
-  summary: { totalOutstanding: 148250, overdueAmount: 61000, overdueInvoiceCount: 7 },
-  rows: [
-    { customerName: 'Asha Stores', totalOutstanding: 52000, overdueAmount: 40000 },
-    { customerName: 'Kumar Traders', totalOutstanding: 31250, overdueAmount: 21000 },
-  ],
+const DUE_ROWS = [
+  { customerName: 'Asha Stores', totalOutstanding: 52000, overdueAmount: 40000 },
+  { customerName: 'Kumar Traders', totalOutstanding: 31250, overdueAmount: 21000 },
+];
+/** Like the real tool: `customer_name` is part of a name, and only those customers come back. */
+const DUES = (input: Record<string, unknown>) => {
+  const part = String(input.customer_name ?? '').trim().toLowerCase();
+  const rows = DUE_ROWS.filter((r) => !part || r.customerName.toLowerCase().includes(part));
+  return { summary: { totalOutstanding: rows.reduce((n, r) => n + r.totalOutstanding, 0), overdueAmount: rows.reduce((n, r) => n + r.overdueAmount, 0) }, rows };
 };
 const waiting = { taskNumber: 12, summary: 'Purchase order to Acme Foods: 50 x Blue Pen at ₹25 = ₹1,250.' };
 const items = (calls: Call[], tool: string): Line[] => (calls.find((c) => c.name === tool)?.input.items as Line[] | undefined) ?? [];

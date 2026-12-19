@@ -1,5 +1,5 @@
 import { AgentTaskStatus } from '@prisma/client';
-import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, plainWords, statedFigures, statesFiguresWithoutLookup, ungroundedFigures, ungroundedNumbers, wrongScript } from './reply-guard';
+import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, plainWords, quantityOneNeverSaid, statedFigures, statesFiguresWithoutLookup, ungroundedFigures, ungroundedNumbers, wrongScript } from './reply-guard';
 
 const FALSE_SUCCESS = 'Task #23 approved. Added 57 new products: GEN033–GEN089';
 
@@ -168,5 +168,22 @@ describe('figures that nothing supports', () => {
     const tool = '{"rows":[{"supplier_name":"Acme Foods","outstanding":52000},{"supplier_name":"Bharat Paper","outstanding":18500}]}';
     expect(ungroundedFigures('Total ₹4,104.08: Bharat Electricals ₹2,617.50, Exel Prima ₹1,486.58', `${given}\n${tool}`)).toEqual(['4104.08', '2617.50', '1486.58']);
     expect(ungroundedFigures('Acme Foods ₹52,000 and Bharat Paper ₹18,500, total ₹70,500', `${given}\n${tool}`)).toEqual(['70500']);
+  });
+});
+
+describe('a quantity of 1 that nobody said', () => {
+  const po = (quantity: number) => ({ supplier: 'Acme Foods', items: [{ product_query: 'blue pen', quantity }] });
+  it('is a guess when no 1 was said anywhere in the chat', () => {
+    expect(quantityOneNeverSaid(po(1), 'acme foods se blue pen mangwa do')).toBe(true);
+    expect(quantityOneNeverSaid({ product_query: 'blue pen', quantity: 1, reason: 'toot gaye' }, '3 blue pen toot gaye'.replace('3', ''))).toBe(true);
+  });
+  it('is fine when the person meant one, in any of the usual ways, or gave another number', () => {
+    for (const said of ['1 blue pen acme se', 'order one blue pen', 'ek blue pen mangwao', 'order a blue pen from acme', 'ஒரு பேனா வேண்டும்', 'एक पेन भेजो', '५० नहीं १ चाहिए']) {
+      expect(quantityOneNeverSaid(po(1), said)).toBe(false);
+    }
+    expect(quantityOneNeverSaid(po(50), 'acme foods se 50 blue pen')).toBe(false);
+  });
+  it('counts a 1 said earlier in the chat or in the waiting draft', () => {
+    expect(quantityOneNeverSaid(po(1), 'PENDING TASK #12 awaiting: 1 x Blue Pen\nmake the supplier Zenith')).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NOT_FROM_TOOLS_NOTE, NO_STORE_QUESTION_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, runWithDraftGuard } from './ai-orchestrator.service';
+import { NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NOT_FROM_TOOLS_NOTE, NO_STORE_QUESTION_NOTE, TRY_THE_TOOL_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, runWithDraftGuard } from './ai-orchestrator.service';
 import type { AiConversationRequest, AiConversationResult, AiProvider } from './provider/ai-provider.interface';
 
 const result = (text: string): AiConversationResult => ({ text, usage: { inputTokens: 10, outputTokens: 5 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0 }) as AiConversationResult;
@@ -12,7 +12,7 @@ const providerOf = (...texts: string[]) => {
 describe('runWithDraftGuard', () => {
   it('leaves an honest reply alone and asks the model once', async () => {
     const { provider, seen } = providerOf('Which supplier should I use?');
-    const out = await runWithDraftGuard(provider, request, { offersDrafts: true, madeDraft: () => false });
+    const out = await runWithDraftGuard(provider, { ...request, userMessage: 'blue pen mangwana hai' }, { offersDrafts: true, madeDraft: () => false });
     expect(out.text).toBe('Which supplier should I use?');
     expect(seen).toHaveLength(1);
   });
@@ -129,5 +129,49 @@ describe('runWithDraftGuard', () => {
     } as unknown as AiProvider;
     const kept = await runWithDraftGuard(keep, withTool, { offersDrafts: false, madeDraft: () => false });
     expect(kept.text).toContain('4,104.08');
+  });
+
+  it('refuses a drafting call with a quantity of 1 that nobody said, and lets the model ask', async () => {
+    const executed: string[] = [];
+    const provider = {
+      name: 'p',
+      isConfigured: () => true,
+      runConversation: async (r: AiConversationRequest) => {
+        const out = await r.executeTool({ id: '1', name: 'create_purchase_order', input: { supplier: 'Acme Foods', items: [{ product_query: 'blue pen', quantity: 1 }] } });
+        return result(out.isError ? 'Kitne blue pen chahiye?' : 'Draft ready.');
+      },
+    } as unknown as AiProvider;
+    const req = { ...request, userMessage: 'acme foods se blue pen mangwa do', executeTool: async (c: { name: string }) => (executed.push(c.name), { content: 'ok', isError: false }) } as unknown as AiConversationRequest;
+    const out = await runWithDraftGuard(provider, req, { offersDrafts: true, madeDraft: () => false });
+    expect(executed).toEqual([]);
+    expect(out.text).toBe('Kitne blue pen chahiye?');
+  });
+
+  it('lets a quantity of 1 through when the person said one', async () => {
+    const executed: string[] = [];
+    const provider = {
+      name: 'p',
+      isConfigured: () => true,
+      runConversation: async (r: AiConversationRequest) => (await r.executeTool({ id: '1', name: 'create_purchase_order', input: { supplier: 'Acme Foods', items: [{ product_query: 'blue pen', quantity: 1 }] } }), result('Draft ready.')),
+    } as unknown as AiProvider;
+    const req = { ...request, userMessage: 'acme foods se 1 blue pen', executeTool: async (c: { name: string }) => (executed.push(c.name), { content: 'ok', isError: false }) } as unknown as AiConversationRequest;
+    await runWithDraftGuard(provider, req, { offersDrafts: true, madeDraft: () => true });
+    expect(executed).toEqual(['create_purchase_order']);
+  });
+
+  it('asks the model to try the drafting tool when it asks a question about a message with a number in it', async () => {
+    const { provider, seen } = providerOf('Kitne blue pen chahiye aapko?', 'Draft ready.');
+    await runWithDraftGuard(provider, { ...request, userMessage: 'acme ko 50 blue pen ka order bhej do' }, { offersDrafts: true, madeDraft: () => false });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]!.operatorNote).toContain(TRY_THE_TOOL_NOTE);
+  });
+
+  it('does not push a question when the message has no number, or the chat cannot draft', async () => {
+    const noNumber = providerOf('Kis supplier se?');
+    await runWithDraftGuard(noNumber.provider, { ...request, userMessage: 'blue pen mangwana hai' }, { offersDrafts: true, madeDraft: () => false });
+    expect(noNumber.seen).toHaveLength(1);
+    const noDrafts = providerOf('Kaun sa pen?');
+    await runWithDraftGuard(noDrafts.provider, { ...request, userMessage: '50 pen' }, { offersDrafts: false, madeDraft: () => false });
+    expect(noDrafts.seen).toHaveLength(1);
   });
 });

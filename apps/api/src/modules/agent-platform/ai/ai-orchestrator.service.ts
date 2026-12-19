@@ -28,7 +28,7 @@ import { PlatformHealthService } from './platform-health.service';
 import { AiGuardrailsService, type AiGateReason } from './usage/ai-guardrails.service';
 import { businessToday } from './tools/business-date';
 import { dateWords } from './date-words';
-import { asksWhichStore, claimsDraftMade, honestReply, plainWords, statesFiguresWithoutLookup, ungroundedFigures, wrongScript } from './reply-guard';
+import { asksWhichStore, claimsDraftMade, honestReply, plainWords, quantityOneNeverSaid, statesFiguresWithoutLookup, ungroundedFigures, wrongScript } from './reply-guard';
 import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { AnswerCacheService } from '../free-answers/answer-cache.service';
 import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, StreamGuard, capReply, leaksPrompt } from '../assistant/assistant-guard';
@@ -293,6 +293,9 @@ const OPERATOR_NOTE =
 /** For a reply that stated figures when nothing was looked up: they were made up. */
 export const NO_LOOKUP_NOTE =
   'Your last reply stated figures, but you looked nothing up this turn, so they were made up. Call the right tool now and answer only from what it returns; if no tool can answer, say so and state no figures.';
+/** For a question asked when the drafting tool had not been tried. */
+export const TRY_THE_TOOL_NOTE =
+  'You asked a question without trying a drafting tool. If the person asked you to make or change a document (an order, receipt, issue, transfer or write-off), call the drafting tool now with what they gave you: the tool checks it and tells you if something is really missing, and nothing is made until they approve. Ask only for what the tool says is missing.';
 /** For figures that no tool returned. */
 export const NOT_FROM_TOOLS_NOTE =
   'Some figures in your reply are not in what the tools returned. State only figures the tools returned (or a plain sum of them), with the names exactly as returned, and never recall or invent others.';
@@ -311,6 +314,8 @@ export const ROMAN_SCRIPT_NOTE =
  * claimed draft, invented figures) or left as it is (the script). Shared by both chats and the golden runner, so the
  * golden score is the product's behaviour.
  */
+const asciiLower = (t: string) => t.replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x0966));
+
 export async function runWithDraftGuard(
   provider: AiProvider,
   request: AiConversationRequest,
@@ -323,18 +328,28 @@ export async function runWithDraftGuard(
     ...request,
     executeTool: async (call) => {
       lookups += 1;
+      // A drafting call with a quantity of 1 that nobody said is a guess: the model is told to ask.
+      if (/^(?:create_|write_off_|receive_)/.test(call.name) && quantityOneNeverSaid(call.input, said())) {
+        const refused = { content: 'Tool failed: the person did not say how many (a quantity of 1 was assumed). Ask them how many; never fill in a quantity.', isError: true };
+        returned.push(refused.content);
+        return refused;
+      }
       const out = await request.executeTool(call);
       returned.push(out.content);
       return out;
     },
   };
   const given = () => [request.system, ...request.history.map((h) => h.text), request.userMessage].join('\n');
+  /** What the person and the chat have said, and the draft waiting: where a quantity may have come from. */
+  const said = () => [...request.history.map((h) => h.text), request.userMessage, /PENDING TASK #\d+[\s\S]*?(?:\n\n|$)/.exec(request.system)?.[0] ?? ''].join('\n');
   const problems = (text: string) => {
     const claimed = check.offersDrafts && !check.madeDraft() && claimsDraftMade(text);
     const photo = Boolean(request.attachments?.length);
     return {
       claimed,
       store: check.offersDrafts && !check.madeDraft() && !claimed && asksWhichStore(text),
+      // A question asked about a message with a number in it, before a drafting tool was tried.
+      asked: check.offersDrafts && !check.madeDraft() && !claimed && lookups === 0 && /[?？]/.test(text) && /\d/.test(asciiLower(request.userMessage)) && !asksWhichStore(text),
       // Figures with nothing looked up, in the chat or in the prompt: made up.
       invented: lookups === 0 && !photo && statesFiguresWithoutLookup(text, given()),
       // Figures after a lookup that the tools never returned (a sum of two is fine, a list of new names is not).
@@ -348,7 +363,7 @@ export async function runWithDraftGuard(
   if (!Object.values(found).some(Boolean)) return first;
   onWarn?.();
   check.onRetry?.();
-  const notes = [found.claimed && NO_DRAFT_NOTE, found.store && NO_STORE_QUESTION_NOTE, found.invented && NO_LOOKUP_NOTE, found.unmatched && NOT_FROM_TOOLS_NOTE, found.script && ROMAN_SCRIPT_NOTE].filter((n): n is string => Boolean(n));
+  const notes = [found.claimed && NO_DRAFT_NOTE, found.store && NO_STORE_QUESTION_NOTE, found.asked && TRY_THE_TOOL_NOTE, found.invented && NO_LOOKUP_NOTE, found.unmatched && NOT_FROM_TOOLS_NOTE, found.script && ROMAN_SCRIPT_NOTE].filter((n): n is string => Boolean(n));
   const again = await provider.runConversation({ ...counted, operatorNote: [request.operatorNote, ...notes].filter(Boolean).join('\n\n') });
   const merged: AiConversationResult = {
     ...again,

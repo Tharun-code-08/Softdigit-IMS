@@ -115,6 +115,20 @@ export function wrongScript(userMessage: string, reply: string): boolean {
   return (reply.match(INDIC_EACH)?.length ?? 0) >= 8;
 }
 
+/** Any sign in the text that the person meant one: "1", "one", "ek", "a pen", "oru", "एक". */
+const MEANS_ONE = /(?<![\d.])1(?!\d)|\b(?:one|ek|single|an?|oru)\b|ஒரு|एक/i;
+
+/**
+ * Whether a drafting call carries a line of quantity 1 that the person never wrote: a model with no quantity to go on
+ * fills in 1, and a draft of one pen would be approved as if it were what was asked. `said` is everything the person
+ * and the chat have said (the message, the earlier turns, the draft waiting).
+ */
+export function quantityOneNeverSaid(input: Record<string, unknown>, said: string): boolean {
+  const lines = Array.isArray(input.items) ? (input.items as Array<Record<string, unknown>>) : [input];
+  const ones = lines.some((l) => l && typeof l === 'object' && Number(l.quantity) === 1);
+  return ones && !MEANS_ONE.test(asciiDigits(said));
+}
+
 /** A question about which store, warehouse or location ("which warehouse?", "which store should this be issued from?"). */
 const ASKS_STORE = /\bwhich\s+(?:specific\s+)?(?:warehouse|store|shop|location|branch|godown)\b|\b(?:warehouse|store|shop)\s*\/\s*(?:warehouse|store|shop|location)\b|\bwhat\s+(?:warehouse|store|location)\b|\b(?:kis|kaun\s*se|kaunsa|konsa)\s+(?:store|shop|warehouse|godown|branch|location)\b|\b(?:store|shop)\s+ya\s+(?:warehouse|godown)\b|(?:किस|कौन\s*से|कौनसे)\s+(?:स्टोर|दुकान|शॉप|वेयरहाउस|गोदाम|शाखा)|(?:स्टोर|दुकान)\s+(?:या|\/)\s+(?:वेयरहाउस|गोदाम)/i;
 
