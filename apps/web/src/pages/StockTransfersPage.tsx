@@ -38,6 +38,8 @@ import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { localDateString } from '@/lib/local-date';
+import { GUEST_HOUSE_TEMPLATE, useBusinessTemplate } from '@/hooks/use-business-template';
+import { combineSplitQty, splitForInput, splitQtyUnit } from '@/lib/split-qty';
 
 function todayISO() {
   return localDateString();
@@ -65,6 +67,11 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   const [fromShopId, setFromShopId] = useState('');
   // B3.7d: serialised products move by serial.
   const serialsOn = useModuleUsable()('serials');
+  // The guest house till types kg and l quantities in two parts (kg + g, l + ml).
+  const { template: businessTemplate } = useBusinessTemplate();
+  const guestHouse = businessTemplate === GUEST_HOUSE_TEMPLATE;
+  /** The kg/l two-part quantity as typed, per line and unit; the combined total lands in `quantity`. */
+  const [splitQty, setSplitQty] = useState<Record<string, { main: string; sub: string }>>({});
   const [toShopId, setToShopId] = useState('');
   const [fromStorageLocationId, setFromStorageLocationId] = useState('');
   const [toStorageLocationId, setToStorageLocationId] = useState('');
@@ -123,6 +130,24 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
       productId,
       uom: product?.uom ?? '',
     });
+    // Like the purchase order: the next empty line opens itself, for the guest house till.
+    setLines((prev) => {
+      const last = prev[prev.length - 1];
+      const trailingBlank = last && !last.productId;
+      return guestHouse && !trailingBlank ? [...prev, { productId: '', quantity: 1, uom: '' }] : prev;
+    });
+  };
+
+  /** The guest house's two-part quantity (kg + g, l + ml): what is typed stays, 1000 of the small unit carries, and the combined total lands in `quantity`. */
+  const setSplitQuantity = (index: number, line: StockTransferLine, mainRaw: string, subRaw: string) => {
+    const next = combineSplitQty(mainRaw, subRaw);
+    setSplitQty((prev) => ({ ...prev, [splitKeyFor(line)]: { main: next.main, sub: next.sub } }));
+    updateLine(index, { quantity: next.total });
+  };
+
+  const splitKeyFor = (line: StockTransferLine) => {
+    const units = guestHouse ? splitQtyUnit(line.uom) : null;
+    return units ? `${line.productId}:${units.main}` : '';
   };
 
   const onCreate = async () => {
@@ -377,17 +402,62 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                             />
                           </TableCell>
                           <TableCell>
-                            <Input
-                              type="number"
-                              min="0.0001"
-                              inputMode="decimal"
-                              aria-label={`Quantity, line ${index + 1}`}
-                              className="min-w-20 text-right tabular-nums"
-                              value={line.quantity}
-                              onChange={(e) =>
-                                updateLine(index, { quantity: Number(e.target.value) })
+                            {(() => {
+                              const units = guestHouse ? splitQtyUnit(line.uom) : null;
+                              if (!units) {
+                                return (
+                                  <Input
+                                    type="number"
+                                    min="0.0001"
+                                    inputMode="decimal"
+                                    aria-label={`Quantity, line ${index + 1}`}
+                                    className="min-w-20 text-right tabular-nums"
+                                    value={line.quantity}
+                                    onChange={(e) =>
+                                      updateLine(index, { quantity: Number(e.target.value) })
+                                    }
+                                  />
+                                );
                               }
-                            />
+                              const key = `${line.productId}:${units.main}`;
+                              const parts = splitQty[key] ?? splitForInput(line.quantity);
+                              return (
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-1">
+                                    <div className="relative min-w-[72px] flex-1">
+                                      <Input
+                                        type="number"
+                                        min={0}
+                                        step="any"
+                                        inputMode="decimal"
+                                        aria-label={`Quantity in ${units.main}, line ${index + 1}`}
+                                        className="h-9 w-full min-w-0 pr-6 text-right tabular-nums"
+                                        value={parts.main}
+                                        placeholder="0"
+                                        onChange={(e) => setSplitQuantity(index, line, e.target.value, parts.sub)}
+                                      />
+                                      <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground">{units.main}</span>
+                                    </div>
+                                    <div className="relative min-w-[64px] flex-1">
+                                      <Input
+                                        type="number"
+                                        min={0}
+                                        step="any"
+                                        inputMode="decimal"
+                                        aria-label={`Extra in ${units.sub}, line ${index + 1}`}
+                                        className="h-9 w-full min-w-0 pr-6 text-right tabular-nums"
+                                        value={parts.sub}
+                                        placeholder="0"
+                                        title={`The ${units.sub} part; 1000 ${units.sub} = 1 ${units.main}`}
+                                        onChange={(e) => setSplitQuantity(index, line, parts.main, e.target.value)}
+                                      />
+                                      <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground">{units.sub}</span>
+                                    </div>
+                                  </div>
+                                  <p className="text-[10px] text-muted-foreground">= {line.quantity} {units.main}</p>
+                                </div>
+                              );
+                            })()}
                             {serialsOn && fromShopId && products.find((p) => p.id === line.productId)?.isSerialised ? (
                               <SerialPicker
                                 className="mt-1 w-56"
