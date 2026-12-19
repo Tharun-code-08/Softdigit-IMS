@@ -39,7 +39,7 @@ describeDb('WhatsApp purchase order, goods receipt and goods issue (e2e)', () =>
   const script = (message: string): { name: string; input: Record<string, unknown> } | null => {
     const product = { product_id: ctx.productId };
     if (/^po /.test(message)) return { name: 'create_purchase_order', input: { supplier: 'WA Supplier', items: [{ ...product, quantity: Number(/(\d+)/.exec(message)![1]), rate: 25 }] } };
-    if (/^received /.test(message)) return { name: 'create_goods_receipt', input: { supplier_name: 'WA Supplier', items: [{ ...product, quantity: Number(/(\d+)/.exec(message)![1]), purchase_rate: 20 }] } };
+    if (/^received /.test(message)) return { name: 'create_goods_receipt', input: { supplier_name: 'WA Supplier', items: [{ ...product, quantity: Number(/(\d+)/.exec(message)![1]), purchase_rate: 20, expiry_date: todayDateString() }] } };
     if (/^post /.test(message)) return { name: 'post_goods_receipt', input: { gr_id: /^post (\S+)/.exec(message)![1] } };
     if (/^issue /.test(message)) return { name: 'create_goods_issue', input: { issue_type: 'Production', items: [{ ...product, quantity: Number(/(\d+)/.exec(message)![1]) }] } };
     return null;
