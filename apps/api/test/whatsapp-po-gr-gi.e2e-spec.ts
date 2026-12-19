@@ -40,7 +40,7 @@ describeDb('WhatsApp purchase order, goods receipt and goods issue (e2e)', () =>
     const product = { product_id: ctx.productId };
     if (/^po /.test(message)) return { name: 'create_purchase_order', input: { supplier: 'WA Supplier', items: [{ ...product, quantity: Number(/(\d+)/.exec(message)![1]), rate: 25 }] } };
     if (/^received /.test(message)) return { name: 'create_goods_receipt', input: { supplier_name: 'WA Supplier', items: [{ ...product, quantity: Number(/(\d+)/.exec(message)![1]), purchase_rate: 20 }] } };
-    if (/^post /.test(message)) return { name: 'post_goods_receipt', input: { gr_number: /(GR-\d+)/i.exec(message)![1] } };
+    if (/^post /.test(message)) return { name: 'post_goods_receipt', input: { gr_id: /^post (\S+)/.exec(message)![1] } };
     if (/^issue /.test(message)) return { name: 'create_goods_issue', input: { issue_type: 'Production', items: [{ ...product, quantity: Number(/(\d+)/.exec(message)![1]) }] } };
     return null;
   };
@@ -73,6 +73,12 @@ describeDb('WhatsApp purchase order, goods receipt and goods issue (e2e)', () =>
     gi: () => asSystem(() => prisma.goodsIssueHeader.findMany({ where: { shopId: ctx.shopId }, select: { status: true } })),
   };
   const lastTask = () => asSystem(() => prisma.agentTask.findFirstOrThrow({ where: { companyId: ctx.companyId }, orderBy: { createdAt: 'desc' } }));
+
+  /** What the chat last said and where the last draft stands: printed with a failed check, so a CI failure explains itself. */
+  const diag = async () => ({
+    task: await asSystem(() => prisma.agentTask.findFirst({ where: { companyId: ctx.companyId }, orderBy: { createdAt: 'desc' }, select: { type: true, status: true } })),
+    said: (await replies()).slice(-4).map((m) => (m.body ?? '').slice(0, 300)),
+  });
 
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
@@ -144,26 +150,28 @@ describeDb('WhatsApp purchase order, goods receipt and goods issue (e2e)', () =>
     expect(draft).toBeDefined();
     expect(await stockOf()).toBe(5);
 
-    await say(`post ${draft!.grNumber}`);
-    expect(await stockOf()).toBe(5);
+    await say(`post ${draft!.id}`);
+    expect({ stock: await stockOf(), ...(await diag()) }).toMatchObject({ stock: 5, task: { type: 'purchase.post_gr', status: 'WAITING_APPROVAL' } });
     const before = (await replies()).length;
     await Promise.all([send('approve'), send('approve')]);
     for (let i = 0; i < 100 && (await replies()).length < before + 1; i += 1) await sleep(100);
     await sleep(1500);
-    expect((await count.gr()).find((r) => r.id === draft!.id)?.status).toBe('POSTED');
+    expect({ status: (await count.gr()).find((r) => r.id === draft!.id)?.status, ...(await diag()) }).toMatchObject({ status: 'POSTED' });
     expect(await stockOf()).toBe(17);
   });
 
   it('a goods issue takes out what was issued, and one for more than is there changes nothing', async () => {
+    const start = await stockOf();
+    expect(start).toBeGreaterThan(3);
     await say('issue 3 pens');
-    expect(await stockOf()).toBe(17);
+    expect(await stockOf()).toBe(start);
     await say('approve');
-    expect(await stockOf()).toBe(14);
+    expect({ stock: await stockOf(), ...(await diag()) }).toMatchObject({ stock: start - 3 });
     expect((await count.gi()).filter((i) => i.status === 'POSTED')).toHaveLength(1);
 
     await say('issue 500 pens');
     const refused = await say('approve');
-    expect(await stockOf()).toBe(14);
+    expect(await stockOf()).toBe(start - 3);
     expect((await count.gi()).filter((i) => i.status === 'POSTED')).toHaveLength(1);
     expect((await lastTask()).status).not.toBe('COMPLETED');
     // The person is told it did not go through, and is not told it did.
