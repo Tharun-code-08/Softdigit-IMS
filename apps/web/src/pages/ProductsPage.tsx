@@ -74,6 +74,7 @@ import {
 import { useShops } from '@/hooks/use-shops';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useIsPhoneScreen } from '@/hooks/use-is-phone-screen';
 import { useModuleFields, useModuleUsable } from '@/hooks/use-module-config';
 import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/module-field-ui';
 import { useIsGuestHouse } from '@/hooks/use-business-template';
@@ -375,14 +376,14 @@ function KpiCard({ label, value, accent, icon, onClick, title }: KpiCardProps) {
       {...clickable}
       className={cn('group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg', onClick && 'cursor-pointer')}
     >
-      <CardContent className="flex items-center gap-3.5 p-4">
-        <span className={cn('h-11 w-1.5 shrink-0 rounded-full', accent)} aria-hidden />
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-muted ring-1 ring-border transition-transform duration-300 group-hover:scale-105">
+      <CardContent className="flex items-center gap-2.5 p-2.5 sm:gap-3.5 sm:p-4">
+        <span className={cn('h-8 w-1.5 shrink-0 rounded-full sm:h-11', accent)} aria-hidden />
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted ring-1 ring-border transition-transform duration-300 group-hover:scale-105 sm:h-11 sm:w-11 sm:rounded-xl">
           {icon}
         </span>
         <div className="min-w-0">
-          <p className="text-2xl font-bold tabular-nums leading-tight tracking-tight text-foreground">{value}</p>
-          <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{label}</p>
+          <p className="text-lg font-bold tabular-nums leading-tight tracking-tight text-foreground sm:text-2xl">{value}</p>
+          <p className="mt-0.5 truncate text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground sm:text-[11px] sm:normal-case sm:tracking-[0.08em]">{label}</p>
         </div>
       </CardContent>
     </Card>
@@ -780,6 +781,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   // Set once the user types a GST % themselves; until then it follows the category suggestion.
   const [gstManual, setGstManual] = useState(false);
   const canEditProducts = hasPermission(user, 'product:write');
+  // The phone layout leans on this: below 640px the list renders as cards.
+  const isPhoneScreen = useIsPhoneScreen();
   const [viewingProduct, setViewingProduct] = useState<Product | null>(null);
   // The product whose sales report is open (from its details or the row's chart button).
   const [salesProduct, setSalesProduct] = useState<Product | null>(null);
@@ -2452,11 +2455,11 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           title="Products"
           description={`${catalogTotal} product${catalogTotal === 1 ? '' : 's'} in catalog`}
         >
-          <Button variant="outline" onClick={onExportCsv} disabled={items.length === 0}>
+          <Button variant="outline" onClick={onExportCsv} disabled={items.length === 0} className="hidden sm:inline-flex">
             <Download className="mr-2 h-4 w-4" />
             Export CSV
           </Button>
-          <Button type="button" variant="outline" onClick={downloadProductTemplate}>
+          <Button type="button" variant="outline" onClick={downloadProductTemplate} className="hidden sm:inline-flex">
             <Download className="mr-2 h-4 w-4" />
             Download template
           </Button>
@@ -2465,6 +2468,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             variant="outline"
             disabled={isImporting}
             onClick={() => openImportPicker(true)}
+            className="hidden sm:inline-flex"
           >
             <Upload className="mr-2 h-4 w-4" />
             {isImporting && importDryRun ? 'Validating…' : 'Validate file'}
@@ -2474,17 +2478,18 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             variant="outline"
             disabled={isImporting}
             onClick={() => openImportPicker(false)}
+            className="hidden sm:inline-flex"
           >
             <Upload className="mr-2 h-4 w-4" />
             {isImporting && !importDryRun ? 'Uploading…' : 'Upload'}
           </Button>
-          {canEditProducts ? (
-            <Button type="button" variant="outline" onClick={() => setGstDialogOpen(true)}>
+          {canEditProducts && (
+            <Button type="button" variant="outline" onClick={() => setGstDialogOpen(true)} className="hidden sm:inline-flex">
               <Tags className="mr-2 h-4 w-4" />
               GST by category
             </Button>
-          ) : null}
-          <Button onClick={openCreate}>
+          )}
+          <Button onClick={openCreate} className="hidden sm:inline-flex">
             <Plus className="mr-2 h-4 w-4" />
             Add Product
           </Button>
@@ -2553,7 +2558,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           </Card>
         ) : null}
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
           <KpiCard
             label="Total Products"
             value={stats.total}
@@ -2605,9 +2610,9 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                 noResultsMessage="No products match your search."
                 className="max-w-md"
               />
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <ColumnPicker columns={columns} tableLabel="product" />
-                <CustomFieldFilters fields={customFields} values={customFieldFilters} onChange={changeCustomFieldFilter} />
+              <div className="flex flex-row items-center gap-2 overflow-x-auto pb-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2 sm:overflow-x-visible">
+                <div className="shrink-0"><ColumnPicker columns={columns} tableLabel="product" /></div>
+                <div className="shrink-0"><CustomFieldFilters fields={customFields} values={customFieldFilters} onChange={changeCustomFieldFilter} /></div>
                 <Select
                   value={categoryFilter}
                   onValueChange={(v) => {
@@ -2615,7 +2620,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                     setPage(1);
                   }}
                 >
-                  <SelectTrigger aria-label="Filter by category" className="h-9 w-full sm:w-[180px]">
+                  <SelectTrigger aria-label="Filter by category" className="h-9 w-[150px] shrink-0 sm:w-[180px]">
                     <SelectValue placeholder="Category" />
                   </SelectTrigger>
                   <SelectContent>
@@ -2638,7 +2643,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                     setPage(1);
                   }}
                 >
-                  <SelectTrigger aria-label="Filter by status" className="h-9 w-full sm:w-[140px]">
+                  <SelectTrigger aria-label="Filter by status" className="h-9 w-[130px] shrink-0 sm:w-[140px]">
                     <SelectValue placeholder="Status" />
                   </SelectTrigger>
                   <SelectContent>
@@ -2655,7 +2660,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                       setPage(1);
                     }}
                   >
-                    <SelectTrigger aria-label="Filter by plant" className="h-9 w-full sm:w-[180px]">
+                    <SelectTrigger aria-label="Filter by plant" className="h-9 w-[150px] shrink-0 sm:w-[180px]">
                       <SelectValue placeholder="Plant" />
                     </SelectTrigger>
                     <SelectContent>
@@ -2731,7 +2736,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                   }
                 />
               ) : (
-                <Table>
+                <>
+                <Table className="hidden lg:table">
                   <TableHeader>
                     <TableRow className="bg-muted/80 hover:bg-muted/80">
                       {columns.visible.map((c) => {
@@ -2781,7 +2787,47 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                     ))}
                   </AnimatedTableBody>
                 </Table>
-              )}
+                {/* Phone view: one card per product with every detail, no side scrolling. */}
+                <ul className="divide-y lg:hidden" data-testid="product-mobile-list">
+                  {isPhoneScreen && tableItems.map((product) => {
+                    const stock = resolveProductStock(product, listShopId);
+                    return (
+                      <li key={product.id} className="space-y-2 px-3 py-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setViewingProduct(product)}>
+                            <p className="truncate font-medium leading-snug text-foreground" title={product.description}>{product.description}</p>
+                            <p className="truncate text-xs text-muted-foreground">{product.productCode} · {product.uom}{product.category ? ` · ${product.category}` : ''}</p>
+                          </button>
+                          <ProductStatusPill active={product.isActive} />
+                        </div>
+                        <dl className="grid grid-cols-3 gap-2 text-sm">
+                          <div>
+                            <dd className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">SP</dd>
+                            <dt className="truncate font-medium tabular-nums text-foreground">{formatAmount(product.sellingPrice)}</dt>
+                          </div>
+                          <div>
+                            <dd className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">CP</dd>
+                            <dt className="truncate font-medium tabular-nums text-foreground">{formatAmount(product.purchasePrice)}</dt>
+                          </div>
+                          <div>
+                            <dd className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Stock</dd>
+                            <dt className="mt-0.5">{StockCell({ stock, min: resolveMinStock(product, listShopId) })}</dt>
+                          </div>
+                        </dl>
+                        <div className="flex items-center justify-end gap-1">
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label="View product" onClick={() => setViewingProduct(product)}><Eye className="h-4 w-4" /></Button>
+                          {canSeeSales ? (
+                            <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label={`Sales report for ${product.description}`} title="Sales report" onClick={() => setSalesProduct(product)}><BarChart3 className="h-4 w-4" /></Button>
+                          ) : null}
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label="Edit product" onClick={() => openEdit(product)}><Pencil className="h-4 w-4" /></Button>
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-red-600 dark:text-red-400 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-500/10 dark:hover:text-red-300" aria-label="Delete product" title="Delete" onClick={() => setDeleteTarget(product)}><Trash2 className="h-4 w-4" /></Button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                    </ul>
+                  </>
+                )}
             </div>
 
             {!isLoading && !isError && !lowStockFilter && items.length > 0 && (

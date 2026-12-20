@@ -36,6 +36,7 @@ import { PageHeader } from '@/components/shared/page-header';
 import { OnboardingBanner } from '@/features/onboarding/OnboardingBanner';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { usePrefersReducedMotion } from '@/hooks/use-prefers-reduced-motion';
+import { useIsPhoneScreen } from '@/hooks/use-is-phone-screen';
 import { useDashboard, type DashboardViewData } from '@/hooks/use-dashboard';
 import { useDashboardLayout } from '@/hooks/use-dashboard-layout';
 import { EMPTY_DASHBOARD } from '@/lib/dashboard-demo-data';
@@ -134,6 +135,7 @@ export function DashboardPage() {
   const widgetVisible = (id: string) => dashboardLayout.isLoading || dashboardLayout.widgets.length === 0 || dashboardLayout.widgets.some((widget) => widget.id === id);
   const chart = CHART_THEME;
   const reducedMotion = usePrefersReducedMotion();
+const isPhoneScreen = useIsPhoneScreen();
   const chartAnimate = !reducedMotion;
 
   const dashboard = data as DashboardViewData | undefined;
@@ -386,7 +388,8 @@ export function DashboardPage() {
                   )}
                 </div>
               ) : (
-                <Table aria-label="Recent sales">
+                <>
+                <Table aria-label="Recent sales" className="hidden lg:table">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Invoice</TableHead>
@@ -416,6 +419,27 @@ export function DashboardPage() {
                     ))}
                   </TableBody>
                 </Table>
+                {/* Phone view: each sale as a card, no side scrolling. */}
+                <ul className="divide-y lg:hidden" data-testid="recent-sales-mobile">
+                  {isPhoneScreen && dashboard.recentSales.slice(0, DASHBOARD_LIST_ROWS).map((sale) => (
+                    <li
+                      key={sale.id}
+                      className="cursor-pointer space-y-1 px-1 py-2.5"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => navigate(`/invoices/${sale.id}`)}
+                      onKeyDown={(event) => { if (event.key === 'Enter') navigate(`/invoices/${sale.id}`); }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-sm font-medium text-foreground">{sale.invoiceNumber}</p>
+                        <StatusBadge status={sale.status} />
+                      </div>
+                      <p className="truncate text-xs text-muted-foreground">{sale.customer || '—'} · {formatRegionalDate(sale.invoiceDate)}</p>
+                      <p className="text-sm font-semibold tabular-nums text-foreground">{moneyFormatter(sale.currency)(sale.totalValue)}</p>
+                    </li>
+                  ))}
+                </ul>
+                </>
               )}
             </CardContent>
           </Card>}
@@ -438,7 +462,8 @@ export function DashboardPage() {
                   <p className="min-w-0 flex-1"><strong className="block font-medium text-foreground">No stock movements yet</strong>Receipts, issues, transfers and adjustments will appear here.</p>
                 </div>
               ) : (
-                <Table aria-label="Recent stock movements">
+                <>
+                <Table aria-label="Recent stock movements" className="hidden lg:table">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Date</TableHead>
@@ -468,6 +493,23 @@ export function DashboardPage() {
                     ))}
                   </TableBody>
                 </Table>
+                {/* Phone view: each movement as a card, no side scrolling. */}
+                <ul className="divide-y lg:hidden" data-testid="stock-movements-mobile">
+                  {isPhoneScreen && dashboard.recentStockMovements.slice(0, DASHBOARD_LIST_ROWS).map((move) => (
+                    <li key={move.id} className="space-y-1 px-1 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-sm font-medium text-foreground">{move.productCode}</p>
+                        <span className="shrink-0 text-xs font-semibold tabular-nums text-foreground">
+                          {move.inQty ? `+ ${formatQty(move.inQty)}` : move.outQty ? `− ${formatQty(move.outQty)}` : '—'}
+                        </span>
+                      </div>
+                      <p className="truncate text-xs text-muted-foreground">{MOVEMENT_LABELS[move.type] ?? move.type}{move.reference ? ` · ${move.reference}` : ''}</p>
+                      <p className="truncate text-xs text-muted-foreground">{move.description}{move.shopName ? ` · ${move.shopName}` : ''} · {formatRegionalDate(move.date)}</p>
+                      <span className="sr-only">{move.inQty ? formatQty(move.inQty) : formatQty(move.outQty)}</span>
+                    </li>
+                  ))}
+                </ul>
+                </>
               )}
             </CardContent>
           </Card>}
