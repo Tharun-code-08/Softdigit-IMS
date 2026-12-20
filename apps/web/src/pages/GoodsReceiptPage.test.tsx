@@ -55,6 +55,7 @@ vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => () => true 
 vi.mock('@/store/authStore', () => ({
   useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u1', name: 'Owner', role: 'OWNER', permissions: [], shopId: null } }),
 }));
+vi.mock('@/hooks/use-suppliers', () => ({ useSuppliers: () => ({ data: [] }) }));
 vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
 
 function Where() {

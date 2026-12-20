@@ -32,6 +32,7 @@ vi.mock('@/hooks/use-serial-numbers', async (importOriginal) => ({
   useSerialNumbers: () => ({ data: [{ id: 'a', serial: 'PH-1' }] }),
 }));
 vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => (key: string) => (key === 'serials' ? modules.serials : true), useCustomModuleLabel: () => () => null }));
+vi.mock('@/hooks/use-business-template', () => ({ useBusinessTemplate: () => ({ template: null, isLoading: false }), GUEST_HOUSE_TEMPLATE: 'guest-house', useIsGuestHouse: () => false }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'me', shopId: 's1', companyId: 'c1' } }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));

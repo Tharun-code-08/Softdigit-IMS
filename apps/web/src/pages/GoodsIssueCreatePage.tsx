@@ -194,15 +194,15 @@ export function GoodsIssueCreatePage() {
     if (issueType === 'Usage') setIssueType('Sales Order');
   }, [templateLoading, guestHouse, issueType]);
 
-  // Default to the Head Office plant when nothing is picked yet (a locked
-  // shop-bound user or a restored draft keeps its own value).
+  // Default to the signed-in person's plant; the Head Office plant is the fallback when the workspace has one.
   useEffect(() => {
-    if (!guestHouse) return;
     if (lockedShopId || shopId) return;
     if (shopsQuery.isLoading) return;
+    const ownPlant = user?.shopId ? shops.find((s) => s.id === user.shopId) : undefined;
+    if (ownPlant) { setShopId(ownPlant.id); return; }
     const headOffice = shops.find((s) => s.shopName?.trim().toLowerCase() === 'head office');
     if (headOffice) setShopId(headOffice.id);
-  }, [guestHouse, shops, shopsQuery.isLoading, lockedShopId, shopId]);
+  }, [user?.shopId, shops, shopsQuery.isLoading, lockedShopId, shopId]);
 
   // Default to the MAIN storage location once a plant is chosen and nothing picked yet.
   useEffect(() => {

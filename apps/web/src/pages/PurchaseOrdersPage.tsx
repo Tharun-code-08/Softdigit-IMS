@@ -6,6 +6,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { LinkedDocuments } from '@/components/documents/LinkedDocuments';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { useForm, useFieldArray, useWatch, Controller } from 'react-hook-form';
+import type { FormEvent } from 'react';
 import { formResolver } from '@/lib/form-resolver';
 import { z } from 'zod';
 import {
@@ -1155,7 +1156,9 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       }
       const normalizedValues: POFormValues = {
         ...values,
-        items: values.items.map((item) => {
+        // A trailing line opened on its own stays out of the order when nothing was typed in it.
+        items: values.items
+          .map((item) => {
           const product = item.productId ? productMap.get(item.productId) : undefined;
           const hasProduct = Boolean(item.productId?.trim());
           const description = item.lineDescription?.trim() || product?.description || '';
@@ -1174,7 +1177,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             lineCategory: category,
             taxPercent: effectivePoLineTaxPercent(item.productId ?? '', item.taxPercent, productMap),
           };
-        }),
+        })
+        .filter((item) => item.productId?.trim() || item.lineDescription?.trim()),
       };
 
       if (sourceType === 'RFQ' && sourceRfqId) {
@@ -1344,8 +1348,16 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
     },
   );
 
-  const submitDraft = form.handleSubmit((values) => handleSubmit(values, false));
-  const submitSend = form.handleSubmit((values) => handleSubmit(values, true));
+  /** Lines the auto-open opened are skipped at submit time when nothing was typed in them, instead of erroring. */
+  function dropBlankItems() {
+    const items = form.getValues('items') ?? [];
+    const kept = items.filter((line) => String(line.productId ?? '').trim() || String(line.lineDescription ?? '').trim());
+    if (kept.length !== items.length && kept.length > 0) {
+      form.setValue('items', kept, { shouldDirty: true, shouldValidate: true });
+    }
+  }
+  const submitDraft = (event?: FormEvent) => { dropBlankItems(); form.handleSubmit((values) => handleSubmit(values, false))(event); };
+  const submitSend = (event?: FormEvent) => { dropBlankItems(); form.handleSubmit((values) => handleSubmit(values, true))(event); };
 
   async function handleResendToSupplier(po: PurchaseOrder) {
     try {

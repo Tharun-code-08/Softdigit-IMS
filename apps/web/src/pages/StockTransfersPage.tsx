@@ -2,7 +2,7 @@ import { SerialPicker } from '@/components/serials/SerialPicker';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeftRight, Plus, Send } from '@/components/ui/icons';
+import { ArrowLeftRight, Plus, Send, Trash2 } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { formatRegionalDate } from '@/lib/format-money';
 import { AppLayout } from '@/components/AppLayout';
@@ -38,6 +38,9 @@ import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { localDateString } from '@/lib/local-date';
+import { useAuthStore } from '@/store/authStore';
+import { GUEST_HOUSE_TEMPLATE, useBusinessTemplate } from '@/hooks/use-business-template';
+import { combineSplitQty, splitForInput, splitQtyUnit } from '@/lib/split-qty';
 
 function todayISO() {
   return localDateString();
@@ -62,9 +65,16 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   const postTransfer = usePostStockTransfer();
   const { data: shops = [] } = useShops();
 
-  const [fromShopId, setFromShopId] = useState('');
+  // The signed-in person's plant is where a transfer starts from by default.
+  const user = useAuthStore((s) => s.user);
+  const [fromShopId, setFromShopId] = useState(() => user?.shopId ?? '');
   // B3.7d: serialised products move by serial.
   const serialsOn = useModuleUsable()('serials');
+  // The guest house till types kg and l quantities in two parts (kg + g, l + ml).
+  const { template: businessTemplate } = useBusinessTemplate();
+  const guestHouse = businessTemplate === GUEST_HOUSE_TEMPLATE;
+  /** The kg/l two-part quantity as typed, per line and unit; the combined total lands in `quantity`. */
+  const [splitQty, setSplitQty] = useState<Record<string, { main: string; sub: string }>>({});
   const [toShopId, setToShopId] = useState('');
   const [fromStorageLocationId, setFromStorageLocationId] = useState('');
   const [toStorageLocationId, setToStorageLocationId] = useState('');
@@ -79,7 +89,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
     createOnly ? 'stock-transfer' : null,
     { fromShopId, toShopId, fromStorageLocationId, toStorageLocationId, transferDate, notes, lines },
     (saved) => {
-      setFromShopId(saved.fromShopId ?? '');
+      setFromShopId(saved.fromShopId ?? user?.shopId ?? '');
       setToShopId(saved.toShopId ?? '');
       setFromStorageLocationId(saved.fromStorageLocationId ?? '');
       setToStorageLocationId(saved.toStorageLocationId ?? '');
@@ -96,7 +106,9 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   const { data: fromLocations = [] } = useStorageLocations(fromShopId || undefined);
   const { data: toLocations = [] } = useStorageLocations(toShopId || undefined);
   const { data: productsRaw } = useProducts({
-    shopId: fromShopId || undefined,
+    // The picker shows the from-plant's stock; without a plant chosen yet, the
+    // workspace catalog so Add line works from the first keystroke.
+    shopId: fromShopId || user?.shopId || undefined,
     isActive: true,
     limit: 500,
     page: 1,
@@ -123,6 +135,24 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
       productId,
       uom: product?.uom ?? '',
     });
+    // Like the purchase order: the next empty line opens itself, for the guest house till.
+    setLines((prev) => {
+      const last = prev[prev.length - 1];
+      const trailingBlank = last && !last.productId;
+      return guestHouse && !trailingBlank ? [...prev, { productId: '', quantity: 1, uom: '' }] : prev;
+    });
+  };
+
+  /** The guest house's two-part quantity (kg + g, l + ml): what is typed stays, 1000 of the small unit carries, and the combined total lands in `quantity`. */
+  const setSplitQuantity = (index: number, line: StockTransferLine, mainRaw: string, subRaw: string) => {
+    const next = combineSplitQty(mainRaw, subRaw);
+    setSplitQty((prev) => ({ ...prev, [splitKeyFor(line)]: { main: next.main, sub: next.sub } }));
+    updateLine(index, { quantity: next.total });
+  };
+
+  const splitKeyFor = (line: StockTransferLine) => {
+    const units = guestHouse ? splitQtyUnit(line.uom) : null;
+    return units ? `${line.productId}:${units.main}` : '';
   };
 
   const onCreate = async () => {
@@ -362,6 +392,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                         <TableHead>Product</TableHead>
                         <TableHead className="text-right">Qty</TableHead>
                         <TableHead>UOM</TableHead>
+                        <TableHead className="w-10"><span className="sr-only">Remove</span></TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -377,17 +408,62 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                             />
                           </TableCell>
                           <TableCell>
-                            <Input
-                              type="number"
-                              min="0.0001"
-                              inputMode="decimal"
-                              aria-label={`Quantity, line ${index + 1}`}
-                              className="min-w-20 text-right tabular-nums"
-                              value={line.quantity}
-                              onChange={(e) =>
-                                updateLine(index, { quantity: Number(e.target.value) })
+                            {(() => {
+                              const units = guestHouse ? splitQtyUnit(line.uom) : null;
+                              if (!units) {
+                                return (
+                                  <Input
+                                    type="number"
+                                    min="0.0001"
+                                    inputMode="decimal"
+                                    aria-label={`Quantity, line ${index + 1}`}
+                                    className="min-w-20 text-right tabular-nums"
+                                    value={line.quantity}
+                                    onChange={(e) =>
+                                      updateLine(index, { quantity: Number(e.target.value) })
+                                    }
+                                  />
+                                );
                               }
-                            />
+                              const key = `${line.productId}:${units.main}`;
+                              const parts = splitQty[key] ?? splitForInput(line.quantity);
+                              return (
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-1">
+                                    <div className="relative min-w-[72px] flex-1">
+                                      <Input
+                                        type="number"
+                                        min={0}
+                                        step="any"
+                                        inputMode="decimal"
+                                        aria-label={`Quantity in ${units.main}, line ${index + 1}`}
+                                        className="h-9 w-full min-w-0 pr-6 text-right tabular-nums"
+                                        value={parts.main}
+                                        placeholder="0"
+                                        onChange={(e) => setSplitQuantity(index, line, e.target.value, parts.sub)}
+                                      />
+                                      <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground">{units.main}</span>
+                                    </div>
+                                    <div className="relative min-w-[64px] flex-1">
+                                      <Input
+                                        type="number"
+                                        min={0}
+                                        step="any"
+                                        inputMode="decimal"
+                                        aria-label={`Extra in ${units.sub}, line ${index + 1}`}
+                                        className="h-9 w-full min-w-0 pr-6 text-right tabular-nums"
+                                        value={parts.sub}
+                                        placeholder="0"
+                                        title={`The ${units.sub} part; 1000 ${units.sub} = 1 ${units.main}`}
+                                        onChange={(e) => setSplitQuantity(index, line, parts.main, e.target.value)}
+                                      />
+                                      <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-medium text-muted-foreground">{units.sub}</span>
+                                    </div>
+                                  </div>
+                                  <p className="text-[10px] text-muted-foreground">= {line.quantity} {units.main}</p>
+                                </div>
+                              );
+                            })()}
                             {serialsOn && fromShopId && products.find((p) => p.id === line.productId)?.isSerialised ? (
                               <SerialPicker
                                 className="mt-1 w-56"
@@ -407,6 +483,21 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                               value={line.uom}
                               onChange={(e) => updateLine(index, { uom: e.target.value })}
                             />
+                          </TableCell>
+                          <TableCell className="text-center">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="text-destructive"
+                              aria-label={`Remove line ${index + 1}`}
+                              title="Delete this line"
+                              onClick={() => {
+                                setLines((prev) => prev.filter((_, i) => i !== index));
+                              }}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
                           </TableCell>
                         </TableRow>
                       ))}
