@@ -73,6 +73,20 @@ function corsOptions(): CorsOptions {
         callback(null, true);
         return;
       }
+      // Outside production, a phone or tablet on the office Wi-Fi opens the dev
+      // site through the machine's LAN IP (vite --host): let private-network
+      // origins through, whatever port the dev server picked.
+      if (process.env.NODE_ENV !== 'production') {
+        try {
+          const host = new URL(origin).hostname;
+          if (/^(10\.|127\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|localhost$)/.test(host)) {
+            callback(null, true);
+            return;
+          }
+        } catch {
+          // Not a parseable URL: the normal allowlist rules apply.
+        }
+      }
       if (allowTunnels && /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i.test(origin)) {
         callback(null, true);
         return;
