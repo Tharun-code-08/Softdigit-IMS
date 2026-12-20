@@ -50,6 +50,7 @@ import { buildWarehouseExpiryMap, useWarehouseInventory } from '@/hooks/use-ware
 import { downloadCsv, parseCsv, toCsv, type CsvColumn } from '@/lib/csv';
 import { isAdminUser, isShopOnlyUser, productListShopId } from '@/lib/shop-scope';
 import { useAuthStore } from '@/store/authStore';
+import { useIsPhoneScreen } from '@/hooks/use-is-phone-screen';
 import { checkExportAllowed } from '@/lib/export-gate';
 
 
@@ -275,14 +276,14 @@ function KpiCard({
       {...clickable}
       className={`group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg${onClick ? ' cursor-pointer' : ''}${selected ? ' ring-2 ring-emerald-500/60' : ''}`}
     >
-      <CardContent className="flex items-center gap-3.5 p-4">
-        <span className={`h-11 w-1.5 shrink-0 rounded-full ${bar}`} aria-hidden />
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-muted ring-1 ring-border transition-transform duration-300 group-hover:scale-105">
-          <Icon className={`h-5 w-5 ${iconColor}`} />
+      <CardContent className="flex items-center gap-2.5 p-2.5 sm:gap-3.5 sm:p-4">
+        <span className={`h-8 w-1.5 shrink-0 rounded-full sm:h-11 ${bar}`} aria-hidden />
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted ring-1 ring-border transition-transform duration-300 group-hover:scale-105 sm:h-11 sm:w-11 sm:rounded-xl">
+          <Icon className={`h-4 w-4 sm:h-5 sm:w-5 ${iconColor}`} />
         </span>
         <div className="min-w-0">
-          <p className="text-2xl font-bold tabular-nums leading-tight tracking-tight text-foreground">{value}</p>
-          <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{title}</p>
+          <p className="text-lg font-bold tabular-nums leading-tight tracking-tight text-foreground sm:text-2xl">{value}</p>
+          <p className="mt-0.5 truncate text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground sm:text-[11px]">{title}</p>
         </div>
       </CardContent>
     </Card>
@@ -487,7 +488,7 @@ export function WarehousePage() {
         </PageHeader>
 
         {/* Laid out like the Products page: summary tiles, then the stock table in one card. */}
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
               <KpiCard
                 title="Total Products"
                 value={counts.totalProducts}
@@ -617,6 +618,7 @@ function StockTableSection({
   const [uploadOpen, setUploadOpen] = useState(false);
   // Stock overview shows 10 rows a page; a new search or filter starts again at page 1.
   const [page, setPage] = useState(1);
+  const isPhoneScreen = useIsPhoneScreen();
   const totalPages = Math.max(1, Math.ceil(rows.length / STOCK_PAGE_SIZE));
   useEffect(() => { setPage(1); }, [search, plantFilter, locationFilter, inStockOnly]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
@@ -647,15 +649,15 @@ function StockTableSection({
       ) : null}
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+        <div className="flex flex-row items-center gap-2 overflow-x-auto pb-1 sm:flex-row sm:flex-wrap sm:overflow-x-visible sm:items-center sm:gap-3">
           <Input
             aria-label="Search by product name or SKU"
             value={search}
             onChange={(e) => onSearch(e.target.value)}
             placeholder="Search by product name or SKU..."
-            className="h-9 w-full sm:max-w-xs"
+            className="h-9 w-full min-w-[200px] shrink-0 sm:max-w-xs"
           />
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             {showPlantFilter ? (
               <ColumnFilter
                 label="SHOP"
@@ -689,8 +691,8 @@ function StockTableSection({
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-md border">
-        <Table>
+      <div className="rounded-md border lg:overflow-x-auto">
+        <Table className="hidden lg:table">
           <TableHeader>
             <TableRow>
               <TableHead>SKU</TableHead>
@@ -757,6 +759,53 @@ function StockTableSection({
             )}
           </TableBody>
         </Table>
+        {/* Phone view: one card per stock row, nothing to drag sideways. */}
+        <ul className="divide-y lg:hidden" data-testid="stock-mobile-list">
+          {isPhoneScreen && pageRows.map((row) => {
+            const stock = stockBadgeVariant(row);
+            const locationKey = row.storageLocationId || 'default';
+            const inventoryKey = row.shopId
+              ? `${row.productId}:${row.shopId}:${locationKey}`
+              : '';
+            const batch = inventoryKey
+              ? (batchByProductShopLocation.get(inventoryKey) ??
+                (row.shopId ? batchByProductShop.get(`${row.productId}:${row.shopId}`) : undefined))
+              : undefined;
+            const expiry = inventoryKey
+              ? expiryByProductShopLocation.get(inventoryKey)
+              : undefined;
+            return (
+              <li key={row.key} className="space-y-1.5 px-3 py-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium leading-snug text-foreground" title={row.productName}>{row.productName}</p>
+                    <p className="truncate text-xs text-muted-foreground">{row.sku} · {row.plant} · {row.location === 'DEFAULT' ? 'Unassigned' : row.location}</p>
+                  </div>
+                  <Badge variant={stock.variant}>{stock.label}</Badge>
+                </div>
+                <dl className="grid grid-cols-4 gap-2 text-sm">
+                  <div>
+                    <dd className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Stock</dd>
+                    <dt className="font-medium tabular-nums text-foreground">{row.currentStock}</dt>
+                  </div>
+                  <div>
+                    <dd className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Min</dd>
+                    <dt className={`tabular-nums ${row.minStock > 0 && row.currentStock < row.minStock ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-foreground'}`}>{row.minStock || '—'}</dt>
+                  </div>
+                  <div>
+                    <dd className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Max</dd>
+                    <dt className="tabular-nums text-foreground">{row.maxStock == null ? '—' : row.maxStock}</dt>
+                  </div>
+                  <div>
+                    <dd className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Expiry</dd>
+                    <dt className="truncate text-xs text-muted-foreground">{formatExpiryDate(expiry)}</dt>
+                  </div>
+                </dl>
+                {batch ? <p className="text-xs text-muted-foreground">Batch: {batch}</p> : null}
+              </li>
+            );
+          })}
+        </ul>
         {rows.length > STOCK_PAGE_SIZE && (
           <DataTablePagination
             page={page}

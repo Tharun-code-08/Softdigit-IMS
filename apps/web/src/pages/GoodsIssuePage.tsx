@@ -81,13 +81,13 @@ type KpiCardProps = {
 function KpiCard({ label, value, accent, icon }: KpiCardProps) {
   return (
     <Card interactive className="group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
-      <CardContent className="flex items-center gap-3.5 p-4">
-        <span className={cn('h-11 w-1.5 shrink-0 rounded-full', accent)} aria-hidden />
-        <div className="min-w-0 flex-1">
-          <p className="text-2xl font-bold tabular-nums leading-tight tracking-tight text-foreground">{value}</p>
-          <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{label}</p>
+      <CardContent className="flex items-center gap-2.5 p-2.5 sm:gap-3.5 sm:p-4">
+        <span className={cn('h-8 w-1.5 shrink-0 rounded-full sm:h-11', accent)} aria-hidden />
+        <div className="min-w-0">
+          <p className="text-lg font-bold tabular-nums leading-tight tracking-tight text-foreground sm:text-2xl">{value}</p>
+          <p className="mt-0.5 truncate text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground sm:text-[11px]">{label}</p>
         </div>
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-muted ring-1 ring-border text-muted-foreground transition-transform duration-300 group-hover:scale-105">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted ring-1 ring-border text-muted-foreground transition-transform duration-300 group-hover:scale-105 sm:h-11 sm:w-11 sm:rounded-xl">
           {icon}
         </span>
       </CardContent>
@@ -270,7 +270,7 @@ export function GoodsIssuePage() {
         </div>
       </PageHeader>
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:gap-3">
         <KpiCard
           label={hasClientFilters ? 'Matching Issues (filtered view)' : 'Total Issues'}
           value={hasClientFilters ? filtered.length : stats.total}
