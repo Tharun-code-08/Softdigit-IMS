@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AgentTaskStatus, Prisma, type AgentTask, type AgentTaskStep } from '@prisma/client';
+import { AgentTaskStatus, ChatMessageStatus, Prisma, type AgentTask, type AgentTaskStep } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 
 export type AgentTaskWithSteps = AgentTask & { steps: AgentTaskStep[] };
@@ -16,6 +16,14 @@ export type CreateDraftInput = {
   summary: string;
   /** Ordered step-runner names (usually just the action itself). */
   steps: string[];
+  /**
+   * FENCING (PR9.1-1): when provided, the draft is created only while this
+   * fence token still owns an UNEXPIRED lease on the inbound message. A
+   * paused/expired worker can NEVER commit a business draft, even without a
+   * takeover. Verified inside the creation transaction, so the check and the
+   * insert are consistent.
+   */
+  fence?: { messageId: string; token: string };
 };
 
 /**
@@ -38,6 +46,23 @@ export class AgentTaskService {
    */
   async createDraft(input: CreateDraftInput): Promise<AgentTaskWithSteps> {
     return this.prisma.$transaction(async (tx) => {
+      // Fencing verified INSIDE the creation transaction (PR9.1-1): a
+      // worker with an expired or superseded fence cannot commit a draft —
+      // the check and the insert share one transaction.
+      if (input.fence) {
+        const fenced = await tx.message.findFirst({
+          where: {
+            id: input.fence.messageId,
+            processingFence: input.fence.token,
+            processingLeaseAt: { gt: new Date() },
+            status: 'PROCESSING' satisfies ChatMessageStatus,
+          },
+          select: { id: true },
+        });
+        if (!fenced) {
+          throw new Error('Processing fence lost — this draft request is stale and was discarded');
+        }
+      }
       const task = await tx.agentTask.create({
         data: {
           companyId: input.companyId,
@@ -74,6 +99,20 @@ export class AgentTaskService {
       where: { conversationId, status: AgentTaskStatus.WAITING_APPROVAL },
       orderBy: { createdAt: 'desc' },
       include: { steps: { orderBy: { order: 'asc' } } },
+    });
+  }
+
+  /**
+   * Pinned ERP facts (PR-5 memory, layer 3): the conversation's most recent
+   * task decisions, read from the AUTHORITATIVE record — the model must
+   * never relitigate an executed/cancelled/failed draft from memory.
+   */
+  async listRecentDecisions(conversationId: string, take = 5) {
+    return this.prisma.agentTask.findMany({
+      where: { conversationId, status: { not: AgentTaskStatus.WAITING_APPROVAL } },
+      orderBy: { updatedAt: 'desc' },
+      take,
+      select: { taskNumber: true, type: true, status: true },
     });
   }
 

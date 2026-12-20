@@ -181,6 +181,7 @@ export class InvoiceWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      fence: ctx.fence,
       type: CREATE_INVOICE,
       payload,
       summary: this.buildSummary({

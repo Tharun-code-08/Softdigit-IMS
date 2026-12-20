@@ -24,6 +24,14 @@ export class MetricsService {
   readonly configCacheRedisErrors: Counter<string>;
   /** Prisma queries made outside any TenantContext, by model, operation and TENANT_CONTEXT_MODE (#239). */
   readonly prismaMissingTenantContext: Counter<string>;
+  /** Agent Platform: assistant turn outcomes (success/failure) — drift monitoring (PR-7). */
+  readonly aiTurns: Counter<string>;
+  /** Agent Platform: per-tool invocation results (ok/error). Tool selection misses show here. */
+  readonly aiToolCalls: Counter<string>;
+  /** Agent Platform: 👍/👎 ratings collected on AI answers (PR-4). */
+  readonly aiReplyFeedback: Counter<string>;
+  /** Agent Platform: running spend counter in US cents, per role + model (PR-6 routing). */
+  readonly aiCostCents: Counter<string>;
 
   constructor() {
     collectDefaultMetrics({ register: this.registry });
@@ -92,6 +100,34 @@ export class MetricsService {
       name: 'prisma_missing_tenant_context_total',
       help: 'Prisma queries made outside a TenantContext',
       labelNames: ['model', 'operation', 'mode'],
+      registers: [this.registry],
+    });
+
+    this.aiTurns = new Counter({
+      name: 'ai_turns_total',
+      help: 'Agent Platform assistant turns by outcome',
+      labelNames: ['outcome'],
+      registers: [this.registry],
+    });
+
+    this.aiToolCalls = new Counter({
+      name: 'ai_tool_calls_total',
+      help: 'Agent Platform tool calls by tool and result (ok/error) — tool-selection misses aggregate here',
+      labelNames: ['tool', 'result'],
+      registers: [this.registry],
+    });
+
+    this.aiReplyFeedback = new Counter({
+      name: 'ai_reply_feedback_total',
+      help: 'User ratings of AI answers (up/down) collected from WhatsApp replies',
+      labelNames: ['rating'],
+      registers: [this.registry],
+    });
+
+    this.aiCostCents = new Counter({
+      name: 'ai_cost_cents_total',
+      help: 'Running AI provider spend in US cents per role and model (routing cost split)',
+      labelNames: ['role', 'model'],
       registers: [this.registry],
     });
   }

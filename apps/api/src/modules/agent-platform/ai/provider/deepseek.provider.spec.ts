@@ -150,6 +150,34 @@ describe('DeepSeekProvider', () => {
     expect(result.text).toBe('Sorry, retry?');
   });
 
+  it('surfaces already-consumed tokens when the provider aborts mid-turn (PR-8, priority 11)', async () => {
+    const provider = buildProvider();
+    const abortError = Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
+    fetchMock
+      .mockResolvedValueOnce(
+        chatResponse({
+          toolCalls: [{ id: 'c1', name: 'check_stock', args: '{"query":"pen"}' }],
+          finishReason: 'tool_calls',
+          usage: { prompt_tokens: 40_000, completion_tokens: 500 },
+        }),
+      )
+      .mockResolvedValueOnce(abortError);
+
+    const request = baseRequest({ maxToolRounds: 5 });
+    await expect(provider.runConversation(request)).rejects.toMatchObject({
+      name: 'AiProviderTurnError',
+      partial: {
+        usage: { inputTokens: 40_000, outputTokens: 500 },
+        toolCallCount: 1,
+        toolRounds: 1,
+      },
+    });
+
+    // The provider request timed out client-side: no orphan fetch kept alive
+    // beyond the timeout — the error surfaces for bounded metering.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('throws a clear error on non-2xx responses', async () => {
     const provider = buildProvider();
     fetchMock.mockResolvedValueOnce({
@@ -163,20 +191,37 @@ describe('DeepSeekProvider', () => {
     );
   });
 
-  it('stops looping at maxToolRounds and returns the last text', async () => {
+  it('exhausts the tool budget, refuses the pending batch, then forces a final answer (#7)', async () => {
     const provider = buildProvider();
     fetchMock.mockResolvedValue(
       chatResponse({
         content: 'still working',
-        toolCalls: [{ id: 'c', name: 'check_stock', args: '{}' }],
+        toolCalls: [{ id: 'c', name: 'check_stock', args: '{"query":"pen"}' }],
         finishReason: 'tool_calls',
       }),
     );
 
-    const result = await provider.runConversation(baseRequest({ maxToolRounds: 2 }));
-    // rounds 0 and 1 execute tools; the third response is returned as-is.
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const request = baseRequest({ maxToolRounds: 2 });
+    const result = await provider.runConversation(request);
+
+    // Rounds 0 and 1 execute; the batch pending at the cap is NOT executed —
+    // it is refused, and one final no-tools request requires a response.
+    expect(request.executeTool).toHaveBeenCalledTimes(2);
+    expect(result.stopReason).toBe('tool_budget_finalized');
     expect(result.toolCallCount).toBe(2);
-    expect(result.text).toBe('still working');
+    expect(result.text).toBe('still working'); // from the finalization pass
+
+    const finalCall = fetchMock.mock.calls[3] as [string, RequestInit];
+    const finalBody = JSON.parse(String(finalCall[1].body));
+    // The finalization request offers no tools: the model cannot plan more.
+    expect(finalBody.tools).toBeUndefined();
+    const lastRefusal = finalBody.messages.at(-2);
+    expect(lastRefusal).toEqual(
+      expect.objectContaining({
+        role: 'tool',
+        content: expect.stringContaining('refused'),
+      }),
+    );
+    expect(finalBody.messages.at(-1).content).toMatch(/tool budget/);
   });
 });

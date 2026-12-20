@@ -158,6 +158,7 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      fence: ctx.fence,
       type: CREATE_PO,
       payload,
       summary: this.buildSummary({ supplier, shopName, poDate, lines, total, remarks: payload.remarks }),

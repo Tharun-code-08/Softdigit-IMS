@@ -223,6 +223,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      fence: ctx.fence,
       type: CREATE_PRODUCT,
       payload,
       summary: [
@@ -291,6 +292,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      fence: ctx.fence,
       type: UPDATE_PRODUCT,
       payload,
       summary: [

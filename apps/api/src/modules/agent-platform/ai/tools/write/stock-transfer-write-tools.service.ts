@@ -169,6 +169,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      fence: ctx.fence,
       type: CREATE_ST,
       payload,
       summary: this.buildSummary({

@@ -20,6 +20,7 @@
     "test": "jest --config ./jest.config.js",
     "test:watch": "jest --config ./jest.config.js --watch",
     "test:cov": "jest --config ./jest.config.js --coverage",
+    "test:evals": "jest --config ./jest.config.js test/ai-evals",
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "test:e2e:workflows": "jest --config ./test/jest-e2e.json --testPathPatterns test/workflows --runInBand --forceExit",
     "test:e2e:concurrent-gr": "jest --config ./test/jest-e2e.json --testPathPatterns phase2-concurrent-gr --runInBand",

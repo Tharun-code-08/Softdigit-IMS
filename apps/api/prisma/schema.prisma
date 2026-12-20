@@ -149,6 +149,9 @@ enum AuditAction {
   DEVICE_LINKED
   DEVICE_REVOKED
   DEVICE_REJECTED
+
+  // Delivery reconciliation (PR-9: ops declares the true Meta outcome)
+  RECONCILE_DELIVERY
 }
 
 enum AuditSeverity {
@@ -3662,11 +3665,28 @@ enum MessageDirection {
 
 enum ChatMessageStatus {
   RECEIVED
+  /// Inbound claimed by the reply pipeline; lease expires enable crash recovery (PR-8).
+  PROCESSING
+  /// Inbound fully handled — its reply was queued.
+  PROCESSED
   QUEUED
+  /// Outbound claimed by the send worker (PR-9.1): persisted BEFORE contacting
+  /// Meta. An abandoned SENDING row is reconciled to DELIVERY_UNKNOWN — the
+  /// outcome is unknown exactly because a send may have been accepted.
+  SENDING
   SENT
   DELIVERED
   READ
+  /// Outbound whose delivery outcome is unknown (send timed out post-dispatch,
+  /// or a send worker died mid-flight). Never auto-resent; requires explicit
+  /// reconciliation with evidence (PR-9.1).
+  DELIVERY_UNKNOWN
   FAILED
+}
+
+enum ChatFeedback {
+  UP
+  DOWN
 }
 
 enum AiModelRole {
@@ -3818,8 +3838,12 @@ model Conversation {
   companyId         String             @map("company_id") @db.Uuid
   userChannelLinkId String             @map("user_channel_link_id") @db.Uuid
   status            ConversationStatus @default(ACTIVE)
-  /// Rolling summary for AI context hydration (Phase 2).
+  /// Rolling summary for AI context hydration (PR-4). Merged, not replaced —
+  /// see summaryUpToDate.
   summary           String?            @db.Text
+  /// Memory watermark (PR-5): every message created after this instant is
+  /// "new turns" for the next merged summarization pass.
+  summaryUpToDate   DateTime?          @map("summary_up_to_date") @db.Timestamptz(6)
   lastMessageAt     DateTime?          @map("last_message_at") @db.Timestamptz(6)
   createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -3831,6 +3855,9 @@ model Conversation {
 
   @@index([companyId, lastMessageAt])
   @@index([userChannelLinkId, status])
+  /// One ACTIVE conversation per link is enforced by a partial unique index
+  /// (migrations/20261220120000_conversation_active_unique) that Prisma's DSL
+  /// cannot express; concurrent creates resolve by re-reading the winner.
   @@map("conversations")
 }
 
@@ -3845,13 +3872,25 @@ model Message {
   /// Raw provider payload (inbound) or send request/response (outbound).
   payload        Json?
   status         ChatMessageStatus @default(RECEIVED)
+  /// Lease for the inbound reply pipeline (PR-8): the LEASE UNTIL time. Stale
+  /// PROCESSING rows past this instant are recovered by the inbound sweeper.
+  processingLeaseAt DateTime?       @map("processing_lease_at") @db.Timestamptz(6)
+  /// FENCING TOKEN (PR-9.1), independent of the lease clock: a monotonically
+  /// fresh random id minted at claim time. A paused worker whose lease expiry
+  /// passes can never renew or commit with its old token, even when NO
+  /// replacement worker has claimed the message yet.
+  processingFence  String?          @map("processing_fence")
   error          String?
+  /// User rating of this outbound AI answer ("👍"/"👎" reply), PR-4 feedback loop.
+  feedback       ChatFeedback?     @map("feedback")
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@unique([waMessageId])
   @@index([conversationId, createdAt])
+  @@index([status, processingLeaseAt])
+  @@index([status, waMessageId])
   @@map("messages")
 }
 
@@ -3868,6 +3907,9 @@ model AiSettings {
   dailyRequestLimit     Int?     @map("daily_request_limit")
   monthlyTokenLimit     Int?     @map("monthly_token_limit")
   monthlyCostCentsLimit Int?     @map("monthly_cost_cents_limit")
+  /// IANA zone for quota day/month boundaries; null falls back to the
+  /// platform default (AI_QUOTA_TIMEZONE, then UTC).
+  timezone              String?  @map("timezone")
   approvalPolicy        Json     @default("{}") @map("approval_policy")
   promptVersion         Int      @default(0) @map("prompt_version")
   systemPrompt          String?  @map("system_prompt") @db.Text
@@ -3895,30 +3937,55 @@ model AiPromptHistory {
 
 /// One row per AI provider call: metering (tokens/cost) + observability
 /// (tool timing, failures, escalation/handoff) — drives limits and metrics.
+/// A turn RESERVES its row at start (status PENDING, tokens hold a
+/// conservative estimate) so concurrent turns cannot all pass the same
+/// pre-check; finalization replaces the estimate with actuals.
 model AiUsageLog {
-  id             String      @id @default(uuid()) @db.Uuid
-  companyId      String      @map("company_id") @db.Uuid
-  conversationId String?     @map("conversation_id") @db.Uuid
+  id             String         @id @default(uuid()) @db.Uuid
+  companyId      String         @map("company_id") @db.Uuid
+  conversationId String?        @map("conversation_id") @db.Uuid
+  /// Orchestrator turn id (unique): a pending reservation is keyed by it.
+  turnId         String?        @unique @map("turn_id") @db.Uuid
   model          String
   role           AiModelRole
-  inputTokens    Int         @default(0) @map("input_tokens")
-  outputTokens   Int         @default(0) @map("output_tokens")
-  costCents      Int         @default(0) @map("cost_cents")
-  toolDurationMs Int?        @map("tool_duration_ms")
-  toolErrors     Int         @default(0) @map("tool_errors")
-  toolCallCount  Int         @default(0) @map("tool_call_count")
-  toolRounds     Int         @default(0) @map("tool_rounds")
-  durationMs     Int?        @map("duration_ms")
-  timedOut       Boolean     @default(false) @map("timed_out")
-  escalated      Boolean     @default(false)
-  humanHandoff   Boolean     @default(false) @map("human_handoff")
-  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// PENDING holds the budgeted estimate; finalization writes actuals.
+  inputTokens    Int            @default(0) @map("input_tokens")
+  outputTokens   Int            @default(0) @map("output_tokens")
+  costCents      Int            @default(0) @map("cost_cents")
+  toolDurationMs Int?           @map("tool_duration_ms")
+  toolErrors     Int            @default(0) @map("tool_errors")
+  toolCallCount  Int            @default(0) @map("tool_call_count")
+  toolRounds     Int            @default(0) @map("tool_rounds")
+  durationMs     Int?           @map("duration_ms")
+  timedOut       Boolean        @default(false) @map("timed_out")
+  escalated      Boolean        @default(false)
+  humanHandoff   Boolean        @default(false) @map("human_handoff")
+  /// User rating of the answer the turn produced (PR-4 feedback loop).
+  feedback       ChatFeedback?  @map("feedback")
+  status         AiUsageStatus  @default(COMPLETED) @map("status")
+  /// A PENDING row older than the turn's reservation TTL is lazily released.
+  expiresAt      DateTime?      @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([companyId, createdAt])
   @@index([conversationId])
+  @@index([status, expiresAt])
   @@map("ai_usage_logs")
+}
+
+enum AiUsageStatus {
+  /// Reserved at turn start; tokens hold the estimate until finalization.
+  PENDING
+  /// Turn finished; tokens/cost hold actuals.
+  FULFILLED
+  /// Turn failed; tokens hold actuals when the provider reported partial usage.
+  FAILED
+  /// Turn died mid-flight; its reservation was lazily released.
+  EXPIRED
+  /// Written by direct metering (no turn reservation), e.g. summarization.
+  COMPLETED
 }
 
 enum AgentTaskStatus {

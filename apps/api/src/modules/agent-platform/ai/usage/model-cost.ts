@@ -6,7 +6,9 @@
  */
 const COST_CENTS_PER_MTOK: Record<string, { input: number; output: number }> = {
   'deepseek-chat': { input: 28, output: 42 },
-  'deepseek-reasoner': { input: 28, output: 42 },
+  // The reasoner's real rates (~2× input, ~5× output of chat) — metering it
+  // at chat rates under-counted long-reasoning sessions several-fold.
+  'deepseek-reasoner': { input: 55, output: 219 },
 };
 
 export function estimateCostCents(
@@ -30,4 +32,9 @@ export function exactCostCents(model: string, inputTokens: number, outputTokens:
 /** Models the platform has pricing for (and so may bill tenants for). */
 export function pricedModels(): string[] {
   return Object.keys(COST_CENTS_PER_MTOK);
+}
+
+/** True when the platform has a rate for this model (see pricedModels). */
+export function hasPrice(model: string): boolean {
+  return model in COST_CENTS_PER_MTOK;
 }

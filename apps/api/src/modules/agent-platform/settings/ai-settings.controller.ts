@@ -56,6 +56,13 @@ class UpdateAiSettingsDto {
   @Min(1)
   @Type(() => Number)
   monthlyCostCentsLimit?: number | null;
+
+  @ApiPropertyOptional({
+    description: 'IANA timezone for quota day/month boundaries, e.g. "Asia/Kolkata" (null = platform default)',
+  })
+  @IsOptional()
+  @IsString()
+  timezone?: string | null;
 }
 
 class UpdateSystemPromptDto {
@@ -110,7 +117,7 @@ export class AiSettingsController {
   @RequirePermission('api:manage')
   @Get('health')
   @ApiOperation({ summary: 'Circuit-breaker status for AI/WhatsApp/DB dependencies' })
-  circuitHealth() {
+  async circuitHealth() {
     return this.health.status();
   }
 }

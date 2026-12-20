@@ -52,6 +52,30 @@ export type AiConversationResult = {
   stopReason: string | null;
 };
 
+/** Whatever metering was already accumulated when a turn failed mid-flight. */
+export type AiPartialTurnUsage = {
+  usage: { inputTokens: number; outputTokens: number };
+  toolCallCount: number;
+  toolErrorCount: number;
+  toolRounds: number;
+};
+
+/**
+ * Thrown inside a provider's agentic loop when the turn aborts partway —
+ * tool round N, stream drop, rate limit. Carries the usage already consumed
+ * so the orchestrator can meter failed-but-billed turns truthfully instead
+ * of recording zeros.
+ */
+export class AiProviderTurnError extends Error {
+  readonly name = 'AiProviderTurnError';
+  readonly partial: AiPartialTurnUsage;
+
+  constructor(message: string, partial: AiPartialTurnUsage) {
+    super(message);
+    this.partial = partial;
+  }
+}
+
 export interface AiProvider {
   readonly name: string;
   isConfigured(): boolean;

@@ -36,17 +36,21 @@ import { TaskExecutorService } from './tasks/task-executor.service';
 import { TaskFlowService } from './tasks/task-flow.service';
 import { UsageLimitService } from './ai/usage/usage-limit.service';
 import { WhatsAppWebhookController } from './channels/whatsapp/whatsapp-webhook.controller';
+import { AiOpsController } from './ops/ai-ops.controller';
+import { AiOpsService } from './ops/ai-ops.service';
 import { AiSettingsController } from './settings/ai-settings.controller';
 import { WhatsAppAdapter } from './channels/whatsapp/whatsapp.adapter';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ConversationProcessor } from './conversation/conversation.processor';
 import { ConversationService } from './conversation/conversation.service';
+import { InboundRecoveryService } from './conversation/inbound-recovery.service';
 import { IntentService } from './intent/intent.service';
 import { LinkController } from './link/link.controller';
 import { LinkService } from './link/link.service';
 import { LinkTokenCleanupService } from './link/link-token-cleanup.service';
 import { CacheModule } from '@/common/cache/cache.module';
 import { AiSettingsService } from './settings/ai-settings.service';
+import { FeedbackService } from './ai/feedback.service';
 import { NotificationPrefsService } from './notifications/notification-prefs.service';
 import { NotificationCommandService } from './notifications/notification-command.service';
 import { SummarizationService } from './ai/summarization.service';
@@ -87,11 +91,12 @@ import { SummarizationService } from './ai/summarization.service';
     SuppliersModule,
     DamagedStockModule,
   ],
-  controllers: [WhatsAppWebhookController, LinkController, AiSettingsController],
+  controllers: [WhatsAppWebhookController, LinkController, AiSettingsController, AiOpsController],
   providers: [
     WhatsAppAdapter,
     ConversationService,
     ConversationProcessor,
+    InboundRecoveryService,
     LinkService,
     LinkTokenCleanupService,
     IntentService,
@@ -132,6 +137,8 @@ import { SummarizationService } from './ai/summarization.service';
     AiSettingsService,
     UsageLimitService,
     AiOrchestratorService,
+    AiOpsService,
+    FeedbackService,
     NotificationPrefsService,
     NotificationCommandService,
     SummarizationService,

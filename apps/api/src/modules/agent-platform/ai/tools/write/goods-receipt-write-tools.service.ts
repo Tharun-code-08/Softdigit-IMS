@@ -282,6 +282,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      fence: ctx.fence,
       type: RECEIVE_PO,
       payload,
       summary: this.buildSummary({
@@ -386,6 +387,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      fence: ctx.fence,
       type: CREATE_GR,
       payload,
       summary: this.buildSummary({

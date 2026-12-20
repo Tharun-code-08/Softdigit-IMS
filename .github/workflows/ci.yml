@@ -72,5 +72,10 @@ jobs:
       - name: Run tests
         run: npm run test --workspace=api
 
+      - name: AI evals (deterministic tier)
+        # Golden-conversation contract gates: routing, guardrails, approval
+        # parsing. The live model tier self-skips without AI_EVALS_LIVE + a key.
+        run: npm run test:evals --workspace=api
+
       - name: Lint
         run: npm run lint --workspace=api --if-present

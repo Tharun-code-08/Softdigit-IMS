@@ -100,12 +100,23 @@ export const envValidationSchema = Joi.object({
   AI_API_KEY: Joi.string().trim().empty('').optional(),
   AI_BASE_URL: Joi.string().uri().optional(),
   AI_MODEL: Joi.string().trim().default('deepseek-chat'),
+  /** Fast/cheap model for summarization + escalation (defaults to AI_MODEL). */
+  AI_FAST_MODEL: Joi.string().trim().optional(),
+  /** Per-tenant degraded-mode turn allowance per 5-minute window (PR-8 P4). */
+  AI_EMERGENCY_TURN_LIMIT: Joi.number().integer().min(1).max(1000).default(50),
   AI_REQUEST_TIMEOUT_MS: Joi.number().integer().min(5_000).max(300_000).default(60_000),
   AI_MAX_TOKENS: Joi.number().integer().min(256).max(64_000).default(2_048),
   AI_MAX_TOOL_ROUNDS: Joi.number().integer().min(1).max(20).default(6),
   AI_TOOL_TIMEOUT_MS: Joi.number().integer().min(1_000).max(60_000).default(5_000),
   AI_DAILY_REQUEST_LIMIT: Joi.number().integer().min(1).default(500),
   AI_MONTHLY_TOKEN_LIMIT: Joi.number().integer().min(1).default(5_000_000),
+  AI_MONTHLY_COST_CENTS_LIMIT: Joi.number().integer().min(1).optional(),
+  /** IANA zone used for quota day/month boundaries per tenant (fallback: UTC). */
+  AI_QUOTA_TIMEZONE: Joi.string().trim().optional(),
+  /** Tokens a turn reserves up-front against the monthly budget (PR-2). */
+  AI_QUOTA_RESERVE_INPUT_TOKENS: Joi.number().integer().min(500).max(200_000).default(32_000),
+  /** In-flight turns older than this are lazily released (crash recovery). */
+  AI_RESERVATION_TTL_MS: Joi.number().integer().min(30_000).max(3_600_000).default(900_000),
 
   RAZORPAY_KEY_ID: Joi.string().optional(),
   RAZORPAY_KEY_SECRET: Joi.string().optional(),

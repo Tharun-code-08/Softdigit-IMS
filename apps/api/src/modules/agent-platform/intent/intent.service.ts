@@ -56,7 +56,9 @@ type IntentRule = { name: string; pattern: RegExp; reply: OutboundReply };
 const RULES: IntentRule[] = [
   {
     name: 'greeting',
-    pattern: /^(hi+|hey+|hello+|namaste|hola|good\s+(morning|afternoon|evening))[\s!.,:;)]*$/i,
+    // English + common Tamil/Tanglish/Hinglish greetings (multilingual, PR-5).
+    pattern:
+      /^(hi+|hey+|hello+|namaste|namaskar|namaskaram+|vanakkam+|vanakam+|hola|good\s+(morning|afternoon|evening))[\s!.,:;)]*$/i,
     reply: { body: GREETING_TEXT, buttons: MAIN_BUTTONS },
   },
   {
@@ -67,7 +69,9 @@ const RULES: IntentRule[] = [
   },
   {
     name: 'thanks',
-    pattern: /^(thanks?|thank you|thx|ty|ok(ay)?|great|nice|cool|👍|🙏)[\s!.]*$/i,
+    // Gratitude in English, Tanglish (nandri), and Hindi/Hinglish.
+    pattern:
+      /^(thanks?|thank\s+you|thx|ty|ok(ay)?|great|nice|cool|nandri+|dhanyavad+|dhanyawad+|dhanyavaad+|shukriya|👍|🙏)[\s!.]*$/i,
     reply: { body: 'Anytime! 👍' },
   },
 ];

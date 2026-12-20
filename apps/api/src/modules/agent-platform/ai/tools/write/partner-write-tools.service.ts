@@ -180,6 +180,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      fence: ctx.fence,
       type: CREATE_SUPPLIER,
       payload,
       summary: [
@@ -230,6 +231,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      fence: ctx.fence,
       type: CREATE_CUSTOMER,
       payload,
       summary: [

@@ -2,6 +2,123 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
 import type { AiToolDef } from '../provider/ai-provider.interface';
 
+/** Subset of JSON Schema the tools declare. */
+type InputSchemaProp = {
+  type?: string;
+  enum?: string[];
+  minLength?: number;
+  maxLength?: number;
+  minimum?: number;
+  maximum?: number;
+  /** JSON-Schema exclusives: the value must be strictly greater/less. */
+  exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
+  minItems?: number;
+  maxItems?: number;
+  items?: InputSchemaProp;
+  properties?: Record<string, InputSchemaProp>;
+  required?: string[];
+};
+
+function schemaViolations(key: string, value: unknown, prop: InputSchemaProp): string[] {
+  return violationsFor(`"${key}"`, value, prop);
+}
+
+function violationsFor(path: string, value: unknown, prop: InputSchemaProp): string[] {
+  const violations: string[] = [];
+  switch (prop.type) {
+    case 'string': {
+      if (typeof value !== 'string') {
+        violations.push(`${path} must be a string`);
+        return violations;
+      }
+      if (prop.minLength !== undefined && value.length < prop.minLength) {
+        violations.push(`${path} is shorter than minLength ${prop.minLength}`);
+      }
+      if (prop.maxLength !== undefined && value.length > prop.maxLength) {
+        violations.push(`${path} is longer than maxLength ${prop.maxLength}`);
+      }
+      break;
+    }
+    case 'number':
+    case 'integer': {
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        violations.push(`${path} must be a number`);
+        return violations;
+      }
+      if (prop.type === 'integer' && !Number.isInteger(value)) {
+        violations.push(`${path} must be an integer`);
+      }
+      if (prop.minimum !== undefined && value < prop.minimum) {
+        violations.push(`${path} is below minimum ${prop.minimum}`);
+      }
+      if (prop.maximum !== undefined && value > prop.maximum) {
+        violations.push(`${path} is above maximum ${prop.maximum}`);
+      }
+      // Strict JSON-Schema exclusive bounds (negative/exclusive quantities
+      // must be refused at the boundary, PR-8 priority 5).
+      if (prop.exclusiveMinimum !== undefined && value <= prop.exclusiveMinimum) {
+        violations.push(`${path} must be greater than ${prop.exclusiveMinimum}`);
+      }
+      if (prop.exclusiveMaximum !== undefined && value >= prop.exclusiveMaximum) {
+        violations.push(`${path} must be less than ${prop.exclusiveMaximum}`);
+      }
+      break;
+    }
+    case 'boolean': {
+      if (typeof value !== 'boolean') violations.push(`${path} must be a boolean`);
+      break;
+    }
+    case 'array': {
+      if (!Array.isArray(value)) {
+        violations.push(`${path} must be an array`);
+        return violations;
+      }
+      if (prop.minItems !== undefined && value.length < prop.minItems) {
+        violations.push(`${path} needs at least ${prop.minItems} item(s)`);
+      }
+      if (prop.maxItems !== undefined && value.length > prop.maxItems) {
+        violations.push(`${path} allows at most ${prop.maxItems} item(s)`);
+      }
+      // Validate each element against the items schema — production tool
+      // schemas declare arrays of line objects (PO/SO/GR/stock-transfer
+      // items); without this, malformed or negative quantities inside an
+      // array reached the ERP services.
+      if (prop.items) {
+        value.forEach((element, index) => {
+          violations.push(...violationsFor(`${path}[${index}]`, element, prop.items as InputSchemaProp));
+        });
+      }
+      break;
+    }
+    case 'object': {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        violations.push(`${path} must be an object`);
+        return violations;
+      }
+      const nested = prop as InputSchemaProp & {
+        properties?: Record<string, InputSchemaProp>;
+        required?: string[];
+      };
+      for (const name of nested.required ?? []) {
+        if (!Object.hasOwn(value, name)) violations.push(`${path} is missing required "${name}"`);
+      }
+      for (const [child, childValue] of Object.entries(value)) {
+        const childProp = nested.properties?.[child];
+        // The parent path already carries correct quoting — never re-wrap.
+        if (childProp) violations.push(...violationsFor(`${path}.${child}`, childValue, childProp));
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  if (prop.enum && !prop.enum.includes(value as string)) {
+    violations.push(`${path} must be one of: ${prop.enum.join(', ')}`);
+  }
+  return violations;
+}
+
 /**
  * Immutable per-turn execution context (Phase 3). Read tools only need `user`;
  * write tools additionally need the conversation to attach drafted tasks to.
@@ -13,6 +130,11 @@ export type AgentToolContext = Readonly<{
   companyId?: string;
   conversationId?: string;
   linkId?: string;
+  /**
+   * FENCING (PR9.1-1): the inbound turn's fence token. Write tools and draft
+   * creation re-verify it at commit time; expired workers cannot create drafts.
+   */
+  fence?: { messageId: string; token: string };
 }>;
 
 /**
@@ -94,5 +216,34 @@ export class ToolRegistry {
       description,
       inputSchema,
     }));
+  }
+
+  /**
+   * Local JSON-Schema check (#17): model-generated arguments are free-form
+   * (they only parse as JSON at the provider wire), so every call is
+   * validated against the tool's declared schema before any handler runs —
+   * malformed calls fail here, where the model can repair them. Supports the
+   * subset of JSON Schema the tools declare: type, enum, required,
+   * minLength/maxLength, minimum/maximum. Unknown keywords are ignored and
+   * unknown argument keys are left to the handler (they read only known keys).
+   */
+  validateInput(tool: AgentTool, input: Record<string, unknown>): string[] {
+    const violations: string[] = [];
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      return ['arguments must be a JSON object'];
+    }
+    const schema = tool.inputSchema as {
+      properties?: Record<string, InputSchemaProp>;
+      required?: string[];
+    };
+    for (const name of schema.required ?? []) {
+      if (!Object.hasOwn(input, name)) violations.push(`missing required "${name}"`);
+    }
+    for (const [key, value] of Object.entries(input)) {
+      const prop = schema.properties?.[key];
+      if (!prop) continue;
+      violations.push(...schemaViolations(key, value, prop));
+    }
+    return violations;
   }
 }

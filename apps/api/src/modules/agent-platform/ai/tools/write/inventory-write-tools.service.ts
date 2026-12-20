@@ -151,6 +151,7 @@ export class InventoryWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      fence: ctx.fence,
       type: WRITE_OFF,
       payload,
       summary: [

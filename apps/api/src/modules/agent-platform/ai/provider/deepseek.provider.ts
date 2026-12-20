@@ -6,6 +6,7 @@ import type {
   AiProvider,
   AiToolResult,
 } from './ai-provider.interface';
+import { AiProviderTurnError } from './ai-provider.interface';
 
 /** OpenAI-compatible chat-completions wire types (the subset DeepSeek uses). */
 type WireToolCall = {
@@ -78,44 +79,93 @@ export class DeepSeekProvider implements AiProvider {
       { role: 'user', content: request.userMessage },
     ];
 
-    for (;;) {
-      const response = await this.chatCompletion({
-        model: request.model,
-        max_tokens: request.maxTokens,
-        messages,
-        ...(tools.length ? { tools } : {}),
-      });
-      usage.inputTokens += response.usage?.prompt_tokens ?? 0;
-      usage.outputTokens += response.usage?.completion_tokens ?? 0;
+    try {
+      for (;;) {
+        const response = await this.chatCompletion({
+          model: request.model,
+          max_tokens: request.maxTokens,
+          messages,
+          ...(tools.length ? { tools } : {}),
+        });
+        usage.inputTokens += response.usage?.prompt_tokens ?? 0;
+        usage.outputTokens += response.usage?.completion_tokens ?? 0;
 
-      const choice = response.choices?.[0];
-      const toolCalls = choice?.message?.tool_calls ?? [];
+        const choice = response.choices?.[0];
+        const toolCalls = choice?.message?.tool_calls ?? [];
 
-      if (toolCalls.length === 0 || rounds >= request.maxToolRounds) {
-        return {
-          text: (choice?.message?.content ?? '').trim(),
-          usage,
-          toolCallCount,
-          toolErrorCount,
-          toolRounds: rounds,
-          stopReason: choice?.finish_reason ?? null,
-        };
+        if (toolCalls.length === 0) {
+          return {
+            text: (choice?.message?.content ?? '').trim(),
+            usage,
+            toolCallCount,
+            toolErrorCount,
+            toolRounds: rounds,
+            stopReason: choice?.finish_reason ?? null,
+          };
+        }
+
+        // Replay only the fields the API accepts back (never reasoning traces).
+        messages.push({
+          role: 'assistant',
+          content: choice?.message?.content ?? null,
+          tool_calls: toolCalls,
+        });
+
+        if (rounds >= request.maxToolRounds) {
+          // Finalization pass (#7): the budget is spent, so this batch is NOT
+          // executed. Each call reports an out-of-budget refusal (which keeps
+          // the OpenAI-compatible wire protocol valid — every tool_call needs
+          // a tool message — without duplicating ids), and one last request
+          // with NO tools requires a final answer from what was collected.
+          for (const call of toolCalls) {
+            toolErrorCount += 1;
+            messages.push({
+              role: 'tool',
+              tool_call_id: call.id,
+              content: 'Tool execution refused: the tool budget for this request is exhausted.',
+            });
+          }
+          rounds += 1;
+          messages.push({
+            role: 'user',
+            content:
+              'Your tool budget for this request is exhausted and your latest tool calls were not executed. Using ONLY the tool results already collected in this conversation, give the user your best final answer now — do not promise later tool runs or ask them to wait.',
+          });
+          const finalResponse = await this.chatCompletion({
+            model: request.model,
+            max_tokens: request.maxTokens,
+            messages,
+          });
+          usage.inputTokens += finalResponse.usage?.prompt_tokens ?? 0;
+          usage.outputTokens += finalResponse.usage?.completion_tokens ?? 0;
+          const finalChoice = finalResponse.choices?.[0];
+          return {
+            text: (finalChoice?.message?.content ?? '').trim(),
+            usage,
+            toolCallCount,
+            toolErrorCount,
+            toolRounds: rounds,
+            stopReason: 'tool_budget_finalized',
+          };
+        }
+
+        for (const call of toolCalls) {
+          toolCallCount += 1;
+          const result = await this.executeToolCall(request, call);
+          if (result.isError) toolErrorCount += 1;
+          messages.push({ role: 'tool', tool_call_id: call.id, content: result.content });
+        }
+        rounds += 1;
       }
-
-      // Replay only the fields the API accepts back (never reasoning traces).
-      messages.push({
-        role: 'assistant',
-        content: choice?.message?.content ?? null,
-        tool_calls: toolCalls,
-      });
-
-      for (const call of toolCalls) {
-        toolCallCount += 1;
-        const result = await this.executeToolCall(request, call);
-        if (result.isError) toolErrorCount += 1;
-        messages.push({ role: 'tool', tool_call_id: call.id, content: result.content });
-      }
-      rounds += 1;
+    } catch (err) {
+      // The provider billed every completed round before the failure, so the
+      // accumulators must survive it — otherwise failed turns meter as zero
+      // and monthly budgets systematically undercount.
+      if (err instanceof AiProviderTurnError) throw err;
+      throw new AiProviderTurnError(
+        err instanceof Error ? err.message : String(err),
+        { usage: { ...usage }, toolCallCount, toolErrorCount, toolRounds: rounds },
+      );
     }
   }
 

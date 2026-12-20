@@ -178,6 +178,7 @@ export class SalesWriteToolsService implements OnModuleInit {
       companyId: ctx.companyId,
       conversationId: ctx.conversationId,
       requestedById: ctx.user.id,
+      fence: ctx.fence,
       type: CREATE_SO,
       payload,
       summary: this.buildSummary({

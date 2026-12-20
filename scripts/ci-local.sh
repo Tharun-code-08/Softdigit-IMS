@@ -108,6 +108,7 @@ step "Prisma client" npm run prisma:generate --workspace=api
 step "Build (all workspaces)" npm run build
 step "Typecheck API specs" npx tsc --noEmit -p apps/api/tsconfig.json
 step "API unit tests" npm run test --workspace=api
+step "AI evals (deterministic tier)" npm run test:evals --workspace=api
 step "Lint (all workspaces)" npm run lint
 # ci-quality-gate.yml
 step "Web bundle budget" npm run check:bundle-budget

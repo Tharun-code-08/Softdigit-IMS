@@ -37,9 +37,15 @@ type MetaWebhookPayload = {
   entry?: Array<{
     changes?: Array<{
       field?: string;
-      value?: { messages?: MetaWebhookMessage[] };
+      value?: { messages?: MetaWebhookMessage[]; statuses?: MetaDeliveryStatus[] };
     }>;
   }>;
+};
+
+type MetaDeliveryStatus = {
+  id?: string;
+  status?: string;
+  timestamp?: string;
 };
 
 /** Types that are non-text but deserve a friendly acknowledgment. */
@@ -89,6 +95,22 @@ export class WhatsAppWebhookController {
     const payload = req.body as MetaWebhookPayload;
     for (const entry of payload.entry ?? []) {
       for (const change of entry.changes ?? []) {
+        // Delivery-status callbacks (PR9.1-2):SENT→DELIVERED→READ by provider
+        // message id; never regresses a row.
+        const statuses = (change.value?.statuses ?? []).map((s) => ({
+          id: s.id ?? '',
+          status: s.status ?? '',
+          timestamp: s.timestamp ? new Date(Number(s.timestamp) * 1000) : undefined,
+        }));
+        if (statuses.length > 0) {
+          try {
+            await this.conversations.handleDeliveryStatuses(statuses);
+          } catch (err) {
+            this.logger.error(
+              `Delivery-status handling failed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }
         for (const message of change.value?.messages ?? []) {
           if (!message.from) continue;
 

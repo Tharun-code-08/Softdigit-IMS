@@ -141,7 +141,12 @@ export class WhatsAppAdapter implements ChannelAdapter {
     return this.config.get<string>('WHATSAPP_ACCESS_TOKEN')?.trim() ?? '';
   }
 
+  /**
+   * Graph API sends occasionally exceed 5s under load; a too-tight timeout
+   * turns transient slowness into failed sends (which the processor treats
+   * as ambiguous outcomes and will not auto-retry).
+   */
   private timeoutMs(): number {
-    return Number(this.config.get<string | number>('NOTIFICATIONS_TIMEOUT_MS') ?? 5_000);
+    return Number(this.config.get<string | number>('NOTIFICATIONS_TIMEOUT_MS') ?? 15_000);
   }
 }

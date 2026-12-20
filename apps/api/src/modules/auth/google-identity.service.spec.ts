@@ -16,8 +16,8 @@ describe('Google identity verification', () => {
   }
   let codeExchange: jest.SpyInstance;
   beforeEach(() => {
-    codeExchange = jest.spyOn(OAuth2Client.prototype, 'getToken').mockResolvedValue({ tokens: { id_token: token() }, res: null } as any);
-    jest.spyOn(OAuth2Client.prototype, 'getFederatedSignonCertsAsync').mockResolvedValue({ certs: { 'test-key': publicKey.export({ type: 'spki', format: 'pem' }).toString() }, format: 'PEM' } as any);
+    codeExchange = jest.spyOn(OAuth2Client.prototype, 'getToken').mockResolvedValue({ tokens: { id_token: token() }, res: null } as never);
+    jest.spyOn(OAuth2Client.prototype, 'getFederatedSignonCertsAsync').mockResolvedValue({ certs: { 'test-key': publicKey.export({ type: 'spki', format: 'pem' }).toString() }, format: 'PEM' } as never);
   });
   afterEach(() => jest.restoreAllMocks());
 

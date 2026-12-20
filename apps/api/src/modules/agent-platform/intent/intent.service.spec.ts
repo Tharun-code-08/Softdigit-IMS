@@ -9,12 +9,21 @@ describe('IntentService', () => {
     ['hello'],
     ['Good Morning'],
     ['namaste'],
+    ['namaskaram'],
+    ['vanakkam'],
+    ['Vanakam!'],
     ['help'],
     ['menu'],
     ['What can you do?'],
     ['thanks'],
     ['Thank you!'],
     ['ok'],
+    // Multilingual gratitude (PR-5): Tamil/Tanglish + Hindi/Hinglish.
+    ['nandri'],
+    ['Nandri!'],
+    ['dhanyawad'],
+    ['dhanyavaad'],
+    ['shukriya'],
   ];
 
   // Data shortcuts go to the AI (with live tools) instead of a placeholder.

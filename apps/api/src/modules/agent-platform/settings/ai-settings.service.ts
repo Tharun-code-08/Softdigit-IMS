@@ -1,8 +1,9 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '@/prisma/prisma.service';
 import type { AiRole } from '../ai/provider/ai-provider.interface';
-import { pricedModels } from '../ai/usage/model-cost';
+import { pricedModels, hasPrice } from '../ai/usage/model-cost';
+import { isValidTimeZone } from '../ai/usage/quota-window';
 
 export type ResolvedAiSettings = {
   provider: string;
@@ -13,6 +14,8 @@ export type ResolvedAiSettings = {
   monthlyCostCentsLimit: number | null;
   systemPrompt: string | null;
   promptVersion: number;
+  /** IANA zone for quota day/month boundaries (defaults: tenant → env → UTC). */
+  timezone: string;
 };
 
 const DEFAULT_FEATURE_FLAGS: Record<string, boolean> = {
@@ -25,16 +28,25 @@ const DEFAULT_FEATURE_FLAGS: Record<string, boolean> = {
  * Per-tenant AI configuration. A missing AiSettings row means "platform
  * defaults" (from env config) — upgrading a model for everyone is an env
  * change; per-tenant overrides live on the row. No model id is hardcoded in
- * behavior code. The three logical roles currently all map to the single
- * configured DeepSeek model; per-role models return when multiple are needed.
+ * behavior code (PR-6 #21: reasoning defaults to AI_MODEL; the fast/
+ * summarization + escalation roles default to AI_FAST_MODEL when set).
  */
 @Injectable()
 export class AiSettingsService {
+  private readonly logger = new Logger(AiSettingsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
   ) {}
 
+  /**
+   * Versioned default mapping (PR-6 #21): reasoning runs on the platform's
+   * primary model; the CHEAP/faster model (AI_FAST_MODEL) serves summarization
+   * and the (currently unused) escalation role — a summary never needs the
+   * strongest model, and routing it off the expensive one is the single
+   * biggest ongoing cost saving.
+   */
   async forCompany(companyId: string): Promise<ResolvedAiSettings> {
     const row = await this.prisma.aiSettings.findUnique({ where: { companyId } });
     const flagsRow =
@@ -42,19 +54,40 @@ export class AiSettingsService {
         ? (row.featureFlags as Record<string, boolean>)
         : {};
     const defaultModel = this.config.getOrThrow<string>('AI_MODEL');
+    const fastModel = this.config.get<string>('AI_FAST_MODEL')?.trim() || defaultModel;
+    const timezone = row?.timezone ?? this.config.get<string>('AI_QUOTA_TIMEZONE') ?? 'UTC';
+    if (!isValidTimeZone(timezone)) {
+      this.logger.error(
+        `Invalid quota timezone "${timezone}" for company ${companyId} — falling back to UTC`,
+      );
+    }
+    const reasoningModel = row?.reasoningModel ?? defaultModel;
+    if (!hasPrice(reasoningModel)) {
+      this.logger.warn(
+        `Reasoning model "${reasoningModel}" has no pricing entry: cost limits cannot meter it. Add it to model-cost.ts.`,
+      );
+    }
+    const intentModel = row?.intentModel ?? fastModel;
+    if (!hasPrice(intentModel)) {
+      this.logger.warn(
+        `Fast/intent model "${intentModel}" has no pricing entry. Add it to model-cost.ts.`,
+      );
+    }
     return {
       provider: row?.provider ?? 'deepseek',
       models: {
-        intent: row?.intentModel ?? defaultModel,
-        reasoning: row?.reasoningModel ?? defaultModel,
-        escalation: row?.escalationModel ?? defaultModel,
+        intent: intentModel,
+        reasoning: reasoningModel,
+        escalation: row?.escalationModel ?? fastModel,
       },
       featureFlags: { ...DEFAULT_FEATURE_FLAGS, ...flagsRow },
       dailyRequestLimit: row?.dailyRequestLimit ?? this.numberOrNull('AI_DAILY_REQUEST_LIMIT'),
       monthlyTokenLimit: row?.monthlyTokenLimit ?? this.numberOrNull('AI_MONTHLY_TOKEN_LIMIT'),
-      monthlyCostCentsLimit: row?.monthlyCostCentsLimit ?? null,
+      monthlyCostCentsLimit:
+        row?.monthlyCostCentsLimit ?? this.numberOrNull('AI_MONTHLY_COST_CENTS_LIMIT'),
       systemPrompt: row?.systemPrompt ?? null,
       promptVersion: row?.promptVersion ?? 0,
+      timezone: isValidTimeZone(timezone) ? timezone : 'UTC',
     };
   }
 
@@ -89,8 +122,13 @@ export class AiSettingsService {
       dailyRequestLimit?: number | null;
       monthlyTokenLimit?: number | null;
       monthlyCostCentsLimit?: number | null;
+      /** IANA zone for quota boundaries; null resets to the platform default. */
+      timezone?: string | null;
     },
   ) {
+    if (typeof patch.timezone === 'string' && !isValidTimeZone(patch.timezone)) {
+      throw new BadRequestException(`Invalid timezone "${patch.timezone}"`);
+    }
     this.assertTenantSettingsAllowed(patch);
     return this.prisma.aiSettings.upsert({
       where: { companyId },
@@ -111,6 +149,9 @@ export class AiSettingsService {
   /**
    * Tenants run on the platform's API key, so they may pick only models the
    * platform prices and may only tighten (never raise) platform-wide limits.
+   * An unpriced model meters at zero cost — approving one would be a direct
+   * cost-limit bypass (#6). The platform's own default is exempt: it is the
+   * floor every tenant already starts on.
    */
   private assertTenantSettingsAllowed(patch: {
     intentModel?: string;
@@ -118,15 +159,16 @@ export class AiSettingsService {
     escalationModel?: string;
     dailyRequestLimit?: number | null;
     monthlyTokenLimit?: number | null;
+    timezone?: string | null;
   }) {
-    const allowed = new Set([
-      ...pricedModels(),
-      this.config.get<string>('AI_MODEL') ?? '',
-      ...(this.config.get<string>('AI_ALLOWED_MODELS') ?? '').split(','),
-    ].map((m) => m.trim()).filter(Boolean));
+    const allowed = new Set(pricedModels());
+    const platformDefault = this.config.get<string>('AI_MODEL')?.trim();
+    if (platformDefault) allowed.add(platformDefault);
     for (const model of [patch.intentModel, patch.reasoningModel, patch.escalationModel]) {
       if (model !== undefined && !allowed.has(model)) {
-        throw new BadRequestException(`Model "${model}" is not available. Allowed: ${[...allowed].join(', ')}`);
+        throw new BadRequestException(
+          `Model "${model}" is not available or has no pricing. Allowed: ${[...allowed].join(', ')}`,
+        );
       }
     }
     const caps: Array<[keyof typeof patch, string]> = [
