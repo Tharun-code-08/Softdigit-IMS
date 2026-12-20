@@ -156,6 +156,10 @@ enum AuditAction {
   DEVICE_REVOKED
   DEVICE_REJECTED
 
+  // Delivery reconciliation (PR9.2 port): ops declares the true Meta outcome
+  // for a DELIVERY_UNKNOWN send, with recorded evidence.
+  RECONCILE_DELIVERY
+
   // Time-limited, tenant-approved support access
   SUPPORT_SESSION_REQUESTED
   SUPPORT_SESSION_APPROVED
@@ -5954,9 +5958,16 @@ enum AssistantOutcome {
 enum ChatMessageStatus {
   RECEIVED
   QUEUED
+  /// Persisted BEFORE the request leaves the process (PR9.1-2/PR9.2 port):
+  /// a request that may or may not have reached Meta is never blindly retried.
+  SENDING
   SENT
   DELIVERED
   READ
+  /// The delivery outcome is unknown (send timed out after dispatch, or the
+  /// worker died mid-flight). Never auto-resent; resolved only by an
+  /// evidence-based operator reconciliation.
+  DELIVERY_UNKNOWN
   FAILED
 }
 
