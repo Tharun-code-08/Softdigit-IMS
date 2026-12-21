@@ -6454,6 +6454,8 @@ model Message {
   payload        Json?
   status         ChatMessageStatus     @default(RECEIVED)
   error          String?
+  /// Set when a send job claims the message (PR9.2 port); stale rows recover on lease expiry.
+  processingLeaseAt DateTime?          @map("processing_lease_at") @db.Timestamptz(6)
   /// In-app assistant chats only (null on WhatsApp): what the message is, and how its turn ended.
   kind           AssistantMessageKind?
   outcome        AssistantOutcome?
@@ -6469,6 +6471,7 @@ model Message {
   @@unique([waMessageId])
   @@unique([conversationId, clientKey])
   @@index([conversationId, createdAt])
+  @@index([status, processingLeaseAt], map: "messages_recovery_idx")
   @@map("messages")
 }
 
