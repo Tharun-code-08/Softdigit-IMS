@@ -12,6 +12,9 @@ const MODULE_BY_SEGMENT: Record<string, string> = {
   pricing: 'pricing',
   suppliers: 'suppliers',
   customers: 'customers',
+  employees: 'employees',
+  // Payroll pages are the employees module's, gated by its API routes.
+  payroll: 'employees',
   crm: 'crm-groups',
   rfqs: 'rfqs',
   contracts: 'contracts',

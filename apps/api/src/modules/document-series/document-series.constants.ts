@@ -294,6 +294,16 @@ export const DOCUMENT_SERIES_MODULES: DocumentSeriesModuleDef[] = [
     shopScoped: false,
   },
   {
+    // Employee numbers keep one running number for the company: EMP-00001.
+    docType: 'EMP',
+    moduleLabel: 'Employees',
+    defaultPrefix: 'EMP',
+    defaultStartingNumber: 1,
+    defaultPadWidth: 5,
+    defaultRestartPeriod: DocumentSeriesRestart.NONE,
+    shopScoped: false,
+  },
+  {
     // Invoice discountings keep one running number for the company: INVD-00001.
     docType: 'INVD',
     moduleLabel: 'Invoice Discounting',

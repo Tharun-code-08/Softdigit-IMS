@@ -53,6 +53,10 @@ const ALL_PERMISSIONS = [
   'storage_location:write',
   'supplier:read',
   'supplier:write',
+  // HR (employees): see the staff master (read); OWNER and ADMIN maintain it. Inventory
+  // managers keep the read but not the write (they run the sites, not the people).
+  'employee:read',
+  'employee:write',
   'rfq:read',
   'rfq:write',
   'quote:read',
@@ -107,7 +111,9 @@ const INVENTORY_MANAGER_PERMISSIONS = ALL_PERMISSIONS.filter(
     p !== 'api:manage' &&
     // Inventory managers run imports; reversing one and onboarding stay with admins.
     p !== 'onboarding:manage' &&
-    p !== 'data_import:rollback',
+    p !== 'data_import:rollback' &&
+    // HR: they may find a person in the staff master, but not edit it.
+    p !== 'employee:write',
 );
 
 const WAREHOUSE_STAFF_PERMISSIONS = [
@@ -190,6 +196,8 @@ const ACCOUNTANT_PERMISSIONS = [
   BILLING_WRITE,
   EWAY_BILL_WRITE,
   'pricing:override',
+  // Payroll will read the staff master's pay basics; keep the read without the write.
+  'employee:read',
   'shop:read',
   'company:read',
   'contract:read',

@@ -57,6 +57,7 @@ export const MODULE_KEYS = [
   'pricing',
   'suppliers',
   'customers',
+  'employees',
   'crm-groups',
   'rfqs',
   'contracts',
@@ -280,6 +281,15 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     sidebarIcon: 'customers',
     requiredPermission: 'shop:read',
     supportsCustomFields: true,
+  }),
+  // HR (employees): the staff master. Data-only records; a login may be linked, never required.
+  employees: defineModule('employees', {
+    label: 'Employees',
+    description: 'Employee master — staff details, departments and pay basics',
+    sidebarSection: 'master-data',
+    sidebarPath: '/employees',
+    sidebarIcon: 'employees',
+    requiredPermission: 'employee:read',
   }),
   // B2.2: customer groups, territories and sales persons. Off until a company groups its customers.
   'crm-groups': defineModule('crm-groups', {

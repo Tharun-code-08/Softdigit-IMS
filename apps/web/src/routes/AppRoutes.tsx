@@ -121,6 +121,8 @@ const RfqComparePage = lazyPage(() => import('@/pages/RfqComparePage'), 'RfqComp
 const QuotationsPage = lazyPage(() => import('@/pages/QuotationsPage'), 'QuotationsPage');
 const ContractsPage = lazyPage(() => import('@/pages/ContractsPage'), 'ContractsPage');
 const CustomersPage = lazyPage(() => import('@/pages/CustomersPage'), 'CustomersPage');
+const EmployeesPage = lazyPage(() => import('@/pages/EmployeesPage'), 'EmployeesPage');
+const PayrollPage = lazyPage(() => import('@/pages/PayrollPage'), 'PayrollPage');
 const SupplierPortalPage = lazyPage(() => import('@/pages/SupplierPortalPage'), 'SupplierPortalPage');
 const SupplierPortalSubmitPage = lazyPage(
   () => import('@/pages/SupplierPortalSubmitPage'),
@@ -514,6 +516,9 @@ export function AppRoutes() {
           />
           <Route path="/customers" element={<Protected><CustomersPage /></Protected>} />
           <Route path="/customers/new" element={<Protected><CustomersPage createOnly /></Protected>} />
+          <Route path="/employees" element={<Protected><EmployeesPage /></Protected>} />
+          <Route path="/employees/new" element={<Protected><EmployeesPage createOnly /></Protected>} />
+          <Route path="/payroll" element={<Protected><PayrollPage /></Protected>} />
           <Route
             path="/supplier-portal"
             element={

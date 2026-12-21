@@ -43,6 +43,13 @@
         "icon": "customers",
         "permission": "shop:read",
         "requireOrgAdmin": false
+      },
+      {
+        "label": "Employees",
+        "path": "/employees",
+        "icon": "employees",
+        "permission": "employee:read",
+        "requireOrgAdmin": false
       }
     ]
   },

@@ -117,11 +117,13 @@ export const NAV_GROUPS: NavGroupDef[] = [
     id: 'people',
     title: 'People',
     // Users and roles are managed in Settings, not here.
-    description: 'The customers you sell to and the suppliers you buy from.',
+    description: 'The customers you sell to, the suppliers you buy from and the people you employ.',
     entries: [
       { id: 'customers', linkId: 'customers', label: 'Customers', icon: menuIcons.customers },
       { id: 'crm', linkId: 'crm', label: 'Customer groups', icon: menuIcons.customerGroups },
       { id: 'suppliers', linkId: 'suppliers', label: 'Suppliers', icon: menuIcons.suppliers },
+      { id: 'employees', linkId: 'employees', label: 'Employees', icon: menuIcons.employees },
+      { id: 'payroll', linkId: 'payroll', label: 'Payroll', icon: menuIcons.payroll },
     ],
   },
 ];

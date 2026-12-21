@@ -1,4 +1,4 @@
-generator client {
+﻿generator client {
   provider = "prisma-client-js"
 }
 
@@ -635,6 +635,11 @@ model Company {
   customerGroups              CustomerGroup[]
   territories                 Territory[]
   salesPersons                SalesPerson[]
+  departments                 Department[]
+  employees                   Employee[]
+  salaryComponents            SalaryComponent[]
+  salaryStructureLines        EmployeeSalaryStructureLine[]
+  payrollRuns                 PayrollRun[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
   posProfiles                 PosProfile[]
@@ -1062,6 +1067,8 @@ model Shop {
   contracts             ContractHeader[]
   supplierQuotations    SupplierQuotationHeader[]
   customers             Customer[]
+  /// Employees who work at this location (optional; an employee may be office-based).
+  employees             Employee[]
   salesOrders           SalesOrderHeader[]
   salesQuotations       SalesQuotationHeader[]
   invoiceHeaders        InvoiceHeader[]
@@ -1704,6 +1711,8 @@ model User {
   supportSessionsRevoked   SupportSession[]       @relation("SupportSessionRevoker")
   supportSessionActions    SupportSessionAction[]
   salesPersons             SalesPerson[]
+  /// The employee record this login belongs to, when HR linked one (an optional link; an employee may have no login).
+  employeeProfile          Employee?              @relation("EmployeeUser")
   apiKeysCreated           ApiKey[]               @relation("ApiKeyCreator")
   apiKeysRevoked           ApiKey[]               @relation("ApiKeyRevoker")
   webhookEndpointsCreated  WebhookEndpoint[]
@@ -11570,6 +11579,235 @@ model SalesPerson {
   @@unique([companyId, name])
   @@index([companyId, parentId])
   @@map("sales_persons")
+}
+
+/// HR (employees): how a person is employed.
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERN
+}
+
+/// HR (employees): where a person is in their employment life cycle.
+enum EmployeeStatus {
+  ACTIVE
+  ON_NOTICE
+  EXITED
+}
+
+/// HR (employees): how the pay is expressed, until payroll runs on salary components.
+enum PayType {
+  MONTHLY
+  HOURLY
+}
+
+/// HR (employees): a department of the company, a plain lookup so reports can group by it.
+model Department {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  name        String
+  code        String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employees   Employee[]
+
+  @@unique([companyId, name])
+  @@index([companyId, isActive])
+  @@map("departments")
+}
+
+/// HR (employees): a person working for the company, with their details, job and pay basics.
+/// An HR master record, not a login: it may be linked to a User account, but never needs one.
+/// Payroll (salary structures, runs and payslips) is planned on top of this master.
+model Employee {
+  id               String         @id @default(uuid()) @db.Uuid
+  companyId        String         @map("company_id") @db.Uuid
+  /// The employee number, unique within the company.
+  employeeCode     String         @map("employee_code")
+  name             String
+  email            String?
+  phone            String?
+  dateOfBirth      DateTime?      @map("date_of_birth") @db.Date
+  gender           String?
+  address          String?
+  emergencyContact String?        @map("emergency_contact")
+  /// The identity document type ("PAN", "AADHAAR", "PASSPORT", ...) and its number.
+  idProofType      String?        @map("id_proof_type")
+  idProofNumber    String?        @map("id_proof_number")
+  departmentId     String?        @map("department_id") @db.Uuid
+  designation      String?
+  employmentType   EmploymentType @default(FULL_TIME) @map("employment_type")
+  joiningDate      DateTime?      @map("joining_date") @db.Date
+  exitDate         DateTime?      @map("exit_date") @db.Date
+  status           EmployeeStatus @default(ACTIVE)
+  /// The employee this one reports to (optional, same company).
+  reportsToId      String?        @map("reports_to_id") @db.Uuid
+  /// The location the employee works at (optional; office staff may not have one).
+  shopId           String?        @map("shop_id") @db.Uuid
+  /// The login this employee belongs to, when one is linked; a login never needs an employee record.
+  userId           String?        @unique @map("user_id") @db.Uuid
+  /// Pay basics for the payroll that comes later: how the pay is expressed and the current basic amount.
+  payType          PayType        @default(MONTHLY) @map("pay_type")
+  basicSalary      Decimal?       @map("basic_salary") @db.Decimal(14, 2)
+  /// Bank account the salary is credited to; the number is stored as given (masked in listings).
+  bankAccountName  String?        @map("bank_account_name")
+  bankAccountNumber String?       @map("bank_account_number")
+  bankIfsc         String?        @map("bank_ifsc")
+  upiId            String?        @map("upi_id")
+  notes            String?
+  isActive         Boolean        @default(true) @map("is_active")
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById      String?        @map("created_by_id") @db.Uuid
+  updatedById      String?        @map("updated_by_id") @db.Uuid
+
+  company       Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department    Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  shop          Shop?         @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  reportsTo     Employee?     @relation("EmployeeChain", fields: [reportsToId], references: [id], onDelete: SetNull)
+  directReports Employee[]    @relation("EmployeeChain")
+  user          User?         @relation("EmployeeUser", fields: [userId], references: [id], onDelete: SetNull)
+  /// The pay components set for this employee and the payslips issued to them.
+  salaryStructure EmployeeSalaryStructureLine[]
+  payslips      Payslip[]
+
+  @@unique([companyId, employeeCode])
+  @@index([companyId, name])
+  @@index([companyId, departmentId])
+  @@index([companyId, status])
+  @@map("employees")
+}
+
+/// Payroll: whether a component adds to the pay or takes from it.
+enum SalaryComponentType {
+  EARNING
+  DEDUCTION
+}
+
+/// Payroll: where a run is in its month. PAID is final; approving locks the payslips.
+enum PayrollRunStatus {
+  DRAFT
+  REVIEW
+  APPROVED
+  PAID
+}
+
+/// Payroll: the company's catalogue of earnings and deductions payslips are built from.
+model SalaryComponent {
+  id        String             @id @default(uuid()) @db.Uuid
+  companyId String             @map("company_id") @db.Uuid
+  /// Short code, e.g. BASIC, HRA, PF, PT.
+  code      String
+  name      String
+  type      SalaryComponentType @default(EARNING)
+  /// True for PF, ESI, TDS, professional tax â€” shown separately so what is owed can be tracked.
+  isStatutory Boolean          @default(false) @map("is_statutory")
+  isActive  Boolean            @default(true) @map("is_active")
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?          @map("created_by_id") @db.Uuid
+  company   Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  structureLines EmployeeSalaryStructureLine[]
+  payslipLines PayslipLine[]
+
+  @@unique([companyId, code])
+  @@index([companyId, isActive])
+  @@map("salary_components")
+}
+
+/// Payroll: one component of one employee's pay, as effective from a date. A change adds a
+/// new row rather than editing history, so an older run keeps the values it was calculated with.
+model EmployeeSalaryStructureLine {
+  id           String          @id @default(uuid()) @db.Uuid
+  companyId    String          @map("company_id") @db.Uuid
+  employeeId   String          @map("employee_id") @db.Uuid
+  componentId  String          @map("component_id") @db.Uuid
+  /// A flat amount in the accounting currency; percentages can be added when the need arises.
+  amount       Decimal         @db.Decimal(14, 2)
+  effectiveFrom DateTime        @map("effective_from") @db.Date
+  /// Set when a later row for the same employee + component takes over.
+  supersededAt DateTime?        @map("superseded_at") @db.Timestamptz(6)
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById  String?         @map("created_by_id") @db.Uuid
+  company      Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee     Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  component    SalaryComponent @relation(fields: [componentId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, componentId, effectiveFrom])
+  @@index([companyId, employeeId, supersededAt])
+  @@map("employee_salary_structure_lines")
+}
+
+/// Payroll: a month's run for the company, from draft to paid.
+model PayrollRun {
+  id         String          @id @default(uuid()) @db.Uuid
+  companyId  String          @map("company_id") @db.Uuid
+  /// 1-12, the year and month paid for, stored as plain integers so periods are unambiguous.
+  periodYear  Int            @map("period_year")
+  periodMonth Int            @map("period_month")
+  status     PayrollRunStatus @default(DRAFT)
+  /// Totals over the payslips; recomputed whenever the run's payslips change.
+  grossTotal  Decimal        @default(0) @map("gross_total") @db.Decimal(14, 2)
+  deductionsTotal Decimal    @map("deductions_total") @default(0) @db.Decimal(14, 2)
+  netTotal    Decimal        @map("net_total") @default(0) @db.Decimal(14, 2)
+  employeeCount Int          @default(0) @map("employee_count")
+  /// Who reviewed, approved and paid, and the bank reference of the payout.
+  reviewedById String?       @map("reviewed_by_id") @db.Uuid
+  reviewedAt  DateTime?     @map("reviewed_at") @db.Timestamptz(6)
+  approvedById String?      @map("approved_by_id") @db.Uuid
+  approvedAt  DateTime?     @map("approved_at") @db.Timestamptz(6)
+  paidById    String?       @map("paid_by_id") @db.Uuid
+  paidAt      DateTime?     @map("paid_at") @db.Timestamptz(6)
+  paymentReference String?  @map("payment_reference")
+  notes       String?
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?       @map("created_by_id") @db.Uuid
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payslips    Payslip[]
+
+  @@unique([companyId, periodYear, periodMonth])
+  @@index([companyId, status])
+  @@map("payroll_runs")
+}
+
+/// Payroll: one employee's pay for a run, with one line per component at its effective value.
+model Payslip {
+  id           String       @id @default(uuid()) @db.Uuid
+  runId        String       @map("run_id") @db.Uuid
+  companyId    String       @map("company_id") @db.Uuid
+  employeeId   String       @map("employee_id") @db.Uuid
+  /// The values at the time of the run; the structure's effective rows as of the period end.
+  gross        Decimal      @default(0) @db.Decimal(14, 2)
+  deductions   Decimal      @default(0) @db.Decimal(14, 2)
+  net          Decimal      @default(0) @db.Decimal(14, 2)
+  lines        PayslipLine[]
+  run          PayrollRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([runId, employeeId])
+  @@index([companyId, employeeId])
+  @@map("payslips")
+}
+
+model PayslipLine {
+  id          String             @id @default(uuid()) @db.Uuid
+  payslipId   String             @map("payslip_id") @db.Uuid
+  componentId String?            @map("component_id") @db.Uuid
+  /// The component's name and type, copied so a later rename cannot rewrite history.
+  name        String
+  type        SalaryComponentType
+  amount      Decimal            @db.Decimal(14, 2)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  payslip     Payslip            @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+  component   SalaryComponent?   @relation(fields: [componentId], references: [id], onDelete: SetNull)
+
+  @@index([payslipId])
+  @@map("payslip_lines")
 }
 
 /// B2.3: more addresses of a customer or supplier (billing, shipping or both), each with its own

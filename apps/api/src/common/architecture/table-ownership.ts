@@ -53,6 +53,9 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'DeliveryNote', 'DeliveryNoteItem',
     'CustomerReturn', 'CustomerReturnItem',
     'PosProfile', 'PosShift',
+    // HR and payroll
+    'Department', 'Employee', 'SalaryComponent', 'EmployeeSalaryStructureLine',
+    'PayrollRun', 'Payslip', 'PayslipLine',
   ],
   accounting: [
     // Billing documents
@@ -164,12 +167,12 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
 export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
   inventory: [
     'modules/barcodes', 'modules/contracts', 'modules/crm-groups', 'modules/customers', 'modules/damaged-stock',
-    'modules/dashboard', 'modules/dispatch', 'modules/goods-issues', 'modules/goods-receipts', 'modules/landed-cost',
-    'modules/material-requests', 'modules/party-book', 'modules/pos', 'modules/pricing', 'modules/products',
-    'modules/purchase-orders', 'modules/quotation-portal', 'modules/quotations', 'modules/returns', 'modules/rfqs',
-    'modules/sales-orders', 'modules/sales-quotations', 'modules/serials', 'modules/stock', 'modules/stock-transfers',
-    'modules/stocktake', 'modules/storage-locations', 'modules/supplier-portal', 'modules/suppliers', 'modules/units',
-    'modules/variants', 'modules/warehouse',
+    'modules/dashboard', 'modules/dispatch', 'modules/employees', 'modules/goods-issues', 'modules/goods-receipts',
+    'modules/landed-cost', 'modules/material-requests', 'modules/party-book', 'modules/payroll', 'modules/pos',
+    'modules/pricing', 'modules/products', 'modules/purchase-orders', 'modules/quotation-portal', 'modules/quotations',
+    'modules/returns', 'modules/rfqs', 'modules/sales-orders', 'modules/sales-quotations', 'modules/serials',
+    'modules/stock', 'modules/stock-transfers', 'modules/stocktake', 'modules/storage-locations', 'modules/supplier-portal',
+    'modules/suppliers', 'modules/units', 'modules/variants', 'modules/warehouse',
   ],
   accounting: [
     'modules/accounting', 'modules/dunning', 'modules/finance-overview', 'modules/fx', 'modules/invoices',
