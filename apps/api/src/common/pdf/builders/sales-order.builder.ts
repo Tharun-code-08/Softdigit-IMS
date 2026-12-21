@@ -102,7 +102,8 @@ export async function buildSalesOrderPdfViewModel(
     const igstAmount = isInterState ? gstAmount : 0;
 
     return {
-      description: item.product?.description ?? '—',
+      // A till's service line carries the text that was billed (a guest house menu item's name).
+      description: item.description ?? item.product?.description ?? '—',
       hsnSac: item.product?.hsnCode ?? '—',
       // B3.1c: a line entered in another unit prints as entered (2 BOX at 600); its amount is the stored one.
       qty: item.entryUom ? `${formatDocumentMoney(Number(item.entryQuantity))} ${item.entryUom}` : formatDocumentMoney(Number(item.quantity)),

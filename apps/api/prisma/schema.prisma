@@ -3969,6 +3969,9 @@ model SalesOrderItem {
   lineNo         Int?     @map("line_no")
   productId      String   @map("product_id") @db.Uuid
   quantity       Decimal  @db.Decimal(12, 3)
+  /// What the line sold: the product's own name, or (a till's service line) the text typed at the
+  /// counter — a guest house menu item's name — so the sales pages show what was actually billed.
+  description    String?  @map("description")
   /// B3.7b: the serials this line shipped (serialised products, serials module).
   serialNumbers  String[] @default([]) @map("serial_numbers")
   shippedQty     Decimal  @default(0) @map("shipped_qty") @db.Decimal(12, 3)

@@ -225,7 +225,7 @@ export function SalesOrderDetailPage() {
         { header: 'Status', value: ({ order: current }) => statusLabel(current.status) },
         { header: 'Quotation', value: ({ order: current }) => current.salesQuotation?.quoteNumber ?? '' },
         { header: 'Product Code', value: ({ item }) => item.product?.productCode ?? '' },
-        { header: 'Description', value: ({ item }) => item.product?.description ?? '' },
+        { header: 'Description', value: ({ item }) => item.description ?? item.product?.description ?? '' },
         { header: 'Quantity', value: ({ item }) => item.quantity },
         { header: 'UOM', value: ({ item }) => item.uom },
         { header: 'Unit Price', value: ({ item }) => csvMoney(item.unitPrice) },
@@ -361,7 +361,7 @@ export function SalesOrderDetailPage() {
                 return (
                   <div key={item.id} className="grid gap-2 sm:grid-cols-[14rem_1fr]">
                     <p>
-                      <span className="font-mono text-xs">{item.product?.productCode}</span> {item.product?.description}
+                      <span className="font-mono text-xs">{item.product?.productCode}</span> {item.description ?? item.product?.description}
                       <span className="block text-xs text-muted-foreground">{left} to ship</span>
                     </p>
                     <SerialPicker
@@ -462,7 +462,7 @@ export function SalesOrderDetailPage() {
                       <TableRow key={line.id}>
                         <TableCell className="min-w-40">
                           <p className="font-medium text-foreground">
-                            {line.product?.description ?? '—'}
+                            {line.description ?? line.product?.description ?? '—'}
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {line.product?.productCode ?? '—'}
