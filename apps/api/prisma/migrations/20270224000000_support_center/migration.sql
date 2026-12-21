@@ -20,9 +20,6 @@ DO $$ BEGIN
   CREATE TYPE "SupportPriority" AS ENUM ('LOW', 'NORMAL', 'HIGH', 'URGENT');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
--- CreateEnum
-CREATE TYPE "SupportPriority" AS ENUM ('LOW', 'NORMAL', 'HIGH', 'URGENT');
-
 -- AlterEnum
 ALTER TYPE "PlatformNotificationCategory" ADD VALUE 'SUPPORT';
 
