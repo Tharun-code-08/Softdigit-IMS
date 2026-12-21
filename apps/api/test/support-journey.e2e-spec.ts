@@ -87,7 +87,7 @@ describe('Support journey: report → diagnose → route → takeover → resolv
     if (res.status >= 300) throw new Error(`${res.request.method} ${res.request.url} → ${res.status}: ${JSON.stringify(res.body)}`);
     return unwrap<T>(res.body);
   };
-  const asAdmin = () => authed(app, (await login(app)).accessToken);
+  const asAdmin = async () => authed(app, (await login(app)).accessToken);
 
   let conversationId = '';
 
