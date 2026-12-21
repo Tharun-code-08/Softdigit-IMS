@@ -15,6 +15,7 @@ import { DocumentAlreadyPostedException, InsufficientStockException } from '../.
 import { AuditService } from '../audit/audit.service';
 import { buildStockAdjustmentAudit } from '../../common/state-machines/inventory-audit';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
+import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 
 @Injectable()
 export class DamagedStockService {
@@ -234,6 +235,7 @@ export class DamagedStockService {
         damageDate: fresh.damageDate,
         reason: fresh.reason,
         value,
+        byCategory: await stockValuesByCategory(tx, [{ productId: fresh.productId, value }]),
       });
 
       // Capture after quantity for audit

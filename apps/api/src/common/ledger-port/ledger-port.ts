@@ -24,6 +24,12 @@ type Money = Prisma.Decimal;
 /** Who the books record as the creator: the user who acted, or nobody for a background job. */
 type Actor = string | null;
 
+/** How a stock fact's value splits by the product's category text (as the product carries it). The books pick the stock account for each; `null` is a product with no category and the default takes it. */
+export interface StockCategoryValue {
+  category: string | null;
+  value: Money;
+}
+
 /** A goods receipt was posted: stock came in at what the receipt cost. */
 export interface StockReceivedFact {
   shopId: string;
@@ -34,6 +40,8 @@ export interface StockReceivedFact {
   supplierName: string;
   /** What the stock ledger recorded for the receipt's lines. */
   stockValue: Money;
+  /** How that value splits by product category, when the receipt says (Stock In Hand takes the whole sum otherwise). */
+  byCategory?: StockCategoryValue[];
 }
 
 /** A goods issue was posted: stock left at its cost. */
@@ -47,6 +55,8 @@ export interface StockIssuedFact {
   issueType: string | null;
   /** The cost that left. */
   issuedValue: Money;
+  /** How that cost splits by product category, when the issue says (Stock In Hand takes the whole sum otherwise). */
+  byCategory?: StockCategoryValue[];
 }
 
 /** Unused stock came back against goods issues: it returns at what it cost, against the account each issue was charged to. */
@@ -58,8 +68,12 @@ export interface StockIssueReturnedFact {
   returnDate: Date;
   /** What came back at cost, by the issue type of the issue it came back against (that issue's account is credited). */
   returned: Array<{ issueType: string | null; value: Money }>;
+  /** How what came back splits by product category. */
+  returnedByCategory?: StockCategoryValue[];
   /** The part of it written off as damaged or expired straight away. */
   writtenOffValue: Money;
+  /** How the written-off part splits by product category. */
+  writtenOffByCategory?: StockCategoryValue[];
 }
 
 /** A stock transfer was posted: stock left one store at its cost and arrived in the other at what it cost there. */
@@ -72,8 +86,12 @@ export interface StockTransferredFact {
   transferDate: Date;
   /** What the sending store's stock ledger recorded going out. */
   valueOut: Money;
+  /** How the outgoing value splits by product category. */
+  outByCategory?: StockCategoryValue[];
   /** What the receiving store's stock ledger recorded coming in. A rounding paisa against `valueOut` is possible. */
   valueIn: Money;
+  /** How the incoming value splits by product category. */
+  inByCategory?: StockCategoryValue[];
 }
 
 /** A stocktake was posted: its variances moved stock. */
@@ -84,6 +102,8 @@ export interface StockCountedFact {
   sessionNumber: string;
   /** Book value the count added (surpluses) less what it removed (shortfalls); negative for a net shortfall. */
   netValue: Money;
+  /** How that net value splits by product category. */
+  byCategory?: StockCategoryValue[];
 }
 
 /** Stock was written off at its cost: a damaged-stock document, or a scrapped lot. */
@@ -92,6 +112,8 @@ export type StockWrittenOffFact = {
   userId: Actor;
   /** The cost that left. */
   value: Money;
+  /** How that cost splits by product category. */
+  byCategory?: StockCategoryValue[];
 } & (
   | { kind: 'DAMAGED_STOCK'; damageId: string; damageNumber: string; damageDate: Date; reason: string | null }
   | { kind: 'LOT_SCRAP'; lotId: string; lotNumber: string; reason: string | undefined }
@@ -106,6 +128,8 @@ export type StockAdjustedFact = {
   reference: string;
   /** What the movement was worth: positive when stock came in, negative when it left. */
   value: Money;
+  /** How that value splits by product category. */
+  byCategory?: StockCategoryValue[];
 } & (
   | { kind: 'BULK_SYNC'; productCode: string }
   | { kind: 'OPENING_STOCK'; remarks: string }
@@ -118,6 +142,8 @@ export type CostOfSaleFact = {
   soNumber: string;
   /** The cost that left. */
   cost: Money;
+  /** How that cost splits by product category. */
+  byCategory?: StockCategoryValue[];
 } & (
   /** One per shipment, keyed by its stock ledger row, so a replayed shipment posts nothing twice. */
   | { kind: 'SALES_ORDER_SHIPMENT'; movementId: string }
@@ -151,6 +177,8 @@ export interface StockRevaluedFact {
   reference: string;
   /** The day the revaluation is booked, in the shop's calendar. */
   postingDate: Date;
+  /** The category text of the product revalued (a repost plays one shop and product): the books post the difference to its account when one is mapped, Stock In Hand otherwise. */
+  category?: string | null;
   /** The date of the movement that triggered the repost. */
   fromDate: Date;
   /** When the repost was asked for. */
@@ -170,8 +198,12 @@ export interface CustomerReturnReceivedFact {
   returnDate: Date;
   /** The cost the returned stock came back at (all lines, damaged ones included). */
   returnedValue: Money;
+  /** How the returned value splits by product category. */
+  returnedByCategory?: StockCategoryValue[];
   /** The part of it written off as damaged straight away. */
   writtenOffValue: Money;
+  /** How the written-off part splits by product category. */
+  writtenOffByCategory?: StockCategoryValue[];
 }
 
 /** What a return to a supplier is worth to the supplier, before and after GST. */
@@ -199,6 +231,8 @@ export interface SupplierReturnShippedFact {
   supplierName: string;
   /** The cost that left. */
   stockValue: Money;
+  /** How that cost splits by product category. */
+  stockByCategory?: StockCategoryValue[];
   pricing: SupplierReturnPricing;
   /** The tax template of the supplier's bill for the receipt, whose accounts take the tax given up. */
   taxTemplateId: string | null;

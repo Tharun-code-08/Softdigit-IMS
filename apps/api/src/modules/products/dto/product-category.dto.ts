@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 
 export class CreateProductCategoryDto {
   @ApiProperty({ example: 'Grocery' })
@@ -32,6 +32,12 @@ export class CreateProductCategoryDto {
   @IsString()
   @Matches(/^(\d{4}|\d{6}|\d{8})?$/, { message: 'defaultHsnCode is 4, 6 or 8 digits' })
   defaultHsnCode?: string;
+
+  @ApiPropertyOptional({ description: 'The accounting stock account this category posts to (a Stock account of the chart); null or left out: Stock In Hand takes it.' })
+  @IsOptional()
+  @ValidateIf((_dto, value) => value !== null)
+  @IsUUID()
+  stockAccountId?: string | null;
 }
 
 export class UpdateProductCategoryDto extends PartialType(CreateProductCategoryDto) {}

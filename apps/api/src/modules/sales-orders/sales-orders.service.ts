@@ -33,6 +33,7 @@ import { ModuleAccessService } from '../../common/config/module-access.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
+import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
 import { shopToday } from '../../common/utils/tenant-today';
@@ -1050,6 +1051,7 @@ export class SalesOrdersService {
         movementId: shipped.movement.id,
         soNumber: so.soNumber,
         cost,
+        byCategory: await stockValuesByCategory(tx, [{ productId: item.productId, value: cost }]),
       });
     }
 

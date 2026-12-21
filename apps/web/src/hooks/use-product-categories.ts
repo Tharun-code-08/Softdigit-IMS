@@ -13,9 +13,13 @@ export type ProductCategoryConfig = {
   description?: string;
   /** Default HSN for products in this category (4, 6, or 8 digits). */
   defaultHsnCode?: string;
+  /** The chart account the category's stock posts to (accounting); unset: Stock In Hand takes it. */
+  stockAccountId?: string | null;
 };
 
 export type NewProductCategory = Omit<ProductCategoryConfig, 'id'>;
+
+export type StockAccountChoice = { id: string; code: string; name: string };
 
 /** Where categories lived before they moved to the server: one list per browser. */
 const STORAGE_KEY_PREFIX = 'ims.productCategories';
@@ -26,6 +30,7 @@ export function legacyStorageKey(userId: string | null | undefined, companyId: s
 
 export const productCategoryKeys = {
   list: (companyId: string | null | undefined) => ['product-categories', companyId ?? 'none'] as const,
+  stockAccounts: ['accounting', 'stock-accounts'] as const,
 };
 
 function slugCategoryCode(name: string): string {
@@ -162,6 +167,16 @@ export function useProductCategories() {
     },
   });
 
+  /** The only field that changes on an existing category: which chart account its stock posts to (null clears it). */
+  const updateStockAccount = useMutation({
+    mutationFn: async ({ id, stockAccountId }: { id: string; stockAccountId: string | null }) =>
+      apiData<ProductCategoryConfig>(await api.patch(`/product-categories/${id}`, { stockAccountId })),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<ProductCategoryConfig[]>(key, (old) => (old ?? []).map((c) => (c.id === updated.id ? updated : c)));
+      void queryClient.invalidateQueries({ queryKey: key });
+    },
+  });
+
   return {
     categories,
     categoryNames,
@@ -171,6 +186,29 @@ export function useProductCategories() {
     /** Saves a new category; resolves to it as the server stored it. */
     addCategory: (entry: NewProductCategory) => create.mutateAsync(entry),
     removeCategory: (id: string) => remove.mutateAsync(id),
-    isSaving: create.isPending || remove.isPending,
+    /** Points a category's stock at a chart account; with null it falls back to Stock In Hand. */
+    setCategoryStockAccount: ({ id, stockAccountId }: { id: string; stockAccountId: string | null }) => updateStockAccount.mutateAsync({ id, stockAccountId }),
+    isSaving: create.isPending || remove.isPending || updateStockAccount.isPending,
   };
+}
+
+/**
+ * The chart accounts a category's stock may post to: active, postable Stock accounts of the books
+ * (Stock In Hand among them). Empty while accounting is not set up, so the picker can be shown either way.
+ */
+export function useStockAccounts() {
+  return useQuery({
+    queryKey: productCategoryKeys.stockAccounts,
+    queryFn: async () => {
+      try {
+        const rows = apiData<(StockAccountChoice & { isGroup: boolean; isActive: boolean; isFrozen: boolean; accountType: string | null })[]>(await api.get('/accounting/accounts')) ?? [];
+        return rows
+          .filter((a) => a.accountType === 'STOCK' && !a.isGroup && a.isActive && !a.isFrozen)
+          .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+      } catch {
+        return [] as StockAccountChoice[];
+      }
+    },
+    staleTime: 60_000,
+  });
 }

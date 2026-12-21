@@ -152,7 +152,7 @@ export class MfaService {
   }
 
   private trustedDeviceTtlMs() {
-    const days = Number(this.config.get('MFA_TRUSTED_DEVICE_DAYS') ?? 7);
+    const days = Number(this.config.get('MFA_TRUSTED_DEVICE_DAYS') ?? 15);
     return Math.max(1, days) * 24 * 60 * 60 * 1000;
   }
 

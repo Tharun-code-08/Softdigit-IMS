@@ -4,6 +4,7 @@ import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StockValuationService } from './stock-valuation.service';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
+import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 
 // Prisma 7 no longer exposes '@prisma/client/runtime/library'; Prisma.Decimal is the public export.
 const { Decimal } = Prisma;
@@ -69,6 +70,7 @@ export class InventoryLotService {
         lotNumber: lot.lotNumber,
         reason,
         value,
+        byCategory: await stockValuesByCategory(tx, [{ productId: lot.productId, value }]),
       });
 
       return { success: true, scrappedQuantity: lot.qtyOnHand.toString() };

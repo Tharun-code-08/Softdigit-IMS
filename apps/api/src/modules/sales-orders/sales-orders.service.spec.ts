@@ -48,6 +48,8 @@ function buildTx() {
     },
     auditLog: { create: jest.fn() },
     shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
+    // The books' category lookup: products answer with no category, so the stock line stays unmapped.
+    product: { findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id }))) },
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: 'INR' }) },
   };
 }

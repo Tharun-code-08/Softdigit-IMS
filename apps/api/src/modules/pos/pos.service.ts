@@ -27,6 +27,7 @@ import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { BILLING_PORT, type BillingPort } from '../../common/ledger-port/billing-port';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
+import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 import { SubscriptionService } from '../billing/subscription.service';
 import type { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
 import { DocumentWhatsAppService } from '../whatsapp-business/document-whatsapp.service';
@@ -365,6 +366,8 @@ export class PosService {
       // B3.7b: with the serials module on, serialised products leave with their serials.
       const serialsOn = Boolean(this.serials && shop.companyId && (await this.serials.enabled(shop.companyId, shopId)));
       let costOfSale = new Prisma.Decimal(0);
+      // The cost by product, so the books can split the stock account by category.
+      const costByProduct = new Map<string, Prisma.Decimal>();
       for (let i = 0; i < lines.length; i += 1) {
         const line = lines[i];
         const item = items[i];
@@ -377,9 +380,10 @@ export class PosService {
         // Stock leaves at cost (COGS); a product with no cost yet goes out at zero, never at the selling price.
         const out = await this.valuation.postOutflow(tx, { type: TransactionType.GOODS_ISSUE, ref: soNumber, date: saleDate, shopId, productId: line.product.id, qty: line.computed.quantity, method: costingMethod, remarks: 'POS sale', sourceType: 'POS_SALE', sourceId: order.id, sourceLineId: item.id, idempotencyKey: `pos:${order.id}:${item.id}`, userId: user.id });
         costOfSale = costOfSale.add(out.movement.value ?? 0);
+        costByProduct.set(line.product.id, (costByProduct.get(line.product.id) ?? new Prisma.Decimal(0)).add(out.movement.value ?? 0));
       }
       // Tell the books what the sale's stock cost. (The sale itself, tax and payment post with the invoice and receipt.)
-      await this.ledger.onCostOfSale(tx, { kind: 'POS_SALE', shopId, userId: user.id, orderId: order.id, soNumber, cost: costOfSale });
+      await this.ledger.onCostOfSale(tx, { kind: 'POS_SALE', shopId, userId: user.id, orderId: order.id, soNumber, cost: costOfSale, byCategory: await stockValuesByCategory(tx, [...costByProduct].map(([productId, value]) => ({ productId, value }))) });
 
       // The bill and the payments are the books' to create (invoice, its own lines for a service, receipts, vouchers,
       // e-invoice request); the till says what was sold and how it was paid, with the numbers it drew.

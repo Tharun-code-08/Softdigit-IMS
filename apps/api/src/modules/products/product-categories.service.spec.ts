@@ -80,4 +80,43 @@ describe('ProductCategoriesService', () => {
     productCategory.updateMany.mockResolvedValueOnce({ count: 0 });
     await expect(service.remove(user, 'other')).rejects.toBeInstanceOf(NotFoundException);
   });
+
+  describe('the stock account a category posts to', () => {
+    function accountingSetup(glAccount?: object) {
+      const { service, productCategory } = setup();
+      if (glAccount) (service as any).prisma.glAccount = glAccount;
+      return { service, productCategory };
+    }
+
+    it('maps a category to an active Stock account of the chart', async () => {
+      const glAccount = { findFirst: jest.fn().mockResolvedValue({ id: 'acc-stock' }) };
+      const { service, productCategory } = accountingSetup(glAccount);
+      await service.create(user, { name: 'Finished Goods', stockAccountId: 'acc-stock' } as any);
+      const data = productCategory.create.mock.calls[0][0].data;
+      expect(glAccount.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'acc-stock', companyId: 'co', accountType: 'STOCK', isGroup: false, isActive: true, isFrozen: false }) }));
+      expect(data).toMatchObject({ stockAccountId: 'acc-stock' });
+    });
+
+    it('leaves the mapping out when the category names none', async () => {
+      const { service, productCategory } = accountingSetup();
+      await service.create(user, { name: 'Finished Goods' } as any);
+      expect(productCategory.create.mock.calls[0][0].data).toMatchObject({ stockAccountId: null });
+    });
+
+    it('refuses an account that is not an active postable Stock account', async () => {
+      const glAccount = { findFirst: jest.fn().mockResolvedValue(null) };
+      const { service } = accountingSetup(glAccount);
+      await expect(service.create(user, { name: 'Finished Goods', stockAccountId: 'acc-other' } as any)).rejects.toThrow('active, postable Stock account');
+    });
+
+    it('an update that names null clears the mapping; one that names nothing leaves it', async () => {
+      const glAccount = { findFirst: jest.fn().mockResolvedValue({ id: 'acc-stock' }) };
+      const { service, productCategory } = accountingSetup(glAccount);
+      productCategory.findFirst.mockResolvedValue(row({}));
+      await service.update(user, 'id', { stockAccountId: null } as any);
+      expect(productCategory.update.mock.calls[0][0].data).toMatchObject({ stockAccountId: null });
+      await service.update(user, 'id', { description: 'kept' } as any);
+      expect((productCategory.update.mock.calls[1][0].data as any).stockAccountId).toBeUndefined();
+    });
+  });
 });

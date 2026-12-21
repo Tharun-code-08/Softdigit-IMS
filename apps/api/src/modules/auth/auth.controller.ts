@@ -123,7 +123,7 @@ export class AuthController {
   }
 
   private trustedMfaTtlMs() {
-    const days = Number(this.config.get<string | number>('MFA_TRUSTED_DEVICE_DAYS') ?? 7);
+    const days = Number(this.config.get<string | number>('MFA_TRUSTED_DEVICE_DAYS') ?? 15);
     return Math.max(1, days) * 24 * 60 * 60 * 1000;
   }
 

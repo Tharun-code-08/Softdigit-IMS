@@ -526,5 +526,87 @@ describe('stock voucher parity with the inline postings it replaces', () => {
       expect(lines.filter((l) => l.key === 'stock_damage').map((l) => l.amount.toString())).toEqual(['7.5']);
     });
   });
+
+  describe('the stock leg split by product category', () => {
+    /** Two categories mapped, the rest not, like a chart with Finished Goods and Spares under Stock Assets. */
+    const resolver = (category: string | null) =>
+      Promise.resolve(category === 'Finished Goods' ? 'acc-finished' : category === 'Spares' ? 'acc-spares' : null);
+    const cat = (category: string | null, value: Prisma.Decimal) => ({ category, value });
+    const catValue = (category: string | null, value: string) => cat(category, D(value));
+
+    it('a receipt posts each mapped category on its own account and the rest on Stock In Hand', async () => {
+      const fact = {
+        shopId: SHOP, userId: USER, goodsReceiptId: 'gr-1', grNumber: 'GR-0001', grDate: DAY, supplierName: 'Acme', stockValue: D('100.5'),
+        byCategory: [catValue('Finished Goods', '60'), catValue('Spares', '39.5'), catValue(null, '1')],
+      };
+      const posted = await plain(stockReceivedVoucher(fact, resolver));
+      expect(posted.lines).toEqual([
+        { accountId: 'acc-finished', shopId: SHOP, amount: '60' },
+        { accountId: 'acc-spares', shopId: SHOP, amount: '39.5' },
+        { key: 'stock_in_hand', shopId: SHOP, amount: '1' },
+        { key: 'stock_received_not_billed', shopId: SHOP, amount: '-100.5' },
+      ]);
+      const total = posted.lines.reduce((sum, l) => sum.add(l.amount), D(0));
+      expect(total.toString()).toBe('0');
+    });
+
+    it('a rounding paisa between the split and the fact total is folded into the Stock In Hand line', async () => {
+      const fact = {
+        shopId: SHOP, userId: USER, goodsReceiptId: 'gr-1', grNumber: 'GR-0001', grDate: DAY, supplierName: 'Acme', stockValue: D('100'),
+        byCategory: [catValue('Finished Goods', '60.0001'), catValue('Spares', '39.9998')],
+      };
+      const posted = await plain(stockReceivedVoucher(fact, resolver));
+      expect(posted.lines).toEqual([
+        { accountId: 'acc-finished', shopId: SHOP, amount: '60.0001' },
+        { accountId: 'acc-spares', shopId: SHOP, amount: '39.9998' },
+        { key: 'stock_in_hand', shopId: SHOP, amount: '0.0001' },
+        { key: 'stock_received_not_billed', shopId: SHOP, amount: '-100' },
+      ]);
+    });
+
+    it('with nothing mapped it posts the same single Stock In Hand line as before', async () => {
+      const fact = {
+        shopId: SHOP, userId: USER, goodsReceiptId: 'gr-1', grNumber: 'GR-0001', grDate: DAY, supplierName: 'Acme', stockValue: D('100.5'),
+        byCategory: [catValue('Finished Goods', '60'), catValue('Spares', '40.5')],
+      };
+      const posted = await plain(stockReceivedVoucher(fact));
+      expect(posted.lines).toEqual([
+        { key: 'stock_in_hand', shopId: SHOP, amount: '100.5' },
+        { key: 'stock_received_not_billed', shopId: SHOP, amount: '-100.5' },
+      ]);
+    });
+
+    it('an issue keeps its charge account whole and credits the stock out by category', async () => {
+      const fact = {
+        shopId: SHOP, userId: USER, issueId: 'gi-1', giNumber: 'GI-0001', giDate: DAY, issueType: 'Sales Order', issuedValue: D('50'),
+        byCategory: [catValue('Finished Goods', '30'), catValue('Spares', '20')],
+      };
+      const posted = await plain(stockIssuedVoucher(fact, resolver));
+      expect(posted.lines).toEqual([
+        { key: 'cost_of_goods_sold', shopId: SHOP, amount: '50' },
+        { accountId: 'acc-finished', shopId: SHOP, amount: '-30' },
+        { accountId: 'acc-spares', shopId: SHOP, amount: '-20' },
+      ]);
+    });
+
+    it('a revaluation posts the difference to the product category’s account', async () => {
+      const fact = {
+        shopId: SHOP, userId: USER, requestId: 'rp-1', reference: 'REPOST-1', postingDate: DAY, fromDate: DAY, queuedAt: DAY,
+        category: 'Finished Goods', difference: D('3'), shares: [{ transactionType: TransactionType.DAMAGE, share: D('1'), movedAt: DAY }],
+      };
+      const posted = await plain(stockRevaluedVoucher(fact, 'cost_of_goods_sold', resolver));
+      expect(posted.lines).toEqual([
+        { accountId: 'acc-finished', shopId: SHOP, amount: '3' },
+        { key: 'stock_damage', shopId: SHOP, amount: '-1' },
+        { key: 'cost_of_goods_sold', shopId: SHOP, amount: '-2' },
+      ]);
+    });
+
+    it('does not look the category accounts up until the lines are asked for (books not active)', () => {
+      const lookup = jest.fn().mockResolvedValue(null);
+      stockReceivedVoucher({ shopId: SHOP, userId: USER, goodsReceiptId: 'g', grNumber: 'G', grDate: DAY, supplierName: 's', stockValue: D('10'), byCategory: [catValue('Finished Goods', '10')] }, lookup);
+      expect(lookup).not.toHaveBeenCalled();
+    });
+  });
 });
 

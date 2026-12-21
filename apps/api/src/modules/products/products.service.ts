@@ -13,6 +13,7 @@ import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
+import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 import { itemTaxFor, loadHsnRates, type HsnRates } from '../../common/tax/item-tax';
 import { DocumentNumberService } from '../stock/document-number.service';
 import type { ProductSortField, ProductStockStatus, SortDirection } from './dto/list-products.dto';
@@ -1879,6 +1880,7 @@ export class ProductsService {
       reference: movement.ref,
       productCode: args.productCode,
       value: delta > 0 ? value : value.neg(),
+      byCategory: await stockValuesByCategory(tx, [{ productId: args.productId, value }]),
     });
   }
 
@@ -1927,7 +1929,7 @@ export class ProductsService {
             ? await this.valuation.postInflow(tx, { ...movement, type: TransactionType.OPENING, unitCost: purchasePrice })
             : await this.valuation.postOutflow(tx, { ...movement, type: TransactionType.ADJUSTMENT });
         const value = result.movement.value ?? new Prisma.Decimal(0);
-        await this.ledger.onStockAdjusted(tx, { kind: 'BULK_SYNC', shopId, userId: user.id, movementId: result.movement.id, reference: movement.ref, productCode, value: delta > 0 ? value : value.neg() });
+        await this.ledger.onStockAdjusted(tx, { kind: 'BULK_SYNC', shopId, userId: user.id, movementId: result.movement.id, reference: movement.ref, productCode, value: delta > 0 ? value : value.neg(), byCategory: await stockValuesByCategory(tx, [{ productId: line.productId, value }]) });
         await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'PRODUCT', entityId: line.productId, oldValues: { stock: current }, newValues: { stock: line.quantity, reason: remarks } }, tx);
       }
       return { changed, unchanged: lines.length - changed };
@@ -1968,6 +1970,7 @@ export class ProductsService {
       reference: args.ref,
       remarks: args.remarks,
       value,
+      byCategory: await stockValuesByCategory(tx, [{ productId: args.productId, value }]),
     });
   }
 

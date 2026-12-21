@@ -17,6 +17,7 @@ import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { CostingService } from '../stock/costing.service';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
+import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 import { DocumentAlreadyPostedException } from '../../common/exceptions/domain.exceptions';
 import { AuditService } from '../audit/audit.service';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
@@ -603,6 +604,10 @@ export class GoodsReceiptsService {
       let total = new Prisma.Decimal(0);
       // What the stock ledger recorded, which the ledger voucher posts (never recomputed).
       let stockValue = new Prisma.Decimal(0);
+      // The same value by product, so the books can split the stock account by category.
+      const valuesByProduct = new Map<string, Prisma.Decimal>();
+      const addProductValue = (productId: string, value: Prisma.Decimal | null | undefined) =>
+        valuesByProduct.set(productId, (valuesByProduct.get(productId) ?? new Prisma.Decimal(0)).add(value ?? 0));
       for (const line of fresh.items) {
         const beforeQty = beforeQtyMap.get(line.productId) ?? 0;
 
@@ -629,6 +634,7 @@ export class GoodsReceiptsService {
             .join(' ') || undefined,
         });
         stockValue = stockValue.add(movement.value ?? 0);
+        addProductValue(line.productId, movement.value);
 
         // Capture after quantity for audit
         const afterSummary = await tx.stockSummary.findUnique({
@@ -700,6 +706,7 @@ export class GoodsReceiptsService {
         grDate: fresh.grDate,
         supplierName: fresh.supplierName,
         stockValue,
+        byCategory: await stockValuesByCategory(tx, [...valuesByProduct].map(([productId, value]) => ({ productId, value }))),
       });
 
       const posted = await tx.goodsReceiptHeader.findUniqueOrThrow({

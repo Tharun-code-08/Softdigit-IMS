@@ -17,6 +17,7 @@ import { AuditService } from '../audit/audit.service';
 import { buildTransferStockAudit } from '../../common/state-machines/inventory-audit';
 import type { CreateStockTransferDto } from './dto/create-stock-transfer.dto';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
+import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 import type { ListStockTransfersDto } from './dto/list-stock-transfers.dto';
 import {
   assertProductsInShopCompany,
@@ -395,6 +396,9 @@ export class StockTransfersService {
 
       let valueOut = new Prisma.Decimal(0);
       let valueIn = new Prisma.Decimal(0);
+      // The values by product on each side, so the books can split the stock account by category.
+      const outByProduct = new Map<string, Prisma.Decimal>();
+      const inByProduct = new Map<string, Prisma.Decimal>();
       // B3.7d: a serialised product moves by serial, to the destination shop and storage location.
       const serialsCompany = this.serials ? await this.serials.companyFor(tx, fresh.fromShopId) : null;
       for (const line of fresh.items) {
@@ -453,6 +457,8 @@ export class StockTransfersService {
         });
         valueOut = valueOut.add(out.movement.value ?? 0);
         valueIn = valueIn.add(arrived.movement.value ?? 0);
+        outByProduct.set(line.productId, (outByProduct.get(line.productId) ?? new Prisma.Decimal(0)).add(out.movement.value ?? 0));
+        inByProduct.set(line.productId, (inByProduct.get(line.productId) ?? new Prisma.Decimal(0)).add(arrived.movement.value ?? 0));
 
         // Capture after quantities for audit
         const afterFromSummary = await tx.stockSummary.findUnique({
@@ -497,6 +503,8 @@ export class StockTransfersService {
         transferDate: fresh.transferDate,
         valueOut,
         valueIn,
+        outByCategory: await stockValuesByCategory(tx, [...outByProduct].map(([productId, value]) => ({ productId, value }))),
+        inByCategory: await stockValuesByCategory(tx, [...inByProduct].map(([productId, value]) => ({ productId, value }))),
       });
 
       const posted = await tx.stockTransferHeader.findUniqueOrThrow({
