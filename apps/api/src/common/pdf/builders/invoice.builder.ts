@@ -72,7 +72,7 @@ export async function buildInvoicePdfViewModel(
       sgstAmt: igst > 0 ? '' : formatDocumentCurrency(Number(item.sgstAmount), currency),
       igstPct: ratePct(Number(item.gstRate)),
       igstAmt: formatDocumentCurrency(igst, currency),
-      code: item.product?.productCode ?? '—',
+      code: item.product?.productCode ?? 'SERVICE',
       description: [item.description, item.hsnCode ? `HSN: ${item.hsnCode}` : null].filter(Boolean).join(' | '),
       // B3.1c: a line entered in another unit prints as entered (2 BOX at 600); its amounts are the stored ones.
       qty: item.entryUom ? `${formatDocumentMoney(Number(item.entryQuantity))} ${item.entryUom}` : `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
@@ -101,8 +101,9 @@ export async function buildInvoicePdfViewModel(
             igstPct: ratePct(Number(item.igstRate)),
             igstAmt: formatDocumentCurrency(Number(item.igstRate) > 0 ? gstAmount : 0, currency),
             code: item.product?.productCode ?? item.productId.slice(0, 8),
+            // A till's service line on a fallback order: prefer the line's own text.
             description: [
-              item.product?.description ?? '—',
+              item.description ?? item.product?.description ?? '—',
               hsn ? `HSN: ${hsn}` : null,
             ].filter(Boolean).join(' | '),
             qty: item.entryUom ? `${formatDocumentMoney(Number(item.entryQuantity))} ${item.entryUom}` : `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,

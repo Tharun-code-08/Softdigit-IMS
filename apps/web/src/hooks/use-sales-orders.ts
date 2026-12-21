@@ -8,6 +8,8 @@ export type SalesOrderItem = {
   quantity: string | number;
   shippedQty?: string | number;
   uom: string;
+  /** What the line sold: the product's own name, or (a till's service line) the text typed at the counter. */
+  description?: string | null;
   unitPrice: string | number;
   /** B3.1c: as entered, when not in the stock unit (quantity, uom and unitPrice are then the stock unit's). */
   entryUom?: string | null;
