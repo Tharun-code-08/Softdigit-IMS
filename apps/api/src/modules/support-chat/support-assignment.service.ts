@@ -5,7 +5,7 @@ import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
 import { parsePlatformAdminEmailsFromConfig } from '../platform/platform-admin.util';
 import { supportConfig } from './support-config';
-import { leastLoaded } from './support-sweep.jobs';
+import { leastLoaded } from './support-assignment.pick';
 
 /** The statuses an assigned chat can sit in while it still counts against its holder's workload. */
 const OPEN_FOR_HOLDER = [SupportStatus.WAITING_HUMAN, SupportStatus.HUMAN, SupportStatus.PENDING_CUSTOMER];

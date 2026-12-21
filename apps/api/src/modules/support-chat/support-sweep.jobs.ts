@@ -19,56 +19,16 @@ export const SUPPORT_SWEEP_QUEUE = 'support-sweep';
 export const SUPPORT_SWEEP_JOB_ID = 'support-sweep';
 const BATCH = 200;
 
-/**
- * The admin a fresh hand-over goes to, when automatic assignment is on: the least busy. Ties (and fresh starts) go to
- * the stable alphabetical first, so the same roster always answers the same way. Pure, for the tests.
- */
-export function leastLoaded(workload: Array<{ id: string; open: number }>): string | null {
-  const best = workload.reduce<{ id: string; open: number } | null>(
-    (winner, current) => (!winner || current.open < winner.open || (current.open === winner.open && current.id < winner.id) ? current : winner),
-    null,
-  );
-  return best?.id ?? null;
-}
-
-/** Registers the sweep every 5 minutes. On unless SUPPORT_SWEEP_ENABLED is 'false'. */
-@Injectable()
-export class SupportSweepScheduler implements OnApplicationBootstrap {
-  private readonly logger = new Logger(SupportSweepScheduler.name);
-
-  constructor(
-    @InjectQueue(SUPPORT_SWEEP_QUEUE) private readonly queue: Queue,
-    private readonly config: ConfigService,
-  ) {}
-
-  async onApplicationBootstrap(): Promise<void> {
-    if (String(this.config.get('SUPPORT_SWEEP_ENABLED') ?? '').trim().toLowerCase() === 'false') {
-      await removeStaleJobSchedulers(this.queue, []).catch(() => undefined);
-      return;
-    }
-    try {
-      await removeStaleJobSchedulers(this.queue, [SUPPORT_SWEEP_JOB_ID]);
-      await this.queue.upsertJobScheduler(
-        SUPPORT_SWEEP_JOB_ID,
-        { pattern: '*/5 * * * *' },
-        { name: SUPPORT_SWEEP_JOB_ID, data: {}, opts: { removeOnComplete: { age: 86_400 }, removeOnFail: { age: 7 * 86_400 } } },
-      );
-    } catch (err) {
-      this.logger.error(`Failed to register the support sweep: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-}
+export { leastLoaded } from './support-assignment.pick';
 
 export type SweepResult = { stuck: number; overdue: number; closed: number; purged: number; agentIdle: number; released: number; incidentsOpened: number };
 
 /**
- * Every 5 minutes:
- * - a customer message the bot never answered (the server restarted mid-reply) goes to a person;
- * - a hand-over past its first-response time alerts the admins once;
- * - a resolved chat past the reopen window closes;
- * - a closed chat older than the retention period loses its messages and notes (events and audit rows stay, no text).
- * It records when it last finished, which the inbox shows, so a stopped job is noticed.
+ * The sweep, every 5 minutes: stuck chats, overdue hand-overs, auto-closes, retention purges, idle-agent recovery,
+ * releases back to the queue, and incident-cluster detection. It records when it last finished, which the inbox
+ * shows, so a stopped job is noticed.
  */
+@Injectable()
 @Processor(SUPPORT_SWEEP_QUEUE)
 export class SupportSweepProcessor extends WorkerHost {
   private readonly logger = new Logger(SupportSweepProcessor.name);
@@ -160,11 +120,6 @@ export class SupportSweepProcessor extends WorkerHost {
     return rows.length + repeatRows.length;
   }
 
-  /**
-   * A held chat: the admin who claimed it has not replied for a while. The first window warns them; a second, longer
-   * window of silence releases the chat back to the queue (with a fresh ticket), so the customer's wait is not lost
-   * inside one person's absence. A reply by the agent clears the clock (the status leaves HUMAN).
-   */
   private async agentIdle(now: Date): Promise<number> {
     const cfg = supportConfig(this.config);
     const warned = new Date(now.getTime() - cfg.agentTimeoutMinutes * 60_000);
@@ -242,5 +197,33 @@ export class SupportSweepProcessor extends WorkerHost {
       });
     }
     return rows.length;
+  }
+}
+
+/** Registers the sweep every 5 minutes. On unless SUPPORT_SWEEP_ENABLED is 'false'. */
+@Injectable()
+export class SupportSweepScheduler implements OnApplicationBootstrap {
+  private readonly logger = new Logger(SupportSweepScheduler.name);
+
+  constructor(
+    @InjectQueue(SUPPORT_SWEEP_QUEUE) private readonly queue: Queue,
+    private readonly config: ConfigService,
+  ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    if (String(this.config.get('SUPPORT_SWEEP_ENABLED') ?? '').trim().toLowerCase() === 'false') {
+      await removeStaleJobSchedulers(this.queue, []).catch(() => undefined);
+      return;
+    }
+    try {
+      await removeStaleJobSchedulers(this.queue, [SUPPORT_SWEEP_JOB_ID]);
+      await this.queue.upsertJobScheduler(
+        SUPPORT_SWEEP_JOB_ID,
+        { pattern: '*/5 * * * *' },
+        { name: SUPPORT_SWEEP_JOB_ID, data: {}, opts: { removeOnComplete: { age: 86_400 }, removeOnFail: { age: 7 * 86_400 } } },
+      );
+    } catch (err) {
+      this.logger.error(`Failed to register the support sweep: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 }
