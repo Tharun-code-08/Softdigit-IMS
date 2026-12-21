@@ -471,7 +471,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       debugEnabled && exception instanceof Error
         ? exception.message
         : debugEnabled
-          ? `Unhandled non-Error rejection: ${String(exception).slice(0, 400)}`
+          ? `Unhandled non-Error rejection: ${String(exception).slice(0, 400)}${(exception as { stack?: string })?.stack ? ` | stack: ${String((exception as { stack?: string }).stack).slice(0, 1200)}` : ''}`
           : 'An unexpected error occurred';
     const devDetails =
       debugEnabled && exception instanceof Error && exception.stack
