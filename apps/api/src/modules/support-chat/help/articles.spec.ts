@@ -21,18 +21,30 @@ describe('support help articles', () => {
   it('have unique ids', () => {
     expect(new Set(HELP_ARTICLES.map((a) => a.id)).size).toBe(HELP_ARTICLES.length);
   });
+
+  it('are seeded by the knowledge-base migration: every id appears there by slug', () => {
+    const migration = readFileSync(resolve(__dirname, '../../../../prisma/migrations/20261221091000_support_help_kb/migration.sql'), 'utf8');
+    for (const article of HELP_ARTICLES) expect(migration).toContain(`'${article.id}'`);
+  });
 });
 
 describe('searchHelp', () => {
+  const articles = HELP_ARTICLES.map((article) => ({ ...article, keywords: article.id === 'goods-receipt' ? ['GR', 'inward', 'delivery'] : [] }));
+  const find = (question: string, limit = 3) => searchHelp(question, articles, limit);
+
   it('finds the guide a customer question is about', () => {
-    expect(searchHelp('how do I create a purchase order?')[0]?.id).toBe('create-po');
-    expect(searchHelp('receiving goods from a supplier')[0]?.id).toBe('goods-receipt');
-    expect(searchHelp('download a CSV export')[0]?.id).toBe('exports');
+    expect(find('how do I create a purchase order?')[0]?.id).toBe('create-po');
+    expect(find('receiving goods from a supplier')[0]?.id).toBe('goods-receipt');
+    expect(find('download a CSV export')[0]?.id).toBe('exports');
+  });
+
+  it('matches a keyword when the title does not carry the word the customer used', () => {
+    expect(find('my GR never arrived')[0]?.id).toBe('goods-receipt');
   });
 
   it('returns nothing for a question no guide covers, and respects the limit', () => {
-    expect(searchHelp('zzqx wibble')).toEqual([]);
-    expect(searchHelp('the a of and')).toEqual([]);
-    expect(searchHelp('stock products goods', 2).length).toBeLessThanOrEqual(2);
+    expect(find('zzqx wibble')).toEqual([]);
+    expect(find('the a of and')).toEqual([]);
+    expect(find('stock products goods', 2).length).toBeLessThanOrEqual(2);
   });
 });

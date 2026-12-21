@@ -30,15 +30,17 @@ export function SupportInboxPage() {
   const q = useDebouncedValue(search.trim());
   const [priority, setPriority] = useState<SupportPriority | ''>('');
   const [category, setCategory] = useState('');
+  const [teamId, setTeamId] = useState('');
   const [cannedOpen, setCannedOpen] = useState(false);
   const pages = useCursorPages();
   const { reset } = pages;
-  useEffect(() => reset(), [queue, q, priority, category, reset]);
+  useEffect(() => reset(), [queue, q, priority, category, teamId, reset]);
 
+  const teams = useQuery({ queryKey: ['support', 'teams'], queryFn: supportApi.teams, staleTime: 5 * 60_000 });
   const counts = useQuery({ queryKey: ['support', 'counts'], queryFn: supportApi.counts, refetchInterval: INBOX_POLL_MS });
   const list = useQuery({
-    queryKey: ['support', 'list', queue, q, priority, category, pages.cursor],
-    queryFn: () => supportApi.list({ queue, q, priority: priority || undefined, category: category || undefined, cursor: pages.cursor }),
+    queryKey: ['support', 'list', queue, q, priority, category, teamId, pages.cursor],
+    queryFn: () => supportApi.list({ queue, q, priority: priority || undefined, category: category || undefined, teamId: teamId || undefined, cursor: pages.cursor }),
     refetchInterval: INBOX_POLL_MS,
     placeholderData: keepPreviousData,
   });
@@ -64,6 +66,7 @@ export function SupportInboxPage() {
     },
     { key: 'status', header: 'Status', cell: (row) => <StatusBadge status={row.status} tone={statusTone(row.status)} label={STATUS_LABEL[row.status]} /> },
     { key: 'priority', header: 'Priority', cell: (row) => <PriorityBadge priority={row.priority} /> },
+    { key: 'team', header: 'Team', cell: (row) => row.team?.name ?? <span className="text-slate-400">–</span> },
     { key: 'sla', header: 'First response', cell: (row) => <SlaTimer item={row} /> },
     { key: 'assignee', header: 'Held by', cell: (row) => row.assignee?.name ?? <span className="text-slate-400">No one</span> },
     { key: 'last', header: 'Last message', cell: (row) => <span title={new Date(row.lastMessageAt).toLocaleString()}>{timeAgo(row.lastMessageAt)}</span> },
@@ -75,9 +78,17 @@ export function SupportInboxPage() {
         title="Support"
         description="Customer chats. The assistant answers first; a chat needs a person when the customer asks, the assistant hands it over, or the assistant is unavailable."
         actions={
-          <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => setCannedOpen(true)}>
-            Canned replies
-          </button>
+          <div className="flex gap-2">
+            <Link to="/support/metrics" className={buttonClass('secondary', 'sm')}>
+              Metrics
+            </Link>
+            <Link to="/support/help" className={buttonClass('secondary', 'sm')}>
+              Help articles
+            </Link>
+            <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => setCannedOpen(true)}>
+              Canned replies
+            </button>
+          </div>
         }
       />
 
@@ -129,6 +140,17 @@ export function SupportInboxPage() {
             {SUPPORT_CATEGORIES.map((c) => (
               <option key={c} value={c}>
                 {c}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm">
+          <span className="block text-xs font-medium text-slate-600">Team</span>
+          <select value={teamId} onChange={(e) => setTeamId(e.target.value)} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
+            <option value="">Any</option>
+            {(teams.data ?? []).map((team) => (
+              <option key={team.id} value={team.id}>
+                {team.name}
               </option>
             ))}
           </select>

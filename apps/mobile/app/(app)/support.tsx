@@ -293,6 +293,7 @@ export default function SupportScreen() {
                     {m.body}
                   </Text>
                 </View>
+                {m.sender === 'BOT' ? <ThumbsRow conversationId={convRef.current?.id} messageId={m.id} helpful={m.helpful} onRate={(value) => setMessages((prev) => prev.map((row2) => (row2.id === m.id ? { ...row2, helpful: value } : row2)))} /> : null}
               </View>
             );
           }}
@@ -342,6 +343,36 @@ export default function SupportScreen() {
   );
 }
 
+/**
+ * Was this reply helpful? Under an assistant reply: two taps, then a quiet marker. The rating goes to the same
+ * endpoint the web uses; a 👎 with a note is a wrong-answer report the support team reads in its dashboard.
+ */
+function ThumbsRow({ conversationId, messageId, helpful, onRate }: { conversationId?: string; messageId: string; helpful: boolean | null; onRate: (value: boolean) => void }) {
+  const [busy, setBusy] = useState(false);
+  if (helpful !== null || !conversationId) return <Muted style={styles.small}>{helpful ? 'Marked helpful' : 'Marked not helpful'}</Muted>;
+  const rate = async (value: boolean) => {
+    setBusy(true);
+    try {
+      await supportApi.helpful(conversationId, messageId, value);
+      onRate(value);
+    } catch {
+      // The rating is optional; on a failure the taps simply stay for the next try.
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={styles.thumbs}>
+      <Pressable disabled={busy} onPress={() => void rate(true)} accessibilityRole="button" accessibilityLabel="This reply was helpful" hitSlop={6}>
+        <Muted style={styles.small}>Helpful</Muted>
+      </Pressable>
+      <Pressable disabled={busy} onPress={() => void rate(false)} accessibilityRole="button" accessibilityLabel="This reply was not helpful" hitSlop={6}>
+        <Muted style={styles.small}>Not helpful</Muted>
+      </Pressable>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: { padding: 0 },
   list: { padding: spacing.base, gap: spacing.sm },
@@ -362,6 +393,7 @@ const styles = StyleSheet.create({
   userText: { color: colors.onPrimary },
   system: { textAlign: 'center', fontSize: typography.size.xs, paddingVertical: spacing.xs },
   small: { fontSize: typography.size.xs },
+  thumbs: { flexDirection: 'row', gap: spacing.md, marginTop: 2 },
   failed: { color: colors.danger, fontSize: typography.size.xs, fontWeight: typography.weight.semibold },
   error: { color: colors.danger, fontSize: typography.size.sm },
   noticeBar: { paddingHorizontal: spacing.base, paddingVertical: spacing.xs },

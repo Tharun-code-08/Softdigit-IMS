@@ -7,11 +7,17 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { PlatformAdminGuard } from '../platform/platform-admin.guard';
 import { PlatformAuditService } from '../platform/platform-audit.service';
 import { PlatformNotificationsModule } from '../platform-notifications/platform-notifications.module';
+import { HelpStoreService } from './help/help-store.service';
 import { PlatformSupportController } from './platform-support.controller';
 import { SupportAdminService } from './support-admin.service';
+import { SupportAssignmentService } from './support-assignment.service';
+import { SupportIncidentService } from './support-incident.service';
+import { SupportMemoryService } from './support-memory.service';
 import { SupportBotService } from './support-bot.service';
 import { SupportChatController } from './support-chat.controller';
 import { SupportChatService } from './support-chat.service';
+import { SupportDiagnosticsService } from './support-diagnostics.service';
+import { SupportRoutingService } from './support-routing.service';
 import { SupportNotifierService } from './support-notifier.service';
 import { SUPPORT_SWEEP_QUEUE, SupportSweepProcessor, SupportSweepScheduler } from './support-sweep.jobs';
 
@@ -23,6 +29,12 @@ import { SUPPORT_SWEEP_QUEUE, SupportSweepProcessor, SupportSweepScheduler } fro
     PlatformAdminGuard,
     PlatformAuditService,
     SupportNotifierService,
+    SupportRoutingService,
+    SupportDiagnosticsService,
+    HelpStoreService,
+    SupportMemoryService,
+    SupportIncidentService,
+    SupportAssignmentService,
     SupportBotService,
     SupportChatService,
     SupportAdminService,

@@ -11,7 +11,7 @@ import { buttonClass } from '@/components/ui/button';
 import { useToast } from '@/components/ui/Toast';
 import { planLabel } from '@/lib/enterprise-api';
 import { useSession } from '@/lib/session';
-import { SUPPORT_CATEGORIES, SUPPORT_MESSAGE_MAX, supportApi, type SupportDetail, type SupportPriority, type SupportStatus } from '@/lib/support-api';
+import { SUPPORT_CATEGORIES, SUPPORT_MESSAGE_MAX, supportApi, type EscalationPacket, type SupportDetail, type SupportPriority, type SupportStatus } from '@/lib/support-api';
 import { PriorityBadge, SlaTimer, STATUS_LABEL, statusTone, timeAgo } from './support-ui';
 
 /** An open conversation checks for new messages every 3 seconds while the tab is visible. */
@@ -27,12 +27,12 @@ const EVENT_LABEL: Record<string, string> = {
   note_added: 'Internal note added',
   updated: 'Details changed',
   rated: 'Customer rated it',
+  escalated: 'Handed over with a ticket',
   bot_reply_discarded: 'Assistant reply discarded',
   purged: 'Messages deleted (retention)',
 };
 
-type Pending = null | 'handBack' | 'resolve' | 'claim';
-
+type Pending = null | 'handBack' | 'resolve' | 'claim' | 'release';
 /**
  * One support conversation: the transcript, the reply box (once you hold it), internal notes, the customer's context
  * and the timeline. Notes are only ever shown here; the customer never sees them.
@@ -76,7 +76,8 @@ export function SupportConversationPage() {
   });
   const [pending, setPending] = useState<Pending>(null);
   const [resolution, setResolution] = useState('');
-  const run = (fn: () => Promise<void>, done?: string) =>
+  const [botWasRight, setBotWasRight] = useState<'' | 'true' | 'false'>('');
+  const [rootCause, setRootCause] = useState('');  const run = (fn: () => Promise<void>, done?: string) =>
     action.mutate(fn, {
       onSuccess: () => {
         setPending(null);
@@ -121,6 +122,11 @@ export function SupportConversationPage() {
               Reassign to me
             </button>
           )}
+          {heldByYou && status === 'HUMAN' && (
+            <button type="button" className={buttonClass('secondary', 'sm')} disabled={action.isPending} onClick={() => setPending('release')}>
+              Release to queue
+            </button>
+          )}
           {heldByYou && !finished && (
             <button type="button" className={buttonClass('secondary', 'sm')} disabled={action.isPending} onClick={() => setPending('handBack')}>
               Hand back to assistant
@@ -141,6 +147,7 @@ export function SupportConversationPage() {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-4">
+          <EscalationPanel packets={data.escalations} />
           <Transcript data={data} />
           {canReply ? (
             <ReplyBox conversationId={id} onSent={refresh} />
@@ -165,8 +172,20 @@ export function SupportConversationPage() {
           The assistant answers the customer's next message, and the chat is no longer held by you. The customer can still ask for a person.
         </ConfirmDialog>
       )}
+      {pending === 'release' && (
+        <ConfirmDialog title="Release this chat to the queue?" confirmLabel="Release" busy={action.isPending} error={action.isError ? errorMessage(action.error) : null} onCancel={() => setPending(null)} onConfirm={() => run(() => supportApi.release(id), 'Released to the queue')}>
+          The chat waits for anyone to take it (the assistant does not answer while it is queued). The customer is told it moved back to the team.
+        </ConfirmDialog>
+      )}
       {pending === 'resolve' && (
-        <ConfirmDialog title="Resolve this conversation?" confirmLabel="Resolve" busy={action.isPending} error={action.isError ? errorMessage(action.error) : null} onCancel={() => setPending(null)} onConfirm={() => run(() => supportApi.resolve(id, resolution || undefined), 'Resolved')}>
+        <ConfirmDialog
+          title="Resolve this conversation?"
+          confirmLabel="Resolve"
+          busy={action.isPending}
+          error={action.isError ? errorMessage(action.error) : null}
+          onCancel={() => setPending(null)}
+          onConfirm={() => run(() => supportApi.resolve(id, resolution || undefined, botWasRight === '' ? undefined : botWasRight === 'true', rootCause || undefined), 'Resolved')}
+        >
           <p>The customer is told it is resolved and can reopen it for a few days.</p>
           <label className="mt-3 block text-sm">
             <span className="text-xs font-medium text-slate-600">Resolution category (optional)</span>
@@ -178,6 +197,18 @@ export function SupportConversationPage() {
                 </option>
               ))}
             </select>
+          </label>
+          <label className="mt-3 block text-sm">
+            <span className="text-xs font-medium text-slate-600">Was the assistant's answer right?</span>
+            <select value={botWasRight} onChange={(e) => setBotWasRight(e.target.value as '' | 'true' | 'false')} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
+              <option value="">Unsaid</option>
+              <option value="true">Yes</option>
+              <option value="false">No — wrong answer report</option>
+            </select>
+          </label>
+          <label className="mt-3 block text-sm">
+            <span className="text-xs font-medium text-slate-600">Root cause notes (optional, for the learning loop)</span>
+            <textarea value={rootCause} onChange={(e) => setRootCause(e.target.value)} maxLength={500} rows={2} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
           </label>
         </ConfirmDialog>
       )}
@@ -429,6 +460,83 @@ function Timeline({ data, me }: { data: SupportDetail; me: string | null }) {
           );
         })}
       </ol>
+    </section>
+  );
+}
+
+/**
+ * The latest hand-overs' context packets, newest first. The AI summary is shown as a lead to check, never as fact: the
+ * transcript, the tool trace and the customer's own words are the evidence. The packet saves the agent the whole
+ * conversation read; the open questions are what to ask about first.
+ */
+function EscalationPanel({ packets }: { packets: EscalationPacket[] }) {
+  if (packets.length === 0) return null;
+  return (
+    <section className="space-y-3">
+      {packets.map((packet, index) => (
+        <article key={packet.id} className={clsx('rounded-xl border bg-white p-4 text-sm', packet.resolvedAt ? 'border-slate-200' : 'border-amber-300')}>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="mr-auto text-sm font-semibold">
+              Ticket {packet.ref}
+              {index > 0 && <span className="ml-1 text-xs font-normal text-slate-500">(earlier hand-over)</span>}
+            </h2>
+            <PriorityBadge priority={packet.priority} />
+            {packet.resolvedAt ? <span className="text-xs text-slate-500">closed {timeAgo(packet.resolvedAt)}</span> : <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200">awaiting reply</span>}
+          </div>
+          <p className="mt-1.5 text-xs text-slate-600">
+            {packet.team?.name ?? 'No team'} &middot; {packet.category ?? 'no category'} &middot; reason: {packet.reason}
+          </p>
+          {packet.incident && (
+            <p className="mt-2 rounded-md bg-violet-50 px-2 py-1 text-xs text-violet-800 ring-1 ring-violet-200">
+              Known issue &mdash; {packet.incident.ticketCount} reports across {packet.incident.companies} companies: &ldquo;{packet.incident.signature}&rdquo;
+              {packet.incident.platformIncidentId ? ' (raised on the ops console)' : ' (not yet raised platform-wide)'}
+            </p>
+          )}
+          {packet.summary && (
+            <div className="mt-3 rounded-lg border border-indigo-100 bg-indigo-50/60 p-3">
+              <p className="text-xs font-medium uppercase tracking-wide text-indigo-700">AI summary &mdash; not verified</p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{packet.summary}</p>
+            </div>
+          )}
+          {packet.openQuestions.length > 0 && (
+            <div className="mt-3">
+              <p className="text-xs font-medium text-slate-700">Still unclear (ask about these first)</p>
+              <ul className="mt-1 list-disc pl-5 text-sm text-slate-700">
+                {packet.openQuestions.map((question) => (
+                  <li key={question}>{question}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {packet.toolTrace && packet.toolTrace.length > 0 && (
+            <div className="mt-3">
+              <p className="text-xs font-medium text-slate-700">What the assistant checked</p>
+              <ul className="mt-1 space-y-1">
+                {packet.toolTrace.map((entry, i) => (
+                  <li key={`${entry.tool}-${i}`} className="text-xs text-slate-600">
+                    <span className={clsx('font-medium', entry.ok ? 'text-slate-800' : 'text-red-700')}>{entry.ok ? 'checked' : 'failed'}</span> {entry.tool} &middot; {entry.input}
+                    <span className="block truncate text-slate-500" title={entry.result}>
+                      {entry.result}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {packet.environment && Object.keys(packet.environment).length > 0 && (
+            <div className="mt-3 border-t border-slate-100 pt-2">
+              <p className="text-xs font-medium text-slate-700">Environment</p>
+              <ul className="mt-1 text-xs text-slate-600">
+                {Object.entries(packet.environment).map(([key, value]) => (
+                  <li key={key}>
+                    <span className="font-medium text-slate-700">{key}</span> {typeof value === 'object' ? JSON.stringify(value) : String(value)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </article>
+      ))}
     </section>
   );
 }
