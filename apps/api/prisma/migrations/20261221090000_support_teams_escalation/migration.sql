@@ -1,4 +1,4 @@
-﻿-- Support routing and escalation tickets. Additive only: three new tables and one nullable column on
+-- Support routing and escalation tickets. Additive only: three new tables and one nullable column on
 -- support_conversations, nothing else changes.
 --
 -- support_teams: the support departments (billing, technical, product, account) escalations are routed to.
