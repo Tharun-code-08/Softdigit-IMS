@@ -17,6 +17,10 @@ DO $$ BEGIN
   CREATE TYPE "SupportPriority" AS ENUM ('LOW', 'NORMAL', 'HIGH', 'URGENT');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
+-- The migration seeds platform tables whose policies are system-only: give this migration's own session the same
+-- flag the runtime uses, then revoke it (the deploy user's session is not otherwise unscoped).
+SELECT set_config('app.allow_unscoped_access', 'true', false);
+
 -- CreateTable
 CREATE TABLE "support_teams" (
     "id" UUID NOT NULL,
@@ -162,3 +166,6 @@ ON CONFLICT ("id") DO NOTHING;
 -- Rollback: DELETE FROM support_routing_rules; DELETE FROM support_escalations; ALTER TABLE support_conversations DROP
 -- COLUMN team_id; DROP TABLE support_routing_rules, support_escalations, support_teams; -- the seeded rules and teams.
 -- Nothing else in the schema or the code depends on the tables being present with rows.
+
+-- The seed's unscoped flag is revoked: the deploy session ends scoped as it began.
+SELECT set_config('app.allow_unscoped_access', 'false', false);

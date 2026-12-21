@@ -8,6 +8,10 @@
 -- CreateEnum
 CREATE TYPE "SupportHelpStatus" AS ENUM ('PUBLISHED', 'DRAFT', 'ARCHIVED');
 
+-- The migration seeds a platform table whose policy is system-only: give this migration's own session the same
+-- flag the runtime uses (the restore's own session stays scoped otherwise).
+SELECT set_config('app.allow_unscoped_access', 'true', false);
+
 -- CreateTable
 CREATE TABLE "support_help_articles" (
     "id" UUID NOT NULL,
@@ -132,3 +136,6 @@ ON CONFLICT ("slug") DO NOTHING;
 -- Rollback: DELETE FROM support_help_article_revisions; DROP TABLE support_help_article_revisions,
 -- support_help_articles; DROP TYPE "SupportHelpStatus". The bot falls back to the compile-time article list, so it
 -- keeps working before and after the rollback.
+
+-- The seed's unscoped flag is revoked: the deploy session ends scoped as it began.
+SELECT set_config('app.allow_unscoped_access', 'false', false);
