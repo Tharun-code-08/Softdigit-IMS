@@ -146,19 +146,28 @@ CREATE INDEX IF NOT EXISTS "payslip_lines_payslip_id_idx"
   ON "payslip_lines"("payslip_id");
 
 -- Tenant isolation (fail closed, company scoped).
+-- payslip_lines carries no company_id of its own (it belongs to a payslip), so it gets a
+-- parent-scoped policy: a line is visible/writable only when its payslip is in the company.
 DO $$
 DECLARE
   t text;
   unscoped constant text := 'current_setting(''app.allow_unscoped_access'', true) = ''true''';
   company constant text := '(NULLIF(current_setting(''app.current_company_id'', true), ''''))::uuid';
   cond text := format('(%s OR company_id = %s)', unscoped, company);
+  lineCond text := format(
+    '(%s OR EXISTS (SELECT 1 FROM "payslips" ps WHERE ps.id = "payslip_lines"."payslip_id" AND ps.company_id = %s))',
+    unscoped, company);
 BEGIN
   FOREACH t IN ARRAY ARRAY[
-    'salary_components', 'employee_salary_structure_lines', 'payroll_runs', 'payslips', 'payslip_lines'
+    'salary_components', 'employee_salary_structure_lines', 'payroll_runs', 'payslips'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('DROP POLICY IF EXISTS rls_%1$s_company ON %1$I', t);
     EXECUTE format('CREATE POLICY rls_%1$s_company ON %1$I USING %2$s WITH CHECK %2$s', t, cond);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
   END LOOP;
+  EXECUTE 'ALTER TABLE "payslip_lines" ENABLE ROW LEVEL SECURITY';
+  EXECUTE 'DROP POLICY IF EXISTS rls_payslip_lines_company ON "payslip_lines"';
+  EXECUTE format('CREATE POLICY rls_payslip_lines_company ON %I USING %s WITH CHECK %s', 'payslip_lines', lineCond, lineCond);
+  EXECUTE 'ALTER TABLE "payslip_lines" FORCE ROW LEVEL SECURITY';
 END $$;
