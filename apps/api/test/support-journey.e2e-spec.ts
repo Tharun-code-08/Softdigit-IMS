@@ -36,7 +36,7 @@ describe('Support journey: report → diagnose → route → takeover → resolv
   const asSystem = <T>(fn: () => Promise<T>) => TenantContext.runWithSystemAccess(fn);
 
   const script: ScriptedTurn[] = [
-    { tools: [{ name: 'stock_level', input: {} }], text: 'I checked the stock level for that SKU. Its balance matches what was recorded.' },
+    { tools: [{ name: 'stock_level', input: { code: productCode } }], text: 'I checked the stock level for that SKU. Its balance matches what was recorded.' },
     {
       tools: [
         {
@@ -119,15 +119,19 @@ describe('Support journey: report → diagnose → route → takeover → resolv
       await authed(app, ctx.token).post('/api/v1/support/messages').send({ body: 'That does not look right to me. Please get a person.', clientKey: randomUUID() }),
     );
     await bot.idle(conversationId);
-    expect(said.conversation.status).toBe('WAITING_HUMAN');
+    // The hand-over happens in the bot's async reply, so the current conversation carries it (the send response
+    // was captured while the bot still owned the chat).
+    const handed = await authed(app, ctx.token).get('/api/v1/support/conversations/current').then((res) => ok<{ conversation: { id: string; status: string; ticketRef: string | null; teamName: string | null } }>(res));
+    expect(handed.conversation.id).toBe(conversationId);
+    expect(handed.conversation.status).toBe('WAITING_HUMAN');
     // Routing put it on the technical queue (the bot's own category), with the reference shown to the customer.
-    expect(said.conversation.teamName).toBe('Technical support');
-    expect(said.conversation.ticketRef).toMatch(/^SUP-\d+$/);
+    expect(handed.conversation.teamName).toBe('Technical support');
+    expect(handed.conversation.ticketRef).toMatch(/^SUP-\d+$/);
 
     const admin = await asAdmin();
     const detail = await admin.get(`/api/v1/platform/support/conversations/${conversationId}`).then((res) => ok<{ conversation: { team: { key: string } | null }; escalations: Array<{ ref: string; priority: string; reason: string; toolTrace: Array<{ tool: string; ok: boolean }> | null; openQuestions: string[]; resolvedAt: string | null; incident: null }> }>(res));
     const packet = detail.escalations[0]!;
-    expect(packet.ref).toBe(said.conversation.ticketRef);
+    expect(packet.ref).toBe(handed.conversation.ticketRef);
     expect(packet.reason).toContain('Stock discrepancy');
     expect(packet.toolTrace?.some((entry) => entry.tool === 'stock_level')).toBe(true);
     expect(packet.openQuestions).toContain('Which movement did the customer expect?');
