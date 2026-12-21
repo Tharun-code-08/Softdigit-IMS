@@ -5,6 +5,18 @@
 -- support_routing_rules: who gets which escalation, editable by admins without a deploy.
 -- support_escalations: one ticket per hand-over, with the escalation context packet (summary, environment, tool trace).
 
+-- The routing batch may replay before the support_center batch on a fresh database, and its tables reference the
+-- shared support enums: create them here when missing, and let support_center's own creation tolerate duplicates.
+DO $$ BEGIN
+  CREATE TYPE "SupportStatus" AS ENUM ('BOT', 'WAITING_HUMAN', 'HUMAN', 'PENDING_CUSTOMER', 'RESOLVED', 'CLOSED');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN
+  CREATE TYPE "SupportSender" AS ENUM ('USER', 'BOT', 'AGENT', 'SYSTEM');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN
+  CREATE TYPE "SupportPriority" AS ENUM ('LOW', 'NORMAL', 'HIGH', 'URGENT');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
 -- CreateTable
 CREATE TABLE "support_teams" (
     "id" UUID NOT NULL,
