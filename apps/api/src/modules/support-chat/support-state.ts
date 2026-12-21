@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import { SupportStatus } from '@prisma/client';
+import { SupportPriority, SupportStatus } from '@prisma/client';
 
 /**
  * Support conversation statuses and the moves between them. Every status change goes through `assertTransition`, so an
@@ -20,7 +20,7 @@ export type SupportActor = 'customer' | 'bot' | 'admin' | 'system';
 const MOVES: Record<SupportStatus, Partial<Record<SupportStatus, SupportActor[]>>> = {
   BOT: { WAITING_HUMAN: ['customer', 'bot', 'system'], HUMAN: ['admin'], RESOLVED: ['customer', 'admin'] },
   WAITING_HUMAN: { HUMAN: ['admin'], BOT: ['admin'], RESOLVED: ['customer', 'admin'] },
-  HUMAN: { PENDING_CUSTOMER: ['admin'], BOT: ['admin'], RESOLVED: ['customer', 'admin'] },
+  HUMAN: { PENDING_CUSTOMER: ['admin'], BOT: ['admin'], RESOLVED: ['customer', 'admin'], WAITING_HUMAN: ['admin', 'system'] },
   PENDING_CUSTOMER: { HUMAN: ['customer', 'admin'], BOT: ['admin'], RESOLVED: ['customer', 'admin', 'system'] },
   RESOLVED: { BOT: ['customer', 'admin'], WAITING_HUMAN: ['customer', 'admin'], CLOSED: ['system'] },
   CLOSED: {},
@@ -45,4 +45,16 @@ export function assertTransition(from: SupportStatus, to: SupportStatus, actor: 
 
 export function label(status: SupportStatus): string {
   return status.replace(/_/g, ' ').toLowerCase();
+}
+
+/** The priority a repeated failure is raised to: one level up, URGENT stays. Pure, so the sweep's bump is tested. */
+export function raisePriority(priority: SupportPriority): SupportPriority {
+  switch (priority) {
+    case 'LOW':
+      return 'NORMAL';
+    case 'NORMAL':
+      return 'HIGH';
+    default:
+      return 'URGENT';
+  }
 }

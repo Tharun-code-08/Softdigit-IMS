@@ -17,15 +17,17 @@ const ACTIVE: SupportStatus[] = ['BOT', 'WAITING_HUMAN', 'HUMAN', 'PENDING_CUSTO
 const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
 function statusLine(conv: SupportConversation | null): string {
+  const ticket = conv?.ticketRef ? `${conv.teamName ? ` (${conv.teamName} team)` : ''}, request ${conv.ticketRef}` : '';
   switch (conv?.status) {
     case 'BOT':
       return 'You are chatting with the SoftDigit assistant, an AI. Ask for a person at any time.';
     case 'WAITING_HUMAN':
-      return conv.typicalFirstResponseMinutes
-        ? `Waiting for a person from the SoftDigit team. Replies usually take about ${humanMinutes(conv.typicalFirstResponseMinutes)}.`
-        : 'Waiting for a person from the SoftDigit team. They will reply here as soon as they can.';
+      return (
+        `Waiting for a person from the SoftDigit team${ticket}.` +
+        (conv.typicalFirstResponseMinutes ? ` Replies usually take about ${humanMinutes(conv.typicalFirstResponseMinutes)}.` : ' They will reply here as soon as they can.')
+      );
     case 'HUMAN':
-      return 'A person from the SoftDigit team is handling this.';
+      return `A person from the SoftDigit team is handling this${ticket}.`;
     case 'PENDING_CUSTOMER':
       return 'The SoftDigit team has replied. Reply here if you need more help.';
     case 'RESOLVED':
@@ -39,6 +41,36 @@ export function humanMinutes(minutes: number): string {
   if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
   const hours = Math.round(minutes / 60);
   return `${hours} hour${hours === 1 ? '' : 's'}`;
+}
+
+/**
+ * Was this reply helpful? The 👍/👎 below an assistant reply; shown until rated, then the marker. A 👎 can carry a note
+ * — the wrong-answer report the support team's dashboard reads.
+ */
+function Thumbs({ conversationId, messageId }: { conversationId: string; messageId: string }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle');
+  const rate = async (helpful: boolean) => {
+    let note: string | undefined;
+    if (!helpful) note = window.prompt('Anything wrong? (optional — your words go to the support team)') ?? undefined;
+    setState('busy');
+    try {
+      await supportApi.helpful(conversationId, messageId, helpful, note);
+      setState('done');
+    } catch {
+      setState('idle');
+    }
+  };
+  if (state === 'done') return <span className="mt-0.5 text-[11px] text-muted-foreground">Thanks — noted.</span>;
+  return (
+    <span className="mt-0.5 flex gap-2 text-[11px] text-muted-foreground">
+      <button type="button" className="underline-offset-2 hover:underline disabled:opacity-50" disabled={state === 'busy'} onClick={() => void rate(true)}>
+        Helpful
+      </button>
+      <button type="button" className="underline-offset-2 hover:underline disabled:opacity-50" disabled={state === 'busy'} onClick={() => void rate(false)}>
+        Not helpful
+      </button>
+    </span>
+  );
 }
 
 function senderLabel(m: SupportMessage): string {
@@ -339,19 +371,21 @@ export function SupportChat() {
             <p key={m.id} className="text-center text-xs text-muted-foreground">
               {m.body}
             </p>
-          ) : (
-            <div key={m.id} className={cn('flex flex-col', m.sender === 'USER' ? 'items-end' : 'items-start')}>
-              <span className="mb-0.5 text-[11px] text-muted-foreground">{senderLabel(m)}</span>
-              <p
-                className={cn(
-                  'max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm',
-                  m.sender === 'USER' ? 'bg-primary text-primary-foreground' : m.sender === 'AGENT' ? 'border border-primary/30 bg-primary/5' : 'bg-muted',
-                )}
-              >
-                {m.body}
-              </p>
-            </div>
-          ),
+            ) : (
+              <div key={m.id} className={cn('flex flex-col', m.sender === 'USER' ? 'items-end' : 'items-start')}>
+                <span className="mb-0.5 text-[11px] text-muted-foreground">{senderLabel(m)}</span>
+                <p
+                  className={cn(
+                    'max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm',
+                    m.sender === 'USER' ? 'bg-primary text-primary-foreground' : m.sender === 'AGENT' ? 'border border-primary/30 bg-primary/5' : 'bg-muted',
+                  )}
+                >
+                  {m.body}
+                </p>
+                {m.sender === 'BOT' && m.helpful === null && conversation && <Thumbs conversationId={conversation.id} messageId={m.id} />}
+                {m.sender === 'BOT' && m.helpful !== null && <span className="mt-0.5 text-[11px] text-muted-foreground">{m.helpful ? 'Marked helpful' : 'Marked not helpful'}</span>}
+              </div>
+            ),
         )}
         {pending.map((p) => (
           <div key={p.clientKey} className="flex flex-col items-end">

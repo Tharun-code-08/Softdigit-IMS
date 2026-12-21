@@ -1,6 +1,8 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { SupportConversationPage } from './pages/support/SupportConversationPage';
 import { SupportInboxPage } from './pages/support/SupportInboxPage';
+import { SupportHelpPage } from './pages/support/SupportHelpPage';
+import { SupportMetricsPage } from './pages/support/SupportMetricsPage';
 import { OverviewPage } from './pages/overview/OverviewPage';
 import { HealthPage } from './pages/overview/HealthPage';
 import { PlatformAuditPage } from './pages/audit/PlatformAuditPage';
@@ -100,6 +102,8 @@ export function App() {
           <Route path="/ai" element={<AiCommandCenterPage />} />
           <Route path="/assistant-feedback" element={<AssistantFeedbackPage />} />
           <Route path="/support" element={<SupportInboxPage />} />
+          <Route path="/support/help" element={<SupportHelpPage />} />
+          <Route path="/support/metrics" element={<SupportMetricsPage />} />
           <Route path="/support/:id" element={<SupportConversationPage />} />
           <Route path="/users" element={<UsersPage />} />
           <Route path="/users/:userId" element={<UserDetailPage />} />

@@ -4,7 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import { AuthenticatedOnly } from '@/common/decorators/authenticated-only.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import type { RequestUser } from '@/common/types/request-user';
-import { SupportAfterQueryDto, SupportMessageDto, SupportRatingDto, SupportReadDto } from './support-chat.dto';
+import { SupportAfterQueryDto, SupportFeedbackDto, SupportMessageDto, SupportRatingDto, SupportReadDto } from './support-chat.dto';
 import { SupportChatService } from './support-chat.service';
 
 /**
@@ -82,5 +82,13 @@ export class SupportChatController {
   @HttpCode(200)
   rate(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: SupportRatingDto) {
     return this.chat.rate(user, id, dto.rating, dto.comment);
+  }
+
+  @Post('conversations/:id/feedback/:messageId')
+  @HttpCode(200)
+  @Throttle({ global: { ttl: 60_000, limit: 30 } })
+  @ApiOperation({ summary: 'Was this bot reply helpful? (one rating per reply; a retry replaces it)' })
+  helpful(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Param('messageId', new ParseUUIDPipe()) messageId: string, @Body() dto: SupportFeedbackDto) {
+    return this.chat.rateHelpful(user, id, messageId, dto.helpful, dto.note);
   }
 }

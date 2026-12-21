@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { SupportStatus as S, type SupportConversation } from '@prisma/client';
-import { assertTransition, canTransition } from './support-state';
+import { assertTransition, canTransition, raisePriority } from './support-state';
 import { SUPPORT_PROMPT_VERSION } from './support-prompt';
 import { transitionData } from './support-store';
 
@@ -14,6 +14,16 @@ describe('support state machine', () => {
     expect(canTransition(S.PENDING_CUSTOMER, S.RESOLVED, 'admin')).toBe(true);
     expect(canTransition(S.RESOLVED, S.CLOSED, 'system')).toBe(true);
     expect(canTransition(S.RESOLVED, S.BOT, 'customer')).toBe(true);
+    // A held chat may go back to the queue: the holder releases it, or the sweep does when the agent goes silent.
+    expect(canTransition(S.HUMAN, S.WAITING_HUMAN, 'admin')).toBe(true);
+    expect(canTransition(S.HUMAN, S.WAITING_HUMAN, 'system')).toBe(true);
+    expect(canTransition(S.HUMAN, S.WAITING_HUMAN, 'customer')).toBe(false);
+  });
+
+  it("raises a repeated failure's priority one level at a time, and stops at urgent", () => {    expect(raisePriority('LOW')).toBe('NORMAL');
+    expect(raisePriority('NORMAL')).toBe('HIGH');
+    expect(raisePriority('HIGH')).toBe('URGENT');
+    expect(raisePriority('URGENT')).toBe('URGENT');
   });
 
   it('refuses moves a role may not make', () => {
@@ -57,6 +67,13 @@ describe('transitionData', () => {
   it('adds time spent waiting on the customer to the paused total', () => {
     const conv = { ...base, status: S.PENDING_CUSTOMER, pausedMs: 1_000, pendingSince: new Date(now.getTime() - 60_000) } as SupportConversation;
     expect(transitionData(conv, S.HUMAN, now, cfg)).toMatchObject({ pausedMs: 61_000, pendingSince: null });
+  });
+
+  it('clears the idle-agent warning on a new hold and on a reply to the customer', () => {
+    const warned = { idleNotifiedAt: new Date() } as unknown as SupportConversation;
+    expect(transitionData(warned, S.HUMAN, now, cfg)).toMatchObject({ idleNotifiedAt: null });
+    expect(transitionData(warned, S.PENDING_CUSTOMER, now, cfg)).toMatchObject({ idleNotifiedAt: null });
+    expect(transitionData(warned, S.RESOLVED, now, cfg).idleNotifiedAt).toBeUndefined();
   });
 
   it('clears the assignee on hand-back and stamps resolve and close times', () => {

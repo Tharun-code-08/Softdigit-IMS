@@ -18,6 +18,7 @@ const item = (extra: Partial<SupportListItem> = {}): SupportListItem => ({
   status: 'WAITING_HUMAN',
   priority: 'HIGH',
   category: 'billing',
+  teamId: null,
   tags: [],
   subject: 'I was charged twice',
   lastMessageAt: new Date(Date.now() - 5 * 60_000).toISOString(),
@@ -30,6 +31,7 @@ const item = (extra: Partial<SupportListItem> = {}): SupportListItem => ({
   company: { id: 'co-1', companyName: 'Acme Traders', companyCode: 'ACME', subscriptionPlan: 'PRO' },
   user: { id: 'u-1', name: 'Asha Rao' },
   assignee: null,
+  team: null,
   ...extra,
 });
 
@@ -46,11 +48,11 @@ const detail = (extra: Partial<SupportDetail['conversation']> = {}): SupportDeta
     company: { ...item().company, subscriptionStatus: 'ACTIVE', trialEndsAt: null, isActive: true },
     ...extra,
   },
+  escalations: [],
   customer: { id: 'u-1', name: 'Asha Rao', email: 'asha@example.com', role: 'OWNER', previousConversations: 1 },
   messages: [
     { id: 'm1', sender: 'USER', body: 'I was charged twice this month', createdAt: new Date().toISOString(), authorId: 'u-1', clientKey: 'k1', citations: [] },
-    { id: 'm2', sender: 'SYSTEM', body: 'You asked for a person.', createdAt: new Date().toISOString(), authorId: null, clientKey: null, citations: [] },
-  ],
+    { id: 'm2', sender: 'SYSTEM', body: 'You asked for a person.', createdAt: new Date().toISOString(), authorId: null, clientKey: null, citations: [] },  ],
   notes: [{ id: 'n1', body: 'Check the payment gateway log', createdAt: new Date().toISOString(), authorId: ME, authorName: 'Admin One' }],
   events: [{ id: 'e1', type: 'status_changed', createdAt: new Date().toISOString(), actorId: 'u-1', actorName: 'Asha Rao', data: { from: 'BOT', to: 'WAITING_HUMAN' } }],
 });
@@ -76,6 +78,7 @@ describe('Support inbox', () => {
   it('lists the queue with counts and warns when the sweep has stopped', async () => {
     const get = vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
       if (url === '/platform/support/counts') return ok({ queues: { attention: 3, bot: 1, unassigned: 2, mine: 0, pending: 0, resolved: 9 }, overdue: 1, sweepLastRunAt: new Date(Date.now() - 3_600_000).toISOString() });
+      if (url === '/platform/support/teams') return ok([{ id: 'team-billing', key: 'billing', name: 'Billing support' }]);
       return ok({ items: [item({ overdue: true, firstResponseDueAt: new Date(Date.now() - 10 * 60_000).toISOString() })], nextCursor: null });
     });
     renderAt('/support');
@@ -85,7 +88,7 @@ describe('Support inbox', () => {
     expect(screen.getByText('1 overdue')).toBeTruthy();
     expect(within(screen.getByRole('button', { name: /Needs attention/ })).getByText('3')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toContain('support sweep has not run');
-    expect(get).toHaveBeenCalledWith('/platform/support/conversations', { params: { queue: 'attention', q: undefined, priority: undefined, category: undefined, cursor: undefined } });
+    expect(get).toHaveBeenCalledWith('/platform/support/conversations', { params: { queue: 'attention', q: undefined, priority: undefined, category: undefined, teamId: undefined, cursor: undefined } });
 
     fireEvent.click(screen.getByRole('button', { name: /Resolved/ }));
     await waitFor(() => expect(get).toHaveBeenCalledWith('/platform/support/conversations', expect.objectContaining({ params: expect.objectContaining({ queue: 'resolved' }) })));
