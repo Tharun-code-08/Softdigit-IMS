@@ -14,6 +14,14 @@ export function supportConfig(config: ConfigService) {
     retentionDays: num(config, 'SUPPORT_RETENTION_DAYS', 365, 30, 3_650),
     /** Minutes from hand-over to the first reply by a person before it counts as overdue. */
     firstResponseMinutes: num(config, 'SUPPORT_FIRST_RESPONSE_MINUTES', 240, 5, 10_080),
+    /** Minutes an admin may hold a chat without replying before the sweep warns them. */
+    agentTimeoutMinutes: num(config, 'SUPPORT_AGENT_TIMEOUT_MINUTES', 120, 15, 10_080),
+    /** Minutes of held silence after the warning before the sweep releases the chat back to the queue. */
+    agentReleaseMinutes: num(config, 'SUPPORT_AGENT_RELEASE_MINUTES', 480, 30, 10_080),
+    /** Hours between repeat alerts for a hand-over still awaiting its first reply (each also raises the priority). */
+    overdueRealertHours: num(config, 'SUPPORT_OVERDUE_REALERT_HOURS', 24, 1, 168),
+    /** New hand-overs are pointed at the least busy platform admin, when set to 'true'. */
+    autoAssign: String(config.get('SUPPORT_AUTO_ASSIGN') ?? '').trim().toLowerCase() === 'true',
     /** Days a resolved conversation can be reopened before it closes. */
     reopenDays: num(config, 'SUPPORT_REOPEN_DAYS', 7, 1, 90),
     /** Seconds the bot may take for one reply before the chat goes to a person. */

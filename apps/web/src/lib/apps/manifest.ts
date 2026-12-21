@@ -83,6 +83,8 @@ export const APP_MANIFEST: AppManifest[] = [
         icon: 'customers',
         links: [
           { id: 'customers', label: 'Customers', hint: 'People and businesses you sell to', path: '/customers', module: 'customers', actions: [{ label: 'Add customer', path: '/customers/new' }] },
+          { id: 'employees', label: 'Employees', hint: 'Your staff and their details', path: '/employees', module: 'employees', keywords: ['staff', 'workforce', 'hr', 'worker', 'payroll'], actions: [{ label: 'Add employee', path: '/employees/new' }] },
+          { id: 'payroll', label: 'Payroll', hint: 'Pay, pay structures and monthly payroll runs', path: '/payroll', module: 'employees', permission: 'employee:read', keywords: ['salary', 'payslip', 'payroll', 'payrun', 'wages'] },
           { id: 'crm', label: 'Customer groups', hint: 'Customer groups, territories and sales persons', path: '/crm', module: 'crm-groups', permission: 'shop:read', keywords: ['customer group', 'territory', 'sales person', 'salesman', 'commission', 'region'] },
           { id: 'suppliers', label: 'Suppliers', hint: 'People and businesses you buy from', path: '/suppliers', module: 'suppliers', permission: 'supplier:read', keywords: ['vendors'], actions: [{ label: 'Add supplier', path: '/suppliers/new' }] },
         ],

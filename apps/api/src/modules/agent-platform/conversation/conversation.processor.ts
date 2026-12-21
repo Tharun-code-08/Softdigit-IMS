@@ -23,6 +23,24 @@ type InteractivePayload = { buttons: QuickReply[] };
 type ListPayload = { list?: Omit<ListChoice, 'prompt'> };
 type DocumentPayload = { document?: DocumentReply };
 type FlowPayload = { flow?: FlowReply };
+/**
+ * Delivery-outcome machine (PR9.2 port):
+ *   QUEUED -> SENDING (persisted BEFORE the request leaves) -> SENT / FAILED / DELIVERY_UNKNOWN.
+ * A send whose HTTP outcome is unknown (timeout after dispatch, network error) or whose
+ * worker died mid-flight is DELIVERY_UNKNOWN — never blindly resent; an operator reconciles
+ * it with evidence after consulting Meta.
+ */
+const OUTCOME_UNKNOWN_NOTE = 'Send outcome unknown; reconcile with Meta before resending';
+const ABANDONED_SENDING_NOTE = 'Worker died during send; reconcile with Meta before resending';
+const SEND_MARKER_MAX_AGE_MS = 10 * 60_000;
+
+/** Ambiguous = the request may still have reached Meta: client timeout or network-level failure. */
+function isAmbiguousSendError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  if (err.name === 'AbortError' || err.name === 'TimeoutError') return true;
+  if (err instanceof TypeError) return true; // fetch network failure
+  return err.message.includes('fetch failed');
+}
 
 /** Why a file could not be made for this person, in words they can act on; null when it is not a refusal to explain. */
 function documentRefusal(err: unknown): string | null {
@@ -35,6 +53,27 @@ function documentRefusal(err: unknown): string | null {
 
 @Processor('whatsapp')
 export class ConversationProcessor extends WorkerHost {
+  private outcomeSweepTimer?: NodeJS.Timeout;
+
+  onModuleInit() {
+    // Abandoned-SENDING reconcile sweep (PR9.2 port): unref'd timer, same
+    // convention as the other sweeps; a worker death mid-send must still
+    // resolve its row to the reconcilable outcome state.
+    this.outcomeSweepTimer = setInterval(
+      () =>
+        void TenantContext.runWithSystemAccess(() =>
+          this.reconcileAbandonedSending().catch((err: Error) =>
+            this.logger.warn(`Outcome sweep failed: ${err.message}`),
+          ),
+        ),
+      60_000,
+    );
+    this.outcomeSweepTimer.unref();
+  }
+
+  onModuleDestroy() {
+    if (this.outcomeSweepTimer) clearInterval(this.outcomeSweepTimer);
+  }
   private readonly logger = new Logger(ConversationProcessor.name);
 
   constructor(
@@ -97,10 +136,25 @@ export class ConversationProcessor extends WorkerHost {
       throw new UnrecoverableError(error);
     }
 
+    // Outcome machine (PR9.2 port): persist SENDING before the request leaves.
+    if (message.status === ChatMessageStatus.SENDING) {
+      // A previous attempt died mid-send (its own error handling never ran): the outcome
+      // is unknown exactly because the request may have been accepted. Reconcile, never resend.
+      const detail = 'Abandoned SENDING state — outcome unknown; reconcile with Meta before resending';
+      this.logger.warn(`${detail} (message ${message.id})`);
+      await this.markUnknownOutcome(message.id, detail);
+      throw new UnrecoverableError(detail);
+    }
+    const claimed = await this.prisma.message.updateMany({
+      where: { id: message.id, status: ChatMessageStatus.QUEUED },
+      data: { status: ChatMessageStatus.SENDING, processingLeaseAt: new Date() },
+    });
+    if (claimed.count === 0) return { sent: false };
     const phoneNumber = message.conversation.userChannelLink.phoneNumber;
     const body = message.body ?? '';
     let result: { providerMessageId: string | null };
 
+    try {
     if (jobName === 'send-interactive' && message.type === 'interactive') {
       const payload = message.payload as InteractivePayload | null;
       const buttons = payload?.buttons ?? [];
@@ -142,6 +196,28 @@ export class ConversationProcessor extends WorkerHost {
       if (!(await isWindowOpen(this.prisma, message.conversation.userChannelLink.id))) throw new UnrecoverableError('WhatsApp 24-hour window is closed; the message cannot be sent');
       result = await this.adapter.sendText({ to: phoneNumber, body });
     }
+
+    } catch (err) {
+      if (isAmbiguousSendError(err)) {
+        const detail = OUTCOME_UNKNOWN_NOTE + ' (' + (err as Error).message + ')';
+        this.logger.warn(detail + ' (message ' + message.id + ')');
+        await this.markUnknownOutcome(message.id, detail);
+        throw new UnrecoverableError(detail);
+      }
+      // Definite provider rejection: return the row to QUEUED so the next
+      // attempt re-runs the SENDING claim; exhausted attempts land in the
+      // guarded onFailed FAILED marking.
+      await this.prisma.message.updateMany({
+        where: { id: message.id, status: ChatMessageStatus.SENDING },
+        data: { status: ChatMessageStatus.QUEUED, error: (err as Error).message },
+      });
+      throw err;
+    }
+
+    // Buffered delivery callbacks (PR9.2 race): apply what arrived early.
+    await this.applyBufferedDelivery(message.id, result.providerMessageId).catch((err: Error) =>
+      this.logger.warn(`Buffered delivery apply failed for ${message.id}: ${err.message}`),
+    );
 
     await this.prisma.message.update({
       where: { id: message.id },
@@ -206,6 +282,72 @@ export class ConversationProcessor extends WorkerHost {
       .observe(Math.max(0, durationSec));
   }
 
+
+  /** Ambiguous-outcome recording: a reconciled state, not a failure. */
+  private async markUnknownOutcome(messageId: string, error: string): Promise<void> {
+    await this.prisma.message.update({
+      where: { id: messageId },
+      data: { status: ChatMessageStatus.DELIVERY_UNKNOWN, error },
+    });
+  }
+
+  /** Applies buffered delivery callbacks once the provider id is persisted. */
+  private async applyBufferedDelivery(
+    messageId: string,
+    wamid: string | null | undefined,
+  ): Promise<void> {
+    if (!wamid) return;
+    const buffered = await this.takePendingDelivery(wamid);
+    if (!buffered) return;
+    const target =
+      buffered === 'read'
+        ? { to: ChatMessageStatus.READ, from: [ChatMessageStatus.DELIVERED, ChatMessageStatus.SENT] }
+        : buffered === 'delivered'
+          ? { to: ChatMessageStatus.DELIVERED, from: [ChatMessageStatus.SENT] }
+          : buffered === 'failed'
+            ? { to: ChatMessageStatus.FAILED, from: [ChatMessageStatus.SENT] }
+            : null;
+    if (!target) return;
+    await this.prisma.message.updateMany({
+      where: { id: messageId, status: { in: target.from } },
+      data: { status: target.to },
+    });
+  }
+
+
+
+  /**
+   * Abandoned-SENDING reconcile sweep (PR9.2): a send attempt that died with no
+   * error handling at all leaves the row SENDING; after this window the
+   * outcome is unknown and the row is reconciled (never resent). Runs on the
+   * same unref'd timer pattern as the other sweeps.
+   */
+  async reconcileAbandonedSending(now = new Date()): Promise<number> {
+    const cutoff = new Date(now.getTime() - SEND_MARKER_MAX_AGE_MS);
+    const { count } = await this.prisma.message.updateMany({
+      where: { status: ChatMessageStatus.SENDING, processingLeaseAt: { lt: cutoff } },
+      data: { status: ChatMessageStatus.DELIVERY_UNKNOWN, error: ABANDONED_SENDING_NOTE },
+    });
+    return count;
+  }
+
+  /**
+   * A delivery callback whose wamid was not in the table yet (it raced the
+   * send worker's persist) is buffered in Redis briefly and applied the
+   * moment the worker stores the provider message id.
+   */
+  async bufferUnmatchedDelivery(wamid: string, status: string): Promise<void> {
+    if (!wamid) return;
+    await this.redis
+      .set(`wa:delivery-pending:${wamid}`, status, 'EX', 600)
+      .catch((err: Error) => this.logger.warn(`delivery buffer write failed: ${err.message}`));
+  }
+
+  async takePendingDelivery(wamid: string): Promise<string | null> {
+    if (!wamid || typeof this.redis?.get !== 'function') return null;
+    return (await this.redis.get(`wa:delivery-pending:${wamid}`).catch(() => null)) ?? null;
+  }
+
   @OnWorkerEvent('failed')
   async onFailed(job: Job<WhatsAppSendJob>, err: Error) {
     const durationSec = (Date.now() - (job.processedOn ?? Date.now())) / 1000;
@@ -230,7 +372,10 @@ export class ConversationProcessor extends WorkerHost {
   }
 
   private async markFailed(messageId: string, error: string): Promise<void> {
-    const message = await this.prisma.message.findUnique({ where: { id: messageId }, select: { type: true, payload: true } });
+    const message = await this.prisma.message.findUnique({ where: { id: messageId }, select: { type: true, payload: true, status: true } });
+    // Guarded (PR9.2): a reconciled outcome (DELIVERY_UNKNOWN) or an already-
+    // delivered row is never downgraded to FAILED by a late failure callback.
+    if (message && ['SENT', 'DELIVERED', 'READ', 'DELIVERY_UNKNOWN'].includes(message.status)) return;
     await this.prisma.message.update({
       where: { id: messageId },
       data: {

@@ -7,9 +7,11 @@ import { FeatureFlagsService } from '@/common/workflow-engine/ops/feature-flags.
 import { PrismaService } from '@/prisma/prisma.service';
 import { SupportBotService } from './support-bot.service';
 import { MESSAGE_MAX, supportConfig } from './support-config';
+import { SupportRoutingService } from './support-routing.service';
+import { SupportAssignmentService } from './support-assignment.service';
 import { SupportNotifierService } from './support-notifier.service';
 import { ACTIVE_STATUSES, assertTransition } from './support-state';
-import { addEvent, addMessage, lockConversation, SYSTEM_TEXT, transition } from './support-store';
+import { addEvent, addMessage, lockConversation, openTicket, SYSTEM_TEXT, ticketRefOf, transition } from './support-store';
 
 /** What a customer sees of a conversation: never notes, events, the assignee's identity or internal fields. */
 export type CustomerConversation = {
@@ -23,8 +25,12 @@ export type CustomerConversation = {
   typicalFirstResponseMinutes: number | null;
   /** Replies (from the bot, the team or the system) newer than the last one this person saw on any device. */
   unread: number;
+  /** The latest hand-over ticket (SUP-<seq>) while the chat is with the team; null when the chat has none open. */
+  ticketRef: string | null;
+  /** The team the latest ticket is routed to, by name; null before routing or once the chat leaves the team. */
+  teamName: string | null;
 };
-export type CustomerMessage = { id: string; sender: SupportSender; body: string; createdAt: string; clientKey: string | null; fromTeam: boolean };
+export type CustomerMessage = { id: string; sender: SupportSender; body: string; createdAt: string; clientKey: string | null; fromTeam: boolean; /** The 👍/👎 this bot reply got from its reader, when given. */ helpful: boolean | null };
 
 const toMessage = (m: SupportMessage): CustomerMessage => ({
   id: m.id,
@@ -33,6 +39,7 @@ const toMessage = (m: SupportMessage): CustomerMessage => ({
   createdAt: m.createdAt.toISOString(),
   clientKey: m.clientKey,
   fromTeam: m.sender === SupportSender.AGENT,
+  helpful: m.helpful,
 });
 
 const EXPECTATION_SAMPLE = 5;
@@ -50,6 +57,8 @@ export class SupportChatService {
     private readonly flags: FeatureFlagsService,
     private readonly bot: SupportBotService,
     private readonly notifier: SupportNotifierService,
+    private readonly routing: SupportRoutingService,
+    private readonly assignment: SupportAssignmentService,
   ) {}
 
   async enabled(user: RequestUser): Promise<boolean> {
@@ -143,20 +152,32 @@ export class SupportChatService {
     return { conversation: await this.view(result.conv), message: toMessage(result.message) };
   }
 
-  /** "Talk to a person": the bot stops answering and the team is alerted. */
+  /** "Talk to a person": the bot stops answering, a ticket is opened, and the team is alerted. */
   async askForHuman(user: RequestUser, id: string) {
     await this.requireEnabled(user);
     await this.own(user, id);
     const cfg = supportConfig(this.config);
+    // Routing reads team tables that fail closed for tenants, so it runs (cached) before the tenant-scoped transaction.
+    const route = await this.routing.route({ category: null, reason: 'the customer asked for a person' });
     const conv = await this.prisma.$transaction(async (tx) => {
       const locked = await lockConversation(tx, id);
       if (locked.status !== SupportStatus.BOT) return locked;
       const moved = await transition(tx, locked, SupportStatus.WAITING_HUMAN, 'customer', user.id, cfg, {}, { reason: 'customer_asked' });
-      await addMessage(tx, moved, { sender: SupportSender.SYSTEM, body: SYSTEM_TEXT.handedOver });
+      const ticket = await openTicket(tx, moved, {
+        teamId: route.team?.id ?? null,
+        category: moved.category,
+        reason: 'The customer asked for a person',
+        priority: route.priority,
+      });
+      await addMessage(tx, moved, { sender: SupportSender.SYSTEM, body: SYSTEM_TEXT.ticket(ticketRefOf(ticket.seq), route.team?.name ?? null) });
       return moved;
     });
     this.bot.cancel(id);
-    if (conv.status === SupportStatus.WAITING_HUMAN) await this.notifier.handover(conv, 'the customer asked for a person');
+    if (conv.status === SupportStatus.WAITING_HUMAN) {
+      const ticket = await this.prisma.supportEscalation.findFirst({ where: { conversationId: id }, orderBy: { seq: 'desc' }, select: { seq: true } });
+      await this.notifier.handover(conv, 'the customer asked for a person', ticket ? { ref: ticketRefOf(ticket.seq), team: route.team?.name ?? null } : undefined);
+      await this.assignment.onHandover(conv);
+    }
     return { conversation: await this.view(conv) };
   }
 
@@ -250,6 +271,24 @@ export class SupportChatService {
     return { conversation: await this.view(updated) };
   }
 
+  /**
+   * 👍/👎 on one bot reply: the conversation's owner rates a BOT message. A retry with the same value answers the same
+   * row (idempotent); changing the rating rewrites it, with the note. A 👎 with a note is a wrong-answer report the
+   * admin dashboard reads; the conversation's own rating stays the final word on the chat as a whole.
+   */
+  async rateHelpful(user: RequestUser, id: string, messageId: string, helpful: boolean, note?: string) {
+    await this.requireEnabled(user);
+    await this.own(user, id);
+    const message = await this.prisma.supportMessage.findFirst({ where: { id: messageId, conversationId: id, sender: SupportSender.BOT }, select: { id: true, sender: true } });
+    if (!message) throw new NotFoundException('That reply was not found in this conversation.');
+    const cleanNote = note?.trim().slice(0, 500) || null;
+    const updated = await this.prisma.supportMessage.update({
+      where: { id: message.id },
+      data: { helpful, feedbackNote: cleanNote },
+    });
+    return { id: updated.id, helpful: updated.helpful };
+  }
+
   private canReopen(conv: SupportConversation): boolean {
     const days = supportConfig(this.config).reopenDays;
     return conv.status === SupportStatus.RESOLVED && Boolean(conv.resolvedAt) && Date.now() - conv.resolvedAt!.getTime() < days * 86_400_000;
@@ -272,6 +311,13 @@ export class SupportChatService {
   }
 
   private async view(conv: SupportConversation): Promise<CustomerConversation> {
+    // The latest ticket names the request (SUP-<seq>) while its chat is with the team; its team's name too.
+    const latestTicket = await this.prisma.supportEscalation.findFirst({
+      where: { conversationId: conv.id },
+      orderBy: { seq: 'desc' },
+      select: { seq: true, teamId: true, resolvedAt: true },
+    });
+    const withTeam = latestTicket && !latestTicket.resolvedAt;
     return {
       unread: await this.unreadIn(conv.id, conv.customerReadAt),
       id: conv.id,
@@ -281,6 +327,8 @@ export class SupportChatService {
       rating: conv.rating,
       canReopen: this.canReopen(conv),
       typicalFirstResponseMinutes: await this.typicalFirstResponse(),
+      ticketRef: withTeam ? ticketRefOf(latestTicket!.seq) : null,
+      teamName: withTeam ? await this.routing.teamName(latestTicket!.teamId) : null,
     };
   }
 

@@ -1,20 +1,23 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { Type } from 'class-transformer';
+import { IsInt, IsOptional, Max, Min } from 'class-validator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import type { RequestUser } from '@/common/types/request-user';
 import { PlatformAdminGuard } from '../platform/platform-admin.guard';
 import { SupportAdminService } from './support-admin.service';
-import {
-  CannedRepliesDto,
-  SupportAfterQueryDto,
-  SupportAssignDto,
-  SupportListQueryDto,
-  SupportMessageDto,
-  SupportNoteDto,
-  SupportResolveDto,
-  SupportUpdateDto,
-} from './support-chat.dto';
+import { CannedRepliesDto, SupportAfterQueryDto, SupportAssignDto, SupportHelpSaveDto, SupportHelpStatusQueryDto, SupportListQueryDto, SupportMessageDto, SupportNoteDto, SupportResolveDto, SupportUpdateDto } from './support-chat.dto';
+
+export class SupportMetricsQueryDto {
+  @ApiPropertyOptional({ minimum: 7, maximum: 180 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(7)
+  @Max(180)
+  days?: number;
+}
 
 /** The platform admin support inbox. Every change writes a support event and the platform audit trail. */
 @ApiTags('platform')
@@ -34,6 +37,12 @@ export class PlatformSupportController {
   @Get('counts')
   counts(@CurrentUser() admin: RequestUser) {
     return this.support.counts(admin);
+  }
+
+  @Get('metrics')
+  @ApiOperation({ summary: 'The support operation over the last N days (default 30)' })
+  metrics(@CurrentUser() admin: RequestUser, @Query() query: SupportMetricsQueryDto) {
+    return this.support.metrics(admin, query.days ?? 30);
   }
 
   @Get('admins')
@@ -56,6 +65,37 @@ export class PlatformSupportController {
     return this.support.detail(admin, id);
   }
 
+  @Get('teams')
+  @ApiOperation({ summary: 'The active support teams (the inbox team filter)' })
+  teams() {
+    return this.support.teams();
+  }
+
+  @Get('help')
+  @ApiOperation({ summary: 'The knowledge base: every help article, newest first' })
+  helpList(@Query() query: SupportHelpStatusQueryDto) {
+    return this.support.helpList(query.status);
+  }
+
+  @Get('help/:id')
+  @ApiOperation({ summary: 'One help article, with its revision history' })
+  helpGet(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.support.helpGet(id);
+  }
+
+  @Post('help')
+  @HttpCode(201)
+  @ApiOperation({ summary: 'Create a help article (the id is derived from the title unless given)' })
+  helpCreate(@CurrentUser() admin: RequestUser, @Body() dto: SupportHelpSaveDto) {
+    return this.support.helpCreate(admin, dto, dto.slug);
+  }
+
+  @Patch('help/:id')
+  @ApiOperation({ summary: 'Save a help article (the previous content is kept as a revision)' })
+  helpUpdate(@CurrentUser() admin: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: SupportHelpSaveDto) {
+    return this.support.helpUpdate(admin, id, dto);
+  }
+
   @Get('conversations/:id/messages')
   messages(@Param('id', new ParseUUIDPipe()) id: string, @Query() query: SupportAfterQueryDto) {
     return this.support.messagesAfter(id, query.after);
@@ -71,6 +111,13 @@ export class PlatformSupportController {
   @HttpCode(200)
   handBack(@CurrentUser() admin: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.support.handBack(admin, id);
+  }
+
+  @Post('conversations/:id/release')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Release a held chat back to the queue (the team answers, not the bot)' })
+  release(@CurrentUser() admin: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.support.release(admin, id);
   }
 
   @Post('conversations/:id/reply')

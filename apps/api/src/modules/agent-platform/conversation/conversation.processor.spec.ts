@@ -12,6 +12,7 @@ function build(options: { windowOpen?: boolean; message?: Record<string, unknown
       findUnique: jest.fn().mockResolvedValue(message),
       update: jest.fn().mockResolvedValue(undefined),
       findFirst: jest.fn().mockResolvedValue(options.windowOpen === false ? null : { id: 'in1' }),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
   };
   const adapter = {

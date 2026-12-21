@@ -18,11 +18,13 @@ export const QUEUE_LABEL: Record<SupportQueue, string> = {
 };
 
 type Person = { id: string; name: string | null };
+export type SupportTeam = { id: string; key: string; name: string };
 export type SupportListItem = {
   id: string;
   status: SupportStatus;
   priority: SupportPriority;
   category: string | null;
+  teamId: string | null;
   tags: string[];
   subject: string | null;
   lastMessageAt: string;
@@ -35,11 +37,30 @@ export type SupportListItem = {
   company: { id: string; companyName: string; companyCode: string | null; subscriptionPlan: string | null };
   user: Person;
   assignee: Person | null;
+  team: { id: string; key: string; name: string } | null;
 };
 export type SupportCounts = { queues: Record<SupportQueue, number>; overdue: number; sweepLastRunAt: string | null };
 export type SupportMessage = { id: string; sender: SupportSender; body: string; createdAt: string; authorId: string | null; authorName?: string | null; clientKey: string | null; citations: string[] };
 export type SupportNote = { id: string; body: string; createdAt: string; authorId: string; authorName: string | null };
 export type SupportEvent = { id: string; type: string; createdAt: string; actorId: string | null; actorName: string | null; data: Record<string, unknown> | null };
+/** One hand-over's context packet: the bot's summary (AI-written, unverified), what it checked, and where the chat went. */
+export type EscalationPacket = {
+  id: string;
+  ref: string;
+  team: { id: string; name: string | null } | null;
+  category: string | null;
+  priority: SupportPriority;
+  reason: string;
+  summary: string | null;
+  environment: Record<string, unknown> | null;
+  toolTrace: Array<{ tool: string; input: string; ok: boolean; result: string; at: string }> | null;
+  articlesCited: string[];
+  openQuestions: string[];
+  resolvedAt: string | null;
+  createdAt: string;
+  /** A known problem other customers are reporting too, detected by the sweep. */
+  incident: { id: string; signature: string; companies: number; ticketCount: number; platformIncidentId: string | null } | null;
+};
 export type SupportDetail = {
   conversation: SupportListItem & {
     assigneeId: string | null;
@@ -55,9 +76,34 @@ export type SupportDetail = {
   messages: SupportMessage[];
   notes: SupportNote[];
   events: SupportEvent[];
+  escalations: EscalationPacket[];
 };
 export type CannedReply = { id: string; title: string; body: string };
-export type SupportListParams = { queue: SupportQueue; q?: string; priority?: SupportPriority; category?: string; cursor?: string; limit?: number };
+
+export type HelpStatus = 'PUBLISHED' | 'DRAFT' | 'ARCHIVED';
+export type HelpArticleListItem = { id: string; slug: string; title: string; category: string | null; status: HelpStatus; revision: number; sortOrder: number; updatedAt: string; updatedBy?: { name: string | null } | null };
+export type HelpArticleRevision = { id: string; revision: number; title: string; status: HelpStatus; updatedAt: string; updatedBy?: { name: string | null } | null };
+export type HelpArticleDetail = HelpArticleListItem & { keywords: string[]; summary: string | null; steps: string[]; revisions: HelpArticleRevision[] };
+export type HelpSaveInput = { title: string; category: string | null; keywords: string[]; summary: string | null; steps: string[]; status: HelpStatus; sortOrder?: number; slug?: string };
+
+/** The support operation's numbers over a window (the metrics page reads this whole shape). */
+export type SupportMetrics = {
+  days: number;
+  conversations: number;
+  handovers: number;
+  escalationRate: number | null;
+  resolved: number;
+  botResolved: number;
+  botResolutionRate: number | null;
+  reopens: number;
+  helpfulness: { up: number; down: number };
+  wrongAnswerReports: number;
+  toolFailureRate: number | null;
+  csat: { average: number | null; count: number };
+  firstResponseMedianMinutes: number | null;
+  resolutionMedianHours: number | null;
+};
+export type SupportListParams = { queue: SupportQueue; q?: string; priority?: SupportPriority; category?: string; teamId?: string; cursor?: string; limit?: number };
 
 const base = '/platform/support';
 const conv = (id: string) => `${base}/conversations/${encodeURIComponent(id)}`;
@@ -80,6 +126,9 @@ export const supportApi = {
   async handBack(id: string): Promise<void> {
     await api.post(`${conv(id)}/hand-back`);
   },
+  async release(id: string): Promise<void> {
+    await api.post(`${conv(id)}/release`);
+  },
   async reply(id: string, body: string, clientKey: string): Promise<void> {
     await api.post(`${conv(id)}/reply`, { body, clientKey });
   },
@@ -92,8 +141,8 @@ export const supportApi = {
   async assign(id: string, assigneeId: string | null, reason?: string): Promise<void> {
     await api.post(`${conv(id)}/assign`, { assigneeId, reason: reason || undefined });
   },
-  async resolve(id: string, resolutionCategory?: string): Promise<void> {
-    await api.post(`${conv(id)}/resolve`, { resolutionCategory: resolutionCategory || undefined });
+  async resolve(id: string, resolutionCategory?: string, botWasRight?: boolean, rootCause?: string): Promise<void> {
+    await api.post(`${conv(id)}/resolve`, { resolutionCategory, botWasRight, rootCause });
   },
   async reopen(id: string): Promise<void> {
     await api.post(`${conv(id)}/reopen`);
@@ -101,10 +150,28 @@ export const supportApi = {
   async admins(): Promise<Person[]> {
     return unwrap((await api.get(`${base}/admins`)).data);
   },
+  async teams(): Promise<SupportTeam[]> {
+    return unwrap((await api.get(`${base}/teams`)).data);
+  },
   async cannedReplies(): Promise<CannedReply[]> {
     return unwrap((await api.get(`${base}/canned-replies`)).data);
   },
   async setCannedReplies(replies: CannedReply[]): Promise<void> {
     await api.put(`${base}/canned-replies`, { replies });
+  },
+  async helpList(status?: HelpStatus): Promise<HelpArticleListItem[]> {
+    return unwrap((await api.get(`${base}/help`, { params: { status } })).data);
+  },
+  async helpGet(id: string): Promise<HelpArticleDetail> {
+    return unwrap((await api.get(`${base}/help/${encodeURIComponent(id)}`)).data);
+  },
+  async helpCreate(input: HelpSaveInput): Promise<HelpArticleDetail> {
+    return unwrap((await api.post(`${base}/help`, input)).data);
+  },
+  async helpUpdate(id: string, input: HelpSaveInput): Promise<HelpArticleDetail> {
+    return unwrap((await api.patch(`${base}/help/${encodeURIComponent(id)}`, input)).data);
+  },
+  async metrics(days?: number): Promise<SupportMetrics> {
+    return unwrap((await api.get(`${base}/metrics`, { params: { days } })).data);
   },
 };

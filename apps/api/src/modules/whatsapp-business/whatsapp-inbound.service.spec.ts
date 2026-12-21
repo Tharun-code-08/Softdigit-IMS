@@ -30,7 +30,25 @@ function setup() {
     credentialsFor: jest.fn().mockResolvedValue({ companyId: COMPANY, wabaId: 'w', phoneNumberId: '2000002', accessToken: 'token' }),
   };
   const graph = { sendText: jest.fn().mockResolvedValue('wamid.reply') };
-  return { service: new WhatsAppInboundService(prisma as never, business as never, graph as never), prisma, business, graph };
+  return {
+    service: new WhatsAppInboundService(prisma as never, business as never, graph as never, (() => {
+      const store = new Map<string, string>();
+      return {
+        get: async (k: string) => store.get(k) ?? null,
+        set: async (k: string, v: string) => {
+          store.set(k, v);
+          return 'OK';
+        },
+        del: async (k: string) => {
+          store.delete(k);
+          return 1;
+        },
+      };
+    })() as never),
+    prisma,
+    business,
+    graph,
+  };
 }
 
 describe('delivery report helpers', () => {

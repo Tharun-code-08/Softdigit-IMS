@@ -26,10 +26,12 @@ const conv = (over: Partial<SupportConversation> = {}): SupportConversation => (
   rating: null,
   canReopen: false,
   typicalFirstResponseMinutes: null,
+  ticketRef: null,
+  teamName: null,
   unread: 0,
   ...over,
 });
-const msg = (id: string, sender: SupportMessage['sender'], at: string, clientKey: string | null = null): SupportMessage => ({ id, sender, body: `${sender} ${id}`, createdAt: at, clientKey, fromTeam: sender === 'AGENT' });
+const msg = (id: string, sender: SupportMessage['sender'], at: string, clientKey: string | null = null): SupportMessage => ({ id, sender, body: `${sender} ${id}`, createdAt: at, clientKey, fromTeam: sender === 'AGENT', helpful: null });
 
 describe('support chat on the phone: the same words as the web', () => {
   it('says who is answering and what to expect', () => {

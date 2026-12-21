@@ -47,6 +47,10 @@ export async function listenOutsideTenantContext(app: INestApplication): Promise
 
 async function buildE2eApp(options: { throttler?: Record<string, unknown> } = {}): Promise<INestApplication> {
   restoreExplicitEnv();
+  // Surface internal error details in e2e: failed requests then carry the app's own
+  // error message and stack in the response body, which the CI logs show directly.
+  process.env.NODE_ENV = process.env.NODE_ENV || 'test';
+  process.env.APP_DEBUG = 'true';
   // The suites share one client IP and log in far more often than the per-IP
   // brute-force limits allow, so rate limiting is disabled for e2e apps. A suite that tests the limit itself passes
   // its own throttler options.

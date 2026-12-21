@@ -63,17 +63,38 @@ export class SupportNotifierService {
     }
   }
 
-  async handover(conv: ConversationRef, reason: string): Promise<void> {
+  async handover(conv: ConversationRef, reason: string, ticket?: { ref: string; team: string | null }): Promise<void> {
     await this.send(conv, {
       key: 'support:handover',
       title: 'A support chat needs a person',
-      lead: `waiting for a reply (${reason}).`,
+      lead: `waiting for a reply (${reason})${ticket ? ` — ${ticket.team ?? 'routed'} ticket ${ticket.ref}` : ''}.`,
       dedupeHours: 0.25,
     });
   }
 
   async overdue(conv: ConversationRef): Promise<void> {
     await this.send(conv, { key: 'support:overdue', title: 'A support chat is overdue', lead: 'still waiting for a first reply.', dedupeHours: 24 });
+  }
+
+  /** Tells the admins a pattern is spreading across companies: not one customer's complaint. */
+  async incident(conv: ConversationRef, ticketCount: number, companies: number, signature: string): Promise<void> {
+    await this.send(conv, {
+      key: 'support:incident',
+      title: 'Several customers report the same problem',
+      lead: `${ticketCount} tickets across ${companies} companies describe: ${signature.slice(0, 140)}. Consider whether this is platform-wide.`,
+      dedupeHours: 1,
+    });
+  }
+
+  /** Tells the admins (and the holder through the same channel) that a held chat has been silent for a while. */
+  async agentIdle(conv: ConversationRef, heldForMinutes: number): Promise<void> {
+    const quietly = heldForMinutes >= 60 ? `${Math.round(heldForMinutes / 60)} h` : `${heldForMinutes} min`;
+    await this.send(conv, {
+      key: 'support:agent-idle',
+      title: 'A chat you hold is waiting on you',
+      lead: `held quiet for ${quietly}; the customer is still waiting for a reply.`,
+      dedupeHours: 8,
+    });
   }
 
   private async send(conv: ConversationRef, args: { key: string; title: string; lead: string; dedupeHours: number }): Promise<void> {

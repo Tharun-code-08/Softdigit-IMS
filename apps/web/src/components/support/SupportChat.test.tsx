@@ -27,6 +27,8 @@ const conv = (extra: Partial<SupportConversation> = {}): SupportConversation => 
   rating: null,
   canReopen: false,
   typicalFirstResponseMinutes: null,
+  ticketRef: null,
+  teamName: null,
   unread: 0,
   ...extra,
 });
@@ -38,6 +40,7 @@ const message = (sender: SupportMessage['sender'], body: string, clientKey: stri
   createdAt: new Date().toISOString(),
   clientKey,
   fromTeam: sender === 'AGENT',
+  helpful: null,
 });
 
 function renderChat() {

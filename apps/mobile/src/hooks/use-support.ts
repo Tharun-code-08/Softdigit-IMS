@@ -18,6 +18,8 @@ export const supportApi = {
   resolve: async (id: string) => unwrapData<One>((await api.post(`/support/conversations/${id}/resolve`)).data),
   reopen: async (id: string) => unwrapData<One>((await api.post(`/support/conversations/${id}/reopen`)).data),
   rate: async (id: string, rating: number) => unwrapData<One>((await api.post(`/support/conversations/${id}/rating`, { rating })).data),
+  /** 👍/👎 on one assistant reply; the same endpoint the web app uses, one rating per reply (a retry replaces it). */
+  helpful: async (id: string, messageId: string, helpful: boolean, note?: string) => unwrapData<{ id: string; helpful: boolean | null }>((await api.post(`/support/conversations/${id}/feedback/${messageId}`, { helpful, note })).data),
 };
 
 export const SUPPORT_UNREAD_KEY = ['support', 'unread'] as const;

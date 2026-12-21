@@ -106,6 +106,8 @@ import { CommonPdfModule } from '../../common/pdf/common-pdf.module';
 import { WhatsAppAdapter } from './channels/whatsapp/whatsapp.adapter';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ConversationProcessor } from './conversation/conversation.processor';
+import { DeliveryReconcileController } from './ops/delivery-reconcile.controller';
+import { DeliveryReconcileService } from './ops/delivery-reconcile.service';
 import { ConversationService } from './conversation/conversation.service';
 import { WhatsAppOutboxService } from './conversation/whatsapp-outbox.service';
 import { READING_QUEUE, WhatsAppPhotoService } from './conversation/whatsapp-photos.service';
@@ -220,12 +222,14 @@ import { SummarizationService } from './ai/summarization.service';
     AssistantFeedbackController,
     PlatformAssistantFeedbackController,
     PlatformAiAllowanceController,
+    DeliveryReconcileController,
   ],
   providers: [
     AssistantFeedbackService,
     ClamavScannerService,
     WhatsAppAdapter,
     ConversationService,
+    DeliveryReconcileService,
     ConversationProcessor,
     WhatsAppOutboxService,
     WhatsAppPhotoService,
@@ -352,6 +356,6 @@ import { SummarizationService } from './ai/summarization.service';
     NotificationCommandService,
     SummarizationService,
   ],
-  exports: [ConversationService, AI_PROVIDER, AI_VISION, AiSettingsService, UsageLimitService, UserAllowanceService, PlatformHealthService, AiGuardrailsService, AnswerCacheService, FreeAnswerControlsService],
+  exports: [ConversationService, AI_PROVIDER, AI_VISION, AiSettingsService, UsageLimitService, UserAllowanceService, PlatformHealthService, AiGuardrailsService, AnswerCacheService, FreeAnswerControlsService, EmbeddingService],
 })
 export class AgentPlatformModule {}

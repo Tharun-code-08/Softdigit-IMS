@@ -17,10 +17,14 @@ export type SupportConversation = {
   rating: number | null;
   canReopen: boolean;
   typicalFirstResponseMinutes: number | null;
+  /** The latest open hand-over ticket (SUP-<seq>), once the chat is with the team; null before. */
+  ticketRef: string | null;
+  /** The team the latest ticket is routed to, by name; null before routing. */
+  teamName: string | null;
   /** Replies newer than the last one this person saw, on the phone or on the website. */
   unread: number;
 };
-export type SupportMessage = { id: string; sender: SupportSender; body: string; createdAt: string; clientKey: string | null; fromTeam: boolean };
+export type SupportMessage = { id: string; sender: SupportSender; body: string; createdAt: string; clientKey: string | null; fromTeam: boolean; /** The 👍/👎 this bot reply got, when the reader gave one. */ helpful: boolean | null };
 export type SupportUnread = { available: boolean; conversationId: string | null; status: SupportStatus | null; unread: number };
 
 /** A message the phone has not yet seen stored. Retried with the same client key, so it is never stored twice. */

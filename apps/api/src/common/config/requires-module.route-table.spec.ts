@@ -102,6 +102,7 @@ const EXEMPT: Record<string, string> = {
   FlowEndpointController: 'provider webhook (WhatsApp Flow data endpoint)',
   LinkController: 'WhatsApp account link',
   AiSettingsController: 'assistant settings',
+  DeliveryReconcileController: 'delivery reconciliation ops across modules',
   AssistantController: 'in-app assistant: read-only tools filtered by the user permissions, like the WhatsApp assistant',
   AssistantChatsController: "the in-app assistant's saved chats: each person's own, under the same rules as AssistantController",
   AssistantFeedbackController: "thumbs up or down on the person's own assistant replies, under the same rules as AssistantController",

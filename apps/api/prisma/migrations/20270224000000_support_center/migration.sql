@@ -1,14 +1,24 @@
 -- CreateEnum
-CREATE TYPE "AiUsagePurpose" AS ENUM ('ASSISTANT', 'SUPPORT');
+-- The support enums may already exist on databases where the routing batch (20261221090000) ran first — its tables
+-- reference these types, so each creation here tolerates duplicates for fresh replays in either order.
+DO $$ BEGIN
+  CREATE TYPE "AiUsagePurpose" AS ENUM ('ASSISTANT', 'SUPPORT');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- CreateEnum
-CREATE TYPE "SupportStatus" AS ENUM ('BOT', 'WAITING_HUMAN', 'HUMAN', 'PENDING_CUSTOMER', 'RESOLVED', 'CLOSED');
+DO $$ BEGIN
+  CREATE TYPE "SupportStatus" AS ENUM ('BOT', 'WAITING_HUMAN', 'HUMAN', 'PENDING_CUSTOMER', 'RESOLVED', 'CLOSED');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- CreateEnum
-CREATE TYPE "SupportSender" AS ENUM ('USER', 'BOT', 'AGENT', 'SYSTEM');
+DO $$ BEGIN
+  CREATE TYPE "SupportSender" AS ENUM ('USER', 'BOT', 'AGENT', 'SYSTEM');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- CreateEnum
-CREATE TYPE "SupportPriority" AS ENUM ('LOW', 'NORMAL', 'HIGH', 'URGENT');
+DO $$ BEGIN
+  CREATE TYPE "SupportPriority" AS ENUM ('LOW', 'NORMAL', 'HIGH', 'URGENT');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- AlterEnum
 ALTER TYPE "PlatformNotificationCategory" ADD VALUE 'SUPPORT';

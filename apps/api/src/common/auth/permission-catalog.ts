@@ -17,6 +17,9 @@ export const SYSTEM_PERMISSIONS = [
   'storage_location:write',
   'supplier:read',
   'supplier:write',
+  // HR (employees): see the staff master (read) and add or edit it (write).
+  'employee:read',
+  'employee:write',
   'rfq:read',
   'rfq:write',
   'quote:read',

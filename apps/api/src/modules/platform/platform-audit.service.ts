@@ -36,6 +36,8 @@ export type PlatformAuditAction =
   | 'platform_support_resolve'
   | 'platform_support_reopen'
   | 'platform_support_canned_replies_set'
+  | 'platform_support_help_created'
+  | 'platform_support_help_updated'
   | 'platform_tenant_view'
   | 'platform_audit_export'
   | 'platform_tenant_suspend'

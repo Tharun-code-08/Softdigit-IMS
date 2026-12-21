@@ -14,6 +14,8 @@ import {
   Building2,       // Companies     — legal entity / HQ building
   Factory,         // Plants        — manufacturing / shop floor
   Boxes,           // Storage Locs  — bins, zones, shelf slots
+  Calculator,      // Payroll       — payslip keypad
+  IdCard,          // Employees     — staff ID card / HR master
   Package,         // Products      — SKU / inventory item
   Tags,            // Pricing       — price lists and pricing rules
   Handshake,       // Suppliers     — vendor relationship / partnership
@@ -76,6 +78,8 @@ export const menuIcons = {
   pricing: Tags,
   suppliers: Handshake,
   customers: Users,
+  employees: IdCard,
+  payroll: Calculator,
   customerGroups: Network,
 
   // Procurement

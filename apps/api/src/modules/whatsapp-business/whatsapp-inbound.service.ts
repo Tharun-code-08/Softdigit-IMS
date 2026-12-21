@@ -1,4 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import type Redis from 'ioredis';
+import { REDIS_CLIENT } from '@/common/cache/redis.provider';
 import { applyConsentAction, parseConsentKeyword, type ConsentAction, type ConsentState } from '../../common/workflow-engine/consent';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -93,6 +95,7 @@ export class WhatsAppInboundService {
     private readonly prisma: PrismaService,
     private readonly business: WhatsAppBusinessService,
     private readonly graph: MetaGraphClient,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis | null,
   ) {}
 
   /** The workspace a connected number belongs to (null when none, or the lookup fails). */
@@ -163,6 +166,53 @@ export class WhatsAppInboundService {
         this.prisma.documentWhatsAppOutbox.findFirst({ where: { providerMessageId: event.id }, select: { companyId: true } }),
       );
       if (sent) await this.inWorkspace(sent.companyId, () => this.recordStatus(sent.companyId, event));
+      // PR9.2 port: also advance the agent-platform assistant/message rows by
+      // provider id — strictly monotonic; a callback whose row is not known
+      // yet (it raced the send worker's persist) is buffered briefly in Redis
+      // and applied when the send worker stores the id.
+      await this.advanceAssistantMessageStatus(event);
+    }
+  }
+
+  /**
+   * PR9.2 port: one Meta delivery event, applied to the assistant's
+   * `messages` row. Monotonic: SENT → DELIVERED → READ; a `failed` callback
+   * resolves even a DELIVERY_UNKNOWN row (Meta's failure is evidence); a
+   * `sent` callback resolves a still-SENDING row (acceptance evidence).
+   */
+  private async advanceAssistantMessageStatus(event: MetaStatusEvent): Promise<void> {
+    if (!event.id || !event.status) return;
+    const target =
+      event.status === 'read'
+        ? { to: 'READ', from: ['DELIVERED', 'SENT'] }
+        : event.status === 'delivered'
+          ? { to: 'DELIVERED', from: ['SENT', 'DELIVERY_UNKNOWN'] }
+          : event.status === 'failed'
+            ? { to: 'FAILED', from: ['SENDING', 'QUEUED', 'SENT', 'DELIVERY_UNKNOWN'] }
+            : event.status === 'sent'
+              ? { to: 'SENT', from: ['SENDING'] }
+              : null;
+    if (!target) return;
+    try {
+      const advance = () =>
+        this.prisma.message.updateMany({
+          where: {
+            waMessageId: event.id,
+            status: { in: target.from as never },
+          },
+          data: { status: target.to as never },
+        });
+      const { count } = await TenantContext.runWithSystemAccess(advance);
+      if (count === 0 && this.redis && event.status !== 'sent') {
+        // Webhook race (PR9.2): the callback beat the send worker's
+        // provider-id persist — hold it briefly; the send worker applies it
+        // when it persists the id (takePendingDelivery).
+        await this.redis
+          .set(`wa:delivery-pending:${event.id}`, event.status, 'EX', 600)
+          .catch((err: Error) => this.logger.warn(`Delivery buffer write failed: ${err.message}`));
+      }
+    } catch (err) {
+      this.logger.warn(`Assistant delivery-status advance failed for ${event.id}: ${(err as Error).message}`);
     }
   }
 
