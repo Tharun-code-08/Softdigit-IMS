@@ -29,7 +29,15 @@ const BASELINE: { sections: BaselineSection[] } = JSON.parse(
 
 /** Added since: Accounting is on by default from 2026-12-12, listed before Operations. */
 const ACCOUNTING: BaselineSection = { id: 'accounting', title: 'Accounting', links: [{ label: 'Accounting', path: '/accounting', icon: 'accounting', permission: 'accounting:read' }] };
-const SECTIONS = BASELINE.sections.flatMap((section) => (section.id === 'operations' ? [ACCOUNTING, section] : [section]));
+// Added since: the HR employees master (#HR) lists people under Catalog & contacts, behind its own permission.
+const masterDataSections: BaselineSection[] = BASELINE.sections.flatMap((section) => {
+  if (section.id === 'master-data') {
+    return [{ ...section, links: [...section.links, { label: 'Employees', path: '/employees', icon: 'employees', permission: 'employee:read' }] }];
+  }
+  if (section.id === 'operations') return [ACCOUNTING, section];
+  return [section];
+});
+const SECTIONS = masterDataSections;
 
 /**
  * What the pre-project web app showed this user, plus Accounting. Platform Admin is

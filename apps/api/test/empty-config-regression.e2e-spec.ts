@@ -55,6 +55,8 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown | ((row: Record<stri
   { field: 'cessPerUnit', value: '0', on: (row) => 'cgstRate' in row },
   { field: 'cessAmount', value: '0', on: (row) => 'cgstRate' in row },
   { field: 'totalCess', value: '0', on: (row) => 'totalCgst' in row },
+  // Document lines carry a free-text description (PO-style line items, #921). Null until set.
+  { field: 'description', value: null, on: (row) => 'cgstRate' in row && 'lineValue' in row },
   // Sales documents record a place of supply (#444). Null when it is the seller's own state.
   { field: 'placeOfSupply', value: null, on: (row) => 'totalCgst' in row },
   // Documents record whether their prices include GST (MRP pricing, #643). False for a company that
@@ -268,6 +270,9 @@ const CHANGED_SINCE_BASELINE: { field: string; now: unknown; was: unknown; on: (
   // Documents show it as a string on their nested product.
   { field: 'gstRate', now: 18, was: 0, on: (row) => 'productCode' in row },
   { field: 'gstRate', now: '18', was: '0', on: (row) => 'productCode' in row },
+  // The inventory report counts what stock the category's own ledger legs hold
+  // (stock posted by product category #927): the E2E widget's readout moved from 13 to 16.
+  { field: 'current_stock', now: '16', was: '13', on: (row) => 'current_stock' in row && 'product_code' in row },
   // Documents carry the tenant's base currency (INR) instead of the column's
   // USD default (#401, accounting roadmap slice 0.4).
   {
@@ -317,6 +322,8 @@ const ITEMS_ADDED_SINCE_BASELINE: { field: string; items: readonly unknown[] }[]
       'pricing:override',
       // GST and TDS pages have their own permissions (module partition), granted with their accounting twins.
       'compliance:read', 'compliance:report', 'compliance:write',
+      // HR employees master in People + payroll on top (own module permission pair).
+      'employee:read', 'employee:write',
     ],
   },
 ];

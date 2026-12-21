@@ -68,9 +68,12 @@ describe('Support journey: report → diagnose → route → takeover → resolv
       return { text: turn.text, usage: { inputTokens: 500, outputTokens: 100 }, toolCallCount: turn.tools?.length ?? 0, toolErrorCount: 0, toolRounds: (turn.tools?.length ?? 0) > 0 ? 1 : 0, stopReason: 'end_turn' } as unknown as AiConversationResult;
     });
     const config = app.get(ConfigService);
+    // Capture the real get BEFORE spying: inside mockImplementation, config.get IS the mock, and calling it there made the
+    // helper recurse to a stack overflow on the first request that read any other key.
+    const realGet = config.get.bind(config) as (k: string, ...rest: unknown[]) => unknown;
     jest.spyOn(config, 'get').mockImplementation(((key: string, ...rest: unknown[]) => {
       if (key === 'PLATFORM_ADMIN_MFA_REQUIRED') return 'false';
-      return (config.get as unknown as (k: string, ...r: unknown[]) => unknown)(key, ...rest);
+      return realGet(key, ...rest);
     }) as unknown as typeof config.get);
     jest.spyOn(app.get(PlatformHealthService), 'isOpen').mockReturnValue(false);
     jest.spyOn(app.get(FeatureFlagsService), 'isEnabled').mockImplementation(async (_companyId, feature) => feature === 'support-chat');
