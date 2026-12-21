@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS "departments" (
   "is_active" BOOLEAN NOT NULL DEFAULT true,
   "created_by_id" UUID,
   "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" TIMESTAMPTZ(6) NOT NULL,
   CONSTRAINT "departments_pkey" PRIMARY KEY ("id")
 );
 
@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS "employees" (
   "created_by_id" UUID,
   "updated_by_id" UUID,
   "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" TIMESTAMPTZ(6) NOT NULL,
   CONSTRAINT "employees_pkey" PRIMARY KEY ("id")
 );
 
@@ -82,6 +82,11 @@ BEGIN
     ALTER TABLE "employees" ADD CONSTRAINT "employees_user_id_key" UNIQUE ("user_id");
     ALTER TABLE "employees" ADD CONSTRAINT "employees_user_id_fkey"
       FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF to_regclass('public.employees') IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'employees_reports_to_id_fkey') THEN
+    ALTER TABLE "employees" ADD CONSTRAINT "employees_reports_to_id_fkey"
+      FOREIGN KEY ("reports_to_id") REFERENCES "employees"("id") ON DELETE SET NULL ON UPDATE CASCADE;
   END IF;
 END $$;
 

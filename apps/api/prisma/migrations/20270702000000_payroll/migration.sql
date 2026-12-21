@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS "salary_components" (
   "is_active" BOOLEAN NOT NULL DEFAULT true,
   "created_by_id" UUID,
   "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" TIMESTAMPTZ(6) NOT NULL,
   CONSTRAINT "salary_components_pkey" PRIMARY KEY ("id")
 );
 
@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS "payroll_runs" (
   "notes" TEXT,
   "created_by_id" UUID,
   "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" TIMESTAMPTZ(6) NOT NULL,
   CONSTRAINT "payroll_runs_pkey" PRIMARY KEY ("id")
 );
 
@@ -130,9 +130,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS "salary_components_company_id_code_key"
   ON "salary_components"("company_id", "code");
 CREATE INDEX IF NOT EXISTS "salary_components_company_id_is_active_idx"
   ON "salary_components"("company_id", "is_active");
-CREATE UNIQUE INDEX IF NOT EXISTS "employee_salary_structure_lines_employee_id_component_id_effective_from_key"
+CREATE UNIQUE INDEX IF NOT EXISTS "employee_salary_structure_lines_employee_id_component_id_ef_key"
   ON "employee_salary_structure_lines"("employee_id", "component_id", "effective_from");
-CREATE INDEX IF NOT EXISTS "employee_salary_structure_lines_company_id_employee_id_superseded_at_idx"
+CREATE INDEX IF NOT EXISTS "employee_salary_structure_lines_company_id_employee_id_supe_idx"
   ON "employee_salary_structure_lines"("company_id", "employee_id", "superseded_at");
 CREATE UNIQUE INDEX IF NOT EXISTS "payroll_runs_company_id_period_year_period_month_key"
   ON "payroll_runs"("company_id", "period_year", "period_month");
