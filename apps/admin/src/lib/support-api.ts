@@ -81,8 +81,8 @@ export type SupportDetail = {
 export type CannedReply = { id: string; title: string; body: string };
 
 export type HelpStatus = 'PUBLISHED' | 'DRAFT' | 'ARCHIVED';
-export type HelpArticleListItem = { id: string; slug: string; title: string; category: string | null; status: HelpStatus; revision: number; sortOrder: number; updatedAt: string; updatedBy: { name: string | null } | null };
-export type HelpArticleRevision = { id: string; revision: number; title: string; status: HelpStatus; updatedAt: string; updatedBy: { name: string | null } | null };
+export type HelpArticleListItem = { id: string; slug: string; title: string; category: string | null; status: HelpStatus; revision: number; sortOrder: number; updatedAt: string; updatedBy?: { name: string | null } | null };
+export type HelpArticleRevision = { id: string; revision: number; title: string; status: HelpStatus; updatedAt: string; updatedBy?: { name: string | null } | null };
 export type HelpArticleDetail = HelpArticleListItem & { keywords: string[]; summary: string | null; steps: string[]; revisions: HelpArticleRevision[] };
 export type HelpSaveInput = { title: string; category: string | null; keywords: string[]; summary: string | null; steps: string[]; status: HelpStatus; sortOrder?: number; slug?: string };
 

@@ -199,7 +199,7 @@ export class SupportAdminService {
       this.prisma.supportHelpArticle.findMany({
         where: status ? { status } : {},
         orderBy: [{ status: 'asc' }, { sortOrder: 'asc' }, { updatedAt: 'desc' }],
-        select: { id: true, slug: true, title: true, category: true, status: true, revision: true, sortOrder: true, updatedAt: true, updatedBy: { select: { name: true } } },
+        select: { id: true, slug: true, title: true, category: true, status: true, revision: true, sortOrder: true, updatedAt: true },
       }),
     );
   }
@@ -209,7 +209,7 @@ export class SupportAdminService {
     const article = await this.sys(() =>
       this.prisma.supportHelpArticle.findUnique({
         where: { id },
-        include: { revisions: { orderBy: { revision: 'desc' }, take: 20, select: { id: true, revision: true, title: true, status: true, updatedBy: { select: { name: true } }, createdAt: true } } },
+        include: { revisions: { orderBy: { revision: 'desc' }, take: 20, select: { id: true, revision: true, title: true, status: true, createdAt: true } } },
       }),
     );
     if (!article) throw new NotFoundException('That help article does not exist.');
