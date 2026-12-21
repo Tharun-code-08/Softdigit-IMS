@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { CommonPdfModule } from '../../common/pdf/common-pdf.module';
+import { CacheModule } from '../../common/cache/cache.module';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { DOCUMENT_WHATSAPP_QUEUE } from './document-whatsapp.constants';
 import { DocumentWhatsAppProcessor } from './document-whatsapp.processor';
@@ -18,7 +19,7 @@ import { WhatsAppTemplatesService } from './whatsapp-templates.service';
  * sent on it.
  */
 @Module({
-  imports: [PrismaModule, CommonPdfModule, BullModule.registerQueue({ name: DOCUMENT_WHATSAPP_QUEUE })],
+  imports: [PrismaModule, CommonPdfModule, CacheModule, BullModule.registerQueue({ name: DOCUMENT_WHATSAPP_QUEUE })],
   controllers: [WhatsAppBusinessController, WhatsAppDocumentsController],
   providers: [WhatsAppBusinessService, WhatsAppTemplatesService, DocumentWhatsAppService, DocumentWhatsAppProcessor, WhatsAppInboundService, WhatsAppSenderAdminService, MetaGraphClient],
   exports: [WhatsAppBusinessService, WhatsAppSenderAdminService, DocumentWhatsAppService, WhatsAppInboundService, MetaGraphClient],
