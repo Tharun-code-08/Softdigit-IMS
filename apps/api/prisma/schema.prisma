@@ -8364,6 +8364,7 @@ model ProductCategory {
   stockAccount GlAccount? @relation(fields: [stockAccountId], references: [id], onDelete: SetNull)
 
   @@index([companyId])
+  @@index([stockAccountId])
   @@map("product_categories")
 }
 
