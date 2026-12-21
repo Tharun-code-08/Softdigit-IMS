@@ -66,6 +66,10 @@ const paths: Record<string, string> = {
   arrowUp: 'M12 19V5 M6 11l6-6 6 6',
   thumbUp: 'M7 10v11 M15 5.9L14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 8a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9z',
   network: 'M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M5 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M19 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M12 9v3 M12 12l-5 3 M12 12l5 3',
+  /** An ID card with a person and detail lines: the staff/employee master. */
+  idcard: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M10 10.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0z M4.8 16.5c.6-1.5 1.8-2.5 3.2-2.5s2.6 1 3.2 2.5 M14.5 9h4.5 M14.5 12.5h4.5 M14.5 16h3',
+  /** A calculator's keypad: the payroll runs and payslips. */
+  calculator: 'M7 2.5h10a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2z M8.5 6.5h7 M8.5 11h.01 M12 11h.01 M15.5 11h.01 M8.5 14.5h.01 M12 14.5h.01 M15.5 14.5h.01 M8.5 18h.01 M12 18h.01 M15.5 18h.01',
   /** Six dots in two columns: the drag-to-reorder handle. */
   grip: 'M9 4.4a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M15 4.4a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M9 10.9a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M15 10.9a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M9 17.4a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z M15 17.4a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z',
 };
@@ -85,7 +89,7 @@ export const Tags=makeIcon('Price tags','tag');
 export const Network=makeIcon('Customer groups','network');
 export const Package=makeIcon('Package','box'), Boxes=makeIcon('Boxes','box'), PackageOpen=makeIcon('Open package','box'), PackageCheck=makeIcon('Checked package','box'), PackagePlus=makeIcon('Add package','box'), PackageSearch=makeIcon('Find package','box'), Warehouse=makeIcon('Warehouse','building');
 export const BarChart3=makeIcon('Analytics','chart'), Activity=makeIcon('Activity','chart'), TrendingUp=makeIcon('Trend up','chart'), TrendingDown=makeIcon('Trend down','chart');
-export const Users=makeIcon('Users','people'), User=makeIcon('User','people'), UserCircle=makeIcon('UserCircle','people'), UserCog=makeIcon('UserCog','people'), Handshake=makeIcon('Partners','people');
+export const IdCard=makeIcon('IdCard','idcard'), Calculator=makeIcon('Calculator','calculator'), Users=makeIcon('Users','people'), User=makeIcon('User','people'), UserCircle=makeIcon('UserCircle','people'), UserCog=makeIcon('UserCog','people'), Handshake=makeIcon('Partners','people');
 export const Building2=makeIcon('Company','building'), Factory=makeIcon('Plant','building'), Store=makeIcon('Store','building'), Monitor=makeIcon('Monitor','monitor');
 export const ArrowRight=makeIcon('Right','arrow'), ArrowLeft=makeIcon('Left','arrow',180), ArrowUpRight=makeIcon('Open','arrow',-45), ArrowUpFromLine=makeIcon('Outbound','arrow',-90), ArrowDownToLine=makeIcon('Inbound','download'), ArrowDown=makeIcon('Down','arrow',90), ArrowRightFromLine=makeIcon('Exit','arrow'), ArrowLeftRight=makeIcon('Transfer','arrow'), ArrowRightLeft=makeIcon('Movement','arrow'), ExternalLink=makeIcon('External','arrow',-45), LogOut=makeIcon('Sign out','logout');
 export const Check=makeIcon('Check','check'), CheckCircle2=makeIcon('Complete','check'), CheckSquare=makeIcon('Checked','checkSquare'), BadgeCheck=makeIcon('Verified','check'), ShieldCheck=makeIcon('Secure','check');

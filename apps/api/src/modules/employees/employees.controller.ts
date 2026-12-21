@@ -1,0 +1,65 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import type { RequestUser } from '../../common/types/request-user';
+import { CreateEmployeeDto } from './dto/create-employee.dto';
+import { ListEmployeesDto } from './dto/list-employees.dto';
+import { UpdateEmployeeDto } from './dto/update-employee.dto';
+import { CreateDepartmentDto } from './dto/create-department.dto';
+import { EmployeesService } from './employees.service';
+import { RequiresModule } from '../../common/config/requires-module.decorator';
+
+@ApiTags('employees')
+@ApiBearerAuth()
+@RequiresModule('employees')
+@Controller('employees')
+export class EmployeesController {
+  constructor(private readonly employees: EmployeesService) {}
+
+  @RequirePermission('employee:read')
+  @Get()
+  @ApiOperation({ summary: 'List employees (paginated, company scoped)' })
+  list(@CurrentUser() user: RequestUser, @Query() query: ListEmployeesDto) {
+    return this.employees.list(user, query);
+  }
+
+  @RequirePermission('employee:read')
+  @Get('departments')
+  @ApiOperation({ summary: "The organisation's departments" })
+  listDepartments(@CurrentUser() user: RequestUser) {
+    return this.employees.listDepartments(user);
+  }
+
+  @RequirePermission('employee:write')
+  @Post('departments')
+  @ApiOperation({ summary: 'Add a department' })
+  createDepartment(@CurrentUser() user: RequestUser, @Body() dto: CreateDepartmentDto) {
+    return this.employees.createDepartment(user, dto);
+  }
+
+  @RequirePermission('employee:read')
+  @Get(':id')
+  @ApiOperation({ summary: 'Get an employee by id' })
+  get(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.employees.get(user, id);
+  }
+
+  @RequirePermission('employee:write')
+  @Post()
+  @ApiOperation({ summary: 'Create an employee' })
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateEmployeeDto) {
+    return this.employees.create(user, dto);
+  }
+
+  @RequirePermission('employee:write')
+  @Patch(':id')
+  @ApiOperation({ summary: 'Update an employee' })
+  update(
+    @CurrentUser() user: RequestUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateEmployeeDto,
+  ) {
+    return this.employees.update(user, id, dto);
+  }
+}

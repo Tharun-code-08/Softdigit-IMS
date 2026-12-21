@@ -223,6 +223,22 @@ const noneForNew: Record<'PURCHASE_MANAGER' | 'SALES' | 'EMPLOYEE' | 'ACCOUNTANT
 
 export const PERMISSION_MATRIX: MatrixRow[] = [
   {
+    id: 'hr_employees',
+    label: 'Staff & employee records',
+    levels: {
+      OWNER: 'full',
+      ADMIN: 'full',
+      INVENTORY_MANAGER: 'partial',
+      PURCHASE_MANAGER: 'none',
+      SALES: 'none',
+      EMPLOYEE: 'none',
+      ACCOUNTANT: 'partial',
+      WAREHOUSE_STAFF: 'none',
+      VIEWER: 'none',
+      VENDOR: 'none',
+    },
+  },
+  {
     id: 'view_stock',
     label: 'View stock levels',
     levels: {
@@ -451,6 +467,8 @@ export const PERMISSION_OPTIONS = [
   'product:write',
   'supplier:read',
   'supplier:write',
+  'employee:read',
+  'employee:write',
   'rfq:read',
   'rfq:write',
   'quote:read',

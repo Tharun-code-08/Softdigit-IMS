@@ -628,6 +628,11 @@ model Company {
   customerGroups              CustomerGroup[]
   territories                 Territory[]
   salesPersons                SalesPerson[]
+  departments                 Department[]
+  employees                   Employee[]
+  salaryComponents            SalaryComponent[]
+  salaryStructureLines        EmployeeSalaryStructureLine[]
+  payrollRuns                 PayrollRun[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
   posProfiles                 PosProfile[]
@@ -709,6 +714,7 @@ model Company {
 
   aiFreeAnswerLogs AiFreeAnswerLog[]
   aiAnswerCache    AiAnswerCache[]
+
   @@map("companies")
 }
 
@@ -1054,6 +1060,8 @@ model Shop {
   contracts             ContractHeader[]
   supplierQuotations    SupplierQuotationHeader[]
   customers             Customer[]
+  /// Employees who work at this location (optional; an employee may be office-based).
+  employees             Employee[]
   salesOrders           SalesOrderHeader[]
   salesQuotations       SalesQuotationHeader[]
   invoiceHeaders        InvoiceHeader[]
@@ -1388,8 +1396,8 @@ model SubscriptionInvoice {
   createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
 
   /// Restrict (release 13): invoices are tax records, so a company with invoices cannot be deleted with them.
-  company  Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  payments SubscriptionPayment[]
+  company        Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  payments       SubscriptionPayment[]
   relatedInvoice SubscriptionInvoice?  @relation("InvoiceCreditNotes", fields: [relatedInvoiceId], references: [id], onDelete: SetNull)
   creditNotes    SubscriptionInvoice[] @relation("InvoiceCreditNotes")
 
@@ -1678,12 +1686,12 @@ model User {
 
   // Agent Platform (WhatsApp assistant)
   channelLinks           UserChannelLink[]
-  agentTasksRequested    AgentTask[]         @relation("AgentTasksRequested")
-  agentTasksApproved     AgentTask[]         @relation("AgentTasksApproved")
+  agentTasksRequested    AgentTask[]           @relation("AgentTasksRequested")
+  agentTasksApproved     AgentTask[]           @relation("AgentTasksApproved")
   whatsAppLinkTokens     WhatsAppLinkToken[]
   whatsAppFlowSessions   WhatsAppFlowSession[]
   whatsAppDevices        WhatsAppDevice[]
-  whatsAppDevicesRevoked WhatsAppDevice[]    @relation("WhatsAppDeviceRevoker")
+  whatsAppDevicesRevoked WhatsAppDevice[]      @relation("WhatsAppDeviceRevoker")
   consents               UserConsent[]
 
   // Unused legacy table, kept for existing data
@@ -1696,6 +1704,8 @@ model User {
   supportSessionsRevoked   SupportSession[]       @relation("SupportSessionRevoker")
   supportSessionActions    SupportSessionAction[]
   salesPersons             SalesPerson[]
+  /// The employee record this login belongs to, when HR linked one (an optional link; an employee may have no login).
+  employeeProfile          Employee?              @relation("EmployeeUser")
   apiKeysCreated           ApiKey[]               @relation("ApiKeyCreator")
   apiKeysRevoked           ApiKey[]               @relation("ApiKeyRevoker")
   webhookEndpointsCreated  WebhookEndpoint[]
@@ -1709,6 +1719,7 @@ model User {
   supportAssigned          SupportConversation[]  @relation("SupportAssignee")
 
   aiFreeAnswerLogs AiFreeAnswerLog[]
+
   @@index([deletedAt])
   @@index([phoneE164])
   @@map("users")
@@ -1770,60 +1781,60 @@ model OAuthAccount {
 }
 
 model SignupIntent {
-  loginOnly          Boolean            @default(false) @map("login_only")
-  id                 String             @id @default(uuid()) @db.Uuid
+  loginOnly          Boolean             @default(false) @map("login_only")
+  id                 String              @id @default(uuid()) @db.Uuid
   plan               SubscriptionPlan
-  billingCycle       BillingCycle       @map("billing_cycle")
-  amountPaise        Int                @map("amount_paise")
-  pricingVersion     String             @map("pricing_version")
+  billingCycle       BillingCycle        @map("billing_cycle")
+  amountPaise        Int                 @map("amount_paise")
+  pricingVersion     String              @map("pricing_version")
   /// Coupon applied at checkout; amountPaise is already the discounted price.
-  couponId           String?            @map("coupon_id") @db.Uuid
+  couponId           String?             @map("coupon_id") @db.Uuid
   /// amountPaise is the total charged; the breakdown is kept for the payment and invoice (see SubscriptionPayment).
-  netPaise           Int?               @map("net_paise")
-  taxPaise           Int                @default(0) @map("tax_paise")
-  gstPercent         Int                @default(0) @map("gst_percent")
-  discountPaise      Int                @default(0) @map("discount_paise")
-  bonusMonths        Int                @default(0) @map("bonus_months")
-  billingDetails     Json?              @map("billing_details")
-  status             SignupIntentStatus @default(OAUTH_PENDING)
-  sessionHash        String             @unique @map("session_hash")
-  stateHash          String             @unique @map("state_hash")
-  nonceHash          String             @map("nonce_hash")
-  pkceVerifier       String?            @map("pkce_verifier")
-  oauthExpiresAt     DateTime           @map("oauth_expires_at") @db.Timestamptz(6)
-  expiresAt          DateTime           @map("expires_at") @db.Timestamptz(6)
-  userId             String?            @map("user_id") @db.Uuid
-  companyId          String?            @map("company_id") @db.Uuid
-  googleSubject      String?            @map("google_subject")
-  verifiedEmail      String?            @map("verified_email")
-  profileName        String?            @map("profile_name")
-  profilePicture     String?            @map("profile_picture")
-  securityVerifiedAt DateTime?          @map("security_verified_at") @db.Timestamptz(6)
-  linkAttempts       Int                @default(0) @map("link_attempts")
-  orderId            String?            @unique @map("order_id")
+  netPaise           Int?                @map("net_paise")
+  taxPaise           Int                 @default(0) @map("tax_paise")
+  gstPercent         Int                 @default(0) @map("gst_percent")
+  discountPaise      Int                 @default(0) @map("discount_paise")
+  bonusMonths        Int                 @default(0) @map("bonus_months")
+  billingDetails     Json?               @map("billing_details")
+  status             SignupIntentStatus  @default(OAUTH_PENDING)
+  sessionHash        String              @unique @map("session_hash")
+  stateHash          String              @unique @map("state_hash")
+  nonceHash          String              @map("nonce_hash")
+  pkceVerifier       String?             @map("pkce_verifier")
+  oauthExpiresAt     DateTime            @map("oauth_expires_at") @db.Timestamptz(6)
+  expiresAt          DateTime            @map("expires_at") @db.Timestamptz(6)
+  userId             String?             @map("user_id") @db.Uuid
+  companyId          String?             @map("company_id") @db.Uuid
+  googleSubject      String?             @map("google_subject")
+  verifiedEmail      String?             @map("verified_email")
+  profileName        String?             @map("profile_name")
+  profilePicture     String?             @map("profile_picture")
+  securityVerifiedAt DateTime?           @map("security_verified_at") @db.Timestamptz(6)
+  linkAttempts       Int                 @default(0) @map("link_attempts")
+  orderId            String?             @unique @map("order_id")
   /// Why this Google round trip started; the identity resolver never creates an account for LOGIN.
-  purpose            SignupPurpose      @default(SIGNUP)
+  purpose            SignupPurpose       @default(SIGNUP)
   /// INVITE: the invitation being accepted (its email must match the Google email).
-  inviteId           String?            @map("invite_id") @db.Uuid
+  inviteId           String?             @map("invite_id") @db.Uuid
   /// Acquisition data captured on the landing page (utm_*, referrer); never shown to the user.
   attribution        Json?
   /// Phone app hand-off (mobile A8): set only on a round trip the phone app started; the web flow leaves these empty.
   /// The phone that started it (X-Device-Id); the code is exchanged only from that phone.
-  appDeviceId        String?            @map("app_device_id")
+  appDeviceId        String?             @map("app_device_id")
   /// S256 hash of the secret the phone keeps; the exchange must present the secret.
-  appCodeChallenge   String?            @map("app_code_challenge")
+  appCodeChallenge   String?             @map("app_code_challenge")
   /// Where the browser tab sends the one-time code (allow-listed app address).
-  appReturnUrl       String?            @map("app_return_url")
+  appReturnUrl       String?             @map("app_return_url")
   /// Single-use link the browser tab opens to begin the Google round trip (2 minutes).
-  appBeginTokenHash  String?            @unique @map("app_begin_token_hash")
-  appBeginExpiresAt  DateTime?          @map("app_begin_expires_at") @db.Timestamptz(6)
+  appBeginTokenHash  String?             @unique @map("app_begin_token_hash")
+  appBeginExpiresAt  DateTime?           @map("app_begin_expires_at") @db.Timestamptz(6)
   /// One-time code handed back to the app after Google answered (120 seconds, used once).
-  appCodeHash        String?            @unique @map("app_code_hash")
-  appCodeExpiresAt   DateTime?          @map("app_code_expires_at") @db.Timestamptz(6)
-  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
-  user               User?              @relation(fields: [userId], references: [id])
-  company            Company?           @relation(fields: [companyId], references: [id])
+  appCodeHash        String?             @unique @map("app_code_hash")
+  appCodeExpiresAt   DateTime?           @map("app_code_expires_at") @db.Timestamptz(6)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user               User?               @relation(fields: [userId], references: [id])
+  company            Company?            @relation(fields: [companyId], references: [id])
   coupon             SubscriptionCoupon? @relation(fields: [couponId], references: [id], onDelete: SetNull)
 
   @@index([expiresAt])
@@ -2373,30 +2384,30 @@ model StockCountSession {
 }
 
 model StockCountItem {
-  id             String   @id @default(uuid()) @db.Uuid
-  sessionId      String   @map("session_id") @db.Uuid
-  productId      String   @map("product_id") @db.Uuid
-  countedQty     Decimal  @default(0) @map("counted_qty") @db.Decimal(12, 3)
+  id              String    @id @default(uuid()) @db.Uuid
+  sessionId       String    @map("session_id") @db.Uuid
+  productId       String    @map("product_id") @db.Uuid
+  countedQty      Decimal   @default(0) @map("counted_qty") @db.Decimal(12, 3)
   /// B3.7d: a serialised product's variance by serial: the serials missing (short) or found (over).
-  serialNumbers  String[] @default([]) @map("serial_numbers")
+  serialNumbers   String[]  @default([]) @map("serial_numbers")
   /// The checkpoint: what the system held at the moment this line's count was saved. Posting adds
   /// only countedQty - expectedQty, so movements after the count are kept.
-  expectedQty    Decimal? @map("expected_qty") @db.Decimal(12, 3)
+  expectedQty     Decimal?  @map("expected_qty") @db.Decimal(12, 3)
   /// Set when a quantity is saved; null means the line has not been counted and is never posted.
-  countedAt      DateTime? @map("counted_at") @db.Timestamptz(6)
+  countedAt       DateTime? @map("counted_at") @db.Timestamptz(6)
   /// Average cost at the checkpoint, to value the difference.
-  unitCost       Decimal? @map("unit_cost") @db.Decimal(14, 4)
+  unitCost        Decimal?  @map("unit_cost") @db.Decimal(14, 4)
   /// Set at submit: NORMAL, LARGE, CRITICAL or INVESTIGATE; null for a match.
-  flag           String?
+  flag            String?
   /// The approver sent this line back to be counted again.
-  recountRequired Boolean @default(false) @map("recount_required")
-  approvalReason String?  @map("approval_reason")
-  approvalNote   String?  @map("approval_note")
-  varianceReason String?  @map("variance_reason")
-  notes          String?
-  countedById    String?  @map("counted_by") @db.Uuid
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  recountRequired Boolean   @default(false) @map("recount_required")
+  approvalReason  String?   @map("approval_reason")
+  approvalNote    String?   @map("approval_note")
+  varianceReason  String?   @map("variance_reason")
+  notes           String?
+  countedById     String?   @map("counted_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   session StockCountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   product Product           @relation("ProductStockCountItems", fields: [productId], references: [id])
@@ -2894,8 +2905,8 @@ model GoodsIssueItem {
   createdById            String?  @map("created_by") @db.Uuid
   updatedById            String?  @map("updated_by") @db.Uuid
 
-  header      GoodsIssueHeader        @relation(fields: [giHeaderId], references: [id], onDelete: Cascade)
-  product     Product                 @relation(fields: [productId], references: [id])
+  header      GoodsIssueHeader       @relation(fields: [giHeaderId], references: [id], onDelete: Cascade)
+  product     Product                @relation(fields: [productId], references: [id])
   lots        GoodsIssueItemLot[]
   returnItems GoodsIssueReturnItem[]
 
@@ -5155,19 +5166,19 @@ model GoodsIssueItemLot {
 /// span several issues (end of day); every line names the issue line it goes back against, and what an issue line has
 /// had returned so far is the sum of its POSTED return lines (never more than it issued).
 model GoodsIssueReturn {
-  id               String         @id @default(uuid()) @db.Uuid
-  returnNumber     String         @map("return_number")
-  returnDate       DateTime       @map("return_date") @db.Date
-  shopId           String         @map("shop_id") @db.Uuid
-  remarks          String?
+  id           String         @id @default(uuid()) @db.Uuid
+  returnNumber String         @map("return_number")
+  returnDate   DateTime       @map("return_date") @db.Date
+  shopId       String         @map("shop_id") @db.Uuid
+  remarks      String?
   /// Where the return was made (WHATSAPP, WEB): for the audit trail only.
-  source           String?
-  status           DocumentStatus @default(DRAFT)
-  postedAt         DateTime?      @map("posted_at") @db.Timestamptz(6)
-  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
-  createdById      String?        @map("created_by") @db.Uuid
-  updatedById      String?        @map("updated_by") @db.Uuid
+  source       String?
+  status       DocumentStatus @default(DRAFT)
+  postedAt     DateTime?      @map("posted_at") @db.Timestamptz(6)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById  String?        @map("created_by") @db.Uuid
+  updatedById  String?        @map("updated_by") @db.Uuid
 
   shop  Shop                   @relation(fields: [shopId], references: [id])
   items GoodsIssueReturnItem[]
@@ -5179,16 +5190,16 @@ model GoodsIssueReturn {
 }
 
 model GoodsIssueReturnItem {
-  id          String   @id @default(uuid()) @db.Uuid
-  returnId    String   @map("return_id") @db.Uuid
-  giItemId    String   @map("gi_item_id") @db.Uuid
-  productId   String   @map("product_id") @db.Uuid
+  id        String   @id @default(uuid()) @db.Uuid
+  returnId  String   @map("return_id") @db.Uuid
+  giItemId  String   @map("gi_item_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
   /// In the product's stock unit (the unit the issue line is in).
-  quantity    Decimal  @db.Decimal(12, 3)
-  uom         String
+  quantity  Decimal  @db.Decimal(12, 3)
+  uom       String
   /// GOOD or OPENED stay in stock; DAMAGED or EXPIRED come back and are written off to damaged stock.
-  condition   String
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  condition String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   header  GoodsIssueReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
   giItem  GoodsIssueItem   @relation(fields: [giItemId], references: [id])
@@ -6033,30 +6044,30 @@ model WhatsAppMessageTemplate {
 
 /// A customer document sent (or to be sent) on a workspace's own WhatsApp number.
 model DocumentWhatsAppOutbox {
-  id                String    @id @default(uuid()) @db.Uuid
-  companyId         String    @map("company_id") @db.Uuid
+  id                  String    @id @default(uuid()) @db.Uuid
+  companyId           String    @map("company_id") @db.Uuid
   /// Document kind, e.g. "invoice", "payment".
-  entityType        String    @map("entity_type")
-  entityId          String    @map("entity_id") @db.Uuid
-  documentNumber    String    @map("document_number")
-  customerId        String?   @map("customer_id") @db.Uuid
+  entityType          String    @map("entity_type")
+  entityId            String    @map("entity_id") @db.Uuid
+  documentNumber      String    @map("document_number")
+  customerId          String?   @map("customer_id") @db.Uuid
   /// The customer's number, E.164 digits without "+"; null when the customer has none.
-  recipient         String?
+  recipient           String?
   /// QUEUED | SENT | DELIVERED | READ | FAILED | SKIPPED
-  status            String    @default("QUEUED")
+  status              String    @default("QUEUED")
   /// AUTO | MANUAL | RESEND
-  trigger           String    @default("AUTO")
-  attempts          Int       @default(0)
-  lastError         String?   @map("last_error")
-  providerMessageId String?   @map("provider_message_id")
+  trigger             String    @default("AUTO")
+  attempts            Int       @default(0)
+  lastError           String?   @map("last_error")
+  providerMessageId   String?   @map("provider_message_id")
   /// The number it went from (Meta's id), so a STOP on a shared number reaches the right shops. Null on older sends.
-  senderPhoneNumberId String? @map("sender_phone_number_id")
-  sentAt            DateTime? @map("sent_at") @db.Timestamptz(6)
-  deliveredAt       DateTime? @map("delivered_at") @db.Timestamptz(6)
-  readAt            DateTime? @map("read_at") @db.Timestamptz(6)
-  createdById       String?   @map("created_by_id") @db.Uuid
-  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  senderPhoneNumberId String?   @map("sender_phone_number_id")
+  sentAt              DateTime? @map("sent_at") @db.Timestamptz(6)
+  deliveredAt         DateTime? @map("delivered_at") @db.Timestamptz(6)
+  readAt              DateTime? @map("read_at") @db.Timestamptz(6)
+  createdById         String?   @map("created_by_id") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
@@ -6069,16 +6080,16 @@ model DocumentWhatsAppOutbox {
 
 /// Which customer documents a workspace sends on its own WhatsApp number automatically.
 model WhatsAppDocumentSettings {
-  companyId     String   @id @map("company_id") @db.Uuid
+  companyId           String   @id @map("company_id") @db.Uuid
   /// Document kinds, e.g. "invoice", "payment" (see whatsapp-business.constants.ts).
-  documentKinds String[] @default([]) @map("document_kinds")
+  documentKinds       String[] @default([]) @map("document_kinds")
   /// Numbers that replied STOP (walk-in buyers have no customer record to mark).
-  optedOutNumbers String[] @default([]) @map("opted_out_numbers")
+  optedOutNumbers     String[] @default([]) @map("opted_out_numbers")
   /// The sender a platform administrator chose (Meta's phone number id); null: the workspace's own number, else the default.
-  senderPhoneNumberId String? @map("sender_phone_number_id")
-  updatedById   String?  @map("updated_by_id") @db.Uuid
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  senderPhoneNumberId String?  @map("sender_phone_number_id")
+  updatedById         String?  @map("updated_by_id") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
@@ -6299,8 +6310,8 @@ model UserChannelLink {
   createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company       Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
   conversations Conversation[]
   flowSessions  WhatsAppFlowSession[]
 
@@ -6413,8 +6424,8 @@ model Conversation {
   createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  company         Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  userChannelLink UserChannelLink @relation(fields: [userChannelLinkId], references: [id], onDelete: Cascade)
+  company         Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userChannelLink UserChannelLink       @relation(fields: [userChannelLinkId], references: [id], onDelete: Cascade)
   messages        Message[]
   agentTasks      AgentTask[]
   flowSessions    WhatsAppFlowSession[]
@@ -11523,6 +11534,235 @@ model SalesPerson {
   @@map("sales_persons")
 }
 
+/// HR (employees): how a person is employed.
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERN
+}
+
+/// HR (employees): where a person is in their employment life cycle.
+enum EmployeeStatus {
+  ACTIVE
+  ON_NOTICE
+  EXITED
+}
+
+/// HR (employees): how the pay is expressed, until payroll runs on salary components.
+enum PayType {
+  MONTHLY
+  HOURLY
+}
+
+/// HR (employees): a department of the company, a plain lookup so reports can group by it.
+model Department {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  name        String
+  code        String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employees   Employee[]
+
+  @@unique([companyId, name])
+  @@index([companyId, isActive])
+  @@map("departments")
+}
+
+/// HR (employees): a person working for the company, with their details, job and pay basics.
+/// An HR master record, not a login: it may be linked to a User account, but never needs one.
+/// Payroll (salary structures, runs and payslips) is planned on top of this master.
+model Employee {
+  id               String         @id @default(uuid()) @db.Uuid
+  companyId        String         @map("company_id") @db.Uuid
+  /// The employee number, unique within the company.
+  employeeCode     String         @map("employee_code")
+  name             String
+  email            String?
+  phone            String?
+  dateOfBirth      DateTime?      @map("date_of_birth") @db.Date
+  gender           String?
+  address          String?
+  emergencyContact String?        @map("emergency_contact")
+  /// The identity document type ("PAN", "AADHAAR", "PASSPORT", ...) and its number.
+  idProofType      String?        @map("id_proof_type")
+  idProofNumber    String?        @map("id_proof_number")
+  departmentId     String?        @map("department_id") @db.Uuid
+  designation      String?
+  employmentType   EmploymentType @default(FULL_TIME) @map("employment_type")
+  joiningDate      DateTime?      @map("joining_date") @db.Date
+  exitDate         DateTime?      @map("exit_date") @db.Date
+  status           EmployeeStatus @default(ACTIVE)
+  /// The employee this one reports to (optional, same company).
+  reportsToId      String?        @map("reports_to_id") @db.Uuid
+  /// The location the employee works at (optional; office staff may not have one).
+  shopId           String?        @map("shop_id") @db.Uuid
+  /// The login this employee belongs to, when one is linked; a login never needs an employee record.
+  userId           String?        @unique @map("user_id") @db.Uuid
+  /// Pay basics for the payroll that comes later: how the pay is expressed and the current basic amount.
+  payType          PayType        @default(MONTHLY) @map("pay_type")
+  basicSalary      Decimal?       @map("basic_salary") @db.Decimal(14, 2)
+  /// Bank account the salary is credited to; the number is stored as given (masked in listings).
+  bankAccountName  String?        @map("bank_account_name")
+  bankAccountNumber String?       @map("bank_account_number")
+  bankIfsc         String?        @map("bank_ifsc")
+  upiId            String?        @map("upi_id")
+  notes            String?
+  isActive         Boolean        @default(true) @map("is_active")
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById      String?        @map("created_by_id") @db.Uuid
+  updatedById      String?        @map("updated_by_id") @db.Uuid
+
+  company       Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department    Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  shop          Shop?         @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  reportsTo     Employee?     @relation("EmployeeChain", fields: [reportsToId], references: [id], onDelete: SetNull)
+  directReports Employee[]    @relation("EmployeeChain")
+  user          User?         @relation("EmployeeUser", fields: [userId], references: [id], onDelete: SetNull)
+  /// The pay components set for this employee and the payslips issued to them.
+  salaryStructure EmployeeSalaryStructureLine[]
+  payslips      Payslip[]
+
+  @@unique([companyId, employeeCode])
+  @@index([companyId, name])
+  @@index([companyId, departmentId])
+  @@index([companyId, status])
+  @@map("employees")
+}
+
+/// Payroll: whether a component adds to the pay or takes from it.
+enum SalaryComponentType {
+  EARNING
+  DEDUCTION
+}
+
+/// Payroll: where a run is in its month. PAID is final; approving locks the payslips.
+enum PayrollRunStatus {
+  DRAFT
+  REVIEW
+  APPROVED
+  PAID
+}
+
+/// Payroll: the company's catalogue of earnings and deductions payslips are built from.
+model SalaryComponent {
+  id        String             @id @default(uuid()) @db.Uuid
+  companyId String             @map("company_id") @db.Uuid
+  /// Short code, e.g. BASIC, HRA, PF, PT.
+  code      String
+  name      String
+  type      SalaryComponentType @default(EARNING)
+  /// True for PF, ESI, TDS, professional tax — shown separately so what is owed can be tracked.
+  isStatutory Boolean          @default(false) @map("is_statutory")
+  isActive  Boolean            @default(true) @map("is_active")
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?          @map("created_by_id") @db.Uuid
+  company   Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  structureLines EmployeeSalaryStructureLine[]
+  payslipLines PayslipLine[]
+
+  @@unique([companyId, code])
+  @@index([companyId, isActive])
+  @@map("salary_components")
+}
+
+/// Payroll: one component of one employee's pay, as effective from a date. A change adds a
+/// new row rather than editing history, so an older run keeps the values it was calculated with.
+model EmployeeSalaryStructureLine {
+  id           String          @id @default(uuid()) @db.Uuid
+  companyId    String          @map("company_id") @db.Uuid
+  employeeId   String          @map("employee_id") @db.Uuid
+  componentId  String          @map("component_id") @db.Uuid
+  /// A flat amount in the accounting currency; percentages can be added when the need arises.
+  amount       Decimal         @db.Decimal(14, 2)
+  effectiveFrom DateTime        @map("effective_from") @db.Date
+  /// Set when a later row for the same employee + component takes over.
+  supersededAt DateTime?        @map("superseded_at") @db.Timestamptz(6)
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById  String?         @map("created_by_id") @db.Uuid
+  company      Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee     Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  component    SalaryComponent @relation(fields: [componentId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, componentId, effectiveFrom])
+  @@index([companyId, employeeId, supersededAt])
+  @@map("employee_salary_structure_lines")
+}
+
+/// Payroll: a month's run for the company, from draft to paid.
+model PayrollRun {
+  id         String          @id @default(uuid()) @db.Uuid
+  companyId  String          @map("company_id") @db.Uuid
+  /// 1-12, the year and month paid for, stored as plain integers so periods are unambiguous.
+  periodYear  Int            @map("period_year")
+  periodMonth Int            @map("period_month")
+  status     PayrollRunStatus @default(DRAFT)
+  /// Totals over the payslips; recomputed whenever the run's payslips change.
+  grossTotal  Decimal        @default(0) @map("gross_total") @db.Decimal(14, 2)
+  deductionsTotal Decimal    @map("deductions_total") @default(0) @db.Decimal(14, 2)
+  netTotal    Decimal        @map("net_total") @default(0) @db.Decimal(14, 2)
+  employeeCount Int          @default(0) @map("employee_count")
+  /// Who reviewed, approved and paid, and the bank reference of the payout.
+  reviewedById String?       @map("reviewed_by_id") @db.Uuid
+  reviewedAt  DateTime?     @map("reviewed_at") @db.Timestamptz(6)
+  approvedById String?      @map("approved_by_id") @db.Uuid
+  approvedAt  DateTime?     @map("approved_at") @db.Timestamptz(6)
+  paidById    String?       @map("paid_by_id") @db.Uuid
+  paidAt      DateTime?     @map("paid_at") @db.Timestamptz(6)
+  paymentReference String?  @map("payment_reference")
+  notes       String?
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdById String?       @map("created_by_id") @db.Uuid
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payslips    Payslip[]
+
+  @@unique([companyId, periodYear, periodMonth])
+  @@index([companyId, status])
+  @@map("payroll_runs")
+}
+
+/// Payroll: one employee's pay for a run, with one line per component at its effective value.
+model Payslip {
+  id           String       @id @default(uuid()) @db.Uuid
+  runId        String       @map("run_id") @db.Uuid
+  companyId    String       @map("company_id") @db.Uuid
+  employeeId   String       @map("employee_id") @db.Uuid
+  /// The values at the time of the run; the structure's effective rows as of the period end.
+  gross        Decimal      @default(0) @db.Decimal(14, 2)
+  deductions   Decimal      @default(0) @db.Decimal(14, 2)
+  net          Decimal      @default(0) @db.Decimal(14, 2)
+  lines        PayslipLine[]
+  run          PayrollRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([runId, employeeId])
+  @@index([companyId, employeeId])
+  @@map("payslips")
+}
+
+model PayslipLine {
+  id          String             @id @default(uuid()) @db.Uuid
+  payslipId   String             @map("payslip_id") @db.Uuid
+  componentId String?            @map("component_id") @db.Uuid
+  /// The component's name and type, copied so a later rename cannot rewrite history.
+  name        String
+  type        SalaryComponentType
+  amount      Decimal            @db.Decimal(14, 2)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  payslip     Payslip            @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+  component   SalaryComponent?   @relation(fields: [componentId], references: [id], onDelete: SetNull)
+
+  @@index([payslipId])
+  @@map("payslip_lines")
+}
+
 /// B2.3: more addresses of a customer or supplier (billing, shipping or both), each with its own
 /// state and GSTIN. The party's own address fields stay its main billing address.
 model PartyAddress {
@@ -12355,6 +12595,20 @@ enum SupportPriority {
   URGENT
 }
 
+/// Whether a help article is searchable by the support bot and shown in the inbox's help viewer.
+enum SupportHelpStatus {
+  PUBLISHED
+  DRAFT
+  ARCHIVED
+}
+
+/// Where a support-side incident cluster stands: OPEN while customers are still reporting it, CLOSED once none of its
+/// tickets is unresolved.
+enum SupportIncidentStatus {
+  OPEN
+  CLOSED
+}
+
 model SupportConversation {
   id                   String          @id @default(uuid()) @db.Uuid
   companyId            String          @map("company_id") @db.Uuid
@@ -12362,6 +12616,8 @@ model SupportConversation {
   status               SupportStatus   @default(BOT)
   priority             SupportPriority @default(NORMAL)
   category             String?         @db.VarChar(40)
+  /// The team the latest escalation is routed to (the inbox can filter by it); null when handover predates routing.
+  teamId               String?         @map("team_id") @db.Uuid
   tags                 String[]        @default([])
   assigneeId           String?         @map("assignee_id") @db.Uuid
   /// The first message, cut short: the inbox shows it. Null once the transcript is purged.
@@ -12380,10 +12636,16 @@ model SupportConversation {
   resolvedAt           DateTime?       @map("resolved_at") @db.Timestamptz(6)
   closedAt             DateTime?       @map("closed_at") @db.Timestamptz(6)
   resolutionCategory   String?         @map("resolution_category") @db.VarChar(40)
+  /// Who actually answered it right, from the agent who resolved it: false flags a wrong answer report.
+  botWasRight          Boolean?        @map("bot_was_right")
+  /// The agent's note on what the real cause was (the learning loop, next to the AI's own summary).
+  rootCause            String?         @db.VarChar(500)
   rating               Int?            @db.SmallInt
   ratingComment        String?         @map("rating_comment") @db.VarChar(500)
   /// The overdue alert was sent for the current wait.
   overdueNotifiedAt    DateTime?       @map("overdue_notified_at") @db.Timestamptz(6)
+  /// The idle-agent alert was sent for the current hold: it holds the chat without replying.
+  idleNotifiedAt       DateTime?       @map("idle_notified_at") @db.Timestamptz(6)
   /// The newest message the customer has seen, on any device (web or mobile). Replies after it are unread.
   customerReadAt       DateTime?       @map("customer_read_at") @db.Timestamptz(6)
   /// Messages and notes deleted by the retention job; the events and audit rows stay, without text.
@@ -12391,16 +12653,20 @@ model SupportConversation {
   createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  company  Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  user     User             @relation("SupportCustomer", fields: [userId], references: [id], onDelete: Cascade)
-  assignee User?            @relation("SupportAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  messages SupportMessage[]
-  notes    SupportNote[]
-  events   SupportEvent[]
+  company     Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user        User                 @relation("SupportCustomer", fields: [userId], references: [id], onDelete: Cascade)
+  assignee    User?                @relation("SupportAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  team        SupportTeam?         @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  escalations SupportEscalation[]
+  memory      SupportThreadMemory?
+  messages    SupportMessage[]
+  notes       SupportNote[]
+  events      SupportEvent[]
 
   @@index([status, priority, lastMessageAt])
   @@index([companyId, createdAt])
   @@index([assigneeId, status])
+  @@index([teamId, status])
   @@index([userId, createdAt])
   @@map("support_conversations")
 }
@@ -12417,6 +12683,10 @@ model SupportMessage {
   clientKey      String?       @map("client_key") @db.VarChar(64)
   /// Help articles the bot cited, by id.
   citations      String[]      @default([])
+  /// The customer's 👍/👎 on a bot reply (null: not rated yet, or not a bot reply).
+  helpful        Boolean?      @map("helpful")
+  /// What they said about it, optionally (the wrong-answer reports the admin dashboard reads).
+  feedbackNote   String?       @map("feedback_note") @db.VarChar(500)
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
 
   conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -12452,6 +12722,200 @@ model CompanyNote {
 
   @@index([companyId, createdAt])
   @@map("company_notes")
+}
+
+/// A support department (billing, technical, product, account) escalations are routed to. Platform-level: no company
+/// column, so tenants never see it directly; the customer sees only the team's name on their own chat.
+model SupportTeam {
+  id          String   @id @default(uuid()) @db.Uuid
+  /// Stable machine name (billing, technical, product, account); routing rules and code refer to it.
+  key         String   @unique @db.VarChar(24)
+  name        String   @db.VarChar(60)
+  description String?  @db.VarChar(200)
+  /// The fallback queue: escalations that no rule matches land here.
+  isDefault   Boolean  @default(false) @map("is_default")
+  /// Smallest first, for display; routing rules are evaluated by their own sortOrder.
+  sortOrder   Int      @default(0) @map("sort_order")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  conversations SupportConversation[]
+  escalations   SupportEscalation[]
+  routingRules  SupportRoutingRule[]
+
+  @@map("support_teams")
+}
+
+/// Who gets a chat, in order: lower sortOrder is evaluated first and the first active rule that matches wins. A rule
+/// constrains by category (or any), by the words in the escalation reason (or any), and may raise the priority.
+/// Platform-level like the team table; admins edit these without a deploy.
+model SupportRoutingRule {
+  id            String           @id @default(uuid()) @db.Uuid
+  /// Evaluation order: lower first.
+  sortOrder     Int              @default(100)
+  /// Only conversations escalated with this category; null matches any.
+  matchCategory String?          @map("match_category") @db.VarChar(40)
+  /// At least one of these words in the escalation reason (case-insensitive) matches; an empty list matches any.
+  matchKeywords String[]         @default([]) @map("match_keywords")
+  /// When the rule matches, priority is raised to at least this (never lowered).
+  priorityFloor SupportPriority? @map("priority_floor")
+  /// Security reports and suspected data exposure jump the queue.
+  teamId        String           @map("team_id") @db.Uuid
+  isActive      Boolean          @default(true) @map("is_active")
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  team SupportTeam @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([sortOrder])
+  @@index([teamId])
+  @@map("support_routing_rules")
+}
+
+/// One human-handover ticket: what the customer reported, what the bot checked, and where the chat went. A conversation
+/// can have several over its life (escalate, hand back to the bot, escalate again); a new one opens on every hand-over
+/// and they all close when someone picks the chat up.
+model SupportEscalation {
+  id             String          @id @default(uuid()) @db.Uuid
+  conversationId String          @map("conversation_id") @db.Uuid
+  companyId      String          @map("company_id") @db.Uuid
+  /// SUP-<seq>, shown to the customer and in the inbox; unique across all tickets.
+  seq            Int             @unique @default(autoincrement())
+  teamId         String?         @map("team_id") @db.Uuid
+  category       String?         @db.VarChar(40)
+  priority       SupportPriority @default(NORMAL)
+  /// Why the bot handed it over, in a few words. The team's reason; never shown to the customer.
+  reason         String          @db.VarChar(300)
+  /// AI-written summary of the chat. A lead to check, not a fact: the transcript and evidence below are the record.
+  summary        String?         @db.VarChar(2000)
+  /// The customer's environment: plan, subscription, their role, and the order/SKU identifiers the chat established.
+  environment    Json?
+  /// What the bot checked: one entry per tool call, with the input, a short result and when it ran.
+  toolTrace      Json?           @map("tool_trace")
+  /// Help articles cited to the customer during the chat, by id.
+  articlesCited  String[]        @default([]) @map("articles_cited")
+  /// What is still unclear; the agent's first questions.
+  openQuestions  String[]        @default([]) @map("open_questions")
+  /// Closed when a person takes the chat over, it goes back to the bot, or the chat resolves.
+  resolvedAt     DateTime?       @map("resolved_at") @db.Timestamptz(6)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  team         SupportTeam?        @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  incident     SupportIncident?    @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+
+  /// The detected common problem this ticket belongs to, when several companies are reporting the same thing.
+  incidentId String? @map("incident_id") @db.Uuid
+
+  @@index([conversationId, createdAt])
+  @@index([companyId, createdAt])
+  @@index([teamId, resolvedAt])
+  @@index([incidentId])
+  @@map("support_escalations")
+}
+
+/// A pattern the support sweep detected: several conversations, across companies, reporting the same problem in a
+/// window instead of each one troubleshooting alone. Signature and counts are the bot's doing; converting it into a
+/// platform incident (SRE console, engineering work) stays with the humans on the ops side.
+model SupportIncident {
+  id                 String                @id @default(uuid()) @db.Uuid
+  /// The representative description, from the tickets' own escalation reasons.
+  signature          String                @db.VarChar(200)
+  category           String?               @db.VarChar(40)
+  companies          Int                   @default(1)
+  /// How many tickets belong to the pattern, over its life.
+  ticketCount        Int                   @default(1) @map("ticket_count")
+  status             SupportIncidentStatus @default(OPEN)
+  /// The platform incident this pattern was raised into (the ops console's linkage); set by admins.
+  platformIncidentId String?               @map("platform_incident_id") @db.Uuid
+  firstSeenAt        DateTime              @default(now()) @map("first_seen_at") @db.Timestamptz(6)
+  lastSeenAt         DateTime              @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  /// When the last of its tickets closed; the cluster's story, for ops to read.
+  resolvedAt         DateTime?             @map("resolved_at") @db.Timestamptz(6)
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  escalations SupportEscalation[]
+
+  @@index([status, lastSeenAt])
+  @@index([platformIncidentId])
+  @@map("support_incidents")
+}
+
+/// A help article: what the support bot searches and cites, and what admins maintain from the Control Center without a
+/// deploy. Platform-level (shared by every tenant). The slug is the public citation id, stable across edits.
+model SupportHelpArticle {
+  id          String            @id @default(uuid()) @db.Uuid
+  /// The stable reference (e.g. create-po): the bot's citations and the revision trail point at it.
+  slug        String            @unique @db.VarChar(60)
+  title       String            @db.VarChar(120)
+  /// Grouping for the inbox and future help pages (procurement, warehouse, sales, billing, account, reports, app).
+  category    String?           @db.VarChar(40)
+  /// The words a customer may use that the title does not have ("bill" for invoice, "GR" for goods receipt).
+  keywords    String[]          @default([])
+  /// One-sentence answer, shown in search results ahead of the steps.
+  summary     String?           @db.VarChar(300)
+  /// The numbered how-to, one step per entry.
+  steps       String[]          @default([])
+  /// The article's meaning, as a unit vector (Titan embeddings, bytes); null when embeddings are off — the keyword
+  /// search covers everything alone, and this column only adds near-miss matches on top.
+  embedding   Bytes?
+  status      SupportHelpStatus @default(DRAFT)
+  /// Raised on every saved change; the newest revision row holds the previous content.
+  revision    Int               @default(1)
+  /// Display order for the inbox's list; search ranking does not use it.
+  sortOrder   Int               @default(100)
+  updatedById String?           @map("updated_by_id") @db.Uuid
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  revisions SupportHelpArticleRevision[]
+
+  @@index([status, category])
+  @@map("support_help_articles")
+}
+
+/// How an article was, before the latest save (and so on back to creation). Append-only: no update or delete policy.
+model SupportHelpArticleRevision {
+  id          String            @id @default(uuid()) @db.Uuid
+  articleId   String            @map("article_id") @db.Uuid
+  /// The content's revision number: the article's `revision` at the time of this save.
+  revision    Int
+  title       String            @db.VarChar(120)
+  category    String?           @db.VarChar(40)
+  keywords    String[]          @default([])
+  summary     String?           @db.VarChar(300)
+  steps       String[]          @default([])
+  status      SupportHelpStatus
+  updatedById String?           @map("updated_by_id") @db.Uuid
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  article SupportHelpArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@index([articleId, revision])
+  @@map("support_help_article_revisions")
+}
+
+/// What the bot remembers across a customer's turns: the facts the chat established (an order number, a SKU, a shop),
+/// harvested from its own diagnostic lookups, and a short brief of the part of the transcript that no longer fits the
+/// context window. One row per conversation.
+model SupportThreadMemory {
+  conversationId String   @id @map("conversation_id") @db.Uuid
+  companyId      String   @map("company_id") @db.Uuid
+  /// At most a dozen { key, value, at }: "order: PO-1024", "sku: RICE-001", newest last, same key replaced.
+  facts          Json     @default("[]")
+  /// The bot's summary of the turns older than the context window; refreshed as the chat grows.
+  brief          String?  @db.VarChar(2000)
+  /// How many messages the conversation had when the brief was written; it refreshes after six new ones.
+  briefAtCount   Int      @default(0) @map("brief_at_count")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("support_thread_memory")
 }
 
 /// What happened to a conversation, in order (status changes, take-over, assignment, a discarded bot reply). No message

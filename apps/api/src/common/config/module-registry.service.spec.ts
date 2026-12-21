@@ -70,6 +70,6 @@ describe('ModuleRegistryService.isUsable', () => {
   it('looks modules up by key', () => {
     expect(service.get('rfqs')?.label).toBe('Quote Requests');
     expect(service.get('nope')).toBeUndefined();
-    expect(service.all()).toHaveLength(36);
+    expect(service.all()).toHaveLength(37);
   });
 });
