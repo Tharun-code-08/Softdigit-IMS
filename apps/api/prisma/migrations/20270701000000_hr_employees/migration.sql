@@ -1,5 +1,10 @@
 -- HR (employees): the departments lookup and the employee master, both company scoped.
 -- Employee records are HR master data, separate from logins (an optional user_id link).
+-- The three enums must exist before the employees CREATE TABLE references them.
+
+DO $$ BEGIN CREATE TYPE "EmploymentType" AS ENUM ('FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERN'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE "EmployeeStatus" AS ENUM ('ACTIVE', 'ON_NOTICE', 'EXITED'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE "PayType" AS ENUM ('MONTHLY', 'HOURLY'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 CREATE TABLE IF NOT EXISTS "departments" (
   "id" UUID NOT NULL,
@@ -49,10 +54,6 @@ CREATE TABLE IF NOT EXISTS "employees" (
   "updated_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "employees_pkey" PRIMARY KEY ("id")
 );
-
-DO $$ BEGIN CREATE TYPE "EmploymentType" AS ENUM ('FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERN'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN CREATE TYPE "EmployeeStatus" AS ENUM ('ACTIVE', 'ON_NOTICE', 'EXITED'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN CREATE TYPE "PayType" AS ENUM ('MONTHLY', 'HOURLY'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 DO $$
 BEGIN
