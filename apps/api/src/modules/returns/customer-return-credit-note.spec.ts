@@ -21,6 +21,8 @@ function setup(ret = returnRow()) {
     customerReturn: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), findUniqueOrThrow: jest.fn().mockResolvedValue({ ...ret, status: ReturnStatus.POSTED }) },
     stockSummary: { findUnique: jest.fn().mockResolvedValue({ avgCost: D(60) }) },
     shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
+    // The books' category lookup: products answer with no category, so the stock lines stay unmapped.
+    product: { findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id }))) },
   };
   const prisma = {
     customerReturn: { findUnique: jest.fn().mockResolvedValue(ret) },

@@ -15,6 +15,7 @@ import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
+import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 import type {
   ApproveStocktakeDto,
   CancelStocktakeDto,
@@ -542,6 +543,8 @@ export class StocktakeService {
     const postedAt = await shopToday(tx, locked.shopId);
     // Net book value the count added (surpluses) less what it removed (shortfalls).
     let netValue = new Prisma.Decimal(0);
+    // The same net value by product, so the books can split the stock account by category.
+    const netByProduct = new Map<string, Prisma.Decimal>();
     // B3.7d: a serialised product's difference names its serials (checked again now): missing ones are written off,
     // found ones (and units registered) come in. A failure leaves the count as it was, its serials editable.
     const serialPlan = await this.checkSerials(tx, locked);
@@ -565,9 +568,11 @@ export class StocktakeService {
         const summary = await tx.stockSummary.findUnique({ where: { shopId_productId: { shopId: locked.shopId, productId: item.productId } }, select: { avgCost: true } });
         const gained = await this.valuation.postInflow(tx, { ...movement, unitCost: summary?.avgCost ?? new Prisma.Decimal(0) });
         netValue = netValue.add(gained.movement.value ?? 0);
+        netByProduct.set(item.productId, (netByProduct.get(item.productId) ?? new Prisma.Decimal(0)).add(gained.movement.value ?? 0));
       } else {
         const lost = await this.valuation.postOutflow(tx, movement);
         netValue = netValue.sub(lost.movement.value ?? 0);
+        netByProduct.set(item.productId, (netByProduct.get(item.productId) ?? new Prisma.Decimal(0)).sub(lost.movement.value ?? 0));
       }
     }
     // Tell the books the count's net effect on stock value (a surplus is positive, a shortfall negative).
@@ -577,6 +582,7 @@ export class StocktakeService {
       sessionId: locked.id,
       sessionNumber: locked.sessionNumber,
       netValue,
+      byCategory: await stockValuesByCategory(tx, [...netByProduct].map(([productId, value]) => ({ productId, value }))),
     });
     await this.release(tx, locked.id);
     return tx.stockCountSession.update({ where: { id: locked.id }, data: { status: StockCountStatus.POSTED, postedAt: new Date() }, include: { items: true } });

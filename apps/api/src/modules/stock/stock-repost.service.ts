@@ -105,6 +105,8 @@ export class StockRepostService {
 
         const shop = await tx.shop.findUniqueOrThrow({ where: { id: shopId }, select: { costingMethod: true } });
         const method = shop.costingMethod ?? CostingMethod.AVERAGE;
+        // A repost plays one product, so the whole difference belongs to its category (the books post it to that account when one is mapped).
+        const category = (await tx.product.findUnique({ where: { id: productId }, select: { category: true } }))?.category?.trim() || null;
         const rows = await tx.stockLedger.findMany({
           where: { shopId, productId },
           select: { id: true, transactionType: true, transactionDate: true, createdAt: true, inQty: true, outQty: true, value: true },
@@ -151,6 +153,7 @@ export class StockRepostService {
             queuedAt: request.createdAt,
             difference,
             shares,
+            category,
           });
         }
 

@@ -116,6 +116,8 @@ function makeHarness(existing = makeProduct()) {
       create: jest.fn(),
       update: jest.fn().mockResolvedValue(existing),
       findUniqueOrThrow: jest.fn().mockResolvedValue(existing),
+      // The books' category lookup: products answer with no category, so the stock line stays unmapped.
+      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id }))),
     },
     storageLocation: { findUnique: jest.fn() },
     productSpecification: { deleteMany: jest.fn(), createMany: jest.fn() },

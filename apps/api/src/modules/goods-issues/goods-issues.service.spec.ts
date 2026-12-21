@@ -308,7 +308,11 @@ function statefulGoodsIssue(options: { available?: number } = {}) {
         findUnique: jest.fn(async () => document()),
         findUniqueOrThrow: jest.fn(async () => document()),
       },
-      product: { findUnique: jest.fn().mockResolvedValue({ productCode: 'SKU-1' }) },
+      product: {
+        findUnique: jest.fn().mockResolvedValue({ productCode: 'SKU-1' }),
+        // The books' category lookup: products answer with no category, so the stock line stays unmapped.
+        findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id }))),
+      },
       stockSummary: { findUnique: jest.fn().mockResolvedValue({ currentStock: new Prisma.Decimal(options.available ?? 10) }) },
       idempotencyKey: {
         ...idempotencyKey,

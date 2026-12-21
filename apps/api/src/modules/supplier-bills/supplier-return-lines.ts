@@ -112,13 +112,16 @@ export function supplierReturnVoucherLines(
   },
   stockValue: Prisma.Decimal,
   accounts?: TaxAccounts,
+  /** The stock leg split by product category when the caller says how it splits (negative: the stock that left); Stock In Hand otherwise. */
+  stockLeg?: VoucherLine | VoucherLine[],
 ): VoucherLine[] {
   const shopId = ret.shopId;
-  const stock: VoucherLine = { key: 'stock_in_hand', shopId, amount: stockValue.neg() };
+  const stock = stockLeg ?? { key: 'stock_in_hand', shopId, amount: stockValue.neg() };
+  const stockLines = Array.isArray(stock) ? stock : [stock];
   if (!ret.supplierId) {
     return [
       { key: 'stock_received_not_billed', shopId, amount: ret.taxableValue },
-      stock,
+      ...stockLines,
       { key: 'purchase_variance', shopId, amount: stockValue.sub(ret.taxableValue) },
     ];
   }
@@ -133,7 +136,7 @@ export function supplierReturnVoucherLines(
   const liabilityBack = reverseCharge ? GST_COMPONENTS.map((c): VoucherLine => ({ key: RCM_OUTPUT_KEYS[c], shopId, amount: tax[c] })) : [];
   return [
     { key: 'creditors', shopId, amount: ret.totalValue, partyType: GlPartyType.SUPPLIER, partyId: ret.supplierId },
-    stock,
+    ...stockLines,
     { key: 'purchase_variance', shopId, amount: stockValue.sub(ret.taxableValue).sub(blockedTotal) },
     ...givenUp,
     ...liabilityBack,

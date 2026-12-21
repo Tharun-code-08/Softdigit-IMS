@@ -20,6 +20,7 @@ import { AuditService } from '../audit/audit.service';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
+import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 import {
   assertProductsInShopCompany,
   isReplayedPost,
@@ -411,6 +412,8 @@ export class GoodsIssuesService {
       // Issued stock leaves at its cost (average, or FIFO layers consumed).
       const method = await this.valuation.costingMethodFor(tx, fresh.shopId);
       let issuedValue = new Prisma.Decimal(0);
+      // The cost by product, so the books can split the stock account by category.
+      const valuesByProduct = new Map<string, Prisma.Decimal>();
       for (const line of fresh.items) {
         const out = await this.valuation.postOutflow(tx, {
           type: TransactionType.GOODS_ISSUE,
@@ -427,6 +430,7 @@ export class GoodsIssuesService {
           userId: user.id,
         });
         issuedValue = issuedValue.add(out.movement.value ?? 0);
+        valuesByProduct.set(line.productId, (valuesByProduct.get(line.productId) ?? new Prisma.Decimal(0)).add(out.movement.value ?? 0));
         await this.inventoryLots.consumeFifo(
           tx,
           fresh.shopId,
@@ -445,6 +449,7 @@ export class GoodsIssuesService {
         giDate: fresh.giDate,
         issueType,
         issuedValue,
+        byCategory: await stockValuesByCategory(tx, [...valuesByProduct].map(([productId, value]) => ({ productId, value }))),
       });
 
       const posted = await tx.goodsIssueHeader.findUniqueOrThrow({

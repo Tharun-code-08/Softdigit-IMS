@@ -7,11 +7,13 @@ import { legacyStorageKey, resetCategoryImportsForTests, useProductCategories } 
 const get = vi.fn();
 const post = vi.fn();
 const del = vi.fn();
+const patch = vi.fn();
 vi.mock('@/api/client', () => ({
   api: {
     get: (...a: unknown[]) => get(...a),
     post: (...a: unknown[]) => post(...a),
     delete: (...a: unknown[]) => del(...a),
+    patch: (...a: unknown[]) => patch(...a),
   },
 }));
 vi.mock('@/store/authStore', () => ({
@@ -32,6 +34,7 @@ beforeEach(() => {
   get.mockReset().mockResolvedValue({ data: { data: SERVER } });
   post.mockReset().mockResolvedValue({ data: { data: { added: 1, categories: SERVER } } });
   del.mockReset().mockResolvedValue({ data: { data: { id: 'c1' } } });
+  patch.mockReset().mockRejectedValue(new Error('no update expected here'));
 });
 afterEach(() => localStorage.clear());
 
@@ -88,5 +91,22 @@ describe('useProductCategories', () => {
       await result.current.removeCategory('c1');
     });
     expect(del).toHaveBeenCalledWith('/product-categories/c1');
+  });
+
+  it("points a category's stock at a chart account and keeps the category the server answered with", async () => {
+    const { result } = renderHook(() => useProductCategories(), { wrapper });
+    await waitFor(() => expect(result.current.categories).toHaveLength(1));
+    patch.mockResolvedValueOnce({ data: { data: { id: 'c1', name: 'Grocery', code: 'GROC', skuPrefix: 'GRC', stockAccountId: 'acc-fg' } } });
+    patch.mockResolvedValueOnce({ data: { data: { id: 'c1', name: 'Grocery', code: 'GROC', skuPrefix: 'GRC' } } });
+    let updated;
+    await act(async () => {
+      updated = await result.current.setCategoryStockAccount({ id: 'c1', stockAccountId: 'acc-fg' });
+    });
+    expect(updated).toMatchObject({ id: 'c1', stockAccountId: 'acc-fg' });
+    expect(patch).toHaveBeenCalledWith('/product-categories/c1', { stockAccountId: 'acc-fg' });
+    await act(async () => {
+      await result.current.setCategoryStockAccount({ id: 'c1', stockAccountId: null });
+    });
+    expect(patch).toHaveBeenLastCalledWith('/product-categories/c1', { stockAccountId: null });
   });
 });

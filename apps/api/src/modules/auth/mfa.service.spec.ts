@@ -546,6 +546,44 @@ describe('MfaService', () => {
     );
   });
 
+  it('remembers a device for 15 days when no trusted-device window is configured', async () => {
+    const prisma = makePrisma();
+    const auth = makeAuth();
+    const svc = new MfaService(prisma as never, makeConfig(), auth as never);
+    const encrypted = (svc as unknown as { encryptSecret: (value: string) => string }).encryptSecret(
+      'JBSWY3DPEHPK3PXP',
+    );
+
+    prisma.authChallenge.findFirst.mockResolvedValue({
+      id: 'challenge-default',
+      userId: 'user-1',
+      purpose: 'LOGIN_MFA_VERIFY',
+      tokenHash: 'hash',
+      totpSecretEncrypted: null,
+      attemptCount: 0,
+      expiresAt: new Date('2026-05-25T10:15:00.000Z'),
+      consumedAt: null,
+      createdAt: new Date('2026-05-25T10:00:00.000Z'),
+      user: {
+        id: 'user-1',
+        email: 'owner@example.com',
+        isActive: true,
+        mfaEnabled: true,
+        mfaSecretEncrypted: encrypted,
+      },
+    });
+
+    await svc.verifyLogin({
+      challengeToken: 'challenge-token',
+      code: '123456',
+      rememberDevice: true,
+    });
+
+    const expected = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000);
+    const data = prisma.trustedMfaDevice.create.mock.calls[0][0].data;
+    expect(expected.getTime() - data.expiresAt.getTime()).toBeLessThan(10_000);
+  });
+
   it('increments attempts and rejects invalid TOTP login challenges', async () => {
     const prisma = makePrisma();
     const auth = makeAuth();

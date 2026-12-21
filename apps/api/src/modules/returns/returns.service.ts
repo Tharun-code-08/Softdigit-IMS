@@ -34,6 +34,7 @@ import { AuditService } from '../audit/audit.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { BILLING_PORT, type BillingPort } from '../../common/ledger-port/billing-port';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
+import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
 import { ApplyCreditNoteDto } from './dto/apply-credit-note.dto';
@@ -406,6 +407,9 @@ export class ReturnsService {
 
       let returnedValue = new Prisma.Decimal(0);
       let writtenOffValue = new Prisma.Decimal(0);
+      // The costs by product, so the books can split the stock account by category.
+      const returnedByProduct = new Map<string, Prisma.Decimal>();
+      const writtenOffByProduct = new Map<string, Prisma.Decimal>();
       // B3.7c: a serialised product's units come back by serial: sellable ones into stock, damaged ones scrapped.
       const serialsCompany = await this.serialsCompany(tx, ret.shopId);
       for (const line of ret.items) {
@@ -444,9 +448,11 @@ export class ReturnsService {
           userId: user.id,
         });
         returnedValue = returnedValue.add(back.movement.value ?? 0);
+        returnedByProduct.set(line.productId, (returnedByProduct.get(line.productId) ?? new Prisma.Decimal(0)).add(back.movement.value ?? 0));
         if (line.condition === ReturnCondition.DAMAGED) {
           const writtenOff = await this.writeOffDamagedReturnLine(tx, ret, line, method, user.id);
           writtenOffValue = writtenOffValue.add(writtenOff.value);
+          writtenOffByProduct.set(line.productId, (writtenOffByProduct.get(line.productId) ?? new Prisma.Decimal(0)).add(writtenOff.value));
         }
       }
       // Tell the books the stock came back at cost, and how much of it was written off as damaged.
@@ -457,7 +463,9 @@ export class ReturnsService {
         returnNumber: ret.returnNumber,
         returnDate: ret.returnDate,
         returnedValue,
+        returnedByCategory: await stockValuesByCategory(tx, [...returnedByProduct].map(([productId, value]) => ({ productId, value }))),
         writtenOffValue,
+        writtenOffByCategory: await stockValuesByCategory(tx, [...writtenOffByProduct].map(([productId, value]) => ({ productId, value }))),
       });
 
       const creditNumber = await this.numbers.nextConfiguredNumber(tx, {
@@ -1223,6 +1231,8 @@ export class ReturnsService {
     const method = shop?.costingMethod ?? CostingMethod.AVERAGE;
 
     let stockValue = new Prisma.Decimal(0);
+    // The cost by product, so the books can split the stock account by category.
+    const stockByProduct = new Map<string, Prisma.Decimal>();
     // B3.7c: a serialised product goes back by serial.
     const serialsCompany = await this.serialsCompany(tx, ret.shopId);
     for (const line of ret.items) {
@@ -1259,6 +1269,7 @@ export class ReturnsService {
         userId,
       });
       stockValue = stockValue.add(out.movement.value ?? 0);
+      stockByProduct.set(line.productId, (stockByProduct.get(line.productId) ?? new Prisma.Decimal(0)).add(out.movement.value ?? 0));
     }
     // What the return is worth, worked out again now that the goods have left: the supplier's bill prices and GST
     // for them (else the receipt's prices, GST at the items' rates), so the debit matches what the bill charged.
@@ -1293,6 +1304,7 @@ export class ReturnsService {
       supplierId: ret.supplierId,
       supplierName: ret.supplierName,
       stockValue,
+      stockByCategory: await stockValuesByCategory(tx, [...stockByProduct].map(([productId, value]) => ({ productId, value }))),
       pricing: { ...priced.totals, items: priced.rows },
       taxTemplateId: priced.taxTemplateId,
     });

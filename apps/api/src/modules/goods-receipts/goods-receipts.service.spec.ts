@@ -29,6 +29,10 @@ function makeService() {
       create: jest.fn(),
       update: jest.fn(),
     },
+    // The books' category lookup: products answer with no category, so the stock line stays unmapped.
+    product: {
+      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id }))),
+    },
   } as any;
 
   const prisma = {
@@ -156,6 +160,8 @@ function buildTx(overrides: Record<string, any> = {}) {
     // CostingService inflow path queries the shop's costingMethod inside the
     // same transaction; default to AVERAGE so legacy tests don't need to know.
     shop: { findUnique: jest.fn().mockResolvedValue({ costingMethod: 'AVERAGE' }) },
+    // The books' category lookup: products answer with no category, so the stock line stays unmapped.
+    product: { findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id }))) },
     stockSummary: {
       findUnique: jest.fn().mockResolvedValue(null),
       update: jest.fn(),

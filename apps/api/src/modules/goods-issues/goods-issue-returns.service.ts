@@ -7,6 +7,7 @@ import { assertNotFuture } from '../../common/utils/date-guards';
 import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, setIdempotentResult } from '../../common/utils/idempotency';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
+import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { AuditService } from '../audit/audit.service';
@@ -223,7 +224,11 @@ export class GoodsIssueReturnsService {
 
       const method = await this.valuation.costingMethodFor(tx, ret.shopId);
       const returned = new Map<string, Prisma.Decimal>();
+      const returnedByProduct = new Map<string, Prisma.Decimal>();
+      const writtenOffByProduct = new Map<string, Prisma.Decimal>();
       let writtenOffValue = new Prisma.Decimal(0);
+      const addProductValue = (map: Map<string, Prisma.Decimal>, productId: string, value: Prisma.Decimal | null | undefined) =>
+        map.set(productId, (map.get(productId) ?? new Prisma.Decimal(0)).add(value ?? 0));
       for (const line of ret.items) {
         // Back at the cost it left at: the issue's own ledger row says what that was.
         const unitCost = await this.issuedUnitCost(tx, line.giItem.header.id, line.giItemId, ret.shopId, line.productId);
@@ -246,6 +251,7 @@ export class GoodsIssueReturnsService {
         const value = back.movement.value ?? new Prisma.Decimal(0);
         const key = line.giItem.header.issueType ?? '';
         returned.set(key, (returned.get(key) ?? new Prisma.Decimal(0)).add(value));
+        addProductValue(returnedByProduct, line.productId, back.movement.value);
         if (isWrittenOff(line.condition as ReturnCondition)) {
           const damageNumber = await this.numbers.nextConfiguredNumber(tx, { shopId: ret.shopId, docType: 'DM', date: ret.returnDate });
           await tx.damagedStock.create({
@@ -277,6 +283,7 @@ export class GoodsIssueReturnsService {
             userId: user.id,
           });
           writtenOffValue = writtenOffValue.add(out.movement.value ?? 0);
+          addProductValue(writtenOffByProduct, line.productId, out.movement.value);
         }
       }
       await this.ledger.onStockIssueReturned(tx, {
@@ -286,7 +293,9 @@ export class GoodsIssueReturnsService {
         returnNumber: ret.returnNumber,
         returnDate: ret.returnDate,
         returned: [...returned].map(([issueType, value]) => ({ issueType: issueType || null, value })),
+        returnedByCategory: await stockValuesByCategory(tx, [...returnedByProduct].map(([productId, value]) => ({ productId, value }))),
         writtenOffValue,
+        writtenOffByCategory: await stockValuesByCategory(tx, [...writtenOffByProduct].map(([productId, value]) => ({ productId, value }))),
       });
       await this.audit.logTenant(user, { action: AuditAction.POST, entityType: 'GOODS_ISSUE_RETURN', entityId: ret.id, newValues: { returnNumber: ret.returnNumber, itemCount: ret.items.length } }, tx);
       await setIdempotentResult(tx, idem.key, postIdempotencyResult(idem), user.id, idem.scope);

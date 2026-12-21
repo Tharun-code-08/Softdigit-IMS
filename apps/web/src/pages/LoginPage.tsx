@@ -408,10 +408,10 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
                       className="mt-1 h-4 w-4 rounded border-border text-primary focus:ring-primary/20"
                     />
                     <span>
-                      <span className="block font-medium text-foreground">Remember this device for 7 days</span>
+                      <span className="block font-medium text-foreground">Remember this device for 15 days</span>
                       <span className="block text-xs text-muted-foreground">
                         {functionalCookiesEnabled
-                          ? 'Skip this step on this browser for the next 7 days.'
+                          ? 'Skip this step on this browser for the next 15 days.'
                           : 'Enable functional cookies in Cookie Preferences to use this convenience feature.'}
                       </span>
                     </span>

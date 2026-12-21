@@ -8217,6 +8217,7 @@ model GlAccount {
   bankAccount                 CompanyBankAccount?
 
   landedCostCharges LandedCostCharge[]
+  stockCategories   ProductCategory[]
 
   @@unique([companyId, code])
   @@unique([companyId, templateKey])
@@ -8350,6 +8351,8 @@ model ProductCategory {
   description    String?   @db.VarChar(200)
   /// Default HSN for products in this category (4, 6 or 8 digits).
   defaultHsnCode String?   @map("default_hsn_code") @db.VarChar(8)
+  /// The stock account this category's stock posts to in the books (accounting); null: the company's Stock In Hand takes it.
+  stockAccountId String?   @map("stock_account_id") @db.Uuid
   sortOrder      Int       @default(0) @map("sort_order")
   deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -8357,7 +8360,8 @@ model ProductCategory {
   createdById    String?   @map("created_by") @db.Uuid
   updatedById    String?   @map("updated_by") @db.Uuid
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company      Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  stockAccount GlAccount? @relation(fields: [stockAccountId], references: [id], onDelete: SetNull)
 
   @@index([companyId])
   @@map("product_categories")

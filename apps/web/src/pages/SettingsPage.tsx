@@ -73,7 +73,7 @@ import { SettingsSectionHeader } from '@/components/settings/SettingsSectionHead
 import { useConfirm } from '@/hooks/use-confirm';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { useShops, useUpdateShop, type Shop } from '@/hooks/use-shops';
-import { useProductCategories } from '@/hooks/use-product-categories';
+import { useProductCategories, useStockAccounts } from '@/hooks/use-product-categories';
 import {
   useUsers,
   useCreateUser,
@@ -1562,8 +1562,9 @@ function TableSkeleton({ rows = 5 }: { rows?: number }) {
 
 
 function CategoriesTab() {
-  const { categories, isLoading, isError, refetch, addCategory, removeCategory, isSaving } = useProductCategories();
-  const [form, setForm] = useState({ name: '', code: '', skuPrefix: '', description: '' });
+  const { categories, isLoading, isError, refetch, addCategory, removeCategory, setCategoryStockAccount, isSaving } = useProductCategories();
+  const { data: stockAccounts } = useStockAccounts();
+  const [form, setForm] = useState({ name: '', code: '', skuPrefix: '', description: '', stockAccountId: '' });
 
   const onAdd = async () => {
     if (!form.name.trim() || !form.code.trim() || !form.skuPrefix.trim()) {
@@ -1583,8 +1584,9 @@ function CategoriesTab() {
         code: form.code.trim().toUpperCase(),
         skuPrefix: form.skuPrefix.trim().toUpperCase(),
         description: form.description.trim() || undefined,
+        stockAccountId: form.stockAccountId || null,
       });
-      setForm({ name: '', code: '', skuPrefix: '', description: '' });
+      setForm({ name: '', code: '', skuPrefix: '', description: '', stockAccountId: '' });
       toast.success('Category added');
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Could not add the category'));
@@ -1609,16 +1611,41 @@ function CategoriesTab() {
     }
   };
 
+  /** Points the category's stock at a chart account, or back to Stock In Hand; shows what the server stored. */
+  const onStockAccount = async (id: string | undefined, stockAccountId: string) => {
+    if (!id) return;
+    try {
+      await setCategoryStockAccount({ id, stockAccountId: stockAccountId || null });
+      toast.success(stockAccountId ? 'Stock account set' : 'Stock account cleared — Stock In Hand takes this category');
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Could not set the stock account'));
+    }
+  };
+
   return (
     <div className="space-y-4">
       {confirmDialog}
       <Card>
-        <CardHeader><CardTitle className="text-base">Add product category</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle className="text-base">Add product category</CardTitle>
+        </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-4">
           <div className="space-y-1"><Label htmlFor="category-name">Category name</Label><Input id="category-name" value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} /></div>
           <div className="space-y-1"><Label htmlFor="category-code">Code</Label><Input id="category-code" value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))} /></div>
           <div className="space-y-1"><Label htmlFor="category-sku-prefix">SKU prefix</Label><Input id="category-sku-prefix" value={form.skuPrefix} onChange={(e) => setForm((p) => ({ ...p, skuPrefix: e.target.value }))} /></div>
           <div className="space-y-1"><Label htmlFor="category-description">Description</Label><Input id="category-description" value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} /></div>
+          <div className="space-y-1 md:col-span-2">
+            <Label htmlFor="category-stock-account">Stock account (accounting)</Label>
+            <Select value={form.stockAccountId} onValueChange={(v) => setForm((p) => ({ ...p, stockAccountId: v }))}>
+              <SelectTrigger id="category-stock-account"><SelectValue placeholder="Stock In Hand (default)" /></SelectTrigger>
+              <SelectContent>
+                {(stockAccounts ?? []).map((a) => (
+                  <SelectItem key={a.id} value={a.id}>{a.code} — {a.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">Which accounting account the stock of this category posts to. Leave it on Stock In Hand unless the books split stock by category.</p>
+          </div>
           <div className="md:col-span-4">
             <Button size="sm" onClick={() => void onAdd()} disabled={isSaving}><Plus className="h-4 w-4 mr-1" />Add category</Button>
           </div>
@@ -1626,7 +1653,9 @@ function CategoriesTab() {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Product categories</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle className="text-base">Product categories</CardTitle>
+        </CardHeader>
         <CardContent>
           {isLoading ? (
             <TableSkeleton rows={4} />
@@ -1639,7 +1668,7 @@ function CategoriesTab() {
             <p className="py-6 text-center text-sm text-muted-foreground">No categories yet. Add one above.</p>
           ) : (
           <Table>
-            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Code</TableHead><TableHead>SKU Prefix</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Code</TableHead><TableHead>SKU Prefix</TableHead><TableHead>Description</TableHead><TableHead>Stock account</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
             <TableBody>
               {categories.map((c) => (
                 <TableRow key={c.id ?? c.code}>
@@ -1647,6 +1676,21 @@ function CategoriesTab() {
                   <TableCell>{c.code}</TableCell>
                   <TableCell>{c.skuPrefix}</TableCell>
                   <TableCell>{c.description ?? '-'}</TableCell>
+                  <TableCell>
+                    {(stockAccounts ?? []).length > 0 && c.id ? (
+                      <Select value={c.stockAccountId ?? ''} onValueChange={(v) => void onStockAccount(c.id, v)}>
+                        <SelectTrigger className="w-56" aria-label={`Stock account of ${c.name}`}><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value=""><span className="text-muted-foreground">Stock In Hand (default)</span></SelectItem>
+                          {(stockAccounts ?? []).map((a) => (
+                            <SelectItem key={a.id} value={a.id}>{a.code} — {a.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <span className="text-muted-foreground"><span>Stock In Hand (default)</span></span>
+                    )}
+                  </TableCell>
                   <TableCell className="text-right">
                     <Button variant="ghost" size="icon" aria-label={`Delete category ${c.name}`} onClick={() => void onDelete(c.id, c.name)}>
                       <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
@@ -1857,7 +1901,7 @@ export function SettingsPage() {
 
           {isAdmin && (
             <TabsContent value="categories" className="mt-0">
-              <SettingsSectionHeader title="Categories" description="Product categories, their codes and SKU prefixes." />
+              <SettingsSectionHeader title="Categories" description="Product categories, their codes, SKU prefixes and the accounting account each one's stock posts to." />
               <CategoriesTab />
             </TabsContent>
           )}

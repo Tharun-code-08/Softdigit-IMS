@@ -1,5 +1,5 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, type ProductCategory } from '@prisma/client';
+import { ConflictException, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { GlAccountType, Prisma, type ProductCategory } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -12,6 +12,7 @@ export type ProductCategoryView = {
   skuPrefix: string;
   description?: string;
   defaultHsnCode?: string;
+  stockAccountId?: string;
 };
 
 /** The starter list a company gets the first time anyone opens its categories (as the browser list had). */
@@ -49,6 +50,7 @@ function view(row: ProductCategory): ProductCategoryView {
     skuPrefix: row.skuPrefix,
     ...(row.description ? { description: row.description } : {}),
     ...(row.defaultHsnCode ? { defaultHsnCode: row.defaultHsnCode } : {}),
+    ...(row.stockAccountId ? { stockAccountId: row.stockAccountId } : {}),
   };
 }
 
@@ -85,9 +87,10 @@ export class ProductCategoriesService {
     if (rows.some((r) => r.code.toUpperCase() === code)) throw new ConflictException('A category with this code already exists');
     const skuPrefix = (clean(dto.skuPrefix) ?? skuPrefixFromName(name, rows.map((r) => r.skuPrefix))).toUpperCase();
     const sortOrder = rows.reduce((max, r) => Math.max(max, r.sortOrder), -1) + 1;
+    const stockAccountId = await this.stockAccountOf(companyId, dto.stockAccountId);
     try {
       const row = await this.prisma.productCategory.create({
-        data: { companyId, name, code, skuPrefix, description: clean(dto.description), defaultHsnCode: clean(dto.defaultHsnCode), sortOrder, createdById: user.id, updatedById: user.id },
+        data: { companyId, name, code, skuPrefix, description: clean(dto.description), defaultHsnCode: clean(dto.defaultHsnCode), stockAccountId, sortOrder, createdById: user.id, updatedById: user.id },
       });
       return view(row);
     } catch (error) {
@@ -106,6 +109,8 @@ export class ProductCategoriesService {
     const code = dto.code !== undefined ? (clean(dto.code) ?? row.code).toUpperCase() : row.code;
     if (others.some((r) => r.name.toLowerCase() === name.toLowerCase())) throw new ConflictException('A category with this name already exists');
     if (others.some((r) => r.code.toUpperCase() === code.toUpperCase())) throw new ConflictException('A category with this code already exists');
+    // The account is only touched when the update names it; null clears the mapping (Stock In Hand takes the category again).
+    const stockAccountId = dto.stockAccountId !== undefined ? await this.stockAccountOf(companyId, dto.stockAccountId) : undefined;
     const updated = await this.prisma.productCategory.update({
       where: { id },
       data: {
@@ -114,6 +119,7 @@ export class ProductCategoriesService {
         ...(dto.skuPrefix !== undefined ? { skuPrefix: (clean(dto.skuPrefix) ?? row.skuPrefix).toUpperCase() } : {}),
         ...(dto.description !== undefined ? { description: clean(dto.description) } : {}),
         ...(dto.defaultHsnCode !== undefined ? { defaultHsnCode: clean(dto.defaultHsnCode) } : {}),
+        ...(stockAccountId !== undefined ? { stockAccountId } : {}),
         updatedById: user.id,
       },
     });
@@ -159,6 +165,7 @@ export class ProductCategoriesService {
       let skuPrefix = (clean(entry.skuPrefix) ?? '').toUpperCase().slice(0, 8);
       if (!skuPrefix || prefixes.has(skuPrefix)) skuPrefix = skuPrefixFromName(name, prefixes);
       const hsn = clean(entry.defaultHsnCode);
+      const stockAccountId = await this.stockAccountOf(companyId, entry.stockAccountId);
       names.add(name.toLowerCase());
       codes.add(code);
       prefixes.add(skuPrefix);
@@ -170,6 +177,7 @@ export class ProductCategoriesService {
         skuPrefix,
         description: clean(entry.description)?.slice(0, 200) ?? null,
         defaultHsnCode: hsn && /^(\d{4}|\d{6}|\d{8})$/.test(hsn) ? hsn : null,
+        stockAccountId,
         sortOrder,
         createdById: user.id,
         updatedById: user.id,
@@ -178,5 +186,16 @@ export class ProductCategoriesService {
     if (data.length === 0) return 0;
     const { count } = await this.prisma.productCategory.createMany({ data, skipDuplicates: true });
     return count;
+  }
+
+  /** The account a category's stock posts to: an active, postable Stock account of the company's chart (null: Stock In Hand takes it). */
+  private async stockAccountOf(companyId: string, accountId?: string | null): Promise<string | null> {
+    if (accountId === null || accountId === undefined) return null;
+    const account = await this.prisma.glAccount.findFirst({
+      where: { id: accountId, companyId, accountType: GlAccountType.STOCK, isGroup: false, isActive: true, isFrozen: false },
+      select: { id: true },
+    });
+    if (!account) throw new BadRequestException('The stock account must be an active, postable Stock account of the chart of accounts');
+    return accountId;
   }
 }
