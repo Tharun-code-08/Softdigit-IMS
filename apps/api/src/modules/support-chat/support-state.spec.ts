@@ -124,7 +124,13 @@ describe('SupportBotService provider admission', () => {
       usage as never,
       health,
       { gate: jest.fn().mockResolvedValue({ allowed: true }) } as never,
-      {} as never,
+      { run: jest.fn().mockResolvedValue({ content: '{}' }) } as never,
+      { articles: jest.fn().mockResolvedValue([]), search: jest.fn().mockResolvedValue([]), invalidate: jest.fn(), factsFor: jest.fn().mockResolvedValue({}), contextFor: jest.fn().mockResolvedValue(''), refreshBrief: jest.fn().mockResolvedValue(undefined) } as never,
+      { recordFacts: jest.fn().mockResolvedValue(undefined), contextFor: jest.fn().mockResolvedValue(''), factsFor: jest.fn().mockResolvedValue({}), refreshBrief: jest.fn().mockResolvedValue(undefined) } as never,
+      { detect: jest.fn().mockResolvedValue(0), matchFreshTicket: jest.fn().mockResolvedValue(null) } as never,
+      { onHandover: jest.fn().mockResolvedValue(null) } as never,
+      { handover: jest.fn().mockResolvedValue(undefined), incident: jest.fn().mockResolvedValue(undefined) } as never,
+      { route: jest.fn().mockResolvedValue({ team: null, priority: 'NORMAL' }), teamName: jest.fn().mockResolvedValue(null), teams: jest.fn().mockResolvedValue([]) } as never,
     );
     const conv = { id: 'support-1', companyId: 'c1', userId: 'u1' } as SupportConversation;
     return { bot, health, provider, prisma, conv };
