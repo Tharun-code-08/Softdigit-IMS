@@ -23,7 +23,7 @@ describe('support help articles', () => {
   });
 
   it('are seeded by the knowledge-base migration: every id appears there by slug', () => {
-    const migration = readFileSync(resolve(__dirname, '../../../../prisma/migrations/20261221091000_support_help_kb/migration.sql'), 'utf8');
+    const migration = readFileSync(resolve(__dirname, '../../../../prisma/migrations/20270701010000_support_help_kb/migration.sql'), 'utf8');
     for (const article of HELP_ARTICLES) expect(migration).toContain(`'${article.id}'`);
   });
 });

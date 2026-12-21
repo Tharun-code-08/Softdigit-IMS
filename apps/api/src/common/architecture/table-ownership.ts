@@ -141,6 +141,8 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'PlatformIncident', 'PlatformIncidentEvent', 'PlatformIncidentUpdate', 'PlatformIncidentReview', 'PlatformIncidentAction',
     'PlatformMaintenanceWindow',
     'SupportSession', 'SupportSessionAction', 'SupportConversation', 'SupportMessage', 'SupportNote', 'SupportEvent',
+    'SupportTeam', 'SupportRoutingRule', 'SupportEscalation', 'SupportIncident',
+    'SupportHelpArticle', 'SupportHelpArticleRevision', 'SupportThreadMemory',
     'CompanyNote', 'SalesLead', 'SalesLeadNote', 'MarketingCampaign', 'MarketingCampaignRecipient',
   ],
   shared: [
