@@ -146,7 +146,7 @@ export class PlatformSupportController {
   @Post('conversations/:id/resolve')
   @HttpCode(200)
   resolve(@CurrentUser() admin: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: SupportResolveDto) {
-    return this.support.resolve(admin, id, dto.resolutionCategory);
+    return this.support.resolve(admin, id, dto.resolutionCategory, dto.botWasRight, dto.rootCause);
   }
 
   @Post('conversations/:id/reopen')
