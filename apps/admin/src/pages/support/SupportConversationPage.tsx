@@ -43,11 +43,11 @@ type Pending = null | 'handBack' | 'resolve' | 'claim' | 'release';
 export function SupportConversationPage() {
   const { id = '' } = useParams();
   const wide = useMedia('(min-width: 1280px)');
-  // Keyed by chat, so a half-written reply or note never follows you to another one.
-  if (!wide) return <Conversation key={id} id={id} />;
+  // One tree shape at every width, so resizing never remounts the chat and loses a half-written reply.
+  // Keyed by chat, so that reply never follows you to another one.
   return (
-    <div className="grid gap-4 grid-cols-[16rem_minmax(0,1fr)]">
-      <ChatList openId={id} pollMs={LIST_POLL_MS} />
+    <div className={wide ? 'grid gap-4 grid-cols-[16rem_minmax(0,1fr)]' : undefined}>
+      {wide && <ChatList openId={id} pollMs={LIST_POLL_MS} />}
       <Conversation key={id} id={id} />
     </div>
   );

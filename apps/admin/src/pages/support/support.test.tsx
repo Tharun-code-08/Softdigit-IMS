@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
@@ -195,5 +195,28 @@ describe('Support side by side', () => {
     expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
     expect(list).not.toHaveBeenCalled();
+  });
+
+  it('keeps a half-written note when the window is resized across the wide width', async () => {
+    let wide = true;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() {
+        return wide;
+      },
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    }));
+    quietPoll();
+    vi.spyOn(supportApi, 'detail').mockResolvedValue(detail());
+    vi.spyOn(supportApi, 'list').mockResolvedValue({ items: [item()], nextCursor: null });
+    renderAt(`/support/${CONV}`);
+    fireEvent.change(await screen.findByLabelText('New internal note'), { target: { value: 'Half written' } });
+
+    wide = false;
+    act(() => listeners.forEach((listener) => listener()));
+
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+    expect(screen.getByLabelText('New internal note')).toHaveValue('Half written');
   });
 });
