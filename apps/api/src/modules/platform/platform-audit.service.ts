@@ -162,6 +162,11 @@ export class PlatformAuditService {
      * in several). The platform trail keeps one row.
      */
     copyCompanyIds?: string[];
+    /**
+     * What the tenant's copy holds in place of `oldValues` and `extra`, for actions where the platform trail keeps
+     * more than the workspace may read (an internal note, support triage).
+     */
+    tenantValues?: { oldValues?: Record<string, unknown>; extra?: Record<string, unknown> };
   }) {
     const meta = auditRequestMetadata();
     await this.writePlatformTrail(args, meta);
@@ -184,22 +189,27 @@ export class PlatformAuditService {
   }
 
   private async writeTenantCopy(args: Parameters<PlatformAuditService['logPlatformAction']>[0], companyId: string | null, meta: ReturnType<typeof auditRequestMetadata>) {
-    await this.audit.log({
+    const { oldValues, extra } = args.tenantValues ?? args;
+    const write = () => this.audit.log({
       userId: args.userId,
       companyId,
       action: args.auditAction ?? AuditAction.EXPORT_AUDIT,
       entityType: args.entityType ?? 'PlatformAdmin',
       entityId: args.entityId ?? args.userId,
-      ...(args.oldValues ? { oldValues: args.oldValues as Prisma.InputJsonValue } : {}),
+      ...(oldValues ? { oldValues: oldValues as Prisma.InputJsonValue } : {}),
       newValues: {
         platformAction: args.action,
         adminEmail: args.adminEmail,
         recordCode: args.recordCode ?? null,
-        ...args.extra,
+        ...extra,
       },
       ipAddress: meta.ipAddress,
       userAgent: meta.userAgent,
     });
+    if (!companyId) return write();
+    // The admin's request runs in the admin's own company, and row-level security refuses a row for another one,
+    // so the copy is written in the scope of the company it belongs to.
+    await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, write);
   }
 
   /** Never throws: like the tenant audit, a failed write is logged rather than failing an action already done. */

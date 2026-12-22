@@ -145,6 +145,12 @@ describe('A mobile number shared by two accounts with platform approval (e2e)', 
     expect(decided).toMatchObject({ status: 'APPROVED', changed: true });
     const trail = await asSystem(() => prisma.platformAuditLog.findMany({ where: { platformAction: 'platform_phone_request_approve', entityId: request_.id } }));
     expect(trail).toHaveLength(1);
+    // And the requester's own workspace sees it, read in its own scope (row-level security on).
+    const companyId = created[1];
+    const copies = await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () =>
+      prisma.auditLog.findMany({ where: { companyId, entityType: 'PhoneShareRequest', entityId: request_.id } }),
+    );
+    expect(copies).toHaveLength(1);
 
     await freshCodes();
     await turnOnMobileCodes('second');

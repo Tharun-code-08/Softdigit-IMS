@@ -225,6 +225,8 @@ export class PlatformAiAllowanceService {
         entityType: 'AiAllowanceGrant',
         entityId: outcome.grant.id,
         extra: { userId, cents: input.cents, monthStart: monthStart.toISOString(), note },
+        // The note is the admin's own.
+        tenantValues: { extra: { userId, cents: input.cents, monthStart: monthStart.toISOString() } },
       });
       return { topUp: toTopUpView(outcome.grant, companyId) };
     });

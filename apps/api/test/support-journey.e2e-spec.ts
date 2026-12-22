@@ -177,6 +177,13 @@ describe('Support journey: report → diagnose → route → takeover → resolv
     expect(resolved.status).toBe('RESOLVED');
     expect(resolved.botWasRight).toBe(false);
     expect(resolved.rootCause).toContain('ledger');
+    // The workspace's own trail records the resolve, not what the support team concluded.
+    const copies = await asSystem(() => prisma.auditLog.findMany({ where: { companyId: ctx.companyId, entityId: conversationId, newValues: { path: ['platformAction'], equals: 'platform_support_resolve' } } }));
+    expect(copies).toHaveLength(1);
+    expect(JSON.stringify(copies)).not.toContain('posted twice');
+    expect(JSON.stringify(copies)).not.toContain('botWasRight');
+    const trail = await asSystem(() => prisma.platformAuditLog.findMany({ where: { platformAction: 'platform_support_resolve', entityId: conversationId } }));
+    expect(JSON.stringify(trail)).toContain('posted twice');
 
     const rated = await authed(app, ctx.token)
       .post(`/api/v1/support/conversations/${conversationId}/rating`)
