@@ -1,4 +1,5 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import { CSRF_HEADER, csrfToken, renewSession, type RenewableConfig } from './renew';
 import { useSession } from './session';
 import { STEP_UP_HEADER, STEP_UP_REQUIRED, useStepUp } from './step-up';
 
@@ -10,6 +11,11 @@ api.interceptors.request.use((config) => {
   // A step-up pass still good for this sign-in goes with every request; only the changes that need one read it.
   const pass = useStepUp.getState().current(token);
   if (pass) config.headers.set(STEP_UP_HEADER, pass);
+  // The two calls that act on the sign-in cookie must show they come from this app.
+  if (config.url === '/auth/refresh' || config.url === '/auth/logout') {
+    const csrf = csrfToken();
+    if (csrf) config.headers.set(CSRF_HEADER, csrf);
+  }
   return config;
 });
 
@@ -26,6 +32,14 @@ api.interceptors.response.use(
       return api.request(config);
     }
     const isAuthCall = Boolean(error.config?.url?.startsWith('/auth/'));
+    // The access token ran out: renew the sign-in and send the same request once more.
+    if (status === 401 && !isAuthCall && config && !(config as RenewableConfig).renewed) {
+      const refused = String(config.headers.Authorization ?? '').replace(/^Bearer /, '');
+      if (refused && (await renewSession(api, refused))) {
+        (config as RenewableConfig).renewed = true;
+        return api.request(config);
+      }
+    }
     // Expired or revoked token: drop the session so the router sends the admin to login, which says why.
     if (status === 401 && !isAuthCall) useSession.getState().expire();
     // The account is on the allowlist but has no two-step verification: every platform route will refuse it.

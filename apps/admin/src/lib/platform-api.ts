@@ -1,5 +1,6 @@
 import { api, unwrap } from './api';
 import type { ConfigAuditPage } from './config-audit';
+import { endServerSession } from './renew';
 import type { AdminUser } from './session';
 
 export type SubscriptionPlan = 'TRIAL' | 'PRO' | 'PLUS';
@@ -98,7 +99,7 @@ export const authApi = {
    * the caller clears the local session whatever happens, so a network error never leaves the admin signed in here.
    */
   async logout(): Promise<void> {
-    await api.post('/auth/logout');
+    await endServerSession(api);
   },
   async login(email: string, password: string): Promise<LoginResult> {
     const res = await api.post('/auth/login', { email, password });
