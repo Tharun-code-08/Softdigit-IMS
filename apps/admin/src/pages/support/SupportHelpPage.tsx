@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { errorMessage } from '@/lib/api';
@@ -56,17 +57,15 @@ export function SupportHelpPage() {
 
   return (
     <section className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Help articles</h1>
-          <p className="mt-1 max-w-2xl text-sm text-slate-600">
-            What the support assistant searches and quotes. Publish to make an article searchable; keep drafts to work on it. Older versions are kept as revisions.
-          </p>
-        </div>
-        <button type="button" className={buttonClass('primary', 'sm')} onClick={openNew}>
-          New article
-        </button>
-      </header>
+      <PageHeader
+        title="Help articles"
+        description="What the support assistant searches and quotes. Publish to make an article searchable; keep drafts to work on it. Older versions are kept as revisions."
+        actions={
+          <button type="button" className={buttonClass('primary', 'sm')} onClick={openNew}>
+            New article
+          </button>
+        }
+      />
 
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm">
@@ -87,6 +86,7 @@ export function SupportHelpPage() {
       ) : list.error ? (
         <InlineError error={list.error} onRetry={() => void list.refetch()} />
       ) : (
+        <div className="table-card">
         <table className="data-table">
           <caption className="sr-only">Help articles</caption>
           <thead>
@@ -124,6 +124,7 @@ export function SupportHelpPage() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
 
       {draft && <HelpEditor draft={draft} busy={save.isPending} onClose={() => setDraft(null)} onSave={(input) => save.mutate(input)} />}

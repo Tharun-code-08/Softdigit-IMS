@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, errorMessage, unwrap } from '@/lib/api';
@@ -46,27 +47,25 @@ export function AssistantFeedbackPage() {
 
   return (
     <section className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Assistant feedback</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Thumbs up and down on assistant replies, across every company. Totals only: no company, person or reply text.
-          </p>
-        </div>
-        <div role="group" aria-label="Period" className="inline-flex rounded-md border border-slate-300 p-0.5 text-sm">
-          {RANGES.map((range) => (
-            <button
-              key={range}
-              type="button"
-              aria-pressed={days === range}
-              onClick={() => setDays(range)}
-              className={`rounded px-3 py-1 ${days === range ? 'bg-primary text-primary-foreground' : 'text-slate-700 hover:bg-slate-100'}`}
-            >
-              {range} days
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageHeader
+        title="Assistant feedback"
+        description="Thumbs up and down on assistant replies, across every company. Totals only: no company, person or reply text."
+        actions={
+          <div role="group" aria-label="Period" className="inline-flex rounded-md border border-slate-300 p-0.5 text-sm">
+            {RANGES.map((range) => (
+              <button
+                key={range}
+                type="button"
+                aria-pressed={days === range}
+                onClick={() => setDays(range)}
+                className={`rounded px-3 py-1 ${days === range ? 'bg-primary text-primary-foreground' : 'text-slate-700 hover:bg-slate-100'}`}
+              >
+                {range} days
+              </button>
+            ))}
+          </div>
+        }
+      />
 
       {query.isError && <p role="alert" className="text-red-700">{errorMessage(query.error)}</p>}
       {query.isPending && <p className="text-sm text-slate-600">Loading feedback…</p>}
@@ -192,7 +191,8 @@ function DailyChart({ daily }: { daily: FeedbackSummary['daily'] }) {
       </div>
       <details className="mt-3 text-sm">
         <summary className="cursor-pointer text-xs font-medium text-slate-700">Show as a table</summary>
-        <table className="data-table data-table-compact mt-2 tabular-nums">
+        <div className="table-card mt-2">
+        <table className="data-table data-table-compact tabular-nums">
           <thead className="text-slate-600">
             <tr>
               <th className="py-1 font-medium">Day</th>
@@ -210,6 +210,7 @@ function DailyChart({ daily }: { daily: FeedbackSummary['daily'] }) {
             ))}
           </tbody>
         </table>
+        </div>
       </details>
     </section>
   );
@@ -237,6 +238,7 @@ function ReasonBars({ reasons }: { reasons: FeedbackSummary['reasons'] }) {
 function SplitTable({ rows, heading }: { rows: Array<{ name: string } & Split>; heading: string }) {
   if (!rows.length) return <p className="text-sm text-slate-600">None yet.</p>;
   return (
+    <div className="overflow-x-auto">
     <table className="data-table tabular-nums">
       <thead>
         <tr>
@@ -257,5 +259,6 @@ function SplitTable({ rows, heading }: { rows: Array<{ name: string } & Split>; 
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
