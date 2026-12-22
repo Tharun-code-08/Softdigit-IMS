@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_AFTER_LOGIN, safeRedirectPath } from './safe-redirect';
 
 describe('safeRedirectPath', () => {
+  it('lands on the Overview when there is no return path', () => {
+    expect(DEFAULT_AFTER_LOGIN).toBe('/overview');
+  });
+
   it.each(['/tenants', '/tenants/7a0a4d1e/publish', '/tenants?tab=config#x'])('keeps a same-app path: %s', (path) => {
     expect(safeRedirectPath(path)).toBe(path);
   });

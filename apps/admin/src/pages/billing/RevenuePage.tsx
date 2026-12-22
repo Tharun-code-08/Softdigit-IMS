@@ -1,3 +1,4 @@
+import { BarChart } from '@/components/ui/BarChart';
 import { useMutation, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -16,18 +17,13 @@ const RANGES = [6, 12, 24] as const;
 const monthLabel = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 function Bars({ months }: { months: RevenueMonth[] }) {
-  const max = Math.max(1, ...months.map((m) => m.collectedPaise));
   return (
     // Decorative: the table below carries the same figures for screen readers.
-    <div aria-hidden="true" className="flex h-32 items-end gap-1 rounded-md border border-slate-200 bg-white p-3">
-      {months.map((m) => (
-        <div key={m.month} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={`${monthLabel(m.month)}: ${paise(m.collectedPaise)}`}>
-          <div className="flex flex-col justify-end overflow-hidden rounded-t" style={{ height: `${(m.collectedPaise / max) * 100}%` }}>
-            <div className="bg-sky-600" style={{ flexGrow: m.byPlan.PLUS ?? 0, minHeight: m.byPlan.PLUS ? 1 : 0 }} />
-            <div className="bg-sky-300" style={{ flexGrow: m.byPlan.PRO ?? 0, minHeight: m.byPlan.PRO ? 1 : 0 }} />
-          </div>
-        </div>
-      ))}
+    <div className="card p-3">
+      <BarChart
+        colours={['bg-chart-6', 'bg-chart-1']}
+        bars={months.map((m) => ({ key: m.month, title: `${monthLabel(m.month)}: ${paise(m.collectedPaise)}`, values: [m.byPlan.PRO ?? 0, m.byPlan.PLUS ?? 0] }))}
+      />
     </div>
   );
 }
@@ -107,8 +103,8 @@ export function RevenuePage() {
           )}
           <Bars months={d.months} />
           <p className="text-xs text-slate-500">
-            <span className="mr-1 inline-block h-2 w-2 rounded-sm bg-sky-600" aria-hidden="true" />
-            {planLabel('PLUS')} <span className="ml-3 mr-1 inline-block h-2 w-2 rounded-sm bg-sky-300" aria-hidden="true" />
+            <span className="mr-1 inline-block h-2 w-2 rounded-sm bg-chart-1" aria-hidden="true" />
+            {planLabel('PLUS')} <span className="ml-3 mr-1 inline-block h-2 w-2 rounded-sm bg-chart-6" aria-hidden="true" />
             {planLabel('PRO')}. Read {new Date(d.generatedAt).toLocaleString()}.
           </p>
           <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">

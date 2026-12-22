@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { api } from './lib/api';
 import { overviewApi } from './lib/overview-api';
 import { authApi, platformApi, type TenantDetail, type TenantPage } from './lib/platform-api';
 import { useSession } from './lib/session';
@@ -76,7 +77,7 @@ describe('admin app', () => {
     'never follows an off-site return path after sign-in (open redirect): %s',
     async (hostile) => {
       vi.spyOn(authApi, 'login').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
-      vi.spyOn(platformApi, 'listTenants').mockResolvedValue(tenantPage);
+      vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'));
       const user = userEvent.setup();
       const visited: string[] = [];
       // The login page's return path, as RequirePlatformAdmin passes it. Today's routes
@@ -87,11 +88,11 @@ describe('admin app', () => {
       await user.type(screen.getByLabelText('Email'), 'admin@example.com');
       await user.type(screen.getByLabelText('Password'), 'secret');
       await user.click(screen.getByRole('button', { name: 'Sign in' }));
-      expect(await screen.findByRole('link', { name: 'Acme Retail' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Overview', level: 1 })).toBeInTheDocument();
 
       // From the login page it went straight to the default, never to the hostile path.
       const afterLogin = visited.slice(visited.lastIndexOf('/login') + 1);
-      expect(afterLogin[0]).toBe('/tenants');
+      expect(afterLogin[0]).toBe('/overview');
       expect(afterLogin.some((path) => path.includes('evil'))).toBe(false);
     },
   );
@@ -143,7 +144,7 @@ describe('admin app', () => {
   it('asks for the MFA code when the account has two-factor auth', async () => {
     vi.spyOn(authApi, 'login').mockResolvedValue({ kind: 'mfa', challengeToken: 'ch1', method: 'totp', hasApp: false });
     const verify = vi.spyOn(authApi, 'verifyMfa').mockResolvedValue({ kind: 'session', accessToken: 'tok', user: admin });
-    vi.spyOn(platformApi, 'listTenants').mockResolvedValue(tenantPage);
+    vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'));
     const user = userEvent.setup();
     renderAt('/login');
 

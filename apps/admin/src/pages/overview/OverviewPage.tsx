@@ -1,3 +1,5 @@
+import { BarChart } from '@/components/ui/BarChart';
+import { formatDay } from '@/lib/format';
 import { useState, type ReactNode } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -277,23 +279,19 @@ function Figures({ items }: { items: [string, ReactNode, string?][] }) {
 
 /** Daily cost as small bars (assistant and support stacked). A list for screen readers gives the same figures. */
 function DailyBars({ daily }: { daily: { date: string; assistantMicros: number; supportMicros: number }[] }) {
-  const max = Math.max(1, ...daily.map((d) => d.assistantMicros + d.supportMicros));
   return (
     <div className="mt-3">
-      <div aria-hidden className="flex h-12 items-end gap-px">
-        {daily.map((d) => (
-          <div key={d.date} className="flex flex-1 flex-col justify-end" title={`${d.date}: ${usd(d.assistantMicros + d.supportMicros)}`}>
-            <div className="bg-sky-500" style={{ height: `${(d.supportMicros / max) * 100}%` }} />
-            <div className="bg-slate-400" style={{ height: `${(d.assistantMicros / max) * 100}%` }} />
-          </div>
-        ))}
-      </div>
+      <BarChart
+        height="h-12"
+        colours={['bg-chart-1', 'bg-chart-3']}
+        bars={daily.map((d) => ({ key: d.date, title: `${formatDay(d.date)}: ${usd(d.assistantMicros + d.supportMicros)}`, values: [d.assistantMicros, d.supportMicros] }))}
+      />
       <p className="mt-1 flex gap-3 text-[11px] text-slate-500">
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 bg-slate-400" /> Assistant
+          <span className="h-2 w-2 bg-chart-1" /> Assistant
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 bg-sky-500" /> Support bot
+          <span className="h-2 w-2 bg-chart-3" /> Support bot
         </span>
       </p>
       <ul className="sr-only">

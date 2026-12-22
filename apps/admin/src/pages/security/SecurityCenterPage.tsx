@@ -1,3 +1,4 @@
+import { BarChart } from '@/components/ui/BarChart';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -24,14 +25,15 @@ function Source({ children }: { children: ReactNode }) {
 
 /** A row of small bars, one per bucket; each bar is labelled for screen readers. */
 function Bars({ points, title }: { points: { key: string; count: number }[]; title: string }) {
-  const max = Math.max(1, ...points.map((p) => p.count));
   if (!points.length) return <p className="text-xs text-slate-500">None in this period.</p>;
   return (
-    <div role="img" aria-label={`${title}: ${points.map((p) => `${p.key} ${p.count}`).join(', ')}`} className="flex h-12 items-end gap-0.5">
-      {points.map((p) => (
-        <div key={p.key} title={`${p.key}: ${p.count}`} className="w-3 rounded-t bg-slate-700 dark:bg-slate-300" style={{ height: `${Math.max(6, (p.count / max) * 100)}%` }} />
-      ))}
-    </div>
+    <BarChart
+      height="h-12 gap-0.5"
+      barClassName="w-3"
+      colours={['bg-chart-1']}
+      label={`${title}: ${points.map((p) => `${p.key} ${p.count}`).join(', ')}`}
+      bars={points.map((p) => ({ key: p.key, title: `${p.key}: ${p.count}`, values: [p.count] }))}
+    />
   );
 }
 

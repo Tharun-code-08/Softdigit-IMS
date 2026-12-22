@@ -1,3 +1,5 @@
+import { BarChart } from '@/components/ui/BarChart';
+import { formatDay } from '@/lib/format';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -12,14 +14,13 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { AI_RANGES, aiApi, compact, ms, pct, PURPOSE_LABEL, TENANT_MODE_LABEL, type AiPurpose, type AiRange, type AiReport, type Budget, type ControlsView } from '@/lib/ai-api';
 import { usd } from '@/lib/overview-api';
 
-const PURPOSE_COLOUR: Record<AiPurpose, string> = { ASSISTANT: 'bg-sky-600', WHATSAPP: 'bg-emerald-500', SUPPORT: 'bg-amber-500' };
+const PURPOSE_COLOUR: Record<AiPurpose, string> = { ASSISTANT: 'bg-chart-1', WHATSAPP: 'bg-chart-2', SUPPORT: 'bg-chart-3' };
 const PURPOSES: AiPurpose[] = ['ASSISTANT', 'WHATSAPP', 'SUPPORT'];
 const BUDGET_LABEL: Record<Budget['scope'], string> = { global: 'All AI', assistant: 'Tenant assistant', support: 'Support bot' };
 const th = 'px-3 py-2 font-medium';
 const thNum = 'px-3 py-2 text-right font-medium';
 const td = 'px-3 py-1.5';
 const tdNum = 'px-3 py-1.5 text-right tabular-nums';
-const dayLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 function Section({ title, description, children, actions }: { title: string; description?: ReactNode; children: ReactNode; actions?: ReactNode }) {
   return (
@@ -91,22 +92,13 @@ function BudgetMeter({ budget, envNote }: { budget: Budget; envNote?: string }) 
 }
 
 function DailyBars({ days }: { days: AiReport['daily'] }) {
-  const max = Math.max(1, ...days.map((d) => PURPOSES.reduce((s, p) => s + d.byPurpose[p], 0)));
   return (
     // Decorative: the table below has the same figures for screen readers.
-    <div aria-hidden="true" className="flex h-32 items-end gap-px rounded-md border border-slate-200 bg-white p-3">
-      {days.map((d) => {
-        const total = PURPOSES.reduce((s, p) => s + d.byPurpose[p], 0);
-        return (
-          <div key={d.date} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={`${dayLabel(d.date)}: ${usd(total)}`}>
-            <div className="flex flex-col-reverse overflow-hidden rounded-t" style={{ height: `${(total / max) * 100}%` }}>
-              {PURPOSES.map((p) => (
-                <div key={p} className={PURPOSE_COLOUR[p]} style={{ flexGrow: d.byPurpose[p], minHeight: d.byPurpose[p] ? 1 : 0 }} />
-              ))}
-            </div>
-          </div>
-        );
-      })}
+    <div className="card p-3">
+      <BarChart
+        colours={PURPOSES.map((p) => PURPOSE_COLOUR[p])}
+        bars={days.map((d) => ({ key: d.date, title: `${formatDay(d.date)}: ${usd(PURPOSES.reduce((s, p) => s + d.byPurpose[p], 0))}`, values: PURPOSES.map((p) => d.byPurpose[p]) }))}
+      />
     </div>
   );
 }
@@ -289,7 +281,7 @@ export function AiCommandCenterPage() {
               >
                 {[...r.daily].reverse().map((d) => (
                   <tr key={d.date} className="border-t border-slate-100">
-                    <th scope="row" className={`${td} whitespace-nowrap font-normal text-slate-700`}>{dayLabel(d.date)}</th>
+                    <th scope="row" className={`${td} whitespace-nowrap font-normal text-slate-700`}>{formatDay(d.date)}</th>
                     {PURPOSES.map((p) => (
                       <td key={p} className={tdNum}>{d.byPurpose[p] ? usd(d.byPurpose[p]) : '—'}</td>
                     ))}

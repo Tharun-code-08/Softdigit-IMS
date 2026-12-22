@@ -300,7 +300,10 @@ export class TenantUsageService implements OnModuleInit {
     if (after && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(after)) throw new BadRequestException('Invalid tenant cursor');
     const bucket = new Date(); bucket.setUTCMinutes(0, 0, 0); bucket.setUTCHours(bucket.getUTCHours() - 1);
     const rows = await this.prisma.tenantUsageAggregate.groupBy({ by: ['companyId'], where: { bucket, category: 'api', metric: 'requests', ...(after ? { companyId: { gt: after } } : {}) }, _sum: { quantity: true }, having: { quantity: { _sum: { gte: threshold } } }, orderBy: { companyId: 'asc' }, take: 101 });
-    return { window: bucket.toISOString(), threshold, items: rows.slice(0, 100).map((row) => ({ companyId: row.companyId, requests: String(row._sum.quantity ?? 0) })), nextCursor: rows.length > 100 ? rows[99].companyId : null };
+    const page = rows.slice(0, 100);
+    const companies = page.length ? await this.prisma.company.findMany({ where: { id: { in: page.map((row) => row.companyId) } }, select: { id: true, companyName: true, companyCode: true } }) : [];
+    const named = new Map(companies.map((company) => [company.id, company]));
+    return { window: bucket.toISOString(), threshold, items: page.map((row) => ({ companyId: row.companyId, companyName: named.get(row.companyId)?.companyName ?? null, companyCode: named.get(row.companyId)?.companyCode ?? null, requests: String(row._sum.quantity ?? 0) })), nextCursor: rows.length > 100 ? rows[99].companyId : null };
   }
 
   async history(user: RequestUser, query: unknown) {
