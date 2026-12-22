@@ -74,7 +74,8 @@ import {
 import { useShops } from '@/hooks/use-shops';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { useIsPhoneScreen } from '@/hooks/use-is-phone-screen';
+import { useMediaQuery } from '@/hooks/use-media-query';
+import { uploadAssetUrl } from '@/lib/upload-url';
 import { useModuleFields, useModuleUsable } from '@/hooks/use-module-config';
 import { fieldLabel, missingFieldsMessage, visibleCsvColumns } from '@/lib/module-field-ui';
 import { useIsGuestHouse } from '@/hooks/use-business-template';
@@ -782,7 +783,8 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
   const [gstManual, setGstManual] = useState(false);
   const canEditProducts = hasPermission(user, 'product:write');
   // The phone layout leans on this: below 640px the list renders as cards.
-  const isPhoneScreen = useIsPhoneScreen();
+  // Cards replace the table wherever the table is hidden (below lg), so tablets no longer get an empty list.
+  const isCardScreen = useMediaQuery('(max-width: 1023px)');
   const [viewingProduct, setViewingProduct] = useState<Product | null>(null);
   // The product whose sales report is open (from its details or the row's chart button).
   const [salesProduct, setSalesProduct] = useState<Product | null>(null);
@@ -2787,40 +2789,39 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                     ))}
                   </AnimatedTableBody>
                 </Table>
-                {/* Phone view: one card per product with every detail, no side scrolling. */}
-                <ul className="divide-y lg:hidden" data-testid="product-mobile-list">
-                  {isPhoneScreen && tableItems.map((product) => {
+                {/* Phones and tablets (below lg): one card per product with every detail, no side scrolling. Tap opens the detail sheet. */}
+                <ul className="m-list space-y-2 p-2 lg:hidden" data-testid="product-mobile-list">
+                  {isCardScreen && tableItems.map((product) => {
                     const stock = resolveProductStock(product, listShopId);
+                    const min = resolveMinStock(product, listShopId);
+                    const image = uploadAssetUrl(product.imageUrl);
+                    const level = !product.isActive ? 'muted' : isOutOfStock(stock) ? 'out' : isLowStock(stock, min) ? 'low' : 'ok';
+                    const levelLabel = !product.isActive ? 'Inactive' : level === 'out' ? 'Out of stock' : level === 'low' ? 'Low stock' : 'In stock';
                     return (
-                      <li key={product.id} className="space-y-2 px-3 py-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setViewingProduct(product)}>
-                            <p className="truncate font-medium leading-snug text-foreground" title={product.description}>{product.description}</p>
-                            <p className="truncate text-xs text-muted-foreground">{product.productCode} · {product.uom}{product.category ? ` · ${product.category}` : ''}</p>
-                          </button>
-                          <ProductStatusPill active={product.isActive} />
-                        </div>
-                        <dl className="grid grid-cols-3 gap-2 text-sm">
-                          <div>
-                            <dd className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">SP</dd>
-                            <dt className="truncate font-medium tabular-nums text-foreground">{formatAmount(product.sellingPrice)}</dt>
-                          </div>
-                          <div>
-                            <dd className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">CP</dd>
-                            <dt className="truncate font-medium tabular-nums text-foreground">{formatAmount(product.purchasePrice)}</dt>
-                          </div>
-                          <div>
-                            <dd className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Stock</dd>
-                            <dt className="mt-0.5">{StockCell({ stock, min: resolveMinStock(product, listShopId) })}</dt>
-                          </div>
-                        </dl>
-                        <div className="flex items-center justify-end gap-1">
-                          <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label="View product" onClick={() => setViewingProduct(product)}><Eye className="h-4 w-4" /></Button>
+                      <li key={product.id} className="m-card m-card-press overflow-hidden rounded-xl border bg-card">
+                        <button type="button" className="flex w-full min-w-0 items-start gap-3 p-3 text-left" onClick={() => setViewingProduct(product)} aria-label={`Open ${product.description}`}>
+                          <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
+                            {image ? <img src={image} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Shapes className="h-6 w-6" aria-hidden="true" />}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-start justify-between gap-2">
+                              <span className="line-clamp-2 font-semibold leading-snug text-foreground" title={product.description}>{product.description}</span>
+                              <span className={`m-status m-status-${level} shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold`}>{levelLabel}</span>
+                            </span>
+                            <span className="mt-0.5 block truncate text-xs text-muted-foreground">{product.productCode}{product.category ? ` · ${product.category}` : ''}</span>
+                            <span className="mt-2 grid grid-cols-3 gap-2 text-sm">
+                              <span className="min-w-0"><span className="block text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Stock</span><span className="block truncate font-semibold tabular-nums text-foreground">{stock} <span className="text-xs font-normal text-muted-foreground">{product.uom}</span></span></span>
+                              <span className="min-w-0"><span className="block text-[10px] font-medium uppercase tracking-wide text-muted-foreground">SP</span><span className="block truncate font-medium tabular-nums text-foreground">{formatAmount(product.sellingPrice)}</span></span>
+                              <span className="min-w-0"><span className="block text-[10px] font-medium uppercase tracking-wide text-muted-foreground">CP</span><span className="block truncate font-medium tabular-nums text-foreground">{formatAmount(product.purchasePrice)}</span></span>
+                            </span>
+                          </span>
+                        </button>
+                        <div className="flex items-center justify-end gap-1 border-t px-2 py-1">
                           {canSeeSales ? (
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label={`Sales report for ${product.description}`} title="Sales report" onClick={() => setSalesProduct(product)}><BarChart3 className="h-4 w-4" /></Button>
+                            <Button variant="ghost" size="sm" className="h-10 gap-1.5 text-muted-foreground" aria-label={`Sales report for ${product.description}`} title="Sales report" onClick={() => setSalesProduct(product)}><BarChart3 className="h-4 w-4" />Sales</Button>
                           ) : null}
-                          <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label="Edit product" onClick={() => openEdit(product)}><Pencil className="h-4 w-4" /></Button>
-                          <Button variant="ghost" size="icon" className="h-8 w-8 text-red-600 dark:text-red-400 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-500/10 dark:hover:text-red-300" aria-label="Delete product" title="Delete" onClick={() => setDeleteTarget(product)}><Trash2 className="h-4 w-4" /></Button>
+                          <Button variant="ghost" size="sm" className="h-10 gap-1.5 text-muted-foreground" aria-label="Edit product" onClick={() => openEdit(product)}><Pencil className="h-4 w-4" />Edit</Button>
+                          <Button variant="ghost" size="icon" className="h-10 w-10 text-red-600 dark:text-red-400 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-500/10 dark:hover:text-red-300" aria-label="Delete product" title="Delete" onClick={() => setDeleteTarget(product)}><Trash2 className="h-4 w-4" /></Button>
                         </div>
                       </li>
                     );
