@@ -79,7 +79,7 @@ describe("Control Center actions in the workspace's own audit trail (e2e)", () =
     expect(JSON.stringify(changed[1]!.oldValues)).toContain(reason);
   });
 
-  it('keeps an AI top-up without the staff note, and no row for only looking', async () => {
+  it('keeps a look at the AI allowance and a top-up, without the staff note', async () => {
     if (!E2E_DB_ENABLED) return;
     const shop = await shopOnGrowth();
     const api = await admin();
@@ -90,12 +90,11 @@ describe("Control Center actions in the workspace's own audit trail (e2e)", () =
     expect(added.status).toBeLessThan(300);
 
     const rows = await ownTrail(shop.companyId);
-    expect(actions(rows)).toEqual(['platform_ai_allowance_top_up']);
-    expect(rows[0]).toMatchObject({ newValues: { cents: 500 } });
+    expect(actions(rows)).toEqual(['platform_ai_allowance_view', 'platform_ai_allowance_top_up']);
+    expect(rows[1]).toMatchObject({ newValues: { cents: 500 } });
     expect(JSON.stringify(rows)).not.toContain(note);
     const platform = await sys(() => prisma.platformAuditLog.findMany({ where: { companyId: shop.companyId } }));
     expect(JSON.stringify(platform)).toContain(note);
-    expect(platform.map((r) => r.platformAction)).toContain('platform_ai_allowance_view');
   });
 
   it('keeps a plan override and its removal, without the internal note', async () => {

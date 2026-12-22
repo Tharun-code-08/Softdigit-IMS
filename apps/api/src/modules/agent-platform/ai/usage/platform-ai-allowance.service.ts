@@ -105,8 +105,6 @@ export class PlatformAiAllowanceService {
         entityType: 'AiAllowance',
         entityId: companyId,
         extra: { members: page.length, search: Boolean(q) },
-        // Looking changes nothing for the workspace: recorded on the platform trail only, as other views are.
-        tenantCopy: false,
       });
 
       return {
