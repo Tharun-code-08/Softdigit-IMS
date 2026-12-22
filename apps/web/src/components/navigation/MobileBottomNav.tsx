@@ -27,7 +27,7 @@ export function MobileBottomNav({ onOpenMenu, menuOpen }: { onOpenMenu: () => vo
 
   if (typeof document === 'undefined') return null;
   return createPortal(
-    <nav className="m-bottom-nav no-print" aria-label="Main navigation (phone)" data-testid="mobile-bottom-nav">
+    <nav className="m-bottom-nav no-print" aria-label="Phone navigation" data-testid="mobile-bottom-nav">
       {tabs.map((tab) => {
         const Icon = tab.icon;
         const isActive = tab.id === active;
