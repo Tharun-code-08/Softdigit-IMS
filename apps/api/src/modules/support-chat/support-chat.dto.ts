@@ -165,6 +165,7 @@ export class SupportResolveDto {
 export class SupportFeedbackDto {
   @ApiProperty()
   @Type(() => Boolean)
+  @IsBoolean()
   helpful!: boolean;
 
   @ApiPropertyOptional({ maxLength: 500 })
