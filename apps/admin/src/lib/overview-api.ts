@@ -19,6 +19,14 @@ export type TenantCounts = {
   conversion: { ended: number; converted: number; rate: number | null };
 };
 
+export type OverviewTrends = {
+  generatedAt: string;
+  rangeDays: number;
+  /** 1 for days, 7 for weeks. */
+  bucketDays: number;
+  points: { start: string; newShops: number; signedInShops: number; collectedPaise: number }[];
+};
+
 export type AiUsageSummary = {
   generatedAt: string;
   rangeDays: number;
@@ -198,6 +206,7 @@ export const overviewApi = {
   subscriptions: () => get<SubscriptionDashboard>('/platform/subscriptions/dashboard'),
   health: () => get<HealthSnapshot>('/platform/health'),
   today: () => get<TodayList>('/platform/overview/today'),
+  trends: (days: OverviewRange) => get<OverviewTrends>('/platform/overview/trends', { days }),
   shopHealth: (filter: HealthFilter) => get<ShopHealthList>('/platform/overview/health', { filter }),
   funnel: (weeks = 8) => get<SignupFunnel>('/platform/overview/funnel', { weeks }),
   shopPanel: (companyId: string) => get<ShopHealthPanel>(`/platform/tenants/${encodeURIComponent(companyId)}/health`),

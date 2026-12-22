@@ -59,6 +59,12 @@ export class PlatformOverviewController {
     return this.overview.tenants(q.days ?? 30);
   }
 
+  @Get('overview/trends')
+  @ApiOperation({ summary: 'Shops created, shops with a sign-in and money received, by India day (by week for 90 days)' })
+  trends(@Query() q: OverviewRangeQueryDto) {
+    return this.overview.trends(q.days ?? 30);
+  }
+
   @Get('tenants/:companyId/overview')
   @ApiOperation({ summary: 'One tenant at a glance: lifecycle, people, configuration, support, payments, signals, timeline' })
   async tenant(@CurrentUser() admin: RequestUser, @Param('companyId', ParseUUIDPipe) companyId: string) {
