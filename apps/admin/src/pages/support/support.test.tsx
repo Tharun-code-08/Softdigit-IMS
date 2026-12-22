@@ -167,23 +167,27 @@ describe('Support side by side', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const screenIs = (wide: boolean) => vi.stubGlobal('matchMedia', () => ({ matches: wide, addEventListener: () => {}, removeEventListener: () => {} }));
+  // The open chat also polls for new messages.
+  const quietPoll = () => vi.spyOn(api, 'get').mockResolvedValue(ok({ conversation: { version: detail().conversation.version }, messages: [] }));
 
   it('lists the queue beside the open chat on a wide screen and marks the open one', async () => {
     screenIs(true);
+    quietPoll();
     vi.spyOn(supportApi, 'detail').mockResolvedValue(detail());
     const list = vi.spyOn(supportApi, 'list').mockResolvedValue({ items: [item(), item({ id: 'other', subject: 'Printer question' })], nextCursor: null });
     renderAt(`/support/${CONV}?queue=bot`);
 
     const chats = await screen.findByRole('navigation', { name: 'Chats' });
-    const links = await within(chats).findAllByRole('link');
+    expect(await within(chats).findByRole('link', { name: /Printer question/ })).toHaveAttribute('href', '/support/other?queue=bot');
+    const links = within(chats).getAllByRole('link');
     expect(list).toHaveBeenCalledWith({ queue: 'bot' });
     expect(links.find((a) => a.getAttribute('aria-current') === 'page')).toHaveAttribute('href', `/support/${CONV}?queue=bot`);
-    expect(within(chats).getByRole('link', { name: /Printer question/ })).toHaveAttribute('href', '/support/other?queue=bot');
     expect(within(chats).getByRole('link', { name: 'Inbox' })).toHaveAttribute('href', '/support?queue=bot');
   });
 
   it('shows only the chat on a narrower screen, and asks for no list', async () => {
     screenIs(false);
+    quietPoll();
     vi.spyOn(supportApi, 'detail').mockResolvedValue(detail());
     const list = vi.spyOn(supportApi, 'list');
     renderAt(`/support/${CONV}`);
