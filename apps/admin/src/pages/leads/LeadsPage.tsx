@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
+import { FilterChips } from '@/components/ui/FilterChips';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { buttonClass } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -369,22 +370,12 @@ export function LeadsPage() {
         description="Requests from the Talk to us form on the website. Call each one back, then keep its status, owner and follow-up day up to date."
       />
 
-      <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-2">
-        {[{ value: '' as const, label: 'All', count: all }, ...LEAD_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s], count: counts[s] ?? 0 }))].map((tab) => (
-          <button
-            key={tab.value || 'all'}
-            type="button"
-            aria-pressed={status === tab.value}
-            onClick={() => pick(tab.value)}
-            className={clsx(
-              'rounded-full px-3 py-1 text-sm font-medium ring-1',
-              status === tab.value ? 'bg-primary text-primary-foreground ring-primary' : 'bg-white text-slate-700 ring-slate-300 hover:bg-slate-100',
-            )}
-          >
-            {tab.label} <span className={status === tab.value ? 'text-slate-300' : 'text-slate-500'}>({tab.count})</span>
-          </button>
-        ))}
-      </div>
+      <FilterChips
+        label="Filter by status"
+        chips={[{ value: '' as const, label: 'All', count: all }, ...LEAD_STATUSES.map((v) => ({ value: v, label: STATUS_LABEL[v], count: counts[v] ?? 0 }))]}
+        value={status}
+        onPick={pick}
+      />
 
       <div className="flex flex-wrap gap-2">
         <SearchInput
