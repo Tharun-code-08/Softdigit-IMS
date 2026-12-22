@@ -76,6 +76,7 @@ export class PlatformFeatureGrantsController {
   async grant(@CurrentUser() admin: RequestUser, @Param('companyId', ParseUUIDPipe) companyId: string, @Body() dto: GrantFeatureDto) {
     const { replayed, value } = await this.grants.grant(companyId, dto, admin.id, admin.email);
     if (!replayed) {
+      const extra = { feature: dto.feature, endsAt: dto.endsAt ?? null, plan: value.plan };
       await this.platformAudit.logPlatformAction({
         userId: admin.id,
         adminEmail: admin.email,
@@ -86,7 +87,9 @@ export class PlatformFeatureGrantsController {
         reason: dto.reason,
         auditAction: value.before ? AuditAction.UPDATE : AuditAction.CREATE,
         oldValues: value.before ?? undefined,
-        extra: { feature: dto.feature, endsAt: dto.endsAt ?? null, plan: value.plan },
+        extra,
+        // Why the grant was given stays internal, so the copy's "before" leaves it out.
+        tenantValues: { oldValues: value.before ? { ...value.before, reason: undefined } : undefined, extra },
       });
     }
     return { replayed, ...(await this.grants.list(companyId)) };

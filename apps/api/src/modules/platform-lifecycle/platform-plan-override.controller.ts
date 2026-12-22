@@ -11,6 +11,9 @@ import { PlatformAuditService } from '../platform/platform-audit.service';
 import { EnterpriseTermsService } from './enterprise-terms.service';
 import { ClearPlanOverrideDto, RecordOfflinePaymentDto, SetPlanOverrideDto } from './platform-lifecycle.dto';
 
+/** The record as the workspace's audit copy holds it: the internal note stays on the platform trail. */
+const forWorkspace = <T extends object>(record: T | null) => (record ? { ...record, notes: undefined } : undefined);
+
 /**
  * Enterprise in the Control Center: one customer's own limits, label and agreed price, and payments that arrived by
  * bank transfer. Every change needs a reason and a per-dialog requestId and is audited.
@@ -57,6 +60,7 @@ export class PlatformPlanOverrideController {
         auditAction: before ? AuditAction.UPDATE : AuditAction.CREATE,
         oldValues: (before ?? undefined) as unknown as Record<string, unknown> | undefined,
         extra: { override: after },
+        tenantValues: { oldValues: forWorkspace(before), extra: { override: forWorkspace(after) } },
       });
       // Release 13: kept in the terms history, and the workspace is told.
       await this.terms.record({ companyId, change: 'set', before, after, reason: dto.reason, adminEmail: admin.email });
@@ -81,6 +85,7 @@ export class PlatformPlanOverrideController {
         reason: dto.reason,
         auditAction: AuditAction.DELETE,
         oldValues: before as unknown as Record<string, unknown>,
+        tenantValues: { oldValues: forWorkspace(before) },
       });
       await this.terms.record({ companyId, change: 'clear', before, after: null, reason: dto.reason, adminEmail: admin.email });
     }

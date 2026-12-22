@@ -105,6 +105,8 @@ export class PlatformAiAllowanceService {
         entityType: 'AiAllowance',
         entityId: companyId,
         extra: { members: page.length, search: Boolean(q) },
+        // Looking changes nothing for the workspace: recorded on the platform trail only, as other views are.
+        tenantCopy: false,
       });
 
       return {
@@ -225,6 +227,8 @@ export class PlatformAiAllowanceService {
         entityType: 'AiAllowanceGrant',
         entityId: outcome.grant.id,
         extra: { userId, cents: input.cents, monthStart: monthStart.toISOString(), note },
+        // The note is the admin's own.
+        tenantValues: { extra: { userId, cents: input.cents, monthStart: monthStart.toISOString() } },
       });
       return { topUp: toTopUpView(outcome.grant, companyId) };
     });

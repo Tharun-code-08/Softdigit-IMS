@@ -235,6 +235,18 @@ describe('Support Center (e2e)', () => {
     expect(await asSystem(() => prisma.auditLog.count({ where: { companyId: ctx.companyId, entityId: convId, newValues: { path: ['platformAction'], equals: 'platform_support_note' } } }))).toBe(0);
     // The customer's reply after the admin's moves it back to the admin.
     expect(await conversation(convId)).toMatchObject({ status: SupportStatus.HUMAN });
+    // The workspace's own trail says what was done, not how the support team triaged it.
+    const tag = `triage-${randomUUID().slice(0, 8)}`;
+    await agent.patch(`/api/v1/platform/support/conversations/${convId}`).send({ priority: 'URGENT', tags: [tag] }).expect(200);
+    const { assigneeId } = await conversation(convId);
+    await agent.post(`/api/v1/platform/support/conversations/${convId}/assign`).send({ assigneeId }).expect(200);
+    const copies = await asSystem(() => prisma.auditLog.findMany({ where: { companyId: ctx.companyId, entityId: convId }, orderBy: { createdAt: 'asc' } }));
+    expect(copies.map((c) => (c.newValues as { platformAction: string }).platformAction)).toEqual(['platform_support_take_over', 'platform_support_reply', 'platform_support_update', 'platform_support_assign']);
+    expect(JSON.stringify(copies)).not.toContain('assigneeId');
+    expect(JSON.stringify(copies)).not.toContain(tag);
+    expect(JSON.stringify(copies)).not.toContain('URGENT');
+    const trail = await asSystem(() => prisma.platformAuditLog.findMany({ where: { platformAction: 'platform_support_update', entityId: convId } }));
+    expect(JSON.stringify(trail)).toContain(tag);
   });
 
   it('refuses illegal moves and a second admin taking a held chat (409), and hides a chat from colleagues (404)', async () => {

@@ -718,6 +718,9 @@ export class SupportAdminService {
       oldValues,
       reason: reason?.trim() || undefined,
       extra: { ...extra, ...newValues },
+      // What the support team decided about a chat (priority, tags, who holds it, root cause, whether the assistant was
+      // right) is theirs: the workspace's copy says what was done and by whom, and nothing else.
+      tenantValues: {},
     });
   }
 }
