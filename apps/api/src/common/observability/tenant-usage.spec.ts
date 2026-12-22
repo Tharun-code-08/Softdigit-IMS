@@ -61,7 +61,7 @@ function harness() {
     companySetting: { findUnique: jest.fn().mockResolvedValue(null) },
     $queryRaw: jest.fn().mockResolvedValue([{ id: budget.id }]),
     tenantQuotaBudget: {
-      upsert: jest.fn(async () => budget), findUniqueOrThrow: jest.fn(async () => ({ ...budget })),
+      createMany: jest.fn(async () => ({ count: 1 })), findUniqueOrThrow: jest.fn(async () => ({ ...budget })),
       update: jest.fn(async ({ data }: any) => { budget.reserved += BigInt(data.reserved?.increment ?? 0) - BigInt(data.reserved?.decrement ?? 0); budget.committed += BigInt(data.committed?.increment ?? 0); return budget; }),
     },
     tenantQuotaReservation: {

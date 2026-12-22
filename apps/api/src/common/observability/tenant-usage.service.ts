@@ -221,7 +221,9 @@ export class TenantUsageService implements OnModuleInit {
         const policy = policies[resource];
         if (!policy) return { configured: false, reservationId: null, warning: false };
         const { start, end } = quotaPeriod(policy, new Date(), billing);
-        const budget = await tx.tenantQuotaBudget.upsert({ where: { companyId_resource_periodStart: { companyId, resource, periodStart: start } }, create: { companyId, resource, periodStart: start }, update: {} });
+        // ON CONFLICT DO NOTHING, not an empty upsert: two requests opening a period together would both try to create it.
+        await tx.tenantQuotaBudget.createMany({ data: [{ companyId, resource, periodStart: start }], skipDuplicates: true });
+        const budget = await tx.tenantQuotaBudget.findUniqueOrThrow({ where: { companyId_resource_periodStart: { companyId, resource, periodStart: start } } });
         await tx.$queryRaw(Prisma.sql`SELECT id FROM tenant_quota_budgets WHERE id=${budget.id}::uuid AND company_id=${companyId}::uuid FOR UPDATE`);
         const fresh = await tx.tenantQuotaBudget.findUniqueOrThrow({ where: { id: budget.id } });
         const used = fresh.committed + fresh.reserved;
@@ -234,23 +236,41 @@ export class TenantUsageService implements OnModuleInit {
       };
       return transaction ? await reserve(transaction) : await runSerializableTxWithRetry(this.prisma, reserve);
     } catch (error) {
-      if (error instanceof HttpException && error.getStatus() === 429) await this.audit.logRequired({ companyId, userId: user.id, action: AuditAction.CREATE, entityType: 'TENANT_QUOTA_DENIED', newValues: { resource, quantity } });
+      // Inside a caller's transaction the caller records the denial, once that transaction is over.
+      if (!transaction) await this.auditQuotaDenial(error, user, resource, quantity);
       throw error;
     }
+  }
+
+  /**
+   * Written on its own connection, so never while the quota's budget row is locked: the requests queued for that lock
+   * hold the rest of the pool, and the write would wait for a connection none of them can give back.
+   */
+  private async auditQuotaDenial(error: unknown, user: RequestUser, resource: typeof RESOURCES[number], quantity: number) {
+    if (error instanceof HttpException && error.getStatus() === 429) await this.audit.logRequired({ companyId: requireCompanyId(user), userId: user.id, action: AuditAction.CREATE, entityType: 'TENANT_QUOTA_DENIED', newValues: { resource, quantity } });
   }
 
   settle(user: RequestUser, id: string, commit: boolean) {
     return runSerializableTxWithRetry(this.prisma, (tx) => this.settleTransaction(tx, user, id, commit));
   }
 
-  /** Lightweight durable admission and quota consumption share one transaction.
-   * All aggregation, reporting and outcome processing stays asynchronous. */
+  /**
+   * Lightweight durable admission and quota consumption share one transaction. All aggregation, reporting and outcome
+   * processing stays asynchronous.
+   *
+   * Read committed on purpose: every request of a company passes through here, so requests that arrive together must
+   * queue rather than abort each other (as serializable they exhausted the retries and were refused with 503). The
+   * quota stays exact because its budget row is locked before it is read and changed.
+   */
   admitRequest(user: RequestUser, key: string, endpoint: string, method: 'GET', correlationId?: string) {
-    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       const reservation = await this.reserve(user, 'api_requests', key, 1, tx);
       await this.record({ companyId: requireCompanyId(user), eventKey: key, category: 'api', metric: 'requests', dimensions: { endpoint, method }, actorId: user.id, correlationId: correlationId ?? null }, tx);
       if (reservation.reservationId) await this.settleTransaction(tx, user, reservation.reservationId, true);
       return { warning: reservation.warning };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, maxWait: 5000, timeout: 30_000 }).catch(async (error: unknown) => {
+      await this.auditQuotaDenial(error, user, 'api_requests', 1);
+      throw error;
     });
   }
 
