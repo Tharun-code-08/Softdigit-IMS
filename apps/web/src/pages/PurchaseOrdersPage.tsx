@@ -111,7 +111,6 @@ import { useCompanies } from '@/hooks/use-companies';
 import { useShops } from '@/hooks/use-shops';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { mapPoFormToCreatePayload } from '@/lib/payload-mappers';
-import { useCreateGoodsReceipt, usePostGoodsReceipt } from '@/hooks/use-goods-receipts';
 import { hasAnyPermission, hasPermission } from '@/lib/permissions';
 import { parsePoRemarks } from '@/lib/po-document';
 import { isPoServiceLine, isServiceLinePlaceholder, poLineDisplay } from '@/lib/po-service-line';
@@ -531,9 +530,6 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
   const createMut = useCreatePurchaseOrder();
   const updateMut = useUpdatePurchaseOrder();
   const confirmMut = useConfirmPurchaseOrder();
-  // Guest house: a created purchase order is confirmed and fully received at once.
-  const autoReceiveCreate = useCreateGoodsReceipt();
-  const autoReceivePost = usePostGoodsReceipt();
   const cancelMut = useCancelPurchaseOrder();
   const sendMut = useSendPurchaseOrder();
 
@@ -1302,53 +1298,6 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         }
       } else {
         toast.success(`Purchase order ${result.poNumber} saved as draft`);
-      }
-
-      if (guestHouseTax && !editingPO && result.id) {
-        // Guest house: the till's purchase order is its purchase — approve it and
-        // book the full goods receipt against it, posted at once, so the stock
-        // lands without the three extra steps.
-        try {
-          if (!sendNow) await confirmMut.mutateAsync(result.id);
-          const storageLocationId =
-            normalizedValues.storageLocationId?.trim() ||
-            storageLocations.find((l) => l.shopId === resolvedShopId && l.code?.trim().toLowerCase() === 'main')?.id ||
-            storageLocations.find((l) => l.shopId === resolvedShopId)?.id ||
-            '';
-          const receipt = await autoReceiveCreate.mutateAsync({
-            shopId: resolvedShopId,
-            grDate: values.poDate,
-            purchaseOrderId: result.id,
-            receiptType: 'FULL',
-            receiptSource: 'PURCHASE_ORDER',
-            supplierName: normalizedValues.supplier,
-            items: normalizedValues.items
-              .filter((item) => item.productId?.trim())
-              .map((item) => ({
-                productId: item.productId!.trim(),
-                quantity: Number(item.orderQty) || 0,
-                uom: item.uom?.trim() || productMap.get(item.productId!)?.uom || 'pcs',
-                purchaseRate: Number(item.rate) || 0,
-                storageLocationId,
-                // Posting a receipt requires lots: batch from the PO, expiry one year out.
-                batchNumber: `${result.poNumber}-GR`,
-                expiryDate: new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10),
-              })),
-            remarks: `Guest house: auto-received and posted for PO ${result.poNumber}`,
-          });
-          await autoReceivePost.mutateAsync({ id: receipt.id, idempotencyKey: crypto.randomUUID() });
-          queryClient.invalidateQueries({ queryKey: poKeys.lists() });
-          toast.success(
-            `Purchase order ${result.poNumber} approved and fully received — stock updated`,
-          );
-        } catch (receiveError: unknown) {
-          toast.warning(
-            `Purchase order ${result.poNumber} created, but its auto-approve or goods receipt failed: ${
-              apiErrorMessage(receiveError) ?? 'unknown error'
-            }`,
-            { duration: 12000 },
-          );
-        }
       }
       if (createOnly) {
         // The PO may have been saved under a delivery plant other than the list's
