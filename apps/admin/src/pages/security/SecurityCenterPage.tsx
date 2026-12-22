@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { StatTile } from '@/components/ui/StatTile';
 import { fmt, securityApi, SECURITY_KIND_LABEL, SECURITY_KINDS, type SecurityKind } from '@/lib/incidents-api';
 import { Select } from '@/components/ui/Select';
+import { formatTime } from '@/lib/format';
 
 const REASON_LABEL: Record<string, string> = {
   NOT_PLATFORM_ADMIN: 'Not a platform admin',
@@ -138,7 +139,7 @@ export function SecurityCenterPage() {
 
           <Section title="Refused Control Center requests" description="Anyone reaching a platform route without being a platform admin, or an admin refused for missing two-step verification.">
             <Source>{s.deniedAdmin.source}</Source>
-            <Bars title="Refused per hour, last day" points={s.deniedAdmin.lastDayByHour.map((h) => ({ key: new Date(h.hour).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), count: h.count }))} />
+            <Bars title="Refused per hour, last day" points={s.deniedAdmin.lastDayByHour.map((h) => ({ key: formatTime(h.hour), count: h.count }))} />
             <div className="grid gap-4 md:grid-cols-2">
               <Table caption="Refused by reason" head={<><th className={th}>Reason</th><th className={thNum}>Count</th></>}>
                 {s.deniedAdmin.byReason.length === 0 && <EmptyRow cols={2}>None.</EmptyRow>}

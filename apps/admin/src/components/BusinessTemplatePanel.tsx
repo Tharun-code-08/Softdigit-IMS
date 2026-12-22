@@ -15,7 +15,7 @@ export function BusinessTemplatePanel({ companyId }: { companyId: string }) {
   const template = useQuery({ queryKey, queryFn: () => businessTemplateApi.get(companyId) });
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="Business template">
+    <section className="card p-4" aria-label="Business template">
       <h2 className="mb-2 font-medium text-slate-900">Business template</h2>
       {template.isPending ? (
         <Skeleton className="h-20" />
@@ -69,7 +69,7 @@ function TemplateForm({ companyId, data, queryKey }: { companyId: string; data: 
         <Select
           value={selected}
           onChange={(e) => setPicked(e.target.value)}
-          className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none"
+          className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-ring focus:outline-none"
         >
           <option value={NONE}>None (standard)</option>
           {data.options.map((o) => (
@@ -89,7 +89,7 @@ function TemplateForm({ companyId, data, queryKey }: { companyId: string; data: 
               value={reason}
               maxLength={300}
               onChange={(e) => setReason(e.target.value)}
-              className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none"
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-ring focus:outline-none"
             />
           </label>
           <button type="submit" className={buttonClass('primary', 'sm')} disabled={!reason.trim() || save.isPending}>

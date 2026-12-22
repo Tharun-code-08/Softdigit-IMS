@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { TodayList as Today } from '@/lib/overview-api';
+import { formatDateTime, formatDay, formatRupees } from '@/lib/format';
 
-const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-const money = (paise: number) => `INR ${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+const date = (iso: string) => formatDay(iso);
+const money = (paise: number) => formatRupees(paise / 100, 0);
 
 /**
  * What needs attention today, as one list of short groups. A group with nothing in it is left out; an empty day says so.
@@ -31,7 +32,7 @@ export function TodayList({ data }: { data: Today }) {
         {(r) => <Row to="/number-requests" label={r.phone} meta={`asked ${date(r.at)}`} />}
       </Group>
       <Group title="Support chats overdue" rows={data.overdueSupport} link="/support">
-        {(r) => <Row to={`/support/${r.id}`} label={r.subject ?? 'No subject'} meta={r.dueAt ? `due ${new Date(r.dueAt).toLocaleString()}` : 'overdue'} tone="danger" />}
+        {(r) => <Row to={`/support/${r.id}`} label={r.subject ?? 'No subject'} meta={r.dueAt ? `due ${formatDateTime(r.dueAt)}` : 'overdue'} tone="danger" />}
       </Group>
       <Group title="Became at risk" rows={data.newlyAtRisk} link="/health">
         {(r) => <Row to={`/tenants/${r.companyId}`} label={r.companyName} meta={r.reason} tone="warning" />}

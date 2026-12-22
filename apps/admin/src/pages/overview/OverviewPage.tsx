@@ -1,5 +1,5 @@
 import { BarChart } from '@/components/ui/BarChart';
-import { formatDay } from '@/lib/format';
+import { formatDay, formatTime } from '@/lib/format';
 import { useState, type ReactNode } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -44,7 +44,7 @@ export function OverviewPage() {
                 type="button"
                 aria-pressed={days === r}
                 onClick={() => setDays(r)}
-                className={clsx('rounded px-3 py-1', days === r ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100')}
+                className={clsx('rounded px-3 py-1', days === r ? 'bg-primary text-primary-foreground' : 'text-slate-700 hover:bg-slate-100')}
               >
                 {r} days
               </button>
@@ -171,7 +171,7 @@ export function OverviewPage() {
             const rows = Object.entries(d.queues).sort(([, a], [, b]) => b.failed + b.waiting - (a.failed + a.waiting));
             if (rows.length === 0) return <p className="text-sm text-slate-500">No queues reported.</p>;
             return (
-              <table className="w-full text-sm">
+              <table className="data-table data-table-compact">
                 <caption className="sr-only">Queue job counts</caption>
                 <thead>
                   <tr className="text-left text-xs text-slate-500">
@@ -222,9 +222,9 @@ function Card<T>({
   children: (data: T) => ReactNode;
 }) {
   const headingId = `card-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
-  const updated = query.dataUpdatedAt ? new Date(query.dataUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+  const updated = query.dataUpdatedAt ? formatTime(query.dataUpdatedAt) : null;
   return (
-    <article aria-labelledby={headingId} className="flex flex-col rounded-xl border border-slate-200 bg-white p-4">
+    <article aria-labelledby={headingId} className="flex flex-col card p-4">
       <header className="mb-3 flex items-start justify-between gap-2">
         <div>
           <h2 id={headingId} className="font-medium text-slate-900">

@@ -29,7 +29,7 @@ import {
 import { when } from '@/lib/ops-api';
 import { Select } from '@/components/ui/Select';
 
-const inputClass = 'mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none';
+const inputClass = 'mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-ring focus:outline-none';
 const STATUS_LABEL = { DRAFT: 'Draft', SENDING: 'Sending', PAUSED: 'Paused', SENT: 'Finished', CANCELLED: 'Cancelled' } as const;
 
 function StatusPill({ status }: { status: Campaign['status'] }) {
@@ -289,7 +289,7 @@ function Preview({ campaign }: { campaign: Campaign }) {
       <p className="text-sm text-slate-600">
         Subject: <strong className="text-slate-900">{preview.data.subject}</strong>
       </p>
-      <iframe title="Email preview" sandbox="" srcDoc={preview.data.html} className="h-[34rem] w-full rounded-md border border-slate-200 bg-white" />
+      <iframe title="Email preview" sandbox="" srcDoc={preview.data.html} className="h-[34rem] w-full card" />
       <details className="text-sm">
         <summary className="cursor-pointer text-slate-600">Plain-text version</summary>
         <pre className="mt-2 whitespace-pre-wrap rounded-md bg-slate-50 p-3 text-xs text-slate-700">{preview.data.text}</pre>

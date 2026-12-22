@@ -30,10 +30,10 @@ type DataTableProps<T> = {
 export function DataTable<T>({ caption, showCaption = false, columns, rows, rowKey, loading, error, onRetry, empty }: DataTableProps<T>) {
   if (error) return <InlineError error={error} onRetry={onRetry} />;
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-      <table className="w-full text-left text-sm">
+    <div className="table-card">
+      <table className="data-table">
         <caption className={showCaption ? 'px-4 text-left' : 'sr-only'}>{caption}</caption>
-        <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+        <thead>
           <tr>
             {columns.map((column) => (
               <th key={column.key} scope="col" className={clsx('px-4 py-3 font-medium', column.numeric && 'text-right', column.className)}>
@@ -42,7 +42,7 @@ export function DataTable<T>({ caption, showCaption = false, columns, rows, rowK
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody>
           {loading && !rows && (
             <>
               <tr className="sr-only">

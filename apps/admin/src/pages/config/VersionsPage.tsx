@@ -6,6 +6,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { apiErrorInfo } from '@/lib/api';
 import { configApi } from '@/lib/platform-api';
 import { Select } from '@/components/ui/Select';
+import { formatDateTime } from '@/lib/format';
 
 export function VersionsPage() {
   const { companyId = '' } = useParams();
@@ -53,9 +54,9 @@ export function VersionsPage() {
 
   return (
     <section className="space-y-6">
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+      <div className="table-card">
+        <table className="data-table">
+          <thead>
             <tr>
               <th className="px-4 py-2">Version</th>
               <th className="px-4 py-2">Published</th>
@@ -63,14 +64,14 @@ export function VersionsPage() {
               <th className="px-4 py-2" />
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody>
             {versions.data.map((v) => (
               <tr key={v.id}>
                 <td className="px-4 py-2 font-medium">
                   v{v.version}
                   {v.version === latest && <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-800">live</span>}
                 </td>
-                <td className="px-4 py-2 text-slate-600">{new Date(v.publishedAt).toLocaleString()}</td>
+                <td className="px-4 py-2 text-slate-600">{formatDateTime(v.publishedAt)}</td>
                 <td className="px-4 py-2 text-slate-600">
                   {v.changeNote ?? '—'}
                   {v.sourceVersion !== null && <span className="ml-1 text-xs">(rollback of v{v.sourceVersion})</span>}

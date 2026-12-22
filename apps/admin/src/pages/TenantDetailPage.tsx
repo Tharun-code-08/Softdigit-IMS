@@ -10,9 +10,10 @@ import { WhatsAppSenderPanel } from '@/components/WhatsAppSenderPanel';
 import { planLabel } from '@/lib/enterprise-api';
 import { ago, inr, overviewApi, usd, type ShopHealthPanel, type Signal, type TenantOverview } from '@/lib/overview-api';
 import { platformApi } from '@/lib/platform-api';
+import { formatDate, formatDateTime, formatRupees, formatTime } from '@/lib/format';
 
 const SIGNAL_TONE: Record<Signal['tone'], StatusTone> = { danger: 'danger', warning: 'warning', info: 'info' };
-const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '–');
+const date = (iso: string | null) => (iso ? formatDate(iso) : '–');
 const actionLabel = (a: string) => a.replace(/^platform_/, '').replace(/_/g, ' ');
 
 /**
@@ -135,7 +136,7 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
                 {data.recentSignIns.map((s, i) => (
                   <li key={`${s.at}-${i}`} className="flex justify-between py-0.5">
                     <span>{s.name ?? 'Unknown user'}</span>
-                    <span className="text-slate-500" title={new Date(s.at).toLocaleString()}>
+                    <span className="text-slate-500" title={formatDateTime(s.at)}>
                       {ago(s.at)}
                     </span>
                   </li>
@@ -196,7 +197,7 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
               {data.payments.recent.slice(0, 5).map((p) => (
                 <li key={p.id} className="flex justify-between py-1">
                   <span>
-                    {planLabel(p.plan)} · INR {(p.amountPaise / 100).toLocaleString('en-IN')}
+                    {planLabel(p.plan)} · {formatRupees(p.amountPaise / 100)}
                   </span>
                   <span className={clsx(p.status === 'failed' ? 'text-red-700' : 'text-slate-500')}>
                     {p.status} · {date(p.createdAt)}
@@ -236,7 +237,7 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
           <ol className="space-y-1.5 text-sm">
             {data.timeline.map((t, i) => (
               <li key={`${t.at}-${i}`} className="flex gap-3">
-                <time className="w-24 shrink-0 text-xs text-slate-500" dateTime={t.at} title={new Date(t.at).toLocaleString()}>
+                <time className="w-24 shrink-0 text-xs text-slate-500" dateTime={t.at} title={formatDateTime(t.at)}>
                   {date(t.at)}
                 </time>
                 <span>{t.link ? <Link className="underline-offset-2 hover:underline" to={t.link}>{t.text}</Link> : t.text}</span>
@@ -245,7 +246,7 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
           </ol>
         </Panel>
       </div>
-      <p className="text-xs text-slate-500">Read {new Date(data.generatedAt).toLocaleTimeString()}.</p>
+      <p className="text-xs text-slate-500">Read {formatTime(data.generatedAt)}.</p>
     </>
   );
 }
@@ -303,7 +304,7 @@ function HealthPanel({ data }: { data: ShopHealthPanel }) {
 
 function Panel({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label={title}>
+    <section className="card p-4" aria-label={title}>
       <header className="mb-2 flex items-center justify-between">
         <h2 className="font-medium text-slate-900">{title}</h2>
         {action && <span className="text-xs font-medium text-slate-700 underline-offset-2 [&_a:hover]:underline">{action}</span>}
@@ -328,7 +329,7 @@ function Rows({ rows }: { rows: [string, ReactNode][] }) {
 
 function Stat({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3" title={hint}>
+    <div className="card px-4 py-3" title={hint}>
       <dt className="text-xs uppercase tracking-wide text-slate-500">{label}</dt>
       <dd className="mt-1 font-medium">{children}</dd>
     </div>

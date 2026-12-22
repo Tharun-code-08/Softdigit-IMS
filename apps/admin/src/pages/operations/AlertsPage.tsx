@@ -81,16 +81,16 @@ function RulesEditor({ view, onDone, onCancel }: { view: RulesView; onDone: () =
           </label>
         </div>
         <div className="max-h-72 overflow-y-auto rounded-md border border-slate-200">
-          <table className="w-full text-left text-sm">
+          <table className="data-table">
             <caption className="sr-only">Rules</caption>
-            <thead className="bg-slate-50 text-xs text-slate-500">
+            <thead>
               <tr>
                 <th className={th}>On</th>
                 <th className={th}>Rule</th>
                 <th className={thNum}>Threshold</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {Object.entries(view.catalogue).map(([id, spec]) => {
                 const bad = problems.some(([p]) => p === id);
                 return (

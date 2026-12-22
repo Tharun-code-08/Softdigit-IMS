@@ -40,9 +40,9 @@ function ChangeTable({ change }: { change: NonNullable<LifecyclePreview['change'
   const keys = (Object.keys(FIELD_LABELS) as (keyof LifecycleSnapshot)[]).filter((k) => k in change.after && show(k, change.before[k]) !== show(k, change.after[k]));
   if (keys.length === 0) return null;
   return (
-    <table className="w-full text-left text-sm">
+    <table className="data-table">
       <caption className="sr-only">What changes</caption>
-      <thead className="text-xs text-slate-500">
+      <thead>
         <tr>
           <th scope="col" className="py-1 font-medium">Field</th>
           <th scope="col" className="py-1 font-medium">Now</th>

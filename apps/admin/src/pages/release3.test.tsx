@@ -207,7 +207,7 @@ describe('Tenant 360', () => {
     expect(screen.getByText('1 support chat overdue')).toBeTruthy();
     expect(screen.queryByText(/score/i)).toBeNull();
     expect(screen.getByText('INR 399')).toBeTruthy();
-    expect(screen.getByText('v3 · ' + new Date('2026-11-01T00:00:00.000Z').toLocaleDateString())).toBeTruthy();
+    expect(screen.getByText('v3 · 1 Nov 2026')).toBeTruthy();
     expect(screen.getByText('On: support-chat')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'AI this month' })).getByText('$1.50')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Support' })).getByRole('link', { name: 'Charged twice' })).toHaveAttribute('href', '/support/conv-1');
@@ -285,7 +285,7 @@ describe('Platform audit trail', () => {
     const get = mock();
     renderAt(`/audit?companyId=${CO}`);
     expect(await screen.findByRole('link', { name: 'Acme Traders' })).toBeTruthy();
-    expect(screen.getByText(/from 12\/1\/2026|from 1\/12\/2026|from 2026/)).toBeTruthy();
+    expect(screen.getByText(/from 1 Dec 2026/)).toBeTruthy();
     expect(get).toHaveBeenCalledWith('/platform/audit', { params: { companyId: CO } });
 
     await choose(await screen.findByLabelText('Outcome'), 'denied');

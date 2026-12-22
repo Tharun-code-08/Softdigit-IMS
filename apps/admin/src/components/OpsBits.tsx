@@ -1,22 +1,7 @@
 import { useState, type ReactNode } from 'react';
+import { Section } from '@/components/ui/Section';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { errorMessage } from '@/lib/api';
-
-/** A titled block of a page. */
-export function Section({ title, description, actions, children }: { title: string; description?: ReactNode; actions?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="space-y-2">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-          {description && <p className="text-xs text-slate-500">{description}</p>}
-        </div>
-        {actions}
-      </div>
-      {children}
-    </section>
-  );
-}
 
 /**
  * A change that needs a reason (kept in the platform audit trail). One request id per open dialog,
@@ -81,6 +66,8 @@ export function ReasonedAction<T>({
   );
 }
 
+export { Section };
+
 export const th = 'px-3 py-2 font-medium';
 export const thNum = 'px-3 py-2 text-right font-medium';
 export const td = 'px-3 py-2 align-top';
@@ -88,13 +75,13 @@ export const tdNum = 'whitespace-nowrap px-3 py-2 text-right align-top tabular-n
 
 export function Table({ caption, head, children }: { caption: string; head: ReactNode; children: ReactNode }) {
   return (
-    <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-      <table className="w-full text-left text-sm">
+    <div className="table-card">
+      <table className="data-table">
         <caption className="sr-only">{caption}</caption>
-        <thead className="bg-slate-50 text-xs text-slate-500">
+        <thead>
           <tr>{head}</tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">{children}</tbody>
+        <tbody>{children}</tbody>
       </table>
     </div>
   );

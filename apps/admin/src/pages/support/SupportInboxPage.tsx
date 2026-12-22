@@ -12,6 +12,7 @@ import { QUEUE_LABEL, SUPPORT_CATEGORIES, SUPPORT_QUEUES, supportApi, type Suppo
 import { CannedRepliesDialog } from './CannedRepliesDialog';
 import { PriorityBadge, SlaTimer, STATUS_LABEL, statusTone, timeAgo } from './support-ui';
 import { Select } from '@/components/ui/Select';
+import { formatDateTime } from '@/lib/format';
 
 /** The inbox refreshes every 10 seconds while the tab is visible (react-query pauses intervals in a hidden tab). */
 export const INBOX_POLL_MS = 10_000;
@@ -70,7 +71,7 @@ export function SupportInboxPage() {
     { key: 'team', header: 'Team', cell: (row) => row.team?.name ?? <span className="text-slate-400">–</span> },
     { key: 'sla', header: 'First response', cell: (row) => <SlaTimer item={row} /> },
     { key: 'assignee', header: 'Held by', cell: (row) => row.assignee?.name ?? <span className="text-slate-400">No one</span> },
-    { key: 'last', header: 'Last message', cell: (row) => <span title={new Date(row.lastMessageAt).toLocaleString()}>{timeAgo(row.lastMessageAt)}</span> },
+    { key: 'last', header: 'Last message', cell: (row) => <span title={formatDateTime(row.lastMessageAt)}>{timeAgo(row.lastMessageAt)}</span> },
   ];
 
   return (
@@ -95,7 +96,7 @@ export function SupportInboxPage() {
 
       {sweepStale && (
         <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
-          The support sweep has not run {sweepAt ? `since ${new Date(sweepAt).toLocaleString()}` : 'yet'}. Unanswered chats are not being handed over and overdue
+          The support sweep has not run {sweepAt ? `since ${formatDateTime(sweepAt)}` : 'yet'}. Unanswered chats are not being handed over and overdue
           alerts are not being sent. Check the worker and the support-sweep queue.
         </p>
       )}
@@ -109,7 +110,7 @@ export function SupportInboxPage() {
             onClick={() => setParams(key === 'attention' ? {} : { queue: key })}
             className={clsx(
               'inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm',
-              queue === key ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-100',
+              queue === key ? 'border-primary bg-primary text-primary-foreground' : 'border-slate-300 text-slate-700 hover:bg-slate-100',
             )}
           >
             {QUEUE_LABEL[key]}

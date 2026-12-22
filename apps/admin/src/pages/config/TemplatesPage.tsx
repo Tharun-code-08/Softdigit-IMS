@@ -34,7 +34,7 @@ function IssueList({ title, issues }: { title: string; issues: ConfigIssue[] }) 
 function ImportResult({ result, companyId }: { result: DraftImportResult; companyId: string }) {
   const { preview, planLocked } = result;
   return (
-    <div role="status" className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+    <div role="status" className="space-y-3 card p-4">
       <p className="font-medium">Loaded into drafts. Nothing is live until you publish.</p>
       <p className="text-sm text-slate-600">
         {preview.changes.length} {preview.changes.length === 1 ? 'change' : 'changes'} from the live version.
@@ -135,7 +135,7 @@ export function TemplatesPage() {
             const modules = Object.entries(template.modules);
             const turnedOff = modules.filter(([, mod]) => !mod.enabled).map(([key]) => key);
             return (
-              <li key={template.key} className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
+              <li key={template.key} className="space-y-2 card p-4">
                 <h3 className="font-medium">{template.label}</h3>
                 <p className="text-sm text-slate-600">{template.description}</p>
                 <p className="text-xs text-slate-500">
@@ -147,7 +147,7 @@ export function TemplatesPage() {
                       type="button"
                       disabled={importDraft.isPending}
                       onClick={() => importDraft.mutate({ templateKey: template.key })}
-                      className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                      className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
                     >
                       Confirm: load {template.label}
                     </button>
@@ -193,7 +193,7 @@ export function TemplatesPage() {
             type="button"
             disabled={importDraft.isPending}
             onClick={() => importDraft.mutate({ file: file.content })}
-            className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
             Replace drafts with {file.name}
           </button>

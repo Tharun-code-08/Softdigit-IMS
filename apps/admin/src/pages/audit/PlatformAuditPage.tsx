@@ -11,6 +11,7 @@ import { useCursorPages } from '@/components/ui/useCursorPages';
 import { buttonClass } from '@/components/ui/button';
 import { overviewApi, type AuditFilters, type AuditRow } from '@/lib/overview-api';
 import { Select } from '@/components/ui/Select';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 const FILTER_KEYS = ['platformAction', 'adminId', 'companyId', 'outcome', 'from', 'to'] as const;
 const actionLabel = (a: string) => a.replace(/^platform_/, '').replace(/_/g, ' ');
@@ -71,7 +72,7 @@ export function PlatformAuditPage() {
       header: 'Time',
       cell: (r) => (
         <time dateTime={r.createdAt} className="whitespace-nowrap">
-          {new Date(r.createdAt).toLocaleString()}
+          {formatDateTime(r.createdAt)}
         </time>
       ),
     },
@@ -97,7 +98,7 @@ export function PlatformAuditPage() {
       key: 'details',
       header: <span className="sr-only">Details</span>,
       cell: (r) => (
-        <button type="button" className={buttonClass('ghost', 'sm')} onClick={() => setOpen(r)} aria-label={`Details of ${actionLabel(r.platformAction)} at ${new Date(r.createdAt).toLocaleString()}`}>
+        <button type="button" className={buttonClass('ghost', 'sm')} onClick={() => setOpen(r)} aria-label={`Details of ${actionLabel(r.platformAction)} at ${formatDateTime(r.createdAt)}`}>
           Details
         </button>
       ),
@@ -120,9 +121,9 @@ export function PlatformAuditPage() {
       {meta.data && (
         <p className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-700">
           {completeFrom
-            ? `Every admin action is recorded here, with its reason and outcome, from ${new Date(completeFrom).toLocaleDateString()}.`
+            ? `Every admin action is recorded here, with its reason and outcome, from ${formatDate(completeFrom)}.`
             : 'The date from which the trail is complete is not known on this server.'}
-          {meta.data.earliestAt && ` Earlier entries (from ${new Date(meta.data.earliestAt).toLocaleDateString()}) were copied from tenant audit logs and may lack a reason, an outcome, and refused attempts.`}{' '}
+          {meta.data.earliestAt && ` Earlier entries (from ${formatDate(meta.data.earliestAt)}) were copied from tenant audit logs and may lack a reason, an outcome, and refused attempts.`}{' '}
           Since release 8, changes that failed or were refused inside an action are recorded too, as <span className="font-mono">platform_request_failed</span>; requests refused before reaching an action are on the{' '}
           <Link to="/security" className="text-sky-800 underline">
             Security
@@ -224,7 +225,7 @@ function AuditDetail({ row, onClose }: { row: AuditRow; onClose: () => void }) {
   const rows = diffRows(row.oldValues, row.newValues);
   const hasBefore = row.oldValues !== null && row.oldValues !== undefined;
   return (
-    <Dialog title={<span className="capitalize">{actionLabel(row.platformAction)}</span>} description={new Date(row.createdAt).toLocaleString()} onClose={onClose} size="lg">
+    <Dialog title={<span className="capitalize">{actionLabel(row.platformAction)}</span>} description={formatDateTime(row.createdAt)} onClose={onClose} size="lg">
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
         <dt className="text-slate-500">Admin</dt>
         <dd>
@@ -257,9 +258,9 @@ function AuditDetail({ row, onClose }: { row: AuditRow; onClose: () => void }) {
         <p className="text-sm text-slate-500">No values were recorded for this action.</p>
       ) : (
         <div className="mt-1 max-h-80 overflow-auto rounded-md border border-slate-200">
-          <table className="w-full text-xs">
+          <table className="data-table data-table-compact">
             <caption className="sr-only">Values before and after</caption>
-            <thead className="sticky top-0 bg-slate-50 text-left">
+            <thead className="sticky top-0">
               <tr>
                 <th className="px-2 py-1 font-medium">Field</th>
                 {hasBefore && <th className="px-2 py-1 font-medium">Before</th>}

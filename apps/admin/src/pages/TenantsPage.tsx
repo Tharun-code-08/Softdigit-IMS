@@ -11,6 +11,7 @@ import { day } from '@/lib/lifecycle-api';
 import { ago, inr } from '@/lib/overview-api';
 import { platformApi, type SubscriptionPlan, type TenantFilters, type TenantPage, type TenantSort, type TenantState } from '@/lib/platform-api';
 import { Select } from '@/components/ui/Select';
+import { formatDate } from '@/lib/format';
 
 type Tenant = TenantPage['items'][number];
 
@@ -101,7 +102,7 @@ const columns: Column<Tenant>[] = [
     className: 'text-slate-600',
     cell: (tenant) => (tenant.activeConfig ? `v${tenant.activeConfig.version}` : 'Defaults'),
   },
-  { key: 'created', header: 'Created', className: 'text-slate-600', cell: (tenant) => new Date(tenant.createdAt).toLocaleDateString() },
+  { key: 'created', header: 'Created', className: 'text-slate-600', cell: (tenant) => formatDate(tenant.createdAt) },
 ];
 
 const PLANS: SubscriptionPlan[] = ['TRIAL', 'PRO', 'PLUS'];

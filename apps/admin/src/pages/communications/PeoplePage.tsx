@@ -233,7 +233,7 @@ export function PersonPage() {
       {p && (
         <>
           <Section title="Who this is">
-            <dl className="divide-y divide-slate-100 rounded-md border border-slate-200 bg-white px-3">
+            <dl className="divide-y divide-slate-100 card px-3">
               <Fact label="Name">{p.name ?? '–'}</Fact>
               {p.user ? (
                 <>

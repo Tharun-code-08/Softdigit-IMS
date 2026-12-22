@@ -26,7 +26,7 @@ export function AccountMenu({ user, onSignOut }: { user: AdminUser | null; onSig
         aria-controls={panelId}
         aria-label="Account and settings"
         onClick={() => setOpen((o) => !o)}
-        className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-sm font-semibold text-white hover:bg-slate-700"
+        className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-sm font-semibold text-white hover:bg-primary-hover"
       >
         <span aria-hidden="true">{initial}</span>
       </button>
@@ -38,7 +38,7 @@ export function AccountMenu({ user, onSignOut }: { user: AdminUser | null; onSig
             <p id={`${panelId}-theme`} className="mb-1.5 text-xs font-medium uppercase tracking-wide text-slate-500">Theme</p>
             <div role="radiogroup" aria-labelledby={`${panelId}-theme`} className="flex rounded-md border border-slate-300 p-0.5">
               {THEMES.map(([value, label]) => (
-                <label key={value} className={clsx('flex-1 cursor-pointer rounded px-2 py-1 text-center', choice === value ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100')}>
+                <label key={value} className={clsx('flex-1 cursor-pointer rounded px-2 py-1 text-center', choice === value ? 'bg-primary text-primary-foreground' : 'text-slate-700 hover:bg-slate-100')}>
                   <input type="radio" name="theme" value={value} checked={choice === value} onChange={() => setChoice(value)} className="sr-only" />
                   {label}
                 </label>

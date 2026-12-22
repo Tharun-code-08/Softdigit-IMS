@@ -37,7 +37,7 @@ export function EmailPreviewsPage() {
           type="button"
           onClick={() => send.mutate()}
           disabled={send.isPending}
-          className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
+          className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60"
         >
           {send.isPending ? 'Sending…' : 'Send all to me'}
         </button>
@@ -84,7 +84,7 @@ export function EmailPreviewsPage() {
                 {showText ? (
                   <pre className="whitespace-pre-wrap rounded-lg border border-slate-200 p-3 text-sm">{current.data.text}</pre>
                 ) : (
-                  <iframe title={`Preview: ${current.data.label}`} sandbox="" srcDoc={current.data.html} className="h-[70vh] w-full rounded-lg border border-slate-200 bg-white" />
+                  <iframe title={`Preview: ${current.data.label}`} sandbox="" srcDoc={current.data.html} className="h-[70vh] w-full card" />
                 )}
               </>
             )}

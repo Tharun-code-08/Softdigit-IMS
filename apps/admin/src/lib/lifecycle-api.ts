@@ -1,6 +1,7 @@
 import { api, unwrap } from './api';
 import type { BillingInvoice, BillingPayment, TenantBillingFull } from './money-api';
 import type { SubscriptionPlan } from './platform-api';
+import { formatDate, formatRupees } from '@/lib/format';
 
 /** Control Center release 4: tenant lifecycle actions, admins-only notes, billing reads and revenue. */
 
@@ -114,10 +115,10 @@ export const lifecycleApi = {
 };
 
 /** Paise as rupees: "INR 3,999". */
-export const paise = (value: number) => `INR ${(value / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+export const paise = (value: number) => formatRupees(value / 100);
 
 /** A date for people: "5 Dec 2026", or a dash. */
-export const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+export const day = (iso: string | null | undefined) => (iso ? formatDate(iso) : '—');
 
 /** The last second of a yyyy-mm-dd day in India, so the day picked is the day shown. */
 export const endOfDayIst = (dayText: string) => new Date(`${dayText}T23:59:59+05:30`).toISOString();

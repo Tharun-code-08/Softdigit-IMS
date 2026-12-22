@@ -9,7 +9,7 @@ import { localDay } from '@/lib/leads-api';
 import { paise, type BillingCycle, type PaidPlan } from '@/lib/lifecycle-api';
 import { Select } from '@/components/ui/Select';
 
-const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none';
+const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-ring focus:outline-none';
 /** The GST rate the preview uses until the admin types another one (the server's rate applies when the box is empty). */
 const STANDARD_GST = 18;
 const MAX_PAISE = 2_000_000_000;

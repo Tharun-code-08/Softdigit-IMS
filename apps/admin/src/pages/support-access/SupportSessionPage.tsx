@@ -85,10 +85,10 @@ export function SupportSessionPage() {
         {actions.length === 0 ? (
           <p className="text-sm text-slate-500">Nothing was read during this session.</p>
         ) : (
-          <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-            <table className="w-full text-left text-sm">
+          <div className="table-card">
+            <table className="data-table">
               <caption className="sr-only">Reads recorded during this session</caption>
-              <thead className="bg-slate-50 text-xs text-slate-500">
+              <thead>
                 <tr>
                   <th scope="col" className="px-3 py-2 font-medium">When</th>
                   <th scope="col" className="px-3 py-2 font-medium">What</th>

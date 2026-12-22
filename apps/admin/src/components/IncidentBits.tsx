@@ -41,7 +41,7 @@ export function ScopePicker({ value, onChange }: { value: ScopeDraft; onChange: 
         <legend className={labelText}>Affected services</legend>
         <div className="mt-1 flex flex-wrap gap-1">
           {SERVICES.map((s) => (
-            <label key={s} className={`cursor-pointer rounded-full px-2 py-0.5 text-xs ring-1 ${value.services.includes(s) ? 'bg-slate-900 text-white ring-slate-900' : 'bg-white text-slate-700 ring-slate-300'}`}>
+            <label key={s} className={`cursor-pointer rounded-full px-2 py-0.5 text-xs ring-1 ${value.services.includes(s) ? 'bg-primary text-primary-foreground ring-primary' : 'bg-white text-slate-700 ring-slate-300'}`}>
               <input type="checkbox" className="sr-only" checked={value.services.includes(s)} onChange={() => toggle(s)} />
               {SERVICE_LABEL[s]}
             </label>

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, errorMessage, unwrap } from '@/lib/api';
+import { formatDay } from '@/lib/format';
 
 type Split = { up: number; down: number };
 export type FeedbackSummary = {
@@ -26,7 +27,7 @@ const DOWN = '#f47230';
 
 /** A date in India time, as the API counts days. */
 const istDate = (offsetDays = 0) => new Date(Date.now() + 330 * 60_000 - offsetDays * 86_400_000).toISOString().slice(0, 10);
-const dayLabel = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const dayLabel = (date: string) => formatDay(`${date}T00:00:00Z`);
 const helpfulRate = ({ up, down }: Split) => (up + down ? `${Math.round((up * 100) / (up + down))}%` : '–');
 
 /**
@@ -59,7 +60,7 @@ export function AssistantFeedbackPage() {
               type="button"
               aria-pressed={days === range}
               onClick={() => setDays(range)}
-              className={`rounded px-3 py-1 ${days === range ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+              className={`rounded px-3 py-1 ${days === range ? 'bg-primary text-primary-foreground' : 'text-slate-700 hover:bg-slate-100'}`}
             >
               {range} days
             </button>
@@ -112,7 +113,7 @@ function Summary({ data }: { data: FeedbackSummary }) {
 
 function Stat({ label, value, swatch }: { label: string; value: string; swatch?: string }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white px-4 py-3">
+    <div className="card px-4 py-3">
       <dt className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
         {swatch && <span className="h-2 w-2 rounded-full" style={{ background: swatch }} aria-hidden="true" />}
         {label}
@@ -124,7 +125,7 @@ function Stat({ label, value, swatch }: { label: string; value: string; swatch?:
 
 function Panel({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-4">
+    <section className="card p-4">
       <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
       {note && <p className="text-xs text-slate-600">{note}</p>}
       <div className="mt-3">{children}</div>
@@ -155,7 +156,7 @@ function DailyChart({ daily }: { daily: FeedbackSummary['daily'] }) {
   const shown = daily.find((d) => d.date === active);
   const HEIGHT = 160;
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-4">
+    <section className="card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-slate-900">Ratings per day</h2>
         <Legend />
@@ -191,7 +192,7 @@ function DailyChart({ daily }: { daily: FeedbackSummary['daily'] }) {
       </div>
       <details className="mt-3 text-sm">
         <summary className="cursor-pointer text-xs font-medium text-slate-700">Show as a table</summary>
-        <table className="mt-2 w-full text-left text-xs tabular-nums">
+        <table className="data-table data-table-compact mt-2 tabular-nums">
           <thead className="text-slate-600">
             <tr>
               <th className="py-1 font-medium">Day</th>
@@ -236,8 +237,8 @@ function ReasonBars({ reasons }: { reasons: FeedbackSummary['reasons'] }) {
 function SplitTable({ rows, heading }: { rows: Array<{ name: string } & Split>; heading: string }) {
   if (!rows.length) return <p className="text-sm text-slate-600">None yet.</p>;
   return (
-    <table className="w-full text-left text-sm tabular-nums">
-      <thead className="text-xs text-slate-600">
+    <table className="data-table tabular-nums">
+      <thead>
         <tr>
           <th className="pb-1 font-medium">{heading}</th>
           <th className="pb-1 text-right font-medium">Helpful</th>

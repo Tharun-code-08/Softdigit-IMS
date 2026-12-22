@@ -14,6 +14,7 @@ import { useSession } from '@/lib/session';
 import { SUPPORT_CATEGORIES, SUPPORT_MESSAGE_MAX, supportApi, type EscalationPacket, type SupportDetail, type SupportPriority, type SupportStatus } from '@/lib/support-api';
 import { PriorityBadge, SlaTimer, STATUS_LABEL, statusTone, timeAgo } from './support-ui';
 import { Select } from '@/components/ui/Select';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 /** An open conversation checks for new messages every 3 seconds while the tab is visible. */
 export const CONVERSATION_POLL_MS = 3_000;
@@ -237,10 +238,10 @@ function Transcript({ data }: { data: SupportDetail }) {
     end.current?.scrollIntoView?.({ block: 'end' });
   }, [count]);
   if (data.conversation.status === 'CLOSED' && count === 0) {
-    return <p className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-500">The messages of this conversation were deleted under the retention policy.</p>;
+    return <p className="card p-4 text-sm text-slate-500">The messages of this conversation were deleted under the retention policy.</p>;
   }
   return (
-    <div className="max-h-[60vh] space-y-3 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4" aria-label="Transcript">
+    <div className="max-h-[60vh] space-y-3 overflow-y-auto card p-4" aria-label="Transcript">
       {data.messages.map((m) =>
         m.sender === 'SYSTEM' ? (
           <p key={m.id} className="text-center text-xs text-slate-500">
@@ -249,9 +250,9 @@ function Transcript({ data }: { data: SupportDetail }) {
         ) : (
           <div key={m.id} className={clsx('flex flex-col', m.sender === 'USER' ? 'items-start' : 'items-end')}>
             <span className="mb-0.5 text-xs text-slate-500">
-              {m.sender === 'AGENT' && m.authorName ? m.authorName : SENDER_LABEL[m.sender]} · <span title={new Date(m.createdAt).toLocaleString()}>{timeAgo(m.createdAt)}</span>
+              {m.sender === 'AGENT' && m.authorName ? m.authorName : SENDER_LABEL[m.sender]} · <span title={formatDateTime(m.createdAt)}>{timeAgo(m.createdAt)}</span>
             </span>
-            <p className={clsx('max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm', m.sender === 'USER' ? 'bg-slate-100' : m.sender === 'AGENT' ? 'bg-slate-900 text-white' : 'border border-slate-200')}>{m.body}</p>
+            <p className={clsx('max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm', m.sender === 'USER' ? 'bg-slate-100' : m.sender === 'AGENT' ? 'bg-primary text-primary-foreground' : 'border border-slate-200')}>{m.body}</p>
             {m.citations.length > 0 && <span className="mt-0.5 text-xs text-slate-500">Help articles: {m.citations.join(', ')}</span>}
           </div>
         ),
@@ -276,7 +277,7 @@ function ReplyBox({ conversationId, onSent }: { conversationId: string; onSent: 
   });
   return (
     <form
-      className="space-y-2 rounded-xl border border-slate-200 bg-white p-3"
+      className="space-y-2 card p-3"
       onSubmit={(e) => {
         e.preventDefault();
         if (text.trim()) send.mutate();
@@ -322,7 +323,7 @@ function ReplyBox({ conversationId, onSent }: { conversationId: string; onSent: 
 function ContextPanel({ data }: { data: SupportDetail }) {
   const { company } = data.conversation;
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+    <section className="card p-4 text-sm">
       <h2 className="text-sm font-semibold">Customer</h2>
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt className="text-slate-500">Name</dt>
@@ -347,7 +348,7 @@ function ContextPanel({ data }: { data: SupportDetail }) {
         {company.trialEndsAt && (
           <>
             <dt className="text-slate-500">Trial ends</dt>
-            <dd>{new Date(company.trialEndsAt).toLocaleDateString()}</dd>
+            <dd>{formatDate(company.trialEndsAt)}</dd>
           </>
         )}
         {!company.isActive && (
@@ -372,7 +373,7 @@ function ContextPanel({ data }: { data: SupportDetail }) {
 function DetailsPanel({ data, busy, onChange }: { data: SupportDetail; busy: boolean; onChange: (body: { priority?: SupportPriority; category?: string | null }) => void }) {
   const conv = data.conversation;
   return (
-    <section className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 text-sm">
+    <section className="space-y-2 card p-4 text-sm">
       <h2 className="text-sm font-semibold">Details</h2>
       <label className="block">
         <span className="text-xs font-medium text-slate-600">Priority</span>
@@ -446,7 +447,7 @@ function NotesPanel({ conversationId, data, onAdded }: { conversationId: string;
 
 function Timeline({ data, me }: { data: SupportDetail; me: string | null }) {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+    <section className="card p-4 text-sm">
       <h2 className="text-sm font-semibold">Timeline</h2>
       <ol className="mt-2 space-y-1.5">
         {data.events.map((e) => {

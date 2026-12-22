@@ -1,7 +1,7 @@
 import type { JsonSchema, ModuleSettings } from '@/lib/platform-api';
 import { Select } from '@/components/ui/Select';
 
-const input = 'w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-slate-500 focus:outline-none';
+const input = 'w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-ring focus:outline-none';
 
 const humanize = (key: string) =>
   key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());

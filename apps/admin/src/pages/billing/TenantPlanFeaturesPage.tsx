@@ -8,9 +8,10 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { planLabel } from '@/lib/enterprise-api';
 import { featureLabel, plansApi, type ShopFeatures } from '@/lib/plans-api';
+import { formatDate } from '@/lib/format';
 
 type Row = ShopFeatures['features'][number];
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+const day = (iso: string) => formatDate(iso);
 
 /** Tomorrow as yyyy-mm-dd, the earliest end date the form offers. */
 function tomorrow() {

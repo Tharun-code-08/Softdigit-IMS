@@ -225,7 +225,7 @@ export function TenantAiControlCard({ companyId }: { companyId: string }) {
   const query = useQuery({ queryKey: ['tenant-ai', companyId], queryFn: () => aiApi.tenant(companyId) });
   const t = query.data;
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-4" aria-labelledby="tenant-ai-heading">
+    <section className="card p-4" aria-labelledby="tenant-ai-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 id="tenant-ai-heading" className="text-sm font-semibold text-slate-900">

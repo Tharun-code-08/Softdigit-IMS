@@ -9,7 +9,7 @@ import { localDay } from '@/lib/leads-api';
 import { paise } from '@/lib/lifecycle-api';
 import { moneyApi, rupeesToPaiseStrict, type BillingPayment } from '@/lib/money-api';
 
-const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none';
+const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-ring focus:outline-none';
 
 /**
  * Refund or credit one payment (release 13). The Control Center records a refund made in Razorpay or by bank transfer;

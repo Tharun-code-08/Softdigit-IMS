@@ -5,7 +5,7 @@ import { authApi, type LoginResult, type MfaSignIn } from '@/lib/platform-api';
 import { safeRedirectPath } from '@/lib/safe-redirect';
 import { useSession } from '@/lib/session';
 
-const input = 'w-full rounded-md border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none';
+const input = 'w-full rounded-md border border-slate-300 px-3 py-2 focus:border-ring focus:outline-none';
 
 export function LoginPage() {
   const { accessToken, user, reason, setSession } = useSession();
@@ -112,7 +112,7 @@ export function LoginPage() {
             {error}
           </p>
         )}
-        <button type="submit" disabled={busy} className="w-full rounded-md bg-slate-900 px-3 py-2 font-medium text-white hover:bg-slate-800 disabled:opacity-60">
+        <button type="submit" disabled={busy} className="w-full rounded-md bg-primary px-3 py-2 font-medium text-primary-foreground hover:bg-primary-hover disabled:opacity-60">
           {busy ? 'Signing in…' : mfa ? 'Verify' : 'Sign in'}
         </button>
         {mfa && (mobile || mfa.hasApp) && (

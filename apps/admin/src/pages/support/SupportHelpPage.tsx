@@ -87,9 +87,9 @@ export function SupportHelpPage() {
       ) : list.error ? (
         <InlineError error={list.error} onRetry={() => void list.refetch()} />
       ) : (
-        <table className="w-full text-left text-sm">
+        <table className="data-table">
           <caption className="sr-only">Help articles</caption>
-          <thead className="text-xs text-slate-500">
+          <thead>
             <tr>
               <th className="py-2 pr-4 font-medium">Title</th>
               <th className="py-2 pr-4 font-medium">Id</th>
@@ -150,7 +150,7 @@ function HelpEditor({ draft, busy, onClose, onSave }: { draft: Draft; busy: bool
   const valid = title.trim() && stepList.length > 0;
 
   return (
-    <div role="dialog" aria-label={draft.id ? 'Edit article' : 'New article'} className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4">
+    <div role="dialog" aria-label={draft.id ? 'Edit article' : 'New article'} className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4">
       <form
         className="w-full max-w-2xl space-y-3 rounded-xl bg-white p-5 shadow-xl"
         onSubmit={(e) => {

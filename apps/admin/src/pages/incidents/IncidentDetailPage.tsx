@@ -422,7 +422,7 @@ export function IncidentDetailPage() {
       />
       {ack.error && <p className="text-sm text-red-700">{ack.error}</p>}
 
-      <dl className="grid gap-3 rounded-md border border-slate-200 bg-white p-4 text-sm sm:grid-cols-3">
+      <dl className="grid gap-3 card p-4 text-sm sm:grid-cols-3">
         {[
           ['Owner', i.owner?.name ?? 'none'],
           ['Responders', i.responders.map((r) => r.name).join(', ') || 'none'],
@@ -446,7 +446,7 @@ export function IncidentDetailPage() {
         ) : (
           <ol className="space-y-2">
             {i.updates.map((u) => (
-              <li key={u.id} className="rounded-md border border-slate-200 bg-white p-3 text-sm">
+              <li key={u.id} className="card p-3 text-sm">
                 <p className="text-xs text-slate-500">
                   {fmt(u.publishedAt)} · {u.status.toLowerCase()} · {u.publishedBy?.name}
                 </p>

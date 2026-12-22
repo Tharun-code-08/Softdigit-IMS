@@ -71,9 +71,9 @@ export function EffectivePage() {
       </div>
 
       {data && (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+        <div className="table-card">
+          <table className="data-table">
+            <thead>
               <tr>
                 <th className="px-4 py-2">Module</th>
                 <th className="px-4 py-2">Enabled</th>
@@ -81,7 +81,7 @@ export function EffectivePage() {
                 {data.user && <th className="px-4 py-2">Usable by user</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {Object.entries(data.config.modules).map(([key, mod]) => (
                 <tr key={key} className="align-top">
                   <td className="px-4 py-2 font-medium">{key}</td>

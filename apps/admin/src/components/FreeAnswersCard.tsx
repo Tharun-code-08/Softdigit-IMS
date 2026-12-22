@@ -159,9 +159,9 @@ export function FreeAnswersCard({ days }: { days: AiRange }) {
             </span>
           </p>
           <ul className="space-y-2">
-            {c.shared.length === 0 && <li className="rounded-md border border-slate-200 bg-white px-3 py-3 text-sm text-slate-500">No answer is shared yet.</li>}
+            {c.shared.length === 0 && <li className="card px-3 py-3 text-sm text-slate-500">No answer is shared yet.</li>}
             {c.shared.map((a) => (
-              <li key={a.id} className="flex flex-wrap items-start justify-between gap-2 rounded-md border border-slate-200 bg-white p-3 text-sm">
+              <li key={a.id} className="flex flex-wrap items-start justify-between gap-2 card p-3 text-sm">
                 <div className="min-w-0 flex-1 basis-64 break-words">
                   <p className="font-medium text-slate-900">{a.question}</p>
                   <p className="mt-1 text-slate-600">{a.answer.replace(/\*\*/g, '')}</p>

@@ -9,6 +9,7 @@ import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { planLabel } from '@/lib/enterprise-api';
 import { lifecycleApi, type LifecycleHistory } from '@/lib/lifecycle-api';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 const ACTION_LABEL: Record<string, string> = {
   platform_tenant_suspend: 'Suspended',
@@ -17,7 +18,7 @@ const ACTION_LABEL: Record<string, string> = {
   platform_tenant_trial_extend: 'Trial extended',
 };
 
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const when = (iso: string) => formatDateTime(iso);
 
 /** What an admin action changed, in one line: "plan Growth (Plus) → Starter (Pro), cycle yearly → monthly". */
 function summary(a: LifecycleHistory['actions'][number]): string {
@@ -31,7 +32,7 @@ function summary(a: LifecycleHistory['actions'][number]): string {
     ['subscriptionEndsAt', 'paid until'],
     ['complimentary', 'complimentary'],
   ];
-  const fmt = (v: unknown, k?: string) => (k === 'subscriptionPlan' && typeof v === 'string' ? planLabel(v) : v === null || v === undefined ? '—' : typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? new Date(v).toLocaleDateString() : String(v).toLowerCase());
+  const fmt = (v: unknown, k?: string) => (k === 'subscriptionPlan' && typeof v === 'string' ? planLabel(v) : v === null || v === undefined ? '—' : typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? formatDate(v) : String(v).toLowerCase());
   return fields
     .filter(([k]) => k in after && fmt(before[k], k) !== fmt(after[k], k))
     .map(([k, label]) => `${label} ${fmt(before[k], k)} → ${fmt(after[k], k)}`)
@@ -74,7 +75,7 @@ export function TenantLifecyclePage() {
     <section className="space-y-5">
       <PageHeader level={2} title="Lifecycle & notes" description="Suspensions, plan and trial changes made by SoftDigit, workspace milestones, and notes." />
       <form
-        className="space-y-2 rounded-md border border-slate-200 bg-white p-3"
+        className="space-y-2 card p-3"
         onSubmit={(event) => {
           event.preventDefault();
           if (body.trim() && !add.isPending) add.mutate(body.trim());

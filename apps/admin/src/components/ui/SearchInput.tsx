@@ -25,7 +25,7 @@ export function SearchInput({ label, value, onChange, className, ...rest }: Sear
       aria-label={label}
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      className={`w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none sm:w-72 ${className ?? ''}`}
+      className={`w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-ring focus:outline-none sm:w-72 ${className ?? ''}`}
     />
   );
 }

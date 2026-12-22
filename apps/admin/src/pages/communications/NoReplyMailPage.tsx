@@ -10,6 +10,7 @@ import { useCursorPages } from '@/components/ui/useCursorPages';
 import { commsApi, type NoReplySource } from '@/lib/ops-api';
 import { MailDetailDialog, NO_REPLY_STATUS_LABEL, NO_REPLY_STATUSES, NO_REPLY_TYPE_LABEL, NO_REPLY_TYPES, NoReplyMailTable, SearchForm, StorageNote } from './shared';
 import { Select } from '@/components/ui/Select';
+import { formatDate } from '@/lib/format';
 
 const DEFAULT_DAYS = 30;
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -123,7 +124,7 @@ export function NoReplyMailPage() {
         </p>
       )}
       {d && filters.from && new Date(d.from).getTime() > new Date(filters.from).getTime() + 1000 && (
-        <p className="text-xs text-slate-500">The logs keep {d.retentionDays} days: showing mail from {new Date(d.from).toLocaleDateString()}.</p>
+        <p className="text-xs text-slate-500">The logs keep {d.retentionDays} days: showing mail from {formatDate(d.from)}.</p>
       )}
       {list.isError ? (
         <InlineError error={list.error} onRetry={() => void list.refetch()} />

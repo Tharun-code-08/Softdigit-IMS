@@ -20,6 +20,8 @@ export const formatDay = dates({ day: 'numeric', month: 'short' });
 export const formatDateTime = dates({ day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 /** "2:05 pm" */
 export const formatTime = dates({ hour: 'numeric', minute: '2-digit' });
+/** "Dec 2026" */
+export const formatShortMonth = dates({ month: 'short', year: 'numeric' });
 /** "December 2026" */
 export const formatMonth = dates({ month: 'long', year: 'numeric' });
 

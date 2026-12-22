@@ -13,9 +13,10 @@ import { lifecycleApi, paise, type RevenueMonth } from '@/lib/lifecycle-api';
 import { Link } from 'react-router-dom';
 import { inr, overviewApi, type SubscriptionDashboard } from '@/lib/overview-api';
 import { Select } from '@/components/ui/Select';
+import { formatDate, formatDateTime, formatShortMonth } from '@/lib/format';
 
 const RANGES = [6, 12, 24] as const;
-const monthLabel = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const monthLabel = (m: string) => formatShortMonth(`${m}-01T00:00:00Z`);
 
 function Bars({ months }: { months: RevenueMonth[] }) {
   return (
@@ -91,7 +92,7 @@ export function RevenuePage() {
                 ['Paid, not yet earned', paise(d.fromPayments.notYetEarnedPaise)],
               ] as const
             ).map(([label, value]) => (
-              <div key={label} className="rounded-md border border-slate-200 bg-white p-3">
+              <div key={label} className="card p-3">
                 <dt className="text-xs text-slate-500">{label}</dt>
                 <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{value}</dd>
               </div>
@@ -106,12 +107,12 @@ export function RevenuePage() {
           <p className="text-xs text-slate-500">
             <span className="mr-1 inline-block h-2 w-2 rounded-sm bg-chart-1" aria-hidden="true" />
             {planLabel('PLUS')} <span className="ml-3 mr-1 inline-block h-2 w-2 rounded-sm bg-chart-6" aria-hidden="true" />
-            {planLabel('PRO')}. Read {new Date(d.generatedAt).toLocaleString()}.
+            {planLabel('PRO')}. Read {formatDateTime(d.generatedAt)}.
           </p>
-          <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-            <table className="w-full text-left text-sm">
+          <div className="table-card">
+            <table className="data-table">
               <caption className="sr-only">Collected per month</caption>
-              <thead className="bg-slate-50 text-xs text-slate-500">
+              <thead>
                 <tr>
                   <th scope="col" className="px-3 py-2 font-medium">Month</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Collected</th>
@@ -170,7 +171,7 @@ function MovedPanels({ query }: { query: UseQueryResult<SubscriptionDashboard> }
   if (!d) return <Skeleton className="h-32 w-full" />;
   return (
     <div className="grid gap-4 lg:grid-cols-3">
-      <section aria-labelledby="renewals-h" className="rounded-md border border-slate-200 bg-white p-3">
+      <section aria-labelledby="renewals-h" className="card p-3">
         <h2 id="renewals-h" className="mb-2 text-sm font-medium text-slate-900">Renewals in the next 30 days</h2>
         {!d.upcomingRenewals?.length ? (
           <p className="text-sm text-slate-500">None.</p>
@@ -179,13 +180,13 @@ function MovedPanels({ query }: { query: UseQueryResult<SubscriptionDashboard> }
             {d.upcomingRenewals.map((r) => (
               <li key={r.companyId} className="flex justify-between gap-2">
                 <Link className="truncate underline-offset-2 hover:underline" to={`/tenants/${r.companyId}/billing`}>{r.companyName}</Link>
-                <span className="shrink-0 text-slate-500">{planLabel(r.plan)} · {r.renewsAt ? new Date(r.renewsAt).toLocaleDateString() : '–'}</span>
+                <span className="shrink-0 text-slate-500">{planLabel(r.plan)} · {r.renewsAt ? formatDate(r.renewsAt) : '–'}</span>
               </li>
             ))}
           </ul>
         )}
       </section>
-      <section aria-labelledby="failed-h" className="rounded-md border border-slate-200 bg-white p-3">
+      <section aria-labelledby="failed-h" className="card p-3">
         <h2 id="failed-h" className="mb-2 text-sm font-medium text-slate-900">Failed payments</h2>
         {d.failedPayments.length === 0 ? (
           <p className="text-sm text-slate-500">None.</p>
@@ -194,20 +195,20 @@ function MovedPanels({ query }: { query: UseQueryResult<SubscriptionDashboard> }
             {d.failedPayments.map((p) => (
               <li key={p.id}>
                 <span className="font-medium">{p.companyName}</span> · {paise(p.amountPaise)}
-                <span className="block text-xs text-red-700">{p.failureReason ?? 'No reason given'}{p.renewalAttempt ? ` · renewal attempt ${p.renewalAttempt}` : ''} · {new Date(p.createdAt).toLocaleDateString()}</span>
+                <span className="block text-xs text-red-700">{p.failureReason ?? 'No reason given'}{p.renewalAttempt ? ` · renewal attempt ${p.renewalAttempt}` : ''} · {formatDate(p.createdAt)}</span>
               </li>
             ))}
           </ul>
         )}
       </section>
-      <section aria-labelledby="mail-h" className="rounded-md border border-slate-200 bg-white p-3">
+      <section aria-labelledby="mail-h" className="card p-3">
         <h2 id="mail-h" className="mb-2 text-sm font-medium text-slate-900">Lifecycle emails</h2>
         {!d.emailAnalytics?.length ? (
           <p className="text-sm text-slate-500">None sent yet.</p>
         ) : (
-          <table className="w-full text-sm">
+          <table className="data-table">
             <caption className="sr-only">Lifecycle emails sent, opened and clicked</caption>
-            <thead className="text-xs text-slate-500">
+            <thead>
               <tr>
                 <th scope="col" className="text-left font-medium">Email</th>
                 <th scope="col" className="text-right font-medium">Sent</th>
