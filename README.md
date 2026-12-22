@@ -212,10 +212,6 @@ npm run dev
 | API | http://localhost:3000/api/v1 |
 | API docs (Swagger) | http://localhost:3000/api/docs |
 
-In a non-production environment, `npm run db:seed` creates an owner account,
-`admin@retailims.com` with the password `Admin@123`. **These are development defaults.**
-Set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` to choose your own. Seeding with
-`NODE_ENV=production` refuses to run without `SEED_ADMIN_PASSWORD`.
 
 **Demo data.** With the API running, `npm run db:seed:demo --workspace=api` adds three plants,
 twelve products (including `OIL-01`, `SUGAR-1`, `CLN-01` and `TEA-001`), suppliers, customers,
