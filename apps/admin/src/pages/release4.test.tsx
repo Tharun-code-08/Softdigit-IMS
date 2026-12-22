@@ -13,6 +13,7 @@ import { TenantsPage } from './TenantsPage';
 
 import { overviewApi } from '@/lib/overview-api';
 import { choose } from '@/test/choose';
+import { quietTenantOverview } from '@/test/fixtures';
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
 const tenant = { id: CO, companyCode: 'ACME', companyName: 'Acme Traders', subscriptionPlan: 'PLUS' as const, suspendedAt: null };
 
@@ -171,6 +172,7 @@ describe('tenant header', () => {
       id: CO, companyCode: 'ACME', companyName: 'Acme Traders', isActive: true, subscriptionPlan: 'PRO', subscriptionStatus: 'ACTIVE',
       shops: [], activeConfig: null, draftCount: 0, suspendedAt: '2026-12-04T09:00:00Z', suspendedReason: 'Chargeback dispute',
     });
+    vi.spyOn(overviewApi, 'tenant').mockResolvedValue(quietTenantOverview(CO));
     wrap(<Routes><Route path="/tenants/:companyId" element={<TenantLayout />} /></Routes>, `/tenants/${CO}`);
     expect(await screen.findByText(/Reason: Chargeback dispute/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Actions/ }));
@@ -178,7 +180,7 @@ describe('tenant header', () => {
     expect(within(menu).getByRole('button', { name: 'Reactivate…' })).toBeInTheDocument();
     expect(within(menu).queryByRole('button', { name: 'Suspend…' })).not.toBeInTheDocument();
     expect(within(menu).queryByRole('button', { name: 'Extend trial…' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Billing' })).toHaveAttribute('href', `/tenants/${CO}/billing`);
+    expect(await screen.findByRole('link', { name: 'Billing' })).toHaveAttribute('href', `/tenants/${CO}/billing`);
   });
 });
 

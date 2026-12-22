@@ -43,26 +43,31 @@ export const NAV_GROUPS: NavGroup[] = [
   { label: 'Security', icon: 'security', items: [{ to: '/security', label: 'Security events' }, { to: '/support-access', label: 'Support access' }, { to: '/audit', label: 'Audit trail' }] },
 ];
 
-/** A tenant's pages, grouped as the admin works through them. Paths are relative to /tenants/:companyId. */
+/** A workspace's pages as tabs. A tab opens its first page; the rest sit in a second row under it. */
 export const TENANT_GROUPS: { label: string; items: { path: string; label: string }[] }[] = [
   {
-    label: 'Account',
+    label: 'Overview',
     items: [
       { path: '', label: 'Overview' },
-      { path: 'people', label: 'People' },
-      { path: 'support-access', label: 'Support access' },
-      { path: 'usage', label: 'Usage' },
-      { path: 'limits', label: 'Limits' },
-      { path: 'ai-allowance', label: 'AI allowance' },
     ],
   },
   {
-    label: 'Billing & lifecycle',
+    label: 'People & access',
+    items: [
+      { path: 'people', label: 'People' },
+      { path: 'support-access', label: 'Support access' },
+    ],
+  },
+  {
+    label: 'Plan & usage',
     items: [
       { path: 'billing', label: 'Billing' },
       { path: 'plan-features', label: 'Plan features' },
       { path: 'enterprise', label: 'Enterprise' },
       { path: 'lifecycle', label: 'Lifecycle & notes' },
+      { path: 'usage', label: 'Usage' },
+      { path: 'limits', label: 'Limits' },
+      { path: 'ai-allowance', label: 'AI allowance' },
     ],
   },
   {

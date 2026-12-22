@@ -91,8 +91,10 @@ describe('admin app', () => {
       expect(await screen.findByRole('heading', { name: 'Overview', level: 1 })).toBeInTheDocument();
 
       // From the login page it went straight to the default, never to the hostile path.
-      const afterLogin = visited.slice(visited.lastIndexOf('/login') + 1);
-      expect(afterLogin[0]).toBe('/overview');
+      const sinceLogin = () => visited.slice(visited.lastIndexOf('/login') + 1);
+      // The path is noted in an effect, which can run a moment after the heading shows.
+      await waitFor(() => expect(sinceLogin()[0]).toBe('/overview'));
+      const afterLogin = sinceLogin();
       expect(afterLogin.some((path) => path.includes('evil'))).toBe(false);
     },
   );
