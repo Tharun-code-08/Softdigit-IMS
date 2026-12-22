@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { api, errorMessage, unwrap } from '@/lib/api';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -12,6 +12,10 @@ import { useToast } from '@/components/ui/Toast';
 import { planLabel } from '@/lib/enterprise-api';
 import { useSession } from '@/lib/session';
 import { SUPPORT_CATEGORIES, SUPPORT_MESSAGE_MAX, supportApi, type EscalationPacket, type SupportDetail, type SupportPriority, type SupportStatus } from '@/lib/support-api';
+import { ChatList } from './ChatList';
+import { INBOX_POLL_MS as LIST_POLL_MS } from './SupportInboxPage';
+import { queueFrom, queueSearch } from './support-queue';
+import { useMedia } from '@/lib/use-media';
 import { PriorityBadge, SlaTimer, STATUS_LABEL, statusTone, timeAgo } from './support-ui';
 import { Select } from '@/components/ui/Select';
 import { formatDate, formatDateTime } from '@/lib/format';
@@ -35,12 +39,26 @@ const EVENT_LABEL: Record<string, string> = {
 };
 
 type Pending = null | 'handBack' | 'resolve' | 'claim' | 'release';
+/** One chat; on a wide screen the queue sits beside it: chats, conversation and shop details side by side. */
+export function SupportConversationPage() {
+  const { id = '' } = useParams();
+  const wide = useMedia('(min-width: 1280px)');
+  // Keyed by chat, so a half-written reply or note never follows you to another one.
+  if (!wide) return <Conversation key={id} id={id} />;
+  return (
+    <div className="grid gap-4 grid-cols-[16rem_minmax(0,1fr)]">
+      <ChatList openId={id} pollMs={LIST_POLL_MS} />
+      <Conversation key={id} id={id} />
+    </div>
+  );
+}
+
 /**
  * One support conversation: the transcript, the reply box (once you hold it), internal notes, the customer's context
  * and the timeline. Notes are only ever shown here; the customer never sees them.
  */
-export function SupportConversationPage() {
-  const { id = '' } = useParams();
+function Conversation({ id }: { id: string }) {
+  const [params] = useSearchParams();
   const toast = useToast();
   const client = useQueryClient();
   const me = useSession((s) => s.user?.id ?? null);
@@ -102,7 +120,7 @@ export function SupportConversationPage() {
     <section className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <Link to="/support" className="text-sm text-slate-600 underline-offset-2 hover:underline">
+          <Link to={{ pathname: '/support', search: queueSearch(queueFrom(params)).toString() }} className="text-sm text-slate-600 underline-offset-2 hover:underline">
             Support
           </Link>
           <h1 className="mt-1 truncate text-2xl font-semibold">{conv.subject || '(no subject)'}</h1>

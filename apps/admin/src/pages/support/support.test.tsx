@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session';
-import type { SupportDetail, SupportListItem } from '@/lib/support-api';
+import { supportApi, type SupportDetail, type SupportListItem } from '@/lib/support-api';
 import { SupportConversationPage } from './SupportConversationPage';
 import { SupportInboxPage } from './SupportInboxPage';
 import { SlaTimer } from './support-ui';
@@ -159,5 +159,37 @@ describe('Support conversation', () => {
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Admin Two is away' } });
     fireEvent.click(confirm);
     await waitFor(() => expect(post).toHaveBeenCalledWith(`/platform/support/conversations/${CONV}/assign`, { assigneeId: ME, reason: 'Admin Two is away' }));
+  });
+});
+
+describe('Support side by side', () => {
+  beforeEach(() => vi.restoreAllMocks());
+  afterEach(() => vi.unstubAllGlobals());
+
+  const screenIs = (wide: boolean) => vi.stubGlobal('matchMedia', () => ({ matches: wide, addEventListener: () => {}, removeEventListener: () => {} }));
+
+  it('lists the queue beside the open chat on a wide screen and marks the open one', async () => {
+    screenIs(true);
+    vi.spyOn(supportApi, 'detail').mockResolvedValue(detail());
+    const list = vi.spyOn(supportApi, 'list').mockResolvedValue({ items: [item(), item({ id: 'other', subject: 'Printer question' })], nextCursor: null });
+    renderAt(`/support/${CONV}?queue=bot`);
+
+    const chats = await screen.findByRole('navigation', { name: 'Chats' });
+    const links = await within(chats).findAllByRole('link');
+    expect(list).toHaveBeenCalledWith({ queue: 'bot' });
+    expect(links.find((a) => a.getAttribute('aria-current') === 'page')).toHaveAttribute('href', `/support/${CONV}?queue=bot`);
+    expect(within(chats).getByRole('link', { name: /Printer question/ })).toHaveAttribute('href', '/support/other?queue=bot');
+    expect(within(chats).getByRole('link', { name: 'Inbox' })).toHaveAttribute('href', '/support?queue=bot');
+  });
+
+  it('shows only the chat on a narrower screen, and asks for no list', async () => {
+    screenIs(false);
+    vi.spyOn(supportApi, 'detail').mockResolvedValue(detail());
+    const list = vi.spyOn(supportApi, 'list');
+    renderAt(`/support/${CONV}`);
+
+    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Chats' })).toBeNull();
+    expect(list).not.toHaveBeenCalled();
   });
 });
