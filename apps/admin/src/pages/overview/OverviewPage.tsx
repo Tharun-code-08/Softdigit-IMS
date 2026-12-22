@@ -1,5 +1,5 @@
 import { BarChart } from '@/components/ui/BarChart';
-import { formatDay, formatTime } from '@/lib/format';
+import { formatDay, formatRupees, formatTime } from '@/lib/format';
 import { useState, type ReactNode } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -11,6 +11,7 @@ import { buttonClass } from '@/components/ui/button';
 import { OVERVIEW_RANGES, overviewApi, inr, usd, type OverviewRange } from '@/lib/overview-api';
 import { supportApi } from '@/lib/support-api';
 import { TodayList } from './TodayList';
+import { Trend } from './Trend';
 
 /** Counts refresh every minute while the tab is visible; health is read on demand because each view is audited. */
 const REFRESH_MS = 60_000;
@@ -30,6 +31,9 @@ export function OverviewPage() {
   const support = useQuery({ queryKey: ['support', 'counts'], queryFn: supportApi.counts, refetchInterval: REFRESH_MS });
   const health = useQuery({ queryKey: ['overview', 'health'], queryFn: overviewApi.health, staleTime: 5 * 60_000 });
   const today = useQuery({ queryKey: ['overview', 'today'], queryFn: overviewApi.today, refetchInterval: REFRESH_MS });
+  const trends = useQuery({ queryKey: ['overview', 'trends', days], queryFn: () => overviewApi.trends(days), staleTime: 5 * 60_000 });
+  const sweepAt = support.data?.sweepLastRunAt ? new Date(support.data.sweepLastRunAt).getTime() : null;
+  const sweepStale = support.isSuccess && (sweepAt === null || Date.now() - sweepAt > SWEEP_STALE_MS);
 
   return (
     <section className="space-y-5">
@@ -54,7 +58,13 @@ export function OverviewPage() {
       />
 
       <Card title="Today" source="Trials, renewals, payments, leads, number requests, support and shop health" range="Needs attention now" query={today} link={{ to: '/health', label: 'Shop health' }}>
-        {(d) => <TodayList data={d} />}
+        {(d) => (
+          <>
+            {/* Without the sweep, overdue chats are not flagged, so an empty list would mislead. */}
+            {sweepStale && <p className="mb-3 text-xs font-medium text-amber-800">The support sweep has not run in the last 15 minutes.</p>}
+            <TodayList data={d} />
+          </>
+        )}
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
@@ -78,6 +88,7 @@ export function OverviewPage() {
               <p className="mt-3 text-xs text-slate-500">
                 {d.failedPayments.length === 0 ? 'No failed payments.' : `${d.failedPayments.length} recent failed payment${d.failedPayments.length === 1 ? '' : 's'}.`}
               </p>
+              <Trend label="Payments received" query={trends} value={(x) => x.collectedPaise / 100} format={(n) => formatRupees(n, 0)} total empty="No payments received in this period." />
             </>
           )}
         </Card>
@@ -98,6 +109,8 @@ export function OverviewPage() {
                 {d.trials.running} trial{d.trials.running === 1 ? '' : 's'} running, {d.trials.endingIn7Days} ending within 7 days. Trial conversion:{' '}
                 {d.conversion.rate === null ? `not enough data (${d.conversion.ended} ended, 5 needed)` : `${d.conversion.rate}% (${d.conversion.converted} of ${d.conversion.ended})`}.
               </p>
+              <Trend label="Shops that signed in" query={trends} value={(x) => x.signedInShops} format={(n) => n.toLocaleString('en-IN')} empty="No sign-ins in this period." />
+              <Trend label="New shops" query={trends} value={(x) => x.newShops} format={(n) => n.toLocaleString('en-IN')} total empty="No new shops in this period." />
             </>
           )}
         </Card>
@@ -131,23 +144,16 @@ export function OverviewPage() {
         </Card>
 
         <Card title="Support" source="Support inbox" range="Now" query={support} link={{ to: '/support', label: 'Open the inbox' }}>
-          {(d) => {
-            const sweepAt = d.sweepLastRunAt ? new Date(d.sweepLastRunAt).getTime() : null;
-            const stale = sweepAt === null || Date.now() - sweepAt > SWEEP_STALE_MS;
-            return (
-              <>
-                <Figures
-                  items={[
-                    ['Needs attention', d.queues.attention],
-                    ['Overdue', d.overdue],
-                    ['Unassigned', d.queues.unassigned],
-                    ['Bot handling', d.queues.bot],
-                  ]}
-                />
-                {stale && <p className="mt-3 text-xs font-medium text-amber-800">The support sweep has not run in the last 15 minutes.</p>}
-              </>
-            );
-          }}
+          {(d) => (
+            <Figures
+              items={[
+                ['Needs attention', d.queues.attention],
+                ['Overdue', d.overdue],
+                ['Unassigned', d.queues.unassigned],
+                ['Bot handling', d.queues.bot],
+              ]}
+            />
+          )}
         </Card>
 
         <Card title="Health" source="Platform health snapshot" range="Now" query={health} manual link={{ to: '/operations', label: 'System health' }}>

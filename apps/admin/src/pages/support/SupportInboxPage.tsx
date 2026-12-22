@@ -8,8 +8,9 @@ import { SearchInput, useDebouncedValue } from '@/components/ui/SearchInput';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useCursorPages } from '@/components/ui/useCursorPages';
 import { buttonClass } from '@/components/ui/button';
-import { QUEUE_LABEL, SUPPORT_CATEGORIES, SUPPORT_QUEUES, supportApi, type SupportListItem, type SupportPriority, type SupportQueue } from '@/lib/support-api';
+import { QUEUE_LABEL, SUPPORT_CATEGORIES, SUPPORT_QUEUES, supportApi, type SupportListItem, type SupportPriority } from '@/lib/support-api';
 import { CannedRepliesDialog } from './CannedRepliesDialog';
+import { queueFrom, queueSearch } from './support-queue';
 import { PriorityBadge, SlaTimer, STATUS_LABEL, statusTone, timeAgo } from './support-ui';
 import { Select } from '@/components/ui/Select';
 import { formatDateTime } from '@/lib/format';
@@ -26,7 +27,7 @@ const PRIORITIES: SupportPriority[] = ['URGENT', 'HIGH', 'NORMAL', 'LOW'];
  */
 export function SupportInboxPage() {
   const [params, setParams] = useSearchParams();
-  const queue = (SUPPORT_QUEUES as readonly string[]).includes(params.get('queue') ?? '') ? (params.get('queue') as SupportQueue) : 'attention';
+  const queue = queueFrom(params);
   // A link from a tenant page can prefill the search (?q=company code).
   const [search, setSearch] = useState(() => params.get('q') ?? '');
   const q = useDebouncedValue(search.trim());
@@ -56,7 +57,7 @@ export function SupportInboxPage() {
       header: 'Conversation',
       cell: (row) => (
         <div className="min-w-[14rem]">
-          <Link to={`/support/${row.id}`} className="font-medium text-slate-900 underline-offset-2 hover:underline">
+          <Link to={{ pathname: `/support/${row.id}`, search: queueSearch(queue).toString() }} className="font-medium text-slate-900 underline-offset-2 hover:underline">
             {row.subject || '(no subject)'}
           </Link>
           <p className="text-xs text-slate-500">
@@ -107,7 +108,7 @@ export function SupportInboxPage() {
             key={key}
             type="button"
             aria-current={queue === key ? 'page' : undefined}
-            onClick={() => setParams(key === 'attention' ? {} : { queue: key })}
+            onClick={() => setParams(queueSearch(key))}
             className={clsx(
               'inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm',
               queue === key ? 'border-primary bg-primary text-primary-foreground' : 'border-slate-300 text-slate-700 hover:bg-slate-100',

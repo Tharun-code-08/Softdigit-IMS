@@ -7,6 +7,7 @@ import { overviewApi, usd, type AuditRow, type TenantOverview } from '@/lib/over
 import { diffRows, PlatformAuditPage } from './audit/PlatformAuditPage';
 import { OverviewPage } from './overview/OverviewPage';
 import { TenantDetailPage } from './TenantDetailPage';
+import { TenantLayout } from '@/components/TenantLayout';
 import { choose } from '@/test/choose';
 
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
@@ -24,7 +25,9 @@ function renderAt(path: string) {
         <Routes>
           <Route path="/overview" element={<OverviewPage />} />
           <Route path="/audit" element={<PlatformAuditPage />} />
-          <Route path="/tenants/:companyId" element={<TenantDetailPage />} />
+          <Route path="/tenants/:companyId" element={<TenantLayout />}>
+            <Route index element={<TenantDetailPage />} />
+          </Route>
         </Routes>
         <Where />
       </MemoryRouter>
@@ -78,6 +81,16 @@ const today = {
   newlyAtRisk: [],
 };
 
+const trends = {
+  generatedAt: '2026-12-04T10:00:00.000Z',
+  rangeDays: 30,
+  bucketDays: 1,
+  points: [
+    { start: '2026-12-03', newShops: 0, signedInShops: 2, collectedPaise: 0 },
+    { start: '2026-12-04', newShops: 1, signedInShops: 3, collectedPaise: 354_000 },
+  ],
+};
+
 describe('Overview', () => {
   beforeEach(() => vi.restoreAllMocks());
 
@@ -93,6 +106,7 @@ describe('Overview', () => {
       if (url === '/platform/support/counts') return ok(counts);
       if (url === '/platform/health') return ok(health);
       if (url === '/platform/overview/today') return ok(today);
+      if (url === '/platform/overview/trends') return ok(trends);
       throw new Error(`unexpected ${url}`);
     });
     renderAt('/overview');
@@ -124,10 +138,16 @@ describe('Overview', () => {
     fireEvent.click(within(revenue).getByRole('button', { name: 'Try again' }));
     expect(await within(revenue).findByText('INR 79,800')).toBeTruthy();
 
-    // The range applies to tenants and AI cost.
+    // Small charts: sums only where adding the days makes sense, and the figures are readable without the bars.
+    expect(within(revenue).getByText('4 Dec: INR\u00a03,540', { normalizer: (t) => t })).toBeTruthy();
+    expect(within(tenantsCard).getByText('Shops that signed in, per day')).toBeTruthy();
+    expect(within(tenantsCard).getByText('4 Dec: 3')).toBeTruthy();
+
+    // The range applies to tenants, AI cost and the charts.
     fireEvent.click(screen.getByRole('button', { name: '7 days' }));
     await waitFor(() => expect(get).toHaveBeenCalledWith('/platform/ai-usage', { params: { days: 7 } }));
     expect(get).toHaveBeenCalledWith('/platform/overview/tenants', { params: { days: 7 } });
+    expect(get).toHaveBeenCalledWith('/platform/overview/trends', { params: { days: 7 } });
   });
 
   it('shows tiny spend honestly', () => {
@@ -200,7 +220,7 @@ describe('Tenant 360', () => {
       if (url.endsWith('/health')) return ok(panel);
       if (url.endsWith('/whatsapp-sender')) return ok({ choice: null, current: null, options: [], platformMissing: false });
       if (url.endsWith('/business-template')) return ok({ template: null, options: [], behaviour: {} });
-      return ok({ id: CO, companyName: 'Acme Traders', companyCode: 'ACME', shops: [{ id: 's1', shopName: 'Main', shopNumber: 'HQ-1', isActive: true }], activeConfig: null, draftCount: 0 });
+      return ok({ id: CO, companyName: 'Acme Traders', subscriptionPlan: 'PRO', subscriptionStatus: 'ACTIVE', companyCode: 'ACME', shops: [{ id: 's1', shopName: 'Main', shopNumber: 'HQ-1', isActive: true }], activeConfig: null, draftCount: 0 });
     });
     renderAt(`/tenants/${CO}`);
     expect(await screen.findByText('1 failed payment in 30 days')).toBeTruthy();
@@ -228,7 +248,7 @@ describe('Tenant 360', () => {
       if (url.endsWith('/health')) return ok(panel);
       if (url.endsWith('/whatsapp-sender')) return ok({ choice: null, current: null, options: [], platformMissing: false });
       if (url.endsWith('/business-template')) return ok({ template: null, options: [], behaviour: {} });
-      return ok({ id: CO, companyName: 'Acme Traders', shops: [], activeConfig: null, draftCount: 0 });
+      return ok({ id: CO, companyName: 'Acme Traders', subscriptionPlan: 'PRO', subscriptionStatus: 'ACTIVE', shops: [], activeConfig: null, draftCount: 0 });
     });
     renderAt(`/tenants/${CO}`);
     expect(await screen.findByText('Not counted')).toBeTruthy();
@@ -241,10 +261,11 @@ describe('Tenant 360', () => {
       if (url.endsWith('/health')) return ok(panel);
       if (url.endsWith('/whatsapp-sender')) return ok({ choice: null, current: null, options: [], platformMissing: false });
       if (url.endsWith('/business-template')) return ok({ template: null, options: [], behaviour: {} });
-      return ok({ id: CO, companyName: 'Acme Traders', shops: [{ id: 's1', shopName: 'Main', shopNumber: 'HQ-1', isActive: true }], activeConfig: null, draftCount: 0 });
+      return ok({ id: CO, companyName: 'Acme Traders', subscriptionPlan: 'PRO', subscriptionStatus: 'ACTIVE', shops: [{ id: 's1', shopName: 'Main', shopNumber: 'HQ-1', isActive: true }], activeConfig: null, draftCount: 0 });
     });
     renderAt(`/tenants/${CO}`);
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reload summary' })).toBeTruthy();
     expect(await screen.findByText('Main')).toBeTruthy();
   });
 });

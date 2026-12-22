@@ -16,8 +16,16 @@ describe('navigation: leads and Enterprise', () => {
     expect(to.indexOf('/pricing-switchover')).toBe(to.indexOf('/coupons') + 1);
   });
 
+  it('keeps every tenant page, once each, in six tabs', () => {
+    expect(TENANT_GROUPS).toHaveLength(6);
+    const paths = TENANT_GROUPS.flatMap((g) => g.items.map((i) => i.path));
+    expect([...paths].sort()).toEqual(
+      ['', 'people', 'support-access', 'billing', 'plan-features', 'enterprise', 'lifecycle', 'usage', 'limits', 'ai-allowance', 'modules', 'custom-fields', 'templates', 'features', 'effective', 'workflows', 'approval-chain', 'policies', 'publish', 'versions', 'audit'].sort(),
+    );
+  });
+
   it('lists a tenant Enterprise page with billing and lifecycle', () => {
-    const group = TENANT_GROUPS.find((g) => g.label === 'Billing & lifecycle');
-    expect(group?.items.map((i) => i.path)).toEqual(['billing', 'plan-features', 'enterprise', 'lifecycle']);
+    const group = TENANT_GROUPS.find((g) => g.label === 'Plan & usage');
+    expect(group?.items.map((i) => i.path).slice(0, 4)).toEqual(['billing', 'plan-features', 'enterprise', 'lifecycle']);
   });
 });

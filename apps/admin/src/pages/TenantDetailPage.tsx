@@ -4,26 +4,26 @@ import { Link, useParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { InlineError } from '@/components/ui/InlineError';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { useTenantOverview } from '@/lib/use-tenant-overview';
 import { BusinessTemplatePanel } from '@/components/BusinessTemplatePanel';
 import { WhatsAppSenderPanel } from '@/components/WhatsAppSenderPanel';
 import { planLabel } from '@/lib/enterprise-api';
-import { ago, inr, overviewApi, usd, type ShopHealthPanel, type Signal, type TenantOverview } from '@/lib/overview-api';
+import { ago, inr, overviewApi, usd, type ShopHealthPanel, type TenantOverview } from '@/lib/overview-api';
 import { platformApi } from '@/lib/platform-api';
 import { formatDate, formatDateTime, formatRupees, formatTime } from '@/lib/format';
 
-const SIGNAL_TONE: Record<Signal['tone'], StatusTone> = { danger: 'danger', warning: 'warning', info: 'info' };
 const date = (iso: string | null) => (iso ? formatDate(iso) : '–');
 const actionLabel = (a: string) => a.replace(/^platform_/, '').replace(/_/g, ' ');
 
 /**
- * Tenant 360: one company at a glance. TenantLayout renders the header. Health signals are listed one by one, each
- * with its reason; there is deliberately no combined score. Opening this page is recorded on the platform audit trail.
+ * Tenant 360: one company at a glance. TenantLayout renders the header, with the health signals one by one; there is
+ * deliberately no combined score. Opening this page is recorded on the platform audit trail.
  */
 export function TenantDetailPage() {
   const { companyId = '' } = useParams();
   const tenant = useQuery({ queryKey: ['tenant', companyId], queryFn: () => platformApi.getTenant(companyId) });
-  const overview = useQuery({ queryKey: ['tenant', companyId, 'overview'], queryFn: () => overviewApi.tenant(companyId) });
+  const overview = useTenantOverview(companyId);
   const health = useQuery({ queryKey: ['tenant', companyId, 'health'], queryFn: () => overviewApi.shopPanel(companyId) });
 
   return (
@@ -74,23 +74,6 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
   const enabledFlags = data.flags.filter((f) => f.enabled);
   return (
     <>
-      <section aria-labelledby="signals-heading">
-        <h2 id="signals-heading" className="sr-only">
-          Signals
-        </h2>
-        {data.signals.length === 0 ? (
-          <p className="text-sm text-slate-500">No warning signals.</p>
-        ) : (
-          <ul className="flex flex-wrap gap-2">
-            {data.signals.map((s) => (
-              <li key={s.key}>
-                <StatusBadge status={s.key} tone={SIGNAL_TONE[s.tone]} label={s.label} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
       <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Plan">
           {planLabel(company.subscriptionPlan)}

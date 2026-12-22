@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router-dom';
 import { TenantActions } from '@/components/TenantActions';
 import { CopyField } from '@/components/ui/CopyField';
 import { InlineError } from '@/components/ui/InlineError';
@@ -10,15 +10,15 @@ import { planLabel } from '@/lib/enterprise-api';
 import { day } from '@/lib/lifecycle-api';
 import { TENANT_GROUPS } from '@/lib/navigation';
 import { platformApi } from '@/lib/platform-api';
-import { Select } from '@/components/ui/Select';
+import { TenantSummary } from '@/components/TenantSummary';
 
 export function TenantLayout() {
   const { companyId = '' } = useParams();
   const { pathname } = useLocation();
-  const navigate = useNavigate();
   const tenant = useQuery({ queryKey: ['tenant', companyId], queryFn: () => platformApi.getTenant(companyId) });
   const base = `/tenants/${companyId}`;
   const current = pathname.slice(base.length + 1).split('/')[0] ?? '';
+  const tab = TENANT_GROUPS.find((group) => group.items.some((item) => item.path === current));
 
   return (
     <section className="space-y-5">
@@ -60,51 +60,45 @@ export function TenantLayout() {
         )}
       </div>
       {tenant.isSuccess && (
-        <div className="lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-8">
-          <label className="mb-4 block text-sm lg:hidden">
-            <span className="sr-only">Tenant section</span>
-            <Select
-              value={current}
-              onChange={(event) => navigate(event.target.value ? `${base}/${event.target.value}` : base)}
-              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2"
-            >
-              {TENANT_GROUPS.map((group) => (
-                <optgroup key={group.label} label={group.label}>
-                  {group.items.map((item) => (
-                    <option key={item.path} value={item.path}>
+        <>
+          <TenantSummary companyId={companyId} />
+          <nav aria-label="Tenant sections" className="space-y-3 text-sm">
+            <ul className="flex gap-1 overflow-x-auto border-b border-slate-200">
+              {TENANT_GROUPS.map((group) => {
+                const first = group.items[0].path;
+                const active = group === tab;
+                return (
+                  <li key={group.label} className="shrink-0">
+                    <Link
+                      to={first ? `${base}/${first}` : base}
+                      aria-current={active ? 'true' : undefined}
+                      className={clsx('block border-b-2 px-3 py-2 font-medium', active ? 'border-primary text-slate-900' : 'border-transparent text-slate-600 hover:text-slate-900')}
+                    >
+                      {group.label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+            {tab && tab.items.length > 1 && (
+              <ul className="flex flex-wrap gap-1">
+                {tab.items.map((item) => (
+                  <li key={item.path}>
+                    <NavLink
+                      to={`${base}/${item.path}`}
+                      className={({ isActive }) => clsx('block rounded-md px-2.5 py-1', isActive ? 'bg-slate-200 font-medium text-slate-900' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900')}
+                    >
                       {item.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </Select>
-          </label>
-          <nav aria-label="Tenant sections" className="hidden space-y-4 text-sm lg:block">
-            {TENANT_GROUPS.map((group) => (
-              <div key={group.label}>
-                <p className="px-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{group.label}</p>
-                <ul className="mt-1 space-y-0.5">
-                  {group.items.map((item) => (
-                    <li key={item.path}>
-                      <NavLink
-                        end={item.path === ''}
-                        to={item.path ? `${base}/${item.path}` : base}
-                        className={({ isActive }) =>
-                          clsx('block rounded-md px-2 py-1.5', isActive ? 'bg-slate-200 font-medium text-slate-900' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900')
-                        }
-                      >
-                        {item.label}
-                      </NavLink>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            )}
           </nav>
           <div className="min-w-0">
             <Outlet />
           </div>
-        </div>
+        </>
       )}
     </section>
   );

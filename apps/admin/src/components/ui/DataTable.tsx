@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { buttonClass } from './button';
 import { InlineError } from './InlineError';
 import { Skeleton } from './Skeleton';
+import { useIsPhone } from '@/lib/use-is-phone';
 
 export type Column<T> = {
   key: string;
@@ -24,11 +25,36 @@ type DataTableProps<T> = {
   error?: unknown;
   onRetry?: () => void;
   empty: ReactNode;
+  /** On a phone, show each record as this card instead of a table row. */
+  card?: (row: T) => ReactNode;
 };
 
-/** A list of records: a captioned table with loading, error and empty states. Scrolls sideways on small screens. */
-export function DataTable<T>({ caption, showCaption = false, columns, rows, rowKey, loading, error, onRetry, empty }: DataTableProps<T>) {
+/** A list of records: a captioned table with loading, error and empty states. Scrolls sideways on small screens
+ * unless the list gives a card for phones. */
+export function DataTable<T>({ caption, showCaption = false, columns, rows, rowKey, loading, error, onRetry, empty, card }: DataTableProps<T>) {
+  const phone = useIsPhone();
   if (error) return <InlineError error={error} onRetry={onRetry} />;
+  if (card && phone) {
+    if (loading && !rows) {
+      return (
+        <div aria-label="Loading…" className="space-y-2">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-24 w-full" />
+          ))}
+        </div>
+      );
+    }
+    if (rows?.length === 0) return <p className="card px-4 py-8 text-center text-sm text-slate-500">{empty}</p>;
+    return (
+      <ul aria-label={caption} className="space-y-2">
+        {rows?.map((row) => (
+          <li key={rowKey(row)} className="card p-3 text-sm">
+            {card(row)}
+          </li>
+        ))}
+      </ul>
+    );
+  }
   return (
     <div className="table-card">
       <table className="data-table">

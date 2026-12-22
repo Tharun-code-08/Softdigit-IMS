@@ -206,6 +206,7 @@ function MovedPanels({ query }: { query: UseQueryResult<SubscriptionDashboard> }
         {!d.emailAnalytics?.length ? (
           <p className="text-sm text-slate-500">None sent yet.</p>
         ) : (
+          <div className="overflow-x-auto">
           <table className="data-table">
             <caption className="sr-only">Lifecycle emails sent, opened and clicked</caption>
             <thead>
@@ -227,6 +228,7 @@ function MovedPanels({ query }: { query: UseQueryResult<SubscriptionDashboard> }
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </section>
     </div>
