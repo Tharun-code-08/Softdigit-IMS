@@ -103,7 +103,8 @@ export type SupportMetrics = {
   firstResponseMedianMinutes: number | null;
   resolutionMedianHours: number | null;
 };
-export type SupportListParams = { queue: SupportQueue; q?: string; priority?: SupportPriority; category?: string; teamId?: string; cursor?: string; limit?: number };
+/** 'all' is the server's every-chat list: the top-bar search uses it, the inbox tabs do not. */
+export type SupportListParams = { queue: SupportQueue | 'all'; q?: string; priority?: SupportPriority; category?: string; teamId?: string; cursor?: string; limit?: number };
 
 const base = '/platform/support';
 const conv = (id: string) => `${base}/conversations/${encodeURIComponent(id)}`;
