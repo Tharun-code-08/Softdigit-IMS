@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, HttpException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, HttpException, Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type Redis from 'ioredis';
 import { REDIS_CLIENT } from '../cache/redis.provider';
@@ -12,6 +12,8 @@ import { TenantUsageService } from './tenant-usage.service';
 /** One lightweight durable attempt event; aggregation never runs on the request path. */
 @Injectable()
 export class TenantUsageGuard implements CanActivate {
+  private readonly logger = new Logger(TenantUsageGuard.name);
+
   constructor(private readonly usage: TenantUsageService, private readonly config: ConfigService, @Inject(REDIS_CLIENT) private readonly redis: Redis) {}
   async canActivate(context: ExecutionContext) {
     if (context.getType() !== 'http') return true;
@@ -43,6 +45,8 @@ export class TenantUsageGuard implements CanActivate {
         return true;
       } catch (error) {
         if (error instanceof HttpException) throw error;
+        // The caller gets a plain 503; this is the only record of why.
+        this.logger.error(`Could not record usage for ${req.tenantUsageEndpoint}: ${error instanceof Error ? error.message : String(error)}`, error instanceof Error ? error.stack : undefined);
         throw new ServiceUnavailableException({ code: 'TENANT_METERING_UNAVAILABLE', message: 'Durable usage recording unavailable; request was not executed' });
       }
     });
