@@ -7,6 +7,7 @@ import { AppRoutes } from './routes/AppRoutes';
 import './index.css';
 import './workspace.css';
 import './enterprise.css';
+import './mobile.css';
 import { GoogleAnalyticsManager } from './components/analytics/GoogleAnalyticsManager';
 import { captureAttribution } from './lib/attribution';
 import { DocumentTitleManager } from './components/DocumentTitleManager';

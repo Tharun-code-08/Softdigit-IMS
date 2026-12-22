@@ -293,7 +293,7 @@ export function SupportChat() {
         onClick={() => setSupportOpen(true)}
         data-testid="support-launcher"
         className={cn(
-          'fixed right-5 z-40 flex h-11 items-center gap-2 rounded-full border border-border bg-card pl-3 pr-4 text-sm font-semibold text-foreground shadow-lg transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 max-sm:pr-3',
+          'm-lift fixed right-5 z-40 flex h-11 items-center gap-2 rounded-full border border-border bg-card pl-3 pr-4 text-sm font-semibold text-foreground shadow-lg transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 max-sm:pr-3',
           aiOff ? 'bottom-5' : 'bottom-20',
         )}
         aria-label={unread ? 'Support chat, new reply' : 'Support chat'}

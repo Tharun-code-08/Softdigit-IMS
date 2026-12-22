@@ -1,0 +1,154 @@
+/*
+  Softdigit mobile design system (phones, 320–767px).
+
+  Every rule in this file sits inside a max-width: 767px media query, so tablets
+  and desktop render exactly as before. Components opt in with `m-*` classes, or
+  get phone-only behaviour from the app shell (`.m-shell-content`, `.m-topbar`).
+
+  Tokens reuse the existing brand variables (--primary, --card, --border, --radius…),
+  so light and dark themes keep working.
+*/
+
+@media (max-width: 767px) {
+  :root {
+    --m-nav-h: 64px;
+    --m-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --m-safe-top: env(safe-area-inset-top, 0px);
+    --m-gutter: 16px;
+    --m-radius-card: 16px;
+    --m-radius-control: 12px;
+    --m-radius-sheet: 20px;
+    --m-touch: 44px;
+    --m-shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 14px rgb(15 23 42 / 0.05);
+    --m-shadow-bar: 0 -6px 20px rgb(15 23 42 / 0.08);
+  }
+
+  /* ---------- Page-level safety: nothing scrolls sideways ---------- */
+  html, body { overflow-x: hidden; max-width: 100vw; }
+  body { -webkit-tap-highlight-color: transparent; text-size-adjust: 100%; }
+  .m-shell-content main { padding: 12px var(--m-gutter) calc(var(--m-nav-h) + var(--m-safe-bottom) + 20px) !important; }
+  .m-shell-content main img, .m-shell-content main video { max-width: 100%; height: auto; }
+  /* Wide tables keep their columns but scroll inside their own box instead of the page. */
+  .m-shell-content main table { max-width: none; }
+  .m-shell-content main :where(.overflow-x-auto, [data-slot="table-container"]) { -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  .m-shell-content main pre { white-space: pre-wrap; word-break: break-word; }
+
+  /* ---------- Compact header ---------- */
+  .m-topbar { padding-top: var(--m-safe-top); backdrop-filter: saturate(1.4) blur(10px); background: color-mix(in oklab, var(--card) 92%, transparent) !important; }
+  .m-topbar > div:first-child { height: 56px !important; padding-left: 8px !important; padding-right: 8px !important; gap: 4px !important; }
+  .m-topbar button { min-width: 40px; min-height: 40px; }
+
+  /* ---------- Bottom tab bar ---------- */
+  .m-bottom-nav {
+    position: fixed; inset: auto 0 0 0; z-index: 35;
+    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+    height: calc(var(--m-nav-h) + var(--m-safe-bottom));
+    padding-bottom: var(--m-safe-bottom);
+    background: color-mix(in oklab, var(--card) 94%, transparent);
+    backdrop-filter: saturate(1.4) blur(12px);
+    border-top: 1px solid var(--border);
+    box-shadow: var(--m-shadow-bar);
+  }
+  .m-bottom-tab {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    min-width: 0; padding: 6px 2px; color: var(--muted-foreground); font-size: 11px; font-weight: 600; line-height: 1.1;
+    background: none; border: 0;
+  }
+  .m-bottom-tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-bottom-tab.is-active { color: var(--primary); }
+  .m-bottom-tab.is-active::before {
+    content: ''; position: absolute; top: 6px; width: 48px; height: 30px; border-radius: 999px;
+    background: color-mix(in oklab, var(--primary) 12%, transparent); z-index: -1;
+  }
+  .m-bottom-tab:active { transform: scale(0.96); }
+
+  /* Floating buttons and bars rest above the tab bar. */
+  body.has-m-bottom-nav .m-lift.bottom-0 { bottom: calc(var(--m-nav-h) + var(--m-safe-bottom)) !important; }
+  body.has-m-bottom-nav .m-lift.bottom-5 { bottom: calc(var(--m-nav-h) + var(--m-safe-bottom) + 12px) !important; }
+  body.has-m-bottom-nav .m-lift.bottom-20 { bottom: calc(var(--m-nav-h) + var(--m-safe-bottom) + 72px) !important; }
+  body.has-m-bottom-nav [data-sonner-toaster] { --offset-bottom: calc(var(--m-nav-h) + var(--m-safe-bottom) + 12px); }
+
+  /* Drawer respects the notch and the home indicator. */
+  .simple-sidebar[data-sidebar-mode="drawer"] { padding-top: var(--m-safe-top); padding-bottom: var(--m-safe-bottom); border-radius: 0 var(--m-radius-sheet) var(--m-radius-sheet) 0; }
+  .simple-sidebar[data-sidebar-mode="drawer"] .simple-nav-link,
+  .simple-sidebar[data-sidebar-mode="drawer"] .simple-footer-link { min-height: var(--m-touch); }
+
+  /* ---------- Typography ---------- */
+  .m-title { font-size: 22px; line-height: 28px; font-weight: 700; letter-spacing: -0.01em; }
+  .m-subtitle { font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
+  .m-section-label { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted-foreground); }
+  .m-shell-content main h1 { font-size: 22px; line-height: 28px; }
+
+  /* ---------- Cards ---------- */
+  .m-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--m-radius-card); box-shadow: var(--m-shadow-card); }
+  .m-card-press { transition: transform .12s ease, box-shadow .12s ease; }
+  .m-card-press:active { transform: scale(0.985); box-shadow: none; }
+  .m-stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .m-stat { padding: 12px 14px; min-width: 0; }
+  .m-stat-label { font-size: 12px; color: var(--muted-foreground); font-weight: 600; }
+  .m-stat-value { font-size: 20px; line-height: 26px; font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-list { display: flex; flex-direction: column; gap: 10px; }
+
+  /* ---------- Controls ---------- */
+  .m-shell-content main :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) { font-size: 16px; } /* no iOS zoom on focus */
+  .m-shell-content main :where(button, [role="button"], a.inline-flex) { touch-action: manipulation; }
+  .m-input { height: var(--m-touch); width: 100%; border-radius: var(--m-radius-control); }
+  .m-btn { min-height: var(--m-touch); border-radius: var(--m-radius-control); font-weight: 600; }
+  .m-chip-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--m-gutter) * -1); padding: 2px var(--m-gutter); }
+  .m-chip-row::-webkit-scrollbar { display: none; }
+  .m-chip { flex: none; height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); font-size: 13px; font-weight: 600; color: var(--foreground); }
+  .m-chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+
+  /* Status chips */
+  .m-status { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .m-status-ok { background: rgb(16 185 129 / 0.12); color: rgb(4 120 87); }
+  .m-status-low { background: rgb(245 158 11 / 0.15); color: rgb(180 83 9); }
+  .m-status-out { background: rgb(239 68 68 / 0.12); color: rgb(185 28 28); }
+  .m-status-muted { background: var(--muted); color: var(--muted-foreground); }
+  .dark .m-status-ok { color: rgb(110 231 183); }
+  .dark .m-status-low { color: rgb(252 211 77); }
+  .dark .m-status-out { color: rgb(252 165 165); }
+
+  /* ---------- Sheets and full-screen dialogs ---------- */
+  /* Centered dialogs become bottom sheets on phones. */
+  [role="dialog"][data-slot="dialog-content"],
+  [role="dialog"].m-sheet {
+    top: auto !important; bottom: 0 !important; left: 0 !important; right: 0 !important;
+    transform: none !important; translate: none !important;
+    width: 100% !important; max-width: 100% !important;
+    max-height: calc(100dvh - var(--m-safe-top) - 24px) !important; overflow-y: auto;
+    border-radius: var(--m-radius-sheet) var(--m-radius-sheet) 0 0 !important;
+    padding-bottom: calc(16px + var(--m-safe-bottom)) !important;
+  }
+  [role="dialog"][data-slot="dialog-content"]::before,
+  [role="dialog"].m-sheet::before {
+    content: ''; display: block; width: 40px; height: 4px; border-radius: 999px; background: var(--border); margin: -4px auto 8px;
+  }
+  /* Dialog footers stick to the bottom of the sheet, full-width buttons. */
+  [role="dialog"] [data-slot="dialog-footer"] {
+    position: sticky; bottom: calc(-16px - var(--m-safe-bottom)); margin: 8px -16px calc(-16px - var(--m-safe-bottom)); padding: 12px 16px calc(12px + var(--m-safe-bottom));
+    background: var(--card); border-top: 1px solid var(--border); display: flex; flex-direction: column-reverse; gap: 8px;
+  }
+  [role="dialog"] [data-slot="dialog-footer"] > * { width: 100%; min-height: var(--m-touch); }
+
+  /* ---------- Forms ---------- */
+  .m-form-page form, form.m-form { display: flex; flex-direction: column; gap: 14px; }
+  .m-shell-content main form :where(.grid) { min-width: 0; }
+  .m-sticky-actions {
+    position: sticky; bottom: calc(var(--m-nav-h) + var(--m-safe-bottom)); z-index: 20;
+    margin: 12px calc(var(--m-gutter) * -1) 0; padding: 10px var(--m-gutter);
+    background: color-mix(in oklab, var(--card) 95%, transparent); backdrop-filter: blur(10px);
+    border-top: 1px solid var(--border); display: flex; gap: 8px;
+  }
+  .m-sticky-actions > * { flex: 1; min-height: var(--m-touch); }
+
+  /* Search field */
+  .m-search { position: relative; }
+  .m-search input { height: var(--m-touch); padding-left: 40px; border-radius: var(--m-radius-control); width: 100%; }
+  .m-search > svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted-foreground); pointer-events: none; }
+}
+
+/* Never show phone-only pieces outside phones. */
+@media (min-width: 768px) {
+  .m-bottom-nav, .m-only { display: none !important; }
+}

@@ -17,6 +17,7 @@ import { FeatureWalkthrough } from '@/components/walkthrough/FeatureWalkthrough'
 import { useQueryClient } from '@tanstack/react-query';
 import { resetClientSessionState } from '@/lib/reset-session-state';
 import { Sidebar } from './Sidebar';
+import { MobileBottomNav } from '@/components/navigation/MobileBottomNav';
 import { Toaster } from '@/components/ui/sonner';
 import { useAuthStore } from '@/store/authStore';
 import { useMeConfigSync } from '@/hooks/use-me-config';
@@ -206,6 +207,13 @@ export function AppLayout({ children, active }: AppLayoutProps) {
     };
   }, [isMobile, mobileSidebarOpen]);
 
+  // Phones: the body knows a bottom tab bar is up, so floating buttons and bars sit above it.
+  useEffect(() => {
+    if (!isMobile) return;
+    document.body.classList.add('has-m-bottom-nav');
+    return () => document.body.classList.remove('has-m-bottom-nav');
+  }, [isMobile]);
+
   async function handleLogout() {
     if (showLogoutSplash) return;
     setShowLogoutSplash(true);
@@ -236,10 +244,11 @@ export function AppLayout({ children, active }: AppLayoutProps) {
       <div
         className={cn(
           'flex min-h-screen min-w-0 flex-1 flex-col transition-[margin] duration-200 ease-out',
+          isMobile && 'm-shell-content',
           !isMobile && (sidebarCollapsed ? 'md:ml-[72px]' : 'md:ml-[240px]'),
         )}
       >
-        <header className="workspace-topbar sticky top-0 z-30 border-b border-border bg-card print:hidden">
+        <header className="workspace-topbar m-topbar sticky top-0 z-30 border-b border-border bg-card print:hidden">
           <div className="flex h-16 items-center gap-2 px-4 sm:gap-3 sm:px-6">
             <div className="flex min-w-0 flex-1 items-center gap-3">
               {/* Phones: opens the drawer. On desktop the menu button sits at the top of the sidebar. */}
@@ -439,6 +448,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
         </main>
       </div>
 
+      {isMobile && <MobileBottomNav menuOpen={mobileSidebarOpen} onOpenMenu={() => setMobileSidebarOpen(true)} />}
       <Toaster />
     </div>
   );

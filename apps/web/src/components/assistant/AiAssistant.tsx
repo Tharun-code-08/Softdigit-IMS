@@ -955,7 +955,7 @@ export function AiAssistant() {
           aria-label={open ? 'Close AI assistant' : 'Open AI assistant'}
           aria-expanded={open}
           data-tour="ai-assistant"
-          className="fixed bottom-5 right-5 z-40 flex h-12 items-center gap-2 rounded-full bg-primary pl-3.5 pr-4 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/25 transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 max-sm:pr-3.5"
+          className="m-lift fixed bottom-5 right-5 z-40 flex h-12 items-center gap-2 rounded-full bg-primary pl-3.5 pr-4 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/25 transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 max-sm:pr-3.5"
         >
           {open ? <X className="h-5 w-5" /> : <AssistantMark size={22} />}
           <span className="hidden sm:inline">{open ? 'Close' : 'Ask AI'}</span>
