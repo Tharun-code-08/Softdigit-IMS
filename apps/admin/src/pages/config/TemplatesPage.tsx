@@ -3,6 +3,7 @@ import { useEffect, useState, type ChangeEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiErrorInfo, errorMessage } from '@/lib/api';
 import { configApi, transferApi, type ConfigIssue, type DraftImportResult } from '@/lib/platform-api';
+import { Select } from '@/components/ui/Select';
 
 const BUTTON = 'rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-50 disabled:opacity-50';
 
@@ -211,7 +212,7 @@ export function TemplatesPage() {
           <div className="flex flex-wrap items-end gap-3">
             <label className="text-sm font-medium">
               Version
-              <select
+              <Select
                 value={exportVersion}
                 onChange={(event) => setExportVersion(Number(event.target.value))}
                 className="ml-2 rounded-md border border-slate-300 px-2 py-1 text-sm font-normal"
@@ -221,7 +222,7 @@ export function TemplatesPage() {
                     v{version.version}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <button type="button" disabled={exportFile.isPending} onClick={() => exportFile.mutate()} className={BUTTON}>
               Download

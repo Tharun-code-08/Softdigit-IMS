@@ -10,6 +10,7 @@ import { planLabel } from '@/lib/enterprise-api';
 import { day } from '@/lib/lifecycle-api';
 import { TENANT_GROUPS } from '@/lib/navigation';
 import { platformApi } from '@/lib/platform-api';
+import { Select } from '@/components/ui/Select';
 
 export function TenantLayout() {
   const { companyId = '' } = useParams();
@@ -62,7 +63,7 @@ export function TenantLayout() {
         <div className="lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-8">
           <label className="mb-4 block text-sm lg:hidden">
             <span className="sr-only">Tenant section</span>
-            <select
+            <Select
               value={current}
               onChange={(event) => navigate(event.target.value ? `${base}/${event.target.value}` : base)}
               className="w-full rounded-md border border-slate-300 bg-white px-3 py-2"
@@ -76,7 +77,7 @@ export function TenantLayout() {
                   ))}
                 </optgroup>
               ))}
-            </select>
+            </Select>
           </label>
           <nav aria-label="Tenant sections" className="hidden space-y-4 text-sm lg:block">
             {TENANT_GROUPS.map((group) => (

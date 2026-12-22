@@ -1,3 +1,4 @@
+import { choose } from '@/test/choose';
 import { supportApi } from '@/lib/support-api';
 import { usersApi } from '@/lib/users-api';
 import { QueryClient } from '@tanstack/react-query';
@@ -107,6 +108,7 @@ describe('admin shell', () => {
   });
 
   it('finds a tenant from the top bar and opens it with the keyboard', async () => {
+    vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'));
     vi.spyOn(platformApi, 'getTenant').mockResolvedValue(detail);
     vi.spyOn(overviewApi, 'tenant').mockResolvedValue(quietTenantOverview());
     vi.spyOn(overviewApi, 'shopPanel').mockResolvedValue(quietShopPanel());
@@ -125,6 +127,7 @@ describe('admin shell', () => {
   });
 
   it('finds a page, a user and a support chat, and keeps going when one source fails', async () => {
+    vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'));
     vi.spyOn(platformApi, 'listTenants').mockRejectedValue(new Error('down'));
     vi.spyOn(usersApi, 'list').mockResolvedValue({
       items: [{ id: 'u1', name: 'Asha Rao', email: 'asha@example.com', isActive: true, deletedAt: null, locked: false, lockedUntil: null, mfaEnabled: true, lastLoginAt: null, createdAt: '2026-01-01T00:00:00Z', isPlatformAdmin: false, companies: [], companyCount: 0 }],
@@ -208,8 +211,8 @@ describe('admin shell', () => {
     expect(within(nav).getByRole('link', { name: 'Lifecycle & notes' })).toHaveAttribute('href', '/tenants/c1/lifecycle');
     expect(within(nav).getByRole('link', { name: 'Versions' })).toHaveAttribute('aria-current', 'page');
     const picker = screen.getByRole('combobox', { name: 'Tenant section' });
-    expect(picker).toHaveValue('versions');
-    fireEvent.change(picker, { target: { value: 'ai-allowance' } });
+    expect(picker).toHaveAttribute('data-value', 'versions');
+    await choose(picker, 'ai-allowance');
     expect(screen.getByTestId('where')).toHaveTextContent('/tenants/c1/ai-allowance');
   });
 });

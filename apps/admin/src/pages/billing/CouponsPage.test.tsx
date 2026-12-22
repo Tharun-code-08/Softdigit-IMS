@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { CouponsPage } from './CouponsPage';
+import { choose } from '@/test/choose';
 
 const coupon = {
   id: 'c1',
@@ -52,7 +53,7 @@ describe('Coupons page', () => {
     renderPage();
     await screen.findByText('No coupons yet.');
     await userEvent.type(screen.getByPlaceholderText('LAUNCH50'), 'diwali');
-    await userEvent.selectOptions(screen.getByLabelText('Discount type'), 'AMOUNT');
+    await choose(screen.getByLabelText('Discount type'), 'AMOUNT');
     await userEvent.type(screen.getByLabelText('Amount off in rupees'), '150');
     await userEvent.type(screen.getByPlaceholderText('No limit'), '25');
     await userEvent.click(screen.getByLabelText('Growth (Plus)'));
@@ -78,7 +79,7 @@ describe('Coupons page', () => {
     renderPage();
     expect(await screen.findByText('2 free months')).toBeInTheDocument();
     await userEvent.type(screen.getByPlaceholderText('LAUNCH50'), 'launch2');
-    await userEvent.selectOptions(screen.getByLabelText('Discount type'), 'BONUS_MONTHS');
+    await choose(screen.getByLabelText('Discount type'), 'BONUS_MONTHS');
     await userEvent.type(screen.getByLabelText('Free months'), '2');
     await userEvent.type(screen.getByPlaceholderText(/kept on the audit trail/), 'Launch offer');
     await userEvent.click(screen.getByRole('button', { name: 'Create coupon' }));

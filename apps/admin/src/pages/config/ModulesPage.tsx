@@ -14,6 +14,7 @@ import {
 } from '@/lib/config-editing';
 import { groupByApp } from '@/lib/module-groups';
 import { configApi, platformApi, type ConfigIssue, type DraftModule } from '@/lib/platform-api';
+import { Select } from '@/components/ui/Select';
 
 
 type Feedback = { tone: 'error' | 'ok'; text: string; issues?: ConfigIssue[] };
@@ -147,7 +148,7 @@ export function ModulesPage() {
                       {mod.alwaysEnabled ? (
                         <span className="text-xs text-slate-500">Always on</span>
                       ) : (
-                        <select
+                        <Select
                           aria-label={`${mod.label} enabled`}
                           className="rounded-md border border-slate-300 px-2 py-1 text-sm"
                           value={enabledValue(state.enabled)}
@@ -156,7 +157,7 @@ export function ModulesPage() {
                           <option value="">Default ({mod.defaultEnabled ? 'on' : 'off'})</option>
                           <option value="true">On</option>
                           <option value="false">Off</option>
-                        </select>
+                        </Select>
                       )}
                     </div>
                     {brokenDeps && (
@@ -284,7 +285,7 @@ function ShopOverrides({
                   {dirty && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800">Unsaved</span>}
                 </span>
                 {!mod.alwaysEnabled && (
-                  <select
+                  <Select
                     aria-label={`${mod.label} at ${shop.shopName}`}
                     className="rounded-md border border-slate-300 px-2 py-1 text-sm"
                     value={enabledValue(state.enabled)}
@@ -293,7 +294,7 @@ function ShopOverrides({
                     <option value="">Same as company</option>
                     <option value="true">On here</option>
                     <option value="false">Off here</option>
-                  </select>
+                  </Select>
                 )}
                 <button
                   type="button"

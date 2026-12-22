@@ -27,6 +27,7 @@ import {
   type Readiness,
 } from '@/lib/marketing-api';
 import { when } from '@/lib/ops-api';
+import { Select } from '@/components/ui/Select';
 
 const inputClass = 'mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none';
 const STATUS_LABEL = { DRAFT: 'Draft', SENDING: 'Sending', PAUSED: 'Paused', SENT: 'Finished', CANCELLED: 'Cancelled' } as const;
@@ -204,13 +205,13 @@ function CampaignForm({ initial, submitLabel, onSubmit, busy, error }: { initial
       </Field>
       <div>
         <Field label="Who gets it">
-          <select value={fields.segment} onChange={(e) => set('segment', e.target.value as DraftFields['segment'])} className={inputClass}>
+          <Select value={fields.segment} onChange={(e) => set('segment', e.target.value as DraftFields['segment'])} className={inputClass}>
             {SEGMENTS.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.label}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
         <p className="mt-1 text-xs text-slate-500">{SEGMENTS.find((s) => s.id === fields.segment)?.hint} People in a workspace that opted out of platform marketing are never included.</p>
         <AudienceLine segment={fields.segment} />

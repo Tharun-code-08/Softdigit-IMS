@@ -11,6 +11,7 @@ import { buttonClass } from '@/components/ui/button';
 import { QUEUE_LABEL, SUPPORT_CATEGORIES, SUPPORT_QUEUES, supportApi, type SupportListItem, type SupportPriority, type SupportQueue } from '@/lib/support-api';
 import { CannedRepliesDialog } from './CannedRepliesDialog';
 import { PriorityBadge, SlaTimer, STATUS_LABEL, statusTone, timeAgo } from './support-ui';
+import { Select } from '@/components/ui/Select';
 
 /** The inbox refreshes every 10 seconds while the tab is visible (react-query pauses intervals in a hidden tab). */
 export const INBOX_POLL_MS = 10_000;
@@ -124,36 +125,36 @@ export function SupportInboxPage() {
         <SearchInput label="Search conversations" value={search} onChange={setSearch} placeholder="Subject, company, code or customer" className="w-72" />
         <label className="text-sm">
           <span className="block text-xs font-medium text-slate-600">Priority</span>
-          <select value={priority} onChange={(e) => setPriority(e.target.value as SupportPriority | '')} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
+          <Select value={priority} onChange={(e) => setPriority(e.target.value as SupportPriority | '')} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
             <option value="">Any</option>
             {PRIORITIES.map((p) => (
               <option key={p} value={p}>
                 {p.toLowerCase()}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="text-sm">
           <span className="block text-xs font-medium text-slate-600">Category</span>
-          <select value={category} onChange={(e) => setCategory(e.target.value)} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
+          <Select value={category} onChange={(e) => setCategory(e.target.value)} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
             <option value="">Any</option>
             {SUPPORT_CATEGORIES.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="text-sm">
           <span className="block text-xs font-medium text-slate-600">Team</span>
-          <select value={teamId} onChange={(e) => setTeamId(e.target.value)} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
+          <Select value={teamId} onChange={(e) => setTeamId(e.target.value)} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
             <option value="">Any</option>
             {(teams.data ?? []).map((team) => (
               <option key={team.id} value={team.id}>
                 {team.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
 

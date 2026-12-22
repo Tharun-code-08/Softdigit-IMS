@@ -10,6 +10,7 @@ import { planLabel } from '@/lib/enterprise-api';
 import { day } from '@/lib/lifecycle-api';
 import { ago, inr } from '@/lib/overview-api';
 import { platformApi, type SubscriptionPlan, type TenantFilters, type TenantPage, type TenantSort, type TenantState } from '@/lib/platform-api';
+import { Select } from '@/components/ui/Select';
 
 type Tenant = TenantPage['items'][number];
 
@@ -120,17 +121,17 @@ const SORTS: { value: TenantSort; label: string }[] = [
 ];
 const FILTER_KEYS = ['plan', 'status', 'state', 'sort'] as const;
 
-function Select({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
+function Filter({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
   return (
     <label className="text-sm">
       <span className="block text-xs font-medium text-slate-600">{label}</span>
-      <select value={value} onChange={(event) => onChange(event.target.value)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
+      <Select value={value} onChange={(event) => onChange(event.target.value)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
 }
@@ -172,10 +173,10 @@ export function TenantsPage() {
         actions={<SearchInput label="Search tenants" placeholder="Search by name or code" value={search} onChange={setSearch} />}
       />
       <div className="flex flex-wrap items-end gap-3" role="group" aria-label="Filters">
-        <Select label="Plan" value={filters.plan ?? ''} onChange={(v) => setFilter('plan', v)} options={[{ value: '', label: 'Any plan' }, ...PLANS.map((p) => ({ value: p, label: planLabel(p) }))]} />
-        <Select label="Subscription" value={filters.status ?? ''} onChange={(v) => setFilter('status', v)} options={[{ value: '', label: 'Any status' }, ...STATUSES.map((s) => ({ value: s, label: s.toLowerCase() }))]} />
-        <Select label="State" value={filters.state ?? ''} onChange={(v) => setFilter('state', v)} options={[{ value: '', label: 'Any state' }, ...STATES]} />
-        <Select label="Sort" value={filters.sort ?? 'created'} onChange={(v) => setFilter('sort', v === 'created' ? '' : v)} options={SORTS} />
+        <Filter label="Plan" value={filters.plan ?? ''} onChange={(v) => setFilter('plan', v)} options={[{ value: '', label: 'Any plan' }, ...PLANS.map((p) => ({ value: p, label: planLabel(p) }))]} />
+        <Filter label="Subscription" value={filters.status ?? ''} onChange={(v) => setFilter('status', v)} options={[{ value: '', label: 'Any status' }, ...STATUSES.map((s) => ({ value: s, label: s.toLowerCase() }))]} />
+        <Filter label="State" value={filters.state ?? ''} onChange={(v) => setFilter('state', v)} options={[{ value: '', label: 'Any state' }, ...STATES]} />
+        <Filter label="Sort" value={filters.sort ?? 'created'} onChange={(v) => setFilter('sort', v === 'created' ? '' : v)} options={SORTS} />
         {filtered && (
           <button type="button" className="pb-1.5 text-sm text-slate-600 underline" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
             Clear filters

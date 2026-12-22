@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useCursorPages } from '@/components/ui/useCursorPages';
 import { buttonClass } from '@/components/ui/button';
 import { overviewApi, type AuditFilters, type AuditRow } from '@/lib/overview-api';
+import { Select } from '@/components/ui/Select';
 
 const FILTER_KEYS = ['platformAction', 'adminId', 'companyId', 'outcome', 'from', 'to'] as const;
 const actionLabel = (a: string) => a.replace(/^platform_/, '').replace(/_/g, ' ');
@@ -132,28 +133,28 @@ export function PlatformAuditPage() {
       {exportError != null && <InlineError error={exportError} onRetry={() => void runExport()} />}
 
       <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => e.preventDefault()} aria-label="Filters">
-        <Select label="Action" value={filters.platformAction ?? ''} onChange={(v) => setFilter('platformAction', v)}>
+        <Filter label="Action" value={filters.platformAction ?? ''} onChange={(v) => setFilter('platformAction', v)}>
           <option value="">Any</option>
           {meta.data?.actions.map((a) => (
             <option key={a.platformAction} value={a.platformAction}>
               {actionLabel(a.platformAction)} ({a.count})
             </option>
           ))}
-        </Select>
-        <Select label="Admin" value={filters.adminId ?? ''} onChange={(v) => setFilter('adminId', v)}>
+        </Filter>
+        <Filter label="Admin" value={filters.adminId ?? ''} onChange={(v) => setFilter('adminId', v)}>
           <option value="">Any</option>
           {meta.data?.admins.map((a) => (
             <option key={a.id} value={a.id}>
               {a.name ?? a.id.slice(0, 8)}
             </option>
           ))}
-        </Select>
-        <Select label="Outcome" value={filters.outcome ?? ''} onChange={(v) => setFilter('outcome', v)}>
+        </Filter>
+        <Filter label="Outcome" value={filters.outcome ?? ''} onChange={(v) => setFilter('outcome', v)}>
           <option value="">Any</option>
           <option value="success">Success</option>
           <option value="denied">Denied</option>
           <option value="failed">Failed</option>
-        </Select>
+        </Filter>
         <label className="text-sm">
           <span className="block text-xs font-medium text-slate-600">From</span>
           <input type="date" value={filters.from ?? ''} onChange={(e) => setFilter('from', e.target.value)} className="mt-1 rounded-md border border-slate-300 px-2 py-1" />
@@ -194,13 +195,13 @@ export function PlatformAuditPage() {
   );
 }
 
-function Select({ label, value, onChange, children }: { label: string; value: string; onChange: (v: string) => void; children: React.ReactNode }) {
+function Filter({ label, value, onChange, children }: { label: string; value: string; onChange: (v: string) => void; children: React.ReactNode }) {
   return (
     <label className="text-sm">
       <span className="block text-xs font-medium text-slate-600">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="mt-1 max-w-[16rem] rounded-md border border-slate-300 px-2 py-1.5">
+      <Select value={value} onChange={(e) => onChange(e.target.value)} className="mt-1 max-w-[16rem] rounded-md border border-slate-300 px-2 py-1.5">
         {children}
-      </select>
+      </Select>
     </label>
   );
 }

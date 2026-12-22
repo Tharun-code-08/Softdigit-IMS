@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { apiErrorInfo } from '@/lib/api';
 import { configApi, platformApi, type ConfigLayer } from '@/lib/platform-api';
+import { Select } from '@/components/ui/Select';
 
 const layerTone: Record<ConfigLayer, string> = {
   registry: 'bg-slate-100 text-slate-600',
@@ -33,14 +34,14 @@ export function EffectivePage() {
       <div className="flex flex-wrap items-end gap-3 text-sm">
         <label className="space-y-1">
           <span className="block text-xs font-medium uppercase tracking-wide text-slate-500">Shop</span>
-          <select className="rounded-md border border-slate-300 px-2 py-1.5" value={shopId} onChange={(e) => setShopId(e.target.value)}>
+          <Select className="rounded-md border border-slate-300 px-2 py-1.5" value={shopId} onChange={(e) => setShopId(e.target.value)}>
             <option value="">Company-wide</option>
             {tenant.data?.shops.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.shopName}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="space-y-1">
           <span className="block text-xs font-medium uppercase tracking-wide text-slate-500">As user (ID, optional)</span>

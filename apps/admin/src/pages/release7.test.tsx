@@ -15,6 +15,7 @@ import { AlertsPage } from './operations/AlertsPage';
 import { QueuesPage } from './operations/QueuesPage';
 import { SystemHealthPage } from './operations/SystemHealthPage';
 import { TracePage } from './operations/TracePage';
+import { choose } from '@/test/choose';
 
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
 const REQ = '0b5a3c2e-1111-4111-8111-111111111111';
@@ -61,8 +62,8 @@ const rulesView: RulesView = {
 describe('Control Center release 7: navigation and links', () => {
   it('adds Operations, Configuration and Communications screens, and tenant Limits and Workflows', () => {
     const items = (label: string) => NAV_GROUPS.find((g) => g.label === label)?.items.map((i) => i.to);
-    expect(items('Operations')).toEqual(['/operations', '/operations/queues', '/operations/alerts', '/operations/schedules', '/operations/releases', '/usage']);
-    expect(items('Configuration')).toEqual(['/feature-flags']);
+    expect(items('Operations')).toEqual(['/operations', '/operations/queues', '/operations/alerts', '/operations/schedules', '/operations/releases', '/usage', '/incidents', '/maintenance']);
+    expect(items('AI & features')).toContain('/feature-flags');
     expect(items('Communications')).toEqual(['/communications/no-reply', '/communications/people', '/communications/deliveries', '/communications/suppressions', '/communications/workspace-mail', '/communications/campaigns', '/communications/automated', '/emails']);
     const tenantPaths = TENANT_GROUPS.flatMap((g) => g.items.map((i) => i.path));
     expect(tenantPaths).toEqual(expect.arrayContaining(['limits', 'workflows']));
@@ -292,7 +293,7 @@ describe('Communications', () => {
     // How it went out, and why a failure failed, in words.
     expect(screen.getByText(/via SoftdigitIMS/)).toBeTruthy();
     expect(screen.getByText('paused', { selector: 'span.rounded' })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'BOUNCED' } });
+    await choose(screen.getByLabelText('Status'), 'BOUNCED');
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'BOUNCED', days: 7 })));
   });
 
@@ -313,7 +314,7 @@ describe('Communications', () => {
     expect(screen.getByText('mail server down', { selector: 'span.rounded' })).toBeTruthy();
     expect(screen.getByText('5 attempts')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Acme Traders' })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'SUPPRESSED' } });
+    await choose(screen.getByLabelText('Status'), 'SUPPRESSED');
     await waitFor(() => expect(system).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'SUPPRESSED', days: 7 })));
   });
 });

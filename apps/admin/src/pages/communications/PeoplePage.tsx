@@ -10,6 +10,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useCursorPages } from '@/components/ui/useCursorPages';
 import { commsApi, when, type MailPerson, type MailPersonSource, type NoReplySource } from '@/lib/ops-api';
 import { MailDetailDialog, NoReplyMailTable, SearchForm, StorageNote } from './shared';
+import { Select } from '@/components/ui/Select';
 
 export const PERSON_SOURCES: MailPersonSource[] = ['user', 'billing', 'customer', 'supplier', 'suppressed', 'recipient'];
 export const PERSON_SOURCE_LABEL: Record<MailPersonSource, string> = {
@@ -73,7 +74,7 @@ export function PeoplePage() {
         />
         <label className="text-sm">
           <span className="block text-slate-700">Source</span>
-          <select
+          <Select
             value={source}
             onChange={(e) => {
               setSource(e.target.value);
@@ -87,7 +88,7 @@ export function PeoplePage() {
                 {PERSON_SOURCE_LABEL[s]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
       {company && (

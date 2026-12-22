@@ -7,6 +7,7 @@ import { overviewApi, usd, type AuditRow, type TenantOverview } from '@/lib/over
 import { diffRows, PlatformAuditPage } from './audit/PlatformAuditPage';
 import { OverviewPage } from './overview/OverviewPage';
 import { TenantDetailPage } from './TenantDetailPage';
+import { choose } from '@/test/choose';
 
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
 const ok = (body: unknown) => ({ data: { success: true, data: body } });
@@ -287,7 +288,7 @@ describe('Platform audit trail', () => {
     expect(screen.getByText(/from 12\/1\/2026|from 1\/12\/2026|from 2026/)).toBeTruthy();
     expect(get).toHaveBeenCalledWith('/platform/audit', { params: { companyId: CO } });
 
-    fireEvent.change(await screen.findByLabelText('Outcome'), { target: { value: 'denied' } });
+    await choose(await screen.findByLabelText('Outcome'), 'denied');
     await waitFor(() => expect(get).toHaveBeenCalledWith('/platform/audit', { params: { companyId: CO, outcome: 'denied' } }));
     expect(screen.getByTestId('where').textContent).toContain('outcome=denied');
 

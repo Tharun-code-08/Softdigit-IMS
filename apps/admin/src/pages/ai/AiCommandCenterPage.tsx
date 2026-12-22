@@ -13,6 +13,7 @@ import { StatTile } from '@/components/ui/StatTile';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { AI_RANGES, aiApi, compact, ms, pct, PURPOSE_LABEL, TENANT_MODE_LABEL, type AiPurpose, type AiRange, type AiReport, type Budget, type ControlsView } from '@/lib/ai-api';
 import { usd } from '@/lib/overview-api';
+import { Select } from '@/components/ui/Select';
 
 const PURPOSE_COLOUR: Record<AiPurpose, string> = { ASSISTANT: 'bg-chart-1', WHATSAPP: 'bg-chart-2', SUPPORT: 'bg-chart-3' };
 const PURPOSES: AiPurpose[] = ['ASSISTANT', 'WHATSAPP', 'SUPPORT'];
@@ -171,13 +172,13 @@ export function AiCommandCenterPage() {
           <>
             <label className="text-sm">
               <span className="sr-only">Range</span>
-              <select value={days} onChange={(e) => setDays(Number(e.target.value) as AiRange)} className="rounded-md border border-slate-300 bg-white px-2 py-1.5">
+              <Select value={days} onChange={(e) => setDays(Number(e.target.value) as AiRange)} className="rounded-md border border-slate-300 bg-white px-2 py-1.5">
                 {AI_RANGES.map((d) => (
                   <option key={d} value={d}>
                     Last {d} days
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <button type="button" className={buttonClass('secondary', 'sm')} disabled={!v} onClick={() => setDialog('budgets')}>
               Budgets & controls…

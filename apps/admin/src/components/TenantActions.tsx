@@ -7,6 +7,7 @@ import { errorMessage } from '@/lib/api';
 import { planLabel } from '@/lib/enterprise-api';
 import { day, endOfDayIst, istDay, lifecycleApi, type BillingCycle, type LifecycleAction, type LifecycleParams, type LifecyclePreview, type LifecycleSnapshot, type PaidPlan } from '@/lib/lifecycle-api';
 import type { TenantDetail } from '@/lib/platform-api';
+import { Select } from '@/components/ui/Select';
 
 type Tenant = Pick<TenantDetail, 'id' | 'companyCode' | 'companyName' | 'subscriptionPlan' | 'billingCycle' | 'subscriptionEndsAt' | 'complimentary'> & { suspendedAt?: string | null };
 
@@ -162,17 +163,17 @@ export function LifecycleDialog({ tenant, action, onClose }: { tenant: Tenant; a
           <div className="flex flex-wrap gap-3">
             <label className="text-sm">
               <span className="block text-xs font-medium text-slate-600">Plan</span>
-              <select value={plan} onChange={(e) => setPlan(e.target.value as PaidPlan)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
+              <Select value={plan} onChange={(e) => setPlan(e.target.value as PaidPlan)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
                 <option value="PRO">{planLabel('PRO')}</option>
                 <option value="PLUS">{planLabel('PLUS')}</option>
-              </select>
+              </Select>
             </label>
             <label className="text-sm">
               <span className="block text-xs font-medium text-slate-600">Billing cycle</span>
-              <select value={cycle} onChange={(e) => setCycle(e.target.value as BillingCycle)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
+              <Select value={cycle} onChange={(e) => setCycle(e.target.value as BillingCycle)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
                 <option value="MONTHLY">Monthly</option>
                 <option value="YEARLY">Yearly</option>
-              </select>
+              </Select>
             </label>
             {(needsComp || comp) && (
               <label className="text-sm">

@@ -15,6 +15,7 @@ import {
   type FieldForm,
 } from '@/lib/custom-field-editing';
 import { configApi, customFieldApi, type ConfigIssue, type CustomFieldDefinition, type CustomFieldType } from '@/lib/platform-api';
+import { Select } from '@/components/ui/Select';
 
 const inputClass = 'w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm disabled:bg-slate-100 disabled:text-slate-500';
 const buttonClass = 'rounded-md border border-slate-300 px-2 py-1 text-sm hover:bg-slate-50 disabled:opacity-40';
@@ -97,7 +98,7 @@ function FieldEditor({
         </label>
         <label className="block text-sm">
           <span className="font-medium">Type</span>
-          <select
+          <Select
             className={inputClass}
             value={form.fieldType}
             aria-describedby={saved ? 'field-type-hint' : undefined}
@@ -108,7 +109,7 @@ function FieldEditor({
                 {type.label}
               </option>
             ))}
-          </select>
+          </Select>
           {saved && (
             <span id="field-type-hint" className="text-xs text-slate-500">
               Locked once any record holds a value; saving will say so.
@@ -118,11 +119,11 @@ function FieldEditor({
         <label className="block text-sm">
           <span className="font-medium">Default value</span>
           {form.fieldType === 'boolean' ? (
-            <select className={inputClass} value={form.defaultValue} onChange={(e) => onChange({ defaultValue: e.target.value })}>
+            <Select className={inputClass} value={form.defaultValue} onChange={(e) => onChange({ defaultValue: e.target.value })}>
               <option value="">None</option>
               <option value="true">Yes</option>
               <option value="false">No</option>
-            </select>
+            </Select>
           ) : (
             <input
               className={inputClass}
@@ -315,7 +316,7 @@ export function CustomFieldsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <label className="block text-sm">
           <span className="font-medium">Module</span>
-          <select
+          <Select
             className={inputClass}
             value={moduleKey}
             onChange={(e) => {
@@ -329,7 +330,7 @@ export function CustomFieldsPage() {
                 {m.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <p className="text-sm text-slate-600">
           Changes here are <strong>drafts</strong>: users see nothing until you publish.

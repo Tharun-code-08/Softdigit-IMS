@@ -5,6 +5,7 @@ import { DiffTable } from '@/components/DiffTable';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { apiErrorInfo } from '@/lib/api';
 import { configApi } from '@/lib/platform-api';
+import { Select } from '@/components/ui/Select';
 
 export function VersionsPage() {
   const { companyId = '' } = useParams();
@@ -124,21 +125,21 @@ export function VersionsPage() {
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="font-medium">Compare</span>
-          <select aria-label="Compare from" className="rounded-md border border-slate-300 px-2 py-1" value={from} onChange={(e) => setFrom(Number(e.target.value))}>
+          <Select aria-label="Compare from" className="rounded-md border border-slate-300 px-2 py-1" value={from} onChange={(e) => setFrom(Number(e.target.value))}>
             {options.map((v) => (
               <option key={v} value={v}>
                 {v === 0 ? 'Registry defaults' : `v${v}`}
               </option>
             ))}
-          </select>
+          </Select>
           <span>with</span>
-          <select aria-label="Compare to" className="rounded-md border border-slate-300 px-2 py-1" value={to} onChange={(e) => setTo(Number(e.target.value))}>
+          <Select aria-label="Compare to" className="rounded-md border border-slate-300 px-2 py-1" value={to} onChange={(e) => setTo(Number(e.target.value))}>
             {options.filter((v) => v > 0).map((v) => (
               <option key={v} value={v}>
                 v{v}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         {diff.isError ? (
           <p role="alert" className="text-sm text-red-700">{apiErrorInfo(diff.error).message}</p>

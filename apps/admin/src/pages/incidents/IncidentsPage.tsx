@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { errorMessage } from '@/lib/api';
 import { fmt, incidentsApi, SEVERITIES, SEVERITY_HELP, SEVERITY_TONE, STATUS_TONE, type Severity } from '@/lib/incidents-api';
+import { Select } from '@/components/ui/Select';
 
 type Tab = 'active' | 'resolved' | 'all';
 
@@ -51,23 +52,23 @@ function CreateIncidentDialog({ alertId, initialTitle, onDone, onCancel }: { ale
           <input className={field} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
         </Field>
         <Field label="Severity" hint={SEVERITY_HELP[severity]}>
-          <select className={field} value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}>
+          <Select className={field} value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}>
             {SEVERITIES.map((s) => (
               <option key={s} value={s}>
                 {s}: {SEVERITY_HELP[s]}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
         <Field label="Owner">
-          <select className={field} value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
+          <Select className={field} value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
             <option value="">Me</option>
             {people.data?.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
         <ScopePicker value={scope} onChange={setScope} />
         <Field label="Customer impact, in plain words (internal until you publish an update)">

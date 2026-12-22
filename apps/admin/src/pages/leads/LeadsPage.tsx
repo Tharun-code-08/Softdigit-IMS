@@ -27,6 +27,7 @@ import {
   type LeadDetail,
   type LeadStatus,
 } from '@/lib/leads-api';
+import { Select } from '@/components/ui/Select';
 
 const PAGE_SIZE = 25;
 const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none';
@@ -125,13 +126,13 @@ function ChangeForm({ lead }: { lead: LeadDetail }) {
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block space-y-1 text-sm">
           <span className="font-medium">Status</span>
-          <select className={inputClass} value={status} onChange={(e) => setStatus(e.target.value as LeadStatus)}>
+          <Select className={inputClass} value={status} onChange={(e) => setStatus(e.target.value as LeadStatus)}>
             {LEAD_STATUSES.map((s) => (
               <option key={s} value={s}>
                 {STATUS_LABEL[s]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="block space-y-1 text-sm">
           <span className="font-medium">Follow up on</span>

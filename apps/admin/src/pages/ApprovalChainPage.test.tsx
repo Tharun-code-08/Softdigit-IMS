@@ -60,7 +60,7 @@ describe('Approval chain', () => {
     const update = vi.spyOn(workflowAdminApi, 'update').mockResolvedValue(saved(2));
     renderPage();
     expect(await screen.findByText(/In use: version 1, 3 levels/)).toBeTruthy();
-    expect((screen.getByLabelText('Approval levels') as HTMLSelectElement).value).toBe('3');
+    expect(screen.getByLabelText('Approval levels').getAttribute('data-value')).toBe('3');
     fireEvent.click(screen.getByRole('button', { name: 'Save new version' }));
     await waitFor(() => expect(update).toHaveBeenCalledWith('c1', 'w1', expect.objectContaining({ key: APPROVAL_CHAIN_KEY })));
     expect(create).not.toHaveBeenCalled();

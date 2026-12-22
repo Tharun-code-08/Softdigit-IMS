@@ -69,6 +69,7 @@ export function Select({ value, onChange, children, id, className, disabled, ...
       key={option.value}
       value={encode(option.value)}
       disabled={option.disabled}
+      data-value={option.value}
       className="relative flex cursor-pointer select-none items-center rounded-md py-1.5 pl-8 pr-3 text-sm text-slate-800 outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground"
     >
       <RadixSelect.ItemIndicator className="absolute left-2 flex">
@@ -85,8 +86,10 @@ export function Select({ value, onChange, children, id, className, disabled, ...
         id={id}
         data-value={selected?.value}
         className={clsx(
-          'inline-flex min-h-8 items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-left text-sm font-normal text-slate-900 hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-50',
-          className,
+          'min-h-8 items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-left text-sm font-normal text-slate-900 hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-50',
+          // A caller that asks for its own line gets one; otherwise it sits in the text like a native select.
+          /(^| )block( |$)/.test(className ?? '') ? 'flex' : 'inline-flex',
+          className?.replace(/(^| )block(?= |$)/, ''),
         )}
         {...aria}
       >

@@ -7,6 +7,7 @@ import { SearchInput, useDebouncedValue } from '@/components/ui/SearchInput';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useCursorPages } from '@/components/ui/useCursorPages';
 import { usersApi, when, type DirectoryUser, type UserState } from '@/lib/users-api';
+import { Select } from '@/components/ui/Select';
 
 const STATES: { value: UserState | ''; label: string }[] = [
   { value: '', label: 'Anyone' },
@@ -96,7 +97,7 @@ export function UsersPage() {
       <div className="flex flex-wrap items-end gap-3" role="group" aria-label="Filters">
         <label className="text-sm">
           <span className="block text-xs font-medium text-slate-600">State</span>
-          <select
+          <Select
             value={state ?? ''}
             onChange={(event) => {
               const next = new URLSearchParams(params);
@@ -111,7 +112,7 @@ export function UsersPage() {
                 {s.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
       <DataTable

@@ -7,6 +7,7 @@ import { commsApi, type MailPerson, type NoReplyMail, type NoReplyMailDetail, ty
 import { dayBoundary, NoReplyMailPage } from './NoReplyMailPage';
 import { PeoplePage, PersonPage } from './PeoplePage';
 import { mailFrameDocument, templateNote } from './shared';
+import { choose } from '@/test/choose';
 
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
 const ID = '0b5a3c2e-1111-4111-8111-111111111111';
@@ -120,9 +121,9 @@ describe('No-reply mail', () => {
     expect(first.from).toMatch(/Z$/);
     expect(first.to).toMatch(/Z$/);
 
-    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'security' } });
+    await choose(screen.getByLabelText('Type'), 'security');
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'security' })));
-    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'SUPPRESSED' } });
+    await choose(screen.getByLabelText('Status'), 'SUPPRESSED');
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'security', status: 'SUPPRESSED' })));
     fireEvent.click(screen.getAllByRole('button', { name: 'Acme Traders' })[0]);
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ companyId: CO })));
@@ -233,7 +234,7 @@ describe('People', () => {
     expect(within(table).getByText('and 2 more')).toBeTruthy();
     expect(within(table).getByText('complaint')).toBeTruthy();
     expect(within(table).getByText('1 workspace')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'customer' } });
+    await choose(screen.getByLabelText('Source'), 'customer');
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'customer' })));
     // The pager waits for the refetch to finish before it moves on.
     await waitFor(() => expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(false));

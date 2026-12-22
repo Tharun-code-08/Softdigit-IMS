@@ -88,7 +88,7 @@ describe('AI Command Center (release 6)', () => {
   });
 
   it('is in the AI navigation group', () => {
-    expect(NAV_GROUPS.find((g) => g.label === 'AI')?.items[0]).toEqual({ to: '/ai', label: 'Command center' });
+    expect(NAV_GROUPS.find((g) => g.label === 'AI & features')?.items[0]).toEqual({ to: '/ai', label: 'AI command center' });
   });
 
   it('shows budgets, estimated cost, quality, purposes, tenants, versions with feedback, providers and pricing', async () => {

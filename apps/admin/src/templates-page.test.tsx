@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { configApi, transferApi, type DraftImportResult } from './lib/platform-api';
 import { TemplatesPage } from './pages/config/TemplatesPage';
+import { choose } from '@/test/choose';
 
 const version = (n: number) => ({ id: `v${n}`, version: n, sourceVersion: null, changeNote: null, publishedBy: 'u', publishedAt: '2026-11-05' });
 const loaded = (over: Partial<DraftImportResult> = {}): DraftImportResult => ({
@@ -126,8 +127,8 @@ describe('TemplatesPage', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     const user = userEvent.setup();
     renderPage();
-    await waitFor(() => expect((screen.getByRole('combobox', { name: 'Version' }) as HTMLSelectElement).value).toBe('2'));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Version' }), '1');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Version' }).getAttribute('data-value')).toBe('2'));
+    await choose(screen.getByRole('combobox', { name: 'Version' }), '1');
     await user.click(screen.getByRole('button', { name: 'Download' }));
     await waitFor(() => expect(exportVersion).toHaveBeenCalledWith('c1', 1));
     await waitFor(() => expect(click).toHaveBeenCalled());

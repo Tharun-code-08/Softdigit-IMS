@@ -1,4 +1,5 @@
 import type { JsonSchema, ModuleSettings } from '@/lib/platform-api';
+import { Select } from '@/components/ui/Select';
 
 const input = 'w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-slate-500 focus:outline-none';
 
@@ -78,14 +79,14 @@ export function SchemaForm({
         if (prop.type === 'string' && prop.enum) {
           return (
             <Field key={key} label={label} htmlFor={id}>
-              <select id={id} className={input} value={(current as string) ?? ''} onChange={(e) => set(key, e.target.value || undefined)}>
+              <Select id={id} className={input} value={(current as string) ?? ''} onChange={(e) => set(key, e.target.value || undefined)}>
                 <option value="">—</option>
                 {(prop.enum as string[]).map((option) => (
                   <option key={option} value={option}>
                     {humanize(option)}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
           );
         }

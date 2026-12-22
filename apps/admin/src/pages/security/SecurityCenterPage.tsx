@@ -8,6 +8,7 @@ import { InlineError } from '@/components/ui/InlineError';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatTile } from '@/components/ui/StatTile';
 import { fmt, securityApi, SECURITY_KIND_LABEL, SECURITY_KINDS, type SecurityKind } from '@/lib/incidents-api';
+import { Select } from '@/components/ui/Select';
 
 const REASON_LABEL: Record<string, string> = {
   NOT_PLATFORM_ADMIN: 'Not a platform admin',
@@ -49,14 +50,14 @@ function EventsTable({ days }: { days: number }) {
         <span className="flex items-center gap-2">
           <label>
             <span className="sr-only">Event kind</span>
-            <select className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm" value={kind} onChange={(e) => setKind(e.target.value as SecurityKind | '')}>
+            <Select className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm" value={kind} onChange={(e) => setKind(e.target.value as SecurityKind | '')}>
               <option value="">Every kind</option>
               {SECURITY_KINDS.map((k) => (
                 <option key={k} value={k}>
                   {SECURITY_KIND_LABEL[k]}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           {!show && (
             <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => setShow(true)}>
@@ -113,13 +114,13 @@ export function SecurityCenterPage() {
         actions={
           <label className="text-sm">
             <span className="mr-2 text-slate-600">Period</span>
-            <select className="rounded-md border border-slate-300 bg-white px-2 py-1.5" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            <Select className="rounded-md border border-slate-300 bg-white px-2 py-1.5" value={days} onChange={(e) => setDays(Number(e.target.value))}>
               {[1, 7, 30, 90].map((d) => (
                 <option key={d} value={d}>
                   {d === 1 ? 'Last day' : `Last ${d} days`}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         }
       />

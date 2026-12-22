@@ -5,6 +5,7 @@ import { InlineError } from '@/components/ui/InlineError';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/Toast';
 import { businessTemplateApi, type WorkspaceBusinessTemplate } from '@/lib/business-template-api';
+import { Select } from '@/components/ui/Select';
 
 const NONE = 'none';
 
@@ -65,7 +66,7 @@ function TemplateForm({ companyId, data, queryKey }: { companyId: string; data: 
       </p>
       <label className="block">
         <span className="text-xs text-slate-500">Template</span>
-        <select
+        <Select
           value={selected}
           onChange={(e) => setPicked(e.target.value)}
           className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none"
@@ -76,7 +77,7 @@ function TemplateForm({ companyId, data, queryKey }: { companyId: string; data: 
               {o.label}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       {selected !== NONE && data.behaviour[selected] && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">Switches on: {data.behaviour[selected]}</p>}
 

@@ -8,6 +8,7 @@ import type { SupportDetail, SupportListItem } from '@/lib/support-api';
 import { SupportConversationPage } from './SupportConversationPage';
 import { SupportInboxPage } from './SupportInboxPage';
 import { SlaTimer } from './support-ui';
+import { choose } from '@/test/choose';
 
 const CONV = '7b0d2a8e-6b1d-4c3e-9a7f-1e2d3c4b5a70';
 const ME = 'admin-1';
@@ -136,8 +137,7 @@ describe('Support conversation', () => {
     const post = vi.spyOn(api, 'post').mockRejectedValueOnce(new Error('Network Error')).mockResolvedValue(ok({}));
     renderAt(`/support/${CONV}`);
     const box = await screen.findByLabelText('Reply to the customer');
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Refund steps' })).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('Insert a canned reply'), { target: { value: 'c1' } });
+    await choose(screen.getByLabelText('Insert a canned reply'), 'c1');
     expect((box as HTMLTextAreaElement).value).toBe('We have started your refund.');
     fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
     expect(await screen.findByText(/Your reply is kept/)).toBeTruthy();

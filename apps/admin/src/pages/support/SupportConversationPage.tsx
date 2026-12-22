@@ -13,6 +13,7 @@ import { planLabel } from '@/lib/enterprise-api';
 import { useSession } from '@/lib/session';
 import { SUPPORT_CATEGORIES, SUPPORT_MESSAGE_MAX, supportApi, type EscalationPacket, type SupportDetail, type SupportPriority, type SupportStatus } from '@/lib/support-api';
 import { PriorityBadge, SlaTimer, STATUS_LABEL, statusTone, timeAgo } from './support-ui';
+import { Select } from '@/components/ui/Select';
 
 /** An open conversation checks for new messages every 3 seconds while the tab is visible. */
 export const CONVERSATION_POLL_MS = 3_000;
@@ -189,22 +190,22 @@ export function SupportConversationPage() {
           <p>The customer is told it is resolved and can reopen it for a few days.</p>
           <label className="mt-3 block text-sm">
             <span className="text-xs font-medium text-slate-600">Resolution category (optional)</span>
-            <select value={resolution} onChange={(e) => setResolution(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
+            <Select value={resolution} onChange={(e) => setResolution(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
               <option value="">None</option>
               {SUPPORT_CATEGORIES.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className="mt-3 block text-sm">
             <span className="text-xs font-medium text-slate-600">Was the assistant's answer right?</span>
-            <select value={botWasRight} onChange={(e) => setBotWasRight(e.target.value as '' | 'true' | 'false')} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
+            <Select value={botWasRight} onChange={(e) => setBotWasRight(e.target.value as '' | 'true' | 'false')} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
               <option value="">Unsaid</option>
               <option value="true">Yes</option>
               <option value="false">No — wrong answer report</option>
-            </select>
+            </Select>
           </label>
           <label className="mt-3 block text-sm">
             <span className="text-xs font-medium text-slate-600">Root cause notes (optional, for the learning loop)</span>
@@ -293,7 +294,7 @@ function ReplyBox({ conversationId, onSent }: { conversationId: string; onSent: 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="text-sm">
           <span className="sr-only">Insert a canned reply</span>
-          <select
+          <Select
             value=""
             onChange={(e) => {
               const pick = canned.data?.find((r) => r.id === e.target.value);
@@ -308,7 +309,7 @@ function ReplyBox({ conversationId, onSent }: { conversationId: string; onSent: 
                 {r.title}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <button type="submit" className={buttonClass('primary', 'sm')} disabled={!text.trim() || send.isPending}>
           {send.isPending ? 'Sending…' : 'Send reply'}
@@ -375,24 +376,24 @@ function DetailsPanel({ data, busy, onChange }: { data: SupportDetail; busy: boo
       <h2 className="text-sm font-semibold">Details</h2>
       <label className="block">
         <span className="text-xs font-medium text-slate-600">Priority</span>
-        <select value={conv.priority} disabled={busy} onChange={(e) => onChange({ priority: e.target.value as SupportPriority })} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
+        <Select value={conv.priority} disabled={busy} onChange={(e) => onChange({ priority: e.target.value as SupportPriority })} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
           {PRIORITIES.map((p) => (
             <option key={p} value={p}>
               {p.toLowerCase()}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <label className="block">
         <span className="text-xs font-medium text-slate-600">Category</span>
-        <select value={conv.category ?? ''} disabled={busy} onChange={(e) => onChange({ category: e.target.value || null })} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
+        <Select value={conv.category ?? ''} disabled={busy} onChange={(e) => onChange({ category: e.target.value || null })} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
           <option value="">None</option>
           {SUPPORT_CATEGORIES.map((c) => (
             <option key={c} value={c}>
               {c}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
     </section>
   );

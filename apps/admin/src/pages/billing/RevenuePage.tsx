@@ -12,6 +12,7 @@ import { planLabel } from '@/lib/enterprise-api';
 import { lifecycleApi, paise, type RevenueMonth } from '@/lib/lifecycle-api';
 import { Link } from 'react-router-dom';
 import { inr, overviewApi, type SubscriptionDashboard } from '@/lib/overview-api';
+import { Select } from '@/components/ui/Select';
 
 const RANGES = [6, 12, 24] as const;
 const monthLabel = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -55,13 +56,13 @@ export function RevenuePage() {
           <>
             <label className="text-sm">
               <span className="sr-only">Months</span>
-              <select value={months} onChange={(e) => setMonths(Number(e.target.value) as (typeof RANGES)[number])} className="rounded-md border border-slate-300 bg-white px-2 py-1.5">
+              <Select value={months} onChange={(e) => setMonths(Number(e.target.value) as (typeof RANGES)[number])} className="rounded-md border border-slate-300 bg-white px-2 py-1.5">
                 {RANGES.map((r) => (
                   <option key={r} value={r}>
                     Last {r} months
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <button type="button" className={buttonClass('secondary', 'sm')} onClick={() => setConfirming(true)}>
               Backfill invoices…

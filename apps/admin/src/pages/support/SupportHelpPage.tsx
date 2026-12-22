@@ -7,6 +7,7 @@ import { InlineError } from '@/components/ui/InlineError';
 import { buttonClass } from '@/components/ui/button';
 import { useToast } from '@/components/ui/Toast';
 import { timeAgo } from './support-ui';
+import { Select } from '@/components/ui/Select';
 
 const STATUS_LABEL: Record<HelpStatus, string> = { PUBLISHED: 'published (the bot answers from it)', DRAFT: 'draft (not searchable)', ARCHIVED: 'archived (hidden)' };
 const STATUS_CLASS: Record<HelpStatus, string> = {
@@ -70,14 +71,14 @@ export function SupportHelpPage() {
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm">
           <span className="block text-xs font-medium text-slate-600">Status</span>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as HelpStatus | '')} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
+          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as HelpStatus | '')} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
             <option value="">All</option>
             {(Object.keys(STATUS_LABEL) as HelpStatus[]).map((s) => (
               <option key={s} value={s}>
                 {STATUS_LABEL[s]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
 
@@ -203,13 +204,13 @@ function HelpEditor({ draft, busy, onClose, onSave }: { draft: Draft; busy: bool
         </label>
         <label className="block text-sm">
           <span className="text-xs font-medium text-slate-600">Status</span>
-          <select value={status} onChange={(e) => setStatus(e.target.value as HelpStatus)} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
+          <Select value={status} onChange={(e) => setStatus(e.target.value as HelpStatus)} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
             {(Object.keys(STATUS_LABEL) as HelpStatus[]).map((s) => (
               <option key={s} value={s}>
                 {STATUS_LABEL[s]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" className={buttonClass('secondary', 'sm')} onClick={onClose}>

@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/Toast';
 import { aiApi, type AiRange, type FreeAnswerControls, type LearnedMode, type SharedAnswer } from '@/lib/ai-api';
 import { errorMessage } from '@/lib/api';
 import { usd } from '@/lib/overview-api';
+import { Select } from '@/components/ui/Select';
 
 const LEARNED_LABEL: Record<LearnedMode, string> = {
   off: 'Off: nothing is kept or served',
@@ -61,7 +62,7 @@ function ControlsDialog({ current, onClose }: { current: FreeAnswerControls; onC
           <label htmlFor="learned-mode" className="block text-xs font-medium text-slate-700">
             Stored AI answers
           </label>
-          <select
+          <Select
             id="learned-mode"
             value={next.learned ?? ''}
             onChange={(e) => setNext({ ...next, learned: (e.target.value || null) as LearnedMode | null })}
@@ -73,7 +74,7 @@ function ControlsDialog({ current, onClose }: { current: FreeAnswerControls; onC
                 {LEARNED_LABEL[mode]}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <label className="flex items-start gap-2">
           <input type="checkbox" checked={next.sharing} onChange={(e) => setNext({ ...next, sharing: e.target.checked })} className="mt-0.5" />
