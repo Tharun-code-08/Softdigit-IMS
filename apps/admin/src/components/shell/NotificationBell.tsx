@@ -7,6 +7,7 @@ import { errorMessage } from '@/lib/api';
 import { notificationsApi, type PlatformNotification } from '@/lib/platform-api';
 import { adminLink } from '@/lib/safe-redirect';
 import { usePopover } from './usePopover';
+import { formatDate } from '@/lib/format';
 
 const severityDot: Record<PlatformNotification['severity'], string> = {
   CRITICAL: 'bg-red-600',
@@ -21,7 +22,7 @@ const ago = (iso: string) => {
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours} h ago`;
-  return new Date(iso).toLocaleDateString();
+  return formatDate(iso);
 };
 
 /**

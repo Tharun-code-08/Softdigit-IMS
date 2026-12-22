@@ -14,6 +14,7 @@ import {
 } from '@/lib/config-editing';
 import { groupByApp } from '@/lib/module-groups';
 import { configApi, platformApi, type ConfigIssue, type DraftModule } from '@/lib/platform-api';
+import { Select } from '@/components/ui/Select';
 
 
 type Feedback = { tone: 'error' | 'ok'; text: string; issues?: ConfigIssue[] };
@@ -110,7 +111,7 @@ export function ModulesPage() {
 
       {groupByApp(modules).map(({ id: appId, title, modules: inSection }) => {
         return (
-          <div key={appId} className="overflow-hidden rounded-xl border border-slate-200 bg-white" data-testid={`app-group-${appId}`}>
+          <div key={appId} className="overflow-hidden card" data-testid={`app-group-${appId}`}>
             <h2 className="border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
               {title}
             </h2>
@@ -147,7 +148,7 @@ export function ModulesPage() {
                       {mod.alwaysEnabled ? (
                         <span className="text-xs text-slate-500">Always on</span>
                       ) : (
-                        <select
+                        <Select
                           aria-label={`${mod.label} enabled`}
                           className="rounded-md border border-slate-300 px-2 py-1 text-sm"
                           value={enabledValue(state.enabled)}
@@ -156,7 +157,7 @@ export function ModulesPage() {
                           <option value="">Default ({mod.defaultEnabled ? 'on' : 'off'})</option>
                           <option value="true">On</option>
                           <option value="false">Off</option>
-                        </select>
+                        </Select>
                       )}
                     </div>
                     {brokenDeps && (
@@ -179,7 +180,7 @@ export function ModulesPage() {
                             type="button"
                             disabled={!dirty || busy === mod.key}
                             onClick={() => save(mod)}
-                            className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40"
+                            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-40"
                           >
                             Save draft
                           </button>
@@ -277,14 +278,14 @@ function ShopOverrides({
           const state = stateFor(shop.id);
           const dirty = edits[shop.id] !== undefined;
           return (
-            <li key={shop.id} className="rounded-md border border-slate-200 bg-white px-3 py-2">
+            <li key={shop.id} className="card px-3 py-2">
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 <span className="flex-1">
                   {shop.shopName} <span className="text-slate-500">· {shop.shopNumber}</span>
                   {dirty && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800">Unsaved</span>}
                 </span>
                 {!mod.alwaysEnabled && (
-                  <select
+                  <Select
                     aria-label={`${mod.label} at ${shop.shopName}`}
                     className="rounded-md border border-slate-300 px-2 py-1 text-sm"
                     value={enabledValue(state.enabled)}
@@ -293,7 +294,7 @@ function ShopOverrides({
                     <option value="">Same as company</option>
                     <option value="true">On here</option>
                     <option value="false">Off here</option>
-                  </select>
+                  </Select>
                 )}
                 <button
                   type="button"
@@ -304,7 +305,7 @@ function ShopOverrides({
                       return 'Shop override saved.';
                     })
                   }
-                  className="rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-40"
+                  className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-40"
                 >
                   Save
                 </button>

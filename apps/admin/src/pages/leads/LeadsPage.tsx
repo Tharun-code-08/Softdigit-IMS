@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
+import { FilterChips } from '@/components/ui/FilterChips';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { buttonClass } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -27,13 +28,15 @@ import {
   type LeadDetail,
   type LeadStatus,
 } from '@/lib/leads-api';
+import { Select } from '@/components/ui/Select';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 const PAGE_SIZE = 25;
-const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none';
+const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-ring focus:outline-none';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-const shortDay = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+const when = (iso: string) => formatDateTime(iso);
+const shortDay = (iso: string) => formatDate(iso);
 
 /** The follow-up day, loud when it is due today or overdue so the admin sees it at a glance. */
 function FollowUp({ lead }: { lead: Pick<Lead, 'followUpOn' | 'status'> }) {
@@ -125,13 +128,13 @@ function ChangeForm({ lead }: { lead: LeadDetail }) {
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block space-y-1 text-sm">
           <span className="font-medium">Status</span>
-          <select className={inputClass} value={status} onChange={(e) => setStatus(e.target.value as LeadStatus)}>
+          <Select className={inputClass} value={status} onChange={(e) => setStatus(e.target.value as LeadStatus)}>
             {LEAD_STATUSES.map((s) => (
               <option key={s} value={s}>
                 {STATUS_LABEL[s]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="block space-y-1 text-sm">
           <span className="font-medium">Follow up on</span>
@@ -248,7 +251,7 @@ function LeadPanel({ id, onClose }: { id: string; onClose: () => void }) {
   }, [id, lead?.id]);
 
   return (
-    <aside aria-label="Lead details" className="space-y-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 lg:sticky lg:top-4 lg:self-start">
+    <aside aria-label="Lead details" className="space-y-5 card p-4 sm:p-5 lg:sticky lg:top-4 lg:self-start">
       {query.isError ? (
         <InlineError error={query.error} onRetry={() => void query.refetch()} />
       ) : !lead ? (
@@ -367,22 +370,12 @@ export function LeadsPage() {
         description="Requests from the Talk to us form on the website. Call each one back, then keep its status, owner and follow-up day up to date."
       />
 
-      <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-2">
-        {[{ value: '' as const, label: 'All', count: all }, ...LEAD_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s], count: counts[s] ?? 0 }))].map((tab) => (
-          <button
-            key={tab.value || 'all'}
-            type="button"
-            aria-pressed={status === tab.value}
-            onClick={() => pick(tab.value)}
-            className={clsx(
-              'rounded-full px-3 py-1 text-sm font-medium ring-1',
-              status === tab.value ? 'bg-slate-900 text-white ring-slate-900' : 'bg-white text-slate-700 ring-slate-300 hover:bg-slate-100',
-            )}
-          >
-            {tab.label} <span className={status === tab.value ? 'text-slate-300' : 'text-slate-500'}>({tab.count})</span>
-          </button>
-        ))}
-      </div>
+      <FilterChips
+        label="Filter by status"
+        chips={[{ value: '' as const, label: 'All', count: all }, ...LEAD_STATUSES.map((v) => ({ value: v, label: STATUS_LABEL[v], count: counts[v] ?? 0 }))]}
+        value={status}
+        onPick={pick}
+      />
 
       <div className="flex flex-wrap gap-2">
         <SearchInput

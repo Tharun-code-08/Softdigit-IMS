@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import { followUpState, localDay, type Lead, type LeadDetail } from '@/lib/leads-api';
 import { LeadsPage } from './LeadsPage';
+import { choose } from '@/test/choose';
 
 /** A day relative to today, as the API sends a follow-up day. */
 function dayFromToday(offset: number): string {
@@ -173,7 +174,7 @@ describe('Leads page', () => {
     const panel = await screen.findByRole('complementary', { name: 'Lead details' });
     const save = within(panel).getByRole('button', { name: 'Save changes…' });
     expect(save).toBeDisabled();
-    await userEvent.selectOptions(within(panel).getByLabelText('Status'), 'contacted');
+    await choose(within(panel).getByLabelText('Status'), 'contacted');
     await userEvent.click(save);
 
     const dialog = await screen.findByRole('dialog');
@@ -227,7 +228,7 @@ describe('Leads page', () => {
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: 'Kumar Traders' }));
     const panel = await screen.findByRole('complementary', { name: 'Lead details' });
-    await userEvent.selectOptions(await within(panel).findByLabelText('Status'), 'won');
+    await choose(await within(panel).findByLabelText('Status'), 'won');
     await userEvent.click(within(panel).getByRole('button', { name: 'Save changes…' }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.type(within(dialog).getByRole('textbox'), 'Signed');

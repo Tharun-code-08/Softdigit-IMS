@@ -7,8 +7,9 @@ import { errorMessage } from '@/lib/api';
 import { enterpriseApi, gstOn, planName, rupeesToPaise, type OfflinePaymentInput } from '@/lib/enterprise-api';
 import { localDay } from '@/lib/leads-api';
 import { paise, type BillingCycle, type PaidPlan } from '@/lib/lifecycle-api';
+import { Select } from '@/components/ui/Select';
 
-const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none';
+const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-ring focus:outline-none';
 /** The GST rate the preview uses until the admin types another one (the server's rate applies when the box is empty). */
 const STANDARD_GST = 18;
 const MAX_PAISE = 2_000_000_000;
@@ -107,17 +108,17 @@ export function BankTransferDialog({ companyId, onClose }: { companyId: string; 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block space-y-1 text-sm">
             <span className="font-medium">Plan</span>
-            <select className={inputClass} value={plan} onChange={(e) => setPlan(e.target.value as PaidPlan)}>
+            <Select className={inputClass} value={plan} onChange={(e) => setPlan(e.target.value as PaidPlan)}>
               <option value="PLUS">{planName('PLUS')}</option>
               <option value="PRO">{planName('PRO')}</option>
-            </select>
+            </Select>
           </label>
           <label className="block space-y-1 text-sm">
             <span className="font-medium">Billing</span>
-            <select className={inputClass} value={cycle} onChange={(e) => setCycle(e.target.value as BillingCycle)}>
+            <Select className={inputClass} value={cycle} onChange={(e) => setCycle(e.target.value as BillingCycle)}>
               <option value="YEARLY">Yearly</option>
               <option value="MONTHLY">Monthly</option>
-            </select>
+            </Select>
           </label>
           <label className="block space-y-1 text-sm">
             <span className="font-medium">Amount received, before GST (₹)</span>

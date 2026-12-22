@@ -5,6 +5,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { supportAccessApi, SUPPORT_DURATIONS, type SupportDuration, type SupportSession } from '@/lib/users-api';
+import { Select } from '@/components/ui/Select';
 
 const durationLabel = (m: number) => (m < 60 ? `${m} minutes` : `${m / 60} hour${m === 60 ? '' : 's'}`);
 
@@ -62,13 +63,13 @@ export function RequestSupportDialog({ tenant, onClose }: { tenant: { id: string
         </label>
         <label className="block text-sm">
           <span className="font-medium text-slate-900">How long</span>
-          <select value={duration} onChange={(e) => setDuration(Number(e.target.value) as SupportDuration)} className="mt-1 block rounded-md border border-slate-300 bg-white px-2 py-1.5">
+          <Select value={duration} onChange={(e) => setDuration(Number(e.target.value) as SupportDuration)} className="mt-1 block rounded-md border border-slate-300 bg-white px-2 py-1.5">
             {SUPPORT_DURATIONS.map((m) => (
               <option key={m} value={m}>
                 {durationLabel(m)}
               </option>
             ))}
-          </select>
+          </Select>
           <span className="mt-1 block text-xs text-slate-500">Counted from now. It ends by itself after that.</span>
         </label>
       </div>

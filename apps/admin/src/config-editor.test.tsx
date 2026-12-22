@@ -9,6 +9,7 @@ import { configToSave, dependencyStatus, isDirty, isEnabled, savedState } from '
 import { configApi, platformApi, type DraftModule, type TenantDetail } from './lib/platform-api';
 import { useSession } from './lib/session';
 import { mockShellCalls } from './test/shell-calls';
+import { choose } from '@/test/choose';
 
 const fieldsEnum = { type: 'array', items: { type: 'string', enum: ['remarks', 'lineCategory'] } };
 const schema = {
@@ -135,7 +136,7 @@ describe('config editor pages', () => {
     const user = userEvent.setup();
     renderAt('/tenants/c1/modules');
 
-    await user.selectOptions(await screen.findByLabelText('Purchase Orders enabled'), 'false');
+    await choose(await screen.findByLabelText('Purchase Orders enabled'), 'false');
     await user.click(screen.getByRole('button', { name: /Purchase Orders/ }));
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
 
@@ -144,9 +145,8 @@ describe('config editor pages', () => {
   });
 
   it('warns when a module is on but a module it requires is off', async () => {
-    const user = userEvent.setup();
     renderAt('/tenants/c1/modules');
-    await user.selectOptions(await screen.findByLabelText('Products enabled'), 'false');
+    await choose(await screen.findByLabelText('Products enabled'), 'false');
     expect(screen.getByText('Requires: Products ✗')).toBeInTheDocument();
     expect(screen.getByText(/Publishing will be rejected/)).toBeInTheDocument();
   });

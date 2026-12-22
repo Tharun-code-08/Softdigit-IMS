@@ -53,7 +53,7 @@ export function AiAllowancePage() {
       {query.data && (
         <>
           <CompanyDefault key={String(query.data.companyDefaultCents)} companyId={companyId} data={query.data} />
-          <section className="rounded-lg border border-slate-200 bg-white">
+          <section className="card">
             <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 p-4">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">Members this month</h3>
@@ -126,7 +126,7 @@ function CompanyDefault({ companyId, data }: { companyId: string; data: TenantAl
   const unchanged = own ? cents === data.companyDefaultCents : data.companyDefaultCents === null;
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-4">
+    <section className="card p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold text-slate-900">Company default</h3>
         <p className="text-sm text-slate-700">
@@ -178,7 +178,7 @@ function CompanyDefault({ companyId, data }: { companyId: string; data: TenantAl
         <button
           type="submit"
           disabled={!valid || unchanged || save.isPending}
-          className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-40"
         >
           {save.isPending ? 'Saving…' : 'Save default'}
         </button>
@@ -202,9 +202,9 @@ function Members({
     return <p className="px-4 py-8 text-center text-sm text-slate-600">{searched ? 'No member matches that search.' : 'This company has no members yet.'}</p>;
   }
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <thead className="text-xs text-slate-600">
+    <div className="table-card">
+      <table className="data-table">
+        <thead>
           <tr>
             <th className="px-4 py-2 font-medium">Person</th>
             <th className="px-4 py-2 font-medium">Used this month</th>
@@ -385,7 +385,7 @@ function TopUpDialog({ companyId, member, data, onClose }: { companyId: string; 
                   role="radio"
                   aria-checked={choice === preset}
                   onClick={() => setChoice(preset)}
-                  className={`rounded-md border px-3 py-1.5 text-sm tabular-nums ${choice === preset ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 hover:bg-slate-50'}`}
+                  className={`rounded-md border px-3 py-1.5 text-sm tabular-nums ${choice === preset ? 'border-primary bg-primary text-primary-foreground' : 'border-slate-300 hover:bg-slate-50'}`}
                 >
                   {usd(preset)}
                 </button>
@@ -439,7 +439,7 @@ function TopUpDialog({ companyId, member, data, onClose }: { companyId: string; 
             <button
               type="submit"
               disabled={Boolean(problem) || give.isPending}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40"
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-40"
             >
               {give.isPending ? 'Adding…' : problem ? 'Add top-up' : `Add ${usd(cents)}`}
             </button>

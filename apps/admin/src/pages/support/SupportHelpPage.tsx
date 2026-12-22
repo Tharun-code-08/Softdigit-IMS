@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { errorMessage } from '@/lib/api';
@@ -7,6 +8,7 @@ import { InlineError } from '@/components/ui/InlineError';
 import { buttonClass } from '@/components/ui/button';
 import { useToast } from '@/components/ui/Toast';
 import { timeAgo } from './support-ui';
+import { Select } from '@/components/ui/Select';
 
 const STATUS_LABEL: Record<HelpStatus, string> = { PUBLISHED: 'published (the bot answers from it)', DRAFT: 'draft (not searchable)', ARCHIVED: 'archived (hidden)' };
 const STATUS_CLASS: Record<HelpStatus, string> = {
@@ -55,29 +57,27 @@ export function SupportHelpPage() {
 
   return (
     <section className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Help articles</h1>
-          <p className="mt-1 max-w-2xl text-sm text-slate-600">
-            What the support assistant searches and quotes. Publish to make an article searchable; keep drafts to work on it. Older versions are kept as revisions.
-          </p>
-        </div>
-        <button type="button" className={buttonClass('primary', 'sm')} onClick={openNew}>
-          New article
-        </button>
-      </header>
+      <PageHeader
+        title="Help articles"
+        description="What the support assistant searches and quotes. Publish to make an article searchable; keep drafts to work on it. Older versions are kept as revisions."
+        actions={
+          <button type="button" className={buttonClass('primary', 'sm')} onClick={openNew}>
+            New article
+          </button>
+        }
+      />
 
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm">
           <span className="block text-xs font-medium text-slate-600">Status</span>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as HelpStatus | '')} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
+          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as HelpStatus | '')} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
             <option value="">All</option>
             {(Object.keys(STATUS_LABEL) as HelpStatus[]).map((s) => (
               <option key={s} value={s}>
                 {STATUS_LABEL[s]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
 
@@ -86,9 +86,10 @@ export function SupportHelpPage() {
       ) : list.error ? (
         <InlineError error={list.error} onRetry={() => void list.refetch()} />
       ) : (
-        <table className="w-full text-left text-sm">
+        <div className="table-card">
+        <table className="data-table">
           <caption className="sr-only">Help articles</caption>
-          <thead className="text-xs text-slate-500">
+          <thead>
             <tr>
               <th className="py-2 pr-4 font-medium">Title</th>
               <th className="py-2 pr-4 font-medium">Id</th>
@@ -123,6 +124,7 @@ export function SupportHelpPage() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
 
       {draft && <HelpEditor draft={draft} busy={save.isPending} onClose={() => setDraft(null)} onSave={(input) => save.mutate(input)} />}
@@ -149,7 +151,7 @@ function HelpEditor({ draft, busy, onClose, onSave }: { draft: Draft; busy: bool
   const valid = title.trim() && stepList.length > 0;
 
   return (
-    <div role="dialog" aria-label={draft.id ? 'Edit article' : 'New article'} className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4">
+    <div role="dialog" aria-label={draft.id ? 'Edit article' : 'New article'} className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4">
       <form
         className="w-full max-w-2xl space-y-3 rounded-xl bg-white p-5 shadow-xl"
         onSubmit={(e) => {
@@ -203,13 +205,13 @@ function HelpEditor({ draft, busy, onClose, onSave }: { draft: Draft; busy: bool
         </label>
         <label className="block text-sm">
           <span className="text-xs font-medium text-slate-600">Status</span>
-          <select value={status} onChange={(e) => setStatus(e.target.value as HelpStatus)} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
+          <Select value={status} onChange={(e) => setStatus(e.target.value as HelpStatus)} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
             {(Object.keys(STATUS_LABEL) as HelpStatus[]).map((s) => (
               <option key={s} value={s}>
                 {STATUS_LABEL[s]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" className={buttonClass('secondary', 'sm')} onClick={onClose}>

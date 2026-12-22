@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { planLabel } from '@/lib/enterprise-api';
 import { bytes, configCenterApi, type LimitRow, type QuotaPolicy, type RatePolicy } from '@/lib/ops-api';
+import { Select } from '@/components/ui/Select';
 
 const LABEL: Record<string, string> = {
   api_requests: 'API requests',
@@ -120,13 +121,13 @@ export function TenantLimitsPage() {
                     </label>
                     <label>
                       <span className="sr-only">{LABEL[r.resource]} mode</span>
-                      <select value={d.mode} onChange={(e) => setDraft({ ...draft, [r.resource]: { ...d, mode: e.target.value as QuotaPolicy['mode'] } })} className="rounded-md border border-slate-300 bg-white px-1 py-1">
+                      <Select value={d.mode} onChange={(e) => setDraft({ ...draft, [r.resource]: { ...d, mode: e.target.value as QuotaPolicy['mode'] } })} className="rounded-md border border-slate-300 bg-white px-1 py-1">
                         {MODES.map((m) => (
                           <option key={m} value={m}>
                             {m}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </label>
                   </span>
                 </td>

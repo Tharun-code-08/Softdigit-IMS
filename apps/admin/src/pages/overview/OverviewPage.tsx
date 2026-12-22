@@ -1,3 +1,5 @@
+import { BarChart } from '@/components/ui/BarChart';
+import { formatDay, formatRupees, formatTime } from '@/lib/format';
 import { useState, type ReactNode } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -9,6 +11,7 @@ import { buttonClass } from '@/components/ui/button';
 import { OVERVIEW_RANGES, overviewApi, inr, usd, type OverviewRange } from '@/lib/overview-api';
 import { supportApi } from '@/lib/support-api';
 import { TodayList } from './TodayList';
+import { Trend } from './Trend';
 
 /** Counts refresh every minute while the tab is visible; health is read on demand because each view is audited. */
 const REFRESH_MS = 60_000;
@@ -28,6 +31,9 @@ export function OverviewPage() {
   const support = useQuery({ queryKey: ['support', 'counts'], queryFn: supportApi.counts, refetchInterval: REFRESH_MS });
   const health = useQuery({ queryKey: ['overview', 'health'], queryFn: overviewApi.health, staleTime: 5 * 60_000 });
   const today = useQuery({ queryKey: ['overview', 'today'], queryFn: overviewApi.today, refetchInterval: REFRESH_MS });
+  const trends = useQuery({ queryKey: ['overview', 'trends', days], queryFn: () => overviewApi.trends(days), staleTime: 5 * 60_000 });
+  const sweepAt = support.data?.sweepLastRunAt ? new Date(support.data.sweepLastRunAt).getTime() : null;
+  const sweepStale = support.isSuccess && (sweepAt === null || Date.now() - sweepAt > SWEEP_STALE_MS);
 
   return (
     <section className="space-y-5">
@@ -42,7 +48,7 @@ export function OverviewPage() {
                 type="button"
                 aria-pressed={days === r}
                 onClick={() => setDays(r)}
-                className={clsx('rounded px-3 py-1', days === r ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100')}
+                className={clsx('rounded px-3 py-1', days === r ? 'bg-primary text-primary-foreground' : 'text-slate-700 hover:bg-slate-100')}
               >
                 {r} days
               </button>
@@ -52,7 +58,13 @@ export function OverviewPage() {
       />
 
       <Card title="Today" source="Trials, renewals, payments, leads, number requests, support and shop health" range="Needs attention now" query={today} link={{ to: '/health', label: 'Shop health' }}>
-        {(d) => <TodayList data={d} />}
+        {(d) => (
+          <>
+            {/* Without the sweep, overdue chats are not flagged, so an empty list would mislead. */}
+            {sweepStale && <p className="mb-3 text-xs font-medium text-amber-800">The support sweep has not run in the last 15 minutes.</p>}
+            <TodayList data={d} />
+          </>
+        )}
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
@@ -76,6 +88,7 @@ export function OverviewPage() {
               <p className="mt-3 text-xs text-slate-500">
                 {d.failedPayments.length === 0 ? 'No failed payments.' : `${d.failedPayments.length} recent failed payment${d.failedPayments.length === 1 ? '' : 's'}.`}
               </p>
+              <Trend label="Payments received" query={trends} value={(x) => x.collectedPaise / 100} format={(n) => formatRupees(n, 0)} total empty="No payments received in this period." />
             </>
           )}
         </Card>
@@ -96,6 +109,8 @@ export function OverviewPage() {
                 {d.trials.running} trial{d.trials.running === 1 ? '' : 's'} running, {d.trials.endingIn7Days} ending within 7 days. Trial conversion:{' '}
                 {d.conversion.rate === null ? `not enough data (${d.conversion.ended} ended, 5 needed)` : `${d.conversion.rate}% (${d.conversion.converted} of ${d.conversion.ended})`}.
               </p>
+              <Trend label="Shops that signed in" query={trends} value={(x) => x.signedInShops} format={(n) => n.toLocaleString('en-IN')} empty="No sign-ins in this period." />
+              <Trend label="New shops" query={trends} value={(x) => x.newShops} format={(n) => n.toLocaleString('en-IN')} total empty="No new shops in this period." />
             </>
           )}
         </Card>
@@ -129,23 +144,16 @@ export function OverviewPage() {
         </Card>
 
         <Card title="Support" source="Support inbox" range="Now" query={support} link={{ to: '/support', label: 'Open the inbox' }}>
-          {(d) => {
-            const sweepAt = d.sweepLastRunAt ? new Date(d.sweepLastRunAt).getTime() : null;
-            const stale = sweepAt === null || Date.now() - sweepAt > SWEEP_STALE_MS;
-            return (
-              <>
-                <Figures
-                  items={[
-                    ['Needs attention', d.queues.attention],
-                    ['Overdue', d.overdue],
-                    ['Unassigned', d.queues.unassigned],
-                    ['Bot handling', d.queues.bot],
-                  ]}
-                />
-                {stale && <p className="mt-3 text-xs font-medium text-amber-800">The support sweep has not run in the last 15 minutes.</p>}
-              </>
-            );
-          }}
+          {(d) => (
+            <Figures
+              items={[
+                ['Needs attention', d.queues.attention],
+                ['Overdue', d.overdue],
+                ['Unassigned', d.queues.unassigned],
+                ['Bot handling', d.queues.bot],
+              ]}
+            />
+          )}
         </Card>
 
         <Card title="Health" source="Platform health snapshot" range="Now" query={health} manual link={{ to: '/operations', label: 'System health' }}>
@@ -169,7 +177,7 @@ export function OverviewPage() {
             const rows = Object.entries(d.queues).sort(([, a], [, b]) => b.failed + b.waiting - (a.failed + a.waiting));
             if (rows.length === 0) return <p className="text-sm text-slate-500">No queues reported.</p>;
             return (
-              <table className="w-full text-sm">
+              <table className="data-table data-table-compact">
                 <caption className="sr-only">Queue job counts</caption>
                 <thead>
                   <tr className="text-left text-xs text-slate-500">
@@ -220,9 +228,9 @@ function Card<T>({
   children: (data: T) => ReactNode;
 }) {
   const headingId = `card-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
-  const updated = query.dataUpdatedAt ? new Date(query.dataUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+  const updated = query.dataUpdatedAt ? formatTime(query.dataUpdatedAt) : null;
   return (
-    <article aria-labelledby={headingId} className="flex flex-col rounded-xl border border-slate-200 bg-white p-4">
+    <article aria-labelledby={headingId} className="flex flex-col card p-4">
       <header className="mb-3 flex items-start justify-between gap-2">
         <div>
           <h2 id={headingId} className="font-medium text-slate-900">
@@ -277,23 +285,19 @@ function Figures({ items }: { items: [string, ReactNode, string?][] }) {
 
 /** Daily cost as small bars (assistant and support stacked). A list for screen readers gives the same figures. */
 function DailyBars({ daily }: { daily: { date: string; assistantMicros: number; supportMicros: number }[] }) {
-  const max = Math.max(1, ...daily.map((d) => d.assistantMicros + d.supportMicros));
   return (
     <div className="mt-3">
-      <div aria-hidden className="flex h-12 items-end gap-px">
-        {daily.map((d) => (
-          <div key={d.date} className="flex flex-1 flex-col justify-end" title={`${d.date}: ${usd(d.assistantMicros + d.supportMicros)}`}>
-            <div className="bg-sky-500" style={{ height: `${(d.supportMicros / max) * 100}%` }} />
-            <div className="bg-slate-400" style={{ height: `${(d.assistantMicros / max) * 100}%` }} />
-          </div>
-        ))}
-      </div>
+      <BarChart
+        height="h-12"
+        colours={['bg-chart-1', 'bg-chart-3']}
+        bars={daily.map((d) => ({ key: d.date, title: `${formatDay(d.date)}: ${usd(d.assistantMicros + d.supportMicros)}`, values: [d.assistantMicros, d.supportMicros] }))}
+      />
       <p className="mt-1 flex gap-3 text-[11px] text-slate-500">
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 bg-slate-400" /> Assistant
+          <span className="h-2 w-2 bg-chart-1" /> Assistant
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 bg-sky-500" /> Support bot
+          <span className="h-2 w-2 bg-chart-3" /> Support bot
         </span>
       </p>
       <ul className="sr-only">

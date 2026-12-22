@@ -37,7 +37,7 @@ export function HealthPage() {
             type="button"
             aria-selected={filter === t.key}
             onClick={() => setFilter(t.key)}
-            className={clsx('rounded px-3 py-1', filter === t.key ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100')}
+            className={clsx('rounded px-3 py-1', filter === t.key ? 'bg-primary text-primary-foreground' : 'text-slate-700 hover:bg-slate-100')}
           >
             {t.label}
             {d && <span className="ml-1 tabular-nums opacity-80">({d.counts[t.key]})</span>}
@@ -60,10 +60,10 @@ export function HealthPage() {
           {d.rows.length === 0 ? (
             <p className="text-sm text-slate-600">No shops here.</p>
           ) : (
-            <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-              <table className="w-full text-left text-sm">
+            <div className="table-card">
+              <table className="data-table">
                 <caption className="sr-only">Shops {TABS.find((t) => t.key === filter)?.label.toLowerCase()}</caption>
-                <thead className="bg-slate-50 text-xs text-slate-500">
+                <thead>
                   <tr>
                     <th scope="col" className="px-3 py-2 font-medium">Shop</th>
                     <th scope="col" className="px-3 py-2 font-medium">Reason</th>
@@ -97,7 +97,7 @@ export function HealthPage() {
 
 function Funnel({ query }: { query: UseQueryResult<SignupFunnel> }) {
   return (
-    <section aria-labelledby="funnel-h" className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+    <section aria-labelledby="funnel-h" className="space-y-3 card p-4">
       <div>
         <h2 id="funnel-h" className="font-medium text-slate-900">
           Sign-up funnel
@@ -110,10 +110,10 @@ function Funnel({ query }: { query: UseQueryResult<SignupFunnel> }) {
         <Skeleton className="h-32 w-full" />
       ) : (
         <>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+          <div className="table-card">
+            <table className="data-table">
               <caption className="sr-only">Sign-up funnel by week</caption>
-              <thead className="text-xs text-slate-500">
+              <thead>
                 <tr>
                   <th scope="col" className="py-1 font-medium">Week of</th>
                   {['Signed up', 'Finished onboarding', 'Added a product', 'Moved stock', 'Paid'].map((h) => (

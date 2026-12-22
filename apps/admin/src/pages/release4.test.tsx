@@ -12,6 +12,8 @@ import { TenantLifecyclePage } from './billing/TenantLifecyclePage';
 import { TenantsPage } from './TenantsPage';
 
 import { overviewApi } from '@/lib/overview-api';
+import { choose } from '@/test/choose';
+import { quietTenantOverview } from '@/test/fixtures';
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
 const tenant = { id: CO, companyCode: 'ACME', companyName: 'Acme Traders', subscriptionPlan: 'PLUS' as const, suspendedAt: null };
 
@@ -58,10 +60,10 @@ describe('tenant directory filters', () => {
     expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'suspended' }));
     expect(screen.getByText(/Trial ends/)).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Plan'), { target: { value: 'TRIAL' } });
+    await choose(screen.getByLabelText('Plan'), 'TRIAL');
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ plan: 'TRIAL', state: 'suspended' })));
     expect(screen.getByTestId('where').textContent).toContain('plan=TRIAL');
-    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'trial_end' } });
+    await choose(screen.getByLabelText('Sort'), 'trial_end');
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'trial_end' })));
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/tenants'));
@@ -149,8 +151,8 @@ describe('lifecycle dialogs', () => {
     const dialog = await screen.findByRole('dialog');
     const until = within(dialog).getByLabelText('Complimentary until');
     expect(until).toHaveValue(current);
-    expect(within(dialog).getByLabelText('Plan')).toHaveValue('PLUS');
-    expect(within(dialog).getByLabelText('Billing cycle')).toHaveValue('YEARLY');
+    expect(within(dialog).getByLabelText('Plan')).toHaveAttribute('data-value', 'PLUS');
+    expect(within(dialog).getByLabelText('Billing cycle')).toHaveAttribute('data-value', 'YEARLY');
     expect(await within(dialog).findByText('Change the plan, cycle or date to continue.')).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText(/Reason/), { target: { value: 'Extended pilot' } });
     expect(within(dialog).getByRole('button', { name: 'Change plan' })).toBeDisabled();
@@ -170,6 +172,7 @@ describe('tenant header', () => {
       id: CO, companyCode: 'ACME', companyName: 'Acme Traders', isActive: true, subscriptionPlan: 'PRO', subscriptionStatus: 'ACTIVE',
       shops: [], activeConfig: null, draftCount: 0, suspendedAt: '2026-12-04T09:00:00Z', suspendedReason: 'Chargeback dispute',
     });
+    vi.spyOn(overviewApi, 'tenant').mockResolvedValue(quietTenantOverview(CO));
     wrap(<Routes><Route path="/tenants/:companyId" element={<TenantLayout />} /></Routes>, `/tenants/${CO}`);
     expect(await screen.findByText(/Reason: Chargeback dispute/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Actions/ }));
@@ -177,7 +180,7 @@ describe('tenant header', () => {
     expect(within(menu).getByRole('button', { name: 'Reactivate…' })).toBeInTheDocument();
     expect(within(menu).queryByRole('button', { name: 'Suspend…' })).not.toBeInTheDocument();
     expect(within(menu).queryByRole('button', { name: 'Extend trial…' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Billing' })).toHaveAttribute('href', `/tenants/${CO}/billing`);
+    expect(await screen.findByRole('link', { name: 'Billing' })).toHaveAttribute('href', `/tenants/${CO}/billing`);
   });
 });
 

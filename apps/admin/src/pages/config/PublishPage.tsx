@@ -40,7 +40,7 @@ export function PublishPage() {
           type="button"
           onClick={() => previewMutation.mutate()}
           disabled={previewMutation.isPending}
-          className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
         >
           {preview ? 'Preview again' : 'Preview drafts'}
         </button>
@@ -81,7 +81,7 @@ export function PublishPage() {
 
           {canPublish && (
             <form
-              className="space-y-2 rounded-xl border border-slate-200 bg-white p-4"
+              className="space-y-2 card p-4"
               onSubmit={(e) => {
                 e.preventDefault();
                 publishMutation.mutate(preview.baseVersion);

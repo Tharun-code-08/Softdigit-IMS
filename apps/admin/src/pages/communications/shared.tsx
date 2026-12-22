@@ -144,7 +144,7 @@ export function mailFrameDocument(html: string, imageOrigins: string[]): string 
 }
 
 export function MailBodyFrame({ html, imageOrigins }: { html: string; imageOrigins: string[] }) {
-  return <iframe title="Email text" sandbox="" referrerPolicy="no-referrer" srcDoc={mailFrameDocument(html, imageOrigins)} className="h-[28rem] w-full rounded-md border border-slate-200 bg-white" />;
+  return <iframe title="Email text" sandbox="" referrerPolicy="no-referrer" srcDoc={mailFrameDocument(html, imageOrigins)} className="h-[28rem] w-full card" />;
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {

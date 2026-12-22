@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/Toast';
 import { aiApi, type AiRange, type FreeAnswerControls, type LearnedMode, type SharedAnswer } from '@/lib/ai-api';
 import { errorMessage } from '@/lib/api';
 import { usd } from '@/lib/overview-api';
+import { Select } from '@/components/ui/Select';
 
 const LEARNED_LABEL: Record<LearnedMode, string> = {
   off: 'Off: nothing is kept or served',
@@ -61,7 +62,7 @@ function ControlsDialog({ current, onClose }: { current: FreeAnswerControls; onC
           <label htmlFor="learned-mode" className="block text-xs font-medium text-slate-700">
             Stored AI answers
           </label>
-          <select
+          <Select
             id="learned-mode"
             value={next.learned ?? ''}
             onChange={(e) => setNext({ ...next, learned: (e.target.value || null) as LearnedMode | null })}
@@ -73,7 +74,7 @@ function ControlsDialog({ current, onClose }: { current: FreeAnswerControls; onC
                 {LEARNED_LABEL[mode]}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <label className="flex items-start gap-2">
           <input type="checkbox" checked={next.sharing} onChange={(e) => setNext({ ...next, sharing: e.target.checked })} className="mt-0.5" />
@@ -158,9 +159,9 @@ export function FreeAnswersCard({ days }: { days: AiRange }) {
             </span>
           </p>
           <ul className="space-y-2">
-            {c.shared.length === 0 && <li className="rounded-md border border-slate-200 bg-white px-3 py-3 text-sm text-slate-500">No answer is shared yet.</li>}
+            {c.shared.length === 0 && <li className="card px-3 py-3 text-sm text-slate-500">No answer is shared yet.</li>}
             {c.shared.map((a) => (
-              <li key={a.id} className="flex flex-wrap items-start justify-between gap-2 rounded-md border border-slate-200 bg-white p-3 text-sm">
+              <li key={a.id} className="flex flex-wrap items-start justify-between gap-2 card p-3 text-sm">
                 <div className="min-w-0 flex-1 basis-64 break-words">
                   <p className="font-medium text-slate-900">{a.question}</p>
                   <p className="mt-1 text-slate-600">{a.answer.replace(/\*\*/g, '')}</p>

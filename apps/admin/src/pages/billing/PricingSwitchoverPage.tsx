@@ -14,8 +14,9 @@ import {
   type SwitchoverResult,
   type SwitchoverStep,
 } from '@/lib/pricing-switchover-api';
+import { formatDate } from '@/lib/format';
 
-const inputClass = 'rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none';
+const inputClass = 'rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-ring focus:outline-none';
 
 const STEP_TEXT: Record<SwitchoverStep, { title: string; what: string }> = {
   extend_ending_periods: {
@@ -43,7 +44,7 @@ const STEP_LABEL: Record<SwitchoverStep, string> = {
   send_notice: 'Price notices sent',
 };
 
-const longDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const longDay = (iso: string) => formatDate(`${iso}T00:00:00Z`);
 
 function ResultTable({ result }: { result: SwitchoverResult }) {
   const rows = SWITCHOVER_STEPS.filter((s) => result.steps[s]);
@@ -54,10 +55,10 @@ function ResultTable({ result }: { result: SwitchoverResult }) {
           ? `Preview only, nothing was changed. Notice on ${longDay(result.noticeOn)}; the new prices would apply from ${longDay(result.effectiveOn)}.`
           : `Done. Notice on ${longDay(result.noticeOn)}; the new prices apply from ${longDay(result.effectiveOn)}.`}
       </p>
-      <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-        <table className="w-full text-left text-sm">
+      <div className="table-card">
+        <table className="data-table">
           <caption className="sr-only">{result.dryRun ? 'What a real run would touch' : 'What the run changed'}</caption>
-          <thead className="bg-slate-50 text-xs text-slate-500">
+          <thead>
             <tr>
               <th scope="col" className="px-3 py-2 font-medium">Step</th>
               <th scope="col" className="px-3 py-2 text-right font-medium">Matched</th>
@@ -66,7 +67,7 @@ function ResultTable({ result }: { result: SwitchoverResult }) {
               <th scope="col" className="px-3 py-2 font-medium">Note</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody>
             {rows.map((s) => {
               const r = result.steps[s]!;
               return (
@@ -150,7 +151,7 @@ export function PricingSwitchoverPage() {
         description="The one-time steps that go with the 2027 prices: give customers notice, protect what they already paid for, and clear old-price checkouts. Each step can be run on its own and is safe to repeat."
       />
 
-      <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+      <div className="space-y-4 card p-4 sm:p-5">
         <fieldset className="space-y-3">
           <legend className="font-semibold">Steps</legend>
           {SWITCHOVER_STEPS.map((step) => (

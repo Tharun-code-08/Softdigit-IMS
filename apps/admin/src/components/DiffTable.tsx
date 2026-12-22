@@ -5,9 +5,9 @@ const show = (value: unknown) => (value === undefined ? '—' : JSON.stringify(v
 export function DiffTable({ changes, empty }: { changes: ConfigChange[]; empty: string }) {
   if (changes.length === 0) return <p className="text-sm text-slate-500">{empty}</p>;
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-      <table className="w-full text-left text-sm">
-        <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+    <div className="table-card">
+      <table className="data-table">
+        <thead>
           <tr>
             <th className="px-4 py-2">Setting</th>
             <th className="px-4 py-2">Before</th>

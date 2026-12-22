@@ -13,6 +13,9 @@ const ACTIVE_WINDOW_DAYS = 30;
 const BILLING_SUSPENDED: SubscriptionStatus[] = [SubscriptionStatus.SUSPENDED, SubscriptionStatus.CANCELLED];
 const OPEN_SUPPORT: SupportStatus[] = [SupportStatus.BOT, SupportStatus.WAITING_HUMAN, SupportStatus.HUMAN, SupportStatus.PENDING_CUSTOMER];
 
+/** India is UTC+5:30 all year, so its calendar day is a fixed shift from UTC. */
+const IST_MS = 5.5 * 3_600_000;
+const indiaDay = (at: Date) => Math.floor((at.getTime() + IST_MS) / DAY);
 const startOfUtcMonth = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 
 export type Signal = { key: string; tone: 'danger' | 'warning' | 'info'; label: string };
@@ -95,6 +98,50 @@ export class PlatformOverviewService {
           converted: trialsConverted,
           rate: trialsEnded >= MIN_SAMPLE ? Math.round((1000 * trialsConverted) / trialsEnded) / 10 : null,
         },
+      };
+    });
+  }
+
+  /**
+   * What happened over the range, for the overview's small charts: shops created, shops with a sign-in and money
+   * received, by India day (by week for 90 days). Only dated events are counted. Past plan states are not kept, so no
+   * past "active" or MRR figure is worked out.
+   */
+  trends(days: number, now = new Date()) {
+    return this.sys(async () => {
+      const bucketDays = days > 30 ? 7 : 1;
+      const count = Math.ceil(days / bucketDays);
+      const firstDay = indiaDay(now) - count * bucketDays + 1;
+      const from = new Date(firstDay * DAY - IST_MS);
+      const [companies, signIns, payments] = await Promise.all([
+        this.prisma.company.findMany({ where: { createdAt: { gte: from } }, select: { createdAt: true } }),
+        this.prisma.auditLog.findMany({ where: { action: AuditAction.LOGIN, createdAt: { gte: from }, companyId: { not: null } }, select: { companyId: true, createdAt: true } }),
+        this.prisma.subscriptionPayment.findMany({ where: { status: 'paid', consumedAt: { gte: from } }, select: { consumedAt: true, amountPaise: true, refundedPaise: true } }),
+      ]);
+      const buckets = Array.from({ length: count }, (_, i) => ({
+        start: new Date((firstDay + i * bucketDays) * DAY).toISOString().slice(0, 10),
+        newShops: 0,
+        collectedPaise: 0,
+        signedIn: new Set<string>(),
+      }));
+      const bucket = (at: Date) => buckets[Math.floor((indiaDay(at) - firstDay) / bucketDays)];
+      for (const c of companies) {
+        const b = bucket(c.createdAt);
+        if (b) b.newShops++;
+      }
+      for (const s of signIns) {
+        const b = bucket(s.createdAt);
+        if (b && s.companyId) b.signedIn.add(s.companyId);
+      }
+      for (const p of payments) {
+        const b = p.consumedAt ? bucket(p.consumedAt) : undefined;
+        if (b) b.collectedPaise += p.amountPaise - p.refundedPaise;
+      }
+      return {
+        generatedAt: now.toISOString(),
+        rangeDays: days,
+        bucketDays,
+        points: buckets.map(({ signedIn, ...b }) => ({ ...b, signedInShops: signedIn.size })),
       };
     });
   }

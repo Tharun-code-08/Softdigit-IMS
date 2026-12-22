@@ -1,5 +1,5 @@
 /** Where the login page goes when there's no usable return path. */
-export const DEFAULT_AFTER_LOGIN = '/tenants';
+export const DEFAULT_AFTER_LOGIN = '/overview';
 
 /**
  * The return path after sign-in comes from the URL the visitor arrived on

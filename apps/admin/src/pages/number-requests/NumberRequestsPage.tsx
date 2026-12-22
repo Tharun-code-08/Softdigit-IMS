@@ -8,13 +8,14 @@ import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { numberRequestsApi, type NumberPerson, type NumberRequest, type NumberRequestStatus } from '@/lib/number-requests-api';
+import { formatDateTime } from '@/lib/format';
 
 const STATUS: Record<NumberRequestStatus, { label: string; tone: StatusTone }> = {
   PENDING: { label: 'Waiting', tone: 'warning' },
   APPROVED: { label: 'Approved', tone: 'success' },
   REJECTED: { label: 'Rejected', tone: 'danger' },
 };
-const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const when = (iso: string) => formatDateTime(iso);
 
 function Person({ person }: { person: NumberPerson }) {
   return (

@@ -7,6 +7,7 @@ import { errorMessage } from '@/lib/api';
 import { planLabel } from '@/lib/enterprise-api';
 import { day, endOfDayIst, istDay, lifecycleApi, type BillingCycle, type LifecycleAction, type LifecycleParams, type LifecyclePreview, type LifecycleSnapshot, type PaidPlan } from '@/lib/lifecycle-api';
 import type { TenantDetail } from '@/lib/platform-api';
+import { Select } from '@/components/ui/Select';
 
 type Tenant = Pick<TenantDetail, 'id' | 'companyCode' | 'companyName' | 'subscriptionPlan' | 'billingCycle' | 'subscriptionEndsAt' | 'complimentary'> & { suspendedAt?: string | null };
 
@@ -39,9 +40,9 @@ function ChangeTable({ change }: { change: NonNullable<LifecyclePreview['change'
   const keys = (Object.keys(FIELD_LABELS) as (keyof LifecycleSnapshot)[]).filter((k) => k in change.after && show(k, change.before[k]) !== show(k, change.after[k]));
   if (keys.length === 0) return null;
   return (
-    <table className="w-full text-left text-sm">
+    <table className="data-table">
       <caption className="sr-only">What changes</caption>
-      <thead className="text-xs text-slate-500">
+      <thead>
         <tr>
           <th scope="col" className="py-1 font-medium">Field</th>
           <th scope="col" className="py-1 font-medium">Now</th>
@@ -162,17 +163,17 @@ export function LifecycleDialog({ tenant, action, onClose }: { tenant: Tenant; a
           <div className="flex flex-wrap gap-3">
             <label className="text-sm">
               <span className="block text-xs font-medium text-slate-600">Plan</span>
-              <select value={plan} onChange={(e) => setPlan(e.target.value as PaidPlan)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
+              <Select value={plan} onChange={(e) => setPlan(e.target.value as PaidPlan)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
                 <option value="PRO">{planLabel('PRO')}</option>
                 <option value="PLUS">{planLabel('PLUS')}</option>
-              </select>
+              </Select>
             </label>
             <label className="text-sm">
               <span className="block text-xs font-medium text-slate-600">Billing cycle</span>
-              <select value={cycle} onChange={(e) => setCycle(e.target.value as BillingCycle)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
+              <Select value={cycle} onChange={(e) => setCycle(e.target.value as BillingCycle)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
                 <option value="MONTHLY">Monthly</option>
                 <option value="YEARLY">Yearly</option>
-              </select>
+              </Select>
             </label>
             {(needsComp || comp) && (
               <label className="text-sm">

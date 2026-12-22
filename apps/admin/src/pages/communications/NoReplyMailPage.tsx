@@ -9,6 +9,8 @@ import { StatTile } from '@/components/ui/StatTile';
 import { useCursorPages } from '@/components/ui/useCursorPages';
 import { commsApi, type NoReplySource } from '@/lib/ops-api';
 import { MailDetailDialog, NO_REPLY_STATUS_LABEL, NO_REPLY_STATUSES, NO_REPLY_TYPE_LABEL, NO_REPLY_TYPES, NoReplyMailTable, SearchForm, StorageNote } from './shared';
+import { Select } from '@/components/ui/Select';
+import { formatDate } from '@/lib/format';
 
 const DEFAULT_DAYS = 30;
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -84,25 +86,25 @@ export function NoReplyMailPage() {
         />
         <label className="text-sm">
           <span className="block text-slate-700">Type</span>
-          <select value={type} onChange={(e) => change(setType)(e.target.value)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
+          <Select value={type} onChange={(e) => change(setType)(e.target.value)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
             <option value="">All</option>
             {NO_REPLY_TYPES.map((t) => (
               <option key={t} value={t}>
                 {NO_REPLY_TYPE_LABEL[t]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="text-sm">
           <span className="block text-slate-700">Status</span>
-          <select value={status} onChange={(e) => change(setStatus)(e.target.value)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
+          <Select value={status} onChange={(e) => change(setStatus)(e.target.value)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
             <option value="">All</option>
             {NO_REPLY_STATUSES.map((s) => (
               <option key={s} value={s}>
                 {NO_REPLY_STATUS_LABEL[s]}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="text-sm">
           <span className="block text-slate-700">From</span>
@@ -122,7 +124,7 @@ export function NoReplyMailPage() {
         </p>
       )}
       {d && filters.from && new Date(d.from).getTime() > new Date(filters.from).getTime() + 1000 && (
-        <p className="text-xs text-slate-500">The logs keep {d.retentionDays} days: showing mail from {new Date(d.from).toLocaleDateString()}.</p>
+        <p className="text-xs text-slate-500">The logs keep {d.retentionDays} days: showing mail from {formatDate(d.from)}.</p>
       )}
       {list.isError ? (
         <InlineError error={list.error} onRetry={() => void list.refetch()} />

@@ -1,4 +1,5 @@
 import { api, unwrap } from './api';
+import { formatDateTime } from '@/lib/format';
 
 /** Control Center release 5: the cross-tenant user directory, account recovery and support access. */
 
@@ -118,7 +119,7 @@ export const supportAccessApi = {
 
 /** A date and time for people: "5 Dec 2026, 14:05", or a dash. */
 export const when = (iso: string | null | undefined) =>
-  iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+  iso ? formatDateTime(iso) : '—';
 
 /** Open support sessions: the ones that still give, or will give, access. */
 export const isOpenSupportSession = (s: Pick<SupportSession, 'status'>) => s.status === 'PENDING_APPROVAL' || s.status === 'APPROVED' || s.status === 'ACTIVE';

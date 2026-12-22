@@ -8,7 +8,7 @@ import { localDay } from '@/lib/leads-api';
 import { day, endOfDayIst, paise } from '@/lib/lifecycle-api';
 import { moneyApi } from '@/lib/money-api';
 
-const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none';
+const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-ring focus:outline-none';
 
 /**
  * End or shorten the paid period (release 13), always through a preview. No money moves: a refund is made in Razorpay

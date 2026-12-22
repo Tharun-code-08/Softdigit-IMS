@@ -1,4 +1,5 @@
 import { api, unwrap } from './api';
+import { formatDateTime } from '@/lib/format';
 
 /**
  * System Operations, Configuration Center and Communications (Control Center release 7). Every
@@ -371,4 +372,4 @@ export function bytes(n: number | null | undefined): string {
   return `${v.toFixed(v >= 10 ? 0 : 1)} ${units[i]}`;
 }
 
-export const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : 'n/a');
+export const when = (iso: string | null | undefined) => (iso ? formatDateTime(iso) : 'n/a');

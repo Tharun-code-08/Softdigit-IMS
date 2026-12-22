@@ -16,8 +16,10 @@ import {
   type CouponPlan,
   type NewCoupon,
 } from '@/lib/coupons-api';
+import { Select } from '@/components/ui/Select';
+import { formatDate } from '@/lib/format';
 
-const inputClass = 'w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none';
+const inputClass = 'w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-ring focus:outline-none';
 
 type FormState = {
   code: string;
@@ -77,7 +79,7 @@ function toggle<T>(list: T[], item: T): T[] {
 }
 
 function formatDay(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  return iso ? formatDate(iso) : '';
 }
 
 function validity(c: Coupon): string {
@@ -197,7 +199,7 @@ export function CouponsPage() {
         description="Discount codes customers enter when they buy a paid plan (Starter (Pro) or Growth (Plus)), at sign-up or when upgrading. Each workspace can use a code once, and a coupon never brings the price below ₹1. A free-months code keeps the price and adds months to the first period."
       />
 
-      <form onSubmit={submit} aria-label="Create coupon" className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+      <form onSubmit={submit} aria-label="Create coupon" className="space-y-4 card p-4 sm:p-5">
         <h2 className="font-semibold">Create a coupon</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <label className="space-y-1 text-sm">
@@ -214,7 +216,7 @@ export function CouponsPage() {
           <fieldset className="space-y-1 text-sm">
             <legend className="font-medium">Discount</legend>
             <div className="flex gap-2">
-              <select
+              <Select
                 aria-label="Discount type"
                 className="rounded-md border border-slate-300 px-2 py-2 text-sm"
                 value={form.discountType}
@@ -223,7 +225,7 @@ export function CouponsPage() {
                 <option value="PERCENT">% off</option>
                 <option value="AMOUNT">₹ off</option>
                 <option value="BONUS_MONTHS">Free months</option>
-              </select>
+              </Select>
               <input
                 aria-label={form.discountType === 'PERCENT' ? 'Percent off' : form.discountType === 'BONUS_MONTHS' ? 'Free months' : 'Amount off in rupees'}
                 className={inputClass}
@@ -330,9 +332,9 @@ export function CouponsPage() {
           {errorMessage(query.error)}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+        <div className="table-card">
+          <table className="data-table">
+            <thead>
               <tr>
                 <th className="px-4 py-3">Code</th>
                 <th className="px-4 py-3">Discount</th>
@@ -345,7 +347,7 @@ export function CouponsPage() {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {query.isPending && (
                 <tr>
                   <td colSpan={7} className="px-4 py-8 text-center text-slate-500">

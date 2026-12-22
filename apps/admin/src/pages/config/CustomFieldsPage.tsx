@@ -15,6 +15,7 @@ import {
   type FieldForm,
 } from '@/lib/custom-field-editing';
 import { configApi, customFieldApi, type ConfigIssue, type CustomFieldDefinition, type CustomFieldType } from '@/lib/platform-api';
+import { Select } from '@/components/ui/Select';
 
 const inputClass = 'w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm disabled:bg-slate-100 disabled:text-slate-500';
 const buttonClass = 'rounded-md border border-slate-300 px-2 py-1 text-sm hover:bg-slate-50 disabled:opacity-40';
@@ -69,7 +70,7 @@ function FieldEditor({
   return (
     <form
       aria-label={saved ? `Edit ${saved.label}` : 'New custom field'}
-      className="space-y-4 rounded-xl border border-slate-200 bg-white p-4"
+      className="space-y-4 card p-4"
       onSubmit={(e) => {
         e.preventDefault();
         onSave();
@@ -97,7 +98,7 @@ function FieldEditor({
         </label>
         <label className="block text-sm">
           <span className="font-medium">Type</span>
-          <select
+          <Select
             className={inputClass}
             value={form.fieldType}
             aria-describedby={saved ? 'field-type-hint' : undefined}
@@ -108,7 +109,7 @@ function FieldEditor({
                 {type.label}
               </option>
             ))}
-          </select>
+          </Select>
           {saved && (
             <span id="field-type-hint" className="text-xs text-slate-500">
               Locked once any record holds a value; saving will say so.
@@ -118,11 +119,11 @@ function FieldEditor({
         <label className="block text-sm">
           <span className="font-medium">Default value</span>
           {form.fieldType === 'boolean' ? (
-            <select className={inputClass} value={form.defaultValue} onChange={(e) => onChange({ defaultValue: e.target.value })}>
+            <Select className={inputClass} value={form.defaultValue} onChange={(e) => onChange({ defaultValue: e.target.value })}>
               <option value="">None</option>
               <option value="true">Yes</option>
               <option value="false">No</option>
-            </select>
+            </Select>
           ) : (
             <input
               className={inputClass}
@@ -227,7 +228,7 @@ function FieldEditor({
       </div>
 
       <div className="flex gap-2">
-        <button type="submit" disabled={busy} className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
+        <button type="submit" disabled={busy} className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">
           {saved ? 'Save field' : 'Add field'}
         </button>
         <button type="button" className={buttonClass} onClick={onCancel}>
@@ -315,7 +316,7 @@ export function CustomFieldsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <label className="block text-sm">
           <span className="font-medium">Module</span>
-          <select
+          <Select
             className={inputClass}
             value={moduleKey}
             onChange={(e) => {
@@ -329,7 +330,7 @@ export function CustomFieldsPage() {
                 {m.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <p className="text-sm text-slate-600">
           Changes here are <strong>drafts</strong>: users see nothing until you publish.
@@ -337,7 +338,7 @@ export function CustomFieldsPage() {
         {!form && (
           <button
             type="button"
-            className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white"
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
             onClick={() => {
               setEditing(null);
               setFeedback(null);
@@ -375,7 +376,7 @@ export function CustomFieldsPage() {
         />
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-hidden card">
         {active.length === 0 ? (
           <p className="px-4 py-6 text-sm text-slate-500">No custom fields in this module yet.</p>
         ) : (
@@ -417,7 +418,7 @@ export function CustomFieldsPage() {
       </div>
 
       {archived.length > 0 && (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-hidden card">
           <h2 className="border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
             Archived: hidden from users, values kept
           </h2>

@@ -1,3 +1,5 @@
+import { BarChart } from '@/components/ui/BarChart';
+import { formatDate, formatDateTime, formatDay, formatMonth } from '@/lib/format';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -11,44 +13,17 @@ import { StatTile } from '@/components/ui/StatTile';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { AI_RANGES, aiApi, compact, ms, pct, PURPOSE_LABEL, TENANT_MODE_LABEL, type AiPurpose, type AiRange, type AiReport, type Budget, type ControlsView } from '@/lib/ai-api';
 import { usd } from '@/lib/overview-api';
+import { Select } from '@/components/ui/Select';
+import { Table } from '@/components/OpsBits';
+import { Section } from '@/components/ui/Section';
 
-const PURPOSE_COLOUR: Record<AiPurpose, string> = { ASSISTANT: 'bg-sky-600', WHATSAPP: 'bg-emerald-500', SUPPORT: 'bg-amber-500' };
+const PURPOSE_COLOUR: Record<AiPurpose, string> = { ASSISTANT: 'bg-chart-1', WHATSAPP: 'bg-chart-2', SUPPORT: 'bg-chart-3' };
 const PURPOSES: AiPurpose[] = ['ASSISTANT', 'WHATSAPP', 'SUPPORT'];
 const BUDGET_LABEL: Record<Budget['scope'], string> = { global: 'All AI', assistant: 'Tenant assistant', support: 'Support bot' };
 const th = 'px-3 py-2 font-medium';
 const thNum = 'px-3 py-2 text-right font-medium';
 const td = 'px-3 py-1.5';
 const tdNum = 'px-3 py-1.5 text-right tabular-nums';
-const dayLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
-
-function Section({ title, description, children, actions }: { title: string; description?: ReactNode; children: ReactNode; actions?: ReactNode }) {
-  return (
-    <section className="space-y-2">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-          {description && <p className="text-xs text-slate-500">{description}</p>}
-        </div>
-        {actions}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Table({ caption, head, children }: { caption: string; head: ReactNode; children: ReactNode }) {
-  return (
-    <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-      <table className="w-full text-left text-sm">
-        <caption className="sr-only">{caption}</caption>
-        <thead className="bg-slate-50 text-xs text-slate-500">
-          <tr>{head}</tr>
-        </thead>
-        <tbody>{children}</tbody>
-      </table>
-    </div>
-  );
-}
 
 function Empty({ cols, children }: { cols: number; children: ReactNode }) {
   return (
@@ -65,7 +40,7 @@ function BudgetMeter({ budget, envNote }: { budget: Budget; envNote?: string }) 
   const p = budget.percent ?? 0;
   const tone = p >= 100 ? 'bg-red-600' : p >= 85 ? 'bg-orange-500' : p >= 70 ? 'bg-amber-400' : 'bg-emerald-500';
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4">
+    <div className="card p-4">
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{BUDGET_LABEL[budget.scope]}</p>
         {budget.percent !== null && p >= 100 && <StatusBadge status="REACHED" tone="danger" label="budget reached" />}
@@ -91,22 +66,13 @@ function BudgetMeter({ budget, envNote }: { budget: Budget; envNote?: string }) 
 }
 
 function DailyBars({ days }: { days: AiReport['daily'] }) {
-  const max = Math.max(1, ...days.map((d) => PURPOSES.reduce((s, p) => s + d.byPurpose[p], 0)));
   return (
     // Decorative: the table below has the same figures for screen readers.
-    <div aria-hidden="true" className="flex h-32 items-end gap-px rounded-md border border-slate-200 bg-white p-3">
-      {days.map((d) => {
-        const total = PURPOSES.reduce((s, p) => s + d.byPurpose[p], 0);
-        return (
-          <div key={d.date} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={`${dayLabel(d.date)}: ${usd(total)}`}>
-            <div className="flex flex-col-reverse overflow-hidden rounded-t" style={{ height: `${(total / max) * 100}%` }}>
-              {PURPOSES.map((p) => (
-                <div key={p} className={PURPOSE_COLOUR[p]} style={{ flexGrow: d.byPurpose[p], minHeight: d.byPurpose[p] ? 1 : 0 }} />
-              ))}
-            </div>
-          </div>
-        );
-      })}
+    <div className="card p-3">
+      <BarChart
+        colours={PURPOSES.map((p) => PURPOSE_COLOUR[p])}
+        bars={days.map((d) => ({ key: d.date, title: `${formatDay(d.date)}: ${usd(PURPOSES.reduce((s, p) => s + d.byPurpose[p], 0))}`, values: PURPOSES.map((p) => d.byPurpose[p]) }))}
+      />
     </div>
   );
 }
@@ -134,7 +100,7 @@ function ControlsBanner({ view, onResume }: { view: ControlsView; onResume: () =
           <p>
             <strong>Emergency stop is on</strong> for {stopped.join(' and ')}.{c.supportStopped && ' Support chats go straight to a person.'}
             {view.updatedBy && ` Set by ${view.updatedBy}`}
-            {view.updatedAt && ` on ${new Date(view.updatedAt).toLocaleString()}`}.
+            {view.updatedAt && ` on ${formatDateTime(view.updatedAt)}`}.
           </p>
           <button type="button" className={buttonClass('secondary', 'sm')} onClick={onResume}>
             Resume AI…
@@ -179,13 +145,13 @@ export function AiCommandCenterPage() {
           <>
             <label className="text-sm">
               <span className="sr-only">Range</span>
-              <select value={days} onChange={(e) => setDays(Number(e.target.value) as AiRange)} className="rounded-md border border-slate-300 bg-white px-2 py-1.5">
+              <Select value={days} onChange={(e) => setDays(Number(e.target.value) as AiRange)} className="rounded-md border border-slate-300 bg-white px-2 py-1.5">
                 {AI_RANGES.map((d) => (
                   <option key={d} value={d}>
                     Last {d} days
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <button type="button" className={buttonClass('secondary', 'sm')} disabled={!v} onClick={() => setDialog('budgets')}>
               Budgets & controls…
@@ -209,7 +175,7 @@ export function AiCommandCenterPage() {
         </div>
       ) : (
         <>
-          <Section title={`Budgets, ${new Date(`${r.budgets.month}-01T00:00:00Z`).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })}`} description="Calendar month in India time. Alerts go to platform admins at 70, 85 and 100 percent.">
+          <Section title={`Budgets, ${formatMonth(`${r.budgets.month}-01T00:00:00Z`)}`} description="Calendar month in India time. Alerts go to platform admins at 70, 85 and 100 percent.">
             <div className="grid gap-3 sm:grid-cols-3">
               {r.budgets.scopes.map((b) => (
                 <BudgetMeter key={b.scope} budget={b} envNote={b.source === 'env' ? 'Server default (SUPPORT_AI_MONTHLY_CAP_CENTS).' : undefined} />
@@ -243,7 +209,7 @@ export function AiCommandCenterPage() {
             )}
           </Section>
 
-          <Section title={`Last ${r.range.days} days`} description={`Read ${new Date(r.generatedAt).toLocaleString()}. Refreshes every minute.`}>
+          <Section title={`Last ${r.range.days} days`} description={`Read ${formatDateTime(r.generatedAt)}. Refreshes every minute.`}>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <StatTile
                 label="Estimated cost"
@@ -270,7 +236,7 @@ export function AiCommandCenterPage() {
           <Section title="Cost by day" description="UTC days.">
             <DailyBars days={r.daily} />
             <Legend />
-            <details className="rounded-md border border-slate-200 bg-white">
+            <details className="card">
               <summary className="cursor-pointer px-3 py-2 text-sm text-slate-700">Daily figures</summary>
               <Table
                 caption="Cost and quality by day"
@@ -289,7 +255,7 @@ export function AiCommandCenterPage() {
               >
                 {[...r.daily].reverse().map((d) => (
                   <tr key={d.date} className="border-t border-slate-100">
-                    <th scope="row" className={`${td} whitespace-nowrap font-normal text-slate-700`}>{dayLabel(d.date)}</th>
+                    <th scope="row" className={`${td} whitespace-nowrap font-normal text-slate-700`}>{formatDay(d.date)}</th>
                     {PURPOSES.map((p) => (
                       <td key={p} className={tdNum}>{d.byPurpose[p] ? usd(d.byPurpose[p]) : '—'}</td>
                     ))}
@@ -496,7 +462,7 @@ export function AiCommandCenterPage() {
                   </td>
                   <td className={tdNum}>{t.monthlyCostCentsLimit === null ? '—' : `${usd(t.monthlyCostCentsLimit * 10_000)}${t.percent !== null ? ` (${pct(t.percent)} used)` : ''}`}</td>
                   <td className={`${td} whitespace-nowrap text-slate-600`}>
-                    {new Date(t.updatedAt).toLocaleDateString()}
+                    {formatDate(t.updatedAt)}
                     {t.updatedBy && ` · ${t.updatedBy}`}
                   </td>
                 </tr>
@@ -505,7 +471,7 @@ export function AiCommandCenterPage() {
           </Section>
 
           <Section title="Providers and pricing" description="Provider keys stay on the server and are never shown or sent to the browser.">
-            <dl className="grid gap-x-6 gap-y-2 rounded-md border border-slate-200 bg-white p-3 text-sm sm:grid-cols-3">
+            <dl className="grid gap-x-6 gap-y-2 card p-3 text-sm sm:grid-cols-3">
               <div>
                 <dt className="text-slate-500">Main provider</dt>
                 <dd className="text-slate-900">
@@ -538,7 +504,7 @@ export function AiCommandCenterPage() {
               Pricing table version <span className="font-mono">{v.pricing.version}</span>, rates last checked against the providers&apos; price pages on {v.pricing.checkedOn}. Rates
               marked override come from AI_MODEL_PRICES on the server. A model with no price is not used.
             </p>
-            <details className="rounded-md border border-slate-200 bg-white">
+            <details className="card">
               <summary className="cursor-pointer px-3 py-2 text-sm text-slate-700">Rates, US dollars per million tokens</summary>
               <Table
                 caption="Model rates"

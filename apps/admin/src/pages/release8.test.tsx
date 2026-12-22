@@ -70,9 +70,9 @@ const incident = (over: Partial<Incident> = {}): Incident => ({
 beforeEach(() => vi.restoreAllMocks());
 
 describe('Control Center release 8: navigation and links', () => {
-  it('adds the Incidents group and the Security events page', () => {
+  it('adds the incident pages and the Security events page', () => {
     const items = (label: string) => NAV_GROUPS.find((g) => g.label === label)?.items.map((i) => i.to);
-    expect(items('Incidents')).toEqual(['/incidents', '/maintenance']);
+    expect(items('Operations')).toEqual(expect.arrayContaining(['/incidents', '/maintenance']));
     expect(items('Security')).toContain('/security');
   });
 

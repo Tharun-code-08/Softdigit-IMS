@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { UserActionDialog } from '@/components/UserActionDialog';
 import { buttonClass } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { usersApi, when, type UserAction } from '@/lib/users-api';
 import { UserBadges } from './UsersPage';
+import { Section } from '@/components/ui/Section';
 
 const ACTION_LABEL: Record<string, string> = {
   platform_user_unlock: 'Sign-in unlocked',
@@ -22,15 +23,6 @@ function mfaWays(mfa: { method: string | null; mobile?: boolean; app?: boolean }
   if (ways.length) return ways.join(' and ');
   // Answers from before the two flags existed.
   return mfa.method === 'SMS' ? 'Mobile code' : 'Authenticator app';
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="space-y-2">
-      <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-      {children}
-    </section>
-  );
 }
 
 /**
@@ -116,10 +108,10 @@ export function UserDetailPage() {
       </dl>
 
       <Section title="Workspaces">
-        <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-          <table className="w-full text-left text-sm">
+        <div className="table-card">
+          <table className="data-table">
             <caption className="sr-only">Workspaces and roles</caption>
-            <thead className="bg-slate-50 text-xs text-slate-500">
+            <thead>
               <tr>
                 <th scope="col" className="px-3 py-2 font-medium">Workspace</th>
                 <th scope="col" className="px-3 py-2 font-medium">Role here</th>
@@ -161,10 +153,10 @@ export function UserDetailPage() {
 
       <Section title={`Open sessions (${sessions.length})`}>
         <p className="text-xs text-slate-500">Network addresses are shortened on purpose. Device names come from the browser or app.</p>
-        <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-          <table className="w-full text-left text-sm">
+        <div className="table-card">
+          <table className="data-table">
             <caption className="sr-only">Open sessions</caption>
-            <thead className="bg-slate-50 text-xs text-slate-500">
+            <thead>
               <tr>
                 <th scope="col" className="px-3 py-2 font-medium">Device</th>
                 <th scope="col" className="px-3 py-2 font-medium">Workspace</th>
@@ -206,7 +198,7 @@ export function UserDetailPage() {
         ) : (
           <ol className="space-y-2">
             {actions.map((a) => (
-              <li key={a.id} className="rounded-md border border-slate-200 bg-white p-3 text-sm">
+              <li key={a.id} className="card p-3 text-sm">
                 <div className="font-medium text-slate-900">{ACTION_LABEL[a.platformAction] ?? a.platformAction}</div>
                 <div className="text-xs text-slate-500">
                   {when(a.createdAt)}

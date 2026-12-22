@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { api, errorMessage, unwrap } from '@/lib/api';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -12,7 +12,13 @@ import { useToast } from '@/components/ui/Toast';
 import { planLabel } from '@/lib/enterprise-api';
 import { useSession } from '@/lib/session';
 import { SUPPORT_CATEGORIES, SUPPORT_MESSAGE_MAX, supportApi, type EscalationPacket, type SupportDetail, type SupportPriority, type SupportStatus } from '@/lib/support-api';
+import { ChatList } from './ChatList';
+import { INBOX_POLL_MS as LIST_POLL_MS } from './SupportInboxPage';
+import { queueFrom, queueSearch } from './support-queue';
+import { useMedia } from '@/lib/use-media';
 import { PriorityBadge, SlaTimer, STATUS_LABEL, statusTone, timeAgo } from './support-ui';
+import { Select } from '@/components/ui/Select';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 /** An open conversation checks for new messages every 3 seconds while the tab is visible. */
 export const CONVERSATION_POLL_MS = 3_000;
@@ -33,12 +39,26 @@ const EVENT_LABEL: Record<string, string> = {
 };
 
 type Pending = null | 'handBack' | 'resolve' | 'claim' | 'release';
+/** One chat; on a wide screen the queue sits beside it: chats, conversation and shop details side by side. */
+export function SupportConversationPage() {
+  const { id = '' } = useParams();
+  const wide = useMedia('(min-width: 1280px)');
+  // One tree shape at every width, so resizing never remounts the chat and loses a half-written reply.
+  // Keyed by chat, so that reply never follows you to another one.
+  return (
+    <div className={wide ? 'grid gap-4 grid-cols-[16rem_minmax(0,1fr)]' : undefined}>
+      {wide && <ChatList openId={id} pollMs={LIST_POLL_MS} />}
+      <Conversation key={id} id={id} />
+    </div>
+  );
+}
+
 /**
  * One support conversation: the transcript, the reply box (once you hold it), internal notes, the customer's context
  * and the timeline. Notes are only ever shown here; the customer never sees them.
  */
-export function SupportConversationPage() {
-  const { id = '' } = useParams();
+function Conversation({ id }: { id: string }) {
+  const [params] = useSearchParams();
   const toast = useToast();
   const client = useQueryClient();
   const me = useSession((s) => s.user?.id ?? null);
@@ -100,7 +120,7 @@ export function SupportConversationPage() {
     <section className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <Link to="/support" className="text-sm text-slate-600 underline-offset-2 hover:underline">
+          <Link to={{ pathname: '/support', search: queueSearch(queueFrom(params)).toString() }} className="text-sm text-slate-600 underline-offset-2 hover:underline">
             Support
           </Link>
           <h1 className="mt-1 truncate text-2xl font-semibold">{conv.subject || '(no subject)'}</h1>
@@ -189,22 +209,22 @@ export function SupportConversationPage() {
           <p>The customer is told it is resolved and can reopen it for a few days.</p>
           <label className="mt-3 block text-sm">
             <span className="text-xs font-medium text-slate-600">Resolution category (optional)</span>
-            <select value={resolution} onChange={(e) => setResolution(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
+            <Select value={resolution} onChange={(e) => setResolution(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
               <option value="">None</option>
               {SUPPORT_CATEGORIES.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className="mt-3 block text-sm">
             <span className="text-xs font-medium text-slate-600">Was the assistant's answer right?</span>
-            <select value={botWasRight} onChange={(e) => setBotWasRight(e.target.value as '' | 'true' | 'false')} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
+            <Select value={botWasRight} onChange={(e) => setBotWasRight(e.target.value as '' | 'true' | 'false')} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
               <option value="">Unsaid</option>
               <option value="true">Yes</option>
               <option value="false">No — wrong answer report</option>
-            </select>
+            </Select>
           </label>
           <label className="mt-3 block text-sm">
             <span className="text-xs font-medium text-slate-600">Root cause notes (optional, for the learning loop)</span>
@@ -236,10 +256,10 @@ function Transcript({ data }: { data: SupportDetail }) {
     end.current?.scrollIntoView?.({ block: 'end' });
   }, [count]);
   if (data.conversation.status === 'CLOSED' && count === 0) {
-    return <p className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-500">The messages of this conversation were deleted under the retention policy.</p>;
+    return <p className="card p-4 text-sm text-slate-500">The messages of this conversation were deleted under the retention policy.</p>;
   }
   return (
-    <div className="max-h-[60vh] space-y-3 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4" aria-label="Transcript">
+    <div className="max-h-[60vh] space-y-3 overflow-y-auto card p-4" aria-label="Transcript">
       {data.messages.map((m) =>
         m.sender === 'SYSTEM' ? (
           <p key={m.id} className="text-center text-xs text-slate-500">
@@ -248,9 +268,9 @@ function Transcript({ data }: { data: SupportDetail }) {
         ) : (
           <div key={m.id} className={clsx('flex flex-col', m.sender === 'USER' ? 'items-start' : 'items-end')}>
             <span className="mb-0.5 text-xs text-slate-500">
-              {m.sender === 'AGENT' && m.authorName ? m.authorName : SENDER_LABEL[m.sender]} · <span title={new Date(m.createdAt).toLocaleString()}>{timeAgo(m.createdAt)}</span>
+              {m.sender === 'AGENT' && m.authorName ? m.authorName : SENDER_LABEL[m.sender]} · <span title={formatDateTime(m.createdAt)}>{timeAgo(m.createdAt)}</span>
             </span>
-            <p className={clsx('max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm', m.sender === 'USER' ? 'bg-slate-100' : m.sender === 'AGENT' ? 'bg-slate-900 text-white' : 'border border-slate-200')}>{m.body}</p>
+            <p className={clsx('max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm', m.sender === 'USER' ? 'bg-slate-100' : m.sender === 'AGENT' ? 'bg-primary text-primary-foreground' : 'border border-slate-200')}>{m.body}</p>
             {m.citations.length > 0 && <span className="mt-0.5 text-xs text-slate-500">Help articles: {m.citations.join(', ')}</span>}
           </div>
         ),
@@ -275,7 +295,7 @@ function ReplyBox({ conversationId, onSent }: { conversationId: string; onSent: 
   });
   return (
     <form
-      className="space-y-2 rounded-xl border border-slate-200 bg-white p-3"
+      className="space-y-2 card p-3"
       onSubmit={(e) => {
         e.preventDefault();
         if (text.trim()) send.mutate();
@@ -293,7 +313,7 @@ function ReplyBox({ conversationId, onSent }: { conversationId: string; onSent: 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="text-sm">
           <span className="sr-only">Insert a canned reply</span>
-          <select
+          <Select
             value=""
             onChange={(e) => {
               const pick = canned.data?.find((r) => r.id === e.target.value);
@@ -308,7 +328,7 @@ function ReplyBox({ conversationId, onSent }: { conversationId: string; onSent: 
                 {r.title}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <button type="submit" className={buttonClass('primary', 'sm')} disabled={!text.trim() || send.isPending}>
           {send.isPending ? 'Sending…' : 'Send reply'}
@@ -321,7 +341,7 @@ function ReplyBox({ conversationId, onSent }: { conversationId: string; onSent: 
 function ContextPanel({ data }: { data: SupportDetail }) {
   const { company } = data.conversation;
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+    <section className="card p-4 text-sm">
       <h2 className="text-sm font-semibold">Customer</h2>
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt className="text-slate-500">Name</dt>
@@ -346,7 +366,7 @@ function ContextPanel({ data }: { data: SupportDetail }) {
         {company.trialEndsAt && (
           <>
             <dt className="text-slate-500">Trial ends</dt>
-            <dd>{new Date(company.trialEndsAt).toLocaleDateString()}</dd>
+            <dd>{formatDate(company.trialEndsAt)}</dd>
           </>
         )}
         {!company.isActive && (
@@ -371,28 +391,28 @@ function ContextPanel({ data }: { data: SupportDetail }) {
 function DetailsPanel({ data, busy, onChange }: { data: SupportDetail; busy: boolean; onChange: (body: { priority?: SupportPriority; category?: string | null }) => void }) {
   const conv = data.conversation;
   return (
-    <section className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 text-sm">
+    <section className="space-y-2 card p-4 text-sm">
       <h2 className="text-sm font-semibold">Details</h2>
       <label className="block">
         <span className="text-xs font-medium text-slate-600">Priority</span>
-        <select value={conv.priority} disabled={busy} onChange={(e) => onChange({ priority: e.target.value as SupportPriority })} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
+        <Select value={conv.priority} disabled={busy} onChange={(e) => onChange({ priority: e.target.value as SupportPriority })} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
           {PRIORITIES.map((p) => (
             <option key={p} value={p}>
               {p.toLowerCase()}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <label className="block">
         <span className="text-xs font-medium text-slate-600">Category</span>
-        <select value={conv.category ?? ''} disabled={busy} onChange={(e) => onChange({ category: e.target.value || null })} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
+        <Select value={conv.category ?? ''} disabled={busy} onChange={(e) => onChange({ category: e.target.value || null })} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
           <option value="">None</option>
           {SUPPORT_CATEGORIES.map((c) => (
             <option key={c} value={c}>
               {c}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
     </section>
   );
@@ -445,7 +465,7 @@ function NotesPanel({ conversationId, data, onAdded }: { conversationId: string;
 
 function Timeline({ data, me }: { data: SupportDetail; me: string | null }) {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+    <section className="card p-4 text-sm">
       <h2 className="text-sm font-semibold">Timeline</h2>
       <ol className="mt-2 space-y-1.5">
         {data.events.map((e) => {

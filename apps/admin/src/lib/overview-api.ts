@@ -1,4 +1,5 @@
 import { api, unwrap } from './api';
+import { formatDate, formatRupees } from '@/lib/format';
 
 export type OverviewRange = 7 | 30 | 90;
 export const OVERVIEW_RANGES: OverviewRange[] = [7, 30, 90];
@@ -16,6 +17,14 @@ export type TenantCounts = {
   newInRange: number;
   trials: { running: number; endingIn7Days: number };
   conversion: { ended: number; converted: number; rate: number | null };
+};
+
+export type OverviewTrends = {
+  generatedAt: string;
+  rangeDays: number;
+  /** 1 for days, 7 for weeks. */
+  bucketDays: number;
+  points: { start: string; newShops: number; signedInShops: number; collectedPaise: number }[];
 };
 
 export type AiUsageSummary = {
@@ -197,6 +206,7 @@ export const overviewApi = {
   subscriptions: () => get<SubscriptionDashboard>('/platform/subscriptions/dashboard'),
   health: () => get<HealthSnapshot>('/platform/health'),
   today: () => get<TodayList>('/platform/overview/today'),
+  trends: (days: OverviewRange) => get<OverviewTrends>('/platform/overview/trends', { days }),
   shopHealth: (filter: HealthFilter) => get<ShopHealthList>('/platform/overview/health', { filter }),
   funnel: (weeks = 8) => get<SignupFunnel>('/platform/overview/funnel', { weeks }),
   shopPanel: (companyId: string) => get<ShopHealthPanel>(`/platform/tenants/${encodeURIComponent(companyId)}/health`),
@@ -222,7 +232,7 @@ export function usd(micros: number): string {
   return `$${(micros / 1_000_000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export const inr = (rupees: number) => `INR ${rupees.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+export const inr = (rupees: number) => formatRupees(rupees, 0);
 
 /** "5 min ago", "3 h ago", "2 d ago", or the date. */
 export function ago(iso: string | null, now = Date.now()): string {
@@ -232,5 +242,5 @@ export function ago(iso: string | null, now = Date.now()): string {
   if (mins < 60) return `${mins} min ago`;
   if (mins < 48 * 60) return `${Math.round(mins / 60)} h ago`;
   if (mins < 30 * 24 * 60) return `${Math.round(mins / 1440)} d ago`;
-  return new Date(iso).toLocaleDateString();
+  return formatDate(iso);
 }

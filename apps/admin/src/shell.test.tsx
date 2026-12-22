@@ -1,3 +1,5 @@
+import { supportApi } from '@/lib/support-api';
+import { usersApi } from '@/lib/users-api';
 import { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AxiosError, AxiosHeaders } from 'axios';
@@ -5,10 +7,9 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { AppProviders } from './AppProviders';
-import { aiApi } from './lib/ai-api';
 import { api, errorMessage } from './lib/api';
 import { overviewApi } from './lib/overview-api';
-import { aiAllowanceApi, configApi, notificationsApi, platformApi, type TenantDetail, type TenantPage } from './lib/platform-api';
+import { configApi, notificationsApi, platformApi, type TenantDetail, type TenantPage } from './lib/platform-api';
 import { useSession } from './lib/session';
 import { useTheme } from './lib/theme';
 import { quietTenantOverview, quietShopPanel } from './test/fixtures';
@@ -61,14 +62,32 @@ describe('admin shell', () => {
   it('shows the grouped sidebar and only sections that have shipped', async () => {
     renderAt('/tenants');
     const nav = screen.getAllByRole('navigation', { name: 'Platform' })[0];
-    for (const label of ['Overview', 'Tenants', 'Support', 'Revenue', 'Operational usage', 'Assistant feedback', 'Email designs', 'Audit trail']) {
+    // Only the group holding this page is open; the others open on a click.
+    expect(within(nav).getByRole('button', { name: 'Customers' })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(nav).queryByRole('link', { name: 'Revenue' })).not.toBeInTheDocument();
+    for (const group of ['Billing', 'Operations', 'AI & features', 'Communications', 'Security']) {
+      fireEvent.click(within(nav).getByRole('button', { name: group }));
+    }
+    for (const label of ['Overview', 'Tenants', 'Support', 'Revenue', 'Operational usage', 'Incidents', 'Assistant feedback', 'Feature flags', 'Email designs', 'Audit trail']) {
       expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument();
     }
-    // Release 4: the Billing group holds Revenue.
-    expect(within(nav).getByText('Billing')).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: 'Revenue' })).toHaveAttribute('href', '/revenue');
     expect(within(nav).getByRole('link', { name: 'Tenants' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#main');
+  });
+
+  it('lets a group be closed, and opens it again on coming back to one of its pages', () => {
+    vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'));
+    renderAt('/tenants');
+    const nav = screen.getAllByRole('navigation', { name: 'Platform' })[0];
+    const customers = within(nav).getByRole('button', { name: 'Customers' });
+    fireEvent.click(customers);
+    expect(customers).toHaveAttribute('aria-expanded', 'false');
+    expect(within(nav).queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
+    fireEvent.click(within(nav).getByRole('link', { name: 'Overview' }));
+    expect(within(nav).getByRole('button', { name: 'Customers' })).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(customers);
+    expect(within(nav).getByRole('link', { name: 'Users' })).toBeInTheDocument();
   });
 
   it('lands on the overview', async () => {
@@ -87,11 +106,14 @@ describe('admin shell', () => {
   });
 
   it('finds a tenant from the top bar and opens it with the keyboard', async () => {
+    vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'));
     vi.spyOn(platformApi, 'getTenant').mockResolvedValue(detail);
     vi.spyOn(overviewApi, 'tenant').mockResolvedValue(quietTenantOverview());
     vi.spyOn(overviewApi, 'shopPanel').mockResolvedValue(quietShopPanel());
+    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: [], meta: { nextCursor: null, limit: 4, hasMore: false } });
+    vi.spyOn(supportApi, 'list').mockResolvedValue({ items: [], nextCursor: null });
     renderAt('/usage');
-    const box = screen.getByRole('combobox', { name: 'Find a tenant' });
+    const box = screen.getByRole('combobox', { name: 'Search' });
     fireEvent.keyDown(window, { key: '/' });
     expect(document.activeElement).toBe(box);
     fireEvent.change(box, { target: { value: 'acm' } });
@@ -100,6 +122,30 @@ describe('admin shell', () => {
     expect(platformApi.listTenants).toHaveBeenCalledWith({ search: 'acm', take: 6 });
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/tenants/c1'));
+  });
+
+  it('finds a page, a user and a support chat, and keeps going when one source fails', async () => {
+    vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'));
+    vi.spyOn(platformApi, 'listTenants').mockRejectedValue(new Error('down'));
+    vi.spyOn(usersApi, 'list').mockResolvedValue({
+      items: [{ id: 'u1', name: 'Asha Rao', email: 'asha@example.com', isActive: true, deletedAt: null, locked: false, lockedUntil: null, mfaEnabled: true, lastLoginAt: null, createdAt: '2026-01-01T00:00:00Z', isPlatformAdmin: false, companies: [], companyCount: 0 }],
+      meta: { nextCursor: null, limit: 4, hasMore: false },
+    });
+    vi.spyOn(supportApi, 'list').mockResolvedValue({
+      items: [{ id: 's1', subject: 'Invoices not printing', company: { id: 'c1', companyName: 'Acme Retail', companyCode: 'ACME' } } as never],
+      nextCursor: null,
+    });
+    renderAt('/usage');
+    const box = screen.getByRole('combobox', { name: 'Search' });
+    fireEvent.change(box, { target: { value: 'invoice' } });
+    const list = screen.getByRole('listbox', { name: 'Search results' });
+    expect(await within(list).findByRole('option', { name: /Invoices not printing/ })).toBeInTheDocument();
+    expect(within(list).getByRole('option', { name: /Invoice register/ })).toHaveAttribute('aria-selected', 'true');
+    expect(within(list).getByRole('option', { name: /Asha Rao/ })).toBeInTheDocument();
+    expect(await screen.findByText(/^Tenants: /)).toBeInTheDocument();
+    expect(supportApi.list).toHaveBeenCalledWith({ queue: 'all', q: 'invoice', limit: 4 });
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    expect(within(list).getByRole('option', { name: /Asha Rao/ })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('shows unread notifications and marks one read', async () => {
@@ -139,33 +185,25 @@ describe('admin shell', () => {
     expect(screen.getByRole('navigation', { name: 'Platform' })).toBeInTheDocument();
   });
 
-  it('groups the tenant sections and offers a section picker on small screens', async () => {
+  it('shows the tenant pages as tabs, with the current tab\'s pages under them', async () => {
     vi.spyOn(platformApi, 'getTenant').mockResolvedValue(detail);
     vi.spyOn(configApi, 'listVersions').mockResolvedValue([]);
-    // The picker ends on the AI allowance page, which loads the allowance and the tenant's AI mode.
-    vi.spyOn(aiAllowanceApi, 'get').mockResolvedValue({
-      platformDefaultCents: 500,
-      planDefaultCents: 300,
-      plan: 'PRO',
-      companyDefaultCents: null,
-      monthStart: '2026-11-30T18:30:00.000Z',
-      resetsAt: '2026-12-31T18:30:00.000Z',
-      topUpLimits: { minCents: 100, maxCents: 10_000, monthMaxCents: 50_000 },
-      members: [],
-      nextCursor: null,
-    });
-    vi.spyOn(aiApi, 'tenant').mockResolvedValue({ companyId: 'c1', mode: 'normal', monthlyCostCentsLimit: null, spentMicros: null, percent: null });
+    const overview = vi.spyOn(overviewApi, 'tenant').mockClear().mockResolvedValue(quietTenantOverview());
     renderAt('/tenants/c1/versions');
     expect(await screen.findByRole('heading', { name: 'Acme Retail' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Tenant sections' });
-    expect(within(nav).getByText('Releases')).toBeInTheDocument();
-    expect(within(nav).getByText('Billing & lifecycle')).toBeInTheDocument();
-    expect(within(nav).getByRole('link', { name: 'Lifecycle & notes' })).toHaveAttribute('href', '/tenants/c1/lifecycle');
+    expect(within(nav).getByRole('link', { name: 'Releases' })).toHaveAttribute('aria-current', 'true');
+    expect(within(nav).getByRole('link', { name: 'Releases' })).toHaveAttribute('href', '/tenants/c1/publish');
     expect(within(nav).getByRole('link', { name: 'Versions' })).toHaveAttribute('aria-current', 'page');
-    const picker = screen.getByRole('combobox', { name: 'Tenant section' });
-    expect(picker).toHaveValue('versions');
-    fireEvent.change(picker, { target: { value: 'ai-allowance' } });
-    expect(screen.getByTestId('where')).toHaveTextContent('/tenants/c1/ai-allowance');
+    expect(within(nav).queryByRole('link', { name: 'Lifecycle & notes' })).not.toBeInTheDocument();
+    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: [], meta: { nextCursor: null, limit: 25, hasMore: false } } as never);
+    fireEvent.click(within(nav).getByRole('link', { name: 'People & access' }));
+    expect(screen.getByTestId('where')).toHaveTextContent('/tenants/c1/people');
+    // Changing page redraws the workspace frame, so ask for the menu again.
+    const after = screen.getByRole('navigation', { name: 'Tenant sections' });
+    expect(within(after).getByRole('link', { name: 'Support access' })).toHaveAttribute('href', '/tenants/c1/support-access');
+    // The audited figures are read once per visit, not once per tab.
+    expect(overview).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -11,6 +11,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { fmt, incidentsApi, INCIDENT_STATUSES, SEVERITIES, SEVERITY_HELP, SEVERITY_TONE, STATUS_TONE, type Incident, type IncidentStatus, type Severity } from '@/lib/incidents-api';
+import { Select } from '@/components/ui/Select';
 
 /** Runs a change with one request id until it succeeds, then starts a new one (inline forms and dialogs). */
 function useChange() {
@@ -59,13 +60,13 @@ function StatusDialog({ incident, onDone, onCancel }: { incident: Incident; onDo
     >
       <div className="space-y-3">
         <Field label="New status" hint={STATUS_HELP[status]}>
-          <select className={field} value={status} onChange={(e) => setStatus(e.target.value as IncidentStatus)}>
+          <Select className={field} value={status} onChange={(e) => setStatus(e.target.value as IncidentStatus)}>
             {choices.map((s) => (
               <option key={s} value={s}>
                 {s.toLowerCase()}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
         <Field label="Internal note (optional, never shown to customers)">
           <textarea className={field} rows={3} maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -95,14 +96,14 @@ function AssignDialog({ incident, onDone, onCancel }: { incident: Incident; onDo
     >
       <div className="space-y-3">
         <Field label="Owner">
-          <select className={field} value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
+          <Select className={field} value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
             <option value="">Choose</option>
             {people.data?.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
         <fieldset>
           <legend className="text-xs font-medium text-slate-600">Responders</legend>
@@ -143,13 +144,13 @@ function EditDialog({ incident, onDone, onCancel }: { incident: Incident; onDone
           <input className={field} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
         </Field>
         <Field label="Severity" hint={SEVERITY_HELP[severity]}>
-          <select className={field} value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}>
+          <Select className={field} value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}>
             {SEVERITIES.map((s) => (
               <option key={s} value={s}>
                 {s}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
         <ScopePicker value={scope} onChange={setScope} />
         <Field label="Customer impact (internal until published)">
@@ -243,11 +244,11 @@ function LinkForm({ id, onDone }: { id: string; onDone: () => void }) {
     <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
       <label>
         <span className="sr-only">Link type</span>
-        <select className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+        <Select className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
           <option value="diagnosticIds">Request ID</option>
           <option value="conversationIds">Support conversation ID</option>
           <option value="alertIds">Alert ID</option>
-        </select>
+        </Select>
       </label>
       <label className="min-w-0 flex-1">
         <span className="sr-only">ID to link</span>
@@ -316,14 +317,14 @@ function ActionForm({ id, onDone }: { id: string; onDone: () => void }) {
       </label>
       <label>
         <span className="block text-xs font-medium text-slate-600">Owner</span>
-        <select className={field} value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
+        <Select className={field} value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
           <option value="">Choose</option>
           {people.data?.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <label>
         <span className="block text-xs font-medium text-slate-600">Due</span>
@@ -421,7 +422,7 @@ export function IncidentDetailPage() {
       />
       {ack.error && <p className="text-sm text-red-700">{ack.error}</p>}
 
-      <dl className="grid gap-3 rounded-md border border-slate-200 bg-white p-4 text-sm sm:grid-cols-3">
+      <dl className="grid gap-3 card p-4 text-sm sm:grid-cols-3">
         {[
           ['Owner', i.owner?.name ?? 'none'],
           ['Responders', i.responders.map((r) => r.name).join(', ') || 'none'],
@@ -445,7 +446,7 @@ export function IncidentDetailPage() {
         ) : (
           <ol className="space-y-2">
             {i.updates.map((u) => (
-              <li key={u.id} className="rounded-md border border-slate-200 bg-white p-3 text-sm">
+              <li key={u.id} className="card p-3 text-sm">
                 <p className="text-xs text-slate-500">
                   {fmt(u.publishedAt)} · {u.status.toLowerCase()} · {u.publishedBy?.name}
                 </p>

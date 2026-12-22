@@ -13,6 +13,7 @@ import type { BillingPayment, StatusLine } from '@/lib/money-api';
 import { BankTransferDialog } from './BankTransferDialog';
 import { PeriodDialog } from './PeriodDialog';
 import { RefundDialog } from './RefundDialog';
+import { formatDateTime } from '@/lib/format';
 
 type Invoice = TenantBilling['invoices'][number];
 type Payment = TenantBilling['payments'][number];
@@ -40,7 +41,7 @@ function History({ lines }: { lines: StatusLine[] }) {
       <ol className="mt-1 space-y-0.5 text-slate-600">
         {lines.map((line, i) => (
           <li key={`${line.at}-${i}`}>
-            {new Date(line.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: {words(line.status)}
+            {formatDateTime(line.at)}: {words(line.status)}
             {line.amountPaise ? ` ${paise(line.amountPaise)}` : ''} · {SOURCE_WORDS[line.source] ?? line.source}
             {line.reference ? <span className="font-mono"> · {line.reference}</span> : null}
           </li>

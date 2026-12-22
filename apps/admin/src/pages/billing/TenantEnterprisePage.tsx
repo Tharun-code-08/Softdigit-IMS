@@ -22,7 +22,7 @@ import {
 import { day, paise } from '@/lib/lifecycle-api';
 import { BankTransferDialog } from './BankTransferDialog';
 
-const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none';
+const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-ring focus:outline-none';
 
 type LimitRow = { key: string; label: string; limit: number | null; used: number };
 
@@ -320,7 +320,7 @@ export function TenantEnterprisePage() {
       />
 
       {data && (
-        <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+        <div className="space-y-3 card p-4 sm:p-5">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-slate-900">Enterprise record</h3>
             {!override ? (

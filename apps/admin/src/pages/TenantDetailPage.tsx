@@ -4,25 +4,26 @@ import { Link, useParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { InlineError } from '@/components/ui/InlineError';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { useTenantOverview } from '@/lib/use-tenant-overview';
 import { BusinessTemplatePanel } from '@/components/BusinessTemplatePanel';
 import { WhatsAppSenderPanel } from '@/components/WhatsAppSenderPanel';
 import { planLabel } from '@/lib/enterprise-api';
-import { ago, inr, overviewApi, usd, type ShopHealthPanel, type Signal, type TenantOverview } from '@/lib/overview-api';
+import { ago, inr, overviewApi, usd, type ShopHealthPanel, type TenantOverview } from '@/lib/overview-api';
 import { platformApi } from '@/lib/platform-api';
+import { formatDate, formatDateTime, formatRupees, formatTime } from '@/lib/format';
 
-const SIGNAL_TONE: Record<Signal['tone'], StatusTone> = { danger: 'danger', warning: 'warning', info: 'info' };
-const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '–');
+const date = (iso: string | null) => (iso ? formatDate(iso) : '–');
 const actionLabel = (a: string) => a.replace(/^platform_/, '').replace(/_/g, ' ');
 
 /**
- * Tenant 360: one company at a glance. TenantLayout renders the header. Health signals are listed one by one, each
- * with its reason; there is deliberately no combined score. Opening this page is recorded on the platform audit trail.
+ * Tenant 360: one company at a glance. TenantLayout renders the header, with the health signals one by one; there is
+ * deliberately no combined score. Opening this page is recorded on the platform audit trail.
  */
 export function TenantDetailPage() {
   const { companyId = '' } = useParams();
   const tenant = useQuery({ queryKey: ['tenant', companyId], queryFn: () => platformApi.getTenant(companyId) });
-  const overview = useQuery({ queryKey: ['tenant', companyId, 'overview'], queryFn: () => overviewApi.tenant(companyId) });
+  const overview = useTenantOverview(companyId);
   const health = useQuery({ queryKey: ['tenant', companyId, 'health'], queryFn: () => overviewApi.shopPanel(companyId) });
 
   return (
@@ -73,23 +74,6 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
   const enabledFlags = data.flags.filter((f) => f.enabled);
   return (
     <>
-      <section aria-labelledby="signals-heading">
-        <h2 id="signals-heading" className="sr-only">
-          Signals
-        </h2>
-        {data.signals.length === 0 ? (
-          <p className="text-sm text-slate-500">No warning signals.</p>
-        ) : (
-          <ul className="flex flex-wrap gap-2">
-            {data.signals.map((s) => (
-              <li key={s.key}>
-                <StatusBadge status={s.key} tone={SIGNAL_TONE[s.tone]} label={s.label} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
       <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Plan">
           {planLabel(company.subscriptionPlan)}
@@ -135,7 +119,7 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
                 {data.recentSignIns.map((s, i) => (
                   <li key={`${s.at}-${i}`} className="flex justify-between py-0.5">
                     <span>{s.name ?? 'Unknown user'}</span>
-                    <span className="text-slate-500" title={new Date(s.at).toLocaleString()}>
+                    <span className="text-slate-500" title={formatDateTime(s.at)}>
                       {ago(s.at)}
                     </span>
                   </li>
@@ -196,7 +180,7 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
               {data.payments.recent.slice(0, 5).map((p) => (
                 <li key={p.id} className="flex justify-between py-1">
                   <span>
-                    {planLabel(p.plan)} · INR {(p.amountPaise / 100).toLocaleString('en-IN')}
+                    {planLabel(p.plan)} · {formatRupees(p.amountPaise / 100)}
                   </span>
                   <span className={clsx(p.status === 'failed' ? 'text-red-700' : 'text-slate-500')}>
                     {p.status} · {date(p.createdAt)}
@@ -236,7 +220,7 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
           <ol className="space-y-1.5 text-sm">
             {data.timeline.map((t, i) => (
               <li key={`${t.at}-${i}`} className="flex gap-3">
-                <time className="w-24 shrink-0 text-xs text-slate-500" dateTime={t.at} title={new Date(t.at).toLocaleString()}>
+                <time className="w-24 shrink-0 text-xs text-slate-500" dateTime={t.at} title={formatDateTime(t.at)}>
                   {date(t.at)}
                 </time>
                 <span>{t.link ? <Link className="underline-offset-2 hover:underline" to={t.link}>{t.text}</Link> : t.text}</span>
@@ -245,7 +229,7 @@ function Overview({ data, companyId }: { data: TenantOverview; companyId: string
           </ol>
         </Panel>
       </div>
-      <p className="text-xs text-slate-500">Read {new Date(data.generatedAt).toLocaleTimeString()}.</p>
+      <p className="text-xs text-slate-500">Read {formatTime(data.generatedAt)}.</p>
     </>
   );
 }
@@ -303,7 +287,7 @@ function HealthPanel({ data }: { data: ShopHealthPanel }) {
 
 function Panel({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label={title}>
+    <section className="card p-4" aria-label={title}>
       <header className="mb-2 flex items-center justify-between">
         <h2 className="font-medium text-slate-900">{title}</h2>
         {action && <span className="text-xs font-medium text-slate-700 underline-offset-2 [&_a:hover]:underline">{action}</span>}
@@ -328,7 +312,7 @@ function Rows({ rows }: { rows: [string, ReactNode][] }) {
 
 function Stat({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3" title={hint}>
+    <div className="card px-4 py-3" title={hint}>
       <dt className="text-xs uppercase tracking-wide text-slate-500">{label}</dt>
       <dd className="mt-1 font-medium">{children}</dd>
     </div>

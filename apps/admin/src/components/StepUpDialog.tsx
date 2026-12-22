@@ -6,7 +6,7 @@ import { api, errorMessage, unwrap } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { useStepUp } from '@/lib/step-up';
 
-const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-center font-mono text-lg tracking-[0.4em] focus:border-slate-500 focus:outline-none';
+const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-center font-mono text-lg tracking-[0.4em] focus:border-ring focus:outline-none';
 
 type Options = { authenticator: boolean; emailMasked: string; passMinutes: number };
 type EmailCode = { ticket: string; emailMasked: string; expiresAt: string; testMode: boolean };

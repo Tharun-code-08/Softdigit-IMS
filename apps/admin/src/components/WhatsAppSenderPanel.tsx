@@ -18,7 +18,7 @@ export function WhatsAppSenderPanel({ companyId }: { companyId: string }) {
   const sender = useQuery({ queryKey, queryFn: () => whatsAppSenderApi.get(companyId) });
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="WhatsApp sender">
+    <section className="card p-4" aria-label="WhatsApp sender">
       <h2 className="mb-2 font-medium text-slate-900">WhatsApp sender</h2>
       {sender.isPending ? (
         <Skeleton className="h-20" />
@@ -129,7 +129,7 @@ function SenderForm({ companyId, data, queryKey }: { companyId: string; data: Wo
               value={reason}
               maxLength={300}
               onChange={(e) => setReason(e.target.value)}
-              className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none"
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-ring focus:outline-none"
             />
           </label>
           <button type="submit" className={buttonClass('primary', 'sm')} disabled={!reason.trim() || save.isPending || Boolean(option && !option.ready)}>

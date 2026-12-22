@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { InlineError } from '@/components/ui/InlineError';
 import { supportApi } from '@/lib/support-api';
+import { Select } from '@/components/ui/Select';
 
 const REFRESH_MS = 60_000;
 const WINDOWS = [7, 30, 90];
@@ -26,13 +27,13 @@ export function SupportMetricsPage() {
         actions={
           <label className="text-sm">
             <span className="block text-xs font-medium text-slate-600">Window</span>
-            <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
+            <Select value={days} onChange={(e) => setDays(Number(e.target.value))} className="mt-1 rounded-md border border-slate-300 px-2 py-1.5">
               {WINDOWS.map((w) => (
                 <option key={w} value={w}>
                   last {w} days
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         }
       />
@@ -68,7 +69,7 @@ export function SupportMetricsPage() {
 
 function MetricCard({ label, value, hint, hintExtra, tone }: { label: string; value: number | string; hint: string; hintExtra?: string; tone: 'good' | 'bad' | 'neutral' }) {
   return (
-    <article className="rounded-xl border border-slate-200 bg-white p-4">
+    <article className="card p-4">
       <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
       <p className={clsx('mt-1 text-3xl font-semibold', tone === 'good' && 'text-emerald-700', tone === 'bad' && 'text-red-700')}>{value}</p>
       <p className="mt-1 text-xs text-slate-500">{hintExtra ? `${hint}; ${hintExtra}` : hint}</p>

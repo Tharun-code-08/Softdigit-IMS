@@ -19,6 +19,20 @@ describe('tenant accounting policy', () => {
     await expect(guard.canActivate(ctx({ email: 'operator@example.com', supportSessionId: 'session' }))).rejects.toThrow('support');
     await expect(guard.canActivate(ctx({ email: 'operator@example.com' }))).resolves.toBe(true);
   });
+  it('names each organisation in the busy list, and keeps the ID of one it cannot name', async () => {
+    const prisma = {
+      tenantUsageAggregate: { groupBy: jest.fn().mockResolvedValue([{ companyId, _sum: { quantity: 42n } }, { companyId: 'gone', _sum: { quantity: 7n } }]) },
+      company: { findMany: jest.fn().mockResolvedValue([{ id: companyId, companyName: 'Acme Retail', companyCode: 'ACME' }]) },
+    };
+    const service = new TenantUsageService(prisma as never, new ConfigService({}), {} as never);
+    await expect(service.noisyTenants(5)).resolves.toMatchObject({
+      items: [
+        { companyId, companyName: 'Acme Retail', companyCode: 'ACME', requests: '42' },
+        { companyId: 'gone', companyName: null, companyCode: null, requests: '7' },
+      ],
+    });
+    expect(prisma.company.findMany).toHaveBeenCalledWith({ where: { id: { in: [companyId, 'gone'] } }, select: { id: true, companyName: true, companyCode: true } });
+  });
   it('does not invent limits when none are configured', () => { expect(policiesSchema.parse({})).toEqual({}); });
   it('validates configurable rate windows and storage gauge periods', () => {
     expect(ratePolicySchema.parse(20)).toEqual({ limit: 20, windowSeconds: 60 });

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { apiErrorInfo } from '@/lib/api';
 import { configApi, platformApi, type ConfigLayer } from '@/lib/platform-api';
+import { Select } from '@/components/ui/Select';
 
 const layerTone: Record<ConfigLayer, string> = {
   registry: 'bg-slate-100 text-slate-600',
@@ -33,14 +34,14 @@ export function EffectivePage() {
       <div className="flex flex-wrap items-end gap-3 text-sm">
         <label className="space-y-1">
           <span className="block text-xs font-medium uppercase tracking-wide text-slate-500">Shop</span>
-          <select className="rounded-md border border-slate-300 px-2 py-1.5" value={shopId} onChange={(e) => setShopId(e.target.value)}>
+          <Select className="rounded-md border border-slate-300 px-2 py-1.5" value={shopId} onChange={(e) => setShopId(e.target.value)}>
             <option value="">Company-wide</option>
             {tenant.data?.shops.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.shopName}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="space-y-1">
           <span className="block text-xs font-medium uppercase tracking-wide text-slate-500">As user (ID, optional)</span>
@@ -70,9 +71,9 @@ export function EffectivePage() {
       </div>
 
       {data && (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+        <div className="table-card">
+          <table className="data-table">
+            <thead>
               <tr>
                 <th className="px-4 py-2">Module</th>
                 <th className="px-4 py-2">Enabled</th>
@@ -80,7 +81,7 @@ export function EffectivePage() {
                 {data.user && <th className="px-4 py-2">Usable by user</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {Object.entries(data.config.modules).map(([key, mod]) => (
                 <tr key={key} className="align-top">
                   <td className="px-4 py-2 font-medium">{key}</td>

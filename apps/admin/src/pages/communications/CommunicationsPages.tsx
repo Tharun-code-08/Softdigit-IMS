@@ -12,6 +12,7 @@ import { useToast } from '@/components/ui/Toast';
 import { planLabel } from '@/lib/enterprise-api';
 import { commsApi, when, type Deliveries, type Delivery, type Suppression, type SystemDeliveries, type SystemDelivery, type WorkspaceAddress } from '@/lib/ops-api';
 import { DELIVERY_TONE, FailureNote, SearchForm, SENT_VIA } from './shared';
+import { Select } from '@/components/ui/Select';
 
 const STATUSES = ['PENDING_PDF', 'PENDING_SEND', 'SENT', 'DELIVERED', 'FAILED', 'BOUNCED', 'COMPLAINED'];
 const SYSTEM_STATUSES = ['QUEUED', 'SENT', 'DELIVERED', 'FAILED', 'BOUNCED', 'COMPLAINED', 'SUPPRESSED'];
@@ -71,24 +72,24 @@ export function DeliveriesPage() {
         <SearchForm label="Recipient (exact address)" placeholder="name@example.com" initial={q} onSearch={(v) => { setQ(v); reset(); }} />
         <label className="text-sm">
           <span className="block text-slate-700">Status</span>
-          <select value={status} onChange={(e) => { setStatus(e.target.value); reset(); }} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
+          <Select value={status} onChange={(e) => { setStatus(e.target.value); reset(); }} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
             <option value="">All</option>
             {(system ? SYSTEM_STATUSES : STATUSES).map((s) => (
               <option key={s} value={s}>
                 {s.replace('_', ' ').toLowerCase()}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="text-sm">
           <span className="block text-slate-700">Period</span>
-          <select value={days} onChange={(e) => { setDays(Number(e.target.value)); reset(); }} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
+          <Select value={days} onChange={(e) => { setDays(Number(e.target.value)); reset(); }} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
             {[1, 7, 30, 90].map((v) => (
               <option key={v} value={v}>
                 Last {v} day{v === 1 ? '' : 's'}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
       {list.isError ? (

@@ -42,6 +42,8 @@ export function Dialog({ title, description, onClose, busy = false, initialFocus
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'Escape') {
+      // A dropdown open inside the dialog has already used this key to close itself.
+      if (event.defaultPrevented) return;
       event.stopPropagation();
       if (!busyRef.current) closeRef.current();
       return;

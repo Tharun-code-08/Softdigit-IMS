@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AxiosError, AxiosHeaders } from 'axios';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBody, emptyForm, formFromField, movedSortOrders, updateBody } from './lib/custom-field-editing';
 import { configApi, customFieldApi, type CustomFieldDefinition, type DraftModule } from './lib/platform-api';
 import { CustomFieldsPage } from './pages/config/CustomFieldsPage';
+import { choose } from '@/test/choose';
 
 const moduleOf = (key: string, label: string, supportsCustomFields: boolean) => ({ key, label, supportsCustomFields }) as DraftModule;
 const field = (over: Partial<CustomFieldDefinition> & { id: string; fieldKey: string }): CustomFieldDefinition => ({
@@ -95,8 +96,9 @@ describe('CustomFieldsPage', () => {
   it('offers only modules that support custom fields', async () => {
     renderPage();
     const select = await screen.findByLabelText('Module');
-    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Products', 'Suppliers']);
     expect(screen.getByText('No custom fields in this module yet.')).toBeInTheDocument();
+    fireEvent.keyDown(select, { key: 'ArrowDown' });
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Products', 'Suppliers']);
   });
 
   it('creates a choice field with options, and says it is a draft', async () => {
@@ -107,7 +109,7 @@ describe('CustomFieldsPage', () => {
     const form = screen.getByRole('form', { name: 'New custom field' });
     await u.type(within(form).getByLabelText('Label'), 'Grade');
     await u.type(within(form).getByLabelText(/^Key/), 'grade');
-    await u.selectOptions(within(form).getByLabelText(/^Type/), 'select');
+    await choose(within(form).getByLabelText(/^Type/), 'select');
     await u.click(within(form).getByRole('button', { name: 'Add option' }));
     await u.type(within(form).getByLabelText('Option 1 value'), 'a');
     await u.type(within(form).getByLabelText('Option 1 label'), 'Grade A');
@@ -157,11 +159,11 @@ describe('CustomFieldsPage', () => {
     renderPage();
     await u.click(await screen.findByRole('button', { name: 'Edit Weight' }));
     const form = screen.getByRole('form', { name: 'Edit Weight' });
-    await u.selectOptions(within(form).getByLabelText(/^Type/), 'number');
+    await choose(within(form).getByLabelText(/^Type/), 'number');
     await u.click(within(form).getByRole('button', { name: 'Save field' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The type cannot change');
-    expect(within(screen.getByRole('form', { name: 'Edit Weight' })).getByLabelText(/^Type/)).toHaveValue('number');
+    expect(within(screen.getByRole('form', { name: 'Edit Weight' })).getByLabelText(/^Type/)).toHaveAttribute('data-value', 'number');
   });
 
   it('lists validation problems by field', async () => {
@@ -216,7 +218,7 @@ describe('CustomFieldsPage', () => {
     const u = userEvent.setup();
     renderPage();
     expect(await screen.findByText('Product field')).toBeInTheDocument();
-    await u.selectOptions(screen.getByLabelText('Module'), 'suppliers');
+    await choose(screen.getByLabelText('Module'), 'suppliers');
     expect(screen.queryByText('Product field')).not.toBeInTheDocument();
     expect(screen.getByText('Supplier field')).toBeInTheDocument();
 

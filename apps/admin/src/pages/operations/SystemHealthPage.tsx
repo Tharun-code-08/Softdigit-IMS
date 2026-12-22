@@ -10,6 +10,8 @@ import { StatTile } from '@/components/ui/StatTile';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/Toast';
 import { bytes, opsApi, STATUS_LABEL, STATUS_TONE, type ComponentStatus, type HealthPoint } from '@/lib/ops-api';
+import { Select } from '@/components/ui/Select';
+import { formatDateTime, formatTime } from '@/lib/format';
 
 const DOT: Record<string, string> = { ok: 'bg-emerald-500', degraded: 'bg-amber-400', down: 'bg-red-600', not_configured: 'bg-slate-300' };
 const HOURS = [24, 72, 168] as const;
@@ -21,7 +23,7 @@ function Strip({ points }: { points: HealthPoint[] }) {
   return (
     <span aria-hidden="true" className="flex h-4 items-stretch gap-px">
       {last.map((p) => (
-        <span key={p.at} title={`${new Date(p.at).toLocaleString()}: ${p.status}`} className={`w-1 rounded-sm ${DOT[p.status] ?? 'bg-slate-300'}`} />
+        <span key={p.at} title={`${formatDateTime(p.at)}: ${p.status}`} className={`w-1 rounded-sm ${DOT[p.status] ?? 'bg-slate-300'}`} />
       ))}
     </span>
   );
@@ -79,7 +81,7 @@ export function SystemHealthPage() {
             <StatTile label="Live" loading={health.isPending} value={h?.live ? 'Yes' : 'No'} hint="This API process answers" />
             <StatTile label="Ready" loading={health.isPending} value={h?.ready ? 'Yes' : 'No'} hint="Database and Redis answer, so the product can work" />
             <StatTile label="Down now" loading={health.isPending} value={down.length} hint={down.map((c) => c.label).join(', ') || 'Nothing down'} />
-            <StatTile label="Checked" loading={health.isPending} value={h ? new Date(h.checkedAt).toLocaleTimeString() : ''} hint="Refreshes every minute" />
+            <StatTile label="Checked" loading={health.isPending} value={h ? formatTime(h.checkedAt) : ''} hint="Refreshes every minute" />
           </div>
           {down.length > 0 && (
             <p role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900">
@@ -99,13 +101,13 @@ export function SystemHealthPage() {
         actions={
           <label className="text-sm text-slate-600">
             History{' '}
-            <select value={hours} onChange={(e) => setHours(Number(e.target.value) as (typeof HOURS)[number])} className="rounded-md border border-slate-300 bg-white px-2 py-1">
+            <Select value={hours} onChange={(e) => setHours(Number(e.target.value) as (typeof HOURS)[number])} className="rounded-md border border-slate-300 bg-white px-2 py-1">
               {HOURS.map((v) => (
                 <option key={v} value={v}>
                   {v === 24 ? 'Last 24 hours' : v === 72 ? 'Last 3 days' : 'Last 7 days'}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         }
       >

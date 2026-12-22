@@ -8,6 +8,7 @@ import { useToast } from '@/components/ui/Toast';
 import { errorMessage } from '@/lib/api';
 import { paise, saveFile } from '@/lib/lifecycle-api';
 import { moneyApi, type RegisterItem } from '@/lib/money-api';
+import { formatDate } from '@/lib/format';
 
 /** This month in India, as YYYY-MM. */
 function thisMonthIst(now = new Date()): string {
@@ -41,7 +42,7 @@ export function InvoiceRegisterPage() {
   };
 
   const columns: Column<RegisterItem>[] = [
-    { key: 'date', header: 'Date', className: 'whitespace-nowrap text-slate-600', cell: (i) => new Date(i.issuedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }) },
+    { key: 'date', header: 'Date', className: 'whitespace-nowrap text-slate-600', cell: (i) => formatDate(i.issuedAt) },
     {
       key: 'number',
       header: 'Number',
@@ -86,7 +87,7 @@ export function InvoiceRegisterPage() {
             ['Credit notes', d.totals.creditNotes.count, d.totals.creditNotes.totalPaise, d.totals.creditNotes.taxPaise],
             ['Net', null, d.totals.net.totalPaise, d.totals.net.taxPaise],
           ].map(([label, count, total, tax]) => (
-            <div key={String(label)} className="rounded-md border border-slate-200 bg-white p-3">
+            <div key={String(label)} className="card p-3">
               <dt className="text-xs text-slate-500">{label}{count !== null ? ` (${count})` : ''}</dt>
               <dd className="text-lg font-semibold tabular-nums text-slate-900">{paise(Number(total))}</dd>
               <dd className="text-xs text-slate-500">of which GST {paise(Number(tax))}</dd>

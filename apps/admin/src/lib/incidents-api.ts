@@ -1,4 +1,5 @@
 import { api, unwrap } from './api';
+import { formatDateTime } from '@/lib/format';
 
 /**
  * Security Center, incidents and maintenance (Control Center release 8). Every change sends one request id per
@@ -182,4 +183,4 @@ export const maintenanceApi = {
   cancel: (id: string, body: { reason: string } & Rid) => post<{ cancelled: boolean }>(`/platform/maintenance/${seg(id)}/cancel`, body),
 };
 
-export const fmt = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : 'n/a');
+export const fmt = (iso: string | null | undefined) => (iso ? formatDateTime(iso) : 'n/a');

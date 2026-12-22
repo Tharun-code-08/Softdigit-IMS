@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { DataTable, Pager, type Column } from '@/components/ui/DataTable';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { FilterChips } from '@/components/ui/FilterChips';
 import { SearchInput, useDebouncedValue } from '@/components/ui/SearchInput';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useCursorPages } from '@/components/ui/useCursorPages';
@@ -10,6 +11,8 @@ import { planLabel } from '@/lib/enterprise-api';
 import { day } from '@/lib/lifecycle-api';
 import { ago, inr } from '@/lib/overview-api';
 import { platformApi, type SubscriptionPlan, type TenantFilters, type TenantPage, type TenantSort, type TenantState } from '@/lib/platform-api';
+import { Select } from '@/components/ui/Select';
+import { formatDate } from '@/lib/format';
 
 type Tenant = TenantPage['items'][number];
 
@@ -18,21 +21,62 @@ function renewal(tenant: Tenant): { label: string; date: string | null | undefin
   return tenant.subscriptionPlan === 'TRIAL' ? { label: 'Trial ends', date: tenant.trialEndsAt } : { label: tenant.complimentary ? 'Free until' : 'Paid until', date: tenant.subscriptionEndsAt };
 }
 
+function Company({ tenant }: { tenant: Tenant }) {
+  return (
+    <>
+      <Link to={`/tenants/${tenant.id}`} className="font-medium text-slate-900 hover:underline">
+        {tenant.companyName}
+      </Link>
+      <div className="text-xs text-slate-500">
+        {tenant.companyCode}
+        {!tenant.isActive && ' · inactive'}
+      </div>
+    </>
+  );
+}
+
+function State({ tenant }: { tenant: Tenant }) {
+  return (
+    <span className="flex flex-wrap gap-1">
+      {tenant.suspendedAt ? (
+        <StatusBadge status="SUSPENDED" tone="danger" label="suspended by SoftDigit" />
+      ) : (
+        // Billing's own SUSPENDED means read-only, not locked out: say which.
+        <StatusBadge status={tenant.subscriptionStatus} label={tenant.subscriptionStatus === 'SUSPENDED' ? 'billing suspended' : undefined} />
+      )}
+    </span>
+  );
+}
+
+function TenantCard(tenant: Tenant) {
+  const r = renewal(tenant);
+  return (
+    <>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <Company tenant={tenant} />
+        </div>
+        <State tenant={tenant} />
+      </div>
+      <p className="mt-2 text-slate-700">
+        {planLabel(tenant.subscriptionPlan)}
+        {tenant.complimentary && ' · complimentary'}
+        {r.date && ` · ${r.label} ${day(r.date)}`}
+      </p>
+      <p className="mt-1 text-xs text-slate-500">
+        {tenant.lastActivityAt !== undefined && `Last activity ${ago(tenant.lastActivityAt)}`}
+        {!!tenant.mrrInr && ` · MRR ${inr(tenant.mrrInr)}`}
+        {tenant.healthStage === 'AT_RISK' && <span className="font-medium text-amber-800"> · at risk</span>}
+      </p>
+    </>
+  );
+}
+
 const columns: Column<Tenant>[] = [
   {
     key: 'company',
     header: 'Company',
-    cell: (tenant) => (
-      <>
-        <Link to={`/tenants/${tenant.id}`} className="font-medium text-slate-900 hover:underline">
-          {tenant.companyName}
-        </Link>
-        <div className="text-xs text-slate-500">
-          {tenant.companyCode}
-          {!tenant.isActive && ' · inactive'}
-        </div>
-      </>
-    ),
+    cell: (tenant) => <Company tenant={tenant} />,
   },
   {
     key: 'plan',
@@ -48,16 +92,7 @@ const columns: Column<Tenant>[] = [
   {
     key: 'status',
     header: 'State',
-    cell: (tenant) => (
-      <span className="flex flex-wrap gap-1">
-        {tenant.suspendedAt ? (
-          <StatusBadge status="SUSPENDED" tone="danger" label="suspended by SoftDigit" />
-        ) : (
-          // Billing's own SUSPENDED means read-only, not locked out: say which.
-          <StatusBadge status={tenant.subscriptionStatus} label={tenant.subscriptionStatus === 'SUSPENDED' ? 'billing suspended' : undefined} />
-        )}
-      </span>
-    ),
+    cell: (tenant) => <State tenant={tenant} />,
   },
   {
     key: 'renewal',
@@ -67,8 +102,8 @@ const columns: Column<Tenant>[] = [
       const r = renewal(tenant);
       return r.date ? (
         <>
-          <span className="sr-only">{r.label} </span>
           {day(r.date)}
+          <div className="text-xs text-slate-500">{r.label}</div>
         </>
       ) : (
         '—'
@@ -81,7 +116,8 @@ const columns: Column<Tenant>[] = [
     className: 'text-slate-600',
     cell: (tenant) => (tenant.lastActivityAt === undefined ? '—' : <span title={tenant.lastActivityAt ?? undefined}>{ago(tenant.lastActivityAt)}</span>),
   },
-  { key: 'seats', header: 'Seats', className: 'text-right tabular-nums text-slate-600', cell: (tenant) => tenant.seats ?? '—' },
+  // Seats, config and created date give way first on a narrower screen.
+  { key: 'seats', header: 'Seats', className: 'hidden text-right tabular-nums text-slate-600 xl:table-cell', cell: (tenant) => tenant.seats ?? '—' },
   {
     key: 'mrr',
     header: 'MRR',
@@ -97,10 +133,10 @@ const columns: Column<Tenant>[] = [
   {
     key: 'config',
     header: 'Config',
-    className: 'text-slate-600',
+    className: 'hidden text-slate-600 xl:table-cell',
     cell: (tenant) => (tenant.activeConfig ? `v${tenant.activeConfig.version}` : 'Defaults'),
   },
-  { key: 'created', header: 'Created', className: 'text-slate-600', cell: (tenant) => new Date(tenant.createdAt).toLocaleDateString() },
+  { key: 'created', header: 'Created', className: 'hidden text-slate-600 xl:table-cell', cell: (tenant) => formatDate(tenant.createdAt) },
 ];
 
 const PLANS: SubscriptionPlan[] = ['TRIAL', 'PRO', 'PLUS'];
@@ -120,17 +156,27 @@ const SORTS: { value: TenantSort; label: string }[] = [
 ];
 const FILTER_KEYS = ['plan', 'status', 'state', 'sort'] as const;
 
-function Select({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
+/** Common views, each a set of the filters below, so the address and the dropdowns always agree with the chip. */
+const VIEWS: { value: string; label: string; params: Partial<Record<(typeof FILTER_KEYS)[number], string>> }[] = [
+  { value: 'all', label: 'All', params: {} },
+  { value: 'trials', label: 'Trials, ending soonest', params: { plan: 'TRIAL', sort: 'trial_end' } },
+  { value: 'at_risk', label: 'At risk', params: { state: 'at_risk' } },
+  { value: 'expired', label: 'Expired', params: { status: 'EXPIRED' } },
+  { value: 'suspended', label: 'Suspended', params: { state: 'suspended' } },
+  { value: 'complimentary', label: 'Complimentary', params: { state: 'complimentary' } },
+];
+
+function Filter({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
   return (
     <label className="text-sm">
       <span className="block text-xs font-medium text-slate-600">{label}</span>
-      <select value={value} onChange={(event) => onChange(event.target.value)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
+      <Select value={value} onChange={(event) => onChange(event.target.value)} className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1.5">
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
 }
@@ -163,6 +209,7 @@ export function TenantsPage() {
     placeholderData: keepPreviousData,
   });
   const filtered = FILTER_KEYS.some((k) => k !== 'sort' && params.get(k));
+  const view = VIEWS.find((v) => FILTER_KEYS.every((k) => (params.get(k) ?? '') === (v.params[k] ?? '')))?.value ?? null;
 
   return (
     <section className="space-y-4">
@@ -171,11 +218,17 @@ export function TenantsPage() {
         description="Every company on the platform. Filter by plan, subscription or state."
         actions={<SearchInput label="Search tenants" placeholder="Search by name or code" value={search} onChange={setSearch} />}
       />
+      <FilterChips
+        label="Views"
+        chips={VIEWS}
+        value={view}
+        onPick={(value) => setParams(new URLSearchParams(VIEWS.find((v) => v.value === value)?.params), { replace: true })}
+      />
       <div className="flex flex-wrap items-end gap-3" role="group" aria-label="Filters">
-        <Select label="Plan" value={filters.plan ?? ''} onChange={(v) => setFilter('plan', v)} options={[{ value: '', label: 'Any plan' }, ...PLANS.map((p) => ({ value: p, label: planLabel(p) }))]} />
-        <Select label="Subscription" value={filters.status ?? ''} onChange={(v) => setFilter('status', v)} options={[{ value: '', label: 'Any status' }, ...STATUSES.map((s) => ({ value: s, label: s.toLowerCase() }))]} />
-        <Select label="State" value={filters.state ?? ''} onChange={(v) => setFilter('state', v)} options={[{ value: '', label: 'Any state' }, ...STATES]} />
-        <Select label="Sort" value={filters.sort ?? 'created'} onChange={(v) => setFilter('sort', v === 'created' ? '' : v)} options={SORTS} />
+        <Filter label="Plan" value={filters.plan ?? ''} onChange={(v) => setFilter('plan', v)} options={[{ value: '', label: 'Any plan' }, ...PLANS.map((p) => ({ value: p, label: planLabel(p) }))]} />
+        <Filter label="Subscription" value={filters.status ?? ''} onChange={(v) => setFilter('status', v)} options={[{ value: '', label: 'Any status' }, ...STATUSES.map((s) => ({ value: s, label: s.toLowerCase() }))]} />
+        <Filter label="State" value={filters.state ?? ''} onChange={(v) => setFilter('state', v)} options={[{ value: '', label: 'Any state' }, ...STATES]} />
+        <Filter label="Sort" value={filters.sort ?? 'created'} onChange={(v) => setFilter('sort', v === 'created' ? '' : v)} options={SORTS} />
         {filtered && (
           <button type="button" className="pb-1.5 text-sm text-slate-600 underline" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
             Clear filters
@@ -187,6 +240,7 @@ export function TenantsPage() {
         columns={columns}
         rows={query.data?.items}
         rowKey={(tenant) => tenant.id}
+        card={TenantCard}
         loading={query.isPending}
         error={query.error}
         onRetry={() => query.refetch()}

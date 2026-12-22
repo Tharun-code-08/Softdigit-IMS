@@ -12,6 +12,7 @@ import { SupportAccessPage } from './support-access/SupportAccessPage';
 import { SupportSessionPage } from './support-access/SupportSessionPage';
 import { UserDetailPage } from './users/UserDetailPage';
 import { UsersPage } from './users/UsersPage';
+import { choose } from '@/test/choose';
 
 const U = '7a1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
@@ -184,11 +185,11 @@ describe('support access', () => {
     fireEvent.change(screen.getByLabelText(/Justification/), { target: { value: 'Ticket 5121' } });
     expect(send).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/Purpose/), { target: { value: 'Check stock counts' } });
-    fireEvent.change(screen.getByLabelText(/How long/), { target: { value: '30' } });
+    await choose(screen.getByLabelText(/How long/), '30');
     fireEvent.click(send);
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(request).toHaveBeenCalledWith({ companyId: CO, purpose: 'Check stock counts', justification: 'Ticket 5121', durationMinutes: 30, requestId: '00000000-0000-4000-8000-000000000001' });
-    expect(screen.getByTestId('where').textContent).toBe(`/support-access/${S}`);
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe(`/support-access/${S}`));
   });
 
   it('shows every recorded read and ends an open session with a reason', async () => {

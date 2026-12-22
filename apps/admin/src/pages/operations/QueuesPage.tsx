@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/Toast';
 import { opsApi, when, type FailedJob, type QueueRow } from '@/lib/ops-api';
+import { Select } from '@/components/ui/Select';
 
 const n = (v: number | null) => (v === null ? '–' : v);
 
@@ -217,14 +218,14 @@ export function QueuesPage() {
         actions={
           <label className="text-sm text-slate-600">
             Queue{' '}
-            <select value={failureQueue} onChange={(e) => setFailureQueue(e.target.value)} className="rounded-md border border-slate-300 bg-white px-2 py-1">
+            <Select value={failureQueue} onChange={(e) => setFailureQueue(e.target.value)} className="rounded-md border border-slate-300 bg-white px-2 py-1">
               <option value="">All</option>
               {failures.data?.byQueue.map((b) => (
                 <option key={b.queue} value={b.queue}>
                   {b.queue} ({b.failed})
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         }
       >

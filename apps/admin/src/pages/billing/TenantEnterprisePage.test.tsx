@@ -10,6 +10,7 @@ import { lifecycleApi } from '@/lib/lifecycle-api';
 import { moneyApi } from '@/lib/money-api';
 import { TenantBillingPage } from './TenantBillingPage';
 import { TenantEnterprisePage } from './TenantEnterprisePage';
+import { choose } from '@/test/choose';
 
 const CO = '5d1f6c2a-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
 const URL = `/platform/tenants/${CO}/plan-override`;
@@ -223,8 +224,8 @@ describe('Record bank transfer', () => {
 
   it('previews GST at 18% and the total, and follows another rate when one is typed', async () => {
     const dialog = await openDialog();
-    expect(within(dialog).getByLabelText('Plan')).toHaveValue('PLUS');
-    expect(within(dialog).getByLabelText('Billing')).toHaveValue('YEARLY');
+    expect(within(dialog).getByLabelText('Plan')).toHaveAttribute('data-value', 'PLUS');
+    expect(within(dialog).getByLabelText('Billing')).toHaveAttribute('data-value', 'YEARLY');
     await userEvent.type(within(dialog).getByLabelText(/Amount received/), '60,000');
     const preview = within(dialog).getByRole('status');
     expect(preview).toHaveTextContent('Amount INR 60,000 + GST at 18% INR 10,800 = INR 70,800');
@@ -235,8 +236,8 @@ describe('Record bank transfer', () => {
   it('converts rupees to paise and sends the payment with the reason and a request id', async () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue(ok({ paymentId: 'p1', replayed: false }));
     const dialog = await openDialog();
-    await userEvent.selectOptions(within(dialog).getByLabelText('Plan'), 'PRO');
-    await userEvent.selectOptions(within(dialog).getByLabelText('Billing'), 'MONTHLY');
+    await choose(within(dialog).getByLabelText('Plan'), 'PRO');
+    await choose(within(dialog).getByLabelText('Billing'), 'MONTHLY');
     await userEvent.type(within(dialog).getByLabelText(/Amount received/), '2999.50');
     await userEvent.type(within(dialog).getByLabelText('Bank reference (UTR)'), 'UTR123456');
     await userEvent.type(within(dialog).getByLabelText(/^Reason/), 'Customer emailed the UTR');

@@ -14,6 +14,7 @@ import {
   type ConfigAuditEntry,
 } from '@/lib/config-audit';
 import { configApi } from '@/lib/platform-api';
+import { formatDateTime } from '@/lib/format';
 
 /** The tenant's config audit trail, each entry expandable to what it changed (#181). */
 export function AuditPage() {
@@ -39,7 +40,7 @@ export function AuditPage() {
         Every change made to this tenant&apos;s configuration, newest first. Publishes and rollbacks show the full difference
         between the versions involved.
       </p>
-      <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+      <ul className="divide-y divide-slate-100 card">
         {entries.map((entry) => (
           <AuditRow key={entry.id} companyId={companyId} entry={entry} />
         ))}
@@ -86,7 +87,7 @@ function AuditRow({ companyId, entry }: { companyId: string; entry: ConfigAuditE
             )}
           </p>
           <p className="text-xs text-slate-500">
-            {new Date(entry.createdAt).toLocaleString()} · {who}
+            {formatDateTime(entry.createdAt)} · {who}
             {entry.ipAddress && ` · ${entry.ipAddress}`}
           </p>
         </div>

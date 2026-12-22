@@ -1,5 +1,6 @@
 import type { StatusTone } from '@/components/ui/StatusBadge';
 import { api, unwrap } from './api';
+import { formatRupees as rupees } from '@/lib/format';
 
 export type CouponPlan = 'pro' | 'plus';
 export type CouponCycle = 'monthly' | 'yearly';
@@ -51,7 +52,7 @@ export const couponsApi = {
 };
 
 export function formatRupees(paise: number): string {
-  return `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  return rupees(paise / 100);
 }
 
 export function describeDiscount(c: Pick<Coupon, 'discountType' | 'percentOff' | 'amountOffPaise'> & { bonusMonths?: number | null }): string {

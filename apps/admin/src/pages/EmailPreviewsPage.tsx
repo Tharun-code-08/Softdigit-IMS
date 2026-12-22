@@ -1,3 +1,5 @@
+import { buttonClass } from '@/components/ui/button';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, errorMessage, unwrap } from '@/lib/api';
@@ -28,20 +30,15 @@ export function EmailPreviewsPage() {
 
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Email designs</h1>
-          <p className="text-sm text-slate-600">Every email the product sends, with sample data. Nothing here uses a workspace's data.</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => send.mutate()}
-          disabled={send.isPending}
-          className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
-        >
-          {send.isPending ? 'Sending…' : 'Send all to me'}
-        </button>
-      </div>
+      <PageHeader
+        title="Email designs"
+        description="Every email the product sends, with sample data. Nothing here uses a workspace's data."
+        actions={
+          <button type="button" onClick={() => send.mutate()} disabled={send.isPending} className={buttonClass('primary', 'sm')}>
+            {send.isPending ? 'Sending…' : 'Send all to me'}
+          </button>
+        }
+      />
       {send.isSuccess && (
         <p role="status" className="text-sm">
           Sent {send.data.sent} emails to {send.data.to}.{send.data.failed.length ? ` Failed: ${send.data.failed.join(', ')}.` : ''}
@@ -84,7 +81,7 @@ export function EmailPreviewsPage() {
                 {showText ? (
                   <pre className="whitespace-pre-wrap rounded-lg border border-slate-200 p-3 text-sm">{current.data.text}</pre>
                 ) : (
-                  <iframe title={`Preview: ${current.data.label}`} sandbox="" srcDoc={current.data.html} className="h-[70vh] w-full rounded-lg border border-slate-200 bg-white" />
+                  <iframe title={`Preview: ${current.data.label}`} sandbox="" srcDoc={current.data.html} className="h-[70vh] w-full card" />
                 )}
               </>
             )}

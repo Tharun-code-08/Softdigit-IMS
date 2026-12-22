@@ -1,16 +1,19 @@
+import type { IconName } from '@/components/ui/icons';
+
 /**
  * The admin's sections. A section appears here only once its screens have shipped (Control Center plan, release 1):
  * no empty "coming soon" pages.
  */
 export type NavItem = { to: string; label: string };
-export type NavGroup = { label: string; items: NavItem[] };
+export type NavGroup = { label: string; icon: IconName; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
-  { label: 'Overview', items: [{ to: '/overview', label: 'Overview' }] },
-  { label: 'Customers', items: [{ to: '/tenants', label: 'Tenants' }, { to: '/health', label: 'Shop health' }, { to: '/users', label: 'Users' }, { to: '/support', label: 'Support' }, { to: '/leads', label: 'Leads' }, { to: '/number-requests', label: 'Number requests' }] },
-  { label: 'Billing', items: [{ to: '/revenue', label: 'Revenue' }, { to: '/invoice-register', label: 'Invoice register' }, { to: '/plans', label: 'Plans' }, { to: '/coupons', label: 'Coupons' }, { to: '/pricing-switchover', label: 'Pricing switch-over' }] },
+  { label: 'Overview', icon: 'overview', items: [{ to: '/overview', label: 'Overview' }] },
+  { label: 'Customers', icon: 'customers', items: [{ to: '/tenants', label: 'Tenants' }, { to: '/health', label: 'Shop health' }, { to: '/users', label: 'Users' }, { to: '/support', label: 'Support' }, { to: '/leads', label: 'Leads' }, { to: '/number-requests', label: 'Number requests' }] },
+  { label: 'Billing', icon: 'billing', items: [{ to: '/revenue', label: 'Revenue' }, { to: '/invoice-register', label: 'Invoice register' }, { to: '/plans', label: 'Plans' }, { to: '/coupons', label: 'Coupons' }, { to: '/pricing-switchover', label: 'Pricing switch-over' }] },
   {
     label: 'Operations',
+    icon: 'operations',
     items: [
       { to: '/operations', label: 'System health' },
       { to: '/operations/queues', label: 'Queues and jobs' },
@@ -18,12 +21,14 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/operations/schedules', label: 'Schedules' },
       { to: '/operations/releases', label: 'Releases & backups' },
       { to: '/usage', label: 'Operational usage' },
+      { to: '/incidents', label: 'Incidents' },
+      { to: '/maintenance', label: 'Maintenance' },
     ],
   },
-  { label: 'Configuration', items: [{ to: '/feature-flags', label: 'Feature flags' }] },
-  { label: 'AI', items: [{ to: '/ai', label: 'Command center' }, { to: '/assistant-feedback', label: 'Assistant feedback' }] },
+  { label: 'AI & features', icon: 'platform', items: [{ to: '/ai', label: 'AI command center' }, { to: '/assistant-feedback', label: 'Assistant feedback' }, { to: '/feature-flags', label: 'Feature flags' }] },
   {
     label: 'Communications',
+    icon: 'communications',
     items: [
       { to: '/communications/no-reply', label: 'No-reply mail' },
       { to: '/communications/people', label: 'People' },
@@ -35,30 +40,34 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/emails', label: 'Email designs' },
     ],
   },
-  { label: 'Incidents', items: [{ to: '/incidents', label: 'Incidents' }, { to: '/maintenance', label: 'Maintenance' }] },
-  { label: 'Security', items: [{ to: '/security', label: 'Security events' }, { to: '/support-access', label: 'Support access' }, { to: '/audit', label: 'Audit trail' }] },
+  { label: 'Security', icon: 'security', items: [{ to: '/security', label: 'Security events' }, { to: '/support-access', label: 'Support access' }, { to: '/audit', label: 'Audit trail' }] },
 ];
 
-/** A tenant's pages, grouped as the admin works through them. Paths are relative to /tenants/:companyId. */
+/** A workspace's pages as tabs. A tab opens its first page; the rest sit in a second row under it. */
 export const TENANT_GROUPS: { label: string; items: { path: string; label: string }[] }[] = [
   {
-    label: 'Account',
+    label: 'Overview',
     items: [
       { path: '', label: 'Overview' },
-      { path: 'people', label: 'People' },
-      { path: 'support-access', label: 'Support access' },
-      { path: 'usage', label: 'Usage' },
-      { path: 'limits', label: 'Limits' },
-      { path: 'ai-allowance', label: 'AI allowance' },
     ],
   },
   {
-    label: 'Billing & lifecycle',
+    label: 'People & access',
+    items: [
+      { path: 'people', label: 'People' },
+      { path: 'support-access', label: 'Support access' },
+    ],
+  },
+  {
+    label: 'Plan & usage',
     items: [
       { path: 'billing', label: 'Billing' },
       { path: 'plan-features', label: 'Plan features' },
       { path: 'enterprise', label: 'Enterprise' },
       { path: 'lifecycle', label: 'Lifecycle & notes' },
+      { path: 'usage', label: 'Usage' },
+      { path: 'limits', label: 'Limits' },
+      { path: 'ai-allowance', label: 'AI allowance' },
     ],
   },
   {

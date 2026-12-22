@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { UsageActivity } from './UsageActivity';
+import { choose } from '@/test/choose';
 const pending = { snapshot: { ready: false, dirty: true, scannedAt: null, error: null }, users: null, lastActivityAt: null, storage: { allocatedBytes: '1024', verifiedActiveBytes: null, coverage: 'historical-initialization-required', categories: [], largest: [], growth: [] }, documentActivity: { total: null, definition: 'Recorded headers', daily: [] }, operationStates: [], executions: [], integrations: [], connections: [] };
 describe('source activity and execution history', () => {
   it('shows pending source totals honestly and sends filtered, bounded pagination requests', async () => {
@@ -10,7 +11,7 @@ describe('source activity and execution history', () => {
     expect(await screen.findByText(/Source totals have not been verified/)).toBeInTheDocument();
     expect(screen.getByText(/Historical storage initialization required/)).toBeInTheDocument();
     expect(await screen.findByText('trace-1')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Execution status'), { target: { value: 'FAILED' } });
+    await choose(screen.getByLabelText('Execution status'), 'FAILED');
     await waitFor(() => expect(load).toHaveBeenCalledWith('/operations', expect.objectContaining({ days: 7, status: 'FAILED', limit: 25 })));
     fireEvent.click(await screen.findByText('Next executions'));
     expect(await screen.findByText('No executions match these filters.')).toBeInTheDocument();
