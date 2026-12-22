@@ -115,9 +115,7 @@ describe('Support journey: report → diagnose → route → takeover → resolv
 
   it('the unresolved follow-up hands over with a routed ticket, a reference and the diagnostics in the packet', async () => {
     if (!E2E_DB_ENABLED) return;
-    const said = ok<{ conversation: { id: string; status: string; ticketRef: string | null; teamName: string | null } }>(
-      await authed(app, ctx.token).post('/api/v1/support/messages').send({ body: 'That does not look right to me. Please get a person.', clientKey: randomUUID() }),
-    );
+    ok(await authed(app, ctx.token).post('/api/v1/support/messages').send({ body: 'That does not look right to me. Please get a person.', clientKey: randomUUID() }));
     await bot.idle(conversationId);
     // The hand-over happens in the bot's async reply, so the current conversation carries it (the send response
     // was captured while the bot still owned the chat).
