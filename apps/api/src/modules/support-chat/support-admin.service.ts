@@ -344,6 +344,7 @@ export class SupportAdminService {
           company: { select: { id: true, companyName: true, companyCode: true, subscriptionPlan: true, subscriptionStatus: true, trialEndsAt: true, isActive: true } },
           user: { select: { id: true, name: true, email: true } },
           assignee: { select: { id: true, name: true } },
+          team: { select: { id: true, key: true, name: true } },
         },
       });
       if (!conv) throw new NotFoundException('That support conversation does not exist.');
@@ -359,7 +360,7 @@ export class SupportAdminService {
       const teams = await Promise.all([...new Set(escalationRows.map((e) => e.teamId).filter((id): id is string => Boolean(id)))].map((teamId) => this.routing.teamName(teamId).then((name) => [teamId, name] as const)));
       const teamNames = new Map(teams);
       return {
-        conversation: { ...conv, overdue: this.isOverdue(conv), heldByYou: conv.assigneeId === admin.id, team: conv.teamId ? { id: conv.teamId, name: teamNames.get(conv.teamId) ?? null } : null },
+        conversation: { ...conv, overdue: this.isOverdue(conv), heldByYou: conv.assigneeId === admin.id },
         customer: { ...conv.user, role: membership?.role.name ?? null, previousConversations: previous },
         messages: messages.map((m) => ({ ...m, authorName: m.authorId && m.sender === SupportSender.AGENT ? (authors.get(m.authorId) ?? null) : null })),
         notes: notes.map((n) => ({ ...n, authorName: authors.get(n.authorId) ?? null })),
@@ -626,7 +627,8 @@ export class SupportAdminService {
    */
   async metrics(admin: RequestUser, days = 30) {
     const since = new Date(Date.now() - days * 86_400_000);
-    const [conversations, escalations, resolvedCount, botOnly, ratings, thumbs, wrongReports, reopenRow, toolRows, firstResponse, ttrRow] = await Promise.all([
+    // Every read here spans all companies, so all of them run with system access (row rules hide other companies otherwise).
+    const [conversations, escalations, resolvedCount, botOnly, ratings, thumbs, wrongReports, reopenRow, toolRows, firstResponse, ttrRow] = await this.sys(() => Promise.all([
       this.prisma.supportConversation.count({ where: { createdAt: { gte: since } } }),
       this.prisma.supportEscalation.count({ where: { createdAt: { gte: since } } }),
       this.prisma.supportConversation.count({ where: { resolvedAt: { gte: since } } }),
@@ -634,25 +636,19 @@ export class SupportAdminService {
       this.prisma.supportConversation.aggregate({ where: { rating: { not: null }, resolvedAt: { gte: since } }, _avg: { rating: true }, _count: { rating: true } }),
       this.prisma.supportMessage.groupBy({ by: ['helpful'], where: { sender: SupportSender.BOT, createdAt: { gte: since }, helpful: { not: null } }, _count: { helpful: true } }),
       this.prisma.supportConversation.count({ where: { resolvedAt: { gte: since }, botWasRight: false } }),
-      this.sys(() =>
-        this.prisma.$queryRaw<Array<{ n: bigint }>>`
+      this.prisma.$queryRaw<Array<{ n: bigint }>>`
           SELECT count(*) AS n FROM support_events
           WHERE type = 'status_changed' AND data->>'reason' IN ('customer_reopened', 'admin_reopened') AND created_at >= ${since}`,
-      ),
       this.prisma.aiUsageLog.groupBy({ by: ['failed'], where: { purpose: 'SUPPORT', createdAt: { gte: since } }, _count: { failed: true } }),
-      this.sys(() =>
-        this.prisma.$queryRaw<Array<{ median: number | null; n: bigint }>>`
+      this.prisma.$queryRaw<Array<{ median: number | null; n: bigint }>>`
           SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (first_human_response_at - waiting_since)) / 60) AS median, count(*) AS n
           FROM support_conversations
           WHERE first_human_response_at IS NOT NULL AND waiting_since IS NOT NULL
             AND first_human_response_at >= waiting_since AND first_human_response_at >= ${since}`,
-      ),
-      this.sys(() =>
-        this.prisma.$queryRaw<Array<{ median: number | null; n: bigint }>>`
+      this.prisma.$queryRaw<Array<{ median: number | null; n: bigint }>>`
           SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (resolved_at - created_at)) / 3600 - paused_ms / 3600000.0) AS median, count(*) AS n
           FROM support_conversations WHERE resolved_at IS NOT NULL AND resolved_at >= ${since}`,
-      ),
-    ]);
+    ]));
     const thumb = (value: boolean): number => thumbs.find((row) => row.helpful === value)?._count.helpful ?? 0;
     const toolTotal = toolRows.reduce<number>((sum, row) => sum + row._count.failed, 0);
     const toolFailed = toolRows.find((row) => row.failed)?._count.failed ?? 0;

@@ -35,18 +35,8 @@ describe('Support journey: report → diagnose → route → takeover → resolv
   jest.setTimeout(300_000);
   const asSystem = <T>(fn: () => Promise<T>) => TenantContext.runWithSystemAccess(fn);
 
-  const script: ScriptedTurn[] = [
-    { tools: [{ name: 'stock_level', input: { code: productCode } }], text: 'I checked the stock level for that SKU. Its balance matches what was recorded.' },
-    {
-      tools: [
-        {
-          name: 'escalate',
-          input: { reason: 'Stock discrepancy suspected', category: 'bug', context: 'checked the ledger for the SKU', open_questions: ['Which movement did the customer expect?'] },
-        },
-      ],
-      text: 'I am handing this to the SoftDigit team with what I found.',
-    },
-  ];
+  // Filled once the product exists: a turn written here would look up `undefined`.
+  const script: ScriptedTurn[] = [];
 
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
@@ -58,6 +48,20 @@ describe('Support journey: report → diagnose → route → takeover → resolv
     ctx = await seedWorkflowMasterData(app);
     const found = await asSystem(() => prisma.product.findUniqueOrThrow({ where: { id: ctx.productId }, select: { productCode: true } }));
     productCode = found.productCode;
+    script.push(
+      { tools: [{ name: 'stock_level', input: { code: productCode } }], text: 'I checked the stock level for that SKU. Its balance matches what was recorded.' },
+      // The packet lists what was checked in the turn that hands over, so this turn looks before it escalates.
+      {
+        tools: [
+          { name: 'stock_movement_history', input: { code: productCode } },
+          {
+            name: 'escalate',
+            input: { reason: 'Stock discrepancy suspected', category: 'bug', context: 'checked the ledger for the SKU', open_questions: ['Which movement did the customer expect?'] },
+          },
+        ],
+        text: 'I am handing this to the SoftDigit team with what I found.',
+      },
+    );
     // A deterministic assistant: the first turn answers with a stock lookup, the second escalates through its tool.
     const provider = app.get<AiProvider>(AI_PROVIDER);
     jest.spyOn(provider, 'isConfigured').mockReturnValue(true);
@@ -115,9 +119,7 @@ describe('Support journey: report → diagnose → route → takeover → resolv
 
   it('the unresolved follow-up hands over with a routed ticket, a reference and the diagnostics in the packet', async () => {
     if (!E2E_DB_ENABLED) return;
-    const said = ok<{ conversation: { id: string; status: string; ticketRef: string | null; teamName: string | null } }>(
-      await authed(app, ctx.token).post('/api/v1/support/messages').send({ body: 'That does not look right to me. Please get a person.', clientKey: randomUUID() }),
-    );
+    ok(await authed(app, ctx.token).post('/api/v1/support/messages').send({ body: 'That does not look right to me. Please get a person.', clientKey: randomUUID() }));
     await bot.idle(conversationId);
     // The hand-over happens in the bot's async reply, so the current conversation carries it (the send response
     // was captured while the bot still owned the chat).
@@ -129,11 +131,13 @@ describe('Support journey: report → diagnose → route → takeover → resolv
     expect(handed.conversation.ticketRef).toMatch(/^SUP-\d+$/);
 
     const admin = await asAdmin();
-    const detail = await admin.get(`/api/v1/platform/support/conversations/${conversationId}`).then((res) => ok<{ conversation: { team: { key: string } | null }; escalations: Array<{ ref: string; priority: string; reason: string; toolTrace: Array<{ tool: string; ok: boolean }> | null; openQuestions: string[]; resolvedAt: string | null; incident: null }> }>(res));
+    const detail = await admin.get(`/api/v1/platform/support/conversations/${conversationId}`).then((res) => ok<{ conversation: { team: { key: string } | null }; escalations: Array<{ ref: string; priority: string; reason: string; environment: unknown; toolTrace: Array<{ tool: string; ok: boolean }> | null; openQuestions: string[]; resolvedAt: string | null; incident: null }> }>(res));
     const packet = detail.escalations[0]!;
     expect(packet.ref).toBe(handed.conversation.ticketRef);
     expect(packet.reason).toContain('Stock discrepancy');
-    expect(packet.toolTrace?.some((entry) => entry.tool === 'stock_level')).toBe(true);
+    expect(packet.toolTrace?.some((entry) => entry.tool === 'stock_movement_history' && entry.ok)).toBe(true);
+    // What an earlier turn established travels with the ticket too.
+    expect(JSON.stringify(packet.environment)).toContain(productCode);
     expect(packet.openQuestions).toContain('Which movement did the customer expect?');
     // Nobody has taken it yet, so the packet is open.
     expect(packet.resolvedAt).toBeNull();
