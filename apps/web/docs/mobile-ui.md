@@ -16,6 +16,7 @@ Phones are 320–767px wide. `MobileExperience` (mounted in `main.tsx`) puts `m-
 | `<table data-mobile="off">` | The page draws its own phone layout, or the table already fits. |
 | `<th data-mobile-cell="title">` | A column's place in the card: `title`, `amount` (the headline figure, top right), `status`, `wide`, `value`, `actions`, `corner` (a small remove button) or `hide`. |
 | `m-filters`, with `m-wide` on the search box | Filters two to a row. |
+| `m-fields`, with `m-half` / `m-wide` | A form: dates and numbers sit two to a row, other fields take the full width. |
 | `m-kpi-grid` / `m-strip` | A two-column grid, or a swipeable row. |
 | `m-compact` | Small controls that must stay small (steppers, matrix check boxes). |
 

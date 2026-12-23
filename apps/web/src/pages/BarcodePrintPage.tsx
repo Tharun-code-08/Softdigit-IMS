@@ -669,7 +669,7 @@ export function BarcodePrintPage() {
                 {/* Display Toggles */}
                 <div className="space-y-2">
                   <Label className="text-xs font-semibold text-muted-foreground uppercase">Visible Columns</Label>
-                  <div className="space-y-1.5 max-md:grid max-md:grid-cols-2 max-md:gap-2 max-md:space-y-0">
+                  <div className="space-y-1.5 max-md:grid max-md:grid-cols-2 max-md:gap-2 max-md:space-y-0 max-md:[&>*]:my-0!">
                     {(
                       [
                         ['showName', 'Product Description'],

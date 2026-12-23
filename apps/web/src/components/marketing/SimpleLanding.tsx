@@ -307,7 +307,7 @@ export function SimpleLanding() {
             </Reveal>
             <div className="mt-20 space-y-20 max-md:mt-12 max-md:space-y-12 sm:mt-24 sm:space-y-28">
               {FEATURES.map((f, i) => (
-                <Reveal key={f.title} className={cn('grid items-center gap-10 lg:grid-cols-2 lg:gap-20', i % 2 === 1 && 'lg:[&>*:first-child]:order-2')}>
+                <Reveal key={f.title} className={cn('grid items-center gap-10 max-md:gap-7 max-md:grid-cols-[minmax(0,1fr)] lg:grid-cols-2 lg:gap-20', i % 2 === 1 && 'lg:[&>*:first-child]:order-2')}>
                   <div>
                     <Eyebrow>{f.eyebrow}</Eyebrow>
                     <h3 className="mt-3 text-3xl font-bold tracking-[-0.025em] text-[#0f2547] sm:text-[2.2rem] sm:leading-tight">{f.title}</h3>

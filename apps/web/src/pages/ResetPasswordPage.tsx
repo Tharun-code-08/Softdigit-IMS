@@ -168,7 +168,7 @@ export function ResetPasswordPage() {
             ) : null}
           </CardContent>
         </Card>
-    <Link className="auth-return-link py-1" to="/login">Back to sign in</Link>
+    <Link className="auth-return-link py-1 max-md:inline-flex max-md:min-h-10 max-md:items-center" to="/login">Back to sign in</Link>
   </AuthLayout>;
 }
 export default ResetPasswordPage;

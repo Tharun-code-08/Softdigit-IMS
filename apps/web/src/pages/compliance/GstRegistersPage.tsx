@@ -356,9 +356,9 @@ function HsnTable({ filters }: { filters: { from: string; to: string; registrati
         <table className="w-full min-w-[60rem] text-sm" data-testid="hsn-summary">
           <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>
-              {outward ? <th className={`${head} text-left`}>Supply</th> : null}
-              <th className={`${head} text-left`}>HSN</th>
-              <th className={`${head} text-left`}>Description</th>
+              {outward ? <th data-mobile-cell="value" className={`${head} text-left`}>Supply</th> : null}
+              <th data-mobile-cell="title" className={`${head} text-left`}>HSN</th>
+              <th data-mobile-cell="wide" className={`${head} text-left`}>Description</th>
               <th className={`${head} text-right`}>Rate</th>
               <th className={`${head} text-right`}>Quantity</th>
               <TaxHeads />
@@ -422,7 +422,7 @@ function Gstr1Exports({ entries }: { entries: Gstr1Export[] }) {
               <th data-mobile-cell="title" className={`${head} text-left`}>Document</th>
               <th className={`${head} text-left`}>Buyer</th>
               <th className={`${head} text-left`}>Port and shipping bill</th>
-              <th className={`${head} text-left`}>Rates</th>
+              <th data-mobile-cell="wide" className={`${head} text-left`}>Rates</th>
               <th data-mobile-cell="amount" className={`${head} text-right`}>Value</th>
             </tr>
           </thead>
@@ -466,7 +466,7 @@ function Gstr1Entries({ title, entries, testId }: { title: string; entries: Gstr
               <th data-mobile-cell="title" className={`${head} text-left`}>Document</th>
               <th className={`${head} text-left`}>Buyer</th>
               <th className={`${head} text-left`}>Place of supply</th>
-              <th className={`${head} text-left`}>Rates</th>
+              <th data-mobile-cell="wide" className={`${head} text-left`}>Rates</th>
               <th data-mobile-cell="amount" className={`${head} text-right`}>Value</th>
             </tr>
           </thead>

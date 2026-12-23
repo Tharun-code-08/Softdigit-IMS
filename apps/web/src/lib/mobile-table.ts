@@ -12,7 +12,7 @@ const EMPTY = /^[\s—–-]*$/;
 const ACTIONS = /^(actions?|options?)?$/i;
 const STATUS = /^(status|state)$/i;
 const CONTROLS = 'input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea, [role="combobox"]';
-const MEDIA = 'img, svg, canvas, input, select, textarea, button, a, [role="combobox"], [role="switch"], [role="checkbox"]';
+const MEDIA = 'img, svg, canvas, input, select, textarea, button, a, [role="combobox"], [role="switch"], [role="checkbox"], [role="img"]';
 
 type Mode = 'cards' | 'scroll' | 'off';
 const PLACES = new Set(['title', 'amount', 'status', 'wide', 'value', 'actions', 'corner', 'hide']);

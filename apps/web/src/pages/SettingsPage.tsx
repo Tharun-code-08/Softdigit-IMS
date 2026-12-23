@@ -1668,7 +1668,7 @@ function CategoriesTab() {
             <p className="py-6 text-center text-sm text-muted-foreground">No categories yet. Add one above.</p>
           ) : (
           <Table>
-            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Code</TableHead><TableHead>SKU Prefix</TableHead><TableHead>Description</TableHead><TableHead>Stock account</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Code</TableHead><TableHead>SKU Prefix</TableHead><TableHead>Description</TableHead><TableHead>Stock account</TableHead><TableHead className="text-right" data-mobile-cell="corner">Actions</TableHead></TableRow></TableHeader>
             <TableBody>
               {categories.map((c) => (
                 <TableRow key={c.id ?? c.code}>

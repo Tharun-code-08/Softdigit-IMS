@@ -304,7 +304,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
                       {unreadCount > 0 && (
                         <button
                           type="button"
-                          className="text-xs font-medium text-primary hover:underline disabled:opacity-50"
+                          className="max-md:min-h-10 text-xs font-medium text-primary hover:underline disabled:opacity-50"
                           onClick={() => markAllRead.mutate()}
                           disabled={markAllRead.isPending}
                         >

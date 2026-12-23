@@ -214,10 +214,10 @@ export function SettingsRolesTab() {
           </p>
         </CardHeader>
         <CardContent className="overflow-x-auto">
-          <Table className="permission-matrix">
+          <Table className="permission-matrix" data-mobile="scroll">
             <TableHeader>
               <TableRow>
-                <TableHead className="min-w-[180px]">Permission</TableHead>
+                <TableHead className="min-w-[180px] max-md:min-w-[140px]">Permission</TableHead>
                 {SYSTEM_ROLE_ORDER.map((roleName) => (
                   <TableHead key={roleName} className="text-center text-xs">
                     <abbr title={SYSTEM_ROLES.find((r) => r.name === roleName)?.title ?? roleName} className="no-underline">{matrixRoleLabels[roleName]}</abbr>

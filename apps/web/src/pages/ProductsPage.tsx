@@ -2879,7 +2879,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             </DialogDescription>
           </DialogHeader>
           {viewingProduct && (
-            <dl className="mt-2 grid gap-x-6 gap-y-4 text-sm max-md:grid-cols-2 max-md:gap-x-4 max-md:[&>*]:min-w-0 max-md:[&_dd]:wrap-anywhere sm:grid-cols-3">
+            <dl className="mt-2 grid gap-x-6 gap-y-4 text-sm max-md:grid-cols-2 max-md:gap-x-4 max-md:[&>*]:min-w-0 max-md:[&_dd]:wrap-anywhere max-md:[&>[data-testid]]:col-span-2 sm:grid-cols-3">
               <div>
                 <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Category</dt>
                 <dd className="mt-1 text-foreground">{viewingProduct.category}</dd>

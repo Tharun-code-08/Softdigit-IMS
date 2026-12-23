@@ -40,7 +40,7 @@ export function HelpSupportPage() {
             <button
               type="button"
               onClick={() => openSupport(true)}
-              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-lg bg-primary px-4 py-2 max-md:min-h-10 text-sm font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Open support chat
             </button>

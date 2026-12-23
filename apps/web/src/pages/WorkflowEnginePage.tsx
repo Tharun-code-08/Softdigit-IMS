@@ -337,9 +337,9 @@ function PoliciesTab() {
       <Card>
         <CardHeader><CardTitle>New policy (visual rule builder)</CardTitle></CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex gap-2">
+          <div className="flex max-md:flex-wrap gap-2">
             <Input aria-label="Policy name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-            <select aria-label="Scope" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={scope} onChange={(e) => setScope(e.target.value)}>
+            <select aria-label="Scope" className="h-9 max-md:min-w-0 max-md:flex-1 rounded-md border border-input bg-background px-2 text-sm" value={scope} onChange={(e) => setScope(e.target.value)}>
               {(vocabulary.data?.scopes ?? []).map((s) => <option key={s.scope}>{s.scope}</option>)}
             </select>
             <Input className="w-24" type="number" aria-label="Priority" placeholder="Priority" value={priority} onChange={(e) => setPriority(e.target.value)} />

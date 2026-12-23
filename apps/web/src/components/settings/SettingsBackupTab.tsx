@@ -260,7 +260,7 @@ export function SettingsBackupTab() {
         className="mb-2"
       />
 
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 max-md:grid-cols-2 max-md:[&>:first-child]:col-span-2 md:grid-cols-3">
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground">Last backup</p>

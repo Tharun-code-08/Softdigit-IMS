@@ -75,4 +75,22 @@ describe('mobile tables', () => {
     observer.disconnect();
     expect(writes).toBe(0);
   });
+
+  it('puts a column where its header asks, and gives the headline spot to the side that has a figure', () => {
+    const t = table('<thead><tr><th>Date</th><th data-mobile-cell="title">Number</th><th data-mobile-cell="amount">Debit</th><th data-mobile-cell="amount">Credit</th></tr></thead><tbody><tr><td>3 Dec</td><td>JE-1</td><td></td><td>50.00</td></tr><tr><td>3 Dec</td><td>JE-2</td><td>20.00</td><td>0.00</td></tr></tbody>');
+    labelTable(t);
+    const roles = (row: number) => [...t.tBodies[0].rows[row].cells].map(role);
+    expect(roles(0)[1]).toBe('title');
+    expect(roles(0)[3]).toBe('amount');
+    expect(roles(1)[2]).toBe('amount');
+    expect(roles(1).filter((r) => r === 'amount')).toHaveLength(1);
+  });
+
+  it('keeps a cell whose only content is a picture with a name, such as a coloured access dot', () => {
+    const t = table('<thead><tr><th>Permission</th><th>Owner</th><th>Note</th></tr></thead><tbody><tr><td>Edit</td><td><span role="img" aria-label="Full access"></span></td><td></td></tr></tbody>');
+    labelTable(t);
+    const cells = t.tBodies[0].rows[0].cells;
+    expect(cells[1].hasAttribute('data-m-empty')).toBe(false);
+    expect(cells[2].hasAttribute('data-m-empty')).toBe(true);
+  });
 });
