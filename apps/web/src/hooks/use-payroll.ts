@@ -107,7 +107,10 @@ const keys = {
 /** Pay lines, components and runs all feed each other (a run names the people without pay), so a change reloads them all. */
 function usePayrollInvalidate() {
   const qc = useQueryClient();
-  return () => void qc.invalidateQueries({ queryKey: keys.all });
+  return () => {
+    void qc.invalidateQueries({ queryKey: keys.all });
+    void qc.invalidateQueries({ queryKey: ['hr-history'] });
+  };
 }
 
 // ── Components ───────────────────────────────────────────────────────────────────

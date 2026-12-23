@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { Employee } from '@/hooks/use-employees';
 import { useAuthStore } from '@/store/authStore';
@@ -30,16 +30,21 @@ const asha: Employee = {
   user: null, bankAccountNumber: '•••• 7890', bankIfsc: 'HDFC0000123', upiId: null, notes: 'Prefers evening shifts.',
 };
 
+let available = false;
 let list: () => Promise<unknown>;
 let detail: () => Promise<unknown>;
 const ok = (data: unknown, meta: unknown = {}) => ({ data: { success: true, data, meta } });
 const refusal = (status: number, error: object) => ({ response: { status, data: { success: false, error } } });
 
-function renderPage(createOnly = false) {
+function Address() {
+  return <output data-testid="address">{useLocation().search}</output>;
+}
+
+function renderPage(createOnly = false, address = '/hr/employees') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><EmployeesPage createOnly={createOnly} /></MemoryRouter>
+      <MemoryRouter initialEntries={[address]}><EmployeesPage createOnly={createOnly} /><Address /></MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -59,10 +64,14 @@ describe('EmployeesPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     signIn('OWNER');
+    available = false;
     list = async () => ok(rows);
     detail = async () => ok(asha);
     api.get.mockImplementation((url: string) => {
       if (url === '/employees') return list();
+      if (url === '/employees/summary') return Promise.resolve(ok({ working: 212, onNotice: 7 }));
+      if (url === '/staff-logins/available') return Promise.resolve(ok({ available }));
+      if (url === '/staff-logins') return Promise.resolve(ok([{ employeeId: 'e1', state: 'JOINED' }, { employeeId: 'e2', state: 'NOT_INVITED' }]));
       if (url === '/employees/departments') return Promise.resolve(ok([{ id: 'd1', name: 'Operations', isActive: true }]));
       if (url === '/employees/e1') return detail();
       return Promise.reject(new Error(`unexpected GET ${url}`));
@@ -76,8 +85,74 @@ describe('EmployeesPage', () => {
     expect(await screen.findByText('Asha Rao')).toBeInTheDocument();
     expect(screen.getByText('EMP-00002')).toBeInTheDocument();
     expect(screen.getAllByText('Operations').length).toBeGreaterThan(0);
-    // The badge on the row, beside its KPI tile: both say the person is on notice.
+    // The badge on the row, beside the head count: both say the person is on notice.
     expect(screen.getAllByText('On notice').length).toBeGreaterThan(1);
+    // Counted by the server, not from the two rows on screen.
+    expect(await screen.findByText('212')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View Asha Rao' })).toHaveAttribute('href', '/hr/employees/e1');
+  });
+
+  it('offers no change to a person who may only look', async () => {
+    signIn('INVENTORY_MANAGER', ['employee:read']);
+    renderPage();
+    await screen.findByText('Asha Rao');
+    expect(screen.queryByRole('button', { name: /Add employee|Edit|Invite/ })).not.toBeInTheDocument();
+    expect(api.get).not.toHaveBeenCalledWith('/staff-logins/available');
+  });
+
+  it('shows nothing about the phone app while it is switched off', async () => {
+    renderPage();
+    await screen.findByText('Asha Rao');
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/staff-logins/available'));
+    expect(screen.queryByText('App access')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Invite/ })).not.toBeInTheDocument();
+  });
+
+  it('names everybody it is about to invite, also those a search has hidden, and can clear the choice', async () => {
+    available = true;
+    renderPage();
+    fireEvent.click(await screen.findByLabelText('Choose Asha Rao'));
+    list = async () => ok([rows[1]]);
+    fireEvent.change(screen.getByLabelText('Search employees'), { target: { value: 'vik' } });
+    await waitFor(() => expect(screen.queryByText('Asha Rao')).not.toBeInTheDocument());
+    fireEvent.click(await screen.findByLabelText('Choose Vikram Pillai'));
+    fireEvent.click(screen.getByRole('button', { name: 'Invite 2 to the app' }));
+    const names = within(await screen.findByRole('list', { name: 'People to invite' }));
+    expect(names.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Asha Rao', 'Vikram Pillai']);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear choice (2)' }));
+    expect(screen.getByLabelText('Choose Vikram Pillai')).not.toBeChecked();
+  });
+
+  it('keeps search and filters in the address, so Back leads to the same list', async () => {
+    renderPage(false, '/hr/employees?search=asha&status=ON_NOTICE&rows=all');
+    await screen.findByText('Asha Rao');
+    expect(screen.getByLabelText('Search employees')).toHaveValue('asha');
+    expect(api.get).toHaveBeenCalledWith('/employees', { params: expect.objectContaining({ search: 'asha', status: 'ON_NOTICE', state: undefined }) });
+    fireEvent.change(screen.getByLabelText('Search employees'), { target: { value: 'rao' } });
+    await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent('search=rao&status=ON_NOTICE&rows=all'));
+    choose(screen.getByLabelText('Status'), 'Any status');
+    await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent('?search=rao&rows=all'));
+  });
+
+  it('invites the chosen people and says why somebody was not invited', async () => {
+    available = true;
+    api.post.mockResolvedValue(ok({ results: [{ employeeId: 'e1', result: 'NOT_INVITED', reason: 'JOINED', message: 'This person has already joined.' }, { employeeId: 'e2', result: 'INVITED' }] }));
+    renderPage();
+    expect(await screen.findByText('Using the app')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Invite to the app' })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Choose Asha Rao'));
+    fireEvent.click(screen.getByLabelText('Choose Vikram Pillai'));
+    fireEvent.click(screen.getByRole('button', { name: 'Invite 2 to the app' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Invite 2 people to the phone app?')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: 'Invite' }));
+    expect(await dialog.findByText('Invited: 1 person')).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith('/staff-logins/invite', { employeeIds: ['e1', 'e2'] });
+    expect(dialog.getByText('Asha Rao').closest('li')).toHaveTextContent('Asha Rao: This person has already joined.');
+    fireEvent.click(dialog.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Invite to the app' })).toBeDisabled());
   });
 
   it('says that the list failed to load instead of showing no employees', async () => {
@@ -85,43 +160,6 @@ describe('EmployeesPage', () => {
     renderPage();
     expect(await screen.findByText('Server trouble')).toBeInTheDocument();
     expect(screen.queryByText('No employees yet')).not.toBeInTheDocument();
-  });
-
-  it('shows the details with the masked bank number and a way to the pay of this person', async () => {
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'View Asha Rao' }));
-    const panel = within(screen.getByTestId('employee-detail'));
-    expect(await panel.findByText('Prefers evening shifts.')).toBeInTheDocument();
-    expect(panel.getByText('•••• 7890')).toBeInTheDocument();
-    expect(panel.getByRole('link', { name: 'Pay' })).toHaveAttribute('href', '/payroll?employee=e1');
-  });
-
-  it('shows the full account number only on request', async () => {
-    api.post.mockResolvedValue(ok({ value: '1234567890' }));
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'View Asha Rao' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Show full number' }));
-    expect(await screen.findByText('1234567890')).toBeInTheDocument();
-    expect(api.post).toHaveBeenCalledWith('/employees/e1/reveal', { field: 'bankAccountNumber' });
-    fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
-    expect(screen.queryByText('1234567890')).not.toBeInTheDocument();
-  });
-
-  it('shows an Admin neither pay nor bank details', async () => {
-    const { payType: _payType, basicSalary: _basic, bankAccountNumber: _account, bankIfsc: _ifsc, upiId: _upi, ...plain } = asha;
-    detail = async () => ok(plain);
-    signIn('ADMIN');
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'View Asha Rao' }));
-    const panel = within(screen.getByTestId('employee-detail'));
-    await panel.findByText('Prefers evening shifts.');
-    for (const label of ['Basic pay', 'Bank account', 'UPI id']) expect(panel.queryByText(label)).not.toBeInTheDocument();
-    expect(panel.queryByRole('link', { name: 'Pay' })).not.toBeInTheDocument();
-    fireEvent.click(panel.getByRole('button', { name: 'Edit' }));
-    fireEvent.change(await screen.findByLabelText('Designation'), { target: { value: 'Lead' } });
-    for (const label of ['Basic pay', 'Pay basis', 'Account number', 'UPI id']) expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { designation: 'Lead' }));
   });
 
   it('never sends the masked number back, and replaces or removes the saved one', async () => {
@@ -155,16 +193,6 @@ describe('EmployeesPage', () => {
     await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1));
     expect(api.patch).toHaveBeenCalledWith('/employees/e1', { designation: 'Area manager' });
     await waitFor(() => expect(screen.queryByLabelText('Designation')).not.toBeInTheDocument());
-  });
-
-  it('reads the record again for every edit, not from the cache', async () => {
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'View Asha Rao' }));
-    await screen.findByText('Prefers evening shifts.');
-    // Someone else changed the phone after the panel was loaded.
-    detail = async () => ok({ ...asha, phone: '+919999999999' });
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    expect(await screen.findByLabelText('Phone')).toHaveValue('+919999999999');
   });
 
   it('shows no form while the record loads, and says so when it cannot be loaded', async () => {
@@ -227,41 +255,6 @@ describe('EmployeesPage', () => {
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('Another Kumar is on record: EMP-00012', expect.anything()));
     expect(api.post).toHaveBeenCalledWith('/employees', expect.objectContaining({ name: 'Kumar', employmentType: 'FULL_TIME', status: 'ACTIVE', basicSalary: null }));
     expect(screen.queryByLabelText('Full name')).not.toBeInTheDocument();
-  });
-
-  it('archives an active person by sending only isActive', async () => {
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'View Asha Rao' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive this record' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
-    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { isActive: false }));
-  });
-
-  it('restores an archived person', async () => {
-    list = async () => ok([{ ...rows[0], isActive: false }]);
-    detail = async () => ok({ ...asha, isActive: false });
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'View Asha Rao' }));
-    expect(screen.queryByRole('button', { name: 'Archive this record' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Restore this record' }));
-    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { isActive: true }));
-  });
-
-  it('asks before it clears a last working day in the past, and restores with both', async () => {
-    const left = { isActive: false, exitDate: '2026-02-28T00:00:00.000Z' };
-    list = async () => ok([{ ...rows[0], ...left }]);
-    detail = async () => ok({ ...asha, ...left });
-    api.patch.mockRejectedValueOnce(refusal(409, { code: 'LAST_DAY_IN_PAST', message: 'x' }));
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'View Asha Rao' }));
-    await screen.findByText('Prefers evening shifts.');
-    fireEvent.click(screen.getByRole('button', { name: 'Restore this record' }));
-    const dialog = within(await screen.findByRole('alertdialog'));
-    expect(dialog.getByText(/The last working day \(28 Feb 2026\) is in the past/)).toBeInTheDocument();
-    expect(api.patch).toHaveBeenCalledTimes(1);
-    fireEvent.click(dialog.getByRole('button', { name: 'Clear it and restore' }));
-    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/employees/e1', { isActive: true, exitDate: null }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   });
 
   it('shows a last working day in the past on its field when the status goes back to Active', async () => {

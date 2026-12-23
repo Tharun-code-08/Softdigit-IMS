@@ -114,7 +114,7 @@ describe('payroll runs', () => {
     expect(report).toHaveTextContent('Meera Nair (EMP-00005), together with 2 typed lines');
     const left = await detail.findByTestId('not-calculated');
     expect(left).toHaveTextContent('Ravi Iyer (EMP-00002): no pay is set');
-    expect(within(left).getByRole('link', { name: 'Ravi Iyer' })).toHaveAttribute('href', '/payroll?employee=e2&month=2027-05');
+    expect(within(left).getByRole('link', { name: 'Ravi Iyer' })).toHaveAttribute('href', '/hr/payroll?employee=e2&month=2027-05');
   });
 
   it('names the people not calculated before it sends the run for review', async () => {
@@ -175,21 +175,21 @@ describe('payroll runs', () => {
     expect(gaps.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       'Asha Rao (EMP-00001): 9 days without pay', 'Ravi Iyer (EMP-00002): 1 day without pay',
     ]);
-    expect(gaps.getByRole('link', { name: 'Asha Rao' })).toHaveAttribute('href', '/payroll?employee=e1&month=2027-05');
+    expect(gaps.getByRole('link', { name: 'Asha Rao' })).toHaveAttribute('href', '/hr/payroll?employee=e1&month=2027-05');
   });
 
   it('names an active person whose last day is in the past, with a way to their record', async () => {
     run = { ...draftRun, notCalculated: [{ ...ravi, reason: 'LAST_DAY_IN_PAST' }] };
     const left = within((await openRun()).getByTestId('not-calculated'));
     expect(left.getByText(/still active, but the last working day is in the past/)).toBeInTheDocument();
-    expect(left.getByRole('link', { name: 'Ravi Iyer' })).toHaveAttribute('href', '/employees?record=e2');
+    expect(left.getByRole('link', { name: 'Ravi Iyer' })).toHaveAttribute('href', '/hr/employees/e2');
   });
 
   it('leads from pay per hour to the screen where a monthly amount can be set', async () => {
     run = { ...draftRun, notCalculated: [{ ...ravi, reason: 'HOURLY' }] };
     const left = within((await openRun()).getByTestId('not-calculated'));
     expect(left.getByText(/pay is per hour for some or all of this month/)).toBeInTheDocument();
-    expect(left.getByRole('link', { name: 'Ravi Iyer' })).toHaveAttribute('href', '/payroll?employee=e2&month=2027-05');
+    expect(left.getByRole('link', { name: 'Ravi Iyer' })).toHaveAttribute('href', '/hr/payroll?employee=e2&month=2027-05');
   });
 
   it('says what to do when the payslips are out of date, in draft and in review', async () => {
@@ -403,7 +403,7 @@ describe('pay structures', () => {
   });
 
   const openEmployee = async () => {
-    renderPage('/payroll?employee=e1');
+    renderPage('/hr/payroll?employee=e1');
     return screen.findByTestId('pay-line-sl-1');
   };
 
@@ -523,7 +523,7 @@ describe('pay structures', () => {
   it('starts a first amount in the month of the run it was opened from', async () => {
     lines = [];
     joiningDate = '2020-01-10T00:00:00.000Z';
-    renderPage('/payroll?employee=e1&month=2020-01');
+    renderPage('/hr/payroll?employee=e1&month=2020-01');
     await screen.findByText(/No pay lines yet/);
     choose(screen.getByLabelText('Component'), /Basic pay/);
     await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('2020-01-10'));

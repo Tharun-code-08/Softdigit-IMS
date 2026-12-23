@@ -20,6 +20,7 @@ import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { hintOf, maskNumber, openEmployeeSecret, saveSecret, SECRET_FIELDS, typedNumber, type SecretField } from './employee-secrets';
+import { realEmail } from '../../common/auth/no-email';
 import { changedFields, recordHrChange } from './hr-history';
 
 type EmployeeDuplicateRow = {
@@ -48,13 +49,13 @@ const listSelect = {
 } satisfies Prisma.EmployeeSelect;
 
 /** Shown with payroll:read, changed with payroll:manage. */
-const PAY_FIELDS = ['payType', 'basicSalary'] as const;
+export const PAY_FIELDS = ['payType', 'basicSalary'] as const;
 /** Shown and changed with employee:private. */
-const PRIVATE_FIELDS = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId', 'idProofType', 'idProofNumber'] as const;
+export const PRIVATE_FIELDS = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId', 'idProofType', 'idProofNumber'] as const;
 const SECRET_LABELS: Record<SecretField, string> = { bankAccountNumber: 'Account number', idProofNumber: 'ID number' };
 
 /** What the history keeps of an employee, besides the masked numbers. */
-const HISTORY_FIELDS = [
+export const HISTORY_FIELDS = [
   'employeeCode', 'name', 'email', 'phone', 'dateOfBirth', 'gender', 'address', 'emergencyContact', 'departmentId', 'designation',
   'employmentType', 'joiningDate', 'exitDate', 'status', 'reportsToId', 'shopId', 'userId', 'payType', 'basicSalary',
   'bankAccountName', 'bankIfsc', 'upiId', 'idProofType', 'notes', 'isActive',
@@ -146,8 +147,21 @@ export class EmployeesService {
     return { data: items, meta };
   }
 
+  /** Head counts of the whole company, so a page never adds up only the rows it has loaded. */
+  async summary(user: RequestUser) {
+    const companyId = requireCompanyId(user);
+    const working = { companyId, isActive: true, status: { not: EmployeeStatus.EXITED } };
+    const [total, onNotice] = await Promise.all([
+      this.prisma.employee.count({ where: working }),
+      this.prisma.employee.count({ where: { ...working, status: EmployeeStatus.ON_NOTICE } }),
+    ]);
+    return { working: total, onNotice };
+  }
+
   async get(user: RequestUser, id: string) {
-    return present(user, await this.load(user, id));
+    const employee = present(user, await this.load(user, id));
+    // A login of the phone app has no email; its placeholder is nothing to show.
+    return { ...employee, user: employee.user && { ...employee.user, email: realEmail(employee.user.email) } };
   }
 
   private async load(user: RequestUser, id: string) {

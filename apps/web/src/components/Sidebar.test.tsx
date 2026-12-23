@@ -323,7 +323,7 @@ describe('section tabs', () => {
 
   it('shows People without Users and roles (those live in Settings)', () => {
     renderAt('/customers', <ModuleNavigation />);
-    expect(tabLinks('People navigation')).toEqual(['People', 'Customers', 'Customer groups', 'Suppliers', 'Employees', 'Payroll']);
+    expect(tabLinks('People navigation')).toEqual(['People', 'Customers', 'Customer groups', 'Suppliers']);
   });
 
   it('keeps app section tabs on Accounting pages outside the groups', () => {

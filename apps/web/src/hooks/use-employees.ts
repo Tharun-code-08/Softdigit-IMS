@@ -30,7 +30,8 @@ export type Employee = {
   shop?: { id: string; shopName: string } | null;
   /** The linked login, when HR linked one; never required. */
   userId?: string | null;
-  user?: { id: string; name: string; email: string } | null;
+  /** The email is null for a login of the phone app, which has none. */
+  user?: { id: string; name: string; email: string | null } | null;
   payType?: 'MONTHLY' | 'HOURLY';
   basicSalary?: string | null;
   bankAccountName?: string | null;
@@ -59,6 +60,14 @@ const keys = {
   picker: (search: string, state: string) => [...keys.all, 'picker', search, state] as const,
   departments: ['employees', 'departments'] as const,
 };
+
+/** Head counts of the whole company, counted by the server. */
+export function useEmployeeSummary() {
+  return useQuery({
+    queryKey: [...keys.all, 'summary'],
+    queryFn: async () => apiData(await api.get('/employees/summary')) as { working: number; onNotice: number },
+  });
+}
 
 export type EmployeeFilters = {
   search?: string;
@@ -110,8 +119,9 @@ export function useEmployees(filters: EmployeeFilters = {}) {
   };
 }
 
+/** Loading failed only when there is nothing to show: a failed refresh must not close a form that is open on the page. */
 export function useEmployee(id: string, enabled = true) {
-  return useQuery({
+  const query = useQuery({
     queryKey: keys.detail(id),
     queryFn: async () => {
       const res = await api.get(`/employees/${id}`);
@@ -119,6 +129,7 @@ export function useEmployee(id: string, enabled = true) {
     },
     enabled: enabled && !!id,
   });
+  return { ...query, isError: query.isLoadingError };
 }
 
 /**
@@ -186,6 +197,9 @@ function useInvalidate() {
     void qc.invalidateQueries({ queryKey: keys.all });
     // Joining and last days, pay basis and names all show in payroll.
     void qc.invalidateQueries({ queryKey: ['payroll'] });
+    // The number decides about the login, and every change is a line in the history.
+    void qc.invalidateQueries({ queryKey: ['staff-logins'] });
+    void qc.invalidateQueries({ queryKey: ['hr-history'] });
   };
 }
 

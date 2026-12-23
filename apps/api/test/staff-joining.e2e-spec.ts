@@ -32,8 +32,8 @@ describe('Joining the HR app over HTTP (e2e)', () => {
 
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
-    for (const key of ['OTP_PROVIDER', 'OTP_DUMMY_CODE', 'MFA_REQUIRED_ROLES']) saved[key] = process.env[key];
-    Object.assign(process.env, { OTP_PROVIDER: 'dummy', OTP_DUMMY_CODE: '000000', MFA_REQUIRED_ROLES: '' });
+    for (const key of ['OTP_PROVIDER', 'OTP_DUMMY_CODE', 'MFA_REQUIRED_ROLES', 'WORKFLOW_FLAG_HR_APP_LOGINS']) saved[key] = process.env[key];
+    Object.assign(process.env, { OTP_PROVIDER: 'dummy', OTP_DUMMY_CODE: '000000', MFA_REQUIRED_ROLES: '', WORKFLOW_FLAG_HR_APP_LOGINS: 'true' });
     app = await createE2eApp();
     prisma = app.get(PrismaService);
     companyId = (await prisma.company.create({ data: { companyCode: `SJ${tag}`, companyName: `Joining ${tag}`, subscriptionPlan: SubscriptionPlan.PLUS, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: BillingCycle.YEARLY, subscriptionEndsAt: new Date(Date.now() + 30 * 24 * 3600_000) } })).id;

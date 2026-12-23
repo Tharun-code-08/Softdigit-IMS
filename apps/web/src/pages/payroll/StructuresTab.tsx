@@ -56,7 +56,7 @@ export function StructuresTab() {
         {record.data?.payType === 'HOURLY' ? (
           <p className="text-sm text-muted-foreground">
             Paid per hour now, so an amount set here is per hour. Payroll cannot calculate it yet, because hours are not recorded. To set a monthly amount, first change the pay basis on the{' '}
-            <Link className="font-medium text-primary hover:underline" to={`/employees?record=${encodeURIComponent(employeeId)}`}>employee record</Link>.
+            <Link className="font-medium text-primary hover:underline" to={`/hr/employees/${encodeURIComponent(employeeId)}`}>employee record</Link>.
           </p>
         ) : null}
         {employeeId ? <PayLines key={employeeId} employeeId={employeeId} employeeName={employee?.name ?? 'This employee'} joiningDate={joiningDate} runMonth={runMonth} hourly={record.data?.payType === 'HOURLY'} /> : null}

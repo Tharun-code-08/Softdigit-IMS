@@ -6,6 +6,7 @@ import { dashboardHomePath, isOrgAdminUser } from '@/lib/roles';
 import { isMarketingOnlyHost } from '@/lib/marketing-links';
 import { PageFallback } from '@/components/shared/page-fallback';
 import { lazyPage } from '@/lib/lazy-page';
+import { OldHrAddress } from '@/pages/hr/OldHrAddress';
 import { LandingSkeleton } from '@/components/marketing/LandingSkeleton';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { useSubscription } from '@/hooks/use-subscription';
@@ -122,6 +123,8 @@ const QuotationsPage = lazyPage(() => import('@/pages/QuotationsPage'), 'Quotati
 const ContractsPage = lazyPage(() => import('@/pages/ContractsPage'), 'ContractsPage');
 const CustomersPage = lazyPage(() => import('@/pages/CustomersPage'), 'CustomersPage');
 const EmployeesPage = lazyPage(() => import('@/pages/EmployeesPage'), 'EmployeesPage');
+const EmployeePage = lazyPage(() => import('@/pages/hr/EmployeePage'), 'EmployeePage');
+const HrHistoryPage = lazyPage(() => import('@/pages/hr/HrHistoryPage'), 'HrHistoryPage');
 const PayrollPage = lazyPage(() => import('@/pages/PayrollPage'), 'PayrollPage');
 const SupplierPortalPage = lazyPage(() => import('@/pages/SupplierPortalPage'), 'SupplierPortalPage');
 const SupplierPortalSubmitPage = lazyPage(
@@ -517,9 +520,14 @@ export function AppRoutes() {
           />
           <Route path="/customers" element={<Protected><CustomersPage /></Protected>} />
           <Route path="/customers/new" element={<Protected><CustomersPage createOnly /></Protected>} />
-          <Route path="/employees" element={<Protected><EmployeesPage /></Protected>} />
-          <Route path="/employees/new" element={<Protected><EmployeesPage createOnly /></Protected>} />
-          <Route path="/payroll" element={<Protected><PermissionOnly permission="payroll:read"><PayrollPage /></PermissionOnly></Protected>} />
+          <Route path="/hr" element={<Navigate to="/hr/employees" replace />} />
+          <Route path="/hr/employees" element={<Protected><EmployeesPage /></Protected>} />
+          <Route path="/hr/employees/new" element={<Protected><PermissionOnly permission="employee:write"><EmployeesPage createOnly /></PermissionOnly></Protected>} />
+          <Route path="/hr/employees/:id" element={<Protected><EmployeePage /></Protected>} />
+          <Route path="/hr/payroll" element={<Protected><PermissionOnly permission="payroll:read"><PayrollPage /></PermissionOnly></Protected>} />
+          <Route path="/hr/history" element={<Protected><PermissionOnly permission="employee:write"><HrHistoryPage /></PermissionOnly></Protected>} />
+          {/* The addresses before HR became its own app: links in mails, bookmarks and the server's menu. */}
+          {['/employees', '/employees/new', '/payroll'].map((path) => <Route key={path} path={path} element={<OldHrAddress />} />)}
           <Route
             path="/supplier-portal"
             element={

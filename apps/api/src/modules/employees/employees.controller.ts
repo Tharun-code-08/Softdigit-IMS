@@ -27,6 +27,13 @@ export class EmployeesController {
   }
 
   @RequirePermission('employee:read')
+  @Get('summary')
+  @ApiOperation({ summary: 'How many people work here, and how many are on notice' })
+  summary(@CurrentUser() user: RequestUser) {
+    return this.employees.summary(user);
+  }
+
+  @RequirePermission('employee:read')
   @Get('departments')
   @ApiOperation({ summary: "The organisation's departments" })
   listDepartments(@CurrentUser() user: RequestUser) {

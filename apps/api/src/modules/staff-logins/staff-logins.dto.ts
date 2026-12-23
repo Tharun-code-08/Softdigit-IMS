@@ -1,7 +1,16 @@
+import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 
 export class ListStaffLoginsDto {
+  @ApiPropertyOptional({ description: 'Only these employees, separated by commas (up to 100); people who left are included' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.split(',').filter(Boolean) : value))
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsUUID(undefined, { each: true })
+  ids?: string[];
+
   @ApiPropertyOptional({ description: 'Matches name, employee code or phone' })
   @IsOptional()
   @IsString()

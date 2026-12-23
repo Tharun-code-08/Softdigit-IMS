@@ -6,7 +6,13 @@ export type HrAction =
   | 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED' | 'NUMBER_SHOWN'
   | 'PAY_SET' | 'PAY_ENDED' | 'PAY_TAKEN_OUT' | 'COMPONENT_CHANGED'
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
-  | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID';
+  | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID'
+  | LoginAction;
+
+/** What happened to somebody's login for the HR phone app. */
+export type LoginAction =
+  | 'LOGIN_INVITED' | 'LOGIN_NUMBER_CORRECTED' | 'LOGIN_INVITATION_CANCELLED' | 'LOGIN_CODE_SHOWN' | 'LOGIN_JOINED' | 'LOGIN_CODE_USED'
+  | 'LOGIN_BLOCKED' | 'LOGIN_UNBLOCKED' | 'LOGIN_RESET';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 
@@ -21,6 +27,14 @@ export async function recordHrChange(
   entry: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string },
 ) {
   await tx.hrHistory.create({ data: { ...entry, companyId: requireCompanyId(user), actorId: user.id } });
+}
+
+/**
+ * The same for an employee's login. The person may do it alone, before they work in any company, so it takes ids and not
+ * a request user.
+ */
+export async function recordLoginEvent(tx: Pick<Prisma.TransactionClient, 'hrHistory'>, entry: { companyId: string; actorId: string; employeeId: string; action: LoginAction }) {
+  await tx.hrHistory.create({ data: { ...entry, changes: [] } });
 }
 
 const asText = (value: unknown): string | null => {

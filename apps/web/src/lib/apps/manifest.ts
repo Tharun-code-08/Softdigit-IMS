@@ -84,8 +84,6 @@ export const APP_MANIFEST: AppManifest[] = [
         icon: 'customers',
         links: [
           { id: 'customers', label: 'Customers', hint: 'People and businesses you sell to', path: '/customers', module: 'customers', actions: [{ label: 'Add customer', path: '/customers/new' }] },
-          { id: 'employees', label: 'Employees', hint: 'Your staff and their details', path: '/employees', module: 'employees', keywords: ['staff', 'workforce', 'hr', 'worker'], actions: [{ label: 'Add employee', path: '/employees/new' }] },
-          { id: 'payroll', label: 'Payroll', hint: 'Pay, pay structures and monthly payroll runs', path: '/payroll', module: 'employees', permission: 'payroll:read', keywords: ['salary', 'payslip', 'payroll', 'payrun', 'wages'] },
           { id: 'crm', label: 'Customer groups', hint: 'Customer groups, territories and sales persons', path: '/crm', module: 'crm-groups', permission: 'shop:read', keywords: ['customer group', 'territory', 'sales person', 'salesman', 'commission', 'region'] },
           { id: 'suppliers', label: 'Suppliers', hint: 'People and businesses you buy from', path: '/suppliers', module: 'suppliers', permission: 'supplier:read', keywords: ['vendors'], actions: [{ label: 'Add supplier', path: '/suppliers/new' }] },
         ],
@@ -214,6 +212,31 @@ export const APP_MANIFEST: AppManifest[] = [
           { id: 'exchange-rates', label: 'Exchange rates', hint: 'Currency rates and revaluation', path: '/accounting/exchange-rates', module: 'accounting', keywords: ['currency', 'forex'] },
           { id: 'opening-balances', label: 'Opening balances', hint: 'The starting position of the books', path: '/accounting/opening-balances', module: 'accounting' },
           { id: 'opening-invoices', label: 'Opening invoices and bills', hint: 'Open documents from the previous system', path: '/accounting/opening-invoices', module: 'accounting' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'hr',
+    title: 'HR',
+    description: 'Your staff, their app logins and their pay',
+    icon: 'employees',
+    sections: [
+      {
+        id: 'hr-people',
+        title: 'People',
+        icon: 'employees',
+        links: [
+          { id: 'employees', label: 'Employees', hint: 'Your staff and their details', path: '/hr/employees', matches: ['/employees'], module: 'employees', keywords: ['staff', 'workforce', 'hr', 'worker', 'invite'], actions: [{ label: 'Add employee', path: '/hr/employees/new' }] },
+          { id: 'hr-history', label: 'Change history', hint: 'Who changed what in staff and pay', path: '/hr/history', module: 'employees', permission: 'employee:write', keywords: ['audit', 'log', 'changes'] },
+        ],
+      },
+      {
+        id: 'hr-payroll',
+        title: 'Payroll',
+        icon: 'payroll',
+        links: [
+          { id: 'payroll', label: 'Payroll', hint: 'Pay, pay structures and monthly payroll runs', path: '/hr/payroll', matches: ['/payroll'], module: 'employees', permission: 'payroll:read', keywords: ['salary', 'payslip', 'payroll', 'payrun', 'wages'] },
         ],
       },
     ],

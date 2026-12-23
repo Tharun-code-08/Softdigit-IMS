@@ -35,6 +35,8 @@ export const WORKFLOW_FEATURES = [
   'support-chat',
   // The 2027 pricing rules: yearly-only prices, GST, upgrade credit, downgrade at renewal, one promotion per order. Platform-only; one internal workspace first, then everyone.
   'new-pricing',
+  // Inviting staff to the HR phone app (HR, Login and phones). Platform-only; off until the app can sign people in.
+  'hr-app-logins',
 ] as const;
 
 export type WorkflowFeature = (typeof WORKFLOW_FEATURES)[number];
@@ -56,6 +58,8 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   'support-chat': false,
   // Staged rollout: on for one internal workspace first, then for all (Feature flags page). Off reproduces today's prices exactly.
   'new-pricing': false,
+  // Off: nobody can be invited yet. Logins that exist can still be blocked, unblocked and reset.
+  'hr-app-logins': false,
 };
 
 /**
@@ -98,6 +102,7 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
   'assistant-streaming': { description: 'Assistant replies appear as they are written.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-04', reviewBy: '2027-03-04' },
   'support-chat': { description: 'The in-app support chat (bot first, then the SoftDigit team).', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-05', reviewBy: '2027-03-05' },
   'new-pricing': { description: 'The 2027 pricing rules: GST on top, upgrade credit, downgrade at renewal, one promotion per order.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-09', reviewBy: '2027-03-09' },
+  'hr-app-logins': { description: 'Inviting staff to the HR phone app.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-23', reviewBy: '2027-03-23' },
 };
 
 /** SystemSetting holding flags switched off for every tenant (the emergency off switch). */

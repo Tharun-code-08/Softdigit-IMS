@@ -11,6 +11,7 @@ import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SubscriptionService } from '../billing/subscription.service';
+import { recordLoginEvent } from '../employees/hr-history';
 import { linkLogin } from '../employees/link-login';
 import type { LoginContext } from './auth.service';
 
@@ -102,13 +103,25 @@ export class StaffJoinService {
         if (reserved.count && sameHash(row.codeHash!, hashHrCode(this.config.getOrThrow<string>('JWT_SECRET'), row.id, code))) match = row;
       }
       if (!match) throw new BadRequestException(HR_CODE_REFUSED);
-      const used = await this.prisma.staffLogin.updateMany({ where: { id: match.id, codeHash: match.codeHash }, data: NO_HR_CODE });
-      if (!used.count) throw new BadRequestException(HR_CODE_REFUSED);
-      const refusal = await this.hrCodeRefusal(match.id);
+      const { id, codeHash, companyId, employeeId } = match;
+      const useUp = async (tx: Pick<Prisma.TransactionClient, 'staffLogin'>) => {
+        const used = await tx.staffLogin.updateMany({ where: { id, codeHash }, data: NO_HR_CODE });
+        if (!used.count) throw new BadRequestException(HR_CODE_REFUSED);
+      };
+      const refusal = await this.hrCodeRefusal(id);
+      let userId = match.userId;
+      if (refusal || !userId) await useUp(this.prisma);
       if (refusal) throw new ForbiddenException(refusal);
-      const userId = match.userId ?? (await this.join(match, null, 'HR_CODE', ctx));
+      if (userId) {
+        const actorId = userId;
+        // The code and its line in HR's history go together. For a new login, joining writes the line.
+        await this.prisma.$transaction(async (tx) => {
+          await useUp(tx);
+          await recordLoginEvent(tx, { companyId, actorId, employeeId, action: 'LOGIN_CODE_USED' });
+        });
+      } else userId = await this.join(match, null, 'HR_CODE', ctx);
       await this.record(match, userId, 'HR_CODE_USED', ctx);
-      return { userId, companyId: match.companyId };
+      return { userId, companyId };
     });
   }
 
@@ -261,6 +274,8 @@ export class StaffJoinService {
         await linkLogin(tx, { companyId: row.companyId, employeeId: row.employeeId, userId: id });
         await tx.staffLogin.update({ where: { id: row.id }, data: { userId: id } });
         if (existingUserId) await endOlderSignIns(tx, id, session);
+        await recordLoginEvent(tx, { companyId: row.companyId, actorId: id, employeeId: row.employeeId, action: 'LOGIN_JOINED' });
+        if (by === 'HR_CODE') await recordLoginEvent(tx, { companyId: row.companyId, actorId: id, employeeId: row.employeeId, action: 'LOGIN_CODE_USED' });
         return id;
       });
     } catch (error) {

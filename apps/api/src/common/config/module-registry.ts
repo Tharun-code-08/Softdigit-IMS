@@ -22,6 +22,7 @@ export const APPS = [
   { id: 'inventory', title: 'Inventory' },
   { id: 'accounting', title: 'Accounting' },
   { id: 'compliance', title: 'Compliance' },
+  { id: 'hr', title: 'HR' },
   { id: 'reports', title: 'Reports' },
   { id: 'admin', title: 'Admin' },
 ] as const;
@@ -43,6 +44,7 @@ export const APP_ACCESS: Readonly<Record<AppId, { anyPermission: readonly string
   inventory: { anyPermission: null },
   accounting: { anyPermission: null },
   compliance: { anyPermission: null },
+  hr: { anyPermission: null },
   reports: { anyPermission: null },
   admin: { anyPermission: ADMIN_APP_PERMISSIONS },
 };
@@ -284,6 +286,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
   }),
   // HR (employees): the staff master. Data-only records; a login may be linked, never required.
   employees: defineModule('employees', {
+    app: 'hr',
     label: 'Employees',
     description: 'Employee master — staff details, departments and pay basics',
     sidebarSection: 'master-data',

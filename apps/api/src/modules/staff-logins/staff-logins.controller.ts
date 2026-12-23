@@ -21,6 +21,18 @@ export class StaffLoginsController {
     return this.logins.list(user, query);
   }
 
+  @Get('available')
+  @ApiOperation({ summary: 'Whether this company can invite staff to the HR phone app yet' })
+  available(@CurrentUser() user: RequestUser) {
+    return this.logins.available(user);
+  }
+
+  @Get(':employeeId')
+  @ApiOperation({ summary: "One employee's login, also of somebody who has left" })
+  one(@CurrentUser() user: RequestUser, @Param('employeeId', new ParseUUIDPipe()) employeeId: string) {
+    return this.logins.one(user, employeeId);
+  }
+
   @Post('invite')
   @HttpCode(200)
   @ApiOperation({ summary: 'Invite employees by their mobile number, or invite them again; answers per person' })

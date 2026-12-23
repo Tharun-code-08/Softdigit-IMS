@@ -31,6 +31,10 @@ const SECTION_META: Partial<Record<AppId, Record<string, SectionMeta>>> = {
     tds: { label: 'TDS', icon: HandCoins },
     transport: { label: 'E-way bills', icon: Route },
   },
+  hr: {
+    'hr-people': { label: 'People', icon: menuIcons.employees },
+    'hr-payroll': { label: 'Payroll', icon: menuIcons.payroll },
+  },
   reports: {
     'reports-all': { label: 'Reports', icon: BarChart3 },
     'reports-enterprise': { label: 'Enterprise', icon: TrendingUp },

@@ -5,7 +5,7 @@ import { REASON_LABEL } from './payroll-format';
 type Period = Pick<PayrollRun, 'periodYear' | 'periodMonth'>;
 
 const payPath = (employeeId: string, { periodYear, periodMonth }: Period) =>
-  `/payroll?employee=${encodeURIComponent(employeeId)}&month=${periodYear}-${String(periodMonth).padStart(2, '0')}`;
+  `/hr/payroll?employee=${encodeURIComponent(employeeId)}&month=${periodYear}-${String(periodMonth).padStart(2, '0')}`;
 
 /** The people a run does not pay, each with the reason. With `linksFor`, the run's month, a name leads to the screen that fixes it. */
 export function NotCalculatedList({ items, linksFor }: { items: NotCalculated[]; linksFor?: Period }) {
@@ -16,7 +16,7 @@ export function NotCalculatedList({ items, linksFor }: { items: NotCalculated[];
           {linksFor ? (
             <Link
               className="font-medium text-primary hover:underline"
-              to={item.reason === 'NO_PAY_LINES' || item.reason === 'HOURLY' ? payPath(item.employeeId, linksFor) : `/employees?record=${encodeURIComponent(item.employeeId)}`}
+              to={item.reason === 'NO_PAY_LINES' || item.reason === 'HOURLY' ? payPath(item.employeeId, linksFor) : `/hr/employees/${encodeURIComponent(item.employeeId)}`}
             >
               {item.name}
             </Link>

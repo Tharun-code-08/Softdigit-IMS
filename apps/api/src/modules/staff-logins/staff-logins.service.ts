@@ -1,10 +1,11 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditAction, EmployeeStatus, MembershipStatus, Prisma, RoleName } from '@prisma/client';
 import { lastUsedCompanyId } from '../../common/auth/company-members';
 import { endSessionsIn } from '../../common/auth/company-sessions';
 import { NO_EMAIL } from '../../common/auth/no-email';
 import { HR_CODE_TTL_MS, INVITATION_TTL_MS, NO_HR_CODE, hashHrCode, indianMobile, newHrCode } from '../../common/auth/staff-login';
+import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
@@ -13,13 +14,14 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { StaffJoinService } from '../auth/staff-join.service';
 import { SubscriptionService } from '../billing/subscription.service';
+import { recordLoginEvent, type LoginAction } from '../employees/hr-history';
 import { unlinkLogin } from '../employees/link-login';
 import type { ListStaffLoginsDto } from './staff-logins.dto';
 
 /** OTHER_LOGIN: the employee uses a paid login of the company. */
 export type StaffLoginState = 'NOT_INVITED' | 'INVITED' | 'EXPIRED' | 'JOINED' | 'BLOCKED' | 'OTHER_LOGIN';
 export type StaffLoginProblem = 'NUMBER_MISSING' | 'NUMBER_WRONG' | 'NUMBER_USED_TWICE' | 'BIRTH_DATE_MISSING';
-type NotInvited = Exclude<StaffLoginProblem, 'BIRTH_DATE_MISSING'> | 'NOT_FOUND' | 'LEFT' | 'NUMBER_IN_USE' | 'JOINED' | 'BLOCKED' | 'OTHER_LOGIN';
+type NotInvited = Exclude<StaffLoginProblem, 'BIRTH_DATE_MISSING'> | 'NOT_FOUND' | 'LEFT' | 'NUMBER_IN_USE' | 'JOINED' | 'BLOCKED' | 'OTHER_LOGIN' | 'FAILED';
 
 const REASONS: Record<NotInvited, string> = {
   NOT_FOUND: 'Employee not found.',
@@ -31,6 +33,7 @@ const REASONS: Record<NotInvited, string> = {
   JOINED: 'This person has already joined. Reset the login if the wrong person got it.',
   BLOCKED: 'This login is blocked. Unblock it instead.',
   OTHER_LOGIN: 'This employee already uses another login of the company.',
+  FAILED: 'That did not work. Try again.',
 };
 export type InviteResult = { employeeId: string; result: 'INVITED' | 'NUMBER_UPDATED' } | { employeeId: string; result: 'NOT_INVITED'; reason: NotInvited; message: string };
 
@@ -55,15 +58,30 @@ type Membership = { status: MembershipStatus; role: { name: RoleName } };
  */
 @Injectable()
 export class StaffLoginsService {
+  private readonly logger = new Logger(StaffLoginsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly subscriptions: SubscriptionService,
     private readonly audit: AuditService,
     private readonly staffJoin: StaffJoinService,
+    private readonly flags: FeatureFlagsService,
   ) {}
 
-  /** Working employees with the state of their login, and what is missing before they can be invited. */
+  /** Whether this company can invite people yet. Off until the phone app can sign them in. */
+  async available(actor: RequestUser): Promise<{ available: boolean }> {
+    return { available: await this.flags.isEnabled(this.companyOf(actor), 'hr-app-logins') };
+  }
+
+  private async assertAvailable(actor: RequestUser) {
+    if (!(await this.available(actor)).available) throw new ForbiddenException('The HR phone app is not switched on for your company yet.');
+  }
+
+  /**
+   * Working employees with the state of their login, and what is missing before they can be invited. Asked for by id,
+   * people who left are answered too: their login may still be open.
+   */
   async list(actor: RequestUser, query: ListStaffLoginsDto) {
     const companyId = this.companyOf(actor);
     const take = clampTake(query.take);
@@ -71,7 +89,7 @@ export class StaffLoginsService {
     const [rows, shared] = await Promise.all([
       this.prisma.employee.findMany({
         where: {
-          companyId, ...WORKING,
+          companyId, ...(query.ids ? { id: { in: query.ids } } : WORKING),
           ...(query.shopId ? { shopId: query.shopId } : {}),
           ...(search ? { OR: (['name', 'employeeCode', 'phone'] as const).map((field) => ({ [field]: { contains: search, mode: 'insensitive' as const } })) } : {}),
         },
@@ -92,7 +110,9 @@ export class StaffLoginsService {
         const problems: StaffLoginProblem[] = [...(numberProblem ? [numberProblem] : []), ...(employee.dateOfBirth ? [] : ['BIRTH_DATE_MISSING' as const])];
         return {
           employeeId: employee.id, employeeCode: employee.employeeCode, name: employee.name, phone: employee.phone, shop: employee.shop,
-          state, problems,
+          state, problems, working: isWorking(employee),
+          // HR changed the number after inviting: the invitation opens only with the old one, so it must be sent again.
+          numberChanged: numberChanged(employee, state),
           invitedAt: login?.invitedAt ?? null,
           expiresAt: state === 'INVITED' || state === 'EXPIRED' ? login!.expiresAt : null,
           joinedAt: login?.joinedAt ?? null,
@@ -104,9 +124,16 @@ export class StaffLoginsService {
     };
   }
 
+  async one(actor: RequestUser, employeeId: string) {
+    const [row] = (await this.list(actor, { ids: [employeeId], take: 1 })).data;
+    if (!row) throw new NotFoundException(REASONS.NOT_FOUND);
+    return row;
+  }
+
   /** Invites each person, or invites them again. One person's problem never stops the others. */
   async invite(actor: RequestUser, employeeIds: string[]): Promise<{ results: InviteResult[] }> {
     const companyId = this.companyOf(actor);
+    await this.assertAvailable(actor);
     await this.subscriptions.assertUserLimit(companyId, undefined, RoleName.STAFF);
     const [employees, shared] = await Promise.all([
       this.prisma.employee.findMany({ where: { companyId, id: { in: employeeIds } }, select: EMPLOYEE_FIELDS }),
@@ -117,7 +144,7 @@ export class StaffLoginsService {
     const results: InviteResult[] = [];
     for (const employeeId of employeeIds) {
       const employee = byId.get(employeeId);
-      const outcome = employee ? await this.inviteOne(actor, companyId, employee, memberships, shared) : 'NOT_FOUND';
+      const outcome = employee ? await this.inviteOrSay(actor, companyId, employee, memberships, shared) : 'NOT_FOUND';
       results.push(
         outcome === 'INVITED' || outcome === 'NUMBER_UPDATED'
           ? { employeeId, result: outcome }
@@ -125,6 +152,16 @@ export class StaffLoginsService {
       );
     }
     return { results };
+  }
+
+  /** A fault with one person must not hide who was invited before them. */
+  private async inviteOrSay(...args: Parameters<StaffLoginsService['inviteOne']>): ReturnType<StaffLoginsService['inviteOne']> {
+    try {
+      return await this.inviteOne(...args);
+    } catch (error) {
+      this.logger.error(`Inviting employee ${args[2].id} failed: ${(error as Error).message}`);
+      return 'FAILED';
+    }
   }
 
   private async inviteOne(actor: RequestUser, companyId: string, employee: EmployeeRow, memberships: Map<string, Membership>, shared: Set<string>): Promise<NotInvited | 'INVITED' | 'NUMBER_UPDATED'> {
@@ -143,7 +180,7 @@ export class StaffLoginsService {
     const invitation = { phoneE164, userId: null, joinedAt: null, joinedBy: null, invitedAt: now, expiresAt: new Date(now.getTime() + INVITATION_TTL_MS), invitedById: actor.id, ...NO_HR_CODE };
     try {
       await this.prisma.$transaction(async (tx) => {
-        await this.freeNumber(tx, companyId, phoneE164, employee.id);
+        await this.freeNumber(tx, actor, companyId, phoneE164, employee.id);
         // A login that was removed from the company, still on the employee record.
         if (state !== 'JOINED' && employee.userId) await unlinkLogin(tx, { companyId, employeeId: employee.id, userId: employee.userId });
         if (correcting) await tx.staffLogin.update({ where: { id: login!.id }, data: { phoneE164, ...NO_HR_CODE } });
@@ -152,6 +189,7 @@ export class StaffLoginsService {
           const again = await tx.staffLogin.updateMany({ where: { id: login.id, joinedAt: login.joinedAt }, data: invitation });
           if (!again.count) throw new ConflictException(REASONS.JOINED);
         } else await tx.staffLogin.create({ data: { companyId, employeeId: employee.id, ...invitation } });
+        await this.history(tx, actor, employee.id, correcting ? 'LOGIN_NUMBER_CORRECTED' : 'LOGIN_INVITED');
       });
     } catch (error) {
       if (error instanceof ConflictException) return 'JOINED';
@@ -166,7 +204,7 @@ export class StaffLoginsService {
    * A number somebody else in the company had: an old invitation gives it up, and so does the login of an employee who
    * has left (rehired under a new number, or a shop SIM handed on). A working employee's login keeps it.
    */
-  private async freeNumber(tx: Prisma.TransactionClient, companyId: string, phoneE164: string, forEmployeeId: string) {
+  private async freeNumber(tx: Prisma.TransactionClient, actor: RequestUser, companyId: string, phoneE164: string, forEmployeeId: string) {
     const old = await tx.staffLogin.findFirst({
       where: { companyId, phoneE164, employeeId: { not: forEmployeeId } },
       select: { id: true, employeeId: true, userId: true, employee: { select: { isActive: true, status: true } } },
@@ -174,6 +212,8 @@ export class StaffLoginsService {
     if (!old || (old.userId && isWorking(old.employee))) return;
     if (old.userId) await this.release(tx, companyId, old.employeeId, old.userId);
     await tx.staffLogin.delete({ where: { id: old.id } });
+    // The other person's history says why their invitation or login is gone.
+    await this.history(tx, actor, old.employeeId, old.userId ? 'LOGIN_RESET' : 'LOGIN_INVITATION_CANCELLED');
   }
 
   /** Takes a staff login out of the company and off the employee. A paid login only leaves the employee record. */
@@ -205,6 +245,7 @@ export class StaffLoginsService {
       if (paid) throw new ConflictException(PAID_LOGIN);
       await this.release(tx, companyId, employeeId, userId);
       await tx.staffLogin.delete({ where: { id: login.id } });
+      await this.history(tx, actor, employeeId, 'LOGIN_RESET');
     });
     await this.record(actor, employee, 'RESET');
     return { ok: true };
@@ -212,8 +253,11 @@ export class StaffLoginsService {
 
   async cancel(actor: RequestUser, employeeId: string) {
     const { employee, login } = await this.find(actor, employeeId);
-    const removed = await this.prisma.staffLogin.deleteMany({ where: { id: login.id, joinedAt: null } });
-    if (!removed.count) throw new ConflictException('This person has already joined. Block the login instead.');
+    await this.prisma.$transaction(async (tx) => {
+      const removed = await tx.staffLogin.deleteMany({ where: { id: login.id, joinedAt: null } });
+      if (!removed.count) throw new ConflictException('This person has already joined. Block the login instead.');
+      await this.history(tx, actor, employeeId, 'LOGIN_INVITATION_CANCELLED');
+    });
     await this.record(actor, employee, 'INVITATION_CANCELLED');
     return { ok: true };
   }
@@ -221,6 +265,7 @@ export class StaffLoginsService {
   /** The code HR shows when the SMS does not come. Only the Owner for now: whoever sees it could sign in with it. */
   async showCode(actor: RequestUser, employeeId: string) {
     if (actor.role !== RoleName.OWNER) throw new ForbiddenException('Only the Owner can show a one-time code.');
+    await this.assertAvailable(actor);
     const { employee, login } = await this.find(actor, employeeId);
     const refusal = await this.staffJoin.hrCodeRefusal(login.id);
     if (refusal) throw new ConflictException(refusal);
@@ -231,11 +276,15 @@ export class StaffLoginsService {
       companyId: actor.companyId, userId: actor.id, action: AuditAction.UPDATE, entityType: 'STAFF_LOGIN', entityId: employee.id,
       newValues: { event: 'HR_CODE_SHOWN', name: employee.name },
     });
-    await this.prisma.staffLogin.update({
-      where: { id: login.id },
-      data: { codeHash: hashHrCode(this.config.getOrThrow<string>('JWT_SECRET'), login.id, code), codeExpiresAt: expiresAt, codeAttempts: 0 },
+    await this.prisma.$transaction(async (tx) => {
+      await this.history(tx, actor, employee.id, 'LOGIN_CODE_SHOWN');
+      await tx.staffLogin.update({
+        where: { id: login.id },
+        data: { codeHash: hashHrCode(this.config.getOrThrow<string>('JWT_SECRET'), login.id, code), codeExpiresAt: expiresAt, codeAttempts: 0 },
+      });
     });
-    return { code, phone: login.phoneE164, expiresAt: expiresAt.toISOString() };
+    // The seconds as well: the clock of the computer that shows the code may be wrong.
+    return { code, phone: login.phoneE164, expiresAt: expiresAt.toISOString(), validForSeconds: HR_CODE_TTL_MS / 1000 };
   }
 
   /** Signs the person out of this company on every phone and keeps them out. */
@@ -247,6 +296,7 @@ export class StaffLoginsService {
       await this.changeStatus(tx, companyId, userId, MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED, 'This login is already blocked.');
       await tx.staffLogin.update({ where: { id: login.id }, data: NO_HR_CODE });
       await endSessionsIn(tx, userId, companyId, lastUsedHere);
+      await this.history(tx, actor, employeeId, 'LOGIN_BLOCKED');
     });
     await this.record(actor, employee, 'BLOCKED');
     return { ok: true };
@@ -259,6 +309,7 @@ export class StaffLoginsService {
     await this.prisma.$transaction(async (tx) => {
       await this.subscriptions.assertUserLimit(companyId, tx, RoleName.STAFF);
       await this.changeStatus(tx, companyId, userId, MembershipStatus.SUSPENDED, MembershipStatus.ACTIVE, 'This login is not blocked.');
+      await this.history(tx, actor, employeeId, 'LOGIN_UNBLOCKED');
     });
     await this.record(actor, employee, 'UNBLOCKED');
     return { ok: true };
@@ -323,12 +374,23 @@ export class StaffLoginsService {
     return shared.has(number) ? 'NUMBER_USED_TWICE' : null;
   }
 
+  /** What HR sees on the employee's History tab, in the same transaction as the change. */
+  private history(tx: Prisma.TransactionClient, actor: RequestUser, employeeId: string, action: LoginAction) {
+    return recordLoginEvent(tx, { companyId: requireCompanyId(actor), actorId: actor.id, employeeId, action });
+  }
+
   private record(actor: RequestUser, employee: { id: string; name: string }, event: string) {
     return this.audit.logTenant(actor, { action: AuditAction.UPDATE, entityType: 'STAFF_LOGIN', entityId: employee.id, newValues: { event, name: employee.name } });
   }
 }
 
 const isWorking = (employee: { isActive: boolean; status: EmployeeStatus }) => employee.isActive && employee.status !== EmployeeStatus.EXITED;
+
+function numberChanged(employee: EmployeeRow, state: StaffLoginState): boolean {
+  const login = employee.staffLogin;
+  // A proven number is the person's own; HR's record may differ from it.
+  return Boolean(login && (state === 'INVITED' || (state === 'JOINED' && !login.user?.phoneE164)) && indianMobile(employee.phone) !== login.phoneE164);
+}
 
 function stateOf(employee: EmployeeRow, memberships: Map<string, Membership>): StaffLoginState {
   const login = employee.staffLogin;

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { revealEmployeeNumber } from '@/hooks/use-employees';
 import { showActionError } from '@/lib/action-feedback';
@@ -6,6 +7,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 
 /** The masked account number, with the full one on request. It is gone again when the panel closes. */
 export function AccountNumber({ employeeId, masked }: { employeeId: string; masked?: string | null }) {
+  const queryClient = useQueryClient();
   const [full, setFull] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -13,6 +15,7 @@ export function AccountNumber({ employeeId, masked }: { employeeId: string; mask
     setLoading(true);
     try {
       setFull(await revealEmployeeNumber(employeeId, 'bankAccountNumber'));
+      void queryClient.invalidateQueries({ queryKey: ['hr-history'] });
     } catch (err: unknown) {
       showActionError({ message: getApiErrorMessage(err, 'Could not show the account number') });
     } finally {

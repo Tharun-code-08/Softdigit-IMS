@@ -11,7 +11,7 @@ const TABS = ['runs', 'structures', 'components'];
 export function PayrollPage() {
   const [params, setParams] = useSearchParams();
   const named = params.get('tab') ?? '';
-  // `/payroll?employee=<id>` is how other screens open one person's pay.
+  // `/hr/payroll?employee=<id>` is how other screens open one person's pay.
   const tab = TABS.includes(named) ? named : params.has('employee') ? 'structures' : 'runs';
 
   return (

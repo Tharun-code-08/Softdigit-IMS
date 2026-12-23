@@ -20,7 +20,7 @@ function modulesWith(usable: ModuleKey[]): MeConfigResponse['modules'] {
 
 /** `admin`: hold the Admin permissions an owner holds; otherwise only a sales user's. */
 const apps = (usable: ModuleKey[], admin: boolean | string[]) =>
-  (['inventory', 'accounting', 'compliance', 'reports', 'admin'] as const).filter((app) =>
+  (['inventory', 'accounting', 'compliance', 'hr', 'reports', 'admin'] as const).filter((app) =>
     appUsable(app, modulesWith(usable), Array.isArray(admin) ? admin : admin ? ['settings:read', 'user:manage', 'company:read'] : ['shop:read', 'company:read', 'audit_log:read']),
   );
 
@@ -35,6 +35,8 @@ describe('appUsable', () => {
     expect(apps(['eway-bills'], false)).toEqual(['compliance']);
     // Customers and suppliers are Inventory pages only: they do not open Accounting.
     expect(apps(['customers', 'suppliers'], false)).toEqual(['inventory']);
+    // Staff open HR, and nothing else.
+    expect(apps(['employees'], false)).toEqual(['hr']);
     // Reports is an app of its own (statements also show under Accounting).
     expect(apps(['products', 'reports'], false)).toEqual(['inventory', 'accounting', 'reports']);
   });
