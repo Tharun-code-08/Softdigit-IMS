@@ -1,90 +1,60 @@
 # HR module
 
-The HR website from the Figma design, as a module of the web app. It covers the dashboard, employees,
-attendance, shifts and roster, leave and permission, approvals, payroll and settings.
+The HR website from the Figma design, as a module of the web app at `/hr`.
 
-**It runs on sample data.** It is not connected to the API yet, so `AppRoutes` registers `/hr/*` only in
-development and a production build leaves the module out. `/employees` and `/payroll` are unchanged.
+| Part | State |
+|---|---|
+| Employees, app logins, change history, payroll | **Connected** to the API. Part of every build |
+| Dashboard, attendance, shifts and roster, leave and permission, approvals, settings | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
 
 ## See it
 
-Run `npm run dev` in `apps/web` and open `/hr`. No sign-in and no API are needed. What you save stays
-until the page is reloaded.
+- Connected pages: run the API and the web app (`npm run dev`), then sign in.
+- Made-up pages: run `npm run dev` in `apps/web` and open `/hr`. No sign-in and no API are needed. What you save stays
+  until the page is reloaded. `?sample=` starts from another situation: `parts-off`, `no-employees`, `no-requests`,
+  `month-locked`.
 
-Add `?sample=` to an HR address to start from another situation:
+## Connected pages
 
-| Sample | What it shows |
-|---|---|
-| `parts-off` | Attendance and leave are not turned on yet |
-| `no-employees` | An empty employee master |
-| `no-requests` | Nothing waiting for approval |
-| `month-locked` | November is locked |
-| `no-runs` | No payroll run yet |
-| `payroll-built`, `payroll-review`, `payroll-approved`, `payroll-paid` | The December run at each step |
-| `payroll-no-approval` | Someone who can see a run but not approve it |
+Search, filters and tabs are kept in the address, so a link can open them and Back leads to the same list.
 
-## Pages
+| Address | Page | Needs |
+|---|---|---|
+| `/hr/employees` | List, search, export, inviting to the phone app | the employees module |
+| `/hr/employees/new`, `/hr/employees/:id/edit` | The employee form | `employee:write` |
+| `/hr/employees/:id` | One employee. `?tab=bank`, `login` or `history` | the employees module; each tab its own right |
+| `/hr/history` | Every change in HR | `employee:write` |
+| `/hr/payroll` | Runs | `payroll:read` |
+| `/hr/payroll/runs/2026-12` | One run: build, review, approve, send back, pay | `payroll:read`, changes `payroll:manage` |
+| `/hr/payroll/structures?employee=` | What one person is paid | the same |
+| `/hr/payroll/components` | Earnings and deductions | the same |
 
-Dialogs, drawers and filters are kept in the address too, so a link can open them and Back closes them.
-
-| Address | Screens |
-|---|---|
-| `/hr` | Dashboard |
-| `/hr/employees` | List and search. `?open=EMP-00011` a person, `?invite=EMP-00012` the app invitation |
-| `/hr/employees/new` | New employee. `?edit=EMP-00011` edits one |
-| `/hr/attendance` | Daily report. `?show=flagged`, `?open=EMP-00004` one day, `?hand=EMP-00012` enter by hand |
-| `/hr/attendance/month` | Month grid. `?month=2026-11&lock=yes` locks a month |
-| `/hr/attendance/selfies` | Selfie check |
-| `/hr/roster` | Week. `?assign=yes` assigns shifts |
-| `/hr/roster/shifts`, `/holidays`, `/shops` | Shifts, holidays and shop rules. `?edit=new` or an id |
-| `/hr/leave` | Leave requests |
-| `/hr/leave/calendar`, `/types`, `/permission` | Leave calendar, leave types and the permission limit |
-| `/hr/approvals` | Approve or reject |
-| `/hr/payroll` | Runs. `?start=2026-12` starts one |
-| `/hr/payroll/runs/2026-12` | One run: build, review, approve, pay. `?ask=line`, `again`, `approve`, `pay` |
-| `/hr/payroll/structures`, `/components` | Pay structures and components |
-| `/hr/settings`, `/hr/settings/roles` | HR parts and roles |
+App logins show only for companies with the `hr-app-logins` feature flag.
 
 ## Files
 
-- `HrApp.tsx` has the routes; `HrLayout.tsx` the sidebar and top bar.
-- `pages/` has one file for each page.
+- `HrApp.tsx` has the connected routes with their rights; `SampleApp.tsx` the made-up ones.
+- `HrLayout.tsx` is the frame: sidebar, top bar, and the menu of narrow windows. Add a page to `NAV` there.
+- `employees/`, `history/` and `payroll/` are the connected pages. They use the site's hooks, such as
+  `@/hooks/use-employees` and `@/hooks/use-payroll`.
 - `ui/` has the design's parts: buttons, fields, tables, dialogs, badges, icons.
-- `theme.css` has the design's colours, type and radii as Tailwind tokens (`bg-hr-accent`, `hr-title-1`).
-- `api/hr-api.ts` is the only door to the server; `api/hooks.ts` wraps it in TanStack Query.
-- `api/sample-server.ts` and `data/sample.ts` are the stand-in for the server.
+- `theme.css` has the colours and corners as Tailwind tokens (`bg-hr-accent`). `hr.css` has the text styles
+  (`hr-title-1`) and loads only with the HR pages: the site's main stylesheet has a size limit.
+- `pages/`, `api/` and `data/` belong to the made-up pages (`data/dates.ts` is shared).
 
-## Connect the real API
+## Connect the next part
 
-| Part | On the server today |
-|---|---|
-| Employees, departments | `/employees` |
-| App access and invitations | `/staff-logins` |
-| Pay components, structures, runs, payslips | `/payroll` |
-| Shops | `/shops`, without the check-in rules |
-| Attendance, shifts, roster, holidays, leave, permission, approvals, HR parts | Nothing yet |
+1. Build it on the server, with its rights and its rules. `api/sample-server.test.ts` lists the ones the stand-in only
+   imitates: locked months, one decision for each request, approval rights.
+2. Write its hook in `@/hooks`, and let the page call that hook. Do not send real data through `api/hr-api.ts`: a page
+   that imports it would bring the made-up people into the production build.
+3. Move its route from `SampleApp.tsx` to `HrApp.tsx` with its permission, take `sample` off its line in `NAV`, and
+   remove its lines from `api/hr-api.ts`.
 
-The payroll server does more than the design shows. These need a design decision before payroll is connected:
-
-- A run in review, or approved and unpaid, can go back to draft with a reason. The design has no such step, and
-  its approval dialog says there is no step back.
-- Lines are added and removed in draft only. The design also adds them in review.
-- People left out of a run have to be confirmed by name before it goes to review.
-- A payment has a date as well as a reference.
-
-Steps:
-
-1. Replace the function bodies in `api/hr-api.ts` with calls through `@/api/client`. Throw `HrError` with a
-   `field` when the server refuses one field, and the form marks it. The pages and hooks stay as they are.
-2. The server has to enforce the rules that `api/sample-server.test.ts` checks: locked months, one run a
-   month, approval rights, one decision for each request. The sample only imitates them.
-3. In `HrLayout.tsx` remove `useSampleParam`, then delete `api/sample-server.ts` (move `HrError` out first)
-   and `data/sample.ts`.
-4. In `AppRoutes.tsx` register the route always, inside `<Protected>`, and add HR to the app registry with its
-   permissions.
+The Roles page still shows what the roles start with. It has to read the company's own roles before customers see it.
 
 ## Good to know
 
-- Built for desktop widths, 1180 px and up, in the light theme, as designed.
+- In the light theme only, as designed. On narrow windows tables scroll inside their card.
 - The design uses Inter. The module asks for it and falls back to the site's font; no font files are added.
-- Paying a run records a reference. It does not move money.
+- Paying a run records a reference and a date. It does not move money.

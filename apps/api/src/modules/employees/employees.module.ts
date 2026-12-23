@@ -3,11 +3,13 @@ import { StockModule } from '../stock/stock.module';
 import { EmployeeSecretsBackfillService } from './employee-secrets-backfill.service';
 import { EmployeesController } from './employees.controller';
 import { EmployeesService } from './employees.service';
+import { HrHistoryController } from './hr-history.controller';
+import { HrHistoryService } from './hr-history.service';
 
 @Module({
   imports: [StockModule],
-  controllers: [EmployeesController],
-  providers: [EmployeesService, EmployeeSecretsBackfillService],
+  controllers: [EmployeesController, HrHistoryController],
+  providers: [EmployeesService, HrHistoryService, EmployeeSecretsBackfillService],
   exports: [EmployeesService],
 })
 export class EmployeesModule {}

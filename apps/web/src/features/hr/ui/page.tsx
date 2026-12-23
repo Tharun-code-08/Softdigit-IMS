@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { IconButton, EmptyState, Button } from './basics';
 import { HrIcon } from './icons';
@@ -12,10 +13,10 @@ type PageHeaderProps = { crumbs: Crumb[]; title: string; subtitle?: string; badg
 export function PageHeader({ crumbs, title, subtitle, badge, actions }: PageHeaderProps) {
   useDocumentTitleOverride(title);
   return (
-    <header className="flex items-end gap-4">
-      <div className="min-w-0 flex-1">
+    <header className="flex flex-wrap items-end gap-4">
+      <div className="min-w-0 flex-1 basis-[280px]">
         <nav aria-label="Breadcrumb">
-          <ol className="hr-foot flex items-center gap-2 text-hr-muted">
+          <ol className="hr-foot flex flex-wrap items-center gap-2 text-hr-muted">
             {crumbs.map((crumb, index) => (
               <li key={crumb.label} className={cn('flex items-center gap-2', index === 2 && 'hr-foot-strong text-hr-ink')}>
                 {index > 0 && <HrIcon name="chevron" size={12} strokeWidth={2.2} />}
@@ -24,24 +25,24 @@ export function PageHeader({ crumbs, title, subtitle, badge, actions }: PageHead
             ))}
           </ol>
         </nav>
-        <div className="mt-1.5 flex items-center gap-3"><h1 className="hr-title-1">{title}</h1>{badge}</div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-3"><h1 className="hr-title-1 min-w-0 break-words">{title}</h1>{badge}</div>
         {subtitle && <p className="hr-sub mt-1.5 text-hr-muted">{subtitle}</p>}
       </div>
-      {actions && <div className="flex shrink-0 gap-4">{actions}</div>}
+      {actions && <div className="flex flex-wrap gap-3">{actions}</div>}
     </header>
   );
 }
 
 export function TabLinks({ label, tabs }: { label: string; tabs: { label: string; to: string }[] }) {
   return (
-    <nav aria-label={label} className="flex">
+    <nav aria-label={label} className="flex overflow-x-auto">
       {tabs.map((tab) => (
         <NavLink
           key={tab.to}
           to={tab.to}
           end
           className={({ isActive }) => cn(
-            'hr-sub flex h-11 w-[190px] items-center justify-center whitespace-nowrap border-b',
+            'hr-sub flex h-11 w-[190px] shrink-0 items-center justify-center whitespace-nowrap border-b',
             isActive ? 'border-b-2 border-hr-accent font-semibold text-hr-ink' : 'border-hr-line text-hr-muted hover:text-hr-ink',
           )}
         >
@@ -81,7 +82,7 @@ export function Stepped({ what, onPrevious, onNext, children }: { what: string; 
   );
 }
 
-type QueryLike<T> = { data: T | undefined; isError: boolean; refetch: () => unknown };
+type QueryLike<T> = { data: T | undefined; isError: boolean; error?: unknown; refetch: () => unknown };
 
 /** The page while its data loads, and when the server does not answer. */
 export function Loaded<T>({ query, children }: { query: QueryLike<T>; children: (data: T) => ReactNode }) {
@@ -91,7 +92,7 @@ export function Loaded<T>({ query, children }: { query: QueryLike<T>; children: 
       <EmptyState
         icon="wifi-off"
         title="This did not load"
-        body="Check the connection, then try again."
+        body={getApiErrorMessage(query.error, 'Check the connection, then try again.')}
         action={<Button look="secondary" icon="refresh" onClick={() => void query.refetch()}>Try again</Button>}
       />
     );

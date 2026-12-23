@@ -15,16 +15,10 @@ export const LEAVE_TABS = [
   { label: 'Leave types', to: '/hr/leave/types' },
   { label: 'Permission', to: '/hr/leave/permission' },
 ];
-export const PAYROLL_TABS = [
-  { label: 'Runs', to: '/hr/payroll' },
-  { label: 'Pay structures', to: '/hr/payroll/structures' },
-  { label: 'Components', to: '/hr/payroll/components' },
-];
 export const SETTINGS_TABS = [{ label: 'HR parts', to: '/hr/settings' }, { label: 'Roles', to: '/hr/settings/roles' }];
 
 export const RosterTabs = () => <TabLinks label="Shifts and roster" tabs={ROSTER_TABS} />;
 export const LeaveTabs = () => <TabLinks label="Leave and permission" tabs={LEAVE_TABS} />;
-export const PayrollTabs = () => <TabLinks label="Payroll" tabs={PAYROLL_TABS} />;
 export const SettingsTabs = () => <TabLinks label="Settings" tabs={SETTINGS_TABS} />;
 
 export const FIRST_SHOP = 'anna-nagar';

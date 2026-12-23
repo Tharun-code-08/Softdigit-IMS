@@ -56,19 +56,19 @@ const STEPS = ['Start', 'Build payslips', 'Review', 'Approve', 'Pay'];
 
 export function Stepper({ step }: { step: 2 | 3 | 5 }) {
   return (
-    <ol aria-label="Steps of a payroll run" className="flex items-center gap-3 rounded-hr-card border border-hr-line bg-hr-surface p-4">
+    <ol aria-label="Steps of a payroll run" className="flex items-center gap-3 overflow-x-auto rounded-hr-card border border-hr-line bg-hr-surface p-4">
       {STEPS.map((label, index) => {
         const n = index + 1;
         const done = n < step;
         const now = n === step;
         return (
-          <li key={label} aria-current={now ? 'step' : undefined} className="flex items-center gap-3">
+          <li key={label} aria-current={now ? 'step' : undefined} className="flex shrink-0 items-center gap-3">
             {index > 0 && <span className={cn('h-0.5 w-10', n <= step ? 'bg-hr-success' : 'bg-hr-pressed')} />}
             <span className="flex items-center gap-2">
               <span className={cn('hr-caption-strong flex size-7 items-center justify-center rounded-full', done ? 'bg-hr-success-bg text-hr-success' : now ? 'bg-hr-accent text-white' : 'bg-hr-subtle text-hr-muted')}>
                 {done ? <HrIcon name="check" size={16} aria-label="Done" /> : n}
               </span>
-              <span className={cn(now ? 'hr-sub-strong' : 'hr-sub', !done && !now && 'text-hr-muted')}>{label}</span>
+              <span className={cn('whitespace-nowrap', now ? 'hr-sub-strong' : 'hr-sub', !done && !now && 'text-hr-muted')}>{label}</span>
             </span>
           </li>
         );

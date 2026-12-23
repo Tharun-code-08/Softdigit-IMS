@@ -84,3 +84,17 @@ export function fiscalYearOf(date: CalendarDate, startMonth: number = DEFAULT_FI
   const label = startMonth === 1 ? String(startYear) : `${startYear}-${String(endYear % 100).padStart(2, '0')}`;
   return { startYear, endYear, start, end, label };
 }
+
+/** The instant a calendar day (YYYY-MM-DD) begins in a time zone. */
+export function startOfDayIn(day: string, timeZone: string = DEFAULT_TIME_ZONE): Date {
+  const utc = Date.parse(`${day}T00:00:00.000Z`);
+  const offsetAt = (instant: number) => {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+        .formatToParts(new Date(instant)).map(({ type, value }) => [type, Number(value)]),
+    );
+    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - instant;
+  };
+  // Twice: the first guess can lie on the other side of a clock change.
+  return new Date(utc - offsetAt(utc - offsetAt(utc)));
+}

@@ -8,6 +8,7 @@ export const APP_GROUPS: [string, string][] = [
   ['inventory', 'Inventory'],
   ['accounting', 'Accounting'],
   ['compliance', 'Compliance'],
+  ['hr', 'HR'],
   ['admin', 'Admin'],
   ['shared', 'Across apps'],
 ];

@@ -3,6 +3,7 @@ import type { ConfigService } from '@nestjs/config';
 import { BillingCycle, EmployeeStatus, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import { endHrCodeSessions } from '../src/common/auth/company-sessions';
 import { hasRealEmail } from '../src/common/auth/no-email';
+import type { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
 import { AuditService } from '../src/modules/audit/audit.service';
@@ -30,6 +31,8 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
   const users: string[] = [];
   let roles: Record<string, string>;
   let seq = 0;
+  /** The switch for inviting people (feature flag hr-app-logins). */
+  let switchedOn = true;
   jest.setTimeout(60_000);
 
   const number = () => `9${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`;
@@ -78,7 +81,7 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
     const audit = new AuditService(prisma);
     const subscriptions = new SubscriptionService(prisma);
     join = new StaffJoinService(prisma, config, subscriptions, audit);
-    logins = new StaffLoginsService(prisma, config, subscriptions, audit, join);
+    logins = new StaffLoginsService(prisma, config, subscriptions, audit, join, { isEnabled: async () => switchedOn } as unknown as FeatureFlagsService);
   });
 
   afterAll(async () => {
@@ -399,6 +402,8 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
     await edit(before, { status: EmployeeStatus.EXITED });
     expect(await invite(shop, again)).toMatchObject({ result: 'INVITED' });
     expect(await membership(userId, shop)).toMatchObject({ status: 'REMOVED' });
+    // The person who left has a line that says where the login went.
+    expect(await prisma.hrHistory.count({ where: { employeeId: before, action: 'LOGIN_RESET' } })).toBe(1);
     // A login of their own: not the old one, which may ask for the other person's authenticator.
     const fresh = await sms(phone);
     expect(fresh).not.toBe(userId);
@@ -446,6 +451,77 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
     expect((await stateOf(shop, id))?.state).toBe('NOT_INVITED');
     expect(await invite(shop, id)).toMatchObject({ result: 'INVITED' });
     expect((await prisma.employee.findUniqueOrThrow({ where: { id } })).userId).toBeNull();
+  });
+
+  it('says when HR changed the number after inviting; inviting again repairs it', async () => {
+    const shop = await company();
+    const id = await employee(shop, number());
+    await invite(shop, id);
+    expect(await stateOf(shop, id)).toMatchObject({ state: 'INVITED', numberChanged: false });
+    const right = number();
+    await edit(id, { phone: right });
+    expect(await stateOf(shop, id)).toMatchObject({ state: 'INVITED', numberChanged: true });
+    await invite(shop, id);
+    expect(await stateOf(shop, id)).toMatchObject({ numberChanged: false });
+    await expect(sms(right)).resolves.toBeTruthy();
+  });
+
+  it('shows the login of somebody who has left, so HR can still block it', async () => {
+    const shop = await company();
+    const phone = number();
+    const id = await employee(shop, phone);
+    await invite(shop, id);
+    await sms(phone);
+    await edit(id, { status: EmployeeStatus.EXITED });
+    expect(await stateOf(shop, id)).toBeUndefined();
+    expect(await asHr(shop, (hr) => logins.one(hr, id))).toMatchObject({ state: 'JOINED', working: false });
+    await asHr(shop, (hr) => logins.block(hr, id));
+    expect(await asHr(shop, (hr) => logins.one(hr, id))).toMatchObject({ state: 'BLOCKED' });
+    const other = await company();
+    await expect(asHr(other, (hr) => logins.one(hr, id))).rejects.toThrow('not found');
+  });
+
+  it('while switched off nobody is invited, but an open login can still be blocked', async () => {
+    const shop = await company();
+    const phone = number();
+    const id = await employee(shop, phone);
+    await invite(shop, id);
+    await sms(phone);
+    switchedOn = false;
+    try {
+      expect(await asHr(shop, (hr) => logins.available(hr))).toEqual({ available: false });
+      await expect(invite(shop, id)).rejects.toThrow('not switched on');
+      await expect(code(shop, id)).rejects.toThrow('not switched on');
+      await asHr(shop, (hr) => logins.block(hr, id));
+    } finally {
+      switchedOn = true;
+    }
+  });
+
+  it('a fault with one person does not hide who was invited', async () => {
+    const shop = await company();
+    const [bad, good] = [await employee(shop, number()), await employee(shop, number())];
+    const fault = jest.spyOn(logins as unknown as { inviteOne: () => Promise<unknown> }, 'inviteOne').mockRejectedValueOnce(new Error('connection lost'));
+    try {
+      const { results } = await asHr(shop, (hr) => logins.invite(hr, [bad, good]));
+      expect(results.map((r) => ('reason' in r ? r.reason : r.result))).toEqual(['FAILED', 'INVITED']);
+    } finally {
+      fault.mockRestore();
+    }
+  });
+
+  it('keeps every step in the HR history, with who did it', async () => {
+    const shop = await company();
+    const phone = number();
+    const id = await employee(shop, phone);
+    await invite(shop, id);
+    const userId = await byCode(phone, (await code(shop, id)).code);
+    await asHr(shop, (hr) => logins.block(hr, id));
+    await asHr(shop, (hr) => logins.unblock(hr, id));
+    await asHr(shop, (hr) => logins.reset(hr, id));
+    const lines = await prisma.hrHistory.findMany({ where: { employeeId: id }, orderBy: { createdAt: 'asc' } });
+    expect(lines.map((line) => line.action)).toEqual(['LOGIN_INVITED', 'LOGIN_CODE_SHOWN', 'LOGIN_JOINED', 'LOGIN_CODE_USED', 'LOGIN_BLOCKED', 'LOGIN_UNBLOCKED', 'LOGIN_RESET']);
+    expect(lines.map((line) => line.actorId === userId)).toEqual([false, false, true, true, false, false, false]);
   });
 
   it("another company sees and changes nothing of this company's logins", async () => {

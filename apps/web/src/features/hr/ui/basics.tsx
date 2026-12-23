@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { Link, type LinkProps } from 'react-router-dom';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { HrIcon, type HrIconName } from './icons';
 import { STATUS, type StatusName, type Tone } from './status';
@@ -172,7 +173,7 @@ export function Tile({ title, value, caption, icon, tone = 'surface', to }: Tile
     </>
   );
   const look = cn(
-    'flex h-[148px] min-w-0 flex-1 flex-col justify-between rounded-hr-card border p-4',
+    'flex h-[148px] min-w-[150px] flex-1 flex-col justify-between rounded-hr-card border p-4',
     violet ? 'border-hr-violet bg-hr-violet text-white' : 'border-hr-line bg-hr-surface',
   );
   if (!to) return <div className={look}>{body}</div>;
@@ -199,6 +200,18 @@ export function Banner({ tone, title, message, icon, action }: { tone: Tone; tit
       </div>
       {action}
     </div>
+  );
+}
+
+/** Something beside the page's main content did not load. */
+export function LoadProblem({ what, error, onRetry }: { what: string; error: unknown; onRetry: () => void }) {
+  return (
+    <Banner
+      tone="danger"
+      title={`The ${what} did not load`}
+      message={getApiErrorMessage(error, 'Check the connection, then try again.')}
+      action={<Button look="secondary" size="small" onClick={onRetry}>Try again</Button>}
+    />
   );
 }
 

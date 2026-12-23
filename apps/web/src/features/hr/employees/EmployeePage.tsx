@@ -1,0 +1,163 @@
+import { useState, type ReactNode } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
+import * as Tabs from '@radix-ui/react-tabs';
+import { formatDate } from '@/pages/accounting/format-date';
+import { useEmployee, useUpdateEmployee, type Employee } from '@/hooks/use-employees';
+import { useStaffLogin, useStaffLoginsAvailable } from '@/hooks/use-staff-logins';
+import { showActionError, showActionSuccess } from '@/lib/action-feedback';
+import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
+import { HistoryLines } from '../history/HistoryLines';
+import { rupees } from '../payroll/payroll-format';
+import { Badge, Button, ButtonLink, Card, CardTitle } from '../ui/basics';
+import { Confirm } from '../ui/dialogs';
+import { Loaded, PageHeader } from '../ui/page';
+import { AccountNumber } from './AccountNumber';
+import { EMPLOYEE_STATUS, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
+import { FROM_HR } from './form-link';
+import { LoginPanel } from './LoginPanel';
+
+/** One employee: details, bank, the phone app login and what was changed. Each tab has its own address. */
+export function EmployeePage() {
+  const { id = '' } = useParams();
+  const employee = useEmployee(id);
+  return <Loaded query={employee}>{(data) => <EmployeeDetails key={data.id} employee={data} />}</Loaded>;
+}
+
+const day = (value?: string | null) => (value ? formatDate(value) : undefined);
+
+const TAB = 'hr-sub flex outline-offset-[-3px] h-11 w-[190px] shrink-0 items-center justify-center whitespace-nowrap border-b border-hr-line text-hr-muted hover:text-hr-ink data-[state=active]:border-b-2 data-[state=active]:border-hr-accent data-[state=active]:font-semibold data-[state=active]:text-hr-ink';
+
+function EmployeeDetails({ employee }: { employee: Employee }) {
+  const user = useAuthStore((s) => s.user);
+  const canChange = hasPermission(user, 'employee:write');
+  const canSeePay = hasPermission(user, 'payroll:read');
+  const canSeeBank = hasPermission(user, 'employee:private');
+  const canInvite = useStaffLoginsAvailable(canChange) === true;
+  const login = useStaffLogin(employee.id, canChange);
+  // While inviting is switched off, the tab still shows for a login that is open, so HR can block it, and when it is not
+  // known whether one is open.
+  const showLogin = canChange && (canInvite || login.isError || (login.data !== undefined && !['NOT_INVITED', 'OTHER_LOGIN'].includes(login.data.state)));
+
+  const tabs = [
+    { value: 'overview', label: 'Overview', show: true },
+    { value: 'bank', label: canSeeBank ? 'Bank and pay' : 'Pay', show: canSeeBank || canSeePay },
+    { value: 'login', label: 'Login and phones', show: showLogin },
+    { value: 'history', label: 'History', show: canChange },
+  ].filter((tab) => tab.show);
+  const [params, setParams] = useSearchParams();
+  const tab = tabs.find((t) => t.value === params.get('tab'))?.value ?? 'overview';
+  const panels = 'grid items-start gap-5 outline-none lg:grid-cols-2';
+
+  return (
+    <>
+      <PageHeader
+        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Employees', to: '/hr/employees' }, { label: employee.name }]}
+        title={employee.name}
+        subtitle={[employee.employeeCode, employee.designation].filter(Boolean).join(' · ')}
+        badge={<><Badge status={EMPLOYEE_STATUS[employee.status ?? 'ACTIVE']} />{!employee.isActive && <Badge status="archived" />}</>}
+        actions={(
+          <>
+            {canSeePay && <ButtonLink look="secondary" icon="file" to={`/hr/payroll/structures?employee=${encodeURIComponent(employee.id)}`}>Pay</ButtonLink>}
+            {canChange && <ButtonLink icon="edit" to={`/hr/employees/${encodeURIComponent(employee.id)}/edit`} state={FROM_HR}>Edit</ButtonLink>}
+          </>
+        )}
+      />
+      <Tabs.Root value={tab} onValueChange={(next) => setParams(next === 'overview' ? {} : { tab: next }, { replace: true })} className="flex flex-col gap-5">
+        <Tabs.List aria-label={employee.name} className="flex overflow-x-auto">{tabs.map((t) => <Tabs.Trigger key={t.value} value={t.value} className={TAB}>{t.label}</Tabs.Trigger>)}</Tabs.List>
+        <Tabs.Content value="overview" className={panels}>
+          <Details title="Personal details" rows={[
+            ['Email', employee.email], ['Phone', employee.phone],
+            // Only for the people who keep the records; others see how to reach a colleague.
+            ...(canChange ? [['Date of birth', day(employee.dateOfBirth)], ['Gender', employee.gender], ['Address', employee.address]] satisfies Row[] : []),
+            ['Emergency contact', employee.emergencyContact],
+          ]} />
+          <Details title="Job details" rows={[
+            ['Department', employee.department?.name], ['Designation', employee.designation],
+            ['Employment type', EMPLOYMENT_TYPES.find((t) => t.value === employee.employmentType)?.label], ['Work location', employee.shop?.shopName],
+            ['Reports to', employee.reportsTo ? `${employee.reportsTo.name} (${employee.reportsTo.employeeCode})` : undefined],
+            ['Joining date', day(employee.joiningDate)], ['Last working day', day(employee.exitDate)],
+            ['Linked login', employee.user ? [employee.user.name, employee.user.email && `(${employee.user.email})`].filter(Boolean).join(' ') : 'None'],
+          ]} />
+          {employee.notes ? <Card><CardTitle>Notes</CardTitle><p className="hr-body whitespace-pre-wrap break-words px-4 pb-4">{employee.notes}</p></Card> : null}
+          {canChange && <div className="lg:col-span-2"><ArchiveButton employee={employee} /></div>}
+        </Tabs.Content>
+        <Tabs.Content value="bank" className={panels}>
+          {canSeeBank && (
+            <Details title="Bank" rows={[
+              ['Account number', <AccountNumber key={employee.id} employeeId={employee.id} masked={employee.bankAccountNumber} />],
+              ['Account holder', employee.bankAccountName], ['IFSC code', employee.bankIfsc], ['UPI id', employee.upiId],
+            ]} />
+          )}
+          {canSeePay && <Details title="Pay" rows={[['Pay basis', PAY_TYPES.find((t) => t.value === employee.payType)?.label], ['Basic pay, for your records', employee.basicSalary ? rupees(employee.basicSalary) : undefined]]} />}
+        </Tabs.Content>
+        {showLogin && <Tabs.Content value="login" className="outline-none"><LoginPanel employeeId={employee.id} name={employee.name} canInvite={canInvite} /></Tabs.Content>}
+        {canChange && <Tabs.Content value="history" className="outline-none"><HistoryLines filters={{ employeeId: employee.id }} /></Tabs.Content>}
+      </Tabs.Root>
+    </>
+  );
+}
+
+type Row = [label: string, value: ReactNode];
+
+function Details({ title, rows }: { title: string; rows: Row[] }) {
+  return (
+    <Card>
+      <CardTitle>{title}</CardTitle>
+      <dl>
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex items-start justify-between gap-4 border-t border-hr-pressed px-4 py-3">
+            <dt className="hr-sub shrink-0 text-hr-muted">{label}</dt>
+            <dd className="hr-sub-strong min-w-0 break-words text-right">{value || 'None'}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
+  );
+}
+
+/** Archives or restores the record. A last working day in the past must be cleared before a restore. */
+function ArchiveButton({ employee }: { employee: Employee }) {
+  const update = useUpdateEmployee();
+  const [asking, setAsking] = useState<'archive' | 'clear-last-day' | null>(null);
+
+  async function archive() {
+    try {
+      await update.mutateAsync({ id: employee.id, payload: { isActive: false } });
+      showActionSuccess({ message: 'Employee archived' });
+      setAsking(null);
+    } catch (err: unknown) {
+      showActionError({ message: getApiErrorMessage(err, 'Failed to archive employee') });
+    }
+  }
+
+  async function restore(clearLastDay = false) {
+    try {
+      await update.mutateAsync({ id: employee.id, payload: { isActive: true, ...(clearLastDay ? { exitDate: null } : {}) } });
+      showActionSuccess({ message: 'Employee restored' });
+      setAsking(null);
+    } catch (err: unknown) {
+      if (!clearLastDay && getApiErrorCode(err) === 'LAST_DAY_IN_PAST') setAsking('clear-last-day');
+      else showActionError({ message: getApiErrorMessage(err, 'Failed to restore employee') });
+    }
+  }
+
+  return (
+    <>
+      {employee.isActive
+        ? <Button look="secondary" size="small" onClick={() => setAsking('archive')}>Archive this record</Button>
+        : <Button look="secondary" size="small" busy={!asking && update.isPending && 'Restoring'} onClick={() => void restore()}>Restore this record</Button>}
+      {asking === 'archive' && (
+        <Confirm title={`Archive ${employee.name}?`} confirmLabel="Archive" busyLabel="Archiving" danger busy={update.isPending} onClose={() => setAsking(null)} onConfirm={() => void archive()}>
+          <p className="hr-body">The record moves to the archived rows and keeps its employee number. If this person is leaving, set the last working day first, so payroll can pay the last month.</p>
+        </Confirm>
+      )}
+      {asking === 'clear-last-day' && (
+        <Confirm title={`Clear the last working day of ${employee.name}?`} confirmLabel="Clear it and restore" busyLabel="Restoring" busy={update.isPending} onClose={() => setAsking(null)} onConfirm={() => void restore(true)}>
+          <p className="hr-body">The last working day{employee.exitDate ? ` (${formatDate(employee.exitDate)})` : ''} is in the past, so this person would get no pay. If they work here again, clear it and restore the record.</p>
+        </Confirm>
+      )}
+    </>
+  );
+}

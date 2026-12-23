@@ -107,7 +107,10 @@ const keys = {
 /** Pay lines, components and runs all feed each other (a run names the people without pay), so a change reloads them all. */
 function usePayrollInvalidate() {
   const qc = useQueryClient();
-  return () => void qc.invalidateQueries({ queryKey: keys.all });
+  return () => {
+    void qc.invalidateQueries({ queryKey: keys.all });
+    void qc.invalidateQueries({ queryKey: ['hr-history'] });
+  };
 }
 
 // ── Components ───────────────────────────────────────────────────────────────────
@@ -205,13 +208,18 @@ export function usePayrollRun(id: string, enabled = true) {
 }
 
 export function useCreatePayrollRun() {
+  const qc = useQueryClient();
   const invalidate = usePayrollInvalidate();
   return useMutation({
     mutationFn: async (payload: { periodYear: number; periodMonth: number }) => {
       const res = await api.post('/payroll/runs', payload);
       return apiData(res) as PayrollRun;
     },
-    onSuccess: invalidate,
+    onSuccess: (run) => {
+      // In the list at once: the page of the run finds it there by its month.
+      qc.setQueryData<PayrollRun[]>(keys.runs, (list) => list && [run, ...list.filter((other) => other.id !== run.id)]);
+      invalidate();
+    },
   });
 }
 

@@ -379,7 +379,7 @@ export function sendForReview(month: string) {
 export function approveRun(month: string) {
   const run = findRun(month);
   needs(run, 'review');
-  if (!db.canApprovePayroll) throw new HrError('Approving is for the Owner, an Admin or the Accountant.');
+  if (!db.canApprovePayroll) throw new HrError('Approving is for the Owner.');
   run.status = 'approved';
   run.approved = { by: ME, at: sample.NOW };
 }

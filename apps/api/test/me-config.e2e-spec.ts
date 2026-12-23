@@ -177,7 +177,7 @@ describe('GET /me/config and PUT /me/preferences (e2e)', () => {
     expect(owner.body.apps).toEqual([
       { id: 'inventory', title: 'Inventory', usable: true },
       { id: 'accounting', title: 'Accounting', usable: true },
-      { id: 'compliance', title: 'Compliance', usable: true },
+      { id: 'compliance', title: 'Compliance', usable: true }, { id: 'hr', title: 'HR', usable: true },
       { id: 'reports', title: 'Reports', usable: true },
       { id: 'admin', title: 'Admin', usable: true },
     ]);

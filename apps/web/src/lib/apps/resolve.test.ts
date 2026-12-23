@@ -85,6 +85,16 @@ describe('app manifest', () => {
 });
 
 describe('visibleApps', () => {
+  it('HR opens on Employees, with pay and history only for those with the right, and leaves Inventory', () => {
+    const cfg = config(['products', 'employees']);
+    expect(paths(visibleApps(owner, cfg), 'hr')).toEqual(['/hr/employees', '/hr/history', '/hr/payroll']);
+    expect(paths(visibleApps(user('INVENTORY_MANAGER', ['employee:read']), cfg), 'hr')).toEqual(['/hr/employees']);
+    expect(paths(visibleApps(user('ACCOUNTANT', ['employee:read', 'payroll:read']), cfg), 'hr')).toEqual(['/hr/employees', '/hr/payroll']);
+    expect(paths(visibleApps(owner, cfg), 'inventory').filter((path) => /employees|payroll/.test(path))).toEqual([]);
+    // The addresses before HR was its own app belong to it too.
+    for (const old of ['/employees', '/payroll']) expect(appForPath(old).app).toBe('hr');
+  });
+
   it('without the books or GST & TDS: Accounting shows billing only, Compliance only e-way bills', () => {
     const apps = visibleApps(owner, config(['products', 'customers', 'invoices', 'payments', 'supplier-bills', 'eway-bills', 'settings', 'reports']), 'NOT_SET_UP');
     expect(apps.map((a) => a.id)).toEqual(['inventory', 'accounting', 'compliance', 'reports', 'admin']);

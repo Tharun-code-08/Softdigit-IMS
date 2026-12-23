@@ -423,7 +423,8 @@ export class PayrollService {
     return this.prisma.payrollRun.findMany({
       where: { companyId, ...(query.status ? { status: query.status } : {}) },
       orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
-      take: 24,
+      // Ten years: the website finds the run of a month in this list.
+      take: 120,
       select: {
         id: true, periodYear: true, periodMonth: true, status: true,
         grossTotal: true, deductionsTotal: true, netTotal: true, employeeCount: true,

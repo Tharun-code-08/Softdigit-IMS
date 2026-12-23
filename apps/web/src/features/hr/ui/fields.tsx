@@ -32,12 +32,22 @@ function Frame({ id, label, hideLabel, helper, error, className, children }: Fie
       <label id={`${id}-label`} htmlFor={id} className={hideLabel ? 'sr-only' : 'hr-foot-strong'}>{label}</label>
       {children}
       {(error || helper) && (
-        <p id={`${id}-help`} className={cn('hr-foot flex items-start gap-1.5', error ? 'text-hr-danger' : 'text-hr-muted')}>
+        <p id={`${id}-help`} role={error ? 'alert' : undefined} className={cn('hr-foot flex items-start gap-1.5', error ? 'text-hr-danger' : 'text-hr-muted')}>
           {error && <HrIcon name="warning" size={16} className="mt-px shrink-0" />}
           <span>{error || helper}</span>
         </p>
       )}
     </div>
+  );
+}
+
+/** The label, help and error around a control of its own, such as the employee picker. */
+export function Field({ children, ...frame }: FieldFrame & { children: (control: { id: string; 'aria-invalid'?: true; 'aria-describedby'?: string }) => ReactNode }) {
+  const id = useId();
+  return (
+    <Frame {...frame} id={id}>
+      {children({ id, 'aria-invalid': frame.error ? true : undefined, 'aria-describedby': frame.error || frame.helper ? `${id}-help` : undefined })}
+    </Frame>
   );
 }
 

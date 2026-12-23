@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { cn } from '@/lib/cn';
 import { Avatar } from './basics';
 import { Checkbox } from './fields';
@@ -50,10 +51,13 @@ export function DataTable<T>({ caption, columns, rows, rowKey, selection, onOpen
     selection!.onChange(next);
   };
 
+  /* Below this the table scrolls inside its card instead of squeezing the columns. */
+  const narrowest = columns.reduce((sum, column) => sum + (column.width ? column.width + 16 : 190), selection ? 48 : 0);
+
   return (
     <div className="overflow-hidden rounded-hr-card border border-hr-line bg-hr-surface">
       <div className="overflow-x-auto">
-        <table className="w-full table-fixed border-collapse text-left">
+        <table data-mobile="scroll" style={{ minWidth: narrowest }} className="w-full table-fixed border-collapse text-left">
           <caption className="sr-only">{caption}</caption>
           <colgroup>
             {selection && <col style={{ width: 24 + 24 }} />}
@@ -105,7 +109,9 @@ export function DataTable<T>({ caption, columns, rows, rowKey, selection, onOpen
                   key={key}
                   className={cn('border-t border-hr-pressed transition-colors hover:bg-hr-subtle', onOpen && 'cursor-pointer')}
                   onClick={onOpen && ((event) => {
-                    if (!(event.target as HTMLElement).closest('button, a, input, label')) onOpen(row);
+                    const target = event.target as HTMLElement;
+                    // A click in a menu or window of the row reaches it too, though it is drawn elsewhere on the page.
+                    if (event.currentTarget.contains(target) && !target.closest('button, a, input, label')) onOpen(row);
                   })}
                 >
                   {selection && (
@@ -128,12 +134,12 @@ export function DataTable<T>({ caption, columns, rows, rowKey, selection, onOpen
   );
 }
 
-export function PersonCell({ name, sub, onOpen }: { name: string; sub?: string; onOpen?: () => void }) {
+export function PersonCell({ name, sub, onOpen, to }: { name: string; sub?: string; onOpen?: () => void; to?: string }) {
   return (
     <span className="flex items-center gap-2.5">
       <Avatar name={name} />
       <span className="min-w-0">
-        {onOpen
+        {to ? <Link to={to} className="hr-sub-strong block rounded hover:underline">{name}</Link> : onOpen
           ? <button type="button" onClick={onOpen} className="hr-sub-strong block rounded text-left hover:underline">{name}</button>
           : <span className="hr-sub-strong block">{name}</span>}
         {sub && <span className="hr-foot block text-hr-muted">{sub}</span>}

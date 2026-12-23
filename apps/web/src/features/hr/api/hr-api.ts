@@ -1,9 +1,10 @@
 import * as server from './sample-server';
 
 /*
-  The one door between the HR pages and the server. Every function is asynchronous already, so
-  connecting the real API means replacing the bodies here with calls through `@/api/client`;
-  the pages and hooks stay as they are.
+  The one door between the made-up pages and their stand-in for a server. Employees, logins, history and payroll are
+  connected and do not come through here: they use the site's own hooks (`@/hooks/use-employees` and its neighbours).
+  When a part here gets its server, write such a hook for it, move its page from `SampleApp` to `HrApp`, and take
+  its lines out of this file.
 */
 
 /** How long the sample server takes to save, so "Saving" can be seen. Tests set it to 0. */
@@ -20,9 +21,6 @@ export const hrApi = {
   dashboard: read(server.dashboard),
 
   employees: read(server.listEmployees),
-  nextEmployeeId: read(server.nextEmployeeId),
-  saveEmployee: save(server.saveEmployee),
-  inviteToApp: save(server.inviteToApp),
 
   attendance: read(server.attendanceOn),
   attendanceMonth: read(server.attendanceMonth),
@@ -46,21 +44,6 @@ export const hrApi = {
   saveLeaveType: save(server.saveLeaveType),
   permissionPolicy: read(server.permissionPolicy),
   savePermissionPolicy: save(server.savePermissionPolicy),
-
-  runs: read(server.listRuns),
-  run: read(server.payrollRun),
-  startRun: save(server.startRun),
-  buildPayslips: save(server.buildPayslips),
-  addPayslipLine: save(server.addPayslipLine),
-  sendForReview: save(server.sendForReview),
-  approveRun: save(server.approveRun),
-  recordPayment: save(server.recordPayment),
-  components: read(server.listComponents),
-  addComponent: save(server.addComponent),
-  setComponentArchived: save(server.setComponentArchived),
-  payStructure: read(server.payStructure),
-  setPayLine: save(server.setPayLine),
-  removePayLine: save(server.removePayLine),
 
   parts: read(server.listParts),
   setPart: save(server.setPart),
