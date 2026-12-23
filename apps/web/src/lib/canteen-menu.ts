@@ -27,7 +27,7 @@ export const DEFAULT_MENU: readonly MenuItem[] = [
   { id: 'curd', name: 'Curd', portion: '1 cup', price: 8.88 },
   { id: 'packed-rice', name: 'Packed Rice', portion: '350 g', price: 24.87 },
   { id: 'annadhanam', name: 'Annadhanam', portion: '', price: 17.06 },
-  { id: 'poojai-sundal', name: 'Poojai Sundal', portion: '', price: 68.01 },
+  { id: 'poojai-sundal', name: 'Poojai Sundal', portion: '', price: 682.01 },
 ];
 
 const storageKey = (companyId: string) => `pos-canteen-menu:${companyId}`;
