@@ -19,6 +19,8 @@ enum RoleName {
   SHOP_USER
   /// Company-wide finance role: books, payments, banking, tax and reports.
   ACCOUNTANT
+  /// A staff login: only the HR app, no permission, no paid place (StaffAccessGuard).
+  STAFF
 }
 
 enum DocumentStatus {

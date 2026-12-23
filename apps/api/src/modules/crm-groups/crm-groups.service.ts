@@ -126,7 +126,7 @@ export class CrmGroupsService {
       throw new BadRequestException(`This ${LABEL[kind]} holds other ${FOLDERS[kind]}; move them out first`);
     }
     if (kind === 'salesPerson' && dto.userId) {
-      const member = await this.prisma.user.count({ where: { id: dto.userId, ...memberOf(companyId) } });
+      const member = await this.prisma.user.count({ where: { id: dto.userId, ...memberOf(companyId, { staff: 'include' }) } });
       if (!member) throw new BadRequestException('The user must be a member of this company');
     }
   }

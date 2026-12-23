@@ -176,31 +176,39 @@ export class UsersService {
     return role.id;
   }
 
-  private async assertRoleAssignable(actor: RequestUser, roleId: string) {
+  /** Refuses a role this actor may not give; returns its name, for the plan limit. */
+  private async assertRoleAssignable(actor: RequestUser, roleId: string): Promise<RoleName> {
     const role = await this.prisma.role.findUnique({ where: { id: roleId } });
     if (!role) throw new NotFoundException('Role not found');
+
+    // A staff login takes no paid place, so turning a user into one here would get around the plan limit.
+    if (role.name === RoleName.STAFF) {
+      throw new ForbiddenException('Staff logins are given from the employee page');
+    }
 
     if (role.name === RoleName.OWNER) {
       if (!this.isOwner(actor)) {
         throw new ForbiddenException('Only the organisation owner can assign the Owner role');
       }
-      return;
+      return role.name;
     }
 
     if (role.name === RoleName.ADMIN) {
       if (!this.isOrgAdmin(actor)) {
         throw new ForbiddenException('Only an administrator can assign the Admin role');
       }
-      return;
+      return role.name;
     }
 
     if (!this.isOrgAdmin(actor)) {
       throw new ForbiddenException('Insufficient privileges to assign this role');
     }
+    return role.name;
   }
 
   async listRoles(actor: RequestUser) {
-    const roles = await this.prisma.role.findMany({ orderBy: { name: 'asc' } });
+    // Staff logins are given from the employee page and have fixed rights, so companies never pick or edit that role here.
+    const roles = (await this.prisma.role.findMany({ orderBy: { name: 'asc' } })).filter((role) => role.name !== RoleName.STAFF);
     const overrides = await loadRolePermissionOverrides(this.prisma, actor.companyId);
     return roles.map((role) => {
       const own = LOCKED_ROLES.has(role.name) ? undefined : overrides[role.name];
@@ -227,7 +235,7 @@ export class UsersService {
     const role = await this.prisma.role.findFirst({ where: { name: targetName as RoleName } });
     if (!role) throw new NotFoundException('Role not found');
     if (LOCKED_ROLES.has(role.name)) {
-      throw new ForbiddenException('Owner and Admin permissions cannot be changed');
+      throw new ForbiddenException(role.name === RoleName.STAFF ? 'Staff logins have fixed rights' : 'Owner and Admin permissions cannot be changed');
     }
     assertValidPermissions(permissions);
 
@@ -360,10 +368,11 @@ export class UsersService {
     // already in THIS workspace are refused (a suspended one is reactivated from the list).
     if (actor.companyId) {
       const member = await this.prisma.user.findFirst({
-        where: { email, ...memberOf(actor.companyId, { statuses: [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED] }) },
-        include: { memberships: { where: { companyId: actor.companyId }, select: { status: true }, take: 1 } },
+        where: { email, ...memberOf(actor.companyId, { statuses: [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED], staff: 'include' }) },
+        include: { memberships: { where: { companyId: actor.companyId }, select: { status: true, role: { select: { name: true } } }, take: 1 } },
       });
-      if (member) {
+      // Someone with a staff login can be invited to a paid role: joining gives them that role and takes a place.
+      if (member && member.memberships[0]?.role.name !== RoleName.STAFF) {
         throw new ConflictException(member.memberships[0]?.status === MembershipStatus.SUSPENDED
           ? 'This person is already in your workspace but deactivated. Reactivate them from the list.'
           : 'This person is already a member of your workspace.');
@@ -477,7 +486,7 @@ export class UsersService {
 
   async get(actor: RequestUser, id: string) {
     const found = await this.prisma.user.findFirst({
-      where: { id, ...userListWhere(actor) },
+      where: { id, ...userListWhere(actor, { staff: 'include' }) },
       include: { role: true, ...this.withMembership(actor.companyId) },
       omit: USER_SECRET_FIELDS,
     });
@@ -570,9 +579,12 @@ export class UsersService {
     }
 
     let resolvedRoleId: string | undefined;
+    let newRole: RoleName | undefined;
     if (dto.roleId) {
       resolvedRoleId = await this.resolveRoleId(dto.roleId);
-      await this.assertRoleAssignable(actor, resolvedRoleId);
+      // Saving a staff login with its own role again is no change; every other role is checked.
+      const keepsStaff = existing.role.name === RoleName.STAFF && resolvedRoleId === existing.roleId;
+      if (!keepsStaff) newRole = await this.assertRoleAssignable(actor, resolvedRoleId);
     }
     if ((resolvedRoleId && resolvedRoleId !== existing.roleId) || dto.isActive === false) {
       await this.assertNotLastOwner(actor.companyId, existing);
@@ -614,6 +626,8 @@ export class UsersService {
       });
       if (actor.companyId) {
         const membershipKey = { userId_companyId: { userId: id, companyId: actor.companyId } };
+        // A staff login that gets another role becomes a paid user.
+        if (newRole && existing.role.name === RoleName.STAFF) await this.subscriptions.assertUserLimit(actor.companyId, tx, newRole);
         // Role and home shop are per company: write this company's membership.
         if (resolvedRoleId || dto.shopId !== undefined) {
           await tx.companyMembership.update({
@@ -625,10 +639,10 @@ export class UsersService {
           await tx.companyMembership.update({ where: membershipKey, data: { status: MembershipStatus.SUSPENDED } });
           await this.endSessionsIn(tx, id, actor.companyId, lastUsedHere);
         } else if (dto.isActive === true) {
-          const current = await tx.companyMembership.findUniqueOrThrow({ where: membershipKey, select: { status: true } });
+          const current = await tx.companyMembership.findUniqueOrThrow({ where: membershipKey, select: { status: true, role: { select: { name: true } } } });
           if (current.status !== MembershipStatus.ACTIVE) {
             // Coming back takes a seat again.
-            await this.subscriptions.assertUserLimit(actor.companyId, tx);
+            await this.subscriptions.assertUserLimit(actor.companyId, tx, newRole ?? current.role.name);
             await tx.companyMembership.update({ where: membershipKey, data: { status: MembershipStatus.ACTIVE, removedAt: null } });
           }
         }

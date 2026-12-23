@@ -184,6 +184,16 @@ describe('Mobile session rules (e2e)', () => {
     expect((await sessionOf(again.refreshToken)).revokedAt).toBeNull();
   });
 
+  it('the HR app keeps its own session: both phone apps stay signed in on one phone', async () => {
+    const hr = { 'X-Client': 'hr-app', 'X-Device-Id': 'shared-phone-0001' };
+    const stock = appHeaders('shared-phone-0001');
+    const stockLogin = body(await login(stock));
+    const hrLogin = body(await login(hr));
+    expect(await sessionOf(hrLogin.refreshToken)).toMatchObject({ client: 'hr-app', deviceId: 'shared-phone-0001', revokedAt: null });
+    expect((await refresh(stockLogin.refreshToken, stock)).status).toBeLessThan(300);
+    expect((await refresh(hrLogin.refreshToken, hr)).status).toBeLessThan(300);
+  });
+
   it('a refresh from another device, or without the app headers, ends the session', async () => {
     if (!E2E_DB_ENABLED) return;
     const a = body(await login(appHeaders('device-aaaa-0007')).expect(201));

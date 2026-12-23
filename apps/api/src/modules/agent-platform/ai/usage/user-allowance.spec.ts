@@ -51,9 +51,16 @@ describe('UserAllowanceService: the allowance by plan', () => {
       { companyMembership: { findMany: jest.fn().mockResolvedValue(memberships) }, aiAllowanceGrant: { findMany: jest.fn().mockResolvedValue(grants) } } as never,
       { get: (key: string) => env[key] } as never,
     );
-  const member = (userId: string, plan: SubscriptionPlan, own: number | null) => ({
+  const member = (userId: string, plan: SubscriptionPlan, own: number | null, role = 'SALES') => ({
     userId,
+    role: { name: role },
     company: { subscriptionPlan: plan, aiAllowanceLimit: own === null ? null : { limitMicros: BigInt(own) } },
+  });
+
+  it('gives a staff login nothing, and keeps what the person has in another company', async () => {
+    const limits = await service({}, [member('staff', SubscriptionPlan.PLUS, null, 'STAFF'), member('both', SubscriptionPlan.PLUS, null, 'STAFF'), member('both', SubscriptionPlan.PRO, null)]).limitsFor(['staff', 'both']);
+    expect(limits.get('staff')!.limitMicros).toBe(0);
+    expect(limits.get('both')!.limitMicros).toBe(5_000_000);
   });
 
   it('gives each plan its own allowance: Trial 1, Starter 5, Growth 10 US dollars', () => {

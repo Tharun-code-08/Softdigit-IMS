@@ -13,6 +13,7 @@ import { WorkspaceNoticesService, formatNoticeTime } from '../email-senders/work
 import { PlatformAuditService, type PlatformAuditAction } from '../platform/platform-audit.service';
 import { isPlatformAdminEmail, parsePlatformAdminEmailsFromConfig } from '../platform/platform-admin.util';
 import type { ChangePlanDto, ExtendTrialDto, PreviewDto, ReactivateDto, SuspendDto } from './platform-lifecycle.dto';
+import { paidMemberships } from '../../common/auth/company-members';
 
 const DAY = 86_400_000;
 const SCOPE = 'platform-lifecycle';
@@ -169,7 +170,7 @@ export class PlatformLifecycleService {
         blocked = { code: body.code, message: body.message ?? 'Not allowed.' };
       }
       const [members, sessions, shops, products] = await Promise.all([
-        this.prisma.companyMembership.count({ where: { companyId, status: MembershipStatus.ACTIVE } }),
+        this.prisma.companyMembership.count({ where: paidMemberships(companyId) }),
         this.prisma.session.count({ where: { activeCompanyId: companyId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } }),
         this.prisma.shop.count({ where: { companyId, isActive: true } }),
         this.prisma.product.count({ where: { companyId, isActive: true } }),

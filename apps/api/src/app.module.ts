@@ -23,6 +23,7 @@ import { envValidationSchema } from './config/env.validation';
 import { resolveEnvFilePaths } from './config/resolve-env-files';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { OnboardingAccessGuard } from './common/guards/onboarding-access.guard';
+import { StaffAccessGuard } from './common/guards/staff-access.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { PrismaModule } from './prisma/prisma.module';
 import { SecurityEventsModule } from './common/security/security-events.service';
@@ -339,6 +340,8 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     // Right after auth: a user who has not finished onboarding only reaches the routes for their stage.
     { provide: APP_GUARD, useClass: OnboardingAccessGuard },
+    // Staff logins (role STAFF) reach only public routes and routes marked @AllowStaff.
+    { provide: APP_GUARD, useClass: StaffAccessGuard },
     // Phone-app sessions confirm sensitive actions with a step-up pass (mobile A10); others pass through.
     { provide: APP_GUARD, useClass: StepUpGuard },
     { provide: APP_GUARD, useClass: TenantUsageGuard },

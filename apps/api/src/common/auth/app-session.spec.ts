@@ -3,12 +3,35 @@ import {
   appSessionLimits,
   cleanDeviceName,
   durationMs,
+  HR_APP_CLIENT,
+  isPhoneApp,
   MOBILE_APP_CLIENT,
   readNativeClient,
   secondsUntil,
 } from './app-session';
 
 const DAY = 24 * 3600_000;
+
+describe('two phone apps', () => {
+  const device = { 'x-device-id': 'device-12345678' };
+
+  it('knows each app by its own name, both with the phone-app rules', () => {
+    expect(readNativeClient({ 'x-client': 'hr-app', ...device })).toMatchObject({ client: HR_APP_CLIENT, deviceId: 'device-12345678' });
+    expect(readNativeClient({ 'x-client': ' HR-App ', ...device }).client).toBe('hr-app');
+    expect(readNativeClient({ 'x-client': 'mobile-app', ...device }).client).toBe(MOBILE_APP_CLIENT);
+    expect([isPhoneApp('hr-app'), isPhoneApp('mobile-app'), isPhoneApp('hr'), isPhoneApp(null), isPhoneApp(undefined)]).toEqual([true, true, false, false, false]);
+  });
+
+  it('gives an unknown name, a browser or a missing device none of these rules', () => {
+    expect(readNativeClient({ 'x-client': 'hr-app-2', ...device }).client).toBeNull();
+    expect(readNativeClient({ 'x-client': 'hr-app', origin: 'https://example.com', ...device }).client).toBeNull();
+    expect(readNativeClient({ 'x-client': 'hr-app' }).client).toBeNull();
+  });
+
+  it('fits the column that stores it', () => {
+    expect(HR_APP_CLIENT.length).toBeLessThanOrEqual(16);
+  });
+});
 
 describe('app-session rules', () => {
   describe('durationMs', () => {

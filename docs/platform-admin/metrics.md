@@ -4,7 +4,7 @@ Every figure on the admin overview uses one of these definitions, so two screens
 
 | Metric | Definition | Source |
 |---|---|---|
-| **Active tenant** | A company that is not deleted, is not suspended (`Company.isActive = true` and `subscriptionStatus` is not `SUSPENDED` or `CANCELLED`), and has at least one successful user sign-in in the last 30 days. Companies with no sign-in in 30 days count as **dormant**, not active. | `companies`, sign-in audit rows |
+| **Active tenant** | A company that is not deleted, is not suspended (`Company.isActive = true` and `subscriptionStatus` is not `SUSPENDED` or `CANCELLED`), and has at least one successful user sign-in in the last 30 days. Companies with no sign-in in 30 days count as **dormant**, not active. Sign-ins of staff logins (role STAFF, only the HR app) do not count, here and in the overview trends. | `companies`, sign-in audit rows |
 | **Suspended tenant** (release 4) | Closed to everyone: suspended by a platform admin (`Company.suspendedAt` set) or deleted (`isActive = false`). No one can sign in; existing tokens and API keys are refused. Counted as **Suspended** on the overview. | `companies` |
 | **Billing stopped** (release 4) | Not closed, but billing set `subscriptionStatus` to `SUSPENDED` or `CANCELLED` (failed renewal, refund, unpaid sign-up): the workspace is read-only. Counted separately from suspended tenants. | `companies` |
 | **Paying tenant** | An active tenant whose subscription is `ACTIVE` on a paid plan (not a trial, not a free plan), and **not complimentary**. A plan an admin granted without payment (`Company.complimentary = true`, release 4) is counted as **complimentary** instead. | `companies`, subscription plan |

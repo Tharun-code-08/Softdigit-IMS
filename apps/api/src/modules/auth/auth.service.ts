@@ -21,7 +21,7 @@ import {
   appSessionLimits,
   DEFAULT_MOBILE_REFRESH_EXPIRES,
   DEFAULT_MOBILE_SESSION_MAX_AGE,
-  MOBILE_APP_CLIENT,
+  isPhoneApp,
   secondsUntil,
   type ClientCapability,
   type SessionClient,
@@ -88,7 +88,7 @@ export type LoginContext = {
   idleMs?: number;
   /** How the user signed in; Google sessions skip forced authenticator enrollment. */
   method?: SignInMethod;
-  /** 'mobile-app' when the new phone app signs in or refreshes (common/auth/app-session.ts). */
+  /** 'mobile-app' or 'hr-app' when a phone app signs in or refreshes (common/auth/app-session.ts). */
   client?: SessionClient | null;
   /** Shown in the device list. */
   deviceName?: string | null;
@@ -355,12 +355,12 @@ export class AuthService {
     const refreshHash = await bcrypt.hash(refreshId, this.bcryptRounds());
     const now = new Date();
     // The new phone app (always with a device id): sliding lifetime, one session per device.
-    const app = ctx.client === MOBILE_APP_CLIENT && ctx.deviceId ? { deviceId: ctx.deviceId } : null;
+    const app = isPhoneApp(ctx.client) && ctx.deviceId ? { client: ctx.client, deviceId: ctx.deviceId } : null;
     const expiresAt = app ? appSessionExpiry(now, now, this.appSessionLimits()) : new Date(now.getTime() + this.refreshTtlMs());
     if (app) {
-      // Signing in again on the same phone ends that phone's previous session.
+      // Signing in again on the same phone ends that phone's previous session in the same app.
       await this.prisma.session.updateMany({
-        where: { userId, client: MOBILE_APP_CLIENT, deviceId: app.deviceId, revokedAt: null },
+        where: { userId, client: app.client, deviceId: app.deviceId, revokedAt: null },
         data: { revokedAt: now },
       });
     }
@@ -376,7 +376,7 @@ export class AuthService {
         expiresAt,
         authMethod: ctx.method ?? 'password',
         activeCompanyId,
-        client: app ? MOBILE_APP_CLIENT : null,
+        client: app?.client ?? null,
         deviceId: app?.deviceId ?? null,
       },
     });
@@ -627,7 +627,7 @@ export class AuthService {
 
     // A phone-app session refreshes only from its own device; a copied token used elsewhere
     // (or without the app headers) ends the session.
-    const isApp = session.client === MOBILE_APP_CLIENT;
+    const isApp = isPhoneApp(session.client);
     if (isApp && (!ctx.deviceId || ctx.deviceId !== session.deviceId)) {
       await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
       throw new UnauthorizedException('Invalid refresh token');
@@ -690,7 +690,7 @@ export class AuthService {
       roleName: sessionUser.role,
       passwordChangedAt: user.passwordChangedAt,
       companyId: activeCompanyId,
-      deviceId: session.client === MOBILE_APP_CLIENT ? session.deviceId : null,
+      deviceId: isPhoneApp(session.client) ? session.deviceId : null,
     });
     const newRefreshToken = await this.jwt.signAsync(
       { sub: user.id, sid: session.id, refreshId: newRefreshId } satisfies RefreshPayload,
@@ -728,7 +728,7 @@ export class AuthService {
       });
       // Signing a phone out removes its step-up key (mobile A10); the next sign-in registers a new one.
       const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { client: true, deviceId: true } });
-      if (session?.client === MOBILE_APP_CLIENT && session.deviceId) await this.forgetStepUpKeys(userId, session.deviceId);
+      if (isPhoneApp(session?.client) && session?.deviceId) await this.forgetStepUpKeys(userId, session.deviceId);
       return;
     }
     // Fallback for callers without a session id (e.g. legacy tokens).
@@ -779,7 +779,7 @@ export class AuthService {
     });
     // A phone signed out from elsewhere (e.g. lost) is forgotten too: its next number sign-in
     // asks for the code sent to the account's email.
-    if (session.client === MOBILE_APP_CLIENT && session.deviceId) await this.forgetPhones(session.userId, session.deviceId);
+    if (isPhoneApp(session.client) && session.deviceId) await this.forgetPhones(session.userId, session.deviceId);
     return { ok: true };
   }
 
@@ -865,7 +865,7 @@ export class AuthService {
    */
   async revokeAllForUser(userId: string, companyId: string | null) {
     const target = companyId
-      ? await this.prisma.user.findFirst({ where: { id: userId, ...memberOf(companyId, { statuses: [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED] }) }, select: { id: true } })
+      ? await this.prisma.user.findFirst({ where: { id: userId, ...memberOf(companyId, { statuses: [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED], staff: 'include' }) }, select: { id: true } })
       : null;
     if (!target || !companyId) {
       throw new NotFoundException('User not found');
@@ -1177,11 +1177,11 @@ export class AuthService {
       roleName: sessionUser.role,
       passwordChangedAt: user.passwordChangedAt,
       companyId,
-      deviceId: ctx.client === MOBILE_APP_CLIENT ? ctx.deviceId : null,
+      deviceId: isPhoneApp(ctx.client) ? ctx.deviceId : null,
     });
 
     // Phone-number and Google sign-ins on the phone app have their own new-phone notice.
-    const checkDevice = ctx.client !== MOBILE_APP_CLIENT || (ctx.method ?? 'password') === 'password';
+    const checkDevice = !isPhoneApp(ctx.client) || (ctx.method ?? 'password') === 'password';
     const familiar = checkDevice && this.securityAlerts ? await this.isFamiliarDevice(user.id, ctx).catch(() => true) : true;
 
     // Create session and log LOGIN in same transaction

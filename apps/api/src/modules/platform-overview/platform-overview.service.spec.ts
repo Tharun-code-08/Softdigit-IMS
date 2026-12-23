@@ -5,7 +5,7 @@ const NOW = new Date('2026-12-22T06:00:00.000Z'); // 11:30 in India
 function build({ companies = [] as unknown[], signIns = [] as unknown[], payments = [] as unknown[] } = {}) {
   const prisma = {
     company: { findMany: jest.fn().mockResolvedValue(companies) },
-    auditLog: { findMany: jest.fn().mockResolvedValue(signIns) },
+    $queryRaw: jest.fn().mockResolvedValue(signIns),
     subscriptionPayment: { findMany: jest.fn().mockResolvedValue(payments) },
   };
   return { prisma, service: new PlatformOverviewService(prisma as never, {} as never, {} as never) };

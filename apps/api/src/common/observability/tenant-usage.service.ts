@@ -12,6 +12,7 @@ import { RequestContextStore } from '../context/request-context';
 import { OperationalAlertsService } from './operational-alerts.service';
 import { z } from 'zod';
 import { planPoliciesSchema, planRatesSchema, ratePolicySchema, policiesSchema, quotaDecision, quotaPeriod, RESOURCES, usageFromDays, usageInputSchema, type QuotaPolicy, type UsageInput } from './usage-policy';
+import { paidMemberships } from '../auth/company-members';
 
 const canonical = (value: Record<string, unknown>) => JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))));
 const accountingFingerprint = (value: { category: string; metric: string; quantity: bigint | number; durationMs: number; dimensions: unknown }) => createHash('sha256').update(canonical({ category: value.category, metric: value.metric, quantity: String(value.quantity), durationMs: value.durationMs, dimensions: canonical(value.dimensions as Record<string, unknown>) })).digest('hex');
@@ -159,7 +160,7 @@ export class TenantUsageService implements OnModuleInit {
         return { used: String(sum._sum.allocatedBytes ?? 0n), periodStart: null, periodEnd: null };
       }
       if (resource === 'user_seats') {
-        return { used: String(await db.companyMembership.count({ where: { companyId, status: 'ACTIVE' } })), periodStart: null, periodEnd: null };
+        return { used: String(await db.companyMembership.count({ where: paidMemberships(companyId) })), periodStart: null, periodEnd: null };
       }
       if (!policy || !['api_requests', 'workflow_executions', 'background_jobs', 'transactions'].includes(resource)) return null;
       let period: { start: Date; end: Date | null };
