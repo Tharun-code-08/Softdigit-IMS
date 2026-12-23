@@ -15,6 +15,7 @@ import { Confirm } from '../ui/dialogs';
 import { Loaded, PageHeader } from '../ui/page';
 import { AccountNumber } from './AccountNumber';
 import { EMPLOYEE_STATUS, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
+import { FROM_HR } from './form-link';
 import { LoginPanel } from './LoginPanel';
 
 /** One employee: details, bank, the phone app login and what was changed. Each tab has its own address. */
@@ -59,7 +60,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
         actions={(
           <>
             {canSeePay && <ButtonLink look="secondary" icon="file" to={`/hr/payroll/structures?employee=${encodeURIComponent(employee.id)}`}>Pay</ButtonLink>}
-            {canChange && <ButtonLink icon="edit" to={`/hr/employees/${encodeURIComponent(employee.id)}/edit`}>Edit</ButtonLink>}
+            {canChange && <ButtonLink icon="edit" to={`/hr/employees/${encodeURIComponent(employee.id)}/edit`} state={FROM_HR}>Edit</ButtonLink>}
           </>
         )}
       />

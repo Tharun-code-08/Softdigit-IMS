@@ -34,7 +34,7 @@ export function RunsPage() {
   const runs = usePayrollRuns();
   return (
     <>
-      <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label: 'Runs' }]} title="Payroll" subtitle="One run for each month. The latest 24 are listed." />
+      <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label: 'Runs' }]} title="Payroll" subtitle="One run for each month, newest first." />
       <PayrollTabs />
       {canManage && <StartRun runs={runs.data ?? []} />}
       <Loaded query={runs}>

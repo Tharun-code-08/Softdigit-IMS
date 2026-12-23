@@ -28,6 +28,7 @@ import {
 } from './employee-form';
 import { EMPLOYEE_STATUSES, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
 import { EmployeePicker } from './EmployeePicker';
+import { FROM_HR } from './form-link';
 import { unfinishedInputs } from './typed-inputs';
 
 /** New employee, and at `/hr/employees/:id/edit` the same form for one who is already there. */
@@ -52,7 +53,7 @@ function withCurrent(options: Option[], current: Option | null): Option[] {
 /** An edit sends only what was changed. Pay and bank show only to those who may change them. */
 function Editor({ employee }: { employee: Employee | null }) {
   const navigate = useNavigate();
-  const cameFromHere = useLocation().key !== 'default';
+  const { state } = useLocation();
   // The record the form started from. It stays the same while someone types, so the comparison stays right.
   const [loaded] = useState(employee);
   const [form, setForm] = useState<EmployeeForm>(() => (employee ? formFromEmployee(employee) : emptyForm()));
@@ -75,8 +76,8 @@ function Editor({ employee }: { employee: Employee | null }) {
   /** A dropdown whose first entry clears the field. */
   const optional = (key: 'departmentId' | 'shopId') => ({ value: form[key] || NONE, onChange: (value: string) => set(key, value === NONE ? '' : value), error: errors[key] });
 
-  /** Back to where the person came from, with its search and filters; to the list when the form was opened by a link. */
-  const leave = () => (cameFromHere ? navigate(-1) : navigate(loaded ? `/hr/employees/${loaded.id}` : '/hr/employees'));
+  /** Back to the page that opened the form, with its search and filters. An address opened by itself has nothing to go back to. */
+  const leave = () => ((state as typeof FROM_HR | null)?.fromHr ? navigate(-1) : navigate(loaded ? `/hr/employees/${loaded.id}` : '/hr/employees'));
 
   async function save() {
     const payload = loaded ? employeeChanges(loaded, form) : employeePayload(form);

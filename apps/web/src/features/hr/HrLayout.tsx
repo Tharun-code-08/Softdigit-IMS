@@ -182,7 +182,8 @@ export function HrLayout({ sample, children }: { sample?: Sample; children?: Rea
           <AccountMenu name={name} />
         </header>
         <main ref={page} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 lg:px-8 lg:py-6">
-          {user && <ShellNotices />}
+          {/* The notices follow the site's dark theme, the HR pages are always light: so they bring their own background. */}
+          {user && <div className="rounded-lg dark:bg-background"><ShellNotices /></div>}
           <div className="mt-2 flex flex-col gap-5">{children ?? <Outlet />}</div>
         </main>
       </div>

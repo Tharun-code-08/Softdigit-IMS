@@ -415,7 +415,8 @@ describe('starting a run', () => {
     runs = async () => ok([]);
     renderPage();
     await screen.findByText('No runs yet');
-    api.post.mockImplementation(async () => { runs = async () => ok([run]); return ok({ id: 'run-9', periodYear: 2027, periodMonth: 5 }); });
+    // The list on screen is not read again in time: the page of the new run must not say that there is none.
+    api.post.mockImplementation(async () => { runs = () => new Promise(() => undefined); return ok({ id: 'run-9', periodYear: 2027, periodMonth: 5, status: 'DRAFT' }); });
     fireEvent.click(screen.getByRole('button', { name: 'Start a run' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'May 2027' })).toBeInTheDocument();
     const [year, month] = companyToday().split('-').map(Number);

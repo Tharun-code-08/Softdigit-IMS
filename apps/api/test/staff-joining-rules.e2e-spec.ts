@@ -501,7 +501,7 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
   it('a fault with one person does not hide who was invited', async () => {
     const shop = await company();
     const [bad, good] = [await employee(shop, number()), await employee(shop, number())];
-    const fault = jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(new Error('connection lost'));
+    const fault = jest.spyOn(logins as unknown as { inviteOne: () => Promise<unknown> }, 'inviteOne').mockRejectedValueOnce(new Error('connection lost'));
     try {
       const { results } = await asHr(shop, (hr) => logins.invite(hr, [bad, good]));
       expect(results.map((r) => ('reason' in r ? r.reason : r.result))).toEqual(['FAILED', 'INVITED']);

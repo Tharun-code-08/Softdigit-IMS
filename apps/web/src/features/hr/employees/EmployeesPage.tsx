@@ -17,6 +17,7 @@ import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, PersonCell, type Column } from '../ui/table';
 import { APP_ACCESS } from './app-access';
 import { EMPLOYEE_STATUS, EMPLOYEE_STATUSES } from './employee-status';
+import { FROM_HR } from './form-link';
 import { INVITE_LIMIT, InviteDialog, type PersonToInvite } from './InviteDialog';
 
 const ALL = 'all';
@@ -103,7 +104,7 @@ export function EmployeesPage() {
     const mayInvite = canInvite && employee.isActive && employee.status !== 'EXITED' && (state === 'NOT_INVITED' || state === 'INVITED' || state === 'EXPIRED');
     return [
       { label: 'Open', icon: 'eye', onSelect: () => open(employee) },
-      ...(canChange ? [{ label: 'Edit', icon: 'edit' as const, onSelect: () => navigate(`/hr/employees/${employee.id}/edit`) }] : []),
+      ...(canChange ? [{ label: 'Edit', icon: 'edit' as const, onSelect: () => navigate(`/hr/employees/${employee.id}/edit`, { state: FROM_HR }) }] : []),
       ...(mayInvite ? [{ label: state === 'NOT_INVITED' ? 'Invite to the app' : 'Invite again', icon: 'smartphone' as const, onSelect: () => setInviting([employee]) }] : []),
     ];
   }
@@ -145,7 +146,7 @@ export function EmployeesPage() {
                 {chosen.size ? `Invite ${chosen.size} to the app` : 'Invite to the app'}
               </Button>
             )}
-            <ButtonLink icon="plus" to="/hr/employees/new">Add employee</ButtonLink>
+            <ButtonLink icon="plus" to="/hr/employees/new" state={FROM_HR}>Add employee</ButtonLink>
           </>
         )}
       />

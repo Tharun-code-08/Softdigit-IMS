@@ -329,6 +329,12 @@ describe('EmployeesPage', () => {
     expect(screen.getByLabelText('Designation')).toBeInTheDocument();
   });
 
+  it('leads to the list when the form was opened by its address, where there is no page to go back to', async () => {
+    renderPage('/hr/employees/new');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Employees' })).toBeInTheDocument();
+  });
+
   it('needs a name', async () => {
     renderPage('/hr/employees/new');
     fireEvent.click(screen.getByRole('button', { name: 'Save employee' }));
