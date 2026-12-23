@@ -33,6 +33,7 @@ const MODULE_BY_SEGMENT: Record<string, string> = {
   pos: 'invoices',
   // B3.3-B3.5 pages, gated by their module.
   'material-requests': 'purchase-orders',
+  'price-updates': 'purchase-orders',
   'landed-costs': 'goods-receipts',
   'delivery-notes': 'dispatch',
   'serial-numbers': 'serials',

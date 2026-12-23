@@ -231,3 +231,13 @@ describe('documentPath', () => {
     expect(documentPath(null, 'x')).toBeNull();
   });
 });
+
+describe('pages of one business template', () => {
+  it('shows Price updates only to a guest house', () => {
+    const on = config(['purchase-orders']);
+    expect(paths(visibleApps(owner, { ...on, businessTemplate: 'guest-house' }), 'inventory')).toContain('/price-updates');
+    expect(paths(visibleApps(owner, { ...on, businessTemplate: null }), 'inventory')).not.toContain('/price-updates');
+    expect(paths(visibleApps(owner, on), 'inventory')).not.toContain('/price-updates');
+    expect(paths(visibleApps(owner, null), 'inventory')).not.toContain('/price-updates');
+  });
+});

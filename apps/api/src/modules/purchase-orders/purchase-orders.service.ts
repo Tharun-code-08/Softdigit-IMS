@@ -8,6 +8,7 @@ import { DocumentEmailService } from '../document-email/document-email.service';
 import { DocumentEmailTrigger } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
+import { recordPriceUpdates } from './price-updates';
 import { isOneTimeSupplier, oneTimeSupplierDetails, oneTimeSupplierFor, type OneTimeSupplierFields } from '../../common/utils/casual-parties';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
@@ -833,6 +834,7 @@ export class PurchaseOrdersService {
         tx,
       );
       if (created.status === PurchaseOrderStatus.CONFIRMED) {
+        await recordPriceUpdates(tx, created, { companyId: assertCompanyId(user), userId: user.id });
         await this.audit.log(
           buildStatusTransitionAudit({
             companyId: assertCompanyId(user),
@@ -1051,6 +1053,7 @@ export class PurchaseOrdersService {
         where: { id },
         include: { items: ITEM_WITH_PRODUCT },
       });
+      await recordPriceUpdates(tx, updated, { companyId: assertCompanyId(user), userId: user.id });
       await this.audit.log(
         buildStatusTransitionAudit({
           companyId: assertCompanyId(user),

@@ -12,6 +12,8 @@ import { PrismaModule } from '../../prisma/prisma.module';
 import { PurchaseOrdersController } from './purchase-orders.controller';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { PoCancelService } from './po-cancel.service';
+import { PriceUpdatesController } from './price-updates.controller';
+import { PriceUpdatesService } from './price-updates.service';
 import { PurchaseOrderPdfService } from './purchase-order-pdf.service';
 
 @Module({
@@ -27,8 +29,8 @@ import { PurchaseOrderPdfService } from './purchase-order-pdf.service';
     BrandingModule,
     PrismaModule,
   ],
-  controllers: [PurchaseOrdersController],
-  providers: [PurchaseOrdersService, PoCancelService, PurchaseOrderPdfService],
+  controllers: [PurchaseOrdersController, PriceUpdatesController],
+  providers: [PurchaseOrdersService, PoCancelService, PriceUpdatesService, PurchaseOrderPdfService],
   exports: [PurchaseOrdersService, PurchaseOrderPdfService],
 })
 export class PurchaseOrdersModule {}
