@@ -6,6 +6,8 @@ import {
   newPhoneCodeHtml, newPhoneCodeSubject, newPhoneCodeText,
   newPhoneSignInHtml, newPhoneSignInSubject, newPhoneSignInText,
 } from '../../common/mail/phone-sign-in.template';
+import { HR_APP_CLIENT } from '../../common/auth/app-session';
+import { hasRealEmail } from '../../common/auth/no-email';
 import { OtpService, type OtpRequester } from '../../common/otp/otp.service';
 import { maskPhone } from '../../common/otp/phone';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -14,6 +16,7 @@ import { AuthService, type LoginContext } from './auth.service';
 import { DeviceTrustService } from './device-trust.service';
 import { MfaService } from './mfa.service';
 import { signInPhone } from './phone-number.service';
+import { StaffJoinService } from './staff-join.service';
 
 export const EMAIL_CODE_TTL_MS = 10 * 60_000;
 export const EMAIL_CODE_MAX_ATTEMPTS = 5;
@@ -41,7 +44,11 @@ type SignInUser = { id: string; email: string; name: string; mfaEnabled: boolean
  * After the SMS code: an account with an authenticator is asked for it (as for Google; it also
  * stands in for the new-phone email code). Otherwise a phone the account remembers signs in
  * straight away, and any other phone first needs a code sent to the account's email. A number
- * sign-in on a phone the account did not remember is reported to the account's email.
+ * sign-in on a phone the account did not remember is reported to the account's email. An account
+ * without an email (shop staff in the HR app) has no email step.
+ *
+ * In the HR app a number may also open an invitation (StaffJoinService): it gets a real code, and
+ * the sign-in accepts the invitation.
  */
 @Injectable()
 export class PhoneSignInService {
@@ -54,6 +61,7 @@ export class PhoneSignInService {
     private readonly mfa: MfaService,
     private readonly devices: DeviceTrustService,
     private readonly mail: MailService,
+    private readonly staffJoin: StaffJoinService,
   ) {}
 
   /** What the sign-in screen offers; number sign-in only while a text-message provider is on. */
@@ -61,7 +69,7 @@ export class PhoneSignInService {
     return { phone: this.otp.available(), testMode: this.otp.isTestMode() };
   }
 
-  async start(rawPhone: string, requester: OtpRequester, deviceToken?: string | null) {
+  async start(rawPhone: string, requester: OtpRequester, deviceToken?: string | null, client?: string | null) {
     const phone = signInPhone(rawPhone);
     if (!this.otp.available()) throw new ServiceUnavailableException('Signing in with a mobile number is not available yet. Sign in with Google or your email.');
     // A number on two accounts signs in the first; the approved second only when the first no longer has it.
@@ -72,13 +80,14 @@ export class PhoneSignInService {
     // A phone the account remembers is never blocked by the per-number cap (someone else asking
     // for codes to this number cannot lock its owner out).
     const trusted = userId ? await this.devices.isTrusted(userId, requester.deviceId, deviceToken) : false;
-    const sent = await this.otp.startChallenge({ userId, phoneE164: phone, purpose: 'SIGN_IN', requester, trusted });
+    const invited = !userId && client === HR_APP_CLIENT && (await this.staffJoin.knowsNumber(phone));
+    const sent = await this.otp.startChallenge({ userId, phoneE164: phone, purpose: 'SIGN_IN', requester, trusted, invited });
     return { ticket: sent.ticket, phoneMasked: maskPhone(phone), expiresAt: sent.expiresAt.toISOString(), testMode: this.otp.isTestMode() };
   }
 
   async verify(ticket: string, code: string, ctx: LoginContext, deviceToken?: string | null) {
     const challenge = await this.otp.verifyChallenge(ticket, 'SIGN_IN', code);
-    const userId = challenge.userId;
+    const userId = challenge.userId ?? (ctx.client === HR_APP_CLIENT ? await this.staffJoin.openWithProvenNumber(challenge.phoneE164, ctx) : null);
     if (!userId) throw new UnauthorizedException('This number can no longer be used to sign in. Sign in with Google or your email.');
     const user = await TenantContext.runWithSystemAccess(() => this.prisma.user.findUnique({ where: { id: userId } }));
     // The number may have been removed or the account closed since the code was sent.
@@ -88,10 +97,17 @@ export class PhoneSignInService {
     const trusted = await this.devices.isTrusted(user.id, ctx.deviceId, deviceToken);
     if (user.mfaEnabled) {
       if (!trusted) await this.notifyNewPhone(user, ctx);
-      return this.mfa.createLoginChallenge(user.id, user.email, ctx);
+      return this.mfa.createLoginChallenge(user.id, user.email, { ...ctx, method: 'phone' });
     }
-    if (trusted) return this.signIn(user.id, ctx);
+    if (trusted || !hasRealEmail(user.email)) return this.signIn(user.id, ctx);
     return this.sendEmailCode(user, ctx);
+  }
+
+  /** HR's one-time code in place of the SMS code. It works while text messages are off or used up. */
+  async verifyHrCode(rawPhone: string, code: string, ctx: LoginContext) {
+    const opened = await this.staffJoin.openWithHrCode(signInPhone(rawPhone), code, ctx);
+    const result = await this.auth.issueSessionForUser(opened.userId, { ...ctx, method: 'hr_code' }, opened.companyId);
+    return { ...result, mfaRequired: false as const };
   }
 
   /** The new-phone step: the code sent to the account's email, then the session. */
@@ -170,7 +186,7 @@ export class PhoneSignInService {
 
   /** Best effort: a failed notice never blocks the sign-in. */
   private async notifyNewPhone(user: SignInUser, ctx: LoginContext, via: 'phone' | 'google' = 'phone') {
-    if (!this.mail.isConfigured()) return;
+    if (!this.mail.isConfigured() || !hasRealEmail(user.email)) return;
     const content = {
       userName: user.name,
       deviceName: ctx.deviceName || 'a phone',

@@ -62,10 +62,12 @@ export function securityStageUpdate(
  * How a session was signed in. Stored on the session so refresh applies the same policy.
  * `phone` (mobile number + SMS code, phone app only) follows the Google rule: the user chose
  * that an authenticator is asked for only when the person turned two-step on.
+ * `hr_code` (HR app) is a code somebody else showed: it proves neither the number nor the person
+ * to anybody but the company that showed it (StaffJoinService).
  */
-export type SignInMethod = 'password' | 'google' | 'phone';
+export type SignInMethod = 'password' | 'google' | 'phone' | 'hr_code';
 
-const SIGN_IN_METHODS: readonly SignInMethod[] = ['password', 'google', 'phone'];
+const SIGN_IN_METHODS: readonly SignInMethod[] = ['password', 'google', 'phone', 'hr_code'];
 
 /** The method stored on a session row; anything unknown counts as a password sign-in. */
 export function storedSignInMethod(raw: string | null | undefined): SignInMethod {

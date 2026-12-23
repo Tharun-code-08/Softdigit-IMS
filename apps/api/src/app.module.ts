@@ -62,6 +62,7 @@ import { QuotationsModule } from './modules/quotations/quotations.module';
 import { ContractsModule } from './modules/contracts/contracts.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { EmployeesModule } from './modules/employees/employees.module';
+import { StaffLoginsModule } from './modules/staff-logins/staff-logins.module';
 import { PayrollModule } from './modules/payroll/payroll.module';
 import { SalesOrdersModule } from './modules/sales-orders/sales-orders.module';
 import { SalesQuotationsModule } from './modules/sales-quotations/sales-quotations.module';
@@ -277,6 +278,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     ContractsModule,
     CustomersModule,
     EmployeesModule,
+    StaffLoginsModule,
     PayrollModule,
     SalesOrdersModule,
     SalesQuotationsModule,

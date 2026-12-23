@@ -15,6 +15,7 @@ import type { ResolvedBusinessSender, SenderSmtpConfig, SentVia } from '../../mo
 import { DEFAULT_PLATFORM_FROM, isMailboxAddress } from './platform-sender';
 import { EMAIL_BRAND } from './design/brand';
 import { isSuppressed } from './email-suppression';
+import { hasRealEmail } from '../auth/no-email';
 import { MailRefusedError, SuppressedRecipientError, withMailSender, type MailSenderInfo } from './mail-failure';
 import type { MailTemplateId } from './mail-body-policy';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -407,6 +408,8 @@ export class MailService implements OnModuleInit {
     /** Extra message headers (for example Auto-Submitted on a forwarded copy). */
     headers?: Record<string, string>;
   }): Promise<EmailDeliveryResult> {
+    // A staff login without an email: there is nobody to send to.
+    if (!hasRealEmail(args.to)) throw new SuppressedRecipientError(args.to);
     const transport = args.transport ?? (await this.getTransporter());
     const from = args.fromEmail ?? this.getFromAddress();
     const replyTo = args.replyTo ?? this.getReplyToAddress();

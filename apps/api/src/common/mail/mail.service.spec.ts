@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
-import { MailService } from './mail.service';
+import { noEmailAddress } from '../auth/no-email';
+import { MailService, SuppressedRecipientError } from './mail.service';
 
 // RFQ invite links are signed with SUPPLIER_PORTAL_SECRET.
 process.env.SUPPLIER_PORTAL_SECRET ??= 'mail-spec-portal-secret';
@@ -36,6 +37,11 @@ afterAll(() => {
 describe('MailService (json transport sink)', () => {
   it('is not configured without SMTP_HOST or MAIL_TRANSPORT=json', () => {
     expect(buildService({}).isConfigured()).toBe(false);
+  });
+
+  it('sends nothing to a login that has no email', async () => {
+    const mail = { to: noEmailAddress(), subject: 's', text: 't', html: 'h' };
+    await expect(buildService({ MAIL_TRANSPORT: 'json' }).sendMail(mail)).rejects.toBeInstanceOf(SuppressedRecipientError);
   });
 
   it('is configured with SMTP_HOST alone', () => {

@@ -37,7 +37,7 @@ export const WHATSAPP_CODE_PROVIDER = 'whatsapp';
 /** Locally, a "WhatsApp" code is the test code; its own name keeps the wait between codes per way of sending. */
 export const WHATSAPP_TEST_PROVIDER = 'whatsapp-test';
 export type OtpRequester = { deviceId?: string | null; ip?: string | null };
-/** userId is null only for a SIGN_UP code (the account does not exist yet). */
+/** userId is null for a SIGN_UP code and for an invited number: the account does not exist yet. */
 export type VerifiedChallenge = { id: string; userId: string | null; phoneE164: string };
 const TICKET_PURPOSES: TicketPurpose[] = ['SIGN_IN', 'LINK', 'SIGN_UP'];
 
@@ -155,8 +155,9 @@ export class OtpService {
    * number cannot stop them signing in; adding a number replaces the account's earlier code.
    * With no user (a sign-in for a number no account uses) nothing is sent, but a placeholder
    * is stored and counted the same way, so the answers never reveal whether a number is known.
+   * `invited` sends a real code to a number that has no account yet but may join the HR app.
    */
-  async startChallenge(args: { userId: string | null; phoneE164: string; purpose: TicketPurpose; requester: OtpRequester; trusted?: boolean }): Promise<{ ticket: string; expiresAt: Date }> {
+  async startChallenge(args: { userId: string | null; phoneE164: string; purpose: TicketPurpose; requester: OtpRequester; trusted?: boolean; invited?: boolean }): Promise<{ ticket: string; expiresAt: Date }> {
     const provider = this.requireProvider();
     return TenantContext.runWithSystemAccess(async () => {
       const now = Date.now();
@@ -171,7 +172,7 @@ export class OtpService {
       }
       // A sign-in for a number no account uses: nothing is sent. A sign-up code has no account yet
       // either, but it is a real code (the number is being proved before the account exists).
-      const placeholder = args.userId === null && args.purpose === 'SIGN_IN';
+      const placeholder = args.userId === null && args.purpose === 'SIGN_IN' && !args.invited;
       if (!placeholder) await this.assertDailyCap(now);
       if (args.purpose === 'LINK' && args.userId) {
         await this.prisma.phoneVerification.updateMany({
@@ -212,8 +213,7 @@ export class OtpService {
         data: { attempts: { increment: 1 } },
       });
       if (!reserved.count) throw new BadRequestException('Too many attempts. Request a new code.');
-      const real = challenge.userId !== null || challenge.purpose === 'SIGN_UP';
-      const matches = challenge.provider !== PLACEHOLDER_PROVIDER && real && (await provider.verify(challenge, code));
+      const matches = challenge.provider !== PLACEHOLDER_PROVIDER && (await provider.verify(challenge, code));
       if (!matches) {
         const left = OTP_MAX_ATTEMPTS - challenge.attempts - 1;
         throw new BadRequestException(left > 0 ? 'That code is not correct.' : 'That code is not correct. Request a new code.');

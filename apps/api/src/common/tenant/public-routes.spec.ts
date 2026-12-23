@@ -29,6 +29,7 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'AuthController.mobilePhoneStart': 'system',
   'AuthController.mobilePhoneVerify': 'system',
   'AuthController.mobileRefresh': 'system',
+  'AuthController.mobileStaffCode': 'system',
   'AuthController.mobileSignInOptions': 'none',
   'AuthController.mobileSignupEmailVerify': 'system',
   'AuthController.mobileSignupPhoneStart': 'system',

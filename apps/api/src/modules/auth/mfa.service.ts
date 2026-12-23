@@ -1,6 +1,8 @@
 ﻿import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuthChallengePurpose, MfaMethod, OnboardingStage } from '@prisma/client';
+import { HR_APP_CLIENT } from '../../common/auth/app-session';
+import { realEmail } from '../../common/auth/no-email';
 import { mfaRequiredFor, stageAfterSecurity } from '../../common/auth/onboarding-stage';
 import * as bcrypt from 'bcrypt';
 import { generateSecret, generateURI, verifySync } from 'otplib';
@@ -228,6 +230,7 @@ export class MfaService {
         expiresAt,
         requestedIp: ctx.ip ?? null,
         requestedUserAgent: ctx.userAgent?.slice(0, 512) ?? null,
+        ...(ctx.client === HR_APP_CLIENT && ctx.method === 'phone' ? { signInMethod: ctx.method } : {}),
       },
     });
     return { rawToken, challenge };
@@ -280,7 +283,7 @@ export class MfaService {
   }) {
     const otpAuthUrl = generateURI({
       issuer: 'SoftdigitIMS',
-      label: args.email,
+      label: realEmail(args.email) ?? 'HR app',
       secret: args.secret,
       period: 30,
     });
@@ -297,7 +300,7 @@ export class MfaService {
     }
 
     return {
-      email: args.email,
+      email: realEmail(args.email),
       manualCode: args.secret,
       qrCodeDataUrl,
       otpAuthUrl,
@@ -492,7 +495,7 @@ export class MfaService {
     const base = {
       mfaRequired: true as const,
       challengeToken: rawToken,
-      email,
+      email: realEmail(email),
       allowRememberDevice: true as const,
       attemptsRemaining: this.loginMaxAttempts(),
       expiresAt: challenge.expiresAt.toISOString(),
@@ -979,7 +982,7 @@ export class MfaService {
       })();
     }
 
-    return { userId: challenge.userId, usingBackupCode };
+    return { userId: challenge.userId, usingBackupCode, numberProven: challenge.signInMethod === 'phone' };
   }
 
   async verifyOnboardingLogin(dto: MfaLoginVerifyDto, expectedUserId: string) {
@@ -989,8 +992,8 @@ export class MfaService {
   }
 
   async verifyLogin(dto: MfaLoginVerifyDto, ctx: LoginContext = {}) {
-    const { userId, usingBackupCode } = await this.verifyLoginFactor(dto, ctx);
-    const authResult = await this.auth.issueSessionForUser(userId, ctx);
+    const { userId, usingBackupCode, numberProven } = await this.verifyLoginFactor(dto, ctx);
+    const authResult = await this.auth.issueSessionForUser(userId, numberProven && ctx.client === HR_APP_CLIENT ? { ...ctx, method: 'phone' } : ctx);
     if (dto.rememberDevice && !usingBackupCode) {
       const rawToken = randomBytes(32).toString('base64url');
       await this.prisma.trustedMfaDevice.create({

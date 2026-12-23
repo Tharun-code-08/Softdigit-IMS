@@ -101,7 +101,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
   reports: ['ReportSavedFilter'],
   admin: [
     // Company, stores, people and sign-in
-    'Company', 'Shop', 'Role', 'User', 'CompanyMembership', 'UserShopAccess', 'UserInvitation', 'UserConsent',
+    'Company', 'Shop', 'Role', 'User', 'CompanyMembership', 'UserShopAccess', 'UserInvitation', 'StaffLogin', 'UserConsent',
     'Session', 'OAuthAccount', 'AuthChallenge', 'PasswordResetRequest', 'UserBackupCode',
     'TrustedAppDevice', 'TrustedMfaDevice', 'StepUpDevice', 'PhoneVerification', 'PhoneShareRequest', 'WhatsAppVerification',
     'DeviceRegistration', 'UserDevice',
@@ -188,7 +188,7 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
     'modules/document-series', 'modules/email-activity', 'modules/email-notifications', 'modules/email-preferences', 'modules/email-senders',
     'modules/extensions', 'modules/integrations', 'modules/job-health', 'modules/mail-inbox', 'modules/me-config',
     'modules/onboarding', 'modules/regional-settings', 'modules/secret-vault', 'modules/shops',
-    'modules/subscription-lifecycle', 'modules/users', 'modules/welcome', 'modules/whatsapp-business',
+    'modules/staff-logins', 'modules/subscription-lifecycle', 'modules/users', 'modules/welcome', 'modules/whatsapp-business',
     'modules/whatsapp-intake',
     'common/auth', 'common/branding', 'common/config', 'common/integrations', 'common/mail', 'common/otp',
   ],

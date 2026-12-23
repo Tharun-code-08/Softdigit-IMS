@@ -124,7 +124,7 @@ describe('Switching workspace', () => {
     jwt.verifyAsync.mockResolvedValue({ sub: 'u1', sid: 's1', refreshId: 'r' });
     const rotate = jest.spyOn(service, 'refreshFromToken').mockResolvedValue({ accessToken: 'new' } as never);
     await expect(service.switchWorkspace('refresh-token', actor, 'B')).resolves.toEqual({ accessToken: 'new' });
-    expect(prisma.session.updateMany).toHaveBeenCalledWith({ where: { id: 's1', userId: 'u1', revokedAt: null }, data: { activeCompanyId: 'B' } });
+    expect(prisma.session.updateMany).toHaveBeenCalledWith({ where: { id: 's1', userId: 'u1', revokedAt: null, authMethod: { not: 'hr_code' } }, data: { activeCompanyId: 'B' } });
     markedUsed(prisma, 'B');
     expect(prisma.user.update).not.toHaveBeenCalled();
     expect(audit.log.mock.calls.map((c) => c[0].companyId)).toEqual(['A', 'B']);

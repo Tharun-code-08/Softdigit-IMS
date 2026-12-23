@@ -21,6 +21,7 @@ import {
   appSessionLimits,
   DEFAULT_MOBILE_REFRESH_EXPIRES,
   DEFAULT_MOBILE_SESSION_MAX_AGE,
+  HR_APP_CLIENT,
   isPhoneApp,
   secondsUntil,
   type ClientCapability,
@@ -36,7 +37,9 @@ import {
   type SessionPolicy,
 } from '../../common/auth/session-policy';
 import { TenantContext } from '../../common/tenant/tenant-context';
+import { realEmail } from '../../common/auth/no-email';
 import { PrismaService } from '../../prisma/prisma.service';
+import { StaffJoinService } from './staff-join.service';
 import { resolveRolePermissions } from '../../common/auth/role-permissions';
 import { AvatarStorageService } from '../../common/upload/avatar-storage.service';
 import { AuditService } from '../audit/audit.service';
@@ -118,6 +121,7 @@ export class AuthService {
     @Optional() private readonly securityAlerts?: SecurityAlertsService,
     @Optional() private readonly platformAudit?: PlatformAuditService,
     @Optional() private readonly securityEvents?: SecurityEventsService,
+    @Optional() private readonly staffJoin?: StaffJoinService,
   ) {}
 
   /** Security email about a change to this account; never awaited, never fails the request. */
@@ -201,7 +205,7 @@ export class AuthService {
     return {
       id: user.id,
       name: user.name,
-      email: user.email,
+      email: realEmail(user.email),
       role: role.name,
       shopId,
       // B6.1b: the home shop, and the shops a header switcher may pick a working shop from (X-Shop-Id).
@@ -267,6 +271,15 @@ export class AuthService {
     return TenantContext.runWithSystemAccess(() => lastUsedCompanyId(this.prisma, userId));
   }
 
+  /** This company, when the person works in it and it is open; null otherwise. */
+  private openCompanyOf(userId: string, companyId: string): Promise<string | null> {
+    return TenantContext.runWithSystemAccess(async () => {
+      await assertCompanyOpen(this.prisma, companyId);
+      const membership = await this.prisma.companyMembership.findUnique({ where: { userId_companyId: { userId, companyId } }, select: { status: true } });
+      return membership?.status === MembershipStatus.ACTIVE ? companyId : null;
+    });
+  }
+
   /**
    * The role that decides the security policy: the one held in the company being opened,
    * or the account's own role when there is none.
@@ -297,7 +310,8 @@ export class AuthService {
       const membership = await this.prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: actor.id, companyId } } });
       if (!membership || membership.status !== MembershipStatus.ACTIVE) throw new ForbiddenException('You are not a member of that workspace.');
       await assertCompanyOpen(this.prisma, companyId);
-      const updated = await this.prisma.session.updateMany({ where: { id: payload.sid, userId: actor.id, revokedAt: null }, data: { activeCompanyId: companyId } });
+      // A session opened with a code HR showed stays in the company that showed it.
+      const updated = await this.prisma.session.updateMany({ where: { id: payload.sid, userId: actor.id, revokedAt: null, authMethod: { not: 'hr_code' } }, data: { activeCompanyId: companyId } });
       if (updated.count !== 1) throw new UnauthorizedException('Invalid refresh token');
       await markLastUsed(this.prisma, actor.id, companyId);
       for (const [side, id] of [['left', actor.companyId], ['joined', companyId]] as const) {
@@ -1146,7 +1160,8 @@ export class AuthService {
   }
 
   /** Issue tokens for a person who has proven who they are (password, Google, invite, MFA). */
-  async issueSessionForUser(userId: string, ctx: LoginContext = {}) {
+  /** `onlyCompanyId`: open this company and no other (a code HR showed). */
+  async issueSessionForUser(userId: string, ctx: LoginContext = {}, onlyCompanyId?: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: { role: true },
@@ -1157,7 +1172,19 @@ export class AuthService {
     if (user.onboardingRequired) throw new UnauthorizedException('Complete Google onboarding and verified checkout before opening this workspace.');
 
     // The workspace this sign-in opens: the most recently used one.
-    const companyId = await this.chooseSignInCompany(user.id);
+    let companyId: string | null = null;
+    let closed: unknown = null;
+    try {
+      companyId = onlyCompanyId ? await this.openCompanyOf(user.id, onlyCompanyId) : await this.chooseSignInCompany(user.id);
+    } catch (error) {
+      closed = error;
+    }
+    // In the HR app, a person without an open company joins the one that invited the number they just proved.
+    if (!companyId && ctx.client === HR_APP_CLIENT && ctx.method === 'phone' && this.staffJoin) {
+      companyId = await this.staffJoin.joinWithoutCompany(user.id, ctx);
+      if (companyId && user.onboardingStage !== OnboardingStage.SECURITY) user.onboardingStage = OnboardingStage.DONE;
+    }
+    if (!companyId && closed) throw closed;
     // A Google sign-up has no workspace until a plan is chosen: its session is limited
     // to the onboarding routes by OnboardingAccessGuard. Everyone else needs a company.
     const preWorkspace = user.onboardingStage === OnboardingStage.PROFILE || user.onboardingStage === OnboardingStage.PLAN;
