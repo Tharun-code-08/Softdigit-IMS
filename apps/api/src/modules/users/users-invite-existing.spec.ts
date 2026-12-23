@@ -28,8 +28,12 @@ describe('UsersService.invite and existing accounts (multi-workspace 4d)', () =>
   });
 
   it('refuses someone already active here, and points to reactivation for a deactivated one', async () => {
-    await expect(harness({ memberships: [{ status: 'ACTIVE' }] }).service.invite(admin, dto)).rejects.toThrow('already a member of your workspace');
-    await expect(harness({ memberships: [{ status: 'SUSPENDED' }] }).service.invite(admin, dto)).rejects.toThrow('Reactivate them');
+    await expect(harness({ memberships: [{ status: 'ACTIVE', role: { name: 'SALES' } }] }).service.invite(admin, dto)).rejects.toThrow('already a member of your workspace');
+    await expect(harness({ memberships: [{ status: 'SUSPENDED', role: { name: 'SALES' } }] }).service.invite(admin, dto)).rejects.toThrow('Reactivate them');
+  });
+
+  it('lets an admin invite someone with a staff login to a paid role', async () => {
+    await expect(harness({ memberships: [{ status: 'ACTIVE', role: { name: 'STAFF' } }] }).service.invite(admin, dto)).rejects.toThrow('stop after the checks');
   });
 
   it('creating a user with a password is refused for an email that already has an account', async () => {

@@ -153,7 +153,7 @@ export class TenantStorageService {
       const id = owner?.slice(0, 36);
       if (uuid.test(id ?? '')) authorized = category === 'products'
         ? !!await this.prisma.product.findFirst({ where: { id, companyId }, select: { id: true } })
-        : !!await this.prisma.user.findFirst({ where: { id, ...memberOf(companyId) }, select: { id: true } });
+        : !!await this.prisma.user.findFirst({ where: { id, ...memberOf(companyId, { staff: 'include' }) }, select: { id: true } });
     }
     if (!authorized) throw new ForbiddenException('Storage object is outside the verified tenant namespace');
   }

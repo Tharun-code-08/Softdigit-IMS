@@ -1,4 +1,7 @@
-import { MembershipStatus, type Prisma, type RoleName } from '@prisma/client';
+import { MembershipStatus, type Prisma, RoleName } from '@prisma/client';
+
+/** Every role but the staff login. */
+export const NOT_STAFF = { name: { not: RoleName.STAFF } } satisfies Prisma.RoleWhereInput;
 
 /**
  * People of a company are its members (company_memberships), not the users whose
@@ -6,21 +9,29 @@ import { MembershipStatus, type Prisma, type RoleName } from '@prisma/client';
  *
  * `memberOf(companyId)` filters users to the company's ACTIVE members; `roles` and
  * `shopIds` narrow by the role and home shop they hold IN THAT COMPANY.
+ *
+ * Staff logins (role STAFF, only the HR app) are left out unless `staff: 'include'` or a list of
+ * `roles` asks for them: they are not paid users, and nobody should offer them as an approver.
  */
 export function memberOf(
   companyId: string,
-  opts: { roles?: RoleName[]; shopIds?: string[]; statuses?: MembershipStatus[] } = {},
+  opts: { roles?: RoleName[]; shopIds?: string[]; statuses?: MembershipStatus[]; staff?: 'include' } = {},
 ): Prisma.UserWhereInput {
   return {
     memberships: {
       some: {
         companyId,
         status: opts.statuses ? { in: opts.statuses } : MembershipStatus.ACTIVE,
-        ...(opts.roles ? { role: { name: { in: opts.roles } } } : {}),
+        ...(opts.roles ? { role: { name: { in: opts.roles } } } : opts.staff === 'include' ? {} : { role: NOT_STAFF }),
         ...(opts.shopIds ? { defaultShopId: { in: opts.shopIds } } : {}),
       },
     },
   };
+}
+
+/** The memberships that take a paid place: active, and not a staff login. */
+export function paidMemberships(companyId: string) {
+  return { companyId, status: MembershipStatus.ACTIVE, role: NOT_STAFF } satisfies Prisma.CompanyMembershipWhereInput;
 }
 
 /** Include a user's membership in one company, with its role, to read their role and home shop there. */

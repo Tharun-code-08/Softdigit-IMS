@@ -1,6 +1,6 @@
 import { RevenueFiguresService } from '../platform/revenue-figures.service';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, LifecycleStage, MembershipStatus, Prisma, SubscriptionPlan, SubscriptionStatus, TenantModuleConfig } from '@prisma/client';
+import { LifecycleStage, MembershipStatus, Prisma, SubscriptionPlan, SubscriptionStatus, TenantModuleConfig } from '@prisma/client';
 import { resolveRolePermissions } from '../../common/auth/role-permissions';
 import { ConfigDraftService, DraftRevisionConflictException } from '../../common/config/config-draft.service';
 import { ConfigPublishService } from '../../common/config/config-publish.service';
@@ -21,7 +21,8 @@ import { buildMeta, prismaCursorArgs } from '../../common/utils/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformAuditService } from '../platform/platform-audit.service';
 import type { ListTenantsQueryDto, SetDraftModuleDto } from './dto/config-admin.dto';
-import { memberOf, roleInCompany } from '../../common/auth/company-members';
+import { memberOf, NOT_STAFF, roleInCompany } from '../../common/auth/company-members';
+import { lastPaidSignIns } from '../../common/auth/paid-sign-ins';
 
 type TenantSummary = {
   id: string;
@@ -148,13 +149,13 @@ export class ConfigAdminService {
     if (ids.length === 0) return () => ({ lastActivityAt: null, seats: 0, mrrInr: 0, listPriceMrrInr: 0, healthStage: null });
     const [signIns, seats, snapshots, figures] = await TenantContext.runWithSystemAccess(() =>
       Promise.all([
-        this.prisma.auditLog.groupBy({ by: ['companyId'], where: { companyId: { in: ids }, action: AuditAction.LOGIN }, _max: { createdAt: true } }),
-        this.prisma.companyMembership.groupBy({ by: ['companyId'], where: { companyId: { in: ids }, status: MembershipStatus.ACTIVE }, _count: { _all: true } }),
+        lastPaidSignIns(this.prisma, { companyIds: ids }),
+        this.prisma.companyMembership.groupBy({ by: ['companyId'], where: { companyId: { in: ids }, status: MembershipStatus.ACTIVE, role: NOT_STAFF }, _count: { _all: true } }),
         this.prisma.companyEngagementSnapshot.findMany({ where: { companyId: { in: ids } }, distinct: ['companyId'], orderBy: [{ companyId: 'asc' }, { snapshotDate: 'desc' }], select: { companyId: true, lifecycleStage: true } }),
         this.revenue.compute(now, ids),
       ]),
     );
-    const last = new Map(signIns.map((r) => [r.companyId, r._max.createdAt]));
+    const last = signIns;
     const seat = new Map(seats.map((r) => [r.companyId, r._count._all]));
     const stage = new Map(snapshots.map((r) => [r.companyId, r.lifecycleStage]));
     return (id: string) => {
@@ -397,7 +398,7 @@ export class ConfigAdminService {
       if (!userId) return { config };
 
       const user = await this.prisma.user.findFirst({
-        where: { id: userId, deletedAt: null, ...memberOf(companyId) },
+        where: { id: userId, deletedAt: null, ...memberOf(companyId, { staff: 'include' }) },
         select: { id: true, email: true, role: { select: { name: true, permissions: true } }, memberships: { where: { companyId }, select: { role: { select: { name: true, permissions: true } } }, take: 1 } },
       });
       if (!user) throw new NotFoundException('User not found in this company');

@@ -30,7 +30,7 @@ describe('shop-scope helpers', () => {
 
   test('shopListWhere keeps a shop-scoped role to its own shop, as single documents are', () => {
     // B6.1a: its own shop is its home shop plus any granted in user_shop_access (none here).
-    for (const role of [RoleName.SALES, RoleName.WAREHOUSE_STAFF, RoleName.VIEWER]) {
+    for (const role of [RoleName.SALES, RoleName.WAREHOUSE_STAFF, RoleName.VIEWER, RoleName.STAFF]) {
       expect(shopListWhere(tenantUser({ role }))).toEqual({ id: { in: ['shop-1'] }, companyId: 'co-1' });
       expect(() => assertShopScope(tenantUser({ role }), 'shop-2')).toThrow(ForbiddenException);
     }

@@ -119,8 +119,10 @@ describe('PushProcessor (mobile A12)', () => {
   }
 
   it('sends only to phones still signed in, with the fixed text and the screen to open', async () => {
-    const { processor, client } = setup();
+    const { processor, client, prisma } = setup();
     const outcome = await processor.send(['n1', 'n2'], client);
+    // The HR app has its own sessions and no Expo push.
+    expect(prisma.session.findMany.mock.calls[0][0].where).toMatchObject({ client: 'mobile-app' });
     expect(client.send).toHaveBeenCalledWith([
       { to: TOKEN_A, title: 'Stock is running low', body: 'Open SoftdigitIMS to see it.', data: { notificationId: 'n1', companyId: 'co', deepLink: '/products/n1' }, sound: 'default', priority: 'high' },
     ]);

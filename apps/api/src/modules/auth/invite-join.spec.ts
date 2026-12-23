@@ -7,7 +7,8 @@ describe('Existing accounts join by invitation (multi-workspace 4d)', () => {
     roleId: 'role-sales', shopId: 'shop-b', invitedById: 'owner-b', role: { name: 'SALES' },
     shop: { companyId: 'B', shopName: 'Ravi Main', company: { companyName: 'Ravi Stores' } }, invitedBy: null, ...overrides,
   });
-  function setup(membership: { status: string } | null, stage = 'DONE') {
+  function setup(found: { status: string; roleId?: string; role?: { name: string } } | null, stage = 'DONE') {
+    const membership = found && { roleId: 'role-sales', role: { name: 'SALES' }, ...found };
     const tx = {
       userInvitation: { findFirst: jest.fn().mockResolvedValue(invite()), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       companyMembership: {
@@ -45,6 +46,19 @@ describe('Existing accounts join by invitation (multi-workspace 4d)', () => {
     await service.acceptWithGoogle('inv-1', identity, 'u1');
     expect(subscriptions.assertUserLimit).toHaveBeenCalled();
     expect(tx.companyMembership.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: expect.objectContaining({ status: 'ACTIVE', removedAt: null, roleId: 'role-sales' }) }));
+  });
+
+  it('a staff login that accepts another role becomes a paid user, if there is a place', async () => {
+    const staff = { status: 'ACTIVE', roleId: 'role-staff', role: { name: 'STAFF' } };
+    const { service, tx, subscriptions } = setup(staff);
+    await service.acceptWithGoogle('inv-1', identity, 'u1');
+    expect(subscriptions.assertUserLimit).toHaveBeenCalledWith('B', tx);
+    expect(tx.companyMembership.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: expect.objectContaining({ roleId: 'role-sales' }) }));
+
+    const full = setup(staff);
+    full.subscriptions.assertUserLimit.mockRejectedValue(new ForbiddenException('full'));
+    await expect(full.service.acceptWithGoogle('inv-1', identity, 'u1')).rejects.toThrow('full');
+    expect(full.tx.companyMembership.upsert).not.toHaveBeenCalled();
   });
 
   it('an active member accepting again changes nothing and takes no extra seat', async () => {

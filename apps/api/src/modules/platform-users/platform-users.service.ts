@@ -211,7 +211,7 @@ export class PlatformUsersService {
         sessions: sessions.map((s) => ({
           id: s.id,
           device: describeDevice(s.userAgent, s.deviceName),
-          client: s.client === 'mobile-app' ? 'Phone app' : 'Website or desktop',
+          client: s.client === 'hr-app' ? 'HR app' : s.client === 'mobile-app' ? 'Phone app' : 'Website or desktop',
           signInMethod: s.authMethod,
           ipHint: ipHint(s.ip),
           companyName: s.activeCompanyId ? (companyName.get(s.activeCompanyId) ?? null) : null,

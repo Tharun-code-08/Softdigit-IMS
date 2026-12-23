@@ -20,7 +20,7 @@ export class NotificationService {
   /** Throws unless the user belongs to one of the company's shops. */
   async assertUserInCompany(userId: string, companyId: string): Promise<void> {
     const user = await this.prisma.user.findFirst({
-      where: { id: userId, ...memberOf(companyId) },
+      where: { id: userId, ...memberOf(companyId, { staff: 'include' }) },
       select: { id: true },
     });
     if (!user) throw new NotFoundException('User not found');

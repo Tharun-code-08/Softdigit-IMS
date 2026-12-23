@@ -423,6 +423,15 @@ describe('LinkService.buildRequestUser', () => {
     expect(prisma.companyMembership.findFirst).not.toHaveBeenCalled();
   });
 
+  it('refuses a staff login, and never caches it', async () => {
+    const { service, prisma, redis } = buildService();
+    prisma.user.findUnique.mockResolvedValue({ id: user.id, email: user.email, isActive: true, deletedAt: null, shopId: 'shop-1', role: { name: 'OWNER', permissions: [] }, shop: { companyId: 'company-1' } });
+    const membership = await prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: user.id, companyId: 'company-1' } } });
+    prisma.companyMembership.findUnique.mockResolvedValueOnce({ ...membership, role: { name: 'STAFF', permissions: [] } });
+    await expect(service.buildRequestUser(link)).resolves.toBeNull();
+    expect(redis.set).not.toHaveBeenCalled();
+  });
+
   it('refuses a number whose person is no longer a member of the linked company', async () => {
     const { service, prisma } = buildService();
     prisma.user.findUnique.mockResolvedValue({ id: user.id, email: user.email, isActive: true, deletedAt: null, shopId: 'shop-1', role: { name: 'OWNER', permissions: [] }, shop: { companyId: 'company-1' } });
