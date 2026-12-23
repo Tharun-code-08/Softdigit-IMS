@@ -127,7 +127,9 @@ describe('OtpService with the AWS provider (mobile A7)', () => {
     const db = prisma();
     const service = new OtpService(db as never, new ConfigService({ OTP_PROVIDER: 'aws-sms', NODE_ENV: 'development', JWT_SECRET: 's', ...full }));
     (service as unknown as { provider: AwsSmsOtpProvider }).provider = new AwsSmsOtpProvider(config(), 's', fakeClient(() => { throw new Error('down'); }));
-    await expect(service.startChallenge({ userId: 'u1', phoneE164: PHONE, purpose: 'SIGN_IN', requester: { deviceId: 'd1' } })).rejects.toThrow('couldn’t send the code');
+    await expect(service.startChallenge({ userId: 'u1', phoneE164: PHONE, purpose: 'SIGN_IN', requester: { deviceId: 'd1' } })).rejects.toMatchObject({
+      message: expect.stringContaining('couldn’t send the code'), response: { statusCode: 503, code: 'CODE_NOT_SENT' },
+    });
     await expect(service.sendVerification('u1', PHONE, 'TRIAL')).rejects.toThrow('couldn’t send the code');
     expect(db.phoneVerification.create).not.toHaveBeenCalled();
   });
