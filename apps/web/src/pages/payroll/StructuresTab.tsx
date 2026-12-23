@@ -11,6 +11,8 @@ import { useEmployee, type EmployeeRef } from '@/hooks/use-employees';
 import { useAddStructureLine, useEmployeeStructure, useSalaryComponents, type StructureLine } from '@/hooks/use-payroll';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useAuthStore } from '@/store/authStore';
+import { hasPermission } from '@/lib/permissions';
 import { formatDate } from '../accounting/format-date';
 import { EmployeePicker } from '../employees/EmployeePicker';
 import { LabelledField } from '../employees/LabelledField';
@@ -93,6 +95,7 @@ function PayLines({ employeeId, employeeName, joiningDate, runMonth, hourly }: {
   const lines = useEmployeeStructure(employeeId);
   const components = useSalaryComponents();
   const addLine = useAddStructureLine(employeeId);
+  const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
   const [draft, setDraft] = useState(emptyDraft);
   const [errors, setErrors] = useState<{ componentId?: string; amount?: string; effectiveFrom?: string }>({});
   const [ending, setEnding] = useState<StructureLine | null>(null);
@@ -126,7 +129,7 @@ function PayLines({ employeeId, employeeName, joiningDate, runMonth, hourly }: {
       <QueryState
         query={lines}
         what="pay lines"
-        empty={<p className="text-sm text-muted-foreground">No pay lines yet. Add the earnings and deductions below.</p>}
+        empty={<p className="text-sm text-muted-foreground">{canManage ? 'No pay lines yet. Add the earnings and deductions below.' : 'No pay lines yet.'}</p>}
       >
         {(rows) => (
           <Table>
@@ -151,7 +154,7 @@ function PayLines({ employeeId, employeeName, joiningDate, runMonth, hourly }: {
                   <TableCell className="whitespace-nowrap text-sm">{l.effectiveTo ? formatDate(l.effectiveTo) : 'No end'}</TableCell>
                   <TableCell><Badge variant={l.state === 'CURRENT' ? 'secondary' : 'outline'}>{STATE_LABEL[l.state]}</Badge></TableCell>
                   <TableCell className="text-right">
-                    {l.state === 'ENDED' ? null : (
+                    {l.state === 'ENDED' || !canManage ? null : (
                       <Button variant="ghost" size="sm" aria-label={`Remove ${l.component.name} from ${formatDate(l.effectiveFrom)}`} onClick={() => setEnding(l)}>
                         Remove
                       </Button>
@@ -163,7 +166,7 @@ function PayLines({ employeeId, employeeName, joiningDate, runMonth, hourly }: {
           </Table>
         )}
       </QueryState>
-      <form
+      {canManage ? <form
         className="flex flex-wrap items-start gap-3 border-t pt-4 max-md:grid max-md:grid-cols-2 max-md:[&>*]:min-w-0 max-md:[&>button]:col-span-2"
         noValidate
         onSubmit={(e) => { e.preventDefault(); void onAdd(e.currentTarget); }}
@@ -187,7 +190,7 @@ function PayLines({ employeeId, employeeName, joiningDate, runMonth, hourly }: {
           {(control) => <Input {...control} required className="w-40 max-md:w-full" name="effectiveFrom" type="date" value={effectiveFrom} onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })} />}
         </LabelledField>
         <Button type="submit" className="sm:mt-5" loading={addLine.isPending} loadingLabel="Setting…">Set pay line</Button>
-      </form>
+      </form> : null}
       {components.isError ? (
         <QueryErrorLine error={components.error} what="salary components" onRetry={() => void components.refetch()} />
       ) : null}

@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/table';
 import { useAuthStore } from '@/store/authStore';
 import { refreshCurrentUser } from '@/lib/session';
-import { hasPermission } from '@/lib/permissions';
+import { hasPermission, OWNER_GRANTED_PERMISSIONS } from '@/lib/permissions';
 import { cn } from '@/lib/cn';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { FormErrorBanner } from '@/components/shared/form-error-banner';
@@ -292,6 +292,7 @@ export function SettingsRolesTab() {
                       <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
                         {permissions.map((perm) => {
                           const checked = currentPermissions.includes(perm);
+                          const ownerOnly = actor?.role !== 'OWNER' && !checked && OWNER_GRANTED_PERMISSIONS.includes(perm);
                           return (
                             <label
                               key={perm}
@@ -301,6 +302,7 @@ export function SettingsRolesTab() {
                                 type="checkbox"
                                 className="h-4 w-4 rounded border-border"
                                 checked={checked}
+                                disabled={ownerOnly}
                                 onChange={(e) => {
                                   const next = e.target.checked
                                     ? [...currentPermissions, perm]

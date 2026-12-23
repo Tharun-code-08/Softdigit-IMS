@@ -199,7 +199,7 @@ COMMIT;
 
 ## Rotating the secret vault master key
 
-Tenant secrets (#195) are sealed under a master key from `SECRET_VAULT_KEYS`, and new ones under `SECRET_VAULT_ACTIVE_KEY`. Each secret records which key sealed it, so old and new keys can be configured side by side.
+Tenant secrets (#195), webhook signing secrets, and the bank and ID numbers of staff are sealed under a master key from `SECRET_VAULT_KEYS`, and new ones under `SECRET_VAULT_ACTIVE_KEY`. Each secret records which key sealed it, so old and new keys can be configured side by side.
 
 1. **Add the new key without activating it.** Generate it with `openssl rand -base64 32` and append `<id>:<key>` to `SECRET_VAULT_KEYS`. Leave `SECRET_VAULT_ACTIVE_KEY` as it is, and deploy. Every instance must be able to open secrets under the new key before any instance writes one.
 2. **Activate it.** Set `SECRET_VAULT_ACTIVE_KEY=<new id>` and deploy. New and rotated secrets are now sealed under it, and existing ones still open with the old key.

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { Employee } from '@/hooks/use-employees';
+import { useAuthStore } from '@/store/authStore';
 import { choose } from '@/test/choose';
 import { EmployeesPage } from './EmployeesPage';
 
@@ -26,7 +27,7 @@ const rows: Employee[] = [
 const asha: Employee = {
   ...rows[0], payType: 'HOURLY', basicSalary: '350', dateOfBirth: '1990-02-03', email: 'asha@shop.test', phone: '+919800000001',
   shop: { id: 's1', shopName: 'HQ' }, reportsToId: 'm9', reportsTo: { id: 'm9', name: 'Zubin Mehta', employeeCode: 'EMP-00900' },
-  user: null, bankAccountNumber: '1234567890', bankIfsc: 'HDFC0000123', upiId: null, notes: 'Prefers evening shifts.',
+  user: null, bankAccountNumber: '•••• 7890', bankIfsc: 'HDFC0000123', upiId: null, notes: 'Prefers evening shifts.',
 };
 
 let list: () => Promise<unknown>;
@@ -51,9 +52,13 @@ const edit = async () => {
   return screen.findByLabelText('Designation');
 };
 
+const signIn = (role: string, permissions: string[] = []) =>
+  useAuthStore.setState({ user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'A', role, permissions } } as never);
+
 describe('EmployeesPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    signIn('OWNER');
     list = async () => ok(rows);
     detail = async () => ok(asha);
     api.get.mockImplementation((url: string) => {
@@ -87,9 +92,55 @@ describe('EmployeesPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'View Asha Rao' }));
     const panel = within(screen.getByTestId('employee-detail'));
     expect(await panel.findByText('Prefers evening shifts.')).toBeInTheDocument();
-    expect(panel.getByText(/7890$/)).toBeInTheDocument();
-    expect(panel.queryByText(/1234567890/)).not.toBeInTheDocument();
+    expect(panel.getByText('•••• 7890')).toBeInTheDocument();
     expect(panel.getByRole('link', { name: 'Pay' })).toHaveAttribute('href', '/payroll?employee=e1');
+  });
+
+  it('shows the full account number only on request', async () => {
+    api.post.mockResolvedValue(ok({ value: '1234567890' }));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'View Asha Rao' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show full number' }));
+    expect(await screen.findByText('1234567890')).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith('/employees/e1/reveal', { field: 'bankAccountNumber' });
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
+    expect(screen.queryByText('1234567890')).not.toBeInTheDocument();
+  });
+
+  it('shows an Admin neither pay nor bank details', async () => {
+    const { payType: _payType, basicSalary: _basic, bankAccountNumber: _account, bankIfsc: _ifsc, upiId: _upi, ...plain } = asha;
+    detail = async () => ok(plain);
+    signIn('ADMIN');
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'View Asha Rao' }));
+    const panel = within(screen.getByTestId('employee-detail'));
+    await panel.findByText('Prefers evening shifts.');
+    for (const label of ['Basic pay', 'Bank account', 'UPI id']) expect(panel.queryByText(label)).not.toBeInTheDocument();
+    expect(panel.queryByRole('link', { name: 'Pay' })).not.toBeInTheDocument();
+    fireEvent.click(panel.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(await screen.findByLabelText('Designation'), { target: { value: 'Lead' } });
+    for (const label of ['Basic pay', 'Pay basis', 'Account number', 'UPI id']) expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { designation: 'Lead' }));
+  });
+
+  it('never sends the masked number back, and replaces or removes the saved one', async () => {
+    renderPage();
+    await edit();
+    const account = screen.getByLabelText('Account number');
+    expect(account).toHaveValue('');
+    expect(account).toHaveAccessibleDescription('Saved: •••• 7890. Type a new number to replace it.');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the saved number' }));
+    // Typing a number after all wins over removing.
+    fireEvent.change(account, { target: { value: '99887766' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { bankAccountNumber: '99887766' }));
+
+    await waitFor(() => expect(screen.queryByLabelText('Designation')).not.toBeInTheDocument());
+    await edit();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the saved number' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/employees/e1', { bankAccountNumber: null }));
   });
 
   it('edits from the list by loading the full record, and sends only the changed field', async () => {
@@ -97,7 +148,7 @@ describe('EmployeesPage', () => {
     const designation = await edit();
     expect(api.get).toHaveBeenCalledWith('/employees/e1');
     // The list row has none of these: they come from the full record.
-    expect(screen.getByLabelText('Account number')).toHaveValue('1234567890');
+    expect(screen.getByLabelText('IFSC code')).toHaveValue('HDFC0000123');
     expect(screen.getByLabelText('Reports to')).toHaveValue('Zubin Mehta · EMP-00900');
     fireEvent.change(designation, { target: { value: 'Area manager' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));

@@ -518,7 +518,7 @@ export function AppRoutes() {
           <Route path="/customers/new" element={<Protected><CustomersPage createOnly /></Protected>} />
           <Route path="/employees" element={<Protected><EmployeesPage /></Protected>} />
           <Route path="/employees/new" element={<Protected><EmployeesPage createOnly /></Protected>} />
-          <Route path="/payroll" element={<Protected><PayrollPage /></Protected>} />
+          <Route path="/payroll" element={<Protected><PermissionOnly permission="payroll:read"><PayrollPage /></PermissionOnly></Protected>} />
           <Route
             path="/supplier-portal"
             element={

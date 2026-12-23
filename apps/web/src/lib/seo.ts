@@ -60,7 +60,7 @@ export const SEO_PAGES: readonly SeoPage[] = [
     title: 'Privacy Policy | SoftdigitIMS',
     description:
       'What personal and business data SoftdigitIMS collects, how Softdigit Consulting uses and protects it, and the rights you have over it.',
-    lastModified: '2026-07-25',
+    lastModified: '2026-12-23',
   },
   {
     path: '/terms/',

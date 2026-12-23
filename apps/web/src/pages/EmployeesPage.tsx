@@ -40,7 +40,10 @@ import {
 } from '@/hooks/use-employees';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 import { formatDate } from './accounting/format-date';
+import { AccountNumber } from './employees/AccountNumber';
 import { EditEmployee, EmployeeEditor, EMPLOYMENT_TYPES, PAY_TYPES } from './employees/EmployeeEditor';
 
 type StatusFilter = 'all' | 'active' | 'inactive';
@@ -86,6 +89,9 @@ function EmployeesCreateView() {
 }
 
 function EmployeesListView() {
+  const user = useAuthStore((s) => s.user);
+  const canSeePay = hasPermission(user, 'payroll:read');
+  const canSeeBank = hasPermission(user, 'employee:private');
   const [recordParams, setRecordParams] = useSearchParams();
   const [search, setSearch] = useState(() => recordParams.get('search') ?? '');
   useEffect(() => { setSearch(recordParams.get('search') ?? ''); }, [recordParams]);
@@ -354,12 +360,14 @@ function EmployeesListView() {
                     <Pencil className="h-4 w-4" aria-hidden="true" />
                     Edit
                   </Button>
-                  <Button asChild variant="outline" size="sm">
-                    <Link to={`/payroll?employee=${encodeURIComponent(shown.id)}`}>
-                      <Calculator className="h-4 w-4" aria-hidden="true" />
-                      Pay
-                    </Link>
-                  </Button>
+                  {canSeePay ? (
+                    <Button asChild variant="outline" size="sm">
+                      <Link to={`/payroll?employee=${encodeURIComponent(shown.id)}`}>
+                        <Calculator className="h-4 w-4" aria-hidden="true" />
+                        Pay
+                      </Link>
+                    </Button>
+                  ) : null}
                   <Button variant="ghost" size="sm" onClick={closeView}>Close</Button>
                 </div>
                 {detail.isError ? (
@@ -376,10 +384,19 @@ function EmployeesListView() {
                   <Detail label="Email" value={shown.email} />
                   <Detail label="Phone" value={shown.phone} />
                   <Detail label="Emergency contact" value={shown.emergencyContact} />
-                  <Detail label="Pay basis" value={PAY_TYPES.find((t) => t.value === shown.payType)?.label} />
-                  <Detail label="Basic pay" value={shown.basicSalary ? String(shown.basicSalary) : undefined} />
-                  <Detail label="Bank account" value={shown.bankAccountNumber ? `${shown.bankIfsc ?? ''} ·····${String(shown.bankAccountNumber).slice(-4)}` : undefined} />
-                  <Detail label="UPI id" value={shown.upiId} />
+                  {canSeePay ? (
+                    <>
+                      <Detail label="Pay basis" value={PAY_TYPES.find((t) => t.value === shown.payType)?.label} />
+                      <Detail label="Basic pay" value={shown.basicSalary ? String(shown.basicSalary) : undefined} />
+                    </>
+                  ) : null}
+                  {canSeeBank ? (
+                    <>
+                      <AccountNumber key={shown.id} employeeId={shown.id} masked={shown.bankAccountNumber} />
+                      <Detail label="IFSC code" value={shown.bankIfsc} />
+                      <Detail label="UPI id" value={shown.upiId} />
+                    </>
+                  ) : null}
                   <Detail label="Linked login" value={shown.user ? `${shown.user.name} (${shown.user.email})` : 'None'} />
                 </div>
                 {shown.notes && (

@@ -28,9 +28,7 @@ function statusVariant(status: PayrollRun['status']): 'default' | 'secondary' | 
 
 export function RunsTab() {
   const user = useAuthStore((s) => s.user);
-  const canBuild = hasPermission(user, 'employee:write');
-  const canApprove = hasPermission(user, 'accounting:approve');
-  const canPost = hasPermission(user, 'accounting:post');
+  const canManage = hasPermission(user, 'payroll:manage');
   const runs = usePayrollRuns();
   const createRun = useCreatePayrollRun();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -66,7 +64,7 @@ export function RunsTab() {
           <CardTitle className="text-base">Monthly runs</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-end gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>*]:min-w-0 max-md:[&>button]:col-span-2">
+          {canManage ? <div className="flex flex-wrap items-end gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>*]:min-w-0 max-md:[&>button]:col-span-2">
             <div className="space-y-1">
               <Label htmlFor="run-month" className="text-xs text-muted-foreground">Month</Label>
               <Select value={month} onValueChange={setMonth}>
@@ -93,12 +91,12 @@ export function RunsTab() {
               <Plus className="h-4 w-4" aria-hidden="true" />
               Start a run
             </Button>
-          </div>
+          </div> : null}
 
           <QueryState
             query={runs}
             what="payroll runs"
-            empty={<p className="text-sm text-muted-foreground">No runs yet. Start your first run for a month.</p>}
+            empty={<p className="text-sm text-muted-foreground">{canManage ? 'No runs yet. Start your first run for a month.' : 'No runs yet.'}</p>}
           >
             {(rows) => (
               <Table>
@@ -143,7 +141,7 @@ export function RunsTab() {
         // Only a first load that failed: a failed reload must not close the run and what it reports.
         <QueryState query={{ ...run, isError: run.isLoadingError }} what="payroll run">
           {(data) => (
-            <RunDetail key={data.id} run={data} canBuild={canBuild} canApprove={canApprove} canPost={canPost} onReload={reloadRun} onClose={() => setSelectedId(null)} />
+            <RunDetail key={data.id} run={data} canManage={canManage} onReload={reloadRun} onClose={() => setSelectedId(null)} />
           )}
         </QueryState>
       ) : null}

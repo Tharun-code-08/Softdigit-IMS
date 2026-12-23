@@ -713,6 +713,8 @@ function UsersTab() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  // Their own role stays on the list when somebody else has to give it, so the field is never empty.
+  const editableRoles = SYSTEM_ROLES.filter((r) => assignableRoleNames.includes(r.name) || r.name === editingUser?.role?.name);
   const [deleteConfirm, setDeleteConfirm] = useState<User | null>(null);
 
   const form = useForm<UserFormValues>({
@@ -1071,7 +1073,7 @@ function UsersTab() {
                   <SelectValue placeholder="Select role" />
                 </SelectTrigger>
                 <SelectContent>
-                  {inviteableRoles.map((r) => (
+                  {editableRoles.map((r) => (
                     <SelectItem key={r.name} value={r.name}>
                       {r.title}
                     </SelectItem>

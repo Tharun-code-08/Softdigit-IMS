@@ -13,6 +13,8 @@ import {
   type Employee,
 } from '@/hooks/use-employees';
 import { useShops } from '@/hooks/use-shops';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 import { showActionSuccess } from '@/lib/action-feedback';
 import {
   CHECKED_FIELD_NAMES,
@@ -48,7 +50,7 @@ function withCurrent(options: Option[], current: Option | null): Option[] {
   return current && !options.some((o) => o.value === current.value) ? [...options, current] : options;
 }
 
-/** The shared form body: personal details, job details and pay & bank. */
+/** The shared form body: personal details, job details, and pay and bank for those who may change them. */
 function EmployeeFormFields({
   form,
   setForm,
@@ -63,6 +65,10 @@ function EmployeeFormFields({
 }) {
   const departments = useEmployeeDepartments();
   const shops = useShops();
+  const user = useAuthStore((s) => s.user);
+  const canSetPay = hasPermission(user, 'payroll:manage');
+  const canSetBank = hasPermission(user, 'employee:private');
+  const savedAccount = employee?.bankAccountNumber ?? null;
   const set = <K extends keyof EmployeeForm>(key: K, value: EmployeeForm[K]) => setForm({ ...form, [key]: value });
   const departmentOptions = withCurrent(
     (departments.data ?? []).map((d) => ({ value: d.id, label: d.name })),
@@ -178,40 +184,67 @@ function EmployeeFormFields({
         </div>
       </section>
 
-      <section className="space-y-4">
-        <h3 className="text-sm font-semibold">Pay &amp; bank</h3>
-        <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2">
-          <LabelledField label="Pay basis" className="max-md:col-span-1" error={fieldErrors.payType}>
-            {(control) => (
-              <Select value={form.payType} onValueChange={(v) => set('payType', v)}>
-                <SelectTrigger {...control}><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {PAY_TYPES.map((t) => (
-                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </LabelledField>
-          <LabelledField label="Basic pay" className="max-md:col-span-1" hint="Used when payroll arrives; change it any time" error={fieldErrors.basicSalary}>
-            {(control) => <Input {...control} name="basicSalary" type="number" min="0" step="0.01" value={form.basicSalary} onChange={(e) => set('basicSalary', e.target.value)} placeholder="35000" />}
-          </LabelledField>
-          <LabelledField label="Bank account holder" className="max-md:col-span-2" error={fieldErrors.bankAccountName}>
-            {(control) => <Input {...control} value={form.bankAccountName} onChange={(e) => set('bankAccountName', e.target.value)} />}
-          </LabelledField>
-          <LabelledField label="Account number" className="max-md:col-span-2" error={fieldErrors.bankAccountNumber}>
-            {(control) => <Input {...control} value={form.bankAccountNumber} onChange={(e) => set('bankAccountNumber', e.target.value)} />}
-          </LabelledField>
-          <LabelledField label="IFSC code" className="max-md:col-span-2" error={fieldErrors.bankIfsc}>
-            {(control) => <Input {...control} value={form.bankIfsc} onChange={(e) => set('bankIfsc', e.target.value.toUpperCase())} placeholder="HDFC0000123" />}
-          </LabelledField>
-          <LabelledField label="UPI id" className="max-md:col-span-2" error={fieldErrors.upiId}>
-            {(control) => <Input {...control} value={form.upiId} onChange={(e) => set('upiId', e.target.value)} placeholder="name@bank" />}
-          </LabelledField>
-          <LabelledField label="Notes" className="col-span-2" error={fieldErrors.notes}>
+      {canSetPay ? (
+        <section className="space-y-4">
+          <h3 className="text-sm font-semibold">Pay</h3>
+          <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2">
+            <LabelledField label="Pay basis" className="max-md:col-span-1" error={fieldErrors.payType}>
+              {(control) => (
+                <Select value={form.payType} onValueChange={(v) => set('payType', v)}>
+                  <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {PAY_TYPES.map((t) => (
+                      <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </LabelledField>
+            <LabelledField label="Basic pay" className="max-md:col-span-1" hint="For your records. Payroll pays what is set under Payroll, Pay structures." error={fieldErrors.basicSalary}>
+              {(control) => <Input {...control} name="basicSalary" type="number" min="0" step="0.01" value={form.basicSalary} onChange={(e) => set('basicSalary', e.target.value)} placeholder="35000" />}
+            </LabelledField>
+          </div>
+        </section>
+      ) : null}
+
+      {canSetBank ? (
+        <section className="space-y-4">
+          <h3 className="text-sm font-semibold">Bank</h3>
+          <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2">
+            <LabelledField label="Bank account holder" className="max-md:col-span-2" error={fieldErrors.bankAccountName}>
+              {(control) => <Input {...control} value={form.bankAccountName} onChange={(e) => set('bankAccountName', e.target.value)} />}
+            </LabelledField>
+            <LabelledField
+              label="Account number"
+              className="max-md:col-span-2"
+              hint={savedAccount ? (form.removeBankAccount ? 'The saved number is removed when you save.' : `Saved: ${savedAccount}. Type a new number to replace it.`) : undefined}
+              error={fieldErrors.bankAccountNumber}
+            >
+              {(control) => (
+                <>
+                  <Input {...control} autoComplete="off" value={form.bankAccountNumber} onChange={(e) => setForm({ ...form, bankAccountNumber: e.target.value, removeBankAccount: false })} />
+                  {savedAccount && !form.bankAccountNumber ? (
+                    <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => set('removeBankAccount', !form.removeBankAccount)}>
+                      {form.removeBankAccount ? 'Keep the saved number' : 'Remove the saved number'}
+                    </Button>
+                  ) : null}
+                </>
+              )}
+            </LabelledField>
+            <LabelledField label="IFSC code" className="max-md:col-span-2" error={fieldErrors.bankIfsc}>
+              {(control) => <Input {...control} value={form.bankIfsc} onChange={(e) => set('bankIfsc', e.target.value.toUpperCase())} placeholder="HDFC0000123" />}
+            </LabelledField>
+            <LabelledField label="UPI id" className="max-md:col-span-2" error={fieldErrors.upiId}>
+              {(control) => <Input {...control} value={form.upiId} onChange={(e) => set('upiId', e.target.value)} placeholder="name@bank" />}
+            </LabelledField>
+          </div>
+        </section>
+      ) : null}
+
+      <section>
+        <LabelledField label="Notes" error={fieldErrors.notes}>
             {(control) => <Textarea {...control} rows={2} value={form.notes} onChange={(e) => set('notes', e.target.value)} placeholder="Anything else worth keeping on record" />}
           </LabelledField>
-        </div>
       </section>
     </div>
   );

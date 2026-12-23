@@ -8,6 +8,8 @@ import { ListEmployeesDto } from './dto/list-employees.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { EmployeesService } from './employees.service';
+import { RevealNumberDto } from './dto/reveal-number.dto';
+import { RequireStepUp } from '../../common/auth/step-up';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 
 @ApiTags('employees')
@@ -43,6 +45,14 @@ export class EmployeesController {
   @ApiOperation({ summary: 'Get an employee by id' })
   get(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.employees.get(user, id);
+  }
+
+  @RequirePermission('employee:private')
+  @RequireStepUp()
+  @Post(':id/reveal')
+  @ApiOperation({ summary: 'Show one full bank or ID number; each time is logged' })
+  reveal(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: RevealNumberDto) {
+    return this.employees.reveal(user, id, dto.field);
   }
 
   @RequirePermission('employee:write')
