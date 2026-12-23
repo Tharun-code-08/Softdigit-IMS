@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsCalendarDay } from '../../../common/dto/is-calendar-day.decorator';
 
 const emptyToUndefined = ({ value }: { value: unknown }) =>
   typeof value === 'string' && value.trim() === '' ? undefined : value;
@@ -26,4 +27,14 @@ export class UpdateSalaryComponentDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @ApiPropertyOptional({ description: 'With isActive false: the last day the component is paid (YYYY-MM-DD). Needed while staff still have it' })
+  @IsOptional()
+  @IsCalendarDay({ minYear: 2000 })
+  lastDay?: string;
+
+  @ApiPropertyOptional({ description: 'True once the user has agreed that pay lines starting after the last day are never paid', default: false })
+  @IsOptional()
+  @IsBoolean()
+  confirmLaterLines?: boolean;
 }

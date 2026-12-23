@@ -31,7 +31,12 @@ export async function shopToday(db: ShopZoneDb, shopId: string, now: Date = new 
  * Returns the UTC-midnight `Date` a `@db.Date` column takes. A missing company falls back to India's calendar.
  */
 export async function companyToday(db: CompanyZoneDb, companyId: string | null | undefined, now: Date = new Date()): Promise<Date> {
+  return businessDate(now, await companyTimeZone(db, companyId));
+}
+
+/** The time zone of that calendar, for the day of an instant other than now. */
+export async function companyTimeZone(db: CompanyZoneDb, companyId: string | null | undefined): Promise<string> {
   const settings = companyId ? await db.tenantRegionalSettings.findUnique({ where: { companyId }, select: { timeZone: true } }) : null;
   const timeZone = settings?.timeZone;
-  return businessDate(now, isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE);
+  return isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
 }

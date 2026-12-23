@@ -95,9 +95,10 @@ export class DocumentNumberService {
     });
   }
 
+  /** `isTaken` skips numbers in use, for records whose number can also be typed by hand. */
   async nextConfiguredNumber(
     tx: Prisma.TransactionClient,
-    params: { shopId: string; docType: string; date: Date },
+    params: { shopId: string; docType: string; date: Date; isTaken?: (number: string) => Promise<boolean> },
   ) {
     const shop = await tx.shop.findUnique({
       where: { id: params.shopId },
@@ -126,6 +127,7 @@ export class DocumentNumberService {
       prefix,
       date: params.date,
       config,
+      isTaken: params.isTaken,
     });
   }
 
@@ -143,6 +145,7 @@ export class DocumentNumberService {
         restartPeriod: DocumentSeriesRestart;
         shopScoped: boolean;
       };
+      isTaken?: (number: string) => Promise<boolean>;
     },
   ) {
     // Monthly, yearly and fiscal-year buckets follow the tenant's calendar.
@@ -178,7 +181,14 @@ export class DocumentNumberService {
         )._max;
 
     const floor = Math.max(1, params.config.startingNumber);
-    const nextSeq = Math.max((existing?.lastSeq ?? floor - 1) + 1, floor);
+    const format = (seq: number) => {
+      const padded = String(seq).padStart(params.config.padWidth, '0');
+      return params.config.restartPeriod === DocumentSeriesRestart.NONE
+        ? `${params.prefix}-${padded}`
+        : `${params.prefix}-${bucket}-${padded}`;
+    };
+    let nextSeq = Math.max((existing?.lastSeq ?? floor - 1) + 1, floor);
+    while (params.isTaken && (await params.isTaken(format(nextSeq)))) nextSeq += 1;
 
     await tx.documentSequence.upsert({
       where: {
@@ -197,10 +207,6 @@ export class DocumentNumberService {
       update: { lastSeq: nextSeq },
     });
 
-    const padded = String(nextSeq).padStart(params.config.padWidth, '0');
-    if (params.config.restartPeriod === DocumentSeriesRestart.NONE) {
-      return `${params.prefix}-${padded}`;
-    }
-    return `${params.prefix}-${bucket}-${padded}`;
+    return format(nextSeq);
   }
 }

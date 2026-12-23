@@ -168,6 +168,68 @@ describe('Row-level security coverage (e2e)', () => {
     ).rejects.toThrow(/row-level security/);
   });
 
+  it("hides another company's staff, pay and payroll, and refuses writes into them", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const b = await seedWorkflowMasterData(app);
+    // One row in each of the seven HR tables of B.
+    const hr = await asTenant(b.companyId, async () => {
+      const department = await prisma.department.create({ data: { companyId: b.companyId, name: 'Stores' } });
+      const employee = await prisma.employee.create({ data: { companyId: b.companyId, employeeCode: 'E-1', name: 'Probe', departmentId: department.id } });
+      const component = await prisma.salaryComponent.create({ data: { companyId: b.companyId, code: 'BASIC', name: 'Basic pay' } });
+      const payLine = await prisma.employeeSalaryStructureLine.create({
+        data: { companyId: b.companyId, employeeId: employee.id, componentId: component.id, amount: 100, payType: 'MONTHLY', typedOn: new Date('2026-01-01'), effectiveFrom: new Date('2026-01-01') },
+      });
+      const run = await prisma.payrollRun.create({ data: { companyId: b.companyId, periodYear: 2026, periodMonth: 1 } });
+      const payslip = await prisma.payslip.create({ data: { runId: run.id, companyId: b.companyId, employeeId: employee.id } });
+      const payslipLine = await prisma.payslipLine.create({ data: { payslipId: payslip.id, name: 'Basic pay', type: 'EARNING', amount: 100 } });
+      return { department, employee, component, payLine, run, payslip, payslipLine };
+    });
+    const visible = (companyId: string) =>
+      asTenant(companyId, () =>
+        Promise.all([
+          prisma.department.count({ where: { id: hr.department.id } }),
+          prisma.employee.count({ where: { id: hr.employee.id } }),
+          prisma.salaryComponent.count({ where: { id: hr.component.id } }),
+          prisma.employeeSalaryStructureLine.count({ where: { id: hr.payLine.id } }),
+          prisma.payrollRun.count({ where: { id: hr.run.id } }),
+          prisma.payslip.count({ where: { id: hr.payslip.id } }),
+          prisma.payslipLine.count({ where: { id: hr.payslipLine.id } }),
+        ]),
+      );
+    expect(await visible(b.companyId)).toEqual([1, 1, 1, 1, 1, 1, 1]);
+    expect(await visible(a.companyId)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+
+    // A cannot change B's rows, by B's ids...
+    const changed = await asTenant(a.companyId, () =>
+      Promise.all([
+        prisma.department.updateMany({ where: { id: hr.department.id }, data: { name: 'from A' } }),
+        prisma.employee.updateMany({ where: { id: hr.employee.id }, data: { bankAccountNumber: 'from A' } }),
+        prisma.salaryComponent.updateMany({ where: { id: hr.component.id }, data: { name: 'from A' } }),
+        prisma.employeeSalaryStructureLine.updateMany({ where: { id: hr.payLine.id }, data: { amount: 1 } }),
+        prisma.payrollRun.updateMany({ where: { id: hr.run.id }, data: { status: 'APPROVED' } }),
+        prisma.payslip.deleteMany({ where: { id: hr.payslip.id } }),
+        prisma.payslipLine.updateMany({ where: { id: hr.payslipLine.id }, data: { amount: 1 } }),
+      ]),
+    );
+    expect(changed.map((result) => result.count)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+
+    // ...nor add rows to B. A payslip line has no company of its own: it follows its payslip.
+    const companyId = b.companyId;
+    const writes = [
+      () => prisma.department.create({ data: { companyId, name: 'x' } }),
+      () => prisma.employee.create({ data: { companyId, employeeCode: 'x', name: 'x' } }),
+      () => prisma.salaryComponent.create({ data: { companyId, code: 'x', name: 'x' } }),
+      () => prisma.employeeSalaryStructureLine.create({ data: { companyId, employeeId: hr.employee.id, componentId: hr.component.id, amount: 1, payType: 'MONTHLY', typedOn: new Date('2026-02-01'), effectiveFrom: new Date('2026-02-01') } }),
+      () => prisma.payrollRun.create({ data: { companyId, periodYear: 2026, periodMonth: 2 } }),
+      () => prisma.payslip.create({ data: { runId: hr.run.id, companyId, employeeId: hr.employee.id } }),
+      () => prisma.payslipLine.create({ data: { payslipId: hr.payslip.id, name: 'x', type: 'EARNING', amount: 1 } }),
+    ];
+    for (const write of writes) {
+      await expect(asTenant(a.companyId, async () => await write())).rejects.toThrow(/row-level security/);
+    }
+  });
+
   it("hides another company's documents (sales quotations) and refuses updates to them", async () => {
     if (!E2E_DB_ENABLED) return;
     const a = await seedWorkflowMasterData(app);

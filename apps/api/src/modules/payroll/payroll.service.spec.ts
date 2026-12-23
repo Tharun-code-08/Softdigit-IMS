@@ -1,125 +1,299 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Prisma, RoleName } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
+import { parseDay } from './pay-lines';
 import { PayrollService } from './payroll.service';
 
-// Payroll: a run opens per month, payslips build from each employee's effective pay lines
-// (the latest row per component wins), and the money states need the books' permissions.
+// Payroll: a run opens per month, payslips are built from the pay lines, and the money states need the books'
+// permissions. The numbers themselves are covered by pay-lines, month-pay and run-staff specs, and the stored totals
+// by test/hr-payroll.e2e-spec.ts on a real database.
 
 const D = (value: string) => new Prisma.Decimal(value);
 
-function setup(permissions: string[]) {
-  const prisma: Record<string, jest.Mock & any> = {
+const employee = (id: string, over = {}) => ({
+  id, name: id, employeeCode: id, status: 'ACTIVE', isActive: true, payType: 'MONTHLY', joiningDate: null, exitDate: null, ...over,
+});
+const payLine = (employeeId: string, componentId: string, amount: string, type = 'EARNING') => ({
+  employeeId, componentId, amount: D(amount), payType: 'MONTHLY', effectiveFrom: parseDay('2027-01-01'), effectiveTo: null, endReason: null,
+  component: { name: componentId, type },
+});
+
+const builtPayslip = {
+  employeeId: 'e1',
+  lines: [
+    { componentId: 'pf', name: 'pf', type: 'DEDUCTION', amount: D('600'), isManual: false },
+    { componentId: 'basic', name: 'basic', type: 'EARNING', amount: D('7000'), isManual: false },
+    // Typed by hand; the second one by the release before, which marked nothing.
+    { componentId: 'basic', name: 'basic', type: 'EARNING', amount: D('50'), isManual: true },
+    { componentId: null, name: 'Advance', type: 'DEDUCTION', amount: D('10'), isManual: false },
+  ],
+};
+
+/**
+ * The transaction client and the base client are two different objects, as in production. The base client has only
+ * what is read outside a transaction, so a write or a total made through it fails the test.
+ */
+function setup({ status = 'DRAFT', permissions = ['employee:write', 'accounting:approve', 'accounting:post'] } = {}) {
+  const run = { id: 'run-9', companyId: 'co-1', periodYear: 2027, periodMonth: 5, status, netTotal: D('6400') };
+  const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(1),
     salaryComponent: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findFirst: jest.fn().mockResolvedValue(null),
-      findUnique: jest.fn().mockResolvedValue({ id: 'c1', companyId: 'co-1', code: 'BASIC', name: 'Basic pay', type: 'EARNING', isStatutory: false, isActive: true }),
-      create: jest.fn(async ({ data }: { data: { code: string; name: string } }) => ({ id: 'comp-2', ...data })),
-      update: jest.fn(async () => ({ id: 'c1' })),
+      findUnique: jest.fn().mockResolvedValue({ id: 'c1', companyId: 'co-1', code: 'HRA', name: 'House allowance', type: 'EARNING', isActive: true }),
+      update: jest.fn(async ({ data }) => ({ id: 'c1', name: 'House allowance', ...data })),
     },
     employee: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, companyId: 'co-1', name: 'Asha', status: 'ACTIVE' })),
-      findMany: jest.fn().mockResolvedValue([
-        { id: 'e1', name: 'Asha', employeeCode: 'EMP-1' },
-        { id: 'e2', name: 'No structure', employeeCode: 'EMP-2' },
-      ]),
+      findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1', payType: 'MONTHLY' }),
+      findMany: jest.fn().mockResolvedValue([employee('e1'), employee('e2')]),
     },
     employeeSalaryStructureLine: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      findUnique: jest.fn().mockResolvedValue(null),
-      findMany: jest.fn(async ({ where }: { where: { employeeId: string } }) =>
-        where.employeeId === 'e1'
-          ? [
-              // Newest first: the 5,000 basic takes over the 4,000 from January.
-              { componentId: 'c-basic', amount: D('5000'), effectiveFrom: new Date('2027-05-01'), component: { code: 'BASIC', name: 'Basic pay', type: 'EARNING', isStatutory: false } },
-              { componentId: 'c-basic', amount: D('4000'), effectiveFrom: new Date('2027-01-01'), component: { code: 'BASIC', name: 'Basic pay', type: 'EARNING', isStatutory: false } },
-              { componentId: 'c-hra', amount: D('2000'), effectiveFrom: new Date('2027-01-01'), component: { code: 'HRA', name: 'House allowance', type: 'EARNING', isStatutory: false } },
-              { componentId: 'c-pf', amount: D('600'), effectiveFrom: new Date('2027-01-01'), component: { code: 'PF', name: 'Provident fund', type: 'DEDUCTION', isStatutory: true } },
-            ]
-          : []),
-      update: jest.fn(),
-      create: jest.fn(async ({ data }: { data: { amount: Prisma.Decimal } }) => ({ id: 'line-new', ...data })),
+      findMany: jest.fn().mockResolvedValue([payLine('e1', 'basic', '7000'), payLine('e1', 'pf', '600', 'DEDUCTION')]),
+      findUnique: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+      aggregate: jest.fn().mockResolvedValue({ _max: { createdAt: null } }),
+      updateMany: jest.fn(),
+      create: jest.fn().mockResolvedValue({ id: 'l1' }),
     },
     payrollRun: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      findFirst: jest.fn().mockResolvedValue(null),
-      create: jest.fn(async ({ data }: { data: { periodYear: number; periodMonth: number } }) => ({ id: 'run-9', ...data, status: 'DRAFT' })),
-      update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'run-9', periodYear: 2027, periodMonth: 5, ...data })),
+      findUnique: jest.fn(async () => ({ ...run })),
+      findUniqueOrThrow: jest.fn(async () => ({ ...run })),
+      updateMany: jest.fn(async ({ where, data }) => {
+        if (where.status !== run.status) return { count: 0 };
+        Object.assign(run, data);
+        return { count: 1 };
+      }),
     },
     payslip: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      upsert: jest.fn().mockResolvedValue({ id: 'ps-1' }),
-      findMany: jest.fn().mockResolvedValue([
-        { gross: D('7000'), deductions: D('600'), net: D('6400') },
-      ]),
+      // Generate asks which payslips exist; review asks for their calculated lines, here the ones Generate would build.
+      findMany: jest.fn(async ({ select }: { select: { lines?: unknown } }) => (select.lines ? [builtPayslip] : [])),
+      findUnique: jest.fn(async () => ({ companyId: 'co-1', runId: run.id, run: { status: run.status } })),
+      deleteMany: jest.fn(),
+      createMany: jest.fn(),
+      count: jest.fn().mockResolvedValue(1),
     },
     payslipLine: {
       deleteMany: jest.fn(),
       createMany: jest.fn(),
-      findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockResolvedValue({ id: 'line-9', name: 'Loan recovery', type: 'DEDUCTION', amount: D('500') }),
+      delete: jest.fn(),
+      findUnique: jest.fn(),
+      create: jest.fn(async ({ data }) => ({ id: 'line-9', ...data })),
+      groupBy: jest.fn().mockResolvedValue([
+        { type: 'EARNING', _sum: { amount: D('7000') } },
+        { type: 'DEDUCTION', _sum: { amount: D('600') } },
+      ]),
     },
   };
-  // runSerializableTxWithRetry runs `work` inside $transaction; hand it the same mock object.
-  (prisma as Record<string, unknown>).$transaction = jest.fn(async (work: (tx: unknown) => Promise<unknown>) => work(prisma));
-  const draftRun = { id: 'run-9', companyId: 'co-1', periodYear: 2027, periodMonth: 5, status: 'DRAFT', employeeCount: 1, netTotal: D('6400') };
-  const audit = { logTenant: jest.fn() };
+  const prisma = {
+    $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
+    tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
+    payrollRun: { findUnique: jest.fn() },
+  };
+  const audit = { logTenant: jest.fn(), logRequired: jest.fn() };
   const svc = new PayrollService(prisma as never, audit as never);
   const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: RoleName.OWNER, permissions } as RequestUser;
-  return { svc, prisma, audit, user, draftRun };
+  return { svc, prisma, tx, audit, user, run };
 }
+
+const code = (expected: string) => expect.objectContaining({ status: 409, response: expect.objectContaining({ code: expected }) });
 
 describe('payroll runs', () => {
   it('one run per month: a second one for the same period is refused', async () => {
-    const { svc, prisma, user } = setup(['employee:write']);
-    prisma.payrollRun.findUnique.mockResolvedValueOnce({ id: 'run-9', companyId: 'co-1' });
+    const { svc, prisma, user } = setup();
+    prisma.payrollRun.findUnique.mockResolvedValueOnce({ id: 'run-9' });
     await expect(svc.createRun(user, { periodYear: 2027, periodMonth: 5 })).rejects.toThrow(/already has a payroll run/);
   });
 
-  it('builds a payslip from the latest pay lines and skips staff without a structure', async () => {
-    const { svc, prisma, user } = setup(['employee:write']);
-    prisma.payrollRun.findUnique.mockResolvedValue({
-      id: 'run-9', companyId: 'co-1', periodYear: 2027, periodMonth: 5, status: 'DRAFT', employeeCount: 1,
-    });
+  it('builds payslips in the transaction and says who is left out', async () => {
+    const { svc, tx, user, run } = setup();
     const result = await svc.generate(user, 'run-9');
-    expect(result.created).toBe(1);
-    expect(result.skippedWithoutStructure).toBe(1);
-    expect(result.netTotal).toBe('6400.00');
-  });
-
-  it('needs the payslips generated before a draft can be sent for review', async () => {
-    const { svc, prisma, user } = setup(['employee:write']);
-    prisma.payrollRun.findUnique.mockResolvedValueOnce({
-      id: 'run-9', companyId: 'co-1', periodYear: 2027, periodMonth: 5, status: 'DRAFT', employeeCount: 0,
+    expect(result).toEqual({
+      created: 1,
+      removed: [],
+      notCalculated: [{ employeeId: 'e2', name: 'e2', employeeCode: 'e2', reason: 'NO_PAY_LINES' }],
+      payGaps: [],
+      grossTotal: '7000.00', deductionsTotal: '600.00', netTotal: '6400.00', employeeCount: 1,
     });
+    expect(run).toMatchObject({ employeeCount: 1 });
+    expect(tx.payslipLine.deleteMany).toHaveBeenCalledWith({ where: { payslip: { runId: 'run-9' }, isManual: false, componentId: { not: null } } });
+  });
+
+  it.each(['REVIEW', 'APPROVED', 'PAID'])('changes nothing once the run is %s', async (status) => {
+    const { svc, tx, user } = setup({ status });
+    tx.payslipLine.findUnique.mockResolvedValue({ isManual: true, payslipId: 'p1', payslip: { companyId: 'co-1', runId: 'run-9', run: { status } } });
+    await expect(svc.generate(user, 'run-9')).rejects.toEqual(code('RUN_STATUS_CHANGED'));
+    await expect(svc.addPayslipLine(user, 'p1', { name: 'Advance', amount: 5 })).rejects.toEqual(code('RUN_STATUS_CHANGED'));
+    await expect(svc.removePayslipLine(user, 'line-1')).rejects.toEqual(code('RUN_STATUS_CHANGED'));
+    expect(tx.payslipLine.deleteMany).not.toHaveBeenCalled();
+    expect(tx.payslipLine.create).not.toHaveBeenCalled();
+    expect(tx.payslipLine.delete).not.toHaveBeenCalled();
+  });
+
+  it('a typed line needs an active component or a name', async () => {
+    const { svc, tx, user } = setup();
+    await expect(svc.addPayslipLine(user, 'p1', { amount: 5 })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.addPayslipLine(user, 'p1', { amount: 5, name: '  ' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.addPayslipLine(user, 'p1', { amount: 5, componentId: 'c1' })).resolves.toMatchObject({ name: 'House allowance', type: 'EARNING', isManual: true });
+    await expect(svc.addPayslipLine(user, 'p1', { amount: 5, name: ' Advance ' })).resolves.toMatchObject({ name: 'Advance', type: 'DEDUCTION', componentId: null });
+    tx.salaryComponent.findUnique.mockResolvedValue({ id: 'c1', companyId: 'co-1', name: 'House allowance', isActive: false });
+    await expect(svc.addPayslipLine(user, 'p1', { amount: 5, componentId: 'c1' })).rejects.toThrow(/switched off/);
+  });
+
+  it('refuses to remove a calculated line', async () => {
+    const { svc, tx, user } = setup();
+    const line = { isManual: false, componentId: 'basic', payslipId: 'p1', payslip: { companyId: 'co-1', runId: 'run-9', run: { status: 'DRAFT' } } };
+    tx.payslipLine.findUnique.mockResolvedValue(line);
+    await expect(svc.removePayslipLine(user, 'line-1')).rejects.toThrow(/comes from the employee's pay/);
+    expect(tx.payslipLine.delete).not.toHaveBeenCalled();
+    // Generate always stores a component, so this one was typed.
+    tx.payslipLine.findUnique.mockResolvedValue({ ...line, componentId: null });
+    await expect(svc.removePayslipLine(user, 'line-1')).resolves.toEqual({ removed: true });
+  });
+
+  it('review needs payslips, and a yes by name for everybody who is not calculated', async () => {
+    const { svc, tx, user, run } = setup();
+    tx.payslip.count.mockResolvedValueOnce(0);
     await expect(svc.review(user, 'run-9')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.review(user, 'run-9')).rejects.toMatchObject({
+      response: { code: 'STAFF_NOT_CALCULATED', details: { notCalculated: [expect.objectContaining({ employeeId: 'e2' })] } },
+    });
+    await expect(svc.review(user, 'run-9', { confirmedEmployeeIds: ['e7'] })).rejects.toEqual(code('STAFF_NOT_CALCULATED'));
+    expect(run.status).toBe('DRAFT');
+    await svc.review(user, 'run-9', { confirmedEmployeeIds: ['e2', 'e7'] });
+    expect(run).toMatchObject({ status: 'REVIEW', reviewedById: 'u1', notCalculated: [{ employeeId: 'e2', reason: 'NO_PAY_LINES' }] });
   });
 
-  it('approves a reviewed run only with the books approver permission', async () => {
-    const { svc, prisma, user } = setup(['employee:write', 'accounting:approve']);
-    prisma.payrollRun.findUnique.mockResolvedValue({ id: 'run-9', companyId: 'co-1', periodYear: 2027, periodMonth: 5, status: 'REVIEW', netTotal: D('6400') });
-    const approved = await svc.approve(user, 'run-9');
-    expect(approved.status).toBe('APPROVED');
-
-    const { svc: withoutApprove, prisma: p2 } = setup(['employee:write']);
-    p2.payrollRun.findUnique.mockResolvedValue({ id: 'run-9', companyId: 'co-1', periodYear: 2027, periodMonth: 5, status: 'REVIEW' });
-    await expect(withoutApprove.approve({ ...user, permissions: ['employee:write'] } as RequestUser, 'run-9')).rejects.toBeInstanceOf(ForbiddenException);
-
-    const { svc: fromDraft, prisma: p3 } = setup(['employee:write', 'accounting:approve']);
-    p3.payrollRun.findUnique.mockResolvedValue({ id: 'run-9', companyId: 'co-1', periodYear: 2027, periodMonth: 5, status: 'DRAFT' });
-    await expect(fromDraft.approve(user, 'run-9')).rejects.toThrow(/review/);
+  it('review refuses payslips that no longer match staff and pay', async () => {
+    const { svc, tx, user, run } = setup();
+    const review = () => svc.review(user, 'run-9', { confirmedEmployeeIds: ['e2'] });
+    tx.payslip.findMany.mockResolvedValueOnce([]);
+    await expect(review()).rejects.toEqual(code('RUN_OUT_OF_DATE'));
+    tx.employeeSalaryStructureLine.findMany.mockResolvedValueOnce([payLine('e1', 'basic', '7500'), payLine('e1', 'pf', '600', 'DEDUCTION')]);
+    await expect(review()).rejects.toEqual(code('RUN_OUT_OF_DATE'));
+    expect(run.status).toBe('DRAFT');
   });
 
-  it('pays an approved run only with the books poster permission and a reference', async () => {
-    const { svc, prisma, user } = setup(['employee:write', 'accounting:post']);
-    prisma.payrollRun.findUnique.mockResolvedValue({ id: 'run-9', companyId: 'co-1', periodYear: 2027, periodMonth: 5, status: 'APPROVED', netTotal: D('6400') });
-    await expect(svc.pay(user, 'run-9', { paymentReference: '' })).rejects.toThrow(/reference/);
-    const paid = await svc.pay(user, 'run-9', { paymentReference: 'BANK-991' });
-    expect(paid.paymentReference).toBe('BANK-991');
+  it('approves only a reviewed run, with the permission and the total that was shown', async () => {
+    const { svc, user, run, tx } = setup({ status: 'REVIEW' });
+    await expect(svc.approve({ ...user, permissions: ['employee:write'] }, 'run-9', { expectedNetTotal: '6400.00' })).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svc.approve(user, 'run-9', { expectedNetTotal: '6399.99' })).rejects.toEqual(code('RUN_TOTAL_CHANGED'));
+    tx.payslipLine.groupBy.mockResolvedValueOnce([{ type: 'EARNING', _sum: { amount: D('7000') } }]);
+    await expect(svc.approve(user, 'run-9', { expectedNetTotal: '6400' })).rejects.toEqual(code('RUN_TOTAL_CHANGED'));
+    expect(run.status).toBe('REVIEW');
+    await svc.approve(user, 'run-9', { expectedNetTotal: '6400' });
+    expect(run.status).toBe('APPROVED');
+    await expect(svc.approve(user, 'run-9', { expectedNetTotal: '6400' })).rejects.toEqual(code('RUN_STATUS_CHANGED'));
+  });
 
-    const { svc: fromDraft, prisma: p4 } = setup(['employee:write', 'accounting:post']);
-    p4.payrollRun.findUnique.mockResolvedValue({ id: 'run-9', companyId: 'co-1', periodYear: 2027, periodMonth: 5, status: 'DRAFT' });
-    await expect(fromDraft.pay(user, 'run-9', { paymentReference: 'BANK-991' })).rejects.toThrow(/Approve the run/);
+  it('loses the race when the status changes between the read and the save', async () => {
+    const { svc, tx, user } = setup({ status: 'REVIEW' });
+    tx.payrollRun.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(svc.approve(user, 'run-9', { expectedNetTotal: '6400' })).rejects.toEqual(code('RUN_STATUS_CHANGED'));
+  });
+
+  it('goes back to draft: from review by a builder, from approved by an approver, never once paid', async () => {
+    const reason = { reason: 'Wrong month' };
+    const inReview = setup({ status: 'REVIEW', permissions: ['accounting:approve'] });
+    await expect(inReview.svc.returnToDraft(inReview.user, 'run-9', reason)).rejects.toBeInstanceOf(ForbiddenException);
+    await inReview.svc.returnToDraft({ ...inReview.user, permissions: ['employee:write'] }, 'run-9', reason);
+    expect(inReview.run).toMatchObject({ status: 'DRAFT', reviewedById: null, approvedById: null, returnedById: 'u1', returnReason: 'Wrong month', notCalculated: Prisma.DbNull });
+    await expect(inReview.svc.returnToDraft(inReview.user, 'run-9', reason)).rejects.toEqual(code('RUN_STATUS_CHANGED'));
+
+    const approved = setup({ status: 'APPROVED', permissions: ['employee:write'] });
+    await expect(approved.svc.returnToDraft(approved.user, 'run-9', reason)).rejects.toBeInstanceOf(ForbiddenException);
+    await approved.svc.returnToDraft({ ...approved.user, permissions: ['accounting:approve'] }, 'run-9', reason);
+    expect(approved.run.status).toBe('DRAFT');
+
+    const paid = setup({ status: 'PAID' });
+    await expect(paid.svc.returnToDraft(paid.user, 'run-9', reason)).rejects.toEqual(code('RUN_STATUS_CHANGED'));
+  });
+
+  it('pays an approved run with a reference and a date up to today in the company calendar', async () => {
+    // 20:00 UTC on 31 May is already 1 June in India.
+    jest.useFakeTimers({ now: new Date('2027-05-31T20:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      const { svc, user, run } = setup({ status: 'APPROVED' });
+      const pay = (paymentReference: string, paymentDate: string, expectedNetTotal = '6400.00') =>
+        svc.pay(user, 'run-9', { paymentReference, paymentDate, expectedNetTotal });
+      await expect(svc.pay({ ...user, permissions: ['employee:write'] }, 'run-9', { paymentReference: 'B-1', paymentDate: '2027-05-31', expectedNetTotal: '6400' })).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(pay(' ', '2027-05-31')).rejects.toThrow(/reference/);
+      await expect(pay('B-1', '2027-06-02')).rejects.toThrow(/after today/);
+      await expect(pay('B-1', '2027-06-01', '6399.00')).rejects.toEqual(code('RUN_TOTAL_CHANGED'));
+      expect(run.status).toBe('APPROVED');
+      await pay('B-1', '2027-06-01');
+      expect(run).toMatchObject({ status: 'PAID', paymentReference: 'B-1', paymentDate: parseDay('2027-06-01') });
+      await expect(pay('B-1', '2027-06-01')).rejects.toEqual(code('RUN_STATUS_CHANGED'));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('writes no amount to the audit log', async () => {
+    const { svc, tx, audit, user } = setup();
+    tx.employeeSalaryStructureLine.findUniqueOrThrow.mockResolvedValue({ ...payLine('e1', 'c1', '43210.00'), id: 'l1', component: { code: 'HRA' } });
+    tx.employeeSalaryStructureLine.findMany.mockResolvedValueOnce([]);
+    await svc.addStructureLine(user, 'e1', { componentId: 'c1', amount: 43210 });
+    await svc.addPayslipLine(user, 'p1', { name: 'Advance', amount: 43210 });
+    await svc.generate(user, 'run-9');
+    await svc.review(user, 'run-9', { confirmedEmployeeIds: ['e2'] });
+    await svc.approve(user, 'run-9', { expectedNetTotal: '6400' });
+    await svc.pay(user, 'run-9', { paymentReference: 'B-1', paymentDate: '2020-01-01', expectedNetTotal: '6400' });
+    const strict = audit.logRequired.mock.calls.map(([entry]) => entry);
+    expect(strict.map((entry) => entry.entityType)).toEqual(['EMPLOYEE_SALARY', 'PAYROLL_RUN', 'PAYROLL_RUN_PAID']);
+    expect(audit.logTenant).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify([strict, audit.logTenant.mock.calls.map(([, entry]) => entry)])).not.toMatch(/43210|6400|7000|amount|total/i);
+  });
+});
+
+describe('switching a component off', () => {
+  const entry = (id: string, employeeId: string, from: string, over = {}) => ({
+    id, employeeId, effectiveFrom: parseDay(from), createdAt: new Date('2026-01-01T06:00:00Z'), endedOn: null, endedAt: null, voidedAt: null,
+    effectiveTo: null, endReason: null, ...over,
+  });
+
+  it('asks for a last day while staff still have it, and for a yes when lines start after that day', async () => {
+    const { svc, tx, user } = setup();
+    const lines = [entry('l1', 'e1', '2027-01-01'), entry('l2', 'e1', '2099-01-01'), entry('l3', 'e2', '2099-01-01')];
+    tx.employeeSalaryStructureLine.findMany.mockResolvedValue(lines as never);
+    await expect(svc.updateComponent(user, 'c1', { isActive: false })).rejects.toMatchObject({
+      response: { code: 'COMPONENT_IN_USE', details: { employeeCount: 2 }, message: expect.stringContaining('2 employees.') },
+    });
+    await expect(svc.updateComponent(user, 'c1', { isActive: false, lastDay: '2027-05-31' })).rejects.toMatchObject({
+      response: { code: 'LATER_PAY_LINES', details: { employeeCount: 2 }, message: expect.stringContaining('2 employees have') },
+    });
+    expect(tx.employeeSalaryStructureLine.updateMany).not.toHaveBeenCalled();
+    expect(tx.salaryComponent.update).not.toHaveBeenCalled();
+
+    const [endedOn, voidedAt] = [parseDay('2027-05-31'), new Date()];
+    tx.employeeSalaryStructureLine.findMany
+      .mockResolvedValueOnce(lines as never)
+      .mockResolvedValueOnce([{ ...lines[0], endedOn, endedAt: voidedAt }, { ...lines[1], voidedAt }, { ...lines[2], voidedAt }] as never);
+    await svc.updateComponent(user, 'c1', { isActive: false, lastDay: '2027-05-31', confirmLaterLines: true });
+    const [voided, ended, ...derived] = tx.employeeSalaryStructureLine.updateMany.mock.calls.map(([args]) => args);
+    expect(voided).toMatchObject({ where: { voidedAt: null, effectiveFrom: { gt: endedOn } }, data: { voidedAt: expect.any(Date) } });
+    expect(ended).toMatchObject({ where: { voidedAt: null, effectiveFrom: { lte: endedOn } }, data: { endedOn, endedAt: expect.any(Date) } });
+    expect(derived).toEqual([
+      { where: { id: { in: ['l2', 'l3'] } }, data: { endReason: 'CORRECTED', effectiveTo: null, supersededAt: voidedAt } },
+      { where: { id: { in: ['l1'] } }, data: { endReason: 'REMOVED', effectiveTo: endedOn, supersededAt: voidedAt } },
+    ]);
+    expect(tx.salaryComponent.update).toHaveBeenCalled();
+  });
+
+  it('refuses a last day without switching off, and leaves pay alone when switched on', async () => {
+    const { svc, tx, user } = setup();
+    await expect(svc.updateComponent(user, 'c1', { lastDay: '2027-05-31' })).rejects.toBeInstanceOf(BadRequestException);
+    await svc.updateComponent(user, 'c1', { isActive: true });
+    expect(tx.employeeSalaryStructureLine.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('setting pay', () => {
+  it('stores what was typed as the last entry, with the pay type of the employee', async () => {
+    const { svc, tx, user } = setup();
+    const later = new Date(Date.now() + 60_000);
+    tx.employee.findUnique.mockResolvedValue({ companyId: 'co-1', payType: 'HOURLY' });
+    tx.employeeSalaryStructureLine.aggregate.mockResolvedValue({ _max: { createdAt: later } });
+    tx.employeeSalaryStructureLine.findMany.mockResolvedValue([]);
+    tx.employeeSalaryStructureLine.findUniqueOrThrow.mockResolvedValue({ ...payLine('e1', 'c1', '120'), id: 'l1', component: { code: 'HRA' } });
+    await svc.addStructureLine(user, 'e1', { componentId: 'c1', amount: 120 });
+    expect(tx.employeeSalaryStructureLine.create.mock.calls[0][0].data).toMatchObject({ payType: 'HOURLY', createdAt: new Date(later.getTime() + 1) });
   });
 });
