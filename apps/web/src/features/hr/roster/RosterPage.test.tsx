@@ -184,7 +184,11 @@ describe('the week', () => {
     await row(/Asha Rao/);
     const box = screen.getByLabelText('Week');
     box.focus();
-    // The browser reports a change after every part: the day, the month, then each digit of the year.
+    // The browser reports a change after every part: the day, the month, then each digit of the year. After a leading
+    // zero it reports nothing, and an old value put back then would throw the zero away.
+    type(box, '');
+    expect(box).toHaveValue('');
+    expect(screen.getByTestId('address')).toHaveTextContent(`week=${MONDAY}`);
     type(box, '2026-12-01');
     expect(box).toHaveValue('2026-12-01');
     type(box, '2026-11-01');

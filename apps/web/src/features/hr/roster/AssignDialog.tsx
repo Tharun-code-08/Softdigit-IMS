@@ -132,7 +132,7 @@ function PeopleField({ people, onChange, error }: { people: EmployeeRef[]; onCha
         {(control) => <EmployeePicker {...control} value={null} onChange={add} />}
       </Field>
       {people.length > 0 && (
-        <ul aria-label="Chosen people" className="flex max-h-60 flex-wrap gap-2 overflow-y-auto">
+        <ul aria-label="Chosen people" className="flex max-h-60 shrink-0 flex-wrap gap-2 overflow-y-auto">
           {people.map((person) => (
             <li key={person.id}>
               <button type="button" aria-label={`Take out ${employeeLabel(person)}`} onClick={() => onChange(people.filter((one) => one.id !== person.id))} className="hr-foot-strong inline-flex h-8 items-center gap-1.5 rounded-full bg-hr-accent-subtle px-3 text-hr-accent hover:bg-hr-accent-line">
@@ -175,7 +175,7 @@ function LeftOut({ people }: { people: RosterSaved['left'] }) {
   return (
     <>
       <Banner tone="warning" title={`Left out: ${peopleText(people.length)}`} message="Nothing was changed for them, because they do not work here on these days." />
-      <ul aria-label="People left out" className="hr-body max-h-60 overflow-y-auto">{people.map((person) => <li key={person.employeeId}>{person.name}</li>)}</ul>
+      <ul aria-label="People left out" className="hr-body max-h-60 shrink-0 overflow-y-auto">{people.map((person) => <li key={person.employeeId}>{person.name}</li>)}</ul>
     </>
   );
 }

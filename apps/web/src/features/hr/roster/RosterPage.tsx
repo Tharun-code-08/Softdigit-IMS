@@ -31,8 +31,6 @@ export function RosterPage() {
   const [shop, setShop] = useParam('shop', ALL);
   const [assign, setAssign] = useParam('assign');
   const [pressed, setPressed] = useState<AssignStart | null>(null);
-  // A date is typed part by part, and each part is a day of its own. The box keeps it, or the next part would change another day.
-  const [typedDay, setTypedDay] = useState<string | null>(null);
   const [takingBack, setTakingBack] = useState<{ row: RosterRow; usual: UsualShift } | null>(null);
   const week = weekIn(weekInAddress, today);
   const days = eachDay(week, addDays(week, 6));
@@ -46,7 +44,6 @@ export function RosterPage() {
     takeBack: (row, usual) => setTakingBack({ row, usual }),
   };
   function goTo(day: string) {
-    setTypedDay(day);
     // While a year is typed the box already gives days like 0002-01-01.
     if (/^20\d\d-/.test(day) && mondayOf(day) !== week) setWeek(mondayOf(day));
   }
@@ -65,9 +62,9 @@ export function RosterPage() {
       />
       <RosterTabs />
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex min-w-0 items-center gap-2" onBlur={() => setTypedDay(null)}>
+        <div className="flex min-w-0 items-center gap-2">
           <Stepped what="week" onPrevious={() => setWeek(addDays(week, -7))} onNext={() => setWeek(addDays(week, 7))}>
-            <DateField label="Week" hideLabel value={typedDay ?? week} display={formatWeek(week)} onChange={goTo} className="w-[240px]" />
+            <DateField label="Week" hideLabel value={week} display={formatWeek(week)} onChange={goTo} className="w-[240px]" />
           </Stepped>
         </div>
         <SelectField

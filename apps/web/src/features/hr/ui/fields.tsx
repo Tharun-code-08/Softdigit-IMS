@@ -1,4 +1,4 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { useId, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import * as SelectPrimitive from '@radix-ui/react-select';
 import * as SwitchPrimitive from '@radix-ui/react-switch';
 import { cn } from '@/lib/cn';
@@ -113,6 +113,9 @@ export function DateField({ label, hideLabel, helper, error, className, value, o
   placeholder?: string;
 }) {
   const id = useId();
+  // While a date is typed part by part, the browser reports '' or another day after each key. Giving the old value back
+  // would make it forget the part that was begun, so the box keeps what is typed until it is left.
+  const [typed, setTyped] = useState<string | null>(null);
   const text = display || (value ? (kind === 'month' ? formatMonth(value) : formatDay(value)) : '');
   return (
     <Frame {...{ id, label, hideLabel, helper, error, className }}>
@@ -122,10 +125,11 @@ export function DateField({ label, hideLabel, helper, error, className, value, o
         <input
           id={id}
           type={kind}
-          value={value}
+          value={typed ?? value}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || helper ? `${id}-help` : undefined}
-          onChange={(event) => event.target.value && onChange(event.target.value)}
+          onChange={(event) => { setTyped(event.target.value); if (event.target.value) onChange(event.target.value); }}
+          onBlur={() => setTyped(null)}
           onClick={(event) => event.currentTarget.showPicker?.()}
           className="absolute inset-0 size-full cursor-pointer border-0 bg-transparent opacity-0"
         />
