@@ -28,7 +28,7 @@ import type {
   TakeOverStocktakeDto,
   UpdateStocktakeItemDto,
 } from './dto/stocktake.dto';
-import { memberOf } from '../../common/auth/company-members';
+import { memberOf, paidMemberships } from '../../common/auth/company-members';
 import { CANCELLABLE, COUNTABLE, flagFor, parseThresholds, THRESHOLDS_KEY, type CountFlag } from './stocktake-rules';
 
 type Tx = Prisma.TransactionClient;
@@ -127,7 +127,7 @@ export class StocktakeService {
     ]);
     const counterIds = Array.isArray(session.assignedCounterIds) ? (session.assignedCounterIds as string[]) : [];
     const ids = [...new Set([session.startedById, session.approvalAssigneeId, session.approvedById, session.cancelledById, session.rejectedById, ...counterIds, ...session.items.map((i) => i.countedById), ...history.flatMap((h) => [h.countedById, h.sentBackById])].filter((v): v is string => Boolean(v)))];
-    const people = ids.length ? await this.prisma.user.findMany({ where: { id: { in: ids }, ...memberOf(session.companyId, { statuses: [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED, MembershipStatus.REMOVED] }) }, select: { id: true, name: true } }) : [];
+    const people = ids.length ? await this.prisma.user.findMany({ where: { id: { in: ids }, ...memberOf(session.companyId, { statuses: [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED, MembershipStatus.REMOVED], staff: 'include' }) }, select: { id: true, name: true } }) : [];
     // Lines counted before flags existed are flagged as they are read.
     const items = withSerials!.items.map((item) => ({
       ...item,
@@ -395,7 +395,7 @@ export class StocktakeService {
     if (!target || !user.companyId) throw new BadRequestException('A company-linked shop is required');
     assertShopScope(user, target);
     const members = await this.prisma.companyMembership.findMany({
-      where: { companyId: user.companyId, status: MembershipStatus.ACTIVE, userId: { not: user.id }, user: { isActive: true, deletedAt: null } },
+      where: { ...paidMemberships(user.companyId), userId: { not: user.id }, user: { isActive: true, deletedAt: null } },
       select: { userId: true, defaultShopId: true, role: true, user: { select: { name: true } } },
       orderBy: { user: { name: 'asc' } },
       take: 200,

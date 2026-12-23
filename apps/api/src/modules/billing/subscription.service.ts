@@ -7,6 +7,7 @@
 import {
   BillingCycle,
   Prisma,
+  RoleName,
   SubscriptionPlan,
   SubscriptionStatus,
 } from '@prisma/client';
@@ -395,16 +396,20 @@ export class SubscriptionService {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
   }
 
-  /** Pass the transaction that creates the user, so the check and the create can't race. */
-  async assertUserLimit(companyId: string, tx?: Prisma.TransactionClient): Promise<void> {
+  /**
+   * Pass the transaction that creates the user, so the check and the create can't race, and the role
+   * the person gets: a staff login takes no paid place and only needs an active subscription.
+   */
+  async assertUserLimit(companyId: string, tx?: Prisma.TransactionClient, role?: RoleName): Promise<void> {
     await this.assertActiveSubscription(companyId, tx);
+    if (role === RoleName.STAFF) return;
     const company = await (tx ?? this.prisma).company.findUnique({ where: { id: companyId } });
     if (!company) return;
     const max = limitsFor(company.subscriptionPlan, await loadLimitOverride(tx ?? this.prisma, companyId)).maxUsers;
     if (max == null) return;
     await this.lockLimit(tx, 'users', companyId);
     const count = await (tx ?? this.prisma).user.count({
-      // Seats = the company's ACTIVE members; removed and suspended people free theirs.
+      // Seats = the company's ACTIVE members without staff logins; removed and suspended people free theirs.
       where: { ...memberOf(companyId), deletedAt: null },
     });
     if (count >= max) {

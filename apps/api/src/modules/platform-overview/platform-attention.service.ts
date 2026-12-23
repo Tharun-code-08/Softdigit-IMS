@@ -1,10 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { LifecycleStage, MembershipStatus, OnboardingStage, SubscriptionPlan, SubscriptionStatus, SupportStatus } from '@prisma/client';
+import { LifecycleStage, OnboardingStage, SubscriptionPlan, SubscriptionStatus, SupportStatus } from '@prisma/client';
 import { limitsFor, loadLimitOverride, countActiveSkus } from '@/common/plans/plan-override';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
 import { TRIAL_FEATURE_CHECKLIST } from '../subscription-lifecycle/lifecycle-rules.constants';
 import { RevenueFiguresService } from '../platform/revenue-figures.service';
+import { paidMemberships } from '../../common/auth/company-members';
 
 const DAY = 86_400_000;
 const CLOSED_LEAD = ['won', 'lost'];
@@ -183,7 +184,7 @@ export class PlatformAttentionService {
       const [snapshot, failedJobs, seats, shops, integrations, override, skus, lastPaid] = await Promise.all([
         this.prisma.companyEngagementSnapshot.findFirst({ where: { companyId }, orderBy: { snapshotDate: 'desc' } }),
         this.prisma.jobFailure.groupBy({ by: ['queue'], where: { companyId, failedAt: { gte: new Date(now.getTime() - 7 * DAY) } }, _count: { _all: true } }),
-        this.prisma.companyMembership.count({ where: { companyId, status: MembershipStatus.ACTIVE } }),
+        this.prisma.companyMembership.count({ where: paidMemberships(companyId) }),
         this.prisma.shop.count({ where: { companyId, isActive: true } }),
         this.prisma.integrationConnection.count({ where: { companyId } }),
         loadLimitOverride(this.prisma, companyId),

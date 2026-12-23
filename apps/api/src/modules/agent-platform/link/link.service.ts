@@ -24,6 +24,7 @@ import {
   WhatsAppDeviceStatus,
   type UserChannelLink,
   type WhatsAppDevice,
+  RoleName,
 } from '@prisma/client';
 import { createHash, randomInt } from 'crypto';
 import Redis from 'ioredis';
@@ -489,7 +490,8 @@ export class LinkService {
     // Same resolution as a signed-in request, in the company this number is linked to. Never the person's last-used
     // company: a person in several workspaces would otherwise get tools (and approvals) in the wrong one.
     const requestUser = await resolveRequestUser(this.prisma, user, link.companyId);
-    if (!requestUser) return null;
+    // The assistant is closed to staff logins (role STAFF), as StaffAccessGuard closes its routes.
+    if (!requestUser || requestUser.role === RoleName.STAFF) return null;
 
     try {
       await this.redis.set(cacheKey, JSON.stringify(requestUser), 'EX', AUTH_CACHE_TTL_S);

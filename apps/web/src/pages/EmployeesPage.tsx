@@ -1,17 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { IdCard, Pencil, Plus, Eye } from '@/components/ui/icons';
+import { Calculator, IdCard, Pencil, Plus, Eye } from '@/components/ui/icons';
 import { AppLayout } from '@/components/AppLayout';
-import { PageHeader, SearchInput, ConfirmDialog, CreatePageLayout, LoadingSkeleton, FormErrorBanner, EmptyState } from '@/components/shared';
+import { PageHeader, SearchInput, ConfirmDialog, CreatePageLayout, EmptyState, QueryErrorLine, QueryState } from '@/components/shared';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
   SelectContent,
@@ -37,151 +34,22 @@ import {
 import {
   useEmployees,
   useEmployee,
-  useCreateEmployee,
   useUpdateEmployee,
   useEmployeeDepartments,
   type Employee,
 } from '@/hooks/use-employees';
-import { useShops } from '@/hooks/use-shops';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { getDuplicateRecordDetails, toastDuplicateRecordError } from '@/lib/duplicate-error';
+import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
-import { formErrorMessage, parseApiFieldErrors } from '@/lib/field-errors';
+import { formatDate } from './accounting/format-date';
+import { EditEmployee, EmployeeEditor, EMPLOYMENT_TYPES, PAY_TYPES } from './employees/EmployeeEditor';
 
 type StatusFilter = 'all' | 'active' | 'inactive';
-
-type EmployeeForm = {
-  employeeCode: string;
-  name: string;
-  email: string;
-  phone: string;
-  dateOfBirth: string;
-  departmentId: string;
-  designation: string;
-  employmentType: string;
-  joiningDate: string;
-  exitDate: string;
-  status: string;
-  reportsToId: string;
-  shopId: string;
-  payType: string;
-  basicSalary: string;
-  bankAccountName: string;
-  bankAccountNumber: string;
-  bankIfsc: string;
-  upiId: string;
-  emergencyContact: string;
-  address: string;
-  notes: string;
-};
-
-const emptyForm = (): EmployeeForm => ({
-  employeeCode: '',
-  name: '',
-  email: '',
-  phone: '',
-  dateOfBirth: '',
-  departmentId: '',
-  designation: '',
-  employmentType: 'FULL_TIME',
-  joiningDate: '',
-  exitDate: '',
-  status: 'ACTIVE',
-  reportsToId: '',
-  shopId: '',
-  payType: 'MONTHLY',
-  basicSalary: '',
-  bankAccountName: '',
-  bankAccountNumber: '',
-  bankIfsc: '',
-  upiId: '',
-  emergencyContact: '',
-  address: '',
-  notes: '',
-});
-
-const EMPLOYMENT_TYPES = [
-  { value: 'FULL_TIME', label: 'Full time' },
-  { value: 'PART_TIME', label: 'Part time' },
-  { value: 'CONTRACT', label: 'Contract' },
-  { value: 'INTERN', label: 'Intern' },
-];
-
-const PAY_TYPES = [
-  { value: 'MONTHLY', label: 'Per month' },
-  { value: 'HOURLY', label: 'Per hour' },
-];
 
 const STATUS_LABEL: Record<string, string> = {
   ACTIVE: 'Active',
   ON_NOTICE: 'On notice',
   EXITED: 'Exited',
 };
-
-function stripOptional(value: string): string | undefined {
-  const trimmed = value.trim();
-  return trimmed === '' ? undefined : trimmed;
-}
-
-/** Empty → null so an edit can clear an optional field (undefined is dropped). */
-function clearable(value: string): string | null {
-  const trimmed = value.trim();
-  return trimmed === '' ? null : trimmed;
-}
-
-function formFromEmployee(e: Employee): EmployeeForm {
-  return {
-    employeeCode: e.employeeCode ?? '',
-    name: e.name ?? '',
-    email: e.email ?? '',
-    phone: e.phone ?? '',
-    dateOfBirth: e.dateOfBirth ? String(e.dateOfBirth).slice(0, 10) : '',
-    departmentId: e.department?.id ?? e.departmentId ?? '',
-    designation: e.designation ?? '',
-    employmentType: e.employmentType ?? 'FULL_TIME',
-    joiningDate: e.joiningDate ? String(e.joiningDate).slice(0, 10) : '',
-    exitDate: e.exitDate ? String(e.exitDate).slice(0, 10) : '',
-    status: e.status ?? 'ACTIVE',
-    reportsToId: e.reportsTo?.id ?? e.reportsToId ?? '',
-    shopId: e.shop?.id ?? e.shopId ?? '',
-    payType: e.payType ?? 'MONTHLY',
-    basicSalary: e.basicSalary ?? '',
-    bankAccountName: e.bankAccountName ?? '',
-    bankAccountNumber: e.bankAccountNumber ?? '',
-    bankIfsc: e.bankIfsc ?? '',
-    upiId: e.upiId ?? '',
-    emergencyContact: e.emergencyContact ?? '',
-    address: e.address ?? '',
-    notes: e.notes ?? '',
-  };
-}
-
-function employeePayload(form: EmployeeForm): Record<string, unknown> {
-  return {
-    employeeCode: stripOptional(form.employeeCode),
-    name: form.name.trim(),
-    email: clearable(form.email),
-    phone: clearable(form.phone),
-    dateOfBirth: clearable(form.dateOfBirth),
-    departmentId: form.departmentId || null,
-    designation: clearable(form.designation),
-    employmentType: form.employmentType,
-    joiningDate: clearable(form.joiningDate),
-    exitDate: clearable(form.exitDate),
-    status: form.status,
-    reportsToId: form.reportsToId || null,
-    shopId: form.shopId || null,
-    payType: form.payType,
-    basicSalary: form.basicSalary.trim() === '' ? null : Number(form.basicSalary),
-    bankAccountName: clearable(form.bankAccountName),
-    bankAccountNumber: clearable(form.bankAccountNumber),
-    bankIfsc: clearable(form.bankIfsc)?.toUpperCase() ?? null,
-    upiId: clearable(form.upiId),
-    emergencyContact: clearable(form.emergencyContact),
-    address: clearable(form.address),
-    notes: clearable(form.notes),
-  };
-}
 
 function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -195,238 +63,12 @@ function statusBadgeVariant(status: string | undefined): 'default' | 'secondary'
   return 'outline';
 }
 
-/** One field of the form: label, input and the API's field error under it. */
-function Field({
-  label,
-  error,
-  hint,
-  children,
-  className,
-}: {
-  label: string;
-  error?: string;
-  hint?: string;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={cn('space-y-1.5 max-md:col-span-2 max-md:min-w-0', className)}>
-      <Label>{label}</Label>
-      {children}
-      {hint && !error ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
-      {error ? <p className="text-xs text-destructive">{error}</p> : null}
-    </div>
-  );
-}
-
-/** The shared form body: personal details, job details and pay & bank. */
-function EmployeeFormFields({
-  form,
-  setForm,
-  departments,
-  shops,
-  managers,
-  fieldErrors,
-  employeeCodeLocked,
-}: {
-  form: EmployeeForm;
-  setForm: (next: EmployeeForm) => void;
-  departments: { id: string; name: string }[];
-  shops: { id: string; shopName: string }[];
-  managers: { id: string; name: string; employeeCode: string }[];
-  fieldErrors: Record<string, string>;
-  employeeCodeLocked: boolean;
-}) {
-  const set = (key: keyof EmployeeForm, value: string) => setForm({ ...form, [key]: value });
-  return (
-    <div className="space-y-6">
-      <section className="space-y-4">
-        <h3 className="text-sm font-semibold">Personal details</h3>
-        <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2">
-          <Field label="Full name" error={fieldErrors.name}>
-            <Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="Asha Rao" autoFocus />
-          </Field>
-          <Field label="Employee number" hint={employeeCodeLocked ? undefined : 'Leave blank to number automatically (EMP-00001 style)'} error={fieldErrors.employeeCode}>
-            <Input value={form.employeeCode} onChange={(e) => set('employeeCode', e.target.value)} placeholder="EMP-00001" disabled={employeeCodeLocked} />
-          </Field>
-          <Field label="Email" error={fieldErrors.email}>
-            <Input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="asha@company.com" />
-          </Field>
-          <Field label="Phone" className="max-md:col-span-1" error={fieldErrors.phone}>
-            <Input value={form.phone} onChange={(e) => set('phone', e.target.value)} placeholder="+91 98000 00000" />
-          </Field>
-          <Field label="Date of birth" className="max-md:col-span-1" error={fieldErrors.dateOfBirth}>
-            <Input type="date" value={form.dateOfBirth ?? ''} onChange={(e) => set('dateOfBirth', e.target.value)} />
-          </Field>
-          <Field label="Emergency contact" hint="Who to call, with their number" error={fieldErrors.emergencyContact}>
-            <Input value={form.emergencyContact} onChange={(e) => set('emergencyContact', e.target.value)} placeholder="Ravi — +91 97000 00000" />
-          </Field>
-          <Field label="Address" className="sm:col-span-2" error={fieldErrors.address}>
-            <Textarea rows={2} value={form.address} onChange={(e) => set('address', e.target.value)} />
-          </Field>
-        </div>
-      </section>
-
-      <section className="space-y-4">
-        <h3 className="text-sm font-semibold">Job details</h3>
-        <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2">
-          <Field label="Department" className="max-md:col-span-1" error={fieldErrors.departmentId}>
-            <Select value={form.departmentId || 'none'} onValueChange={(v) => set('departmentId', v === 'none' ? '' : v)}>
-              <SelectTrigger><SelectValue placeholder="No department" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">No department</SelectItem>
-                {departments.map((d) => (
-                  <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Designation" className="max-md:col-span-1" error={fieldErrors.designation}>
-            <Input value={form.designation} onChange={(e) => set('designation', e.target.value)} placeholder="Store supervisor" />
-          </Field>
-          <Field label="Employment type" className="max-md:col-span-1" error={fieldErrors.employmentType}>
-            <Select value={form.employmentType} onValueChange={(v) => set('employmentType', v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {EMPLOYMENT_TYPES.map((t) => (
-                  <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Work location" className="max-md:col-span-1" error={fieldErrors.shopId}>
-            <Select value={form.shopId || 'none'} onValueChange={(v) => set('shopId', v === 'none' ? '' : v)}>
-              <SelectTrigger><SelectValue placeholder="Office / none" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">Office / none</SelectItem>
-                {shops.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>{s.shopName}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Joining date" className="max-md:col-span-1" error={fieldErrors.joiningDate}>
-            <Input type="date" value={form.joiningDate} onChange={(e) => set('joiningDate', e.target.value)} />
-          </Field>
-          <Field label="Last working day" className="max-md:col-span-1" hint="For staff leaving the company" error={fieldErrors.exitDate}>
-            <Input type="date" value={form.exitDate} onChange={(e) => set('exitDate', e.target.value)} />
-          </Field>
-          <Field label="Reports to" className="max-md:col-span-1" hint="The manager, if any" error={fieldErrors.reportsToId}>
-            <Select value={form.reportsToId || 'none'} onValueChange={(v) => set('reportsToId', v === 'none' ? '' : v)}>
-              <SelectTrigger><SelectValue placeholder="No manager" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">No manager</SelectItem>
-                {managers.map((m) => (
-                  <SelectItem key={m.id} value={m.id}>{m.name} · {m.employeeCode}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Status" className="max-md:col-span-1" error={fieldErrors.status}>
-            <Select value={form.status} onValueChange={(v) => set('status', v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ACTIVE">Active</SelectItem>
-                <SelectItem value="ON_NOTICE">On notice</SelectItem>
-                <SelectItem value="EXITED">Exited</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-        </div>
-      </section>
-
-      <section className="space-y-4">
-        <h3 className="text-sm font-semibold">Pay &amp; bank</h3>
-        <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2">
-          <Field label="Pay basis" className="max-md:col-span-1" error={fieldErrors.payType}>
-            <Select value={form.payType} onValueChange={(v) => set('payType', v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {PAY_TYPES.map((t) => (
-                  <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Basic pay" className="max-md:col-span-1" hint="Used when payroll arrives; change it any time" error={fieldErrors.basicSalary}>
-            <Input type="number" min="0" step="0.01" value={form.basicSalary} onChange={(e) => set('basicSalary', e.target.value)} placeholder="35000" />
-          </Field>
-          <Field label="Bank account holder" error={fieldErrors.bankAccountName}>
-            <Input value={form.bankAccountName} onChange={(e) => set('bankAccountName', e.target.value)} />
-          </Field>
-          <Field label="Account number" error={fieldErrors.bankAccountNumber}>
-            <Input value={form.bankAccountNumber} onChange={(e) => set('bankAccountNumber', e.target.value)} />
-          </Field>
-          <Field label="IFSC code" error={fieldErrors.bankIfsc}>
-            <Input value={form.bankIfsc} onChange={(e) => set('bankIfsc', e.target.value.toUpperCase())} placeholder="HDFC0000123" />
-          </Field>
-          <Field label="UPI id" error={fieldErrors.upiId}>
-            <Input value={form.upiId} onChange={(e) => set('upiId', e.target.value)} placeholder="name@bank" />
-          </Field>
-          <Field label="Notes" className="sm:col-span-2" error={fieldErrors.notes}>
-            <Textarea rows={2} value={form.notes} onChange={(e) => set('notes', e.target.value)} placeholder="Anything else worth keeping on record" />
-          </Field>
-        </div>
-      </section>
-    </div>
-  );
-}
-
-/** Reports-to options are passed in by each view: the people already on the roster. */
-
 export function EmployeesPage({ createOnly = false }: { createOnly?: boolean }) {
   return createOnly ? <EmployeesCreateView /> : <EmployeesListView />;
 }
 
 function EmployeesCreateView() {
   const navigate = useNavigate();
-  const [form, setForm] = useState<EmployeeForm>(emptyForm);
-  const [submitting, setSubmitting] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState('');
-
-  const { data: departments = [] } = useEmployeeDepartments();
-  const { data: shops = [] } = useShops();
-  const { data: staff = [] } = useEmployees({ state: 'active' });
-  const managers = useMemo(
-    () => staff.slice(0, 200).map((e) => ({ id: e.id, name: e.name, employeeCode: e.employeeCode })),
-    [staff],
-  );
-  const createEmployee = useCreateEmployee();
-
-  async function submit() {
-    const name = form.name.trim();
-    if (!name) {
-      toast.error('Full name is required');
-      return;
-    }
-    setSubmitting(true);
-    setFieldErrors({});
-    setFormError('');
-    try {
-      await createEmployee.mutateAsync(employeePayload(form) as never);
-      showActionSuccess({ message: 'Employee added' });
-      navigate('/employees');
-    } catch (err: unknown) {
-      const duplicate = getDuplicateRecordDetails(err);
-      if (duplicate) {
-        toastDuplicateRecordError(err, {
-          navigate: (path, state) => navigate(path, { state }),
-          fallback: 'Failed to add employee',
-        });
-        setFormError(getApiErrorMessage(err, 'Employee already exists'));
-        return;
-      }
-      const errors = parseApiFieldErrors(err);
-      setFieldErrors(errors);
-      const message = formErrorMessage(errors) || getApiErrorMessage(err, 'Failed to add employee');
-      setFormError(message);
-      showActionError({ message, retry: () => void submit() });
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   return (
     <AppLayout>
       <CreatePageLayout title="Add employee" description="Add a person to your staff" backTo="/employees">
@@ -434,22 +76,8 @@ function EmployeesCreateView() {
           <CardHeader>
             <CardTitle>Employee details</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-5">
-            <FormErrorBanner message={formError} onRetry={() => void submit()} />
-            <EmployeeFormFields
-              form={form}
-              setForm={setForm}
-              departments={departments}
-              shops={shops}
-              managers={managers}
-              fieldErrors={fieldErrors}
-              employeeCodeLocked={false}
-            />
-            <div className="m-sticky-actions">
-              <Button onClick={() => void submit()} loading={submitting} loadingLabel="Adding…">
-                Add Employee
-              </Button>
-            </div>
+          <CardContent>
+            <EmployeeEditor onDone={() => navigate('/employees')} />
           </CardContent>
         </Card>
       </CreatePageLayout>
@@ -466,24 +94,25 @@ function EmployeesListView() {
   const [statusFilter, setStatusFilter] = useState<Employee['status'] | 'all'>('all');
   const [stateFilter, setStateFilter] = useState<StatusFilter>('active');
 
-  const { data: employees = [], isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useEmployees({
+  const list = useEmployees({
     search: debouncedSearch,
     departmentId: departmentFilter === 'all' ? undefined : departmentFilter,
     status: statusFilter === 'all' ? undefined : statusFilter,
     state: stateFilter,
   });
-  const { data: departments = [] } = useEmployeeDepartments();
-  const { data: shops = [] } = useShops();
-  const createEmployee = useCreateEmployee();
+  const { data: employees, fetchNextPage, hasNextPage, isFetchingNextPage } = list;
+  const departmentList = useEmployeeDepartments();
+  const departments = departmentList.data ?? [];
   const updateEmployee = useUpdateEmployee();
 
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [editing, setEditing] = useState<Employee | null>(null);
-  const [viewing, setViewing] = useState<Employee | null>(null);
-  const [form, setForm] = useState<EmployeeForm>(emptyForm);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [adding, setAdding] = useState(false);
+  /** Only who is being edited. The form loads the record itself: the list row is not the whole of it. */
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [viewing, setViewing] = useState<Employee | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<Employee | null>(null);
+  /** Set when a person cannot be restored because their last working day is in the past. */
+  const [clearLastDayOf, setClearLastDayOf] = useState<Employee | null>(null);
 
   const linkedEmployee = useEmployee(recordParams.get('record') ?? '', !!recordParams.get('record'));
   useEffect(() => {
@@ -492,7 +121,7 @@ function EmployeesListView() {
   }, [linkedEmployee.data, viewing?.id]);
   useEffect(() => { if (linkedEmployee.isError) toast.error('This employee record is unavailable or you do not have access.'); }, [linkedEmployee.isError]);
 
-  const detail = useEmployee(viewing?.id ?? '', !!viewing && !editing);
+  const detail = useEmployee(viewing?.id ?? '', !!viewing && !editingId);
   const shown: Employee | null = detail.data ?? viewing ?? null;
 
   const stats = useMemo(() => {
@@ -501,28 +130,8 @@ function EmployeesListView() {
     return { total: employees.length, active, onNotice };
   }, [employees]);
 
-  const reportsTo = useMemo(
-    () => employees.slice(0, 200).map((e) => ({ id: e.id, name: e.name, employeeCode: e.employeeCode })),
-    [employees],
-  );
-
-  function openCreate() {
-    setEditing(null);
-    setForm(emptyForm());
-    setFieldErrors({});
-    setSheetOpen(true);
-  }
-
-  function openEdit(e: Employee) {
-    setEditing(e);
-    setForm(formFromEmployee(e));
-    setFieldErrors({});
-    setSheetOpen(true);
-  }
-
   function openView(e: Employee) {
     setViewing(e);
-    setEditing(null);
     setRecordParams({ record: e.id }, { replace: true });
   }
 
@@ -531,36 +140,9 @@ function EmployeesListView() {
     if (recordParams.get('record')) setRecordParams({}, { replace: true });
   }
 
-  async function onSave() {
-    const name = form.name.trim();
-    if (!name) {
-      toast.error('Full name is required');
-      return;
-    }
-    setSaving(true);
-    try {
-      if (editing) {
-        await updateEmployee.mutateAsync({ id: editing.id, payload: employeePayload(form) as never });
-        showActionSuccess({ message: 'Employee updated' });
-      } else {
-        await createEmployee.mutateAsync(employeePayload(form) as never);
-        showActionSuccess({ message: 'Employee added' });
-      }
-      setSheetOpen(false);
-      setEditing(null);
-    } catch (err: unknown) {
-      const duplicate = getDuplicateRecordDetails(err);
-      if (duplicate) {
-        toastDuplicateRecordError(err, { fallback: 'Failed to save employee' });
-        setFieldErrors({ name: 'Already exists in this organisation' });
-        return;
-      }
-      const errors = parseApiFieldErrors(err);
-      setFieldErrors(errors);
-      showActionError({ message: formErrorMessage(errors) || getApiErrorMessage(err, 'Failed to save employee') });
-    } finally {
-      setSaving(false);
-    }
+  function closeForm() {
+    setAdding(false);
+    setEditingId(null);
   }
 
   async function onDeactivate() {
@@ -571,6 +153,20 @@ function EmployeesListView() {
       setDeactivateTarget(null);
     } catch (err: unknown) {
       showActionError({ message: getApiErrorMessage(err, 'Failed to archive employee') });
+    }
+  }
+
+  async function onRestore(employee: Employee, clearLastDay = false) {
+    try {
+      await updateEmployee.mutateAsync({ id: employee.id, payload: { isActive: true, ...(clearLastDay ? { exitDate: null } : {}) } });
+      showActionSuccess({ message: 'Employee restored' });
+      setClearLastDayOf(null);
+    } catch (err: unknown) {
+      if (!clearLastDay && getApiErrorCode(err) === 'LAST_DAY_IN_PAST') {
+        setClearLastDayOf(employee);
+        return;
+      }
+      showActionError({ message: getApiErrorMessage(err, 'Failed to restore employee') });
     }
   }
 
@@ -588,7 +184,7 @@ function EmployeesListView() {
             onChange={setSearch}
             ariaLabel="Search employees"
           />
-          <Button onClick={openCreate}>
+          <Button onClick={() => setAdding(true)}>
             <Plus className="h-4 w-4" aria-hidden="true" />
             Add employee
           </Button>
@@ -611,7 +207,7 @@ function EmployeesListView() {
 
         <div className="m-filters flex flex-wrap items-center gap-2">
           <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
-            <SelectTrigger className="m-wide w-52"><SelectValue placeholder="All departments" /></SelectTrigger>
+            <SelectTrigger className="m-wide w-52" aria-label="Department"><SelectValue placeholder="All departments" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All departments</SelectItem>
               {departments.map((d) => (
@@ -620,7 +216,7 @@ function EmployeesListView() {
             </SelectContent>
           </Select>
           <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as Employee['status'] | 'all')}>
-            <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-40" aria-label="Status"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Any status</SelectItem>
               <SelectItem value="ACTIVE">Active</SelectItem>
@@ -629,7 +225,7 @@ function EmployeesListView() {
             </SelectContent>
           </Select>
           <Select value={stateFilter} onValueChange={(v) => setStateFilter(v as StatusFilter)}>
-            <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-40" aria-label="Active or archived rows"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="active">Active rows</SelectItem>
               <SelectItem value="inactive">Archived rows</SelectItem>
@@ -638,113 +234,114 @@ function EmployeesListView() {
           </Select>
         </div>
 
-        {isLoading ? (
-          <LoadingSkeleton />
-        ) : employees.length === 0 ? (
-          <EmptyState
-            icon={IdCard}
-            title={debouncedSearch ? 'No employee matches the search' : 'No employees yet'}
-            description={debouncedSearch ? 'Try a different name, number or phone.' : 'Add your first employee to start the staff record.'}
-            action={!debouncedSearch ? (
-              <Button onClick={openCreate}>
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                Add employee
-              </Button>
-            ) : undefined}
-          />
-        ) : (
-          <Card>
-            <CardContent className="px-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Employee</TableHead>
-                    <TableHead>Department</TableHead>
-                    <TableHead className="hidden max-md:table-cell sm:table-cell">Designation</TableHead>
-                    <TableHead className="hidden max-md:table-cell md:table-cell">Joined</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {employees.map((e) => (
-                    <TableRow
-                      key={e.id}
-                      data-testid={`employee-${e.employeeCode}`}
-                      className={cn(!e.isActive && 'opacity-60')}
-                    >
-                      <TableCell>
-                        <button type="button" className="flex items-center gap-2 text-left" onClick={() => openView(e)}>
-                          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-muted text-xs font-medium">
-                            {initialsOf(e.name)}
-                          </span>
-                          <span>
-                            <span className="block text-sm font-medium">{e.name}</span>
-                            <span className="block text-xs text-muted-foreground">{e.employeeCode}</span>
-                          </span>
-                        </button>
-                      </TableCell>
-                      <TableCell className="text-sm">{e.department?.name ?? '—'}</TableCell>
-                      <TableCell className="hidden text-sm max-md:flex sm:table-cell">{e.designation ?? '—'}</TableCell>
-                      <TableCell className="hidden text-sm max-md:flex md:table-cell">
-                        {e.joiningDate ? String(e.joiningDate).slice(0, 10) : '—'}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={statusBadgeVariant(e.status)}>{STATUS_LABEL[e.status ?? 'ACTIVE']}</Badge>
-                        {!e.isActive && <Badge variant="outline" className="ml-1">Archived</Badge>}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button variant="ghost" size="icon" aria-label={`View ${e.name}`} onClick={() => openView(e)}>
-                          <Eye className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="icon" aria-label={`Edit ${e.name}`} onClick={() => openEdit(e)}>
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-              {hasNextPage && (
-                <div className="flex justify-center py-3">
-                  <Button variant="outline" size="sm" onClick={() => void fetchNextPage()} loading={isFetchingNextPage} loadingLabel="Loading…">
-                    Load more
-                  </Button>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        )}
+        {departmentList.isError ? (
+          <QueryErrorLine error={departmentList.error} what="departments" onRetry={() => void departmentList.refetch()} />
+        ) : null}
 
-        <Sheet open={sheetOpen} onOpenChange={(open) => { setSheetOpen(open); if (!open) setEditing(null); }}>
+        <QueryState
+          query={list}
+          what="employees"
+          empty={(
+            <EmptyState
+              icon={IdCard}
+              title={debouncedSearch ? 'No employee matches the search' : 'No employees yet'}
+              description={debouncedSearch ? 'Try a different name, number or phone.' : 'Add your first employee to start the staff record.'}
+              action={!debouncedSearch ? (
+                <Button onClick={() => setAdding(true)}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Add employee
+                </Button>
+              ) : undefined}
+            />
+          )}
+        >
+          {(rows) => (
+            <Card>
+              <CardContent className="px-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Employee</TableHead>
+                      <TableHead>Department</TableHead>
+                      <TableHead className="hidden max-md:table-cell sm:table-cell">Designation</TableHead>
+                      <TableHead className="hidden max-md:table-cell md:table-cell">Joined</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {rows.map((e) => (
+                      <TableRow
+                        key={e.id}
+                        data-testid={`employee-${e.employeeCode}`}
+                        className={cn(!e.isActive && 'opacity-60')}
+                      >
+                        <TableCell>
+                          <button type="button" className="flex items-center gap-2 text-left" onClick={() => openView(e)}>
+                            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-muted text-xs font-medium">
+                              {initialsOf(e.name)}
+                            </span>
+                            <span>
+                              <span className="block text-sm font-medium">{e.name}</span>
+                              <span className="block text-xs text-muted-foreground">{e.employeeCode}</span>
+                            </span>
+                          </button>
+                        </TableCell>
+                        <TableCell className="text-sm">{e.department?.name ?? '—'}</TableCell>
+                        <TableCell className="hidden text-sm max-md:flex sm:table-cell">{e.designation ?? '—'}</TableCell>
+                        <TableCell className="hidden text-sm max-md:flex md:table-cell">
+                          {e.joiningDate ? String(e.joiningDate).slice(0, 10) : '—'}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={statusBadgeVariant(e.status)}>{STATUS_LABEL[e.status ?? 'ACTIVE']}</Badge>
+                          {!e.isActive && <Badge variant="outline" className="ml-1">Archived</Badge>}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button variant="ghost" size="icon" aria-label={`View ${e.name}`} onClick={() => openView(e)}>
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                          <Button variant="ghost" size="icon" aria-label={`Edit ${e.name}`} onClick={() => setEditingId(e.id)}>
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+                {list.isFetchNextPageError ? (
+                  <QueryErrorLine error={list.error} what="next employees" onRetry={() => void fetchNextPage()} />
+                ) : null}
+                {hasNextPage && !list.isFetchNextPageError && (
+                  <div className="flex justify-center py-3">
+                    <Button variant="outline" size="sm" onClick={() => void fetchNextPage()} loading={isFetchingNextPage} loadingLabel="Loading…">
+                      Load more
+                    </Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </QueryState>
+
+        <Sheet open={adding || !!editingId} onOpenChange={(open) => { if (!open && !saving) closeForm(); }}>
           <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
             <SheetHeader>
-              <SheetTitle>{editing ? 'Edit employee' : 'Add employee'}</SheetTitle>
+              <SheetTitle>{editingId ? 'Edit employee' : 'Add employee'}</SheetTitle>
               <SheetDescription>
-                {editing ? 'Change the details of this employee.' : 'Add a person to your staff. The employee number is automatic unless you type one.'}
+                {editingId ? 'Change the details of this employee.' : 'Add a person to your staff. The employee number is automatic unless you type one.'}
               </SheetDescription>
             </SheetHeader>
             <div className="px-4 pb-6 max-md:px-0 max-md:pt-4">
-              <EmployeeFormFields
-                form={form}
-                setForm={setForm}
-                departments={departments.map((d) => ({ id: d.id, name: d.name }))}
-                shops={shops.map((s) => ({ id: s.id, shopName: s.shopName }))}
-                managers={reportsTo}
-                fieldErrors={fieldErrors}
-                employeeCodeLocked={Boolean(editing)}
-              />
-              <div className="m-sticky-actions mt-5 flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setSheetOpen(false)}>Cancel</Button>
-                <Button onClick={() => void onSave()} loading={saving} loadingLabel="Saving…">
-                  {editing ? 'Save changes' : 'Add Employee'}
-                </Button>
-              </div>
+              {editingId ? (
+                <EditEmployee key={editingId} id={editingId} onDone={closeForm} onCancel={closeForm} onSavingChange={setSaving} />
+              ) : adding ? (
+                <EmployeeEditor onDone={closeForm} onCancel={closeForm} onSavingChange={setSaving} />
+              ) : null}
             </div>
           </SheetContent>
         </Sheet>
 
-        {shown && !editing && (
+        {shown && !editingId && (
           <Sheet open onOpenChange={(open) => { if (!open) closeView(); }}>
             <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
               <SheetHeader>
@@ -752,13 +349,22 @@ function EmployeesListView() {
                 <SheetDescription>{shown.employeeCode} · {STATUS_LABEL[shown.status ?? 'ACTIVE']}</SheetDescription>
               </SheetHeader>
               <div className="space-y-4 px-4 pb-6 text-sm max-md:px-0 max-md:[&_p]:wrap-anywhere" data-testid="employee-detail">
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => openEdit(shown)}>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={() => setEditingId(shown.id)}>
                     <Pencil className="h-4 w-4" aria-hidden="true" />
                     Edit
                   </Button>
+                  <Button asChild variant="outline" size="sm">
+                    <Link to={`/payroll?employee=${encodeURIComponent(shown.id)}`}>
+                      <Calculator className="h-4 w-4" aria-hidden="true" />
+                      Pay
+                    </Link>
+                  </Button>
                   <Button variant="ghost" size="sm" onClick={closeView}>Close</Button>
                 </div>
+                {detail.isError ? (
+                  <QueryErrorLine error={detail.error} what="rest of the details" onRetry={() => void detail.refetch()} />
+                ) : null}
                 <div className="grid grid-cols-2 gap-x-4 gap-y-2">
                   <Detail label="Department" value={shown.department?.name} />
                   <Detail label="Designation" value={shown.designation} />
@@ -782,9 +388,13 @@ function EmployeesListView() {
                     <p className="mt-1 whitespace-pre-wrap">{shown.notes}</p>
                   </div>
                 )}
-                {!shown.isActive && (
+                {shown.isActive ? (
                   <Button variant="outline" size="sm" onClick={() => setDeactivateTarget(shown)}>
                     Archive this record
+                  </Button>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => void onRestore(shown)} loading={updateEmployee.isPending} loadingLabel="Restoring…">
+                    Restore this record
                   </Button>
                 )}
               </div>
@@ -796,10 +406,21 @@ function EmployeesListView() {
           open={!!deactivateTarget}
           onOpenChange={(open) => { if (!open) setDeactivateTarget(null); }}
           title={`Archive ${deactivateTarget?.name}?`}
-          description="The record stays in this list's archived view and still blocks its employee number and name."
+          description="The record moves to the archived rows and keeps its employee number. If this person is leaving, set the last working day first, so payroll can pay the last month."
+          loading={updateEmployee.isPending}
           confirmLabel="Archive"
           variant="destructive"
           onConfirm={() => void onDeactivate()}
+        />
+
+        <ConfirmDialog
+          open={!!clearLastDayOf}
+          onOpenChange={(open) => { if (!open) setClearLastDayOf(null); }}
+          title={`Clear the last working day of ${clearLastDayOf?.name}?`}
+          description={`The last working day${clearLastDayOf?.exitDate ? ` (${formatDate(clearLastDayOf.exitDate)})` : ''} is in the past, so this person would get no pay. If they work here again, clear it and restore the record.`}
+          loading={updateEmployee.isPending}
+          confirmLabel="Clear it and restore"
+          onConfirm={() => { if (clearLastDayOf) void onRestore(clearLastDayOf, true); }}
         />
       </div>
     </AppLayout>

@@ -1,91 +1,600 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import type { PayrollRun, SalaryComponent, StructureLine } from '@/hooks/use-payroll';
 import { useAuthStore } from '@/store/authStore';
+import { choose } from '@/test/choose';
+import { toast } from 'sonner';
+import { companyToday } from './payroll/payroll-format';
 import PayrollPage from './PayrollPage';
 
-const generateMutate = vi.fn();
-
+// The real hooks run against a fake API, so these tests see exactly what is sent.
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
+vi.mock('@/api/client', () => ({ api }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock('@/hooks/use-payroll', () => ({
-  useAddPayslipLine: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useAddStructureLine: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useApprovePayrollRun: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useCreatePayrollRun: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useCreateSalaryComponent: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useEmployeeStructure: () => ({ data: [] }),
-  useGeneratePayroll: () => ({ mutateAsync: generateMutate, isPending: false }),
-  usePayPayrollRun: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  usePayrollRun: () => ({
-    data: {
-      id: 'run-9', periodYear: 2027, periodMonth: 5, status: 'DRAFT',
-      grossTotal: '7000.00', deductionsTotal: '600.00', netTotal: '6400.00', employeeCount: 1,
-      payslips: [
-        {
-          id: 'ps-1', employeeId: 'e1', gross: '7000.00', deductions: '600.00', net: '6400.00',
-          employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-00001' },
-          lines: [{ id: 'l1', name: 'Basic pay', type: 'EARNING', amount: '5000.00' }],
-        },
-      ],
-    },
-  }),
-  usePayrollRuns: () => ({
-    data: [{
-      id: 'run-9', periodYear: 2027, periodMonth: 5, status: 'DRAFT',
-      grossTotal: '7000.00', deductionsTotal: '600.00', netTotal: '6400.00', employeeCount: 1,
-    }],
-    isLoading: false,
-  }),
-  useReviewPayrollRun: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useRemoveStructureLine: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useSalaryComponents: () => ({ data: [{ id: 'c1', code: 'BASIC', name: 'Basic pay', type: 'EARNING', isStatutory: false, isActive: true }], isLoading: false }),
-  useUpdateSalaryComponent: () => ({ mutateAsync: vi.fn(), isPending: false }),
-}));
-vi.mock('@/hooks/use-employees', () => ({ useEmployees: () => ({ data: [] }) }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/hooks/use-module-config', () => ({ useCustomModuleLabel: () => () => null }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
-const renderPage = () =>
+const ravi = { employeeId: 'e2', name: 'Ravi Iyer', employeeCode: 'EMP-00002', reason: 'NO_PAY_LINES' as const };
+const draftRun: PayrollRun = {
+  id: 'run-9', periodYear: 2027, periodMonth: 5, status: 'DRAFT',
+  grossTotal: '7000', deductionsTotal: '599.5', netTotal: '6400.5', employeeCount: 1, notCalculated: [],
+  payslips: [{
+    id: 'ps-1', employeeId: 'e1', gross: '7000', deductions: '599.5', net: '6400.5',
+    employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-00001' },
+    lines: [
+      { id: 'l1', name: 'Basic pay', type: 'EARNING', amount: '7000', isManual: false },
+      { id: 'l2', name: 'Advance recovery', type: 'DEDUCTION', amount: '599.5', isManual: true },
+    ],
+  }],
+};
+const components: SalaryComponent[] = [
+  { id: 'c1', code: 'BASIC', name: 'Basic pay', type: 'EARNING', isStatutory: false, isActive: true },
+  { id: 'c2', code: 'PF', name: 'Provident fund', type: 'DEDUCTION', isStatutory: true, isActive: true },
+];
+const line = (patch: Partial<StructureLine>): StructureLine => ({
+  id: 'sl-1', employeeId: 'e1', componentId: 'c1', amount: '18000', effectiveFrom: '2026-11-01T00:00:00.000Z', effectiveTo: '2027-01-31T00:00:00.000Z', payType: 'MONTHLY', state: 'CURRENT',
+  component: { id: 'c1', code: 'BASIC', name: 'Basic pay', type: 'EARNING', isStatutory: false }, ...patch,
+});
+
+let run: PayrollRun;
+let runs: () => Promise<unknown>;
+let lines: StructureLine[];
+let joiningDate: string | null;
+let payType: 'MONTHLY' | 'HOURLY';
+const ok = (data: unknown, meta: unknown = {}) => ({ data: { success: true, data, meta } });
+const refusal = (status: number, error: object) => ({ response: { status, data: { success: false, error } } });
+
+function renderPage(path = '/payroll') {
   render(
-    <MemoryRouter>
-      <PayrollPage />
-    </MemoryRouter>,
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[path]}><PayrollPage /></MemoryRouter>
+    </QueryClientProvider>,
   );
+}
+/** What a browser does with a half-typed date or number: no value and no event, only `badInput`. */
+const leaveHalfTyped = (box: HTMLElement) => Object.defineProperty(box, 'validity', { configurable: true, value: { badInput: true } });
+const monthStart = () => `${companyToday().slice(0, 8)}01`;
+async function openRun() {
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Open May 2027' }));
+  return within(await screen.findByTestId('run-detail-2027-5'));
+}
+const signIn = (role: string, permissions: string[]) =>
+  useAuthStore.setState({ user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'A', role, permissions } } as never);
 
-describe('PayrollPage', () => {
+beforeEach(() => {
+  vi.clearAllMocks();
+  signIn('OWNER', []);
+  run = draftRun;
+  runs = async () => ok([run]);
+  lines = [];
+  joiningDate = null;
+  payType = 'MONTHLY';
+  api.get.mockImplementation(async (url: string) => {
+    if (url === '/payroll/runs') return runs();
+    if (url === '/payroll/runs/run-9') return ok(run);
+    if (url === '/payroll/components') return ok(components);
+    if (url === '/payroll/employees/e1/structure') return ok(lines);
+    if (url === '/employees/e1') return ok({ id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-00001', isActive: true, payType, joiningDate });
+    throw new Error(`unexpected GET ${url}`);
+  });
+  api.post.mockResolvedValue(ok({}));
+  api.patch.mockResolvedValue(ok({}));
+  api.delete.mockResolvedValue(ok({ endReason: 'REMOVED' }));
+});
+
+describe('payroll runs', () => {
+  it('lists the run and shows its payslip with the net pay', async () => {
+    const detail = await openRun();
+    expect(detail.getByText('Asha Rao')).toBeInTheDocument();
+    expect(detail.getByText('6,400.50')).toBeInTheDocument();
+  });
+
+  it('says that the runs failed to load instead of showing none', async () => {
+    runs = async () => { throw refusal(500, { message: 'Server trouble' }); };
+    renderPage();
+    expect(await screen.findByText('Server trouble')).toBeInTheDocument();
+    expect(screen.queryByText(/No runs yet/)).not.toBeInTheDocument();
+  });
+
+  it('reports a build: how many, who was taken out with their typed lines, and who is not calculated', async () => {
+    const detail = await openRun();
+    expect(detail.queryByTestId('not-calculated')).not.toBeInTheDocument();
+    api.post.mockImplementation(async () => {
+      run = { ...draftRun, notCalculated: [ravi] };
+      return ok({ created: 12, removed: [{ employeeId: 'e5', name: 'Meera Nair', employeeCode: 'EMP-00005', manualLines: 2 }], notCalculated: [ravi], grossTotal: '1', deductionsTotal: '0', netTotal: '1', employeeCount: 12 });
+    });
+    fireEvent.click(detail.getByRole('button', { name: 'Build payslips' }));
+    const report = await detail.findByTestId('build-report');
+    expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-9/generate');
+    expect(report).toHaveTextContent('Payslips built for 12 people.');
+    expect(report).toHaveTextContent('Meera Nair (EMP-00005), together with 2 typed lines');
+    const left = await detail.findByTestId('not-calculated');
+    expect(left).toHaveTextContent('Ravi Iyer (EMP-00002): no pay is set');
+    expect(within(left).getByRole('link', { name: 'Ravi Iyer' })).toHaveAttribute('href', '/payroll?employee=e2&month=2027-05');
+  });
+
+  it('names the people not calculated before it sends the run for review', async () => {
+    run = { ...draftRun, notCalculated: [ravi] };
+    const detail = await openRun();
+    fireEvent.click(detail.getByRole('button', { name: 'Send for review' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByText('Ravi Iyer')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: 'Send without them' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-9/review', { confirmedEmployeeIds: ['e2'] }));
+  });
+
+  it('asks again when someone was left out after the window opened', async () => {
+    const detail = await openRun();
+    api.post.mockRejectedValueOnce(refusal(409, { code: 'STAFF_NOT_CALCULATED', message: 'x', details: { notCalculated: [ravi] } }));
+    fireEvent.click(detail.getByRole('button', { name: 'Send for review' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Send for review' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Send without them' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    expect(api.post.mock.calls.map((call) => call[1])).toEqual([{ confirmedEmployeeIds: [] }, { confirmedEmployeeIds: ['e2'] }]);
+  });
+
+  it('shows the new list when others than the named people are left out, and asks again', async () => {
+    const sana = { ...ravi, employeeId: 'e3', name: 'Sana Khan', employeeCode: 'EMP-00003' };
+    run = { ...draftRun, notCalculated: [ravi] };
+    const detail = await openRun();
+    api.post.mockRejectedValueOnce(refusal(409, { code: 'STAFF_NOT_CALCULATED', message: 'x', details: { notCalculated: [ravi, sana] } }));
+    fireEvent.click(detail.getByRole('button', { name: 'Send for review' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Send without them' }));
+    expect(await dialog.findByText('Sana Khan')).toBeInTheDocument();
+    expect(dialog.getByRole('alert')).toHaveTextContent('The list changed while this window was open.');
+    fireEvent.click(dialog.getByRole('button', { name: 'Send without them' }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/payroll/runs/run-9/review', { confirmedEmployeeIds: ['e2', 'e3'] }));
+  });
+
+  it('says that someone else moved the run, and never opens the review window later by itself', async () => {
+    const detail = await openRun();
+    run = { ...draftRun, status: 'REVIEW' };
+    fireEvent.click(detail.getByRole('button', { name: 'Send for review' }));
+    expect(await detail.findByText('Someone else has already moved this run. It is now: In review.')).toBeInTheDocument();
+    api.post.mockImplementation(async () => { run = draftRun; return ok({}); });
+    fireEvent.click(await detail.findByRole('button', { name: 'Send back to draft' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Bonus is missing' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Send back to draft' }));
+    expect(await detail.findByRole('button', { name: 'Build payslips' })).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('warns about days without pay and leads to the pay of that person', async () => {
+    run = { ...draftRun, payGaps: [
+      { employeeId: 'e1', name: 'Asha Rao', employeeCode: 'EMP-00001', unpaidDays: 9 },
+      { employeeId: 'e2', name: 'Ravi Iyer', employeeCode: 'EMP-00002', unpaidDays: 1 },
+    ] };
+    const gaps = within((await openRun()).getByTestId('pay-gaps'));
+    expect(gaps.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Asha Rao (EMP-00001): 9 days without pay', 'Ravi Iyer (EMP-00002): 1 day without pay',
+    ]);
+    expect(gaps.getByRole('link', { name: 'Asha Rao' })).toHaveAttribute('href', '/payroll?employee=e1&month=2027-05');
+  });
+
+  it('names an active person whose last day is in the past, with a way to their record', async () => {
+    run = { ...draftRun, notCalculated: [{ ...ravi, reason: 'LAST_DAY_IN_PAST' }] };
+    const left = within((await openRun()).getByTestId('not-calculated'));
+    expect(left.getByText(/still active, but the last working day is in the past/)).toBeInTheDocument();
+    expect(left.getByRole('link', { name: 'Ravi Iyer' })).toHaveAttribute('href', '/employees?record=e2');
+  });
+
+  it('leads from pay per hour to the screen where a monthly amount can be set', async () => {
+    run = { ...draftRun, notCalculated: [{ ...ravi, reason: 'HOURLY' }] };
+    const left = within((await openRun()).getByTestId('not-calculated'));
+    expect(left.getByText(/pay is per hour for some or all of this month/)).toBeInTheDocument();
+    expect(left.getByRole('link', { name: 'Ravi Iyer' })).toHaveAttribute('href', '/payroll?employee=e2&month=2027-05');
+  });
+
+  it('says what to do when the payslips are out of date, in draft and in review', async () => {
+    run = { ...draftRun, outOfDate: true };
+    const detail = await openRun();
+    expect(detail.getByTestId('out-of-date')).toHaveTextContent(/after these payslips were built.*Build the payslips again/);
+    api.post.mockImplementation(async () => { run = { ...draftRun, status: 'REVIEW', outOfDate: true }; return ok({}); });
+    fireEvent.click(detail.getByRole('button', { name: 'Build payslips' }));
+    await waitFor(() => expect(detail.getByTestId('out-of-date')).toHaveTextContent(/after this run was sent for review.*send the run back to draft/));
+    expect(detail.getByRole('button', { name: 'Approve' })).toBeEnabled();
+  });
+
+  it('reports a build even when an older server leaves the lists out', async () => {
+    const detail = await openRun();
+    api.post.mockResolvedValue(ok({ created: 3 }));
+    fireEvent.click(detail.getByRole('button', { name: 'Build payslips' }));
+    expect(await detail.findByTestId('build-report')).toHaveTextContent('Payslips built for 3 people.');
+  });
+
+  it('reads the run again first, so nobody is left out without being named', async () => {
+    run = { ...draftRun, notCalculated: [ravi] };
+    const detail = await openRun();
+    run = { ...draftRun, notCalculated: [ravi, { ...ravi, employeeId: 'e3', name: 'Sana Khan', employeeCode: 'EMP-00003', reason: 'HOURLY' }] };
+    fireEvent.click(detail.getByRole('button', { name: 'Send for review' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByText('Ravi Iyer')).toBeInTheDocument();
+    expect(dialog.getByText('Sana Khan')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('lets nothing be edited while the run is in review', async () => {
+    run = { ...draftRun, status: 'REVIEW' };
+    const detail = await openRun();
+    expect(detail.getByText('Typed')).toBeInTheDocument();
+    for (const name of [/Build payslips/, /Send for review/, /Add a line/, /Remove/]) {
+      expect(detail.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it('approves with the staff count and exactly the net total that was shown', async () => {
+    run = { ...draftRun, status: 'REVIEW' };
+    const detail = await openRun();
+    fireEvent.click(detail.getByRole('button', { name: 'Approve' }));
+    const dialog = within(screen.getByRole('alertdialog'));
+    expect(dialog.getByText('6,400.50')).toBeInTheDocument();
+    expect(dialog.getByText('1')).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-9/approve', { expectedNetTotal: '6400.5' }));
+  });
+
+  it('reloads the run and explains when the total changed before the approval', async () => {
+    run = { ...draftRun, status: 'REVIEW' };
+    const detail = await openRun();
+    api.post.mockImplementation(async () => {
+      run = { ...run, netTotal: '7000', payslips: [{ ...draftRun.payslips![0], net: '7000.25' }] };
+      throw refusal(409, { code: 'RUN_TOTAL_CHANGED', message: 'The total of this run has changed.' });
+    });
+    fireEvent.click(detail.getByRole('button', { name: 'Approve' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText(/The run was not approved. The total of this run has changed./)).toBeInTheDocument();
+    expect(await detail.findByText('7,000.25')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('sends a run back to draft only with a reason', async () => {
+    run = { ...draftRun, status: 'REVIEW' };
+    const detail = await openRun();
+    fireEvent.click(detail.getByRole('button', { name: 'Send back to draft' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: '  a ' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Send back to draft' }));
+    expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription('Write the reason in a few words');
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: ' Bonus is missing ' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Send back to draft' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-9/return', { reason: 'Bonus is missing' }));
+  });
+
+  it('keeps the reason of a refusal when the run was approved meanwhile', async () => {
+    run = { ...draftRun, status: 'REVIEW' };
+    signIn('MANAGER', ['employee:read', 'employee:write']);
+    const detail = await openRun();
+    api.post.mockImplementation(async () => {
+      run = { ...draftRun, status: 'APPROVED' };
+      throw refusal(403, { code: 'FORBIDDEN', message: 'Only an approver can send an approved run back.' });
+    });
+    fireEvent.click(detail.getByRole('button', { name: 'Send back to draft' }));
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Bonus is missing' } });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send back to draft' }));
+    expect(await detail.findByText('Only an approver can send an approved run back.')).toBeInTheDocument();
+    expect(await detail.findByText(/Approved/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('offers the way back from Approved to approvers only', async () => {
+    run = { ...draftRun, status: 'APPROVED' };
+    signIn('ACCOUNTANT', ['employee:read', 'employee:write', 'accounting:post']);
+    const detail = await openRun();
+    expect(detail.queryByRole('button', { name: 'Send back to draft' })).not.toBeInTheDocument();
+    signIn('ACCOUNTANT', ['employee:read', 'accounting:approve']);
+    expect(await detail.findByRole('button', { name: 'Send back to draft' })).toBeInTheDocument();
+  });
+
+  it('offers no way back from Paid', async () => {
+    run = { ...draftRun, status: 'PAID', paymentReference: 'NEFT-1', paymentDate: '2027-05-31' };
+    const detail = await openRun();
+    expect(detail.getByText('Paid on 31 May 2027. Bank reference: NEFT-1')).toBeInTheDocument();
+    expect(detail.queryByRole('button', { name: 'Send back to draft' })).not.toBeInTheDocument();
+  });
+
+  it('still says why when someone else paid the run first', async () => {
+    run = { ...draftRun, status: 'APPROVED' };
+    const detail = await openRun();
+    api.post.mockImplementation(async () => {
+      run = { ...draftRun, status: 'PAID', paymentReference: 'NEFT-1' };
+      throw refusal(409, { code: 'RUN_STATUS_CHANGED', message: 'This run is paid.' });
+    });
+    fireEvent.click(detail.getByRole('button', { name: 'Pay the run' }));
+    fireEvent.change(screen.getByLabelText('Bank reference'), { target: { value: 'NEFT-2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Mark paid' }));
+    expect(await detail.findByText(/Bank reference: NEFT-1/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(detail.getByText('This run is paid.')).toBeInTheDocument();
+  });
+
+  it('shows the reason on the draft that was sent back', async () => {
+    run = { ...draftRun, returnReason: 'Bonus is missing', returnedAt: '2027-06-01T06:00:00.000Z' };
+    const detail = await openRun();
+    expect(detail.getByText('Bonus is missing')).toBeInTheDocument();
+  });
+
+  it('pays the run with the bank reference and the payment date', async () => {
+    run = { ...draftRun, status: 'APPROVED' };
+    const detail = await openRun();
+    fireEvent.click(detail.getByRole('button', { name: 'Pay the run' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByLabelText('Payment date')).toHaveValue(companyToday());
+    fireEvent.click(dialog.getByRole('button', { name: 'Mark paid' }));
+    expect(dialog.getByLabelText('Bank reference')).toHaveAccessibleDescription('Type the bank reference');
+    fireEvent.change(dialog.getByLabelText('Bank reference'), { target: { value: ' NEFT-4471 ' } });
+    fireEvent.change(dialog.getByLabelText('Payment date'), { target: { value: '0027-05-31' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Mark paid' }));
+    expect(dialog.getByLabelText('Payment date')).toHaveAccessibleDescription('Type the year with four digits, 2000 or later');
+    fireEvent.change(dialog.getByLabelText('Payment date'), { target: { value: '2999-01-01' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Mark paid' }));
+    expect(dialog.getByLabelText('Payment date')).toHaveAccessibleDescription('The payment date cannot be in the future');
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.change(dialog.getByLabelText('Payment date'), { target: { value: '2026-05-31' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Mark paid' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-9/pay', { paymentReference: 'NEFT-4471', paymentDate: '2026-05-31', expectedNetTotal: '6400.5' }));
+  });
+
+  it('does not pay a total that changed while the window was open, and says why', async () => {
+    run = { ...draftRun, status: 'APPROVED' };
+    const detail = await openRun();
+    fireEvent.click(detail.getByRole('button', { name: 'Pay the run' }));
+    fireEvent.change(screen.getByLabelText('Bank reference'), { target: { value: 'NEFT-1' } });
+    api.post.mockImplementation(async () => {
+      run = { ...run, netTotal: '7000' };
+      throw refusal(409, { code: 'RUN_TOTAL_CHANGED', message: 'x' });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Mark paid' }));
+    expect(await detail.findByText(/The run was not marked as paid. Its net total was 6,400.50 when you opened the window/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(api.get.mock.calls.filter(([url]) => url === '/payroll/runs/run-9').length).toBeGreaterThan(1));
+    fireEvent.click(detail.getByRole('button', { name: 'Pay the run' }));
+    expect(await screen.findByText(/after the net total of 7,000 has left the bank/)).toBeInTheDocument();
+  });
+
+  it('adds an earning or a deduction by hand, and keeps the form when it is refused', async () => {
+    const detail = await openRun();
+    fireEvent.click(detail.getByRole('button', { name: 'Add a line for Asha Rao' }));
+    fireEvent.change(detail.getByLabelText('Line name'), { target: { value: 'Bonus' } });
+    leaveHalfTyped(detail.getByLabelText('Amount'));
+    fireEvent.click(detail.getByRole('button', { name: 'Add line' }));
+    expect(detail.getByLabelText('Amount')).toHaveAccessibleDescription('Finish the number or clear it');
+    expect(detail.getByRole('alert')).toHaveTextContent('Finish the number or clear it');
+    Reflect.deleteProperty(detail.getByLabelText('Amount'), 'validity');
+    fireEvent.change(detail.getByLabelText('Amount'), { target: { value: '500' } });
+    api.post.mockRejectedValueOnce(refusal(409, { code: 'CONFLICT', message: 'x' }));
+    fireEvent.click(detail.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/payslips/ps-1/lines', { name: 'Bonus', type: 'EARNING', amount: 500 }));
+    await waitFor(() => expect(detail.getByRole('button', { name: 'Add line' })).toBeEnabled());
+    expect(detail.getByLabelText('Line name')).toHaveValue('Bonus');
+    choose(detail.getByLabelText('Type'), 'Deduction');
+    fireEvent.click(detail.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/payroll/payslips/ps-1/lines', { name: 'Bonus', type: 'DEDUCTION', amount: 500 }));
+  });
+
+  it('marks typed lines and removes only those', async () => {
+    const detail = await openRun();
+    expect(detail.getAllByText('Typed')).toHaveLength(1);
+    expect(detail.queryByRole('button', { name: 'Remove Basic pay from Asha Rao' })).not.toBeInTheDocument();
+    fireEvent.click(detail.getByRole('button', { name: 'Remove Advance recovery from Asha Rao' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove line' }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/payroll/payslips/lines/l2'));
+  });
+});
+
+describe('pay structures', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    useAuthStore.setState({
-      user: {
-        id: 'u1', companyId: 'co-1', shopId: 's1', email: 'owner@x', name: 'Owner',
-        role: 'OWNER', permissions: ['employee:write', 'accounting:approve', 'accounting:post'],
-      },
-    } as never);
+    lines = [
+      line({}),
+      line({ id: 'sl-2', amount: '21000', effectiveFrom: '2027-02-01T00:00:00.000Z', effectiveTo: null, state: 'UPCOMING' }),
+    ];
   });
 
-  it('lists the run and shows its payslip with the net pay', () => {
-    renderPage();
-    expect(screen.getByText('May 2027')).toBeInTheDocument();
-    expect(screen.getByText('Draft')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
-    expect(screen.getByText('Asha Rao')).toBeInTheDocument();
-    // The run's net total and the payslip's net both say the same number.
-    expect(screen.getAllByText('6,400').length).toBeGreaterThan(1);
+  const openEmployee = async () => {
+    renderPage('/payroll?employee=e1');
+    return screen.findByTestId('pay-line-sl-1');
+  };
+
+  it('opens on the employee in the address, with current and upcoming pay side by side', async () => {
+    const current = await openEmployee();
+    expect(current).toHaveTextContent('18,000');
+    expect(current).toHaveTextContent('1 Nov 2026');
+    expect(current).toHaveTextContent('31 Jan 2027');
+    expect(current).toHaveTextContent('Current');
+    const upcoming = screen.getByTestId('pay-line-sl-2');
+    expect(upcoming).toHaveTextContent('21,000');
+    expect(upcoming).toHaveTextContent('No end');
+    expect(upcoming).toHaveTextContent('Upcoming');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Employee' })).toHaveValue('Asha Rao · EMP-00001'));
   });
 
-  it("offers the draft run's lifecycle: build, then send for review", () => {
-    renderPage();
-    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Build payslips' }));
-    expect(generateMutate).toHaveBeenCalledWith('run-9');
-    expect(screen.getByRole('button', { name: 'Send for review' })).toBeInTheDocument();
+  it('asks for the last day before it removes a pay line', async () => {
+    fireEvent.click(within(await openEmployee()).getByRole('button', { name: /Remove/ }));
+    const dialog = within(screen.getByRole('dialog'));
+    const submit = () => fireEvent.click(dialog.getByRole('button', { name: 'Remove' }));
+    submit();
+    expect(dialog.getByLabelText('Last day it is paid')).toHaveAccessibleDescription('Choose the last day it is paid');
+    fireEvent.change(dialog.getByLabelText('Last day it is paid'), { target: { value: '2026-10-31' } });
+    submit();
+    expect(dialog.getByLabelText('Last day it is paid')).toHaveAccessibleDescription(/It starts on 1 Nov 2026/);
+    fireEvent.change(dialog.getByLabelText('Last day it is paid'), { target: { value: '2027-02-01' } });
+    submit();
+    expect(dialog.getByLabelText('Last day it is paid')).toHaveAccessibleDescription('It already ends on 31 Jan 2027');
+    expect(api.delete).not.toHaveBeenCalled();
+    fireEvent.change(dialog.getByLabelText('Last day it is paid'), { target: { value: '2026-12-31' } });
+    submit();
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/payroll/structure/sl-1', { params: { lastDay: '2026-12-31' } }));
   });
 
-  it('keeps the salary component catalogue under its own tab', async () => {
-    renderPage();
-    await userEvent.setup().click(screen.getByRole('tab', { name: /components/i }));
-    expect(screen.getByTestId('component-BASIC')).toBeInTheDocument();
+  it('marks a line typed by mistake as never paid, with the day before it starts', async () => {
+    fireEvent.click(within(await openEmployee()).getByRole('button', { name: /Remove/ }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('radio', { name: /Typed by mistake/ }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/payroll/structure/sl-1', { params: { lastDay: '2026-10-31' } }));
+  });
+
+  it('refuses a half-typed last day, and reports no success the server did not confirm', async () => {
+    fireEvent.click(within(await openEmployee()).getByRole('button', { name: /Remove/ }));
+    const dialog = within(screen.getByRole('dialog'));
+    const lastDay = dialog.getByLabelText('Last day it is paid');
+    leaveHalfTyped(lastDay);
+    fireEvent.click(dialog.getByRole('button', { name: 'Remove' }));
+    expect(lastDay).toHaveAccessibleDescription('Finish the date or clear it');
+    expect(api.delete).not.toHaveBeenCalled();
+    Reflect.deleteProperty(lastDay, 'validity');
+    api.delete.mockResolvedValue(ok({ id: 'sl-1' }));
+    fireEvent.change(lastDay, { target: { value: '2026-12-31' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Remove' }));
+    expect(await dialog.findByText(/The server did not confirm the last day/)).toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('suggests the start of the month for a first amount, and today for a changed one', async () => {
+    await openEmployee();
+    const from = screen.getByLabelText('From');
+    expect(from).toHaveValue('');
+    choose(screen.getByLabelText('Component'), /Provident fund/);
+    await waitFor(() => expect(from).toHaveValue(monthStart()));
+    choose(screen.getByLabelText('Component'), /Basic pay/);
+    expect(from).toHaveValue(companyToday());
+    // A date somebody typed stays, whatever component is picked after it.
+    fireEvent.change(from, { target: { value: '2026-11-10' } });
+    choose(screen.getByLabelText('Component'), /Provident fund/);
+    expect(from).toHaveValue('2026-11-10');
+    fireEvent.change(screen.getByLabelText('Amount per month'), { target: { value: '1800' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set pay line' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/employees/e1/structure', { componentId: 'c2', amount: 1800, effectiveFrom: '2026-11-10' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Provident fund set from 10 Nov 2026', expect.anything()));
+  });
+
+  it('asks for an amount per hour for someone paid per hour', async () => {
+    payType = 'HOURLY';
+    await openEmployee();
+    expect(await screen.findByLabelText('Amount per hour')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Amount per month')).not.toBeInTheDocument();
+  });
+
+  it('suggests the joining date when it is after the start of the month', async () => {
+    joiningDate = '2998-06-15T00:00:00.000Z';
+    lines = [line({ componentId: 'c2' })];
+    await openEmployee();
+    choose(screen.getByLabelText('Component'), /Basic pay/);
+    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('2998-06-15'));
+  });
+
+  it('replaces an amount that is only planned from its own first day', async () => {
+    lines = [
+      line({ effectiveFrom: '2998-01-05T00:00:00.000Z', effectiveTo: '2998-02-28T00:00:00.000Z', state: 'UPCOMING' }),
+      line({ id: 'p2', effectiveFrom: '2998-03-01T00:00:00.000Z', effectiveTo: null, state: 'UPCOMING' }),
+    ];
+    await openEmployee();
+    choose(screen.getByLabelText('Component'), /Basic pay/);
+    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('2998-01-05'));
+    fireEvent.change(screen.getByLabelText('Amount per month'), { target: { value: '20000' } });
+    api.post.mockResolvedValueOnce(ok(line({ id: 'p3', effectiveFrom: '2998-01-05T00:00:00.000Z', effectiveTo: '2998-02-28T00:00:00.000Z', state: 'UPCOMING' })));
+    fireEvent.click(screen.getByRole('button', { name: 'Set pay line' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Basic pay set from 5 Jan 2998 to 28 Feb 2998, when the next amount follows', expect.anything()));
+  });
+
+  it('shows pay that has ended, and starts a new amount today, not at the start of the month', async () => {
+    lines = [line({ effectiveTo: '2026-12-15T00:00:00.000Z', state: 'ENDED', payType: 'HOURLY' })];
+    await openEmployee();
+    const row = within(await screen.findByTestId('pay-line-sl-1'));
+    expect(row.getByText('Ended')).toBeInTheDocument();
+    expect(row.getByText(/per hour/)).toBeInTheDocument();
+    expect(row.queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
+    choose(screen.getByLabelText('Component'), /Basic pay/);
+    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue(companyToday()));
+  });
+
+  it('starts a first amount in the month of the run it was opened from', async () => {
+    lines = [];
+    joiningDate = '2020-01-10T00:00:00.000Z';
+    renderPage('/payroll?employee=e1&month=2020-01');
+    await screen.findByText(/No pay lines yet/);
+    choose(screen.getByLabelText('Component'), /Basic pay/);
+    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('2020-01-10'));
+  });
+
+  it('sends no pay line with an empty, half-typed or two-digit-year start', async () => {
+    await openEmployee();
+    choose(screen.getByLabelText('Component'), /Basic pay/);
+    fireEvent.change(screen.getByLabelText('Amount per month'), { target: { value: '21000' } });
+    const from = screen.getByLabelText('From');
+    const add = () => fireEvent.click(screen.getByRole('button', { name: 'Set pay line' }));
+    fireEvent.change(from, { target: { value: '0020-12-12' } });
+    add();
+    expect(from).toHaveAccessibleDescription('Type the year with four digits, 2000 or later');
+    fireEvent.change(from, { target: { value: '' } });
+    add();
+    expect(from).toHaveAccessibleDescription('Choose the first day it is paid');
+    leaveHalfTyped(from);
+    add();
+    expect(from).toHaveAccessibleDescription('Finish the date or clear it');
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('allows 0 for an earning, not for a deduction, and never takes an empty amount for 0', async () => {
+    await openEmployee();
+    const add = () => fireEvent.click(screen.getByRole('button', { name: 'Set pay line' }));
+    choose(screen.getByLabelText('Component'), /Provident fund/);
+    add();
+    expect(screen.getByLabelText('Amount per month')).toHaveAccessibleDescription('Type the amount');
+    fireEvent.change(screen.getByLabelText('Amount per month'), { target: { value: '0' } });
+    add();
+    expect(screen.getByLabelText('Amount per month')).toHaveAccessibleDescription('A deduction must be more than 0');
+    expect(api.post).not.toHaveBeenCalled();
+    choose(screen.getByLabelText('Component'), /Basic pay/);
+    add();
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/employees/e1/structure', { componentId: 'c1', amount: 0, effectiveFrom: companyToday() }));
+  });
+});
+
+describe('salary components', () => {
+  it('asks for the last day when people still have the component, and sends it', async () => {
+    renderPage('/payroll?tab=components');
+    api.patch.mockRejectedValueOnce(refusal(409, { code: 'COMPONENT_IN_USE', message: 'x', details: { employeeCount: 12 } }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive Basic pay' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/12 people still have it in their pay/)).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Archive' }));
+    expect(api.patch).toHaveBeenCalledTimes(1);
+    fireEvent.change(dialog.getByLabelText('Last day it is paid'), { target: { value: '0026-12-31' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Archive' }));
+    expect(dialog.getByLabelText('Last day it is paid')).toHaveAccessibleDescription('Type the year with four digits, 2000 or later');
+    expect(api.patch).toHaveBeenCalledTimes(1);
+    fireEvent.change(dialog.getByLabelText('Last day it is paid'), { target: { value: '2026-12-31' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Archive' }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/payroll/components/c1', { isActive: false, lastDay: '2026-12-31' }));
+  });
+
+  it('names how many people have later pay and asks once more, again for every other day', async () => {
+    renderPage('/payroll?tab=components');
+    api.patch.mockRejectedValueOnce(refusal(409, { code: 'COMPONENT_IN_USE', message: 'x', details: { employeeCount: 12 } }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive Basic pay' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const pick = (value: string) => fireEvent.change(dialog.getByLabelText('Last day it is paid'), { target: { value } });
+    api.patch.mockRejectedValue(refusal(409, { code: 'LATER_PAY_LINES', message: 'x', details: { employeeCount: 3 } }));
+    pick('2026-10-31');
+    fireEvent.click(dialog.getByRole('button', { name: 'Archive' }));
+    expect(await dialog.findByTestId('later-pay-lines')).toHaveTextContent('3 people have an amount for it that starts after 31 Oct 2026.');
+    pick('2026-11-30');
+    expect(dialog.queryByTestId('later-pay-lines')).not.toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(await dialog.findByRole('button', { name: 'Archive anyway' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(4));
+    expect(api.patch.mock.calls.slice(1).map((call) => call[1])).toEqual([
+      { isActive: false, lastDay: '2026-10-31' },
+      { isActive: false, lastDay: '2026-11-30' },
+      { isActive: false, lastDay: '2026-11-30', confirmLaterLines: true },
+    ]);
   });
 });

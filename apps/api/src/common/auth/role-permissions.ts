@@ -10,7 +10,7 @@ import { withComplianceTwins } from './permission-catalog';
 const KEY_PREFIX = 'role_permissions_v1:company:';
 
 /** Roles whose permissions a tenant may not change. */
-export const LOCKED_ROLES: ReadonlySet<RoleName> = new Set([RoleName.OWNER, RoleName.ADMIN]);
+export const LOCKED_ROLES: ReadonlySet<RoleName> = new Set([RoleName.OWNER, RoleName.ADMIN, RoleName.STAFF]);
 
 const PERMISSION_RE = /^[a-z][a-z_]*:[a-z][a-z_]*$/;
 

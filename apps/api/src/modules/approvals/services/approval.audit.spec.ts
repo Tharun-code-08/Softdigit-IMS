@@ -240,7 +240,7 @@ describe('ApprovalService tenant isolation', () => {
       ),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.user.findFirst).toHaveBeenCalledWith({
-      where: { id: 'user-x', memberships: { some: { companyId: 'company-1', status: 'ACTIVE' } } },
+      where: { id: 'user-x', memberships: { some: { companyId: 'company-1', status: 'ACTIVE', role: { name: { not: 'STAFF' } } } } },
       select: { id: true },
     });
   });

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -12,6 +13,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
+import { companyToday } from '../../common/utils/tenant-today';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
@@ -22,6 +24,8 @@ type EmployeeDuplicateRow = {
   employeeCode: string;
   isActive: boolean;
 };
+
+const duplicateSelect = { id: true, name: true, employeeCode: true, isActive: true } satisfies Prisma.EmployeeSelect;
 
 const listSelect = {
   id: true,
@@ -85,14 +89,16 @@ export class EmployeesService {
       where,
       take: take + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
-      orderBy: { id: 'asc' },
+      // The id makes the order total, so the cursor never skips or repeats people with the same name.
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       select: listSelect,
     });
     const { items, meta } = buildMeta(rows, take);
     return { data: items, meta };
   }
 
-  async get(user: RequestUser, id: string) {    const companyId = requireCompanyId(user);
+  async get(user: RequestUser, id: string) {
+    const companyId = requireCompanyId(user);
     const item = await this.prisma.employee.findUnique({
       where: { id },
       include: {
@@ -111,19 +117,22 @@ export class EmployeesService {
     const companyId = requireCompanyId(user);
     const name = dto.name.trim();
     const manualCode = dto.employeeCode?.trim();
+    const joiningDate = this.toDate(dto.joiningDate);
+    const exitDate = this.toDate(dto.exitDate);
+    if ((dto.isActive ?? true) && (dto.status ?? 'ACTIVE') === 'ACTIVE') await this.assertNotLeftYet(companyId, exitDate);
+    this.assertLeavesAfterJoining(joiningDate, exitDate);
     if (dto.shopId) await verifyShopInTenant(this.prisma, user, dto.shopId);
     await this.verifyDepartmentInTenant(companyId, dto.departmentId ?? undefined);
     const reportsToId = await this.verifyReportsTo(companyId, dto.reportsToId ?? undefined);
     const userId = await this.verifyLinkedUser(companyId, dto.userId ?? undefined, null);
 
-    await this.assertNoDuplicate(companyId, name, manualCode, user);
+    if (manualCode) await this.assertCodeFree(companyId, manualCode, user);
 
     let attemptedCode = manualCode ?? '';
     try {
-      return await runSerializableTxWithRetry(this.prisma, async (tx) => {
-        const employeeCode =
-          attemptedCode ||
-          (await this.nextEmployeeCode(tx, user));
+      const created = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+        // Again on every attempt: a retry has undone the counter, so the number before is not counted any more.
+        const employeeCode = manualCode || (await this.nextEmployeeCode(tx, user, companyId));
         attemptedCode = employeeCode;
 
         return tx.employee.create({
@@ -142,12 +151,12 @@ export class EmployeesService {
             departmentId: dto.departmentId ?? null,
             designation: dto.designation ?? null,
             employmentType: dto.employmentType ?? 'FULL_TIME',
-            joiningDate: this.toDate(dto.joiningDate),
-            exitDate: this.toDate(dto.exitDate),
+            joiningDate,
+            exitDate,
             status: dto.status ?? 'ACTIVE',
-            reportsToId,
+            reportsToId: reportsToId ?? null,
             shopId: dto.shopId ?? null,
-            userId,
+            userId: userId ?? null,
             payType: dto.payType ?? 'MONTHLY',
             basicSalary:
               dto.basicSalary === undefined || dto.basicSalary === null
@@ -167,18 +176,9 @@ export class EmployeesService {
           },
         });
       });
+      return { ...created, sameNameAs: await this.sameNameAs(companyId, created) };
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002' &&
-        attemptedCode
-      ) {
-        const existing = await this.prisma.employee.findFirst({
-          where: { companyId, employeeCode: attemptedCode },
-          select: { id: true, name: true, employeeCode: true, isActive: true },
-        });
-        if (existing) this.throwEmployeeDuplicate(user, existing);
-      }
+      await this.explainTakenValue(error, user, companyId, { employeeCode: attemptedCode, userId });
       throw error;
     }
   }
@@ -191,13 +191,24 @@ export class EmployeesService {
     const reportsToId = await this.verifyReportsTo(companyId, dto.reportsToId, existing.id);
     const userId = await this.verifyLinkedUser(companyId, dto.userId, existing.id);
 
-    if ((dto.name !== undefined && dto.name.trim() !== existing.name) || (dto.employeeCode !== undefined ? dto.employeeCode?.trim() !== existing.employeeCode : false)) {
-      await this.assertNoDuplicate(companyId, dto.name?.trim() ?? existing.name, dto.employeeCode?.trim() ?? existing.employeeCode, user);
+    const joiningDate = dto.joiningDate === undefined ? undefined : this.toDate(dto.joiningDate);
+    const exitDate = dto.exitDate === undefined ? undefined : this.toDate(dto.exitDate);
+    const lastDay = exitDate === undefined ? existing.exitDate : exitDate;
+    const wasWorking = existing.isActive && existing.status === 'ACTIVE';
+    const isWorking = (dto.isActive ?? existing.isActive) && (dto.status ?? existing.status) === 'ACTIVE';
+    if (isWorking && !wasWorking) await this.assertNotLeftYet(companyId, lastDay);
+    // Only when a date is sent: a record that was stored the wrong way round must stay editable.
+    if (joiningDate !== undefined || exitDate !== undefined) {
+      this.assertLeavesAfterJoining(joiningDate === undefined ? existing.joiningDate : joiningDate, lastDay);
     }
+
+    const employeeCode = this.changedCode(dto.employeeCode, existing.employeeCode);
+    if (employeeCode) await this.assertCodeFree(companyId, employeeCode, user, id);
 
     const employee = await this.prisma.employee.update({
       where: { id },
       data: {
+        employeeCode,
         name: dto.name?.trim(),
         // null clears the field; undefined leaves it unchanged.
         email: dto.email === null ? null : dto.email?.toLowerCase?.(),
@@ -211,8 +222,8 @@ export class EmployeesService {
         departmentId: dto.departmentId,
         designation: dto.designation,
         employmentType: dto.employmentType,
-        joiningDate: dto.joiningDate === undefined ? undefined : this.toDate(dto.joiningDate),
-        exitDate: dto.exitDate === undefined ? undefined : this.toDate(dto.exitDate),
+        joiningDate,
+        exitDate,
         status: dto.status,
         reportsToId,
         shopId: dto.shopId,
@@ -236,6 +247,9 @@ export class EmployeesService {
         department: { select: { id: true, name: true } },
         shop: { select: { id: true, shopName: true } },
       },
+    }).catch(async (error: unknown) => {
+      await this.explainTakenValue(error, user, companyId, { employeeCode, userId }, id);
+      throw error;
     });
 
     // Moving a person out of ACTIVE is a notable change for the audit trail.
@@ -248,7 +262,7 @@ export class EmployeesService {
         newValues: { status: employee.status, name: employee.name },
       });
     }
-    return employee;
+    return { ...employee, sameNameAs: await this.sameNameAs(companyId, employee) };
   }
 
   /** The company's departments, for the form's select and the list's filter. */
@@ -295,6 +309,21 @@ export class EmployeesService {
     return value === '' ? null : new Date(value);
   }
 
+  /** Someone who works again needs their old last day cleared, or payroll leaves them out from that day on. */
+  private async assertNotLeftYet(companyId: string, exitDate: Date | null) {
+    if (!exitDate || exitDate >= (await companyToday(this.prisma, companyId))) return;
+    throw new ConflictException({
+      message: 'The last working day is in the past. Clear it or choose a later one.',
+      code: 'LAST_DAY_IN_PAST',
+    });
+  }
+
+  private assertLeavesAfterJoining(joiningDate: Date | null, exitDate: Date | null) {
+    if (joiningDate && exitDate && exitDate < joiningDate) {
+      throw new BadRequestException('exitDate must not be before the joining date');
+    }
+  }
+
   private throwEmployeeDuplicate(user: RequestUser, existing: EmployeeDuplicateRow): never {
     throwDuplicateRecordConflict(
       `Employee "${existing.name}" (${existing.employeeCode}) already exists in this organisation.`,
@@ -315,37 +344,57 @@ export class EmployeesService {
     );
   }
 
-  /** One employee per name or code, per company (an archived one still blocks its code). */
-  private async assertNoDuplicate(
-    companyId: string,
-    name: string,
-    employeeCode: string | undefined,
-    user: RequestUser,
-  ) {
-    const existingByName = await this.prisma.employee.findFirst({
-      where: { companyId, name: { equals: name, mode: 'insensitive' } },
-      select: { id: true, name: true, employeeCode: true, isActive: true },
+  /** One employee per number, per company (an archived one still blocks its number). */
+  private async assertCodeFree(companyId: string, employeeCode: string, user: RequestUser, selfId?: string) {
+    const existing = await this.prisma.employee.findFirst({
+      where: { companyId, employeeCode, ...(selfId ? { id: { not: selfId } } : {}) },
+      select: duplicateSelect,
     });
-    if (existingByName) this.throwEmployeeDuplicate(user, existingByName);
-
-    if (employeeCode) {
-      const existingByCode = await this.prisma.employee.findFirst({
-        where: { companyId, employeeCode },
-        select: { id: true, name: true, employeeCode: true, isActive: true },
-      });
-      if (existingByCode) this.throwEmployeeDuplicate(user, existingByCode);
-    }
+    if (existing) this.throwEmployeeDuplicate(user, existing);
   }
 
-  /** The next EMP number: counts per organisation, so two locations never clash. */
-  private async nextEmployeeCode(tx: Prisma.TransactionClient, user: RequestUser) {
+  /** The number to save, or undefined when it was not sent or is the one the employee already has. */
+  private changedCode(sent: string | null | undefined, current: string): string | undefined {
+    if (sent === undefined) return undefined;
+    const employeeCode = sent?.trim();
+    if (!employeeCode) throw new BadRequestException('The employee number cannot be empty');
+    return employeeCode === current ? undefined : employeeCode;
+  }
+
+  /** Another request can take a number or a login between the check and the save: answer as the check would have. */
+  private async explainTakenValue(
+    error: unknown,
+    user: RequestUser,
+    companyId: string,
+    saved: { employeeCode?: string; userId?: string | null },
+    selfId?: string,
+  ) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) return;
+    if (saved.employeeCode) await this.assertCodeFree(companyId, saved.employeeCode, user, selfId);
+    await this.verifyLinkedUser(companyId, saved.userId, selfId);
+  }
+
+  /** Two people may share a name. The others are returned so HR can notice a person entered twice. */
+  private sameNameAs(companyId: string, employee: { id: string; name: string }): Promise<EmployeeDuplicateRow[]> {
+    return this.prisma.employee.findMany({
+      where: { companyId, id: { not: employee.id }, name: { equals: employee.name, mode: 'insensitive' } },
+      orderBy: { employeeCode: 'asc' },
+      take: 5,
+      select: duplicateSelect,
+    });
+  }
+
+  /** The next free EMP number: counts per organisation, so two locations never clash, and skips numbers typed by hand. */
+  private async nextEmployeeCode(tx: Prisma.TransactionClient, user: RequestUser, companyId: string) {
     const shopId = user.shopId;
     if (!shopId) {
       throw new BadRequestException(
         'Set an employee number yourself, or open the page from a plant, so it can be numbered automatically.',
       );
     }
-    return this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'EMP', date: new Date() });
+    const isTaken = async (employeeCode: string) =>
+      (await tx.employee.findFirst({ where: { companyId, employeeCode }, select: { id: true } })) !== null;
+    return this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'EMP', date: new Date(), isTaken });
   }
 
   private async verifyDepartmentInTenant(companyId: string, departmentId?: string | null) {
@@ -363,8 +412,9 @@ export class EmployeesService {
     return department.id;
   }
 
+  /** Undefined (not sent) and null (clear) come back as they are: turning one into the other would lose the manager. */
   private async verifyReportsTo(companyId: string, reportsToId?: string | null, selfId?: string) {
-    if (reportsToId === undefined || reportsToId === null) return reportsToId ?? null;
+    if (reportsToId === undefined || reportsToId === null) return reportsToId;
     if (reportsToId === selfId) {
       throw new BadRequestException('An employee cannot report to themselves');
     }
@@ -378,12 +428,13 @@ export class EmployeesService {
     return manager.id;
   }
 
+  /** Like verifyReportsTo, undefined and null come back as they are. A login is one employee per company. */
   private async verifyLinkedUser(
     companyId: string,
     userId?: string | null,
     selfId?: string | null,
   ) {
-    if (userId === undefined || userId === null) return userId ?? null;
+    if (userId === undefined || userId === null) return userId;
     const membership = await this.prisma.companyMembership.findFirst({
       where: { userId, companyId, removedAt: null },
       select: { id: true },

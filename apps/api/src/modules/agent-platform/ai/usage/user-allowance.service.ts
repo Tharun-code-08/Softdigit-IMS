@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { MembershipStatus, type SubscriptionPlan } from '@prisma/client';
+import { MembershipStatus, RoleName, type SubscriptionPlan } from '@prisma/client';
 import { planAllowanceCents } from '@/common/plans/plan-config';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -97,7 +97,7 @@ export class UserAllowanceService {
     const [memberships, grants] = await Promise.all([
       client.companyMembership.findMany({
         where: { userId: { in: userIds }, status: MembershipStatus.ACTIVE },
-        select: { userId: true, company: { select: { subscriptionPlan: true, aiAllowanceLimit: { select: { limitMicros: true } } } } },
+        select: { userId: true, role: { select: { name: true } }, company: { select: { subscriptionPlan: true, aiAllowanceLimit: { select: { limitMicros: true } } } } },
       }),
       client.aiAllowanceGrant.findMany({
         where: { userId: { in: userIds }, monthStart: allowanceMonthStart(now), revokedAt: null },
@@ -110,7 +110,8 @@ export class UserAllowanceService {
         id,
         allowanceLimit(
           platform,
-          memberships.filter((m) => m.userId === id).map((m) => (m.company.aiAllowanceLimit ? Number(m.company.aiAllowanceLimit.limitMicros) : this.planDefaultMicros(m.company.subscriptionPlan))),
+          // A staff login brings no allowance: it cannot use the assistant.
+          memberships.filter((m) => m.userId === id).map((m) => (m.role.name === RoleName.STAFF ? 0 : m.company.aiAllowanceLimit ? Number(m.company.aiAllowanceLimit.limitMicros) : this.planDefaultMicros(m.company.subscriptionPlan))),
           grants.filter((g) => g.userId === id).map((g) => Number(g.extraMicros)),
         ),
       ]),

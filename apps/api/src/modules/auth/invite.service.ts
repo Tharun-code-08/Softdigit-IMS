@@ -9,7 +9,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
-import { MembershipStatus, OnboardingStage, Prisma } from '@prisma/client';
+import { MembershipStatus, OnboardingStage, Prisma, RoleName } from '@prisma/client';
 import { markLastUsed } from '../../common/auth/company-members';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { verifyTurnstile } from '../../common/security/turnstile';
@@ -200,7 +200,7 @@ export class InviteService {
   /**
    * An existing account joins the invited company: a new membership, or a removed or
    * suspended one reinstated, with the invitation's role and shop. Joining takes a seat.
-   * Already an active member: nothing changes. The company becomes their last-used one, so
+   * Already an active member: nothing changes, unless a staff login gets another role. The company becomes their last-used one, so
    * the session that follows opens it.
    */
   private async joinExisting(
@@ -210,8 +210,10 @@ export class InviteService {
   ): Promise<{ companyId: string; changed: boolean }> {
     const companyId = invite.shop?.companyId;
     if (!companyId) throw new BadRequestException('This invitation is not linked to a workspace.');
-    const current = await tx.companyMembership.findUnique({ where: { userId_companyId: { userId, companyId } } });
-    const changed = current?.status !== MembershipStatus.ACTIVE;
+    const current = await tx.companyMembership.findUnique({ where: { userId_companyId: { userId, companyId } }, include: { role: { select: { name: true } } } });
+    // A staff login that accepts an invitation to another role becomes a paid user.
+    const leavesStaff = current?.role.name === RoleName.STAFF && current.roleId !== invite.roleId;
+    const changed = current?.status !== MembershipStatus.ACTIVE || leavesStaff;
     if (changed) {
       await this.subscriptions.assertUserLimit(companyId, tx);
       await tx.companyMembership.upsert({

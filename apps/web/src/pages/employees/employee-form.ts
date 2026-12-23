@@ -1,0 +1,190 @@
+import type { Employee, EmployeePayload, EmployeeRef, SavedEmployee } from '@/hooks/use-employees';
+import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
+import { getDuplicateRecordDetails } from '@/lib/duplicate-error';
+import { formErrorMessage, parseApiFieldErrors } from '@/lib/field-errors';
+import { FIRST_EMPLOYEE_YEAR, yearProblem } from './typed-inputs';
+
+export type EmployeeForm = {
+  employeeCode: string;
+  name: string;
+  email: string;
+  phone: string;
+  dateOfBirth: string;
+  departmentId: string;
+  designation: string;
+  employmentType: string;
+  joiningDate: string;
+  exitDate: string;
+  status: string;
+  /** The whole reference, not only the id: the picker shows the name without having to find it in a list. */
+  reportsTo: EmployeeRef | null;
+  shopId: string;
+  payType: string;
+  basicSalary: string;
+  bankAccountName: string;
+  bankAccountNumber: string;
+  bankIfsc: string;
+  upiId: string;
+  emergencyContact: string;
+  address: string;
+  notes: string;
+};
+
+export const emptyForm = (): EmployeeForm => ({
+  employeeCode: '',
+  name: '',
+  email: '',
+  phone: '',
+  dateOfBirth: '',
+  departmentId: '',
+  designation: '',
+  employmentType: 'FULL_TIME',
+  joiningDate: '',
+  exitDate: '',
+  status: 'ACTIVE',
+  reportsTo: null,
+  shopId: '',
+  payType: 'MONTHLY',
+  basicSalary: '',
+  bankAccountName: '',
+  bankAccountNumber: '',
+  bankIfsc: '',
+  upiId: '',
+  emergencyContact: '',
+  address: '',
+  notes: '',
+});
+
+function stripOptional(value: string): string | undefined {
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+}
+
+/** Empty → null so an edit can clear an optional field (undefined is dropped). */
+function clearable(value: string): string | null {
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+/** Needs the full record: a row of the list has no pay, bank, manager or address. */
+export function formFromEmployee(e: Employee): EmployeeForm {
+  return {
+    employeeCode: e.employeeCode ?? '',
+    name: e.name ?? '',
+    email: e.email ?? '',
+    phone: e.phone ?? '',
+    dateOfBirth: e.dateOfBirth ? String(e.dateOfBirth).slice(0, 10) : '',
+    departmentId: e.department?.id ?? e.departmentId ?? '',
+    designation: e.designation ?? '',
+    employmentType: e.employmentType ?? 'FULL_TIME',
+    joiningDate: e.joiningDate ? String(e.joiningDate).slice(0, 10) : '',
+    exitDate: e.exitDate ? String(e.exitDate).slice(0, 10) : '',
+    status: e.status ?? 'ACTIVE',
+    reportsTo: e.reportsTo ?? null,
+    shopId: e.shop?.id ?? e.shopId ?? '',
+    payType: e.payType ?? 'MONTHLY',
+    basicSalary: e.basicSalary ?? '',
+    bankAccountName: e.bankAccountName ?? '',
+    bankAccountNumber: e.bankAccountNumber ?? '',
+    bankIfsc: e.bankIfsc ?? '',
+    upiId: e.upiId ?? '',
+    emergencyContact: e.emergencyContact ?? '',
+    address: e.address ?? '',
+    notes: e.notes ?? '',
+  };
+}
+
+export function employeePayload(form: EmployeeForm): EmployeePayload {
+  return {
+    employeeCode: stripOptional(form.employeeCode),
+    name: form.name.trim(),
+    email: clearable(form.email),
+    phone: clearable(form.phone),
+    dateOfBirth: clearable(form.dateOfBirth),
+    departmentId: form.departmentId || null,
+    designation: clearable(form.designation),
+    employmentType: form.employmentType,
+    joiningDate: clearable(form.joiningDate),
+    exitDate: clearable(form.exitDate),
+    status: form.status,
+    reportsToId: form.reportsTo?.id ?? null,
+    shopId: form.shopId || null,
+    payType: form.payType,
+    basicSalary: form.basicSalary.trim() === '' ? null : Number(form.basicSalary),
+    bankAccountName: clearable(form.bankAccountName),
+    bankAccountNumber: clearable(form.bankAccountNumber),
+    bankIfsc: clearable(form.bankIfsc)?.toUpperCase() ?? null,
+    upiId: clearable(form.upiId),
+    emergencyContact: clearable(form.emergencyContact),
+    address: clearable(form.address),
+    notes: clearable(form.notes),
+  } as EmployeePayload;
+}
+
+/**
+ * Only the fields that differ from the loaded record. Both sides go through the same clean-up, so stored spaces,
+ * "35000.00" against 35000 or a lower-case IFSC never count as a change.
+ */
+export function employeeChanges(loaded: Employee, form: EmployeeForm): EmployeePayload {
+  const before = employeePayload(formFromEmployee(loaded)) as Record<string, unknown>;
+  const after = employeePayload(form) as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(after).filter(([key, value]) => value !== before[key])) as EmployeePayload;
+}
+
+const DATE_FIELDS = ['dateOfBirth', 'joiningDate', 'exitDate'] as const;
+
+/** The date and number fields as the form names them. Their messages are short, or come from the server with its own name. */
+export const CHECKED_FIELD_NAMES: Record<string, string> = {
+  dateOfBirth: 'Date of birth',
+  joiningDate: 'Joining date',
+  exitDate: 'Last working day',
+  basicSalary: 'Basic pay',
+};
+
+/**
+ * What is wrong with the form before it is sent, by field. Dates are checked in the payload: a strange date that was
+ * stored long ago must not stop someone from correcting a phone number.
+ */
+export function employeeFormErrors(form: EmployeeForm, payload: EmployeePayload, editing: boolean): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (!form.name.trim()) errors.name = 'Full name is required';
+  // A new record left blank is numbered by the server; an existing one must keep a number.
+  if (editing && !form.employeeCode.trim()) errors.employeeCode = 'Employee number is required';
+  for (const field of DATE_FIELDS) {
+    const date = payload[field];
+    const problem = date ? yearProblem(date, FIRST_EMPLOYEE_YEAR) : '';
+    if (problem) errors[field] = problem;
+  }
+  return errors;
+}
+
+/** A refused save, as errors by field and one message for the banner. */
+export function employeeSaveProblem(err: unknown): { fieldErrors: Record<string, string>; message: string } {
+  const duplicate = getDuplicateRecordDetails(err);
+  if (duplicate) {
+    const owner = `${duplicate.recordName ?? 'another employee'}${duplicate.isArchived ? ' (archived)' : ''}`;
+    const message = `This employee number is already used by ${owner}. Type another one.`;
+    return { fieldErrors: { employeeCode: message }, message };
+  }
+  if (getApiErrorCode(err) === 'LAST_DAY_IN_PAST') {
+    const message = getApiErrorMessage(err, 'The last working day is in the past. Clear it or choose a later one.');
+    return { fieldErrors: { exitDate: message }, message };
+  }
+  // Such as "exitDate must not be before the joining date".
+  const raw = getApiErrorMessage(err, '');
+  const field = Object.keys(CHECKED_FIELD_NAMES).find((name) => raw.startsWith(`${name} `));
+  if (field) {
+    const message = CHECKED_FIELD_NAMES[field] + raw.slice(field.length);
+    return { fieldErrors: { [field]: message }, message };
+  }
+  const fieldErrors = parseApiFieldErrors(err);
+  return { fieldErrors, message: formErrorMessage(fieldErrors) || getApiErrorMessage(err, 'Could not save the employee') };
+}
+
+/** "Another Kumar is on record: EMP-00012", or null when nobody else has the name. */
+export function sameNameMessage(saved: SavedEmployee | null | undefined): string | null {
+  const others = saved?.sameNameAs ?? [];
+  if (!saved || others.length === 0) return null;
+  const codes = others.map((o) => (o.isActive ? o.employeeCode : `${o.employeeCode} (archived)`)).join(', ');
+  return others.length === 1 ? `Another ${saved.name} is on record: ${codes}` : `Others named ${saved.name} are on record: ${codes}`;
+}
