@@ -2,7 +2,6 @@ import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PayrollRunStatus } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { IsEnum, IsOptional } from 'class-validator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -20,9 +19,9 @@ import { ReviewRunDto } from './dto/review-run.dto';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 
 /**
- * Payroll reads with employee:read and is built with employee:write, because a run is
- * made from the staff master. Moving a run between its money states needs the books:
- * approving takes accounting:approve and paying takes accounting:post. A run's
+ * Payroll has its own permissions, because a salary is more private than the rest of the staff
+ * record: payroll:read to see pay and payslips, payroll:manage to change pay and to build, approve,
+ * send back and pay a run. Only the Owner can give them (OWNER_GRANTED_PERMISSIONS). A run's
  * payslips change only while it is a draft; an employee's pay lines can change at any time.
  */
 class ListRunsQuery {
@@ -40,21 +39,21 @@ export class PayrollController {
 
   // ── Components ────────────────────────────────────────────────────────────────
 
-  @RequirePermission('employee:read')
+  @RequirePermission('payroll:read')
   @Get('components')
   @ApiOperation({ summary: "The organisation's salary component catalogue" })
   listComponents(@CurrentUser() user: RequestUser) {
     return this.payroll.listComponents(user);
   }
 
-  @RequirePermission('employee:write')
+  @RequirePermission('payroll:manage')
   @Post('components')
   @ApiOperation({ summary: 'Add a salary component' })
   createComponent(@CurrentUser() user: RequestUser, @Body() dto: CreateSalaryComponentDto) {
     return this.payroll.createComponent(user, dto);
   }
 
-  @RequirePermission('employee:write')
+  @RequirePermission('payroll:manage')
   @Patch('components/:id')
   @ApiOperation({ summary: 'Rename a component, flag it statutory or switch it off (with the last day it is paid)' })
   updateComponent(
@@ -67,14 +66,14 @@ export class PayrollController {
 
   // ── Employee pay structures ───────────────────────────────────────────────────
 
-  @RequirePermission('employee:read')
+  @RequirePermission('payroll:read')
   @Get('employees/:employeeId/structure')
   @ApiOperation({ summary: "An employee's pay lines from today on, current and upcoming" })
   getEmployeeStructure(@CurrentUser() user: RequestUser, @Param('employeeId', new ParseUUIDPipe()) employeeId: string) {
     return this.payroll.getEmployeeStructure(user, employeeId);
   }
 
-  @RequirePermission('employee:write')
+  @RequirePermission('payroll:manage')
   @Post('employees/:employeeId/structure')
   @ApiOperation({ summary: 'Set the amount of a component on an employee pay from a day on' })
   addStructureLine(
@@ -85,7 +84,7 @@ export class PayrollController {
     return this.payroll.addStructureLine(user, employeeId, dto);
   }
 
-  @RequirePermission('employee:write')
+  @RequirePermission('payroll:manage')
   @Delete('structure/:lineId')
   @ApiOperation({ summary: 'Take a component off an employee pay after a last day' })
   removeStructureLine(
@@ -98,35 +97,35 @@ export class PayrollController {
 
   // ── Runs ──────────────────────────────────────────────────────────────────────
 
-  @RequirePermission('employee:read')
+  @RequirePermission('payroll:read')
   @Get('runs')
   @ApiOperation({ summary: 'The payroll runs, newest first' })
   listRuns(@CurrentUser() user: RequestUser, @Query() query: ListRunsQuery) {
     return this.payroll.listRuns(user, query);
   }
 
-  @RequirePermission('employee:read')
+  @RequirePermission('payroll:read')
   @Get('runs/:id')
   @ApiOperation({ summary: 'One run with its payslips, lines, who is not calculated and whether it is out of date' })
   getRun(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.payroll.getRun(user, id);
   }
 
-  @RequirePermission('employee:write')
+  @RequirePermission('payroll:manage')
   @Post('runs')
   @ApiOperation({ summary: 'Open a run for a month (one run per month)' })
   createRun(@CurrentUser() user: RequestUser, @Body() dto: CreatePayrollRunDto) {
     return this.payroll.createRun(user, dto);
   }
 
-  @RequirePermission('employee:write')
+  @RequirePermission('payroll:manage')
   @Post('runs/:id/generate')
   @ApiOperation({ summary: "Build the payslips of everyone employed in the month (draft only)" })
   generate(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.payroll.generate(user, id);
   }
 
-  @RequirePermission('employee:write')
+  @RequirePermission('payroll:manage')
   @Post('payslips/:id/lines')
   @ApiOperation({ summary: 'Add a manual line to a payslip (draft only)' })
   addPayslipLine(
@@ -137,21 +136,21 @@ export class PayrollController {
     return this.payroll.addPayslipLine(user, id, dto);
   }
 
-  @RequirePermission('employee:write')
+  @RequirePermission('payroll:manage')
   @Delete('payslips/lines/:lineId')
   @ApiOperation({ summary: 'Remove a manual payslip line (draft only)' })
   removePayslipLine(@CurrentUser() user: RequestUser, @Param('lineId', new ParseUUIDPipe()) lineId: string) {
     return this.payroll.removePayslipLine(user, lineId);
   }
 
-  @RequirePermission('employee:write')
+  @RequirePermission('payroll:manage')
   @Post('runs/:id/review')
   @ApiOperation({ summary: 'Send a draft run for review; the numbers freeze here' })
   review(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto?: ReviewRunDto) {
     return this.payroll.review(user, id, dto);
   }
 
-  @RequirePermission('accounting:approve')
+  @RequirePermission('payroll:manage')
   @Post('runs/:id/approve')
   @ApiOperation({ summary: 'Sign a reviewed run off, naming the net total that was shown' })
   approve(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: ApproveRunDto) {
@@ -159,14 +158,14 @@ export class PayrollController {
   }
 
   // The service decides by status: in review it takes employee:write, once approved accounting:approve.
-  @RequireAnyPermission('employee:write', 'accounting:approve')
+  @RequirePermission('payroll:manage')
   @Post('runs/:id/return')
   @ApiOperation({ summary: 'Send a run in review, or an approved unpaid one, back to draft with a reason' })
   returnToDraft(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: ReturnRunDto) {
     return this.payroll.returnToDraft(user, id, dto);
   }
 
-  @RequirePermission('accounting:post')
+  @RequirePermission('payroll:manage')
   @Post('runs/:id/pay')
   @ApiOperation({ summary: 'Mark an approved run paid, naming the net total that was shown, the bank reference and the date of the payout' })
   pay(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: PayRunDto) {

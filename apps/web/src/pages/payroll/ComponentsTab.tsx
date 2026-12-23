@@ -17,6 +17,8 @@ import {
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { useAuthStore } from '@/store/authStore';
+import { hasPermission } from '@/lib/permissions';
 import { LabelledField } from '../employees/LabelledField';
 import { ArchiveComponentDialog } from './ArchiveComponentDialog';
 import { employeeCountOf } from './payroll-format';
@@ -25,6 +27,7 @@ export function ComponentsTab() {
   const components = useSalaryComponents();
   const create = useCreateSalaryComponent();
   const update = useUpdateSalaryComponent();
+  const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
   const [draft, setDraft] = useState({ code: '', name: '', type: 'EARNING' as SalaryComponent['type'], isStatutory: false });
   /** Set when the server says people still have the component being archived. */
   const [inUse, setInUse] = useState<{ component: SalaryComponent; employeeCount: number | null } | null>(null);
@@ -68,7 +71,7 @@ export function ComponentsTab() {
         <QueryState
           query={components}
           what="salary components"
-          empty={<p className="text-sm text-muted-foreground">No components yet. Add basic pay, allowances and deductions below.</p>}
+          empty={<p className="text-sm text-muted-foreground">{canManage ? 'No components yet. Add basic pay, allowances and deductions below.' : 'No components yet.'}</p>}
         >
           {(rows) => (
             <Table>
@@ -89,9 +92,11 @@ export function ComponentsTab() {
                     <TableCell><Badge variant={c.type === 'EARNING' ? 'default' : 'secondary'}>{c.type === 'EARNING' ? 'Earning' : 'Deduction'}</Badge></TableCell>
                     <TableCell className="text-sm">{c.isStatutory ? 'Yes' : '—'}</TableCell>
                     <TableCell className="text-right">
-                      <Button variant="ghost" size="sm" aria-label={`${c.isActive ? 'Archive' : 'Restore'} ${c.name}`} disabled={update.isPending} onClick={() => void onToggle(c)}>
-                        {c.isActive ? 'Archive' : 'Restore'}
-                      </Button>
+                      {canManage ? (
+                        <Button variant="ghost" size="sm" aria-label={`${c.isActive ? 'Archive' : 'Restore'} ${c.name}`} disabled={update.isPending} onClick={() => void onToggle(c)}>
+                          {c.isActive ? 'Archive' : 'Restore'}
+                        </Button>
+                      ) : null}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -99,7 +104,7 @@ export function ComponentsTab() {
             </Table>
           )}
         </QueryState>
-        <form
+        {canManage ? <form
           className="flex flex-wrap items-end gap-2 border-t pt-4"
           onSubmit={(e) => { e.preventDefault(); void onAdd(); }}
         >
@@ -128,7 +133,7 @@ export function ComponentsTab() {
             <Plus className="h-4 w-4" aria-hidden="true" />
             Add component
           </Button>
-        </form>
+        </form> : null}
         {inUse ? <ArchiveComponentDialog {...inUse} onClose={() => setInUse(null)} /> : null}
       </CardContent>
     </Card>

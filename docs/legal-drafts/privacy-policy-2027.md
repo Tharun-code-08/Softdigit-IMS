@@ -41,7 +41,9 @@ For questions, contact us at [office@softdigitconsulting.com](mailto:office@soft
 
 **Usage data:** log data including IP address, browser type, pages visited, and actions performed, used for security and product improvement.
 
-**Payment data:** we do not store card or bank details. Payments are processed by Razorpay under their own privacy policy. We retain transaction IDs, amounts, plan history, and the invoices and credit notes we issue.
+**Payment data:** we do not store the card or bank details you use to pay for your plan. Those payments are processed by Razorpay under their own privacy policy. We retain transaction IDs, amounts, plan history, and the invoices and credit notes we issue.
+
+**Staff data:** if a business uses Employees and Payroll, it stores details of its staff here: contact details, date of birth, job details, salary and payslips, and bank account and identity document numbers. The business decides what it enters. Bank account and identity document numbers are kept encrypted and are shown in full only on request, which is recorded. **[CONFIRM]**
 
 **Talk to us form:** when you use the "Talk to us" form on our website or pricing page, we collect your name, business name, phone number, email address and, if you choose to give them, your city, type of business, number of shops, number of users, the software you use today, a message, and your preferred time for a call. We also record which button you used to open the form (for example the Enterprise pricing card or the demo button), the time, and the status of your request. We do not store your IP address with the request. **[CONFIRM]**
 

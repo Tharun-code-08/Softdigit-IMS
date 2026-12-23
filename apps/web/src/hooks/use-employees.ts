@@ -33,7 +33,7 @@ export type Employee = {
   payType?: 'MONTHLY' | 'HOURLY';
   basicSalary?: string | null;
   bankAccountName?: string | null;
-  /** Returned masked: the last four characters only. */
+  /** Masked: only the last characters. Missing, like the other pay and bank fields, without the right to see it. */
   bankAccountNumber?: string | null;
   bankIfsc?: string | null;
   upiId?: string | null;
@@ -208,6 +208,12 @@ export function useUpdateEmployee() {
     },
     onSuccess: invalidate,
   });
+}
+
+/** One full number, on request only: the server logs each time. It is never kept in the query cache. */
+export async function revealEmployeeNumber(id: string, field: 'bankAccountNumber' | 'idProofNumber'): Promise<string> {
+  const res = await api.post(`/employees/${id}/reveal`, { field });
+  return (apiData(res) as { value: string }).value;
 }
 
 /** The departments page: its own small CRUD until HR grows its own screens. */

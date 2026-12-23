@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { PayrollRun, SalaryComponent, StructureLine } from '@/hooks/use-payroll';
@@ -270,7 +270,7 @@ describe('payroll runs', () => {
 
   it('keeps the reason of a refusal when the run was approved meanwhile', async () => {
     run = { ...draftRun, status: 'REVIEW' };
-    signIn('MANAGER', ['employee:read', 'employee:write']);
+    signIn('ACCOUNTANT', ['payroll:read', 'payroll:manage']);
     const detail = await openRun();
     api.post.mockImplementation(async () => {
       run = { ...draftRun, status: 'APPROVED' };
@@ -284,13 +284,18 @@ describe('payroll runs', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('offers the way back from Approved to approvers only', async () => {
-    run = { ...draftRun, status: 'APPROVED' };
-    signIn('ACCOUNTANT', ['employee:read', 'employee:write', 'accounting:post']);
+  it('lets somebody who may only see payroll change nothing, at any step', async () => {
+    // The rights for the books do not count here.
+    signIn('ACCOUNTANT', ['employee:read', 'accounting:approve', 'accounting:post', 'payroll:read']);
     const detail = await openRun();
-    expect(detail.queryByRole('button', { name: 'Send back to draft' })).not.toBeInTheDocument();
-    signIn('ACCOUNTANT', ['employee:read', 'accounting:approve']);
-    expect(await detail.findByRole('button', { name: 'Send back to draft' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start a run' })).not.toBeInTheDocument();
+    expect(detail.getAllByRole('button').map((button) => button.textContent)).toEqual(['Close']);
+    for (const status of ['REVIEW', 'APPROVED'] as const) {
+      run = { ...draftRun, status };
+      cleanup();
+      const next = await openRun();
+      expect(next.getAllByRole('button').map((button) => button.textContent)).toEqual(['Close']);
+    }
   });
 
   it('offers no way back from Paid', async () => {

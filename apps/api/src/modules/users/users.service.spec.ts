@@ -128,6 +128,53 @@ describe('UsersService role permissions', () => {
   });
 });
 
+// Otherwise an Admin reads every salary by becoming an Accountant, or by taking over the login of one.
+describe('UsersService logins that see salaries', () => {
+  const accountant = { id: 'r-acc', name: RoleName.ACCOUNTANT, permissions: ['accounting:read', 'payroll:read'] };
+  const sales = { id: 'r-sales', name: RoleName.SALES, permissions: ['quote:read'] };
+  const row = (role: { id: string; name: RoleName; permissions: string[] }, isActive = true) => ({
+    id: 'staff-1', email: 'staff@example.com', roleId: role.id, shopId: 'shop-1', isActive, role,
+    memberships: [{ status: isActive ? 'ACTIVE' : 'SUSPENDED', roleId: role.id, defaultShopId: 'shop-1', role, defaultShop: { id: 'shop-1' } }],
+  });
+  /** A stop after the checks: reaching it means the change was allowed. */
+  const allowed = new Error('allowed');
+  const start = (target: ReturnType<typeof row> | null, own: object | null = null) =>
+    build({
+      user: { findFirst: jest.fn().mockResolvedValueOnce(target).mockResolvedValue(null), findUnique: jest.fn().mockResolvedValue(null), findUniqueOrThrow: jest.fn().mockRejectedValue(allowed), count: jest.fn().mockResolvedValue(1) },
+      company: { findUnique: jest.fn().mockResolvedValue({ companyName: 'Co' }) },
+      companyMembership: { count: jest.fn().mockResolvedValue(0), findFirst: jest.fn() },
+      role: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => [accountant, sales].find((role) => role.id === where.id)), findFirst: jest.fn(async ({ where }: { where: { name: string } }) => [accountant, sales].find((role) => role.name === where.name)) },
+      systemSetting: { findUnique: jest.fn().mockResolvedValue(own && { value: own }), upsert: jest.fn() },
+    }).service;
+  const refused = /can see salaries/;
+
+  it('only the Owner gives such a role, takes over such a login, or switches it on again', async () => {
+    await expect(start(row(sales)).update(admin, 'staff-1', { roleId: RoleName.ACCOUNTANT } as any)).rejects.toThrow(refused);
+    await expect(start(row(sales)).update(owner, 'staff-1', { roleId: RoleName.ACCOUNTANT } as any)).rejects.toBe(allowed);
+    for (const change of [{ password: 'NewPassw0rd!' }, { email: 'mine@example.com' }]) {
+      await expect(start(row(accountant)).update(admin, 'staff-1', change as any)).rejects.toThrow(refused);
+    }
+    await expect(start(row(accountant, false)).update(admin, 'staff-1', { isActive: true } as any)).rejects.toThrow(refused);
+    await expect(start(null).invite(admin, { email: 'x@example.com', roleId: RoleName.ACCOUNTANT } as any)).rejects.toThrow(refused);
+    await expect(start(null).create(admin, { name: 'X', email: 'x@example.com', password: 'long-enough-pass', roleId: RoleName.ACCOUNTANT, shopId: 'shop-1' })).rejects.toThrow(refused);
+  });
+
+  it('an Admin may still change other things of an Accountant; the form sends the same role along', async () => {
+    await expect(start(row(accountant)).update(admin, 'staff-1', { name: 'New name', roleId: RoleName.ACCOUNTANT } as any)).rejects.toBe(allowed);
+  });
+
+  it('goes by what the role may do in this company, not by its name', async () => {
+    await expect(start(row(sales), { SALES: ['payroll:read'] }).update(admin, 'staff-1', { password: 'NewPassw0rd!' } as any)).rejects.toThrow(refused);
+    await expect(start(row(accountant), { ACCOUNTANT: ['accounting:read'] }).update(admin, 'staff-1', { password: 'NewPassw0rd!' } as any)).rejects.toBe(allowed);
+  });
+
+  it('only the Owner adds these permissions to a role; an Admin may save a list that already has them', async () => {
+    await expect(start(row(sales)).updateRolePermissions(admin, 'SALES', ['quote:read', 'payroll:read'])).rejects.toThrow(/Only the organisation owner/);
+    await expect(start(row(sales)).updateRolePermissions(owner, 'SALES', ['quote:read', 'payroll:read'])).resolves.toBeDefined();
+    await expect(start(row(sales)).updateRolePermissions(admin, 'ACCOUNTANT', ['accounting:read', 'shop:read', 'payroll:read'])).resolves.toBeDefined();
+  });
+});
+
 describe('UsersService platform admin emails', () => {
   // Platform admin status follows the account's email, so a tenant must not be
   // able to put an allowlisted address on an account it controls.

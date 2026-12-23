@@ -20,9 +20,10 @@ import {
   LOCKED_ROLES,
   assertValidPermissions,
   loadRolePermissionOverrides,
+  resolveRolePermissions,
   rolePermissionsKey,
 } from '../../common/auth/role-permissions';
-import { withComplianceTwins } from '../../common/auth/permission-catalog';
+import { holdsPermission, OWNER_GRANTED_PERMISSIONS, withComplianceTwins } from '../../common/auth/permission-catalog';
 import { MailService } from '../../common/mail/mail.service';
 import { type UserInviteEmailContent } from '../../common/mail/user-invite.template';
 import { buildUserInviteAcceptUrl } from '../../common/mail/portal-url';
@@ -176,9 +177,23 @@ export class UsersService {
     return role.id;
   }
 
-  private async assertRoleAssignable(actor: RequestUser, roleId: string) {
+  /** Whether a role gives, in this company, something only the Owner can give (salaries, bank numbers). */
+  private async holdsOwnerGranted(companyId: string | null, role: { name: RoleName; permissions?: unknown }) {
+    const held = await resolveRolePermissions(this.prisma, companyId, { name: role.name, permissions: role.permissions });
+    return OWNER_GRANTED_PERMISSIONS.some((permission) => holdsPermission(held, permission));
+  }
+
+  /** An Admin could otherwise make themselves an Accountant, or take over the login of one, and read every salary. */
+  private async assertMayTouchLogin(actor: RequestUser, role: { name: RoleName; permissions?: unknown }) {
+    if (this.isOwner(actor) || !(await this.holdsOwnerGranted(actor.companyId, role))) return;
+    throw new ForbiddenException('This role can see salaries. Only the organisation owner can give it, or change such a login.');
+  }
+
+  private async assertRoleAssignable(actor: RequestUser, roleId: string, currentRoleId?: string) {
     const role = await this.prisma.role.findUnique({ where: { id: roleId } });
     if (!role) throw new NotFoundException('Role not found');
+    // The form always sends the role; one that does not change gives nothing.
+    if (roleId !== currentRoleId && role.name !== RoleName.OWNER) await this.assertMayTouchLogin(actor, role);
 
     if (role.name === RoleName.OWNER) {
       if (!this.isOwner(actor)) {
@@ -233,6 +248,9 @@ export class UsersService {
 
     const overrides = await loadRolePermissionOverrides(this.prisma, companyId);
     const previous = overrides[role.name] ?? (role.permissions as string[]);
+    if (!this.isOwner(actor) && OWNER_GRANTED_PERMISSIONS.some((p) => permissions.includes(p) && !previous.includes(p))) {
+      throw new ForbiddenException('Only the organisation owner can let a role see salaries, run payroll or see bank and ID numbers');
+    }
     const next = { ...overrides, [role.name]: permissions };
     const key = rolePermissionsKey(companyId);
     await this.prisma.systemSetting.upsert({
@@ -434,31 +452,40 @@ export class UsersService {
 
     try {
       const defaults = userInviteDefaults(mailContent);
-      const prepared = await this.emailNotifications.prepareTemplateForShop(
-        invitation.shopId,
-        'user_invite',
-        { subject: defaults.subject, text: defaults.text, html: defaults.html },
-        defaults.context,
-      );
-      if (!prepared.enabled) {
-        throw new BadRequestException('User invitation emails are disabled in settings.');
+      if (await this.holdsOwnerGranted(actor.companyId, invitation.role)) {
+        // Whoever has the link has the login. An Admin can add a copy address, change the text or set the mail server of
+        // the workspace, so an invitation to see salaries goes out past all of that.
+        await this.mail.sendPlatformMail({
+          template: 'user_invite', sensitive: true, to: email, subject: defaults.subject, text: defaults.text, html: defaults.html,
+          fromName: companyName, replyTo: inviter?.email, companyId: actor.companyId,
+        });
+      } else {
+        const prepared = await this.emailNotifications.prepareTemplateForShop(
+          invitation.shopId,
+          'user_invite',
+          { subject: defaults.subject, text: defaults.text, html: defaults.html },
+          defaults.context,
+        );
+        if (!prepared.enabled) {
+          throw new BadRequestException('User invitation emails are disabled in settings.');
+        }
+        const companyId = invitation.shop?.companyId ?? actor.companyId;
+        if (!companyId) {
+          throw new BadRequestException('Invitation is not linked to a company');
+        }
+        // A new workspace can invite before it connects a sender: the invitation then goes from
+        // the platform's no-reply address, and a reply reaches the person who invited.
+        await this.mail.sendTenantMailOrPlatform(companyId, {
+          to: email,
+          subject: prepared.subject,
+          text: prepared.text,
+          html: prepared.html,
+          cc: prepared.cc,
+          bcc: prepared.bcc,
+          fromName: companyName,
+          platformReplyTo: inviter?.email,
+        }, { template: 'user_invite' });
       }
-      const companyId = invitation.shop?.companyId ?? actor.companyId;
-      if (!companyId) {
-        throw new BadRequestException('Invitation is not linked to a company');
-      }
-      // A new workspace can invite before it connects a sender: the invitation then goes from
-      // the platform's no-reply address, and a reply reaches the person who invited.
-      await this.mail.sendTenantMailOrPlatform(companyId, {
-        to: email,
-        subject: prepared.subject,
-        text: prepared.text,
-        html: prepared.html,
-        cc: prepared.cc,
-        bcc: prepared.bcc,
-        fromName: companyName,
-        platformReplyTo: inviter?.email,
-      }, { template: 'user_invite' });
     } catch (err) {
       throw new ServiceUnavailableException(
         (err as Error).message || 'Email delivery is not configured. Please check SMTP settings.',
@@ -520,7 +547,7 @@ export class UsersService {
    */
   private async assertCanChangeCredentials(
     actor: RequestUser,
-    target: { id: string; email: string; role: { name: RoleName } },
+    target: { id: string; email: string; role: { name: RoleName; permissions?: unknown } },
     dto: UpdateUserDto,
   ) {
     const changesEmail = !!dto.email && dto.email.toLowerCase().trim() !== target.email.toLowerCase().trim();
@@ -532,6 +559,7 @@ export class UsersService {
     if ((target.role.name === RoleName.OWNER || target.role.name === RoleName.ADMIN) && !this.isOrgAdmin(actor)) {
       throw new ForbiddenException('Only an administrator can change the email or password of an Owner or Admin');
     }
+    await this.assertMayTouchLogin(actor, target.role);
     if (await this.belongsElsewhere(target.id, actor.companyId)) {
       throw new ForbiddenException(
         'This person also belongs to another company, so only they can change their email or password (Forgot password on the sign-in page).',
@@ -572,8 +600,9 @@ export class UsersService {
     let resolvedRoleId: string | undefined;
     if (dto.roleId) {
       resolvedRoleId = await this.resolveRoleId(dto.roleId);
-      await this.assertRoleAssignable(actor, resolvedRoleId);
+      await this.assertRoleAssignable(actor, resolvedRoleId, existing.roleId);
     }
+    if (dto.isActive === true && !existing.isActive) await this.assertMayTouchLogin(actor, existing.role);
     if ((resolvedRoleId && resolvedRoleId !== existing.roleId) || dto.isActive === false) {
       await this.assertNotLastOwner(actor.companyId, existing);
     }
