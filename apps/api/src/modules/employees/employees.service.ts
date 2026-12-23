@@ -1,10 +1,12 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AuditAction, EmployeeStatus, Prisma } from '@prisma/client';
+import { AuditAction, EmployeeStatus, Prisma, type EmployeeSecret } from '@prisma/client';
+import { holdsPermission } from '../../common/auth/permission-catalog';
 import { AuditService } from '../audit/audit.service';
 import { throwDuplicateRecordConflict } from '../../common/errors/duplicate-conflict';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -17,6 +19,8 @@ import { companyToday } from '../../common/utils/tenant-today';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
+import { hintOf, maskNumber, openEmployeeSecret, saveSecret, SECRET_FIELDS, typedNumber, type SecretField } from './employee-secrets';
+import { changedFields, recordHrChange } from './hr-history';
 
 type EmployeeDuplicateRow = {
   id: string;
@@ -42,6 +46,51 @@ const listSelect = {
   isActive: true,
   companyId: true,
 } satisfies Prisma.EmployeeSelect;
+
+/** Shown with payroll:read, changed with payroll:manage. */
+const PAY_FIELDS = ['payType', 'basicSalary'] as const;
+/** Shown and changed with employee:private. */
+const PRIVATE_FIELDS = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId', 'idProofType', 'idProofNumber'] as const;
+const SECRET_LABELS: Record<SecretField, string> = { bankAccountNumber: 'Account number', idProofNumber: 'ID number' };
+
+/** What the history keeps of an employee, besides the masked numbers. */
+const HISTORY_FIELDS = [
+  'employeeCode', 'name', 'email', 'phone', 'dateOfBirth', 'gender', 'address', 'emergencyContact', 'departmentId', 'designation',
+  'employmentType', 'joiningDate', 'exitDate', 'status', 'reportsToId', 'shopId', 'userId', 'payType', 'basicSalary',
+  'bankAccountName', 'bankIfsc', 'upiId', 'idProofType', 'notes', 'isActive',
+] as const;
+
+const secretsSelect = { select: { kind: true, hint: true } } as const;
+const savedInclude = {
+  department: { select: { id: true, name: true } },
+  shop: { select: { id: true, shopName: true } },
+  secrets: secretsSelect,
+} as const;
+
+type StoredEmployee = { bankAccountNumber: string | null; idProofNumber: string | null; secrets: Pick<EmployeeSecret, 'kind' | 'hint'>[] };
+
+/**
+ * The masked number of a field. A plain one, which only the release before encryption writes, is newer than a sealed one:
+ * every save here empties the plain column. The start-up job moves it.
+ */
+function maskedNumber(employee: StoredEmployee, field: SecretField): string | null {
+  const hint = employee[field] ? hintOf(employee[field]) : (employee.secrets.find((secret) => secret.kind === SECRET_FIELDS[field])?.hint ?? null);
+  return hint === null ? null : maskNumber(hint);
+}
+
+const may = (user: RequestUser, permission: string) => holdsPermission(user.permissions ?? [], permission);
+
+/** An employee as this person may see them: numbers masked, pay and private fields left out without the right. */
+function present<T extends StoredEmployee & object>(user: RequestUser, employee: T) {
+  const { secrets: _secrets, ...shown } = {
+    ...employee,
+    bankAccountNumber: maskedNumber(employee, 'bankAccountNumber'),
+    idProofNumber: maskedNumber(employee, 'idProofNumber'),
+  };
+  const hidden = [...(may(user, 'payroll:read') ? [] : PAY_FIELDS), ...(may(user, 'employee:private') ? [] : PRIVATE_FIELDS)];
+  for (const field of hidden) delete (shown as Record<string, unknown>)[field];
+  return shown;
+}
 
 @Injectable()
 export class EmployeesService {
@@ -98,6 +147,10 @@ export class EmployeesService {
   }
 
   async get(user: RequestUser, id: string) {
+    return present(user, await this.load(user, id));
+  }
+
+  private async load(user: RequestUser, id: string) {
     const companyId = requireCompanyId(user);
     const item = await this.prisma.employee.findUnique({
       where: { id },
@@ -107,14 +160,54 @@ export class EmployeesService {
         reportsTo: { select: { id: true, name: true, employeeCode: true } },
         directReports: { select: { id: true, name: true, employeeCode: true } },
         user: { select: { id: true, name: true, email: true } },
+        secrets: secretsSelect,
       },
     });
     if (!item || item.companyId !== companyId) throw new NotFoundException('Employee not found');
     return item;
   }
 
+  /** Shows one full number. The entry in the log comes first: without it, no number. */
+  async reveal(user: RequestUser, id: string, field: SecretField) {
+    const companyId = requireCompanyId(user);
+    const employee = await this.load(user, id);
+    const kind = SECRET_FIELDS[field];
+    const row = await this.prisma.employeeSecret.findUnique({ where: { employeeId_kind: { employeeId: id, kind } } });
+    const value = employee[field] ?? (row && openEmployeeSecret(row));
+    if (!value) throw new NotFoundException(`No ${SECRET_LABELS[field].toLowerCase()} is saved for this employee`);
+    await this.prisma.$transaction((tx) => recordHrChange(tx, user, { action: 'NUMBER_SHOWN', employeeId: id, changes: [{ field }] }));
+    await this.audit.logRequired({
+      companyId, userId: user.id, action: AuditAction.SECRET_ACCESSED, entityType: 'EMPLOYEE', entityId: id, newValues: { shown: field },
+    });
+    return { value };
+  }
+
+  /** Pay and private fields need their own right. A new employee may carry the form's empty values for them. */
+  private assertMaySend(user: RequestUser, dto: UpdateEmployeeDto, isNew: boolean) {
+    const sent = (field: keyof UpdateEmployeeDto) =>
+      dto[field] !== undefined && !(isNew && (dto[field] === null || dto[field] === '' || (field === 'payType' && dto[field] === 'MONTHLY')));
+    if (PAY_FIELDS.some(sent) && !may(user, 'payroll:manage')) {
+      throw new ForbiddenException('You may not change what an employee is paid');
+    }
+    if (PRIVATE_FIELDS.some(sent) && !may(user, 'employee:private')) {
+      throw new ForbiddenException('You may not change bank details or ID numbers of employees');
+    }
+  }
+
+  /** Saves the numbers that were sent, and returns them masked for the history. */
+  private async saveNumbers(tx: Prisma.TransactionClient, companyId: string, employeeId: string, dto: UpdateEmployeeDto) {
+    const saved: Partial<Record<SecretField, string | null>> = {};
+    for (const field of Object.keys(SECRET_FIELDS) as SecretField[]) {
+      if (dto[field] === undefined) continue;
+      const hint = await saveSecret(tx, { companyId, employeeId }, SECRET_FIELDS[field], typedNumber(SECRET_LABELS[field], dto[field] ?? null));
+      saved[field] = hint === null ? null : maskNumber(hint);
+    }
+    return saved;
+  }
+
   async create(user: RequestUser, dto: CreateEmployeeDto) {
     const companyId = requireCompanyId(user);
+    this.assertMaySend(user, dto, true);
     const name = dto.name.trim();
     const manualCode = dto.employeeCode?.trim();
     const joiningDate = this.toDate(dto.joiningDate);
@@ -135,7 +228,7 @@ export class EmployeesService {
         const employeeCode = manualCode || (await this.nextEmployeeCode(tx, user, companyId));
         attemptedCode = employeeCode;
 
-        return tx.employee.create({
+        const added = await tx.employee.create({
           data: {
             companyId,
             employeeCode,
@@ -147,7 +240,6 @@ export class EmployeesService {
             address: dto.address ?? null,
             emergencyContact: dto.emergencyContact ?? null,
             idProofType: dto.idProofType ?? null,
-            idProofNumber: dto.idProofNumber ?? null,
             departmentId: dto.departmentId ?? null,
             designation: dto.designation ?? null,
             employmentType: dto.employmentType ?? 'FULL_TIME',
@@ -163,20 +255,25 @@ export class EmployeesService {
                 ? null
                 : new Prisma.Decimal(dto.basicSalary),
             bankAccountName: dto.bankAccountName ?? null,
-            bankAccountNumber: dto.bankAccountNumber ?? null,
             bankIfsc: dto.bankIfsc?.toUpperCase?.() ?? null,
             upiId: dto.upiId ?? null,
             notes: dto.notes ?? null,
             isActive: dto.isActive ?? true,
             createdById: user.id,
           },
-          include: {
-            department: { select: { id: true, name: true } },
-            shop: { select: { id: true, shopName: true } },
-          },
+          select: { id: true },
         });
+        const numbers = await this.saveNumbers(tx, companyId, added.id, dto);
+        const stored = await tx.employee.findUniqueOrThrow({ where: { id: added.id }, include: savedInclude });
+        const changes = [
+          ...changedFields({}, stored, HISTORY_FIELDS),
+          ...changedFields<typeof numbers>({}, numbers, ['bankAccountNumber', 'idProofNumber']),
+        ];
+        await recordHrChange(tx, user, { action: 'EMPLOYEE_ADDED', employeeId: added.id, changes });
+        return stored;
       });
-      return { ...created, sameNameAs: await this.sameNameAs(companyId, created) };
+      await this.auditEmployee(user, AuditAction.CREATE, created.id, []);
+      return { ...present(user, created), sameNameAs: await this.sameNameAs(companyId, created) };
     } catch (error) {
       await this.explainTakenValue(error, user, companyId, { employeeCode: attemptedCode, userId });
       throw error;
@@ -185,7 +282,8 @@ export class EmployeesService {
 
   async update(user: RequestUser, id: string, dto: UpdateEmployeeDto) {
     const companyId = requireCompanyId(user);
-    const existing = await this.get(user, id);
+    this.assertMaySend(user, dto, false);
+    const existing = await this.load(user, id);
     if (dto.shopId) await verifyShopInTenant(this.prisma, user, dto.shopId);
     await this.verifyDepartmentInTenant(companyId, dto.departmentId);
     const reportsToId = await this.verifyReportsTo(companyId, dto.reportsToId, existing.id);
@@ -205,7 +303,13 @@ export class EmployeesService {
     const employeeCode = this.changedCode(dto.employeeCode, existing.employeeCode);
     if (employeeCode) await this.assertCodeFree(companyId, employeeCode, user, id);
 
-    const employee = await this.prisma.employee.update({
+    const { employee, changes } = await this.prisma.$transaction(async (tx) => {
+      // One edit at a time, and none while the start-up job moves this person's numbers. The record is read again under
+      // the lock, or the history could name this person for a change somebody else made a moment ago.
+      await tx.$queryRaw`SELECT id FROM employees WHERE id = ${id}::uuid FOR UPDATE`;
+      const current = await tx.employee.findUniqueOrThrow({ where: { id }, include: { secrets: secretsSelect } });
+      const numbers = await this.saveNumbers(tx, companyId, id, dto);
+      const employee = await tx.employee.update({
       where: { id },
       data: {
         employeeCode,
@@ -218,7 +322,8 @@ export class EmployeesService {
         address: dto.address,
         emergencyContact: dto.emergencyContact,
         idProofType: dto.idProofType,
-        idProofNumber: dto.idProofNumber,
+        // The number itself is sealed by saveNumbers; an old plain one must go when it is replaced.
+        idProofNumber: dto.idProofNumber === undefined ? undefined : null,
         departmentId: dto.departmentId,
         designation: dto.designation,
         employmentType: dto.employmentType,
@@ -236,17 +341,22 @@ export class EmployeesService {
               ? null
               : new Prisma.Decimal(dto.basicSalary),
         bankAccountName: dto.bankAccountName,
-        bankAccountNumber: dto.bankAccountNumber,
+        bankAccountNumber: dto.bankAccountNumber === undefined ? undefined : null,
         bankIfsc: dto.bankIfsc === null ? null : dto.bankIfsc?.toUpperCase?.(),
         upiId: dto.upiId,
         notes: dto.notes,
         isActive: dto.isActive,
         updatedById: user.id,
       },
-      include: {
-        department: { select: { id: true, name: true } },
-        shop: { select: { id: true, shopName: true } },
-      },
+      include: savedInclude,
+      });
+      const before = { bankAccountNumber: maskedNumber(current, 'bankAccountNumber'), idProofNumber: maskedNumber(current, 'idProofNumber') };
+      const changes = [
+        ...changedFields(current, employee, HISTORY_FIELDS),
+        ...(Object.keys(numbers) as SecretField[]).map((field) => ({ field, from: before[field], to: numbers[field] })),
+      ];
+      if (changes.length) await recordHrChange(tx, user, { action: 'EMPLOYEE_CHANGED', employeeId: id, changes });
+      return { employee, changes };
     }).catch(async (error: unknown) => {
       await this.explainTakenValue(error, user, companyId, { employeeCode, userId }, id);
       throw error;
@@ -262,7 +372,18 @@ export class EmployeesService {
         newValues: { status: employee.status, name: employee.name },
       });
     }
-    return { ...employee, sameNameAs: await this.sameNameAs(companyId, employee) };
+    if (changes.length) await this.auditEmployee(user, AuditAction.UPDATE, id, changes.map(({ field }) => field));
+    return { ...present(user, employee), sameNameAs: await this.sameNameAs(companyId, employee) };
+  }
+
+  /** The general log says that something changed and which fields. The values are in the HR history only. */
+  private auditEmployee(user: RequestUser, action: AuditAction, id: string, fields: string[]) {
+    return this.audit.logTenant(user, {
+      action,
+      entityType: 'EMPLOYEE',
+      entityId: id,
+      ...(fields.length ? { newValues: { changedFields: fields } } : {}),
+    });
   }
 
   /** The company's departments, for the form's select and the list's filter. */

@@ -643,6 +643,8 @@ model Company {
   salaryComponents            SalaryComponent[]
   salaryStructureLines        EmployeeSalaryStructureLine[]
   payrollRuns                 PayrollRun[]
+  employeeSecrets             EmployeeSecret[]
+  hrHistory                   HrHistory[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
   posProfiles                 PosProfile[]
@@ -11649,7 +11651,8 @@ model Employee {
   gender           String?
   address          String?
   emergencyContact String?        @map("emergency_contact")
-  /// The identity document type ("PAN", "AADHAAR", "PASSPORT", ...) and its number.
+  /// The identity document type ("PAN", "AADHAAR", "PASSPORT", ...). Its number is sealed in EmployeeSecret; the column
+  /// here is emptied when the API starts and can be dropped one release later.
   idProofType      String?        @map("id_proof_type")
   idProofNumber    String?        @map("id_proof_number")
   departmentId     String?        @map("department_id") @db.Uuid
@@ -11668,7 +11671,7 @@ model Employee {
   /// Pay basics for the payroll that comes later: how the pay is expressed and the current basic amount.
   payType          PayType        @default(MONTHLY) @map("pay_type")
   basicSalary      Decimal?       @map("basic_salary") @db.Decimal(14, 2)
-  /// Bank account the salary is credited to; the number is stored as given (masked in listings).
+  /// Bank account the salary is credited to. The number is sealed in EmployeeSecret, like the ID number above.
   bankAccountName  String?        @map("bank_account_name")
   bankAccountNumber String?       @map("bank_account_number")
   bankIfsc         String?        @map("bank_ifsc")
@@ -11691,6 +11694,7 @@ model Employee {
   payslips      Payslip[]
   /// Their invitation to the HR app, and the login it became.
   staffLogin    StaffLogin?
+  secrets       EmployeeSecret[]
 
   @@unique([companyId, employeeCode])
   @@unique([companyId, userId])
@@ -11733,6 +11737,54 @@ model StaffLogin {
   @@index([phoneE164])
   @@index([userId])
   @@map("staff_logins")
+}
+
+/// HR (employees): which number of a person is sealed.
+enum EmployeeSecretKind {
+  BANK_ACCOUNT
+  ID_PROOF
+}
+
+/// HR (employees): a bank account or ID number, sealed with the vault key (modules/secret-vault/vault-crypto.ts).
+model EmployeeSecret {
+  id         String             @id @default(uuid()) @db.Uuid
+  companyId  String             @map("company_id") @db.Uuid
+  employeeId String             @map("employee_id") @db.Uuid
+  kind       EmployeeSecretKind
+  /// The last characters, which is all that is normally shown.
+  hint       String             @db.VarChar(4)
+  kekId      String             @map("kek_id") @db.VarChar(32)
+  wrappedKey String             @map("wrapped_key")
+  ciphertext String
+  updatedAt  DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company    Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee   Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, kind])
+  @@index([companyId])
+  @@index([kekId])
+  @@map("employee_secrets")
+}
+
+/// HR and payroll: every change to staff and pay, with old and new value. Append-only by trigger. Holds salary amounts;
+/// bank and ID numbers are masked before they get here.
+model HrHistory {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String   @map("company_id") @db.Uuid
+  actorId    String   @map("actor_id") @db.Uuid
+  /// Plain ids, so an entry outlives what it is about.
+  employeeId String?  @map("employee_id") @db.Uuid
+  runId      String?  @map("run_id") @db.Uuid
+  action     String   @db.VarChar(40)
+  /// [{ field, from, to }]
+  changes    Json
+  reason     String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+  @@index([companyId, employeeId, createdAt])
+  @@map("hr_history")
 }
 
 /// Payroll: whether a component adds to the pay or takes from it.

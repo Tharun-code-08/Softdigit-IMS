@@ -8,6 +8,7 @@ import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
+import { OWNER_GRANTED_PERMISSIONS } from '../../common/auth/permission-catalog';
 import { AuditService } from '../audit/audit.service';
 import { SecurityAlertsService } from '../auth/security-alerts.service';
 import { withWorkingShop } from '../auth/strategies/jwt.strategy';
@@ -16,8 +17,9 @@ import { generateApiKey, hashApiKey, looksLikeApiKey } from './api-key-format';
 /**
  * Permissions a key can never carry: managing people, roles, security, billing, onboarding, keys and integrations, and
  * reading the audit trail. A leaked key must not be able to give itself more, lock anyone out or cover its tracks.
+ * Staff records, salaries and payroll are personal data that no outside system needs.
  */
-export const API_KEY_DENIED_PERMISSIONS: readonly string[] = ['user:manage', 'roles:manage', 'security:manage', 'billing:manage', 'api:manage', 'audit_log:read', 'onboarding:manage'];
+export const API_KEY_DENIED_PERMISSIONS: readonly string[] = ['user:manage', 'roles:manage', 'security:manage', 'billing:manage', 'api:manage', 'audit_log:read', 'onboarding:manage', 'employee:read', 'employee:write', ...OWNER_GRANTED_PERMISSIONS];
 /** Most active (not revoked, not expired) keys a company may have. */
 export const API_KEY_LIMIT = 25;
 /** Longest a key may be valid for. */

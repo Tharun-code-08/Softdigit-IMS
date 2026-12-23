@@ -40,16 +40,13 @@ function notCalculatedOf(err: unknown): NotCalculated[] | null {
 /** One run: its payslips, who is left out, and the steps from draft to paid. Only a draft can be changed. */
 export function RunDetail({
   run,
-  canBuild,
-  canApprove,
-  canPost,
+  canManage,
   onReload,
   onClose,
 }: {
   run: PayrollRun;
-  canBuild: boolean;
-  canApprove: boolean;
-  canPost: boolean;
+  /** Without it the run can only be read. */
+  canManage: boolean;
   /** Reads the run again from the server; fails when it cannot be read. */
   onReload: () => Promise<PayrollRun>;
   onClose: () => void;
@@ -70,10 +67,11 @@ export function RunDetail({
   const [addingTo, setAddingTo] = useState<Payslip | null>(null);
   const [removing, setRemoving] = useState<{ line: PayslipLine; employeeName: string } | null>(null);
 
-  const editable = run.status === 'DRAFT';
+  const isDraft = run.status === 'DRAFT';
+  const editable = isDraft && canManage;
   const notCalculated = run.notCalculated ?? [];
   const payGaps = run.payGaps ?? [];
-  const canReturn = (run.status === 'REVIEW' && canBuild) || (run.status === 'APPROVED' && canApprove);
+  const canReturn = canManage && (run.status === 'REVIEW' || run.status === 'APPROVED');
 
   // A window whose step is over is closed for good. Only hiding it would open it again, by itself and with old names
   // or totals, once the run is back at that step.
@@ -178,7 +176,7 @@ export function RunDetail({
           {canReturn && (
             <Button size="sm" variant="outline" onClick={() => { setNotice(''); setReturning(true); }}>Send back to draft</Button>
           )}
-          {run.status === 'REVIEW' && canApprove && (
+          {run.status === 'REVIEW' && canManage && (
             <Button
               size="sm"
               disabled={run.netTotal === undefined}
@@ -187,7 +185,7 @@ export function RunDetail({
               Approve
             </Button>
           )}
-          {run.status === 'APPROVED' && canPost && (
+          {run.status === 'APPROVED' && canManage && (
             <Button size="sm" disabled={run.netTotal === undefined} onClick={() => { setNotice(''); setPaying(true); }}>Pay the run</Button>
           )}
           <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
@@ -199,17 +197,17 @@ export function RunDetail({
         {run.outOfDate ? (
           <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200" data-testid="out-of-date">
             <p className="font-medium">
-              {editable ? 'Staff or pay changed after these payslips were built.' : 'Staff or pay changed after this run was sent for review.'}
+              {isDraft ? 'Staff or pay changed after these payslips were built.' : 'Staff or pay changed after this run was sent for review.'}
             </p>
             <p>
-              {editable
+              {isDraft
                 ? 'Build the payslips again before you send the run for review.'
                 : 'The payslips below do not have these changes. To include them, send the run back to draft and build the payslips again.'}
             </p>
           </div>
         ) : null}
 
-        {editable && run.returnReason ? (
+        {isDraft && run.returnReason ? (
           <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm">
             <p className="font-medium">Sent back to draft{run.returnedAt ? ` on ${formatRegionalDate(run.returnedAt)}` : ''}</p>
             <p className="mt-1 whitespace-pre-wrap break-words">{run.returnReason}</p>
@@ -296,7 +294,7 @@ export function RunDetail({
             </TableBody>
           </Table>
         ) : (
-          <p className="text-sm text-muted-foreground">No payslips yet. Build them from pay structures.</p>
+          <p className="text-sm text-muted-foreground">{editable ? 'No payslips yet. Build them from pay structures.' : 'No payslips yet.'}</p>
         )}
 
         {addingTo ? <AddLineForm key={addingTo.id} payslip={addingTo} onClose={() => setAddingTo(null)} /> : null}

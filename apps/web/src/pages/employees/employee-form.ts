@@ -22,7 +22,9 @@ export type EmployeeForm = {
   payType: string;
   basicSalary: string;
   bankAccountName: string;
+  /** Only a newly typed number. The saved one is masked, so it is shown beside the field and never sent back. */
   bankAccountNumber: string;
+  removeBankAccount: boolean;
   bankIfsc: string;
   upiId: string;
   emergencyContact: string;
@@ -48,6 +50,7 @@ export const emptyForm = (): EmployeeForm => ({
   basicSalary: '',
   bankAccountName: '',
   bankAccountNumber: '',
+  removeBankAccount: false,
   bankIfsc: '',
   upiId: '',
   emergencyContact: '',
@@ -85,7 +88,8 @@ export function formFromEmployee(e: Employee): EmployeeForm {
     payType: e.payType ?? 'MONTHLY',
     basicSalary: e.basicSalary ?? '',
     bankAccountName: e.bankAccountName ?? '',
-    bankAccountNumber: e.bankAccountNumber ?? '',
+    bankAccountNumber: '',
+    removeBankAccount: false,
     bankIfsc: e.bankIfsc ?? '',
     upiId: e.upiId ?? '',
     emergencyContact: e.emergencyContact ?? '',
@@ -128,7 +132,9 @@ export function employeePayload(form: EmployeeForm): EmployeePayload {
 export function employeeChanges(loaded: Employee, form: EmployeeForm): EmployeePayload {
   const before = employeePayload(formFromEmployee(loaded)) as Record<string, unknown>;
   const after = employeePayload(form) as Record<string, unknown>;
-  return Object.fromEntries(Object.entries(after).filter(([key, value]) => value !== before[key])) as EmployeePayload;
+  const changes = Object.fromEntries(Object.entries(after).filter(([key, value]) => value !== before[key])) as EmployeePayload;
+  if (form.removeBankAccount && !changes.bankAccountNumber) changes.bankAccountNumber = null;
+  return changes;
 }
 
 const DATE_FIELDS = ['dateOfBirth', 'joiningDate', 'exitDate'] as const;

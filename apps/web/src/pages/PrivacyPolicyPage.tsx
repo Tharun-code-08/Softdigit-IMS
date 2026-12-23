@@ -3,7 +3,7 @@ import { BRAND } from '@/lib/brand';
 import { MarketingHeader } from '@/components/marketing/MarketingHeader';
 import { MarketingFooter } from '@/components/marketing/MarketingFooter';
 
-const EFFECTIVE_DATE = '25 July 2026';
+const EFFECTIVE_DATE = '23 December 2026';
 const CONTACT_EMAIL = 'office@softdigitconsulting.com';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -58,9 +58,16 @@ export function PrivacyPolicyPage() {
               visited, and actions performed, used for security and product improvement.
             </p>
             <p>
-              <strong>Payment data:</strong> we do not store card or bank details. Payments are
-              processed by Razorpay under their own privacy policy. We retain transaction IDs and
-              plan history.
+              <strong>Payment data:</strong> we do not store the card or bank details you use to pay
+              for your plan. Those payments are processed by Razorpay under their own privacy
+              policy. We retain transaction IDs and plan history.
+            </p>
+            <p>
+              <strong>Staff data:</strong> if a business uses Employees and Payroll, it stores details
+              of its staff here: contact details, date of birth, job details, salary and payslips, and
+              bank account and identity document numbers. The business decides what it enters. Bank
+              account and identity document numbers are kept encrypted and are shown in full only on
+              request, which is recorded.
             </p>
           </Section>
 

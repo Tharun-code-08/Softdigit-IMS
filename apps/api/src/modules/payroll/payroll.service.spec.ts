@@ -1,11 +1,11 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { Prisma, RoleName } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { parseDay } from './pay-lines';
 import { PayrollService } from './payroll.service';
 
-// Payroll: a run opens per month, payslips are built from the pay lines, and the money states need the books'
-// permissions. The numbers themselves are covered by pay-lines, month-pay and run-staff specs, and the stored totals
+// Payroll: a run opens per month, payslips are built from the pay lines.
+// Who may do it is checked by the route (test/hr-privacy.e2e-spec.ts). The numbers themselves are covered by pay-lines, month-pay and run-staff specs, and the stored totals
 // by test/hr-payroll.e2e-spec.ts on a real database.
 
 const D = (value: string) => new Prisma.Decimal(value);
@@ -33,10 +33,11 @@ const builtPayslip = {
  * The transaction client and the base client are two different objects, as in production. The base client has only
  * what is read outside a transaction, so a write or a total made through it fails the test.
  */
-function setup({ status = 'DRAFT', permissions = ['employee:write', 'accounting:approve', 'accounting:post'] } = {}) {
+function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manage'] } = {}) {
   const run = { id: 'run-9', companyId: 'co-1', periodYear: 2027, periodMonth: 5, status, netTotal: D('6400') };
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(1),
+    hrHistory: { create: jest.fn() },
     salaryComponent: {
       findUnique: jest.fn().mockResolvedValue({ id: 'c1', companyId: 'co-1', code: 'HRA', name: 'House allowance', type: 'EARNING', isActive: true }),
       update: jest.fn(async ({ data }) => ({ id: 'c1', name: 'House allowance', ...data })),
@@ -139,7 +140,7 @@ describe('payroll runs', () => {
 
   it('refuses to remove a calculated line', async () => {
     const { svc, tx, user } = setup();
-    const line = { isManual: false, componentId: 'basic', payslipId: 'p1', payslip: { companyId: 'co-1', runId: 'run-9', run: { status: 'DRAFT' } } };
+    const line = { isManual: false, componentId: 'basic', amount: D('5'), payslipId: 'p1', payslip: { companyId: 'co-1', runId: 'run-9', run: { status: 'DRAFT' } } };
     tx.payslipLine.findUnique.mockResolvedValue(line);
     await expect(svc.removePayslipLine(user, 'line-1')).rejects.toThrow(/comes from the employee's pay/);
     expect(tx.payslipLine.delete).not.toHaveBeenCalled();
@@ -171,9 +172,8 @@ describe('payroll runs', () => {
     expect(run.status).toBe('DRAFT');
   });
 
-  it('approves only a reviewed run, with the permission and the total that was shown', async () => {
+  it('approves only a reviewed run, with the total that was shown', async () => {
     const { svc, user, run, tx } = setup({ status: 'REVIEW' });
-    await expect(svc.approve({ ...user, permissions: ['employee:write'] }, 'run-9', { expectedNetTotal: '6400.00' })).rejects.toBeInstanceOf(ForbiddenException);
     await expect(svc.approve(user, 'run-9', { expectedNetTotal: '6399.99' })).rejects.toEqual(code('RUN_TOTAL_CHANGED'));
     tx.payslipLine.groupBy.mockResolvedValueOnce([{ type: 'EARNING', _sum: { amount: D('7000') } }]);
     await expect(svc.approve(user, 'run-9', { expectedNetTotal: '6400' })).rejects.toEqual(code('RUN_TOTAL_CHANGED'));
@@ -189,17 +189,15 @@ describe('payroll runs', () => {
     await expect(svc.approve(user, 'run-9', { expectedNetTotal: '6400' })).rejects.toEqual(code('RUN_STATUS_CHANGED'));
   });
 
-  it('goes back to draft: from review by a builder, from approved by an approver, never once paid', async () => {
+  it('goes back to draft from review and from approved, never once paid', async () => {
     const reason = { reason: 'Wrong month' };
-    const inReview = setup({ status: 'REVIEW', permissions: ['accounting:approve'] });
-    await expect(inReview.svc.returnToDraft(inReview.user, 'run-9', reason)).rejects.toBeInstanceOf(ForbiddenException);
-    await inReview.svc.returnToDraft({ ...inReview.user, permissions: ['employee:write'] }, 'run-9', reason);
+    const inReview = setup({ status: 'REVIEW' });
+    await inReview.svc.returnToDraft(inReview.user, 'run-9', reason);
     expect(inReview.run).toMatchObject({ status: 'DRAFT', reviewedById: null, approvedById: null, returnedById: 'u1', returnReason: 'Wrong month', notCalculated: Prisma.DbNull });
     await expect(inReview.svc.returnToDraft(inReview.user, 'run-9', reason)).rejects.toEqual(code('RUN_STATUS_CHANGED'));
 
-    const approved = setup({ status: 'APPROVED', permissions: ['employee:write'] });
-    await expect(approved.svc.returnToDraft(approved.user, 'run-9', reason)).rejects.toBeInstanceOf(ForbiddenException);
-    await approved.svc.returnToDraft({ ...approved.user, permissions: ['accounting:approve'] }, 'run-9', reason);
+    const approved = setup({ status: 'APPROVED' });
+    await approved.svc.returnToDraft(approved.user, 'run-9', reason);
     expect(approved.run.status).toBe('DRAFT');
 
     const paid = setup({ status: 'PAID' });
@@ -213,7 +211,6 @@ describe('payroll runs', () => {
       const { svc, user, run } = setup({ status: 'APPROVED' });
       const pay = (paymentReference: string, paymentDate: string, expectedNetTotal = '6400.00') =>
         svc.pay(user, 'run-9', { paymentReference, paymentDate, expectedNetTotal });
-      await expect(svc.pay({ ...user, permissions: ['employee:write'] }, 'run-9', { paymentReference: 'B-1', paymentDate: '2027-05-31', expectedNetTotal: '6400' })).rejects.toBeInstanceOf(ForbiddenException);
       await expect(pay(' ', '2027-05-31')).rejects.toThrow(/reference/);
       await expect(pay('B-1', '2027-06-02')).rejects.toThrow(/after today/);
       await expect(pay('B-1', '2027-06-01', '6399.00')).rejects.toEqual(code('RUN_TOTAL_CHANGED'));
