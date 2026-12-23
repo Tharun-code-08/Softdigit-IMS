@@ -47,6 +47,27 @@ describe('DocumentNumberService', () => {
     );
   });
 
+  it('skips numbers in use and counts on from the one it gives', async () => {
+    const tx = {
+      $executeRaw: jest.fn(),
+      shop: { findUnique: jest.fn().mockResolvedValue({ shopNumber: 'HQ001', companyId: 'company-1' }) },
+      documentSequence: { aggregate: jest.fn().mockResolvedValue({ _max: { lastSeq: 9 } }), upsert: jest.fn() },
+    };
+    const series = {
+      resolveEffectiveConfigInTx: jest.fn().mockResolvedValue({ prefix: 'EMP', startingNumber: 1, padWidth: 5, restartPeriod: DocumentSeriesRestart.NONE, shopScoped: false }),
+      sequenceBucket: jest.fn().mockReturnValue('000000'),
+      sanitizePrefix: jest.fn((value: string) => value),
+    };
+    const number = await new DocumentNumberService({} as never, series as never).nextConfiguredNumber(tx as never, {
+      shopId: 'shop-1',
+      docType: 'EMP',
+      date: new Date('2026-05-15T00:00:00.000Z'),
+      isTaken: async (value) => ['EMP-00010', 'EMP-00011'].includes(value),
+    });
+    expect(number).toBe('EMP-00012');
+    expect(tx.documentSequence.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: { lastSeq: 12 } }));
+  });
+
   it('increments existing sequence above starting number', async () => {
     const tx = {
       $executeRaw: jest.fn(),

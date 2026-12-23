@@ -17,6 +17,12 @@ export type StructureLine = {
   componentId: string;
   amount: string;
   effectiveFrom: string;
+  /** Last day it is paid; null while it has no end. */
+  effectiveTo: string | null;
+  /** What the amount is for. It stays as it was typed when the person's pay basis changes. */
+  payType: 'MONTHLY' | 'HOURLY';
+  /** ENDED: the last line of a component that is no longer paid. */
+  state: 'CURRENT' | 'UPCOMING' | 'ENDED';
   component: { id: string; code: string; name: string; type: 'EARNING' | 'DEDUCTION'; isStatutory: boolean };
 };
 
@@ -27,6 +33,8 @@ export type PayslipLine = {
   name: string;
   type: 'EARNING' | 'DEDUCTION';
   amount: string;
+  /** Typed by a person: kept when the payslips are built again, and the only kind that can be removed. */
+  isManual: boolean;
 };
 
 export type Payslip = {
@@ -39,6 +47,29 @@ export type Payslip = {
   lines: PayslipLine[];
 };
 
+/** Someone employed in the month who gets no payslip, and why. */
+export type NotCalculated = {
+  employeeId: string;
+  name: string;
+  employeeCode: string;
+  reason: 'NO_PAY_LINES' | 'HOURLY' | 'LEFT_WITHOUT_LAST_DAY' | 'LAST_DAY_IN_PAST';
+};
+
+/** Someone in the run whose earnings leave some of their employed days of the month without pay. */
+export type PayGap = { employeeId: string; name: string; employeeCode: string; unpaidDays: number };
+
+export type GenerateResult = {
+  created: number;
+  /** People whose payslip was taken out of the run; `manualLines` counts the typed lines that went with it. */
+  removed: { employeeId: string; name: string; employeeCode: string; manualLines: number }[];
+  notCalculated: NotCalculated[];
+  payGaps: PayGap[];
+  grossTotal: string;
+  deductionsTotal: string;
+  netTotal: string;
+  employeeCount: number;
+};
+
 export type PayrollRun = {
   id: string;
   periodYear: number;
@@ -49,6 +80,15 @@ export type PayrollRun = {
   netTotal?: string;
   employeeCount?: number;
   paymentReference?: string | null;
+  /** The day the money left the bank (YYYY-MM-DD). */
+  paymentDate?: string | null;
+  returnReason?: string | null;
+  returnedAt?: string | null;
+  /** Live in a draft; from review on, the list as it was when the run was sent. */
+  notCalculated?: NotCalculated[] | null;
+  payGaps?: PayGap[];
+  /** Building now would give other payslips. Only ever true in a draft or a run in review. */
+  outOfDate?: boolean;
   payslips?: Payslip[];
 };
 
@@ -56,11 +96,18 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 export const MONTH_NAMES = MONTHS;
 
 const keys = {
+  all: ['payroll'] as const,
   components: ['payroll', 'components'] as const,
   structures: (employeeId: string) => ['payroll', 'structure', employeeId] as const,
   runs: ['payroll', 'runs'] as const,
   run: (id: string) => ['payroll', 'runs', id] as const,
 };
+
+/** Pay lines, components and runs all feed each other (a run names the people without pay), so a change reloads them all. */
+function usePayrollInvalidate() {
+  const qc = useQueryClient();
+  return () => void qc.invalidateQueries({ queryKey: keys.all });
+}
 
 // ── Components ───────────────────────────────────────────────────────────────────
 
@@ -75,24 +122,24 @@ export function useSalaryComponents() {
 }
 
 export function useCreateSalaryComponent() {
-  const qc = useQueryClient();
+  const invalidate = usePayrollInvalidate();
   return useMutation({
     mutationFn: async (payload: { code: string; name: string; type?: SalaryComponent['type']; isStatutory?: boolean }) => {
       const res = await api.post('/payroll/components', payload);
       return apiData(res) as SalaryComponent;
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.components }),
+    onSuccess: invalidate,
   });
 }
 
 export function useUpdateSalaryComponent() {
-  const qc = useQueryClient();
+  const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async ({ id, payload }: { id: string; payload: { name?: string; isStatutory?: boolean; isActive?: boolean } }) => {
+    mutationFn: async ({ id, payload }: { id: string; payload: { name?: string; isStatutory?: boolean; isActive?: boolean; lastDay?: string; confirmLaterLines?: true } }) => {
       const res = await api.patch(`/payroll/components/${id}`, payload);
       return apiData(res) as SalaryComponent;
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.components }),
+    onSuccess: invalidate,
   });
 }
 
@@ -110,24 +157,25 @@ export function useEmployeeStructure(employeeId: string, enabled = true) {
 }
 
 export function useAddStructureLine(employeeId: string) {
-  const qc = useQueryClient();
+  const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async (payload: { componentId: string; amount: number; effectiveFrom?: string }) => {
+    mutationFn: async (payload: { componentId: string; amount: number; effectiveFrom: string }) => {
       const res = await api.post(`/payroll/employees/${employeeId}/structure`, payload);
       return apiData(res) as StructureLine;
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.structures(employeeId) }),
+    onSuccess: invalidate,
   });
 }
 
-export function useRemoveStructureLine(employeeId: string) {
-  const qc = useQueryClient();
+/** Ends a pay line after `lastDay`. A last day before the line starts marks it as a mistake that is never paid. */
+export function useRemoveStructureLine() {
+  const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async (lineId: string) => {
-      const res = await api.delete(`/payroll/structure/${lineId}`);
-      return apiData(res);
+    mutationFn: async ({ lineId, lastDay }: { lineId: string; lastDay: string }) => {
+      const res = await api.delete(`/payroll/structure/${lineId}`, { params: { lastDay } });
+      return apiData(res) as { endReason?: 'REPLACED' | 'REMOVED' | 'CORRECTED' | null };
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.structures(employeeId) }),
+    onSuccess: invalidate,
   });
 }
 
@@ -154,17 +202,8 @@ export function usePayrollRun(id: string, enabled = true) {
   });
 }
 
-function useRunInvalidate() {
-  const qc = useQueryClient();
-  return () => {
-    void qc.invalidateQueries({ queryKey: keys.runs });
-    void qc.invalidateQueries({ queryKey: ['payroll', 'runs'] });
-    void qc.invalidateQueries({ queryKey: ['payroll'] });
-  };
-}
-
 export function useCreatePayrollRun() {
-  const invalidate = useRunInvalidate();
+  const invalidate = usePayrollInvalidate();
   return useMutation({
     mutationFn: async (payload: { periodYear: number; periodMonth: number }) => {
       const res = await api.post('/payroll/runs', payload);
@@ -174,57 +213,85 @@ export function useCreatePayrollRun() {
   });
 }
 
+/*
+ * Everything below reloads the run after a refusal too: the usual reason is that someone else moved the run or
+ * changed its numbers, and the screen must show that.
+ */
+
 export function useGeneratePayroll() {
-  const invalidate = useRunInvalidate();
+  const invalidate = usePayrollInvalidate();
   return useMutation({
     mutationFn: async (runId: string) => {
       const res = await api.post(`/payroll/runs/${runId}/generate`);
-      return apiData(res) as { created: number; skippedWithoutStructure: number; netTotal: string };
+      return apiData(res) as GenerateResult;
     },
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 
 export function useReviewPayrollRun() {
-  const invalidate = useRunInvalidate();
+  const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async (runId: string) => {
-      const res = await api.post(`/payroll/runs/${runId}/review`);
+    /** `confirmedEmployeeIds`: exactly the people the user was shown as not calculated. */
+    mutationFn: async ({ runId, confirmedEmployeeIds }: { runId: string; confirmedEmployeeIds: string[] }) => {
+      const res = await api.post(`/payroll/runs/${runId}/review`, { confirmedEmployeeIds });
       return apiData(res) as PayrollRun;
     },
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 
 export function useApprovePayrollRun() {
-  const invalidate = useRunInvalidate();
+  const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async (runId: string) => {
-      const res = await api.post(`/payroll/runs/${runId}/approve`);
+    mutationFn: async ({ runId, expectedNetTotal }: { runId: string; expectedNetTotal: string }) => {
+      const res = await api.post(`/payroll/runs/${runId}/approve`, { expectedNetTotal });
       return apiData(res) as PayrollRun;
     },
-    onSuccess: invalidate,
+    onSettled: invalidate,
+  });
+}
+
+export function useReturnPayrollRun() {
+  const invalidate = usePayrollInvalidate();
+  return useMutation({
+    mutationFn: async ({ runId, reason }: { runId: string; reason: string }) => {
+      const res = await api.post(`/payroll/runs/${runId}/return`, { reason });
+      return apiData(res) as PayrollRun;
+    },
+    onSettled: invalidate,
   });
 }
 
 export function usePayPayrollRun() {
-  const invalidate = useRunInvalidate();
+  const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async ({ runId, paymentReference }: { runId: string; paymentReference: string }) => {
-      const res = await api.post(`/payroll/runs/${runId}/pay`, { paymentReference });
+    mutationFn: async ({ runId, ...payload }: { runId: string; paymentReference: string; paymentDate: string; expectedNetTotal: string }) => {
+      const res = await api.post(`/payroll/runs/${runId}/pay`, payload);
       return apiData(res) as PayrollRun;
     },
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 
-export function useAddPayslipLine(runId: string) {
-  const qc = useQueryClient();
+export function useAddPayslipLine() {
+  const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async ({ payslipId, payload }: { payslipId: string; payload: { name?: string; type?: PayslipLine['type']; amount: number } }) => {
+    mutationFn: async ({ payslipId, payload }: { payslipId: string; payload: { name: string; type: PayslipLine['type']; amount: number } }) => {
       const res = await api.post(`/payroll/payslips/${payslipId}/lines`, payload);
       return apiData(res) as PayslipLine;
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.run(runId) }),
+    onSettled: invalidate,
+  });
+}
+
+export function useRemovePayslipLine() {
+  const invalidate = usePayrollInvalidate();
+  return useMutation({
+    mutationFn: async (lineId: string) => {
+      const res = await api.delete(`/payroll/payslips/lines/${lineId}`);
+      return apiData(res);
+    },
+    onSettled: invalidate,
   });
 }

@@ -41,12 +41,21 @@ export type Employee = {
   isActive: boolean;
 };
 
+/** What a picker or a link needs to name an employee. */
+export type EmployeeRef = Pick<Employee, 'id' | 'name' | 'employeeCode'>;
+
+/** A saved employee, with the other people of the same name. Two may share a name; HR is only told. */
+export type SavedEmployee = Employee & { sameNameAs?: (EmployeeRef & { isActive: boolean })[] };
+
 export type Department = { id: string; name: string; isActive: boolean };
 
 const keys = {
   all: ['employees'] as const,
   list: (search?: string) => [...keys.all, 'list', search ?? ''] as const,
   detail: (id: string) => [...keys.all, 'detail', id] as const,
+  // Outside `all`, so saving something else never reloads a form that is being typed in.
+  edit: (id: string) => ['employee-edit', id] as const,
+  picker: (search: string, state: string) => [...keys.all, 'picker', search, state] as const,
   departments: ['employees', 'departments'] as const,
 };
 
@@ -86,6 +95,11 @@ export function useEmployees(filters: EmployeeFilters = {}) {
   const lastMeta = infinite.data?.pages[infinite.data.pages.length - 1]?.meta;
   return {
     data,
+    // Only a first load that failed: a failed "load more" keeps the rows already on screen.
+    isError: infinite.isLoadingError,
+    error: infinite.error,
+    refetch: infinite.refetch,
+    isFetchNextPageError: infinite.isFetchNextPageError,
     meta: lastMeta ?? { hasMore: false, nextCursor: null },
     isLoading: infinite.isLoading,
     isFetching: infinite.isFetching,
@@ -103,6 +117,44 @@ export function useEmployee(id: string, enabled = true) {
       return apiData(res) as Employee;
     },
     enabled: enabled && !!id,
+  });
+}
+
+/**
+ * The full record behind the edit form, always read from the server: the form is compared with it to find what
+ * changed, so it is never taken from the cache and never replaced while someone types.
+ */
+export function useEmployeeForEdit(id: string) {
+  return useQuery({
+    queryKey: keys.edit(id),
+    queryFn: async () => {
+      const res = await api.get(`/employees/${id}`);
+      return apiData(res) as Employee;
+    },
+    gcTime: 0,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+/** How many matches a picker shows; typing more narrows them. */
+export const EMPLOYEE_PICKER_SIZE = 20;
+
+/** One page of employees matching a search on the server, for a picker. */
+export function useEmployeeSearch({ search, state, enabled }: { search: string; state: 'all' | 'active'; enabled: boolean }) {
+  return useQuery({
+    queryKey: keys.picker(search, state),
+    queryFn: async () => {
+      const res = await api.get('/employees', {
+        params: { search: search || undefined, state: state === 'all' ? undefined : state, take: EMPLOYEE_PICKER_SIZE },
+      });
+      return {
+        items: (res.data.data ?? []) as Employee[],
+        hasMore: Boolean((res.data.meta as { hasMore?: boolean } | undefined)?.hasMore),
+      };
+    },
+    enabled,
   });
 }
 
@@ -131,6 +183,8 @@ function useInvalidate() {
   const qc = useQueryClient();
   return () => {
     void qc.invalidateQueries({ queryKey: keys.all });
+    // Joining and last days, pay basis and names all show in payroll.
+    void qc.invalidateQueries({ queryKey: ['payroll'] });
   };
 }
 
@@ -139,7 +193,7 @@ export function useCreateEmployee() {
   return useMutation({
     mutationFn: async (payload: EmployeePayload) => {
       const res = await api.post('/employees', payload);
-      return res.data.data as Employee;
+      return res.data.data as SavedEmployee;
     },
     onSuccess: invalidate,
   });
@@ -150,7 +204,7 @@ export function useUpdateEmployee() {
   return useMutation({
     mutationFn: async ({ id, payload }: EmployeeMutation & { payload: EmployeePayload }) => {
       const res = await api.patch(`/employees/${id}`, payload);
-      return res.data.data as Employee;
+      return res.data.data as SavedEmployee;
     },
     onSuccess: invalidate,
   });

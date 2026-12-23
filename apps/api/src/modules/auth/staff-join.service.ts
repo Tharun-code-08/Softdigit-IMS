@@ -303,9 +303,7 @@ export class StaffJoinService {
 /** A unique value taken in the same moment is a plain "try again", not a server error. */
 function numberTaken(error: unknown): unknown {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return error;
-  // Until step 1 of the HR plan is merged, one login can be an employee of one company only.
-  const target = JSON.stringify(error.meta ?? {});
-  return new ConflictException(/employees|Employee/.test(target) ? 'This login already belongs to an employee of another company. Ask HR.' : NUMBER_JUST_TAKEN);
+  return new ConflictException(NUMBER_JUST_TAKEN);
 }
 
 /**

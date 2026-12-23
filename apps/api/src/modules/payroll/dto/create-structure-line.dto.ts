@@ -1,18 +1,19 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsNumber, IsOptional, IsUUID, Min } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsNumber, IsOptional, IsUUID, Min } from 'class-validator';
+import { IsCalendarDay } from '../../../common/dto/is-calendar-day.decorator';
 
 export class CreateStructureLineDto {
-  @ApiPropertyOptional()
+  @ApiProperty()
   @IsUUID()
   componentId!: string;
 
-  @ApiPropertyOptional({ description: 'Flat amount per month (or per hour for hourly-paid staff)' })
+  @ApiProperty({ description: 'Flat amount per month (or per hour for hourly-paid staff); 0 only for an earning' })
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   amount!: number;
 
-  @ApiPropertyOptional({ description: 'From this date on (ISO date); defaults to today' })
+  @ApiPropertyOptional({ description: "The first day it is paid (YYYY-MM-DD); defaults to today in the company's time zone" })
   @IsOptional()
-  @IsDateString({ strict: true })
+  @IsCalendarDay({ minYear: 2000 })
   effectiveFrom?: string;
 }

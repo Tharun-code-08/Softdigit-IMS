@@ -1,8 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { IsEnum, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import { SalaryComponentType } from '@prisma/client';
 
-/** A manual line on a payslip: either a catalogue component by id, or a free-text name. */
+/** A manual line on a payslip: either an active catalogue component by id, or a free-text name. */
 export class PayslipLineDto {
   @ApiPropertyOptional({ description: 'The catalogue component; omit for a fully manual line' })
   @IsOptional()
@@ -17,7 +17,7 @@ export class PayslipLineDto {
 
   @ApiPropertyOptional({ enum: SalaryComponentType, description: 'For a manual line without a component' })
   @IsOptional()
-  @IsString()
+  @IsEnum(SalaryComponentType)
   type?: SalaryComponentType;
 
   @ApiProperty()

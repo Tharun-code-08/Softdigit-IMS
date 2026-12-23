@@ -1716,8 +1716,8 @@ model User {
   supportSessionsRevoked   SupportSession[]       @relation("SupportSessionRevoker")
   supportSessionActions    SupportSessionAction[]
   salesPersons             SalesPerson[]
-  /// The employee record this login belongs to, when HR linked one (an optional link; an employee may have no login).
-  employeeProfile          Employee?              @relation("EmployeeUser")
+  /// The employee records this login belongs to, at most one per company (an optional link; an employee may have no login).
+  employeeProfiles         Employee[]             @relation("EmployeeUser")
   staffLogins              StaffLogin[]
   apiKeysCreated           ApiKey[]               @relation("ApiKeyCreator")
   apiKeysRevoked           ApiKey[]               @relation("ApiKeyRevoker")
@@ -11663,7 +11663,8 @@ model Employee {
   /// The location the employee works at (optional; office staff may not have one).
   shopId           String?        @map("shop_id") @db.Uuid
   /// The login this employee belongs to, when one is linked; a login never needs an employee record.
-  userId           String?        @unique @map("user_id") @db.Uuid
+  /// One login may be an employee of several companies, but only once in each.
+  userId           String?        @map("user_id") @db.Uuid
   /// Pay basics for the payroll that comes later: how the pay is expressed and the current basic amount.
   payType          PayType        @default(MONTHLY) @map("pay_type")
   basicSalary      Decimal?       @map("basic_salary") @db.Decimal(14, 2)
@@ -11692,6 +11693,8 @@ model Employee {
   staffLogin    StaffLogin?
 
   @@unique([companyId, employeeCode])
+  @@unique([companyId, userId])
+  @@index([userId])
   @@index([companyId, name])
   @@index([companyId, departmentId])
   @@index([companyId, status])
@@ -11769,8 +11772,21 @@ model SalaryComponent {
   @@map("salary_components")
 }
 
-/// Payroll: one component of one employee's pay, as effective from a date. A change adds a
-/// new row rather than editing history, so an older run keeps the values it was calculated with.
+/// Payroll: why a pay line stopped being open. A CORRECTED line was a mistake: it never counts for any day.
+enum PayLineEndReason {
+  /// A later line of the same component takes over the day after effective_to.
+  REPLACED
+  CORRECTED
+  /// The component was taken off the pay; effective_to is the last day it is paid.
+  REMOVED
+}
+
+/// Payroll: one component of one employee's pay, from effective_from to effective_to (both inclusive).
+/// Each row is what somebody typed: the amount and its first day (created_at), a last day (ended_on, ended_at), or that
+/// it was a mistake (voided_at). effective_to, end_reason and superseded_at follow from all rows of the employee and
+/// component together (replayPayLines in pay-lines.ts) and are never set on their own.
+/// Unique per employee, component and start date among rows that are not CORRECTED, by partial index
+/// employee_salary_structure_lines_live_start_key (Prisma cannot express it).
 model EmployeeSalaryStructureLine {
   id           String          @id @default(uuid()) @db.Uuid
   companyId    String          @map("company_id") @db.Uuid
@@ -11779,15 +11795,26 @@ model EmployeeSalaryStructureLine {
   /// A flat amount in the accounting currency; percentages can be added when the need arises.
   amount       Decimal         @db.Decimal(14, 2)
   effectiveFrom DateTime        @map("effective_from") @db.Date
-  /// Set when a later row for the same employee + component takes over.
+  /// Whether the amount is per month or per hour: the employee's pay type when the line was typed.
+  payType      PayType          @map("pay_type")
+  /// The company's calendar day the line was typed on: decides which later lines were planned.
+  typedOn      DateTime         @map("typed_on") @db.Date
+  /// The last day somebody typed for this line, and when.
+  endedOn      DateTime?        @map("ended_on") @db.Date
+  endedAt      DateTime?        @map("ended_at") @db.Timestamptz(6)
+  /// When it was taken out as a mistake.
+  voidedAt     DateTime?        @map("voided_at") @db.Timestamptz(6)
+  /// The last day this line is paid; null while it is open.
+  effectiveTo  DateTime?        @map("effective_to") @db.Date
+  /// When the end was recorded (not the day the pay ends).
   supersededAt DateTime?        @map("superseded_at") @db.Timestamptz(6)
+  endReason    PayLineEndReason? @map("end_reason")
   createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   createdById  String?         @map("created_by_id") @db.Uuid
   company      Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee     Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   component    SalaryComponent @relation(fields: [componentId], references: [id], onDelete: Restrict)
 
-  @@unique([employeeId, componentId, effectiveFrom])
   @@index([companyId, employeeId, supersededAt])
   @@map("employee_salary_structure_lines")
 }
@@ -11811,8 +11838,16 @@ model PayrollRun {
   approvedById String?      @map("approved_by_id") @db.Uuid
   approvedAt  DateTime?     @map("approved_at") @db.Timestamptz(6)
   paidById    String?       @map("paid_by_id") @db.Uuid
+  /// When it was marked paid here; paymentDate is the day the bank paid it.
   paidAt      DateTime?     @map("paid_at") @db.Timestamptz(6)
   paymentReference String?  @map("payment_reference")
+  paymentDate DateTime?     @map("payment_date") @db.Date
+  /// The last time the run was sent back to draft: who, when and why.
+  returnedById String?      @map("returned_by_id") @db.Uuid
+  returnedAt  DateTime?     @map("returned_at") @db.Timestamptz(6)
+  returnReason String?      @map("return_reason")
+  /// Who the run leaves out and why, as confirmed when it was sent for review; null in a draft.
+  notCalculated Json?       @map("not_calculated")
   notes       String?
   createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -11831,7 +11866,7 @@ model Payslip {
   runId        String       @map("run_id") @db.Uuid
   companyId    String       @map("company_id") @db.Uuid
   employeeId   String       @map("employee_id") @db.Uuid
-  /// The values at the time of the run; the structure's effective rows as of the period end.
+  /// The sums of its lines, worked out again whenever they change.
   gross        Decimal      @default(0) @db.Decimal(14, 2)
   deductions   Decimal      @default(0) @db.Decimal(14, 2)
   net          Decimal      @default(0) @db.Decimal(14, 2)
@@ -11852,6 +11887,8 @@ model PayslipLine {
   name        String
   type        SalaryComponentType
   amount      Decimal            @db.Decimal(14, 2)
+  /// Typed by a person: Generate replaces only the lines it calculated itself.
+  isManual    Boolean            @default(false) @map("is_manual")
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   payslip     Payslip            @relation(fields: [payslipId], references: [id], onDelete: Cascade)
   component   SalaryComponent?   @relation(fields: [componentId], references: [id], onDelete: SetNull)

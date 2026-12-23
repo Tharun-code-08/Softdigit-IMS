@@ -258,10 +258,10 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
         expect(await invitations(userId, other)).toEqual([]);
         await expect(join.accept({ id: userId }, invitation.id, other.id, {})).rejects.toThrow('Sign in with your mobile number');
       }
-      // Until step 1 of the HR plan is merged, one login can be an employee of one company only.
-      await edit(inA, { userId: null });
       expect(await join.accept({ id: userId }, invitation.id, own.id, {})).toBe(b.companyId);
       expect(await Promise.all([shown.alive(), set.alive(), own.alive()])).toEqual([false, false, true]);
+      // One login, an employee of both.
+      expect(await prisma.employee.count({ where: { id: { in: [inA, inB] }, userId } })).toBe(2);
       await expect(code(a, inA)).rejects.toThrow('only with the SMS code');
     });
 
