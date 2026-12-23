@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { createHash } from 'crypto';
 import { generateSecret, generateSync } from 'otplib';
+import { refusal } from '../../common/auth/sign-in-refusals';
 import { MfaService } from './mfa.service';
 import { PhoneShareService } from './phone-share.service';
 
@@ -171,6 +172,14 @@ describe('Two-step by mobile code', () => {
       otp.sendVerification.mockRejectedValueOnce(new HttpException('Please wait 40 seconds before requesting another code.', 429));
       const res = await svc.createLoginChallenge('u1', 'owner@example.com');
       expect(res).toMatchObject({ codeSent: false, sendError: 'Please wait 40 seconds before requesting another code.' });
+      expect(res).not.toHaveProperty('sendRetryAfterSeconds');
+    });
+
+    it('says how long to wait when only the wait between codes was in the way', async () => {
+      const { svc, otp } = setup({ mfaEnabled: true, mfaMethod: 'SMS', phoneE164: PHONE });
+      otp.sendVerification.mockRejectedValueOnce(new HttpException(refusal(429, 'CODE_LIMIT', 'Please wait 40 seconds before requesting another code.', { retryAfterSeconds: 40 }), 429));
+      const res = await svc.createLoginChallenge('u1', 'owner@example.com');
+      expect(res).toMatchObject({ codeSent: false, sendError: 'Please wait 40 seconds before requesting another code.', sendRetryAfterSeconds: 40 });
     });
 
     it('keeps authenticator accounts on the app', async () => {
@@ -195,6 +204,49 @@ describe('Two-step by mobile code', () => {
       await svc.verifyLogin({ challengeToken, code: '123456' });
       expect(otp.verifyVerification).toHaveBeenCalledWith('u1', PHONE, 'MFA', '123456', { once: true });
       expect(auth.issueSessionForUser).toHaveBeenCalledWith('u1', {});
+    });
+
+    describe('says why, for the apps to choose their own words', () => {
+      const signIn = async (user: Partial<User> = {}) => {
+        const made = setup({ mfaEnabled: true, mfaMethod: 'SMS', phoneE164: PHONE, ...user });
+        const { challengeToken } = await made.svc.createLoginChallenge('u1', 'owner@example.com');
+        return { ...made, verify: (code: string, token = challengeToken) => made.svc.verifyLogin({ challengeToken: token, code }) };
+      };
+
+      it.each([
+        ['CODE_WRONG', 'That code is not correct.'],
+        ['CODE_ENDED', 'This code has expired. Request a new one.'],
+        ['CODE_TRIES_USED', 'Too many attempts. Request a new code.'],
+      ] as const)('a mobile code: %s, with the tries left in the words', async (code, words) => {
+        const { verify, otp } = await signIn();
+        otp.verifyVerification.mockRejectedValueOnce(new BadRequestException(refusal(400, code, words)));
+        await expect(verify('111111')).rejects.toMatchObject({ message: expect.stringMatching(new RegExp(`^${words}.*left before`)), response: { statusCode: 400, code } });
+      });
+
+      it('a wrong code from the authenticator app', async () => {
+        const { verify, me, svc } = await signIn({ mfaMethod: 'TOTP' });
+        me.mfaSecretEncrypted = (svc as unknown as { encryptSecret(v: string): string }).encryptSecret(generateSecret());
+        await expect(verify('000000')).rejects.toMatchObject({ response: { statusCode: 400, code: 'CODE_WRONG' } });
+      });
+
+      it('locked after too many, and for how long', async () => {
+        const { verify, prisma, auth } = await signIn();
+        prisma.authChallenge.aggregate.mockResolvedValue({ _sum: { attemptCount: 5 } });
+        auth.lockAccountForMfa.mockResolvedValue(new Date(Date.now() + 15 * 60_000));
+        const refused = await verify('111111').catch((error) => error);
+        expect(refused).toMatchObject({ message: expect.stringContaining('temporarily locked'), response: { statusCode: 400, code: 'LOGIN_LOCKED' } });
+        expect(refused.getResponse().details.retryAfterSeconds).toBeGreaterThan(890);
+        // A guess at the same moment, after the last try was taken.
+        prisma.authChallenge.updateMany.mockResolvedValueOnce({ count: 0 });
+        await expect(verify('111111')).rejects.toMatchObject({ response: { code: 'LOGIN_LOCKED' } });
+      });
+
+      it('a sign-in that has ended, or was finished in the same moment', async () => {
+        const { verify, tx } = await signIn();
+        await expect(verify('123456', 'another')).rejects.toMatchObject({ response: { statusCode: 400, code: 'TWO_STEP_ENDED' } });
+        tx.authChallenge.updateMany.mockResolvedValueOnce({ count: 0 });
+        await expect(verify('123456')).rejects.toMatchObject({ response: { statusCode: 400, code: 'TWO_STEP_ENDED' } });
+      });
     });
 
     it('counts a wrong code towards the lock', async () => {

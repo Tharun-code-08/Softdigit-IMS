@@ -4,6 +4,7 @@ import { AuthChallengePurpose, MfaMethod, OnboardingStage } from '@prisma/client
 import { HR_APP_CLIENT } from '../../common/auth/app-session';
 import { realEmail } from '../../common/auth/no-email';
 import { mfaRequiredFor, stageAfterSecurity } from '../../common/auth/onboarding-stage';
+import { refusal, type SignInRefusal } from '../../common/auth/sign-in-refusals';
 import * as bcrypt from 'bcrypt';
 import { generateSecret, generateURI, verifySync } from 'otplib';
 import * as QRCode from 'qrcode';
@@ -34,6 +35,16 @@ const MFA_FAILURE_WINDOW_MS = 30 * 60_000;
 /** "1 try left", "4 tries left". */
 const triesLeft = (n: number) => `${n} ${n === 1 ? 'try' : 'tries'} left`;
 
+const loginLocked = (until?: Date | null) =>
+  new BadRequestException(
+    refusal(
+      400,
+      'LOGIN_LOCKED',
+      'Too many MFA attempts. Your account is temporarily locked. Try signing in again later.',
+      until ? { retryAfterSeconds: Math.max(1, Math.ceil((until.getTime() - Date.now()) / 1000)) } : undefined,
+    ),
+  );
+
 /** Marks an authenticator setup that is added next to mobile codes (checked again when it is verified). */
 const ADD_TO_MOBILE_MARK = 'add-to-sms';
 
@@ -46,7 +57,14 @@ const hasMobileCodes = (user: FactorUser) => user.mfaEnabled && user.mfaMethod =
 const hasAuthenticator = (user: FactorUser) => user.mfaEnabled && !!user.mfaSecretEncrypted;
 
 /** What the sign-in page needs to say where the code went. */
-export type LoginCodeDelivery = { phone: string; codeSent: boolean; channel: OtpChannel | null; sendError: string | null };
+export type LoginCodeDelivery = {
+  phone: string;
+  codeSent: boolean;
+  channel: OtpChannel | null;
+  sendError: string | null;
+  /** Set when only the wait between codes, or the limit, was in the way: a new code can be asked for after it. */
+  sendRetryAfterSeconds?: number;
+};
 
 @Injectable()
 export class MfaService {
@@ -248,7 +266,7 @@ export class MfaService {
       orderBy: { createdAt: 'desc' },
     });
     if (!challenge || !challenge.user?.isActive) {
-      throw new BadRequestException('MFA challenge is invalid or expired.');
+      throw new BadRequestException(refusal(400, 'TWO_STEP_ENDED', 'MFA challenge is invalid or expired.'));
     }
     return challenge;
   }
@@ -356,10 +374,7 @@ export class MfaService {
       data: { attemptCount: { increment: 1 } },
     });
     if (reserved.count !== 1) {
-      await this.auth.lockAccountForMfa(challenge.userId);
-      throw new BadRequestException(
-        'Too many MFA attempts. Your account is temporarily locked. Try signing in again later.',
-      );
+      throw loginLocked(await this.auth.lockAccountForMfa(challenge.userId));
     }
   }
 
@@ -511,6 +526,8 @@ export class MfaService {
       delivery.channel = sent.channel;
     } catch (error) {
       delivery.sendError = error instanceof HttpException ? error.message : 'We couldn’t send the code. Try Resend.';
+      const wait = error instanceof HttpException && (error.getResponse() as Partial<ReturnType<typeof refusal>>).details?.retryAfterSeconds;
+      if (typeof wait === 'number') delivery.sendRetryAfterSeconds = wait;
       this.logger.warn(`Sign-in code for user ${userId} not sent: ${(error as Error).message}`);
     }
     const ways = this.codeChannels();
@@ -907,31 +924,23 @@ export class MfaService {
 
       if (!matchedBackupCodeId) {
         const failure = await this.failLoginAttempt(challenge);
-        if (failure.lockedUntil) {
-          throw new BadRequestException(
-            'Too many MFA attempts. Your account is temporarily locked. Try signing in again later.',
-          );
-        }
+        if (failure.lockedUntil) throw loginLocked(failure.lockedUntil);
         throw new BadRequestException(
-          `Invalid backup code. ${triesLeft(failure.remainingAttempts)} before the account is locked for a while.`,
+          refusal(400, 'CODE_WRONG', `Invalid backup code. ${triesLeft(failure.remainingAttempts)} before the account is locked for a while.`),
         );
       }
     } else if (!useApp) {
-      let problem: string | null = null;
+      let problem: { code: SignInRefusal; message: string } | null = null;
       try {
         await this.checkMfaCode(challenge.userId, challenge.user.phoneE164!, dto.code ?? '');
       } catch (error) {
         if (!(error instanceof BadRequestException)) throw error;
-        problem = error.message;
+        problem = { code: (error.getResponse() as { code?: SignInRefusal }).code ?? 'CODE_WRONG', message: error.message };
       }
       if (problem) {
         const failure = await this.failLoginAttempt(challenge);
-        if (failure.lockedUntil) {
-          throw new BadRequestException(
-            'Too many MFA attempts. Your account is temporarily locked. Try signing in again later.',
-          );
-        }
-        throw new BadRequestException(`${problem} ${triesLeft(failure.remainingAttempts)} before the account is locked for a while.`);
+        if (failure.lockedUntil) throw loginLocked(failure.lockedUntil);
+        throw new BadRequestException(refusal(400, problem.code, `${problem.message} ${triesLeft(failure.remainingAttempts)} before the account is locked for a while.`));
       }
     } else {
       const secretEncrypted = challenge.user.mfaSecretEncrypted;
@@ -947,13 +956,9 @@ export class MfaService {
       });
       if (!verification.valid) {
         const failure = await this.failLoginAttempt(challenge);
-        if (failure.lockedUntil) {
-          throw new BadRequestException(
-            'Too many MFA attempts. Your account is temporarily locked. Try signing in again later.',
-          );
-        }
+        if (failure.lockedUntil) throw loginLocked(failure.lockedUntil);
         throw new BadRequestException(
-          `Invalid authenticator code. ${triesLeft(failure.remainingAttempts)} before the account is locked for a while.`,
+          refusal(400, 'CODE_WRONG', `Invalid authenticator code. ${triesLeft(failure.remainingAttempts)} before the account is locked for a while.`),
         );
       }
     }
@@ -963,7 +968,7 @@ export class MfaService {
         where: { id: challenge.id, consumedAt: null },
         data: { consumedAt: new Date() },
       });
-      if (claimed.count !== 1) throw new BadRequestException('MFA challenge was already used. Sign in again.');
+      if (claimed.count !== 1) throw new BadRequestException(refusal(400, 'TWO_STEP_ENDED', 'MFA challenge was already used. Sign in again.'));
       if (matchedBackupCodeId) {
         const backup = await tx.userBackupCode.updateMany({
           where: { id: matchedBackupCodeId, consumedAt: null },

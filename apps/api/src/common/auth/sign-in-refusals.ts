@@ -1,5 +1,5 @@
 /**
- * Why a sign-in by mobile number was refused, as `error.code` in the answer. The phone apps choose their own words and
+ * Why a sign-in was refused, as `error.code` in the answer. The phone apps choose their own words and
  * the next screen by it. The status and the English message stay as they are: older apps and the website read those.
  *
  * A wrong, ended or used-up code must have the same reason for every number, known or not. General refusals, such as the
@@ -23,6 +23,10 @@ export type SignInRefusal =
   | 'INVITATION_ENDED'
   /** The person's login in this company is blocked. */
   | 'LOGIN_BLOCKED'
+  /** Too many wrong passwords or codes. `details.retryAfterSeconds` says for how long, when that is known. */
+  | 'LOGIN_LOCKED'
+  /** The second step of the sign-in has ended or was used: start the sign-in again. */
+  | 'TWO_STEP_ENDED'
   /** HR's code is wrong, has ended, or was never shown: one reason for all, so nobody learns which numbers have one. */
   | 'HR_CODE_REFUSED'
   /** HR's code was right, but this login does not open with one. The message says why. */
