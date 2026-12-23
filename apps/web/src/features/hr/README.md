@@ -29,7 +29,8 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/payroll/structures?employee=` | What one person is paid | the same |
 | `/hr/payroll/components` | Earnings and deductions | the same |
 
-App logins show only for companies with the `hr-app-logins` feature flag.
+App logins show only for companies with the `hr-app-logins` feature flag. A login that is already open, and the phones it
+is used on, still show on the employee's page without it. A new phone waits until the Owner approves it.
 
 ## Files
 

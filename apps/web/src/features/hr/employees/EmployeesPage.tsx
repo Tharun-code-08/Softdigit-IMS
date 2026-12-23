@@ -123,7 +123,7 @@ export function EmployeesPage() {
     { key: 'designation', header: 'Designation', width: 120, cell: (row) => row.designation ?? 'None' },
     { key: 'joined', header: 'Joined', width: 90, cell: (row) => <span className="text-hr-muted">{row.joiningDate ? formatDate(row.joiningDate) : 'Not set'}</span> },
     { key: 'status', header: 'Status', width: 100, cell: (row) => <span className="flex flex-wrap gap-1"><Badge status={EMPLOYEE_STATUS[row.status ?? 'ACTIVE']} />{!row.isActive && <Badge status="archived" />}</span> },
-    ...(canInvite ? [{ key: 'access', header: 'App access', width: 140, cell: (row: Employee) => { const login = logins.data.get(row.id); return login ? <Badge status={APP_ACCESS[login.state]} /> : null; } }] : []),
+    ...(canInvite ? [{ key: 'access', header: 'App access', width: 140, cell: (row: Employee) => { const login = logins.data.get(row.id); return login ? <span className="flex flex-wrap gap-1"><Badge status={APP_ACCESS[login.state]} />{login.phoneWaiting && <Badge status="new-phone" />}</span> : null; } }] : []),
     { key: 'actions', header: <span className="sr-only">Actions</span>, width: 44, cell: (row) => <RowMenu name={row.name} items={menu(row)} /> },
   ];
 

@@ -3,7 +3,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import * as Tabs from '@radix-ui/react-tabs';
 import { formatDate } from '@/pages/accounting/format-date';
 import { useEmployee, useUpdateEmployee, type Employee } from '@/hooks/use-employees';
-import { useStaffLogin, useStaffLoginsAvailable } from '@/hooks/use-staff-logins';
+import { useStaffLogin, useStaffLoginsAvailable, useStaffPhones } from '@/hooks/use-staff-logins';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
@@ -36,9 +36,11 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const canSeeBank = hasPermission(user, 'employee:private');
   const canInvite = useStaffLoginsAvailable(canChange) === true;
   const login = useStaffLogin(employee.id, canChange);
-  // While inviting is switched off, the tab still shows for a login that is open, so HR can block it, and when it is not
-  // known whether one is open.
-  const showLogin = canChange && (canInvite || login.isError || (login.data !== undefined && !['NOT_INVITED', 'OTHER_LOGIN'].includes(login.data.state)));
+  // A paid login is managed elsewhere, but the phones it is used on only here.
+  const paidLoginPhones = useStaffPhones(employee.id, canChange && login.data?.state === 'OTHER_LOGIN');
+  // While inviting is switched off, the tab still shows for a login that is open, so HR can block it or sign out a phone,
+  // and when it is not known whether there is one.
+  const showLogin = canChange && (canInvite || login.isError || paidLoginPhones.isError || !!paidLoginPhones.data?.length || (login.data !== undefined && !['NOT_INVITED', 'OTHER_LOGIN'].includes(login.data.state)));
 
   const tabs = [
     { value: 'overview', label: 'Overview', show: true },
