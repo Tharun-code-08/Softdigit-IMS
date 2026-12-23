@@ -11,6 +11,7 @@ import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
 import { MembershipStatus, OnboardingStage, Prisma, RoleName } from '@prisma/client';
 import { markLastUsed } from '../../common/auth/company-members';
+import { endHrCodeSessions } from '../../common/auth/company-sessions';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { verifyTurnstile } from '../../common/security/turnstile';
 import { tagFlowError } from './google-flow-errors';
@@ -222,6 +223,7 @@ export class InviteService {
         update: { status: MembershipStatus.ACTIVE, removedAt: null, roleId: invite.roleId, defaultShopId: invite.shopId, invitedById: invite.invitedById, joinedAt: new Date() },
       });
     }
+    if (changed) await endHrCodeSessions(tx, userId);
     await markLastUsed(tx, userId, companyId);
     const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { onboardingStage: true } });
     // Someone who had not finished their own sign-up now has a workspace.

@@ -17,6 +17,9 @@ const OPEN_TO_STAFF = [
   // Joining another company by an invitation sent to their own email address.
   'AuthController.inviteJoin',
   'AuthController.mobileInviteJoin',
+  // Joining another company that invited their own proven mobile number.
+  'AuthController.joinStaffInvitation',
+  'AuthController.staffInvitations',
   // Two-step set-up of their own account: someone parked at that stage could not sign in anywhere else.
   'AuthController.mfaPhoneResend',
   'AuthController.mfaPhoneStart',

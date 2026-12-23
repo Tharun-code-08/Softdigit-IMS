@@ -30,7 +30,7 @@ import { UpdatePasswordDto } from './dto/update-password.dto';
 import { SessionPolicyDto } from './dto/session-policy.dto';
 import { MobileSwitchWorkspaceDto, SwitchWorkspaceDto } from './dto/switch-workspace.dto';
 import { parseIdleMs } from '../../common/auth/session-policy';
-import { isPhoneApp, readNativeClient } from '../../common/auth/app-session';
+import { HR_APP_CLIENT, isPhoneApp, readNativeClient } from '../../common/auth/app-session';
 import { AllowStaff } from '../../common/decorators/allow-staff.decorator';
 import type { LoginContext } from './auth.service';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -41,7 +41,9 @@ import { PasswordResetLinkTokenDto } from './dto/password-reset-link-token.dto';
 import { CompletePasswordResetLinkDto } from './dto/complete-password-reset-link.dto';
 import { CompletePasswordResetOtpDto } from './dto/complete-password-reset-otp.dto';
 import { MfaEnrollVerifyDto } from './dto/mfa-enroll-verify.dto';
-import { PhoneStartDto, PhoneVerifyDto } from './dto/phone-code.dto';
+import { HrCodeDto, PhoneStartDto, PhoneVerifyDto } from './dto/phone-code.dto';
+import { StaffJoinService } from './staff-join.service';
+import { StaffInvitationJoinDto } from './dto/staff-invitation.dto';
 import { PhoneSignInService } from './phone-sign-in.service';
 import { DeviceTrustService } from './device-trust.service';
 import { MobileSignupService } from './mobile-signup.service';
@@ -70,6 +72,7 @@ export class AuthController {
     private readonly phoneSignIn: PhoneSignInService,
     private readonly deviceTrust: DeviceTrustService,
     private readonly mobileSignup: MobileSignupService,
+    private readonly staffJoin: StaffJoinService,
   ) {}
 
   /** The phone's remembered-device token (mobile roadmap A5), if it sent one. */
@@ -415,6 +418,12 @@ export class AuthController {
     return ctx;
   }
 
+  private hrAppCtx(req: Request) {
+    const ctx = this.phoneAppCtx(req, 'This works in the HR app.');
+    if (ctx.client !== HR_APP_CLIENT) throw new BadRequestException('This works in the HR app.');
+    return ctx;
+  }
+
   private googleAppCtx(req: Request) {
     return this.phoneAppCtx(req, 'This Google sign-in works in the SoftdigitIMS phone app.');
   }
@@ -486,7 +495,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Phone app: send a sign-in code to the account’s mobile number; returns a ticket (same answer for every number)' })
   async mobilePhoneStart(@Req() req: Request, @Body() dto: PhoneStartDto) {
     const ctx = this.phoneAppCtx(req);
-    return this.phoneSignIn.start(dto.phone, { deviceId: ctx.deviceId, ip: ctx.ip }, this.deviceToken(req as never));
+    return this.phoneSignIn.start(dto.phone, { deviceId: ctx.deviceId, ip: ctx.ip }, this.deviceToken(req as never), ctx.client);
   }
 
   @Public()
@@ -510,6 +519,39 @@ export class AuthController {
     const ctx = this.phoneAppCtx(req);
     const result = await this.phoneSignIn.verifyEmailCode(dto.ticket, dto.code, ctx);
     return this.signedIn(result, ctx, req as never);
+  }
+
+  @Public()
+  @SystemAccess('Opens a staff login by the one-time code HR shows, before any tenant context exists')
+  // A whole shop joins on one internet connection on the first day; each code allows five tries.
+  @Throttle({ auth: { ttl: 60_000, limit: 60 } })
+  @Post('mobile/staff-code')
+  @ApiOperation({ summary: 'HR app: sign in with the one-time code HR shows, in place of the SMS code; joins the company on the first use' })
+  async mobileStaffCode(@Req() req: Request, @Body() dto: HrCodeDto) {
+    const ctx = this.hrAppCtx(req);
+    return this.signedIn(await this.phoneSignIn.verifyHrCode(dto.phone, dto.code, ctx), ctx, req as never);
+  }
+
+  @ApiBearerAuth()
+  @AllowStaff()
+  @Get('mobile/staff-invitations')
+  @ApiOperation({ summary: 'HR app, signed in: companies that invited your own proven mobile number ("Join this company?")' })
+  staffInvitations(@CurrentUser() user: RequestUser) {
+    return this.staffJoin.invitationsFor(user);
+  }
+
+  @ApiBearerAuth()
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @AllowStaff()
+  @Post('mobile/staff-invitations/:id/join')
+  @ApiOperation({ summary: 'HR app, signed in: join that company and switch to it; new tokens returned' })
+  async joinStaffInvitation(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: StaffInvitationJoinDto, @Req() req: Request) {
+    const ctx = this.hrAppCtx(req);
+    if (user.supportSessionId) throw new ForbiddenException('Support cannot do this for the person.');
+    // The session is checked before joining, so a wrong token never leaves a half-finished join.
+    const sessionId = await this.auth.getSessionIdFromRefreshToken(dto.refreshToken);
+    const companyId = await this.staffJoin.accept(user, id, sessionId, ctx);
+    return this.mobileAuthResponse(await this.auth.switchWorkspace(dto.refreshToken, user, companyId, ctx), ctx);
   }
 
   @Public()
@@ -801,6 +843,7 @@ export class AuthController {
   @Post('mfa/settings/enroll/start')
   @ApiOperation({ summary: 'Start authenticator setup for the current user from settings' })
   async mfaSettingsEnrollStart(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() dto: MfaAppStartDto) {
+    await this.staffJoin.assertOwnSignIn(user);
     return this.mfa.startAccountEnrollment(user.id, this.loginCtx(req), dto?.currentCode);
   }
 
@@ -811,6 +854,7 @@ export class AuthController {
   @Post('mfa/settings/phone/start')
   @ApiOperation({ summary: 'Two-step by mobile code: check the number and send it a code' })
   async mfaPhoneStart(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() dto: MfaPhoneStartDto) {
+    await this.staffJoin.assertOwnSignIn(user);
     return this.mfa.startPhoneEnrollment(user.id, dto, this.loginCtx(req));
   }
 
@@ -821,6 +865,7 @@ export class AuthController {
   @Post('mfa/settings/phone/resend')
   @ApiOperation({ summary: 'Send the setup code again, by text message or on WhatsApp' })
   async mfaPhoneResend(@CurrentUser() user: RequestUser, @Body() dto: MfaPhoneResendDto) {
+    await this.staffJoin.assertOwnSignIn(user);
     return this.mfa.resendPhoneEnrollment(user.id, dto);
   }
 
@@ -831,6 +876,7 @@ export class AuthController {
   @Post('mfa/settings/phone/verify')
   @ApiOperation({ summary: 'Turn on two-step by mobile code with the code sent to the number' })
   async mfaPhoneVerify(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() dto: MfaPhoneVerifyDto) {
+    await this.staffJoin.assertOwnSignIn(user);
     return this.mfa.verifyPhoneEnrollment(user.id, dto, this.loginCtx(req));
   }
 
@@ -852,6 +898,7 @@ export class AuthController {
     @Req() req: Request,
     @Body() dto: MfaEnrollVerifyDto,
   ) {
+    await this.staffJoin.assertOwnSignIn(user);
     return this.mfa.verifyAccountEnrollment(user.id, dto, this.loginCtx(req));
   }
 

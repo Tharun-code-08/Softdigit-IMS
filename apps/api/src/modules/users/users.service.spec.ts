@@ -1,3 +1,4 @@
+import { noEmailAddress } from '../../common/auth/no-email';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { RoleName } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
@@ -216,6 +217,14 @@ describe('UsersService staff logins', () => {
     prisma.$transaction = jest.fn((run: (tx: unknown) => unknown) => run({ ...prisma, companyMembership: { update: jest.fn() } }));
     await expect(service.update(owner, 'u-3', { roleId: 'SALES' } as any)).rejects.toThrow('full');
     expect(assertUserLimit).toHaveBeenCalledWith('co-1', expect.anything(), RoleName.SALES);
+
+    // One who joined by mobile number only could not sign in to a paid login.
+    person.email = noEmailAddress();
+    await expect(service.update(owner, 'u-3', { roleId: 'SALES' } as any)).rejects.toThrow('has no email yet');
+    (service as any).belongsElsewhere = jest.fn().mockResolvedValue(false);
+    // Setting only an email or a password would open the login to whoever set it.
+    await expect(service.update(owner, 'u-3', { email: 'x@example.com' } as any)).rejects.toThrow('no email or password to set');
+    await expect(service.update(owner, 'u-3', { password: 'Passw0rd!x' } as any)).rejects.toThrow('no email or password to set');
   });
 });
 

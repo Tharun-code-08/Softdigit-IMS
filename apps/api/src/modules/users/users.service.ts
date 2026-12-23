@@ -1,4 +1,4 @@
-import { AuditAction, ChannelLinkStatus, ChatChannel, MembershipStatus, Prisma, type Role, RoleName, type Shop } from '@prisma/client';
+import { AuditAction, ChannelLinkStatus, ChatChannel, MembershipStatus, type Role, RoleName, type Shop } from '@prisma/client';
 import {
   BadRequestException,
   ConflictException,
@@ -38,6 +38,8 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { userInviteDefaults } from '../email-notifications/email-notifications.outbound';
 import { lastUsedCompanyId, memberOf } from '../../common/auth/company-members';
+import { endHrCodeSessions, endSessionsIn } from '../../common/auth/company-sessions';
+import { hasRealEmail } from '../../common/auth/no-email';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { SecurityAlertsService } from '../auth/security-alerts.service';
 import { AccountEmailsService } from '../auth/account-emails.service';
@@ -114,14 +116,6 @@ export class UsersService {
   private async lastUsedHere(userId: string, companyId: string | null): Promise<boolean> {
     if (!companyId) return false;
     return (await TenantContext.runWithSystemAccess(() => lastUsedCompanyId(this.prisma, userId))) === companyId;
-  }
-
-  /** Ends the person's sessions working in this company (and company-less ones, when it is their last-used one). */
-  private async endSessionsIn(tx: Prisma.TransactionClient, userId: string, companyId: string, lastUsedHere: boolean) {
-    await tx.session.updateMany({
-      where: { userId, revokedAt: null, OR: [{ activeCompanyId: companyId }, ...(lastUsedHere ? [{ activeCompanyId: null }] : [])] },
-      data: { revokedAt: new Date() },
-    });
   }
 
   private isOwner(user: RequestUser) {
@@ -619,6 +613,14 @@ export class UsersService {
       await this.assertNotLastOwner(actor.companyId, existing);
     }
 
+    if (existing.role.name === RoleName.STAFF && !newRole && (dto.email || dto.password)) {
+      throw new ForbiddenException('A staff login has no email or password to set. Give the person another role in the same change.');
+    }
+    // Without an email this person could never sign in on a new phone or reset a password.
+    if (newRole && existing.role.name === RoleName.STAFF && !hasRealEmail(dto.email ?? existing.email)) {
+      throw new BadRequestException('This person has no email yet. Set their email address in the same change.');
+    }
+
     if (dto.email) {
       const exists = await this.prisma.user.findFirst({
         where: { email: dto.email.toLowerCase().trim(), id: { not: id } },
@@ -656,7 +658,10 @@ export class UsersService {
       if (actor.companyId) {
         const membershipKey = { userId_companyId: { userId: id, companyId: actor.companyId } };
         // A staff login that gets another role becomes a paid user.
-        if (newRole && existing.role.name === RoleName.STAFF) await this.subscriptions.assertUserLimit(actor.companyId, tx, newRole);
+        if (newRole && existing.role.name === RoleName.STAFF) {
+          await this.subscriptions.assertUserLimit(actor.companyId, tx, newRole);
+          await endHrCodeSessions(tx, id);
+        }
         // Role and home shop are per company: write this company's membership.
         if (resolvedRoleId || dto.shopId !== undefined) {
           await tx.companyMembership.update({
@@ -666,7 +671,7 @@ export class UsersService {
         }
         if (dto.isActive === false) {
           await tx.companyMembership.update({ where: membershipKey, data: { status: MembershipStatus.SUSPENDED } });
-          await this.endSessionsIn(tx, id, actor.companyId, lastUsedHere);
+          await endSessionsIn(tx, id, actor.companyId, lastUsedHere);
         } else if (dto.isActive === true) {
           const current = await tx.companyMembership.findUniqueOrThrow({ where: membershipKey, select: { status: true, role: { select: { name: true } } } });
           if (current.status !== MembershipStatus.ACTIVE) {
@@ -771,7 +776,7 @@ export class UsersService {
         where: { userId_companyId: { userId: id, companyId } },
         data: { status: MembershipStatus.REMOVED, removedAt: new Date() },
       });
-      await this.endSessionsIn(tx, id, companyId, lastUsedHere);
+      await endSessionsIn(tx, id, companyId, lastUsedHere);
     });
 
     await this.invalidateWhatsAppAuthCache(id);

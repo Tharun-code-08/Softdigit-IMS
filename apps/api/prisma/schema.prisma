@@ -639,6 +639,7 @@ model Company {
   salesPersons                SalesPerson[]
   departments                 Department[]
   employees                   Employee[]
+  staffLogins                 StaffLogin[]
   salaryComponents            SalaryComponent[]
   salaryStructureLines        EmployeeSalaryStructureLine[]
   payrollRuns                 PayrollRun[]
@@ -1568,6 +1569,8 @@ model AuthChallenge {
   /// PHONE_SIGN_IN_EMAIL: the emailed code's hash and the phone app device it was sent for.
   codeHash            String?              @map("code_hash")
   deviceId            String?              @map("device_id") @db.VarChar(128)
+  /// LOGIN_MFA_VERIFY in the HR app: how the person signed in before the second step (`phone` = the number was proven).
+  signInMethod        String?              @map("sign_in_method") @db.VarChar(20)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1754,6 +1757,7 @@ model User {
   salesPersons             SalesPerson[]
   /// The employee records this login belongs to, at most one per company (an optional link; an employee may have no login).
   employeeProfiles         Employee[]             @relation("EmployeeUser")
+  staffLogins              StaffLogin[]
   apiKeysCreated           ApiKey[]               @relation("ApiKeyCreator")
   apiKeysRevoked           ApiKey[]               @relation("ApiKeyRevoker")
   webhookEndpointsCreated  WebhookEndpoint[]
@@ -11987,6 +11991,8 @@ model Employee {
   /// The pay components set for this employee and the payslips issued to them.
   salaryStructure EmployeeSalaryStructureLine[]
   payslips      Payslip[]
+  /// Their invitation to the HR app, and the login it became.
+  staffLogin    StaffLogin?
   secrets       EmployeeSecret[]
 
   @@unique([companyId, employeeCode])
@@ -11999,6 +12005,40 @@ model Employee {
   @@index([companyId, phone])
 
   @@map("employees")
+}
+
+/// An employee's way into the HR app: the invitation by mobile number, and the login it became. The account is made when
+/// the person first signs in, so a mistyped number never blocks its real owner. A login joined with HR's code keeps
+/// User.phoneE164 empty until an SMS code proves the number.
+model StaffLogin {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @map("company_id") @db.Uuid
+  employeeId    String    @unique @map("employee_id") @db.Uuid
+  phoneE164     String    @map("phone_e164") @db.VarChar(20)
+  /// The login, once joined.
+  userId        String?   @map("user_id") @db.Uuid
+  invitedById   String?   @map("invited_by_id") @db.Uuid
+  invitedAt     DateTime  @default(now()) @map("invited_at") @db.Timestamptz(6)
+  /// The invitation ends here; it means nothing after joining.
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  joinedAt      DateTime? @map("joined_at") @db.Timestamptz(6)
+  /// SMS, HR_CODE or ACCOUNT (an account that existed before).
+  joinedBy      String?   @map("joined_by") @db.VarChar(10)
+  /// The one code HR can show instead of the SMS code: a keyed hash, its end and the tries used.
+  codeHash      String?   @map("code_hash") @db.VarChar(64)
+  codeExpiresAt DateTime? @map("code_expires_at") @db.Timestamptz(6)
+  codeAttempts  Int       @default(0) @map("code_attempts")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, phoneE164])
+  @@index([phoneE164])
+  @@index([userId])
+  @@map("staff_logins")
 }
 
 /// HR (employees): which number of a person is sealed.

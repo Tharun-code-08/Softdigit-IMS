@@ -19,6 +19,7 @@ describe('Existing accounts join by invitation (multi-workspace 4d)', () => {
       },
       user: { findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: stage }), update: jest.fn(), create: jest.fn() },
       oAuthAccount: { create: jest.fn() },
+      session: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     };
     const prisma = {
       userInvitation: { findFirst: jest.fn().mockResolvedValue(invite()) },
@@ -54,6 +55,7 @@ describe('Existing accounts join by invitation (multi-workspace 4d)', () => {
     await service.acceptWithGoogle('inv-1', identity, 'u1');
     expect(subscriptions.assertUserLimit).toHaveBeenCalledWith('B', tx);
     expect(tx.companyMembership.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: expect.objectContaining({ roleId: 'role-sales' }) }));
+    expect(tx.session.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId: 'u1', authMethod: 'hr_code' }) }));
 
     const full = setup(staff);
     full.subscriptions.assertUserLimit.mockRejectedValue(new ForbiddenException('full'));

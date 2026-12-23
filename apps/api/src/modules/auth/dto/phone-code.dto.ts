@@ -21,3 +21,16 @@ export class PhoneVerifyDto {
   @Matches(/^\d{6}$/, { message: 'The code is 6 digits.' })
   code!: string;
 }
+
+export class HrCodeDto {
+  @ApiProperty({ example: '9876543210', description: 'The mobile number HR invited' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(20)
+  phone!: string;
+
+  @ApiProperty({ example: '123456', description: 'The one-time code HR shows' })
+  @IsString()
+  @Matches(/^\d{6}$/, { message: 'The code is 6 digits.' })
+  code!: string;
+}

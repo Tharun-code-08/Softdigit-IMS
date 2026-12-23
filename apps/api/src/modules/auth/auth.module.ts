@@ -22,6 +22,7 @@ import { PlatformStepUpService } from './platform-step-up.service';
 import { PhoneNumberController } from './phone-number.controller';
 import { PhoneNumberService } from './phone-number.service';
 import { PhoneSignInService } from './phone-sign-in.service';
+import { StaffJoinService } from './staff-join.service';
 import { DeviceTrustService } from './device-trust.service';
 import { MobileSignupService } from './mobile-signup.service';
 import { SecurityAlertsService } from './security-alerts.service';
@@ -36,7 +37,7 @@ import { PlatformPhoneRequestsController } from './platform-phone-requests.contr
 @Module({
   imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule, PlatformNotificationsModule],
   controllers: [AuthController, GoogleOnboardingController, PhoneNumberController, StepUpController, EmailChangeController, PlatformPhoneRequestsController],
-  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, DeviceTrustService, MobileSignupService, StepUpService, PlatformStepUpService, SecurityAlertsService, AccountEmailsService, EmailChangeService, PlatformAuditService, PhoneShareService, PlatformAdminGuard],
-  exports: [AuthService, InviteService, MfaService, PasswordResetService, SecurityAlertsService, AccountEmailsService, PlatformStepUpService],
+  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, StaffJoinService, DeviceTrustService, MobileSignupService, StepUpService, PlatformStepUpService, SecurityAlertsService, AccountEmailsService, EmailChangeService, PlatformAuditService, PhoneShareService, PlatformAdminGuard],
+  exports: [AuthService, InviteService, MfaService, PasswordResetService, SecurityAlertsService, AccountEmailsService, PlatformStepUpService, StaffJoinService],
 })
 export class AuthModule {}
