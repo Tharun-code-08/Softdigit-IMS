@@ -5,7 +5,7 @@ import { HrError, hrApi } from './hr-api';
 type Api = typeof hrApi;
 type Result<K extends keyof Api> = Awaited<ReturnType<Api[K]>>;
 
-/** Reads through TanStack Query: `useHr('employees')`, `useHr('roster', monday)`. */
+/** Reads through TanStack Query: `useHr('employees')`, `useHr('attendance', day)`. */
 export function useHr<K extends keyof Api>(name: K, ...args: Parameters<Api[K]>) {
   return useQuery<Result<K>>({
     queryKey: ['hr', name, ...args],

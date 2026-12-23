@@ -68,6 +68,9 @@ function Editor({ employee }: { employee: Employee | null }) {
   const canSetPay = hasPermission(user, 'payroll:manage');
   const canSetBank = hasPermission(user, 'employee:private');
   const savedAccount = loaded?.bankAccountNumber ?? null;
+  // The server's rule: not for somebody who had left before.
+  const hadLeft = loaded?.status === 'EXITED' || loaded?.isActive === false;
+  const todayIsSaved = form.status === 'EXITED' && !form.exitDate && !hadLeft;
   const fieldsRef = useRef<HTMLDivElement>(null);
 
   const set = <K extends keyof EmployeeForm>(key: K, value: EmployeeForm[K]) => setForm({ ...form, [key]: value });
@@ -192,7 +195,7 @@ function Editor({ employee }: { employee: Employee | null }) {
           </Field>
           <SelectField label="Status" options={EMPLOYEE_STATUSES} {...field('status')} />
           <TextField label="Joining date" name="joiningDate" type="date" {...field('joiningDate')} />
-          <TextField label="Last working day" name="exitDate" type="date" helper="For staff leaving the company." {...field('exitDate')} />
+          <TextField label="Last working day" name="exitDate" type="date" helper={todayIsSaved ? 'Left empty, today is saved, and pay runs until then.' : 'For staff leaving the company.'} {...field('exitDate')} />
           <TextArea label="Notes" placeholder="Anything else worth keeping on record" {...field('notes')} />
         </Card>
       </div>

@@ -14,7 +14,6 @@ import { LeaveRequestsPage } from './pages/LeaveRequestsPage';
 import { LeaveTypesPage } from './pages/LeaveTypesPage';
 import { PermissionPage } from './pages/PermissionPage';
 import { RolesPage } from './pages/RolesPage';
-import { RosterPage } from './pages/RosterPage';
 import { SelfieCheckPage } from './pages/SelfieCheckPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ButtonLink, EmptyState } from './ui/basics';
@@ -33,7 +32,6 @@ export function SampleApp() {
         <Route path="attendance" element={<AttendancePage />} />
         <Route path="attendance/month" element={<AttendanceMonthPage />} />
         <Route path="attendance/selfies" element={<SelfieCheckPage />} />
-        <Route path="roster" element={<RosterPage />} />
         <Route path="leave" element={<LeaveRequestsPage />} />
         <Route path="leave/calendar" element={<LeaveCalendarPage />} />
         <Route path="leave/types" element={<LeaveTypesPage />} />

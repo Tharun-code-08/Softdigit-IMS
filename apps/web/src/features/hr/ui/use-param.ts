@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 
 /**
  * State kept in the address: which dialog, drawer or filter is on. The back button closes it,
- * and a link can open it. An empty value takes the parameter out.
+ * and a link can open it. An empty value takes the parameter out,
+ * and an empty parameter counts as none.
  */
 export function useParam(name: string, fallback = ''): [string, (value: string | null) => void] {
   const [params, setParams] = useSearchParams();
@@ -14,5 +15,5 @@ export function useParam(name: string, fallback = ''): [string, (value: string |
       return next;
     });
   }, [name, setParams]);
-  return [params.get(name) ?? fallback, set];
+  return [params.get(name) || fallback, set];
 }

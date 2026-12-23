@@ -211,6 +211,8 @@ function useInvalidate() {
     void qc.invalidateQueries({ queryKey: keys.all });
     // Joining and last days, pay basis and names all show in payroll.
     void qc.invalidateQueries({ queryKey: ['payroll'] });
+    // The roster shows joining and last days, names and shops too.
+    void qc.invalidateQueries({ queryKey: ['roster'] });
     // The number decides about the login, and every change is a line in the history.
     void qc.invalidateQueries({ queryKey: ['staff-logins'] });
     void qc.invalidateQueries({ queryKey: ['hr-history'] });

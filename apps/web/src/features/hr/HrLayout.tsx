@@ -31,7 +31,7 @@ type NavItem = {
   needs?: string;
   /** Has no server yet, so it is in development only. */
   sample?: true;
-  /** Needs attendance switched on for the company. In development it is always there, for the made-up roster. */
+  /** Needs attendance switched on for the company. */
   attendance?: true;
 };
 
@@ -52,8 +52,8 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
   const user = useAuthStore((s) => s.user);
   const attendanceOn = useHrSetupAvailable(hasPermission(user, 'employee:read')).data === true;
   const items = NAV.filter((item) => {
-    if (import.meta.env.DEV && (item.sample || item.attendance)) return true;
-    return !item.sample && (!item.attendance || attendanceOn) && (!item.needs || hasPermission(user, item.needs));
+    if (item.sample) return import.meta.env.DEV;
+    return (!item.attendance || attendanceOn) && (!item.needs || hasPermission(user, item.needs));
   });
   return (
     <>

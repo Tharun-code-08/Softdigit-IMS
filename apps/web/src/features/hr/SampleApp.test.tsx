@@ -29,7 +29,6 @@ describe('every page opens', () => {
     ['/hr/attendance', 'Attendance'],
     ['/hr/attendance/month', 'December 2026'],
     ['/hr/attendance/selfies', 'Selfie check'],
-    ['/hr/roster', 'Roster'],
     ['/hr/leave', 'Leave requests'],
     ['/hr/leave/calendar', 'Leave calendar'],
     ['/hr/leave/types', 'Leave types'],

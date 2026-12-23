@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { Employee } from '@/hooks/use-employees';
 import type { StaffLogin, StaffPhone } from '@/hooks/use-staff-logins';
 import { useAuthStore } from '@/store/authStore';
+import { choose } from '@/test/choose';
 import { OldHrAddress } from '../OldHrAddress';
 import { EmployeeFormPage } from './EmployeeFormPage';
 import { EmployeePage } from './EmployeePage';
@@ -146,20 +147,49 @@ describe('EmployeePage', () => {
     expect(await screen.findByLabelText('Phone')).toHaveValue('+919999999999');
   });
 
-  it('archives by sending only isActive, and asks before it clears a last day in the past', async () => {
+  it('archives by sending only isActive, and says before that today becomes the last working day', async () => {
     renderAt();
     fireEvent.click(await screen.findByRole('button', { name: 'Archive this record' }));
+    expect(screen.getByText(/Today will be saved as the last working day, and pay runs until then/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { isActive: false }));
   });
 
-  it('restores, after clearing a last working day in the past', async () => {
+  it.each<[Partial<Employee>, boolean]>([[{ exitDate: '2026-02-28T00:00:00.000Z' }, false], [{ status: 'EXITED' }, true]])('does not say so when the server writes no day: %j', async (more, asks) => {
+    detail = async () => ok({ ...asha, ...more });
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive this record' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('keeps its employee number');
+    expect(screen.queryByText(/Today will be saved/)).not.toBeInTheDocument();
+    expect(screen.queryAllByText(/Set the last working day first/)).toHaveLength(asks ? 1 : 0);
+  });
+
+  it('says in the form that today becomes the last working day of somebody who is set to Exited', async () => {
+    renderAt('/hr/employees/e1/edit');
+    const lastDay = await screen.findByLabelText('Last working day');
+    expect(lastDay).toHaveAccessibleDescription('For staff leaving the company.');
+    choose(screen.getByLabelText('Status'), 'Exited');
+    expect(lastDay).toHaveAccessibleDescription('Left empty, today is saved, and pay runs until then.');
+    fireEvent.change(lastDay, { target: { value: '2026-11-30' } });
+    expect(lastDay).toHaveAccessibleDescription('For staff leaving the company.');
+  });
+
+  it('does not say it for somebody who had left before', async () => {
+    detail = async () => ok({ ...asha, isActive: false });
+    renderAt('/hr/employees/e1/edit');
+    const lastDay = await screen.findByLabelText('Last working day');
+    choose(screen.getByLabelText('Status'), 'Exited');
+    expect(lastDay).toHaveAccessibleDescription('For staff leaving the company.');
+  });
+
+  // Today as well as long ago: archiving writes today, and an archive by mistake is undone at once.
+  it('restores, after clearing the last working day', async () => {
     detail = async () => ok({ ...asha, isActive: false, exitDate: '2026-02-28T00:00:00.000Z' });
     api.patch.mockRejectedValueOnce(refusal(409, { code: 'LAST_DAY_IN_PAST', message: 'x' }));
     renderAt();
     fireEvent.click(await screen.findByRole('button', { name: 'Restore this record' }));
     const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText(/The last working day \(28 Feb 2026\) is in the past/)).toBeInTheDocument();
+    expect(dialog.getByText('The last working day is 28 Feb 2026. After it this person gets no pay and is not on the roster. If they go on working here, clear it and restore the record.')).toBeInTheDocument();
     fireEvent.click(dialog.getByRole('button', { name: 'Clear it and restore' }));
     await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/employees/e1', { isActive: true, exitDate: null }));
   });
