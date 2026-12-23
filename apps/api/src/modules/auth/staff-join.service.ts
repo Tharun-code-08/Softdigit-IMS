@@ -6,6 +6,7 @@ import { randomBytes } from 'crypto';
 import { HR_APP_CLIENT } from '../../common/auth/app-session';
 import { markLastUsed } from '../../common/auth/company-members';
 import { NO_EMAIL, hasRealEmail, noEmailAddress } from '../../common/auth/no-email';
+import { refusal as because } from '../../common/auth/sign-in-refusals';
 import { HR_CODE_MAX_ATTEMPTS, NO_HR_CODE, hashHrCode, sameHash, worksWithNumber, type JoinedBy } from '../../common/auth/staff-login';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -69,14 +70,14 @@ export class StaffJoinService {
       const { login, invitations } = await this.findByNumber(phoneE164);
       if (!login) {
         const joined = await this.joinFirst(invitations, null, 'SMS', ctx);
-        if (!joined) throw new UnauthorizedException('This number can no longer be used to sign in. Ask HR to invite you again.');
+        if (!joined) throw new UnauthorizedException(because(401, 'NUMBER_CLOSED', 'This number can no longer be used to sign in. Ask HR to invite you again.'));
         return joined.userId;
       }
       try {
         // Joined with HR's code before: the number is proven now, and what was opened with a code ends.
         await this.prisma.$transaction(async (tx) => {
           const proven = await tx.user.updateMany({ where: { id: login, phoneE164: null }, data: { phoneE164, phoneShared: false, phoneVerifiedAt: new Date() } });
-          if (!proven.count) throw new ConflictException(NUMBER_JUST_TAKEN);
+          if (!proven.count) throw new ConflictException(because(409, 'NUMBER_JUST_TAKEN', NUMBER_JUST_TAKEN));
           await endOlderSignIns(tx, login);
         });
       } catch (error) {
@@ -102,16 +103,17 @@ export class StaffJoinService {
         });
         if (reserved.count && sameHash(row.codeHash!, hashHrCode(this.config.getOrThrow<string>('JWT_SECRET'), row.id, code))) match = row;
       }
-      if (!match) throw new BadRequestException(HR_CODE_REFUSED);
+      const refused = () => new BadRequestException(because(400, 'HR_CODE_REFUSED', HR_CODE_REFUSED));
+      if (!match) throw refused();
       const { id, codeHash, companyId, employeeId } = match;
       const useUp = async (tx: Pick<Prisma.TransactionClient, 'staffLogin'>) => {
         const used = await tx.staffLogin.updateMany({ where: { id, codeHash }, data: NO_HR_CODE });
-        if (!used.count) throw new BadRequestException(HR_CODE_REFUSED);
+        if (!used.count) throw refused();
       };
       const refusal = await this.hrCodeRefusal(id);
       let userId = match.userId;
       if (refusal || !userId) await useUp(this.prisma);
-      if (refusal) throw new ForbiddenException(refusal);
+      if (refusal) throw new ForbiddenException(because(403, 'HR_CODE_NOT_ALLOWED', refusal));
       if (userId) {
         const actorId = userId;
         // The code and its line in HR's history go together. For a new login, joining writes the line.
@@ -167,7 +169,7 @@ export class StaffJoinService {
       const session = sessionId ? await this.numberSession({ userId: actor.id, id: sessionId }) : null;
       if (!session) throw new ForbiddenException('Sign in with your mobile number again, then join this company.');
       const row = (await this.openFor(actor.id)).find((r) => r.id === invitationId);
-      if (!row) throw new NotFoundException(INVITATION_ENDED);
+      if (!row) throw new NotFoundException(because(404, 'INVITATION_ENDED', INVITATION_ENDED));
       await this.join(row, actor.id, 'ACCOUNT', ctx, session);
       return row.companyId;
     });
@@ -252,7 +254,7 @@ export class StaffJoinService {
           data: { joinedAt: new Date(), joinedBy: by, ...NO_HR_CODE },
         });
         const now = claimed.count ? await tx.staffLogin.findUnique({ where: { id: row.id }, include: WITH_PEOPLE }) : null;
-        if (!now || !worksWithNumber(now.employee, now.phoneE164) || !now.company.isActive || now.company.suspendedAt) throw new ConflictException(INVITATION_ENDED);
+        if (!now || !worksWithNumber(now.employee, now.phoneE164) || !now.company.isActive || now.company.suspendedAt) throw new ConflictException(because(409, 'INVITATION_ENDED', INVITATION_ENDED));
         await this.subscriptions.assertUserLimit(row.companyId, tx, RoleName.STAFF);
         const role = await tx.role.findUniqueOrThrow({ where: { name: RoleName.STAFF }, select: { id: true } });
         const id =
@@ -289,7 +291,7 @@ export class StaffJoinService {
   private async addMembership(tx: Prisma.TransactionClient, m: { userId: string; companyId: string; roleId: string; shopId: string | null; invitedById: string | null }) {
     const key = { userId_companyId: { userId: m.userId, companyId: m.companyId } };
     const current = await tx.companyMembership.findUnique({ where: key, select: { status: true } });
-    if (current?.status === MembershipStatus.SUSPENDED) throw new ForbiddenException('Your login in this company is blocked. Ask HR.');
+    if (current?.status === MembershipStatus.SUSPENDED) throw new ForbiddenException(because(403, 'LOGIN_BLOCKED', 'Your login in this company is blocked. Ask HR.'));
     if (current?.status !== MembershipStatus.ACTIVE) {
       const place = { roleId: m.roleId, defaultShopId: m.shopId, invitedById: m.invitedById };
       await tx.companyMembership.upsert({
@@ -318,7 +320,7 @@ export class StaffJoinService {
 /** A unique value taken in the same moment is a plain "try again", not a server error. */
 function numberTaken(error: unknown): unknown {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return error;
-  return new ConflictException(NUMBER_JUST_TAKEN);
+  return new ConflictException(because(409, 'NUMBER_JUST_TAKEN', NUMBER_JUST_TAKEN));
 }
 
 /**

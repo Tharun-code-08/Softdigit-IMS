@@ -1,5 +1,6 @@
 import { noEmailAddress } from '../../common/auth/no-email';
-import { PhoneSignInService } from './phone-sign-in.service';
+import { createHash } from 'crypto';
+import { EMAIL_CODE_MAX_ATTEMPTS, PhoneSignInService } from './phone-sign-in.service';
 
 const PHONE = '+919876543210';
 
@@ -7,7 +8,7 @@ function setup(opts: { user?: Record<string, unknown> | null; knows?: boolean; c
   const user = opts.user === undefined ? null : opts.user;
   const prisma = {
     user: { findFirst: jest.fn().mockResolvedValue(user), findUnique: jest.fn().mockResolvedValue(user) },
-    authChallenge: { updateMany: jest.fn(), create: jest.fn() },
+    authChallenge: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), create: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
   };
   const otp = {
     available: () => true, isTestMode: () => false, testCode: () => null,
@@ -20,7 +21,7 @@ function setup(opts: { user?: Record<string, unknown> | null; knows?: boolean; c
   const mail = { isConfigured: () => true, sendPlatformMail: jest.fn().mockResolvedValue({}) };
   const staffJoin = { knowsNumber: jest.fn().mockResolvedValue(opts.knows ?? false), openWithProvenNumber: jest.fn().mockResolvedValue('u1'), openWithHrCode: jest.fn().mockResolvedValue({ userId: 'u1', companyId: 'c1' }) };
   const service = new PhoneSignInService(prisma as never, otp as never, auth as never, mfa as never, devices as never, mail as never, staffJoin as never);
-  return { service, otp, auth, mfa, mail, staffJoin };
+  return { service, prisma, otp, auth, mfa, mail, staffJoin };
 }
 const staff = (extra = {}) => ({ id: 'u1', name: 'Selvi', email: noEmailAddress(), isActive: true, deletedAt: null, phoneE164: PHONE, mfaEnabled: false, ...extra });
 
@@ -57,6 +58,30 @@ describe('PhoneSignInService in the HR app', () => {
     const withEmail = setup({ user: staff({ email: 'owner@example.com' }), challengeUserId: 'u1' });
     await expect(withEmail.service.verify('t', '123456', { client: 'hr-app' })).resolves.toMatchObject({ emailCodeRequired: true });
     expect(withEmail.auth.issueSessionForUser).not.toHaveBeenCalled();
+  });
+
+  it('says that a number is closed, and that a code could not be emailed', async () => {
+    const closed = setup({ user: staff({ isActive: false }), challengeUserId: 'u1' });
+    await expect(closed.service.verify('t', '123456', { client: 'hr-app' })).rejects.toMatchObject({ response: { statusCode: 401, code: 'NUMBER_CLOSED' } });
+    const noMail = setup({ user: staff({ email: 'owner@example.com' }), challengeUserId: 'u1' });
+    noMail.mail.sendPlatformMail.mockRejectedValue(new Error('down'));
+    await expect(noMail.service.verify('t', '123456', { client: 'hr-app' })).rejects.toMatchObject({ response: { statusCode: 503, code: 'CODE_NOT_SENT' } });
+  });
+
+  it('says whether the emailed code is wrong, has ended, or has no tries left', async () => {
+    const { service, prisma } = setup({ user: staff({ email: 'owner@example.com' }) });
+    const verify = (code = '111111') => service.verifyEmailCode('t', code, { client: 'hr-app', deviceId: 'd1' });
+    const challenge = (attemptCount = 0) => ({
+      id: 'c', userId: 'u1', consumedAt: null, expiresAt: new Date(Date.now() + 60_000), deviceId: 'd1', attemptCount,
+      codeHash: createHash('sha256').update('t:123456').digest('hex'),
+    });
+    await expect(verify()).rejects.toMatchObject({ response: { statusCode: 400, code: 'CODE_ENDED' } });
+    prisma.authChallenge.findFirst.mockResolvedValue(challenge());
+    await expect(verify()).rejects.toMatchObject({ response: { statusCode: 400, code: 'CODE_WRONG' } });
+    prisma.authChallenge.findFirst.mockResolvedValue(challenge(EMAIL_CODE_MAX_ATTEMPTS - 1));
+    await expect(verify()).rejects.toMatchObject({ response: { statusCode: 400, code: 'CODE_TRIES_USED' } });
+    prisma.authChallenge.updateMany.mockResolvedValue({ count: 0 });
+    await expect(verify()).rejects.toMatchObject({ response: { statusCode: 400, code: 'CODE_TRIES_USED' } });
   });
 
   it("marks a sign-in with HR's code, so it never counts as the person's own number", async () => {

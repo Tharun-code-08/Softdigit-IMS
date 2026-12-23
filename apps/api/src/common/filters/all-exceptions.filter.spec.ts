@@ -1,11 +1,13 @@
 import {
   ArgumentsHost,
   BadRequestException,
+  HttpException,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AllExceptionsFilter } from './all-exceptions.filter';
+import { refusal } from '../auth/sign-in-refusals';
 import { InsufficientStockException } from '../exceptions/domain.exceptions';
 
 function fakeHost(): {
@@ -53,6 +55,16 @@ describe('AllExceptionsFilter', () => {
     filter.catch(new BadRequestException('bad'), host);
     expect(status).toHaveBeenCalledWith(400);
     expect(json.mock.calls[0][0].error.message).toBe('bad');
+  });
+
+  it('answers a refused sign-in with its reason, the wait and the message', () => {
+    const { host, status, json } = fakeHost();
+    filter.catch(new HttpException(refusal(429, 'CODE_LIMIT', 'Try again later.', { retryAfterSeconds: 360 }), 429), host);
+    expect(status).toHaveBeenCalledWith(429);
+    expect(json).toHaveBeenCalledWith({
+      success: false,
+      error: { code: 'CODE_LIMIT', message: 'Try again later.', details: { retryAfterSeconds: 360 }, requestId: 'req-1' },
+    });
   });
 
   it('maps Prisma P2002 to 409 with friendly message for email conflicts', () => {
