@@ -721,6 +721,8 @@ model Company {
 
   aiFreeAnswerLogs AiFreeAnswerLog[]
   aiAnswerCache    AiAnswerCache[]
+  priceUpdates ProductPriceUpdate[]
+
   @@index([companyName])
   @@index([trialEndsAt])
   @@index([subscriptionEndsAt])
@@ -1129,6 +1131,8 @@ model Shop {
 
   deliveryNotes DeliveryNote[]
   serialNumbers SerialNumber[]
+
+  priceUpdates ProductPriceUpdate[]
 
   @@index([gstRegistrationId])
   @@index([companyId, shopName])
@@ -2218,6 +2222,8 @@ model Product {
   deliveryNoteItems DeliveryNoteItem[]
   serialNumbers     SerialNumber[]
 
+  priceUpdates ProductPriceUpdate[]
+
   @@unique([companyId, productCode])
   @@index([customFields(ops: JsonbPathOps)], map: "products_custom_fields_idx", type: Gin)
   @@index([companyId, updatedAt])
@@ -3089,6 +3095,8 @@ model PurchaseOrderHeader {
   oneTimeSupplierName  String? @map("one_time_supplier_name") @db.VarChar(120)
   oneTimeSupplierPhone String? @map("one_time_supplier_phone") @db.VarChar(20)
   oneTimeSupplierEmail String? @map("one_time_supplier_email") @db.VarChar(254)
+
+  priceUpdates ProductPriceUpdate[]
 
   @@unique([shopId, poNumber])
   @@index([supplierId])
@@ -13333,4 +13341,31 @@ model SupportEvent {
   @@index([conversationId, createdAt])
   @@index([type, createdAt])
   @@map("support_events")
+}
+
+/// Guest house template: a confirmed purchase order's rate that differs from the product's purchase price. A record
+/// only; the product's price is not changed by it.
+model ProductPriceUpdate {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  shopId      String   @map("shop_id") @db.Uuid
+  productId   String   @map("product_id") @db.Uuid
+  poHeaderId  String   @map("po_header_id") @db.Uuid
+  oldPrice    Decimal  @map("old_price") @db.Decimal(12, 2)
+  newPrice    Decimal  @map("new_price") @db.Decimal(12, 2)
+  /// The company's own calendar day the order was confirmed.
+  changedOn   DateTime @map("changed_on") @db.Date
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company       Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop          Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  product       Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+  purchaseOrder PurchaseOrderHeader @relation(fields: [poHeaderId], references: [id], onDelete: Cascade)
+
+  @@unique([poHeaderId, productId, newPrice])
+  @@index([companyId, changedOn])
+  @@index([productId])
+  @@index([shopId])
+  @@map("product_price_updates")
 }

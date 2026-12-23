@@ -94,6 +94,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     description: 'Order items, receive deliveries and return items to suppliers.',
     entries: [
       { id: 'purchase-orders', linkId: 'purchase-orders', label: 'Purchase orders', icon: menuIcons.purchaseOrders },
+      { id: 'price-updates', linkId: 'price-updates', label: 'Price updates', icon: menuIcons.pricing },
       { id: 'goods-receipts', linkId: 'goods-receipts', label: 'Goods Receipt', icon: menuIcons.goodsReceipt },
       { id: 'returns', linkId: 'returns', label: 'Return items', icon: menuIcons.goodsReturns },
       { id: 'rfqs', linkId: 'rfqs', label: 'RFQ', icon: menuIcons.rfqs },
