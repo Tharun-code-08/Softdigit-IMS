@@ -74,7 +74,7 @@ export function DocumentDetailLayout(props: Props) {
 
   return (
     <div className="space-y-4">
-      <Link to={props.back.to} className="inline-flex min-h-6 items-center gap-1 text-sm text-muted-foreground hover:text-foreground hover:underline"><span aria-hidden="true">←</span> {props.back.label}</Link>
+      <Link to={props.back.to} className="inline-flex min-h-6 items-center gap-1 text-sm text-muted-foreground hover:text-foreground hover:underline max-md:mb-0 max-md:flex max-md:w-fit"><span aria-hidden="true">←</span> {props.back.label}</Link>
       <PageHeader title={props.title} description={props.description}>
         {props.actions}
       </PageHeader>

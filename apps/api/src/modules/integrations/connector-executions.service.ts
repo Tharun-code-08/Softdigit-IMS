@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, ConnectorExecutionStatus, OutboxStatus, type ConnectorExecution } from '@prisma/client';
+import { AuditAction, ConnectorExecutionStatus, OutboxStatus, Prisma, type ConnectorExecution } from '@prisma/client';
 import { requireTenantCompanyId } from '../../common/config/config-resolver.service';
 import { EventRelayService } from '../../common/event-platform/event-relay.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -113,21 +113,17 @@ export class ConnectorExecutionsService {
   /** The latest execution of each named connection; a connection never used has none. */
   async lastRuns(names: readonly string[]): Promise<Map<string, LastRun>> {
     const companyId = requireTenantCompanyId();
-    // One indexed lookup per connection (company, connection, created_at): a company has few.
-    const rows = await Promise.all(
-      names.map((connection) =>
-        this.prisma.connectorExecution.findFirst({
-          where: { companyId, connection },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          select: { id: true, status: true, detail: true, updatedAt: true },
-        }),
-      ),
-    );
-    const runs = new Map<string, LastRun>();
-    rows.forEach((row, i) => {
-      if (row) runs.set(names[i], { id: row.id, status: row.status, detail: row.detail, at: row.updatedAt });
-    });
-    return runs;
+    if (!names.length) return new Map();
+    // One query, with an indexed lookup per connection inside it (company, connection, created_at).
+    const rows = await this.prisma.$queryRaw<Array<{ connection: string; id: string; status: ConnectorExecutionStatus; detail: string | null; updatedAt: Date }>>(Prisma.sql`
+      SELECT c.name AS connection, e.id, e.status::text AS status, e.detail, e.updated_at AS "updatedAt"
+      FROM unnest(${[...new Set(names)]}::text[]) AS c(name)
+      CROSS JOIN LATERAL (
+        SELECT id, status, detail, updated_at FROM connector_executions
+        WHERE company_id = ${companyId}::uuid AND connection = c.name
+        ORDER BY created_at DESC, id DESC LIMIT 1
+      ) e`);
+    return new Map(rows.map((row) => [row.connection, { id: row.id, status: row.status, detail: row.detail, at: row.updatedAt }]));
   }
 
   /** The relay's view of executions still RETRYING, from their outbox events. */

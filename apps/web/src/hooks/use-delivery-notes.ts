@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
+import { editIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /** B3.5b: delivery notes (`/delivery-notes`, dispatch module): goods delivered against a confirmed sales order. */
 
@@ -64,10 +65,10 @@ export function useDeliveryNote(id: string | null | undefined) {
   });
 }
 
-function useNoteMutation<V>(fn: (vars: V) => Promise<unknown>) {
+function useNoteMutation<V>(fn: (vars: V) => Promise<unknown>, optimistic?: (vars: V) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (vars: V) => apiData<DeliveryNote>((await fn(vars)) as never),
+  return useOptimisticMutation({
+    mutationFn: async (vars: V) => apiData<DeliveryNote>((await fn(vars)) as never), optimistic,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['delivery-notes'] });
       // Posting ships the order and moves stock.
@@ -123,9 +124,11 @@ export function useReservationExpiry(enabled = true) {
 }
 
 export function useSetReservationExpiry() {
+  const tenant = useTenant();
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (days: number) => api.put('/company-settings/RESERVATION_EXPIRY_DAYS', { value: String(days) }),
+    optimistic: (days) => editIn<number>(['company-settings', tenant, 'RESERVATION_EXPIRY_DAYS'], () => days),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['company-settings'] }),
   });
 }

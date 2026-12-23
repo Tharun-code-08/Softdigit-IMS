@@ -143,7 +143,7 @@ function Summary({ data }: { data: Gstr2bReconciliation }) {
   ];
   return (
     <div className="space-y-3">
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <dl className="m-kpi-grid grid grid-cols-2 gap-3 sm:grid-cols-5">
         {tiles.map((t) => (
           <div key={t.label} className="rounded-lg border border-border bg-card p-3">
             <dt className="text-xs text-muted-foreground">{t.label}</dt>
@@ -152,7 +152,7 @@ function Summary({ data }: { data: Gstr2bReconciliation }) {
           </div>
         ))}
       </dl>
-      <dl className="grid gap-3 sm:grid-cols-3">
+      <dl className="m-kpi-grid grid gap-3 sm:grid-cols-3">
         {money.map((m) => (
           <div key={m.label} className="rounded-lg border border-border bg-card p-3">
             <dt className="text-xs text-muted-foreground">{m.label}</dt>
@@ -439,12 +439,12 @@ function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean
               <table className="w-full min-w-[48rem] text-sm" data-testid="gstr2b-missing">
                 <thead className="border-b border-border text-left text-xs text-muted-foreground">
                   <tr>
-                    <th className={th}>Bill</th>
+                    <th data-mobile-cell="title" className={th}>Bill</th>
                     <th className={th}>Supplier</th>
                     <th className={th}>Their number</th>
                     <th className={th}>Date</th>
                     <th className={cn(th, 'text-right')}>Taxable value</th>
-                    <th className={cn(th, 'text-right')}>Tax</th>
+                    <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Tax</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -485,10 +485,10 @@ function Reconciliation({ id, canAct, onRemoved }: { id: string; canAct: boolean
                 <th className={th}>Number</th>
                 <th className={th}>Date</th>
                 <th className={cn(th, 'text-right')}>Taxable value</th>
-                <th className={cn(th, 'text-right')}>Tax</th>
+                <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Tax</th>
                 <th className={th}>Status</th>
                 <th className={th}>Bill</th>
-                <th className={th}>Differences</th>
+                <th data-mobile-cell="wide" className={th}>Differences</th>
                 <th className={th}>
                   <span className="sr-only">Actions</span>
                 </th>

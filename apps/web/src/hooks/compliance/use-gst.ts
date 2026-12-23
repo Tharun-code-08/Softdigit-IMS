@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from '../accounting/use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { patchIn, removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 export type TaxKind = 'SALES' | 'PURCHASE';
 export type GstComponent = 'CGST' | 'SGST' | 'IGST' | 'CESS';
@@ -65,9 +66,9 @@ export function useGstOverview() {
   return useQuery({ queryKey: gstKey(tenant), queryFn: async () => unwrap<GstOverview>(await api.get('/accounting/tax')) });
 }
 
-function useGstMutation<I, O = unknown>(fn: (input: I) => Promise<O>) {
+function useGstMutation<I, O = unknown>(fn: (input: I) => Promise<O>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
 /** What "Add missing defaults" added. `booksSetUp` false: templates and rules were left for the books set-up. */
@@ -78,17 +79,17 @@ export const useCreateRegistration = () =>
 export const useUpdateRegistration = () =>
   useGstMutation(
     async ({ id, ...input }: { id: string; isDefault?: boolean; isActive?: boolean; legalName?: string; address?: string; location?: string; pincode?: string }) =>
-      unwrap(await api.patch(`/accounting/tax/registrations/${id}`, input)),
+      unwrap(await api.patch(`/accounting/tax/registrations/${id}`, input)), ({ id, ...input }) => patchIn(accountingKeys.all, id, { ...input, isDefault: undefined }),
   );
 export const useSetShopRegistration = () =>
-  useGstMutation(async ({ shopId, gstRegistrationId }: { shopId: string; gstRegistrationId: string | null }) => unwrap(await api.patch(`/accounting/tax/shops/${shopId}/registration`, { gstRegistrationId })));
+  useGstMutation(async ({ shopId, gstRegistrationId }: { shopId: string; gstRegistrationId: string | null }) => unwrap(await api.patch(`/accounting/tax/shops/${shopId}/registration`, { gstRegistrationId })), ({ shopId, gstRegistrationId }) => patchIn([...accountingKeys.all, 'gst'], shopId, { gstRegistrationId }));
 export const useCreateItemTaxTemplate = () =>
   useGstMutation(async (input: { name: string; gstRate: number; cessRate?: number; cessPerUnit?: number }) => unwrap(await api.post('/accounting/tax/item-tax-templates', input)));
 export const useCreateHsn = () =>
   useGstMutation(async (input: { code: string; description?: string; itemTaxTemplateId?: string | null }) => unwrap(await api.post('/accounting/tax/hsn-codes', input)));
 export const useUpdateHsn = () =>
-  useGstMutation(async ({ id, ...input }: { id: string; itemTaxTemplateId?: string | null; description?: string }) => unwrap(await api.patch(`/accounting/tax/hsn-codes/${id}`, input)));
-export const useDeleteHsn = () => useGstMutation(async (id: string) => unwrap(await api.delete(`/accounting/tax/hsn-codes/${id}`)));
+  useGstMutation(async ({ id, ...input }: { id: string; itemTaxTemplateId?: string | null; description?: string }) => unwrap(await api.patch(`/accounting/tax/hsn-codes/${id}`, input)), ({ id, ...input }) => patchIn(accountingKeys.all, id, input));
+export const useDeleteHsn = () => useGstMutation(async (id: string) => unwrap(await api.delete(`/accounting/tax/hsn-codes/${id}`)), (id) => removeIn(accountingKeys.all, id));
 export const useImportHsn = () =>
   useGstMutation(async () => unwrap<{ created: number; skipped: number; conflicts: { code: string; rates: string[] }[]; unknownRates: { code: string; rate: string }[] }>(await api.post('/accounting/tax/hsn-codes/import-from-products', {})));
 export const useCreateRule = () =>
@@ -96,7 +97,7 @@ export const useCreateRule = () =>
     async (input: { kind: TaxKind; priority: number; supply: string; partyRegistered: string; partyStateCode?: string | null; gstRegistrationId?: string | null; taxTemplateId: string }) =>
       unwrap(await api.post('/accounting/tax/rules', input)),
   );
-export const useDeleteRule = () => useGstMutation(async (id: string) => unwrap(await api.delete(`/accounting/tax/rules/${id}`)));
+export const useDeleteRule = () => useGstMutation(async (id: string) => unwrap(await api.delete(`/accounting/tax/rules/${id}`)), (id) => removeIn(accountingKeys.all, id));
 
 export function useTaxPreview() {
   return useMutation({
@@ -113,4 +114,4 @@ export function useGstLuts() {
 }
 export const useCreateGstLut = () =>
   useGstMutation(async (input: { gstin: string; financialYear: string; referenceNumber: string; validFrom?: string; validTo?: string }) => unwrap<GstLut>(await api.post('/accounting/tax/luts', input)));
-export const useDeleteGstLut = () => useGstMutation(async (id: string) => unwrap<{ id: string }>(await api.delete(`/accounting/tax/luts/${id}`)));
+export const useDeleteGstLut = () => useGstMutation(async (id: string) => unwrap<{ id: string }>(await api.delete(`/accounting/tax/luts/${id}`)), (id) => removeIn(accountingKeys.all, id));

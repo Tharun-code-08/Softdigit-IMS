@@ -60,21 +60,27 @@ export class BankAccountsService {
     const [balances, counts, latest] = await Promise.all([
       this.prisma.glEntry.groupBy({ by: ['accountId'], where: { companyId, accountId: { in: accounts.map((a) => a.glAccountId) } }, _sum: { debit: true, credit: true } }),
       this.prisma.bankTransaction.groupBy({ by: ['bankAccountId', 'status'], where: { companyId }, _count: { _all: true } }),
-      Promise.all(
-        accounts.map((a) =>
-          this.prisma.bankTransaction.findFirst({ where: { bankAccountId: a.id }, orderBy: [{ txnDate: 'desc' }, { seq: 'desc' }], select: { txnDate: true, balance: true } }),
-        ),
-      ),
+      // Each account's last transaction: one query, with an indexed lookup per account inside it.
+      this.prisma.$queryRaw<{ bank_account_id: string; txn_date: Date; balance: Prisma.Decimal | null }[]>(Prisma.sql`
+        SELECT a.id AS bank_account_id, t.txn_date, t.balance
+        FROM unnest(${accounts.map((a) => a.id)}::uuid[]) AS a(id)
+        CROSS JOIN LATERAL (
+          SELECT txn_date, balance FROM bank_transactions
+          WHERE company_id = ${companyId}::uuid AND bank_account_id = a.id
+          ORDER BY txn_date DESC, seq DESC LIMIT 1
+        ) t`),
     ]);
-    return accounts.map((a, i) => {
+    const lastOf = new Map(latest.map((row) => [row.bank_account_id, row]));
+    return accounts.map((a) => {
+      const last = lastOf.get(a.id);
       const sums = balances.find((b) => b.accountId === a.glAccountId)?._sum;
       const count = (status: BankTransactionStatus) => counts.find((c) => c.bankAccountId === a.id && c.status === status)?._count._all ?? 0;
       return {
         ...a,
         bookBalance: new Prisma.Decimal(sums?.debit ?? 0).sub(sums?.credit ?? 0).toFixed(2),
         statement: {
-          lastDate: latest[i]?.txnDate ?? null,
-          lastBalance: latest[i]?.balance?.toFixed(2) ?? null,
+          lastDate: last?.txn_date ?? null,
+          lastBalance: last?.balance != null ? new Prisma.Decimal(last.balance).toFixed(2) : null,
           transactions: count(BankTransactionStatus.UNRECONCILED) + count(BankTransactionStatus.RECONCILED) + count(BankTransactionStatus.IGNORED),
           unreconciled: count(BankTransactionStatus.UNRECONCILED),
         },

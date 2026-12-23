@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { apiData } from '@/lib/api-data';
+import { mergeIn, removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 type IntakeType = 'PURCHASE_BILL' | 'PAYMENT_RECEIPT' | 'VISITING_CARD';
 type IntakeSettings = { enabled: boolean; allowCustomers: boolean; autoConfirmTypes: IntakeType[]; supportedTypes: IntakeType[] };
@@ -56,8 +57,9 @@ export function WhatsAppDocumentsIntakeCard({ canManage }: { canManage: boolean 
     },
   });
 
-  const save = useMutation({
+  const save = useOptimisticMutation({
     mutationFn: async (patch: Partial<Pick<IntakeSettings, 'enabled' | 'allowCustomers' | 'autoConfirmTypes'>>) => apiData<IntakeSettings>(await api.put('/whatsapp-intake/settings', patch)),
+    optimistic: (patch) => mergeIn(['whatsapp-intake', 'settings'], patch),
     onSuccess: (data) => qc.setQueryData(['whatsapp-intake', 'settings'], data),
     onError: (err) => toast.error(getApiErrorMessage(err, 'Could not save the setting.')),
   });
@@ -71,8 +73,9 @@ export function WhatsAppDocumentsIntakeCard({ canManage }: { canManage: boolean 
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'Could not add the number.')),
   });
-  const remove = useMutation({
+  const remove = useOptimisticMutation({
     mutationFn: async (id: string) => api.delete(`/whatsapp-intake/senders/${id}`),
+    optimistic: (id) => removeIn(['whatsapp-intake', 'senders'], id),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['whatsapp-intake', 'senders'] }),
     onError: (err) => toast.error(getApiErrorMessage(err, 'Could not remove the number.')),
   });

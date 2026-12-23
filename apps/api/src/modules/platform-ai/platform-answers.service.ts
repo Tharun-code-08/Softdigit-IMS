@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AssistantFeedbackValue, AuditAction, type Prisma } from '@prisma/client';
+import { AssistantFeedbackValue, AuditAction, Prisma } from '@prisma/client';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -43,11 +43,14 @@ export class PlatformAnswersService {
           select: { id: true, question: true, answer: true, language: true, status: true, seen: true, hits: true, createdAt: true },
         }),
       ]);
-      const downs = await Promise.all(
-        shared.map((s) =>
-          this.prisma.assistantFeedback.count({ where: { value: AssistantFeedbackValue.DOWN, message: { payload: { path: ['cacheEntryId'], equals: s.id } } } }),
-        ),
-      );
+      const downRows = shared.length
+        ? await this.prisma.$queryRaw<Array<{ entry: string; votes: number }>>(Prisma.sql`
+            SELECT m.payload->>'cacheEntryId' AS entry, count(*)::int AS votes
+            FROM assistant_feedback f JOIN messages m ON m.id = f.message_id
+            WHERE f.value::text = ${AssistantFeedbackValue.DOWN} AND m.payload->>'cacheEntryId' = ANY(${shared.map((s) => s.id)}::text[])
+            GROUP BY 1`)
+        : [];
+      const downs = new Map(downRows.map((row) => [row.entry, row.votes]));
       const compared = shadow._sum.shadowHits ?? 0;
       return {
         controls: parseFreeAnswerControls(row?.value),
@@ -59,7 +62,7 @@ export class PlatformAnswersService {
           /** How alike a stored answer and a fresh one were, on average; null before the first comparison. */
           agreement: compared ? Math.round(((shadow._sum.shadowAgreement ?? 0) / compared) * 100) / 100 : null,
         },
-        shared: shared.map((s, i) => ({ ...s, createdAt: s.createdAt.toISOString(), downVotes: downs[i]! })),
+        shared: shared.map((s) => ({ ...s, createdAt: s.createdAt.toISOString(), downVotes: downs.get(s.id) ?? 0 })),
       };
     });
   }

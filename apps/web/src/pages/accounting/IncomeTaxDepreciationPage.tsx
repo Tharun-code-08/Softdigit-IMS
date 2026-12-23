@@ -50,7 +50,7 @@ export function IncomeTaxDepreciationPage() {
       </PageHeader>
 
       <section className={section} aria-label="Report filters">
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="m-filters flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-sm">
             <span className="block text-xs font-medium text-muted-foreground">Fiscal year</span>
             <ChoiceSelect
@@ -96,7 +96,7 @@ export function IncomeTaxDepreciationPage() {
           ) : null}
           {data.blocks.length ? (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[60rem] text-sm" data-testid="income-tax-depreciation">
+              <table data-mobile="scroll" className="w-full min-w-[60rem] text-sm" data-testid="income-tax-depreciation">
                 <thead className="border-b border-border text-left text-xs text-muted-foreground">
                   <tr>
                     <th className={th}>Block</th>

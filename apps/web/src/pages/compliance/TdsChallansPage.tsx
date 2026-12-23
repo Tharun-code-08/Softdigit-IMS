@@ -67,9 +67,9 @@ function DeductionPicker({ rows, chosen, onToggle }: { rows: TdsDeduction[]; cho
               <span className="sr-only">Paid with it</span>
             </th>
             <th className="px-2 py-2 font-medium">Deducted on</th>
-            <th className="px-2 py-2 font-medium">Document</th>
-            <th className="px-2 py-2 font-medium">Supplier</th>
-            <th className="px-2 py-2 text-right font-medium">TDS</th>
+            <th data-mobile-cell="title" className="px-2 py-2 font-medium">Document</th>
+            <th data-mobile-cell="wide" className="px-2 py-2 font-medium">Supplier</th>
+            <th data-mobile-cell="amount" className="px-2 py-2 text-right font-medium">TDS</th>
             <th className="px-2 py-2 font-medium">Due</th>
           </tr>
         </thead>
@@ -202,7 +202,7 @@ function ChallanForm({ onDone, onCancel }: { onDone: (id: string) => void; onCan
         <p className="text-sm text-muted-foreground">As the challan (ITNS 281) gives it: the BSR code, serial number and date it was paid, and what it paid. Tick the deductions it paid.</p>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="m-fields grid gap-3 sm:grid-cols-4">
         <div className="space-y-1">
           <Label htmlFor="challan-shop">Shop</Label>
           <ChoiceSelect
@@ -285,7 +285,7 @@ function ChallanForm({ onDone, onCancel }: { onDone: (id: string) => void; onCan
         </div>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-6">
+      <div className="m-fields grid gap-3 sm:grid-cols-6">
         <div className="space-y-1">
           <Label htmlFor="challan-tds">TDS</Label>
           <Input id="challan-tds" inputMode="decimal" placeholder={pickedTds ? formatAmount(pickedTds) : '0.00'} value={head.tds} onChange={(e) => set({ tds: e.target.value })} />
@@ -328,13 +328,13 @@ function ChallanForm({ onDone, onCancel }: { onDone: (id: string) => void; onCan
         <Input id="challan-remarks" value={head.remarks} onChange={(e) => set({ remarks: e.target.value })} />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="m-sticky-actions flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm" data-testid="challan-total">
           Paid on the challan <span className="font-semibold tabular-nums">₹{formatAmount(total)}</span>
           {picked.length ? <span className="text-muted-foreground"> · {picked.length} deduction{picked.length === 1 ? '' : 's'} ticked, ₹{formatAmount(pickedTds)}</span> : null}
         </p>
-        <div className="flex items-center gap-2">
-          {problem ? <span className="text-sm text-muted-foreground">{problem}</span> : null}
+        <div className="flex items-center gap-2 max-md:w-full max-md:flex-wrap max-md:[&>button]:flex-1">
+          {problem ? <span className="text-sm text-muted-foreground max-md:w-full">{problem}</span> : null}
           <Button variant="outline" onClick={onCancel}>
             Cancel
           </Button>
@@ -422,9 +422,9 @@ function ChallanSheet({ id, canAct, onClose }: { id: string | null; canAct: bool
                     <thead className="border-b border-border text-left text-xs text-muted-foreground">
                       <tr>
                         <th className="px-2 py-2 font-medium">Deducted on</th>
-                        <th className="px-2 py-2 font-medium">Document</th>
-                        <th className="px-2 py-2 font-medium">Supplier</th>
-                        <th className="px-2 py-2 text-right font-medium">TDS</th>
+                        <th data-mobile-cell="title" className="px-2 py-2 font-medium">Document</th>
+                        <th data-mobile-cell="wide" className="px-2 py-2 font-medium">Supplier</th>
+                        <th data-mobile-cell="amount" className="px-2 py-2 text-right font-medium">TDS</th>
                         <th className="px-2 py-2 font-medium">
                           <span className="sr-only">Actions</span>
                         </th>
@@ -538,7 +538,7 @@ function ChallansTable({ rows, onOpen }: { rows: TdsChallan[]; onOpen: (id: stri
           <tr>
             <th className="px-3 py-2 font-medium">Challan</th>
             <th className="px-3 py-2 font-medium">Section</th>
-            <th className="px-3 py-2 text-right font-medium">TDS</th>
+            <th data-mobile-cell="amount" className="px-3 py-2 text-right font-medium">TDS</th>
             <th className="px-3 py-2 text-right font-medium">Paid</th>
             <th className="px-3 py-2 text-right font-medium">Not matched</th>
           </tr>
@@ -547,7 +547,7 @@ function ChallansTable({ rows, onOpen }: { rows: TdsChallan[]; onOpen: (id: stri
           {rows.map((r) => (
             <tr key={r.id} className="border-b border-border/60 last:border-0">
               <td className="px-3 py-2">
-                <button type="button" className="font-medium text-primary hover:underline" onClick={() => onOpen(r.id)}>
+                <button type="button" className="font-medium text-primary hover:underline max-md:text-left" onClick={() => onOpen(r.id)}>
                   {r.bsrCode} / {r.challanSerial}
                 </button>
                 <span className="block text-xs text-muted-foreground">

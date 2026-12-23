@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
+import { cachedReference } from '../../common/cache/reference-cache';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { BUSINESS_TEMPLATE_KEY } from '../../common/business-template';
 
@@ -15,10 +16,10 @@ export class CompanySettingsService {
 
   async list(user: RequestUser) {
     const companyId = requireCompanyId(user);
-    return this.prisma.companySetting.findMany({
+    return cachedReference(this.prisma, ['CompanySetting'], `settings:${companyId}`, () => this.prisma.companySetting.findMany({
       where: { companyId, AND: INTERNAL_PREFIXES.map((prefix) => ({ NOT: { key: { startsWith: prefix } } })) },
       orderBy: { key: 'asc' },
-    });
+    }));
   }
 
   async get(user: RequestUser, key: string) {

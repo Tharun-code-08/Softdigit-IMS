@@ -162,7 +162,7 @@ export function TransactionNumberSeriesSection() {
         )}
         {!isLoading &&
           rows.map((row) => (
-            <TableRow key={row.docType}>
+            <TableRow key={row.docType} className="max-md:grid-cols-3!">
               <TableCell>
                 <div className="font-medium">{row.moduleLabel}</div>
                 {selectedShopId && row.isOverride && (
@@ -240,7 +240,7 @@ export function TransactionNumberSeriesSection() {
               )}
             </div>
             <div className="flex flex-wrap items-end gap-2">
-              <div className="w-64">
+              <div className="w-64 max-md:w-auto max-md:min-w-0 max-md:flex-1">
                 <Label htmlFor="series-scope" className="text-xs">Apply settings to</Label>
                 <Select value={scopeShopId} onValueChange={onScopeChange}>
                   <SelectTrigger id="series-scope" className="mt-1 h-9">

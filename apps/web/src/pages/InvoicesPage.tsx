@@ -277,13 +277,14 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
       )}
       <CardContent className={createOnly ? "space-y-3 p-4" : "space-y-3 p-4 pt-0"}>
         <DraftNotice draft={draft} />
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Document">
+        <div className="flex gap-2 md:flex-wrap" role="group" aria-label="Document">
           {(['INVOICE', 'DEBIT_NOTE'] as const).map((kind) => (
             <Button
               key={kind}
               type="button"
               size="sm"
               variant={form.kind === kind ? 'default' : 'outline'}
+              className={kind === 'INVOICE' ? 'max-md:h-auto' : 'max-md:h-auto max-md:min-w-0 max-md:flex-1 max-md:whitespace-normal max-md:py-1.5'}
               aria-pressed={form.kind === kind}
               onClick={() => setForm((p) => ({ ...p, kind, againstInvoiceId: '', salesOrderId: kind === 'DEBIT_NOTE' ? '' : p.salesOrderId }))}
             >
@@ -491,7 +492,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
         <div className="w-full text-left">
           <CustomFieldsSection form={customFieldForm} />
         </div>
-        <div className="action-bar sticky bottom-0 z-10 flex justify-end border-t border-border bg-card/95 py-3 backdrop-blur">
+        <div className="action-bar sticky bottom-0 z-10 flex justify-end border-t border-border bg-card/95 py-3 backdrop-blur max-md:[&>button]:min-h-11 max-md:[&>button]:flex-1">
           <Button onClick={onCreate} disabled={createInvoice.isPending}>
             {createInvoice.isPending ? 'Creating…' : debitNote ? 'Create Debit Note' : 'Create Invoice'}
           </Button>
@@ -522,7 +523,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             <Download className="mr-2 h-4 w-4" />
             Export CSV
           </Button>
-          <Button variant="outline" onClick={() => navigate('/credit-notes')}>
+          <Button variant="outline" className="max-md:hidden" onClick={() => navigate('/credit-notes')}>
             Credit notes
           </Button>
           <Button onClick={() => navigate('/invoices/new')}>
@@ -543,7 +544,7 @@ export function InvoicesPage({ createOnly = false }: { createOnly?: boolean }) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  {columns.visible.map((c) => <TableHead key={c.key} className={c.headClassName}>{c.label}</TableHead>)}
+                  {columns.visible.map((c) => <TableHead key={c.key} data-mobile-cell={c.key === 'total' ? 'amount' : undefined} className={c.headClassName}>{c.label}</TableHead>)}
                 </TableRow>
               </TableHeader>
               <TableBody>

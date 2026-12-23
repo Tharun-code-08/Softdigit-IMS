@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
+import { patchIn, removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /** B4a: till profiles (`/pos/profiles`). */
 
@@ -41,10 +42,10 @@ export function usePosProfiles(shopId?: string) {
   });
 }
 
-function useProfileMutation<I>(fn: (input: I) => Promise<unknown>) {
+function useProfileMutation<I>(fn: (input: I) => Promise<unknown>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: ['pos-profiles'] }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: ['pos-profiles'] }) });
 }
 export const useSavePosProfile = () =>
-  useProfileMutation(async ({ id, ...input }: { id?: string } & PosProfileInput) => apiData<PosProfile>(id ? await api.patch(`/pos/profiles/${id}`, input) : await api.post('/pos/profiles', input)));
-export const useDeletePosProfile = () => useProfileMutation(async ({ id }: { id: string }) => api.delete(`/pos/profiles/${id}`));
+  useProfileMutation(async ({ id, ...input }: { id?: string } & PosProfileInput) => apiData<PosProfile>(id ? await api.patch(`/pos/profiles/${id}`, input) : await api.post('/pos/profiles', input)), ({ id, ...input }) => (id ? patchIn(['pos-profiles'], id, { ...input, isDefault: undefined }) : []));
+export const useDeletePosProfile = () => useProfileMutation(async ({ id }: { id: string }) => api.delete(`/pos/profiles/${id}`), ({ id }) => removeIn(['pos-profiles'], id));

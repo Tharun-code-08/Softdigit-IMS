@@ -81,7 +81,7 @@ function StatusBadge({ status }: { status: string }) {
 
 function SummaryCard({ label, value }: { label: string; value: string }) {
   return (
-    <Card className="border-border/90 shadow-xs">
+    <Card className="m-kpi border-border/90 shadow-xs">
       <CardContent className="p-4">
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
         <p className="mt-1 text-base font-semibold text-foreground">{value}</p>
@@ -274,11 +274,11 @@ export function SalesOrderDetailPage() {
     <AppLayout active="Sales">
       <div className="space-y-6">
         <PageHeader title={order.soNumber}>
-          <Button variant="ghost" size="sm" onClick={() => navigate('/sales')}>
+          <Button variant="ghost" size="sm" className="max-md:-order-2 max-md:-ml-3 max-md:flex-none!" onClick={() => navigate('/sales')}>
             <ArrowLeft className="mr-2 h-4 w-4" />
             Back to Sales Orders
           </Button>
-          <StatusBadge status={order.status} />
+          <span className="contents max-md:-order-2 max-md:ml-auto max-md:block"><StatusBadge status={order.status} /></span>
           <Button variant="outline" onClick={onExportCsv}>
             <FileDown className="mr-2 h-4 w-4" />
             Export CSV
@@ -313,6 +313,7 @@ export function SalesOrderDetailPage() {
                 Edit
               </Button>
               <Button
+                className="max-md:-order-1 max-md:basis-full"
                 disabled={confirmOrder.isPending}
                 onClick={onConfirm}
               >
@@ -322,12 +323,13 @@ export function SalesOrderDetailPage() {
             </>
           )}
           {order.status === 'CONFIRMED' && dispatchOn ? (
-            <Button disabled={createNote.isPending} onClick={() => void onCreateNote()}>
+            <Button className="max-md:-order-1 max-md:basis-full" disabled={createNote.isPending} onClick={() => void onCreateNote()}>
               Create delivery note
             </Button>
           ) : null}
           {order.status === 'CONFIRMED' && !dispatchOn && (
             <Button
+              className="max-md:-order-1 max-md:basis-full"
               disabled={fulfillOrder.isPending}
               onClick={onFulfill}
             >
@@ -393,7 +395,7 @@ export function SalesOrderDetailPage() {
           />
         ) : null}
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="m-kpi-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <SummaryCard label="Customer" value={order.customer?.customerName ?? '—'} />
           <SummaryCard label="Total Amount" value={formatOrderAmount(grandTotal)} />
           <SummaryCard label="Payment Terms" value={remarks.paymentTerms} />
@@ -445,7 +447,7 @@ export function SalesOrderDetailPage() {
                     <TableHead className="text-right text-xs font-semibold uppercase tracking-wide">
                       Unit Price
                     </TableHead>
-                    <TableHead className="text-right text-xs font-semibold uppercase tracking-wide">
+                    <TableHead data-mobile-cell="amount" className="text-right text-xs font-semibold uppercase tracking-wide">
                       Total
                     </TableHead>
                   </TableRow>

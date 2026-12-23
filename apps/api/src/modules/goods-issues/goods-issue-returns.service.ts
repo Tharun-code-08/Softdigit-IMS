@@ -212,13 +212,18 @@ export class GoodsIssueReturnsService {
       // The issue lines this return goes back against are locked, in a fixed order, so two returns cannot both take the same stock.
       const giItemIds = [...new Set(ret.items.map((i) => i.giItemId))].sort();
       if (giItemIds.length) await tx.$queryRaw`SELECT id FROM goods_issue_items WHERE id = ANY(${giItemIds}::uuid[]) ORDER BY id FOR UPDATE`;
+      // Read after the locks above, so it includes every return posted before this one.
+      const earlier = giItemIds.length
+        ? await tx.goodsIssueReturnItem.groupBy({ by: ['giItemId'], _sum: { quantity: true }, where: { giItemId: { in: giItemIds }, header: { status: DocumentStatus.POSTED, id: { not: id } } } })
+        : [];
+      const earlierOf = new Map(earlier.map((row) => [row.giItemId, row._sum.quantity]));
       for (const giItemId of giItemIds) {
         const issueLine = ret.items.find((i) => i.giItemId === giItemId)!.giItem;
-        const before = await tx.goodsIssueReturnItem.aggregate({ _sum: { quantity: true }, where: { giItemId, header: { status: DocumentStatus.POSTED, id: { not: id } } } });
+        const before = earlierOf.get(giItemId) ?? new Prisma.Decimal(0);
         const mine = ret.items.filter((i) => i.giItemId === giItemId).reduce((sum, i) => sum.add(i.quantity), new Prisma.Decimal(0));
-        const total = (before._sum.quantity ?? new Prisma.Decimal(0)).add(mine);
+        const total = before.add(mine);
         if (total.gt(issueLine.quantity)) {
-          throw new BadRequestException(`${ret.items.find((i) => i.giItemId === giItemId)!.product.description}: ${issueLine.header.giNumber} issued ${issueLine.quantity.toString()} ${issueLine.uom} and ${(before._sum.quantity ?? new Prisma.Decimal(0)).toString()} has already come back, so ${mine.toString()} more cannot`);
+          throw new BadRequestException(`${ret.items.find((i) => i.giItemId === giItemId)!.product.description}: ${issueLine.header.giNumber} issued ${issueLine.quantity.toString()} ${issueLine.uom} and ${before.toString()} has already come back, so ${mine.toString()} more cannot`);
         }
       }
 

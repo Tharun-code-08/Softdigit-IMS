@@ -123,6 +123,11 @@ export class ProductsService {
       throw new BadRequestException('At least one plant assignment is required');
     }
     const seenShops = new Set<string>();
+    const locationIds = [...new Set(plants.map((plant) => plant.storageLocationId).filter((id): id is string => Boolean(id)))];
+    const locations = locationIds.length
+      ? await tx.storageLocation.findMany({ where: { id: { in: locationIds } }, select: { id: true, shopId: true } })
+      : [];
+    const shopOfLocation = new Map(locations.map((location) => [location.id, location.shopId]));
     for (const plant of plants) {
       if (seenShops.has(plant.shopId)) {
         throw new BadRequestException('Duplicate plant assignment');
@@ -136,10 +141,7 @@ export class ProductsService {
         throw new BadRequestException('Max stock level must be greater than or equal to min stock level');
       }
       if (plant.storageLocationId) {
-        const location = await tx.storageLocation.findUnique({
-          where: { id: plant.storageLocationId },
-        });
-        if (!location || location.shopId !== plant.shopId) {
+        if (shopOfLocation.get(plant.storageLocationId) !== plant.shopId) {
           throw new BadRequestException('Invalid storage location for selected plant');
         }
       }
@@ -1290,11 +1292,22 @@ export class ProductsService {
     const shopByNumber = new Map(shops.map((s) => [s.shopNumber, s.id]));
 
     await this.prisma.$transaction(async (tx) => {
+      const shopIds = shops.map((s) => s.id);
+      const locationCodes = [...new Set(dto.rows.map((row) => row.storageLocationCode).filter((code): code is string => Boolean(code)))];
+      const locations = locationCodes.length
+        ? await tx.storageLocation.findMany({ where: { shopId: { in: shopIds }, code: { in: locationCodes } }, select: { id: true, shopId: true, code: true } })
+        : [];
+      const plants = await tx.productPlant.findMany({
+        where: { shopId: { in: shopIds }, productId: { in: products.map((p) => p.id) } },
+        select: { id: true, productId: true, shopId: true, minStockLevel: true, maxStockLevel: true },
+      });
+      const locationIds = new Map(locations.map((l) => [`${l.shopId}:${l.code}`, l.id]));
+      const plantByKey = new Map(plants.map((p) => [`${p.productId}:${p.shopId}`, p]));
       for (let i = 0; i < dto.rows.length; i += 1) {
         const row = dto.rows[i];
         const rowNumber = i + 2; // header is row 1 in the source CSV
         try {
-          await this.applyBulkInventoryRow(tx, user, row, productByCode, shopByNumber);
+          await this.applyBulkInventoryRow(tx, user, row, productByCode, shopByNumber, locationIds, plantByKey);
           updated += 1;
         } catch (err) {
           const message = err instanceof Error ? err.message : 'Unknown error';
@@ -1312,6 +1325,10 @@ export class ProductsService {
     row: BulkInventoryRowDto,
     productByCode: Map<string, string>,
     shopByNumber: Map<string, string>,
+    /** By `shopId:code`. */
+    locationIds: Map<string, string>,
+    /** By `productId:shopId`, kept up to date as rows are applied. */
+    plantByKey: Map<string, { id: string; minStockLevel: Prisma.Decimal; maxStockLevel: Prisma.Decimal | null }>,
   ) {
     const productId = productByCode.get(row.productCode.toUpperCase());
     if (!productId) {
@@ -1325,20 +1342,13 @@ export class ProductsService {
 
     let storageLocationId: string | undefined;
     if (row.storageLocationCode) {
-      const location = await tx.storageLocation.findFirst({
-        where: { shopId, code: row.storageLocationCode },
-        select: { id: true },
-      });
-      if (!location) {
+      storageLocationId = locationIds.get(`${shopId}:${row.storageLocationCode}`);
+      if (!storageLocationId) {
         throw new Error(`Storage location not found for plant ${row.shopNumber}: ${row.storageLocationCode}`);
       }
-      storageLocationId = location.id;
     }
 
-    const plant = await tx.productPlant.findFirst({
-      where: { productId, shopId },
-      select: { id: true, minStockLevel: true, maxStockLevel: true },
-    });
+    const plant = plantByKey.get(`${productId}:${shopId}`);
     if (!plant) {
       throw new Error(`Product ${row.productCode} is not assigned to plant ${row.shopNumber}`);
     }
@@ -1364,6 +1374,9 @@ export class ProductsService {
         updatedById: user.id,
       },
     });
+    // A later row for the same product and plant is checked against what this one set.
+    if (row.minStock !== undefined) plant.minStockLevel = new Prisma.Decimal(row.minStock);
+    if (row.maxStock !== undefined) plant.maxStockLevel = new Prisma.Decimal(row.maxStock);
   }
 
   /**
@@ -1886,9 +1899,8 @@ export class ProductsService {
 
   /** Stock on hand of each product in one warehouse. */
   async stockOnHand(shopId: string, productIds: string[]): Promise<Map<string, number>> {
-    const out = new Map<string, number>();
-    for (const id of productIds) out.set(id, Number(await this.stock.resolveBalance(this.prisma, shopId, id)));
-    return out;
+    const balances = await this.stock.resolveBalances(this.prisma, shopId, productIds);
+    return new Map(productIds.map((id) => [id, Number(balances.get(id) ?? 0)]));
   }
 
   /**
@@ -1901,22 +1913,30 @@ export class ProductsService {
     const companyId = requireCompanyId(user);
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
       let changed = 0;
+      const productIds = [...new Set(lines.map((line) => line.productId))];
+      const plants = new Map(
+        (await tx.productPlant.findMany({
+          where: { shopId, productId: { in: productIds }, isActive: true, product: { companyId, isActive: true } },
+          select: { id: true, productId: true, product: { select: { productCode: true, purchasePrice: true, isSerialised: true, expiryTracking: true } } },
+        })).map((plant) => [plant.productId, plant]),
+      );
+      const onHand = new Map([...(await this.stock.resolveBalances(tx, shopId, productIds))].map(([id, qty]) => [id, Number(qty)]));
+      const today = await shopToday(tx, shopId);
       for (const line of lines) {
-        const plant = await tx.productPlant.findFirst({
-          where: { shopId, productId: line.productId, isActive: true, product: { companyId, isActive: true } },
-          select: { id: true, product: { select: { productCode: true, purchasePrice: true, isSerialised: true, expiryTracking: true } } },
-        });
+        const plant = plants.get(line.productId);
         if (!plant) throw new BadRequestException('A product on the list is not stocked in this warehouse');
         const { productCode, purchasePrice, isSerialised, expiryTracking } = plant.product;
         if (isSerialised || expiryTracking === ExpiryTracking.MANDATORY) throw new BadRequestException(`${productCode} needs its serial numbers or batch: add its stock on the product page`);
-        const current = Number(await this.stock.resolveBalance(tx, shopId, line.productId));
+        const current = onHand.get(line.productId) ?? 0;
+        // A product listed twice: its second line starts from what the first one set.
+        onHand.set(line.productId, line.quantity);
         await tx.productPlant.update({ where: { id: plant.id }, data: { openingStock: new Prisma.Decimal(line.quantity), updatedById: user.id } });
         const delta = line.quantity - current;
         if (delta === 0) continue;
         changed += 1;
         const movement = {
           ref: `OPENING-${productCode}`,
-          date: await shopToday(tx, shopId),
+          date: today,
           shopId,
           productId: line.productId,
           qty: Math.abs(delta),

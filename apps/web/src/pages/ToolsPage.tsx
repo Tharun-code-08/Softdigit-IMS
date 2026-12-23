@@ -41,7 +41,7 @@ function GroupTools({ groupId }: { groupId: NavGroupId }) {
     <div className="simple-tools-page">
       <PageHeader title={title} description={group?.description ?? 'You do not have access to any task in this area.'} showBreadcrumbs={false} />
       <label className="tool-search"><Search size={18} /><span className="sr-only">Find a task in {title}</span><Input placeholder="Find a task…" value={query} onChange={e => setQuery(e.target.value)} /></label>
-      <Link className="text-sm text-primary underline underline-offset-4" to="/tools">See all tools</Link>
+      <Link className="max-md:inline-flex max-md:min-h-10 max-md:items-center text-sm text-primary underline underline-offset-4" to="/tools">See all tools</Link>
       {entries.length > 0 && <div className="tool-directory"><section aria-label={title}>
         <div className="tool-list">{entries.map(entry => {
           const Icon = entry.icon;
@@ -91,7 +91,7 @@ function ToolsContent() {
     <div className="simple-tools-page">
       <PageHeader title={title} description={description} showBreadcrumbs={false} />
       <label className="tool-search"><Search size={18} /><span className="sr-only">Find a tool</span><Input placeholder="Find a task, like payments or labels…" value={query} onChange={e => setQuery(e.target.value)} /></label>
-      {(appFilter || sectionFilter) && <Link className="text-sm text-primary underline underline-offset-4" to="/tools">See all tools</Link>}
+      {(appFilter || sectionFilter) && <Link className="max-md:inline-flex max-md:min-h-10 max-md:items-center text-sm text-primary underline underline-offset-4" to="/tools">See all tools</Link>}
       <div className="tool-directory">{shown.map(app => app.sections.map(section => <section key={`${app.id}:${section.id}`} aria-label={`${app.title} · ${section.title}`}>
         {!single && <div className="tool-group-heading"><h2>{app.title} · {section.title}</h2></div>}
         <div className="tool-list">{section.links.map(link => {

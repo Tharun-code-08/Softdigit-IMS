@@ -124,7 +124,7 @@ function Details({ bill }: { bill: SupplierBillDetail }) {
           <CardContent className="relative overflow-x-auto p-0">
             <table className="w-full min-w-[40rem] text-sm">
               <thead className="whitespace-nowrap border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-                <tr><th className="px-3 py-2">#</th><th className="px-3 py-2">Item</th><th className="px-3 py-2">Account</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right">Rate</th><th className="px-3 py-2 text-right">GST %</th><th className="px-3 py-2 text-right">Taxable</th></tr>
+                <tr><th className="px-3 py-2" data-mobile-cell="hide">#</th><th className="px-3 py-2" data-mobile-cell="title">Item</th><th className="px-3 py-2">Account</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right">Rate</th><th className="px-3 py-2 text-right">GST %</th><th className="px-3 py-2 text-right" data-mobile-cell="amount">Taxable</th></tr>
               </thead>
               <tbody>
                 {bill.items.map((it) => (
@@ -159,7 +159,7 @@ function Payments({ bill }: { bill: SupplierBillDetail }) {
         ) : (
           <table className="w-full text-sm" data-testid="bill-payments">
             <thead className="whitespace-nowrap border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-              <tr><th className="px-3 py-2">Payment</th><th className="px-3 py-2">Date</th><th className="px-3 py-2">Method</th><th className="px-3 py-2 text-right">Amount</th></tr>
+              <tr><th className="px-3 py-2">Payment</th><th className="px-3 py-2">Date</th><th className="px-3 py-2">Method</th><th className="px-3 py-2 text-right" data-mobile-cell="amount">Amount</th></tr>
             </thead>
             <tbody>
               {bill.payments.map((p) => (

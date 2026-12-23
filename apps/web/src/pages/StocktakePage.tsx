@@ -36,10 +36,10 @@ export function StocktakePage() {
         </PageHeader>
         <QueryState query={list} what="stock counts" emptyTitle="No stock counts yet" emptyDescription="Start one to check what is on the shelf against the system.">
           {(counts) => (
-            <ul className="space-y-2">
+            <ul className="space-y-2 max-md:space-y-2.5">
               {counts.map((count) => (
                 <li key={count.id}>
-                  <Link to={`/stocktakes/${count.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <Link to={`/stocktakes/${count.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3 max-md:rounded-2xl max-md:p-3.5 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     <span className="min-w-0">
                       <span className="block break-words text-sm font-semibold">{countName(count)}</span>
                       <span className="block text-xs text-muted-foreground">

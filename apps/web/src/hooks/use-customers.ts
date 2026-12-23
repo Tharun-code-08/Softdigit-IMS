@@ -1,7 +1,8 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { fetchAllCursorPages } from '@/lib/fetch-cursor-pages';
 import { apiData } from '@/lib/api-data';
+import { addIn, draftRow, patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type Customer = {
   customFields?: Record<string, unknown> | null;
@@ -124,18 +125,19 @@ export function useCustomer(id: string, enabled = true) {
 
 export function useCreateCustomer() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (payload: Partial<Customer> & { shopId?: string }) => {
       const res = await api.post('/customers', payload);
       return res.data.data as Customer;
     },
+    optimistic: (payload) => addIn(keys.list(), draftRow({ customerName: '', isActive: true, ...payload, customerCode: payload.customerCode || '…' }), 'start'),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }
 
 export function useUpdateCustomer() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({
       id,
       payload,
@@ -146,6 +148,7 @@ export function useUpdateCustomer() {
       const res = await api.patch(`/customers/${id}`, payload);
       return res.data.data as Customer;
     },
+    optimistic: ({ id, payload }) => patchIn(keys.all, id, payload),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }

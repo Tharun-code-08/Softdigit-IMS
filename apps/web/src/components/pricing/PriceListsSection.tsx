@@ -63,16 +63,10 @@ export function PriceListsSection({
   const open = lists.find((l) => l.id === openId) ?? null;
   const onRemove = (l: PriceList) => {
     if (!window.confirm(`Delete the price list “${l.name}” and its ${l._count?.items ?? 0} item prices? Documents already made keep their prices.`)) return;
-    remove.mutate(
-      { id: l.id },
-      {
-        onSuccess: () => {
+    void remove.mutateAsync({ id: l.id }).then(() => {
           toast.success('Price list deleted');
           if (openId === l.id) setOpenId(null);
-        },
-        onError: fail('Could not delete the price list'),
-      },
-    );
+        }, fail('Could not delete the price list'));
   };
   return (
     <div className="space-y-6">
@@ -344,7 +338,7 @@ function ItemPricesSection({ list, canEdit, products }: { list: PriceList; canEd
                         <Button size="sm" variant="ghost" onClick={() => startEdit(i)}>
                           Edit
                         </Button>
-                        <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate({ id: i.id }, { onSuccess: () => toast.success('Price removed'), onError: fail('Could not remove the price') })}>
+                        <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => void remove.mutateAsync({ id: i.id }).then(() => toast.success('Price removed'), fail('Could not remove the price'))}>
                           Remove
                         </Button>
                       </>

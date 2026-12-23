@@ -1,3 +1,4 @@
+import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
@@ -12,9 +13,8 @@ describe('Pending Google account session gate', () => {
     expect(jwt.signAsync).not.toHaveBeenCalled();
   });
   it('rejects bearer access to all existing tenant resources for an unfinished account', async () => {
-    const prisma = { user: { findUnique: jest.fn().mockResolvedValue(pending) }, shop: { findMany: jest.fn() } };
+    const prisma = { $queryRaw: jest.fn().mockResolvedValue([pending]) };
     const strategy = new JwtStrategy(prisma as any, new ConfigService({ JWT_SECRET: 'test-only-secret' }));
-    await expect(strategy.validate({ headers: {} }, { sub: 'u1' })).rejects.toThrow();
-    expect(prisma.shop.findMany).not.toHaveBeenCalled();
+    await expect(strategy.validate({ headers: {} }, { sub: 'u1' })).rejects.toBeInstanceOf(UnauthorizedException);
   });
 });

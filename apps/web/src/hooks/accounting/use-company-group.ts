@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import type { StatementSection } from './use-financial-statements';
+import { editIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /** A company in a group (accounting roadmap 2, slice 10.2a). Its book currency is null until its books are set up. */
 export type GroupCompany = { companyId: string; code: string; name: string; baseCurrency: string | null };
@@ -92,17 +93,21 @@ export function useGroupCandidates(enabled: boolean) {
   });
 }
 
-function useWrite<A>(fn: (args: A) => Promise<GroupState>) {
+/** Shows a change to the group itself while it is being saved. */
+const groupIn = (change: (group: CompanyGroup) => CompanyGroup | null) =>
+  editIn<GroupState>([...accountingKeys.all, 'company-group'], (state) => (state.group ? { ...state, group: change(state.group) } : state));
+
+function useWrite<A>(fn: (args: A) => Promise<GroupState>, optimistic?: (args: A) => OptimisticPatch[]) {
   const qc = useQueryClient();
   // Group reports, the group and its candidates all change together.
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
 export const useCreateCompanyGroup = () => useWrite(async (name: string) => unwrap<GroupState>(await api.post('/accounting/group', { name })));
-export const useRenameCompanyGroup = () => useWrite(async (name: string) => unwrap<GroupState>(await api.patch('/accounting/group', { name })));
-export const useDeleteCompanyGroup = () => useWrite(async (_: void) => unwrap<GroupState>(await api.delete('/accounting/group')));
+export const useRenameCompanyGroup = () => useWrite(async (name: string) => unwrap<GroupState>(await api.patch('/accounting/group', { name })), (name) => groupIn((group) => ({ ...group, name })));
+export const useDeleteCompanyGroup = () => useWrite(async (_: void) => unwrap<GroupState>(await api.delete('/accounting/group')), () => groupIn(() => null));
 export const useAddGroupMember = () => useWrite(async (companyId: string) => unwrap<GroupState>(await api.post('/accounting/group/members', { companyId })));
-export const useRemoveGroupMember = () => useWrite(async (companyId: string) => unwrap<GroupState>(await api.delete(`/accounting/group/members/${companyId}`)));
+export const useRemoveGroupMember = () => useWrite(async (companyId: string) => unwrap<GroupState>(await api.delete(`/accounting/group/members/${companyId}`)), (companyId) => groupIn((group) => ({ ...group, members: group.members.filter((member) => member.companyId !== companyId) })));
 
 export function useGroupReport<T>(kind: GroupReportKind, range: { from: string; to: string }, eliminate = true) {
   const tenant = useTenant();
@@ -126,8 +131,17 @@ export function useGroupParties(enabled = true) {
 /** Links a customer or supplier to a group company, or (groupCompanyId null) unlinks it. */
 export function useLinkGroupParty() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (link: { partyType: GroupPartyType; partyId: string; groupCompanyId: string | null }) => unwrap<GroupParties>(await api.put('/accounting/group/parties', link)),
+    optimistic: ({ partyType, partyId, groupCompanyId }) =>
+      editIn<GroupParties>([...accountingKeys.all, 'group-parties'], (data) => {
+        const company = data.companies.find((c) => c.companyId === groupCompanyId) ?? null;
+        const same = (link: GroupPartyLink) => link.partyType === partyType && link.partyId === partyId;
+        return {
+          ...data,
+          links: groupCompanyId ? data.links.map((link) => (same(link) ? { ...link, groupCompanyId, company } : link)) : data.links.filter((link) => !same(link)),
+        };
+      }),
     // The links and every group report change together.
     onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }),
   });

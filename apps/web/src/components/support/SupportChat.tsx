@@ -63,10 +63,10 @@ function Thumbs({ conversationId, messageId }: { conversationId: string; message
   if (state === 'done') return <span className="mt-0.5 text-[11px] text-muted-foreground">Thanks — noted.</span>;
   return (
     <span className="mt-0.5 flex gap-2 text-[11px] text-muted-foreground">
-      <button type="button" className="underline-offset-2 hover:underline disabled:opacity-50" disabled={state === 'busy'} onClick={() => void rate(true)}>
+      <button type="button" className="max-md:min-h-10 max-md:text-xs max-md:underline underline-offset-2 hover:underline disabled:opacity-50" disabled={state === 'busy'} onClick={() => void rate(true)}>
         Helpful
       </button>
-      <button type="button" className="underline-offset-2 hover:underline disabled:opacity-50" disabled={state === 'busy'} onClick={() => void rate(false)}>
+      <button type="button" className="max-md:min-h-10 max-md:text-xs max-md:underline underline-offset-2 hover:underline disabled:opacity-50" disabled={state === 'busy'} onClick={() => void rate(false)}>
         Not helpful
       </button>
     </span>
@@ -292,6 +292,7 @@ export function SupportChat() {
         type="button"
         onClick={() => setSupportOpen(true)}
         data-testid="support-launcher"
+        data-idle={unread ? undefined : ''}
         className={cn(
           'm-lift fixed right-5 z-40 flex h-11 items-center gap-2 rounded-full border border-border bg-card pl-3 pr-4 text-sm font-semibold text-foreground shadow-lg transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 max-sm:pr-3',
           aiOff ? 'bottom-5' : 'bottom-20',
@@ -324,13 +325,13 @@ export function SupportChat() {
               type="button"
               disabled={busy}
               onClick={askNewChat}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 max-md:min-h-10 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
               title="End this conversation and start a new one"
             >
               <Plus className="h-3.5 w-3.5" /> New chat
             </button>
           )}
-          <button type="button" onClick={() => setSupportOpen(false)} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close support chat">
+          <button type="button" onClick={() => setSupportOpen(false)} className="rounded-md p-1 max-md:flex max-md:h-10 max-md:w-10 max-md:items-center max-md:justify-center text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close support chat">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -339,10 +340,10 @@ export function SupportChat() {
         <div role="alertdialog" aria-label="Start a new chat" className="space-y-2 border-b border-border bg-muted/50 px-4 py-3 text-xs">
           <p>This ends the conversation with the SoftDigit team. Start a new chat?</p>
           <div className="flex gap-2">
-            <button type="button" disabled={busy} onClick={() => void startNewChat()} className="rounded-md bg-primary px-2.5 py-1 font-semibold text-primary-foreground disabled:opacity-50">
+            <button type="button" disabled={busy} onClick={() => void startNewChat()} className="rounded-md bg-primary px-2.5 py-1 max-md:min-h-10 font-semibold text-primary-foreground disabled:opacity-50">
               Yes, new chat
             </button>
-            <button type="button" onClick={() => setConfirmNew(false)} className="rounded-md border border-border px-2.5 py-1 font-medium hover:bg-muted">
+            <button type="button" onClick={() => setConfirmNew(false)} className="rounded-md border border-border px-2.5 py-1 max-md:min-h-10 font-medium hover:bg-muted">
               Keep this chat
             </button>
           </div>
@@ -415,7 +416,7 @@ export function SupportChat() {
             <div className="flex items-center gap-1" role="group" aria-label="Rate this conversation">
               <span className="mr-1 text-xs text-muted-foreground">How did we do?</span>
               {[1, 2, 3, 4, 5].map((n) => (
-                <button key={n} type="button" disabled={busy} onClick={() => void act(() => supportApi.rate(conversation.id, n))} aria-label={`${n} of 5`} className="rounded p-0.5 text-muted-foreground hover:text-amber-500">
+                <button key={n} type="button" disabled={busy} onClick={() => void act(() => supportApi.rate(conversation.id, n))} aria-label={`${n} of 5`} className="rounded p-0.5 max-md:flex max-md:h-10 max-md:w-10 max-md:items-center max-md:justify-center text-muted-foreground hover:text-amber-500">
                   <Star className="h-4 w-4" />
                 </button>
               ))}
@@ -453,7 +454,7 @@ export function SupportChat() {
             </button>
           )}
           {conversation && ACTIVE.includes(conversation.status) && (
-            <button type="button" disabled={busy} onClick={() => void act(() => supportApi.resolve(conversation.id))} className="rounded-full border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted">
+            <button type="button" disabled={busy} onClick={() => void act(() => supportApi.resolve(conversation.id))} className="rounded-full border border-border px-2.5 py-1 max-md:min-h-10 max-md:px-4 text-xs font-medium hover:bg-muted">
               My question is answered
             </button>
           )}
@@ -481,7 +482,7 @@ export function SupportChat() {
             rows={2}
             maxLength={SUPPORT_MESSAGE_MAX}
             placeholder="Describe what you need help with"
-            className="min-h-[2.5rem] flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-[2.5rem] flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2 max-md:text-base text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <button type="submit" disabled={!draft.trim()} className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground disabled:opacity-50" aria-label="Send">
             <Send className="h-4 w-4" />

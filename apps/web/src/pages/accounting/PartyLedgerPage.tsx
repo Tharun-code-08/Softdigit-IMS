@@ -28,7 +28,7 @@ export function PartyLedgerPage() {
   return (
     <div>
       <PageHeader title={ledger ? ledger.partyName : 'Party ledger'} description="Every posting to the customer's or supplier's account, with a running balance" />
-      <div className="mb-3 flex flex-wrap items-end gap-3">
+      <div className="m-filters mb-3 flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">Kind</span>
           <ChoiceSelect
@@ -64,9 +64,9 @@ export function PartyLedgerPage() {
             <thead className="border-b border-border text-xs text-muted-foreground">
               <tr>
                 <th className="px-3 py-2 text-left font-medium">Date</th>
-                <th className="px-3 py-2 text-left font-medium">Document</th>
-                <th className="px-3 py-2 text-right font-medium">Debit</th>
-                <th className="px-3 py-2 text-right font-medium">Credit</th>
+                <th data-mobile-cell="title" className="px-3 py-2 text-left font-medium">Document</th>
+                <th data-mobile-cell="amount" className="px-3 py-2 text-right font-medium">Debit</th>
+                <th data-mobile-cell="amount" className="px-3 py-2 text-right font-medium">Credit</th>
                 <th className="px-3 py-2 text-right font-medium">Balance</th>
               </tr>
             </thead>

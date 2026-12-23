@@ -41,8 +41,8 @@ export function AgingPage() {
     <div>
       <PageHeader title={side === 'RECEIVABLE' ? 'Receivables aging' : 'Payables aging'} description="Open invoices or bills by how overdue they are, with credit not yet set against them" />
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <div className="flex gap-2" role="group" aria-label="Side">
+      <div className="m-filters mb-4 flex flex-wrap items-end gap-3">
+        <div className="m-wide flex gap-2 max-md:[&>button]:flex-1" role="group" aria-label="Side">
           {(['RECEIVABLE', 'PAYABLE'] as const).map((s) => (
             <Button key={s} size="sm" variant={side === s ? 'default' : 'outline'} aria-pressed={side === s} onClick={() => setSide(s)}>
               {s === 'RECEIVABLE' ? 'Customers' : 'Suppliers'}
@@ -91,7 +91,7 @@ export function AgingPage() {
         <EmptyState compact className="rounded-xl border border-dashed border-border" title="Nothing is open." />
       ) : (
         <div className="max-h-[75vh] overflow-auto rounded-xl border border-border bg-card">
-          <table className="w-full min-w-[56rem] text-sm" data-testid="aging-table">
+          <table data-mobile="scroll" className="w-full min-w-[56rem] text-sm" data-testid="aging-table">
             <thead className="sticky top-0 z-10 border-b border-border bg-card text-xs text-muted-foreground">
               <tr>
                 <th className="px-3 py-2 text-left font-medium">{side === 'RECEIVABLE' ? 'Customer' : 'Supplier'}</th>

@@ -177,9 +177,11 @@ function StorageLocationsCreateView() {
             form={form}
             setForm={setForm}
           />
-          <Button onClick={onCreate} disabled={isSubmitting}>
-            {isSubmitting ? 'Creating…' : 'Add storage area'}
-          </Button>
+          <div className="m-sticky-actions">
+            <Button onClick={onCreate} disabled={isSubmitting}>
+              {isSubmitting ? 'Creating…' : 'Add storage area'}
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </CreatePageLayout>
@@ -249,10 +251,10 @@ function StorageLocationsListView() {
               <TableRow>
                 <TableHead>Plant</TableHead>
                 <TableHead>Code</TableHead>
-                <TableHead>Name</TableHead>
+                <TableHead data-mobile-cell="title">Name</TableHead>
                 <TableHead>Description</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Action</TableHead>
+                <TableHead data-mobile-cell="actions">Action</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
+import { addIn, draftRow, patchIn, removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /** B2.1 pricing: price lists, item prices, pricing rules and the resolver (`/pricing`). */
 
@@ -136,19 +137,19 @@ export const pricingKeys = {
   rules: (tenant: string) => ['pricing', tenant, 'rules'] as const,
 };
 
-function usePricingMutation<I, O = unknown>(fn: (input: I) => Promise<O>) {
+function usePricingMutation<I, O = unknown>(fn: (input: I) => Promise<O>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: pricingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: pricingKeys.all }) });
 }
 
 export function usePriceLists() {
   const tenant = useTenant();
   return useQuery({ queryKey: pricingKeys.lists(tenant), queryFn: async () => unwrap<PriceList[]>(await api.get('/pricing/price-lists')) });
 }
-export const useCreatePriceList = () => usePricingMutation(async (input: PriceListInput) => unwrap<PriceList>(await api.post('/pricing/price-lists', input)));
+export const useCreatePriceList = () => usePricingMutation(async (input: PriceListInput) => unwrap<PriceList>(await api.post('/pricing/price-lists', input)), (input) => addIn(pricingKeys.lists(useAuthStore.getState().user?.companyId ?? useAuthStore.getState().user?.id ?? 'anon'), draftRow({ currency: null, shopId: null, customerId: null, isActive: true, ...input, isDefault: false }), 'end', true));
 export const useUpdatePriceList = () =>
-  usePricingMutation(async ({ id, ...input }: { id: string } & Partial<PriceListInput>) => unwrap<PriceList>(await api.patch(`/pricing/price-lists/${id}`, input)));
-export const useDeletePriceList = () => usePricingMutation(async ({ id }: { id: string }) => unwrap<{ deleted: boolean }>(await api.delete(`/pricing/price-lists/${id}`)));
+  usePricingMutation(async ({ id, ...input }: { id: string } & Partial<PriceListInput>) => unwrap<PriceList>(await api.patch(`/pricing/price-lists/${id}`, input)), ({ id, ...input }) => patchIn(pricingKeys.all, id, { ...input, isDefault: undefined }));
+export const useDeletePriceList = () => usePricingMutation(async ({ id }: { id: string }) => unwrap<{ deleted: boolean }>(await api.delete(`/pricing/price-lists/${id}`)), ({ id }) => removeIn(pricingKeys.all, id));
 
 export function useItemPrices(listId: string | null) {
   const tenant = useTenant();
@@ -161,8 +162,8 @@ export function useItemPrices(listId: string | null) {
 export const useCreateItemPrice = () =>
   usePricingMutation(async ({ listId, ...input }: { listId: string } & ItemPriceInput) => unwrap<ItemPrice>(await api.post(`/pricing/price-lists/${listId}/items`, input)));
 export const useUpdateItemPrice = () =>
-  usePricingMutation(async ({ id, ...input }: { id: string } & Partial<ItemPriceInput>) => unwrap<ItemPrice>(await api.patch(`/pricing/items/${id}`, input)));
-export const useDeleteItemPrice = () => usePricingMutation(async ({ id }: { id: string }) => unwrap<{ deleted: boolean }>(await api.delete(`/pricing/items/${id}`)));
+  usePricingMutation(async ({ id, ...input }: { id: string } & Partial<ItemPriceInput>) => unwrap<ItemPrice>(await api.patch(`/pricing/items/${id}`, input)), ({ id, ...input }) => patchIn(pricingKeys.all, id, input));
+export const useDeleteItemPrice = () => usePricingMutation(async ({ id }: { id: string }) => unwrap<{ deleted: boolean }>(await api.delete(`/pricing/items/${id}`)), ({ id }) => removeIn(pricingKeys.all, id));
 /** Replaces every item price of a list (an import). */
 export const useReplaceItemPrices = () =>
   usePricingMutation(async ({ listId, items }: { listId: string; items: ItemPriceInput[] }) => unwrap<{ items: number }>(await api.put(`/pricing/price-lists/${listId}/items`, { items })));
@@ -173,8 +174,8 @@ export function usePricingRules() {
 }
 export const useCreatePricingRule = () => usePricingMutation(async (input: PricingRuleInput) => unwrap<PricingRule>(await api.post('/pricing/rules', input)));
 export const useUpdatePricingRule = () =>
-  usePricingMutation(async ({ id, ...input }: { id: string } & Partial<PricingRuleInput>) => unwrap<PricingRule>(await api.patch(`/pricing/rules/${id}`, input)));
-export const useDeletePricingRule = () => usePricingMutation(async ({ id }: { id: string }) => unwrap<{ deleted: boolean }>(await api.delete(`/pricing/rules/${id}`)));
+  usePricingMutation(async ({ id, ...input }: { id: string } & Partial<PricingRuleInput>) => unwrap<PricingRule>(await api.patch(`/pricing/rules/${id}`, input)), ({ id, ...input }) => patchIn(pricingKeys.all, id, input));
+export const useDeletePricingRule = () => usePricingMutation(async ({ id }: { id: string }) => unwrap<{ deleted: boolean }>(await api.delete(`/pricing/rules/${id}`)), ({ id }) => removeIn(pricingKeys.all, id));
 
 /** Suggested rates for lines: price lists, then pricing rules. */
 export function useResolvePrices() {

@@ -21,7 +21,7 @@ vi.mock('@/hooks/accounting/use-company-group', async (importActual) => ({
   useRenameCompanyGroup: () => ({ mutate: mutate.rename, isPending: false }),
   useDeleteCompanyGroup: () => ({ mutate: mutate.remove, isPending: false }),
   useAddGroupMember: () => ({ mutate: mutate.add, isPending: false }),
-  useRemoveGroupMember: () => ({ mutate: mutate.removeMember, isPending: false }),
+  useRemoveGroupMember: () => ({ mutateAsync: async (...args: unknown[]) => mutate.removeMember(...args), isPending: false }),
   useGroupReport: (kind: string, range: unknown, eliminate?: boolean) => report(kind, range, eliminate),
   useGroupParties: () => ({ data: parties.value, isLoading: false, isError: false }),
   useLinkGroupParty: () => ({ mutate: mutate.link, isPending: false }),
@@ -87,7 +87,7 @@ describe('CompanyGroupPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Take CO-B Beta Traders out' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Take it out' }));
     await waitFor(() => expect(mutate.removeMember).toHaveBeenCalled());
-    expect(mutate.removeMember).toHaveBeenCalledWith('c-b', expect.anything());
+    expect(mutate.removeMember).toHaveBeenCalledWith('c-b');
   });
 
   it('marks a company whose books are in another currency as converted', () => {

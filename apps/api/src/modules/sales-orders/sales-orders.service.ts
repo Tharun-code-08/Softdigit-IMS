@@ -989,8 +989,10 @@ export class SalesOrdersService {
     const method = shop?.costingMethod ?? CostingMethod.AVERAGE;
     // Shipped today in the shop's own calendar, the date the day's other movements carry.
     const date = await shopToday(tx, so.shopId);
+    const items = await tx.salesOrderItem.findMany({ where: { id: { in: lines.map((line) => line.itemId) }, soHeaderId: so.id }, select: { id: true, productId: true, quantity: true, shippedQty: true } });
+    const itemById = new Map(items.map((item) => [item.id, item]));
     for (const line of lines) {
-      const item = await tx.salesOrderItem.findFirst({ where: { id: line.itemId, soHeaderId: so.id }, select: { id: true, productId: true, quantity: true, shippedQty: true } });
+      const item = itemById.get(line.itemId);
       if (!item) throw new NotFoundException('Sales order line not found');
       const before = line.expectedShipped ?? new Prisma.Decimal(item.shippedQty);
       const remaining = new Prisma.Decimal(item.quantity).sub(before);
@@ -1006,6 +1008,8 @@ export class SalesOrdersService {
       if (bumped.count === 0) {
         throw new ConflictException('Sales order line was modified concurrently');
       }
+      // The same order line shipped twice in one call: its second shipment starts from the first.
+      item.shippedQty = before.add(line.quantity);
       // B3.5a: what this line held is released as it ships, so the outflow can take it.
       await this.reservations.consume(tx, item.id, line.quantity);
       if (serialsOn) {

@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatWhen, secretRef } from './integration-format';
+import { removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 /** "Name: value" lines as a header map; values may refer to vault secrets as {{secret:NAME}}. */
 export function parseHeaders(text: string): Record<string, string> {
@@ -477,8 +478,9 @@ export function ConnectionsCard({ canChange, secrets }: { canChange: boolean; se
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'The test could not run')),
   });
-  const remove = useMutation({
+  const remove = useOptimisticMutation({
     mutationFn: (c: Connection) => integrationsApi.deleteConnection(c.name),
+    optimistic: (c) => removeIn(integrationKeys.connections, c.id),
     onSuccess: (_r, c) => {
       toast.success(`Connection ${c.name} deleted`);
       refresh();

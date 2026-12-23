@@ -161,7 +161,7 @@ export function HandmadeEwayBillForm({ invoicesUsable, onCreated, onCancel }: { 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader className="pb-3"><CardTitle className="text-base">Document</CardTitle></CardHeader>
-          <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <CardContent className="grid grid-cols-2 gap-3">
             <Field id="eway-document-number" label="Document number" error={err('documentNumber')}>
               <Input id="eway-document-number" aria-invalid={invalid('documentNumber')} value={form.documentNumber} onChange={(e) => set('documentNumber', e.target.value)} placeholder="INV-2026-001" />
             </Field>
@@ -173,13 +173,13 @@ export function HandmadeEwayBillForm({ invoicesUsable, onCreated, onCancel }: { 
 
         <Card>
           <CardHeader className="pb-3"><CardTitle className="text-base">Transport</CardTitle></CardHeader>
-          <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <CardContent className="grid grid-cols-2 gap-3">
             <Field id="eway-transport-mode" label="Transport mode">
               <select id="eway-transport-mode" className={selectClass} value={form.transportMode} onChange={(e) => set('transportMode', e.target.value as EwayTransportMode)}>
                 {TRANSPORT_MODES.map((m) => <option key={m} value={m}>{m.charAt(0) + m.slice(1).toLowerCase()}</option>)}
               </select>
             </Field>
-            <Field id="eway-transporter" label="Transporter name">
+            <Field id="eway-transporter" label="Transporter name" className="max-md:min-w-0">
               <Input id="eway-transporter" value={form.transporterName} onChange={(e) => set('transporterName', e.target.value)} placeholder="Transporter / GTA" />
             </Field>
             <Field id="eway-vehicle" label="Vehicle no.">
@@ -188,31 +188,31 @@ export function HandmadeEwayBillForm({ invoicesUsable, onCreated, onCancel }: { 
             <Field id="eway-distance" label="Distance (km)">
               <Input id="eway-distance" type="number" min="0" value={form.distanceKm} onChange={(e) => set('distanceKm', e.target.value)} placeholder="0" />
             </Field>
-            <p className="text-xs text-muted-foreground sm:col-span-2">Not needed for the draft. The portal needs the distance, and a vehicle number for road transport.</p>
+            <p className="text-xs text-muted-foreground col-span-2">Not needed for the draft. The portal needs the distance, and a vehicle number for road transport.</p>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="pb-3"><CardTitle className="text-base">From (sender)</CardTitle></CardHeader>
-          <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <CardContent className="grid grid-cols-2 gap-3">
             {needsShop ? (
-              <Field id="eway-shop" label="Shop the goods leave from" error={err('shopId')} className="sm:col-span-2">
+              <Field id="eway-shop" label="Shop the goods leave from" error={err('shopId')} className="col-span-2">
                 <select id="eway-shop" className={selectClass} aria-invalid={invalid('shopId')} value={form.shopId} onChange={(e) => set('shopId', e.target.value)}>
                   <option value="">Choose a shop</option>
                   {(shops.data ?? []).filter((s) => s.isActive).map((s) => <option key={s.id} value={s.id}>{s.shopName}</option>)}
                 </select>
               </Field>
             ) : null}
-            <Field id="eway-from-name" label="Name" error={err('fromName')} className="sm:col-span-2">
+            <Field id="eway-from-name" label="Name" error={err('fromName')} className="col-span-2">
               <Input id="eway-from-name" aria-invalid={invalid('fromName')} value={form.fromName} onChange={(e) => set('fromName', e.target.value)} placeholder="Your business name" />
             </Field>
-            <Field id="eway-from-gstin" label="GSTIN" error={err('fromGstin')}>
+            <Field id="eway-from-gstin" label="GSTIN" error={err('fromGstin')} className="max-sm:col-span-2">
               <Input id="eway-from-gstin" aria-invalid={invalid('fromGstin')} className="font-mono uppercase" value={form.fromGstin} onChange={(e) => setGstin('from', e.target.value)} placeholder="29ABCDE1234F1Z5" maxLength={15} />
             </Field>
-            <Field id="eway-from-state" label="State" error={err('fromStateCode')}>
+            <Field id="eway-from-state" label="State" error={err('fromStateCode')} className="max-sm:col-span-2">
               <StateSelect id="eway-from-state" value={form.fromStateCode} onChange={(v) => set('fromStateCode', v)} invalid={invalid('fromStateCode')} />
             </Field>
-            <Field id="eway-from-address" label="Address" className="sm:col-span-2">
+            <Field id="eway-from-address" label="Address" className="col-span-2">
               <Input id="eway-from-address" value={form.fromAddress} onChange={(e) => set('fromAddress', e.target.value)} placeholder="Where the goods leave from" />
             </Field>
             <Field id="eway-from-place" label="City">
@@ -226,17 +226,17 @@ export function HandmadeEwayBillForm({ invoicesUsable, onCreated, onCancel }: { 
 
         <Card>
           <CardHeader className="pb-3"><CardTitle className="text-base">To (receiver)</CardTitle></CardHeader>
-          <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field id="eway-to-name" label="Name" error={err('toName')} className="sm:col-span-2">
+          <CardContent className="grid grid-cols-2 gap-3">
+            <Field id="eway-to-name" label="Name" error={err('toName')} className="col-span-2">
               <Input id="eway-to-name" aria-invalid={invalid('toName')} value={form.toName} onChange={(e) => set('toName', e.target.value)} placeholder="Customer name" />
             </Field>
-            <Field id="eway-to-gstin" label="GSTIN" error={err('toGstin')}>
+            <Field id="eway-to-gstin" label="GSTIN" error={err('toGstin')} className="max-sm:col-span-2">
               <Input id="eway-to-gstin" aria-invalid={invalid('toGstin')} className="font-mono uppercase" value={form.toGstin} onChange={(e) => setGstin('to', e.target.value)} placeholder="Empty if unregistered" maxLength={15} />
             </Field>
-            <Field id="eway-to-state" label="State" error={err('toStateCode')}>
+            <Field id="eway-to-state" label="State" error={err('toStateCode')} className="max-sm:col-span-2">
               <StateSelect id="eway-to-state" value={form.toStateCode} onChange={(v) => set('toStateCode', v)} invalid={invalid('toStateCode')} />
             </Field>
-            <Field id="eway-to-address" label="Address" className="sm:col-span-2">
+            <Field id="eway-to-address" label="Address" className="col-span-2">
               <Input id="eway-to-address" value={form.toAddress} onChange={(e) => set('toAddress', e.target.value)} placeholder="Delivery address" />
             </Field>
             <Field id="eway-to-place" label="City">
@@ -265,15 +265,30 @@ export function HandmadeEwayBillForm({ invoicesUsable, onCreated, onCancel }: { 
               {form.items.map((item, idx) => {
                 const lineErrors = tried ? problems.lines[idx] : undefined;
                 return (
-                  <div key={idx} className="space-y-1" data-testid={`eway-line-${idx}`}>
+                  <div key={idx} className="space-y-1 max-md:border-b max-md:pb-3 max-md:last-of-type:border-0" data-testid={`eway-line-${idx}`}>
                     <div className="grid grid-cols-2 gap-2 md:grid-cols-[2fr_1fr_1fr_1fr_1fr_1fr_auto]">
                       <Input className="col-span-2 md:col-span-1" aria-label={`Line ${idx + 1} product`} placeholder="Product name" value={item.productName} onChange={(e) => setLine(idx, { productName: e.target.value })} />
-                      <Input aria-label={`Line ${idx + 1} HSN`} placeholder="HSN" inputMode="numeric" value={item.hsnCode} onChange={(e) => setLine(idx, { hsnCode: e.target.value.trim() })} />
-                      <Input aria-label={`Line ${idx + 1} quantity`} type="number" min="0" placeholder="Qty" value={item.quantity} onChange={(e) => setLine(idx, { quantity: e.target.value })} />
-                      <Input aria-label={`Line ${idx + 1} taxable value`} type="number" min="0" placeholder="Taxable" value={item.taxableAmount} onChange={(e) => setLine(idx, { taxableAmount: e.target.value })} />
-                      <Input aria-label={`Line ${idx + 1} GST rate`} type="number" min="0" placeholder="GST%" value={item.gstRate} onChange={(e) => setLine(idx, { gstRate: e.target.value })} />
-                      <Input aria-label={`Line ${idx + 1} total`} type="number" min="0" placeholder="Total" value={item.total} onChange={(e) => setLine(idx, { total: e.target.value, totalEdited: e.target.value.trim() !== '' })} />
-                      <Button size="sm" variant="ghost" className="justify-self-end" aria-label={`Remove line ${idx + 1}`} onClick={() => set('items', form.items.filter((_, i) => i !== idx))} disabled={form.items.length === 1}>
+                      <div className="min-w-0 md:contents">
+                        <span aria-hidden="true" className="mb-1 block text-xs text-muted-foreground md:hidden">HSN</span>
+                        <Input aria-label={`Line ${idx + 1} HSN`} placeholder="HSN" inputMode="numeric" value={item.hsnCode} onChange={(e) => setLine(idx, { hsnCode: e.target.value.trim() })} />
+                      </div>
+                      <div className="min-w-0 md:contents">
+                        <span aria-hidden="true" className="mb-1 block text-xs text-muted-foreground md:hidden">Qty</span>
+                        <Input aria-label={`Line ${idx + 1} quantity`} type="number" min="0" placeholder="Qty" value={item.quantity} onChange={(e) => setLine(idx, { quantity: e.target.value })} />
+                      </div>
+                      <div className="min-w-0 md:contents">
+                        <span aria-hidden="true" className="mb-1 block text-xs text-muted-foreground md:hidden">Taxable value</span>
+                        <Input aria-label={`Line ${idx + 1} taxable value`} type="number" min="0" placeholder="Taxable" value={item.taxableAmount} onChange={(e) => setLine(idx, { taxableAmount: e.target.value })} />
+                      </div>
+                      <div className="min-w-0 md:contents">
+                        <span aria-hidden="true" className="mb-1 block text-xs text-muted-foreground md:hidden">GST %</span>
+                        <Input aria-label={`Line ${idx + 1} GST rate`} type="number" min="0" placeholder="GST%" value={item.gstRate} onChange={(e) => setLine(idx, { gstRate: e.target.value })} />
+                      </div>
+                      <div className="min-w-0 md:contents">
+                        <span aria-hidden="true" className="mb-1 block text-xs text-muted-foreground md:hidden">Total</span>
+                        <Input aria-label={`Line ${idx + 1} total`} type="number" min="0" placeholder="Total" value={item.total} onChange={(e) => setLine(idx, { total: e.target.value, totalEdited: e.target.value.trim() !== '' })} />
+                      </div>
+                      <Button size="sm" variant="ghost" className="justify-self-end max-md:self-end max-md:disabled:hidden" aria-label={`Remove line ${idx + 1}`} onClick={() => set('items', form.items.filter((_, i) => i !== idx))} disabled={form.items.length === 1}>
                         <XCircle className="h-4 w-4" aria-hidden="true" />
                       </Button>
                     </div>

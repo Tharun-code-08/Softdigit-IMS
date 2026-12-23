@@ -239,7 +239,7 @@ function FormScreen({ def, recordId }: { def: Def; recordId: string | null }) {
               );
             })}
           </div>
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 max-md:[&>*]:flex-1">
             <Button type="button" variant="outline" onClick={() => navigate(-1)}>
               Cancel
             </Button>
@@ -321,7 +321,7 @@ function DetailScreen({ def, recordId }: { def: Def; recordId: string | null }) 
               ))}
           </div>
         </div>
-        <dl className="grid gap-4 sm:grid-cols-2">
+        <dl className="grid gap-4 max-md:grid-cols-2 sm:grid-cols-2">
           {fields.map((field) => (
             <div key={field.fieldKey}>
               <dt className="text-xs text-muted-foreground">{field.label}</dt>

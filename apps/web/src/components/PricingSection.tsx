@@ -156,7 +156,7 @@ function TodaysPricingSection({ variant = 'landing', currentPlan, onPaidUpgrade 
               aria-pressed={billing === 'monthly'}
               onClick={() => setBilling('monthly')}
               className={cn(
-                'rounded-full px-4 py-2 text-sm font-medium transition',
+                'rounded-full px-4 py-2 max-md:min-h-10 text-sm font-medium transition',
                 billing === 'monthly'
                   ? 'bg-white text-slate-900 shadow-sm dark:bg-card dark:text-foreground'
                   : lightSurface
@@ -171,7 +171,7 @@ function TodaysPricingSection({ variant = 'landing', currentPlan, onPaidUpgrade 
               aria-pressed={billing === 'yearly'}
               onClick={() => setBilling('yearly')}
               className={cn(
-                'rounded-full px-4 py-2 text-sm font-medium transition',
+                'rounded-full px-4 py-2 max-md:min-h-10 text-sm font-medium transition',
                 billing === 'yearly'
                   ? 'bg-white text-slate-900 shadow-sm dark:bg-card dark:text-foreground'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white dark:text-slate-400 dark:hover:bg-card dark:hover:text-foreground',

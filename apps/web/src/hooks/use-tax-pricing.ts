@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
+import { editIn, useOptimisticMutation } from '@/lib/optimistic';
 
 const useTenant = () => useAuthStore((s) => s.user?.companyId ?? s.user?.id ?? 'anon');
 
@@ -31,9 +32,11 @@ export function usePricesIncludeTax(): boolean {
 }
 
 export function useSetPricesIncludeTax() {
+  const tenant = useTenant();
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (value: boolean) => api.put(`/company-settings/${PRICES_INCLUDE_TAX_KEY}`, { value: String(value) }),
+    optimistic: (value) => editIn<boolean>(['company-settings', tenant, PRICES_INCLUDE_TAX_KEY], () => value),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['company-settings'] }),
   });
 }

@@ -78,7 +78,7 @@ export function ComponentsTab() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Code</TableHead>
-                  <TableHead>Name</TableHead>
+                  <TableHead data-mobile-cell="title">Name</TableHead>
                   <TableHead>Type</TableHead>
                   <TableHead>Statutory</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
@@ -105,19 +105,19 @@ export function ComponentsTab() {
           )}
         </QueryState>
         {canManage ? <form
-          className="flex flex-wrap items-end gap-2 border-t pt-4"
+          className="flex flex-wrap items-end gap-2 border-t pt-4 max-md:grid max-md:grid-cols-2 max-md:[&>*]:min-w-0 max-md:[&>button]:col-span-2"
           onSubmit={(e) => { e.preventDefault(); void onAdd(); }}
         >
           <LabelledField label="Code">
-            {(control) => <Input {...control} className="w-28 font-mono uppercase" value={draft.code} onChange={(e) => setDraft({ ...draft, code: e.target.value.toUpperCase() })} placeholder="HRA" />}
+            {(control) => <Input {...control} className="w-28 font-mono uppercase max-md:w-full" value={draft.code} onChange={(e) => setDraft({ ...draft, code: e.target.value.toUpperCase() })} placeholder="HRA" />}
           </LabelledField>
           <LabelledField label="Name">
-            {(control) => <Input {...control} className="w-52" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="House allowance" />}
+            {(control) => <Input {...control} className="w-52 max-md:w-full" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="House allowance" />}
           </LabelledField>
           <LabelledField label="Type">
             {(control) => (
               <Select value={draft.type} onValueChange={(v) => setDraft({ ...draft, type: v as SalaryComponent['type'] })}>
-                <SelectTrigger {...control} className="w-40"><SelectValue /></SelectTrigger>
+                <SelectTrigger {...control} className="w-40 max-md:w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="EARNING">Earning</SelectItem>
                   <SelectItem value="DEDUCTION">Deduction</SelectItem>

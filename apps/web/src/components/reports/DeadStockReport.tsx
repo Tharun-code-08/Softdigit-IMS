@@ -42,7 +42,7 @@ export default function DeadStockReport({ shopId }: Props) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-6 rounded-xl border border-border bg-card p-4 print:hidden">
+      <div className="flex flex-wrap items-end gap-6 rounded-xl border border-border bg-card p-4 max-md:gap-3 max-md:border-0 max-md:bg-transparent max-md:p-0 max-md:[&_[role=combobox]]:w-full max-md:[&>.space-y-2]:w-full print:hidden">
         <ChoiceChips
           label="Not sold for"
           name="dead-stock-days"
@@ -68,7 +68,7 @@ export default function DeadStockReport({ shopId }: Props) {
         <ReportError query={query} what="dead stock report" />
       ) : (
         <ReportBody busy={query.isPlaceholderData}>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 max-md:grid-cols-2 max-md:gap-2.5 max-md:[&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-4">
             <TabKpiCard label="Items" loading={isLoading} value={(data?.summary.totalDeadItems ?? 0).toLocaleString(locale)} />
             <TabKpiCard label="Quantity" loading={isLoading} value={(data?.summary.totalDeadQty ?? 0).toLocaleString(locale)} />
             <TabKpiCard label="Money tied up" loading={isLoading} value={formatMoney(data?.summary.totalDeadValue ?? 0)} />
@@ -81,7 +81,7 @@ export default function DeadStockReport({ shopId }: Props) {
             </div>
           ) : (
             <>
-              <Table>
+              <Table data-mobile="scroll">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Product</TableHead>

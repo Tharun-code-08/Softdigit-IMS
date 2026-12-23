@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 export type Currency = { code: string; name: string; decimals: number };
 export type ExchangeRate = { id: string; currency: string; rateDate: string; rate: string; source: 'MANUAL' | 'IMPORT'; createdAt: string };
@@ -36,14 +37,14 @@ export function useExchangeRates(currency?: string, enabled = true) {
   });
 }
 
-function useRateMutation<I, O>(fn: (input: I) => Promise<O>) {
+function useRateMutation<I, O>(fn: (input: I) => Promise<O>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
 export const useEnterRate = () => useRateMutation(async (input: RateInput) => unwrap<ExchangeRate>(await api.post('/accounting/exchange-rates', input)));
 export const useBulkRates = () => useRateMutation(async (rates: RateInput[]) => unwrap<{ saved: number }>(await api.post('/accounting/exchange-rates/bulk', { rates })));
-export const useDeleteRate = () => useRateMutation(async ({ id }: { id: string }) => unwrap<{ deleted: boolean }>(await api.delete(`/accounting/exchange-rates/${id}`)));
+export const useDeleteRate = () => useRateMutation(async ({ id }: { id: string }) => unwrap<{ deleted: boolean }>(await api.delete(`/accounting/exchange-rates/${id}`)), ({ id }) => removeIn(accountingKeys.all, id));
 
 /**
  * Reads pasted rates, one per line: currency, date and rate separated by commas, tabs or spaces

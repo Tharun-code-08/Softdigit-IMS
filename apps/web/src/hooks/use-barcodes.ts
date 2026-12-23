@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { editIn, patchIn, patchRow, removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type ScanAction =
   | 'LOOKUP'
@@ -119,11 +120,15 @@ export function useBarcodeList(params: {
 
 export function useUpdateBarcode() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, payload }: { id: string; payload: { barcodeType?: string; isPrimary?: boolean; supplierId?: string | null } }) => {
       const { data } = await api.patch(`/barcodes/${id}`, payload);
       return data;
     },
+    optimistic: ({ id, payload }) => [
+      { key: barcodesKeys.all, update: patchRow(id, { ...payload, isPrimary: undefined }) },
+      ...(payload.isPrimary ? editIn<ProductBarcodeRow[]>([...barcodesKeys.all, 'product'], (rows) => (rows.some((r) => r.id === id) ? rows.map((r) => ({ ...r, isPrimary: r.id === id })) : rows)) : []),
+    ],
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: barcodesKeys.all });
     },
@@ -132,11 +137,12 @@ export function useUpdateBarcode() {
 
 export function useDeleteBarcode() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const { data } = await api.delete(`/barcodes/${id}`);
       return data;
     },
+    optimistic: (id) => removeIn(barcodesKeys.all, id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: barcodesKeys.all });
     },
@@ -159,11 +165,12 @@ export function useCompanySettings() {
 
 export function useUpdateCompanySetting() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ key, value }: { key: string; value: string }) => {
       const { data } = await api.put(`/company-settings/${key}`, { value });
       return data;
     },
+    optimistic: ({ key, value }) => patchIn(companySettingsKeys.list(), (row) => row.key === key, { value }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: companySettingsKeys.all });
     },

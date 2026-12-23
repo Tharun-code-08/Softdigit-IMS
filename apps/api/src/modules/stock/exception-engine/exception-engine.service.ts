@@ -32,8 +32,9 @@ export class ExceptionEngineService {
       try {
         const exceptions = await rule.evaluate(context);
         const detected = new Set<string>();
+        const open = exceptions.length ? await this.openByKey(tx, companyId, exceptions) : new Map<string, string>();
         for (const ex of exceptions) {
-          await this.createOrUpdate(tx, companyId, ex);
+          await this.createOrUpdate(tx, companyId, ex, open);
           detected.add(dedupeKey(ex.entityType, ex.entityId, ex.metadata));
         }
         detectedByType.set(rule.type, detected);
@@ -61,31 +62,38 @@ export class ExceptionEngineService {
     }
   }
 
+  /** The open or acknowledged exceptions of the inputs' types, by type and dedupe key. */
+  private async openByKey(tx: Prisma.TransactionClient, companyId: string, inputs: ExceptionInput[]): Promise<Map<string, string>> {
+    const rows = await tx.inventoryException.findMany({
+      where: { companyId, type: { in: [...new Set(inputs.map((input) => input.type))] }, status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
+      select: { id: true, type: true, entityType: true, entityId: true, metadata: true },
+    });
+    const open = new Map<string, string>();
+    for (const row of rows) {
+      const key = `${row.type}|${dedupeKey(row.entityType, row.entityId, row.metadata)}`;
+      if (!open.has(key)) open.set(key, row.id);
+    }
+    return open;
+  }
+
+  /** `open`: what openByKey found, when many are recorded at once; a new exception is added to it. */
   async createOrUpdate(
     tx: Prisma.TransactionClient,
     companyId: string,
     input: ExceptionInput,
+    open?: Map<string, string>,
   ): Promise<void> {
     const { type, severity, entityType, entityId, title, description, metadata } = input;
 
     // Check if OPEN/ACKNOWLEDGED exception already exists for deduplication
-    const key = dedupeKey(entityType, entityId, metadata);
-    const candidates = await tx.inventoryException.findMany({
-      where: {
-        companyId,
-        type,
-        entityType,
-        entityId,
-        status: { in: ['OPEN', 'ACKNOWLEDGED'] },
-      },
-      select: { id: true, entityType: true, entityId: true, metadata: true },
-    });
-    const existing = candidates.find((row) => dedupeKey(row.entityType, row.entityId, row.metadata) === key);
+    const key = `${type}|${dedupeKey(entityType, entityId, metadata)}`;
+    const known = open ?? (await this.openByKey(tx, companyId, [input]));
+    const existing = known.get(key);
 
     if (existing) {
       // Still detected: refresh what may have changed (stock level, severity).
       await tx.inventoryException.update({
-        where: { id: existing.id },
+        where: { id: existing },
         data: {
           lastDetectedAt: new Date(),
           severity,
@@ -96,7 +104,7 @@ export class ExceptionEngineService {
       });
     } else {
       // Create new exception
-      await tx.inventoryException.create({
+      const created = await tx.inventoryException.create({
         data: {
           companyId,
           type,
@@ -110,7 +118,9 @@ export class ExceptionEngineService {
           lastDetectedAt: new Date(),
           metadata: metadata || {},
         },
+        select: { id: true },
       });
+      known.set(key, created.id);
     }
   }
 

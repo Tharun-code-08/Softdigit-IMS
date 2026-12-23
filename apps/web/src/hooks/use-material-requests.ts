@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
+import { patchIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /** B3.3: material requests (`/material-requests`), approved through the approvals inbox. */
 
@@ -60,10 +61,10 @@ export function useMaterialRequest(id: string | null | undefined) {
   });
 }
 
-function useRequestMutation<V>(fn: (vars: V) => Promise<unknown>) {
+function useRequestMutation<V>(fn: (vars: V) => Promise<unknown>, optimistic?: (vars: V) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (vars: V) => apiData<MaterialRequest>((await fn(vars)) as never),
+  return useOptimisticMutation({
+    mutationFn: async (vars: V) => apiData<MaterialRequest>((await fn(vars)) as never), optimistic,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['material-requests'] }),
   });
 }
@@ -82,7 +83,7 @@ export function useMaterialRequestApprovers(enabled = true) {
   });
 }
 
-export const useSubmitMaterialRequest = () => useRequestMutation(({ id, approverId }: { id: string; approverId: string }) => api.post(`/material-requests/${id}/submit`, { approverId }));
+export const useSubmitMaterialRequest = () => useRequestMutation(({ id, approverId }: { id: string; approverId: string }) => api.post(`/material-requests/${id}/submit`, { approverId }), ({ id }) => patchIn(['material-requests'], id, { status: 'PENDING_APPROVAL' }));
 export type ReorderRun = { requests: { id: string; requestNumber: string; shopId: string; lines: number }[]; checked: number; skippedOpen: number };
 /** B3.3b: raises requests now for products at or below their reorder level (as the nightly run does). */
 export function useReorderCheck() {
@@ -92,13 +93,13 @@ export function useReorderCheck() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['material-requests'] }),
   });
 }
-export const useCancelMaterialRequest = () => useRequestMutation((id: string) => api.post(`/material-requests/${id}/cancel`));
+export const useCancelMaterialRequest = () => useRequestMutation((id: string) => api.post(`/material-requests/${id}/cancel`), (id) => patchIn(['material-requests'], id, { status: 'CANCELLED' }));
 
 /** B3.3c: documents made from an approved request, for what is still to order. */
-function useMakeDocument<V>(fn: (vars: V) => Promise<unknown>) {
+function useMakeDocument<V>(fn: (vars: V) => Promise<unknown>, optimistic?: (vars: V) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (vars: V) => apiData<{ id: string; poNumber?: string; rfqNumber?: string; transferNumber?: string }>((await fn(vars)) as never),
+  return useOptimisticMutation({
+    mutationFn: async (vars: V) => apiData<{ id: string; poNumber?: string; rfqNumber?: string; transferNumber?: string }>((await fn(vars)) as never), optimistic,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['material-requests'] }),
   });
 }

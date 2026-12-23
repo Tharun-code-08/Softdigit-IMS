@@ -97,19 +97,11 @@ describe('owner/admin MFA requirement at sign-in', () => {
 
   it('puts the current database stage on the request user, so a stage change applies on the next request', async () => {
     const row = userRow('OWNER', false, OnboardingStage.SECURITY);
-    // Typed loosely: the mock refers to itself.
-    const prisma: any = {
-  // The session user lists the shops the person may act in (B6.1b).
-  userShopAccess: { findMany: jest.fn().mockResolvedValue([]) },
-      user: { findUnique: jest.fn().mockResolvedValue(row) },
-      shop: { findMany: jest.fn().mockResolvedValue([{ id: 'shop-1' }]) },
-      // Each person is an ACTIVE member of their shop's company, with the same role.
-      companyMembership: { findUnique: jest.fn(async () => { const u = await prisma.user.findUnique.mock.results.at(-1)?.value; return u ? { status: 'ACTIVE', defaultShopId: u.shopId, role: u.role } : null; }), findFirst: jest.fn(async () => { const u = await prisma.user.findUnique.mock.results.at(-1)?.value; return u?.shop?.companyId ? { companyId: u.shop.companyId } : null; }) },
-      systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
-    };
+    const snapshot = { ...row, companyId: 'co-1', membership: { status: 'ACTIVE', defaultShopId: 'shop-1', role: row.role }, shopIds: ['shop-1'], shopAccess: null, roleOverrides: null };
+    const prisma = { $queryRaw: jest.fn().mockResolvedValue([snapshot]) };
     const strategy = new JwtStrategy(prisma as never, config);
     expect((await strategy.validate({ headers: {} }, { sub: 'u1' })).onboardingStage).toBe(OnboardingStage.SECURITY);
-    prisma.user.findUnique.mockResolvedValue({ ...row, onboardingStage: OnboardingStage.DONE, mfaEnabled: true });
+    prisma.$queryRaw.mockResolvedValue([{ ...snapshot, onboardingStage: OnboardingStage.DONE }]);
     expect((await strategy.validate({ headers: {} }, { sub: 'u1' })).onboardingStage).toBe(OnboardingStage.DONE);
   });
 });

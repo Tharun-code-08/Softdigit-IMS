@@ -28,7 +28,7 @@ export function SalesOrderFulfillmentSection({
   const hasMasterAddress = masterPreview.trim().length > 0;
 
   return (
-    <section className="space-y-3 rounded-xl border border-border p-3">
+    <section className="space-y-3 rounded-xl border border-border bg-card p-3">
       <h3 className="text-sm font-semibold text-foreground">Fulfillment Location</h3>
       <div className="form-rows">
         <div className="fr-lg">

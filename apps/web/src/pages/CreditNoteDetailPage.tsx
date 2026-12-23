@@ -39,7 +39,7 @@ export function CreditNoteDetailPage() {
           description={`Credit note for ${note.customer?.customerName ?? 'a customer'}`}
           badges={<Badge variant={note.status === 'VOID' ? 'destructive' : 'outline'}>{note.status.charAt(0) + note.status.slice(1).replace(/_/g, ' ').toLowerCase()}</Badge>}
           actions={
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 max-md:grid max-md:w-full max-md:grid-cols-2 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
               <PaperSizeToggle value={paperChoice ?? companyPaper} onChange={setPaperChoice} label="Paper size for this PDF" />
               <Button variant="outline" size="sm" onClick={() => downloadCreditNotePdf(note.id, note.creditNumber, paperChoice ?? undefined).catch((e) => toast.error(getApiErrorMessage(e, 'Could not download the PDF')))}>
                 Download PDF
@@ -80,7 +80,7 @@ export function CreditNoteDetailPage() {
                   <CardContent className="overflow-x-auto p-0">
                     <table className="w-full text-sm">
                       <thead className="border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-                        <tr><th className="px-3 py-2">#</th><th className="px-3 py-2">Item</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right">Rate</th><th className="px-3 py-2 text-right">GST %</th></tr>
+                        <tr><th data-mobile-cell="hide" className="px-3 py-2">#</th><th data-mobile-cell="title" className="px-3 py-2">Item</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right">Rate</th><th className="px-3 py-2 text-right">GST %</th></tr>
                       </thead>
                       <tbody>
                         {note.items.map((it) => (

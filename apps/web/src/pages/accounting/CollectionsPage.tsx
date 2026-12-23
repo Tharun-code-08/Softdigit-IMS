@@ -90,7 +90,7 @@ function Statements({ canSend }: { canSend: boolean }) {
       <h2 id="statements-heading" className="font-semibold">
         Statements of account
       </h2>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>From</span>
           <Input type="date" aria-label="Statement from" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -101,7 +101,7 @@ function Statements({ canSend }: { canSend: boolean }) {
         </label>
         <span className="pb-2 text-xs text-muted-foreground">Blank: the first of this month to today</span>
       </div>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>One customer</span>
           <ChoiceSelect
@@ -242,7 +242,7 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
       </div>
       {canSend && invoicesQuery.isError ? <QueryErrorLine error={invoicesQuery.error} what="open invoices" onRetry={() => void invoicesQuery.refetch()} /> : null}
       {canSend && asking ? (
-        <div className="flex flex-wrap items-end gap-3" data-testid="payment-request-form">
+        <div className="m-fields flex flex-wrap items-end gap-3" data-testid="payment-request-form">
           <label className="space-y-1 text-sm">
             <span className={caption}>Invoice</span>
             <ChoiceSelect
@@ -279,9 +279,9 @@ function PaymentRequests({ canSend }: { canSend: boolean }) {
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className="py-2 pr-3 font-medium">Sent</th>
-                <th className="py-2 pr-3 font-medium">Invoice</th>
+                <th data-mobile-cell="title" className="py-2 pr-3 font-medium">Invoice</th>
                 <th className="py-2 pr-3 font-medium">To</th>
-                <th className="py-2 pr-3 text-right font-medium">Asked</th>
+                <th data-mobile-cell="amount" className="py-2 pr-3 text-right font-medium">Asked</th>
                 <th className="py-2 pr-3 font-medium">Status</th>
                 <th className="py-2" />
               </tr>
@@ -392,11 +392,11 @@ function LateFees({ canSend, canEditSettings }: { canSend: boolean; canEditSetti
                     />
                   ) : null}
                 </th>
-                <th className="py-2 pr-3 font-medium">Invoice</th>
+                <th data-mobile-cell="title" className="py-2 pr-3 font-medium">Invoice</th>
                 <th className="py-2 pr-3 font-medium">Customer</th>
                 <th className="py-2 pr-3 font-medium">Due</th>
                 <th className="py-2 pr-3 text-right font-medium">Days overdue</th>
-                <th className="py-2 pr-3 text-right font-medium">Open</th>
+                <th data-mobile-cell="amount" className="py-2 pr-3 text-right font-medium">Open</th>
                 <th className="py-2 pr-3 font-medium">Late fee today</th>
               </tr>
             </thead>
@@ -445,11 +445,11 @@ function LateFees({ canSend, canEditSettings }: { canSend: boolean; canEditSetti
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className="py-2 pr-3 font-medium">Charged on</th>
-                <th className="py-2 pr-3 font-medium">Invoice</th>
+                <th data-mobile-cell="title" className="py-2 pr-3 font-medium">Invoice</th>
                 <th className="py-2 pr-3 font-medium">Debit note</th>
                 <th className="py-2 pr-3 text-right font-medium">Days overdue</th>
                 <th className="py-2 pr-3 text-right font-medium">Fee</th>
-                <th className="py-2 pr-3 text-right font-medium">With GST</th>
+                <th data-mobile-cell="amount" className="py-2 pr-3 text-right font-medium">With GST</th>
               </tr>
             </thead>
             <tbody>
@@ -495,7 +495,7 @@ function LateFeeSettings({ settings }: { settings: LateFeePreview['settings'] })
   return (
     <div className="space-y-2" data-testid="late-fee-settings">
       <p className="text-sm text-muted-foreground">{lateFeeSummary(settings)}</p>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Fixed fee</span>
           <Input aria-label="Late fee fixed amount" inputMode="decimal" className="w-28" value={fixed} onChange={onAmount(setFixed)} />

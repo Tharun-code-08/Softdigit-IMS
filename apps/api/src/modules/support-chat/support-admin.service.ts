@@ -357,8 +357,9 @@ export class SupportAdminService {
         this.prisma.supportEscalation.findMany({ where: { conversationId: id }, orderBy: { seq: 'desc' }, take: 5, include: { incident: { select: { id: true, signature: true, companies: true, ticketCount: true, platformIncidentId: true } } } }),
       ]);
       const authors = await this.names([...notes.map((n) => n.authorId), ...messages.map((m) => m.authorId), ...events.map((e) => e.actorId)]);
-      const teams = await Promise.all([...new Set(escalationRows.map((e) => e.teamId).filter((id): id is string => Boolean(id)))].map((teamId) => this.routing.teamName(teamId).then((name) => [teamId, name] as const)));
-      const teamNames = new Map(teams);
+      const active = escalationRows.some((e) => e.teamId) ? await this.routing.teams() : [];
+      const nameOf = new Map(active.map((team) => [team.id, team.name]));
+      const teamNames = new Map(escalationRows.flatMap((e) => (e.teamId ? [[e.teamId, nameOf.get(e.teamId) ?? null] as const] : [])));
       return {
         conversation: { ...conv, overdue: this.isOverdue(conv), heldByYou: conv.assigneeId === admin.id },
         customer: { ...conv.user, role: membership?.role.name ?? null, previousConversations: previous },

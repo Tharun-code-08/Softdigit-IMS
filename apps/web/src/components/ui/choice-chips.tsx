@@ -27,7 +27,7 @@ export function ChoiceChips<T extends string>({ label, options, value, onChange,
               aria-pressed={selected}
               onClick={() => onChange(selected ? null : option.value)}
               className={cn(
-                'rounded-full border px-3.5 py-1.5 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                'rounded-full border px-3.5 py-1.5 max-md:min-h-10 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 selected
                   ? 'border-foreground bg-foreground text-background'
                   : 'border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground',

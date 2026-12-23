@@ -121,16 +121,16 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
 
   return (
     <div className="relative overflow-x-auto rounded-xl border border-border bg-card">
-      <table className="w-full min-w-[60rem] table-fixed text-sm">
+      <table className="w-full min-w-[60rem] table-fixed text-sm max-md:flex! max-md:flex-col">
         <thead className="border-b border-border text-left text-xs text-muted-foreground">
           <tr>
-            <th className="w-10 px-3 py-2 font-medium">#</th>
-            <th className="px-3 py-2 font-medium">Account</th>
+            <th data-mobile-cell="title" className="w-10 px-3 py-2 font-medium">#</th>
+            <th data-mobile-cell="wide" className="px-3 py-2 font-medium">Account</th>
             <th className="w-44 px-3 py-2 font-medium">Shop</th>
             <th className="w-48 px-3 py-2 font-medium">Customer / supplier</th>
             <th className="w-32 px-3 py-2 text-right font-medium">Debit</th>
             <th className="w-32 px-3 py-2 text-right font-medium">Credit</th>
-            <th className="w-14 px-2 py-2">
+            <th data-mobile-cell="corner" className="w-14 px-2 py-2">
               <span className="sr-only">Remove</span>
             </th>
           </tr>
@@ -144,7 +144,10 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
             return (
               <tr key={line.key} className="border-b border-border/60 align-top last:border-0">
                 <td className="px-3 py-2 text-xs text-muted-foreground">
-                  <span className="flex h-9 items-center">{index + 1}</span>
+                  <span className="flex h-9 items-center gap-1 max-md:h-6">
+                    <span className="md:hidden">Line</span>
+                    {index + 1}
+                  </span>
                 </td>
                 <td className="px-3 py-2">
                   <ChoiceSelect
@@ -159,14 +162,14 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
                   />
                   <Input
                     aria-label={`Line ${index + 1} remarks`}
-                    className="mt-1 h-8 text-xs"
+                    className="mt-1 h-8 text-xs max-md:mt-2"
                     placeholder="Line remarks"
                     maxLength={300}
                     value={line.remarks}
                     onChange={(e) => setLine(line.key, { remarks: e.target.value })}
                   />
                   {dimensions.length ? (
-                    <div className="mt-1 grid gap-1 sm:grid-cols-2">
+                    <div className="mt-1 grid gap-1 max-md:mt-2 max-md:grid-cols-2 max-md:gap-2 sm:grid-cols-2">
                       {dimensions.map((d) => {
                         const chosen = line.dimensions[d.id] ?? '';
                         const required = d.isActive && d.requiredOnPnl && (account?.rootType === 'INCOME' || account?.rootType === 'EXPENSE');
@@ -212,7 +215,7 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
                     <span className="flex h-9 items-center text-xs text-muted-foreground">—</span>
                   )}
                 </td>
-                <td className="px-3 py-2">
+                <td className="px-3 py-2 max-md:col-start-1">
                   <Input
                     aria-label={`Line ${index + 1} debit`}
                     inputMode="decimal"
@@ -247,9 +250,10 @@ export function JournalLinesEditor({ lines, onChange, accounts }: { lines: LineD
             );
           })}
         </tbody>
-        <tfoot className="border-t border-border bg-muted/30 text-sm">
-          <tr>
-            <td colSpan={4} className="px-3 py-2">
+        {/* Phones: the totals stay in view under the header while the lines are filled in. */}
+        <tfoot className="border-t border-border bg-muted/30 text-sm max-md:sticky max-md:top-[112px] max-md:z-20 max-md:order-first max-md:mb-2.5 max-md:border max-md:bg-card max-md:shadow-sm">
+          <tr className="max-md:flex-nowrap! max-md:items-center">
+            <td colSpan={4} className="px-3 py-2 max-md:order-last">
               <Button type="button" variant="outline" size="sm" onClick={() => onChange([...lines, emptyLine()])}>
                 Add line
               </Button>

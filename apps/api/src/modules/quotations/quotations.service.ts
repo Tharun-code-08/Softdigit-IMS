@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { DocumentStatus, Prisma, PurchaseOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
-import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
+import { assertShopScope, requireCompanyId, shopListWhere } from '../../common/utils/shop-scope';
 import { DocumentNumberService } from '../stock/document-number.service';
 import {
   AcceptAutoLinkQuotationDto,
@@ -10,6 +10,7 @@ import {
 } from './dto/accept-auto-link-quotation.dto';
 import { CreateQuotationDto, CreateQuotationItemDto } from './dto/create-quotation.dto';
 import { UpdateQuotationDto } from './dto/update-quotation.dto';
+import { recordPriceUpdates } from '../purchase-orders/price-updates';
 import { RfqsService } from '../rfqs/rfqs.service';
 import { baseCurrencyForShop } from '../../common/utils/base-currency';
 import { shopToday } from '../../common/utils/tenant-today';
@@ -278,6 +279,12 @@ export class QuotationsService {
           },
         },
       });
+
+      await recordPriceUpdates(
+        tx,
+        { id: purchaseOrder.id, shopId: quote.shopId, items: selectedItems.map(({ item }) => ({ productId: item.productId!, rate: item.unitPrice })) },
+        { companyId: requireCompanyId(user), userId: user.id },
+      );
 
       const grNumber = await this.numbers.nextConfiguredShopScopedNumber(tx, {
         shopId: quote.shopId,

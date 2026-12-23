@@ -91,14 +91,17 @@ export class SubscriptionLifecycleProcessor extends WorkerHost {
 
     const snapshotDate = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
     let sent = 0;
+    const snapshots = await this.prisma.companyEngagementSnapshot.findMany({
+      where: { snapshotDate, companyId: { in: companies.map((company) => company.id) } },
+      select: { companyId: true, lastLoginAt: true, featuresUsed: true },
+    });
+    const snapshotOf = new Map(snapshots.map((snapshot) => [snapshot.companyId, snapshot]));
 
     for (const company of companies) {
       let keys: string[];
       let owner: { email: string; companyName: string } | null;
       try {
-        const snapshot = await this.prisma.companyEngagementSnapshot.findUnique({
-          where: { companyId_snapshotDate: { companyId: company.id, snapshotDate } },
-        });
+        const snapshot = snapshotOf.get(company.id);
 
         keys = this.engagement.eligibleCampaignKeys(
           company,

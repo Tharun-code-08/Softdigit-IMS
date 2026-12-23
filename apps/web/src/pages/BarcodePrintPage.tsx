@@ -230,7 +230,7 @@ export function PreviewBarcodeLabel({
 
   return (
     <div
-      className="flex flex-col items-center justify-center text-center p-1 bg-card border border-dashed border-border overflow-hidden box-border select-none"
+      className="m-compact flex flex-col items-center justify-center text-center p-1 bg-card border border-dashed border-border overflow-hidden box-border select-none"
       style={{ width: pw, height: ph }}
     >
       {options.showName && (
@@ -286,7 +286,7 @@ function QueueUnitPicker({ product, unit, onChange }: { product: Product; unit: 
     <div className="mt-1 flex flex-wrap items-center gap-1.5">
       <select
         aria-label={`Label unit for ${product.description}`}
-        className="h-6 rounded border border-border bg-card px-1 text-[11px]"
+        className="h-6 rounded border border-border bg-card px-1 text-[11px] max-md:h-10"
         value={unit?.uomId ?? ''}
         onChange={(e) => {
           const picked = units.units.find((u) => u.uomId === e.target.value);
@@ -303,7 +303,7 @@ function QueueUnitPicker({ product, unit, onChange }: { product: Product; unit: 
       {unit && !unit.barcode ? (
         <button
           type="button"
-          className="text-[11px] font-medium text-primary underline"
+          className="text-[11px] font-medium text-primary underline max-md:min-h-10 max-md:text-left"
           disabled={generate.isPending}
           onClick={() => generate.mutate({ productId: product.id, uomId: unit.uomId }, { onError: () => toast.error(`Could not make a ${unit.code} barcode`) })}
         >
@@ -581,14 +581,14 @@ export function BarcodePrintPage() {
                     Clear All
                   </Button>
                 </CardHeader>
-                <CardContent className="space-y-2 max-h-60 overflow-y-auto">
+                <CardContent className="space-y-2 max-h-60 overflow-y-auto max-md:max-h-none">
                   {queue.map(({ product, qty, unit }) => (
                     <div
                       key={product.id}
-                      className="flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-1.5"
+                      className="flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-1.5 max-md:gap-1 max-md:py-2"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-semibold text-foreground">{product.description}</p>
+                        <p className="truncate text-xs font-semibold text-foreground max-md:whitespace-normal max-md:text-sm">{product.description}</p>
                         <p className="text-[11px] text-muted-foreground">{product.productCode}</p>
                         <QueueUnitPicker
                           product={product}
@@ -600,7 +600,7 @@ export function BarcodePrintPage() {
                         <button
                           type="button"
                           aria-label={`Fewer labels for ${product.description}`}
-                          className="flex h-6 w-6 items-center justify-center rounded border border-border bg-card hover:bg-accent"
+                          className="flex h-6 w-6 items-center justify-center rounded border border-border bg-card hover:bg-accent max-md:h-10 max-md:w-10 max-md:rounded-lg"
                           onClick={() => changeQty(product.id, -1)}
                         >
                           <Minus className="h-3 w-3" aria-hidden />
@@ -609,7 +609,7 @@ export function BarcodePrintPage() {
                         <button
                           type="button"
                           aria-label={`More labels for ${product.description}`}
-                          className="flex h-6 w-6 items-center justify-center rounded border border-border bg-card hover:bg-accent"
+                          className="flex h-6 w-6 items-center justify-center rounded border border-border bg-card hover:bg-accent max-md:h-10 max-md:w-10 max-md:rounded-lg"
                           onClick={() => changeQty(product.id, 1)}
                         >
                           <Plus className="h-3 w-3" aria-hidden />
@@ -618,7 +618,7 @@ export function BarcodePrintPage() {
                       <button
                         type="button"
                         aria-label={`Remove ${product.description} from queue`}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10 dark:hover:text-red-300"
+                        className="flex h-6 w-6 max-md:h-10 max-md:w-10 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10 dark:hover:text-red-300"
                         onClick={() => removeItem(product.id)}
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden />
@@ -638,7 +638,7 @@ export function BarcodePrintPage() {
                 {/* Preset sizes */}
                 <div className="space-y-2">
                   <Label className="text-xs font-semibold text-muted-foreground uppercase">Label Layout Size</Label>
-                  <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-2 max-md:grid max-md:grid-cols-2">
                     {(Object.keys(LABEL_SIZES) as LabelSizeKey[]).map((key) => {
                       const item = LABEL_SIZES[key];
                       const active = options.size === key;
@@ -669,7 +669,7 @@ export function BarcodePrintPage() {
                 {/* Display Toggles */}
                 <div className="space-y-2">
                   <Label className="text-xs font-semibold text-muted-foreground uppercase">Visible Columns</Label>
-                  <div className="space-y-1.5">
+                  <div className="space-y-1.5 max-md:grid max-md:grid-cols-2 max-md:gap-2 max-md:space-y-0 max-md:[&>*]:my-0!">
                     {(
                       [
                         ['showName', 'Product Description'],
@@ -685,7 +685,7 @@ export function BarcodePrintPage() {
                           key={key}
                           type="button"
                           aria-pressed={isChecked}
-                          className="flex w-full items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs bg-card hover:bg-muted transition-colors"
+                          className="flex w-full items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs bg-card hover:bg-muted transition-colors max-md:min-h-11 max-md:text-left"
                           onClick={() => setOptions((o) => ({ ...o, [key]: !o[key] }))}
                         >
                           {isChecked ? (
@@ -714,7 +714,7 @@ export function BarcodePrintPage() {
           </div>
 
           {/* ── Right A4 Live Preview Frame ── */}
-          <Card className="min-h-[500px] flex flex-col">
+          <Card className="min-h-[500px] max-md:min-h-0 flex flex-col">
             <CardHeader className="border-b border-border pb-3 flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
               <div className="min-w-0">
                 <CardTitle className="text-sm">Live Print Sheet Preview</CardTitle>
@@ -730,11 +730,11 @@ export function BarcodePrintPage() {
             </CardHeader>
             <CardContent className="p-3 sm:p-6 flex-1 flex items-center justify-center bg-muted">
               {queue.length === 0 ? (
-                <div className="flex flex-col items-center justify-center gap-4 text-muted-foreground py-12">
+                <div className="flex flex-col items-center justify-center gap-4 text-muted-foreground py-12 max-md:py-6">
                   <Barcode className="h-16 w-16 opacity-25" />
                   <div className="text-center">
                     <p className="font-semibold text-foreground">No print items queued</p>
-                    <p className="text-xs">Search for products on the left panel to begin layout rendering.</p>
+                    <p className="text-xs">Search for products <span className="max-md:hidden">on the left panel </span>to begin layout rendering.</p>
                   </div>
                 </div>
               ) : (

@@ -156,7 +156,7 @@ export function StockScreen() {
         <p className="text-sm font-semibold text-slate-900">Stock</p>
         <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] text-slate-600">All stores</span>
       </div>
-      <table className="mt-4 w-full text-[12px]">
+      <table data-mobile="off" className="mt-4 w-full text-[12px]">
         <thead>
           <tr className="border-b border-slate-200 text-left text-[11px] text-slate-500">
             <th className="pb-2 font-medium">Item</th>
@@ -209,7 +209,7 @@ export function InvoiceScreen() {
         </div>
         <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">Paid</span>
       </div>
-      <table className="mt-4 w-full text-[11px]">
+      <table data-mobile="off" className="mt-4 w-full text-[11px]">
         <thead>
           <tr className="border-b border-slate-100 text-left text-slate-400">
             <th className="pb-1.5 font-medium">Item</th>

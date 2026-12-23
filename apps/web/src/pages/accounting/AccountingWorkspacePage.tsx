@@ -117,7 +117,7 @@ export function AccountingWorkspacePage() {
         </Card>
       ) : null}
       {actions.length ? (
-        <div className="mb-4 flex flex-wrap gap-2" aria-label="Quick actions" role="group">
+        <div className="m-chip-row mb-4 flex gap-2 max-md:mb-3! max-md:[&>a]:flex max-md:[&>a]:items-center md:flex-wrap" aria-label="Quick actions" role="group">
           {actions.map((a) => (
             <Link key={a.label} to={a.to} className="rounded-md border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-accent">
               {a.label}
@@ -128,7 +128,7 @@ export function AccountingWorkspacePage() {
       {overview.isLoading ? <div className="h-28 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading figures" /> : null}
       {data ? (
         <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="m-kpi-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {r ? <Kpi testId="kpi-receivable" label="Customers owe" value={money(r.open)} detail={`${r.openCount} open · ${money(r.dueIn7Days)} due in 7 days`} /> : null}
             {r ? <Kpi testId="kpi-receivable-overdue" label="Overdue from customers" value={money(r.overdue)} detail={`${r.overdueCount} ${r.overdueCount === 1 ? 'invoice' : 'invoices'}`} tone={Number(r.overdue) > 0 ? 'warn' : undefined} /> : null}
             {p ? <Kpi testId="kpi-payable" label="You owe suppliers" value={money(p.open)} detail={`${p.openCount} open · ${money(p.dueIn7Days)} due in 7 days`} /> : null}
@@ -156,7 +156,7 @@ export function AccountingWorkspacePage() {
       {accountingOn ? (
         <nav aria-label="Sections" className="mt-6">
           <h2 className="mb-2 text-sm font-semibold">Sections</h2>
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <ul className="m-kpi-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {SECTIONS.map((section) => (
               <li key={section.label}>
                 <Link to={section.to} className="block h-full rounded-xl border border-border bg-card p-4 hover:bg-accent">

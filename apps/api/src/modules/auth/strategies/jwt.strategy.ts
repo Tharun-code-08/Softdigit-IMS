@@ -4,6 +4,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { RequestUser } from '../../../common/types/request-user';
+import { loadAuthSnapshot } from '../../../common/auth/auth-snapshot';
 import { resolveRequestUser } from '../../../common/auth/membership-resolver';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { accessibleShopIds } from '../../../common/utils/shop-scope';
@@ -35,10 +36,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   }
 
   private async load(payload: JwtPayload): Promise<RequestUser> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
-      include: { role: true },
-    });
+    const cid = typeof payload.cid === 'string' ? payload.cid : null;
+    const snapshot = await loadAuthSnapshot(this.prisma, payload.sub, cid);
+    const user = snapshot?.user;
     if (!user || !user.isActive || user.onboardingRequired) {
       throw new UnauthorizedException();
     }
@@ -55,8 +55,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
     // Company, role and shop come from the membership in the session's active company
     // (`cid`); a token without one resolves to the last-used company, as before.
-    const cid = typeof payload.cid === 'string' ? payload.cid : null;
-    const resolved = await resolveRequestUser(this.prisma, user, cid);
+    const resolved = await resolveRequestUser(snapshot.db, user, cid);
     if (!resolved) throw new UnauthorizedException();
     // A phone-app session's token names its device: sensitive routes then need a step-up pass (A10).
     if (typeof payload.dev === 'string' && payload.dev) resolved.appDeviceId = payload.dev;

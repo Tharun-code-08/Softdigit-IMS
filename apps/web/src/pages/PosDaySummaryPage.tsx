@@ -56,7 +56,7 @@ export function PosDaySummaryPage() {
           <Button variant="outline" asChild className="print:hidden"><Link to="/pos">Back to the till</Link></Button>
           <Button variant="outline" className="print:hidden" onClick={() => window.print()} disabled={!day}>Print</Button>
         </PageHeader>
-        <div className="flex flex-wrap items-end gap-3 print:hidden">
+        <div className="m-filters flex flex-wrap items-end gap-3 print:hidden">
           {shops.length > 1 ? (
             <label className="w-56">
               <span className={caption}>Shop</span>

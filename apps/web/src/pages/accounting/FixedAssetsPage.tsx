@@ -117,7 +117,7 @@ export function FixedAssetsPage() {
               Entering an asset posts nothing for its cost: charge its supplier bill (or a journal) to the category’s fixed asset account. Put a draft into use to start its depreciation; each month posts on its last day.
             </p>
           </div>
-          <div className="flex flex-wrap items-end gap-3">
+          <div className="m-filters flex flex-wrap items-end gap-3">
             <label className="space-y-1 text-sm">
               <span className={caption}>Category</span>
               <ChoiceSelect
@@ -159,7 +159,7 @@ export function FixedAssetsPage() {
                   <th className={th}>Bought</th>
                   <th className={cn(th, 'text-right')}>Cost</th>
                   <th className={cn(th, 'text-right')}>Depreciated</th>
-                  <th className={cn(th, 'text-right')}>Book value</th>
+                  <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Book value</th>
                   <th className={th}>Next month</th>
                   <th className={th}>Status</th>
                   <th className={th} />
@@ -206,7 +206,7 @@ function AssetRow({ asset: a, canPost, showing, onShow, onEdit }: { asset: Fixed
   const { confirm, confirmDialog } = useConfirm();
   const onDelete = async () => {
     if (!(await confirm({ title: `Delete the draft ${a.assetNumber}?`, description: `${a.name} is removed from the register.`, confirmLabel: 'Delete draft', variant: 'destructive' }))) return;
-    remove.mutate(a.id, { onSuccess: () => toast.success('Draft deleted'), onError: failed('Could not delete the draft') });
+    void remove.mutateAsync(a.id).then(() => toast.success('Draft deleted'), failed('Could not delete the draft'));
   };
   const [cancelling, setCancelling] = useState(false);
   const [disposing, setDisposing] = useState(false);
@@ -352,7 +352,7 @@ function DisposeForm({ asset: a, onDone }: { asset: FixedAsset; onDone: () => vo
       <p className="text-sm font-medium">
         Dispose of {a.assetNumber} {a.name} (book value {money(a.bookValue)})
       </p>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>On</span>
           <Input aria-label="Disposal date" type="date" className="w-40" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -422,7 +422,7 @@ function AssetSchedule({ id }: { id: string }) {
       </p>
       {data.schedule.length ? (
         <div className="max-h-80 overflow-y-auto">
-          <table className="w-full text-xs">
+          <table data-mobile="scroll" className="w-full text-xs">
             <thead className="sticky top-0 bg-card text-left text-muted-foreground">
               <tr>
                 <th className={th}>Month</th>
@@ -542,7 +542,7 @@ function AssetEditor({ asset, categories, onDone }: { asset: FixedAsset | null; 
   return (
     <section className={section} aria-label={asset ? `Edit ${asset.assetNumber}` : 'New asset'} data-testid="asset-editor">
       <h2 className="font-semibold">{asset ? `Edit ${asset.assetNumber}` : 'New asset'}</h2>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="m-fields grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm sm:col-span-2">
           <span className={caption}>Name</span>
           <Input aria-label="Asset name" value={name} maxLength={160} onChange={(e) => setName(e.target.value)} />
@@ -639,7 +639,7 @@ function AssetEditor({ asset, categories, onDone }: { asset: FixedAsset | null; 
           {problem}
         </p>
       ) : null}
-      <div className="flex gap-2">
+      <div className="m-sticky-actions flex gap-2">
         <Button onClick={onSave} disabled={problem !== null || save.isPending}>
           {save.isPending ? 'Saving…' : 'Save draft'}
         </Button>
@@ -678,7 +678,7 @@ function ReconciliationSection() {
               <th className={th}>What</th>
               <th className={cn(th, 'text-right')}>Register</th>
               <th className={cn(th, 'text-right')}>Books</th>
-              <th className={cn(th, 'text-right')}>Difference</th>
+              <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Difference</th>
             </tr>
           </thead>
           <tbody>
@@ -825,7 +825,7 @@ function CategoryEditor({ category, onDone }: { category: AssetCategory | null; 
 
   return (
     <div className="space-y-3 rounded-lg border border-border/60 p-3" data-testid="asset-category-editor">
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="m-fields grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm">
           <span className={caption}>Name</span>
           <Input aria-label="Category name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />

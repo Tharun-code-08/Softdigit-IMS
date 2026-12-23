@@ -83,26 +83,26 @@ function EmployeeFormFields({
     <div className="space-y-6">
       <section className="space-y-4">
         <h3 className="text-sm font-semibold">Personal details</h3>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <LabelledField label="Full name" error={fieldErrors.name}>
+        <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2">
+          <LabelledField label="Full name" className="max-md:col-span-2" error={fieldErrors.name}>
             {(control) => <Input {...control} value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="Asha Rao" autoFocus />}
           </LabelledField>
-          <LabelledField label="Employee number" hint={employee ? undefined : 'Leave blank to number automatically (EMP-00001 style)'} error={fieldErrors.employeeCode}>
+          <LabelledField label="Employee number" className="max-md:col-span-2" hint={employee ? undefined : 'Leave blank to number automatically (EMP-00001 style)'} error={fieldErrors.employeeCode}>
             {(control) => <Input {...control} value={form.employeeCode} onChange={(e) => set('employeeCode', e.target.value)} placeholder="EMP-00001" />}
           </LabelledField>
-          <LabelledField label="Email" error={fieldErrors.email}>
+          <LabelledField label="Email" className="max-md:col-span-2" error={fieldErrors.email}>
             {(control) => <Input {...control} type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="asha@company.com" />}
           </LabelledField>
-          <LabelledField label="Phone" error={fieldErrors.phone}>
+          <LabelledField label="Phone" className="max-md:col-span-1" error={fieldErrors.phone}>
             {(control) => <Input {...control} value={form.phone} onChange={(e) => set('phone', e.target.value)} placeholder="+91 98000 00000" />}
           </LabelledField>
-          <LabelledField label="Date of birth" error={fieldErrors.dateOfBirth}>
+          <LabelledField label="Date of birth" className="max-md:col-span-1" error={fieldErrors.dateOfBirth}>
             {(control) => <Input {...control} name="dateOfBirth" type="date" value={form.dateOfBirth} onChange={(e) => set('dateOfBirth', e.target.value)} />}
           </LabelledField>
-          <LabelledField label="Emergency contact" hint="Who to call, with their number" error={fieldErrors.emergencyContact}>
+          <LabelledField label="Emergency contact" className="max-md:col-span-2" hint="Who to call, with their number" error={fieldErrors.emergencyContact}>
             {(control) => <Input {...control} value={form.emergencyContact} onChange={(e) => set('emergencyContact', e.target.value)} placeholder="Ravi — +91 97000 00000" />}
           </LabelledField>
-          <LabelledField label="Address" className="sm:col-span-2" error={fieldErrors.address}>
+          <LabelledField label="Address" className="col-span-2" error={fieldErrors.address}>
             {(control) => <Textarea {...control} rows={2} value={form.address} onChange={(e) => set('address', e.target.value)} />}
           </LabelledField>
         </div>
@@ -110,8 +110,8 @@ function EmployeeFormFields({
 
       <section className="space-y-4">
         <h3 className="text-sm font-semibold">Job details</h3>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <LabelledField label="Department" error={fieldErrors.departmentId}>
+        <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2">
+          <LabelledField label="Department" className="max-md:col-span-1" error={fieldErrors.departmentId}>
             {(control) => (
               <>
                 <Select value={form.departmentId || 'none'} onValueChange={(v) => set('departmentId', v === 'none' ? '' : v)}>
@@ -127,10 +127,10 @@ function EmployeeFormFields({
               </>
             )}
           </LabelledField>
-          <LabelledField label="Designation" error={fieldErrors.designation}>
+          <LabelledField label="Designation" className="max-md:col-span-1" error={fieldErrors.designation}>
             {(control) => <Input {...control} value={form.designation} onChange={(e) => set('designation', e.target.value)} placeholder="Store supervisor" />}
           </LabelledField>
-          <LabelledField label="Employment type" error={fieldErrors.employmentType}>
+          <LabelledField label="Employment type" className="max-md:col-span-1" error={fieldErrors.employmentType}>
             {(control) => (
               <Select value={form.employmentType} onValueChange={(v) => set('employmentType', v)}>
                 <SelectTrigger {...control}><SelectValue /></SelectTrigger>
@@ -142,7 +142,7 @@ function EmployeeFormFields({
               </Select>
             )}
           </LabelledField>
-          <LabelledField label="Work location" error={fieldErrors.shopId}>
+          <LabelledField label="Work location" className="max-md:col-span-1" error={fieldErrors.shopId}>
             {(control) => (
               <>
                 <Select value={form.shopId || 'none'} onValueChange={(v) => set('shopId', v === 'none' ? '' : v)}>
@@ -158,18 +158,18 @@ function EmployeeFormFields({
               </>
             )}
           </LabelledField>
-          <LabelledField label="Joining date" error={fieldErrors.joiningDate}>
+          <LabelledField label="Joining date" className="max-md:col-span-1" error={fieldErrors.joiningDate}>
             {(control) => <Input {...control} name="joiningDate" type="date" value={form.joiningDate} onChange={(e) => set('joiningDate', e.target.value)} />}
           </LabelledField>
-          <LabelledField label="Last working day" hint="For staff leaving the company" error={fieldErrors.exitDate}>
+          <LabelledField label="Last working day" className="max-md:col-span-1" hint="For staff leaving the company" error={fieldErrors.exitDate}>
             {(control) => <Input {...control} name="exitDate" type="date" value={form.exitDate} onChange={(e) => set('exitDate', e.target.value)} />}
           </LabelledField>
-          <LabelledField label="Reports to" hint="The manager, if any" error={fieldErrors.reportsToId}>
+          <LabelledField label="Reports to" className="max-md:col-span-1" hint="The manager, if any" error={fieldErrors.reportsToId}>
             {(control) => (
               <EmployeePicker {...control} value={form.reportsTo} onChange={(next) => set('reportsTo', next)} excludeId={employee?.id} noneLabel="No manager" />
             )}
           </LabelledField>
-          <LabelledField label="Status" error={fieldErrors.status}>
+          <LabelledField label="Status" className="max-md:col-span-1" error={fieldErrors.status}>
             {(control) => (
               <Select value={form.status} onValueChange={(v) => set('status', v)}>
                 <SelectTrigger {...control}><SelectValue /></SelectTrigger>
@@ -187,8 +187,8 @@ function EmployeeFormFields({
       {canSetPay ? (
         <section className="space-y-4">
           <h3 className="text-sm font-semibold">Pay</h3>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <LabelledField label="Pay basis" error={fieldErrors.payType}>
+          <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2">
+            <LabelledField label="Pay basis" className="max-md:col-span-1" error={fieldErrors.payType}>
               {(control) => (
                 <Select value={form.payType} onValueChange={(v) => set('payType', v)}>
                   <SelectTrigger {...control}><SelectValue /></SelectTrigger>
@@ -200,7 +200,7 @@ function EmployeeFormFields({
                 </Select>
               )}
             </LabelledField>
-            <LabelledField label="Basic pay" hint="For your records. Payroll pays what is set under Payroll, Pay structures." error={fieldErrors.basicSalary}>
+            <LabelledField label="Basic pay" className="max-md:col-span-1" hint="For your records. Payroll pays what is set under Payroll, Pay structures." error={fieldErrors.basicSalary}>
               {(control) => <Input {...control} name="basicSalary" type="number" min="0" step="0.01" value={form.basicSalary} onChange={(e) => set('basicSalary', e.target.value)} placeholder="35000" />}
             </LabelledField>
           </div>
@@ -210,12 +210,13 @@ function EmployeeFormFields({
       {canSetBank ? (
         <section className="space-y-4">
           <h3 className="text-sm font-semibold">Bank</h3>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <LabelledField label="Bank account holder" error={fieldErrors.bankAccountName}>
+          <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2">
+            <LabelledField label="Bank account holder" className="max-md:col-span-2" error={fieldErrors.bankAccountName}>
               {(control) => <Input {...control} value={form.bankAccountName} onChange={(e) => set('bankAccountName', e.target.value)} />}
             </LabelledField>
             <LabelledField
               label="Account number"
+              className="max-md:col-span-2"
               hint={savedAccount ? (form.removeBankAccount ? 'The saved number is removed when you save.' : `Saved: ${savedAccount}. Type a new number to replace it.`) : undefined}
               error={fieldErrors.bankAccountNumber}
             >
@@ -230,10 +231,10 @@ function EmployeeFormFields({
                 </>
               )}
             </LabelledField>
-            <LabelledField label="IFSC code" error={fieldErrors.bankIfsc}>
+            <LabelledField label="IFSC code" className="max-md:col-span-2" error={fieldErrors.bankIfsc}>
               {(control) => <Input {...control} value={form.bankIfsc} onChange={(e) => set('bankIfsc', e.target.value.toUpperCase())} placeholder="HDFC0000123" />}
             </LabelledField>
-            <LabelledField label="UPI id" error={fieldErrors.upiId}>
+            <LabelledField label="UPI id" className="max-md:col-span-2" error={fieldErrors.upiId}>
               {(control) => <Input {...control} value={form.upiId} onChange={(e) => set('upiId', e.target.value)} placeholder="name@bank" />}
             </LabelledField>
           </div>
@@ -317,7 +318,7 @@ export function EmployeeEditor({
       </div>
       {/* Beside the button: on a long form a message at the top would be out of sight. */}
       <FormErrorBanner message={formError} />
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="m-sticky-actions flex flex-wrap justify-end gap-2">
         {onCancel ? <Button variant="outline" onClick={onCancel} disabled={saving}>Cancel</Button> : null}
         <Button onClick={() => void save()} loading={saving} loadingLabel={loaded ? 'Saving…' : 'Adding…'}>
           {loaded ? 'Save changes' : 'Add Employee'}

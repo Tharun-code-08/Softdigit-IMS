@@ -198,7 +198,7 @@ type KpiCardProps = {
 
 function KpiCard({ label, value, accent, icon }: KpiCardProps) {
   return (
-    <Card interactive className={cn('group overflow-hidden transition-shadow duration-300 hover:shadow-lg', uiSurfaces.pageCard)}>
+    <Card interactive className={cn('m-kpi group overflow-hidden transition-shadow duration-300 hover:shadow-lg', uiSurfaces.pageCard)}>
       <CardContent className="flex items-center gap-3.5 p-4">
         <span className={cn('h-11 w-1.5 shrink-0 rounded-full', accent)} aria-hidden />
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-muted ring-1 ring-border transition-transform duration-300 group-hover:scale-105">
@@ -614,7 +614,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
   }
 
   const quoteCreateForm = (
-    <div className="space-y-4" {...draft.bind}>
+    <div className="space-y-4 max-md:rounded-2xl max-md:border max-md:bg-card max-md:p-4 max-md:pb-0" {...draft.bind}>
       <DraftNotice draft={draft} />
       <FormRows>
         <div className="fr-lg">
@@ -705,7 +705,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
           <span className="col-span-2">Unit price</span>
         </div>
         {items.map((item, index) => (
-          <div key={index} className="grid grid-cols-12 gap-2 rounded-lg border p-2">
+          <div key={index} className="relative grid grid-cols-12 gap-2 rounded-lg border p-2">
             <div className="col-span-12 space-y-1 sm:col-span-5">
               <Label htmlFor={`quote-line-${index}-product`} className="text-xs text-muted-foreground sm:sr-only">Line {index + 1} product</Label>
               <ProductPicker
@@ -736,7 +736,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                 onChange={(e) => updateItemRow(index, 'quantity', e.target.value)}
               />
             </div>
-            <div className="col-span-3 space-y-1 sm:col-span-2">
+            <div className="col-span-4 space-y-1 sm:col-span-2">
               <Label htmlFor={`quote-line-${index}-uom`} className="text-xs text-muted-foreground sm:sr-only">UOM</Label>
               <LineUnitSelect
                 productId={item.productId}
@@ -778,13 +778,13 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                 </>
               )}
             </div>
-            <div className="col-span-1 flex items-end sm:items-center">
+            <div className="col-span-1 flex items-end max-md:absolute max-md:right-1 max-md:top-0 sm:items-center">
               {items.length > 1 && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-6 text-muted-foreground hover:text-destructive sm:w-8"
+                  className="h-8 w-6 text-muted-foreground hover:text-destructive max-md:h-7! max-md:min-h-7! max-md:w-10 sm:w-8"
                   aria-label={`Remove line ${index + 1}`}
                   onClick={() => removeItemRow(index)}
                 >
@@ -803,7 +803,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
         </span>
       </div>
 
-      <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+      <div className="m-sticky-actions flex flex-col gap-2 pt-1 max-md:flex-row sm:flex-row">
         <Button
           className="w-full sm:w-auto"
           disabled={isSubmitting}
@@ -812,7 +812,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
           {submitMode === 'draft' ? 'Saving draft…' : 'Save as Draft'}
         </Button>
         <Button
-          className="w-full sm:w-auto"
+          className="w-full max-md:px-2 sm:w-auto"
           variant="outline"
           disabled={isSubmitting}
           onClick={onCreateAndSend}
@@ -821,7 +821,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
             'Creating and sending…'
           ) : (
             <>
-              <Send className="mr-2 h-4 w-4" />
+              <Send className="mr-2 h-4 w-4 max-md:hidden" />
               Create &amp; Send
             </>
           )}
@@ -939,16 +939,16 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                     Cancelled ({stats.cancelled})
                   </TabsTrigger>
                 </TabsList>
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="m-filters flex flex-col gap-2 sm:flex-row sm:items-center">
                   <Input
                     placeholder="Search quotes…"
                     aria-label="Search by quote number or customer"
-                    className="h-9 w-full min-w-[200px] text-sm sm:max-w-xs"
+                    className="m-wide h-9 w-full min-w-[200px] text-sm sm:max-w-xs"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                   />
                   <Select value={customerFilter} onValueChange={setCustomerFilter}>
-                    <SelectTrigger className="h-9 w-full sm:w-[180px]" aria-label="Filter by customer">
+                    <SelectTrigger className="m-wide h-9 w-full sm:w-[180px]" aria-label="Filter by customer">
                       <SelectValue placeholder="Customer" />
                     </SelectTrigger>
                     <SelectContent>
@@ -974,7 +974,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                         <TableHead className="text-xs font-semibold uppercase tracking-wide">
                           Customer
                         </TableHead>
-                        <TableHead className="text-right text-xs font-semibold uppercase tracking-wide">
+                        <TableHead data-mobile-cell="amount" className="text-right text-xs font-semibold uppercase tracking-wide">
                           Amount
                         </TableHead>
                         <TableHead className="text-xs font-semibold uppercase tracking-wide">
@@ -1030,6 +1030,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                                   <Button
                                     size="sm"
                                     variant="ghost"
+                                    className="m-hide"
                                     title="View details"
                                     onClick={() => openView(q)}
                                   >
@@ -1141,7 +1142,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                     </SheetTitle>
                     <SheetDescription>Quotation details and line items</SheetDescription>
                   </div>
-                  <Button variant="outline" size="sm" onClick={() => handleExportQuoteDetail(viewQuote)}>
+                  <Button variant="outline" size="sm" className="max-md:mb-2 max-md:w-[calc(100%+2rem)]" onClick={() => handleExportQuoteDetail(viewQuote)}>
                     <Download className="mr-2 h-4 w-4" />
                     Export CSV
                   </Button>
@@ -1156,7 +1157,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
               />
 
               <div className="mt-6 space-y-5">
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3 max-md:grid-cols-2 sm:grid-cols-2">
                   <div>
                     <p className="text-xs text-muted-foreground">Customer</p>
                     <p className="font-medium text-foreground">
@@ -1219,7 +1220,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                         <TableHead className="text-right">Qty</TableHead>
                         <TableHead>UoM</TableHead>
                         <TableHead className="text-right">Unit price</TableHead>
-                        <TableHead className="text-right">Amount</TableHead>
+                        <TableHead data-mobile-cell="amount" className="text-right">Amount</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -1266,7 +1267,7 @@ export function QuotationsPage({ createOnly = false }: { createOnly?: boolean })
                   </Table>
                 </div>
 
-                <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+                <div className="flex flex-wrap gap-2 border-t border-border pt-4 max-md:[&>button]:flex-1">
                   {viewQuote.status === 'DRAFT' && (
                     <Button
                       className="bg-sky-600 hover:bg-sky-700"

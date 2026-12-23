@@ -16,7 +16,7 @@ export function PayrollPage() {
 
   return (
     <AppLayout>
-      <div className="workspace-page space-y-4 p-4 sm:p-6">
+      <div className="workspace-page space-y-4 p-4 max-md:p-0 sm:p-6">
         <PageHeader
           title="Payroll"
           description="Pay structures, the salary components they are made of, and the monthly runs that pay them."

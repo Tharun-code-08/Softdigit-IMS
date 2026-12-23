@@ -54,11 +54,11 @@ function DocumentsAging({ accountingUsable }: { accountingUsable: boolean }) {
       <PageHeader title="Receivables aging" description="What customers owe on open invoices, by how overdue it is, worked out from invoices and payments." />
       <div className="flex flex-wrap items-end gap-3">
         {shops.length > 1 ? (
-          <label className="space-y-1 text-sm">
+          <label className="space-y-1 text-sm max-md:w-full">
             <span className="block text-xs font-medium text-muted-foreground">Store</span>
             <select
               aria-label="Store"
-              className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm max-md:w-full"
               value={shopId}
               onChange={(e) =>
                 setParams(
@@ -81,7 +81,7 @@ function DocumentsAging({ accountingUsable }: { accountingUsable: boolean }) {
             </select>
           </label>
         ) : null}
-        <p className="pb-2 text-xs text-muted-foreground" data-testid="aging-documents-note">
+        <p className="pb-2 text-xs max-md:pb-0 text-muted-foreground" data-testid="aging-documents-note">
           {accountingUsable ? 'Once the books are active, this page shows the aging from the ledger, for customers and suppliers.' : 'With Accounting on, this page shows the aging from the books, for customers and suppliers.'}
         </p>
       </div>

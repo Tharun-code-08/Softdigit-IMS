@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useShops } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatWhen } from './integration-format';
+import { patchIn, removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 type Draft = {
   name: string;
@@ -500,12 +501,16 @@ export function SyncsCard({ canChange, connections }: { canChange: boolean; conn
   const [adding, setAdding] = useState(false);
   const syncs = useQuery({ queryKey: integrationKeys.syncs, queryFn: integrationsApi.syncs });
   const refresh = () => void queryClient.invalidateQueries({ queryKey: integrationKeys.syncs });
-  const act = useMutation({
+  const act = useOptimisticMutation({
     mutationFn: async ({ sync, action }: { sync: Sync; action: 'run' | 'enable' | 'disable' | 'reset' | 'delete' }) => {
       if (action === 'run') return integrationsApi.runSync(sync.name);
       if (action === 'reset') return integrationsApi.resetSync(sync.name, 'all');
       if (action === 'delete') return integrationsApi.deleteSync(sync.name);
       return integrationsApi.updateSync(sync.name, { enabled: action === 'enable' });
+    },
+    optimistic: ({ sync, action }) => {
+      if (action === 'delete') return removeIn(integrationKeys.syncs, sync.id);
+      return action === 'enable' || action === 'disable' ? patchIn(integrationKeys.syncs, sync.id, { enabled: action === 'enable' }) : [];
     },
     onSuccess: (_r, { sync, action }) => {
       const said = { run: 'runs within a minute', enable: 'is on', disable: 'is off', reset: 'sends every record on its next run', delete: 'deleted' }[action];

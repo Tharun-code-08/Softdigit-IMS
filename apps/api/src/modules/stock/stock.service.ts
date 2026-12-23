@@ -188,6 +188,36 @@ export class StockService {
     return summary?.currentStock ?? new Prisma.Decimal(0);
   }
 
+  /** resolveBalance for several products of one shop, in at most two queries however many there are. */
+  async resolveBalances(
+    tx: Prisma.TransactionClient | PrismaService,
+    shopId: string,
+    productIds: readonly string[],
+  ): Promise<Map<string, Prisma.Decimal>> {
+    const ids = [...new Set(productIds)];
+    const balances = new Map<string, Prisma.Decimal>();
+    if (!ids.length) return balances;
+    const ledger = await tx.stockLedger.groupBy({
+      by: ['productId'],
+      where: { shopId, productId: { in: ids } },
+      _sum: { inQty: true, outQty: true },
+    });
+    for (const row of ledger) {
+      balances.set(row.productId, (row._sum.inQty ?? new Prisma.Decimal(0)).sub(row._sum.outQty ?? new Prisma.Decimal(0)));
+    }
+    // Products with no ledger rows yet fall back to their summary, as in resolveBalance.
+    const rest = ids.filter((id) => !balances.has(id));
+    if (rest.length) {
+      const summaries = await tx.stockSummary.findMany({
+        where: { shopId, productId: { in: rest } },
+        select: { productId: true, currentStock: true },
+      });
+      const bySummary = new Map(summaries.map((s) => [s.productId, s.currentStock]));
+      for (const id of rest) balances.set(id, bySummary.get(id) ?? new Prisma.Decimal(0));
+    }
+    return balances;
+  }
+
   async reconcile(shopId?: string) {
     const rows = await this.prisma.stockSummary.findMany({
       where: shopId ? { shopId } : undefined,

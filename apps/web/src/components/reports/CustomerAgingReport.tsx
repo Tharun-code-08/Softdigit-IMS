@@ -41,13 +41,13 @@ export default function CustomerAgingReport({ shopId }: Props) {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">Outstanding payments by age bracket.</p>
+      <p className="text-sm text-muted-foreground max-md:sr-only">Outstanding payments by age bracket.</p>
 
-      <div className="flex flex-wrap items-end gap-6 rounded-xl border border-border bg-card p-4 print:hidden">
-        <div className="space-y-2">
+      <div className="flex flex-wrap items-end gap-6 rounded-xl border border-border bg-card p-4 max-md:gap-2 max-md:border-0 max-md:bg-transparent max-md:p-0 print:hidden">
+        <div className="space-y-2 max-md:w-full max-md:space-y-1">
           <Label htmlFor="customer-aging-sort">Sort by</Label>
           <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortBy)}>
-            <SelectTrigger id="customer-aging-sort" className="h-9 w-[240px]">
+            <SelectTrigger id="customer-aging-sort" className="h-9 w-[240px] max-md:w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -67,7 +67,7 @@ export default function CustomerAgingReport({ shopId }: Props) {
         <ReportError query={query} what="customer aging report" />
       ) : (
         <ReportBody busy={query.isPlaceholderData}>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="m-kpi-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-5 max-md:[&_p:first-child]:normal-case max-md:[&_p:first-child]:tracking-normal max-md:[&_p:nth-child(2)]:mt-1 max-md:[&_p:nth-child(2)]:text-xl max-md:[&_p:nth-child(2)]:[overflow-wrap:anywhere] max-md:[&_.p-4]:p-3">
             <TabKpiCard label="Customers" loading={isLoading} value={(summary?.totalCustomers ?? 0).toLocaleString(locale)} />
             <TabKpiCard label="Outstanding" loading={isLoading} value={formatMoney(summary?.totalOutstanding ?? 0)} />
             <TabKpiCard
@@ -87,7 +87,7 @@ export default function CustomerAgingReport({ shopId }: Props) {
             </div>
           ) : (
             <>
-              <Table>
+              <Table className="m-corner-foot">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Customer</TableHead>
@@ -95,10 +95,10 @@ export default function CustomerAgingReport({ shopId }: Props) {
                     <TableHead className="text-right">31–60 days</TableHead>
                     <TableHead className="text-right">61–90 days</TableHead>
                     <TableHead className="text-right">90+ days</TableHead>
-                    <TableHead className="text-right">Total</TableHead>
+                    <TableHead data-mobile-cell="amount" className="text-right">Total</TableHead>
                     <TableHead className="text-right">Collected %</TableHead>
-                    <TableHead>Risk</TableHead>
-                    <TableHead className="w-10"><span className="sr-only">Details</span></TableHead>
+                    <TableHead data-mobile-cell="status">Risk</TableHead>
+                    <TableHead data-mobile-cell="corner" className="w-10"><span className="sr-only">Details</span></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -147,7 +147,7 @@ export default function CustomerAgingReport({ shopId }: Props) {
                             <TableRow className="bg-muted/40 hover:bg-muted/40">
                               <TableCell id={detailsId} colSpan={9}>
                                 <div className="space-y-3">
-                                  <div className="grid gap-3 md:grid-cols-3">
+                                  <div className="grid gap-3 max-md:gap-2 max-md:text-left md:grid-cols-3">
                                     <div className="rounded-md border border-border bg-card p-3">
                                       <p className="text-xs text-muted-foreground">Overdue invoices</p>
                                       <p className="text-lg font-semibold tabular-nums">{item.overdueInvoiceCount}</p>

@@ -57,7 +57,7 @@ function Form16aRecord({ row, fiscalYear, quarter, onDone }: { row: Form16aRow; 
   const [sentOn, setSentOn] = useState(row.certificate?.sentOn ?? '');
   const valid = /^[A-Za-z0-9]{1,20}$/.test(certificateNumber.trim()) && Boolean(issuedOn) && (!sentOn || sentOn >= issuedOn);
   return (
-    <div className="flex flex-wrap items-end gap-2" data-testid={`form16a-record-${row.supplierId}`}>
+    <div className="m-fields flex flex-wrap items-end gap-2" data-testid={`form16a-record-${row.supplierId}`}>
       <div className="space-y-1">
         <Label htmlFor={`f16a-number-${row.supplierId}`}>Certificate number</Label>
         <Input id={`f16a-number-${row.supplierId}`} className="w-36 uppercase" maxLength={20} value={certificateNumber} onChange={(e) => setCertificateNumber(e.target.value)} />
@@ -108,7 +108,7 @@ export function Form26qPage() {
         </Button>
       </PageHeader>
 
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-filters flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">Financial year</span>
           <ChoiceSelect
@@ -175,7 +175,7 @@ export function Form26qPage() {
                     <tr>
                       <th className="px-3 py-2 font-medium">Challan</th>
                       <th className="px-3 py-2 font-medium">Section</th>
-                      <th className="px-3 py-2 text-right font-medium">TDS</th>
+                      <th data-mobile-cell="amount" className="px-3 py-2 text-right font-medium">TDS</th>
                       <th className="px-3 py-2 text-right font-medium">Interest</th>
                       <th className="px-3 py-2 text-right font-medium">Fee</th>
                       <th className="px-3 py-2 text-right font-medium">Paid</th>
@@ -223,9 +223,9 @@ export function Form26qPage() {
                       <th className="px-3 py-2 font-medium">Paid or credited</th>
                       <th className="px-3 py-2 text-right font-medium">Amount</th>
                       <th className="px-3 py-2 text-right font-medium">Rate</th>
-                      <th className="px-3 py-2 text-right font-medium">TDS</th>
+                      <th data-mobile-cell="amount" className="px-3 py-2 text-right font-medium">TDS</th>
                       <th className="px-3 py-2 font-medium">Challan</th>
-                      <th className="px-3 py-2 font-medium">Reason</th>
+                      <th data-mobile-cell="status" className="px-3 py-2 font-medium">Reason</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -278,7 +278,7 @@ export function Form26qPage() {
                   <thead className="border-b border-border text-left text-xs text-muted-foreground">
                     <tr>
                       <th className="px-3 py-2 font-medium">Supplier</th>
-                      <th className="px-3 py-2 text-right font-medium">TDS</th>
+                      <th data-mobile-cell="amount" className="px-3 py-2 text-right font-medium">TDS</th>
                       <th className="px-3 py-2 font-medium">Form 16A</th>
                     </tr>
                   </thead>

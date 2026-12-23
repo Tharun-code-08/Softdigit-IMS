@@ -166,7 +166,7 @@ function LockThrough({ years }: { years: FiscalYear[] }) {
     );
   };
   return (
-    <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4" data-testid="lock-through">
+    <div className="m-fields flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4" data-testid="lock-through">
       <label className="space-y-1 text-sm">
         <span className="block text-xs font-medium text-muted-foreground">Lock every open period up to</span>
         <ChoiceSelect
@@ -223,7 +223,7 @@ function YearClosingPanel({ year, onDone }: { year: FiscalYear; onDone: () => vo
   };
   return (
     <div className="space-y-3 border-b border-border bg-muted/30 px-4 py-3" data-testid="year-closing">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="m-fields grid gap-3 sm:grid-cols-3">
         <div>
           <p className="text-xs text-muted-foreground">Income</p>
           <p className="font-semibold tabular-nums">{money(data.income)}</p>
@@ -264,7 +264,7 @@ function YearClosingPanel({ year, onDone }: { year: FiscalYear; onDone: () => vo
           ))}
         </ul>
       ) : null}
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">{profit >= 0 ? 'Profit' : 'Loss'} goes to</span>
           <ChoiceSelect

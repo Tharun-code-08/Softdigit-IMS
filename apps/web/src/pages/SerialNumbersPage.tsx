@@ -48,7 +48,7 @@ function SerialDetail({ id, canEdit, onClose }: { id: string; canEdit: boolean; 
             Close
           </Button>
         </div>
-        <dl className="grid gap-3 sm:grid-cols-3">
+        <dl className="grid gap-3 max-md:grid-cols-2 sm:grid-cols-3">
           <div>
             <dt className="text-xs text-muted-foreground">Status</dt>
             <dd>{SERIAL_STATUS_LABEL[serial.status]}</dd>
@@ -86,7 +86,7 @@ function SerialDetail({ id, canEdit, onClose }: { id: string; canEdit: boolean; 
         <div className="flex flex-wrap items-end gap-2">
           <div className="space-y-1">
             <Label htmlFor="serial-warranty">Warranty until</Label>
-            <Input id="serial-warranty" type="date" className="w-44" value={value} disabled={!canEdit} onChange={(e) => setWarranty(e.target.value)} />
+            <Input id="serial-warranty" type="date" className="w-44 max-md:w-full" value={value} disabled={!canEdit} onChange={(e) => setWarranty(e.target.value)} />
           </div>
           {canEdit ? (
             <Button size="sm" variant="outline" disabled={warranty === null || update.isPending} onClick={save}>
@@ -134,9 +134,9 @@ export function SerialNumbersPage() {
         {record ? <SerialDetail id={record} canEdit={canEdit} onClose={() => open(null)} /> : null}
         <Card>
           <CardContent className="space-y-4 pt-6">
-            <div className="flex flex-wrap items-center gap-2">
-              <Input aria-label="Search serial numbers" placeholder="Serial, product code or customer" className="w-64" value={q} onChange={(e) => setQ(e.target.value)} />
-              <select aria-label="Status" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <div className="flex flex-wrap items-center gap-2 max-md:flex-nowrap">
+              <Input aria-label="Search serial numbers" placeholder="Serial, product code or customer" className="w-64 max-md:min-w-0 max-md:flex-1" value={q} onChange={(e) => setQ(e.target.value)} />
+              <select aria-label="Status" className="h-9 rounded-md border border-input bg-background px-2 text-sm max-md:w-28 max-md:shrink-0" value={status} onChange={(e) => setStatus(e.target.value)}>
                 <option value="">All</option>
                 {STATUSES.map((s) => (
                   <option key={s} value={s}>
@@ -150,9 +150,9 @@ export function SerialNumbersPage() {
                 <thead className="text-left text-xs text-muted-foreground">
                   <tr>
                     <th className="py-2 font-medium">Serial</th>
-                    <th className="py-2 font-medium">Product</th>
+                    <th className="py-2 font-medium" data-mobile-cell="wide">Product</th>
                     <th className="py-2 font-medium">Where</th>
-                    <th className="py-2 font-medium">Status</th>
+                    <th className="py-2 font-medium" data-mobile-cell="status">Status</th>
                     <th className="py-2 font-medium">Received</th>
                     <th className="py-2 font-medium">Sold to</th>
                     <th className="py-2 font-medium">Warranty until</th>

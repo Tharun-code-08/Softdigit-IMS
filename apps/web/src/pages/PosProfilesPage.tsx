@@ -102,7 +102,7 @@ export function PosProfilesPage() {
                               variant="ghost"
                               disabled={remove.isPending}
                               onClick={() => {
-                                if (window.confirm(`Delete the till profile “${p.name}”? Sales already made keep their prices.`)) remove.mutate({ id: p.id }, { onSuccess: () => toast.success('Till profile deleted'), onError: fail('Could not delete the till profile') });
+                                if (window.confirm(`Delete the till profile “${p.name}”? Sales already made keep their prices.`)) void remove.mutateAsync({ id: p.id }).then(() => toast.success('Till profile deleted'), fail('Could not delete the till profile'));
                               }}
                             >
                               Delete
@@ -172,7 +172,7 @@ function ProfileForm({ profile, onDone }: { profile: PosProfile | null; onDone: 
       <h2 id="pos-profile-form-heading" className="font-semibold">
         {profile ? `Edit “${profile.name}”` : 'Add a till'}
       </h2>
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 max-md:grid-cols-2 max-md:[&>*]:col-span-2 max-md:[&>:nth-child(-n+2)]:col-span-1 md:grid-cols-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Name</span>
           <Input aria-label="Till name" maxLength={80} value={draft.name} onChange={(e) => set('name', e.target.value)} placeholder="Counter 1" />
@@ -229,7 +229,7 @@ function ProfileForm({ profile, onDone }: { profile: PosProfile | null; onDone: 
       </div>
       <fieldset className="space-y-2">
         <legend className={caption}>Payments it takes {draft.methods.length ? '' : '(none ticked: the standard set)'}</legend>
-        <div className="flex flex-wrap gap-3 text-sm">
+        <div className="flex flex-wrap gap-3 text-sm max-md:grid max-md:grid-cols-2 max-md:gap-x-3 max-md:gap-y-1 max-md:[&>label]:min-h-10 max-md:[&>span]:col-span-2">
           {offered.map((m) => (
             <label key={m} className="flex items-center gap-2">
               <input type="checkbox" className="h-4 w-4 accent-primary" checked={draft.methods.includes(m)} onChange={() => toggle(m)} aria-label={`Takes ${paymentMethodLabel(m)}`} />
@@ -238,7 +238,7 @@ function ProfileForm({ profile, onDone }: { profile: PosProfile | null; onDone: 
           ))}
           {!modes.length ? (
             <span className="flex items-center gap-1">
-              <Input aria-label="Another payment method" className="h-8 w-36" value={otherMethod} onChange={(e) => setOtherMethod(e.target.value)} placeholder="Another method" />
+              <Input aria-label="Another payment method" className="h-8 w-36 max-md:w-full" value={otherMethod} onChange={(e) => setOtherMethod(e.target.value)} placeholder="Another method" />
               <Button
                 type="button"
                 size="sm"
@@ -255,7 +255,7 @@ function ProfileForm({ profile, onDone }: { profile: PosProfile | null; onDone: 
           ) : null}
         </div>
       </fieldset>
-      <div className="flex flex-wrap gap-4 text-sm">
+      <div className="flex flex-wrap gap-4 text-sm max-md:gap-y-1 max-md:[&>label]:min-h-10">
         <label className="flex items-center gap-2">
           <input type="checkbox" className="h-4 w-4 accent-primary" checked={draft.isDefault} onChange={(e) => set('isDefault', e.target.checked)} />
           The shop’s default till
@@ -269,7 +269,7 @@ function ProfileForm({ profile, onDone }: { profile: PosProfile | null; onDone: 
           Sales need an open shift
         </label>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 max-md:[&>button]:flex-1">
         <Button onClick={onSave} disabled={problem !== null || save.isPending}>
           {profile ? 'Save till' : 'Add till'}
         </Button>

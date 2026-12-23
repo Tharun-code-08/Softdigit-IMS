@@ -5,6 +5,7 @@ import { accountingKeys, type GlAccount } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
 import { formatAmountRegional } from '@/lib/format-money';
 import { type AppliedDimension, type DimensionFilter, dimensionParams } from './use-dimensions';
+import { removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type JournalEntryStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'POSTED' | 'CANCELLED';
 export type JournalEntryType = 'JOURNAL' | 'CONTRA' | 'OPENING' | 'BANK' | 'CASH' | 'CREDIT_NOTE' | 'DEBIT_NOTE' | 'DEPRECIATION' | 'WRITE_OFF';
@@ -193,8 +194,9 @@ export function useCancelJournalEntry() {
 
 export function useDeleteJournalEntry() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/journal-entries/${id}`)),
+    optimistic: (id) => removeIn(journalKeys.all, id),
     // The deleted entry's own page is still open: asking for it again would only get a 404.
     onSuccess: (_, id) => queryClient.invalidateQueries({ queryKey: accountingKeys.all, predicate: (query) => !query.queryKey.includes(id) }),
   });

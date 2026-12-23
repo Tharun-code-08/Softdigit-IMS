@@ -157,6 +157,7 @@ export class ProductCategoriesService {
     const prefixes = new Set(existing.filter((e) => !e.deletedAt).map((e) => e.skuPrefix.toUpperCase()));
     let sortOrder = existing.reduce((max, e) => Math.max(max, e.sortOrder), -1);
     const data: Prisma.ProductCategoryCreateManyInput[] = [];
+    const checkedAccounts = new Map<string, string | null>();
     for (const entry of categories) {
       const name = entry.name?.trim();
       if (!name || names.has(name.toLowerCase())) continue;
@@ -165,7 +166,10 @@ export class ProductCategoriesService {
       let skuPrefix = (clean(entry.skuPrefix) ?? '').toUpperCase().slice(0, 8);
       if (!skuPrefix || prefixes.has(skuPrefix)) skuPrefix = skuPrefixFromName(name, prefixes);
       const hsn = clean(entry.defaultHsnCode);
-      const stockAccountId = await this.stockAccountOf(companyId, entry.stockAccountId);
+      // Categories mostly share a stock account: each one is checked once.
+      const accountKey = entry.stockAccountId ?? '';
+      if (!checkedAccounts.has(accountKey)) checkedAccounts.set(accountKey, await this.stockAccountOf(companyId, entry.stockAccountId));
+      const stockAccountId = checkedAccounts.get(accountKey) ?? null;
       names.add(name.toLowerCase());
       codes.add(code);
       prefixes.add(skuPrefix);

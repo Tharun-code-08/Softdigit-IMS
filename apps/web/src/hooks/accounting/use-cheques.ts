@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { patchIn, removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 export type ChequePoint = { x: number; y: number };
 /** Where each field goes, in millimetres from the cheque leaf's top-left corner. */
@@ -80,14 +81,14 @@ export function useChequeTemplates() {
   return useQuery({ queryKey: [...accountingKeys.all, 'cheque-templates', tenant], queryFn: async () => unwrap<ChequeTemplate[]>(await api.get(BASE)) });
 }
 
-function useChequeMutation<I, O>(fn: (input: I) => Promise<O>) {
+function useChequeMutation<I, O>(fn: (input: I) => Promise<O>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
 export const useCreateChequeTemplate = () => useChequeMutation(async (input: ChequeTemplateInput) => unwrap<ChequeTemplate>(await api.post(BASE, input)));
-export const useUpdateChequeTemplate = () => useChequeMutation(async ({ id, ...input }: { id: string } & Partial<ChequeTemplateInput>) => unwrap<ChequeTemplate>(await api.patch(`${BASE}/${id}`, input)));
-export const useDeleteChequeTemplate = () => useChequeMutation(async ({ id }: { id: string }) => unwrap<{ deleted: boolean }>(await api.delete(`${BASE}/${id}`)));
+export const useUpdateChequeTemplate = () => useChequeMutation(async ({ id, ...input }: { id: string } & Partial<ChequeTemplateInput>) => unwrap<ChequeTemplate>(await api.patch(`${BASE}/${id}`, input)), ({ id, ...input }) => patchIn(accountingKeys.all, id, input));
+export const useDeleteChequeTemplate = () => useChequeMutation(async ({ id }: { id: string }) => unwrap<{ deleted: boolean }>(await api.delete(`${BASE}/${id}`)), ({ id }) => removeIn(accountingKeys.all, id));
 
 /**
  * Prints a cheque: the server renders the PDF, which is saved as a download. A refusal comes back as a blob too, so

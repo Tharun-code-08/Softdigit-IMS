@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 /** B6.2a: a company API key as listed (never the key itself). */
 export type ApiKey = {
@@ -45,8 +46,9 @@ export function useCreateApiKey() {
 export function useRevokeApiKey() {
   const qc = useQueryClient();
   const tenant = useTenant();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => apiData<ApiKey>(await api.post(`/api-access/keys/${id}/revoke`, {})),
+    optimistic: (id) => patchIn(apiKeyQueryKey(tenant), id, { status: 'REVOKED', revokedAt: new Date().toISOString() }),
     onSuccess: () => qc.invalidateQueries({ queryKey: apiKeyQueryKey(tenant) }),
   });
 }

@@ -224,6 +224,8 @@ const EMPTY_ONE_TIME_SUPPLIER: OneTimeSupplierForm = { name: '', phone: '', emai
 /** Header dropdowns use the shared field size; line-item cells are a little shorter. */
 const PO_SELECT_TRIGGER = '';
 const PO_CELL_FIELD = 'h-9';
+/** Where a column sits in the phone card (lib/mobile-table.ts). */
+const PO_PHONE_PLACES: Record<string, string | undefined> = { grossAmount: 'amount', actions: 'corner' };
 const PO_SELECT_CONTENT = 'max-h-52 text-xs';
 
 function todayDateString() {
@@ -2028,7 +2030,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         )}
 
         {/* Items table */}
-        <div className="relative overflow-x-auto rounded-md border">
+        <div className="m-flat relative overflow-x-auto rounded-md border">
           <Table className="table-fixed w-full min-w-[860px] [&_td]:align-top">
             <TableHeader>
               <TableRow>
@@ -2040,7 +2042,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                 <TableHead className="w-[10%] text-right">Rate</TableHead>
                 <TableHead className="w-[8%] text-right">GST %</TableHead>
                 <TableHead className="w-[10%] text-right">Line Total</TableHead>
-                <TableHead className="w-10"><span className="sr-only">Remove</span></TableHead>
+                <TableHead className="w-10" data-mobile-cell="corner"><span className="sr-only">Remove</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -2320,7 +2322,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                 );
               })}
             </TableBody>
-            <TableFooter className="hidden sm:table-footer-group">
+            <TableFooter className="hidden md:table-footer-group">
               {/* One line for the totals, so the form stays on one screen. */}
               <TableRow>
                 <TableCell colSpan={9} className="py-2 text-right">
@@ -2340,7 +2342,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             </TableFooter>
           </Table>
         </div>
-        <dl className="mt-3 space-y-1 text-sm sm:hidden" aria-label="Order totals">
+        <dl className="mt-3 space-y-1 text-sm md:hidden" aria-label="Order totals">
           <div className="flex justify-between gap-4 text-xs text-muted-foreground">
             <dt>Subtotal (Excl. GST)</dt>
             <dd className="tabular-nums">{formatCurrency(lineTotals.subtotal)}</dd>
@@ -2359,7 +2361,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       <CustomFieldsSection form={customFieldForm} />
 
       {!createOnly && (
-        <div className="sticky bottom-0 -mx-6 -mb-6 flex items-center justify-end gap-3 border-t border-border bg-background px-6 py-3">
+        <div className="m-sticky-actions sticky bottom-0 -mx-6 -mb-6 flex items-center justify-end gap-3 border-t border-border bg-background px-6 py-3">
           {poActionButtons}
         </div>
       )}
@@ -2465,7 +2467,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         <>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Actions for ${po.poNumber}`}>
+              <Button variant="ghost" size="icon" className="h-7 w-7 max-md:w-10" aria-label={`Actions for ${po.poNumber}`}>
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -2607,8 +2609,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         </PageHeader>
 
           {/* Toolbar */}
-          <Card className="surface-1 mb-3 p-3">
-        <div className="mb-2 flex flex-wrap gap-1.5">
+          <Card className="m-flat surface-1 mb-3 p-3 max-md:p-0">
+        <div className="m-chip-row mb-2 flex flex-wrap gap-1.5 max-md:mb-2.5! max-md:flex-nowrap max-md:px-4!">
           {([
             ['ALL', 'All'],
             ['DRAFT', 'Draft'],
@@ -2627,19 +2629,19 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                 setLifecycleFilter(value);
                 setPage(1);
               }}
-              className="h-7 px-2.5 text-xs"
+              className="h-7 px-2.5 text-xs max-md:rounded-full max-md:px-3.5"
             >
               {label}
               {lifecycleFilter === value && poTotal !== undefined ? ` (${poTotal})` : ''}
             </Button>
           ))}
         </div>
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="m-filters flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <SearchInput
             value={search}
             onChange={(v) => { setSearch(v); setPage(1); }}
             placeholder="Search PO number..."
-            className="w-full sm:w-64"
+            className="m-wide w-full sm:w-64"
           />
           <Input
             value={supplierSearch}
@@ -2721,11 +2723,11 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
           />
         ) : (
           <>
-            <Table className="text-xs [&_th]:h-8 [&_th]:px-2 [&_th]:py-1 [&_th]:text-[11px] [&_td]:px-2 [&_td]:py-1.5">
+            <Table className="m-corner-foot text-xs [&_th]:h-8 [&_th]:px-2 [&_th]:py-1 [&_th]:text-[11px] [&_td]:px-2 [&_td]:py-1.5">
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   {columns.visible.map((c) => (
-                    <TableHead key={c.key} className={c.headClassName}>
+                    <TableHead key={c.key} className={c.headClassName} data-mobile-cell={PO_PHONE_PLACES[c.key]}>
                       {c.label}
                     </TableHead>
                   ))}
@@ -2792,7 +2794,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                 <DialogDescription>Purchase order details and line items</DialogDescription>
               </div>
               {detailPO && (
-                <div className="flex shrink-0 flex-wrap gap-2">
+                <div className="flex shrink-0 flex-wrap gap-2 max-md:[&>button]:flex-1 max-md:[&>button]:px-2 max-md:[&_svg]:mr-0">
                   <Button
                     variant="outline"
                     size="sm"
@@ -2886,13 +2888,13 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>#</TableHead>
-                    <TableHead>Product</TableHead>
+                    <TableHead data-mobile-cell="hide">#</TableHead>
+                    <TableHead data-mobile-cell="title">Product</TableHead>
                     <TableHead className="text-right">Stock</TableHead>
                     <TableHead className="text-right">Order Qty</TableHead>
                     <TableHead className="text-right">Rate</TableHead>
                     <TableHead className="text-right">Tax %</TableHead>
-                    <TableHead className="text-right">Gross Line Total</TableHead>
+                    <TableHead className="text-right" data-mobile-cell="amount">Gross Line Total</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>

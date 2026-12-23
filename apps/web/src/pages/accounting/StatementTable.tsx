@@ -1,5 +1,5 @@
 import { ChoiceSelect } from '@/components/shared/choice-select';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Amount } from '@/components/shared/amount';
 import { FormErrorBanner } from '@/components/shared/form-error-banner';
@@ -32,7 +32,7 @@ export function StatementFilterBar({
   children?: ReactNode;
 }) {
   return (
-    <div className="mb-4 flex flex-wrap items-end gap-3">
+    <div className="m-filters mb-4 flex flex-wrap items-end gap-3">
       <label className="space-y-1 text-sm">
         <span className="text-xs font-medium text-muted-foreground">From</span>
         <Input type="date" value={from} max={to || undefined} onChange={(e) => onFrom(e.target.value)} />
@@ -54,12 +54,12 @@ export function StatementFilterBar({
       ) : null}
       {children}
       {from && to && from > to ? (
-        <p role="alert" className="w-full text-sm text-destructive">
+        <p role="alert" className="m-wide w-full text-sm text-destructive">
           The From date is after the To date.
         </p>
       ) : null}
       {range ? (
-        <p className="pb-2 text-sm text-muted-foreground">
+        <p className="m-wide pb-2 text-sm text-muted-foreground max-md:pb-0">
           {formatDate(range.from)} – {formatDate(range.to)}
           {!from && !to ? ' (fiscal year to date)' : ''}
         </p>
@@ -95,10 +95,10 @@ export function StatementTable({
   return (
     <div className="overflow-x-auto rounded-xl border border-border bg-card" data-testid={testId}>
       {/* Fixed layout so the sections of one statement line up column for column; a single amount column needs no minimum width, so it stays in view on a phone. */}
-      <table className={cn('w-full table-fixed text-sm', columns.length > 3 ? 'min-w-[48rem]' : columns.length > 1 ? 'min-w-[28rem]' : '')}>
+      <table data-mobile="scroll" className={cn('w-full table-fixed text-sm', columns.length > 3 ? 'min-w-[48rem]' : columns.length > 1 ? 'min-w-[28rem]' : '', columns.length > 1 && 'max-md:min-w-[calc(9rem+var(--cols)*6.5rem)]')} style={{ '--cols': columns.length } as CSSProperties}>
         <thead className="border-b border-border text-xs text-muted-foreground">
           <tr>
-            <th className={cn('px-3 py-2 text-left font-medium', columns.length > 3 ? 'w-64' : columns.length > 1 ? 'w-[40%]' : 'w-[60%] sm:w-[40%]')}>{title}</th>
+            <th className={cn('px-3 py-2 text-left font-medium', columns.length > 3 ? 'w-64 max-md:w-36' : columns.length > 1 ? 'w-[40%] max-md:w-36' : 'w-[60%] sm:w-[40%]')}>{title}</th>
             {columns.map((c, i) => (
               <th key={`${c.from}-${i}`} className="px-3 py-2 text-right font-medium">
                 {columns.length === 1 ? 'Amount' : c.label}
@@ -116,7 +116,7 @@ export function StatementTable({
           ) : (
             section.rows.map((row) => (
               <tr key={row.accountId} className={cn('border-b border-border/60 last:border-0', row.isGroup && 'font-medium')}>
-                <td className="py-1.5 pr-3" style={{ paddingLeft: `${0.75 + row.depth * 1.25}rem` }}>
+                <td className="py-1.5 pr-3 pl-[calc(0.75rem+var(--depth)*1.25rem)]! max-md:pl-[calc(0.625rem+var(--depth)*0.625rem)]!" style={{ '--depth': row.depth } as CSSProperties}>
                   {row.isGroup || !linkAccounts ? (
                     row.name
                   ) : (

@@ -59,7 +59,7 @@ function Stepper({ current }: { current: Step }) {
         const done = current > s.n;
         const active = current === s.n;
         return (
-          <li key={s.n} className="flex flex-1 items-center" aria-current={active ? 'step' : undefined}>
+          <li key={s.n} className="flex flex-1 max-md:last:flex-none items-center" aria-current={active ? 'step' : undefined}>
             <div className="flex flex-col items-center gap-1">
               <div
                 className={cn(
@@ -225,7 +225,7 @@ export function SupplierPortalSubmitPage() {
 
       <main className="mx-auto max-w-2xl px-4 pb-12">
         {step === 1 && (
-          <div className="rounded-2xl border border-border bg-card p-6 shadow-xs">
+          <div className="rounded-2xl border border-border bg-card p-6 shadow-xs max-md:p-4">
             <div className="mb-6 flex flex-col items-center text-center">
               <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-muted text-primary">
                 <ShieldCheck className="h-7 w-7" />
@@ -265,7 +265,7 @@ export function SupplierPortalSubmitPage() {
         )}
 
         {step === 2 && rfq && (
-          <div className="rounded-2xl border border-border bg-card p-6 shadow-xs">
+          <div className="rounded-2xl border border-border bg-card p-6 shadow-xs max-md:p-4">
             <div className="mb-4 flex flex-col items-center text-center">
               <FileText className="mb-2 h-10 w-10 text-primary" />
               <h1 className="text-xl font-semibold">Review RFQ details</h1>
@@ -300,7 +300,7 @@ export function SupplierPortalSubmitPage() {
                 </tbody>
               </table>
             </div>
-            <div className="mt-6 flex justify-between">
+            <div className="mt-6 flex justify-between max-md:[&>button]:w-full max-md:[&>span]:hidden">
               <span />
               <Button onClick={() => setStep(3)}>Proceed to quote</Button>
             </div>
@@ -308,7 +308,7 @@ export function SupplierPortalSubmitPage() {
         )}
 
         {step === 3 && rfq && (
-          <div className="rounded-2xl border border-border bg-card p-6 shadow-xs">
+          <div className="rounded-2xl border border-border bg-card p-6 shadow-xs max-md:p-4">
             <div className="mb-4 flex flex-col items-center text-center">
               <Send className="mb-2 h-10 w-10 text-primary" />
               <h1 className="text-xl font-semibold">Submit your quote</h1>
@@ -321,7 +321,7 @@ export function SupplierPortalSubmitPage() {
                     <th className="px-3 py-2 text-left">Item</th>
                     <th className="px-3 py-2 text-right">Qty</th>
                     <th className="px-3 py-2 text-right">Unit price</th>
-                    <th className="px-3 py-2 text-right">Line total</th>
+                    <th className="px-3 py-2 text-right" data-mobile-cell="amount">Line total</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -386,7 +386,7 @@ export function SupplierPortalSubmitPage() {
                 <Textarea id="supplier-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
               </div>
             </div>
-            <div className="mt-6 flex justify-between">
+            <div className="mt-6 flex justify-between max-md:gap-2 max-md:[&>button:last-child]:flex-1">
               <Button variant="ghost" onClick={() => setStep(2)}>
                 Back
               </Button>

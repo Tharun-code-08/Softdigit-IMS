@@ -225,7 +225,7 @@ export function RegionalSettingsPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex justify-end sm:col-span-2">
+              <div className="flex justify-end max-md:*:w-full sm:col-span-2">
                 <Button type="submit" disabled={!tenantZoneOk} loading={savingTenant} loadingLabel="Saving…">
                   {translate(lang, 'regional.save')}
                 </Button>
@@ -279,7 +279,7 @@ export function RegionalSettingsPage() {
               <p className="text-xs text-muted-foreground sm:col-span-2">
                 Your choices change only what you see. They cannot change the accounting currency or statutory document settings.
               </p>
-              <div className="flex justify-end sm:col-span-2">
+              <div className="flex justify-end max-md:*:w-full sm:col-span-2">
                 <Button type="submit" disabled={!personalZoneOk} loading={savingPersonal} loadingLabel="Saving…">
                   {translate(lang, 'regional.save')}
                 </Button>

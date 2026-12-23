@@ -111,9 +111,15 @@ export class ExpiryScanProcessor extends WorkerHost {
         include: { product: { select: { productCode: true, description: true } }, shop: { select: { id: true } } },
       });
 
+      // Most lots were alerted on an earlier day: found in one read, so only new ones open a transaction.
+      const alerted = lots.length
+        ? await this.prisma.inventoryLotAlert.findMany({ where: { threshold: thresh, lot: { companyId } }, select: { lotId: true } })
+        : [];
+      const alreadyAlerted = new Set(alerted.map((alert) => alert.lotId));
       for (const lot of lots) {
+        if (alreadyAlerted.has(lot.id)) continue;
         await this.prisma.$transaction(async (tx) => {
-          // Check if alert already exists
+          // Checked again here: another run may have alerted it meanwhile
           const existing = await tx.inventoryLotAlert.findUnique({
             where: { lotId_threshold: { lotId: lot.id, threshold: thresh } },
           });

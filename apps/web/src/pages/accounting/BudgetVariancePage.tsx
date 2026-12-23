@@ -55,7 +55,7 @@ export function BudgetVariancePage() {
       </PageHeader>
 
       <section className={section} aria-label="Report filters">
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="m-filters flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-sm">
             <span className={caption}>Fiscal year</span>
             <ChoiceSelect
@@ -136,7 +136,7 @@ function BudgetVarianceTable({ report, budget }: { report: BudgetVariance; budge
         </p>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[52rem] text-sm" data-testid={`variance-${budget.id}`}>
+        <table data-mobile="scroll" className="w-full min-w-[52rem] text-sm" data-testid={`variance-${budget.id}`}>
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
             <tr>
               <th className={th}>Account</th>
@@ -173,7 +173,7 @@ function BudgetVarianceTable({ report, budget }: { report: BudgetVariance; budge
                   {open === key ? (
                     <tr className="border-b border-border/60 bg-muted/30">
                       <td colSpan={7} className="p-2">
-                        <table className="w-full text-xs" data-testid={`variance-months-${line.account.code}`}>
+                        <table data-mobile="scroll" className="w-full text-xs" data-testid={`variance-months-${line.account.code}`}>
                           <thead className="text-left text-muted-foreground">
                             <tr>
                               <th className={th} />

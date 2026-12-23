@@ -163,7 +163,7 @@ export function PaymentEntryNewPage() {
           <QueryErrorLine error={accountsQuery.error} what="cash and bank accounts" onRetry={() => void accountsQuery.refetch()} />
         </div>
       ) : null}
-      <div className="mb-4 flex gap-2" role="group" aria-label="Kind of payment">
+      <div className="mb-4 flex gap-2 max-md:[&>button]:flex-1 max-md:[&>button]:px-2" role="group" aria-label="Kind of payment">
         {(['RECEIVE', 'PAY'] as const).map((type) => (
           <Button key={type} variant={paymentType === type ? 'default' : 'outline'} size="sm" aria-pressed={paymentType === type} onClick={() => switchType(type)}>
             {type === 'RECEIVE' ? 'Received from a customer' : 'Paid to a supplier'}
@@ -171,7 +171,7 @@ export function PaymentEntryNewPage() {
         ))}
       </div>
 
-      <div className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="m-fields grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3">
         <label className={field}>
           <span className={caption}>{receiving ? 'Customer' : 'Supplier'}</span>
           <ChoiceSelect
@@ -195,7 +195,7 @@ export function PaymentEntryNewPage() {
           <span className={caption}>Date</span>
           <Input type="date" aria-label="Date" value={postingDate} onChange={(e) => setPostingDate(e.target.value)} />
         </label>
-        <label className={field}>
+        <label className={`${field} m-half`}>
           <span className={caption}>Method</span>
           <ChoiceSelect
             aria-label="Method"
@@ -205,7 +205,7 @@ export function PaymentEntryNewPage() {
             options={methods.map((m) => ({ value: m, label: m }))}
           />
         </label>
-        <label className={field}>
+        <label className={`${field} m-half`}>
           <span className={caption}>{receiving ? 'Received into' : 'Paid from'}</span>
           <ChoiceSelect
             aria-label="Account"
@@ -216,7 +216,7 @@ export function PaymentEntryNewPage() {
             options={moneyAccounts.map((a) => ({ value: a.id, label: `${a.code} ${a.name}` }))}
           />
         </label>
-        <label className={field}>
+        <label className={`${field} m-half`}>
           <span className={caption}>Shop</span>
           <ChoiceSelect
             aria-label="Shop"
@@ -226,7 +226,7 @@ export function PaymentEntryNewPage() {
             options={(shops ?? []).map((s) => ({ value: s.id, label: s.shopName }))}
           />
         </label>
-        <label className={field}>
+        <label className={`${field} m-half`}>
           <span className={caption}>Reference</span>
           <Input aria-label="Reference" placeholder="Cheque no., UTR…" maxLength={100} value={reference} onChange={(e) => setReference(e.target.value)} />
         </label>
@@ -237,7 +237,7 @@ export function PaymentEntryNewPage() {
       </div>
 
       {partyId ? (
-        <section className="mt-5 space-y-3" aria-labelledby="allocate-heading">
+        <section className="mt-5 space-y-3 max-md:flex max-md:flex-col" aria-labelledby="allocate-heading">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="allocate-heading" className="font-semibold">
               {receiving ? 'Open invoices' : 'Open bills'}
@@ -253,7 +253,7 @@ export function PaymentEntryNewPage() {
           ) : (
             <AllocationTable documents={documents} amounts={allocated} onChange={(id, value) => setAllocated((cur) => ({ ...cur, [id]: value }))} />
           )}
-          <p className="text-sm" data-testid="allocation-summary">
+          <p className="text-sm max-md:sticky max-md:top-[112px] max-md:z-20 max-md:-order-1 max-md:rounded-xl max-md:border max-md:border-border max-md:bg-card max-md:px-3 max-md:py-2 max-md:shadow-sm" data-testid="allocation-summary">
             Allocated {formatAmount(allocatedTotal)} of {formatAmount(total)} ·{' '}
             {left < 0 ? <span className="text-destructive">{formatAmount(-left)} more than the amount</span> : <span>{formatAmount(left)} left as an advance</span>}
           </p>
@@ -295,7 +295,7 @@ export function PaymentEntryNewPage() {
         </label>
       ) : null}
 
-      <div className="mt-5 flex flex-wrap items-center gap-2">
+      <div className="m-sticky-actions mt-5 flex flex-wrap items-center gap-2">
         <Button onClick={() => void save()} disabled={!canSave}>
           {create.isPending ? 'Saving…' : needsApprover ? 'Send for approval' : receiving ? 'Record receipt' : 'Record payment'}
         </Button>

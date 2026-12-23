@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { apiData } from '@/lib/api-data';
 import { fetchAllCursorPages } from '@/lib/fetch-cursor-pages';
+import { addIn, patchIn, tempId, useOptimisticMutation } from '@/lib/optimistic';
 
 export type Supplier = {
   customFields?: Record<string, unknown> | null;
@@ -143,50 +144,40 @@ function appendSupplierToListCache(
 
 export function useCreateSupplier() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (payload: CreateSupplierPayload) => {
       const res = await api.post('/suppliers', payload);
       return normalizeSupplier(res.data.data);
     },
-    onMutate: async (payload) => {
-      await qc.cancelQueries({ queryKey: keys.all });
-      const tempId = `optimistic-${Date.now()}`;
-      const optimistic = normalizeSupplier({
-        id: tempId,
-        supplierCode: payload.supplierCode ?? '…',
-        supplierName: payload.supplierName,
-        companyId: payload.companyId ?? null,
-        taxId: payload.taxId ?? null,
-        vatNumber: payload.vatNumber ?? null,
-        contactPerson: payload.contactPerson ?? null,
-        email: payload.email ?? null,
-        phone: payload.phone ?? null,
-        street: payload.street ?? null,
-        city: payload.city ?? null,
-        state: payload.state ?? null,
-        postalCode: payload.postalCode ?? null,
-        country: payload.country ?? null,
-        paymentTerms: payload.paymentTerms ?? null,
-        bankName: payload.bankName ?? null,
-        accountNumber: payload.accountNumber ?? null,
-        routingNumber: payload.routingNumber ?? null,
-        iban: payload.iban ?? null,
-        rating: payload.rating ?? 3,
-        categories: payload.categories ?? [],
-        isActive: payload.isActive !== false,
-      });
-      const snapshots = qc.getQueriesData<Supplier[]>({ queryKey: keys.all });
-      snapshots.forEach(([queryKey, data]) => {
-        if (!Array.isArray(data)) return;
-        qc.setQueryData(queryKey, [...data, optimistic]);
-      });
-      return { snapshots, tempId };
-    },
-    onError: (_err, _payload, context) => {
-      context?.snapshots?.forEach(([queryKey, data]) => {
-        qc.setQueryData(queryKey, data);
-      });
-    },
+    // Every loaded supplier list shows the new row; it takes the saved supplier's id and code once stored.
+    optimistic: (payload) =>
+      addIn(
+        keys.all,
+        normalizeSupplier({
+          id: tempId(),
+          supplierCode: payload.supplierCode ?? '…',
+          supplierName: payload.supplierName,
+          companyId: payload.companyId ?? null,
+          taxId: payload.taxId ?? null,
+          vatNumber: payload.vatNumber ?? null,
+          contactPerson: payload.contactPerson ?? null,
+          email: payload.email ?? null,
+          phone: payload.phone ?? null,
+          street: payload.street ?? null,
+          city: payload.city ?? null,
+          state: payload.state ?? null,
+          postalCode: payload.postalCode ?? null,
+          country: payload.country ?? null,
+          paymentTerms: payload.paymentTerms ?? null,
+          bankName: payload.bankName ?? null,
+          accountNumber: payload.accountNumber ?? null,
+          routingNumber: payload.routingNumber ?? null,
+          iban: payload.iban ?? null,
+          rating: payload.rating ?? 3,
+          categories: payload.categories ?? [],
+          isActive: payload.isActive !== false,
+        }),
+      ),
     onSuccess: (created) => {
       appendSupplierToListCache(qc, created, '');
       void qc.invalidateQueries({ queryKey: keys.all });
@@ -196,11 +187,12 @@ export function useCreateSupplier() {
 
 export function useUpdateSupplier() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, ...payload }: Partial<Supplier> & { id: string }) => {
       const res = await api.patch(`/suppliers/${id}`, payload);
       return normalizeSupplier(res.data.data);
     },
+    optimistic: ({ id, ...input }) => patchIn(keys.all, id, input),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: keys.all });
       await qc.refetchQueries({ queryKey: keys.all, type: 'active' });

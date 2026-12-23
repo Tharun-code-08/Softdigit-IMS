@@ -311,10 +311,11 @@ export class InventoryLotService {
       userId?: string;
     },
   ): Promise<void> {
+    // Only what a transfer never changes is read from the source lots: product, number, expiry and cost.
+    const sourceLots = await tx.inventoryLot.findMany({ where: { id: { in: args.items.map((item) => item.lotId) } } });
+    const sourceById = new Map(sourceLots.map((lot) => [lot.id, lot]));
     for (const item of args.items) {
-      const sourceLot = await tx.inventoryLot.findUniqueOrThrow({
-        where: { id: item.lotId },
-      });
+      const sourceLot = sourceById.get(item.lotId) ?? (await tx.inventoryLot.findUniqueOrThrow({ where: { id: item.lotId } }));
 
       // Check for existing destination lot
       const destLot = await tx.inventoryLot.findFirst({

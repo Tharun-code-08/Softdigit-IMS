@@ -160,9 +160,9 @@ export function RunDetail({
 
   return (
     <Card data-testid={`run-detail-${run.periodYear}-${run.periodMonth}`}>
-      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 max-md:flex-col max-md:items-stretch max-md:gap-3">
         <CardTitle className="text-base">{periodLabel(run)} · {STATUS_LABEL[run.status]}</CardTitle>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 max-md:[&>button]:flex-1">
           {editable && (
             <>
               <Button size="sm" variant="outline" onClick={() => void onBuild()} loading={generate.isPending} loadingLabel="Building…">
@@ -246,8 +246,8 @@ export function RunDetail({
                 <TableHead>Employee</TableHead>
                 <TableHead className="text-right">Gross</TableHead>
                 <TableHead className="text-right">Deductions</TableHead>
-                <TableHead className="text-right">Net</TableHead>
-                <TableHead>Lines</TableHead>
+                <TableHead className="text-right" data-mobile-cell="amount">Net</TableHead>
+                <TableHead data-mobile-cell="wide">Lines</TableHead>
                 {editable && <TableHead className="text-right">Adjust</TableHead>}
               </TableRow>
             </TableHeader>
@@ -406,11 +406,11 @@ function AddLineForm({ payslip, onClose }: { payslip: Payslip; onClose: () => vo
   return (
     <form className="space-y-3 border-t pt-3" noValidate aria-label={`Add a line for ${payslip.employee.name}`} onSubmit={(e) => { e.preventDefault(); void submit(e.currentTarget); }}>
       <h3 className="text-sm font-semibold">Add a line for {payslip.employee.name}</h3>
-      <div className="flex flex-wrap items-start gap-3">
+      <div className="flex flex-wrap items-start gap-3 max-md:grid max-md:grid-cols-2 max-md:[&>*]:min-w-0">
         <LabelledField label="Type">
           {(control) => (
             <Select value={type} onValueChange={(v) => setType(v as PayslipLine['type'])}>
-              <SelectTrigger {...control} className="w-40"><SelectValue /></SelectTrigger>
+              <SelectTrigger {...control} className="w-40 max-md:w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="EARNING">Earning</SelectItem>
                 <SelectItem value="DEDUCTION">Deduction</SelectItem>
@@ -419,10 +419,10 @@ function AddLineForm({ payslip, onClose }: { payslip: Payslip; onClose: () => vo
           )}
         </LabelledField>
         <LabelledField label="Line name" error={errors.name}>
-          {(control) => <Input {...control} className="w-52" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} placeholder={type === 'EARNING' ? 'Bonus' : 'Advance recovery'} />}
+          {(control) => <Input {...control} className="w-52 max-md:w-full" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} placeholder={type === 'EARNING' ? 'Bonus' : 'Advance recovery'} />}
         </LabelledField>
         <LabelledField label="Amount" error={errors.amount}>
-          {(control) => <Input {...control} className="w-32" name="amount" type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />}
+          {(control) => <Input {...control} className="w-32 max-md:w-full" name="amount" type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />}
         </LabelledField>
       </div>
       <div className="flex flex-wrap gap-2">

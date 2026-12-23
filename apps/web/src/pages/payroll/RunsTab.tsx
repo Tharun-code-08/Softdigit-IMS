@@ -64,11 +64,11 @@ export function RunsTab() {
           <CardTitle className="text-base">Monthly runs</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {canManage ? <div className="flex flex-wrap items-end gap-2">
+          {canManage ? <div className="flex flex-wrap items-end gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>*]:min-w-0 max-md:[&>button]:col-span-2">
             <div className="space-y-1">
               <Label htmlFor="run-month" className="text-xs text-muted-foreground">Month</Label>
               <Select value={month} onValueChange={setMonth}>
-                <SelectTrigger id="run-month" className="w-40"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="run-month" className="w-40 max-md:w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {MONTH_NAMES.map((name, index) => (
                     <SelectItem key={name} value={String(index + 1)}>{name}</SelectItem>
@@ -79,7 +79,7 @@ export function RunsTab() {
             <div className="space-y-1">
               <Label htmlFor="run-year" className="text-xs text-muted-foreground">Year</Label>
               <Select value={year} onValueChange={setYear}>
-                <SelectTrigger id="run-year" className="w-28"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="run-year" className="w-28 max-md:w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {[CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1].map((y) => (
                     <SelectItem key={y} value={String(y)}>{y}</SelectItem>
@@ -106,7 +106,7 @@ export function RunsTab() {
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Staff</TableHead>
                     <TableHead className="text-right">Gross</TableHead>
-                    <TableHead className="text-right">Net</TableHead>
+                    <TableHead className="text-right" data-mobile-cell="amount">Net</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>

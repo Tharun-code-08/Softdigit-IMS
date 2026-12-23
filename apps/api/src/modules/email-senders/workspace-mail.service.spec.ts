@@ -439,9 +439,14 @@ describe('sending from the platform address (the relay)', () => {
     (prisma.systemSetting as Record<string, unknown>).findMany = jest.fn(async () =>
       [...prisma.systemSetting.rows.entries()].map(([key, value]) => ({ key, value, updatedAt: new Date('2027-02-06T10:00:00Z') })),
     );
-    jest.spyOn(svc, 'recentStats').mockResolvedValue({ sent: 3, delivered: 2, bounced: 1, complained: 0 });
+    const groupBy = jest.fn().mockResolvedValue([{ companyId: 'co-1', _sum: { sent: 3, delivered: 2, bounced: 1, complained: null } }]);
+    (prisma as Record<string, unknown>).workspaceMailStats = { groupBy };
     const list = await svc.listForPlatform();
     expect(list).toHaveLength(2);
+    // Every workspace's figures come from one query; one with no mail shows zeros.
+    expect(groupBy).toHaveBeenCalledTimes(1);
+    expect(list[0].last7Days).toEqual({ sent: 3, delivered: 2, bounced: 1, complained: 0 });
+    expect(list[1].last7Days).toEqual({ sent: 0, delivered: 0, bounced: 0, complained: 0 });
     expect(list[0]).toMatchObject({ kind: 'address', companyId: 'co-1', relayPausedReason: 'Paused by SoftDigit: spam' });
     expect(list[1]).toMatchObject({ kind: 'relay', id: `relay:${OTHER}`, status: 'SUSPENDED', companyName: 'Other Traders', plan: 'TRIAL', suspendedReason: '5 of 20 bounced', email: null });
   });

@@ -6,6 +6,7 @@ import { productKeys } from '@/hooks/use-products';
 import { uploadAssetUrl } from '@/lib/upload-url';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { apiData } from '@/lib/api-data';
 
 type Props = {
@@ -55,6 +56,7 @@ export function ProductImageUpload({ productId, imageUrl, onChanged }: Props) {
       const res = await api.delete(`/products/${productId}/image`);
       return apiData(res) as { imageUrl: string | null; thumbnailUrl: string | null };
     },
+    onError: (e: unknown) => setError(getApiErrorMessage(e, 'The image could not be removed')),
     onSuccess: (data) => {
       setPreview(null);
       setError(null);

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { addIn, draftRow, useOptimisticMutation } from '@/lib/optimistic';
 
 export type SalaryComponent = {
   id: string;
@@ -123,11 +124,12 @@ export function useSalaryComponents() {
 
 export function useCreateSalaryComponent() {
   const invalidate = usePayrollInvalidate();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (payload: { code: string; name: string; type?: SalaryComponent['type']; isStatutory?: boolean }) => {
       const res = await api.post('/payroll/components', payload);
       return apiData(res) as SalaryComponent;
     },
+    optimistic: (payload) => addIn(keys.components, draftRow({ type: 'EARNING', isStatutory: false, isActive: true, ...payload })),
     onSuccess: invalidate,
   });
 }

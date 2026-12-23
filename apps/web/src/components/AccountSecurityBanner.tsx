@@ -42,15 +42,15 @@ export function AccountSecurityBanner() {
 
   const close = () => { snooze(user.id, kind!); setDismissed(kind); };
   return (
-    <div role="status" className="mb-3 flex items-start gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm">
+    <div role="status" className="mb-3 flex items-start gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm max-sm:items-center max-sm:text-[13px] max-sm:leading-[18px]">
       <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-      <div className="flex flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
         <span>{kind === 'mfa'
-          ? <><strong>Protect your account with two-step verification.</strong> It takes a minute with an authenticator app.</>
-          : <><strong>Sign in faster with Google.</strong> Connect your Google account; your password keeps working.</>}</span>
+          ? <><strong>Protect your account with two-step verification.</strong> <span className="max-sm:hidden">It takes a minute with an authenticator app.</span></>
+          : <><strong>Sign in faster with Google.</strong> <span className="max-sm:hidden">Connect your Google account; your password keeps working.</span></>}</span>
         <Link to="/settings?tab=profile" className="inline-flex min-h-6 shrink-0 items-center text-xs font-semibold text-primary hover:underline">{kind === 'mfa' ? 'Turn it on' : 'Connect Google'}</Link>
       </div>
-      <button type="button" aria-label="Dismiss" className="-my-1 -mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground" onClick={close}><X className="h-4 w-4" aria-hidden="true" /></button>
+      <button type="button" aria-label="Dismiss" className="-my-1 -mr-1 flex h-7 w-7 max-md:-my-2 max-md:-mr-2 max-md:h-10 max-md:w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground" onClick={close}><X className="h-4 w-4" aria-hidden="true" /></button>
     </div>
   );
 }

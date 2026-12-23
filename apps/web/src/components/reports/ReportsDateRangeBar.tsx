@@ -1,3 +1,4 @@
+import { cn } from '@/lib/cn';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 export type ReportsDatePreset =
@@ -70,7 +71,7 @@ export function ReportsDateRangeBar({
 }: ReportsDateRangeBarProps) {
   const dateInput = 'h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground';
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className={cn('flex flex-wrap items-center gap-2 max-md:min-w-[45%] max-md:flex-1', preset === 'custom' && 'max-md:basis-full')}>
       <Select
         value={preset}
         onValueChange={(value) => {
@@ -79,7 +80,7 @@ export function ReportsDateRangeBar({
           else onPresetChange(next, rangeForPreset(next));
         }}
       >
-        <SelectTrigger className="h-9 w-[160px]" aria-label="Period">
+        <SelectTrigger className="h-9 w-[160px] max-md:w-full" aria-label="Period">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -89,7 +90,7 @@ export function ReportsDateRangeBar({
         </SelectContent>
       </Select>
       {preset === 'custom' && (
-        <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+        <div className="flex items-center gap-1.5 text-sm text-muted-foreground max-md:w-full max-md:[&>input]:min-w-0 max-md:[&>input]:flex-1">
           <input
             type="date"
             aria-label="From date"

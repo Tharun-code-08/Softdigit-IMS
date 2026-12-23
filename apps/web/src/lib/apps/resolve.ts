@@ -25,6 +25,7 @@ export function linkState(link: AppLink, user: AuthUser | null | undefined, conf
   // A page's own permission applies with or without a config: the module can be
   // usable while the page needs more (Admin pages share the always-on settings module).
   if (link.permission && !hasPermission(user, link.permission)) return 'hide';
+  if (link.template && config?.businessTemplate !== link.template) return 'hide';
   let state: LinkState = 'show';
   const mod = link.module && config ? config.modules[link.module] : undefined;
   if (mod && !mod.usable) {

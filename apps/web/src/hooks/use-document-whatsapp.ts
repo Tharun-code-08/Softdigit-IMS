@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { mergeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 /** Document kinds sent on the workspace's own WhatsApp number. */
 export type WhatsAppDocumentKind = 'invoice' | 'payment' | 'sales-order' | 'sales-quotation';
@@ -70,9 +71,10 @@ export function useCustomerWhatsAppConsent(customerId: string) {
 
 export function useSetCustomerWhatsAppConsent(customerId: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (allowed: boolean) =>
       apiData<CustomerWhatsAppConsent>(await api.put(`/whatsapp-documents/customers/${customerId}/consent`, { allowed })),
+    optimistic: (allowed) => mergeIn(consentKey(customerId), { allowed }),
     onSuccess: (data) => queryClient.setQueryData(consentKey(customerId), data),
   });
 }

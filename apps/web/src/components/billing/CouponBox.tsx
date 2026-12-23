@@ -45,7 +45,7 @@ export function CouponBox({ coupon, disabled, className }: { coupon: CouponState
 
   if (!open) {
     return (
-      <button type="button" className={`text-sm font-medium text-primary underline-offset-2 hover:underline ${className ?? ''}`} onClick={() => setOpen(true)}>
+      <button type="button" className={`text-sm font-medium text-primary max-md:min-h-10 underline-offset-2 hover:underline ${className ?? ''}`} onClick={() => setOpen(true)}>
         Have a coupon code?
       </button>
     );

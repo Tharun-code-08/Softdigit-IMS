@@ -117,7 +117,7 @@ export function RecurringJournalsPage() {
                 <tr>
                   <th className={th}>Name</th>
                   <th className={th}>Schedule</th>
-                  <th className={cn(th, 'text-right')}>Amount</th>
+                  <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Amount</th>
                   <th className={th}>Next</th>
                   <th className={th}>Last made</th>
                   <th className={th}>Status</th>
@@ -147,7 +147,7 @@ function RecurringRow({ row: r, canPost, showing, onShow, onEdit }: { row: Recur
   const failed = (fallback: string) => (e: unknown) => toast.error(getApiErrorMessage(e, fallback));
   const onDelete = async () => {
     if (!(await confirm({ title: `Delete ${r.name}?`, description: 'The schedule goes; nothing has been made from it yet.', confirmLabel: 'Delete', variant: 'destructive' }))) return;
-    remove.mutate(r.id, { onSuccess: () => toast.success(`${r.name} deleted`), onError: failed('Could not delete it') });
+    void remove.mutateAsync(r.id).then(() => toast.success(`${r.name} deleted`), failed('Could not delete it'));
   };
   const doAction = (action: 'pause' | 'resume' | 'end', message: string) => act.mutate({ id: r.id, action }, { onSuccess: () => toast.success(message), onError: failed(`Could not ${action} it`) });
   return (
@@ -340,7 +340,7 @@ function RecurringEditor({ row, accounts, onDone }: { row: RecurringJournal | nu
   return (
     <section className={section} aria-label={row ? `Edit ${row.name}` : 'New recurring journal'} data-testid="recurring-editor">
       <h2 className="font-semibold">{row ? `Edit ${row.name}` : 'New recurring journal'}</h2>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="m-fields grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm sm:col-span-2">
           <span className={caption}>Name</span>
           <Input aria-label="Recurring journal name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
@@ -411,7 +411,7 @@ function RecurringEditor({ row, accounts, onDone }: { row: RecurringJournal | nu
           {problem}
         </p>
       ) : null}
-      <div className="flex gap-2">
+      <div className="m-sticky-actions flex gap-2">
         <Button onClick={onSave} disabled={problem !== null || save.isPending}>
           {save.isPending ? 'Saving…' : 'Save'}
         </Button>

@@ -375,7 +375,7 @@ function KpiCard({ label, value, accent, icon, onClick, title }: KpiCardProps) {
     <Card
       interactive
       {...clickable}
-      className={cn('group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg', onClick && 'cursor-pointer')}
+      className={cn('m-kpi group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg', onClick && 'cursor-pointer')}
     >
       <CardContent className="flex items-center gap-2.5 p-2.5 sm:gap-3.5 sm:p-4">
         <span className={cn('h-8 w-1.5 shrink-0 rounded-full sm:h-11', accent)} aria-hidden />
@@ -2211,7 +2211,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   <CustomFieldsSection form={customFieldForm} />
 
-  <div className="sticky bottom-0 z-10 -mx-1 flex justify-end gap-2 border-t border-border bg-card/95 px-1 py-3 backdrop-blur">
+  <div className="m-sticky-actions sticky bottom-0 z-10 -mx-1 flex justify-end gap-2 border-t border-border bg-card/95 px-1 py-3 backdrop-blur">
     <Button
       type="button"
       variant="outline"
@@ -2491,7 +2491,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
               GST by category
             </Button>
           )}
-          <Button onClick={openCreate} className="hidden sm:inline-flex">
+          <Button onClick={openCreate}>
             <Plus className="mr-2 h-4 w-4" />
             Add Product
           </Button>
@@ -2591,9 +2591,9 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           />
         </div>
 
-        <Card className={cn('border-border/90 shadow-xs', pulseClass)}>
+        <Card className={cn('m-flat border-border/90 shadow-xs', pulseClass)}>
           <CardContent className="space-y-4 p-4 pt-4">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-col gap-3 max-md:gap-2 lg:flex-row lg:items-center lg:justify-between">
               <SearchInput
                 placeholder="Search by name or SKU…"
                 value={search}
@@ -2612,9 +2612,10 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                 noResultsMessage="No products match your search."
                 className="max-w-md"
               />
-              <div className="flex flex-row items-center gap-2 overflow-x-auto pb-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2 sm:overflow-x-visible">
-                <div className="shrink-0"><ColumnPicker columns={columns} tableLabel="product" /></div>
-                <div className="shrink-0"><CustomFieldFilters fields={customFields} values={customFieldFilters} onChange={changeCustomFieldFilter} /></div>
+              <div className="m-filters flex flex-row items-center gap-2 overflow-x-auto pb-1 max-md:pb-0 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2 sm:overflow-x-visible">
+                {/* The phone list shows fixed details, so there are no columns to choose. */}
+                <div className="shrink-0 max-md:hidden"><ColumnPicker columns={columns} tableLabel="product" /></div>
+                <div className="m-wide shrink-0 empty:hidden"><CustomFieldFilters fields={customFields} values={customFieldFilters} onChange={changeCustomFieldFilter} /></div>
                 <Select
                   value={categoryFilter}
                   onValueChange={(v) => {
@@ -2662,7 +2663,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                       setPage(1);
                     }}
                   >
-                    <SelectTrigger aria-label="Filter by plant" className="h-9 w-[150px] shrink-0 sm:w-[180px]">
+                    <SelectTrigger aria-label="Filter by plant" className="m-wide h-9 w-[150px] shrink-0 sm:w-[180px]">
                       <SelectValue placeholder="Plant" />
                     </SelectTrigger>
                     <SelectContent>
@@ -2678,7 +2679,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-lg border">
+            <div className="m-flat overflow-x-auto rounded-lg border max-md:overflow-visible">
               {isLoading ? (
                 <div className="p-4">
                   <LoadingSkeleton rows={8} cols={8} />
@@ -2790,7 +2791,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                   </AnimatedTableBody>
                 </Table>
                 {/* Phones and tablets (below lg): one card per product with every detail, no side scrolling. Tap opens the detail sheet. */}
-                <ul className="m-list space-y-2 p-2 lg:hidden" data-testid="product-mobile-list">
+                <ul className="m-list space-y-2 p-2 max-md:space-y-0 max-md:p-0 lg:hidden" data-testid="product-mobile-list">
                   {isCardScreen && tableItems.map((product) => {
                     const stock = resolveProductStock(product, listShopId);
                     const min = resolveMinStock(product, listShopId);
@@ -2801,7 +2802,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                       <li key={product.id} className="m-card m-card-press overflow-hidden rounded-xl border bg-card">
                         <button type="button" className="flex w-full min-w-0 items-start gap-3 p-3 text-left" onClick={() => setViewingProduct(product)} aria-label={`Open ${product.description}`}>
                           <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
-                            {image ? <img src={image} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Shapes className="h-6 w-6" aria-hidden="true" />}
+                            {image ? <img src={image} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" /> : <Shapes className="h-6 w-6" aria-hidden="true" />}
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="flex items-start justify-between gap-2">
@@ -2878,7 +2879,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
             </DialogDescription>
           </DialogHeader>
           {viewingProduct && (
-            <dl className="mt-2 grid gap-x-6 gap-y-4 text-sm sm:grid-cols-3">
+            <dl className="mt-2 grid gap-x-6 gap-y-4 text-sm max-md:grid-cols-2 max-md:gap-x-4 max-md:[&>*]:min-w-0 max-md:[&_dd]:wrap-anywhere max-md:[&>[data-testid]]:col-span-2 sm:grid-cols-3">
               <div>
                 <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Category</dt>
                 <dd className="mt-1 text-foreground">{viewingProduct.category}</dd>
@@ -2941,7 +2942,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
                   <ProductStatusPill active={viewingProduct.isActive} />
                 </dd>
               </div>
-              <div className="sm:col-span-3">
+              <div className="max-md:col-span-2 sm:col-span-3">
                 <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Plants</dt>
                 <dd className="mt-2 space-y-2 text-foreground">
                   {viewingProduct.plants.length === 0 ? (

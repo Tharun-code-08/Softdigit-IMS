@@ -274,7 +274,7 @@ function KpiCard({
       interactive
       title={hint}
       {...clickable}
-      className={`group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg${onClick ? ' cursor-pointer' : ''}${selected ? ' ring-2 ring-emerald-500/60' : ''}`}
+      className={`m-kpi group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg${onClick ? ' cursor-pointer' : ''}${selected ? ' ring-2 ring-emerald-500/60' : ''}`}
     >
       <CardContent className="flex items-center gap-2.5 p-2.5 sm:gap-3.5 sm:p-4">
         <span className={`h-8 w-1.5 shrink-0 rounded-full sm:h-11 ${bar}`} aria-hidden />
@@ -649,7 +649,7 @@ function StockTableSection({
       ) : null}
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-row items-center gap-2 overflow-x-auto pb-1 sm:flex-row sm:flex-wrap sm:overflow-x-visible sm:items-center sm:gap-3">
+        <div className="flex flex-row items-center gap-2 overflow-x-auto pb-1 max-md:flex-wrap max-md:pb-0 sm:flex-row sm:flex-wrap sm:overflow-x-visible sm:items-center sm:gap-3">
           <Input
             aria-label="Search by product name or SKU"
             value={search}
@@ -680,7 +680,7 @@ function StockTableSection({
             />
           </div>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="m-chip-row flex flex-col gap-2 max-md:flex-row sm:flex-row sm:items-center">
           <Button variant="outline" onClick={() => setUploadOpen(true)}>
             <Upload className="mr-2 h-4 w-4" /> Upload Inventory
           </Button>
@@ -691,7 +691,7 @@ function StockTableSection({
         </div>
       </div>
 
-      <div className="rounded-md border lg:overflow-x-auto">
+      <div className="m-flat rounded-md border lg:overflow-x-auto">
         <Table className="hidden lg:table">
           <TableHeader>
             <TableRow>
@@ -761,6 +761,11 @@ function StockTableSection({
         </Table>
         {/* Phone view: one card per stock row, nothing to drag sideways. */}
         <ul className="divide-y lg:hidden" data-testid="stock-mobile-list">
+          {isPhoneScreen && rows.length === 0 ? (
+            <li className="py-6 text-center text-sm text-muted-foreground">
+              {inStockOnly ? 'Nothing in stock here.' : 'No inventory rows found.'}
+            </li>
+          ) : null}
           {isPhoneScreen && pageRows.map((row) => {
             const stock = stockBadgeVariant(row);
             const locationKey = row.storageLocationId || 'default';
@@ -775,10 +780,10 @@ function StockTableSection({
               ? expiryByProductShopLocation.get(inventoryKey)
               : undefined;
             return (
-              <li key={row.key} className="space-y-1.5 px-3 py-3">
+              <li key={row.key} className="space-y-1.5 px-3 py-3 max-md:px-0">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate font-medium leading-snug text-foreground" title={row.productName}>{row.productName}</p>
+                    <p className="truncate font-medium leading-snug text-foreground max-md:whitespace-normal max-md:wrap-anywhere" title={row.productName}>{row.productName}</p>
                     <p className="truncate text-xs text-muted-foreground">{row.sku} · {row.plant} · {row.location === 'DEFAULT' ? 'Unassigned' : row.location}</p>
                   </div>
                   <Badge variant={stock.variant}>{stock.label}</Badge>

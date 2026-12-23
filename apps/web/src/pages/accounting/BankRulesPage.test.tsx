@@ -65,7 +65,7 @@ vi.mock('@/hooks/accounting/use-banking', () => ({
   useBankAccounts: () => ({ data: accounts }),
   useCreateBankRule: () => ({ mutate: mutates.create, isPending: false }),
   useUpdateBankRule: () => ({ mutate: mutates.update, isPending: false }),
-  useDeleteBankRule: () => ({ mutate: mutates.remove, isPending: false }),
+  useDeleteBankRule: () => ({ mutateAsync: async (...args: unknown[]) => mutates.remove(...args), isPending: false }),
   usePreviewBankRule: () => ({ mutate: mutates.preview, isPending: false }),
 }));
 vi.mock('@/hooks/accounting/use-accounting-status', async (importOriginal) => ({
@@ -102,7 +102,7 @@ describe('BankRulesPage', () => {
     expect(mutates.update).toHaveBeenCalledWith({ id: 'r-charges', isActive: false }, expect.anything());
     fireEvent.click(within(screen.getByTestId('rule-r-dup')).getByRole('button', { name: 'Delete' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete rule' }));
-    await waitFor(() => expect(mutates.remove).toHaveBeenCalledWith({ id: 'r-dup' }, expect.anything()));
+    await waitFor(() => expect(mutates.remove).toHaveBeenCalledWith({ id: 'r-dup' }));
   });
 
   it('adds a journal rule (an income account needs its shop), after checking it against the lines', () => {

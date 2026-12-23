@@ -106,17 +106,18 @@ export function NotificationsPage() {
 
   return (
     <AppLayout active="Notifications">
-      <div className="space-y-4">
+      <div className="space-y-4 max-md:flex max-md:flex-col">
         <Link to="/notifications" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Notifications
         </Link>
-        <PageHeader title="Notification settings" description="Configure alert rules and channels by module.">
-          <Button onClick={onSave} disabled={!config || updateMutation.isPending}>
+        {/* Phones: the header is unboxed so Save can stick above the tab bar, after the rules. */}
+        <PageHeader className="max-md:contents max-md:[&>div:last-child]:contents" title="Notification settings" description="Configure alert rules and channels by module.">
+          <Button className="max-md:sticky max-md:bottom-[calc(var(--m-nav-h)+var(--m-safe-bottom)+12px)] max-md:z-20 max-md:order-last max-md:mr-[68px] max-md:min-h-11 max-md:flex-none! max-md:shadow-lg" onClick={onSave} disabled={!config || updateMutation.isPending}>
             {updateMutation.isPending ? 'Saving…' : 'Save settings'}
           </Button>
         </PageHeader>
 
-        <div role="group" className="flex flex-wrap gap-4 rounded-xl border bg-card p-3 text-sm" aria-label="Severity key">
+        <div role="group" className="flex flex-wrap gap-4 rounded-xl border bg-card p-3 text-sm max-md:justify-between max-md:gap-2 max-md:text-xs" aria-label="Severity key">
           {severityOptions.map((severity) => (
             <div key={severity} className="flex items-center gap-2">
               <span aria-hidden="true" className={cn('h-2.5 w-2.5 rounded-full', severityDotClass(severity))} />
@@ -157,7 +158,7 @@ export function NotificationsPage() {
                 {open && (
                   <div className="space-y-4 p-4">
                     {group.rules.map((rule, rIdx) => (
-                      <div key={rule.id} className="space-y-2 rounded-lg border p-3">
+                      <div key={rule.id} className="space-y-2 rounded-lg border p-3 max-md:rounded-none max-md:border-0 max-md:p-0 max-md:not-first:border-t max-md:not-first:pt-4">
                         <div className="flex items-center gap-2">
                           <span aria-hidden="true" className={cn('h-2.5 w-2.5 shrink-0 rounded-full', severityDotClass(rule.severity))} />
                           <Input
@@ -177,7 +178,7 @@ export function NotificationsPage() {
                           </div>
                           <div className="space-y-1">
                             <Label id={`severity-${rule.id}`}>Severity</Label>
-                            <div className="flex flex-wrap gap-2" role="group" aria-labelledby={`severity-${rule.id}`}>
+                            <div className="flex flex-wrap gap-2 max-md:*:flex-auto" role="group" aria-labelledby={`severity-${rule.id}`}>
                               {severityOptions.map((severity) => (
                                 <Button
                                   key={severity}
@@ -195,7 +196,7 @@ export function NotificationsPage() {
                         </div>
                         <div className="space-y-1">
                           <Label id={`channels-${rule.id}`}>Channels</Label>
-                          <div className="flex flex-wrap gap-2" role="group" aria-labelledby={`channels-${rule.id}`}>
+                          <div className="flex flex-wrap gap-2 max-md:*:flex-auto" role="group" aria-labelledby={`channels-${rule.id}`}>
                             {channelOptions.map((channel) => (
                               <Button
                                 key={channel}

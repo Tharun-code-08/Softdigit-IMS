@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { editIn, mergeKnown, useOptimisticMutation } from '@/lib/optimistic';
 
 const BASE = '/settings/email-notifications/workspace-address';
 
@@ -66,9 +67,12 @@ export function useClaimWorkspaceMail() {
 
 export function useUpdateWorkspaceMail() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (payload: { displayName?: string; forwardToEmail?: string; useForSending?: boolean }) =>
       apiData<WorkspaceMailAddress>(await api.patch(BASE, payload)),
+    // Only the switch: the name and forwarding boxes follow the saved values, so a refused save would clear what was typed.
+    optimistic: ({ useForSending }) =>
+      editIn<WorkspaceMailOverview>(keys.overview, (data) => ({ ...data, address: data.address && mergeKnown(data.address, { useForSending }) }), true),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.overview }),
   });
 }

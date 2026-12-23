@@ -163,7 +163,7 @@ export function ImportCenterPage() {
                     </p>
                     {definition.dependsOn.length > 0 && <p className="mt-1 text-muted-foreground">Import {definition.dependsOn.map((d) => DOMAIN_LABELS[d].toLowerCase()).join(' and ')} first: rows refer to them.</p>}
                     {definition.strict && <p className="mt-1 text-muted-foreground">All-or-nothing: if any row has an error, nothing is imported.</p>}
-                    <div className="mt-2 flex flex-wrap gap-2">
+                    <div className="mt-2 flex flex-wrap gap-2 max-md:[&>button]:flex-1">
                       <Button type="button" size="sm" variant="ghost" onClick={() => sample('csv')}>
                         <Download /> Sample CSV
                       </Button>
@@ -192,7 +192,7 @@ export function ImportCenterPage() {
 
                 {percent !== null && upload.isPending && <ProgressBar value={percent} max={100} label="Uploading" />}
                 {!allowedInPlan && <p className="text-sm text-amber-700 dark:text-amber-300">This import type is not included in your plan.</p>}
-                <div className="flex justify-end">
+                <div className="flex justify-end max-md:[&>button]:w-full">
                   <Button type="submit" disabled={!file || upload.isPending || !allowedInPlan || !definition || definition.allowed === false}>
                     <Upload /> {upload.isPending ? 'Uploading and checking…' : 'Upload and inspect'}
                   </Button>
@@ -237,7 +237,7 @@ export function ImportCenterPage() {
           <h2 id="history-heading" className="text-base font-semibold">
             Import history
           </h2>
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <div className="flex w-full flex-col gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>select]:min-w-0 sm:w-auto sm:flex-row">
             <label className="sr-only" htmlFor="filter-domain">
               Filter by type
             </label>
@@ -289,7 +289,7 @@ export function ImportCenterPage() {
                 <tbody>
                   {history.data.items.map((j) => (
                     <tr key={j.id} className="border-t">
-                      <td className="max-w-[220px] truncate p-2" title={j.fileName}>{j.fileName}</td>
+                      <td className="max-w-[220px] truncate p-2 max-md:max-w-none max-md:whitespace-normal max-md:wrap-anywhere" title={j.fileName}>{j.fileName}</td>
                       <td className="p-2">{DOMAIN_LABELS[j.domain]}</td>
                       <td className="p-2"><ImportStatusBadge status={j.status} /></td>
                       <td className="p-2 text-right">{j.counts.committed ? `${j.counts.committed} / ${j.counts.total}` : j.counts.total || '—'}</td>

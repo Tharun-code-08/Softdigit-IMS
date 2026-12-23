@@ -48,7 +48,10 @@ function setup(opts: { pages?: Page[]; linked?: string[]; products?: string[]; k
         linked.add(create.externalId);
         return { id: 'link-p', externalId: create.externalId, detail: create.detail };
       }),
-      findMany: jest.fn(async () => [{ localId: 'so-1' }]),
+      // The orders of a page already imported, by their WooCommerce ids; or the connection's open orders.
+      findMany: jest.fn(async ({ where }: { where: { externalId?: { in: string[] } } }) =>
+        where.externalId ? where.externalId.in.filter((id) => linked.has(id)).map((externalId) => ({ externalId })) : [{ localId: 'so-1' }],
+      ),
     },
     stockSummary: { findFirst: jest.fn(async () => ({ currentStock: 9 })) },
     salesOrderItem: { findMany: jest.fn(async () => [{ soHeaderId: 'so-1', quantity: 2, shippedQty: 0 }]) },

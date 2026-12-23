@@ -238,7 +238,7 @@ function EndpointCard({ endpoint, events, onEdit, onSecret }: { endpoint: Webhoo
           <Button size="sm" variant="outline" disabled={rotate.isPending} onClick={() => window.confirm('Make a new signing secret? The current one stops working at once.') && rotate.mutate(endpoint.id, { onSuccess: onSecret, onError: (e) => toast.error(getApiErrorMessage(e, 'Could not rotate the secret')) })}>
             New secret
           </Button>
-          <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => window.confirm(`Remove ${endpoint.url} and its delivery log?`) && remove.mutate(endpoint.id, { onSuccess: () => toast.success('Endpoint removed'), onError: (e) => toast.error(getApiErrorMessage(e, 'Could not remove it')) })}>
+          <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => window.confirm(`Remove ${endpoint.url} and its delivery log?`) && remove.mutateAsync(endpoint.id).then(() => toast.success('Endpoint removed'), (e) => toast.error(getApiErrorMessage(e, 'Could not remove it')))}>
             Remove
           </Button>
         </div>

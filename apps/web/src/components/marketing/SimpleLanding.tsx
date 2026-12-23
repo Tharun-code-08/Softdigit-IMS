@@ -109,7 +109,7 @@ function GstTabs({ ewayPlanPoint }: { ewayPlanPoint: string }) {
           </button>
         ))}
       </div>
-      <div id="gst-panel" role="tabpanel" aria-labelledby={`gst-tab-${tab.id}`} className="mt-14 grid items-center gap-12 lg:grid-cols-2 lg:gap-20">
+      <div id="gst-panel" role="tabpanel" aria-labelledby={`gst-tab-${tab.id}`} className="mt-14 max-md:mt-8 grid items-center gap-12 max-md:gap-8 lg:grid-cols-2 lg:gap-20">
         <div className="px-4 sm:px-8">
           <FormMock fields={tab.form} />
         </div>
@@ -166,12 +166,12 @@ const INTEGRATION_ICONS: GlyphName[] = ['card', 'bag', 'store', 'sheet', 'book',
 /** A card with an icon, a title and a sentence. */
 function InfoCard({ title, body, icon }: { title: string; body: string; icon: GlyphName }) {
   return (
-    <div className="h-full rounded-2xl bg-white p-7 ring-1 ring-slate-200 transition hover:shadow-[0_24px_50px_-36px_rgba(15,23,42,0.45)] hover:ring-slate-300">
-      <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#173e73]/[0.08] text-[#173e73]" aria-hidden>
+    <div className="h-full rounded-2xl bg-white p-7 max-md:grid max-md:grid-cols-[2.5rem_minmax(0,1fr)] max-md:gap-x-3.5 max-md:p-4 ring-1 ring-slate-200 transition hover:shadow-[0_24px_50px_-36px_rgba(15,23,42,0.45)] hover:ring-slate-300">
+      <span className="flex h-11 w-11 max-md:row-span-2 max-md:h-10 max-md:w-10 items-center justify-center rounded-xl bg-[#173e73]/[0.08] text-[#173e73]" aria-hidden>
         <Glyph name={icon} className="h-5 w-5" />
       </span>
-      <h3 className="mt-5 text-lg font-semibold text-[#0f2547]">{title}</h3>
-      <p className="mt-2 text-[15px] leading-relaxed text-slate-600">{body}</p>
+      <h3 className="mt-5 max-md:mt-0 max-md:text-base text-lg font-semibold text-[#0f2547]">{title}</h3>
+      <p className="mt-2 max-md:mt-1 max-md:text-sm text-[15px] leading-relaxed text-slate-600">{body}</p>
     </div>
   );
 }
@@ -231,7 +231,7 @@ export function SimpleLanding() {
           <div className="absolute inset-x-0 top-0 h-[78%] bg-[#eef3fa] sm:h-[72%]" aria-hidden>
             <div className="absolute inset-0 bg-[radial-gradient(rgba(23,62,115,0.09)_1px,transparent_1px)] [background-size:22px_22px] [mask-image:linear-gradient(to_bottom,black,transparent)]" />
           </div>
-          <div className="relative mx-auto max-w-6xl px-4 pb-10 pt-16 text-center sm:px-6 sm:pt-24">
+          <div className="relative mx-auto max-w-6xl px-4 pb-10 pt-16 max-md:pt-9 text-center sm:px-6 sm:pt-24">
             <Reveal>
               <h1 id="hero-heading" className="mx-auto max-w-4xl text-[2.4rem] font-bold leading-[1.08] tracking-[-0.035em] text-[#0f2547] sm:text-[4rem]">
                 <span className="block text-balance">{HERO.titleLead}</span>
@@ -272,14 +272,14 @@ export function SimpleLanding() {
         </section>
 
         {/* What goes wrong without it. */}
-        <section aria-labelledby="problems-heading" className="px-4 py-20 sm:px-6 sm:py-28">
+        <section aria-labelledby="problems-heading" className="px-4 py-20 max-md:py-12 sm:px-6 sm:py-28">
           <div className="mx-auto max-w-6xl">
-            <Reveal className="mx-auto mb-12 max-w-3xl text-center">
+            <Reveal className="mx-auto mb-12 max-md:mb-7 max-w-3xl text-center">
               <Eyebrow>The problem</Eyebrow>
-              <h2 id="problems-heading" className="mt-4 text-4xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">Where the day goes wrong</h2>
+              <h2 id="problems-heading" className="mt-4 text-4xl max-md:text-[1.75rem] max-md:leading-tight font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">Where the day goes wrong</h2>
               <p className="mt-4 text-lg text-slate-600">Four things we hear from shops and distributors again and again.</p>
             </Reveal>
-            <Reveal delay={80} className="grid gap-5 sm:grid-cols-2">
+            <Reveal delay={80} className="grid gap-5 max-md:gap-3 sm:grid-cols-2">
               {PROBLEMS.map((p) => (
                 <InfoCard key={p.title} {...p} />
               ))}
@@ -291,23 +291,23 @@ export function SimpleLanding() {
         </section>
 
         {/* What it does: eight areas, then the pictures. */}
-        <section id="features" aria-labelledby="features-heading" className="scroll-mt-16 bg-slate-50 px-4 py-20 sm:px-6 sm:py-28">
+        <section id="features" aria-labelledby="features-heading" className="scroll-mt-16 bg-slate-50 px-4 py-20 max-md:py-12 sm:px-6 sm:py-28">
           <div className="mx-auto max-w-6xl">
             <Reveal className="mx-auto max-w-2xl text-center">
               <Eyebrow>What it does</Eyebrow>
-              <h2 id="features-heading" className="mt-4 text-4xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">
+              <h2 id="features-heading" className="mt-4 text-4xl max-md:text-[1.75rem] max-md:leading-tight font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">
                 From the shelf to the books
               </h2>
               <p className="mt-4 text-lg text-slate-600">Stock, buying, selling, GST and accounts share one set of records.</p>
             </Reveal>
-            <Reveal delay={80} className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            <Reveal delay={80} className="mt-14 max-md:mt-7 grid gap-5 max-md:gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {AREAS.map((a) => (
                 <InfoCard key={a.title} {...a} />
               ))}
             </Reveal>
-            <div className="mt-20 space-y-20 sm:mt-24 sm:space-y-28">
+            <div className="mt-20 space-y-20 max-md:mt-12 max-md:space-y-12 sm:mt-24 sm:space-y-28">
               {FEATURES.map((f, i) => (
-                <Reveal key={f.title} className={cn('grid items-center gap-10 lg:grid-cols-2 lg:gap-20', i % 2 === 1 && 'lg:[&>*:first-child]:order-2')}>
+                <Reveal key={f.title} className={cn('grid items-center gap-10 max-md:gap-7 max-md:grid-cols-[minmax(0,1fr)] lg:grid-cols-2 lg:gap-20', i % 2 === 1 && 'lg:[&>*:first-child]:order-2')}>
                   <div>
                     <Eyebrow>{f.eyebrow}</Eyebrow>
                     <h3 className="mt-3 text-3xl font-bold tracking-[-0.025em] text-[#0f2547] sm:text-[2.2rem] sm:leading-tight">{f.title}</h3>
@@ -321,7 +321,7 @@ export function SimpleLanding() {
                       ))}
                     </ul>
                   </div>
-                  <div className="flex min-h-[20rem] items-center justify-center rounded-3xl bg-[#eef3fa] p-6 sm:p-10">
+                  <div className="flex min-h-[20rem] max-md:min-h-0 items-center justify-center rounded-3xl bg-[#eef3fa] p-6 max-md:p-4 sm:p-10">
                     <FeatureVisualBox visual={f.visual} />
                   </div>
                 </Reveal>
@@ -331,11 +331,11 @@ export function SimpleLanding() {
         </section>
 
         {/* GST, part by part. */}
-        <section id="gst" aria-labelledby="gst-heading" className="scroll-mt-16 px-4 py-20 sm:px-6 sm:py-28">
+        <section id="gst" aria-labelledby="gst-heading" className="scroll-mt-16 px-4 py-20 max-md:py-12 sm:px-6 sm:py-28">
           <div className="mx-auto max-w-6xl">
-            <Reveal className="mx-auto mb-12 max-w-3xl text-center">
+            <Reveal className="mx-auto mb-12 max-md:mb-7 max-w-3xl text-center">
               <Eyebrow>GST</Eyebrow>
-              <h2 id="gst-heading" className="mt-4 text-4xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">
+              <h2 id="gst-heading" className="mt-4 text-4xl max-md:text-[1.75rem] max-md:leading-tight font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">
                 What makes SoftdigitIMS <Marked>GST-ready</Marked>
               </h2>
             </Reveal>
@@ -353,20 +353,20 @@ export function SimpleLanding() {
               <h2 id="flow-heading" className="mt-4 text-3xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-4xl">From purchase to payment, one flow</h2>
               <p className="mt-3 text-[17px] text-slate-600">Each step hands off to the next, so you do not key the same entry twice.</p>
             </div>
-            <ol className="mt-12 flex flex-col items-center gap-2 md:flex-row md:items-start md:justify-between md:gap-0">
+            <ol className="mt-12 max-md:mt-8 flex flex-col items-center gap-2 max-md:gap-5 md:flex-row md:items-start md:justify-between md:gap-0">
               {FLOW.map((step, i) => {
                 const icon = FLOW_ICONS[i];
                 return (
                   <li key={step.title} className="contents">
-                    <div className="flex w-44 flex-col items-center text-center">
-                      <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white text-[#173e73] shadow-[0_14px_30px_-18px_rgba(23,62,115,0.6)] ring-1 ring-slate-200" aria-hidden>
+                    <div className="flex w-44 flex-col items-center text-center max-md:grid max-md:w-full max-md:grid-cols-[3.5rem_minmax(0,1fr)] max-md:gap-x-4 max-md:text-left">
+                      <span className="flex h-16 w-16 max-md:row-span-2 max-md:h-14 max-md:w-14 items-center justify-center rounded-2xl bg-white text-[#173e73] shadow-[0_14px_30px_-18px_rgba(23,62,115,0.6)] ring-1 ring-slate-200" aria-hidden>
                         <Glyph name={icon} className="h-7 w-7" />
                       </span>
-                      <p className="mt-4 text-lg font-semibold text-[#0f2547]">{step.title}</p>
-                      <p className="mt-1 text-sm text-slate-500">{step.body}</p>
+                      <p className="mt-4 max-md:mt-0 max-md:self-end text-lg font-semibold text-[#0f2547]">{step.title}</p>
+                      <p className="mt-1 max-md:mt-0 max-md:self-start text-sm text-slate-500">{step.body}</p>
                     </div>
                     {i < FLOW.length - 1 ? (
-                      <span className="rotate-90 md:mt-3 md:rotate-0">
+                      <span className="rotate-90 max-md:hidden md:mt-3 md:rotate-0">
                         <FlowArrow flip={i % 2 === 1} />
                       </span>
                     ) : null}
@@ -378,13 +378,13 @@ export function SimpleLanding() {
         </section>
 
         {/* Who it is for. */}
-        <section id="who" aria-labelledby="who-heading" className="scroll-mt-16 px-4 py-20 sm:px-6 sm:py-28">
+        <section id="who" aria-labelledby="who-heading" className="scroll-mt-16 px-4 py-20 max-md:py-12 sm:px-6 sm:py-28">
           <div className="mx-auto max-w-6xl">
-            <Reveal className="mx-auto mb-12 max-w-3xl text-center">
+            <Reveal className="mx-auto mb-12 max-md:mb-7 max-w-3xl text-center">
               <Eyebrow>Who it is for</Eyebrow>
-              <h2 id="who-heading" className="mt-4 text-4xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">Built for businesses that move stock</h2>
+              <h2 id="who-heading" className="mt-4 text-4xl max-md:text-[1.75rem] max-md:leading-tight font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">Built for businesses that move stock</h2>
             </Reveal>
-            <Reveal delay={80} className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            <Reveal delay={80} className="grid gap-5 max-md:gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {WHO.map((w) => (
                 <InfoCard key={w.title} {...w} />
               ))}
@@ -431,14 +431,14 @@ export function SimpleLanding() {
         />
 
         {/* Facts about keeping the data safe. */}
-        <section id="security" aria-labelledby="security-heading" className="scroll-mt-16 bg-slate-50 px-4 py-20 sm:px-6 sm:py-28">
+        <section id="security" aria-labelledby="security-heading" className="scroll-mt-16 bg-slate-50 px-4 py-20 max-md:py-12 sm:px-6 sm:py-28">
           <div className="mx-auto max-w-6xl">
-            <Reveal className="mx-auto mb-12 max-w-3xl text-center">
+            <Reveal className="mx-auto mb-12 max-md:mb-7 max-w-3xl text-center">
               <Eyebrow>Security and reliability</Eyebrow>
-              <h2 id="security-heading" className="mt-4 text-4xl font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">Your data, kept in India and kept apart</h2>
+              <h2 id="security-heading" className="mt-4 text-4xl max-md:text-[1.75rem] max-md:leading-tight font-bold tracking-[-0.03em] text-[#0f2547] sm:text-5xl">Your data, kept in India and kept apart</h2>
             </Reveal>
             <Reveal delay={80}>
-              <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              <ul className="grid gap-5 max-md:gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {securityPoints(growthName).map((p) => (
                   <li key={p.title}>
                     <InfoCard {...p} />
@@ -459,10 +459,10 @@ export function SimpleLanding() {
         <FinalCtaSection session={session} />
       </main>
 
-      <footer className="border-t border-slate-200 bg-white px-4 pb-10 pt-16 text-sm text-slate-500 sm:px-6">
-        <div className="mx-auto grid max-w-6xl gap-10 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
+      <footer className="border-t border-slate-200 bg-white px-4 pb-10 pt-16 max-md:pt-10 text-sm text-slate-500 sm:px-6">
+        <div className="mx-auto grid max-w-6xl gap-10 max-md:grid-cols-2 max-md:gap-x-4 max-md:gap-y-8 max-md:[&>:first-child]:col-span-2 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
           <div>
-            <img src="/LandingPageLogo.svg" alt={BRAND.companyName} width={160} height={40} className="h-8 w-auto" />
+            <img loading="lazy" decoding="async" src="/LandingPageLogo.svg" alt={BRAND.companyName} width={160} height={40} className="h-8 w-auto" />
             <p className="mt-4 max-w-xs">Inventory, sales, purchasing and accounts with GST, for shops, distributors, wholesalers and warehouses.</p>
           </div>
           {[

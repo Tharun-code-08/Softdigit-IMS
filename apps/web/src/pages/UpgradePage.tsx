@@ -260,7 +260,7 @@ export function UpgradePage() {
           </div>
         ) : null}
 
-        <div className="overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="overflow-hidden rounded-2xl border border-border bg-card max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:*:bg-transparent! max-md:*:p-0!">
           <PricingSection
             variant="upgrade"
             version={version}

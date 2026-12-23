@@ -82,7 +82,7 @@ export default function ReorderIntelligenceReport({ shopId, dateFrom, dateTo }: 
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-6 rounded-xl border border-border bg-card p-4 print:hidden">
+      <div className="flex flex-wrap items-end gap-6 rounded-xl border border-border bg-card p-4 max-md:gap-3 max-md:border-0 max-md:bg-transparent max-md:p-0 max-md:[&_[role=combobox]]:w-full max-md:[&>.space-y-2]:w-full print:hidden">
         <div className="space-y-2">
           <Label htmlFor="reorder-sort">Sort by</Label>
           <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortBy)}>
@@ -102,7 +102,7 @@ export default function ReorderIntelligenceReport({ shopId, dateFrom, dateTo }: 
         <ReportError query={query} what="reorder report" />
       ) : (
         <ReportBody busy={query.isPlaceholderData}>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 max-md:grid-cols-2 max-md:gap-2.5 max-md:[&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-4">
             <TabKpiCard
               label="Urgent"
               loading={isLoading}
@@ -125,7 +125,7 @@ export default function ReorderIntelligenceReport({ shopId, dateFrom, dateTo }: 
             </div>
           ) : (
             <>
-              <Table>
+              <Table data-mobile="scroll">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Product</TableHead>

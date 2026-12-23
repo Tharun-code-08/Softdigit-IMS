@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { editIn, useOptimisticMutation } from '@/lib/optimistic';
 
 /** A customer's or supplier's finance panel (apps plan S13): GET /finance/customers/:id or /finance/suppliers/:id. */
 
@@ -37,8 +38,10 @@ export function usePartyFinance(kind: PartyKind, id: string | undefined) {
 /** Sets or removes a customer's credit limit; needs accounting:approve. */
 export function useSetCreditLimit(customerId: string) {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (creditLimit: number | null) => body<{ id: string; creditLimit: string | null }>(await api.put(`/customers/${customerId}/credit-limit`, { creditLimit })),
+    optimistic: (creditLimit) =>
+      editIn<PartyFinance>(partyFinanceKey('customer', customerId), (finance) => ({ ...finance, creditLimit: creditLimit === null ? null : String(creditLimit) })),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: partyFinanceKey('customer', customerId) });
       void qc.invalidateQueries({ queryKey: ['customers'] });

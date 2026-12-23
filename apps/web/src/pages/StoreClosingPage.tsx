@@ -73,8 +73,8 @@ export function StoreClosingPage() {
           <CardContent className="space-y-4">
             <p>Expected cash: <strong className="tabular-nums">₹{Number(selected.expectedCash ?? 0).toFixed(2)}</strong></p>
             <DayShifts shifts={rows.find((row) => row.id === selected.id)?.shifts ?? selected.shifts ?? []} />
-            <div className="max-w-xs space-y-2"><Label htmlFor="actual-cash">Actual counted cash</Label><Input id="actual-cash" type="number" inputMode="decimal" min="0" step="0.01" value={actual} onChange={(event) => setActual(event.target.value)} /></div>
-            <div className="flex flex-wrap gap-2">{['DRAFT', 'REJECTED'].includes(selected.status) && <Button disabled={busy || !actual} onClick={() => void submit()}>Submit closing</Button>}{selected.status === 'PENDING_APPROVAL' && <><Button disabled={busy} onClick={() => void action('approve')}>Approve</Button><Button variant="outline" disabled={busy} onClick={() => void action('reject')}>Reject</Button></>}{selected.status === 'APPROVED' && <Button disabled={busy} onClick={() => void action('complete')}>Finalize closing</Button>}</div>
+            <div className="max-w-xs space-y-2 max-md:max-w-none"><Label htmlFor="actual-cash">Actual counted cash</Label><Input id="actual-cash" type="number" inputMode="decimal" min="0" step="0.01" value={actual} onChange={(event) => setActual(event.target.value)} /></div>
+            <div className="flex flex-wrap gap-2 max-md:[&>button]:min-h-11 max-md:[&>button]:flex-1">{['DRAFT', 'REJECTED'].includes(selected.status) && <Button disabled={busy || !actual} onClick={() => void submit()}>Submit closing</Button>}{selected.status === 'PENDING_APPROVAL' && <><Button disabled={busy} onClick={() => void action('approve')}>Approve</Button><Button variant="outline" disabled={busy} onClick={() => void action('reject')}>Reject</Button></>}{selected.status === 'APPROVED' && <Button disabled={busy} onClick={() => void action('complete')}>Finalize closing</Button>}</div>
           </CardContent>
         </Card>}
       </div>

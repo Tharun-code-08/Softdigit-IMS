@@ -46,7 +46,7 @@ export function ApprovalLimitsCard({ status, canEdit }: { status: AccountingStat
         Entries at or above a limit wait for someone else with approval rights (leave blank for none). A supplier&apos;s bill may come to this much more than its goods receipt.
       </p>
       {canEdit ? (
-        <div className="mt-3 flex flex-wrap items-end gap-3">
+        <div className="m-fields mt-3 flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-sm">
             <span className="block text-xs font-medium text-muted-foreground">Journal entries</span>
             <Input aria-label="Journal approval limit" inputMode="decimal" className="w-40" value={journal} onChange={onAmount(setJournal)} />

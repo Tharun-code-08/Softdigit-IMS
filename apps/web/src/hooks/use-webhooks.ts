@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
+import { patchIn, removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /** B6.2b: a company webhook endpoint (never its secret). */
 export type WebhookEndpoint = {
@@ -58,17 +59,17 @@ export function useWebhookDeliveries(endpointId: string | null) {
   });
 }
 
-function useWebhookMutation<I, O>(fn: (input: I) => Promise<O>) {
+function useWebhookMutation<I, O>(fn: (input: I) => Promise<O>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
   const tenant = useTenant();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: ['webhooks', tenant] }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: ['webhooks', tenant] }) });
 }
 
 export const useCreateWebhook = () =>
   useWebhookMutation(async (input: { url: string; events: string[]; description?: string }) => apiData<WebhookWithSecret>(await api.post('/api-access/webhooks', input)));
 export const useUpdateWebhook = () =>
-  useWebhookMutation(async ({ id, ...input }: { id: string; url?: string; events?: string[]; description?: string; isActive?: boolean }) => apiData<WebhookEndpoint>(await api.patch(`/api-access/webhooks/${id}`, input)));
+  useWebhookMutation(async ({ id, ...input }: { id: string; url?: string; events?: string[]; description?: string; isActive?: boolean }) => apiData<WebhookEndpoint>(await api.patch(`/api-access/webhooks/${id}`, input)), ({ id, ...input }) => patchIn(['webhooks'], id, input));
 export const useRotateWebhookSecret = () => useWebhookMutation(async (id: string) => apiData<WebhookWithSecret>(await api.post(`/api-access/webhooks/${id}/rotate-secret`, {})));
-export const useDeleteWebhook = () => useWebhookMutation(async (id: string) => apiData<{ id: string }>(await api.delete(`/api-access/webhooks/${id}`)));
+export const useDeleteWebhook = () => useWebhookMutation(async (id: string) => apiData<{ id: string }>(await api.delete(`/api-access/webhooks/${id}`)), (id) => removeIn(['webhooks'], id));
 export const useTestWebhook = () => useWebhookMutation(async (id: string) => apiData<WebhookDelivery>(await api.post(`/api-access/webhooks/${id}/test`, {})));
 export const useRetryWebhookDelivery = () => useWebhookMutation(async (id: string) => apiData<WebhookDelivery>(await api.post(`/api-access/webhooks/deliveries/${id}/retry`, {})));

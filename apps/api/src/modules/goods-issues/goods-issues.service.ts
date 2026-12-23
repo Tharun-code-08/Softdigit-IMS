@@ -83,8 +83,9 @@ export class GoodsIssuesService {
     };
   }
 
-  private async available(tx: Prisma.TransactionClient, shopId: string, productId: string) {
-    return this.stock.resolveBalance(tx, shopId, productId);
+  /** Stock on hand of each product in the shop, for all of a document's lines at once. */
+  private available(tx: Prisma.TransactionClient, shopId: string, lines: Array<{ productId: string }>) {
+    return this.stock.resolveBalances(tx, shopId, lines.map((line) => line.productId));
   }
 
   async list(
@@ -169,8 +170,9 @@ export class GoodsIssuesService {
       });
 
       const lines = [];
+      const onHand = await this.available(tx, params.shopId, items);
       for (const line of items) {
-        const avail = await this.available(tx, params.shopId, line.productId);
+        const avail = onHand.get(line.productId) ?? new Prisma.Decimal(0);
         if (avail.lt(new Prisma.Decimal(line.quantity))) {
           const product = await tx.product.findUnique({ where: { id: line.productId } });
           throw new InsufficientStockException('Insufficient stock at creation', [
@@ -264,9 +266,10 @@ export class GoodsIssuesService {
         const items = await toStockIssueLines(tx, requireCompanyId(user), dto.items);
         await tx.goodsIssueItem.deleteMany({ where: { giHeaderId: id } });
         const creates = [];
+        const onHand = await this.available(tx, dto.shopId ?? existing.shopId, items);
         for (const line of items) {
           if (line.quantity <= 0) throw new BadRequestException('Line quantities must be > 0');
-          const avail = await this.available(tx, dto.shopId ?? existing.shopId, line.productId);
+          const avail = onHand.get(line.productId) ?? new Prisma.Decimal(0);
           if (avail.lt(new Prisma.Decimal(line.quantity))) {
             throw new InsufficientStockException('Insufficient stock', [
               {
@@ -357,23 +360,23 @@ export class GoodsIssuesService {
 
       // Capture stock before issuing so we can detect a low-stock *crossing*
       // (above the threshold before, at/below after) and avoid re-notifying.
-      const beforeStock = new Map<string, number>();
-      for (const line of fresh.items) {
-        const summary = await tx.stockSummary.findUnique({
-          where: { shopId_productId: { shopId: fresh.shopId, productId: line.productId } },
-        });
-        beforeStock.set(line.productId, Number(summary?.currentStock ?? 0));
-      }
+      const summaries = await tx.stockSummary.findMany({
+        where: { shopId: fresh.shopId, productId: { in: fresh.items.map((line) => line.productId) } },
+        select: { productId: true, currentStock: true },
+      });
+      const beforeStock = new Map(summaries.map((summary) => [summary.productId, Number(summary.currentStock)]));
 
       const failures: { productId: string; productCode: string; available: string; requested: string }[] = [];
-      for (const line of fresh.items) {
-        const avail = await this.available(tx, fresh.shopId, line.productId);
-        if (avail.lt(line.quantity)) {
-          const product = await tx.product.findUnique({ where: { id: line.productId } });
+      const onHand = await this.available(tx, fresh.shopId, fresh.items);
+      const short = fresh.items.filter((line) => (onHand.get(line.productId) ?? new Prisma.Decimal(0)).lt(line.quantity));
+      if (short.length) {
+        const products = await tx.product.findMany({ where: { id: { in: short.map((line) => line.productId) } }, select: { id: true, productCode: true } });
+        const codeOf = new Map(products.map((product) => [product.id, product.productCode]));
+        for (const line of short) {
           failures.push({
             productId: line.productId,
-            productCode: product?.productCode ?? line.productId,
-            available: avail.toString(),
+            productCode: codeOf.get(line.productId) ?? line.productId,
+            available: (onHand.get(line.productId) ?? new Prisma.Decimal(0)).toString(),
             requested: line.quantity.toString(),
           });
         }
@@ -482,22 +485,26 @@ export class GoodsIssuesService {
   ) {
     const companyId = posted.shop?.companyId;
     if (companyId) {
+      const minOf = new Map<string, number>();
+      const afterOf = new Map<string, number>();
+      try {
+        const where = { shopId: posted.shopId, productId: { in: posted.items.map((line) => line.productId) } };
+        const [plants, summaries] = await Promise.all([
+          this.prisma.productPlant.findMany({ where, select: { productId: true, minStockLevel: true } }),
+          this.prisma.stockSummary.findMany({ where, select: { productId: true, currentStock: true } }),
+        ]);
+        for (const plant of plants) minOf.set(plant.productId, Number(plant.minStockLevel));
+        for (const summary of summaries) afterOf.set(summary.productId, Number(summary.currentStock));
+      } catch {
+        // Never let a notification failure roll back a posted issue.
+        return;
+      }
       for (const line of posted.items) {
         try {
-          const [plant, summary] = await Promise.all([
-            this.prisma.productPlant.findUnique({
-              where: { productId_shopId: { productId: line.productId, shopId: posted.shopId } },
-              select: { minStockLevel: true },
-            }),
-            this.prisma.stockSummary.findUnique({
-              where: { shopId_productId: { shopId: posted.shopId, productId: line.productId } },
-              select: { currentStock: true },
-            }),
-          ]);
-          const min = Number(plant?.minStockLevel ?? 0);
+          const min = minOf.get(line.productId) ?? 0;
           if (min <= 0) continue;
           const before = beforeStock.get(line.productId) ?? 0;
-          const after = Number(summary?.currentStock ?? 0);
+          const after = afterOf.get(line.productId) ?? 0;
           if (before > min && after <= min) {
             const critical = after <= 0;
             await this.notifications.notifyRoles(

@@ -145,7 +145,7 @@ export function ProductTaxPage() {
       {canApplyCategoryRules ? <GstCategoryDialog open={gstDialogOpen} onOpenChange={setGstDialogOpen} /> : null}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Input aria-label="Search products" className="h-9 w-64" placeholder="Search code, name or HSN" value={typed} onChange={(e) => setTyped(e.target.value)} />
+        <Input aria-label="Search products" className="h-9 w-64 max-md:w-full" placeholder="Search code, name or HSN" value={typed} onChange={(e) => setTyped(e.target.value)} />
         <Button type="button" size="sm" variant={missingHsn ? 'default' : 'outline'} aria-pressed={missingHsn} onClick={() => { setMissingHsn((v) => !v); setPage(1); }}>
           No HSN code
           {data ? <Badge variant="secondary" className="ml-2" data-testid="missing-hsn-count">{data.summary.missingHsn}</Badge> : null}

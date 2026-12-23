@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { addIn, draftRow, editIn, patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type DueBasis = 'DAYS_AFTER_DOCUMENT' | 'DAYS_AFTER_MONTH_END';
 export type TermsLine = { description: string | null; portionPercent: string; dueBasis: DueBasis; creditDays: number };
@@ -90,9 +91,10 @@ function useInvalidate() {
 
 export function useSaveTerms() {
   const invalidate = useInvalidate();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (args: { id?: string; input: TermsInput }) =>
       unwrap<PaymentTerms>(args.id ? await api.put(`/accounting/payment-terms/${args.id}`, args.input) : await api.post('/accounting/payment-terms', args.input)),
+    optimistic: ({ id, input }) => (id ? patchIn(accountingKeys.all, id, input) : []),
     onSuccess: invalidate,
   });
 }
@@ -106,10 +108,18 @@ export function useAddDefaultTerms() {
 }
 
 export function useAssignTerms() {
+  const queryClient = useQueryClient();
   const invalidate = useInvalidate();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (input: { partyType: 'CUSTOMER' | 'SUPPLIER'; partyId: string; paymentTermsTemplateId: string | null }) =>
       unwrap<unknown>(await api.put('/accounting/payment-terms/assignments', input)),
+    optimistic: ({ partyType, partyId, paymentTermsTemplateId }) => {
+      const template = queryClient.getQueriesData<PaymentTerms[]>({ queryKey: [...termsKeys.all, 'list'] }).flatMap(([, rows]) => rows ?? []).find((t) => t.id === paymentTermsTemplateId);
+      const same = (row: TermsAssignment) => row.partyType === partyType && row.partyId === partyId;
+      return editIn<TermsAssignment[]>([...termsKeys.all, 'assignments'], (rows) =>
+        template ? rows.map((row) => (same(row) ? { ...row, template: { id: template.id, name: template.name } } : row)) : paymentTermsTemplateId ? rows : rows.filter((row) => !same(row)),
+      );
+    },
     onSuccess: invalidate,
   });
 }
@@ -123,9 +133,11 @@ export function usePreviewTerms() {
 
 export function useSaveMode() {
   const invalidate = useInvalidate();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (args: { id?: string; input: ModeInput }) =>
       unwrap<ModeOfPayment>(args.id ? await api.put(`/accounting/modes-of-payment/${args.id}`, args.input) : await api.post('/accounting/modes-of-payment', args.input)),
+    optimistic: ({ id, input }) =>
+      id ? patchIn(accountingKeys.all, id, input) : addIn([...accountingKeys.all, 'modes'], draftRow({ isActive: true, account: null, ...input })),
     onSuccess: invalidate,
   });
 }

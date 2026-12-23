@@ -70,7 +70,7 @@ export function WorkflowCards() {
             </div>
           </div>
         </div>
-        <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <div className="grid gap-3 p-4 max-md:grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {WORKFLOW_DEFINITIONS.map((workflow) => {
             const meta = workflowMeta[workflow.id];
             const Icon = meta.icon;
@@ -80,7 +80,7 @@ export function WorkflowCards() {
                 type="button"
                 onClick={() => setActive(workflow)}
                 className={cn(
-                  'group flex flex-col items-center rounded-xl border border-border/90 border-t-4 bg-card px-4 py-5 text-center shadow-xs transition hover:border-border hover:shadow-md dark:border-slate-700 dark:bg-slate-900 dark:hover:border-slate-600',
+                  'group flex flex-col items-center rounded-xl border border-border/90 border-t-4 bg-card px-4 py-5 max-md:px-2 max-md:py-4 text-center shadow-xs transition hover:border-border hover:shadow-md dark:border-slate-700 dark:bg-slate-900 dark:hover:border-slate-600',
                   meta.border,
                 )}
               >

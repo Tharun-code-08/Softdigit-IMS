@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatWhen } from './integration-format';
+import { removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 /** Adds a secret, or replaces one's value (a new version). The value is sent once and never shown again. */
 function SecretDialog({ open, onOpenChange, replacing }: { open: boolean; onOpenChange: (open: boolean) => void; replacing: string | null }) {
@@ -73,8 +74,9 @@ export function SecretsCard({ canChange, secrets }: { canChange: boolean; secret
   const { confirm, confirmDialog } = useConfirm();
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<{ open: boolean; replacing: string | null }>({ open: false, replacing: null });
-  const remove = useMutation({
+  const remove = useOptimisticMutation({
     mutationFn: (name: string) => integrationsApi.deleteSecret(name),
+    optimistic: (name) => removeIn(integrationKeys.secrets, (row) => row.name === name),
     onSuccess: (_r, name) => {
       toast.success(`Secret ${name} deleted`);
       void queryClient.invalidateQueries({ queryKey: integrationKeys.secrets });

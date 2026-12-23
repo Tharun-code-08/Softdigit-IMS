@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { apiData } from '@/lib/api-data';
+import { editIn, removeRow, useOptimisticMutation, within } from '@/lib/optimistic';
 
 /** Admin -> Sessions and security (B1.2): who can sign in, with two-step status, and every live session. */
 
@@ -61,16 +62,21 @@ export function SecuritySessionsPage() {
     void qc.invalidateQueries({ queryKey: ['auth', 'security-overview'] });
     void qc.invalidateQueries({ queryKey: ['auth', 'sessions'] });
   };
-  const revoke = useMutation({
+  const revoke = useOptimisticMutation({
     mutationFn: async (id: string) => api.delete(`/auth/sessions/${id}`),
+    optimistic: (id) => [
+      { key: ['auth', 'sessions'], update: removeRow(id) },
+      { key: ['auth', 'security-overview'], update: within('sessions', removeRow(id)) },
+    ],
     onSuccess: () => {
       toast.success('Session signed out.');
       refresh();
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'Could not sign out that session.')),
   });
-  const revokeAll = useMutation({
+  const revokeAll = useOptimisticMutation({
     mutationFn: async (userId: string) => api.post(`/auth/users/${userId}/sessions/revoke-all`),
+    optimistic: (userId) => editIn<Overview>(['auth', 'security-overview'], (data) => ({ ...data, users: data.users.map((u) => (u.id === userId ? { ...u, sessions: [] } : u)) })),
     onSuccess: () => {
       toast.success('All of their sessions are signed out.');
       refresh();
@@ -160,7 +166,7 @@ export function SecuritySessionsPage() {
         <CardContent className="space-y-4">
           {overview.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
           {users.map((u) => (
-            <section key={u.id} aria-label={u.name} className="rounded-md border p-3">
+            <section key={u.id} aria-label={u.name} className="rounded-md border p-3 max-md:rounded-none max-md:border-0 max-md:p-0 max-md:not-first:border-t max-md:not-first:pt-4">
               <div className="flex flex-wrap items-center gap-2">
                 <strong>{u.name}</strong>
                 <span className="text-sm text-muted-foreground">{u.email}</span>
@@ -178,14 +184,14 @@ export function SecuritySessionsPage() {
               ) : (
                 <ul className="mt-2 divide-y text-sm">
                   {u.sessions.map((s) => (
-                    <li key={s.id} className="flex flex-wrap items-center gap-2 py-2">
-                      <span>{deviceLabel(s.userAgent)}</span>
-                      <span className="text-muted-foreground">{s.ip ?? 'unknown address'}</span>
-                      <span className="text-muted-foreground">active {when(s.lastSeenAt)}</span>
+                    <li key={s.id} className="flex flex-wrap items-center gap-2 py-2 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-0">
+                      <span className="wrap-anywhere">{deviceLabel(s.userAgent)}</span>
+                      <span className="text-muted-foreground max-md:col-start-1 max-md:text-xs">{s.ip ?? 'unknown address'}</span>
+                      <span className="text-muted-foreground max-md:col-start-1 max-md:text-xs">active {when(s.lastSeenAt)}</span>
                       {s.id === currentId ? (
-                        <Badge variant="secondary" className="ml-auto">This browser</Badge>
+                        <Badge variant="secondary" className="ml-auto max-md:col-start-2 max-md:row-span-3 max-md:row-start-1">This browser</Badge>
                       ) : (
-                        <Button size="sm" variant="ghost" className="ml-auto" disabled={revoke.isPending} onClick={() => revoke.mutate(s.id)} aria-label={`Sign out ${u.name} on ${deviceLabel(s.userAgent)}`}>
+                        <Button size="sm" variant="ghost" className="ml-auto max-md:col-start-2 max-md:row-span-3 max-md:row-start-1 max-md:border max-md:border-border" disabled={revoke.isPending} onClick={() => revoke.mutate(s.id)} aria-label={`Sign out ${u.name} on ${deviceLabel(s.userAgent)}`}>
                           Sign out
                         </Button>
                       )}

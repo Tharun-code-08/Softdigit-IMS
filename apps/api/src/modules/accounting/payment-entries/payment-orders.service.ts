@@ -133,8 +133,10 @@ export class PaymentOrdersService {
     const id = await this.run(async (tx) => {
       const lines: Prisma.PaymentOrderLineCreateManyOrderInput[] = [];
       let firstShop: string | null = null;
+      const bills = await tx.supplierBillHeader.findMany({ where: { id: { in: dto.lines.map((l) => l.supplierBillId) }, shop: { companyId } } });
+      const billById = new Map(bills.map((b) => [b.id, b]));
       for (const line of dto.lines) {
-        const bill = await tx.supplierBillHeader.findFirst({ where: { id: line.supplierBillId, shop: { companyId } } });
+        const bill = billById.get(line.supplierBillId);
         if (!bill) throw new NotFoundException('Supplier bill not found');
         assertShopScope(user, bill.shopId);
         if (!OPEN_BILL.includes(bill.status as (typeof OPEN_BILL)[number])) throw new BadRequestException(`Bill ${bill.billNumber} is ${bill.status.toLowerCase().replace('_', ' ')}`);

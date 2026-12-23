@@ -77,8 +77,8 @@ function VoucherForm({ initial, onDone }: { initial?: LandedCostVoucher; onDone:
         <CardTitle>{initial ? `Change ${initial.voucherNumber}` : 'New landed cost'}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="space-y-1">
+        <div className="grid gap-3 max-md:grid-cols-2 max-md:[&>*]:min-w-0 sm:grid-cols-3">
+          <div className="space-y-1 max-md:col-span-2">
             <Label htmlFor="lc-shop">Shop</Label>
             <ChoiceSelect
               id="lc-shop"
@@ -108,7 +108,7 @@ function VoucherForm({ initial, onDone }: { initial?: LandedCostVoucher; onDone:
           {receipts.length ? (
             <div className="grid max-h-56 gap-1 overflow-y-auto sm:grid-cols-2">
               {receipts.map((gr) => (
-                <label key={gr.id} className="flex items-center gap-2 rounded border px-2 py-1 text-sm">
+                <label key={gr.id} className="flex items-center gap-2 rounded border px-2 py-1 text-sm max-md:min-h-11 max-md:rounded-xl max-md:px-3">
                   <input
                     type="checkbox"
                     className="h-4 w-4 accent-primary"
@@ -140,7 +140,7 @@ function VoucherForm({ initial, onDone }: { initial?: LandedCostVoucher; onDone:
                 emptyLabel="Expenses Included In Valuation"
                 options={accounts.map((a) => ({ value: a.id, label: `${a.code} · ${a.name}` }))}
               />
-              <Button type="button" variant="ghost" size="sm" className="col-span-1" aria-label={`Remove charge ${i + 1}`} disabled={draft.charges.length <= 1} onClick={() => setDraft((d) => ({ ...d, charges: d.charges.filter((_, j) => j !== i) }))}>
+              <Button type="button" variant="ghost" size="sm" className="col-span-1 max-md:px-0 max-md:text-lg" aria-label={`Remove charge ${i + 1}`} disabled={draft.charges.length <= 1} onClick={() => setDraft((d) => ({ ...d, charges: d.charges.filter((_, j) => j !== i) }))}>
                 ×
               </Button>
             </div>
@@ -158,7 +158,7 @@ function VoucherForm({ initial, onDone }: { initial?: LandedCostVoucher; onDone:
           <Label htmlFor="lc-notes">Notes</Label>
           <Input id="lc-notes" value={draft.notes} maxLength={1000} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />
         </div>
-        <div className="flex gap-2">
+        <div className="m-sticky-actions flex gap-2">
           <Button onClick={save} disabled={busy}>
             {busy ? 'Saving…' : 'Save draft'}
           </Button>
@@ -185,7 +185,7 @@ function VoucherDetail({ id, canEdit, onEdit, onClose }: { id: string; canEdit: 
 
   return (
     <Card data-testid="landed-cost-detail">
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 max-md:flex-nowrap">
         <CardTitle className="flex items-center gap-2">
           {voucher.voucherNumber}
           <span className={`rounded px-2 py-0.5 text-xs font-medium ${draft ? 'bg-muted text-muted-foreground' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300'}`}>{draft ? 'Draft' : 'Posted'}</span>
@@ -219,7 +219,7 @@ function VoucherDetail({ id, canEdit, onEdit, onClose }: { id: string; canEdit: 
                 <th className="py-1 font-medium">Line</th>
                 <th className="py-1 text-right font-medium">Received</th>
                 {draft ? <th className="py-1 text-right font-medium">Still in stock</th> : null}
-                <th className="py-1 text-right font-medium">Share</th>
+                <th className="py-1 text-right font-medium" data-mobile-cell="amount">Share</th>
                 <th className="py-1 text-right font-medium">To stock</th>
                 <th className="py-1 text-right font-medium">To cost of goods sold</th>
               </tr>
@@ -319,7 +319,7 @@ export function LandedCostsPage() {
                     <th className="py-2 font-medium">Shop</th>
                     <th className="py-2 font-medium">Date</th>
                     <th className="py-2 text-right font-medium">Receipts</th>
-                    <th className="py-2 text-right font-medium">Charges</th>
+                    <th className="py-2 text-right font-medium" data-mobile-cell="amount">Charges</th>
                     <th className="py-2 pl-3 font-medium">Status</th>
                   </tr>
                 </thead>

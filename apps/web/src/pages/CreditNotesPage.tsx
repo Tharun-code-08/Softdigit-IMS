@@ -48,6 +48,8 @@ export function CreditNotesPage() {
     );
   };
 
+  const [formOpen, setFormOpen] = useState(false);
+
   // The e-invoice column shows once any credit note has one (a GSTIN with e-invoicing on).
   const hasEinvoices = notes.some((n) => n.einvoice);
   const columnCount = hasEinvoices ? 9 : 8;
@@ -57,9 +59,16 @@ export function CreditNotesPage() {
   return (
     <AppLayout active="Invoices">
       <div className="space-y-6">
-        <PageHeader title="Credit notes" description="Credit from customer returns, and credit notes for price adjustments and discounts after the sale." />
+        <PageHeader title="Credit notes" description="Credit from customer returns, and credit notes for price adjustments and discounts after the sale.">
+          {/* Phones open the form from here, so the list is on the first screen. */}
+          <Button className="md:hidden" aria-expanded={formOpen} aria-controls="new-credit-note" onClick={() => setFormOpen((open) => !open)}>
+            {formOpen ? 'Close the form' : 'New credit note'}
+          </Button>
+        </PageHeader>
 
-        <NewCreditNote />
+        <div id="new-credit-note" className={formOpen ? undefined : 'max-md:hidden'}>
+          <NewCreditNote />
+        </div>
 
         <Card>
           <CardHeader>
@@ -73,7 +82,7 @@ export function CreditNotesPage() {
                   <TableHead>Date</TableHead>
                   <TableHead>Customer</TableHead>
                   <TableHead>For</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
+                  <TableHead data-mobile-cell="amount" className="text-right">Amount</TableHead>
                   <TableHead className="text-right">Applied</TableHead>
                   <TableHead>Status</TableHead>
                   {hasEinvoices ? <TableHead>E-invoice</TableHead> : null}
@@ -212,7 +221,7 @@ function NewCreditNote() {
           <Label>What is credited</Label>
           <InvoiceLinesEditor lines={lines} onChange={setLines} products={products} documentNoun="credit note" totalLabel="Credit (estimate)" />
         </div>
-        <div className="flex flex-wrap items-center gap-3 md:col-span-2">
+        <div className="flex flex-wrap items-center gap-3 max-md:[&>button]:w-full md:col-span-2">
           <Button onClick={save} disabled={Boolean(problem) || create.isPending}>
             {create.isPending ? 'Creating…' : 'Create credit note'}
           </Button>

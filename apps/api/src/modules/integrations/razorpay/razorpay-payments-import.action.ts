@@ -131,13 +131,13 @@ export class RazorpayPaymentsImportAction implements WorkflowAction {
         call,
       );
       const read = await paymentsBetween(account.access, window.from['/payments'], window.to, call);
-      for (const p of read.payments) {
-        if (p.status !== 'captured') continue;
-        const known = await prisma.integrationLink.findUnique({
-          where: { connectionId_entity_externalId: { connectionId: account.id, entity: RAZORPAY_PAYMENT, externalId: p.id } },
-          select: { id: true },
-        });
-        if (known) continue;
+      const captured = read.payments.filter((p) => p.status === 'captured');
+      const links = captured.length
+        ? await prisma.integrationLink.findMany({ where: { connectionId: account.id, entity: RAZORPAY_PAYMENT, externalId: { in: captured.map((p) => p.id) } }, select: { externalId: true } })
+        : [];
+      const known = new Set(links.map((l) => l.externalId));
+      for (const p of captured) {
+        if (known.has(p.id)) continue;
         const invoiceId = p.notes.invoice_id?.trim();
         if (!invoiceId) {
           run.unmatched.push(p.id);

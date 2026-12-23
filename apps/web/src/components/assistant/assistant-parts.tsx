@@ -244,7 +244,7 @@ export function MessagePhotos({ photos }: { photos: NonNullable<ChatMessage['pho
     <div className="mt-2 flex flex-wrap gap-2" data-testid="message-photos">
       {urls.map((u, i) => (
         <a key={u.key} href={u.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-border">
-          <img src={u.url} alt={`Photo ${i + 1} the assistant read`} className="h-20 w-20 object-cover" />
+          <img loading="lazy" decoding="async" src={u.url} alt={`Photo ${i + 1} the assistant read`} className="h-20 w-20 object-cover" />
         </a>
       ))}
     </div>

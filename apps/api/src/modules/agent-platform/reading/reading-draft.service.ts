@@ -729,9 +729,13 @@ export class ReadingDraftService implements OnModuleInit {
       take: 50,
     });
     const allowed: Array<{ id: string; label: string }> = [];
+    // Each role's permissions are read once, however many members hold it.
+    const mayWrite = new Map<string, boolean>();
+    for (const { role } of members) {
+      if (!mayWrite.has(role.id)) mayWrite.set(role.id, (await resolveRolePermissions(this.prisma, companyId, role)).includes('shop:write'));
+    }
     for (const m of members) {
-      const permissions = await resolveRolePermissions(this.prisma, companyId, m.role);
-      if (permissions.includes('shop:write')) allowed.push({ id: m.user.id, label: m.user.name });
+      if (mayWrite.get(m.role.id)) allowed.push({ id: m.user.id, label: m.user.name });
     }
     return allowed;
   }

@@ -133,11 +133,11 @@ function Registrations({ data, canEdit }: { data: GstOverview; canEdit: boolean 
           <table className="w-full min-w-[40rem] text-sm" data-testid="gst-registrations">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
-                <th className={th}>GSTIN</th>
-                <th className={th}>State</th>
-                <th className={th}>Legal name</th>
+                <th data-mobile-cell="wide" className={th}>GSTIN</th>
+                <th data-mobile-cell="value" className={th}>State</th>
+                <th data-mobile-cell="title" className={th}>Legal name</th>
                 <th className={th}>Type</th>
-                <th className={th}>Shops</th>
+                <th data-mobile-cell="wide" className={th}>Shops</th>
                 <th className="py-2" />
               </tr>
             </thead>
@@ -168,7 +168,7 @@ function Registrations({ data, canEdit }: { data: GstOverview; canEdit: boolean 
         <EmptyState compact title="No GSTINs yet." />
       )}
       {canEdit ? (
-        <div className="flex flex-wrap items-end gap-3" data-testid="add-registration">
+        <div className="m-fields flex flex-wrap items-end gap-3" data-testid="add-registration">
           <label className={field}>
             <span className={caption}>GSTIN</span>
             <Input aria-label="New GSTIN" className="w-full font-mono uppercase sm:w-48" maxLength={15} value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
@@ -240,7 +240,7 @@ function LettersOfUndertaking({ data, canEdit }: { data: GstOverview; canEdit: b
   const { confirm, confirmDialog } = useConfirm();
   const onRemove = async (l: { id: string; referenceNumber: string; gstin: string }) => {
     if (!(await confirm({ title: `Remove the LUT ${l.referenceNumber}?`, description: `${l.gstin} stops zero-rating exports under it.`, confirmLabel: 'Remove LUT', variant: 'destructive' }))) return;
-    remove.mutate(l.id, { onSuccess: () => toast.success('Removed'), onError: fail('Could not remove it') });
+    void remove.mutateAsync(l.id).then(() => toast.success('Removed'), fail('Could not remove it'));
   };
   const gstins = [...new Set([...data.registrations.map((r) => r.gstin), ...data.shops.filter((s) => !s.gstRegistrationId && s.taxId).map((s) => s.taxId!.toUpperCase())])].sort();
   const [gstin, setGstin] = useState('');
@@ -308,7 +308,7 @@ function LettersOfUndertaking({ data, canEdit }: { data: GstOverview; canEdit: b
         <p className="text-sm text-muted-foreground">None recorded.</p>
       )}
       {canEdit && gstins.length ? (
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="m-fields flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-sm">
             <span className={caption}>GSTIN</span>
             <ChoiceSelect
@@ -384,7 +384,7 @@ function Rates({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
         </table>
       </div>
       {canEdit ? (
-        <div className="flex flex-wrap items-end gap-3" data-testid="add-rate">
+        <div className="m-fields flex flex-wrap items-end gap-3" data-testid="add-rate">
           <label className="space-y-1 text-sm">
             <span className={caption}>Name</span>
             <Input aria-label="Rate name" className="w-48" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} placeholder="GST 28% + cess" />
@@ -512,7 +512,7 @@ function HsnCodes({ data, canEdit }: { data: GstOverview; canEdit: boolean }) {
         <EmptyState compact title="No codes yet." />
       )}
       {canEdit ? (
-        <div className="flex flex-wrap items-end gap-3" data-testid="add-hsn">
+        <div className="m-fields flex flex-wrap items-end gap-3" data-testid="add-hsn">
           <label className="space-y-1 text-sm">
             <span className={caption}>HSN / SAC</span>
             <Input aria-label="New HSN code" inputMode="numeric" className="w-32 font-mono" maxLength={8} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
@@ -641,7 +641,7 @@ function TemplatesAndRules({ data, canEdit }: { data: GstOverview; canEdit: bool
         </table>
       </div>
       {canEdit ? (
-        <div className="flex flex-wrap items-end gap-3" data-testid="add-rule">
+        <div className="m-fields flex flex-wrap items-end gap-3" data-testid="add-rule">
           <label className="space-y-1 text-sm">
             <span className={caption}>For</span>
             <ChoiceSelect
@@ -727,7 +727,7 @@ function PreviewCalculator({ data }: { data: GstOverview }) {
         Try it
       </h2>
       <p className="text-sm text-muted-foreground">How a sale or purchase would be taxed with these settings (invoices start using them in the next release).</p>
-      <div className="flex flex-wrap items-end gap-3" data-testid="gst-preview-form">
+      <div className="m-fields flex flex-wrap items-end gap-3" data-testid="gst-preview-form">
         <label className="space-y-1 text-sm">
           <span className={caption}>Document</span>
           <ChoiceSelect

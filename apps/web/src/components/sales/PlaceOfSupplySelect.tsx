@@ -27,7 +27,7 @@ export function PlaceOfSupplySelect({
   className?: string;
 }) {
   return (
-    <div className={cn('flex flex-wrap items-center gap-2 text-sm', className)} data-testid="place-of-supply">
+    <div className={cn('flex flex-wrap items-center gap-2 text-sm max-md:flex-col max-md:items-stretch max-md:gap-1', className)} data-testid="place-of-supply">
       <label htmlFor={id} className="font-medium text-foreground">
         Place of supply
       </label>

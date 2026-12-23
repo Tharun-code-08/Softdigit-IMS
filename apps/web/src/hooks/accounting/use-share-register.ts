@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { patchIn, removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /** The share register (accounting roadmap 7.3): classes of share, shareholders, and issues, transfers and buy-backs. */
 export type ShareClass = 'EQUITY' | 'PREFERENCE';
@@ -127,17 +128,17 @@ export function useShareBalance(asOf?: string) {
   });
 }
 
-function useShareMutation<I, O>(fn: (input: I) => Promise<O>) {
+function useShareMutation<I, O>(fn: (input: I) => Promise<O>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
 export const useSaveShareType = () =>
-  useShareMutation(async ({ id, input }: { id?: string; input: ShareTypeInput }) => unwrap<ShareType>(id ? await api.patch(`/accounting/share-types/${id}`, input) : await api.post('/accounting/share-types', input)));
-export const useDeleteShareType = () => useShareMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/share-types/${id}`)));
+  useShareMutation(async ({ id, input }: { id?: string; input: ShareTypeInput }) => unwrap<ShareType>(id ? await api.patch(`/accounting/share-types/${id}`, input) : await api.post('/accounting/share-types', input)), ({ id, input }) => (id ? patchIn(accountingKeys.all, id, input) : []));
+export const useDeleteShareType = () => useShareMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/share-types/${id}`)), (id) => removeIn(accountingKeys.all, id));
 export const useSaveShareholder = () =>
-  useShareMutation(async ({ id, input }: { id?: string; input: ShareholderInput }) => unwrap<Shareholder>(id ? await api.patch(`/accounting/shareholders/${id}`, input) : await api.post('/accounting/shareholders', input)));
-export const useDeleteShareholder = () => useShareMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/shareholders/${id}`)));
+  useShareMutation(async ({ id, input }: { id?: string; input: ShareholderInput }) => unwrap<Shareholder>(id ? await api.patch(`/accounting/shareholders/${id}`, input) : await api.post('/accounting/shareholders', input)), ({ id, input }) => (id ? patchIn(accountingKeys.all, id, input) : []));
+export const useDeleteShareholder = () => useShareMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/shareholders/${id}`)), (id) => removeIn(accountingKeys.all, id));
 export const useRecordShareEntry = () => useShareMutation(async (input: ShareEntryInput) => unwrap<ShareEntry>(await api.post('/accounting/share-transfers', input)));
 export const useReverseShareEntry = () => useShareMutation(async ({ id, reason }: { id: string; reason: string }) => unwrap<ShareEntry>(await api.post(`/accounting/share-transfers/${id}/reverse`, { reason })));
 

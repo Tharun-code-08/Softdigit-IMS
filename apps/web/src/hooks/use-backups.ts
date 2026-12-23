@@ -130,6 +130,7 @@ export function useDisconnectGoogleDrive() {
       const res = await api.delete('/backups/google/connect');
       return apiData(res);
     },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not disconnect Google Drive')),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: backupKeys.status() });
     },

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { CheckCircle2 } from '@/components/ui/icons';
 import { api } from '@/api/client';
@@ -30,6 +30,7 @@ import {
   type AccessLevel,
   type SystemRoleName,
 } from '@/lib/system-roles';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 function CapabilityIndicator({ level }: { level: AccessLevel }) {
   if (level === 'full') {
@@ -91,11 +92,12 @@ export function SettingsRolesTab() {
   const [draftByRole, setDraftByRole] = useState<Record<string, string[]>>({});
   const [editingRole, setEditingRole] = useState<SystemRoleName | null>(null);
 
-  const savePermissions = useMutation({
+  const savePermissions = useOptimisticMutation({
     mutationFn: async ({ roleName, permissions }: { roleName: string; permissions: string[] }) => {
       const res = await api.patch(`/users/roles/${roleName}/permissions`, { permissions });
       return res.data.data;
     },
+    optimistic: ({ roleName, permissions }) => patchIn(['roles', 'permissions'], (row) => row.name === roleName, { permissions }),
     onSuccess: async (_data, variables) => {
       // Sync: drop the local draft and re-read the saved permissions from the server.
       setDraftByRole((prev) => {
@@ -212,10 +214,10 @@ export function SettingsRolesTab() {
           </p>
         </CardHeader>
         <CardContent className="overflow-x-auto">
-          <Table className="permission-matrix">
+          <Table className="permission-matrix" data-mobile="scroll">
             <TableHeader>
               <TableRow>
-                <TableHead className="min-w-[180px]">Permission</TableHead>
+                <TableHead className="min-w-[180px] max-md:min-w-[140px]">Permission</TableHead>
                 {SYSTEM_ROLE_ORDER.map((roleName) => (
                   <TableHead key={roleName} className="text-center text-xs">
                     <abbr title={SYSTEM_ROLES.find((r) => r.name === roleName)?.title ?? roleName} className="no-underline">{matrixRoleLabels[roleName]}</abbr>

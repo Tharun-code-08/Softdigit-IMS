@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { patchIn, removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /** Fixed assets (accounting roadmap 7.1a). */
 export type DepreciationMethod = 'STRAIGHT_LINE' | 'WRITTEN_DOWN_VALUE';
@@ -158,21 +159,21 @@ export function useAssetReconciliation() {
   return useQuery({ queryKey: [...accountingKeys.all, 'asset-reconciliation', tenant], queryFn: async () => unwrap<AssetReconciliationRow[]>(await api.get('/accounting/assets/reconciliation')) });
 }
 
-function useAssetMutation<I, O>(fn: (input: I) => Promise<O>) {
+function useAssetMutation<I, O>(fn: (input: I) => Promise<O>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
 export const useSaveAssetCategory = () =>
   useAssetMutation(async ({ id, input }: { id?: string; input: AssetCategoryInput }) =>
-    unwrap<AssetCategory>(id ? await api.patch(`/accounting/asset-categories/${id}`, input) : await api.post('/accounting/asset-categories', input)),
+    unwrap<AssetCategory>(id ? await api.patch(`/accounting/asset-categories/${id}`, input) : await api.post('/accounting/asset-categories', input)), ({ id, input }) => (id ? patchIn(accountingKeys.all, id, input) : []),
   );
 export const useAddUsualCategories = () => useAssetMutation(async () => unwrap<{ added: number }>(await api.post('/accounting/asset-categories/usual', {})));
 export const useSaveAsset = () =>
   useAssetMutation(async ({ id, input }: { id?: string; input: FixedAssetInput }) => unwrap<FixedAsset>(id ? await api.patch(`/accounting/assets/${id}`, input) : await api.post('/accounting/assets', input)));
 export const useActivateAsset = () => useAssetMutation(async (id: string) => unwrap<FixedAsset>(await api.post(`/accounting/assets/${id}/activate`, {})));
 export const useCancelAsset = () => useAssetMutation(async ({ id, reason }: { id: string; reason: string }) => unwrap<FixedAsset>(await api.post(`/accounting/assets/${id}/cancel`, { reason })));
-export const useDeleteAsset = () => useAssetMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/assets/${id}`)));
+export const useDeleteAsset = () => useAssetMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/assets/${id}`)), (id) => removeIn(accountingKeys.all, id));
 /** Sells or scraps an asset in use. */
 export const useDisposeAsset = () => useAssetMutation(async ({ id, input }: { id: string; input: DisposeAssetInput }) => unwrap<FixedAsset>(await api.post(`/accounting/assets/${id}/dispose`, input)));
 

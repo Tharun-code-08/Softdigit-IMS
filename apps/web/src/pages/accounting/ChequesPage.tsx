@@ -118,7 +118,7 @@ function Templates({ templates, canEdit, onEdit }: { templates: ChequeTemplate[]
   const { confirm, confirmDialog } = useConfirm();
   const onRemove = async (t: ChequeTemplate) => {
     if (!(await confirm({ title: `Delete the layout “${t.name}”?`, confirmLabel: 'Delete layout', variant: 'destructive' }))) return;
-    remove.mutate({ id: t.id }, { onSuccess: () => toast.success('Layout deleted'), onError: fail('Could not delete the layout') });
+    void remove.mutateAsync({ id: t.id }).then(() => toast.success('Layout deleted'), fail('Could not delete the layout'));
   };
   return (
     <div className="overflow-x-auto">
@@ -209,7 +209,7 @@ function TemplateForm({ template, onDone }: { template: ChequeTemplate | null; o
       <h2 id="cheque-template-form-heading" className="font-semibold">
         {template ? `Edit “${template.name}”` : 'Add a cheque layout'}
       </h2>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Name</span>
           <Input aria-label="Layout name" className="w-56" maxLength={100} value={draft.name} onChange={(e) => set('name', e.target.value)} placeholder="HDFC cheque" />
@@ -299,7 +299,7 @@ function TemplateForm({ template, onDone }: { template: ChequeTemplate | null; o
           </tbody>
         </table>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="m-sticky-actions flex flex-wrap items-center gap-3">
         <Button onClick={onSave} disabled={problem !== null || create.isPending || update.isPending}>
           {template ? 'Save layout' : 'Add layout'}
         </Button>
@@ -356,7 +356,7 @@ function PrintCheque({ templates }: { templates: ChequeTemplate[] }) {
       <h2 id="print-cheque-heading" className="font-semibold">
         Print a cheque
       </h2>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className={field}>
           <span className={caption}>Layout</span>
           <ChoiceSelect

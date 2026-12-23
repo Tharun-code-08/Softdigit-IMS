@@ -95,12 +95,12 @@ export class WooOrdersImportAction implements WorkflowAction {
       let page = 1;
       let read = await ordersChangedSince(store.access, sync.cursorAt, call, page);
       for (;;) {
+        const links = read.orders.length
+          ? await prisma.integrationLink.findMany({ where: { connectionId: store.id, entity: WOO_ORDER_LINK, externalId: { in: read.orders.map((o) => String(o.id)) } }, select: { externalId: true } })
+          : [];
+        const linked = new Set(links.map((l) => l.externalId));
         for (const order of read.orders) {
-          const linked = await prisma.integrationLink.findUnique({
-            where: { connectionId_entity_externalId: { connectionId: store.id, entity: WOO_ORDER_LINK, externalId: String(order.id) } },
-            select: { id: true },
-          });
-          if (!linked) {
+          if (!linked.has(String(order.id))) {
             const reason = skipReason(order);
             if (reason) skipped.push(`#${order.number} (${reason})`);
             else {

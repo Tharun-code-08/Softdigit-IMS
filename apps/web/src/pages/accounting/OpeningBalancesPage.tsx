@@ -46,9 +46,9 @@ function UnvaluedStock({ rows, canClose }: { rows: OpeningProposal['unvaluedStoc
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
             <tr>
               <th className="px-3 py-2 font-medium">Shop</th>
-              <th className="px-3 py-2 font-medium">Product</th>
+              <th data-mobile-cell="title" className="px-3 py-2 font-medium">Product</th>
               <th className="px-3 py-2 text-right font-medium">Quantity</th>
-              <th className="w-56 px-3 py-2 font-medium">Unit cost</th>
+              <th data-mobile-cell="wide" className="w-56 px-3 py-2 font-medium">Unit cost</th>
             </tr>
           </thead>
           <tbody>
@@ -143,12 +143,12 @@ function SectionCard({ section, checked, onToggle, canPost, unattributed }: { se
           <table className="w-full min-w-[44rem] text-sm">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
-                <th className="px-4 py-2 font-medium">Account</th>
+                <th data-mobile-cell="title" className="px-4 py-2 font-medium">Account</th>
                 <th className="px-4 py-2 font-medium">Shop</th>
                 <th className="px-4 py-2 font-medium">Customer / supplier</th>
-                <th className="px-4 py-2 font-medium">From</th>
-                <th className="px-4 py-2 text-right font-medium">Debit</th>
-                <th className="px-4 py-2 text-right font-medium">Credit</th>
+                <th data-mobile-cell="wide" className="px-4 py-2 font-medium">From</th>
+                <th data-mobile-cell="amount" className="px-4 py-2 text-right font-medium">Debit</th>
+                <th data-mobile-cell="amount" className="px-4 py-2 text-right font-medium">Credit</th>
               </tr>
             </thead>
             <tbody>
@@ -219,7 +219,7 @@ function TemporaryOpening({ proposal, canPost }: { proposal: OpeningProposal; ca
           <QueryErrorLine error={accountsQuery.error} what="equity accounts" onRetry={() => void accountsQuery.refetch()} />
         </div>
       ) : balance !== 0 && canPost ? (
-        <div className="mt-3 flex flex-wrap items-end gap-2">
+        <div className="m-fields mt-3 flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span className="block text-xs font-medium text-muted-foreground">Equity account</span>
             <ChoiceSelect

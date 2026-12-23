@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
+import { patchIn, removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type Shop = {
   id: string;
@@ -98,11 +99,12 @@ export function useCreateShop() {
 export function useUpdateShop() {
   const qc = useQueryClient();
   const tenant = currentTenantKey();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, ...payload }: UpdateShopPayload) => {
       const res = await api.patch(`/shops/${id}`, payload);
       return res.data.data as Shop;
     },
+    optimistic: ({ id, ...input }) => patchIn(shopKeys.all, id, input),
     onSuccess: (_data, variables) => {
       qc.invalidateQueries({ queryKey: shopKeys.lists(tenant) });
       qc.invalidateQueries({ queryKey: shopKeys.detail(tenant, variables.id) });
@@ -113,11 +115,12 @@ export function useUpdateShop() {
 export function useDeleteShop() {
   const qc = useQueryClient();
   const tenant = currentTenantKey();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.delete(`/shops/${id}`);
       return res.data.data;
     },
+    optimistic: (id) => removeIn(shopKeys.lists(tenant), id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: shopKeys.lists(tenant) });
     },

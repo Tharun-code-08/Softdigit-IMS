@@ -247,10 +247,11 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   if (createOnly) {
     return (
       <AppLayout active="Stock Transfers">
-        <div className="create-page-shell space-y-6 p-4 sm:p-6" {...draft.bind}>
+        <div className="create-page-shell space-y-6 p-4 max-md:space-y-4 max-md:p-0 sm:p-6" {...draft.bind}>
           <PageHeader
             title="New stock transfer"
             description="Move stock between plants and storage locations."
+            className="m-head-inline"
           >
             <Button variant="outline" onClick={() => navigate('/stock-transfers')}>
               Back
@@ -304,7 +305,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                     </Select>
                   </div>
                 </div>
-                <div className="fr-md">
+                <div className="fr-md max-md:gap-0!">
                   <span aria-hidden="true" />
                   <div>
                     <Button type="button" variant="outline" onClick={swapShops}>
@@ -392,7 +393,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                         <TableHead>Product</TableHead>
                         <TableHead className="text-right">Qty</TableHead>
                         <TableHead>UOM</TableHead>
-                        <TableHead className="w-10"><span className="sr-only">Remove</span></TableHead>
+                        <TableHead className="w-10" data-mobile-cell="corner"><span className="sr-only">Remove</span></TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -506,9 +507,11 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                 )}
               </div>
 
-              <Button onClick={onCreate} disabled={createTransfer.isPending}>
-                Save draft transfer
-              </Button>
+              <div className="m-sticky-actions">
+                <Button onClick={onCreate} disabled={createTransfer.isPending}>
+                  Save draft transfer
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </div>

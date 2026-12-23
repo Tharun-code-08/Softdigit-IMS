@@ -113,7 +113,7 @@ function Details({ inv }: { inv: InvoiceDetail }) {
           <CardContent className="overflow-x-auto p-0">
             <table className="w-full text-sm">
               <thead className="border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-                <tr><th className="px-3 py-2">#</th><th className="px-3 py-2">Item</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right">Rate</th><th className="px-3 py-2 text-right">Taxable</th><th className="px-3 py-2 text-right">Amount</th></tr>
+                <tr><th data-mobile-cell="hide" className="px-3 py-2">#</th><th data-mobile-cell="title" className="px-3 py-2">Item</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right">Rate</th><th className="px-3 py-2 text-right">Taxable</th><th data-mobile-cell="amount" className="px-3 py-2 text-right">Amount</th></tr>
               </thead>
               <tbody>
                 {inv.items.map((it) => (
@@ -176,7 +176,7 @@ function ExportCard({ inv }: { inv: InvoiceDetail }) {
           </dl>
         ) : (
           <form
-            className="grid gap-3 sm:grid-cols-4 sm:items-end"
+            className="grid gap-3 max-md:grid-cols-2 max-md:items-end sm:grid-cols-4 sm:items-end"
             onSubmit={(e) => {
               e.preventDefault();
               save.mutate(form, {
@@ -224,7 +224,7 @@ function Payments({ inv }: { inv: InvoiceDetail }) {
         ) : (
           <table className="w-full text-sm" data-testid="invoice-payments">
             <thead className="border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-              <tr><th className="px-3 py-2">Receipt</th><th className="px-3 py-2">Date</th><th className="px-3 py-2">Method</th><th className="px-3 py-2 text-right">Amount</th></tr>
+              <tr><th className="px-3 py-2">Receipt</th><th className="px-3 py-2">Date</th><th className="px-3 py-2">Method</th><th data-mobile-cell="amount" className="px-3 py-2 text-right">Amount</th></tr>
             </thead>
             <tbody>
               {inv.payments.map((p) => (

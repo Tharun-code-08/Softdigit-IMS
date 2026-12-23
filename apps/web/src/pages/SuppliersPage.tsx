@@ -272,7 +272,7 @@ function KpiCard({
   icon: ReactNode;
 }) {
   return (
-    <Card interactive className="group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
+    <Card interactive className="m-kpi group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
       <CardContent className="flex items-center gap-3.5 p-4">
         <span className={cn('h-11 w-1.5 shrink-0 rounded-full', accent)} aria-hidden />
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-muted ring-1 ring-border transition-transform duration-300 group-hover:scale-105">
@@ -596,13 +596,15 @@ function SuppliersCreateView() {
             rows
           />
           <CustomFieldsSection form={customFieldForm} />
-          <Button
-            onClick={onCreate}
-            loading={createSupplier.isPending}
-            loadingLabel="Creating…"
-          >
-            Create Supplier
-          </Button>
+          <div className="m-sticky-actions">
+            <Button
+              onClick={onCreate}
+              loading={createSupplier.isPending}
+              loadingLabel="Creating…"
+            >
+              Create Supplier
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </CreatePageLayout>
@@ -775,7 +777,7 @@ function SuppliersListView() {
 
         <Card className="border-border/90 shadow-xs">
           <CardContent className="space-y-4 p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="flex flex-col gap-3 max-md:flex-row max-md:flex-wrap max-md:gap-2 sm:flex-row sm:items-center">
               <SearchInput
                 placeholder="Search by name, code or contact…"
                 value={search}
@@ -788,11 +790,11 @@ function SuppliersListView() {
                   filteredSuppliers.length === 0
                 }
                 noResultsMessage="No suppliers match your search."
-                className="max-w-md flex-1"
+                className="max-w-md flex-1 max-md:min-w-[180px]"
               />
               <CustomFieldFilters fields={customFieldFilters.fields} values={customFieldFilters.values} onChange={customFieldFilters.change} />
-              <div className="flex items-center gap-2 sm:w-44">
-                <Label htmlFor="supplier-status-filter" className="shrink-0 text-xs text-muted-foreground">Status</Label>
+              <div className="flex items-center gap-2 max-md:w-[108px] sm:w-44">
+                <Label htmlFor="supplier-status-filter" className="shrink-0 text-xs text-muted-foreground max-md:sr-only">Status</Label>
                 <Select
                   value={statusFilter}
                   onValueChange={(v) => setStatusFilter(v as StatusFilter)}
@@ -809,7 +811,7 @@ function SuppliersListView() {
               </div>
             </div>
 
-            <div className="relative overflow-x-auto rounded-lg border">
+            <div className="m-flat relative overflow-x-auto rounded-lg border">
               {isLoading ? (
                 <div className="p-4">
                   <LoadingSkeleton rows={8} cols={10} />
@@ -893,7 +895,7 @@ function SuppliersListView() {
                           {s.email ? (
                             <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
                               <Mail className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                              <span className="max-w-[150px] truncate" title={s.email}>{s.email}</span>
+                              <span className="max-w-[150px] truncate max-md:max-w-none max-md:whitespace-normal max-md:wrap-anywhere" title={s.email}>{s.email}</span>
                             </span>
                           ) : (
                             '—'
@@ -989,7 +991,7 @@ function SuppliersListView() {
           <div className="mt-6 space-y-5">
             <SupplierFormFields form={editForm} setForm={setEditForm} companies={companies} />
             <CustomFieldsSection form={customFieldForm} />
-            <div className="flex gap-3 border-t pt-4">
+            <div className="m-sticky-actions flex gap-3 border-t pt-4">
               <Button variant="outline" className="flex-1" onClick={() => setEditSheetOpen(false)}>
                 Cancel
               </Button>
@@ -1031,7 +1033,7 @@ function SuppliersListView() {
                   </span>
                 </div>
               </div>
-              <dl className="grid gap-3">
+              <dl className="grid gap-3 max-md:grid-cols-2 max-md:[&>:last-child]:col-span-2 max-md:[&_dd]:wrap-anywhere">
                 {[
                   ['Contact', viewSupplier.contactPerson],
                   ['Email', viewSupplier.email],

@@ -39,7 +39,7 @@ export function CreatePageLayout({
   return (
     <div className={cn('create-page-shell flex flex-col', className)}>
       <div className="flex-1 space-y-3 px-4 py-3 sm:px-6 sm:py-4">
-        <PageHeader title={title} description={description} className="mb-0">
+        <PageHeader title={title} description={description} className={cn('mb-0', !actions && 'm-head-inline')}>
           <div className="flex items-center gap-2">
             {actions}
             <Button type="button" variant="outline" size="sm" onClick={() => navigate(backTo)}>

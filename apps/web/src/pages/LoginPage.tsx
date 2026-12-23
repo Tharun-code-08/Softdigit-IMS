@@ -290,7 +290,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
                     <button
                       type="button"
                       onClick={() => setShowPassword((visible) => !visible)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition hover:text-foreground"
+                      className="absolute right-3 max-md:right-0 top-1/2 max-md:flex max-md:h-11! max-md:w-11! max-md:items-center max-md:justify-center -translate-y-1/2 text-muted-foreground transition hover:text-foreground"
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -299,7 +299,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
                 </div>
 
                 <div className="flex justify-end">
-                  <Link to="/forgot-password" className="text-sm font-medium text-primary hover:underline">
+                  <Link to="/forgot-password" className="max-md:inline-flex max-md:min-h-10 max-md:items-center text-sm font-medium text-primary hover:underline">
                     Forgot password?
                   </Link>
                 </div>

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { mergeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 const BASE = '/settings/whatsapp-business';
 
@@ -62,9 +63,10 @@ export function useDisconnectWhatsAppBusiness() {
 
 export function useUpdateWhatsAppDocuments() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (documentKinds: string[]) =>
       apiData(await api.put(`${BASE}/documents`, { documentKinds })) as { documentKinds: string[] },
+    optimistic: (documentKinds) => mergeIn(key, { documentKinds }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
   });
 }

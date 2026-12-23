@@ -18,7 +18,7 @@ export function FaqSection() {
   const plans = useLandingPlans();
   const items = landingFaq(plans.status === 'ready' ? plans.faq : null);
   return (
-    <section id="faq" aria-labelledby="faq-heading" className="scroll-mt-16 px-4 py-20 sm:px-6 sm:py-28">
+    <section id="faq" aria-labelledby="faq-heading" className="scroll-mt-16 px-4 py-20 max-md:py-12 sm:px-6 sm:py-28">
       <div className="mx-auto grid max-w-6xl gap-12 lg:grid-cols-[1fr_1.7fr]">
         <Reveal>
           <Eyebrow>FAQ</Eyebrow>

@@ -52,6 +52,8 @@ export type MeConfig = {
   apps?: { id: AppId; title: string; usable: boolean }[];
   sidebar: MeSidebarSection[];
   preferences: Record<string, MeUserPreferences>;
+  /** The company's business template ("guest-house"), or null. Absent from older APIs. */
+  businessTemplate?: string | null;
   regional?: { locale: string; timeZone: string; currency: string; dateStyle: Intl.DateTimeFormatOptions['dateStyle']; numberStyle: string };
 };
 

@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
+import { removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /** B3.4a: landed cost vouchers (`/landed-costs`): freight, duty and insurance added to the cost of goods received. */
 
@@ -63,10 +64,10 @@ export function useChargeAccounts() {
   });
 }
 
-function useVoucherMutation<V>(fn: (vars: V) => Promise<unknown>) {
+function useVoucherMutation<V>(fn: (vars: V) => Promise<unknown>, optimistic?: (vars: V) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (vars: V) => apiData<LandedCostVoucher>((await fn(vars)) as never),
+  return useOptimisticMutation({
+    mutationFn: async (vars: V) => apiData<LandedCostVoucher>((await fn(vars)) as never), optimistic,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['landed-costs'] }),
   });
 }
@@ -74,4 +75,4 @@ function useVoucherMutation<V>(fn: (vars: V) => Promise<unknown>) {
 export const useCreateLandedCost = () => useVoucherMutation((input: LandedCostInput) => api.post('/landed-costs', input));
 export const useUpdateLandedCost = () => useVoucherMutation(({ id, input }: { id: string; input: LandedCostInput }) => api.put(`/landed-costs/${id}`, input));
 export const usePostLandedCost = () => useVoucherMutation((id: string) => api.post(`/landed-costs/${id}/post`));
-export const useDeleteLandedCost = () => useVoucherMutation((id: string) => api.delete(`/landed-costs/${id}`));
+export const useDeleteLandedCost = () => useVoucherMutation((id: string) => api.delete(`/landed-costs/${id}`), (id) => removeIn(['landed-costs'], id));

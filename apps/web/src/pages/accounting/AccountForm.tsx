@@ -71,7 +71,7 @@ export function NewAccountForm({ accounts, onDone }: { accounts: GlAccount[]; on
         <h2 className="font-semibold">New account</h2>
         <p className="text-xs text-muted-foreground">It goes under a group and takes the group’s kind (asset, liability, equity, income or expense). A group holds accounts and is never posted to.</p>
       </div>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Under the group</span>
           <ChoiceSelect
@@ -158,7 +158,7 @@ export function EditAccountForm({ account, onDone }: { account: GlAccount; onDon
           {account.templateKey ? ' The books post to this account by themselves, so it cannot be made inactive while they are active.' : ''}
         </p>
       </div>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Code</span>
           <Input aria-label="Account code" className="w-28" maxLength={20} value={code} onChange={(e) => setCode(e.target.value)} />

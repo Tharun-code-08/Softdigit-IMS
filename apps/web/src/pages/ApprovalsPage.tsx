@@ -180,12 +180,12 @@ export function ApprovalsPage() {
         <KpiCard label="Rejected" value={stats?.rejected ?? '—'} accent="bg-red-500" icon={<XCircle className="h-5 w-5" />} />
       </div>
 
-      <div className="mb-3 flex gap-1 overflow-x-auto" role="group" aria-label="Whose requests">
+      <div className="mb-3 flex gap-1 overflow-x-auto max-md:*:flex-1" role="group" aria-label="Whose requests">
         {BOXES.map((b) => (
           <Button key={b.key} type="button" size="sm" variant={box === b.key ? 'default' : 'outline'} aria-pressed={box === b.key} onClick={() => { setBox(b.key); setPage(1); }}>{b.label}</Button>
         ))}
       </div>
-      <div className="erp-record-filterbar"><Input aria-label="Search approvals" placeholder="Search by number or description…" value={search} onChange={event => setSearch(event.target.value)} /><select aria-label="Document type" className="min-h-9 rounded-md border border-border bg-card px-2 text-sm" value={type} onChange={event => { setType(event.target.value); setPage(1); }}><option value="">All types</option>{TYPES.map(t => <option key={t} value={t}>{typeLabel(t)}</option>)}</select><label>Due from <input type="date" value={dateFrom} onChange={event => { setDateFrom(event.target.value); setPage(1); }} /></label>{(search || type || dateFrom) && <Button variant="ghost" size="sm" onClick={() => { setSearch(''); setType(''); setDateFrom(''); setPage(1); }}>Clear filters</Button>}</div>
+      <div className="erp-record-filterbar m-filters max-md:border-0 max-md:py-0"><Input aria-label="Search approvals" className="m-wide" placeholder="Search by number or description…" value={search} onChange={event => setSearch(event.target.value)} /><select aria-label="Document type" className="min-h-9 rounded-md border border-border bg-card px-2 text-sm" value={type} onChange={event => { setType(event.target.value); setPage(1); }}><option value="">All types</option>{TYPES.map(t => <option key={t} value={t}>{typeLabel(t)}</option>)}</select><label className="max-md:flex-col max-md:items-start! max-md:gap-1!">Due from <input type="date" className="max-md:w-full" value={dateFrom} onChange={event => { setDateFrom(event.target.value); setPage(1); }} /></label>{(search || type || dateFrom) && <Button variant="ghost" size="sm" onClick={() => { setSearch(''); setType(''); setDateFrom(''); setPage(1); }}>Clear filters</Button>}</div>
       {view === 'list' && <div className="mb-3 flex gap-1 rounded-xl border border-border bg-card p-1 dark:border-slate-800 dark:bg-slate-900 sm:w-fit">
         {TABS.map((t) => (
           <button
@@ -194,7 +194,7 @@ export function ApprovalsPage() {
             aria-pressed={tab === t.key}
             onClick={() => { setTab(t.key); setPage(1); }}
             className={
-              'rounded-lg px-4 py-1.5 text-sm font-medium transition-colors ' +
+              'rounded-lg px-4 py-1.5 text-sm font-medium transition-colors max-md:min-h-10 max-md:flex-1 ' +
               (tab === t.key
                 ? 'bg-primary text-primary-foreground'
                 : 'text-muted-foreground hover:bg-muted dark:text-muted-foreground dark:hover:bg-slate-800')

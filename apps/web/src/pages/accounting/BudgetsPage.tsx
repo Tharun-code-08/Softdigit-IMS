@@ -116,7 +116,7 @@ export function BudgetsPage() {
                 <tr>
                   <th className={th}>Cost center</th>
                   <th className={cn(th, 'text-right')}>Accounts</th>
-                  <th className={cn(th, 'text-right')}>For the year</th>
+                  <th data-mobile-cell="amount" className={cn(th, 'text-right')}>For the year</th>
                   <th className={th}>Spread</th>
                   <th className={th}>Over the year</th>
                   <th className={th}>Over the month</th>
@@ -154,7 +154,7 @@ function BudgetRow({ budget: b, canConfigure, showing, onShow, onEdit }: { budge
   const live = b.status !== 'CANCELLED';
   const onDelete = async () => {
     if (!(await confirm({ title: `Delete the draft budget for ${b.costCenter.name}?`, confirmLabel: 'Delete', variant: 'destructive' }))) return;
-    remove.mutate(b.id, { onSuccess: done('Draft deleted'), onError: failed('Could not delete the draft') });
+    void remove.mutateAsync(b.id).then(done('Draft deleted'), failed('Could not delete the draft'));
   };
 
   return (
@@ -241,7 +241,7 @@ function BudgetMonths({ id }: { id: string }) {
         {data.costCenter.code} {data.costCenter.name}
         {data.dimensionValue ? `, only ${dimensionValueLabel(data.dimensionValue)}` : ''}, {data.fiscalYear.label}: spread {data.monthlyDistribution ? `by ${data.monthlyDistribution.name}` : 'evenly'}
       </p>
-      <table className="w-full min-w-[64rem] text-xs" data-testid="budget-months">
+      <table data-mobile="scroll" className="w-full min-w-[64rem] text-xs" data-testid="budget-months">
         <thead className="border-b border-border text-left text-muted-foreground">
           <tr>
             <th className={th}>Account</th>
@@ -333,7 +333,7 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
   return (
     <section className={section} aria-label={budget ? `Change the budget of ${budget.costCenter.name}` : 'New budget'} data-testid="budget-editor">
       <h2 className="font-semibold">{budget ? (active ? 'Revise budget' : 'Edit draft budget') : 'New budget'}</h2>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Fiscal year</span>
           <ChoiceSelect
@@ -376,7 +376,7 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
           />
         </label>
       </div>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Over the budget for the year</span>
           <ChoiceSelect
@@ -408,7 +408,7 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
       </p>
       <div className="space-y-2">
         {lines.map((line, i) => (
-          <div key={i} className="flex flex-wrap items-end gap-2" data-testid={`budget-line-${i}`}>
+          <div key={i} className="m-fields flex flex-wrap items-end gap-2 max-md:rounded-xl max-md:border max-md:border-border max-md:p-3" data-testid={`budget-line-${i}`}>
             <label className="space-y-1 text-sm">
               <span className={caption}>Expense account</span>
               <ChoiceSelect
@@ -425,7 +425,7 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
               <Input aria-label={`Line ${i + 1} amount`} inputMode="decimal" className="w-36" value={line.amount} onChange={onAmount((amount) => set(i, { amount }))} />
             </label>
             {lines.length > 1 ? (
-              <Button aria-label={`Remove line ${i + 1}`} size="sm" variant="ghost" onClick={() => setLines((cur) => cur.filter((_, j) => j !== i))}>
+              <Button aria-label={`Remove line ${i + 1}`} className="m-half" size="sm" variant="ghost" onClick={() => setLines((cur) => cur.filter((_, j) => j !== i))}>
                 Remove
               </Button>
             ) : null}
@@ -441,7 +441,7 @@ function BudgetEditor({ budget, years, defaultYearId, onDone }: { budget: Budget
         </span>
         {repeated ? <span className="text-sm text-destructive">An account is chosen twice; one line per account.</span> : null}
       </div>
-      <div className="flex gap-2">
+      <div className="m-sticky-actions flex gap-2">
         <Button onClick={onSave} disabled={!valid || save.isPending}>
           {save.isPending ? 'Saving…' : budget ? 'Save budget' : 'Add draft'}
         </Button>
@@ -461,7 +461,7 @@ function DistributionsSection({ canConfigure }: { canConfigure: boolean }) {
   const [editing, setEditing] = useState<MonthlyDistribution | 'new' | null>(null);
   const onDelete = async (d: MonthlyDistribution) => {
     if (!(await confirm({ title: `Delete the distribution ${d.name}?`, confirmLabel: 'Delete', variant: 'destructive' }))) return;
-    remove.mutate(d.id, { onSuccess: () => toast.success('Distribution deleted'), onError: (e) => toast.error(getApiErrorMessage(e, 'Could not delete the distribution')) });
+    void remove.mutateAsync(d.id).then(() => toast.success('Distribution deleted'), (e) => toast.error(getApiErrorMessage(e, 'Could not delete the distribution')));
   };
 
   return (
@@ -483,7 +483,7 @@ function DistributionsSection({ canConfigure }: { canConfigure: boolean }) {
       {editing ? <DistributionEditor distribution={editing === 'new' ? null : editing} onDone={() => setEditing(null)} /> : null}
       {distributions.length ? (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[56rem] text-xs" data-testid="distributions-table">
+          <table data-mobile="scroll" className="w-full min-w-[56rem] text-xs" data-testid="distributions-table">
             <thead className="border-b border-border text-left text-muted-foreground">
               <tr>
                 <th className={th}>Name</th>

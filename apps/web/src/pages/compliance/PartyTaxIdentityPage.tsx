@@ -97,7 +97,7 @@ function PartyTaxLine({ row, canEdit, sections }: { row: PartyTaxRow; canEdit: b
         <Badge variant={row.state === 'NONE' ? 'outline' : row.state === 'ACTIVE' ? 'secondary' : row.state === 'UNCHECKED' ? 'outline' : 'destructive'}>
           {row.state === 'NONE' ? (row.partyType === 'CUSTOMER' ? 'No GSTIN: B2C' : 'No GSTIN') : STATE_LABELS[row.state]}
         </Badge>
-        {row.legalName ? <span className="block max-w-[12rem] truncate text-xs text-muted-foreground">{row.legalName}</span> : null}
+        {row.legalName ? <span className="block max-w-[12rem] truncate max-md:max-w-36 text-xs text-muted-foreground">{row.legalName}</span> : null}
       </td>
       <td className="px-3 py-2">
         <Input
@@ -171,7 +171,8 @@ export function PartyTaxIdentityPage() {
       </PageHeader>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex gap-2" role="group" aria-label="Show parties">
+        <div className="m-chip-row max-md:w-screen md:contents">
+        <div className="flex gap-2 max-md:[&>button]:min-h-[38px]" role="group" aria-label="Show parties">
           {PARTIES.map((p) => (
             <Button key={p.value} size="sm" variant={party === p.value ? 'default' : 'outline'} aria-pressed={party === p.value} onClick={() => { setParty(p.value); setPage(1); }}>
               {p.label}
@@ -186,7 +187,8 @@ export function PartyTaxIdentityPage() {
           GSTIN has a problem
           {data ? <Badge variant="secondary" className="ml-2" data-testid="problem-gstin-count">{data.summary.problems}</Badge> : null}
         </Button>
-        <Input aria-label="Search parties" className="h-9 w-64" placeholder="Search name, code, GSTIN or PAN" value={typed} onChange={(e) => setTyped(e.target.value)} />
+        </div>
+        <Input aria-label="Search parties" className="h-9 w-64 max-md:order-first max-md:w-full" placeholder="Search name, code, GSTIN or PAN" value={typed} onChange={(e) => setTyped(e.target.value)} />
       </div>
 
       {list.isLoading ? (

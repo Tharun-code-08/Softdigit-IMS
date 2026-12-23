@@ -42,7 +42,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'Supplier', 'SupplierContact', 'SupplierBankAccount',
     'RfqHeader', 'RfqSupplier', 'RfqItem', 'SupplierQuotationHeader', 'SupplierQuotationItem',
     'ContractHeader', 'ContractItem',
-    'PurchaseOrderHeader', 'PurchaseOrderItem', 'PoCancelVerification',
+    'PurchaseOrderHeader', 'PurchaseOrderItem', 'PoCancelVerification', 'ProductPriceUpdate',
     'GoodsReceiptHeader', 'GoodsReceiptItem',
     'LandedCostVoucher', 'LandedCostReceipt', 'LandedCostCharge', 'LandedCostLine',
     'SupplierReturn', 'SupplierReturnItem', 'SupplierReturnImage',

@@ -158,10 +158,10 @@ function Upload({ kind, canTakeOn }: { kind: OpeningKind; canTakeOn: boolean }) 
                   <th className={th}>Row</th>
                   <th className={th}>Shop</th>
                   <th className={th}>{words.party}</th>
-                  <th className={th}>Number</th>
+                  <th data-mobile-cell="title" className={th}>Number</th>
                   <th className={th}>Date</th>
                   <th className={th}>Due</th>
-                  <th className={cn(th, 'text-right')}>Amount</th>
+                  <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Amount</th>
                 </tr>
               </thead>
               <tbody>
@@ -231,13 +231,13 @@ function TakenOnTable({ kind, data }: { kind: OpeningKind; data: OpeningDocument
         <table className="w-full min-w-[48rem] text-sm" data-testid="opening-documents">
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
             <tr>
-              <th className={th}>Number</th>
+              <th data-mobile-cell="title" className={th}>Number</th>
               <th className={th}>{words.party}</th>
               <th className={th}>Shop</th>
               <th className={th}>Date</th>
               <th className={th}>Due</th>
               <th className={th}>Status</th>
-              <th className={cn(th, 'text-right')}>Amount</th>
+              <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Amount</th>
               <th className={cn(th, 'text-right')}>Open</th>
             </tr>
           </thead>

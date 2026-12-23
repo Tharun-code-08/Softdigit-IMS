@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type PurchaseOrderStatus = 'DRAFT' | 'CONFIRMED' | 'CANCELLED';
 export type PurchaseOrderLifecycleStatus = 'DRAFT' | 'CONFIRMED' | 'PARTIALLY_RECEIVED' | 'FULLY_RECEIVED' | 'CANCELLED';
@@ -253,11 +254,12 @@ export function useUpdatePurchaseOrder() {
 
 export function useConfirmPurchaseOrder() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.post(`/purchase-orders/${id}/confirm`);
       return res.data.data as PurchaseOrder;
     },
+    optimistic: (id) => patchIn(poKeys.all, id, { status: 'CONFIRMED', lifecycleStatus: 'CONFIRMED' }),
     onSuccess: (_data, id) => {
       qc.invalidateQueries({ queryKey: poKeys.lists() });
       qc.invalidateQueries({ queryKey: poKeys.detail(id) });
@@ -267,11 +269,12 @@ export function useConfirmPurchaseOrder() {
 
 export function useCancelPurchaseOrder() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.post(`/purchase-orders/${id}/cancel`);
       return res.data.data as PurchaseOrder;
     },
+    optimistic: (id) => patchIn(poKeys.all, id, { status: 'CANCELLED', lifecycleStatus: 'CANCELLED' }),
     onSuccess: (_data, id) => {
       qc.invalidateQueries({ queryKey: poKeys.lists() });
       qc.invalidateQueries({ queryKey: poKeys.detail(id) });

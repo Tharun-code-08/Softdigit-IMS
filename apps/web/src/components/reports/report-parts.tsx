@@ -23,12 +23,12 @@ export function TabKpiCard({
 }) {
   return (
     <Card className="surface-2">
-      <CardContent className="p-4">
-        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">{label}</p>
+      <CardContent className="p-4 max-md:p-3!">
+        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground max-md:font-medium max-md:normal-case max-md:tracking-normal">{label}</p>
         {loading ? (
           <Skeleton className="mt-2 h-8 w-24" aria-label={`Loading ${label}`} />
         ) : (
-          <p className={cn('mt-2 text-2xl font-semibold tabular-nums text-foreground', valueClassName)}>{value}</p>
+          <p className={cn('mt-2 text-2xl max-md:mt-1 max-md:text-xl max-md:wrap-anywhere font-semibold tabular-nums text-foreground', valueClassName)}>{value}</p>
         )}
         {hint && !loading ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
       </CardContent>
@@ -53,7 +53,7 @@ export function ReportPager({
   if (pages <= 1 && page <= 1) return null;
   const locale = getRegionalFormat().locale;
   return (
-    <div className="flex items-center justify-end gap-2 pt-3 text-sm print:hidden" aria-label="Report pages">
+    <div className="flex items-center justify-end gap-2 pt-3 text-sm max-md:flex-wrap print:hidden" aria-label="Report pages">
       <span className="text-muted-foreground">
         Page {page.toLocaleString(locale)} of {pages.toLocaleString(locale)} · {totalCount.toLocaleString(locale)} rows
       </span>

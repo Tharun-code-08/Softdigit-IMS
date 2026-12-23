@@ -8,6 +8,7 @@ import { DocumentEmailService } from '../document-email/document-email.service';
 import { DocumentEmailTrigger } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
+import { recordPriceUpdates } from './price-updates';
 import { isOneTimeSupplier, oneTimeSupplierDetails, oneTimeSupplierFor, type OneTimeSupplierFields } from '../../common/utils/casual-parties';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
@@ -230,6 +231,8 @@ export class PurchaseOrdersService {
     shopId: string,
     userId: string,
     line: { productId?: string; lineDescription?: string; lineCategory?: string },
+    /** The shop's service product, once the first described line of the document has found or made it. */
+    service: { productId?: string },
   ) {
     const productId = line.productId?.trim();
     const lineDescription = line.lineDescription?.trim();
@@ -245,6 +248,7 @@ export class PurchaseOrdersService {
     if (!lineDescription) {
       throw new BadRequestException('Each line must have a product or a description');
     }
+    if (service.productId) return { productId: service.productId, lineDescription, lineCategory: 'Service' };
 
     const shop = await tx.shop.findUnique({
       where: { id: shopId },
@@ -295,6 +299,7 @@ export class PurchaseOrdersService {
       }
     }
 
+    service.productId = product.id;
     return {
       productId: product.id,
       lineDescription,
@@ -317,8 +322,9 @@ export class PurchaseOrdersService {
     }>,
   ) {
     const resolved = [];
+    const service: { productId?: string } = {};
     for (const line of items) {
-      resolved.push(await this.resolvePoLineProduct(tx, shopId, userId, line));
+      resolved.push(await this.resolvePoLineProduct(tx, shopId, userId, line, service));
     }
 
     const productIds = resolved.map((line) => line.productId);
@@ -828,6 +834,7 @@ export class PurchaseOrdersService {
         tx,
       );
       if (created.status === PurchaseOrderStatus.CONFIRMED) {
+        await recordPriceUpdates(tx, created, { companyId: assertCompanyId(user), userId: user.id });
         await this.audit.log(
           buildStatusTransitionAudit({
             companyId: assertCompanyId(user),
@@ -1046,6 +1053,7 @@ export class PurchaseOrdersService {
         where: { id },
         include: { items: ITEM_WITH_PRODUCT },
       });
+      await recordPriceUpdates(tx, updated, { companyId: assertCompanyId(user), userId: user.id });
       await this.audit.log(
         buildStatusTransitionAudit({
           companyId: assertCompanyId(user),

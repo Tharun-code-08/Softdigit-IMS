@@ -56,7 +56,7 @@ export function PaymentOrdersPage() {
                   <th className="py-2 pr-3 font-medium">Method</th>
                   <th className="py-2 pr-3 text-right font-medium">Suppliers</th>
                   <th className="py-2 pr-3 text-right font-medium">Bills</th>
-                  <th className="py-2 pr-3 text-right font-medium">Total</th>
+                  <th data-mobile-cell="amount" className="py-2 pr-3 text-right font-medium">Total</th>
                   <th className="py-2 pr-3 font-medium">Status</th>
                   <th className="py-2" />
                 </tr>
@@ -141,10 +141,10 @@ function NewOrder({ onCreated }: { onCreated: (id: string) => void }) {
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className="w-8 py-2 pr-2" />
-                <th className="py-2 pr-3 font-medium">Supplier</th>
+                <th data-mobile-cell="title" className="py-2 pr-3 font-medium">Supplier</th>
                 <th className="py-2 pr-3 font-medium">Bill</th>
                 <th className="py-2 pr-3 font-medium">Due</th>
-                <th className="py-2 pr-3 text-right font-medium">Open</th>
+                <th data-mobile-cell="amount" className="py-2 pr-3 text-right font-medium">Open</th>
                 <th className="py-2 pr-3 font-medium">Pay (blank: all open)</th>
               </tr>
             </thead>
@@ -184,7 +184,7 @@ function NewOrder({ onCreated }: { onCreated: (id: string) => void }) {
       ) : (
         <EmptyState compact title="No supplier bills are waiting to be paid." />
       )}
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Method</span>
           <Input aria-label="Payment method" className="w-44" maxLength={60} value={method} onChange={(e) => setMethod(e.target.value)} />
@@ -298,7 +298,7 @@ function OrderDetail({ id, canPay }: { id: string; canPay: boolean }) {
           </div>
         ))}
       </div>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <Button variant="outline" onClick={() => downloadPaymentOrderCsv(order.id, order.orderNumber).catch((e) => toast.error(getApiErrorMessage(e, 'Could not download the bank file')))}>
           Download bank file (CSV)
         </Button>

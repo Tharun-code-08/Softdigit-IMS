@@ -336,8 +336,8 @@ export function EnterpriseReportsPage() {
     {exportError && <FormErrorBanner message={exportError} />}
     {type === 'gst-summary' && <AcrossLink module="compliance" to="/compliance/gst/registers">GST registers and returns, GSTR-1 and GSTR-3B (Compliance) →</AcrossLink>}
     <Card>
-      <CardContent className="flex flex-wrap items-end gap-3 p-4">
-        <label className="grid w-full gap-1 text-sm font-medium sm:w-auto">Report
+      <CardContent className="flex flex-wrap items-end gap-3 p-4 max-md:grid max-md:grid-cols-2 max-md:[&>*]:min-w-0 max-md:[&_:is(input,select)]:w-full max-md:[&_:is(input,select)]:min-w-0">
+        <label className="grid w-full gap-1 text-sm font-medium max-md:col-span-2 sm:w-auto">Report
           <select className={fieldClass} value={type} onChange={(e) => { setType(e.target.value as ReportType); setPage(1); setSort(null); }}>
             {types.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}
           </select>
@@ -345,11 +345,11 @@ export function EnterpriseReportsPage() {
         <label className="grid gap-1 text-sm font-medium">From<input className={fieldClass} type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="grid gap-1 text-sm font-medium">To<input className={fieldClass} type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <StoreMultiSelect stores={stores} selected={selectedStores} onChange={(next) => { setSelectedStores(next); setPage(1); }} />
-        {loading && <p role="status" className="self-center text-xs text-muted-foreground">Loading…</p>}
+        {loading && <p role="status" className="self-center text-xs text-muted-foreground max-md:order-last max-md:col-span-2">Loading…</p>}
         <label className="grid gap-1 text-sm">Search
-          <Input className="h-10 w-56" type="search" placeholder="Filter rows" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input className="h-10 w-56 max-md:w-full" type="search" placeholder="Filter rows" value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
-        {PAGINATED.includes(type) && <p className="text-xs text-muted-foreground">Search and sorting apply to the rows on this page; exports include every page.</p>}
+        {PAGINATED.includes(type) && <p className="text-xs text-muted-foreground max-md:col-span-2">Search and sorting apply to the rows on this page; exports include every page.</p>}
       </CardContent>
     </Card>
     {PAGINATED.includes(type) && <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -361,7 +361,7 @@ export function EnterpriseReportsPage() {
       <Card>
         <CardHeader><CardTitle className="flex items-center gap-2"><TrendingUp className="h-5 w-5" aria-hidden="true" />Consolidated KPIs</CardTitle></CardHeader>
         <CardContent>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 max-md:grid-cols-2 max-md:gap-2.5 max-md:[&>div]:min-w-0 max-md:[&_div]:wrap-anywhere sm:grid-cols-2 lg:grid-cols-4">
             {kpiCards.map((card) => (
               <div className="rounded-lg border p-3" key={card.label}>
                 <div className="text-xs text-muted-foreground">{card.label}</div>
@@ -407,7 +407,7 @@ export function EnterpriseReportsPage() {
       </Card>
     )}
     {summary.length > 0 && (
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 max-md:grid-cols-2 max-md:gap-2.5 max-md:[&>div]:min-w-0 max-md:[&_div]:wrap-anywhere sm:grid-cols-2 lg:grid-cols-4">
         {summary.map(([key, value]) => (
           <div className="rounded-lg border p-3" key={key}>
             <div className="text-xs text-muted-foreground">{humanize(key)}</div>

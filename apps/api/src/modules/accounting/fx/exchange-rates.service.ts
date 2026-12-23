@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
+import { cachedReference } from '../../../common/cache/reference-cache';
 import type { RequestUser } from '../../../common/types/request-user';
 import { normalizeCurrencyCode } from '../../../common/utils/base-currency';
 import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../common/utils/business-date';
@@ -28,7 +29,7 @@ export class ExchangeRatesService {
   ) {}
 
   currencies() {
-    return this.prisma.currency.findMany({ orderBy: { code: 'asc' }, select: { code: true, name: true, decimals: true } });
+    return cachedReference(this.prisma, ['Currency'], 'currencies', () => this.prisma.currency.findMany({ orderBy: { code: 'asc' }, select: { code: true, name: true, decimals: true } }));
   }
 
   /** The latest rate of each currency with its age today, and the rates entered (newest first). */
@@ -70,9 +71,12 @@ export class ExchangeRatesService {
     const [settings, today] = await Promise.all([this.settings(this.prisma, companyId), this.today(companyId)]);
     const checked: { currency: string; rateDate: Date; rate: Prisma.Decimal }[] = [];
     const problems: string[] = [];
+    const codes = [...new Set(rates.map((r) => normalizeCurrencyCode(r.currency)).filter((code): code is string => Boolean(code)))];
+    const known = codes.length ? await this.prisma.currency.findMany({ where: { code: { in: codes } }, select: { code: true } }) : [];
+    const knownCodes = new Set(known.map((c) => c.code));
     for (const [i, r] of rates.entries()) {
       try {
-        checked.push(await this.validated(settings.baseCurrency, today, r));
+        checked.push(await this.validated(settings.baseCurrency, today, r, knownCodes));
       } catch (error) {
         problems.push(`Row ${i + 1}: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -137,11 +141,12 @@ export class ExchangeRatesService {
     return { id: r.id, currency: r.currency, rateDate: iso(r.rateDate), rate: r.rate.toString(), source: r.source, createdAt: r.createdAt };
   }
 
-  private async validated(baseCurrency: string, today: Date, dto: RateInput) {
+  /** `knownCodes`: the currencies the books know among those being checked, when many rates are checked at once. */
+  private async validated(baseCurrency: string, today: Date, dto: RateInput, knownCodes?: Set<string>) {
     const currency = normalizeCurrencyCode(dto.currency);
     if (!currency) throw new BadRequestException('Give the currency');
     if (currency === baseCurrency) throw new BadRequestException(`${currency} is the base currency; it needs no rate`);
-    const known = await this.prisma.currency.findUnique({ where: { code: currency }, select: { code: true } });
+    const known = knownCodes ? knownCodes.has(currency) : await this.prisma.currency.findUnique({ where: { code: currency }, select: { code: true } });
     if (!known) throw new BadRequestException(`${currency} is not a currency the books know`);
     if (!dto.rateDate || Number.isNaN(Date.parse(dto.rateDate))) throw new BadRequestException('Give the date of the rate');
     const rateDate = dateOnly(dto.rateDate);

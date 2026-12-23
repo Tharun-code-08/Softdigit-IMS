@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type RfqFulfillmentLine = {
   rfqItemId: string;
@@ -164,12 +165,13 @@ export function useRfqDeletionImpact(id: string | undefined) {
 
 export function useDeleteRfq() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.delete(`/rfqs/${id}`);
       const payload = apiData(res);
       return payload as { id: string; rfqNumber: string; deleted: boolean };
     },
+    optimistic: (id) => removeIn(keys.list(), id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.all });
       qc.invalidateQueries({ queryKey: ['quotations'] });

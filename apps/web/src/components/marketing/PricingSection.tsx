@@ -85,7 +85,7 @@ export function PlanTableView({ table }: { table: PlanTable }) {
       tabIndex={0}
       className="overflow-x-auto rounded-2xl bg-white ring-1 ring-slate-200 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#173e73]"
     >
-      <table className="w-full min-w-[40rem] border-separate border-spacing-0 text-left text-[13px] text-slate-700">
+      <table data-mobile="off" className="w-full min-w-[40rem] border-separate border-spacing-0 text-left text-[13px] text-slate-700">
         <caption className="sr-only">{table.caption}</caption>
         <thead>
           <tr>
@@ -278,7 +278,7 @@ function CardsLegacy({ session, location }: { session: LandingSession; location:
   const [billing, setBilling] = useState<BillingInterval>('monthly');
   return (
     <>
-      <div className="mb-8 flex justify-center">
+      <div className="mb-8 max-md:mb-6 flex justify-center">
         <div role="radiogroup" aria-label="Billing" className="inline-flex items-center gap-1 rounded-full bg-white p-1 ring-1 ring-slate-200">
           {(['monthly', 'yearly'] as const).map((b) => (
             <button
@@ -287,7 +287,7 @@ function CardsLegacy({ session, location }: { session: LandingSession; location:
               role="radio"
               aria-checked={billing === b}
               onClick={() => setBilling(b)}
-              className={cn('rounded-full px-5 py-2 text-sm font-semibold transition focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#173e73]', billing === b ? 'bg-[#173e73] text-white' : 'text-slate-600 hover:text-slate-900')}
+              className={cn('rounded-full px-5 py-2 max-md:min-h-10 text-sm font-semibold transition focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#173e73]', billing === b ? 'bg-[#173e73] text-white' : 'text-slate-600 hover:text-slate-900')}
             >
               {b === 'monthly' ? 'Monthly' : 'Yearly'}
               {b === 'yearly' ? <span className={cn('ml-2 rounded-full px-2 py-0.5 text-[11px]', billing === b ? 'bg-white/20' : 'bg-emerald-50 text-emerald-700')}>{yearlySavingsLabel()}</span> : null}
@@ -295,7 +295,7 @@ function CardsLegacy({ session, location }: { session: LandingSession; location:
           ))}
         </div>
       </div>
-      <div className={cn('space-y-6', CARDS_RESERVE)}>
+      <div className={cn('space-y-6 max-md:min-h-0!', CARDS_RESERVE)}>
         <div className="grid gap-6 lg:grid-cols-3">
           {LEGACY_ORDER.map((id) => (
             <LegacyPlanCard key={id} id={id} billing={billing} session={session} location={location} />
@@ -364,7 +364,7 @@ export function PricingSection({ session, location, headingLevel = 'h2' }: Prici
   const note = gstNote(plans);
 
   return (
-    <section id="pricing" aria-labelledby="pricing-heading" className="scroll-mt-16 bg-[#eef3fa] px-4 py-20 sm:px-6 sm:py-28">
+    <section id="pricing" aria-labelledby="pricing-heading" className="scroll-mt-16 bg-[#eef3fa] px-4 py-20 max-md:py-12 sm:px-6 sm:py-28">
       <div className="mx-auto max-w-6xl">
         <Reveal className="mx-auto mb-12 max-w-2xl text-center">
           <Eyebrow>Pricing</Eyebrow>

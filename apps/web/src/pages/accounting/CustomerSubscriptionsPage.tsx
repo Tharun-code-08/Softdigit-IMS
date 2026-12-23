@@ -112,7 +112,7 @@ export function CustomerSubscriptionsPage() {
               <thead className="border-b border-border text-left text-xs text-muted-foreground">
                 <tr>
                   <th className={th}>Subscription</th>
-                  <th className={th}>Plans</th>
+                  <th data-mobile-cell="wide" className={th}>Plans</th>
                   <th className={cn(th, 'text-right')}>Each period, before GST</th>
                   <th className={th}>Next invoice</th>
                   <th className={th}>Last period</th>
@@ -232,7 +232,7 @@ function SubscriptionRow({ row: r, canPost, showing, onShow, onEdit }: { row: Cu
               {!r.lastPeriod ? (
                 <Button aria-label={`Delete ${r.subscriptionNumber}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={async () => {
                     if (await confirm({ title: `Delete ${r.subscriptionNumber}?`, description: 'Nothing has been billed from it yet.', confirmLabel: 'Delete', variant: 'destructive' }))
-                      remove.mutate(r.id, { onSuccess: () => toast.success(`${r.subscriptionNumber} deleted`), onError: failed('Could not delete it') });
+                      void remove.mutateAsync(r.id).then(() => toast.success(`${r.subscriptionNumber} deleted`), failed('Could not delete it'));
                   }}
                 >
                   Delete
@@ -404,7 +404,7 @@ function SubscriptionEditor({ row, billed, plans, customers, onDone }: { row: Cu
   return (
     <section className={section} aria-label={title} data-testid="subscription-editor">
       <h2 className="font-semibold">{title}</h2>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="m-fields grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm sm:col-span-2">
           <span className={caption}>Customer</span>
           <ChoiceSelect
@@ -458,12 +458,12 @@ function SubscriptionEditor({ row, billed, plans, customers, onDone }: { row: Cu
         <table className="w-full min-w-[48rem] text-sm" data-testid="subscription-items">
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
             <tr>
-              <th className={th}>Plan</th>
-              <th className={th}>On the invoice as (optional)</th>
+              <th data-mobile-cell="wide" className={th}>Plan</th>
+              <th data-mobile-cell="wide" className={th}>On the invoice as (optional)</th>
               <th className={cn(th, 'w-24')}>Quantity</th>
               <th className={cn(th, 'w-36')}>This customer's price</th>
               <th className={cn(th, 'text-right')}>Each period</th>
-              <th className={th} />
+              <th data-mobile-cell="actions" className={th} />
             </tr>
           </thead>
           <tbody>
@@ -531,7 +531,7 @@ function SubscriptionEditor({ row, billed, plans, customers, onDone }: { row: Cu
           {problem}
         </p>
       ) : null}
-      <div className="flex gap-2">
+      <div className="m-sticky-actions flex gap-2">
         <Button onClick={onSave} disabled={problem !== null || save.isPending}>
           {save.isPending ? 'Saving…' : 'Save'}
         </Button>
@@ -571,7 +571,7 @@ function PlansSection({ plans, canPlans }: { plans: BillingPlan[]; canPlans: boo
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className={th}>Plan</th>
-                <th className={cn(th, 'text-right')}>Price</th>
+                <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Price</th>
                 <th className={th}>GST</th>
                 <th className={th}>HSN/SAC</th>
                 <th className={th} />
@@ -599,7 +599,7 @@ function PlansSection({ plans, canPlans }: { plans: BillingPlan[]; canPlans: boo
                         {!p.inUse ? (
                           <Button aria-label={`Delete ${p.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={async () => {
                               if (await confirm({ title: `Delete the plan ${p.name}?`, confirmLabel: 'Delete', variant: 'destructive' }))
-                                remove.mutate(p.id, { onSuccess: () => toast.success(`${p.name} deleted`), onError: failed('Could not delete the plan') });
+                                void remove.mutateAsync(p.id).then(() => toast.success(`${p.name} deleted`), failed('Could not delete the plan'));
                             }}
                           >
                             Delete
@@ -648,7 +648,7 @@ function PlanEditor({ plan, onDone }: { plan: BillingPlan | null; onDone: () => 
   return (
     <div className="space-y-3 rounded-lg border border-border/60 p-3" role="group" aria-label={title} data-testid="plan-editor">
       <h3 className="text-sm font-semibold">{title}</h3>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="m-fields grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm sm:col-span-2">
           <span className={caption}>Name</span>
           <Input aria-label="Plan name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />

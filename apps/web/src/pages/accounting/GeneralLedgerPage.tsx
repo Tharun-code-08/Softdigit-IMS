@@ -37,8 +37,8 @@ export function GeneralLedgerPage() {
     <div>
       <PageHeader title="General ledger" description="Every posting to one account, with a running balance" />
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="w-full space-y-1 text-sm sm:w-[22rem]">
+      <div className="m-filters mb-4 flex flex-wrap items-end gap-3">
+        <label className="m-wide w-full space-y-1 text-sm sm:w-[22rem]">
           <span className="text-xs font-medium text-muted-foreground">Account</span>
           <ChoiceSelect
             aria-label="Account"
@@ -75,10 +75,10 @@ export function GeneralLedgerPage() {
               <thead className="sticky top-0 z-10 border-b border-border bg-card text-left text-xs text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2 font-medium">Date</th>
-                  <th className="px-3 py-2 font-medium">Reference</th>
-                  <th className="px-3 py-2 font-medium">Description</th>
-                  <th className="px-3 py-2 text-right font-medium">Debit</th>
-                  <th className="px-3 py-2 text-right font-medium">Credit</th>
+                  <th data-mobile-cell="title" className="px-3 py-2 font-medium">Reference</th>
+                  <th data-mobile-cell="wide" className="px-3 py-2 font-medium">Description</th>
+                  <th data-mobile-cell="amount" className="px-3 py-2 text-right font-medium">Debit</th>
+                  <th data-mobile-cell="amount" className="px-3 py-2 text-right font-medium">Credit</th>
                   <th className="px-3 py-2 text-right font-medium">Balance</th>
                 </tr>
               </thead>

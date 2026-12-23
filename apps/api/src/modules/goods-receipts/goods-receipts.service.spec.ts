@@ -4,6 +4,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { DocumentAlreadyPostedException } from '../../common/exceptions/domain.exceptions';
 import { GoodsReceiptsService } from './goods-receipts.service';
 import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
+import { manyFrom } from '../stock/batched-reads.testing';
 
 function makeService() {
   const tx = {
@@ -16,12 +17,13 @@ function makeService() {
       findUnique: jest.fn(),
     },
     storageLocation: {
-      findFirst: jest.fn().mockResolvedValue({ id: 'loc-1', shopId: 'shop-1', isActive: true }),
+      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.filter((id) => id === 'loc-1').map((id) => ({ id }))),
     },
     // RECEIVE_GOODS audit logging reads stock summaries (before/after qty)
     // inside the transaction; default to zero stock so the posting flow runs.
     stockSummary: {
       findUnique: jest.fn().mockResolvedValue({ currentStock: new Prisma.Decimal(0) }),
+      findMany: manyFrom(async () => ({ currentStock: new Prisma.Decimal(0) }), 'productId'),
     },
     productPlant: {
       findUnique: jest.fn().mockResolvedValue(null),
@@ -40,7 +42,7 @@ function makeService() {
       findUnique: jest.fn(),
     },
     storageLocation: {
-      findFirst: jest.fn().mockResolvedValue({ id: 'loc-1', shopId: 'shop-1', isActive: true }),
+      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.filter((id) => id === 'loc-1').map((id) => ({ id }))),
     },
     $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
   } as any;
@@ -155,7 +157,7 @@ function buildTx(overrides: Record<string, any> = {}) {
     },
     goodsReceiptItem: { deleteMany: jest.fn() },
     storageLocation: {
-      findFirst: jest.fn().mockResolvedValue({ id: 'loc-1', shopId: 's1', isActive: true }),
+      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.filter((id) => id === 'loc-1').map((id) => ({ id }))),
     },
     // CostingService inflow path queries the shop's costingMethod inside the
     // same transaction; default to AVERAGE so legacy tests don't need to know.
@@ -164,6 +166,7 @@ function buildTx(overrides: Record<string, any> = {}) {
     product: { findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id }))) },
     stockSummary: {
       findUnique: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn(),
     },
     costLayer: {
@@ -188,7 +191,7 @@ function makePrisma(tx: any) {
       findUnique: jest.fn(),
     },
     storageLocation: {
-      findFirst: jest.fn().mockResolvedValue({ id: 'loc-1', shopId: 's1', isActive: true }),
+      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.filter((id) => id === 'loc-1').map((id) => ({ id }))),
     },
   } as any;
 }

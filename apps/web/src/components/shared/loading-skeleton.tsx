@@ -1,4 +1,5 @@
 import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/cn';
 
 type LoadingSkeletonProps = {
   rows?: number;
@@ -15,13 +16,13 @@ export function LoadingSkeleton({ rows = 5, columns, cols: colsProp }: LoadingSk
       <span className="sr-only">Loading…</span>
       <div className="flex gap-4 border-b border-border pb-3" aria-hidden="true">
         {Array.from({ length: cols }).map((_, c) => (
-          <Skeleton key={c} className="h-4 flex-1" />
+          <Skeleton key={c} className={cn('h-4 flex-1', c > 2 && 'max-md:hidden')} />
         ))}
       </div>
       {Array.from({ length: rows }).map((_, r) => (
         <div key={r} className="flex gap-4 py-2" aria-hidden="true">
           {Array.from({ length: cols }).map((_, c) => (
-            <Skeleton key={c} className="h-4 flex-1" />
+            <Skeleton key={c} className={cn('h-4 flex-1', c > 2 && 'max-md:hidden')} />
           ))}
         </div>
       ))}

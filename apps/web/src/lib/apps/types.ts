@@ -27,6 +27,8 @@ export type AppLink = {
   /** Any one of these permissions is enough. */
   anyPermission?: string[];
   requireOrgAdmin?: boolean;
+  /** Only for companies on this business template (`/me/config.businessTemplate`). */
+  template?: string;
   /** Other path prefixes that belong to this page (its "new" and detail routes are covered by the prefix already). */
   matches?: string[];
   /** Extra words the search matches on. */

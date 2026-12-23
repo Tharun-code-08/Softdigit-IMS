@@ -47,7 +47,7 @@ export function AccountingSetupPage() {
         <div className="h-32 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Loading accounting status" />
       ) : (
         <div className="space-y-5">
-          <dl className="grid gap-3 sm:grid-cols-3">
+          <dl className="m-kpi-grid grid gap-3 sm:grid-cols-3">
             <div className="rounded-xl border border-border bg-card p-4">
               <dt className="text-xs font-medium text-muted-foreground">Base currency</dt>
               <dd className="mt-1 text-lg font-semibold" data-testid="accounting-base-currency">{status.baseCurrency}</dd>
@@ -88,7 +88,7 @@ export function AccountingSetupPage() {
               }
             />
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="m-kpi-grid grid gap-3 sm:grid-cols-2">
               <Link to="/accounting/chart" className="rounded-xl border border-border bg-card p-4 transition-colors hover:bg-accent">
                 <p className="font-semibold">Chart of accounts</p>
                 <p className="text-sm text-muted-foreground">{status.counts.accounts} accounts</p>

@@ -51,7 +51,7 @@ export function CrmTreeSection({ kind, canEdit, users = [] }: { kind: CrmKind; c
   const rows = useMemo(() => flattenTree(nodes), [nodes]);
   const onRemove = (n: CrmNode) => {
     if (!window.confirm(`Delete the ${words.one} “${n.name}”?`)) return;
-    remove.mutate({ id: n.id }, { onSuccess: () => toast.success(`${capital(words.one)} deleted`), onError: fail(`Could not delete the ${words.one}`) });
+    void remove.mutateAsync({ id: n.id }).then(() => toast.success(`${capital(words.one)} deleted`), fail(`Could not delete the ${words.one}`));
   };
   return (
     <div className="space-y-6">
@@ -76,7 +76,7 @@ export function CrmTreeSection({ kind, canEdit, users = [] }: { kind: CrmKind; c
                 {rows.map(({ node, depth }) => (
                   <tr key={node.id} className={cn('border-b border-border/60 last:border-0', !node.isActive && 'text-muted-foreground')} data-testid={`${kind}-${node.id}`}>
                     <td className={td}>
-                      <span style={{ paddingLeft: `${depth * 1.25}rem` }} className={cn(node.isGroup && 'font-medium')}>
+                      <span style={{ paddingLeft: `${depth * 1.25}rem` }} className={cn('max-md:inline-block', node.isGroup && 'font-medium')}>
                         {node.isGroup ? '▸ ' : ''}
                         {node.name}
                       </span>

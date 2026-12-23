@@ -160,7 +160,7 @@ export function BusinessStep({ state, onSaved }: { state: OnboardingState; onSav
         </Field>
       </fieldset>
 
-      <fieldset disabled={readOnly || save.isPending} className="grid gap-4 sm:grid-cols-2">
+      <fieldset disabled={readOnly || save.isPending} className="grid gap-4 max-md:grid-cols-2 max-md:*:col-span-2 max-md:[&>:nth-child(n+4):nth-child(-n+7)]:col-span-1 sm:grid-cols-2">
         <legend className="mb-2 text-sm font-semibold">Address and region</legend>
         <Field id={id('address.line1')} label="Address" error={err('address.line1')}>
           <Input id={id('address.line1')} value={profile.address.line1} onChange={(e) => setIn('address', 'line1', e.target.value)} {...aria('address.line1')} />

@@ -70,14 +70,22 @@ export class GoodsReceiptsService {
     shopId: string,
     items: Array<{ storageLocationId: string }>,
   ) {
-    for (const line of items) {
-      const location = await this.prisma.storageLocation.findFirst({
-        where: { id: line.storageLocationId, shopId, isActive: true },
-      });
-      if (!location) {
-        throw new BadRequestException('Invalid storage location for this plant');
-      }
+    const valid = await this.activeLocations(this.prisma, shopId, items);
+    if (items.some((line) => !valid.has(line.storageLocationId))) {
+      throw new BadRequestException('Invalid storage location for this plant');
     }
+  }
+
+  /** Which of the lines' storage locations are active ones of this shop. */
+  private async activeLocations(
+    db: Pick<Prisma.TransactionClient, 'storageLocation'>,
+    shopId: string,
+    items: Array<{ storageLocationId: string | null }>,
+  ): Promise<Set<string>> {
+    const ids = [...new Set(items.map((line) => line.storageLocationId).filter((id): id is string => Boolean(id)))];
+    if (!ids.length) return new Set();
+    const locations = await db.storageLocation.findMany({ where: { id: { in: ids }, shopId, isActive: true }, select: { id: true } });
+    return new Set(locations.map((location) => location.id));
   }
 
   /** B3.1b: the lines in the stock unit; a line entered in another unit of its product is converted. */
@@ -564,6 +572,7 @@ export class GoodsReceiptsService {
         );
       }
 
+      const validLocations = await this.activeLocations(tx, fresh.shopId, fresh.items);
       for (const line of fresh.items) {
         if (!line.storageLocationId) {
           throw new BadRequestException('Storage location is required on each line before posting');
@@ -571,10 +580,7 @@ export class GoodsReceiptsService {
         if (!line.expiryDate) {
           throw new BadRequestException('Expiry date is required on each line before posting');
         }
-        const location = await tx.storageLocation.findFirst({
-          where: { id: line.storageLocationId, shopId: fresh.shopId, isActive: true },
-        });
-        if (!location) {
+        if (!validLocations.has(line.storageLocationId)) {
           throw new BadRequestException('Invalid storage location for this plant');
         }
       }
@@ -593,13 +599,11 @@ export class GoodsReceiptsService {
       const method = shop?.costingMethod ?? CostingMethod.AVERAGE;
 
       // Capture before quantities for all products
-      const beforeQtyMap = new Map<string, number>();
-      for (const line of fresh.items) {
-        const summary = await tx.stockSummary.findUnique({
-          where: { shopId_productId: { shopId: fresh.shopId, productId: line.productId } },
-        });
-        beforeQtyMap.set(line.productId, Number(summary?.currentStock ?? 0));
-      }
+      const summaries = await tx.stockSummary.findMany({
+        where: { shopId: fresh.shopId, productId: { in: fresh.items.map((line) => line.productId) } },
+        select: { productId: true, currentStock: true },
+      });
+      const beforeQtyMap = new Map(summaries.map((summary) => [summary.productId, Number(summary.currentStock)]));
 
       let total = new Prisma.Decimal(0);
       // What the stock ledger recorded, which the ledger voucher posts (never recomputed).

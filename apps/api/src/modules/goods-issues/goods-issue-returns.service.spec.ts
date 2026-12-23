@@ -3,6 +3,7 @@ import { DocumentStatus, Prisma, RoleName, TransactionType } from '@prisma/clien
 import type { RequestUser } from '../../common/types/request-user';
 import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 import { GoodsIssueReturnsService } from './goods-issue-returns.service';
+import { manyFrom } from '../stock/batched-reads.testing';
 
 const D = (n: number | string) => new Prisma.Decimal(n);
 const user: RequestUser = { id: 'u1', email: 'a@x.com', role: RoleName.ADMIN, shopId: 'shop-1', companyId: 'co-1', tenantShopIds: ['shop-1'], permissions: [] };
@@ -28,7 +29,7 @@ function build(over: { returned?: number; issueType?: string; issued?: number; p
       findUniqueOrThrow: jest.fn(),
       findUnique: jest.fn(),
     },
-    goodsIssueReturnItem: { aggregate: jest.fn().mockResolvedValue({ _sum: { quantity: D(over.returned ?? 0) } }) },
+    goodsIssueReturnItem: { groupBy: manyFrom(async () => ({ _sum: { quantity: D(over.returned ?? 0) } }), 'giItemId') },
     stockLedger: { findUnique: jest.fn().mockResolvedValue({ outQty: D(2), value: D(100) }) },
     stockSummary: { findUnique: jest.fn().mockResolvedValue({ avgCost: D(45) }) },
     damagedStock: { create: jest.fn().mockResolvedValue({}) },

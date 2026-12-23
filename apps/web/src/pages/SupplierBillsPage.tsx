@@ -55,7 +55,7 @@ export function SupplierBillsPage() {
           description="Bills from posted goods receipts, and bills for services and expenses."
         />
 
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Kind of bill">
+        <div className="flex flex-wrap gap-2 max-md:flex-nowrap max-md:[&>button]:flex-1 max-md:[&>button]:px-2" role="group" aria-label="Kind of bill">
           <Button variant={mode === 'receipt' ? 'default' : 'outline'} size="sm" aria-pressed={mode === 'receipt'} onClick={() => setMode('receipt')}>
             From a goods receipt
           </Button>
@@ -98,7 +98,7 @@ export function SupplierBillsPage() {
                   <TableHead>Supplier invoice</TableHead>
                   <TableHead>PO</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead className="text-right" data-mobile-cell="amount">Total</TableHead>
                   <TableHead className="text-right">TDS</TableHead>
                   <TableHead className="text-right">Paid</TableHead>
                   <TableHead className="text-right">Actions</TableHead>

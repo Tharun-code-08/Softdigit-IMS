@@ -445,7 +445,7 @@ export function SettingsMfaCard() {
               <div className="grid gap-5 lg:grid-cols-[240px_minmax(0,1fr)]">
                 <div className="flex flex-col items-center gap-3 rounded-2xl border bg-muted p-4">
                   {setup.qrCodeDataUrl ? (
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={setup.qrCodeDataUrl}
                       alt="Authenticator QR code"
                       className="h-56 w-56 rounded-xl border bg-card p-2"

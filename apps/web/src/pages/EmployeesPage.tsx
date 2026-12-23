@@ -178,7 +178,7 @@ function EmployeesListView() {
 
   return (
     <AppLayout>
-      <div className="workspace-page space-y-4 p-4 sm:p-6">
+      <div className="workspace-page space-y-4 p-4 max-md:p-0 sm:p-6">
         <PageHeader
           title="Employees"
           description="Your staff and their details. Payroll can use this master once it arrives."
@@ -196,7 +196,7 @@ function EmployeesListView() {
           </Button>
         </PageHeader>
 
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="m-strip grid gap-3 sm:grid-cols-3">
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">On the roster</CardTitle></CardHeader>
             <CardContent><span className="text-2xl font-semibold tabular-nums">{stats.active}</span></CardContent>
@@ -211,9 +211,9 @@ function EmployeesListView() {
           </Card>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="m-filters flex flex-wrap items-center gap-2">
           <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
-            <SelectTrigger className="w-52" aria-label="Department"><SelectValue placeholder="All departments" /></SelectTrigger>
+            <SelectTrigger className="m-wide w-52" aria-label="Department"><SelectValue placeholder="All departments" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All departments</SelectItem>
               {departments.map((d) => (
@@ -269,8 +269,8 @@ function EmployeesListView() {
                     <TableRow>
                       <TableHead>Employee</TableHead>
                       <TableHead>Department</TableHead>
-                      <TableHead className="hidden sm:table-cell">Designation</TableHead>
-                      <TableHead className="hidden md:table-cell">Joined</TableHead>
+                      <TableHead className="hidden max-md:table-cell sm:table-cell">Designation</TableHead>
+                      <TableHead className="hidden max-md:table-cell md:table-cell">Joined</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
@@ -294,8 +294,8 @@ function EmployeesListView() {
                           </button>
                         </TableCell>
                         <TableCell className="text-sm">{e.department?.name ?? '—'}</TableCell>
-                        <TableCell className="hidden text-sm sm:table-cell">{e.designation ?? '—'}</TableCell>
-                        <TableCell className="hidden text-sm md:table-cell">
+                        <TableCell className="hidden text-sm max-md:flex sm:table-cell">{e.designation ?? '—'}</TableCell>
+                        <TableCell className="hidden text-sm max-md:flex md:table-cell">
                           {e.joiningDate ? String(e.joiningDate).slice(0, 10) : '—'}
                         </TableCell>
                         <TableCell>
@@ -337,7 +337,7 @@ function EmployeesListView() {
                 {editingId ? 'Change the details of this employee.' : 'Add a person to your staff. The employee number is automatic unless you type one.'}
               </SheetDescription>
             </SheetHeader>
-            <div className="px-4 pb-6">
+            <div className="px-4 pb-6 max-md:px-0 max-md:pt-4">
               {editingId ? (
                 <EditEmployee key={editingId} id={editingId} onDone={closeForm} onCancel={closeForm} onSavingChange={setSaving} />
               ) : adding ? (
@@ -354,7 +354,7 @@ function EmployeesListView() {
                 <SheetTitle>{shown.name}</SheetTitle>
                 <SheetDescription>{shown.employeeCode} · {STATUS_LABEL[shown.status ?? 'ACTIVE']}</SheetDescription>
               </SheetHeader>
-              <div className="space-y-4 px-4 pb-6 text-sm" data-testid="employee-detail">
+              <div className="space-y-4 px-4 pb-6 text-sm max-md:px-0 max-md:[&_p]:wrap-anywhere" data-testid="employee-detail">
                 <div className="flex flex-wrap gap-2">
                   <Button variant="outline" size="sm" onClick={() => setEditingId(shown.id)}>
                     <Pencil className="h-4 w-4" aria-hidden="true" />

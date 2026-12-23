@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { apiData } from '@/lib/api-data';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type DocumentSeriesRestart = 'NONE' | 'MONTHLY' | 'YEARLY' | 'FISCAL_YEAR';
 
@@ -67,7 +68,7 @@ export function useDocumentSeries(shopId?: string | null) {
 export function useUpdateDocumentSeries(shopId?: string | null) {
   const qc = useQueryClient();
   const tenant = currentTenantKey();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (rows: DocumentSeriesUpdateRow[]) => {
       if (shopId) {
         const res = await api.put(`/settings/document-series/shops/${shopId}`, { rows });
@@ -76,6 +77,7 @@ export function useUpdateDocumentSeries(shopId?: string | null) {
       const res = await api.put('/settings/document-series', { rows });
       return unwrapRows(apiData(res));
     },
+    optimistic: (rows) => patchIn(documentSeriesKeys.list(tenant, shopId), (row) => rows.some((r) => r.docType === row.docType), (row) => rows.find((r) => r.docType === row.docType) ?? {}),
     onSuccess: (data) => {
       qc.setQueryData(documentSeriesKeys.list(tenant, shopId), data);
     },
@@ -85,11 +87,12 @@ export function useUpdateDocumentSeries(shopId?: string | null) {
 export function useDeleteDocumentSeriesOverride(shopId: string) {
   const qc = useQueryClient();
   const tenant = currentTenantKey();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (docType: string) => {
       const res = await api.delete(`/settings/document-series/shops/${shopId}/${docType}`);
       return unwrapRows(apiData(res));
     },
+    optimistic: (docType) => patchIn(documentSeriesKeys.list(tenant, shopId), (row) => row.docType === docType, { isOverride: false }),
     onSuccess: (data) => {
       qc.setQueryData(documentSeriesKeys.list(tenant, shopId), data);
     },

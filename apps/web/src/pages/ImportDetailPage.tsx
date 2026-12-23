@@ -30,7 +30,7 @@ function Stages({ status }: { status: ImportStatus }) {
   const current = STAGES.findIndex((s) => s.statuses.includes(status));
   if (status === 'CANCELLED') return null;
   return (
-    <ol className="flex flex-wrap gap-2 text-xs" aria-label="Import progress">
+    <ol className="flex flex-wrap gap-2 text-xs max-md:gap-1.5 max-md:[&>li]:px-2.5" aria-label="Import progress">
       {STAGES.map((s, i) => (
         <li key={s.label} aria-current={i === current ? 'step' : undefined} className={`flex items-center gap-1 rounded-full border px-3 py-1 ${i < current ? 'border-green-300 text-green-700 dark:text-green-400' : i === current ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground'}`}>
           {i < current && <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -113,7 +113,7 @@ export function ImportDetailPage() {
 
   return (
     <AppLayout>
-      <PageHeader title={job.fileName} description={`${DOMAIN_LABELS[job.domain]} import · ${formatBytes(job.fileSize)} · uploaded ${formatDateTime(job.createdAt)}${job.users[job.createdBy] ? ` by ${job.users[job.createdBy]}` : ''}`}>
+      <PageHeader title={job.fileName} description={`${DOMAIN_LABELS[job.domain]} import · ${formatBytes(job.fileSize)} · uploaded ${formatDateTime(job.createdAt)}${job.users[job.createdBy] ? ` by ${job.users[job.createdBy]}` : ''}`} className="max-md:wrap-anywhere">
         <Button asChild variant="ghost">
           <Link to="/imports">
             <ArrowLeft /> All imports
@@ -129,7 +129,7 @@ export function ImportDetailPage() {
                 <ImportStatusBadge status={job.status} />
                 {job.stage && <span className="text-sm text-muted-foreground">{job.stage}</span>}
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 max-md:w-full max-md:[&>button]:flex-1">
                 {canWrite && job.headers && ['VALIDATION_FAILED', 'READY_TO_IMPORT', 'FAILED'].includes(job.status) && (
                   <Button variant="outline" size="sm" onClick={() => setRemapping((r) => !r)}>
                     {remapping ? 'Back to results' : 'Change mapping'}
@@ -288,7 +288,7 @@ function SheetPicker({ job }: { job: ImportDetail }) {
         </div>
         {sheet && sheet.preview.length > 0 && (
           <div className="relative overflow-x-auto rounded border">
-            <table className="w-full text-xs">
+            <table className="w-full text-xs" data-mobile="scroll">
               <tbody>
                 {sheet.preview.map((row, i) => (
                   <tr key={i} className={`border-t ${headerRow === i + 1 ? 'bg-primary/10 font-medium' : ''}`}>
@@ -302,7 +302,7 @@ function SheetPicker({ job }: { job: ImportDetail }) {
             </table>
           </div>
         )}
-        <div className="flex justify-end">
+        <div className="flex justify-end max-md:[&>button]:w-full">
           <Button onClick={submit} disabled={!sheetName || select.isPending}>
             {select.isPending ? 'Reading…' : 'Use this sheet'}
           </Button>

@@ -42,9 +42,8 @@ function buildTx() {
     },
     salesOrderItem: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      // B3.5b: shipLines reads the lines inside the transaction.
       findMany: jest.fn().mockResolvedValue([]),
-      // B3.5b: shipLines reads the line inside the transaction.
-      findFirst: jest.fn().mockResolvedValue(null),
     },
     auditLog: { create: jest.fn() },
     shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
@@ -204,9 +203,11 @@ describe('SalesOrdersService.fulfill', () => {
       },
     ];
     const tx = buildTx();
-    tx.salesOrderItem.findMany.mockResolvedValue(items.map((i) => ({ quantity: i.quantity, shippedQty: i.quantity })));
+    // The lines to ship by id; then every line of the order, shipped in full.
+    tx.salesOrderItem.findMany.mockImplementation(async ({ where }: { where: { id?: { in: string[] } } }) =>
+      where.id ? items.filter((i) => where.id!.in.includes(i.id)).map((i) => ({ ...i })) : items.map((i) => ({ quantity: i.quantity, shippedQty: i.quantity })),
+    );
     tx.salesOrderHeader.findUniqueOrThrow.mockResolvedValue({ id: 'so-1', items });
-    tx.salesOrderItem.findFirst.mockResolvedValue(items[0]);
     const prisma = makePrisma(tx);
     prisma.salesOrderHeader.findUnique.mockResolvedValue({
       id: 'so-1',

@@ -64,7 +64,7 @@ vi.mock('@/hooks/compliance/use-gst', () => ({
   useTaxPreview: () => ({ mutate: mutates.preview, isPending: false }),
   useGstLuts: () => ({ data: luts }),
   useCreateGstLut: () => ({ mutate: mutates.lut, isPending: false }),
-  useDeleteGstLut: () => ({ mutate: mutates.deleteLut, isPending: false }),
+  useDeleteGstLut: () => ({ mutateAsync: async (...args: unknown[]) => mutates.deleteLut(...args), isPending: false }),
 }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 // The e-invoicing section has its own tests (EinvoicingSection.test.tsx).
@@ -195,7 +195,7 @@ describe('GstSetupPage', () => {
     expect(used).toHaveTextContent('1 Apr 2025 to 31 Mar 2026');
     fireEvent.click(within(unused).getByRole('button', { name: 'Remove' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove LUT' }));
-    await waitFor(() => expect(mutates.deleteLut).toHaveBeenCalledWith('lut-2', expect.anything()));
+    await waitFor(() => expect(mutates.deleteLut).toHaveBeenCalledWith('lut-2'));
 
     changeField(screen.getByLabelText('LUT GSTIN'), { target: { value: '33AAACW1234K1Z1' } });
     changeField(screen.getByLabelText('LUT financial year'), { target: { value: '2026-27' } });

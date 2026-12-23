@@ -2,7 +2,7 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { BudgetAction, BudgetStatus, Prisma } from '@prisma/client';
 import { RequestWarnings } from '../../../common/context/request-warnings';
 import { storedDimensions } from '../dimensions/dimension-rules';
-import { monthKey, monthlyActuals } from './budget-actuals';
+import { monthKey, monthlyActualsOf } from './budget-actuals';
 import { breachMessage, type BudgetBreach, budgetBreaches, budgetsToDate, CostCenterMap, dimensionValueRef, monthWeights } from './budget-rules';
 
 /** A ledger line's effect on an account (debits less credits), with its dimension values { dimensionId: valueId }. */
@@ -165,23 +165,28 @@ export class BudgetControlService {
       for (const key of keys) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
     }
 
-    const breaches: BudgetBreach[] = [];
-    for (const { line, movement } of checked) {
-      const fy = line.budget.fiscalYear;
-      const index = fy.periods.findIndex((p) => p.startDate <= postingDate && postingDate <= p.endDate);
-      if (index < 0) continue;
-      const distribution = line.budget.monthlyDistribution ? new Map(line.budget.monthlyDistribution.months.map((m) => [m.month, m.percent])) : null;
-      const toDate = budgetsToDate(line.amount, monthWeights(fy.periods.map((p) => p.startDate), distribution));
-      const actual = await monthlyActuals(tx, {
+    // Read after the locks above. A line whose year has no period on the posting date is not read (or judged).
+    const inYear = checked.filter(({ line }) => line.budget.fiscalYear.periods.some((p) => p.startDate <= postingDate && postingDate <= p.endDate));
+    const actuals = await monthlyActualsOf(
+      tx,
+      inYear.map(({ line }) => ({
         companyId,
         accountIds: [line.accountId],
         scope: costCenters.scope(line.budget.costCenter.id),
-        from: fy.startDate,
-        to: fy.endDate,
+        from: line.budget.fiscalYear.startDate,
+        to: line.budget.fiscalYear.endDate,
         excludeVoucherId: options.excludeVoucherId,
         dimensionValueId: line.budget.dimensionValue?.id ?? null,
-      });
-      const byMonth = actual.get(line.accountId) ?? new Map<string, Prisma.Decimal>();
+      })),
+    );
+
+    const breaches: BudgetBreach[] = [];
+    for (const [i, { line, movement }] of inYear.entries()) {
+      const fy = line.budget.fiscalYear;
+      const index = fy.periods.findIndex((p) => p.startDate <= postingDate && postingDate <= p.endDate);
+      const distribution = line.budget.monthlyDistribution ? new Map(line.budget.monthlyDistribution.months.map((m) => [m.month, m.percent])) : null;
+      const toDate = budgetsToDate(line.amount, monthWeights(fy.periods.map((p) => p.startDate), distribution));
+      const byMonth = actuals[i].get(line.accountId) ?? new Map<string, Prisma.Decimal>();
       const throughKey = monthKey(fy.periods[index].startDate);
       let actualYear = ZERO;
       let actualToMonthEnd = ZERO;

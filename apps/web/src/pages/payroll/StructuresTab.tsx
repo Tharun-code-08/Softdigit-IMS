@@ -137,7 +137,7 @@ function PayLines({ employeeId, employeeName, joiningDate, runMonth, hourly }: {
               <TableRow>
                 <TableHead>Component</TableHead>
                 <TableHead>Type</TableHead>
-                <TableHead className="text-right">Amount</TableHead>
+                <TableHead className="text-right" data-mobile-cell="amount">Amount</TableHead>
                 <TableHead>From</TableHead>
                 <TableHead>Last day</TableHead>
                 <TableHead>When</TableHead>
@@ -167,14 +167,14 @@ function PayLines({ employeeId, employeeName, joiningDate, runMonth, hourly }: {
         )}
       </QueryState>
       {canManage ? <form
-        className="flex flex-wrap items-start gap-3 border-t pt-4"
+        className="flex flex-wrap items-start gap-3 border-t pt-4 max-md:grid max-md:grid-cols-2 max-md:[&>*]:min-w-0 max-md:[&>button]:col-span-2"
         noValidate
         onSubmit={(e) => { e.preventDefault(); void onAdd(e.currentTarget); }}
       >
         <LabelledField label="Component" error={errors.componentId}>
           {(control) => (
             <Select value={draft.componentId} onValueChange={(v) => setDraft({ ...draft, componentId: v })}>
-              <SelectTrigger {...control} className="w-56"><SelectValue placeholder="Pick one" /></SelectTrigger>
+              <SelectTrigger {...control} className="w-56 max-md:w-full"><SelectValue placeholder="Pick one" /></SelectTrigger>
               <SelectContent>
                 {(components.data ?? []).filter((c) => c.isActive).map((c) => (
                   <SelectItem key={c.id} value={c.id}>{c.name} ({c.type === 'EARNING' ? 'earning' : 'deduction'})</SelectItem>
@@ -184,10 +184,10 @@ function PayLines({ employeeId, employeeName, joiningDate, runMonth, hourly }: {
           )}
         </LabelledField>
         <LabelledField label={hourly ? 'Amount per hour' : 'Amount per month'} error={errors.amount}>
-          {(control) => <Input {...control} className="w-36" name="amount" type="number" min="0" step="0.01" value={draft.amount} onChange={(e) => setDraft({ ...draft, amount: e.target.value })} />}
+          {(control) => <Input {...control} className="w-36 max-md:w-full" name="amount" type="number" min="0" step="0.01" value={draft.amount} onChange={(e) => setDraft({ ...draft, amount: e.target.value })} />}
         </LabelledField>
         <LabelledField label="From" className="max-w-56" hint="The first day it is paid. An older amount of the same component stops the day before." error={errors.effectiveFrom}>
-          {(control) => <Input {...control} required className="w-40" name="effectiveFrom" type="date" value={effectiveFrom} onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })} />}
+          {(control) => <Input {...control} required className="w-40 max-md:w-full" name="effectiveFrom" type="date" value={effectiveFrom} onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })} />}
         </LabelledField>
         <Button type="submit" className="sm:mt-5" loading={addLine.isPending} loadingLabel="Setting…">Set pay line</Button>
       </form> : null}

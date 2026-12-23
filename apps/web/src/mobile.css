@@ -5,8 +5,11 @@
   and desktop render exactly as before. Components opt in with `m-*` classes, or
   get phone-only behaviour from the app shell (`.m-shell-content`, `.m-topbar`).
 
-  Tokens reuse the existing brand variables (--primary, --card, --border, --radius…),
-  so light and dark themes keep working.
+  Tokens reuse the existing brand variables (--primary, --card, --border, --radius…), so light
+  and dark themes keep working. Those hold bare HSL numbers: always write hsl(var(--card)).
+
+  `body.m-redesign` is set by MobileExperience on every page except the POS screen, which keeps
+  its own layout. How to lay a page out for phones: docs/mobile-ui.md.
 */
 
 @media (max-width: 767px) {
@@ -34,7 +37,7 @@
   .m-shell-content main pre { white-space: pre-wrap; word-break: break-word; }
 
   /* ---------- Compact header ---------- */
-  .m-topbar { padding-top: var(--m-safe-top); backdrop-filter: saturate(1.4) blur(10px); background: color-mix(in oklab, var(--card) 92%, transparent) !important; }
+  .m-topbar { padding-top: var(--m-safe-top); backdrop-filter: saturate(1.4) blur(10px); background: color-mix(in oklab, hsl(var(--card)) 92%, transparent) !important; }
   .m-topbar > div:first-child { height: 56px !important; padding-left: 8px !important; padding-right: 8px !important; gap: 4px !important; }
   .m-topbar button { min-width: 40px; min-height: 40px; }
 
@@ -44,21 +47,21 @@
     display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
     height: calc(var(--m-nav-h) + var(--m-safe-bottom));
     padding-bottom: var(--m-safe-bottom);
-    background: color-mix(in oklab, var(--card) 94%, transparent);
+    background: color-mix(in oklab, hsl(var(--card)) 94%, transparent);
     backdrop-filter: saturate(1.4) blur(12px);
-    border-top: 1px solid var(--border);
+    border-top: 1px solid hsl(var(--border));
     box-shadow: var(--m-shadow-bar);
   }
   .m-bottom-tab {
     position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-    min-width: 0; padding: 6px 2px; color: var(--muted-foreground); font-size: 11px; font-weight: 600; line-height: 1.1;
+    min-width: 0; padding: 6px 2px; color: hsl(var(--muted-foreground)); font-size: 11px; font-weight: 600; line-height: 1.1;
     background: none; border: 0;
   }
   .m-bottom-tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .m-bottom-tab.is-active { color: var(--primary); }
+  .m-bottom-tab.is-active { color: hsl(var(--primary)); }
   .m-bottom-tab.is-active::before {
     content: ''; position: absolute; top: 6px; width: 48px; height: 30px; border-radius: 999px;
-    background: color-mix(in oklab, var(--primary) 12%, transparent); z-index: -1;
+    background: color-mix(in oklab, hsl(var(--primary)) 12%, transparent); z-index: -1;
   }
   .m-bottom-tab:active { transform: scale(0.96); }
 
@@ -75,17 +78,17 @@
 
   /* ---------- Typography ---------- */
   .m-title { font-size: 22px; line-height: 28px; font-weight: 700; letter-spacing: -0.01em; }
-  .m-subtitle { font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
-  .m-section-label { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted-foreground); }
+  .m-subtitle { font-size: 13px; line-height: 18px; color: hsl(var(--muted-foreground)); }
+  .m-section-label { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
   .m-shell-content main h1 { font-size: 22px; line-height: 28px; }
 
   /* ---------- Cards ---------- */
-  .m-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--m-radius-card); box-shadow: var(--m-shadow-card); }
+  .m-card { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: var(--m-radius-card); box-shadow: var(--m-shadow-card); }
   .m-card-press { transition: transform .12s ease, box-shadow .12s ease; }
   .m-card-press:active { transform: scale(0.985); box-shadow: none; }
   .m-stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .m-stat { padding: 12px 14px; min-width: 0; }
-  .m-stat-label { font-size: 12px; color: var(--muted-foreground); font-weight: 600; }
+  .m-stat-label { font-size: 12px; color: hsl(var(--muted-foreground)); font-weight: 600; }
   .m-stat-value { font-size: 20px; line-height: 26px; font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .m-list { display: flex; flex-direction: column; gap: 10px; }
 
@@ -96,15 +99,15 @@
   .m-btn { min-height: var(--m-touch); border-radius: var(--m-radius-control); font-weight: 600; }
   .m-chip-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--m-gutter) * -1); padding: 2px var(--m-gutter); }
   .m-chip-row::-webkit-scrollbar { display: none; }
-  .m-chip { flex: none; height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); font-size: 13px; font-weight: 600; color: var(--foreground); }
-  .m-chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+  .m-chip { flex: none; height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); font-size: 13px; font-weight: 600; color: hsl(var(--foreground)); }
+  .m-chip[aria-pressed="true"] { background: hsl(var(--primary)); border-color: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
 
   /* Status chips */
   .m-status { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
   .m-status-ok { background: rgb(16 185 129 / 0.12); color: rgb(4 120 87); }
   .m-status-low { background: rgb(245 158 11 / 0.15); color: rgb(180 83 9); }
   .m-status-out { background: rgb(239 68 68 / 0.12); color: rgb(185 28 28); }
-  .m-status-muted { background: var(--muted); color: var(--muted-foreground); }
+  .m-status-muted { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
   .dark .m-status-ok { color: rgb(110 231 183); }
   .dark .m-status-low { color: rgb(252 211 77); }
   .dark .m-status-out { color: rgb(252 165 165); }
@@ -122,12 +125,12 @@
   }
   [role="dialog"][data-slot="dialog-content"]::before,
   [role="dialog"].m-sheet::before {
-    content: ''; display: block; width: 40px; height: 4px; border-radius: 999px; background: var(--border); margin: -4px auto 8px;
+    content: ''; display: block; width: 40px; height: 4px; border-radius: 999px; background: hsl(var(--border)); margin: -4px auto 8px;
   }
   /* Dialog footers stick to the bottom of the sheet, full-width buttons. */
   [role="dialog"] [data-slot="dialog-footer"] {
     position: sticky; bottom: calc(-16px - var(--m-safe-bottom)); margin: 8px -16px calc(-16px - var(--m-safe-bottom)); padding: 12px 16px calc(12px + var(--m-safe-bottom));
-    background: var(--card); border-top: 1px solid var(--border); display: flex; flex-direction: column-reverse; gap: 8px;
+    background: hsl(var(--card)); border-top: 1px solid hsl(var(--border)); display: flex; flex-direction: column-reverse; gap: 8px;
   }
   [role="dialog"] [data-slot="dialog-footer"] > * { width: 100%; min-height: var(--m-touch); }
 
@@ -137,18 +140,271 @@
   .m-sticky-actions {
     position: sticky; bottom: calc(var(--m-nav-h) + var(--m-safe-bottom)); z-index: 20;
     margin: 12px calc(var(--m-gutter) * -1) 0; padding: 10px var(--m-gutter);
-    background: color-mix(in oklab, var(--card) 95%, transparent); backdrop-filter: blur(10px);
-    border-top: 1px solid var(--border); display: flex; gap: 8px;
+    background: color-mix(in oklab, hsl(var(--card)) 95%, transparent); backdrop-filter: blur(10px);
+    border-top: 1px solid hsl(var(--border)); display: flex; gap: 8px;
   }
   .m-sticky-actions > * { flex: 1; min-height: var(--m-touch); }
 
   /* Search field */
   .m-search { position: relative; }
   .m-search input { height: var(--m-touch); padding-left: 40px; border-radius: var(--m-radius-control); width: 100%; }
-  .m-search > svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted-foreground); pointer-events: none; }
+  .m-search > svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: hsl(var(--muted-foreground)); pointer-events: none; }
 }
 
 /* Never show phone-only pieces outside phones. */
 @media (min-width: 768px) {
   .m-bottom-nav, .m-only { display: none !important; }
+}
+
+/* ==========================================================================
+   Phone redesign (every page but POS). `screen` keeps narrow receipt prints as they were.
+   ========================================================================== */
+@media screen and (max-width: 767px) {
+  /* `hidden` made the body its own scroll box, so nothing sticky (header, save bars, totals) stuck; `clip` does not. */
+  body.m-redesign { overflow-x: clip; }
+
+  /* ---------- Shell: less chrome above the page title ---------- */
+  .m-redesign .workspace-shell .m-topbar { margin: 0; border-radius: 0; border-width: 0 0 1px; box-shadow: none; }
+  .m-redesign .m-shell-content main { padding-top: 14px !important; }
+  .m-redesign .workspace-shell .erp-module-nav { min-height: 48px; padding: 6px var(--m-gutter); gap: 6px; align-items: center; scrollbar-width: none; scroll-padding-inline: var(--m-gutter); border-top: 0; }
+  .m-redesign .erp-module-nav::-webkit-scrollbar { display: none; }
+  .m-redesign .workspace-shell .erp-module-nav::after { flex-basis: 1px; }
+  .m-redesign .erp-module-nav :is(.erp-module-section, .erp-module-divider) { display: none; }
+  .m-redesign .erp-module-nav a { min-height: 36px; padding: 0 14px; border: 1px solid hsl(var(--border)); border-radius: 999px; font-size: 13px; font-weight: 600; background: hsl(var(--card)); white-space: nowrap; }
+  .m-redesign .erp-module-nav a.module-active { color: hsl(var(--primary-foreground)); background: hsl(var(--primary)); border-color: hsl(var(--primary)); }
+
+  /* Floating launchers slide away while the reader scrolls down, so they never sit on a row. */
+  .m-redesign .m-lift.fixed { transition: transform .2s ease, opacity .2s ease; }
+  .m-redesign.m-scrolling-down button.m-lift.fixed { transform: translateX(calc(100% + 24px)); opacity: 0; pointer-events: none; }
+
+  .m-redesign [data-testid="support-launcher"][data-idle] { display: none; } /* it is in the account menu; a waiting reply brings it back */
+
+  /* ---------- Page header: title, then one row of actions ---------- */
+  .m-redesign .workspace-page-header { gap: 12px; margin-bottom: 16px; }
+  .m-redesign .workspace-page-header :is(h1, h2) { font-size: 24px; line-height: 30px; font-weight: 700; letter-spacing: -.02em; }
+  .m-redesign .workspace-page-header p { margin-top: 2px; font-size: 13px; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .m-redesign .workspace-page-header > div:nth-child(2) { gap: 8px; }
+  .m-redesign .workspace-page-header > div:nth-child(2) > :is(button, a) { flex: 1 1 auto; width: auto; }
+  .m-redesign .create-page-shell > div:not(.action-bar) { padding-inline: 0; padding-top: 0; }
+
+  /* ---------- Panels: one card edge, not cards inside cards ---------- */
+  .m-redesign main .workspace-panel { border-radius: var(--m-radius-card); box-shadow: var(--m-shadow-card); }
+  .m-redesign main .workspace-panel :is(.p-6, .p-5) { padding: 16px; }
+  .m-redesign main .workspace-panel :is(.p-6, .p-5).pt-0 { padding-top: 0; }
+  .m-redesign main .workspace-panel .workspace-panel { box-shadow: none; }
+
+  /* ---------- Key figures: two to a row, or a swipeable strip ---------- */
+  .m-redesign main :is(.m-kpi-grid, :has(> .m-kpi), :has(> .erp-summary-metric)) { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
+  .m-redesign main :is(.m-kpi-grid, :has(> .m-kpi), :has(> .erp-summary-metric)) > * { min-width: 0; margin: 0; }
+  .m-redesign main :is(.m-kpi-grid, :has(> .m-kpi), :has(> .erp-summary-metric)) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .m-redesign main .m-kpi > div { gap: 10px; padding: 12px; }
+  .m-redesign main .m-kpi p { overflow: hidden; text-overflow: ellipsis; }
+  .m-redesign main .erp-summary-metric { border: 1px solid hsl(var(--border)); border-radius: var(--m-radius-card); padding: 12px 14px; }
+  .m-redesign .m-strip { display: flex !important; gap: 10px !important; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; margin-inline: calc(var(--m-gutter) * -1); padding: 2px var(--m-gutter); }
+  .m-redesign .m-strip::-webkit-scrollbar { display: none; }
+  .m-redesign .m-strip > * { flex: 0 0 44%; min-width: 0; scroll-snap-align: center; }
+
+  /* ---------- Touch sizes ---------- */
+  .m-redesign main :where(button.inline-flex:not([role="switch"], [role="checkbox"], [role="radio"]), a.inline-flex, [role="tab"], [role="combobox"]):not(.m-compact, .m-compact *) { min-height: 40px; }
+  .m-redesign main :where(select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"])):not(.m-compact, .m-compact *) { min-height: var(--m-touch); border-radius: var(--m-radius-control); }
+  .m-redesign main [role="tablist"] { max-width: 100%; overflow-x: auto; flex-wrap: nowrap; justify-content: flex-start; height: auto; scrollbar-width: none; }
+  .m-redesign main [role="tablist"]::-webkit-scrollbar { display: none; }
+  .m-redesign main [role="tab"] { flex-shrink: 0; }
+
+  /* Search and filters: search takes the row, the selects share the next one. */
+  .m-redesign .m-filters { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px !important; align-items: end; }
+  .m-redesign .m-filters > * { min-width: 0; width: 100% !important; max-width: none !important; }
+  .m-redesign .m-filters > .m-wide { grid-column: 1 / -1; }
+
+  /* Long forms keep Save in reach above the tab bar. */
+  .m-redesign .action-bar { bottom: calc(var(--m-nav-h) + var(--m-safe-bottom)); margin-inline: calc(var(--m-gutter) * -1); padding: 10px var(--m-gutter); }
+  .m-redesign .action-bar > div { flex-wrap: nowrap; }
+  .m-redesign .action-bar > div > * { flex: 1 1 0; min-height: var(--m-touch); }
+
+  /* ---------- Tables as cards (labels come from lib/mobile-table.ts) ---------- */
+  .m-redesign .table-scroll:has(> table[data-m-table="cards"]) { overflow: visible; border: 0; border-radius: 0; background: transparent; max-height: none !important; }
+  .m-redesign :where(.overflow-x-auto, .overflow-auto):has(> table[data-m-table="cards"]) { overflow: visible; max-height: none !important; }
+  .m-redesign table[data-m-table="cards"], .m-redesign table[data-m-table="cards"] > :is(tbody, tfoot) { display: block; width: 100% !important; min-width: 0 !important; }
+  .m-redesign table[data-m-table="cards"] > colgroup { display: none; }
+  .m-redesign table[data-m-table="cards"] > thead { position: static; display: block; box-shadow: none; background: transparent; }
+  .m-redesign table[data-m-table="cards"] > thead:not([data-m-tools]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .m-redesign table[data-m-table="cards"] > thead[data-m-tools] > tr { display: flex; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 10px; border: 0; }
+  .m-redesign table[data-m-table="cards"] > thead[data-m-tools] th { display: none; }
+  .m-redesign table[data-m-table="cards"] > thead[data-m-tools] th[data-m-tool] { display: flex; align-items: center; flex: none; width: auto !important; height: 36px; padding: 0 12px; border: 1px solid hsl(var(--border)); border-radius: 999px; background: hsl(var(--card)); font-size: 12px; white-space: nowrap; position: static; }
+  .m-redesign table[data-m-table="cards"] > thead[data-m-tools] th button { min-height: 0; }
+
+  .m-redesign table[data-m-table="cards"] > tbody > tr { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 0 0 10px; padding: 14px; border: 1px solid hsl(var(--border)); border-radius: var(--m-radius-card); background: hsl(var(--card)); box-shadow: var(--m-shadow-card); transform: none; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr:is(.hidden, [hidden]) { display: none; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr:active { background: hsl(var(--muted)); }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > :is(td, th):where(:not(.hidden)) { position: static; display: block; min-width: 0; width: auto !important; max-width: none !important; height: auto; padding: 0; border: 0; background: transparent; text-align: left; font-size: 14px; line-height: 20px; white-space: normal; overflow-wrap: anywhere; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-label]::before { content: attr(data-m-label); display: block; margin-bottom: 1px; font-size: 11px; line-height: 15px; font-weight: 600; color: hsl(var(--muted-foreground)); }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-empty] { display: none !important; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="title"] { grid-column: 1 / -1; padding-right: 0; font-size: 15px; font-weight: 700; color: hsl(var(--foreground)); }
+  .m-redesign table[data-m-table="cards"] > tbody > tr:has(> [data-m-role="status"]) > [data-m-role="title"] { grid-column: 1; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="title"]::before, .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="status"]::before { display: none; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="status"] { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="wide"] { grid-column: 1 / -1; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="field"] :is(input:not([type="checkbox"], [type="radio"]), select, textarea, [role="combobox"]) { width: 100% !important; max-width: none; min-width: 0; text-align: left; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="actions"] { grid-column: 1 / -1; order: 99; padding-top: 10px; border-top: 1px solid hsl(var(--border)); }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="actions"]::before { display: none; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="actions"] > div { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="check"] { grid-column: 1 / -1; order: -1; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr:has(> [data-m-role="check"]):has(> [data-m-role="title"]) { padding-left: 46px; }
+  /* grid-column auto: placed from the row's edge, in the space kept for it, not from the first column. */
+  .m-redesign table[data-m-table="cards"] > tbody > tr:has(> [data-m-role="title"]) > [data-m-role="check"] { grid-column: auto; position: absolute; left: 14px; top: 14px; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr[data-m-row="full"] { display: block; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr[data-m-row="full"] > td { text-align: center; }
+  .m-redesign table[data-m-table="cards"] > tfoot { border-radius: var(--m-radius-card); padding: 6px 14px; }
+  .m-redesign table[data-m-table="cards"] > tfoot > tr { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; padding: 6px 0; }
+  .m-redesign table[data-m-table="cards"] > tfoot > tr > :is(td, th) { display: block; width: auto !important; padding: 0; }
+  .m-redesign table[data-m-table="cards"] > tfoot > tr > :is(td, th):empty { display: none; }
+  .m-redesign table[data-m-table="cards"] > tfoot > tr > [data-m-label]::before { content: attr(data-m-label); display: block; font-size: 11px; font-weight: 600; color: hsl(var(--muted-foreground)); }
+
+  /* Statements and matrices stay tables: they scroll, and the first column stays put. */
+  .m-redesign table[data-m-table="scroll"] :is(th, td) { padding: 9px 10px; font-size: 13px; }
+  .m-redesign table[data-m-table="scroll"] > :is(thead, tbody, tfoot) > tr > :first-child:not([colspan]) { position: sticky; left: 0; z-index: 1; background: hsl(var(--card)); max-width: 46vw; white-space: normal; box-shadow: 1px 0 0 hsl(var(--border)); }
+
+  .m-redesign main .m-kpi p + p { font-size: 12px; letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
+  .m-redesign main .m-kpi > div > span:last-child:has(svg) { width: 36px; height: 36px; }
+  .m-redesign main table[data-m-table="cards"] > caption { display: block; width: auto; text-align: left; }
+
+  /* A table inside a panel is a divided list: the panel is the only card edge. --m-row-x is 0 where the panel already pads. */
+  .m-redesign main .workspace-panel { --m-row-x: 16px; }
+  .m-redesign main .workspace-panel:is(.p-3, .p-4, .p-5, .p-6), .m-redesign main .workspace-panel :is(.p-3, .p-4, .p-5, .p-6) { --m-row-x: 0px; }
+  .m-redesign main .workspace-panel table[data-m-table="cards"] > tbody > tr { margin: 0; padding: 14px var(--m-row-x); border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
+  .m-redesign main .workspace-panel table[data-m-table="cards"] > tbody > tr:not(:active) { background: transparent; }
+  .m-redesign main .workspace-panel table[data-m-table="cards"] > tbody > tr:last-child { border-bottom-width: 0; }
+  .m-redesign main .workspace-panel table[data-m-table="cards"] > tbody > tr:has(> [data-m-role="check"]):has(> [data-m-role="title"]) { padding-left: calc(var(--m-row-x) + 32px); }
+  .m-redesign main .workspace-panel table[data-m-table="cards"] > tbody > tr:has(> [data-m-role="title"]) > [data-m-role="check"] { left: var(--m-row-x); }
+  .m-redesign main .workspace-panel table[data-m-table="cards"] > thead[data-m-tools] > tr { padding: 10px var(--m-row-x); }
+  .m-redesign main .workspace-panel table[data-m-table="cards"] > tfoot { padding: 6px var(--m-row-x); border-radius: 0; }
+
+  /* A column's place asked for with data-mobile-cell: the title, the headline figure top right, a remove button in the corner. */
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="title"][data-m-placed] { grid-row: 1; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr:has(> [data-m-role="amount"]:not([data-m-empty])) > [data-m-role="title"] { grid-column: 1; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="amount"] { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; font-size: 16px; font-weight: 700; color: hsl(var(--foreground)); }
+  .m-redesign table[data-m-table="cards"] > tbody > tr:has(> [data-m-role="amount"]:not([data-m-empty])) > [data-m-role="status"] { grid-row: 2; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="hide"] { display: none !important; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="corner"] { position: absolute; right: 6px; top: 6px; z-index: 1; }
+
+  /* A table inside a padded card is one card: its rows are split by lines, not boxed again. */
+  .m-redesign :is(main, [role="dialog"]) :is(.overflow-x-auto, .overflow-auto).border:has(> table[data-m-table="cards"]) { border: 0; border-radius: 0; background: transparent; }
+  .m-redesign :is(main, [role="dialog"]) .border.bg-card:is(.p-3, .p-4, .p-5) table[data-m-table="cards"] > tbody > tr { margin: 0; padding: 14px 0; border-width: 0 0 1px; border-radius: 0; background: transparent; box-shadow: none; }
+  .m-redesign :is(main, [role="dialog"]) .border.bg-card:is(.p-3, .p-4, .p-5) table[data-m-table="cards"] > tbody > tr:last-child { border-bottom-width: 0; padding-bottom: 2px; }
+  .m-redesign :is(main, [role="dialog"]) .border.bg-card:is(.p-3, .p-4, .p-5) table[data-m-table="cards"] > tbody > tr > [data-m-role="corner"] { right: -8px; }
+
+  .m-redesign :is(main, [role="dialog"]) .border.bg-card:is(.p-3, .p-4, .p-5) table[data-m-table="cards"] > tbody > tr > [data-m-role="actions"] { padding-top: 0; border-top: 0; }
+  .m-redesign :is(main, [role="dialog"]) .border.bg-card:is(.p-3, .p-4, .p-5) table[data-m-table="cards"] > tbody > tr > [data-m-role="actions"] :is(button, a).inline-flex:first-child:not(.border, .bg-primary) { margin-left: -12px; }
+  .m-redesign :is(main, [role="dialog"]) .border.bg-card:is(.p-3, .p-4, .p-5) table[data-m-table="cards"] > tbody > tr:has(> [data-m-role="check"]):has(> [data-m-role="title"]) { padding-left: 34px; }
+  .m-redesign :is(main, [role="dialog"]) .border.bg-card:is(.p-3, .p-4, .p-5) table[data-m-table="cards"] > tbody > tr:has(> [data-m-role="title"]) > [data-m-role="check"] { left: 0; }
+  .m-redesign main section.border.bg-card:not(.p-3, .p-4, .p-5) table[data-m-table="cards"] > tbody > tr { margin: 0; border-width: 0 0 1px; border-radius: 0; background: transparent; box-shadow: none; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr:has(> [data-m-placed]):not(:has(input, [role="combobox"])) { grid-auto-flow: row dense; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="title"] .text-muted-foreground.text-xs { font-weight: 400; }
+
+  /* Header actions wrapped in their own box share the row like loose ones. */
+  .m-redesign .workspace-page-header > div:nth-child(2) > div.flex:only-child { width: 100%; gap: 8px; }
+  .m-redesign .workspace-page-header > div:nth-child(2) > div.flex:only-child > :is(button, a) { flex: 1 1 auto; }
+  .m-redesign .m-sticky-actions { flex-wrap: wrap; }
+  .m-redesign .m-sticky-actions > :is(p, span) { flex: 1 0 100%; min-height: 0; order: -1; }
+  .m-redesign .m-chip-row > * { flex: none; min-height: 38px; }
+
+  /* A form's fields two to a row: dates and amounts share one, anything else takes its own (m-half asks for half). */
+  .m-redesign .m-fields { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 12px 10px; align-items: start; }
+  .m-redesign .m-fields > * { grid-column: 1 / -1; min-width: 0; width: 100%; max-width: none; margin: 0; }
+  .m-redesign .m-fields > :is(.m-half, button, a.inline-flex):not(.m-wide),
+  .m-redesign .m-fields > :is(label, div.space-y-1):not(.m-wide):is(:has(> input[type="date"]), :has(> input[type="number"]), :has(> input[inputmode="decimal"]), :has(> input[inputmode="numeric"])) { grid-column: auto; }
+  .m-redesign .m-fields > :is(button, a.inline-flex) { align-self: end; height: auto; min-height: var(--m-touch); white-space: normal; }
+  .m-redesign .m-fields > :is(button, a.inline-flex):only-of-type:not(.m-half) { grid-column: 1 / -1; }
+  .m-redesign :is(.m-fields, .m-filters) { width: 100%; }
+  .m-redesign :is(.m-fields, .m-filters) > label :is(input:not([type="checkbox"], [type="radio"]), select, textarea, [role="combobox"]) { width: 100%; max-width: none; }
+
+  /* Create pages: the form sits on the page, not in a frame around its own cards. */
+  .m-redesign main .create-page-shell { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+
+  /* A lone small button (Back) sits beside the title instead of taking a row. */
+  .m-redesign .workspace-page-header.m-head-inline { flex-direction: row; align-items: flex-start; justify-content: space-between; }
+  .m-redesign .workspace-page-header.m-head-inline > div:first-child { flex: 1 1 0; }
+  .m-redesign .workspace-page-header.m-head-inline > div:nth-child(2) { flex: none; width: auto; }
+  .m-redesign .workspace-page-header.m-head-inline > div:nth-child(2) :is(button, a) { flex: none; }
+
+  /* A table the page hides (it draws its own phone list) stays hidden, with its box. */
+  .m-redesign table.hidden[data-m-table] { display: none; }
+  .m-redesign .table-scroll:has(> table.hidden) { display: none; }
+
+  /* In a dialog or side sheet there is no tab bar to clear. */
+  .m-redesign [role="dialog"] .m-sticky-actions { bottom: calc(-16px - var(--m-safe-bottom)); }
+
+  /* Key-figure tiles: small bar and icon, a plain label that wraps instead of being cut. */
+  .m-redesign main .m-kpi span.h-11 { height: 32px; }
+  .m-redesign main .m-kpi span.w-11 { width: 32px; border-radius: 8px; }
+  .m-redesign main .m-kpi p.text-2xl { font-size: 20px; line-height: 24px; }
+  .m-redesign main .m-kpi p.uppercase { white-space: normal; font-size: 12px; line-height: 16px; letter-spacing: 0; text-transform: none; }
+  .m-redesign :is(main, [role="dialog"]) :is([class*="text-[9px]"], [class*="text-[10px]"], [class*="text-[10.5px]"]):not(.m-compact, .m-compact *) { font-size: 11px; }
+
+  /* Side sheets and dialogs: page padding, and fields as large as on the page. */
+  .m-redesign [role="dialog"].inset-y-0.p-6 { padding: 16px 16px calc(16px + var(--m-safe-bottom)); }
+  .m-redesign [role="dialog"] :where(select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], .sr-only)):not(.m-compact, .m-compact *) { min-height: var(--m-touch); font-size: 16px; }
+  .m-redesign [role="dialog"] :where(button.inline-flex:not([role="switch"], [role="checkbox"], [role="radio"]), [role="tab"], [role="combobox"]):not(.m-compact, .m-compact *) { min-height: 40px; }
+
+  /* A panel that only holds cards of its own: no frame, no padding. */
+  .m-redesign main .m-flat { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .m-redesign main .workspace-panel.m-flat > div { padding: 0; }
+
+  /* Fields of one form look alike: a select is as tall and round as the input beside it. */
+  .m-redesign :is(main, [role="dialog"]) button[role="combobox"]:not(.m-compact, .m-compact *) { min-height: var(--m-touch); border-radius: var(--m-radius-control); }
+  /* Short fields (dates, prices, quantities) sit two to a row. */
+  .m-redesign .form-rows { row-gap: 14px; }
+  .m-redesign .form-rows > :is(.fr-sm, .fr-xs), .m-redesign .form-rows > .fr-pair > :is(.fr-sm, .fr-xs) { width: calc(50% - 6px); }
+  /* A line's remove button sits beside its first field, not on top of it. */
+  .m-redesign table[data-m-table="cards"] > tbody > tr:has(> [data-m-role="corner"]:not([data-m-empty])) > [data-m-role="wide"]:first-child { padding-right: 40px; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr:has(> [data-m-role="wide"]:first-child) > [data-m-role="corner"] { top: 32px; }
+
+  /* The round close button of a dialog or side sheet. */
+  .m-redesign [role="dialog"] > button.absolute.h-8.w-8 { width: 40px; height: 40px; margin: -4px -4px 0 0; }
+
+  .m-redesign table[data-m-table="cards"] > tfoot.hidden { display: none; }
+  /* "Corner" at the foot of the card, for a lone menu button under a headline amount. */
+  .m-redesign table.m-corner-foot[data-m-table="cards"] > tbody > tr > [data-m-role="corner"] { top: auto; bottom: 6px; }
+
+  .m-redesign main .m-strip.m-strip { display: flex !important; }
+  /* Three buttons still fit one row: they share the width by the length of their labels. */
+  .m-redesign .action-bar > div > :is(button, a) { flex: 1 1 auto; padding-inline: 8px; }
+  .m-redesign .action-bar > div:has(> :nth-child(3)) svg:not(.animate-spin) { display: none; }
+
+  /* More than three header actions: one row that swipes. */
+  .m-redesign .workspace-page-header.m-head-scroll > div:nth-child(2) { width: auto; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(var(--m-gutter) * -1); padding-inline: var(--m-gutter); }
+  .m-redesign .workspace-page-header.m-head-scroll > div:nth-child(2)::-webkit-scrollbar { display: none; }
+  .m-redesign .workspace-page-header.m-head-scroll > div:nth-child(2) > * { flex: none; margin-inline: 0; }
+
+  /* The bordered box some lists put around a shared <Table> goes too: rows carry the only lines. */
+  .m-redesign :is(main, [role="dialog"]) :is(.overflow-x-auto, .overflow-hidden).border:not(.rounded-2xl):has(> .table-scroll > table[data-m-table="cards"]) { border: 0; border-radius: 0; background: transparent; overflow: visible; }
+  .m-redesign .rounded-2xl.border.bg-card > .table-scroll > table[data-m-table="cards"] > tbody > tr { margin: 0; padding: 14px 16px; border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="amount"] { align-self: center; }
+  /* m-hide: a control that repeats another on phones (View, when the number opens the record). An action row left empty goes too. */
+  .m-redesign .m-hide { display: none !important; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="actions"]:not(:has(:is(button, a, select, input):not(.m-hide))) { display: none; }
+  /* In a pair, a short field beside a full-width one takes the row as well; m-half keeps two on one row. */
+  .m-redesign .form-rows > .fr-pair:has(> :is(.fr-md, .fr-lg, .fr-xl)) > .fr-sm:not(.m-half) { width: 100%; }
+  .m-redesign .form-rows > .fr-pair > .m-half { width: calc(50% - 6px); }
+  /* The remove button of an editor's only line is off: leave it, and the space kept for it, out. */
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="corner"] button:disabled { display: none; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr:has(> [data-m-role="corner"] button:disabled) > [data-m-role="wide"]:first-child { padding-right: 0; }
+  /* Save stays clear of the Ask AI button, as in .action-bar. */
+  body.m-redesign:has([data-tour="ai-assistant"]) main :is(.m-sticky-actions, .action-bar) { padding-right: 76px; }
+
+  /* The whole card opens the record its title links to; other controls stay on top. */
+  .m-redesign table[data-m-table="cards"] > tbody > tr > [data-m-role="title"] > :is(a, button):first-child:not([aria-expanded], :has(svg))::after { content: ''; position: absolute; inset: 0; }
+  .m-redesign table[data-m-table="cards"] > tbody > tr > :not([data-m-role="title"]) :is(a, button, input, select, textarea, label, [role="combobox"]) { position: relative; z-index: 1; }
+
+  /* ---------- Signed-out pages ---------- */
+  .m-redesign .erp-auth-form :is(input:not([type="checkbox"]), [role="combobox"]) { font-size: 16px; } /* no iOS zoom on focus */
+  .m-redesign .erp-auth-form label:not(:has(input)) { font-size: 13px; }
+  .m-redesign .erp-auth-form button[type="submit"] { font-size: 15px; }
+  .m-redesign .erp-auth-form .workspace-panel { border: 0; background: transparent; box-shadow: none; }
+  .m-redesign .erp-auth-form .workspace-panel > :is(.p-5, .p-6) { padding-inline: 0; }
+  .m-redesign .erp-auth-main { padding: 20px var(--m-gutter) calc(24px + var(--m-safe-bottom)); }
+}
+
+@media screen and (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .m-redesign .m-lift.fixed { transition: none; }
 }

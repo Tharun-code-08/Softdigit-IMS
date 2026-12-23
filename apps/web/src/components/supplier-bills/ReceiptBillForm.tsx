@@ -129,8 +129,8 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
   const inBill = (v: string | number) => (billCurrency ? `${billCurrency} ${money(v)}` : money(v));
 
   return (
-    <div className="grid gap-4 md:grid-cols-2" data-testid="receipt-bill-form">
-      <div className="space-y-2 md:col-span-2">
+    <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 max-md:[&>*]:min-w-0 md:grid-cols-2" data-testid="receipt-bill-form">
+      <div className="space-y-2 max-md:col-span-2 md:col-span-2">
         <Label htmlFor="receipt-bill-gr">Posted GR</Label>
         <DocumentReferenceSelect
           id="receipt-bill-gr"
@@ -147,7 +147,7 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
       </div>
 
       {grId ? (
-        <div className="space-y-3 md:col-span-2">
+        <div className="space-y-3 max-md:col-span-2 md:col-span-2">
           {bill ? (
             <p className="text-sm text-muted-foreground" data-testid="receipt-bill-supplier">
               Supplier: <span className="font-medium text-foreground">{bill.supplier.supplierName}</span>
@@ -188,7 +188,7 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
                     <th className="px-2 py-2 text-right font-medium">Receipt price</th>
                     <th className="w-32 px-2 py-2 text-right font-medium">Supplier&apos;s price{fx.currency ? ` (${fx.currency})` : ''}</th>
                     <th className="w-36 px-2 py-2 font-medium">GST</th>
-                    <th className="px-2 py-2 text-right font-medium">Before GST</th>
+                    <th className="px-2 py-2 text-right font-medium" data-mobile-cell="amount">Before GST</th>
                     <th className="px-2 py-2 text-right font-medium">GST amount</th>
                     <th className="px-2 py-2 text-center font-medium">Claim input tax</th>
                   </tr>
@@ -285,7 +285,7 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
         </div>
       ) : null}
 
-      <div className="space-y-2">
+      <div className="space-y-2 max-md:col-span-2">
         <Label htmlFor="gr-bill-invoice">Supplier&apos;s invoice no.</Label>
         <Input id="gr-bill-invoice" maxLength={60} value={head.supplierInvoiceNumber} onChange={(e) => setHead((p) => ({ ...p, supplierInvoiceNumber: e.target.value }))} />
       </div>
@@ -297,12 +297,12 @@ export function ReceiptBillForm({ shopId, onCreated, initialGrId = '' }: { shopI
         <Label htmlFor="gr-bill-due">Due date</Label>
         <Input id="gr-bill-due" type="date" value={head.dueDate} onChange={(e) => setHead((p) => ({ ...p, dueDate: e.target.value }))} />
       </div>
-      <div className="space-y-2">
+      <div className="space-y-2 max-md:col-span-2">
         <Label htmlFor="gr-bill-remarks">Remarks</Label>
         <Input id="gr-bill-remarks" value={head.remarks} onChange={(e) => setHead((p) => ({ ...p, remarks: e.target.value }))} />
       </div>
-      <DocumentDimensionFields idPrefix="gr-bill" className="md:col-span-2" value={dimensions} onChange={setDimensions} />
-      <div className="md:col-span-2">
+      <DocumentDimensionFields idPrefix="gr-bill" className="max-md:col-span-2 md:col-span-2" value={dimensions} onChange={setDimensions} />
+      <div className="max-md:col-span-2 max-md:[&>button]:w-full md:col-span-2">
         <Button onClick={onCreate} disabled={!grId || create.isPending || stale || Boolean(previewError) || Boolean(bill?.overBilling)}>
           {create.isPending ? 'Creating…' : 'Create bill'}
         </Button>

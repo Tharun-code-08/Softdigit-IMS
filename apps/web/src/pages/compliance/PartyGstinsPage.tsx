@@ -163,7 +163,7 @@ export function PartyGstinsPage() {
       ) : null}
 
       {s ? (
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8" data-testid="party-gstin-summary">
+        <dl className="m-strip grid grid-cols-2 gap-3 max-md:[&>*]:basis-[36%]! sm:grid-cols-4 lg:grid-cols-8" data-testid="party-gstin-summary">
           {(['CANCELLED', 'SUSPENDED', 'INACTIVE', 'REFUSED', 'INVALID', 'UNCHECKED', 'ACTIVE'] as PartyGstinState[]).map((state) => (
             <div key={state} className="rounded-lg border border-border bg-card p-3">
               <dt className="text-xs text-muted-foreground">{STATE_LABELS[state]}</dt>

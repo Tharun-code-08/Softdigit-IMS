@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
+import { addIn, draftRow, editIn, removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type ProductCategoryConfig = {
   /** Set once the category is saved on the server. */
@@ -147,20 +148,22 @@ export function useProductCategories() {
   const categories = useMemo(() => query.data ?? [], [query.data]);
   const categoryNames = useMemo(() => categories.map((c) => c.name), [categories]);
 
-  const create = useMutation({
+  const create = useOptimisticMutation({
     mutationFn: async (entry: NewProductCategory) =>
       apiData<ProductCategoryConfig>(await api.post('/product-categories', entry)),
+    optimistic: (entry) => addIn(key, draftRow(entry)),
     onSuccess: (created) => {
       queryClient.setQueryData<ProductCategoryConfig[]>(key, (old) => [...(old ?? []), created]);
       void queryClient.invalidateQueries({ queryKey: key });
     },
   });
 
-  const remove = useMutation({
+  const remove = useOptimisticMutation({
     mutationFn: async (id: string) => {
       await api.delete(`/product-categories/${id}`);
       return id;
     },
+    optimistic: (id) => removeIn(key, id),
     onSuccess: (id) => {
       queryClient.setQueryData<ProductCategoryConfig[]>(key, (old) => (old ?? []).filter((c) => c.id !== id));
       void queryClient.invalidateQueries({ queryKey: key });
@@ -168,9 +171,11 @@ export function useProductCategories() {
   });
 
   /** The only field that changes on an existing category: which chart account its stock posts to (null clears it). */
-  const updateStockAccount = useMutation({
+  const updateStockAccount = useOptimisticMutation({
     mutationFn: async ({ id, stockAccountId }: { id: string; stockAccountId: string | null }) =>
       apiData<ProductCategoryConfig>(await api.patch(`/product-categories/${id}`, { stockAccountId })),
+    optimistic: ({ id, stockAccountId }) =>
+      editIn<ProductCategoryConfig[]>(key, (rows) => rows.map((c) => (c.id === id ? { ...c, stockAccountId } : c))),
     onSuccess: (updated) => {
       queryClient.setQueryData<ProductCategoryConfig[]>(key, (old) => (old ?? []).map((c) => (c.id === updated.id ? updated : c)));
       void queryClient.invalidateQueries({ queryKey: key });

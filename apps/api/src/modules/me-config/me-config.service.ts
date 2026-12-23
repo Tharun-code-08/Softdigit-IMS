@@ -14,6 +14,7 @@ import {
   SIDEBAR_SECTIONS,
   SidebarSectionId,
 } from '../../common/config/module-registry';
+import { companyBusinessTemplate } from '../../common/business-template';
 import { canReadField, canWriteField } from '../../common/config/custom-field-values';
 import type { CustomFieldSnapshot } from '../../common/config/custom-fields';
 import { ModuleRegistryService } from '../../common/config/module-registry.service';
@@ -22,6 +23,7 @@ import type { UserPreferences } from '../../common/config/user-preference.schema
 import { entitledTo, grantedFeatures } from '../../common/plans/feature-grants';
 import { planAllowsFeature } from '../../common/plans/plan-config';
 import type { RequestUser } from '../../common/types/request-user';
+import { cachedReference } from '../../common/cache/reference-cache';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ExtensionRuntimeService } from '../extensions/extension-runtime.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
@@ -61,6 +63,8 @@ export type MeConfigResponse = {
   apps: { id: AppId; title: string; usable: boolean }[];
   sidebar: { id: SidebarSectionId; title: string; children: MeSidebarLink[] }[];
   preferences: Record<string, UserPreferences>;
+  /** The business template the company runs on (e.g. "guest-house"), or null: some pages belong to one template. */
+  businessTemplate: string | null;
   /** Effective display policy; monetary records remain stored in canonical values. */
   regional: { locale: string; timeZone: string; currency: string; dateStyle: string; numberStyle: string };
 };
@@ -80,20 +84,21 @@ export class MeConfigService {
   /** Everything the client needs to render for this user, plus a strong ETag over it. */
   async build(user: RequestUser): Promise<{ body: MeConfigResponse; etag: string }> {
     const companyId = requireTenantCompanyId();
-    const company = await this.prisma.company.findUnique({
+    const company = await cachedReference(this.prisma, ['Company', 'TenantRegionalSettings', 'CompanyFeatureGrant'], `me-config:${companyId}`, () => this.prisma.company.findUnique({
       where: { id: companyId },
       select: { subscriptionPlan: true, regionalSettings: true, featureGrants: { where: { revokedAt: null }, select: { feature: true, endsAt: true, revokedAt: true } } },
-    });
+    }));
     if (!company) throw new NotFoundException('Company not found');
     // The phone reads this: a feature granted to this shop is usable and unlocked, so no screen keeps saying "Upgrade".
     const grants = grantedFeatures(company.featureGrants);
 
-    const [config, preferences, regionalOverride, extensionLinks] = await Promise.all([
+    const [config, preferences, regionalOverride, extensionLinks, businessTemplate] = await Promise.all([
       this.resolver.resolve({ shopId: user.shopId }),
       this.preferences.get(user.id),
       this.preferences.getRegional(user.id),
       // Enabled tenant extensions' entries, already filtered by this user's permissions.
       this.extensions.sidebarLinks(user),
+      companyBusinessTemplate(this.prisma, companyId),
     ]);
     const permissions = new Set(user.permissions);
     const isOrgAdmin = ORG_ADMIN_ROLES.has(user.role);
@@ -167,7 +172,7 @@ export class MeConfigService {
 
     const policy = company.regionalSettings ?? { locale: 'en-IN', timeZone: 'Asia/Kolkata', accountingCurrency: 'INR', dateStyle: 'medium', numberStyle: 'decimal' };
     const body: MeConfigResponse = {
-      version: config.version, modules, apps, sidebar, preferences,
+      version: config.version, modules, apps, sidebar, preferences, businessTemplate,
       regional: { locale: regionalOverride.locale ?? policy.locale, timeZone: regionalOverride.timeZone ?? policy.timeZone, currency: policy.accountingCurrency, dateStyle: policy.dateStyle, numberStyle: policy.numberStyle },
     };
     // Hash the whole payload: plan, role or permission changes alter it without a new version.

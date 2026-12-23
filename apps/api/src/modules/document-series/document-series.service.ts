@@ -252,25 +252,14 @@ export class DocumentSeriesService {
     return firstShop?.shopNumber ?? 'HQ001';
   }
 
-  private async currentSequenceFor(
-    shopId: string,
-    docType: string,
-    restartPeriod: DocumentSeriesRestart,
-    date = new Date(),
-    calendar: SeriesCalendar = {},
-  ): Promise<number | null> {
-    const bucket = this.sequenceBucket(date, restartPeriod, calendar);
-    const row = await this.prisma.documentSequence.findUnique({
-      where: {
-        docType_shopId_yearMonth: {
-          docType,
-          shopId,
-          yearMonth: bucket,
-        },
-      },
-      select: { lastSeq: true },
+  /** The last number used of each series in its current period, for one shop: one query for all of them. */
+  private async currentSequences(shopId: string, series: Array<{ docType: string; bucket: string }>): Promise<Map<string, number>> {
+    if (!series.length) return new Map();
+    const rows = await this.prisma.documentSequence.findMany({
+      where: { shopId, OR: series.map(({ docType, bucket }) => ({ docType, yearMonth: bucket })) },
+      select: { docType: true, lastSeq: true },
     });
-    return row?.lastSeq ?? null;
+    return new Map(rows.map((row) => [row.docType, row.lastSeq]));
   }
 
   async listEffective(user: RequestUser, shopId?: string | null): Promise<DocumentSeriesListRow[]> {
@@ -310,8 +299,7 @@ export class DocumentSeriesService {
 
     const now = new Date();
     const calendar = await this.seriesCalendar(this.prisma, companyId);
-    return Promise.all(
-      DOCUMENT_SERIES_MODULES.map(async (moduleDef) => {
+    const series = DOCUMENT_SERIES_MODULES.map((moduleDef) => {
         const sourceRow = shopId
           ? shopByType.get(moduleDef.docType) ?? companyByType.get(moduleDef.docType)
           : companyByType.get(moduleDef.docType);
@@ -320,19 +308,17 @@ export class DocumentSeriesService {
           sourceRow ?? null,
           Boolean(shopId && shopByType.has(moduleDef.docType)),
         );
-        const bucket = this.sequenceBucket(now, resolved.restartPeriod, calendar);
-        const currentSequence =
-          previewShopId && resolved.docType !== 'PRD'
-            ? await this.currentSequenceFor(previewShopId, resolved.docType, resolved.restartPeriod, now, calendar)
-            : null;
-        return {
-          ...resolved,
-          preview: this.buildPreview(resolved, previewShopNumber, now, calendar),
-          currentSequence,
-          sequenceBucket: bucket,
-        };
-      }),
-    );
+        return { resolved, bucket: this.sequenceBucket(now, resolved.restartPeriod, calendar) };
+    });
+    const sequences = previewShopId
+      ? await this.currentSequences(previewShopId, series.filter(({ resolved }) => resolved.docType !== 'PRD').map(({ resolved, bucket }) => ({ docType: resolved.docType, bucket })))
+      : new Map<string, number>();
+    return series.map(({ resolved, bucket }) => ({
+      ...resolved,
+      preview: this.buildPreview(resolved, previewShopNumber, now, calendar),
+      currentSequence: sequences.get(resolved.docType) ?? null,
+      sequenceBucket: bucket,
+    }));
   }
 
   private normalizeRowInput(row: DocumentSeriesRowDto, moduleDef: DocumentSeriesModuleDef) {
@@ -354,14 +340,13 @@ export class DocumentSeriesService {
     userId: string,
     row: DocumentSeriesRowDto,
     moduleDef: DocumentSeriesModuleDef,
+    idByType: Map<string, string>,
   ) {
     const data = this.normalizeRowInput(row, moduleDef);
-    const existing = await this.prisma.documentSeriesConfig.findFirst({
-      where: { companyId, shopId: null, docType: row.docType },
-    });
+    const existing = idByType.get(row.docType);
     if (existing) {
       await this.prisma.documentSeriesConfig.update({
-        where: { id: existing.id },
+        where: { id: existing },
         data: {
           ...data,
           moduleLabel: moduleDef.moduleLabel,
@@ -370,7 +355,7 @@ export class DocumentSeriesService {
       });
       return;
     }
-    await this.prisma.documentSeriesConfig.create({
+    const created = await this.prisma.documentSeriesConfig.create({
       data: {
         companyId,
         shopId: null,
@@ -381,18 +366,29 @@ export class DocumentSeriesService {
         updatedById: userId,
       },
     });
+    idByType.set(row.docType, created.id);
+  }
+
+  /** The stored series rows of the company (shopId null) or of one shop, by document type. */
+  private async configIds(companyId: string, shopId: string | null, rows: DocumentSeriesRowDto[]): Promise<Map<string, string>> {
+    const existing = await this.prisma.documentSeriesConfig.findMany({
+      where: { companyId, shopId, docType: { in: rows.map((row) => row.docType) } },
+      select: { id: true, docType: true },
+    });
+    return new Map(existing.map((row) => [row.docType, row.id]));
   }
 
   async updateCompanyDefaults(user: RequestUser, rows: DocumentSeriesRowDto[]) {
     const companyId = this.requireCompanyId(user);
     await this.ensureCompanyDefaults(companyId, user.id);
 
+    const idByType = await this.configIds(companyId, null, rows);
     for (const row of rows) {
       const moduleDef = getBuiltInSeriesDefault(row.docType);
       if (!moduleDef) {
         throw new BadRequestException(`Unsupported document type: ${row.docType}`);
       }
-      await this.upsertCompanyRow(companyId, user.id, row, moduleDef);
+      await this.upsertCompanyRow(companyId, user.id, row, moduleDef, idByType);
     }
 
     return this.listEffective(user, null);
@@ -407,18 +403,17 @@ export class DocumentSeriesService {
     if (!shop) throw new NotFoundException('Shop not found');
     await this.ensureCompanyDefaults(companyId, user.id);
 
+    const idByType = await this.configIds(companyId, shopId, rows);
     for (const row of rows) {
       const moduleDef = getBuiltInSeriesDefault(row.docType);
       if (!moduleDef) {
         throw new BadRequestException(`Unsupported document type: ${row.docType}`);
       }
       const data = this.normalizeRowInput(row, moduleDef);
-      const existing = await this.prisma.documentSeriesConfig.findFirst({
-        where: { companyId, shopId, docType: row.docType },
-      });
+      const existing = idByType.get(row.docType);
       if (existing) {
         await this.prisma.documentSeriesConfig.update({
-          where: { id: existing.id },
+          where: { id: existing },
           data: {
             ...data,
             moduleLabel: moduleDef.moduleLabel,
@@ -426,7 +421,7 @@ export class DocumentSeriesService {
           },
         });
       } else {
-        await this.prisma.documentSeriesConfig.create({
+        const created = await this.prisma.documentSeriesConfig.create({
           data: {
             companyId,
             shopId,
@@ -437,6 +432,7 @@ export class DocumentSeriesService {
             updatedById: user.id,
           },
         });
+        idByType.set(row.docType, created.id);
       }
     }
 

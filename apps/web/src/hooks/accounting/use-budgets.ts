@@ -1,8 +1,9 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { patchIn, removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 /** What happens when a posting goes over a budget (accounting roadmap 6.5). */
 export type BudgetAction = 'STOP' | 'WARN' | 'IGNORE';
@@ -120,33 +121,37 @@ export function useBudget(id: string | null) {
 /** Saves a budget: a new draft, or the whole of an existing one. */
 export function useSaveBudget() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, input }: { id?: string; input: BudgetInput }) =>
       unwrap<Budget>(id ? await api.patch(`/accounting/budgets/${id}`, input) : await api.post('/accounting/budgets', input)),
+    optimistic: ({ id, input }) => (id ? patchIn(accountingKeys.all, id, input) : []),
     onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }),
   });
 }
 
 export function useActivateBudget() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => unwrap<Budget>(await api.post(`/accounting/budgets/${id}/activate`, {})),
+    optimistic: (id) => patchIn(accountingKeys.all, id, { status: 'ACTIVE', activatedAt: new Date().toISOString() }),
     onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }),
   });
 }
 
 export function useCancelBudget() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, reason }: { id: string; reason: string }) => unwrap<Budget>(await api.post(`/accounting/budgets/${id}/cancel`, { reason })),
+    optimistic: ({ id, reason }) => patchIn(accountingKeys.all, id, { status: 'CANCELLED', cancelledAt: new Date().toISOString(), cancelReason: reason }),
     onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }),
   });
 }
 
 export function useDeleteBudget() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/budgets/${id}`)),
+    optimistic: (id) => removeIn(accountingKeys.all, id),
     onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }),
   });
 }
@@ -161,17 +166,19 @@ export function useMonthlyDistributions() {
 
 export function useSaveDistribution() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, input }: { id?: string; input: DistributionInput }) =>
       unwrap<MonthlyDistribution>(id ? await api.patch(`/accounting/monthly-distributions/${id}`, input) : await api.post('/accounting/monthly-distributions', input)),
+    optimistic: ({ id, input }) => (id ? patchIn(accountingKeys.all, id, input) : []),
     onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }),
   });
 }
 
 export function useDeleteDistribution() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/monthly-distributions/${id}`)),
+    optimistic: (id) => removeIn(accountingKeys.all, id),
     onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }),
   });
 }

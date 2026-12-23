@@ -165,7 +165,7 @@ type KpiCardProps = {
 
 function KpiCard({ label, value, accent, icon }: KpiCardProps) {
   return (
-    <Card interactive className="group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
+    <Card interactive className="m-kpi group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
       <CardContent className="flex items-center gap-3.5 p-4">
         <span className={cn('h-11 w-1.5 shrink-0 rounded-full', accent)} aria-hidden />
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-muted ring-1 ring-border transition-transform duration-300 group-hover:scale-105">
@@ -316,7 +316,7 @@ function CustomerFormFields({
         />
       </div>
       <div className={rows ? 'fr-pair' : 'grid gap-3 md:grid-cols-3'}>
-        <div className={rows ? 'fr-sm' : 'space-y-2'}>
+        <div className={rows ? 'fr-sm m-half' : 'space-y-2'}>
           <Label htmlFor="customer-postal-code">ZIP / postal code</Label>
           <Input
             id="customer-postal-code"
@@ -338,7 +338,7 @@ function CustomerFormFields({
                   : 'Enter a 6-digit postal code to auto-fill city and state.'}
           </p>
         </div>
-        <div className={rows ? 'fr-md' : 'space-y-2'}>
+        <div className={rows ? 'fr-md m-half' : 'space-y-2'}>
           <Label htmlFor="customer-city">City</Label>
           <Input
             id="customer-city"
@@ -486,13 +486,15 @@ function CustomersCreateView() {
             rows
           />
           <CustomFieldsSection form={customFieldForm} />
-          <Button
-            onClick={onCreate}
-            loading={isSubmitting}
-            loadingLabel="Creating…"
-          >
-            Add Customer
-          </Button>
+          <div className="m-sticky-actions md:contents">
+            <Button
+              onClick={onCreate}
+              loading={isSubmitting}
+              loadingLabel="Creating…"
+            >
+              Add Customer
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </CreatePageLayout>
@@ -672,7 +674,7 @@ function CustomersListView() {
 
       <Card className="border-border/90 shadow-xs">
         <CardContent className="space-y-4 p-4 pt-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="m-filters flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <SearchInput
               placeholder="Search by name, code or email…"
               value={search}
@@ -680,14 +682,14 @@ function CustomersListView() {
               isSearching={isSearchPending}
               showNoResults={!isLoading && !isSearchPending && search.trim().length > 0 && filtered.length === 0}
               noResultsMessage="No customers match your search."
-              className="w-full sm:max-w-md"
+              className="m-wide w-full sm:max-w-md"
             />
             <CustomFieldFilters fields={customFieldFilters.fields} values={customFieldFilters.values} onChange={customFieldFilters.change} />
             <Select
               value={statusFilter}
               onValueChange={(v) => setStatusFilter(v as StatusFilter)}
             >
-              <SelectTrigger className="h-9 w-full sm:w-[160px]" aria-label="Filter by status">
+              <SelectTrigger className="m-wide h-9 w-full sm:w-[160px]" aria-label="Filter by status">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -881,7 +883,7 @@ function CustomersListView() {
             <SheetDescription>{viewing?.customerCode}</SheetDescription>
           </SheetHeader>
           {viewing && (
-            <dl className="mt-6 space-y-3 text-sm">
+            <dl className="mt-6 space-y-3 text-sm max-md:mt-4 max-md:grid max-md:grid-cols-2 max-md:gap-x-4 max-md:gap-y-3 max-md:space-y-0 max-md:[overflow-wrap:anywhere]">
               <div>
                 <dt className="text-muted-foreground">Email</dt>
                 <dd>{viewing.email || '—'}</dd>

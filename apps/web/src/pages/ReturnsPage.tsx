@@ -580,7 +580,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                       }
                       disabled={!item.enabled}
                     >
-                      <SelectTrigger className="w-40" aria-label={`Reason for returning ${item.productCode || `line ${index + 1}`}`}>
+                      <SelectTrigger className="w-40 max-md:w-full" aria-label={`Reason for returning ${item.productCode || `line ${index + 1}`}`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -599,7 +599,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
         )}
       </div>
 
-      <div className="flex justify-end gap-2">
+      <div className="m-sticky-actions flex justify-end gap-2">
         <Button variant="outline" onClick={onCancel}>
           {createOnly ? 'Cancel' : 'Close'}
         </Button>
@@ -643,7 +643,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
           </Button>
         </PageHeader>
 
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 max-md:grid-cols-3 max-md:gap-2 max-md:[&_.p-4]:p-3 max-md:[&_p]:tracking-normal max-md:[&_p:first-child]:normal-case sm:grid-cols-3">
           <Card>
             <CardContent className="p-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Draft</p>
@@ -677,7 +677,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                   <TableHead>Supplier</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Date</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead data-mobile-cell="amount" className="text-right">Total</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -759,7 +759,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                   canSend={detailReturn.status !== 'DRAFT'}
                   resend
                 />
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 max-md:grid-cols-2 sm:grid-cols-2">
                   <div>
                     <p className="text-xs text-muted-foreground">Supplier</p>
                     <p className="font-medium">{detailReturn.supplier?.supplierName ?? detailReturn.supplierName}</p>
@@ -797,7 +797,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                   </div>
                 ) : null}
 
-                <div className="rounded-lg border">
+                <div className="rounded-lg border max-md:border-0">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -828,7 +828,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                               <div className="flex flex-wrap gap-2">
                                 {item.images.map((image) => (
                                   <div key={image.id} className="relative">
-                                    <img
+                                    <img loading="lazy" decoding="async"
                                       src={uploadAssetUrl(image.publicUrl) ?? undefined}
                                       alt={image.originalFilename}
                                       className="h-16 w-16 rounded-md border object-cover"
@@ -869,7 +869,7 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                   </Table>
                 </div>
 
-                <div className="flex flex-wrap justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2 max-md:[&>button]:flex-1">
                   {detailReturn.status === 'DRAFT' ? (
                     <>
                       <Button variant="outline" onClick={() => openEdit(detailReturn)}>

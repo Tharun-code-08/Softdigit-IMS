@@ -144,7 +144,7 @@ export function InvoiceLinesEditor({
               <th className="w-24 px-2 py-2 font-medium">Discount</th>
               <th className="w-20 px-2 py-2 font-medium">GST %</th>
               <th className="w-28 px-2 py-2 text-right font-medium">Amount</th>
-              <th className="w-10 px-2 py-2">
+              <th data-mobile-cell="corner" className="w-10 px-2 py-2">
                 <span className="sr-only">Remove</span>
               </th>
             </tr>
@@ -171,11 +171,11 @@ export function InvoiceLinesEditor({
                     onChange={(e) => set(line.key, { description: e.target.value })}
                   />
                   {servicePeriods ? (
-                    <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground" title="A service over a period: its revenue is deferred and recognized month by month">
+                    <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground max-md:mt-2 max-md:grid max-md:grid-cols-2 max-md:gap-x-2 max-md:[&>span:first-child]:col-span-2" title="A service over a period: its revenue is deferred and recognized month by month">
                       <span>Service</span>
-                      <Input aria-label={`Line ${index + 1} service start`} type="date" className="h-8 w-36 text-xs" value={line.serviceStart ?? ''} onChange={(e) => set(line.key, { serviceStart: e.target.value })} />
-                      <span>to</span>
-                      <Input aria-label={`Line ${index + 1} service end`} type="date" className="h-8 w-36 text-xs" value={line.serviceEnd ?? ''} onChange={(e) => set(line.key, { serviceEnd: e.target.value })} />
+                      <Input aria-label={`Line ${index + 1} service start`} type="date" className="h-8 w-36 text-xs max-md:w-full max-md:px-2" value={line.serviceStart ?? ''} onChange={(e) => set(line.key, { serviceStart: e.target.value })} />
+                      <span className="max-md:sr-only">to</span>
+                      <Input aria-label={`Line ${index + 1} service end`} type="date" className="h-8 w-36 text-xs max-md:w-full max-md:px-2" value={line.serviceEnd ?? ''} onChange={(e) => set(line.key, { serviceEnd: e.target.value })} />
                     </div>
                   ) : null}
                 </td>

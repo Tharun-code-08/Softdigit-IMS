@@ -179,7 +179,7 @@ function RunDetail({ run, canReport }: { run: LedgerHealthRun; canReport: boolea
                       <th className={th}>Where</th>
                       <th className={cn(th, 'text-right')}>Ledger</th>
                       <th className={cn(th, 'text-right')}>Documents</th>
-                      <th className={cn(th, 'text-right')}>Difference</th>
+                      <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Difference</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -249,7 +249,7 @@ function StockReposts({ canRun }: { canRun: boolean }) {
                 <th className={th}>Shop</th>
                 <th className={th}>From</th>
                 <th className={th}>Status</th>
-                <th className={cn(th, 'text-right')}>Difference</th>
+                <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Difference</th>
                 <th className={th} />
               </tr>
             </thead>
@@ -307,9 +307,9 @@ function MissingVouchers({ canRepost, onPost }: { canRepost: boolean; onPost: (t
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className={th}>Document</th>
-                <th className={th}>Number</th>
+                <th data-mobile-cell="title" className={th}>Number</th>
                 <th className={th}>Date</th>
-                <th className={cn(th, 'text-right')}>Amount</th>
+                <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Amount</th>
                 <th className={th} />
               </tr>
             </thead>
@@ -377,7 +377,7 @@ function RepostPanel({ canRepost, picked, onPicked }: { canRepost: boolean; pick
           date. Invoices, receipts, supplier bills and payments, and credit notes, in rupees.
         </p>
       </div>
-      <div className="flex flex-wrap items-end gap-2">
+      <div className="m-fields flex flex-wrap items-end gap-2">
         <label className="space-y-1 text-sm">
           <span className="block text-xs font-medium text-muted-foreground">Document</span>
           <ChoiceSelect
@@ -437,7 +437,7 @@ function RepostPanel({ canRepost, picked, onPicked }: { canRepost: boolean; pick
             <thead className="text-left text-muted-foreground">
               <tr>
                 <th className={th}>When</th>
-                <th className={th}>What</th>
+                <th data-mobile-cell="title" className={th}>What</th>
                 <th className={th}>Document</th>
                 <th className={th}>Why</th>
               </tr>

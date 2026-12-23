@@ -58,8 +58,8 @@ export function ExchangeRatesPage() {
                 <table className="w-full min-w-[32rem] text-sm" data-testid="latest-rates">
                   <thead className="border-b border-border text-left text-xs text-muted-foreground">
                     <tr>
-                      <th className={th}>Currency</th>
-                      <th className={th}>Rate</th>
+                      <th data-mobile-cell="title" className={th}>Currency</th>
+                      <th data-mobile-cell="amount" className={th}>Rate</th>
                       <th className={th}>Of</th>
                       <th className={th}>Age</th>
                     </tr>
@@ -129,7 +129,7 @@ function StaleSettings({ staleRateDays, allowStaleRates }: { staleRateDays: numb
       <h2 id="stale-heading" className="font-semibold">
         Stale rates
       </h2>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>A rate is stale after (days)</span>
           <Input aria-label="Stale after days" type="number" min={0} max={365} className="w-28" value={days} onChange={(e) => setDays(e.target.value)} />
@@ -178,7 +178,7 @@ function EnterRates({ baseCurrency, asOf, onClose }: { baseCurrency: string; asO
       <h2 id="enter-rate-heading" className="font-semibold">
         Enter a rate
       </h2>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Currency</span>
           <ChoiceSelect
@@ -239,7 +239,7 @@ function History({ rows, baseCurrency, canDelete }: { rows: { id: string; curren
   if (!rows.length) return <EmptyState compact title="No rates entered." />;
   const onDelete = async (r: { id: string; currency: string; rateDate: string }) => {
     if (!(await confirm({ title: `Delete the ${r.currency} rate of ${day(r.rateDate)}?`, confirmLabel: 'Delete rate', variant: 'destructive' }))) return;
-    remove.mutate({ id: r.id }, { onSuccess: () => toast.success('Rate deleted'), onError: fail('Could not delete the rate') });
+    void remove.mutateAsync({ id: r.id }).then(() => toast.success('Rate deleted'), fail('Could not delete the rate'));
   };
   return (
     <div className="overflow-x-auto">
@@ -248,8 +248,8 @@ function History({ rows, baseCurrency, canDelete }: { rows: { id: string; curren
         <thead className="border-b border-border text-left text-xs text-muted-foreground">
           <tr>
             <th className={th}>Date</th>
-            <th className={th}>Currency</th>
-            <th className={th}>Rate</th>
+            <th data-mobile-cell="title" className={th}>Currency</th>
+            <th data-mobile-cell="amount" className={th}>Rate</th>
             <th className={th}>Entered</th>
             <th className="py-2" />
           </tr>

@@ -78,10 +78,10 @@ export function NewStocktakePage() {
 
   return (
     <AppLayout>
-      <div className="mx-auto max-w-2xl space-y-6">
-        <PageHeader title="New stock count" description="Nothing is held or changed until counting starts.">
+      <div className="mx-auto max-w-2xl space-y-6 max-md:space-y-4">
+        <PageHeader title="New stock count" description="Nothing is held or changed until counting starts." className="m-head-inline">
           <Button variant="outline" asChild>
-            <Link to="/stocktakes">Back to counts</Link>
+            <Link to="/stocktakes">Back<span className="max-md:sr-only"> to counts</span></Link>
           </Button>
         </PageHeader>
         <Card>
@@ -90,7 +90,7 @@ export function NewStocktakePage() {
               <Field id="count-name" label="Name (optional)">
                 <Input id="count-name" maxLength={120} placeholder="Month-end count" value={name} onChange={(e) => setName(e.target.value)} />
               </Field>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 max-md:[&>*]:min-w-0 sm:grid-cols-2">
                 <Field id="count-shop" label="Shop">
                   <select id="count-shop" className={select} value={shopId} onChange={(e) => { setShopId(e.target.value); setApprover(''); }}>
                     {(shops.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.shopName}</option>)}
@@ -147,7 +147,7 @@ export function NewStocktakePage() {
                   <p className="text-xs text-muted-foreground" data-testid="picked-count">{picked.size} chosen{picked.size ? `: ${[...picked.values()].slice(0, 5).join(', ')}${picked.size > 5 ? '…' : ''}` : ''}</p>
                 </div>
               ) : null}
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 max-md:[&>*]:min-w-0 sm:grid-cols-2">
                 <Field id="count-counter" label="Counted by">
                   <select id="count-counter" className={select} value={counter} onChange={(e) => { setCounter(e.target.value); if (e.target.value === approver) setApprover(''); }}>
                     <option value={user?.id ?? ''}>Me</option>
@@ -168,7 +168,9 @@ export function NewStocktakePage() {
               <Field id="count-remarks" label="Remarks (optional)">
                 <Textarea id="count-remarks" maxLength={1000} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
               </Field>
-              <Button type="submit" className="w-full" disabled={create.isPending}>Create count</Button>
+              <div className="m-sticky-actions">
+                <Button type="submit" className="w-full" disabled={create.isPending}>Create count</Button>
+              </div>
             </form>
           </CardContent>
         </Card>

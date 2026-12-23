@@ -95,7 +95,7 @@ function setup(
     },
     integrationLink: {
       // Copies, as the database returns them.
-      findMany: jest.fn(async () => rows.filter((r) => r.entity === RAZORPAY_PAYMENT_LINK).map((r) => ({ ...r, detail: { ...r.detail } }))),
+      findMany: jest.fn(async ({ where }: { where: { entity: string; externalId?: { in: string[] } } }) => rows.filter((r) => r.entity === where.entity && (!where.externalId || where.externalId.in.includes(r.externalId))).map((r) => ({ ...r, detail: { ...r.detail } }))),
       findUnique: jest.fn(async ({ where }: { where: { connectionId_entity_externalId: { entity: string; externalId: string } } }) =>
         rows.find((r) => r.entity === where.connectionId_entity_externalId.entity && r.externalId === where.connectionId_entity_externalId.externalId) ?? null,
       ),

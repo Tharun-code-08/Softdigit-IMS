@@ -9,7 +9,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import type { CreateClosingDto, RejectClosingDto, SubmitClosingDto } from './dto/store-closing.dto';
-import { shopTakings } from './day-takings';
+import { shopTakings, shopTakingsByDay, type Takings } from './day-takings';
 
 function day(value: string) { const date = new Date(value); date.setUTCHours(0, 0, 0, 0); return date; }
 function nextDay(date: Date) { const end = new Date(date); end.setUTCDate(end.getUTCDate() + 1); return end; }
@@ -50,10 +50,10 @@ export class StoreClosingService {
         })
       : [];
     // A day not yet submitted shows what the drawer should hold so far (mobile 3.1): worked out as submit does.
-    const live = await Promise.all(
-      sessions.map((session) => (session.status === StoreClosingStatus.DRAFT || session.status === StoreClosingStatus.REJECTED ? this.expectedFor(session) : null)),
-    );
-    return sessions.map((session, index) => ({ ...session, ...(live[index] ?? {}), shifts: shifts.filter((shift) => shift.businessDate.getTime() === session.closingDate.getTime()) }));
+    const counting = sessions.filter((session) => session.status === StoreClosingStatus.DRAFT || session.status === StoreClosingStatus.REJECTED);
+    const takings = counting.length ? await shopTakingsByDay(this.prisma, counting[0].companyId, target, counting.map((session) => session.closingDate)) : new Map<number, Takings>();
+    const live = new Map(counting.map((session) => [session.id, this.expectedOf(session, takings.get(session.closingDate.getTime())!)]));
+    return sessions.map((session) => ({ ...session, ...(live.get(session.id) ?? {}), shifts: shifts.filter((shift) => shift.businessDate.getTime() === session.closingDate.getTime()) }));
   }
 
   /** The day's takings by method, its cash sales and the cash the drawer should hold (opening cash, cash in and out). */
@@ -61,7 +61,10 @@ export class StoreClosingService {
     const from = session.closingDate; const to = nextDay(from);
     // Money taken that day: receipts, and payment entries received at this shop. Cash is CASH and, once the books
     // are active, the cash-type modes of payment (B4c).
-    const takings = await shopTakings(this.prisma, session.companyId, session.shopId, from, to);
+    return this.expectedOf(session, await shopTakings(this.prisma, session.companyId, session.shopId, from, to));
+  }
+
+  private expectedOf(session: { openingCash: Prisma.Decimal; cashRefunds: Prisma.Decimal; cashExpenses: Prisma.Decimal; cashDeposits: Prisma.Decimal; cashWithdrawals: Prisma.Decimal }, takings: Takings) {
     const cashSales = takings.cash;
     const expectedCash = roundMoney(asMoney(session.openingCash).add(cashSales).sub(session.cashRefunds).sub(session.cashExpenses).add(session.cashDeposits).sub(session.cashWithdrawals));
     return { paymentTotals: takings.byMethod, cashSales, expectedCash };

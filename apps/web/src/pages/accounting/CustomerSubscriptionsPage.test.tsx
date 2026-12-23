@@ -29,10 +29,10 @@ vi.mock('@/hooks/accounting/use-customer-subscriptions', async (importOriginal) 
   useCustomerSubscriptions: () => ({ data: rows, isLoading: false, isError: false }),
   useCustomerSubscription: (id: string | null) => ({ data: id ? detail : undefined, isLoading: false }),
   useSaveBillingPlan: () => ({ mutate: mutates.savePlan, isPending: false }),
-  useDeleteBillingPlan: () => ({ mutate: mutates.removePlan, isPending: false }),
+  useDeleteBillingPlan: () => ({ mutateAsync: async (...args: unknown[]) => mutates.removePlan(...args), isPending: false }),
   useSaveCustomerSubscription: () => ({ mutate: mutates.save, isPending: false }),
   useSubscriptionAction: () => ({ mutate: mutates.action, isPending: false }),
-  useDeleteCustomerSubscription: () => ({ mutate: mutates.remove, isPending: false }),
+  useDeleteCustomerSubscription: () => ({ mutateAsync: async (...args: unknown[]) => mutates.remove(...args), isPending: false }),
   useBillSubscriptions: () => ({ mutate: mutates.bill, isPending: false }),
   useBillPeriodAgain: () => ({ mutate: mutates.again, isPending: false }),
 }));
@@ -119,7 +119,7 @@ describe('CustomerSubscriptionsPage', () => {
     fireEvent.click(within(fresh).getByRole('button', { name: /^Delete/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(mutates.remove).toHaveBeenCalled());
-    expect(mutates.remove).toHaveBeenCalledWith('s-3', expect.anything());
+    expect(mutates.remove).toHaveBeenCalledWith('s-3');
     fireEvent.click(screen.getByRole('button', { name: 'Bill what is due' }));
     expect(mutates.bill).toHaveBeenCalled();
   });
@@ -240,7 +240,7 @@ describe('CustomerSubscriptionsPage', () => {
     fireEvent.click(within(yearly).getByRole('button', { name: /^Delete/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(mutates.removePlan).toHaveBeenCalled());
-    expect(mutates.removePlan).toHaveBeenCalledWith('p-year', expect.anything());
+    expect(mutates.removePlan).toHaveBeenCalledWith('p-year');
 
     fireEvent.click(within(amc).getByRole('button', { name: /^Edit/ }));
     expect(within(screen.getByTestId('plan-editor')).getByLabelText('Plan period')).toBeDisabled();

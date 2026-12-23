@@ -45,7 +45,7 @@ vi.mock('@/hooks/accounting/use-exchange-rates', async (importOriginal) => ({
   }),
   useEnterRate: () => ({ mutate: mutates.enter, isPending: false }),
   useBulkRates: () => ({ mutate: mutates.bulk, isPending: false }),
-  useDeleteRate: () => ({ mutate: mutates.remove, isPending: false }),
+  useDeleteRate: () => ({ mutateAsync: async (...args: unknown[]) => mutates.remove(...args), isPending: false }),
 }));
 vi.mock('@/hooks/accounting/use-accounting-status', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/accounting/use-accounting-status')>()),
@@ -118,7 +118,7 @@ describe('ExchangeRatesPage', () => {
 
     fireEvent.click(within(screen.getByTestId('rate-history')).getAllByRole('button', { name: /^Delete/ })[0]);
     fireEvent.click(await screen.findByRole('button', { name: 'Delete rate' }));
-    await waitFor(() => expect(mutates.remove).toHaveBeenCalledWith({ id: 'r1' }, expect.anything()));
+    await waitFor(() => expect(mutates.remove).toHaveBeenCalledWith({ id: 'r1' }));
 
     const stale = screen.getByTestId('stale-settings');
     changeField(within(stale).getByLabelText('Stale after days'), { target: { value: '7' } });
