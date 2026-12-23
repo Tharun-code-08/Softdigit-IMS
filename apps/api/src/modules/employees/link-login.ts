@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { forgetPhones } from '../../common/auth/staff-phones';
 
 /**
  * Links a login to an employee, in the caller's transaction. Never replaces another login, and never gives one login
@@ -16,7 +17,8 @@ export async function linkLogin(tx: Prisma.TransactionClient, link: { companyId:
   if (!linked.count) throw new ConflictException('This employee already has another login. Ask HR to check it.');
 }
 
-/** Takes away a login that is no longer this employee's, so they (or the login) can be linked again. */
+/** Takes away a login that is no longer this employee's, with its phones, so they (or the login) can be linked again. */
 export async function unlinkLogin(tx: Prisma.TransactionClient, link: { companyId: string; employeeId: string; userId: string }): Promise<void> {
   await tx.employee.updateMany({ where: { id: link.employeeId, companyId: link.companyId, userId: link.userId }, data: { userId: null } });
+  await forgetPhones(tx, link);
 }

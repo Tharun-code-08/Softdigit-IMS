@@ -194,6 +194,24 @@ describe('employees service', () => {
     await expect(svc.update(user, 'e1', { userId: 'u-9' })).rejects.toThrow('already linked to Vikram');
   });
 
+  it('forgets the phones of a login that is taken off the employee, and of no other', async () => {
+    const { svc, prisma, user } = setup();
+    const linkedTo = async (before: string | null, after: string | null) => {
+      const staffPhone = { deleteMany: jest.fn() };
+      Object.assign(prisma, { staffPhone });
+      const record = await prisma.employee.findUnique({ where: { id: 'e1' } });
+      prisma.employee.findUniqueOrThrow.mockResolvedValue({ ...record, userId: before });
+      prisma.employee.update.mockResolvedValue({ ...record, userId: after } as never);
+      await svc.update(user, 'e1', { designation: 'Cashier' });
+      return staffPhone.deleteMany.mock.calls;
+    };
+    const forgotten = [[{ where: { companyId: 'co-1', employeeId: 'e1', userId: 'u-8' } }]];
+    expect(await linkedTo('u-8', null)).toEqual(forgotten);
+    expect(await linkedTo('u-8', 'u-9')).toEqual(forgotten);
+    expect(await linkedTo('u-8', 'u-8')).toEqual([]);
+    expect(await linkedTo(null, 'u-9')).toEqual([]);
+  });
+
   it('hides another company\'s employee', async () => {
     const { svc, user } = setup();
     await expect(svc.get(user, 'e-other-company')).rejects.toThrow('Employee not found');

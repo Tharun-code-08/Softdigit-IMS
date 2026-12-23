@@ -9,10 +9,11 @@ export type HrAction =
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID'
   | LoginAction;
 
-/** What happened to somebody's login for the HR phone app. */
+/** What happened to somebody's login for the HR phone app, and to the phones they use it on. */
 export type LoginAction =
   | 'LOGIN_INVITED' | 'LOGIN_NUMBER_CORRECTED' | 'LOGIN_INVITATION_CANCELLED' | 'LOGIN_CODE_SHOWN' | 'LOGIN_JOINED' | 'LOGIN_CODE_USED'
-  | 'LOGIN_BLOCKED' | 'LOGIN_UNBLOCKED' | 'LOGIN_RESET';
+  | 'LOGIN_BLOCKED' | 'LOGIN_UNBLOCKED' | 'LOGIN_RESET'
+  | 'PHONE_NEW' | 'PHONE_APPROVED' | 'PHONE_SIGNED_OUT';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 

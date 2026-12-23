@@ -90,6 +90,43 @@ describe('Joining the HR app over HTTP (e2e)', () => {
     await http().post('/api/v1/auth/mobile/staff-code').set(phoneApp()).send({ phone, code }).expect(400);
   });
 
+  it('one phone per person: the second one waits, and the one it replaces hears why it was signed out', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const phone = number();
+    const id = await employee(phone);
+    await invite([id]).expect(200);
+    const signIn = async (device: Record<string, string>) => {
+      const { ticket } = data<{ ticket: string }>(await http().post('/api/v1/auth/mobile/phone/start').set(device).send({ phone }).expect(201));
+      return data<SignedIn>(await http().post('/api/v1/auth/mobile/phone/verify').set(device).send({ ticket, code: '000000' }).expect(201));
+    };
+    const start = (me: SignedIn, device: Record<string, string>) => http().get('/api/v1/hr-app/start').set({ ...device, ...bearer(me.accessToken) });
+    const renew = (refreshToken: string, device: Record<string, string>) => http().post('/api/v1/auth/mobile/refresh').set(device).send({ refreshToken });
+
+    const [first, second] = [phoneApp(), phoneApp()];
+    const onFirst = await signIn(first);
+    expect(data(await start(onFirst, first).expect(200))).toMatchObject({ employee: { id }, phone: { state: 'APPROVED' } });
+    await http().get('/api/v1/hr-app/start').set(bearer(owner)).expect(400);
+    const onSecond = await signIn(second);
+    expect(data(await start(onSecond, second).expect(200))).toMatchObject({ phone: { state: 'WAITING' } });
+
+    // The answer to a renewal got lost: the same token works again.
+    await renew(onFirst.refreshToken, first).expect(201);
+    const renewed = data<SignedIn>(await renew(onFirst.refreshToken, first).expect(201));
+
+    const phones = data<{ id: string; state: string }[]>(await http().get(`/api/v1/staff-logins/${id}/phones`).set(bearer(owner)).expect(200));
+    const waiting = phones.find((p) => p.state === 'WAITING')!.id;
+    await http().post(`/api/v1/staff-logins/${id}/phones/${waiting}/approve`).set(bearer(onSecond.accessToken)).expect(403);
+    await http().post(`/api/v1/staff-logins/${id}/phones/${waiting}/approve`).set(bearer(owner)).expect(200);
+    expect((await renew(renewed.refreshToken, first).expect(401)).body.error.code).toBe('PHONE_SIGNED_OUT');
+    expect((await start(renewed, first).expect(401)).body.error.code).toBe('PHONE_SIGNED_OUT');
+    expect(data(await start(onSecond, second).expect(200))).toMatchObject({ phone: { state: 'APPROVED' } });
+
+    // Signing out without a renewal token ends this phone only.
+    await http().post('/api/v1/auth/mobile/logout').set({ ...second, ...bearer(onSecond.accessToken) }).send({}).expect(201);
+    expect((await renew(onSecond.refreshToken, second).expect(401)).body.error.code).toBe('SIGNED_OUT');
+    await http().get('/api/v1/auth/me').set(bearer(owner)).expect(200);
+  });
+
   it('checks the input', async () => {
     if (!E2E_DB_ENABLED) return;
     await invite([]).expect(400);

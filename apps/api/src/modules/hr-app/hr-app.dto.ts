@@ -1,0 +1,150 @@
+import { ApiProperty } from '@nestjs/swagger';
+import { RoleName, StaffPhoneState } from '@prisma/client';
+
+/** What the HR app needs when it starts. Never pay, bank data, or anything about another person. */
+
+class StartAppDto {
+  @ApiProperty({ type: String, nullable: true, description: 'The oldest version that is still served; null when every version is', example: '1.0.0' })
+  minVersion!: string | null;
+}
+
+class StartPersonDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'Priya Raman' })
+  name!: string;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The proven mobile number, all but the last four digits hidden', example: '+91 ••••• •4321' })
+  phone!: string | null;
+
+  @ApiProperty({ enum: RoleName, enumName: 'RoleName', description: 'The role in the active company' })
+  role!: RoleName;
+}
+
+class StartCompanyDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'Rao Stores' })
+  name!: string;
+
+  @ApiProperty({ example: 'Asia/Kolkata' })
+  timeZone!: string;
+}
+
+class StartCompanyChoiceDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'Rao Stores' })
+  name!: string;
+
+  @ApiProperty({ description: 'The company this sign-in works in now' })
+  active!: boolean;
+}
+
+class StartInvitationDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'Meera Textiles' })
+  companyName!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  expiresAt!: string;
+}
+
+class StartShopDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'Main shop' })
+  name!: string;
+}
+
+class StartEmployeeDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'EMP-00011' })
+  code!: string;
+
+  @ApiProperty({ example: 'Priya Raman' })
+  name!: string;
+
+  @ApiProperty({ type: String, nullable: true, example: 'Cashier' })
+  designation!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, example: 'Sales' })
+  department!: string | null;
+
+  @ApiProperty({ type: StartShopDto, nullable: true })
+  shop!: StartShopDto | null;
+
+  @ApiProperty({ type: String, format: 'date', nullable: true, example: '2026-01-05' })
+  joiningDate!: string | null;
+
+  @ApiProperty({ type: 'integer', description: 'How many working employees report to this person' })
+  leads!: number;
+}
+
+class StartPhoneDto {
+  @ApiProperty({ enum: StaffPhoneState, enumName: 'StaffPhoneState', description: 'WAITING: everything works, but nobody has approved this phone yet' })
+  state!: StaffPhoneState;
+}
+
+class StartPartsDto {
+  @ApiProperty()
+  attendance!: boolean;
+
+  @ApiProperty()
+  leave!: boolean;
+
+  @ApiProperty()
+  permission!: boolean;
+
+  @ApiProperty()
+  payslips!: boolean;
+
+  @ApiProperty()
+  team!: boolean;
+}
+
+export class HrAppStartDto {
+  @ApiProperty({ format: 'date-time' })
+  serverTime!: string;
+
+  @ApiProperty({ type: StartAppDto })
+  app!: StartAppDto;
+
+  @ApiProperty({ type: StartPersonDto })
+  person!: StartPersonDto;
+
+  @ApiProperty({ type: StartCompanyDto })
+  company!: StartCompanyDto;
+
+  @ApiProperty({ type: [StartCompanyChoiceDto], description: 'Every company the person works in' })
+  companies!: StartCompanyChoiceDto[];
+
+  @ApiProperty({ type: [StartInvitationDto], description: "Other companies that invited the person's own number" })
+  invitations!: StartInvitationDto[];
+
+  @ApiProperty({ type: StartEmployeeDto, nullable: true, description: 'Null for a login that is no employee of this company' })
+  employee!: StartEmployeeDto | null;
+
+  @ApiProperty({ type: StartPhoneDto, nullable: true, description: 'Null for a login that is no employee of this company' })
+  phone!: StartPhoneDto | null;
+
+  @ApiProperty({ type: StartPartsDto, description: 'Which parts the app shows' })
+  parts!: StartPartsDto;
+}
+
+/** The answer as it is sent, inside the usual envelope. */
+export class HrAppStartAnswerDto {
+  @ApiProperty({ example: true })
+  success!: boolean;
+
+  @ApiProperty({ type: HrAppStartDto })
+  data!: HrAppStartDto;
+}

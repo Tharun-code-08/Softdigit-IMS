@@ -28,8 +28,14 @@ const ALWAYS_WRITABLE = [
   '/api/v1/pdf',
 ];
 
-/** B6.2a: revoking an API key always works, so a leaked key can be stopped without renewing first (creating one does not). */
-const ALWAYS_WRITABLE_PATTERNS = [/^\/api\/v1\/api-access\/keys\/[^/]+\/revoke$/];
+/**
+ * Shutting somebody out always works, without renewing first: revoking a leaked API key (B6.2a), blocking a staff login,
+ * signing a lost phone out. Letting somebody in does not.
+ */
+const ALWAYS_WRITABLE_PATTERNS = [
+  /^\/api\/v1\/api-access\/keys\/[^/]+\/revoke$/,
+  /^\/api\/v1\/staff-logins\/[^/]+\/(block|phones\/[^/]+\/sign-out)$/,
+];
 
 /**
  * An expired subscription (after the grace period) makes the organisation

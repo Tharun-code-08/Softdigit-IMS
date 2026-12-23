@@ -4,10 +4,12 @@ import { AuthModule } from '../auth/auth.module';
 import { BillingModule } from '../billing/billing.module';
 import { StaffLoginsController } from './staff-logins.controller';
 import { StaffLoginsService } from './staff-logins.service';
+import { StaffPhonesService } from './staff-phones.service';
 
 @Module({
   imports: [AuthModule, BillingModule, WorkflowEngineModule],
   controllers: [StaffLoginsController],
-  providers: [StaffLoginsService],
+  providers: [StaffLoginsService, StaffPhonesService],
+  exports: [StaffPhonesService],
 })
 export class StaffLoginsModule {}

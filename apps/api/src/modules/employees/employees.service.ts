@@ -21,6 +21,7 @@ import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { hintOf, maskNumber, openEmployeeSecret, saveSecret, SECRET_FIELDS, typedNumber, type SecretField } from './employee-secrets';
 import { realEmail } from '../../common/auth/no-email';
+import { forgetPhones } from '../../common/auth/staff-phones';
 import { changedFields, recordHrChange } from './hr-history';
 
 type EmployeeDuplicateRow = {
@@ -364,6 +365,7 @@ export class EmployeesService {
       },
       include: savedInclude,
       });
+      if (current.userId && current.userId !== employee.userId) await forgetPhones(tx, { companyId, employeeId: id, userId: current.userId });
       const before = { bankAccountNumber: maskedNumber(current, 'bankAccountNumber'), idProofNumber: maskedNumber(current, 'idProofNumber') };
       const changes = [
         ...changedFields(current, employee, HISTORY_FIELDS),

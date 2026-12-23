@@ -1,4 +1,6 @@
+import { ForbiddenException } from '@nestjs/common';
 import { OnboardingStage, RoleName } from '@prisma/client';
+import type { ClientCapability } from './app-session';
 
 /** Roles that must use an authenticator app unless MFA_REQUIRED_ROLES says otherwise (accountants since B1.2: they post to the books). */
 const DEFAULT_MFA_REQUIRED_ROLES: readonly RoleName[] = [RoleName.OWNER, RoleName.ADMIN, RoleName.ACCOUNTANT];
@@ -101,3 +103,19 @@ export function stageAfterSecurity(user: {
 
 /** Error code returned (403) when a route is not available at the caller's stage. */
 export const ONBOARDING_INCOMPLETE = 'ONBOARDING_INCOMPLETE';
+
+/**
+ * Older apps have no enrollment screen: an owner/admin who still has to set up two-step verification does it in the web
+ * app first, so those apps get this message instead of a session that every request would refuse. A phone app that can
+ * show the set-up screens (X-Client-Capabilities: onboarding) goes on; OnboardingAccessGuard limits it to the set-up
+ * routes until two-step is on.
+ */
+export function assertAppCanGoOn(stage: string | null | undefined, capabilities: ClientCapability[] | undefined): void {
+  if (stage !== OnboardingStage.SECURITY || capabilities?.includes('onboarding')) return;
+  throw new ForbiddenException({
+    statusCode: 403,
+    code: ONBOARDING_INCOMPLETE,
+    details: { stage: OnboardingStage.SECURITY },
+    message: 'Set up two-step verification in the SoftdigitIMS web app, then sign in here again.',
+  });
+}
