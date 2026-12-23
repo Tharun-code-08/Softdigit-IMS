@@ -651,6 +651,9 @@ model Company {
   shiftVersions               ShiftVersion[]
   hrHolidays                  HrHoliday[]
   hrHolidayShops              HrHolidayShop[]
+  hrUsualShifts               HrUsualShift[]
+  hrRosterDays                HrRosterDay[]
+  hrHomeShops                 HrHomeShop[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
   posProfiles                 PosProfile[]
@@ -1147,6 +1150,7 @@ model Shop {
 
   hrRules    HrShopRules?
   hrHolidays HrHolidayShop[]
+  hrHomeOf   HrHomeShop[]
 
   @@index([gstRegistrationId])
   @@index([companyId, shopName])
@@ -12011,6 +12015,10 @@ model Employee {
   /// The phones they used the HR app on.
   staffPhones   StaffPhone[]
   secrets       EmployeeSecret[]
+  usualShifts   HrUsualShift[]
+  rosterDays    HrRosterDay[]
+  /// Where they worked from which day on; shopId is the shop of today.
+  homeShops     HrHomeShop[]
 
   @@unique([companyId, employeeCode])
   @@unique([companyId, userId])
@@ -12179,8 +12187,10 @@ model Shift {
   name      String  @db.VarChar(60)
   archived  Boolean @default(false)
 
-  company  Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  versions ShiftVersion[]
+  company     Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  versions    ShiftVersion[]
+  usualShifts HrUsualShift[]
+  rosterDays  HrRosterDay[]
 
   @@index([companyId])
   @@map("shifts")
@@ -12244,6 +12254,65 @@ model HrHolidayShop {
   @@index([shopId])
   @@index([companyId])
   @@map("hr_holiday_shops")
+}
+
+/// HR: the usual shift of an employee and their weekly days off, from a day on until the next line.
+model HrUsualShift {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String   @map("company_id") @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  validFrom  DateTime @map("valid_from") @db.Date
+  shiftId    String   @map("shift_id") @db.Uuid
+  /// 0 (Sunday) to 6 (Saturday), in order, at most three.
+  weeklyOffs Int[]    @map("weekly_offs") @db.SmallInt
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  shift    Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, validFrom])
+  @@index([companyId])
+  @@index([shiftId])
+  @@map("hr_usual_shifts")
+}
+
+/// HR: a day of an employee that HR set by hand. It comes before the usual shift, the weekly days off and holidays.
+model HrRosterDay {
+  employeeId String   @map("employee_id") @db.Uuid
+  date       DateTime @db.Date
+  companyId  String   @map("company_id") @db.Uuid
+  /// Empty: a day off.
+  shiftId    String?  @map("shift_id") @db.Uuid
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  shift    Shift?   @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+
+  @@id([employeeId, date])
+  @@index([companyId])
+  @@index([shiftId, date])
+  @@map("hr_roster_days")
+}
+
+/// HR: the shop of an employee from a day on until the next line, so moving somebody does not change past days. Written
+/// with every change of Employee.shopId. Somebody without any line (saved by an older server) has that shop on every day.
+model HrHomeShop {
+  id         String    @id @default(uuid()) @db.Uuid
+  companyId  String    @map("company_id") @db.Uuid
+  employeeId String    @map("employee_id") @db.Uuid
+  /// Empty for the first line, which holds from any day; one per employee, by a partial unique index in the migration.
+  validFrom  DateTime? @map("valid_from") @db.Date
+  /// Empty: no shop. A shop that is deleted for good becomes empty here and on the employee.
+  shopId     String?   @map("shop_id") @db.Uuid
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  shop     Shop?    @relation(fields: [shopId], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, validFrom])
+  @@index([companyId])
+  @@index([shopId])
+  @@map("hr_home_shops")
 }
 
 /// Payroll: whether a component adds to the pay or takes from it.

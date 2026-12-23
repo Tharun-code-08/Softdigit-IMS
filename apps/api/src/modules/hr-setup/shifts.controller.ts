@@ -44,7 +44,7 @@ export class ShiftsController {
   @ApiResponse({ status: 200, type: ShiftAnswerDto })
   @ApiResponse({ status: 400, description: 'details.field names the field that is wrong.' })
   @ApiResponse({ status: 404, description: 'No shift of the company.' })
-  @ApiResponse({ status: 409, description: 'Another shift in use has the name.' })
+  @ApiResponse({ status: 409, description: 'Another shift in use has the name, or somebody has the shift today or later; the message says how many people.' })
   update(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body(new NamedFields(ChangeShiftDto)) dto: Checked<ChangeShiftDto>): Promise<ShiftDto> {
     return this.shifts.update(user, id, dto);
   }

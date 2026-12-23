@@ -22,7 +22,9 @@ import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { hintOf, maskNumber, openEmployeeSecret, saveSecret, SECRET_FIELDS, typedNumber, type SecretField } from './employee-secrets';
 import { realEmail } from '../../common/auth/no-email';
 import { forgetPhones } from '../../common/auth/staff-phones';
+import { keepHomeShop, startHomeShop } from './home-shop';
 import { changedFields, recordHrChange } from './hr-history';
+import { hasLeft, leavesWithoutDay } from './leaving';
 
 type EmployeeDuplicateRow = {
   id: string;
@@ -227,6 +229,7 @@ export class EmployeesService {
     const manualCode = dto.employeeCode?.trim();
     const joiningDate = this.toDate(dto.joiningDate);
     const exitDate = this.toDate(dto.exitDate);
+    const writeToday = leavesWithoutDay(null, { status: dto.status ?? 'ACTIVE', isActive: dto.isActive ?? true, exitDate });
     if ((dto.isActive ?? true) && (dto.status ?? 'ACTIVE') === 'ACTIVE') await this.assertNotLeftYet(companyId, exitDate);
     this.assertLeavesAfterJoining(joiningDate, exitDate);
     if (dto.shopId) await verifyShopInTenant(this.prisma, user, dto.shopId);
@@ -259,7 +262,7 @@ export class EmployeesService {
             designation: dto.designation ?? null,
             employmentType: dto.employmentType ?? 'FULL_TIME',
             joiningDate,
-            exitDate,
+            exitDate: writeToday ? await companyToday(tx, companyId) : exitDate,
             status: dto.status ?? 'ACTIVE',
             reportsToId: reportsToId ?? null,
             shopId: dto.shopId ?? null,
@@ -276,8 +279,9 @@ export class EmployeesService {
             isActive: dto.isActive ?? true,
             createdById: user.id,
           },
-          select: { id: true },
+          select: { id: true, companyId: true, shopId: true },
         });
+        await startHomeShop(tx, added);
         const numbers = await this.saveNumbers(tx, companyId, added.id, dto);
         const stored = await tx.employee.findUniqueOrThrow({ where: { id: added.id }, include: savedInclude });
         const changes = [
@@ -309,7 +313,9 @@ export class EmployeesService {
     const lastDay = exitDate === undefined ? existing.exitDate : exitDate;
     const wasWorking = existing.isActive && existing.status === 'ACTIVE';
     const isWorking = (dto.isActive ?? existing.isActive) && (dto.status ?? existing.status) === 'ACTIVE';
-    if (isWorking && !wasWorking) await this.assertNotLeftYet(companyId, lastDay);
+    const takenBack = hasLeft(existing) && !hasLeft({ status: dto.status ?? existing.status, isActive: dto.isActive ?? existing.isActive });
+    // Taken back on the day they left: that last day is still there, and from tomorrow on they would count as gone.
+    if (takenBack || (isWorking && !wasWorking)) await this.assertNotLeftYet(companyId, lastDay, takenBack && exitDate === undefined);
     // Only when a date is sent: a record that was stored the wrong way round must stay editable.
     if (joiningDate !== undefined || exitDate !== undefined) {
       this.assertLeavesAfterJoining(joiningDate === undefined ? existing.joiningDate : joiningDate, lastDay);
@@ -323,6 +329,9 @@ export class EmployeesService {
       // the lock, or the history could name this person for a change somebody else made a moment ago.
       await tx.$queryRaw`SELECT id FROM employees WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.employee.findUniqueOrThrow({ where: { id }, include: { secrets: secretsSelect } });
+      const today = await companyToday(tx, companyId);
+      const { status = current.status, isActive = current.isActive } = dto;
+      const writeToday = leavesWithoutDay(current, { status, isActive, exitDate: exitDate === undefined ? current.exitDate : exitDate });
       const numbers = await this.saveNumbers(tx, companyId, id, dto);
       const employee = await tx.employee.update({
       where: { id },
@@ -343,7 +352,7 @@ export class EmployeesService {
         designation: dto.designation,
         employmentType: dto.employmentType,
         joiningDate,
-        exitDate,
+        exitDate: writeToday ? today : exitDate,
         status: dto.status,
         reportsToId,
         shopId: dto.shopId,
@@ -365,6 +374,7 @@ export class EmployeesService {
       },
       include: savedInclude,
       });
+      await keepHomeShop(tx, employee, current.shopId, today);
       if (current.userId && current.userId !== employee.userId) await forgetPhones(tx, { companyId, employeeId: id, userId: current.userId });
       const before = { bankAccountNumber: maskedNumber(current, 'bankAccountNumber'), idProofNumber: maskedNumber(current, 'idProofNumber') };
       const changes = [
@@ -446,11 +456,17 @@ export class EmployeesService {
     return value === '' ? null : new Date(value);
   }
 
-  /** Someone who works again needs their old last day cleared, or payroll leaves them out from that day on. */
-  private async assertNotLeftYet(companyId: string, exitDate: Date | null) {
-    if (!exitDate || exitDate >= (await companyToday(this.prisma, companyId))) return;
+  /**
+   * Someone who works again needs their old last day cleared, or payroll and the roster leave them out from that day on.
+   * With `orToday` a last day of today is refused as well.
+   */
+  private async assertNotLeftYet(companyId: string, exitDate: Date | null, orToday = false) {
+    if (!exitDate) return;
+    const today = await companyToday(this.prisma, companyId);
+    const isToday = exitDate.getTime() === today.getTime();
+    if (exitDate > today || (isToday && !orToday)) return;
     throw new ConflictException({
-      message: 'The last working day is in the past. Clear it or choose a later one.',
+      message: `The last working day is ${isToday ? 'today' : 'in the past'}. Clear it or choose a later one.`,
       code: 'LAST_DAY_IN_PAST',
     });
   }
