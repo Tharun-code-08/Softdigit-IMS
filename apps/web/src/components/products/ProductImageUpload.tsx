@@ -79,7 +79,7 @@ export function ProductImageUpload({ productId, imageUrl, onChanged }: Props) {
       <div className="flex items-center gap-4">
         <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-md border bg-muted">
           {shown ? (
-            <img loading="lazy" decoding="async" src={shown} alt="Product" className="h-full w-full object-cover" />
+            <img src={shown} alt="Product" className="h-full w-full object-cover" />
           ) : (
             <ImageIcon className="h-8 w-8 text-muted-foreground" />
           )}

@@ -16,6 +16,9 @@ const limits = {
   // field style (#638) took it to 239.8KB. Deleting the old landing page's components and the
   // hand-written rules nothing used brought it back to 220.3KB.
   entryCssKb: Number(process.env.BUNDLE_BUDGET_ENTRY_CSS_KB ?? 235),
+  // The rules that only apply below 768px. The build moves them out of the entry stylesheet
+  // (apps/web/src/lib/phone-css.ts), so desktops do not wait for them; phones load both files.
+  phoneCssKb: Number(process.env.BUNDLE_BUDGET_PHONE_CSS_KB ?? 60),
   vendorReactKb: Number(process.env.BUNDLE_BUDGET_VENDOR_REACT_KB ?? 260),
   // Despite its name, the page-products chunk holds the shared app code the products page reaches
   // (Rolldown pulls a group's dependencies into it: about 370 modules, loaded by nearly every page).
@@ -46,6 +49,11 @@ const checks = [
     name: 'Entry CSS',
     path: entryAsset(/<link rel="stylesheet"[^>]*href="\/(assets\/[^"]+\.css)"/),
     limitKb: limits.entryCssKb,
+  },
+  {
+    name: 'Phone CSS',
+    path: entryAsset(/<link media="[^"]*" rel="stylesheet"[^>]*href="\/(assets\/phone-[^"]+\.css)"/),
+    limitKb: limits.phoneCssKb,
   },
   { name: 'vendor-react chunk', path: namedChunk('vendor-react'), limitKb: limits.vendorReactKb },
   { name: 'page-products chunk', path: namedChunk('page-products'), limitKb: limits.productsPageKb },

@@ -266,7 +266,7 @@
 
   .m-redesign main .m-kpi p + p { font-size: 12px; letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
   .m-redesign main .m-kpi > div > span:last-child:has(svg) { width: 36px; height: 36px; }
-  .m-redesign main table > caption { display: block; width: auto; text-align: left; }
+  .m-redesign main table[data-m-table="cards"] > caption { display: block; width: auto; text-align: left; }
 
   /* A table inside a panel is a divided list: the panel is the only card edge. --m-row-x is 0 where the panel already pads. */
   .m-redesign main .workspace-panel { --m-row-x: 16px; }
@@ -309,7 +309,7 @@
   .m-redesign .m-chip-row > * { flex: none; min-height: 38px; }
 
   /* A form's fields two to a row: dates and amounts share one, anything else takes its own (m-half asks for half). */
-  .m-redesign .m-fields { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 12px 10px; align-items: end !important; }
+  .m-redesign .m-fields { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 12px 10px; align-items: start; }
   .m-redesign .m-fields > * { grid-column: 1 / -1; min-width: 0; width: 100%; max-width: none; margin: 0; }
   .m-redesign .m-fields > :is(.m-half, button, a.inline-flex):not(.m-wide),
   .m-redesign .m-fields > :is(label, div.space-y-1):not(.m-wide):is(:has(> input[type="date"]), :has(> input[type="number"]), :has(> input[inputmode="decimal"]), :has(> input[inputmode="numeric"])) { grid-column: auto; }
@@ -359,6 +359,9 @@
   .m-redesign table[data-m-table="cards"] > tbody > tr:has(> [data-m-role="corner"]:not([data-m-empty])) > [data-m-role="wide"]:first-child { padding-right: 40px; }
   .m-redesign table[data-m-table="cards"] > tbody > tr:has(> [data-m-role="wide"]:first-child) > [data-m-role="corner"] { top: 32px; }
 
+  /* The round close button of a dialog or side sheet. */
+  .m-redesign [role="dialog"] > button.absolute.h-8.w-8 { width: 40px; height: 40px; margin: -4px -4px 0 0; }
+
   .m-redesign table[data-m-table="cards"] > tfoot.hidden { display: none; }
   /* "Corner" at the foot of the card, for a lone menu button under a headline amount. */
   .m-redesign table.m-corner-foot[data-m-table="cards"] > tbody > tr > [data-m-role="corner"] { top: auto; bottom: 6px; }
@@ -402,6 +405,6 @@
   .m-redesign .erp-auth-main { padding: 20px var(--m-gutter) calc(24px + var(--m-safe-bottom)); }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@media screen and (max-width: 767px) and (prefers-reduced-motion: reduce) {
   .m-redesign .m-lift.fixed { transition: none; }
 }

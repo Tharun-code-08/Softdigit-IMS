@@ -81,7 +81,7 @@ export default function DeadStockReport({ shopId }: Props) {
             </div>
           ) : (
             <>
-              <Table>
+              <Table data-mobile="scroll">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Product</TableHead>

@@ -125,7 +125,7 @@ export default function ReorderIntelligenceReport({ shopId, dateFrom, dateTo }: 
             </div>
           ) : (
             <>
-              <Table>
+              <Table data-mobile="scroll">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Product</TableHead>

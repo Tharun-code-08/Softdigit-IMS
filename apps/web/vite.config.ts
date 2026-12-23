@@ -1,7 +1,9 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react';
+import { createHash } from 'node:crypto';
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, loadEnv, type Plugin, type ProxyOptions } from 'vite';
+import { PHONE_MEDIA, splitPhoneCss } from './src/lib/phone-css.ts';
 import { SEO_PAGES } from './src/lib/seo.ts';
 import { injectSeoHead, landingPricingFromEnv, renderSitemap, type LandingPricing } from './src/lib/seo-render.ts';
 
@@ -79,8 +81,31 @@ function seoPlugin(mode: string, pricing: LandingPricing): Plugin {
   };
 }
 
+/** Splits the phone-only rules of the main stylesheet into assets/phone-<hash>.css (see src/lib/phone-css.ts). */
+function phoneCssPlugin(): Plugin {
+  return {
+    name: 'softdigit-phone-css',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      const shell = bundle['index.html'];
+      if (!shell || shell.type !== 'asset') throw new Error('softdigit-phone-css: index.html is not in the bundle');
+      const html = String(shell.source);
+      const link = html.match(/<link rel="stylesheet"[^>]*href="[^"]*?(assets\/[^"]+\.css)"[^>]*>/);
+      const sheet = link && bundle[link[1]];
+      if (!link || !sheet || sheet.type !== 'asset') throw new Error('softdigit-phone-css: the main stylesheet was not found');
+      const { main, phone } = splitPhoneCss(String(sheet.source));
+      if (!phone) return;
+      const fileName = `assets/phone-${createHash('sha256').update(phone).digest('hex').slice(0, 8)}.css`;
+      this.emitFile({ type: 'asset', fileName, source: phone });
+      sheet.source = main;
+      shell.source = html.replace(link[0], () => `${link[0]}\n    ${link[0].replace(link[1], fileName).replace('<link ', `<link media="${PHONE_MEDIA}" `)}`);
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), seoPlugin(mode, landingPricingFromEnv(process.env.VITE_LANDING_PRICING ?? loadEnv(mode, process.cwd(), 'VITE_').VITE_LANDING_PRICING))],
+  // The phone split runs first: seoPlugin copies the finished index.html.
+  plugins: [react(), phoneCssPlugin(), seoPlugin(mode, landingPricingFromEnv(process.env.VITE_LANDING_PRICING ?? loadEnv(mode, process.cwd(), 'VITE_').VITE_LANDING_PRICING))],
   define: {
     ...(mode === 'desktop'
       ? {

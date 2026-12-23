@@ -504,7 +504,7 @@ function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' 
           {isLoading ? (
             <TableSkeleton />
           ) : (
-            <Table>
+            <Table data-mobile="scroll">
               <TableHeader>
                 <TableRow>
                   <TableHead>PO number</TableHead>
@@ -662,7 +662,7 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
           {isLoading ? (
             <TableSkeleton />
           ) : (
-            <Table>
+            <Table data-mobile="scroll">
               <TableHeader>
                 <TableRow>
                   <TableHead>Order number</TableHead>
@@ -774,7 +774,7 @@ function InventoryAgingTab({ filters, onChange, shops }: Pick<TabShellProps, 'fi
           {isLoading ? (
             <TableSkeleton />
           ) : (
-            <Table>
+            <Table data-mobile="scroll">
               <TableHeader>
                 <TableRow>
                   <TableHead>Product</TableHead>
@@ -976,7 +976,7 @@ function LowStockTab({
           {isLoading ? (
             <TableSkeleton />
           ) : (
-            <Table>
+            <Table data-mobile="scroll">
               <TableHeader>
                 <TableRow>
                   <TableHead>Product code</TableHead>
@@ -1082,7 +1082,7 @@ function StockLedgerTab({ filters }: Pick<TabShellProps, 'filters'>) {
       ) : (
         <ReportBody busy={query.isPlaceholderData}>
           <p className="text-xs text-muted-foreground">Newest movements first.</p>
-          <Table>
+          <Table data-mobile="scroll">
             <TableHeader>
               <TableRow>
                 <TableHead>Date</TableHead>
@@ -1226,7 +1226,7 @@ function GrRegisterTab({
         <TableSkeleton />
       ) : (
         <ReportBody busy={query.isPlaceholderData}>
-          <Table>
+          <Table data-mobile="scroll">
             <TableHeader>
               <TableRow>
                 <TableHead>GR number</TableHead>
@@ -1325,7 +1325,7 @@ function GiRegisterTab({ filters }: Pick<TabShellProps, 'filters'>) {
         <TableSkeleton />
       ) : (
         <ReportBody busy={query.isPlaceholderData}>
-          <Table>
+          <Table data-mobile="scroll">
             <TableHeader>
               <TableRow>
                 <TableHead>GI number</TableHead>
