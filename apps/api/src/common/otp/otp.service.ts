@@ -5,6 +5,7 @@ import type { PhoneVerificationPurpose } from '@prisma/client';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import { PlatformWhatsApp, WhatsAppCodeError } from '../whatsapp/platform-whatsapp';
 import { PrismaService } from '../../prisma/prisma.service';
+import { refusal } from '../auth/sign-in-refusals';
 import { TenantContext } from '../tenant/tenant-context';
 import { DummyOtpProvider } from './dummy-otp.provider';
 import { AWS_SMS_ENV, SMS_PURPOSES, readAwsSmsConfig } from './aws-sms-config';
@@ -29,6 +30,9 @@ export const CHALLENGE_LIMITS = {
   numberPerHour: 5,
 } as const;
 export const DEFAULT_DAILY_SMS_CAP = 500;
+const TEN_MINUTES_MS = 10 * 60_000;
+const HOUR_MS = 3600_000;
+const DAY_MS = 24 * HOUR_MS;
 
 export type TicketPurpose = Extract<PhoneVerificationPurpose, 'SIGN_IN' | 'LINK' | 'SIGN_UP'>;
 /** How a code reaches the person: a text message, or Softdigit's WhatsApp number. */
@@ -108,7 +112,7 @@ export class OtpService {
       return sent;
     } catch (error) {
       this.signals?.note('sign_in_code_failed');
-      if (error instanceof SmsSendError) throw new ServiceUnavailableException(NOT_SENT);
+      if (error instanceof SmsSendError) throw new ServiceUnavailableException(refusal(503, 'CODE_NOT_SENT', NOT_SENT));
       throw error;
     }
   }
@@ -125,26 +129,32 @@ export class OtpService {
     if (sent >= this.dailyCap) {
       this.logger.warn(`Daily text-message cap reached (${this.dailyCap}); codes are paused.`);
       this.signals?.note('sign_in_code_cap_reached');
-      throw new ServiceUnavailableException('Codes by text message are paused for now. Try again later, or sign in another way.');
+      throw new ServiceUnavailableException(refusal(503, 'CODE_NOT_SENT', 'Codes by text message are paused for now. Try again later, or sign in another way.'));
     }
   }
 
   private async assertRequesterLimits(requester: OtpRequester, now: number): Promise<void> {
-    const tenMinutesAgo = new Date(now - 10 * 60_000);
-    const dayAgo = new Date(now - 86_400_000);
-    const purposes = TICKET_PURPOSES;
-    const checks: Array<Promise<boolean>> = [];
-    const over = async (where: object, limit: number) => (await this.prisma.phoneVerification.count({ where: { ...where, purpose: { in: purposes } } })) >= limit;
-    if (requester.deviceId) {
-      checks.push(over({ deviceId: requester.deviceId, sentAt: { gt: tenMinutesAgo } }, CHALLENGE_LIMITS.device.perTenMinutes));
-      checks.push(over({ deviceId: requester.deviceId, sentAt: { gt: dayAgo } }, CHALLENGE_LIMITS.device.perDay));
-    }
-    if (requester.ip) {
-      checks.push(over({ ip: requester.ip, sentAt: { gt: tenMinutesAgo } }, CHALLENGE_LIMITS.ip.perTenMinutes));
-      checks.push(over({ ip: requester.ip, sentAt: { gt: dayAgo } }, CHALLENGE_LIMITS.ip.perDay));
-    }
-    if ((await Promise.all(checks)).some(Boolean)) {
-      throw new HttpException('Too many codes requested from this phone. Try again later.', HttpStatus.TOO_MANY_REQUESTS);
+    const { deviceId, ip } = requester;
+    const sentIn = (who: { deviceId: string } | { ip: string }, windowMs: number) => ({ ...who, purpose: { in: TICKET_PURPOSES }, sentAt: { gt: new Date(now - windowMs) } });
+    const isOver = async (where: ReturnType<typeof sentIn>, limit: number) => (await this.prisma.phoneVerification.count({ where })) >= limit;
+    /** For the phone's own codes: seconds until the oldest of the last `limit` leaves the window. 0 when under the limit. */
+    const phoneWait = async (id: string, limit: number, windowMs: number) => {
+      const where = sentIn({ deviceId: id }, windowMs);
+      if (!(await isOver(where, limit))) return 0;
+      const oldest = await this.prisma.phoneVerification.findFirst({ where, orderBy: { sentAt: 'desc' }, skip: limit - 1, select: { sentAt: true } });
+      const freeAt = (oldest?.sentAt.getTime() ?? now) + windowMs;
+      return Math.max(1, Math.ceil((freeAt - now) / 1000));
+    };
+    /** A network is shared, so its wait is a fixed time. */
+    const networkWait = async (address: string, limit: number, windowMs: number, seconds: number) => ((await isOver(sentIn({ ip: address }, windowMs), limit)) ? seconds : 0);
+    const { device, ip: network } = CHALLENGE_LIMITS;
+    const waits = await Promise.all([
+      ...(deviceId ? [phoneWait(deviceId, device.perTenMinutes, TEN_MINUTES_MS), phoneWait(deviceId, device.perDay, DAY_MS)] : []),
+      ...(ip ? [networkWait(ip, network.perTenMinutes, TEN_MINUTES_MS, TEN_MINUTES_MS / 1000), networkWait(ip, network.perDay, DAY_MS, HOUR_MS / 1000)] : []),
+    ]);
+    const retryAfterSeconds = Math.max(0, ...waits);
+    if (retryAfterSeconds) {
+      throw new HttpException(refusal(429, 'CODE_LIMIT', 'Too many codes requested from this phone. Try again later.', { retryAfterSeconds }), HttpStatus.TOO_MANY_REQUESTS);
     }
   }
 
@@ -167,7 +177,11 @@ export class OtpService {
           where: { phoneE164: args.phoneE164, purpose: { in: TICKET_PURPOSES }, sentAt: { gt: new Date(now - 3600_000) } },
         });
         if (byNumber >= CHALLENGE_LIMITS.numberPerHour) {
-          throw new HttpException('Too many codes have been sent to this number. Try again in an hour, or sign in another way.', HttpStatus.TOO_MANY_REQUESTS);
+          // Anybody can ask for a number, so the wait is a fixed time here too.
+          throw new HttpException(
+            refusal(429, 'CODE_LIMIT', 'Too many codes have been sent to this number. Try again in an hour, or sign in another way.', { retryAfterSeconds: HOUR_MS / 1000 }),
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
         }
       }
       // A sign-in for a number no account uses: nothing is sent. A sign-up code has no account yet
@@ -199,31 +213,34 @@ export class OtpService {
    */
   async verifyChallenge(ticket: string, purpose: TicketPurpose, code: string, expectedUserId?: string): Promise<VerifiedChallenge> {
     const provider = this.requireProvider();
-    if (!ticket || typeof ticket !== 'string') throw new BadRequestException(EXPIRED);
+    const ended = () => new BadRequestException(refusal(400, 'CODE_ENDED', EXPIRED));
+    if (!ticket || typeof ticket !== 'string') throw ended();
     return TenantContext.runWithSystemAccess(async () => {
       const challenge = await this.prisma.phoneVerification.findUnique({ where: { ticketHash: sha256(ticket) } });
       // Another account's ticket is treated as unknown and left untouched (no try counted).
       const otherUser = expectedUserId !== undefined && challenge?.userId !== expectedUserId;
       if (!challenge || otherUser || challenge.purpose !== purpose || challenge.consumedAt || challenge.expiresAt.getTime() <= Date.now()) {
-        throw new BadRequestException(EXPIRED);
+        throw ended();
       }
       // Count the attempt before checking, so parallel guesses cannot exceed the limit.
       const reserved = await this.prisma.phoneVerification.updateMany({
         where: { id: challenge.id, attempts: { lt: OTP_MAX_ATTEMPTS }, consumedAt: null },
         data: { attempts: { increment: 1 } },
       });
-      if (!reserved.count) throw new BadRequestException('Too many attempts. Request a new code.');
+      if (!reserved.count) throw new BadRequestException(refusal(400, 'CODE_TRIES_USED', 'Too many attempts. Request a new code.'));
       const matches = challenge.provider !== PLACEHOLDER_PROVIDER && (await provider.verify(challenge, code));
       if (!matches) {
         const left = OTP_MAX_ATTEMPTS - challenge.attempts - 1;
-        throw new BadRequestException(left > 0 ? 'That code is not correct.' : 'That code is not correct. Request a new code.');
+        throw new BadRequestException(
+          left > 0 ? refusal(400, 'CODE_WRONG', 'That code is not correct.') : refusal(400, 'CODE_TRIES_USED', 'That code is not correct. Request a new code.'),
+        );
       }
       const now = new Date();
       const consumed = await this.prisma.phoneVerification.updateMany({
         where: { id: challenge.id, consumedAt: null, expiresAt: { gt: now } },
         data: { consumedAt: now, verifiedAt: now },
       });
-      if (!consumed.count) throw new BadRequestException(EXPIRED);
+      if (!consumed.count) throw ended();
       return { id: challenge.id, userId: challenge.userId, phoneE164: challenge.phoneE164 };
     });
   }
@@ -281,7 +298,7 @@ export class OtpService {
   }
 
   private requireProvider(): OtpProvider {
-    if (!this.provider) throw new ServiceUnavailableException('Phone verification is not available yet.');
+    if (!this.provider) throw new ServiceUnavailableException(refusal(503, 'CODE_NOT_SENT', 'Phone verification is not available yet.'));
     return this.provider;
   }
 

@@ -162,8 +162,9 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
       await invite(shop, id);
       const shown = await code(shop, id);
       await change(id);
-      await expect(sms(phone)).rejects.toThrow('can no longer be used');
-      await expect(byCode(phone, shown.code)).rejects.toThrow();
+      await expect(sms(phone)).rejects.toMatchObject({ message: expect.stringContaining('can no longer be used'), response: { statusCode: 401, code: 'NUMBER_CLOSED' } });
+      // The code was right, so the answer may say more than "refused". A cancelled invitation has no code any more.
+      await expect(byCode(phone, shown.code)).rejects.toMatchObject({ response: { code: expect.stringMatching(/^(HR_CODE_NOT_ALLOWED|HR_CODE_REFUSED)$/) } });
       expect(await prisma.user.count({ where: { phoneE164: `+91${phone}` } })).toBe(0);
     }
     const phone = number();
@@ -183,9 +184,12 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
       expect(shown.code).toMatch(/^\d{6}$/);
       expect(JSON.stringify(await prisma.auditLog.findMany({ where: { companyId: shop.companyId } }))).not.toContain(shown.code);
 
-      await expect(byCode(phone, WRONG(shown.code))).rejects.toThrow('not correct');
+      // One reason for a wrong code, a used code and a number without a code, so nobody learns which numbers have one.
+      const refused = { response: { statusCode: 400, code: 'HR_CODE_REFUSED', message: expect.stringContaining('not correct') } };
+      await expect(byCode(phone, WRONG(shown.code))).rejects.toMatchObject(refused);
       const userId = await byCode(phone, shown.code);
-      await expect(byCode(phone, shown.code)).rejects.toThrow('not correct');
+      await expect(byCode(phone, shown.code)).rejects.toMatchObject(refused);
+      await expect(byCode(number(), shown.code)).rejects.toMatchObject(refused);
       expect((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).phoneE164).toBeNull();
       expect(await stateOf(shop, id)).toMatchObject({ state: 'JOINED', numberProven: false });
 
@@ -203,7 +207,8 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
       await invite(shop, id);
       const shown = await code(shop, id);
       await Promise.allSettled(Array.from({ length: 8 }, () => byCode(phone, WRONG(shown.code))));
-      await expect(byCode(phone, shown.code)).rejects.toThrow('not correct');
+      // Not "no tries left": that would say that there is a code.
+      await expect(byCode(phone, shown.code)).rejects.toMatchObject({ response: { statusCode: 400, code: 'HR_CODE_REFUSED' } });
       expect(await byCode(phone, (await code(shop, id)).code)).toBeTruthy();
     });
 
@@ -332,6 +337,47 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
       // HR's code is then the way in, with a login of its own.
       const id = (await prisma.staffLogin.findFirstOrThrow({ where: { companyId: shop.companyId } })).employeeId;
       expect(await byCode(phone, (await code(shop, id)).code)).toBeTruthy();
+    });
+  });
+
+  describe('says why, for the HR app', () => {
+    // Two calls at the same moment: the slower one has read the database before the faster one is done.
+    type Reads = { findByNumber(phoneE164: string): Promise<unknown>; openFor(userId: string): Promise<unknown> };
+    const reads = () => join as unknown as Reads;
+
+    async function withOldRead(name: keyof Reads, old: unknown, check: () => Promise<void>) {
+      const read = jest.spyOn(reads(), name).mockResolvedValueOnce(old);
+      try {
+        await check();
+      } finally {
+        read.mockRestore();
+      }
+    }
+
+    it('a number that was proven in the same moment', async () => {
+      const shop = await company();
+      const phone = number();
+      const id = await employee(shop, phone);
+      await invite(shop, id);
+      await byCode(phone, (await code(shop, id)).code);
+      const old = await TenantContext.runWithSystemAccess(() => reads().findByNumber(`+91${phone}`));
+      await sms(phone);
+      await withOldRead('findByNumber', old, () => expect(sms(phone)).rejects.toMatchObject({ response: { statusCode: 409, code: 'NUMBER_JUST_TAKEN' } }));
+    });
+
+    it('an invitation that is not there any more, and a login that HR blocks in the same moment', async () => {
+      const shop = await company();
+      const phone = number();
+      const userId = await person(RoleName.EMPLOYEE, null, phone);
+      await invite(shop, await employee(shop, phone));
+      const own = await session(userId, 'phone');
+      const accept = (invitation: string) => join.accept({ id: userId }, invitation, own.id, {});
+      await expect(accept(randomUUID())).rejects.toMatchObject({ response: { statusCode: 404, code: 'INVITATION_ENDED' } });
+
+      const { id } = await prisma.staffLogin.findFirstOrThrow({ where: { companyId: shop.companyId } });
+      const old = await TenantContext.runWithSystemAccess(() => reads().openFor(userId));
+      await prisma.companyMembership.create({ data: { userId, companyId: shop.companyId, roleId: roles[RoleName.STAFF], status: 'SUSPENDED' } });
+      await withOldRead('openFor', old, () => expect(accept(id)).rejects.toMatchObject({ response: { statusCode: 403, code: 'LOGIN_BLOCKED' } }));
     });
   });
 

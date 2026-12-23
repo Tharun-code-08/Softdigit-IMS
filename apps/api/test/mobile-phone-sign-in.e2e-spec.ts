@@ -41,6 +41,11 @@ describe('Phone app: sign in with a mobile number (e2e)', () => {
   const sidOf = (refreshToken: string): string => JSON.parse(Buffer.from(refreshToken.split('.')[1], 'base64url').toString()).sid;
   const data = <T>(res: request.Response) => unwrap<T>(res.body) as T;
   const message = (res: request.Response) => JSON.stringify(res.body);
+  /** The words for people, and the reason the HR app reads. */
+  const expectRefusal = (res: request.Response, words: string, code: string) => {
+    expect(message(res)).toContain(words);
+    expect((res.body as { error: { code: string } }).error.code).toBe(code);
+  };
   /** Sensitive routes need a step-up pass from a phone session (mobile A10): get one with the emailed test code. */
   const stepUp = async (headers: Record<string, string>) => {
     const sent = data<{ ticket: string }>(await http().post('/api/v1/me/step-up/email/start').set(headers).expect(201));
@@ -106,17 +111,17 @@ describe('Phone app: sign in with a mobile number (e2e)', () => {
     const device = phoneApp();
     const sent = data<Started>(await start(people.plain.phone, device).expect(201));
     expect(sent).toMatchObject({ phoneMasked: `+91••••••${people.plain.phone.slice(-4)}`, testMode: true });
-    expect(message(await verify(sent.ticket, '123456', device).expect(400))).toContain('not correct');
+    expectRefusal(await verify(sent.ticket, '123456', device).expect(400), 'not correct', 'CODE_WRONG');
 
     // Right SMS code, unknown phone: the emailed-code step, no session yet.
     const step = data<EmailStep>(await verify(sent.ticket, '000000', device).expect(201));
     expect(step).toMatchObject({ emailCodeRequired: true, emailMasked: 'ps•••@e2e.local', testMode: true });
     expect((step as { accessToken?: string }).accessToken).toBeUndefined();
     // The SMS code works once.
-    expect(message(await verify(sent.ticket, '000000', device).expect(400))).toContain('expired');
+    expectRefusal(await verify(sent.ticket, '000000', device).expect(400), 'expired', 'CODE_ENDED');
     // The emailed code is tied to this phone.
-    expect(message(await emailVerify(step.ticket, '000000', phoneApp()).expect(400))).toContain('expired');
-    expect(message(await emailVerify(step.ticket, '123456', device).expect(400))).toContain('not correct');
+    expectRefusal(await emailVerify(step.ticket, '000000', phoneApp()).expect(400), 'expired', 'CODE_ENDED');
+    expectRefusal(await emailVerify(step.ticket, '123456', device).expect(400), 'not correct', 'CODE_WRONG');
 
     const auth = data<SignedIn>(await emailVerify(step.ticket, '000000', device).expect(201));
     expect(auth.deviceToken).toMatch(/^[A-Za-z0-9_-]{40,}$/);
@@ -185,13 +190,13 @@ describe('Phone app: sign in with a mobile number (e2e)', () => {
 
     // Same messages for every try, including the test code, and the same lock-out after five.
     for (let i = 0; i < 4; i++) {
-      expect(message(await verify(known.ticket, '111111').expect(400))).toContain('That code is not correct.');
-      expect(message(await verify(stranger.ticket, '000000').expect(400))).toContain('That code is not correct.');
+      expectRefusal(await verify(known.ticket, '111111').expect(400), 'That code is not correct.', 'CODE_WRONG');
+      expectRefusal(await verify(stranger.ticket, '000000').expect(400), 'That code is not correct.', 'CODE_WRONG');
     }
-    expect(message(await verify(known.ticket, '111111').expect(400))).toContain('Request a new code');
-    expect(message(await verify(stranger.ticket, '000000').expect(400))).toContain('Request a new code');
-    expect(message(await verify(known.ticket, '000000').expect(400))).toContain('Too many attempts');
-    expect(message(await verify(stranger.ticket, '000000').expect(400))).toContain('Too many attempts');
+    expectRefusal(await verify(known.ticket, '111111').expect(400), 'Request a new code', 'CODE_TRIES_USED');
+    expectRefusal(await verify(stranger.ticket, '000000').expect(400), 'Request a new code', 'CODE_TRIES_USED');
+    expectRefusal(await verify(known.ticket, '000000').expect(400), 'Too many attempts', 'CODE_TRIES_USED');
+    expectRefusal(await verify(stranger.ticket, '000000').expect(400), 'Too many attempts', 'CODE_TRIES_USED');
   });
 
   it('two-step works as for Google, and on a new phone the authenticator stands in for the email code', async () => {
@@ -208,7 +213,9 @@ describe('Phone app: sign in with a mobile number (e2e)', () => {
     const device = phoneApp();
     const login = data<SignedIn>(await http().post('/api/v1/auth/mobile/login').set(device).send({ email: people.plain.email, password: PASSWORD }).expect(201));
     for (let i = 0; i < 5; i++) await start(people.plain.phone).expect(201);
-    expect(message(await start(people.plain.phone).expect(429))).toContain('sent to this number');
+    const refused = await start(people.plain.phone).expect(429);
+    expectRefusal(refused, 'sent to this number', 'CODE_LIMIT');
+    expect(refused.body.error.details).toEqual({ retryAfterSeconds: 3600 });
     await start(people.plain.phone, { ...device, 'X-Device-Token': login.deviceToken }).expect(201);
   });
 
@@ -217,7 +224,7 @@ describe('Phone app: sign in with a mobile number (e2e)', () => {
     const sent = data<Started>(await start(people.plain.phone).expect(201));
     await prisma.user.update({ where: { id: people.plain.id }, data: { phoneE164: null } });
     try {
-      expect(message(await verify(sent.ticket).expect(401))).toContain('can no longer be used');
+      expectRefusal(await verify(sent.ticket).expect(401), 'can no longer be used', 'NUMBER_CLOSED');
     } finally {
       await prisma.user.update({ where: { id: people.plain.id }, data: { phoneE164: `+91${people.plain.phone}` } });
     }

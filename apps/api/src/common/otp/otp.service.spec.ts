@@ -232,6 +232,62 @@ describe('OtpService', () => {
       await expect(start(service, { trusted: true })).resolves.toHaveProperty('ticket');
     });
 
+    describe('says why, for the apps to choose their own words', () => {
+      const why = (code: string, details?: object) => ({ response: { code, ...(details ? { details } : {}) } });
+
+      it('too many codes for one phone: when the oldest one leaves the ten minutes', async () => {
+        const { service, prisma } = setup();
+        prisma.phoneVerification.count.mockResolvedValueOnce(CHALLENGE_LIMITS.device.perTenMinutes);
+        prisma.phoneVerification.findFirst.mockResolvedValue({ sentAt: new Date(Date.now() - 4 * 60_000) });
+        const refused = await start(service).catch((error) => error);
+        expect(refused.getStatus()).toBe(429);
+        expect(refused).toMatchObject(why('CODE_LIMIT'));
+        expect(refused.getResponse().details.retryAfterSeconds).toBeGreaterThan(355);
+        expect(refused.getResponse().details.retryAfterSeconds).toBeLessThanOrEqual(360);
+        // The one that has to leave the window first: the limit counted back from this phone's newest.
+        expect(prisma.phoneVerification.findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: { deviceId: 'device-1', purpose: { in: ['SIGN_IN', 'LINK', 'SIGN_UP'] }, sentAt: { gt: expect.any(Date) } },
+            orderBy: { sentAt: 'desc' },
+            skip: CHALLENGE_LIMITS.device.perTenMinutes - 1,
+          }),
+        );
+      });
+
+      it.each([
+        ['ten minutes', 2, CHALLENGE_LIMITS.ip.perTenMinutes, 600],
+        ['a day', 3, CHALLENGE_LIMITS.ip.perDay, 3600],
+      ])('too many codes for one network in %s: a fixed time, whenever they were asked for', async (_label, index, limit, seconds) => {
+        const { service, prisma } = setup();
+        prisma.phoneVerification.findFirst.mockResolvedValue({ sentAt: new Date(Date.now() - 4 * 60_000) });
+        for (let i = 0; i < 4; i++) prisma.phoneVerification.count.mockResolvedValueOnce(i === index ? limit : 0);
+        await expect(start(service)).rejects.toMatchObject(why('CODE_LIMIT', { retryAfterSeconds: seconds }));
+      });
+
+      it('over two limits at once: the longer wait counts', async () => {
+        const { service, prisma } = setup();
+        prisma.phoneVerification.count.mockResolvedValueOnce(CHALLENGE_LIMITS.device.perTenMinutes).mockResolvedValueOnce(CHALLENGE_LIMITS.device.perDay);
+        prisma.phoneVerification.findFirst.mockResolvedValue({ sentAt: new Date(Date.now() - 60_000) });
+        const refused = await start(service).catch((error) => error);
+        expect(refused.getResponse().details.retryAfterSeconds).toBeGreaterThan(23 * 3600);
+      });
+
+      it('too many codes for one number: a fixed hour, whenever they were asked for, for every number', async () => {
+        const { service, prisma } = setup();
+        prisma.phoneVerification.findFirst.mockResolvedValue({ sentAt: new Date(Date.now() - 50 * 60_000) });
+        prisma.phoneVerification.count.mockImplementation(async (args: { where: { phoneE164?: string } }) => (args.where.phoneE164 ? CHALLENGE_LIMITS.numberPerHour : 0));
+        await expect(start(service)).rejects.toMatchObject(why('CODE_LIMIT', { retryAfterSeconds: 3600 }));
+        await expect(start(service, { userId: null })).rejects.toMatchObject(why('CODE_LIMIT', { retryAfterSeconds: 3600 }));
+      });
+
+      it('no code can be sent now', async () => {
+        const capped = setup({ OTP_PROVIDER: 'dummy', NODE_ENV: 'test', OTP_DAILY_SMS_CAP: 0 });
+        await expect(start(capped.service)).rejects.toMatchObject(why('CODE_NOT_SENT'));
+        const off = setup({ OTP_PROVIDER: 'dummy', NODE_ENV: 'test', OTP_SMS_DISABLED: 'true' });
+        await expect(start(off.service)).rejects.toMatchObject(why('CODE_NOT_SENT'));
+      });
+    });
+
     it('pauses every code once the daily cap is reached, and on the kill switch', async () => {
       const capped = setup({ OTP_PROVIDER: 'dummy', NODE_ENV: 'test', OTP_DAILY_SMS_CAP: 0 });
       await expect(start(capped.service)).rejects.toThrow('paused');
@@ -291,6 +347,28 @@ describe('OtpService', () => {
         await expect(service.verifyChallenge('nope', 'SIGN_IN', '000000')).rejects.toThrow('expired');
         prisma.phoneVerification.findUnique.mockResolvedValue(await live());
         await expect(service.verifyChallenge('ticket-1', 'SIGN_IN', '123456')).rejects.toThrow('not correct');
+      });
+
+      it('says whether the code is wrong, has ended, or has no tries left', async () => {
+        const { service, prisma } = setup();
+        const verify = (code: string) => service.verifyChallenge('ticket-1', 'SIGN_IN', code);
+        await expect(verify('000000')).rejects.toMatchObject({ response: { statusCode: 400, code: 'CODE_ENDED' } });
+        prisma.phoneVerification.findUnique.mockResolvedValue(await live());
+        await expect(verify('123456')).rejects.toMatchObject({ response: { statusCode: 400, code: 'CODE_WRONG' } });
+        // The last try is used up by this one, so the person needs a new code, not another try.
+        prisma.phoneVerification.findUnique.mockResolvedValue(await live({ attempts: OTP_MAX_ATTEMPTS - 1 }));
+        await expect(verify('123456')).rejects.toMatchObject({ message: 'That code is not correct. Request a new code.', response: { statusCode: 400, code: 'CODE_TRIES_USED' } });
+        prisma.phoneVerification.updateMany.mockResolvedValue({ count: 0 });
+        await expect(verify('123456')).rejects.toMatchObject({ response: { statusCode: 400, code: 'CODE_TRIES_USED' } });
+      });
+
+      it('gives a number no account uses the same reasons', async () => {
+        const { service, prisma } = setup();
+        const placeholder = { userId: null, provider: 'none', codeHash: null };
+        prisma.phoneVerification.findUnique.mockResolvedValue(await live(placeholder));
+        await expect(service.verifyChallenge('ticket-1', 'SIGN_IN', '000000')).rejects.toMatchObject({ response: { code: 'CODE_WRONG' } });
+        prisma.phoneVerification.findUnique.mockResolvedValue(await live({ ...placeholder, attempts: OTP_MAX_ATTEMPTS - 1 }));
+        await expect(service.verifyChallenge('ticket-1', 'SIGN_IN', '000000')).rejects.toMatchObject({ response: { code: 'CODE_TRIES_USED' } });
       });
 
       it('loses the race to a parallel use of the same code', async () => {
