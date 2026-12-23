@@ -312,7 +312,7 @@ export class OtpService {
       const latest = await this.prisma.phoneVerification.findFirst({ where: { userId, purpose, ...sameWay }, orderBy: { sentAt: 'desc' } });
       if (latest && !latest.verifiedAt && now - latest.sentAt.getTime() < OTP_RESEND_COOLDOWN_MS) {
         const wait = Math.ceil((OTP_RESEND_COOLDOWN_MS - (now - latest.sentAt.getTime())) / 1000);
-        throw new HttpException(`Please wait ${wait} seconds before requesting another code.`, HttpStatus.TOO_MANY_REQUESTS);
+        throw new HttpException(refusal(429, 'CODE_LIMIT', `Please wait ${wait} seconds before requesting another code.`, { retryAfterSeconds: wait }), HttpStatus.TOO_MANY_REQUESTS);
       }
       const hourAgo = new Date(now - 3600_000);
       const [byUser, byPhone] = await Promise.all([
@@ -320,7 +320,7 @@ export class OtpService {
         this.prisma.phoneVerification.count({ where: { phoneE164, purpose, sentAt: { gt: hourAgo } } }),
       ]);
       if (byUser >= OTP_HOURLY_LIMIT || byPhone >= OTP_HOURLY_LIMIT) {
-        throw new HttpException('Too many codes requested. Try again in an hour.', HttpStatus.TOO_MANY_REQUESTS);
+        throw new HttpException(refusal(429, 'CODE_LIMIT', 'Too many codes requested. Try again in an hour.', { retryAfterSeconds: HOUR_MS / 1000 }), HttpStatus.TOO_MANY_REQUESTS);
       }
       await this.assertDailyCap(now);
       // A new code replaces any earlier one for this user and purpose.
@@ -347,18 +347,18 @@ export class OtpService {
         where: { userId, phoneE164, purpose, expiresAt: { gt: new Date() } },
         orderBy: { sentAt: 'desc' },
       });
-      if (!challenge) throw new BadRequestException('This code has expired. Request a new one.');
+      if (!challenge) throw new BadRequestException(refusal(400, 'CODE_ENDED', 'This code has expired. Request a new one.'));
       if (challenge.verifiedAt) {
-        if (opts.once) throw new BadRequestException('This code was already used. Request a new one.');
+        if (opts.once) throw new BadRequestException(refusal(400, 'CODE_ENDED', 'This code was already used. Request a new one.'));
         return challenge.id;
       }
       // Count the attempt before checking, so parallel guesses cannot exceed the limit.
       const reserved = await this.prisma.phoneVerification.updateMany({ where: { id: challenge.id, attempts: { lt: OTP_MAX_ATTEMPTS }, verifiedAt: null }, data: { attempts: { increment: 1 } } });
-      if (!reserved.count) throw new BadRequestException('Too many attempts. Request a new code.');
-      if (!(await this.matches(challenge, code))) throw new BadRequestException('That code is not correct.');
+      if (!reserved.count) throw new BadRequestException(refusal(400, 'CODE_TRIES_USED', 'Too many attempts. Request a new code.'));
+      if (!(await this.matches(challenge, code))) throw new BadRequestException(refusal(400, 'CODE_WRONG', 'That code is not correct.'));
       // Claimed only if still unused, so two requests with one code cannot both pass.
       const claimed = await this.prisma.phoneVerification.updateMany({ where: { id: challenge.id, verifiedAt: null }, data: { verifiedAt: new Date() } });
-      if (!claimed.count && opts.once) throw new BadRequestException('This code was already used. Request a new one.');
+      if (!claimed.count && opts.once) throw new BadRequestException(refusal(400, 'CODE_ENDED', 'This code was already used. Request a new one.'));
       return challenge.id;
     });
   }

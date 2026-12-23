@@ -40,6 +40,8 @@ describe('Two-step: mobile code and authenticator app together (e2e)', () => {
   const data = <T>(res: request.Response) => unwrap<T>(res.body) as T;
   const message = (res: request.Response) => JSON.stringify(res.body);
   const appCode = () => generateSync({ secret });
+  /** The reason the apps read, next to the words for people. */
+  const reason = (res: request.Response) => (res.body as { error: { code: string } }).error.code;
   /** The wait between codes and the hourly cap are tested elsewhere; each step here starts with none sent. */
   const freshCodes = () => prisma.phoneVerification.deleteMany({ where: { userId } });
   const status = async () => data<Status>(await http().get('/api/v1/auth/mfa/status').set(bearer).expect(200));
@@ -132,8 +134,13 @@ describe('Two-step: mobile code and authenticator app together (e2e)', () => {
     // An older client names no way and gets the main one: the mobile code works, an app code does not.
     await freshCodes();
     const third = await signIn();
-    expect(message(await verify(third.challengeToken, { code: appCode() }).expect(400))).toContain('not correct');
+    const wrong = await verify(third.challengeToken, { code: appCode() }).expect(400);
+    expect(message(wrong)).toContain('not correct');
+    expect(reason(wrong)).toBe('CODE_WRONG');
     expect(data<Tokens>(await verify(third.challengeToken, { code: CODE }).expect(201)).accessToken).toBeTruthy();
+
+    // A sign-in that is finished cannot be used again.
+    expect(reason(await verify(third.challengeToken, { code: CODE }).expect(400))).toBe('TWO_STEP_ENDED');
   });
 
   it('a name that is not one of the two ways is refused', async () => {
