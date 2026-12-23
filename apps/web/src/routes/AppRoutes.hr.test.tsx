@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn(), defaults: { headers: { common: {} } } }));
@@ -25,12 +25,17 @@ async function openHr(path: string, user: { role: string; permissions?: string[]
 }
 const heading = (name: string | RegExp) => screen.findByRole('heading', { level: 1, name }, { timeout: 30_000 });
 
-const answers: Record<string, unknown> = {
+let answers: Record<string, unknown>;
+const NAVIGATION = 'nav[aria-label="HR"]';
+const menu = () => screen.getAllByRole('link').filter((link) => link.closest(NAVIGATION)).map((link) => link.textContent);
+const START = {
+  '/hr-setup/available': { available: false },
   '/employees': [{ id: 'e1', employeeCode: 'EMP-1', name: 'Kumar', isActive: true }],
   '/employees/summary': { working: 1, onNotice: 0 },
 };
 beforeEach(() => {
   vi.clearAllMocks();
+  answers = { ...START };
   api.get.mockImplementation(async (url: string) => {
     if (!(url in answers)) throw new Error(`no answer for ${url}`);
     return { data: { success: true, data: answers[url], meta: {} } };
@@ -46,7 +51,30 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(await heading('Employees')).toBeInTheDocument();
     expect(await screen.findByText('Kumar')).toBeInTheDocument();
     expect(screen.getByText('Rao Stores')).toBeInTheDocument();
-    expect(screen.getAllByRole('link').filter((link) => link.closest('nav[aria-label="HR"]')).map((link) => link.textContent)).toEqual(['Employees', 'Payroll', 'Change history']);
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/hr-setup/available'));
+    expect(menu()).toEqual(['Employees', 'Payroll', 'Change history']);
+  });
+
+  it('has the shifts in the menu once attendance is switched on, and no roster', async () => {
+    answers['/hr-setup/available'] = { available: true };
+    answers['/shifts'] = [];
+    await openHr('/hr/roster', { role: 'OWNER' });
+    expect(await heading('Shifts')).toBeInTheDocument();
+    expect(screen.getByTestId('address')).toHaveTextContent('/hr/roster/shifts');
+    expect(menu()).toEqual(['Employees', 'Shifts and roster', 'Payroll', 'Change history']);
+    expect(within(screen.getByRole('navigation', { name: 'Shifts and roster' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['Shifts', 'Holidays', 'Shops and check-in rules']);
+    expect(screen.getAllByRole('link', { name: 'Shifts and roster', current: 'page' }).length).toBeGreaterThan(0);
+  });
+
+  it.each(['/hr/roster/shifts', '/hr/roster/holidays', '/hr/roster/shops'])('says at %s that attendance is not switched on', async (path) => {
+    await openHr(path, { role: 'OWNER' });
+    expect(await screen.findByText('Attendance is not switched on', undefined, { timeout: 30_000 })).toBeInTheDocument();
+  });
+
+  it('does not ask for the switch when somebody may not see staff', async () => {
+    await openHr('/hr/roster/shifts', { role: 'INVENTORY_MANAGER', permissions: ['payroll:read'] });
+    expect(await screen.findByText(/access|permission/i, { selector: 'h1' }, { timeout: 30_000 })).toBeInTheDocument();
+    expect(api.get).not.toHaveBeenCalledWith('/hr-setup/available');
   });
 
   it.each(['/hr/attendance', '/hr/approvals', '/hr/settings/roles'])('has no %s', async (path) => {
@@ -78,5 +106,13 @@ describe('in development', { timeout: 60_000 }, () => {
     await openHr('/hr/attendance', null);
     expect(await heading('Attendance')).toBeInTheDocument();
     expect((await screen.findAllByText('Priya Raman')).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the made-up roster, with its tab and its place in the menu, and asks no server for it', async () => {
+    await openHr('/hr/roster', null);
+    expect(await heading('Roster')).toBeInTheDocument();
+    expect(menu()).toContain('Shifts and roster');
+    expect(within(screen.getByRole('navigation', { name: 'Shifts and roster' })).getAllByRole('link')[0]).toHaveTextContent('Roster');
+    expect(api.get).not.toHaveBeenCalledWith('/hr-setup/available');
   });
 });

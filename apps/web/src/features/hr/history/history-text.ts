@@ -27,6 +27,16 @@ const ACTIONS: Record<string, string> = {
   RUN_APPROVED: 'Payroll run approved',
   RUN_RETURNED: 'Payroll run sent back',
   RUN_PAID: 'Payroll run paid',
+  SHOP_RULES_CHANGED: 'Check-in rules of a shop changed',
+  SHIFT_ADDED: 'Shift added',
+  SHIFT_RENAMED: 'Shift renamed',
+  SHIFT_TIMES_CHANGED: 'Times of a shift changed',
+  SHIFT_CHANGE_TAKEN_BACK: 'Coming change of a shift taken back',
+  SHIFT_ARCHIVED: 'Shift archived',
+  SHIFT_RESTORED: 'Shift restored',
+  HOLIDAY_ADDED: 'Holiday added',
+  HOLIDAY_CHANGED: 'Holiday changed',
+  HOLIDAY_REMOVED: 'Holiday removed',
 };
 
 const FIELDS: Record<string, string> = {
@@ -35,15 +45,23 @@ const FIELDS: Record<string, string> = {
   joiningDate: 'Joining date', exitDate: 'Last working day', status: 'Status', reportsToId: 'Reports to', shopId: 'Work location', userId: 'Linked login',
   payType: 'Pay basis', basicSalary: 'Basic pay', bankAccountName: 'Bank account holder', bankAccountNumber: 'Account number', bankIfsc: 'IFSC code',
   upiId: 'UPI id', idProofType: 'ID type', idProofNumber: 'ID number', notes: 'Notes', isActive: 'Record',
+  shop: 'Shop', latitude: 'Latitude', longitude: 'Longitude', radius: 'Radius in metres', outside: 'Outside the shop', noLocation: 'No location', attendanceFrom: 'First day of attendance',
+  shift: 'Shift', starts: 'Starts', ends: 'Ends', restFrom: 'Rest from', restTo: 'Rest to', graceMinutes: 'Grace in minutes', validFrom: 'From which day',
+  holiday: 'Holiday', date: 'Date', kind: 'Kind', allShops: 'All shops', shopIds: 'Shops', shops: 'Shops',
 };
 
 const VALUES: Record<string, Record<string, string>> = {
   isActive: { true: 'Active', false: 'Archived' },
   status: { ACTIVE: 'Active', ON_NOTICE: 'On notice', EXITED: 'Exited' },
   payType: { MONTHLY: 'Per month', HOURLY: 'Per hour' },
+  outside: { FLAG: 'Allow and flag', REFUSE: 'Refuse' },
+  noLocation: { FLAG: 'Allow and flag', REFUSE: 'Refuse' },
+  kind: { NATIONAL: 'National', FESTIVAL: 'Festival' },
+  allShops: { true: 'Yes', false: 'No' },
+  archived: { true: 'Yes', false: 'No' },
   employmentType: { FULL_TIME: 'Full time', PART_TIME: 'Part time', CONTRACT: 'Contract', INTERN: 'Intern' },
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date']);
 
 /** "netTotal" to "Net total": a field of payroll that has no name of its own above. */
 const spelledOut = (key: string) => {

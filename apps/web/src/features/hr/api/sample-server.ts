@@ -1,4 +1,4 @@
-import { addDays, addMonths, eachDay, formatDate, formatLength, formatMonth, formatRange, isTime, minutesOf, weekdayOf } from '../data/dates';
+import { addDays, addMonths, eachDay, formatLength, formatMonth, formatRange, isTime, minutesOf, weekdayOf } from '../data/dates';
 import * as sample from '../data/sample';
 import type {
   AttendanceMonth, AttendanceRow, Dashboard, Employee, EmployeeForm, Fact, Holiday, HrPart, HrRequest, LeaveType, LineKind, Me, MonthLock,
@@ -207,35 +207,9 @@ export function assignShifts(input: Assignment) {
   db.assignments.push(input);
 }
 
-export const listShifts = (): (Shift & { people: number })[] =>
-  db.shifts.map((shift) => ({ ...shift, people: onRoster().filter((employee) => shiftOn(employee, sample.TODAY).id === shift.id).length }));
-export function saveShift({ id, name, starts, ends }: { id?: string; name: string; starts: string; ends: string }) {
-  if (!name.trim()) throw new HrError('Enter a name.', 'name');
-  if (db.shifts.some((shift) => shift.id !== id && shift.name.toLowerCase() === name.trim().toLowerCase())) throw new HrError(`There is already a shift called ${name.trim()}.`, 'name');
-  if (!isTime(starts)) throw new HrError('Enter a time like 09:00.', 'starts');
-  if (!isTime(ends) || ends === starts) throw new HrError('Enter a time like 18:00.', 'ends');
-  const shift = shiftById(id ?? '');
-  if (shift) Object.assign(shift, { name: name.trim(), starts, ends });
-  else db.shifts.push({ id: `shift-${db.shifts.length + 1}`, name: name.trim(), starts, ends });
-}
-
+export const listShifts = (): Shift[] => db.shifts;
 export const listHolidays = (): Holiday[] => [...db.holidays].sort((a, b) => a.date.localeCompare(b.date));
-export function saveHoliday({ id, date, name, appliesTo }: { id?: string; date: string; name: string; appliesTo: string }) {
-  if (!date) throw new HrError('Choose a date.', 'date');
-  if (db.holidays.some((holiday) => holiday.id !== id && holiday.date === date)) throw new HrError(`${formatDate(date)} is already a holiday.`, 'date');
-  if (!name.trim()) throw new HrError('Enter a name.', 'name');
-  db.holidays = [...db.holidays.filter((holiday) => holiday.id !== id), { id: id ?? date, date, name: name.trim(), appliesTo }];
-}
-export function removeHoliday(id: string) { db.holidays = db.holidays.filter((holiday) => holiday.id !== id); }
-
 export const listShops = (): Shop[] => db.shops;
-export function saveShopRules(next: Shop) {
-  const within = (value: string, limit: number) => value.trim() !== '' && Math.abs(Number(value)) <= limit;
-  if (!within(next.latitude, 90)) throw new HrError('Enter a number from -90 to 90.', 'latitude');
-  if (!within(next.longitude, 180)) throw new HrError('Enter a number from -180 to 180.', 'longitude');
-  if (!(next.radius > 0)) throw new HrError('Enter a radius in metres.', 'radius');
-  db.shops = db.shops.map((shop) => (shop.id === next.id ? next : shop));
-}
 
 /* ---------- leave, permission, approvals ---------- */
 
