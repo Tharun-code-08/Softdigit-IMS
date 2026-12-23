@@ -1,0 +1,37 @@
+import type { HrIconName } from './icons';
+
+export type Tone = 'neutral' | 'accent' | 'info' | 'success' | 'warning' | 'danger';
+
+const status = <T extends Record<string, { label: string; icon: HrIconName; tone: Tone }>>(map: T) => map;
+
+/** Every status word of the HR design, in one place. */
+export const STATUS = status({
+  present: { label: 'Present', icon: 'check', tone: 'success' },
+  late: { label: 'Late', icon: 'clock', tone: 'warning' },
+  absent: { label: 'Absent', icon: 'close', tone: 'danger' },
+  leave: { label: 'On leave', icon: 'sun', tone: 'info' },
+
+  outside: { label: 'Outside the shop', icon: 'warning', tone: 'warning' },
+  'sent-late': { label: 'Sent late', icon: 'warning', tone: 'warning' },
+  'no-location': { label: 'No location', icon: 'warning', tone: 'warning' },
+  'no-flag': { label: 'No flag', icon: 'check', tone: 'neutral' },
+
+  active: { label: 'Active', icon: 'check', tone: 'success' },
+  notice: { label: 'On notice', icon: 'clock', tone: 'warning' },
+  archived: { label: 'Archived', icon: 'minus', tone: 'neutral' },
+  using: { label: 'Using the app', icon: 'check', tone: 'success' },
+  invited: { label: 'Invited', icon: 'clock', tone: 'neutral' },
+  'not-invited': { label: 'Not invited', icon: 'minus', tone: 'neutral' },
+
+  waiting: { label: 'Waiting', icon: 'clock', tone: 'neutral' },
+  approved: { label: 'Approved', icon: 'check', tone: 'success' },
+  rejected: { label: 'Rejected', icon: 'close', tone: 'danger' },
+  cancelled: { label: 'Cancelled', icon: 'minus', tone: 'neutral' },
+
+  'run-draft': { label: 'Draft', icon: 'edit', tone: 'neutral' },
+  'run-review': { label: 'In review', icon: 'eye', tone: 'info' },
+  'run-approved': { label: 'Approved', icon: 'check', tone: 'accent' },
+  'run-paid': { label: 'Paid', icon: 'check-circle', tone: 'success' },
+});
+
+export type StatusName = keyof typeof STATUS;

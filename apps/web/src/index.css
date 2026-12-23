@@ -7,6 +7,7 @@
 @import 'tailwindcss/preflight.css' layer(base);
 @import './legacy.css' layer(utilities);
 @import 'tailwindcss/utilities.css' layer(utilities);
+@import './features/hr/theme.css';
 
 @plugin 'tailwindcss-animate';
 

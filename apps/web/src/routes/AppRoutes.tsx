@@ -16,6 +16,9 @@ import { preloadForCurrentRoute } from '@/lib/route-preload';
 import { hasPermission } from '@/lib/permissions';
 import { MOVED_TO_COMMUNICATION, MOVED_TO_COMPLIANCE, movedPageRoutes, RedirectKeepingQuery } from './moved-pages';
 const HomePage = lazyPage(() => import('@/pages/HomePage'), 'HomePage');
+// The HR module runs on sample data until it is connected to the API, so it is left out of production builds.
+// When it is connected: register it always, inside <Protected>, and add HR to the app registry.
+const HrApp = import.meta.env.DEV ? lazyPage(() => import('@/features/hr/HrApp'), 'HrApp') : null;
 const NotFoundPage = lazyPage(() => import('@/pages/NotFoundPage'), 'NotFoundPage');
 const PrivacyPolicyPage = lazyPage(() => import('@/pages/PrivacyPolicyPage'), 'PrivacyPolicyPage');
 const TermsOfServicePage = lazyPage(() => import('@/pages/TermsOfServicePage'), 'TermsOfServicePage');
@@ -851,6 +854,7 @@ export function AppRoutes() {
           <Route path="/pricing" element={<Protected><PricingPage /></Protected>} />
           <Route path="/crm" element={<Protected><CrmPage /></Protected>} />
           <Route path="/profile" element={<Navigate to="/settings" replace />} />
+          {HrApp && <Route path="/hr/*" element={<HrApp />} />}
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
