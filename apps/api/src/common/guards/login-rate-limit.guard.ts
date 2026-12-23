@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, Inject, Optional } from '@nestjs/common';
 import type Redis from 'ioredis';
+import { refusal } from '../auth/sign-in-refusals';
 import { REDIS_CLIENT } from '../cache/redis.provider';
 
 const MAX_FAILED_ATTEMPTS = 5;
@@ -34,7 +35,7 @@ export class LoginLockoutService {
       const ttl = await this.redis.ttl(lockKey);
       const minutes = Math.ceil(ttl / 60);
       throw new BadRequestException(
-        `Too many failed login attempts. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`,
+        refusal(400, 'LOGIN_LOCKED', `Too many failed login attempts. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`, { retryAfterSeconds: Math.max(1, ttl) }),
       );
     }
   }

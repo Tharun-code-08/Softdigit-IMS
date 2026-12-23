@@ -51,7 +51,9 @@ describe('OtpService', () => {
   it('enforces the resend cooldown', async () => {
     const { service, prisma } = setup();
     prisma.phoneVerification.findFirst.mockResolvedValue({ sentAt: new Date(Date.now() - 10_000) });
-    await expect(service.sendVerification('u1', PHONE, 'TRIAL')).rejects.toThrow(/wait \d+ seconds/);
+    await expect(service.sendVerification('u1', PHONE, 'TRIAL')).rejects.toMatchObject({
+      message: expect.stringMatching(/wait \d+ seconds/), response: { statusCode: 429, code: 'CODE_LIMIT', details: { retryAfterSeconds: expect.any(Number) } },
+    });
     expect(prisma.phoneVerification.create).not.toHaveBeenCalled();
   });
 
@@ -62,7 +64,7 @@ describe('OtpService', () => {
     expect(prisma.phoneVerification.create).toHaveBeenCalled();
     // The hourly limit still counts it.
     prisma.phoneVerification.count.mockResolvedValueOnce(5).mockResolvedValueOnce(5);
-    await expect(service.sendVerification('u1', PHONE, 'MFA')).rejects.toThrow('Too many codes');
+    await expect(service.sendVerification('u1', PHONE, 'MFA')).rejects.toMatchObject({ message: expect.stringContaining('Too many codes'), response: { code: 'CODE_LIMIT', details: { retryAfterSeconds: 3600 } } });
   });
 
   it.each([[5, 0], [0, 5]])('caps codes per hour (user %i, phone %i)', async (byUser, byPhone) => {
@@ -86,14 +88,14 @@ describe('OtpService', () => {
 
     it('looks the challenge up by user, phone, purpose and expiry only', async () => {
       const { service, prisma } = setup();
-      await expect(service.verifyVerification('other-user', PHONE, 'TRIAL', '000000')).rejects.toThrow('expired');
+      await expect(service.verifyVerification('other-user', PHONE, 'TRIAL', '000000')).rejects.toMatchObject({ message: expect.stringContaining('expired'), response: { code: 'CODE_ENDED' } });
       expect(prisma.phoneVerification.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 'other-user', phoneE164: PHONE, purpose: 'TRIAL', expiresAt: { gt: expect.any(Date) } } }));
     });
 
     it('rejects a wrong code', async () => {
       const { service, prisma } = setup();
       prisma.phoneVerification.findFirst.mockResolvedValue(await challenge());
-      await expect(service.verifyVerification('u1', PHONE, 'TRIAL', '123456')).rejects.toThrow('not correct');
+      await expect(service.verifyVerification('u1', PHONE, 'TRIAL', '123456')).rejects.toMatchObject({ message: expect.stringContaining('not correct'), response: { code: 'CODE_WRONG' } });
       expect(prisma.phoneVerification.update).not.toHaveBeenCalled();
     });
 
@@ -101,7 +103,7 @@ describe('OtpService', () => {
       const { service, prisma } = setup();
       prisma.phoneVerification.findFirst.mockResolvedValue(await challenge({ attempts: OTP_MAX_ATTEMPTS }));
       prisma.phoneVerification.updateMany.mockResolvedValue({ count: 0 });
-      await expect(service.verifyVerification('u1', PHONE, 'TRIAL', '000000')).rejects.toThrow('Too many attempts');
+      await expect(service.verifyVerification('u1', PHONE, 'TRIAL', '000000')).rejects.toMatchObject({ message: expect.stringContaining('Too many attempts'), response: { code: 'CODE_TRIES_USED' } });
       expect(prisma.phoneVerification.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ attempts: { lt: OTP_MAX_ATTEMPTS } }) }));
     });
 
@@ -115,14 +117,14 @@ describe('OtpService', () => {
     it('refuses a used code when it must be used once (two-step codes)', async () => {
       const { service, prisma } = setup();
       prisma.phoneVerification.findFirst.mockResolvedValue(await challenge({ verifiedAt: new Date(), purpose: 'MFA' }));
-      await expect(service.verifyVerification('u1', PHONE, 'MFA', '000000', { once: true })).rejects.toThrow('already used');
+      await expect(service.verifyVerification('u1', PHONE, 'MFA', '000000', { once: true })).rejects.toMatchObject({ message: expect.stringContaining('already used'), response: { code: 'CODE_ENDED' } });
     });
 
     it('lets only one of two requests with the same code pass when it must be used once', async () => {
       const { service, prisma } = setup();
       prisma.phoneVerification.findFirst.mockResolvedValue(await challenge({ purpose: 'MFA' }));
       prisma.phoneVerification.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
-      await expect(service.verifyVerification('u1', PHONE, 'MFA', '000000', { once: true })).rejects.toThrow('already used');
+      await expect(service.verifyVerification('u1', PHONE, 'MFA', '000000', { once: true })).rejects.toMatchObject({ message: expect.stringContaining('already used'), response: { code: 'CODE_ENDED' } });
     });
   });
 
