@@ -41,4 +41,31 @@ describe('UsersService.invite and existing accounts (multi-workspace 4d)', () =>
     prisma.user.findUnique.mockResolvedValue({ id: 'someone' });
     await expect(service.create(admin, { email: 'ravi@example.com', name: 'Ravi', password: 'Long-enough-1', roleId: RoleName.SALES } as any)).rejects.toThrow('Invite them instead');
   });
+
+  it('sends an invitation to see salaries past the mail settings of the workspace, which an Admin can change', async () => {
+    const send = async (role: { id: string; name: RoleName; permissions: string[] }) => {
+      const { prisma } = harness(null);
+      prisma.role = { findFirst: jest.fn().mockResolvedValue(role), findUnique: jest.fn().mockResolvedValue(role) };
+      prisma.$transaction = jest.fn(async (work: (tx: unknown) => unknown) =>
+        work({ userInvitation: { updateMany: jest.fn(), create: jest.fn().mockResolvedValue({ id: 'i1', role, shopId: 'shop-1', shop: { shopName: 'S', companyId: 'co-1', company: { companyName: 'Asha Traders' } } }) } }));
+      const mail = { sendPlatformMail: jest.fn(), sendTenantMailOrPlatform: jest.fn() };
+      const templates = { prepareTemplateForShop: jest.fn().mockResolvedValue({ enabled: true, subject: 's', text: 't', html: 'h', bcc: ['admin@example.com'] }) };
+      const subscriptions = { resolveCompanyIdForUser: jest.fn().mockResolvedValue('co-1'), assertUserLimit: jest.fn() };
+      const deps: Record<string, unknown> = { mail, emailNotifications: templates, subscriptions, config: { get: (key: string) => (key === 'WEB_ORIGIN' ? 'https://app.example.com' : undefined) }, audit: { log: jest.fn(), logTenant: jest.fn() }, prisma };
+      const service = Object.assign(Object.create(UsersService.prototype), deps) as UsersService;
+      await service.invite({ ...admin, role: RoleName.OWNER }, { email: 'ravi@example.com', roleId: role.name } as any);
+      return { mail, templates };
+    };
+    const sales = await send({ id: 'r1', name: RoleName.SALES, permissions: ['quote:read'] });
+    expect(sales.mail.sendTenantMailOrPlatform).toHaveBeenCalledTimes(1);
+    expect(sales.mail.sendPlatformMail).not.toHaveBeenCalled();
+
+    const accountant = await send({ id: 'r2', name: RoleName.ACCOUNTANT, permissions: ['payroll:read'] });
+    expect(accountant.templates.prepareTemplateForShop).not.toHaveBeenCalled();
+    expect(accountant.mail.sendTenantMailOrPlatform).not.toHaveBeenCalled();
+    const sent = accountant.mail.sendPlatformMail.mock.calls[0][0];
+    expect(sent).toMatchObject({ to: 'ravi@example.com', sensitive: true });
+    expect(sent).not.toHaveProperty('bcc');
+    expect(sent.html).toContain('/invite');
+  });
 });

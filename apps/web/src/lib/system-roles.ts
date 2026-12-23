@@ -239,6 +239,22 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
     },
   },
   {
+    id: 'hr_payroll',
+    label: 'Salaries & payroll',
+    levels: {
+      OWNER: 'full',
+      ADMIN: 'none',
+      INVENTORY_MANAGER: 'none',
+      PURCHASE_MANAGER: 'none',
+      SALES: 'none',
+      EMPLOYEE: 'none',
+      ACCOUNTANT: 'partial',
+      WAREHOUSE_STAFF: 'none',
+      VIEWER: 'none',
+      VENDOR: 'none',
+    },
+  },
+  {
     id: 'view_stock',
     label: 'View stock levels',
     levels: {
@@ -469,6 +485,9 @@ export const PERMISSION_OPTIONS = [
   'supplier:write',
   'employee:read',
   'employee:write',
+  'employee:private',
+  'payroll:read',
+  'payroll:manage',
   'rfq:read',
   'rfq:write',
   'quote:read',
@@ -514,6 +533,9 @@ export const PERMISSION_OPTIONS = [
  * (B1.4). The role editor shows the name and keeps the string beside it.
  */
 export const PERMISSION_TITLES: Record<string, string> = {
+  'employee:private': 'See and change bank details and ID numbers of staff (only the Owner can give this)',
+  'payroll:read': 'See salaries, payslips and payroll runs (only the Owner can give this)',
+  'payroll:manage': 'Change salaries; build, approve and pay payroll runs (only the Owner can give this)',
   'accounting:approve': 'Credit controller: approve entries above the limits and go over customer credit limits',
   'accounting:close': 'Close the books: lock periods and close fiscal years',
   'accounting:post': 'Post journal and payment entries',
@@ -548,6 +570,7 @@ export function accessLevelClass(level: AccessLevel): string {
 export function assignableRolesForActor(actorRole: string | null | undefined): SystemRoleName[] {
   const role = String(actorRole ?? '').toUpperCase();
   if (role === 'OWNER') return SYSTEM_ROLE_ORDER;
-  if (role === 'ADMIN') return SYSTEM_ROLE_ORDER.filter((r) => r !== 'OWNER');
+  // An Accountant sees salaries, and only the Owner can give that. The API decides; this keeps a refused choice off the list.
+  if (role === 'ADMIN') return SYSTEM_ROLE_ORDER.filter((r) => r !== 'OWNER' && r !== 'ACCOUNTANT');
   return [];
 }

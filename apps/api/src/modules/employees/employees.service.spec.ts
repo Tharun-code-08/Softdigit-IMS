@@ -7,6 +7,7 @@ import { EmployeesService } from './employees.service';
 // the same company and may be linked to only one employee.
 
 function setup() {
+  let added: Record<string, unknown> | undefined;
   const prisma = {
     employee: {
       findMany: jest.fn().mockResolvedValue([]),
@@ -22,23 +23,30 @@ function setup() {
               isActive: true,
               joiningDate: null as Date | null,
               exitDate: null as Date | null,
+              bankAccountNumber: null,
+              idProofNumber: null,
+              secrets: [],
             }
           : null,
       ),
-      create: jest.fn(async ({ data }: { data: { employeeCode: string; name: string } }) => ({
-        id: 'e2',
-        companyId: 'co-1',
-        ...data,
-      })),
+      create: jest.fn(async ({ data }: { data: { employeeCode: string; name: string } }) => {
+        added = { id: 'e2', companyId: 'co-1', secrets: [], ...data };
+        return added;
+      }),
+      // Create reads back what it added; an edit reads the person again under its lock.
+      findUniqueOrThrow: jest.fn(async (args: { where: { id: string } }): Promise<any> => added ?? (await prisma.employee.findUnique(args))),
       update: jest.fn(async ({ data }: { data: { status?: string; [field: string]: unknown } }) => ({
         id: 'e1',
         companyId: 'co-1',
         name: 'Asha Rao',
         employeeCode: 'EMP-00001',
         status: data.status ?? 'ACTIVE',
+        secrets: [],
       })),
     },
     department: { findFirst: jest.fn().mockResolvedValue({ id: 'd1', isActive: true }) },
+    hrHistory: { create: jest.fn() },
+    $queryRaw: jest.fn(),
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
     companyMembership: { findFirst: jest.fn().mockResolvedValue({ id: 'm1' }) },
   };

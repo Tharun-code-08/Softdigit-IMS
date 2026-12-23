@@ -324,6 +324,8 @@ const ITEMS_ADDED_SINCE_BASELINE: { field: string; items: readonly unknown[] }[]
       'compliance:read', 'compliance:report', 'compliance:write',
       // HR employees master in People + payroll on top (own module permission pair).
       'employee:read', 'employee:write',
+      // Salaries, payroll, bank and ID numbers of staff: granted to OWNER (and salaries to ACCOUNTANT).
+      'employee:private', 'payroll:read', 'payroll:manage',
     ],
   },
 ];

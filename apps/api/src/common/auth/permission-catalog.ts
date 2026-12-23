@@ -20,6 +20,10 @@ export const SYSTEM_PERMISSIONS = [
   // HR (employees): see the staff master (read) and add or edit it (write).
   'employee:read',
   'employee:write',
+  // Bank and ID numbers of staff, salaries and payslips, and running payroll. See OWNER_GRANTED_PERMISSIONS.
+  'employee:private',
+  'payroll:read',
+  'payroll:manage',
   'rfq:read',
   'rfq:write',
   'quote:read',
@@ -77,6 +81,12 @@ export const SYSTEM_PERMISSIONS = [
  * out on purpose: accountants hold it for the audit trail, not to administer.
  */
 export const ADMIN_APP_PERMISSIONS = ['settings:read', 'user:manage', 'roles:manage', 'security:manage', 'api:manage', 'billing:manage'] as const;
+
+/**
+ * What only the Owner can give to somebody. An Admin does not hold these, may not add them to a role, and may not create
+ * or take over a login that has them. API keys never carry them.
+ */
+export const OWNER_GRANTED_PERMISSIONS = ['employee:private', 'payroll:read', 'payroll:manage'] as const;
 
 export type SystemPermission = (typeof SYSTEM_PERMISSIONS)[number];
 

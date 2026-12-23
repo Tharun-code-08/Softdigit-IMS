@@ -57,6 +57,10 @@ const ALL_PERMISSIONS = [
   // managers keep the read but not the write (they run the sites, not the people).
   'employee:read',
   'employee:write',
+  // Bank and ID numbers, salaries and running payroll: only the Owner can give these to somebody.
+  'employee:private',
+  'payroll:read',
+  'payroll:manage',
   'rfq:read',
   'rfq:write',
   'quote:read',
@@ -96,13 +100,16 @@ const ALL_PERMISSIONS = [
 
 const OWNER_PERMISSIONS = [...ALL_PERMISSIONS];
 
-const ADMIN_PERMISSIONS = ALL_PERMISSIONS.filter((p) => p !== 'billing:manage');
+const OWNER_GRANTED_PERMISSIONS = ['employee:private', 'payroll:read', 'payroll:manage'];
+
+const ADMIN_PERMISSIONS = ALL_PERMISSIONS.filter((p) => p !== 'billing:manage' && !OWNER_GRANTED_PERMISSIONS.includes(p));
 
 const INVENTORY_MANAGER_PERMISSIONS = ALL_PERMISSIONS.filter(
   (p) =>
     !ACCOUNTING_PERMISSIONS.includes(p) &&
     !COMPLIANCE_PERMISSIONS.includes(p) &&
     !ADMIN_AREA_PERMISSIONS.includes(p) &&
+    !OWNER_GRANTED_PERMISSIONS.includes(p) &&
     p !== BILLING_WRITE &&
     p !== 'user:manage' &&
     p !== 'billing:manage' &&
@@ -199,8 +206,9 @@ const ACCOUNTANT_PERMISSIONS = [
   BILLING_WRITE,
   EWAY_BILL_WRITE,
   'pricing:override',
-  // Payroll will read the staff master's pay basics; keep the read without the write.
+  // Staff and what they are paid, for the books. No changes, and no bank or ID numbers.
   'employee:read',
+  'payroll:read',
   'shop:read',
   'company:read',
   'contract:read',

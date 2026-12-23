@@ -4,6 +4,19 @@ import * as Sentry from '@sentry/node';
 let initialized = false;
 
 /**
+ * Takes what somebody sent out of an event: a request body can hold bank numbers, salaries, passwords or codes. Sentry
+ * gets the error, the route and ids only (docs/platform-admin/data-processors.md).
+ */
+export function withoutRequestContent<T extends { request?: { data?: unknown; cookies?: unknown; query_string?: unknown } }>(event: T): T {
+  if (event.request) {
+    delete event.request.data;
+    delete event.request.cookies;
+    delete event.request.query_string;
+  }
+  return event;
+}
+
+/**
  * Initialize Sentry once at boot. No-op if SENTRY_DSN is not set so dev/test
  * environments don't accidentally ship local errors upstream.
  */
@@ -16,6 +29,8 @@ export function initSentry(): boolean {
     environment: process.env.SENTRY_ENVIRONMENT ?? process.env.NODE_ENV ?? 'development',
     release: process.env.SENTRY_RELEASE ?? undefined,
     tracesSampleRate: Number(process.env.SENTRY_TRACES_SAMPLE_RATE ?? '0'),
+    beforeSend: withoutRequestContent,
+    beforeSendTransaction: withoutRequestContent,
   });
   initialized = true;
   new Logger('Sentry').log('Sentry initialized');

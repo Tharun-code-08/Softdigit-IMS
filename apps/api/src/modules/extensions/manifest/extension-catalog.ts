@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { OWNER_GRANTED_PERMISSIONS } from '../../../common/auth/permission-catalog';
 import { MODULE_KEYS, MODULE_REGISTRY, SIDEBAR_SECTIONS } from '../../../common/config/module-registry';
 
 /**
@@ -45,7 +46,7 @@ export const MENU_ICONS: readonly string[] = [...new Set(MODULE_KEYS.map((key) =
  * administering users, billing, API keys or the audit trail, and an extension
  * screen must not become another way in to (or a reason to grant) them.
  */
-export const PRIVILEGED_PERMISSIONS: ReadonlySet<string> = new Set(['user:manage', 'billing:manage', 'api:manage', 'audit_log:read']);
+export const PRIVILEGED_PERMISSIONS: ReadonlySet<string> = new Set(['user:manage', 'billing:manage', 'api:manage', 'audit_log:read', ...OWNER_GRANTED_PERMISSIONS]);
 
 /**
  * Property names that suggest executable content. The schema is strict, so any
