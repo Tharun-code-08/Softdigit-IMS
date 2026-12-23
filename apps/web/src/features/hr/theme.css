@@ -1,0 +1,73 @@
+/*
+  Colours and text styles of the HR design (Figma, "HRMS" file, pages 17 to 25).
+  Everything is prefixed `hr-`, so no existing page of the site changes.
+  Text styles are utilities rather than `text-*` sizes, so `cn()` never mistakes one for a colour.
+*/
+@theme inline {
+  --color-hr-canvas: #f1f5f9;
+  --color-hr-surface: #ffffff;
+  --color-hr-subtle: #eef2f6;
+  --color-hr-pressed: #e2e8f0;
+  --color-hr-scrim: #0f172a;
+
+  --color-hr-ink: #0f172a;
+  --color-hr-muted: #475569;
+  --color-hr-off: #94a3b8;
+
+  --color-hr-line: #e2e8f0;
+  --color-hr-line-strong: #cbd5e1;
+  --color-hr-control: #7c8ba1;
+
+  --color-hr-accent: #2d2bb8;
+  --color-hr-accent-pressed: #1f1d8a;
+  --color-hr-accent-subtle: #eef2ff;
+  --color-hr-accent-line: #e0e7ff;
+  --color-hr-violet: #7c3aed;
+
+  --color-hr-success: #15803d;
+  --color-hr-success-bg: #dcfce7;
+  --color-hr-success-line: #bbf7d0;
+  --color-hr-warning: #92400e;
+  --color-hr-warning-bg: #fef3c7;
+  --color-hr-warning-line: #fde68a;
+  --color-hr-danger: #b91c1c;
+  --color-hr-danger-bg: #fee2e2;
+  --color-hr-danger-line: #fecaca;
+  --color-hr-info: #0e7490;
+  --color-hr-info-bg: #cffafe;
+  --color-hr-info-line: #a5f3fc;
+
+  --radius-hr-control: 16px;
+  --radius-hr-card: 26px;
+}
+
+/* Put on the module's shell and on everything it renders through a portal. */
+@utility hr-root {
+  --ring: 241 62% 45%;
+  font-family: Inter, var(--font-sans);
+  color: var(--color-hr-ink);
+  color-scheme: light;
+}
+
+@utility hr-title-1 { font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.016em; }
+@utility hr-title-3 { font-size: 20px; line-height: 25px; font-weight: 600; letter-spacing: -0.012em; }
+@utility hr-headline { font-size: 17px; line-height: 22px; font-weight: 600; letter-spacing: -0.008em; }
+@utility hr-body { font-size: 17px; line-height: 22px; font-weight: 400; letter-spacing: -0.006em; }
+@utility hr-body-medium { font-size: 17px; line-height: 22px; font-weight: 500; letter-spacing: -0.006em; }
+@utility hr-sub { font-size: 15px; line-height: 20px; font-weight: 400; letter-spacing: -0.004em; }
+@utility hr-sub-strong { font-size: 15px; line-height: 20px; font-weight: 600; letter-spacing: -0.004em; }
+@utility hr-foot { font-size: 13px; line-height: 18px; font-weight: 400; letter-spacing: 0; }
+@utility hr-foot-strong { font-size: 13px; line-height: 18px; font-weight: 500; letter-spacing: 0; }
+@utility hr-caption { font-size: 12px; line-height: 16px; font-weight: 400; letter-spacing: 0; }
+@utility hr-caption-strong { font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0; }
+
+/* The confirmation: the arc closes, the check draws, then a ring expands and fades. */
+@keyframes hr-draw { to { stroke-dashoffset: 0; } }
+@keyframes hr-ring { from { opacity: 0.5; transform: scale(0.8); } to { opacity: 0; transform: scale(1.35); } }
+@utility hr-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: hr-draw 360ms cubic-bezier(0.2, 0, 0, 1) forwards; }
+@utility hr-ring { transform-origin: center; animation: hr-ring 600ms 420ms ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hr-draw { stroke-dashoffset: 0; }
+  .hr-ring { opacity: 0; }
+}

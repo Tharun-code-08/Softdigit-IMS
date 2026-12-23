@@ -1,0 +1,203 @@
+import { useState, type ReactNode } from 'react';
+import { cn } from '@/lib/cn';
+import { Avatar } from './basics';
+import { Checkbox } from './fields';
+import { HrIcon } from './icons';
+
+export type SortOrder = 'given' | 'up' | 'down';
+
+export type Column<T> = {
+  key: string;
+  header: ReactNode;
+  /** In px, without the gap between columns. Leave it out for the column that takes the rest. */
+  width?: number;
+  right?: boolean;
+  cell: (row: T) => ReactNode;
+  /** The value rows are ordered by when the heading is pressed. */
+  sortBy?: (row: T) => string | number;
+};
+
+type Selection = { keys: ReadonlySet<string>; onChange: (keys: Set<string>) => void; labelOf: (key: string) => string };
+
+type DataTableProps<T> = {
+  caption: string;
+  columns: Column<T>[];
+  rows: T[];
+  rowKey: (row: T) => string;
+  selection?: Selection;
+  onOpen?: (row: T) => void;
+  foot?: ReactNode;
+  children?: ReactNode;
+};
+
+const CELL = 'px-2 py-2.5 first:pl-4 last:pr-4';
+
+export function DataTable<T>({ caption, columns, rows, rowKey, selection, onOpen, foot, children }: DataTableProps<T>) {
+  const [sort, setSort] = useState<{ key: string; order: SortOrder }>({ key: '', order: 'given' });
+  const sortColumn = columns.find((column) => column.key === sort.key && column.sortBy);
+  const shown = sortColumn?.sortBy && sort.order !== 'given'
+    ? [...rows].sort((a, b) => {
+        const [x, y] = [sortColumn.sortBy!(a), sortColumn.sortBy!(b)];
+        const compared = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
+        return sort.order === 'up' ? compared : -compared;
+      })
+    : rows;
+  const keys = shown.map(rowKey);
+  const picked = selection ? keys.filter((key) => selection.keys.has(key)).length : 0;
+  const pick = (key: string, on: boolean) => {
+    const next = new Set(selection!.keys);
+    if (on) next.add(key); else next.delete(key);
+    selection!.onChange(next);
+  };
+
+  return (
+    <div className="overflow-hidden rounded-hr-card border border-hr-line bg-hr-surface">
+      <div className="overflow-x-auto">
+        <table className="w-full table-fixed border-collapse text-left">
+          <caption className="sr-only">{caption}</caption>
+          <colgroup>
+            {selection && <col style={{ width: 24 + 24 }} />}
+            {columns.map((column, index) => {
+              const edges = (index === 0 && !selection ? 8 : 0) + (index === columns.length - 1 ? 8 : 0);
+              return <col key={column.key} style={column.width ? { width: column.width + 16 + edges } : undefined} />;
+            })}
+          </colgroup>
+          <thead>
+            <tr className="bg-hr-subtle">
+              {selection && (
+                <th scope="col" className={CELL}>
+                  <Checkbox
+                    label="Select everyone on this page"
+                    checked={picked === 0 ? false : picked === keys.length ? true : 'some'}
+                    onChange={(on) => selection.onChange(new Set(on ? keys : []))}
+                  />
+                </th>
+              )}
+              {columns.map((column) => {
+                const sorted = column.key === sort.key && sort.order !== 'given';
+                return (
+                  <th
+                    key={column.key}
+                    scope="col"
+                    aria-sort={sorted ? (sort.order === 'up' ? 'ascending' : 'descending') : undefined}
+                    className={cn(CELL, 'hr-caption-strong text-hr-muted', column.right && 'text-right')}
+                  >
+                    {column.sortBy ? (
+                      <button
+                        type="button"
+                        onClick={() => setSort({ key: column.key, order: sorted && sort.order === 'up' ? 'down' : 'up' })}
+                        className="inline-flex items-center gap-1 rounded text-hr-ink"
+                      >
+                        {column.header}
+                        <HrIcon name="chevron-down" size={12} strokeWidth={2.4} className={sorted && sort.order === 'up' ? 'rotate-180' : undefined} />
+                      </button>
+                    ) : column.header}
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((row) => {
+              const key = rowKey(row);
+              return (
+                <tr
+                  key={key}
+                  className={cn('border-t border-hr-pressed transition-colors hover:bg-hr-subtle', onOpen && 'cursor-pointer')}
+                  onClick={onOpen && ((event) => {
+                    if (!(event.target as HTMLElement).closest('button, a, input, label')) onOpen(row);
+                  })}
+                >
+                  {selection && (
+                    <td className={CELL}>
+                      <Checkbox label={`Select ${selection.labelOf(key)}`} checked={selection.keys.has(key)} onChange={(on) => pick(key, on)} />
+                    </td>
+                  )}
+                  {columns.map((column) => (
+                    <td key={column.key} className={cn(CELL, 'hr-sub break-words', column.right && 'text-right tabular-nums')}>{column.cell(row)}</td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+          {foot}
+        </table>
+      </div>
+      {children && <div className="border-t border-hr-pressed px-4 py-2.5">{children}</div>}
+    </div>
+  );
+}
+
+export function PersonCell({ name, sub, onOpen }: { name: string; sub?: string; onOpen?: () => void }) {
+  return (
+    <span className="flex items-center gap-2.5">
+      <Avatar name={name} />
+      <span className="min-w-0">
+        {onOpen
+          ? <button type="button" onClick={onOpen} className="hr-sub-strong block rounded text-left hover:underline">{name}</button>
+          : <span className="hr-sub-strong block">{name}</span>}
+        {sub && <span className="hr-foot block text-hr-muted">{sub}</span>}
+      </span>
+    </span>
+  );
+}
+
+export function usePages<T>(rows: T[], initialSize = 8) {
+  const [size, setSize] = useState(initialSize);
+  const [wanted, setPage] = useState(1);
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  const page = Math.min(wanted, pages);
+  const start = (page - 1) * size;
+  return { rows: rows.slice(start, start + size), page, pages, size, total: rows.length, start, setPage, setSize: (next: number) => { setSize(next); setPage(1); } };
+}
+
+const PAGE_SIZES = [8, 25, 50];
+
+export function Pagination({ pager }: { pager: Omit<ReturnType<typeof usePages>, 'rows'> }) {
+  const { page, pages, size, total, start, setPage, setSize } = pager;
+  const numbers = Array.from({ length: pages }, (_, index) => index + 1).filter((n) => n === 1 || n === pages || Math.abs(n - page) <= 1);
+  const step = (name: 'chevron-left' | 'chevron', label: string, to: number, off: boolean) => (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={off}
+      onClick={() => setPage(to)}
+      className={cn('inline-flex size-9 items-center justify-center rounded-full', off ? 'text-hr-off' : 'bg-hr-subtle hover:bg-hr-pressed')}
+    >
+      <HrIcon name={name} size={20} />
+    </button>
+  );
+  return (
+    <nav aria-label="Pages" className="flex items-center gap-2">
+      <span className="hr-foot mr-2 text-hr-muted">{total === 0 ? '0' : `${start + 1} to ${Math.min(start + size, total)}`} of {total}</span>
+      {step('chevron-left', 'Previous page', page - 1, page === 1)}
+      {numbers.map((n, index) => (
+        <span key={n} className="inline-flex items-center gap-2">
+          {index > 0 && n - numbers[index - 1] > 1 && <span aria-hidden="true">…</span>}
+          <button
+            type="button"
+            aria-current={n === page ? 'page' : undefined}
+            onClick={() => setPage(n)}
+            className={cn('hr-sub inline-flex size-9 items-center justify-center rounded-full', n === page ? 'bg-hr-accent font-semibold text-white' : 'hover:bg-hr-subtle')}
+          >
+            {n}
+          </button>
+        </span>
+      ))}
+      {step('chevron', 'Next page', page + 1, page === pages)}
+      <label className="hr-foot ml-2 inline-flex items-center gap-2 text-hr-muted">
+        Rows
+        <span className="relative inline-flex items-center">
+          <select
+            value={size}
+            onChange={(event) => setSize(Number(event.target.value))}
+            className="hr-sub h-9 cursor-pointer appearance-none rounded-full border border-hr-line-strong bg-transparent py-0 pl-3 pr-8 text-hr-ink"
+          >
+            {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+          <HrIcon name="chevron-down" size={14} className="pointer-events-none absolute right-3 text-hr-ink" />
+        </span>
+      </label>
+    </nav>
+  );
+}
