@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { EmployeesPage } from './EmployeesPage';
 
 const createMutate = vi.fn();
 const updateMutate = vi.fn();
+const loadEmployee = vi.fn();
 
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/use-employees', () => ({
+  loadEmployee: (id: string) => loadEmployee(id),
   useEmployees: () => ({
     isLoading: false,
     data: [
@@ -92,5 +94,41 @@ describe('EmployeesPage', () => {
     expect(createMutate).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Meera Nair', employmentType: 'FULL_TIME', status: 'ACTIVE', basicSalary: null }),
     );
+  });
+
+  const fullRecord = {
+    id: 'e1', employeeCode: 'EMP-00001', name: 'Asha Rao', status: 'ACTIVE', isActive: true, designation: 'Store supervisor',
+    dateOfBirth: '1995-04-02T00:00:00.000Z', joiningDate: '2026-01-05T00:00:00.000Z', department: { id: 'd1', name: 'Operations' },
+    employmentType: 'FULL_TIME', payType: 'HOURLY', basicSalary: '120', bankAccountNumber: '1234567890', bankIfsc: 'HDFC0000123',
+    reportsTo: { id: 'm1', name: 'Meera Nair', employeeCode: 'EMP-00090' }, notes: 'Prefers evening shifts.',
+  };
+
+  it('an edit from the list sends only what was changed, so nothing the list lacks is wiped', async () => {
+    loadEmployee.mockResolvedValue(fullRecord);
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Asha Rao' }));
+    fireEvent.change(await screen.findByPlaceholderText('Store supervisor'), { target: { value: 'Store manager' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(loadEmployee).toHaveBeenCalledWith('e1');
+    expect(updateMutate).toHaveBeenCalledWith({ id: 'e1', payload: { designation: 'Store manager', reportsToId: 'm1' } });
+  });
+
+  it('opens no form when the full record does not load', async () => {
+    loadEmployee.mockRejectedValue(new Error('offline'));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Asha Rao' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit Asha Rao' })).toBeEnabled());
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
+  });
+
+  it('a record that loads late does not replace the form opened after it', async () => {
+    let finish = (_record: unknown) => {};
+    loadEmployee.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Asha Rao' }));
+    fireEvent.click(screen.getByRole('button', { name: /add employee/i }));
+    finish(fullRecord);
+    await Promise.resolve();
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
   });
 });

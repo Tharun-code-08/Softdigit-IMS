@@ -98,6 +98,14 @@ describe('employees service', () => {
     );
   });
 
+  it('an update leaves the manager and the login alone unless they are sent', async () => {
+    const { svc, prisma, user } = setup();
+    await svc.update(user, 'e1', { designation: 'Lead' });
+    expect(prisma.employee.update.mock.calls[0][0].data).toMatchObject({ reportsToId: undefined, userId: undefined });
+    await svc.update(user, 'e1', { reportsToId: null, userId: null });
+    expect(prisma.employee.update.mock.calls[1][0].data).toMatchObject({ reportsToId: null, userId: null });
+  });
+
   it('refuses a manager from another company', async () => {
     const { svc, prisma, user } = setup();
     prisma.employee.findFirst.mockImplementation(({ where }: { where: object }) =>

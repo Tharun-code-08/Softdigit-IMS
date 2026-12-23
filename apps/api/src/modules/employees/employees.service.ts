@@ -363,8 +363,9 @@ export class EmployeesService {
     return department.id;
   }
 
+  /** Undefined stays undefined: on an update, a manager that was not sent must be left alone. */
   private async verifyReportsTo(companyId: string, reportsToId?: string | null, selfId?: string) {
-    if (reportsToId === undefined || reportsToId === null) return reportsToId ?? null;
+    if (reportsToId === undefined || reportsToId === null) return reportsToId;
     if (reportsToId === selfId) {
       throw new BadRequestException('An employee cannot report to themselves');
     }
@@ -378,12 +379,13 @@ export class EmployeesService {
     return manager.id;
   }
 
+  /** Undefined stays undefined: on an update, a login that was not sent must stay linked. */
   private async verifyLinkedUser(
     companyId: string,
     userId?: string | null,
     selfId?: string | null,
   ) {
-    if (userId === undefined || userId === null) return userId ?? null;
+    if (userId === undefined || userId === null) return userId;
     const membership = await this.prisma.companyMembership.findFirst({
       where: { userId, companyId, removedAt: null },
       select: { id: true },

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { IdCard, Pencil, Plus, Eye } from '@/components/ui/icons';
@@ -35,6 +35,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
+  loadEmployee,
   useEmployees,
   useEmployee,
   useCreateEmployee,
@@ -181,6 +182,17 @@ function employeePayload(form: EmployeeForm): Record<string, unknown> {
     address: clearable(form.address),
     notes: clearable(form.notes),
   };
+}
+
+/**
+ * What an edit sends: the fields that differ from the loaded record, so a field nobody touched is never overwritten.
+ * The manager always goes along, because an API without this fix clears a manager that is not sent.
+ */
+function employeeChanges(loaded: Employee, form: EmployeeForm): Record<string, unknown> {
+  const before = employeePayload(formFromEmployee(loaded));
+  return Object.fromEntries(
+    Object.entries(employeePayload(form)).filter(([key, value]) => key === 'reportsToId' || value !== before[key]),
+  );
 }
 
 function initialsOf(name: string): string {
@@ -481,6 +493,9 @@ function EmployeesListView() {
   const [form, setForm] = useState<EmployeeForm>(emptyForm);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  /** Counts the opened forms, so a record that loads late cannot replace the form opened after it. */
+  const formOpened = useRef(0);
   const [deactivateTarget, setDeactivateTarget] = useState<Employee | null>(null);
 
   const linkedEmployee = useEmployee(recordParams.get('record') ?? '', !!recordParams.get('record'));
@@ -499,23 +514,36 @@ function EmployeesListView() {
     return { total: employees.length, active, onNotice };
   }, [employees]);
 
-  const reportsTo = useMemo(
-    () => employees.slice(0, 200).map((e) => ({ id: e.id, name: e.name, employeeCode: e.employeeCode })),
-    [employees],
-  );
+  const reportsTo = useMemo(() => {
+    const options = employees.slice(0, 200).map((e) => ({ id: e.id, name: e.name, employeeCode: e.employeeCode }));
+    const manager = editing?.reportsTo;
+    return manager && !options.some((o) => o.id === manager.id) ? [manager, ...options] : options;
+  }, [employees, editing]);
 
   function openCreate() {
+    formOpened.current += 1;
+    setOpeningId(null);
     setEditing(null);
     setForm(emptyForm());
     setFieldErrors({});
     setSheetOpen(true);
   }
 
-  function openEdit(e: Employee) {
-    setEditing(e);
-    setForm(formFromEmployee(e));
-    setFieldErrors({});
-    setSheetOpen(true);
+  async function openEdit(id: string) {
+    const opening = (formOpened.current += 1);
+    setOpeningId(id);
+    try {
+      const employee = await loadEmployee(id);
+      if (opening !== formOpened.current) return;
+      setEditing(employee);
+      setForm(formFromEmployee(employee));
+      setFieldErrors({});
+      setSheetOpen(true);
+    } catch (err: unknown) {
+      if (opening === formOpened.current) showActionError({ message: getApiErrorMessage(err, 'Could not open this employee. Try again.') });
+    } finally {
+      if (opening === formOpened.current) setOpeningId(null);
+    }
   }
 
   function openView(e: Employee) {
@@ -538,7 +566,7 @@ function EmployeesListView() {
     setSaving(true);
     try {
       if (editing) {
-        await updateEmployee.mutateAsync({ id: editing.id, payload: employeePayload(form) as never });
+        await updateEmployee.mutateAsync({ id: editing.id, payload: employeeChanges(editing, form) as never });
         showActionSuccess({ message: 'Employee updated' });
       } else {
         await createEmployee.mutateAsync(employeePayload(form) as never);
@@ -695,7 +723,7 @@ function EmployeesListView() {
                         <Button variant="ghost" size="icon" aria-label={`View ${e.name}`} onClick={() => openView(e)}>
                           <Eye className="h-4 w-4" />
                         </Button>
-                        <Button variant="ghost" size="icon" aria-label={`Edit ${e.name}`} onClick={() => openEdit(e)}>
+                        <Button variant="ghost" size="icon" aria-label={`Edit ${e.name}`} loading={openingId === e.id} onClick={() => void openEdit(e.id)}>
                           <Pencil className="h-4 w-4" />
                         </Button>
                       </TableCell>
@@ -751,7 +779,7 @@ function EmployeesListView() {
               </SheetHeader>
               <div className="space-y-4 px-4 pb-6 text-sm" data-testid="employee-detail">
                 <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => openEdit(shown)}>
+                  <Button variant="outline" size="sm" loading={openingId === shown.id} onClick={() => void openEdit(shown.id)}>
                     <Pencil className="h-4 w-4" aria-hidden="true" />
                     Edit
                   </Button>

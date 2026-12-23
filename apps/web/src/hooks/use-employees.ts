@@ -106,6 +106,11 @@ export function useEmployee(id: string, enabled = true) {
   });
 }
 
+/** The full record, always read from the server: the list leaves out most fields, and a cached copy may be old. */
+export async function loadEmployee(id: string): Promise<Employee> {
+  return apiData(await api.get(`/employees/${id}`)) as Employee;
+}
+
 /** The company's departments, for the form's select and the list's filter. */
 export function useEmployeeDepartments() {
   return useQuery({
