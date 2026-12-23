@@ -51,7 +51,7 @@ export function FxRevaluationSection({ asOf, canClose }: { asOf: string; canClos
       <p className="text-xs text-muted-foreground">
         Restates the open foreign-currency invoices and bills at the rate on a date (usually a month end). The unrealized gain or loss is posted that day and reversed the next.
       </p>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Revalue on</span>
           <Input aria-label="Revaluation date" type="date" max={asOf} className="w-44" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -84,7 +84,7 @@ export function FxRevaluationSection({ asOf, canClose }: { asOf: string; canClos
                     <th className={cn(th, 'text-right')}>Rate on {day(shown.date)}</th>
                     <th className={cn(th, 'text-right')}>Carried at</th>
                     <th className={cn(th, 'text-right')}>Worth</th>
-                    <th className={cn(th, 'text-right')}>Gain or loss</th>
+                    <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Gain or loss</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -116,7 +116,7 @@ export function FxRevaluationSection({ asOf, canClose }: { asOf: string; canClos
             </p>
           ) : null}
           {canClose && shown.lines.length ? (
-            <div className="flex flex-wrap items-end gap-3">
+            <div className="m-fields flex flex-wrap items-end gap-3">
               <label className="space-y-1 text-sm">
                 <span className={caption}>Remarks</span>
                 <Input aria-label="Revaluation remarks" className="w-64" maxLength={500} value={remarks} onChange={(e) => setRemarks(e.target.value)} />

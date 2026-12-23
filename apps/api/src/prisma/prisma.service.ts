@@ -3,6 +3,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { RequestContextStore } from '../common/context/request-context';
 import { TenantContext } from '../common/tenant/tenant-context';
 import { MetricsService } from '../common/observability/metrics.service';
+import { ReferenceCache, isWriteOperation, referenceWritten, trackReferenceWrites } from '../common/cache/reference-cache';
 import { createPgAdapter } from './pg-adapter';
 import { MissingTenantContextReporter, tenantAccess, tenantContextMode } from './tenant-access';
 
@@ -73,34 +74,46 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     // it so existing `prisma.shop.findMany(...)` calls run with the RLS company
     // context. The extension itself uses the base client to avoid recursion.
     const base = this as unknown as PrismaClient;
+    const references = new ReferenceCache();
     const mode = tenantContextMode();
     const reporter = new MissingTenantContextReporter(mode, this.logger, metrics?.prismaMissingTenantContext);
+
+    /** One model query with the tenant set on its connection. */
+    const run = async (params: { args: unknown; query: (args: never) => Prisma.PrismaPromise<unknown> }): Promise<unknown> => {
+      const { args, query } = params;
+      const ctx = TenantContext.get();
+      // Inside a tenant transaction its connection already has the RLS config,
+      // so queries made through the transaction client skip setting it. A query
+      // made through the base client while that transaction is open (a service
+      // called from the callback, such as an audit write) runs on another pooled
+      // connection with no tenant, so it sets the config like any other query.
+      if (ctx?.inRLSTx && !isOutsideTransaction(params)) {
+        return query(args as never);
+      }
+
+      // Missing contexts are reported where the model method is called (see the
+      // proxy below): by the time Prisma runs this, the caller's stack is gone.
+      const { companyId, systemAccess } = tenantAccess(ctx, mode);
+      const inner = { companyId: ctx?.companyId ?? null, inRLSTx: true, systemAccess };
+      const scopedQuery = TenantContext.run(inner, () => query(args as never));
+      const [, result] = await base.$transaction([
+        setTenantConfig(base, companyId, systemAccess),
+        scopedQuery,
+      ]);
+      return result;
+    };
 
     const extended = base.$extends({
       query: {
         $allModels: {
           async $allOperations(params) {
-            const { args, query } = params;
-            const ctx = TenantContext.get();
-            // Inside a tenant transaction its connection already has the RLS config,
-            // so queries made through the transaction client skip setting it. A query
-            // made through the base client while that transaction is open (a service
-            // called from the callback, such as an audit write) runs on another pooled
-            // connection with no tenant, so it sets the config like any other query.
-            if (ctx?.inRLSTx && !isOutsideTransaction(params)) {
-              return query(args);
+            // Settings and other rarely changing rows come from a short cache; any write to them drops it.
+            if (!isWriteOperation(params.operation)) return references.lookup(params.model, params.operation, params.args, () => run(params));
+            try {
+              return await run(params);
+            } finally {
+              referenceWritten(params.model);
             }
-
-            // Missing contexts are reported where the model method is called (see the
-            // proxy below): by the time Prisma runs this, the caller's stack is gone.
-            const { companyId, systemAccess } = tenantAccess(ctx, mode);
-            const inner = { companyId: ctx?.companyId ?? null, inRLSTx: true, systemAccess };
-            const scopedQuery = TenantContext.run(inner, () => query(args));
-            const [, result] = await base.$transaction([
-              setTenantConfig(base, companyId, systemAccess),
-              scopedQuery,
-            ]);
-            return result;
           },
         },
       },
@@ -121,14 +134,14 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       if (missingContext) reporter.report('$transaction', typeof arg === 'function' ? 'interactive' : 'batch');
       const inner = { companyId: ctx?.companyId ?? null, inRLSTx: true, systemAccess };
       if (typeof arg === 'function') {
-        return extendedTransaction(async (tx: PrismaClient) => {
+        return trackReferenceWrites(() => extendedTransaction(async (tx: PrismaClient) => {
           await setTenantConfig(tx, companyId, systemAccess);
           return TenantContext.run(inner, () => (arg as (t: PrismaClient) => unknown)(tx));
-        }, options);
+        }, options));
       }
-      return TenantContext.run(inner, () =>
+      return trackReferenceWrites(() => TenantContext.run(inner, () =>
         extendedTransaction([setTenantConfig(base, companyId, systemAccess), ...(arg as unknown[])], options),
-      ).then((results) => (results as unknown[]).slice(1));
+      )).then((results) => (results as unknown[]).slice(1));
     };
 
     // Raw SQL has no model for the extension above to wrap, so without this it would run

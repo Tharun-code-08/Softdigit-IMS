@@ -101,8 +101,8 @@ export function SupplierPaymentsPage() {
           <CardHeader>
             <CardTitle>Record payment</CardTitle>
           </CardHeader>
-          <CardContent className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
+          <CardContent className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 max-md:[&>*]:min-w-0 md:grid-cols-2">
+            <div className="space-y-2 max-md:col-span-2">
               <Label htmlFor="supplier-payment-bill">Supplier bill</Label>
               <DocumentReferenceSelect
                 id="supplier-payment-bill"
@@ -135,7 +135,7 @@ export function SupplierPaymentsPage() {
               rate={form.exchangeRate}
               onChange={(exchangeRate) => setForm((p) => ({ ...p, exchangeRate }))}
             />
-            <div className="space-y-2">
+            <div className="space-y-2 max-md:col-span-2">
               <Label htmlFor="supplier-payment-reference">Reference</Label>
               <Input
                 id="supplier-payment-reference"
@@ -143,7 +143,7 @@ export function SupplierPaymentsPage() {
                 onChange={(e) => setForm((p) => ({ ...p, reference: e.target.value }))}
               />
             </div>
-            <div className="space-y-2 md:col-span-2">
+            <div className="space-y-2 max-md:col-span-2 md:col-span-2">
               <Label htmlFor="supplier-payment-remarks">Remarks</Label>
               <Input
                 id="supplier-payment-remarks"
@@ -151,12 +151,12 @@ export function SupplierPaymentsPage() {
                 onChange={(e) => setForm((p) => ({ ...p, remarks: e.target.value }))}
               />
             </div>
-            <div className="rounded-md border px-3 py-2 text-sm tabular-nums md:col-span-2">
+            <div className="rounded-md border px-3 py-2 text-sm tabular-nums max-md:col-span-2 md:col-span-2">
               Total: {formatAmount(totalValue, selectedBill)} | Paid: {formatAmount(paidValue, selectedBill)} | Open:{' '}
               <span className="font-semibold">{formatAmount(openBalance, selectedBill)}</span>
             </div>
-            <div className="md:col-span-2">
-              <Button onClick={onCreate} disabled={createPayment.isPending}>
+            <div className="max-md:col-span-2 md:col-span-2">
+              <Button onClick={onCreate} disabled={createPayment.isPending} className="max-md:w-full">
                 Record payment
               </Button>
             </div>
@@ -174,7 +174,7 @@ export function SupplierPaymentsPage() {
                   <TableHead>Payment</TableHead>
                   <TableHead>Date</TableHead>
                   <TableHead>Bill</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
+                  <TableHead className="text-right" data-mobile-cell="amount">Amount</TableHead>
                   <TableHead>Method</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>

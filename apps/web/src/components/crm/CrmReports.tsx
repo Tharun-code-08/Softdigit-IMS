@@ -37,7 +37,7 @@ export function CrmReports() {
         <h2 id="crm-reports-heading" className="font-semibold">
           Sales by group, territory and sales person
         </h2>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 max-sm:grid-cols-2 max-sm:[&>label:nth-child(3)]:col-span-2 sm:grid-cols-3">
           <label className="space-y-1 text-sm">
             <span className={caption}>From</span>
             <Input aria-label="Report from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />

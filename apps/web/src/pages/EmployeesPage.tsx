@@ -210,7 +210,7 @@ function Field({
   className?: string;
 }) {
   return (
-    <div className={cn('space-y-1.5', className)}>
+    <div className={cn('space-y-1.5 max-md:col-span-2 max-md:min-w-0', className)}>
       <Label>{label}</Label>
       {children}
       {hint && !error ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
@@ -242,7 +242,7 @@ function EmployeeFormFields({
     <div className="space-y-6">
       <section className="space-y-4">
         <h3 className="text-sm font-semibold">Personal details</h3>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2">
           <Field label="Full name" error={fieldErrors.name}>
             <Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="Asha Rao" autoFocus />
           </Field>
@@ -252,10 +252,10 @@ function EmployeeFormFields({
           <Field label="Email" error={fieldErrors.email}>
             <Input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="asha@company.com" />
           </Field>
-          <Field label="Phone" error={fieldErrors.phone}>
+          <Field label="Phone" className="max-md:col-span-1" error={fieldErrors.phone}>
             <Input value={form.phone} onChange={(e) => set('phone', e.target.value)} placeholder="+91 98000 00000" />
           </Field>
-          <Field label="Date of birth" error={fieldErrors.dateOfBirth}>
+          <Field label="Date of birth" className="max-md:col-span-1" error={fieldErrors.dateOfBirth}>
             <Input type="date" value={form.dateOfBirth ?? ''} onChange={(e) => set('dateOfBirth', e.target.value)} />
           </Field>
           <Field label="Emergency contact" hint="Who to call, with their number" error={fieldErrors.emergencyContact}>
@@ -269,8 +269,8 @@ function EmployeeFormFields({
 
       <section className="space-y-4">
         <h3 className="text-sm font-semibold">Job details</h3>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Department" error={fieldErrors.departmentId}>
+        <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2">
+          <Field label="Department" className="max-md:col-span-1" error={fieldErrors.departmentId}>
             <Select value={form.departmentId || 'none'} onValueChange={(v) => set('departmentId', v === 'none' ? '' : v)}>
               <SelectTrigger><SelectValue placeholder="No department" /></SelectTrigger>
               <SelectContent>
@@ -281,10 +281,10 @@ function EmployeeFormFields({
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Designation" error={fieldErrors.designation}>
+          <Field label="Designation" className="max-md:col-span-1" error={fieldErrors.designation}>
             <Input value={form.designation} onChange={(e) => set('designation', e.target.value)} placeholder="Store supervisor" />
           </Field>
-          <Field label="Employment type" error={fieldErrors.employmentType}>
+          <Field label="Employment type" className="max-md:col-span-1" error={fieldErrors.employmentType}>
             <Select value={form.employmentType} onValueChange={(v) => set('employmentType', v)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -294,7 +294,7 @@ function EmployeeFormFields({
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Work location" error={fieldErrors.shopId}>
+          <Field label="Work location" className="max-md:col-span-1" error={fieldErrors.shopId}>
             <Select value={form.shopId || 'none'} onValueChange={(v) => set('shopId', v === 'none' ? '' : v)}>
               <SelectTrigger><SelectValue placeholder="Office / none" /></SelectTrigger>
               <SelectContent>
@@ -305,13 +305,13 @@ function EmployeeFormFields({
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Joining date" error={fieldErrors.joiningDate}>
+          <Field label="Joining date" className="max-md:col-span-1" error={fieldErrors.joiningDate}>
             <Input type="date" value={form.joiningDate} onChange={(e) => set('joiningDate', e.target.value)} />
           </Field>
-          <Field label="Last working day" hint="For staff leaving the company" error={fieldErrors.exitDate}>
+          <Field label="Last working day" className="max-md:col-span-1" hint="For staff leaving the company" error={fieldErrors.exitDate}>
             <Input type="date" value={form.exitDate} onChange={(e) => set('exitDate', e.target.value)} />
           </Field>
-          <Field label="Reports to" hint="The manager, if any" error={fieldErrors.reportsToId}>
+          <Field label="Reports to" className="max-md:col-span-1" hint="The manager, if any" error={fieldErrors.reportsToId}>
             <Select value={form.reportsToId || 'none'} onValueChange={(v) => set('reportsToId', v === 'none' ? '' : v)}>
               <SelectTrigger><SelectValue placeholder="No manager" /></SelectTrigger>
               <SelectContent>
@@ -322,7 +322,7 @@ function EmployeeFormFields({
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Status" error={fieldErrors.status}>
+          <Field label="Status" className="max-md:col-span-1" error={fieldErrors.status}>
             <Select value={form.status} onValueChange={(v) => set('status', v)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -337,8 +337,8 @@ function EmployeeFormFields({
 
       <section className="space-y-4">
         <h3 className="text-sm font-semibold">Pay &amp; bank</h3>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Pay basis" error={fieldErrors.payType}>
+        <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2">
+          <Field label="Pay basis" className="max-md:col-span-1" error={fieldErrors.payType}>
             <Select value={form.payType} onValueChange={(v) => set('payType', v)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -348,7 +348,7 @@ function EmployeeFormFields({
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Basic pay" hint="Used when payroll arrives; change it any time" error={fieldErrors.basicSalary}>
+          <Field label="Basic pay" className="max-md:col-span-1" hint="Used when payroll arrives; change it any time" error={fieldErrors.basicSalary}>
             <Input type="number" min="0" step="0.01" value={form.basicSalary} onChange={(e) => set('basicSalary', e.target.value)} placeholder="35000" />
           </Field>
           <Field label="Bank account holder" error={fieldErrors.bankAccountName}>
@@ -445,9 +445,11 @@ function EmployeesCreateView() {
               fieldErrors={fieldErrors}
               employeeCodeLocked={false}
             />
-            <Button onClick={() => void submit()} loading={submitting} loadingLabel="Adding…">
-              Add Employee
-            </Button>
+            <div className="m-sticky-actions">
+              <Button onClick={() => void submit()} loading={submitting} loadingLabel="Adding…">
+                Add Employee
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </CreatePageLayout>
@@ -574,7 +576,7 @@ function EmployeesListView() {
 
   return (
     <AppLayout>
-      <div className="workspace-page space-y-4 p-4 sm:p-6">
+      <div className="workspace-page space-y-4 p-4 max-md:p-0 sm:p-6">
         <PageHeader
           title="Employees"
           description="Your staff and their details. Payroll can use this master once it arrives."
@@ -592,7 +594,7 @@ function EmployeesListView() {
           </Button>
         </PageHeader>
 
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="m-strip grid gap-3 sm:grid-cols-3">
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">On the roster</CardTitle></CardHeader>
             <CardContent><span className="text-2xl font-semibold tabular-nums">{stats.active}</span></CardContent>
@@ -607,9 +609,9 @@ function EmployeesListView() {
           </Card>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="m-filters flex flex-wrap items-center gap-2">
           <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
-            <SelectTrigger className="w-52"><SelectValue placeholder="All departments" /></SelectTrigger>
+            <SelectTrigger className="m-wide w-52"><SelectValue placeholder="All departments" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All departments</SelectItem>
               {departments.map((d) => (
@@ -658,8 +660,8 @@ function EmployeesListView() {
                   <TableRow>
                     <TableHead>Employee</TableHead>
                     <TableHead>Department</TableHead>
-                    <TableHead className="hidden sm:table-cell">Designation</TableHead>
-                    <TableHead className="hidden md:table-cell">Joined</TableHead>
+                    <TableHead className="hidden max-md:table-cell sm:table-cell">Designation</TableHead>
+                    <TableHead className="hidden max-md:table-cell md:table-cell">Joined</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
@@ -683,8 +685,8 @@ function EmployeesListView() {
                         </button>
                       </TableCell>
                       <TableCell className="text-sm">{e.department?.name ?? '—'}</TableCell>
-                      <TableCell className="hidden text-sm sm:table-cell">{e.designation ?? '—'}</TableCell>
-                      <TableCell className="hidden text-sm md:table-cell">
+                      <TableCell className="hidden text-sm max-md:flex sm:table-cell">{e.designation ?? '—'}</TableCell>
+                      <TableCell className="hidden text-sm max-md:flex md:table-cell">
                         {e.joiningDate ? String(e.joiningDate).slice(0, 10) : '—'}
                       </TableCell>
                       <TableCell>
@@ -722,7 +724,7 @@ function EmployeesListView() {
                 {editing ? 'Change the details of this employee.' : 'Add a person to your staff. The employee number is automatic unless you type one.'}
               </SheetDescription>
             </SheetHeader>
-            <div className="px-4 pb-6">
+            <div className="px-4 pb-6 max-md:px-0 max-md:pt-4">
               <EmployeeFormFields
                 form={form}
                 setForm={setForm}
@@ -732,7 +734,7 @@ function EmployeesListView() {
                 fieldErrors={fieldErrors}
                 employeeCodeLocked={Boolean(editing)}
               />
-              <div className="mt-5 flex justify-end gap-2">
+              <div className="m-sticky-actions mt-5 flex justify-end gap-2">
                 <Button variant="outline" onClick={() => setSheetOpen(false)}>Cancel</Button>
                 <Button onClick={() => void onSave()} loading={saving} loadingLabel="Saving…">
                   {editing ? 'Save changes' : 'Add Employee'}
@@ -749,7 +751,7 @@ function EmployeesListView() {
                 <SheetTitle>{shown.name}</SheetTitle>
                 <SheetDescription>{shown.employeeCode} · {STATUS_LABEL[shown.status ?? 'ACTIVE']}</SheetDescription>
               </SheetHeader>
-              <div className="space-y-4 px-4 pb-6 text-sm" data-testid="employee-detail">
+              <div className="space-y-4 px-4 pb-6 text-sm max-md:px-0 max-md:[&_p]:wrap-anywhere" data-testid="employee-detail">
                 <div className="flex gap-2">
                   <Button variant="outline" size="sm" onClick={() => openEdit(shown)}>
                     <Pencil className="h-4 w-4" aria-hidden="true" />

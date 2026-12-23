@@ -33,7 +33,7 @@ export class TenantUsageGuard implements CanActivate {
         const result = await new ThrottlerRedisStorage(this.redis).increment(`${user.companyId!}:${rate.windowSeconds}:${rate.limit}`, windowMs, rate.limit, windowMs, 'tenant');
         if (result.isBlocked) {
           context.switchToHttp().getResponse().setHeader('Retry-After', String(result.timeToBlockExpire));
-          await this.usage.record({ companyId: user.companyId!, eventKey: key, category: 'api', metric: 'rate_limited', dimensions: { status: 429 }, actorId: user.id, correlationId: RequestContextStore.getRequestId() });
+          await this.usage.recordOnce({ companyId: user.companyId!, eventKey: key, category: 'api', metric: 'rate_limited', dimensions: { status: 429 }, actorId: user.id, correlationId: RequestContextStore.getRequestId() });
           await this.usage.auditRateDenial(user, result.timeToBlockExpire);
           throw new HttpException({ code: 'TENANT_RATE_LIMITED', message: 'Organisation request rate exceeded', details: { retryable: true, retry_after: result.timeToBlockExpire } }, 429);
         }

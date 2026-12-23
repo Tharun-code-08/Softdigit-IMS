@@ -68,7 +68,7 @@ export function CategoryMixCard({ rows, animate }: { rows: CategoryCount[]; anim
           return <li key={slice.key}>
             {named
               ? <button type="button" onClick={() => navigate(`/products?category=${encodeURIComponent(slice.label)}`)}
-                className="group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                className="group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted max-md:min-h-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
                 aria-label={`${slice.label}: ${slice.count} products. Show them`}>
                 {content}
                 <ChevronRight size={14} className="text-muted-foreground opacity-0 group-hover:opacity-100" aria-hidden="true" />

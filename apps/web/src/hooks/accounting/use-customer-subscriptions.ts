@@ -1,10 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import { formatAmount } from './use-journal-entries';
 import type { RecurringFrequency } from './use-recurring-journals';
 import { apiData } from '@/lib/api-data';
+import { patchIn, removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /** Customer subscriptions (accounting roadmap 7.2): plans customers pay for every period, each period on one invoice. */
 export type CustomerSubscriptionStatus = 'ACTIVE' | 'PAUSED' | 'CANCELLED' | 'ENDED';
@@ -117,21 +118,22 @@ export function useCustomerSubscription(id: string | null) {
   });
 }
 
-function useSubscriptionMutation<I, O>(fn: (input: I) => Promise<O>) {
+function useSubscriptionMutation<I, O>(fn: (input: I) => Promise<O>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
 export const useSaveBillingPlan = () =>
-  useSubscriptionMutation(async ({ id, input }: { id?: string; input: BillingPlanInput }) => unwrap<BillingPlan>(id ? await api.patch(`${PLANS}/${id}`, input) : await api.post(PLANS, input)));
-export const useDeleteBillingPlan = () => useSubscriptionMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`${PLANS}/${id}`)));
+  useSubscriptionMutation(async ({ id, input }: { id?: string; input: BillingPlanInput }) => unwrap<BillingPlan>(id ? await api.patch(`${PLANS}/${id}`, input) : await api.post(PLANS, input)), ({ id, input }) => (id ? patchIn(accountingKeys.all, id, input) : []));
+export const useDeleteBillingPlan = () => useSubscriptionMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`${PLANS}/${id}`)), (id) => removeIn(accountingKeys.all, id));
 export const useSaveCustomerSubscription = () =>
-  useSubscriptionMutation(async ({ id, input }: { id?: string; input: CustomerSubscriptionInput }) => unwrap<CustomerSubscription>(id ? await api.patch(`${BASE}/${id}`, input) : await api.post(BASE, input)));
+  useSubscriptionMutation(async ({ id, input }: { id?: string; input: CustomerSubscriptionInput }) => unwrap<CustomerSubscription>(id ? await api.patch(`${BASE}/${id}`, input) : await api.post(BASE, input)), ({ id, input }) => (id ? patchIn(accountingKeys.all, id, input) : []));
 export const useSubscriptionAction = () =>
   useSubscriptionMutation(async ({ id, action, reason }: { id: string; action: 'pause' | 'resume' | 'cancel'; reason?: string }) =>
-    unwrap<CustomerSubscription>(await api.post(`${BASE}/${id}/${action}`, action === 'cancel' && reason ? { reason } : {})),
+    unwrap<CustomerSubscription>(await api.post(`${BASE}/${id}/${action}`, action === 'cancel' && reason ? { reason } : {})), ({ id, action, reason }) =>
+      patchIn(accountingKeys.all, id, { status: ({ pause: 'PAUSED', resume: 'ACTIVE', cancel: 'CANCELLED' } as const)[action], ...(action === 'cancel' && reason ? { cancelReason: reason } : {}) }),
   );
-export const useDeleteCustomerSubscription = () => useSubscriptionMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`${BASE}/${id}`)));
+export const useDeleteCustomerSubscription = () => useSubscriptionMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`${BASE}/${id}`)), (id) => removeIn(accountingKeys.all, id));
 /** Invoices every period now due, as the nightly job does. */
 export const useBillSubscriptions = () => useSubscriptionMutation(async () => unwrap<BillingRunSummary>(await api.post(`${BASE}/run`, {})));
 export const useBillPeriodAgain = () => useSubscriptionMutation(async (periodId: string) => unwrap<BillingRunSummary>(await api.post(`${BASE}/periods/${periodId}/retry`, {})));

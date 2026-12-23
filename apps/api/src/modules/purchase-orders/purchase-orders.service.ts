@@ -230,6 +230,8 @@ export class PurchaseOrdersService {
     shopId: string,
     userId: string,
     line: { productId?: string; lineDescription?: string; lineCategory?: string },
+    /** The shop's service product, once the first described line of the document has found or made it. */
+    service: { productId?: string },
   ) {
     const productId = line.productId?.trim();
     const lineDescription = line.lineDescription?.trim();
@@ -245,6 +247,7 @@ export class PurchaseOrdersService {
     if (!lineDescription) {
       throw new BadRequestException('Each line must have a product or a description');
     }
+    if (service.productId) return { productId: service.productId, lineDescription, lineCategory: 'Service' };
 
     const shop = await tx.shop.findUnique({
       where: { id: shopId },
@@ -295,6 +298,7 @@ export class PurchaseOrdersService {
       }
     }
 
+    service.productId = product.id;
     return {
       productId: product.id,
       lineDescription,
@@ -317,8 +321,9 @@ export class PurchaseOrdersService {
     }>,
   ) {
     const resolved = [];
+    const service: { productId?: string } = {};
     for (const line of items) {
-      resolved.push(await this.resolvePoLineProduct(tx, shopId, userId, line));
+      resolved.push(await this.resolvePoLineProduct(tx, shopId, userId, line, service));
     }
 
     const productIds = resolved.map((line) => line.productId);

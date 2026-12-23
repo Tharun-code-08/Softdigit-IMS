@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { addIn, draftRow, patchIn, removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type SalaryComponent = {
   id: string;
@@ -76,22 +77,24 @@ export function useSalaryComponents() {
 
 export function useCreateSalaryComponent() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (payload: { code: string; name: string; type?: SalaryComponent['type']; isStatutory?: boolean }) => {
       const res = await api.post('/payroll/components', payload);
       return apiData(res) as SalaryComponent;
     },
+    optimistic: (payload) => addIn(keys.components, draftRow({ type: 'EARNING', isStatutory: false, isActive: true, ...payload })),
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.components }),
   });
 }
 
 export function useUpdateSalaryComponent() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, payload }: { id: string; payload: { name?: string; isStatutory?: boolean; isActive?: boolean } }) => {
       const res = await api.patch(`/payroll/components/${id}`, payload);
       return apiData(res) as SalaryComponent;
     },
+    optimistic: ({ id, payload }) => patchIn(keys.components, id, payload),
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.components }),
   });
 }
@@ -122,11 +125,12 @@ export function useAddStructureLine(employeeId: string) {
 
 export function useRemoveStructureLine(employeeId: string) {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (lineId: string) => {
       const res = await api.delete(`/payroll/structure/${lineId}`);
       return apiData(res);
     },
+    optimistic: (id) => removeIn(keys.structures(employeeId), id),
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.structures(employeeId) }),
   });
 }
@@ -187,22 +191,24 @@ export function useGeneratePayroll() {
 
 export function useReviewPayrollRun() {
   const invalidate = useRunInvalidate();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (runId: string) => {
       const res = await api.post(`/payroll/runs/${runId}/review`);
       return apiData(res) as PayrollRun;
     },
+    optimistic: (id) => patchIn(keys.runs, id, { status: 'REVIEW' }),
     onSuccess: invalidate,
   });
 }
 
 export function useApprovePayrollRun() {
   const invalidate = useRunInvalidate();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (runId: string) => {
       const res = await api.post(`/payroll/runs/${runId}/approve`);
       return apiData(res) as PayrollRun;
     },
+    optimistic: (id) => patchIn(keys.runs, id, { status: 'APPROVED' }),
     onSuccess: invalidate,
   });
 }

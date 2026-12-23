@@ -17,6 +17,7 @@ import { AppLayout } from '@/components/AppLayout';
 import { PageHeader } from '@/components/shared/page-header';
 import * as wf from '@/api/workflow-engine';
 import { formatRegionalDateTime } from '@/lib/format-money';
+import { patchIn, removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 const money = (n: number) => `₹${(n ?? 0).toLocaleString('en-IN')}`;
 const pct = (n: number) => `${n ?? 0}%`;
@@ -147,8 +148,8 @@ function AssistantTab() {
     onSuccess: () => { toast.success('Draft proposed (pending approval)'); refresh(); },
     onError: () => toast.error('Could not create draft'),
   });
-  const approve = useMutation({ mutationFn: wf.approveAction, onSuccess: () => { toast.success('Approved'); refresh(); } });
-  const reject = useMutation({ mutationFn: wf.rejectAction, onSuccess: () => { toast('Rejected'); refresh(); } });
+  const approve = useOptimisticMutation({ mutationFn: wf.approveAction, optimistic: (id) => patchIn(['wf', 'assistant'], id, { status: 'APPROVED' }), errorMessage: 'Could not approve the proposal', onSuccess: () => { toast.success('Approved'); refresh(); } });
+  const reject = useOptimisticMutation({ mutationFn: wf.rejectAction, optimistic: (id) => patchIn(['wf', 'assistant'], id, { status: 'REJECTED' }), errorMessage: 'Could not reject the proposal', onSuccess: () => { toast('Rejected'); refresh(); } });
 
   return (
     <div className="space-y-6">
@@ -323,11 +324,13 @@ function PoliciesTab() {
     onSuccess: () => { toast.success('Policy created'); setName(''); refresh(); void conflicts.refetch(); },
     onError: () => toast.error('Invalid policy — check the selected vocabulary values'),
   });
-  const toggle = useMutation({
+  const toggle = useOptimisticMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => wf.updatePolicy(id, { enabled }),
+    optimistic: ({ id, enabled }) => patchIn(['wf', 'policies'], id, { enabled }),
+    errorMessage: 'Could not change the policy',
     onSuccess: refresh,
   });
-  const remove = useMutation({ mutationFn: wf.deletePolicy, onSuccess: () => { toast('Deleted'); refresh(); } });
+  const remove = useOptimisticMutation({ mutationFn: wf.deletePolicy, optimistic: (id) => removeIn(['wf', 'policies'], id), errorMessage: 'Could not delete the policy', onSuccess: () => { toast('Deleted'); refresh(); } });
 
   return (
     <div className="space-y-6">
@@ -427,8 +430,9 @@ function PoliciesTab() {
 function FeaturesTab() {
   const qc = useQueryClient();
   const features = useQuery({ queryKey: ['wf', 'features'], queryFn: wf.listFeatures });
-  const set = useMutation({
+  const set = useOptimisticMutation({
     mutationFn: ({ f, on }: { f: string; on: boolean }) => wf.setFeature(f, on),
+    optimistic: ({ f, on }) => patchIn(['wf', 'features'], (row) => row.feature === f, { enabled: on }),
     onSuccess: (_d, v) => {
       toast.success(`${v.f} ${v.on ? 'enabled' : 'disabled'}`);
       void qc.invalidateQueries({ queryKey: ['wf', 'features'] });

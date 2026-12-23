@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
+import { addIn, draftRow, patchIn, removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /** B2.2: customer groups, territories and sales persons (`/crm`, module crm-groups). */
 
@@ -49,10 +50,10 @@ export function useCrmNodes(kind: CrmKind) {
   });
 }
 
-function useCrmMutation<I>(fn: (input: I) => Promise<unknown>) {
+function useCrmMutation<I>(fn: (input: I) => Promise<unknown>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: fn,
+  return useOptimisticMutation({
+    mutationFn: fn, optimistic,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: crmKeys.all });
       void qc.invalidateQueries({ queryKey: ['customers'] });
@@ -61,10 +62,10 @@ function useCrmMutation<I>(fn: (input: I) => Promise<unknown>) {
   });
 }
 
-export const useCreateCrmNode = (kind: CrmKind) => useCrmMutation(async (input: CrmNodeInput) => apiData<CrmNode>(await api.post(`/crm/${kind}`, input)));
+export const useCreateCrmNode = (kind: CrmKind) => useCrmMutation(async (input: CrmNodeInput) => apiData<CrmNode>(await api.post(`/crm/${kind}`, input)), (input) => addIn(crmKeys.list(useAuthStore.getState().user?.companyId ?? useAuthStore.getState().user?.id ?? 'anon', kind), draftRow({ parentId: null, isGroup: false, isActive: true, ...input })));
 export const useUpdateCrmNode = (kind: CrmKind) =>
-  useCrmMutation(async ({ id, ...input }: { id: string } & CrmNodeInput) => apiData<CrmNode>(await api.patch(`/crm/${kind}/${id}`, input)));
-export const useDeleteCrmNode = (kind: CrmKind) => useCrmMutation(async ({ id }: { id: string }) => apiData<{ deleted: boolean }>(await api.delete(`/crm/${kind}/${id}`)));
+  useCrmMutation(async ({ id, ...input }: { id: string } & CrmNodeInput) => apiData<CrmNode>(await api.patch(`/crm/${kind}/${id}`, input)), ({ id, ...input }) => patchIn(crmKeys.all, id, { ...input, isDefault: undefined }));
+export const useDeleteCrmNode = (kind: CrmKind) => useCrmMutation(async ({ id }: { id: string }) => apiData<{ deleted: boolean }>(await api.delete(`/crm/${kind}/${id}`)), ({ id }) => removeIn(crmKeys.all, id));
 
 // ─── B2.2c reports ────────────────────────────────────────────────────────────
 

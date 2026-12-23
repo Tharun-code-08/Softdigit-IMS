@@ -406,11 +406,11 @@ export class GroupReportsService {
     const currencies = [...new Set(others.map((m) => m.baseCurrency!).filter((c) => c !== group.baseCurrency))];
     const parentId = group.parent.companyId;
     const rateRows = new Map<string, GroupRate[]>();
-    for (const currency of currencies) {
+    if (currencies.length) {
       const rows = await this.asCompany(parentId, () =>
-        this.prisma.companyExchangeRate.findMany({ where: { companyId: parentId, currency }, orderBy: { rateDate: 'asc' }, select: { rateDate: true, rate: true } }),
+        this.prisma.companyExchangeRate.findMany({ where: { companyId: parentId, currency: { in: currencies } }, orderBy: { rateDate: 'asc' }, select: { currency: true, rateDate: true, rate: true } }),
       );
-      rateRows.set(currency, rows.map((r) => ({ rateDate: r.rateDate, rate: new Prisma.Decimal(r.rate) })));
+      for (const currency of currencies) rateRows.set(currency, rows.filter((r) => r.currency === currency).map((r) => ({ rateDate: r.rateDate, rate: new Prisma.Decimal(r.rate) })));
     }
 
     const { from, to } = await this.reports.range(companyId, query.from, query.to);

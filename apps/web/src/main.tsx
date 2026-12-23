@@ -12,6 +12,7 @@ import { GoogleAnalyticsManager } from './components/analytics/GoogleAnalyticsMa
 import { captureAttribution } from './lib/attribution';
 import { DocumentTitleManager } from './components/DocumentTitleManager';
 import { SeoManager } from './components/SeoManager';
+import { MobileExperience } from './components/MobileExperience';
 import { CookieConsentManager } from './components/cookies/CookieConsentManager';
 import { bootstrapSession } from './lib/bootstrap-session';
 import { installDesktopShell, isDesktopApp } from './platform/desktop';
@@ -71,6 +72,7 @@ async function init() {
           <BrowserRouter>
             <DocumentTitleManager />
             <SeoManager />
+            <MobileExperience />
             <AppRoutes />
             {/* The desktop app sets no cookies and its CSP blocks analytics. */}
             {!isDesktopApp() && <GoogleAnalyticsManager />}

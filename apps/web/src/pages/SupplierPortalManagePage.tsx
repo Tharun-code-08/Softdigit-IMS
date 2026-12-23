@@ -104,7 +104,7 @@ export function SupplierPortalManagePage() {
                 </ol>
               </div>
 
-              <div className="flex flex-wrap gap-3">
+              <div className="flex flex-wrap gap-3 max-md:gap-2 max-md:[&>*]:flex-1">
                 <Button type="button" onClick={openPortalTab}>
                   <ExternalLink className="mr-2 h-4 w-4" />
                   Open portal (new tab)

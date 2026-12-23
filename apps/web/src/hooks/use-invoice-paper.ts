@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
+import { editIn, useOptimisticMutation } from '@/lib/optimistic';
 
 /** Paper invoice PDFs are laid out for: the top half of an A4 sheet (210 × 148.5 mm) or the full page. */
 export type PaperSize = 'HALF_A4' | 'A4';
@@ -37,9 +38,11 @@ export function useInvoicePaperSize(): PaperSize {
 }
 
 export function useSetInvoicePaperSize() {
+  const tenant = useTenant();
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (value: PaperSize) => api.put(`/company-settings/${INVOICE_PAPER_SIZE_KEY}`, { value }),
+    optimistic: (value) => editIn<PaperSize>(['company-settings', tenant, INVOICE_PAPER_SIZE_KEY], () => value),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['company-settings'] }),
   });
 }

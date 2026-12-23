@@ -331,7 +331,7 @@ export function EmailActivityPage() {
 
         <TabsContent value="emails">
           <form
-            className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-6 lg:items-end"
+            className="m-filters mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-6 lg:items-end"
             onSubmit={(e) => {
               e.preventDefault();
               setApplied(draft);
@@ -367,11 +367,11 @@ export function EmailActivityPage() {
               <Label htmlFor="activity-to">To</Label>
               <Input id="activity-to" type="date" value={draft.to} min={draft.from || undefined} onChange={(e) => set({ to: e.target.value })} />
             </div>
-            <div className="space-y-1 lg:col-span-4">
+            <div className="m-wide space-y-1 max-md:order-first lg:col-span-4">
               <Label htmlFor="activity-search">Recipient, document number or subject</Label>
               <Input id="activity-search" value={draft.q} onChange={(e) => set({ q: e.target.value })} />
             </div>
-            <div className="flex gap-2 lg:col-span-2">
+            <div className="flex gap-2 lg:col-span-2 max-md:*:flex-1">
               <Button type="submit" variant="outline">Show</Button>
               <Button type="button" variant="ghost" onClick={() => { setDraft(EMPTY_FILTERS); setApplied(EMPTY_FILTERS); }}>Clear</Button>
             </div>
@@ -398,7 +398,7 @@ export function EmailActivityPage() {
                   ) : (
                     rows.map((r) => (
                       <tr key={r.id} className="cursor-pointer border-b align-top last:border-0 hover:bg-muted/30" onClick={() => setOpenId(r.id)}>
-                        <td className="whitespace-nowrap px-3 py-2">{when(r.createdAt)}</td>
+                        <td className="whitespace-nowrap px-3 py-2 max-md:whitespace-nowrap!">{when(r.createdAt)}</td>
                         <td className="px-3 py-2">
                           <button type="button" className="text-left font-medium hover:underline" onClick={(e) => { e.stopPropagation(); setOpenId(r.id); }}>
                             {r.subject ?? `${typeLabel(r.entityType)} ${r.documentNumber}`}
@@ -407,7 +407,7 @@ export function EmailActivityPage() {
                         </td>
                         <td className="px-3 py-2">{r.recipient}{r.cc + r.bcc > 0 ? <span className="text-xs text-muted-foreground"> +{r.cc + r.bcc}</span> : null}</td>
                         <td className="px-3 py-2"><Badge variant={STATUS_VARIANT[r.status]}>{STATUS_LABEL[r.status]}</Badge></td>
-                        <td className="px-3 py-2 text-xs">
+                        <td className="px-3 py-2 text-xs max-md:col-span-2">
                           {r.status === 'FAILED' || r.lastError ? <div className="text-destructive">{failureAdvice(r)}</div> : null}
                           {r.attempts > 1 ? <div className="text-muted-foreground">{r.attempts} attempts{r.nextRetryAt ? `; next try ${when(r.nextRetryAt)}` : ''}</div> : null}
                         </td>

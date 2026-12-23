@@ -44,7 +44,7 @@ export function GstTreatmentFields({ value, onChange }: { value: GstTreatment; o
   const set = (patch: Partial<GstTreatment>) => onChange({ ...value, ...patch });
   return (
     <div className="space-y-3" data-testid="gst-treatment">
-      <div className="w-[320px] max-w-full space-y-1">
+      <div className="w-[320px] max-w-full space-y-1 max-md:w-full">
         <Label htmlFor="invoice-gst-treatment">GST treatment</Label>
         <ChoiceSelect
           id="invoice-gst-treatment"

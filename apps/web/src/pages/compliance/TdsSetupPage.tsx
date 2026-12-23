@@ -206,7 +206,7 @@ function NewSection() {
     </label>
   );
   return (
-    <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-4">
+    <div className="m-fields grid gap-3 border-t border-border pt-3 sm:grid-cols-4">
       {input('code', 'New section code')}
       {input('name', 'Name')}
       {input('rateIndividual', 'Individual / HUF %', true)}
@@ -284,7 +284,7 @@ function NewCertificate({ sections }: { sections: TdsSection[] }) {
       { onSuccess: () => (toast.success('Certificate recorded'), setForm(blank)), onError: fail('Could not record the certificate') },
     );
   return (
-    <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-4">
+    <div className="m-fields grid gap-3 border-t border-border pt-3 sm:grid-cols-4">
       <label className="space-y-1">
         <span className={caption}>Supplier</span>
         <ChoiceSelect

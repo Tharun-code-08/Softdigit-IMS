@@ -113,7 +113,7 @@ function HoldingsSection({ canReport }: { canReport: boolean }) {
           </h2>
           <p className="text-xs text-muted-foreground">Worked out from the entries below: {asOf ? `as they stood at the end of ${day(asOf)}` : 'as they stand now'}.</p>
         </div>
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="m-filters flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span className={caption}>As at (blank: now)</span>
             <Input aria-label="Holdings as at" type="date" className="w-40" value={asOf} max={localDateString()} onChange={(e) => setAsOf(e.target.value)} />
@@ -129,9 +129,9 @@ function HoldingsSection({ canReport }: { canReport: boolean }) {
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className={th}>Folio</th>
-                <th className={th}>Shareholder</th>
+                <th data-mobile-cell="title" className={th}>Shareholder</th>
                 <th className={th}>Class</th>
-                <th className={cn(th, 'text-right')}>Shares</th>
+                <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Shares</th>
                 <th className={cn(th, 'text-right')}>Face value</th>
                 <th className={cn(th, 'text-right')}>Of the class</th>
               </tr>
@@ -184,7 +184,7 @@ function LedgerSection({ types, holders, canChange, canReport }: { types: ShareT
           </h2>
           <p className="text-xs text-muted-foreground">Entries are never edited or deleted. A wrong one is reversed by an entry going the other way, dated the same day.</p>
         </div>
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="m-filters flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span className={caption}>Shareholder</span>
             <ChoiceSelect
@@ -219,9 +219,9 @@ function LedgerSection({ types, holders, canChange, canReport }: { types: ShareT
               <tr>
                 <th className={th}>Entry</th>
                 <th className={th}>Date</th>
-                <th className={th}>What</th>
+                <th data-mobile-cell="title" className={th}>What</th>
                 <th className={cn(th, 'text-right')}>Price</th>
-                <th className={cn(th, 'text-right')}>Amount</th>
+                <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Amount</th>
                 <th className={th}>Certificate</th>
                 <th className={th} />
               </tr>
@@ -393,7 +393,7 @@ function EntryForm({ types, holders, onDone }: { types: ShareType[]; holders: Sh
   return (
     <section className={section} aria-label="New register entry" data-testid="entry-form">
       <h2 className="font-semibold">New register entry</h2>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="m-fields grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm sm:col-span-2">
           <span className={caption}>What happened</span>
           <ChoiceSelect
@@ -474,7 +474,7 @@ function EntryForm({ types, holders, onDone }: { types: ShareType[]; holders: Sh
             Post the money to the books{status?.books === 'ACTIVE' ? '' : ': needs active books'}
           </label>
           {posting ? (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="m-fields grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-sm">
                 <span className={caption}>Money received into</span>
                 <ChoiceSelect
@@ -517,7 +517,7 @@ function EntryForm({ types, holders, onDone }: { types: ShareType[]; holders: Sh
           {problem}
         </p>
       ) : null}
-      <div className="flex gap-2">
+      <div className="m-sticky-actions flex gap-2">
         <Button onClick={onSave} disabled={problem !== null || record.isPending}>
           {record.isPending ? 'Entering…' : 'Enter in the register'}
         </Button>
@@ -557,7 +557,7 @@ function ShareholdersSection({ holders, canChange }: { holders: Shareholder[]; c
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className={th}>Folio</th>
-                <th className={th}>Shareholder</th>
+                <th data-mobile-cell="title" className={th}>Shareholder</th>
                 <th className={th}>PAN</th>
                 <th className={th}>Contact</th>
                 <th className={th}>Holds</th>
@@ -585,7 +585,7 @@ function ShareholdersSection({ holders, canChange }: { holders: Shareholder[]; c
                         {!h.inRegister ? (
                           <Button aria-label={`Delete ${h.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={async () => {
                               if (await confirm({ title: `Delete ${h.name}?`, confirmLabel: 'Delete', variant: 'destructive' }))
-                                remove.mutate(h.id, { onSuccess: () => toast.success(`${h.name} deleted`), onError: failed('Could not delete the shareholder') });
+                                void remove.mutateAsync(h.id).then(() => toast.success(`${h.name} deleted`), failed('Could not delete the shareholder'));
                             }}
                           >
                             Delete
@@ -637,7 +637,7 @@ function ShareholderEditor({ holder, onDone }: { holder: Shareholder | null; onD
   return (
     <div className="space-y-3 rounded-lg border border-border/60 p-3" role="group" aria-label={title} data-testid="shareholder-editor">
       <h3 className="text-sm font-semibold">{title}</h3>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="m-fields grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm sm:col-span-2">
           <span className={caption}>Name</span>
           <Input aria-label="Shareholder name" value={name} maxLength={160} onChange={(e) => setName(e.target.value)} />
@@ -751,7 +751,7 @@ function ClassesSection({ types, canChange }: { types: ShareType[]; canChange: b
                         {!t.inUse ? (
                           <Button aria-label={`Delete ${t.name}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={async () => {
                               if (await confirm({ title: `Delete the class ${t.name}?`, confirmLabel: 'Delete', variant: 'destructive' }))
-                                remove.mutate(t.id, { onSuccess: () => toast.success(`${t.name} deleted`), onError: failed('Could not delete the class') });
+                                void remove.mutateAsync(t.id).then(() => toast.success(`${t.name} deleted`), failed('Could not delete the class'));
                             }}
                           >
                             Delete
@@ -806,7 +806,7 @@ function ClassEditor({ type, onDone }: { type: ShareType | null; onDone: () => v
   return (
     <div className="space-y-3 rounded-lg border border-border/60 p-3" role="group" aria-label={title} data-testid="class-editor">
       <h3 className="text-sm font-semibold">{title}</h3>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="m-fields grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm">
           <span className={caption}>Name</span>
           <Input aria-label="Class name" value={name} maxLength={80} placeholder="Equity shares" onChange={(e) => setName(e.target.value)} />

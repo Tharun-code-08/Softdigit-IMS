@@ -80,7 +80,7 @@ type KpiCardProps = {
 
 function KpiCard({ label, value, accent, icon }: KpiCardProps) {
   return (
-    <Card interactive className="group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
+    <Card interactive className="m-kpi group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
       <CardContent className="flex items-center gap-2.5 p-2.5 sm:gap-3.5 sm:p-4">
         <span className={cn('h-8 w-1.5 shrink-0 rounded-full sm:h-11', accent)} aria-hidden />
         <div className="min-w-0">
@@ -259,11 +259,11 @@ export function GoodsIssuePage() {
     <AppLayout>
       <PageHeader title="Goods issues" description="Outgoing goods and dispatches">
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-          <Button variant="outline" onClick={handleExportGiList} className="w-full sm:w-auto">
+          <Button variant="outline" onClick={handleExportGiList} className="w-full max-md:w-auto max-md:flex-1 sm:w-auto">
             <Download className="h-4 w-4" />
             Export CSV
           </Button>
-          <Button onClick={() => navigate('/goods-issues/new')} className="w-full sm:w-auto">
+          <Button onClick={() => navigate('/goods-issues/new')} className="w-full max-md:w-auto max-md:flex-1 sm:w-auto">
             <Plus className="h-4 w-4" />
             Create GI
           </Button>
@@ -289,10 +289,10 @@ export function GoodsIssuePage() {
         />
       </div>
 
-      <Card className="mb-4 border-border/90 p-4 shadow-xs">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="gi-search" className="text-xs text-muted-foreground">Search</Label>
+      <Card className="m-flat mb-4 border-border/90 p-4 shadow-xs max-md:p-0">
+        <div className={cn('m-filters grid gap-3 sm:grid-cols-2 lg:grid-cols-5', isAdmin && shops.length > 0 && 'max-md:grid-cols-3!')}>
+          <div className="m-wide space-y-1.5 sm:col-span-2">
+            <Label htmlFor="gi-search" className="text-xs text-muted-foreground max-md:sr-only">Search</Label>
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <Input
@@ -445,7 +445,7 @@ export function GoodsIssuePage() {
                     <TableHead className="text-center">Items</TableHead>
                     <TableHead>Date</TableHead>
                     <CustomFieldHeads fields={customFieldFilters.fields} />
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead className="text-right" data-mobile-cell="hide">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -550,7 +550,7 @@ export function GoodsIssuePage() {
           ) : detailGI ? (
             <div className="min-w-0 space-y-4">
               <DocumentDetailActions kind="goods-issue" id={detailGI.id} canSend={false} />
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 max-md:grid-cols-2 sm:grid-cols-2">
                 <div>
                   <p className="text-xs text-muted-foreground">Issue Type</p>
                   <p className="font-medium">{issueTypeLabel(detailGI.issueReason)}</p>

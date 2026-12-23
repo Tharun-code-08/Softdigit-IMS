@@ -208,7 +208,7 @@ type KpiCardProps = {
 
 function KpiCard({ label, value, accent, icon }: KpiCardProps) {
   return (
-    <Card interactive className="group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
+    <Card interactive className="m-kpi group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
       <CardContent className="flex items-center gap-3.5 p-4">
         <span className={cn('h-11 w-1.5 shrink-0 rounded-full', accent)} aria-hidden />
         <div className="min-w-0 flex-1">
@@ -680,7 +680,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
   const salesOrderForm = (
     <div className="space-y-6" {...draft.bind}>
       <DraftNotice draft={draft} />
-      <section className="space-y-4 rounded-xl border border-border p-4">
+      <section className="space-y-4 rounded-xl border border-border bg-card p-4">
         <h3 className="text-sm font-semibold text-foreground">Order Details</h3>
         <FormRows>
           <div className="fr-lg">
@@ -793,7 +793,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
       </div>
 
       <CustomFieldsSection form={customFieldForm} />
-      <div className="sticky bottom-0 z-10 flex justify-end border-t border-border bg-card/95 py-3 backdrop-blur">
+      <div className="m-sticky-actions sticky bottom-0 z-10 flex justify-end border-t border-border bg-card/95 py-3 backdrop-blur">
         <Button
           disabled={createOrder.isPending || updateOrder.isPending}
           onClick={onSave}
@@ -835,7 +835,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
       cellClassName: 'text-right',
       cell: (so) => (
         <div className="flex justify-end gap-1">
-          <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground" aria-label="View" onClick={() => openView(so)}>
+          <Button size="icon" variant="ghost" className="m-hide h-8 w-8 text-muted-foreground" aria-label="View" onClick={() => openView(so)}>
             <Eye className="h-4 w-4" />
           </Button>
           {so.status === 'DRAFT' && (
@@ -942,7 +942,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
                     Fulfilled ({stats.fulfilled})
                   </TabsTrigger>
                 </TabsList>
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="m-filters flex flex-col gap-2 sm:flex-row sm:items-center">
                   <SearchInput
                     placeholder="Search orders…"
                     ariaLabel="Search by SO number or customer"
@@ -956,7 +956,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
                       filtered.length === 0
                     }
                     noResultsMessage="No sales orders match your search."
-                    className="w-full min-w-[200px] sm:max-w-xs"
+                    className="m-wide w-full min-w-[200px] sm:max-w-xs"
                   />
                   <ColumnPicker columns={columns} tableLabel="sales order" />
                   <CustomFieldFilters fields={customFieldFilters.fields} values={customFieldFilters.values} onChange={customFieldFilters.change} />
@@ -1005,7 +1005,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
                     <TableHeader>
                       <TableRow className="bg-muted/80">
                         {columns.visible.map((c) => (
-                          <TableHead key={c.key} className={`text-xs font-semibold uppercase tracking-wide ${c.headClassName ?? ''}`}>
+                          <TableHead key={c.key} data-mobile-cell={c.key === 'amount' ? 'amount' : undefined} className={`text-xs font-semibold uppercase tracking-wide ${c.headClassName ?? ''}`}>
                             {c.label}
                           </TableHead>
                         ))}
@@ -1152,7 +1152,7 @@ export function SalesPage({ createOnly = false }: { createOnly?: boolean }) {
             />
 
             <CustomFieldsSection form={customFieldForm} />
-            <div className="flex gap-2">
+            <div className="m-sticky-actions flex gap-2">
               <Button variant="outline" className="flex-1" onClick={closeCreateSheet}>
                 Cancel
               </Button>

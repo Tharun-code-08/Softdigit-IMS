@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type StatementRun = { id: string; periodFrom: string; periodTo: string; sent: number; skipped: number; failed: number; createdAt: string };
 export type StatementRunDetail = StatementRun & {
@@ -101,8 +102,9 @@ export function useRequestPayment() {
 
 export function useCancelPaymentRequest() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => unwrap<PaymentRequest>(await api.post(`/accounting/payment-requests/${id}/cancel`, {})),
+    optimistic: (id) => patchIn(accountingKeys.all, id, { status: 'CANCELLED' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }),
   });
 }

@@ -76,7 +76,7 @@ function statusVariant(status: PayrollRun['status']): 'default' | 'secondary' | 
 export function PayrollPage() {
   return (
     <AppLayout>
-      <div className="workspace-page space-y-4 p-4 sm:p-6">
+      <div className="workspace-page space-y-4 p-4 max-md:p-0 sm:p-6">
         <PageHeader
           title="Payroll"
           description="Pay structures, the salary components they are made of, and the monthly runs that pay them."
@@ -134,11 +134,11 @@ function RunsTab() {
           <CardTitle className="text-base">Monthly runs</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-end gap-2">
+          <div className="flex flex-wrap items-end gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>*]:min-w-0 max-md:[&>button]:col-span-2">
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">Month</Label>
               <Select value={month} onValueChange={setMonth}>
-                <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-40 max-md:w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {MONTH_NAMES.map((name, index) => (
                     <SelectItem key={name} value={String(index + 1)}>{name}</SelectItem>
@@ -149,7 +149,7 @@ function RunsTab() {
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">Year</Label>
               <Select value={year} onValueChange={setYear}>
-                <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-28 max-md:w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {[CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1].map((y) => (
                     <SelectItem key={y} value={String(y)}>{y}</SelectItem>
@@ -175,7 +175,7 @@ function RunsTab() {
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Staff</TableHead>
                   <TableHead className="text-right">Gross</TableHead>
-                  <TableHead className="text-right">Net</TableHead>
+                  <TableHead className="text-right" data-mobile-cell="amount">Net</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -238,8 +238,10 @@ function RunDetail({
     try {
       await fn();
       showActionSuccess({ message: success });
+      return true;
     } catch (err: unknown) {
       showActionError({ message: getApiErrorMessage(err, 'That did not go through') });
+      return false;
     }
   }
 
@@ -247,9 +249,9 @@ function RunDetail({
 
   return (
     <Card data-testid={`run-detail-${run.periodYear}-${run.periodMonth}`}>
-      <CardHeader className="flex-row items-center justify-between space-y-0">
+      <CardHeader className="flex-row items-center justify-between space-y-0 max-md:flex-col max-md:items-stretch max-md:gap-3">
         <CardTitle className="text-base">{MONTH_NAMES[run.periodMonth - 1]} {run.periodYear} · {STATUS_LABEL[run.status]}</CardTitle>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 max-md:flex-wrap max-md:[&>button]:flex-1">
           {(run.status === 'DRAFT' || run.status === 'REVIEW') && (
             <Button size="sm" variant="outline" onClick={() => void act(() => generate.mutateAsync(run.id), 'Payslips built')} loading={generate.isPending} loadingLabel="Building…">
               {generate.isPending ? 'Building…' : 'Build payslips'}
@@ -280,8 +282,8 @@ function RunDetail({
                   <TableHead>Employee</TableHead>
                   <TableHead className="text-right">Gross</TableHead>
                   <TableHead className="text-right">Deductions</TableHead>
-                  <TableHead className="text-right">Net</TableHead>
-                  <TableHead>Lines</TableHead>
+                  <TableHead className="text-right" data-mobile-cell="amount">Net</TableHead>
+                  <TableHead data-mobile-cell="wide">Lines</TableHead>
                   {editable && <TableHead className="text-right">Adjust</TableHead>}
                 </TableRow>
               </TableHeader>
@@ -315,7 +317,7 @@ function RunDetail({
         )}
         {newLine.payslipId && (
           <form
-            className="flex flex-wrap items-end gap-2 border-t pt-3"
+            className="flex flex-wrap items-end gap-2 border-t pt-3 max-md:grid max-md:grid-cols-2 max-md:[&>*]:min-w-0"
             onSubmit={(e) => {
               e.preventDefault();
               const amount = Number(newLine.amount);
@@ -326,16 +328,18 @@ function RunDetail({
               void act(
                 () => line.mutateAsync({ payslipId: newLine.payslipId, payload: { name: newLine.name.trim(), type: 'DEDUCTION', amount } }),
                 'Line added',
-              ).then(() => setNewLine({ payslipId: '', amount: '', name: '' }));
+              ).then((saved) => {
+                if (saved) setNewLine({ payslipId: '', amount: '', name: '' });
+              });
             }}
           >
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">Line name</Label>
-              <Input className="w-48" value={newLine.name} onChange={(e) => setNewLine({ ...newLine, name: e.target.value })} placeholder="Advance recovery" />
+              <Input className="w-48 max-md:w-full" value={newLine.name} onChange={(e) => setNewLine({ ...newLine, name: e.target.value })} placeholder="Advance recovery" />
             </div>
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">Amount</Label>
-              <Input className="w-32" type="number" min="0.01" step="0.01" value={newLine.amount} onChange={(e) => setNewLine({ ...newLine, amount: e.target.value })} />
+              <Input className="w-32 max-md:w-full" type="number" min="0.01" step="0.01" value={newLine.amount} onChange={(e) => setNewLine({ ...newLine, amount: e.target.value })} />
             </div>
             <Button type="submit" size="sm" variant="outline" loading={line.isPending} loadingLabel="Adding…">Add line</Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => setNewLine({ payslipId: '', amount: '', name: '' })}>Cancel</Button>
@@ -431,7 +435,7 @@ function StructuresTab() {
                   <TableRow>
                     <TableHead>Component</TableHead>
                     <TableHead>Type</TableHead>
-                    <TableHead className="text-right">Amount</TableHead>
+                    <TableHead className="text-right" data-mobile-cell="amount">Amount</TableHead>
                     <TableHead>From</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
@@ -454,13 +458,13 @@ function StructuresTab() {
               </Table>
             )}
             <form
-              className="flex flex-wrap items-end gap-2 border-t pt-4"
+              className="flex flex-wrap items-end gap-2 border-t pt-4 max-md:grid max-md:grid-cols-2 max-md:[&>*]:min-w-0 max-md:[&>button]:col-span-2"
               onSubmit={(e) => { e.preventDefault(); void onAdd(); }}
             >
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Component</Label>
                 <Select value={draft.componentId} onValueChange={(v) => setDraft({ ...draft, componentId: v })}>
-                  <SelectTrigger className="w-48"><SelectValue placeholder="Pick one" /></SelectTrigger>
+                  <SelectTrigger className="w-48 max-md:w-full"><SelectValue placeholder="Pick one" /></SelectTrigger>
                   <SelectContent>
                     {components.filter((c) => c.isActive).map((c) => (
                       <SelectItem key={c.id} value={c.id}>{c.name} ({c.type === 'EARNING' ? 'earning' : 'deduction'})</SelectItem>
@@ -470,11 +474,11 @@ function StructuresTab() {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Amount</Label>
-                <Input className="w-32" type="number" min="0" step="0.01" value={draft.amount} onChange={(e) => setDraft({ ...draft, amount: e.target.value })} />
+                <Input className="w-32 max-md:w-full" type="number" min="0" step="0.01" value={draft.amount} onChange={(e) => setDraft({ ...draft, amount: e.target.value })} />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">From (optional)</Label>
-                <Input className="w-40" type="date" value={draft.effectiveFrom} onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })} />
+                <Input className="w-40 max-md:w-full" type="date" value={draft.effectiveFrom} onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })} />
               </div>
               <Button type="submit" loading={addLine.isPending} loadingLabel="Setting…">Set pay line</Button>
             </form>
@@ -525,7 +529,7 @@ function ComponentsTab() {
             <TableHeader>
               <TableRow>
                 <TableHead>Code</TableHead>
-                <TableHead>Name</TableHead>
+                <TableHead data-mobile-cell="title">Name</TableHead>
                 <TableHead>Type</TableHead>
                 <TableHead>Statutory</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
@@ -557,21 +561,21 @@ function ComponentsTab() {
           </Table>
         )}
         <form
-          className="flex flex-wrap items-end gap-2 border-t pt-4"
+          className="flex flex-wrap items-end gap-2 border-t pt-4 max-md:grid max-md:grid-cols-2 max-md:[&>*]:min-w-0 max-md:[&>button]:col-span-2"
           onSubmit={(e) => { e.preventDefault(); void onAdd(); }}
         >
           <div className="space-y-1">
             <Label className="text-xs text-muted-foreground">Code</Label>
-            <Input className="w-28 font-mono uppercase" value={draft.code} onChange={(e) => setDraft({ ...draft, code: e.target.value.toUpperCase() })} placeholder="HRA" />
+            <Input className="w-28 font-mono uppercase max-md:w-full" value={draft.code} onChange={(e) => setDraft({ ...draft, code: e.target.value.toUpperCase() })} placeholder="HRA" />
           </div>
           <div className="space-y-1">
             <Label className="text-xs text-muted-foreground">Name</Label>
-            <Input className="w-52" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="House allowance" />
+            <Input className="w-52 max-md:w-full" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="House allowance" />
           </div>
           <div className="space-y-1">
             <Label className="text-xs text-muted-foreground">Type</Label>
             <Select value={draft.type} onValueChange={(v) => setDraft({ ...draft, type: v as SalaryComponent['type'] })}>
-              <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-40 max-md:w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="EARNING">Earning</SelectItem>
                 <SelectItem value="DEDUCTION">Deduction</SelectItem>

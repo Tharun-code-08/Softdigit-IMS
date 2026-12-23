@@ -331,12 +331,31 @@ export class WorkspaceMailService {
 
   /** The workspace's counts over the pause window (today and the days before it). */
   async recentStats(companyId: string, now = new Date()): Promise<WorkspaceMailCounts> {
-    const since = dayToDate(workspaceMailDay(new Date(now.getTime() - (WORKSPACE_MAIL_PAUSE.windowDays - 1) * 86_400_000)));
     const totals = await this.prisma.workspaceMailStats.aggregate({
-      where: { companyId, day: { gte: since } },
+      where: { companyId, day: { gte: this.recentSince(now) } },
       _sum: { sent: true, delivered: true, bounced: true, complained: true },
     });
     return { sent: totals._sum.sent ?? 0, delivered: totals._sum.delivered ?? 0, bounced: totals._sum.bounced ?? 0, complained: totals._sum.complained ?? 0 };
+  }
+
+  private recentSince(now: Date) {
+    return dayToDate(workspaceMailDay(new Date(now.getTime() - (WORKSPACE_MAIL_PAUSE.windowDays - 1) * 86_400_000)));
+  }
+
+  /** recentStats for several workspaces in one query; one with nothing recorded has zeros. */
+  private async recentStatsOf(companyIds: string[], now = new Date()): Promise<Map<string, WorkspaceMailCounts>> {
+    const rows = companyIds.length
+      ? await this.prisma.workspaceMailStats.groupBy({
+          by: ['companyId'],
+          where: { companyId: { in: companyIds }, day: { gte: this.recentSince(now) } },
+          _sum: { sent: true, delivered: true, bounced: true, complained: true },
+        })
+      : [];
+    const out = new Map<string, WorkspaceMailCounts>(companyIds.map((id) => [id, { sent: 0, delivered: 0, bounced: 0, complained: 0 }]));
+    for (const { companyId, _sum } of rows) {
+      out.set(companyId, { sent: _sum.sent ?? 0, delivered: _sum.delivered ?? 0, bounced: _sum.bounced ?? 0, complained: _sum.complained ?? 0 });
+    }
+    return out;
   }
 
   /**
@@ -574,20 +593,19 @@ export class WorkspaceMailService {
           return [p.key.slice(RELAY_PAUSE_PREFIX.length), { reason: typeof value?.reason === 'string' ? value.reason : 'paused', pausedAt: typeof value?.pausedAt === 'string' ? value.pausedAt : p.updatedAt.toISOString() }] as const;
         }),
       );
-      const addressRows = await Promise.all(
-        rows.map(async (row) => ({
-          ...this.toDto(row, domain),
-          kind: 'address' as const,
-          companyId: row.companyId,
-          companyName: row.company?.companyName ?? null,
-          companyCode: row.company?.companyCode ?? null,
-          plan: row.company?.subscriptionPlan ?? null,
-          relayPausedReason: pausedBy.get(row.companyId!)?.reason ?? null,
-          last7Days: await this.recentStats(row.companyId!),
-        })),
-      );
       const withAddress = new Set(rows.map((r) => r.companyId));
       const relayOnly = [...pausedBy.entries()].filter(([companyId]) => UUID_LIKE.test(companyId) && !withAddress.has(companyId));
+      const stats = await this.recentStatsOf([...new Set([...rows.map((r) => r.companyId!), ...relayOnly.map(([companyId]) => companyId)])]);
+      const addressRows = rows.map((row) => ({
+        ...this.toDto(row, domain),
+        kind: 'address' as const,
+        companyId: row.companyId,
+        companyName: row.company?.companyName ?? null,
+        companyCode: row.company?.companyCode ?? null,
+        plan: row.company?.subscriptionPlan ?? null,
+        relayPausedReason: pausedBy.get(row.companyId!)?.reason ?? null,
+        last7Days: stats.get(row.companyId!)!,
+      }));
       const companies = relayOnly.length
         ? await this.prisma.company.findMany({
             where: { id: { in: relayOnly.map(([companyId]) => companyId) } },
@@ -595,11 +613,10 @@ export class WorkspaceMailService {
           })
         : [];
       // A pause left behind by a deleted workspace has nobody to resume it for.
-      const relayRows = await Promise.all(
-        relayOnly.flatMap(([companyId, state]) => {
+      const relayRows = relayOnly.flatMap(([companyId, state]) => {
           const company = companies.find((c) => c.id === companyId);
           return company ? [{ companyId, state, company }] : [];
-        }).map(async ({ companyId, state, company }) => {
+        }).map(({ companyId, state, company }) => {
           return {
             kind: 'relay' as const,
             id: `relay:${companyId}`,
@@ -615,10 +632,9 @@ export class WorkspaceMailService {
             companyCode: company.companyCode,
             plan: company.subscriptionPlan,
             relayPausedReason: state.reason,
-            last7Days: await this.recentStats(companyId),
+            last7Days: stats.get(companyId)!,
           };
-        }),
-      );
+        });
       return [...addressRows, ...relayRows];
     });
   }

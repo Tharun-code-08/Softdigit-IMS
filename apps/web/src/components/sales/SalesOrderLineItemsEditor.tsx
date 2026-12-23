@@ -275,7 +275,7 @@ export function SalesOrderLineItemsEditor({
   };
 
   return (
-    <section className="space-y-3 rounded-xl border border-border p-4">
+    <section className="space-y-3 rounded-xl border border-border bg-card p-4">
       {pricing ? <SuggestedPricesFeed ctx={pricing} lines={request} onChange={setPriced} /> : null}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <h3 className="text-sm font-semibold text-foreground">Line items</h3>
@@ -348,7 +348,7 @@ export function SalesOrderLineItemsEditor({
               )}
               <TableHead className="text-xs text-right">Tax</TableHead>
               <TableHead className="text-xs text-right">Total</TableHead>
-              <TableHead className="w-10">
+              <TableHead data-mobile-cell="corner" className="w-10">
                 <span className="sr-only">Remove</span>
               </TableHead>
             </TableRow>

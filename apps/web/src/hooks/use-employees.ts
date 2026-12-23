@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { addIn, draftRow, patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 /** An employee of the company: HR master data, not a login (a login may be linked). */
 export type Employee = {
@@ -147,11 +148,12 @@ export function useCreateEmployee() {
 
 export function useUpdateEmployee() {
   const invalidate = useInvalidate();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, payload }: EmployeeMutation & { payload: EmployeePayload }) => {
       const res = await api.patch(`/employees/${id}`, payload);
       return res.data.data as Employee;
     },
+    optimistic: ({ id, payload }) => (id ? patchIn(keys.all, id, payload) : []),
     onSuccess: invalidate,
   });
 }
@@ -159,11 +161,12 @@ export function useUpdateEmployee() {
 /** The departments page: its own small CRUD until HR grows its own screens. */
 export function useCreateDepartment() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (payload: { name: string }) => {
       const res = await api.post('/employees/departments', payload);
       return res.data.data as Department;
     },
+    optimistic: ({ name }) => addIn(keys.departments, draftRow({ name, isActive: true }), 'end', true),
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.departments }),
   });
 }

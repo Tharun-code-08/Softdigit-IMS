@@ -96,7 +96,7 @@ type KpiCardProps = {
 
 function KpiCard({ label, value, accent, icon }: KpiCardProps) {
   return (
-    <Card interactive className="group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
+    <Card interactive className="m-kpi group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
       <CardContent className="flex items-center gap-3.5 p-4">
         <span className={cn('h-11 w-1.5 shrink-0 rounded-full', accent)} aria-hidden />
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-muted ring-1 ring-border transition-transform duration-300 group-hover:scale-105">
@@ -458,7 +458,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   const rfqCreateForm = (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 max-md:gap-4 sm:grid-cols-2">
         <div className="space-y-1 sm:col-span-2">
           <Label htmlFor="rfq-title" className="text-xs">Title *</Label>
           <Input
@@ -603,8 +603,8 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
           <span className="col-span-2">Specifications</span>
         </div>
         {items.map((item, index) => (
-          <div key={index} className="grid grid-cols-12 gap-2 rounded-lg border p-2">
-            <div className="col-span-12 sm:col-span-5">
+          <div key={index} className="grid grid-cols-12 gap-2 rounded-lg border p-2 max-md:rounded-2xl max-md:bg-card max-md:p-3">
+            <div className={cn('col-span-12 sm:col-span-5', items.length > 1 && 'max-md:col-span-10')}>
               <ProductPicker
                 products={products}
                 value={item.productId}
@@ -615,7 +615,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
                 onSelect={(picked) => updateItemRow(index, 'productId', picked.id)}
               />
             </div>
-            <div className="col-span-3 sm:col-span-2">
+            <div className="col-span-3 max-md:order-2 max-md:col-span-3 sm:col-span-2">
               <Input
                 type="number"
                 min="1"
@@ -626,10 +626,10 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
                 onChange={(e) => updateItemRow(index, 'quantity', e.target.value)}
               />
             </div>
-            <div className="col-span-3 sm:col-span-2">
+            <div className="col-span-3 max-md:order-2 max-md:col-span-3 sm:col-span-2">
               <Input className="h-9" aria-label={`Unit, line ${index + 1}`} placeholder="Unit" value={item.uom === 'UNIT' ? 'Unit' : item.uom} readOnly />
             </div>
-            <div className="col-span-5 sm:col-span-2">
+            <div className="col-span-5 max-md:order-2 max-md:col-span-6 sm:col-span-2">
               <Input
                 className="h-9"
                 aria-label={`Specifications, line ${index + 1}`}
@@ -638,7 +638,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
                 onChange={(e) => updateItemRow(index, 'specifications', e.target.value)}
               />
             </div>
-            <div className="col-span-1 flex items-center">
+            <div className={cn('col-span-1 flex items-center', items.length > 1 ? 'max-md:order-1 max-md:col-span-2 max-md:justify-end' : 'max-md:hidden')}>
               {items.length > 1 && (
                 <Button
                   type="button"
@@ -708,7 +708,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
           </Button>
         </PageHeader>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="m-strip grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <KpiCard
             label="Total RFQs"
             value={stats.total}
@@ -744,7 +744,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
         <Card className="border-border/90 shadow-xs">
           <CardContent className="p-4 pt-4">
             <Tabs value={tab} onValueChange={(v) => setTab(v as RfqTab)}>
-              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="mb-4 flex flex-col gap-3 max-md:mb-2 sm:flex-row sm:items-center sm:justify-between">
                 <TabsList className="h-auto flex-wrap justify-start gap-1 bg-transparent p-0">
                   <TabsTrigger
                     value="all"
@@ -783,12 +783,12 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
                     filteredRfqs.length === 0
                   }
                   noResultsMessage="No RFQs match your search."
-                  className="max-w-xs"
+                  className="max-w-xs max-md:max-w-none"
                 />
               </div>
 
               <TabsContent value={tab} className="mt-0">
-                <div className="relative overflow-x-auto rounded-lg border">
+                <div className="m-flat relative overflow-x-auto rounded-lg border">
                   {isLoading ? (
                     <div className="p-4">
                       <LoadingSkeleton rows={6} cols={9} />
@@ -818,7 +818,7 @@ export function RfqsPage({ createOnly = false }: { createOnly?: boolean }) {
                         <TableHead className="text-xs font-semibold uppercase tracking-wide">
                           RFQ Number
                         </TableHead>
-                        <TableHead className="text-xs font-semibold uppercase tracking-wide">
+                        <TableHead className="text-xs font-semibold uppercase tracking-wide" data-mobile-cell="wide">
                           Title
                         </TableHead>
                         <TableHead className="text-center text-xs font-semibold uppercase tracking-wide">

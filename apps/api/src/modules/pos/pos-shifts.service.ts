@@ -133,14 +133,41 @@ export class PosShiftsService {
     const sales = await db.invoiceHeader.aggregate({ where: { posShiftId: shift.id }, _count: { _all: true }, _sum: { totalValue: true } });
     const receipts = await db.paymentReceipt.findMany({ where: { invoice: { posShiftId: shift.id } }, select: { method: true, amount: true } });
     // Cash: CASH, or a mode of payment of the cash type (the method names once the books are active).
-    const takings = tally(receipts, await this.billing.cashPaymentMethods(db, shift.companyId));
+    return this.totalsOf(shift, { count: sales._count._all, value: sales._sum.totalValue }, receipts, await this.billing.cashPaymentMethods(db, shift.companyId));
+  }
+
+  private totalsOf(
+    shift: { openingCash: Prisma.Decimal },
+    sales: { count: number; value: Prisma.Decimal | null },
+    receipts: { method: string | null; amount: Prisma.Decimal }[],
+    cashMethods: Awaited<ReturnType<BillingPort['cashPaymentMethods']>>,
+  ) {
+    const takings = tally(receipts, cashMethods);
     return {
-      salesCount: sales._count._all,
-      salesTotal: roundMoney(asMoney(sales._sum.totalValue ?? 0)),
+      salesCount: sales.count,
+      salesTotal: roundMoney(asMoney(sales.value ?? 0)),
       paymentTotals: takings.byMethod,
       cashSales: takings.cash,
       expectedCash: roundMoney(asMoney(shift.openingCash).add(takings.cash)),
     };
+  }
+
+  /** The running totals of several open shifts of one company, in three queries however many there are. */
+  private async totalsByShift(shifts: ShiftRow[]) {
+    const out = new Map<string, Awaited<ReturnType<PosShiftsService['totals']>>>();
+    if (!shifts.length) return out;
+    const ids = shifts.map((shift) => shift.id);
+    const [sales, receipts, cashMethods] = await Promise.all([
+      this.prisma.invoiceHeader.groupBy({ by: ['posShiftId'], where: { posShiftId: { in: ids } }, _count: { _all: true }, _sum: { totalValue: true } }),
+      this.prisma.paymentReceipt.findMany({ where: { invoice: { posShiftId: { in: ids } } }, select: { method: true, amount: true, invoice: { select: { posShiftId: true } } } }),
+      this.billing.cashPaymentMethods(this.prisma, shifts[0].companyId),
+    ]);
+    const salesOf = new Map(sales.map((row) => [row.posShiftId, row]));
+    for (const shift of shifts) {
+      const row = salesOf.get(shift.id);
+      out.set(shift.id, this.totalsOf(shift, { count: row?._count._all ?? 0, value: row?._sum.totalValue ?? null }, receipts.filter((receipt) => receipt.invoice?.posShiftId === shift.id), cashMethods));
+    }
+    return out;
   }
 
   private async get(user: RequestUser, id: string) {
@@ -155,13 +182,13 @@ export class PosShiftsService {
     const ids = [...new Set(shifts.flatMap((shift) => [shift.openedById, shift.closedById]).filter((id): id is string => !!id))];
     const users = ids.length ? await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
     const names = new Map(users.map((u) => [u.id, u.name]));
-    return Promise.all(
-      shifts.map(async (shift) => ({
-        ...shift,
-        ...(shift.status === PosShiftStatus.OPEN ? await this.totals(this.prisma, shift) : {}),
-        openedByName: names.get(shift.openedById) ?? null,
-        closedByName: shift.closedById ? (names.get(shift.closedById) ?? null) : null,
-      })),
-    );
+    // Every caller lists one company's shifts.
+    const totals = await this.totalsByShift(shifts.filter((shift) => shift.status === PosShiftStatus.OPEN));
+    return shifts.map((shift) => ({
+      ...shift,
+      ...(totals.get(shift.id) ?? {}),
+      openedByName: names.get(shift.openedById) ?? null,
+      closedByName: shift.closedById ? (names.get(shift.closedById) ?? null) : null,
+    }));
   }
 }

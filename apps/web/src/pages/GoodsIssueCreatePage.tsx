@@ -432,16 +432,16 @@ export function GoodsIssueCreatePage() {
 
   return (
     <AppLayout>
-      <div className="space-y-6 pb-24" {...draft.bind}>
+      <div className="space-y-6 pb-24 max-md:space-y-4 max-md:pb-0" {...draft.bind}>
         <PageHeader
           title="Create goods issue"
           description="Issue stock for production, maintenance, or sales orders. Saving a draft does not reduce warehouse stock; posting will reduce stock."
-          className="mb-0"
+          className="m-head-inline mb-0"
         >
-          <Button variant="outline" asChild className="w-full sm:w-auto">
+          <Button variant="outline" asChild className="w-full max-md:w-auto sm:w-auto">
             <Link to="/goods-issues">
               <ArrowLeft className="h-4 w-4" aria-hidden />
-              Back to Goods Issues
+              Back<span className="max-md:sr-only"> to Goods Issues</span>
             </Link>
           </Button>
         </PageHeader>
@@ -608,7 +608,7 @@ export function GoodsIssueCreatePage() {
                   <TableHead className="w-[30%] text-center">Batch</TableHead>
                   <TableHead className="w-[24%]">Issue Qty</TableHead>
                   {!showSoTable && (
-                    <TableHead className="w-14">
+                    <TableHead className="w-14" data-mobile-cell="corner">
                       <span className="sr-only">Actions</span>
                     </TableHead>
                   )}
@@ -671,7 +671,7 @@ export function GoodsIssueCreatePage() {
                           const over = Number(line.issueQty) > stock;
                           if (!units) {
                             return (
-                              <div className="relative max-w-28">
+                              <div className="relative max-w-28 max-md:max-w-none">
                                 <Input
                                   type="number"
                                   min={0}
@@ -790,13 +790,13 @@ export function GoodsIssueCreatePage() {
           </CardContent>
         </Card>
 
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-muted-foreground">
+        <div className="flex flex-col-reverse gap-2 max-md:contents sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-muted-foreground max-md:mt-4">
             {!isSubmitting && !canSubmit
               ? 'Choose a plant and add at least one item to save this goods issue.'
               : 'Save as draft to review later, or create and post to issue stock immediately.'}
           </p>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <div className="m-sticky-actions flex flex-col-reverse gap-2 max-md:flex-row max-md:[&>button]:px-2 max-md:[&_svg]:hidden sm:flex-row sm:justify-end">
             <Button
               variant="outline"
               type="button"

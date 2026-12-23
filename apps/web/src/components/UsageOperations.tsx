@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { formatRegionalDateTime } from '@/lib/format-money';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 type Performance = { observedResponses: string; averageMs: number | null; errorRate: number | null; requestsPerMinute: number; latency: { method: string; p50: number | null; p95: number | null; p99: number | null }; statuses: { status: number; requests: string }[]; frequentEndpoints?: { endpoint: string; requests: string; average_ms: number }[]; endpoints: { endpoint: string; requests: string; average_ms: number }[] };
 type Alerts = { items: { id: string; category?: string; resource: string; threshold: number; observed: string; quotaLimit: string; status: string; createdAt: string }[]; nextCursor: string | null };
@@ -17,7 +18,7 @@ export function UsageOperations({ days }: { days: number }) {
   const performance = useQuery({ queryKey: ['usage-performance', days], queryFn: async () => unwrap<Performance>((await api.get('/tenant-usage/performance', { params: { days } })).data), staleTime: 30000, retry: false });
   const alerts = useQuery({ queryKey: ['usage-alerts', cursors.at(-1)], queryFn: async () => unwrap<Alerts>((await api.get('/tenant-usage/alerts', { params: { after: cursors.at(-1) } })).data), staleTime: 15000, retry: false });
   const timeline = useQuery({ queryKey: ['usage-correlation', selected], enabled: !!selected, queryFn: async () => unwrap<Timeline>((await api.get(`/tenant-usage/correlations/${selected}`)).data), retry: false });
-  const acknowledge = useMutation({ mutationFn: (id: string) => api.post(`/tenant-usage/alerts/${id}/acknowledge`), onSuccess: () => client.invalidateQueries({ queryKey: ['usage-alerts'] }) });
+  const acknowledge = useOptimisticMutation({ mutationFn: (id: string) => api.post(`/tenant-usage/alerts/${id}/acknowledge`), optimistic: (id) => patchIn(['usage-alerts'], id, { status: 'ACKNOWLEDGED' }), errorMessage: 'The alert could not be acknowledged.', onSuccess: () => client.invalidateQueries({ queryKey: ['usage-alerts'] }) });
   const observed = performance.data;
   const latency = (value: number | null) => value === null ? 'No observations' : `≤ ${value.toLocaleString()} ms`;
   return <div className="space-y-6">

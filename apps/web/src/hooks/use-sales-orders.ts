@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { fetchAllCursorPages } from '@/lib/fetch-cursor-pages';
+import { patchIn, removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type SalesOrderItem = {
   id: string;
@@ -162,22 +163,24 @@ export function useUpdateSalesOrder() {
 
 export function useDeleteSalesOrder() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       await api.delete(`/sales-orders/${id}`);
       return id;
     },
+    optimistic: (id) => removeIn(keys.list(), id),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }
 
 export function useConfirmSalesOrder() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.post(`/sales-orders/${id}/confirm`);
       return res.data.data;
     },
+    optimistic: (id) => patchIn(keys.all, id, { status: 'CONFIRMED' }),
     onSuccess: (_data, id) => {
       qc.invalidateQueries({ queryKey: keys.all });
       qc.invalidateQueries({ queryKey: keys.detail(id) });
@@ -205,8 +208,9 @@ export function useFulfillSalesOrder() {
 /** B3.5a: cancel a confirmed order nothing has shipped on or been invoiced against (releases its reserved stock). */
 export function useCancelSalesOrder() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => (await api.post(`/sales-orders/${id}/cancel`)).data.data,
+    optimistic: (id) => patchIn(keys.all, id, { status: 'CANCELLED' }),
     onSuccess: (_data, id) => {
       qc.invalidateQueries({ queryKey: keys.all });
       qc.invalidateQueries({ queryKey: keys.detail(id) });
@@ -217,8 +221,9 @@ export function useCancelSalesOrder() {
 /** B3.5a: close a part-shipped order short (releases the stock still reserved). */
 export function useCloseSalesOrder() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => (await api.post(`/sales-orders/${id}/close`)).data.data,
+    optimistic: (id) => patchIn(keys.all, id, { status: 'CLOSED' }),
     onSuccess: (_data, id) => {
       qc.invalidateQueries({ queryKey: keys.all });
       qc.invalidateQueries({ queryKey: keys.detail(id) });

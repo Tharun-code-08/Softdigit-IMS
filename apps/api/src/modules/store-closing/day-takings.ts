@@ -26,3 +26,22 @@ export async function shopTakings(db: Db, companyId: string, shopId: string, fro
   });
   return tally([...receipts, ...entries], await cashMethods(db, companyId));
 }
+
+/** shopTakings for several single days (UTC midnights) of one shop, in three queries however many days there are; keyed by the day's time. */
+export async function shopTakingsByDay(db: Db, companyId: string, shopId: string, days: Date[]): Promise<Map<number, Takings>> {
+  if (!days.length) return new Map();
+  const dayAfter = (day: Date) => { const end = new Date(day); end.setUTCDate(end.getUTCDate() + 1); return end; };
+  const ranges = days.map((day) => ({ gte: day, lt: dayAfter(day) }));
+  const [receipts, entries, cash] = await Promise.all([
+    db.paymentReceipt.findMany({ where: { shopId, paymentEntryId: null, OR: ranges.map((receiptDate) => ({ receiptDate })) }, select: { method: true, amount: true, receiptDate: true } }),
+    db.paymentEntry.findMany({
+      where: { shopId, paymentType: PaymentEntryType.RECEIVE, status: PaymentEntryStatus.SUBMITTED, OR: ranges.map((postingDate) => ({ postingDate })) },
+      select: { method: true, amount: true, postingDate: true },
+    }),
+    cashMethods(db, companyId),
+  ]);
+  return new Map(ranges.map(({ gte, lt }) => {
+    const on = (date: Date) => date >= gte && date < lt;
+    return [gte.getTime(), tally([...receipts.filter((r) => on(r.receiptDate)), ...entries.filter((e) => on(e.postingDate))], cash)];
+  }));
+}

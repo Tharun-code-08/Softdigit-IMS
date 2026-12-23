@@ -59,8 +59,8 @@ export function DocumentDetailActions({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
+    <div className="space-y-4 max-md:w-full">
+      <div className="flex flex-wrap gap-2 max-md:grid max-md:grid-cols-2 max-md:[&>:last-child:nth-child(odd)]:col-span-2">
         {isInvoice ? <PaperSizeToggle value={paper} onChange={setPaperChoice} label="Paper size for this PDF" /> : null}
         <Button variant="outline" size="sm" onClick={onDownload}>
           <Download className="mr-2 h-4 w-4" />

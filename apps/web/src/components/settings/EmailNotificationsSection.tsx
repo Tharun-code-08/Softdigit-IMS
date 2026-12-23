@@ -258,7 +258,7 @@ export function EmailNotificationsSection() {
         {confirmDialog}
         {dirty ? <span className="text-xs text-amber-700 dark:text-amber-300">Unsaved changes</span> : null}
         <Select value={scopeShopId} onValueChange={(v) => void onScopeChange(v)}>
-          <SelectTrigger className="w-full sm:w-[220px]" aria-label="Settings scope">
+          <SelectTrigger className="w-full max-md:w-auto max-md:min-w-0 max-md:flex-1 sm:w-[220px]" aria-label="Settings scope">
             <SelectValue placeholder="Scope" />
           </SelectTrigger>
           <SelectContent>
@@ -288,17 +288,17 @@ export function EmailNotificationsSection() {
       {/* The section list sits in two columns so it fits on one screen beside the editor. */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[440px_minmax(0,1fr)]">
         <Card className="h-fit">
-          <CardContent className="grid grid-cols-2 gap-x-3 gap-y-3 p-3" aria-label="Sections">
-            <div className="space-y-3">
-              <div>
-                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <CardContent className="grid grid-cols-2 gap-x-3 gap-y-3 p-3 max-md:grid-cols-[minmax(0,1fr)] max-md:px-0" aria-label="Sections">
+            <div className="space-y-3 max-md:flex max-md:items-center max-md:gap-2 max-md:overflow-x-auto max-md:px-3 max-md:[scrollbar-width:none] max-md:space-y-0">
+              <div className="max-md:contents">
+                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground max-md:mb-0 max-md:shrink-0">
                   Preferences
                 </p>
                 <button
                   type="button"
                   className={cn(
-                    'flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left text-[13px] hover:bg-muted',
-                    view.kind === 'sender' && 'bg-muted font-medium',
+                    'flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left text-[13px] hover:bg-muted max-md:mt-0 max-md:min-h-10 max-md:w-auto max-md:shrink-0 max-md:gap-2 max-md:whitespace-nowrap max-md:rounded-full max-md:border max-md:border-border max-md:px-3.5',
+                    view.kind === 'sender' && 'bg-muted font-medium max-md:border-primary max-md:text-primary',
                   )}
                   onClick={() => setView({ kind: 'sender' })}
                 >
@@ -308,8 +308,8 @@ export function EmailNotificationsSection() {
                 <button
                   type="button"
                   className={cn(
-                    'mt-0.5 flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left text-[13px] hover:bg-muted',
-                    view.kind === 'reminders' && 'bg-muted font-medium',
+                    'mt-0.5 flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left text-[13px] hover:bg-muted max-md:mt-0 max-md:min-h-10 max-md:w-auto max-md:shrink-0 max-md:gap-2 max-md:whitespace-nowrap max-md:rounded-full max-md:border max-md:border-border max-md:px-3.5',
+                    view.kind === 'reminders' && 'bg-muted font-medium max-md:border-primary max-md:text-primary',
                   )}
                   onClick={() => setView({ kind: 'reminders' })}
                 >
@@ -317,19 +317,19 @@ export function EmailNotificationsSection() {
                 </button>
               </div>
 
-              <div>
-                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="max-md:contents">
+                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground max-md:mb-0 max-md:shrink-0">
                   Internal Alerts
                 </p>
-                <div className="space-y-0.5">
+                <div className="space-y-0.5 max-md:contents">
                   {(Object.keys(INTERNAL_ALERT_META) as Array<keyof EmailNotificationsConfig['internalAlerts']>).map(
                     (key) => (
                       <button
                         key={key}
                         type="button"
                         className={cn(
-                          'flex w-full items-center justify-between rounded-md px-2.5 py-1 text-left text-[13px] hover:bg-muted',
-                          view.kind === 'internal' && view.key === key && 'bg-muted font-medium',
+                          'flex w-full items-center justify-between rounded-md px-2.5 py-1 text-left text-[13px] hover:bg-muted max-md:mt-0 max-md:min-h-10 max-md:w-auto max-md:shrink-0 max-md:gap-2 max-md:whitespace-nowrap max-md:rounded-full max-md:border max-md:border-border max-md:px-3.5',
+                          view.kind === 'internal' && view.key === key && 'bg-muted font-medium max-md:border-primary max-md:text-primary',
                         )}
                         onClick={() => setView({ kind: 'internal', key })}
                       >
@@ -343,24 +343,24 @@ export function EmailNotificationsSection() {
                 </div>
               </div>
             </div>
-            <div>
-              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <div className="max-md:flex max-md:items-center max-md:gap-2 max-md:overflow-x-auto max-md:px-3 max-md:[scrollbar-width:none]">
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground max-md:mb-0 max-md:shrink-0">
                 Templates
               </p>
-              <div className="space-y-2">
+              <div className="space-y-2 max-md:contents">
                 {GROUP_ORDER.map((group) => {
                   const items = groupedTemplates.get(group) ?? [];
                   if (items.length === 0) return null;
                   return (
-                    <div key={group} className="space-y-0.5">
-                      <p className="px-2.5 text-[11px] text-muted-foreground">{GROUP_LABELS[group]}</p>
+                    <div key={group} className="space-y-0.5 max-md:contents">
+                      <p className="px-2.5 text-[11px] text-muted-foreground max-md:shrink-0 max-md:px-1">{GROUP_LABELS[group]}</p>
                       {items.map((def) => (
                         <button
                           key={def.id}
                           type="button"
                           className={cn(
-                            'flex w-full items-center justify-between rounded-md px-2.5 py-1 text-left text-[13px] hover:bg-muted',
-                            view.kind === 'template' && view.id === def.id && 'bg-muted font-medium',
+                            'flex w-full items-center justify-between rounded-md px-2.5 py-1 text-left text-[13px] hover:bg-muted max-md:mt-0 max-md:min-h-10 max-md:w-auto max-md:shrink-0 max-md:gap-2 max-md:whitespace-nowrap max-md:rounded-full max-md:border max-md:border-border max-md:px-3.5',
+                            view.kind === 'template' && view.id === def.id && 'bg-muted font-medium max-md:border-primary max-md:text-primary',
                           )}
                           onClick={() => setView({ kind: 'template', id: def.id })}
                         >

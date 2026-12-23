@@ -98,7 +98,7 @@ type KpiCardProps = {
 
 function KpiCard({ label, value, accent, icon }: KpiCardProps) {
   return (
-    <Card interactive className="group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
+    <Card interactive className="m-kpi group overflow-hidden border-border bg-card shadow-xs transition-shadow duration-300 hover:shadow-lg">
       <CardContent className="flex items-center gap-3.5 p-4">
         <span className={cn('h-11 w-1.5 shrink-0 rounded-full', accent)} aria-hidden />
         <div className="min-w-0 flex-1">
@@ -234,7 +234,7 @@ function PlantFormFields({
               !normalizedCode || !matchesExisting ? CREATE_NEW_STORAGE_CODE : normalizedCode;
 
             return (
-            <div key={index} className="grid gap-3 lg:grid-cols-4">
+            <div key={index} className="grid gap-3 max-md:grid-cols-2 max-md:rounded-2xl max-md:border max-md:border-border max-md:p-3 max-md:[&>*]:min-w-0 lg:grid-cols-4">
               <div>
                 <Select
                   value={selectValue}
@@ -281,7 +281,7 @@ function PlantFormFields({
               ) : (
                 <div className="hidden lg:block" aria-hidden />
               )}
-              <Input
+              <Input className="max-md:col-span-2"
                 aria-label={`Storage name, location ${index + 1}`}
                 placeholder="Name"
                 value={location.name}
@@ -291,7 +291,7 @@ function PlantFormFields({
                   )
                 }
               />
-              <div className="flex gap-2">
+              <div className="flex gap-2 max-md:col-span-2">
                 <Input
                   aria-label={`Storage description, location ${index + 1}`}
                   placeholder="Description"
@@ -387,7 +387,7 @@ function PlantCard({ plant, locations, onEdit, onDelete }: PlantCardProps) {
           )}
         </div>
 
-        <div className="mt-4 flex items-center justify-end gap-1 border-t border-border pt-3">
+        <div className="mt-4 max-md:mt-3 flex items-center justify-end gap-1 border-t border-border pt-3 max-md:-mb-2 max-md:pt-2">
           <Button
             type="button"
             variant="ghost"
@@ -537,18 +537,18 @@ export function PlantsListView() {
   return (
     <div className="space-y-6">
       {/* Rendered inside Settings, which owns the page h1 — this is a section heading. */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 max-md:flex-row max-md:items-center max-md:justify-between sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold text-foreground sm:text-xl">Locations</h2>
           <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">Manage storage locations and facilities</p>
         </div>
-        <Button className="w-full sm:w-auto" onClick={() => navigate('/plants/new')}>
+        <Button className="w-full max-md:w-auto max-md:shrink-0 sm:w-auto" onClick={() => navigate('/plants/new')}>
           <Plus className="mr-2 h-4 w-4" />
           Add Location
         </Button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 max-md:grid-cols-2 sm:grid-cols-3">
         <KpiCard
           label="Total Locations"
           value={stats.total}
@@ -648,7 +648,7 @@ export function PlantsListView() {
                 Deactivate plant
               </Button>
             )}
-            <div className="flex gap-2 pt-2">
+            <div className="m-sticky-actions flex gap-2 pt-2">
               <Button
                 type="button"
                 variant="outline"
@@ -822,8 +822,8 @@ function PlantsCreateView() {
   };
 
   return (
-    <div className="create-page-shell space-y-6 p-4 sm:p-6">
-      <PageHeader title="Add Location" description="Add a shop, warehouse or facility and its storage areas">
+    <div className="create-page-shell space-y-6 p-4 max-md:space-y-4 max-md:p-0 sm:p-6">
+      <PageHeader title="Add Location" description="Add a shop, warehouse or facility and its storage areas" className="m-head-inline">
         <Button variant="outline" onClick={() => navigate('/plants')}>
           Back
         </Button>
@@ -842,12 +842,14 @@ function PlantsCreateView() {
             existingStorageCodes={existingStorageCodes}
             firstFieldRef={firstFieldRef}
           />
-          <Button
-            onClick={onCreate}
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? 'Creating…' : 'Create Location'}
-          </Button>
+          <div className="m-sticky-actions">
+            <Button
+              onClick={onCreate}
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? 'Creating…' : 'Create Location'}
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </div>

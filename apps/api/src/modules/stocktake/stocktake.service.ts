@@ -111,8 +111,7 @@ export class StocktakeService {
     const companyId = serialised.length && this.serials ? await this.serials.companyFor(this.prisma as unknown as Tx, shopId) : null;
     if (!companyId) return sessions;
     const tracked = new Map((await this.prisma.serialNumber.groupBy({ by: ['productId'], where: { companyId, shopId, productId: { in: serialised }, status: SerialNumberStatus.IN_STOCK }, _count: { _all: true } })).map((g) => [g.productId, g._count._all]));
-    const onHand = new Map<string, number>();
-    for (const productId of serialised) onHand.set(productId, Number(await this.stock.resolveBalance(this.prisma, shopId, productId)));
+    const onHand = new Map([...(await this.stock.resolveBalances(this.prisma, shopId, serialised))].map(([productId, qty]) => [productId, Number(qty)]));
     return sessions.map((s) => ({ ...s, items: s.items.map((i) => (i.product.isSerialised ? { ...i, serialTracked: tracked.get(i.productId) ?? 0, serialOnHand: onHand.get(i.productId) ?? 0 } : i)) }));
   }
 
@@ -153,10 +152,11 @@ export class StocktakeService {
     if (!products.length) return { companyId, plans };
     const tracked = new Map((await tx.serialNumber.groupBy({ by: ['productId'], where: { companyId, shopId: session.shopId, productId: { in: products.map((p) => p.id) }, status: SerialNumberStatus.IN_STOCK }, _count: { _all: true } })).map((g) => [g.productId, g._count._all]));
     const byId = new Map(products.map((p) => [p.id, p]));
+    const balances = await this.stock.resolveBalances(tx, session.shopId, products.map((p) => p.id));
     for (const item of counted) {
       const product = byId.get(item.productId);
       if (!product) continue;
-      const onHand = await this.stock.resolveBalance(tx, session.shopId, item.productId);
+      const onHand = balances.get(item.productId) ?? new Prisma.Decimal(0);
       const plan = await this.serials!.planCount(tx, { companyId, shopId: session.shopId, productId: item.productId, countedQty: item.countedQty, expectedQty: item.expectedQty ?? 0, onHand, serials: item.serialNumbers, label: session.sessionNumber, product, tracked: tracked.get(item.productId) ?? 0 });
       if (plan) plans.set(item.productId, plan);
     }
@@ -396,15 +396,22 @@ export class StocktakeService {
     assertShopScope(user, target);
     const members = await this.prisma.companyMembership.findMany({
       where: { companyId: user.companyId, status: MembershipStatus.ACTIVE, userId: { not: user.id }, user: { isActive: true, deletedAt: null } },
-      select: { userId: true, role: { select: { name: true } }, user: { select: { name: true } } },
+      select: { userId: true, defaultShopId: true, role: true, user: { select: { name: true } } },
       orderBy: { user: { name: 'asc' } },
       take: 200,
     });
-    const allowed: { id: string; name: string; role: string }[] = [];
-    for (const m of members) {
-      if (!(await this.approverProblem(this.prisma, user.companyId, target, m.userId))) allowed.push({ id: m.userId, name: m.user.name, role: m.role.name });
+    // The same checks as approverProblem, with each role's permissions and the shop's grants read once for everyone.
+    const mayChangeStock = new Map<string, boolean>();
+    for (const { role } of members) {
+      if (!mayChangeStock.has(role.id)) mayChangeStock.set(role.id, (await resolveRolePermissions(this.prisma, user.companyId, role)).includes('shop:write'));
     }
-    return allowed;
+    const elsewhere = members.filter((m) => mayChangeStock.get(m.role.id) && isShopScopedRole(m.role.name) && m.defaultShopId !== target).map((m) => m.userId);
+    const grants = elsewhere.length ? await this.prisma.userShopAccess.findMany({ where: { userId: { in: elsewhere }, shopId: target, companyId: user.companyId }, select: { userId: true } }) : [];
+    const granted = new Set(grants.map((g) => g.userId));
+    const needsGrant = new Set(elsewhere);
+    return members
+      .filter((m) => mayChangeStock.get(m.role.id) && (!needsGrant.has(m.userId) || granted.has(m.userId)))
+      .map((m) => ({ id: m.userId, name: m.user.name, role: m.role.name }));
   }
 
   /**
@@ -557,6 +564,10 @@ export class StocktakeService {
         if (plan.found.length) await this.serials!.found(tx, { companyId: serialPlan.companyId, shopId: locked.shopId, productId: item.productId, quantity: plan.found.length, serials: plan.found, document, userId, label: `${locked.sessionNumber} over` });
       }
     }
+    // A product is on a count once (unique per session), so no line's movement changes another's average cost.
+    const gaining = locked.items.filter((i) => i.countedAt !== null && new Prisma.Decimal(i.countedQty).gt(i.expectedQty ?? 0)).map((i) => i.productId);
+    const summaries = gaining.length ? await tx.stockSummary.findMany({ where: { shopId: locked.shopId, productId: { in: gaining } }, select: { productId: true, avgCost: true } }) : [];
+    const avgCostOf = new Map(summaries.map((s) => [s.productId, s.avgCost]));
     for (const item of locked.items) {
       // A line nobody counted never moves stock.
       if (item.countedAt === null) continue;
@@ -565,8 +576,7 @@ export class StocktakeService {
       const qty = variance.abs();
       const movement = { type: TransactionType.ADJUSTMENT, ref: locked.sessionNumber, date: postedAt, shopId: locked.shopId, productId: item.productId, qty, method, remarks: item.approvalReason ?? item.varianceReason ?? 'Approved stocktake variance', sourceType: 'STOCKTAKE', sourceId: locked.id, sourceLineId: item.id, idempotencyKey: `stocktake:${locked.id}:${item.id}`, userId };
       if (variance.gt(0)) {
-        const summary = await tx.stockSummary.findUnique({ where: { shopId_productId: { shopId: locked.shopId, productId: item.productId } }, select: { avgCost: true } });
-        const gained = await this.valuation.postInflow(tx, { ...movement, unitCost: summary?.avgCost ?? new Prisma.Decimal(0) });
+        const gained = await this.valuation.postInflow(tx, { ...movement, unitCost: avgCostOf.get(item.productId) ?? new Prisma.Decimal(0) });
         netValue = netValue.add(gained.movement.value ?? 0);
         netByProduct.set(item.productId, (netByProduct.get(item.productId) ?? new Prisma.Decimal(0)).add(gained.movement.value ?? 0));
       } else {

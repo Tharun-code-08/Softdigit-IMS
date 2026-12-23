@@ -43,8 +43,8 @@ export function SupplierDeleteConfirmPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-md px-4 py-12">
-        <div className="rounded-xl border border-border bg-card p-8 shadow-xs text-center">
+      <main className="mx-auto max-w-md px-4 py-12 max-md:py-6">
+        <div className="rounded-xl border border-border bg-card p-8 shadow-xs text-center max-md:flex max-md:flex-col max-md:rounded-2xl max-md:p-6">
           {state === 'confirm' && (
             <>
               <ShieldAlert className="mx-auto mb-4 h-14 w-14 text-amber-600 dark:text-amber-400" />
@@ -55,7 +55,7 @@ export function SupplierDeleteConfirmPage() {
               <button
                 type="button"
                 onClick={confirmDeletion}
-                className="mt-6 inline-flex items-center justify-center rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+                className="mt-6 inline-flex max-md:min-h-11 max-md:w-full max-md:rounded-xl items-center justify-center rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
               >
                 Confirm deletion
               </button>
@@ -100,7 +100,7 @@ export function SupplierDeleteConfirmPage() {
 
           <Link
             to="/login"
-            className="mt-8 inline-block py-1 text-sm font-medium text-primary hover:underline"
+            className="mt-8 inline-block py-1 max-md:mt-3 max-md:py-3 text-sm font-medium text-primary hover:underline"
           >
             Go to SoftdigitIMS
           </Link>

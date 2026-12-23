@@ -136,7 +136,7 @@ export function CountingPanel({ count }: { count: CountDetail }) {
         )}
       </LineList>
 
-      <div className="flex justify-end pt-2 sm:pr-40">
+      <div className="m-sticky-actions flex justify-end pt-2 sm:pr-40">
         <Button className="w-full sm:w-auto" disabled={action.isPending} onClick={() => void onSubmit()}>
           Submit for approval
         </Button>

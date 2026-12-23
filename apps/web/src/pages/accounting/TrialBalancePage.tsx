@@ -22,7 +22,7 @@ export function TrialBalancePage() {
     <div>
       <PageHeader title="Trial balance" description="Opening balance, movement in the period, and closing balance of every account" />
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
+      <div className="m-filters mb-4 flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className="text-xs font-medium text-muted-foreground">From</span>
           <Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
@@ -33,7 +33,7 @@ export function TrialBalancePage() {
         </label>
         <DimensionFilterFields value={dimension} onChange={setDimension} />
         {tb ? (
-          <p className="pb-2 text-sm text-muted-foreground">
+          <p className="m-wide pb-2 text-sm text-muted-foreground max-md:pb-0">
             {formatDate(tb.from)} – {formatDate(tb.to)}
             {!from && !to ? ' (fiscal year to date)' : ''}
           </p>

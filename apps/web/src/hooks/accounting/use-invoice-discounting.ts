@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /** Invoice discounting (accounting roadmap 7.4): open invoices pledged to a financier for an advance, with recourse. */
 export type DiscountingStatus = 'DRAFT' | 'DISBURSED' | 'SETTLED' | 'CANCELLED';
@@ -89,14 +90,14 @@ export function useDiscountableInvoices(shopId: string | null) {
   });
 }
 
-function useDiscountingMutation<I, O>(fn: (input: I) => Promise<O>) {
+function useDiscountingMutation<I, O>(fn: (input: I) => Promise<O>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
 export const useSaveInvoiceDiscounting = () =>
   useDiscountingMutation(async ({ id, input }: { id?: string; input: InvoiceDiscountingInput }) => unwrap<InvoiceDiscounting>(id ? await api.patch(`${BASE}/${id}`, input) : await api.post(BASE, input)));
-export const useDeleteInvoiceDiscounting = () => useDiscountingMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`${BASE}/${id}`)));
+export const useDeleteInvoiceDiscounting = () => useDiscountingMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`${BASE}/${id}`)), (id) => removeIn(accountingKeys.all, id));
 export const useDisburseInvoiceDiscounting = () => useDiscountingMutation(async (id: string) => unwrap<InvoiceDiscounting>(await api.post(`${BASE}/${id}/disburse`, {})));
 export const useSettleInvoiceDiscounting = () => useDiscountingMutation(async ({ id, input }: { id: string; input: SettleInput }) => unwrap<InvoiceDiscounting>(await api.post(`${BASE}/${id}/settle`, input)));
 export const useCancelInvoiceDiscounting = () => useDiscountingMutation(async ({ id, reason }: { id: string; reason: string }) => unwrap<InvoiceDiscounting>(await api.post(`${BASE}/${id}/cancel`, { reason })));

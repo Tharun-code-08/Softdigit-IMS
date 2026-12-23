@@ -76,7 +76,7 @@ export function PaymentTermsPage() {
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className="px-4 py-2 font-medium">Name</th>
-                <th className="px-4 py-2 font-medium">Falls due</th>
+                <th data-mobile-cell="wide" className="px-4 py-2 font-medium">Falls due</th>
                 <th className="px-4 py-2 font-medium" />
               </tr>
             </thead>
@@ -148,7 +148,7 @@ function TermsEditor({ terms, onDone }: { terms: PaymentTerms | null; onDone: ()
 
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-label={terms ? `Edit ${terms.name}` : 'New payment terms'} data-testid="terms-editor">
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Name</span>
           <Input aria-label="Terms name" className="w-64" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
@@ -160,7 +160,7 @@ function TermsEditor({ terms, onDone }: { terms: PaymentTerms | null; onDone: ()
       </div>
       <div className="space-y-2">
         {lines.map((line, i) => (
-          <div key={i} className="flex flex-wrap items-end gap-2" data-testid={`terms-line-${i}`}>
+          <div key={i} className="m-fields flex flex-wrap items-end gap-2 max-md:rounded-xl max-md:border max-md:border-border max-md:p-3" data-testid={`terms-line-${i}`}>
             <label className="space-y-1 text-sm">
               <span className={caption}>Portion %</span>
               <Input aria-label={`Line ${i + 1} portion`} inputMode="decimal" className="w-24" value={line.portionPercent} onChange={onAmount((portionPercent) => set(i, { portionPercent }))} />
@@ -184,7 +184,7 @@ function TermsEditor({ terms, onDone }: { terms: PaymentTerms | null; onDone: ()
               <Input aria-label={`Line ${i + 1} label`} className="w-40" value={line.description} maxLength={100} onChange={(e) => set(i, { description: e.target.value })} />
             </label>
             {lines.length > 1 ? (
-              <Button aria-label={`Remove instalment ${i + 1}`} size="sm" variant="ghost" onClick={() => setLines((cur) => cur.filter((_, j) => j !== i))}>
+              <Button aria-label={`Remove instalment ${i + 1}`} className="m-half" size="sm" variant="ghost" onClick={() => setLines((cur) => cur.filter((_, j) => j !== i))}>
                 Remove
               </Button>
             ) : null}
@@ -199,7 +199,7 @@ function TermsEditor({ terms, onDone }: { terms: PaymentTerms | null; onDone: ()
           Portions add up to {total}%{total === 100 ? '' : ' — they must add up to 100%'}
         </span>
       </div>
-      <div className="flex gap-2">
+      <div className="m-sticky-actions flex gap-2">
         <Button onClick={onSave} disabled={!valid || save.isPending}>
           {save.isPending ? 'Saving…' : 'Save terms'}
         </Button>
@@ -255,7 +255,7 @@ function CompanyDefaults({ terms, canEdit }: { terms: PaymentTerms[]; canEdit: b
         Company defaults
       </h2>
       <p className="text-sm text-muted-foreground">Used when neither the document nor its customer or supplier names terms.</p>
-      <div className="mt-3 flex flex-wrap items-end gap-3">
+      <div className="m-fields mt-3 flex flex-wrap items-end gap-3">
         {picker('Invoices to customers', currentCustomer, setCustomer)}
         {picker('Bills from suppliers', currentSupplier, setSupplier)}
         {canEdit ? (
@@ -294,7 +294,7 @@ function PartyDefaults({ terms, canEdit }: { terms: PaymentTerms[]; canEdit: boo
       </h2>
       <p className="text-sm text-muted-foreground">Their documents get these terms unless another is chosen on the document.</p>
       {canEdit ? (
-        <div className="mt-3 flex flex-wrap items-end gap-3">
+        <div className="m-fields mt-3 flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-sm">
             <span className={caption}>For</span>
             <ChoiceSelect

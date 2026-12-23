@@ -196,7 +196,7 @@ export function ChoosePlanPage() {
     {!is2027 && <div className="mb-5 inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 p-1" role="group" aria-label="Billing period">
       {(['monthly', 'yearly'] as const).map((interval) => (
         <button key={interval} type="button" aria-pressed={billing === interval} onClick={() => setBilling(interval)}
-          className={cn('rounded-full px-4 py-1.5 text-sm font-medium transition', billing === interval ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+          className={cn('rounded-full px-4 py-1.5 max-md:min-h-10 text-sm font-medium transition', billing === interval ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
           {interval === 'monthly' ? 'Monthly' : 'Yearly'}
           {interval === 'yearly' && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">{yearlySavingsLabel()}</span>}
         </button>

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { apiData } from '@/lib/api-data';
+import { mergeIn, patchIn, patchRow, useOptimisticMutation, within } from '@/lib/optimistic';
 
 export type BooksStatus = 'NOT_SET_UP' | 'SETTING_UP' | 'ACTIVE';
 
@@ -124,9 +125,10 @@ export function useCreateFiscalYear() {
 
 export function useSetPeriodStatus() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (args: { periodId: string; status: 'OPEN' | 'LOCKED' }) =>
       unwrap<AccountingPeriod>(await api.patch(`/accounting/periods/${args.periodId}`, { status: args.status })),
+    optimistic: ({ periodId, status }) => [{ key: [...accountingKeys.all, 'fiscal-years'], update: within('periods', patchRow(periodId, { status })) }],
     onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),
   });
 }
@@ -151,7 +153,7 @@ export function useActivateBooks() {
 
 export function useUpdateBooksSettings() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (input: {
       pan?: string | null;
       tan?: string | null;
@@ -168,6 +170,7 @@ export function useUpdateBooksSettings() {
       allowStaleRates?: boolean;
     }) =>
       unwrap<unknown>(await api.patch('/accounting/settings', input)),
+    optimistic: (input) => mergeIn([...accountingKeys.all, 'status'], input),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),
   });
 }
@@ -183,9 +186,10 @@ export function useCreateGlAccount() {
 /** Rename, recode, freeze or deactivate an account (PATCH /accounting/accounts/:id). */
 export function useUpdateGlAccount() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, ...input }: { id: string; code?: string; name?: string; accountType?: string; isFrozen?: boolean; isActive?: boolean }) =>
       unwrap<GlAccount>(await api.patch(`/accounting/accounts/${id}`, input)),
+    optimistic: ({ id, ...input }) => patchIn(accountingKeys.all, id, input),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: accountingKeys.all }),
   });
 }

@@ -111,7 +111,7 @@ export function StatementsPage() {
       ) : null}
 
       <Card>
-        <CardContent className="grid gap-3 pt-6 sm:grid-cols-2 lg:grid-cols-4">
+        <CardContent className="grid gap-3 pt-6 max-md:grid-cols-2 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-2">
             <Label htmlFor="statement-kind">Statement of a</Label>
             <ChoiceSelect
@@ -157,7 +157,7 @@ export function StatementsPage() {
             <CardTitle>{partyName}</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="mb-4 flex flex-wrap gap-6 text-sm">
+            <div className="mb-4 flex flex-wrap gap-6 text-sm max-md:grid max-md:grid-cols-2 max-md:gap-3 max-md:[&_strong]:block max-md:[&_strong]:text-base">
               <span>
                 Opening balance: <strong className="tabular-nums">{formatAmount(data.openingBalance ?? 0)}</strong>
               </span>
@@ -167,7 +167,7 @@ export function StatementsPage() {
             </div>
             {data.entries?.length ? (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[40rem] text-sm">
+                <table data-mobile="scroll" className="w-full min-w-[40rem] text-sm">
                   <thead>
                     <tr className="border-b text-left text-xs text-muted-foreground">
                       <th className="p-2 font-medium">Date</th>

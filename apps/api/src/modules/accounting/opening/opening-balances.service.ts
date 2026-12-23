@@ -256,11 +256,16 @@ export class OpeningBalancesService {
   async openingGaps(db: Db, companyId: string, now: Date = new Date()): Promise<OpeningGap[]> {
     const proposal = await this.build(db, companyId, AccountingBooksStatus.SETTING_UP, now);
     const gaps: OpeningGap[] = [];
+    const accountIds = [...new Set(proposal.sections.flatMap((section) => section.lines.slice(0, 1).map((line) => line.accountId)))];
+    const sums = accountIds.length
+      ? await db.glEntry.groupBy({ by: ['accountId'], where: { companyId, accountId: { in: accountIds } }, _sum: { debit: true, credit: true } })
+      : [];
+    const sumOf = new Map(sums.map((row) => [row.accountId, row._sum]));
     for (const section of proposal.sections) {
       if (!section.lines.length) continue;
       const expected = D(section.total.debit).sub(D(section.total.credit));
-      const sum = await db.glEntry.aggregate({ where: { companyId, accountId: section.lines[0].accountId }, _sum: { debit: true, credit: true } });
-      const inBooks = D(sum._sum.debit).sub(D(sum._sum.credit));
+      const sum = sumOf.get(section.lines[0].accountId);
+      const inBooks = D(sum?.debit).sub(D(sum?.credit));
       // Short on the side the section opens; more than expected is a balance entered by hand, which is fine.
       const short = expected.abs().sub(expected.isNegative() ? inBooks.neg() : inBooks);
       if (short.gt(0.005)) gaps.push({ key: section.key, expected: money(expected.abs()), inBooks: money(expected.isNegative() ? inBooks.neg() : inBooks) });

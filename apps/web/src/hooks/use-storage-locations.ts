@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { apiData } from '@/lib/api-data';
+import { addIn, draftRow, patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type StorageLocation = {
   id: string;
@@ -52,10 +53,14 @@ export function useStorageLocations(shopId?: string) {
 
 export function useCreateStorageLocation() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (payload: Partial<StorageLocation>) => {
       const res = await api.post('/storage-locations', payload);
       return res.data.data as StorageLocation;
+    },
+    optimistic: (payload) => {
+      const row = draftRow({ shopId: '', code: '', name: '', isActive: true, ...payload });
+      return [...addIn(keys.list(currentTenantKey()), row), ...(payload.shopId ? addIn(keys.list(currentTenantKey(), payload.shopId), row) : [])];
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
@@ -63,22 +68,24 @@ export function useCreateStorageLocation() {
 
 export function useUpdateStorageLocation() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, ...payload }: Partial<StorageLocation> & { id: string }) => {
       const res = await api.patch(`/storage-locations/${id}`, payload);
       return res.data.data as StorageLocation;
     },
+    optimistic: ({ id, ...input }) => patchIn(keys.all, id, input),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }
 
 export function useDeleteStorageLocation() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.delete(`/storage-locations/${id}`);
       return res.data.data;
     },
+    optimistic: (id) => patchIn(keys.all, id, { isActive: false }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }

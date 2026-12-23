@@ -54,7 +54,7 @@ type SummaryCardProps = {
 
 function SummaryCard({ title, value, sub, accent, icon }: SummaryCardProps) {
   return (
-    <Card className="overflow-hidden border-border/90 shadow-xs">
+    <Card className="m-kpi overflow-hidden border-border/90 shadow-xs">
       <CardContent className="flex items-center gap-3 p-4">
         <div className={cn('w-1 self-stretch rounded-full', accent)} aria-hidden />
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted">
@@ -204,7 +204,7 @@ export function RfqComparePage() {
   return (
     <AppLayout active="RFQs">
       <div className="space-y-6">
-        <PageHeader title="Bid comparison" description={`${rfq.rfqNumber} — ${rfq.title}`}>
+        <PageHeader title="Bid comparison" description={`${rfq.rfqNumber} — ${rfq.title}`} className="m-head-scroll">
           <Button
             variant="ghost"
             size="sm"
@@ -306,8 +306,8 @@ export function RfqComparePage() {
                   <TableHeader>
                     <TableRow className="bg-muted/80">
                       <TableHead className="text-xs uppercase">Rank</TableHead>
-                      <TableHead className="text-xs uppercase">Supplier</TableHead>
-                      <TableHead className="text-right text-xs uppercase">Total price</TableHead>
+                      <TableHead className="text-xs uppercase" data-mobile-cell="title">Supplier</TableHead>
+                      <TableHead className="text-right text-xs uppercase" data-mobile-cell="amount">Total price</TableHead>
                       <TableHead className="text-xs uppercase">Lead time</TableHead>
                       <TableHead className="text-center text-xs uppercase">Price score</TableHead>
                       <TableHead className="text-center text-xs uppercase">LT score</TableHead>
@@ -434,6 +434,7 @@ export function RfqComparePage() {
                   ) : null}
                 </div>
                 <Button
+                  className="max-md:mt-2"
                   onClick={handleSaveAllocations}
                 >
                   <Save className="mr-1.5 h-4 w-4" />
@@ -441,7 +442,7 @@ export function RfqComparePage() {
                 </Button>
               </CardHeader>
               <CardContent className="relative overflow-x-auto p-0">
-                <Table>
+                <Table data-mobile="scroll">
                   <TableHeader>
                     <TableRow className="bg-muted/80">
                       <TableHead className="min-w-[140px] text-xs uppercase">Product</TableHead>

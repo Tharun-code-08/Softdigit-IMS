@@ -22,10 +22,10 @@ vi.mock('@/hooks/accounting/use-dimensions', async (importActual) => ({
   useDimensions: () => ({ data: dims.list, isLoading: false, isError: false }),
   useCreateDimension: () => ({ mutate: mutate.createDimension, isPending: false }),
   useUpdateDimension: () => ({ mutate: mutate.updateDimension, isPending: false }),
-  useDeleteDimension: () => ({ mutate: mutate.deleteDimension, isPending: false }),
+  useDeleteDimension: () => ({ mutateAsync: async (...args: unknown[]) => mutate.deleteDimension(...args), isPending: false }),
   useCreateDimensionValue: () => ({ mutate: mutate.createValue, isPending: false }),
   useUpdateDimensionValue: () => ({ mutate: mutate.updateValue, isPending: false }),
-  useDeleteDimensionValue: () => ({ mutate: mutate.deleteValue, isPending: false }),
+  useDeleteDimensionValue: () => ({ mutateAsync: async (...args: unknown[]) => mutate.deleteValue(...args), isPending: false }),
   useProfitAndLossByDimension: (q: { dimensionId: string }) => {
     splitArgs(q);
     return q.dimensionId
@@ -116,7 +116,7 @@ describe('DimensionsPage', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Use again P-0' }));
     expect(mutate.updateValue).toHaveBeenLastCalledWith({ id: 'v-0', isActive: true }, expect.anything());
     fireEvent.click(within(card).getByRole('button', { name: 'Delete P-1' }));
-    expect(mutate.deleteValue).toHaveBeenCalledWith('v-1', expect.anything());
+    expect(mutate.deleteValue).toHaveBeenCalledWith('v-1');
     fireEvent.click(within(card).getByRole('checkbox'));
     expect(mutate.updateDimension).toHaveBeenCalledWith({ id: 'd-proj', requiredOnPnl: true }, expect.anything());
   });

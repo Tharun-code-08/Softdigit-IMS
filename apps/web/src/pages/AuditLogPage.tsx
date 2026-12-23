@@ -129,9 +129,9 @@ export function AuditLogPage() {
           {exporting ? 'Exporting…' : 'Export CSV'}
         </Button>
       </PageHeader>
-      <Card className="mb-4">
-        <CardContent className="pt-4">
-          <form onSubmit={apply} className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6 lg:items-end">
+      <Card className="mb-4 max-md:border-0 max-md:bg-transparent max-md:shadow-none!">
+        <CardContent className="pt-4 max-md:p-0!">
+          <form onSubmit={apply} className="m-filters grid gap-3 sm:grid-cols-3 lg:grid-cols-6 lg:items-end">
             <div className="space-y-1">
               <Label htmlFor="audit-user">Person</Label>
               <select id="audit-user" className={selectClass} value={draft.userId} onChange={set('userId')}>
@@ -166,7 +166,7 @@ export function AuditLogPage() {
               <Label htmlFor="audit-to">To</Label>
               <Input id="audit-to" type="date" value={draft.to} onChange={set('to')} />
             </div>
-            <div className="flex gap-2 sm:col-span-3 lg:col-span-6">
+            <div className="m-wide flex gap-2 sm:col-span-3 lg:col-span-6 max-md:*:flex-1">
               <Button type="submit">Show</Button>
               <Button type="button" variant="ghost" onClick={() => { setDraft(EMPTY); setFilters(EMPTY); setPage(1); }}>Clear</Button>
             </div>
@@ -204,7 +204,7 @@ export function AuditLogPage() {
                       <div>{r.entityType ? humanizeEnum(r.entityType) : '—'}</div>
                       {r.entityId ? <div className="font-mono text-xs text-muted-foreground">{r.entityId}</div> : null}
                     </td>
-                    <td className="px-3 py-2 text-xs">
+                    <td className="px-3 py-2 text-xs max-md:col-span-2">
                       {changeSummary(r.oldValues, r.newValues) || '—'}
                       {r.reason ? <div className="text-muted-foreground">Reason: {/^[A-Z][A-Z0-9_]+$/.test(r.reason) ? humanizeEnum(r.reason).toLowerCase() : r.reason}</div> : null}
                     </td>

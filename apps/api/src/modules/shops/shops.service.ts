@@ -85,17 +85,22 @@ export class ShopsService {
       where: { shopId },
       select: { id: true },
     });
-    for (const location of locations) {
-      const [productPlants, receiptItems, transfersFrom, transfersTo] = await Promise.all([
-        this.prisma.productPlant.count({ where: { storageLocationId: location.id } }),
-        this.prisma.goodsReceiptItem.count({ where: { storageLocationId: location.id } }),
-        this.prisma.stockTransferHeader.count({ where: { fromStorageLocationId: location.id } }),
-        this.prisma.stockTransferHeader.count({ where: { toStorageLocationId: location.id } }),
-      ]);
-      if (productPlants + receiptItems + transfersFrom + transfersTo === 0) {
-        await this.prisma.storageLocation.delete({ where: { id: location.id } });
-      }
-    }
+    if (!locations.length) return;
+    const ids = { in: locations.map((location) => location.id) };
+    const [plants, receipts, from, to] = await Promise.all([
+      this.prisma.productPlant.groupBy({ by: ['storageLocationId'], where: { storageLocationId: ids } }),
+      this.prisma.goodsReceiptItem.groupBy({ by: ['storageLocationId'], where: { storageLocationId: ids } }),
+      this.prisma.stockTransferHeader.groupBy({ by: ['fromStorageLocationId'], where: { fromStorageLocationId: ids } }),
+      this.prisma.stockTransferHeader.groupBy({ by: ['toStorageLocationId'], where: { toStorageLocationId: ids } }),
+    ]);
+    const used = new Set([
+      ...plants.map((row) => row.storageLocationId),
+      ...receipts.map((row) => row.storageLocationId),
+      ...from.map((row) => row.fromStorageLocationId),
+      ...to.map((row) => row.toStorageLocationId),
+    ]);
+    const unused = locations.filter((location) => !used.has(location.id)).map((location) => location.id);
+    if (unused.length) await this.prisma.storageLocation.deleteMany({ where: { id: { in: unused } } });
   }
 
   async list(user: RequestUser, query: { is_active?: boolean; cursor?: string; take?: number }) {

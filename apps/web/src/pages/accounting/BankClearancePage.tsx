@@ -73,8 +73,8 @@ export function BankClearancePage() {
         </section>
       ) : (
         <>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="w-full space-y-1 text-sm sm:w-auto">
+          <div className="m-filters flex flex-wrap items-end gap-3">
+            <label className="m-wide w-full space-y-1 text-sm sm:w-auto">
               <span className={caption}>Bank account</span>
               <ChoiceSelect
                 aria-label="Bank account"
@@ -116,7 +116,7 @@ export function BankClearancePage() {
               <h2 id="clearance-heading" className="font-semibold">
                 {day(data.period.from)} – {day(data.period.to)}
               </h2>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="clearance-totals">
+              <div className="m-kpi-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="clearance-totals">
                 {[
                   { label: 'Money in, cleared', t: data.totals.clearedIn },
                   { label: 'Money out, cleared', t: data.totals.clearedOut },
@@ -137,12 +137,12 @@ export function BankClearancePage() {
                   <table className="w-full min-w-[60rem] text-sm" data-testid="clearance-rows">
                     <thead className="border-b border-border text-left text-xs text-muted-foreground">
                       <tr>
-                        <th className={th}>Date</th>
-                        <th className={th}>Document</th>
+                        <th data-mobile-cell="value" className={th}>Date</th>
+                        <th data-mobile-cell="title" className={th}>Document</th>
                         <th className={th}>Cheque / UTR</th>
                         <th className={th}>Against</th>
-                        <th className={cn(th, 'text-right')}>Money in</th>
-                        <th className={cn(th, 'text-right')}>Money out</th>
+                        <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Money in</th>
+                        <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Money out</th>
                         <th className={th}>Cleared on</th>
                         <th className={th}>How</th>
                         <th className={cn(th, 'text-right')}>Days</th>

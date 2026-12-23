@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { AlertTriangle, CheckCircle2, ExternalLink, ImageIcon, MessageCircle, XCircle } from '@/components/ui/icons';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { apiData } from '@/lib/api-data';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 /** The WhatsApp Inbox: documents sent on WhatsApp, what was read from them, and what needs a person. */
 
@@ -164,7 +165,7 @@ function MediaPreview({ id, mime }: { id: string; mime: string }) {
   if (mime === 'application/pdf') return <iframe title="Document" src={media.data} className="h-[480px] w-full rounded border" />;
   return (
     <a href={media.data} target="_blank" rel="noreferrer">
-      <img src={media.data} alt="Document sent on WhatsApp" className="max-h-[480px] w-full rounded border object-contain" />
+      <img loading="lazy" decoding="async" src={media.data} alt="Document sent on WhatsApp" className="max-h-[480px] w-full rounded border object-contain" />
     </a>
   );
 }
@@ -246,16 +247,18 @@ function DocumentPanel({ id, onClose }: { id: string; onClose: () => void }) {
     },
     onError: (err) => toast.error([getApiErrorMessage(err, 'Could not save.'), ...errorIssues(err)].join(' ')),
   });
-  const approve = useMutation({
+  const approve = useOptimisticMutation({
     mutationFn: async () => body<IntakeDetail>(await api.post(`/whatsapp-intake/documents/${id}/approve`)),
+    optimistic: () => patchIn(['whatsapp-intake'], id, { status: 'APPLYING' }),
     onSuccess: () => {
       toast.success('Approved: applying it now.');
       refresh();
     },
     onError: (err) => toast.error([getApiErrorMessage(err, 'Could not approve.'), ...errorIssues(err)].join(' ')),
   });
-  const reject = useMutation({
+  const reject = useOptimisticMutation({
     mutationFn: async () => body<IntakeDetail>(await api.post(`/whatsapp-intake/documents/${id}/reject`, { reason: reason || undefined })),
+    optimistic: () => patchIn(['whatsapp-intake'], id, { status: 'REJECTED' }),
     onSuccess: () => {
       toast.success('Rejected: nothing was applied.');
       refresh();
@@ -535,7 +538,7 @@ export function WhatsAppInboxPage() {
       </div>
       {list.isError ? <p role="alert" className="mb-4 text-sm text-destructive">{getApiErrorMessage(list.error, 'Could not load the WhatsApp Inbox.')}</p> : null}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-        <Card>
+        <Card className={selected ? 'max-md:hidden' : undefined}>
           <CardContent className="p-0">
             {list.isLoading ? (
               <p className="px-4 py-6 text-sm text-muted-foreground">Loading…</p>
@@ -562,7 +565,7 @@ export function WhatsAppInboxPage() {
             )}
           </CardContent>
         </Card>
-        {selected ? <DocumentPanel id={selected} onClose={() => open(null)} /> : <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">Choose a document to see it.</CardContent></Card>}
+        {selected ? <DocumentPanel id={selected} onClose={() => open(null)} /> : <Card className="max-md:hidden"><CardContent className="py-8 text-center text-sm text-muted-foreground">Choose a document to see it.</CardContent></Card>}
       </div>
     </AppLayout>
   );

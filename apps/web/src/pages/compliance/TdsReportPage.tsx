@@ -72,7 +72,7 @@ export function TdsReportPage() {
         <StatementState isError={isError} error={error} onRetry={() => void refetch()} isLoading={isLoading || !data} what="TDS report" />
       ) : (
         <div className="space-y-6">
-          <dl className="grid gap-3 sm:grid-cols-4" data-testid="tds-payable">
+          <dl className="m-kpi-grid grid gap-3 sm:grid-cols-4" data-testid="tds-payable">
             {[
               ['TDS Payable at the start', data.payable.opening],
               ['Deducted (credits)', data.payable.credited],
@@ -102,7 +102,7 @@ export function TdsReportPage() {
                         <th className={`${head} text-left`}>PAN</th>
                         <th className={`${head} text-right`}>Documents</th>
                         <th className={`${head} text-right`}>Taxable</th>
-                        <th className={`${head} text-right`}>TDS</th>
+                        <th data-mobile-cell="amount" className={`${head} text-right`}>TDS</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -153,14 +153,14 @@ export function TdsReportPage() {
                     <thead className="border-b border-border text-xs text-muted-foreground">
                       <tr>
                         <th className={`${head} text-left`}>Date</th>
-                        <th className={`${head} text-left`}>Document</th>
-                        <th className={`${head} text-left`}>Supplier</th>
+                        <th data-mobile-cell="title" className={`${head} text-left`}>Document</th>
+                        <th data-mobile-cell="wide" className={`${head} text-left`}>Supplier</th>
                         <th className={`${head} text-left`}>Section</th>
                         <th className={`${head} text-right`}>Amount</th>
                         <th className={`${head} text-right`}>Taxed on advance</th>
                         <th className={`${head} text-right`}>Taxable</th>
                         <th className={`${head} text-right`}>Rate</th>
-                        <th className={`${head} text-right`}>TDS</th>
+                        <th data-mobile-cell="amount" className={`${head} text-right`}>TDS</th>
                       </tr>
                     </thead>
                     <tbody>

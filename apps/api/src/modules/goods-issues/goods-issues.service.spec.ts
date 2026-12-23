@@ -5,6 +5,7 @@ import { DocumentAlreadyPostedException, InsufficientStockException } from '../.
 import { GoodsIssuesService } from './goods-issues.service';
 import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 import { fakeStockValuation } from '../stock/stock-valuation.fake-spec';
+import { manyFrom, withBatchedBalances } from '../stock/batched-reads.testing';
 
 const orgAdmin: RequestUser = {
   id: 'user-admin',
@@ -31,7 +32,7 @@ function buildTx(overrides: Record<string, unknown> = {}) {
     },
     shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
     stockSummary: {
-      findUnique: jest.fn().mockResolvedValue({ currentStock: new Prisma.Decimal(10) }),
+      findMany: manyFrom(async () => ({ currentStock: new Prisma.Decimal(10) }), 'productId'),
     },
     ...overrides,
   };
@@ -47,10 +48,10 @@ function makeService(tx: ReturnType<typeof buildTx>) {
     $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
   } as any;
 
-  const stock = {
+  const stock = withBatchedBalances({
     postMovementOnce: jest.fn(),
     resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(10)),
-  } as any;
+  }) as any;
   const numbers = {
     nextConfiguredShopScopedNumber: jest.fn().mockResolvedValue('GI-202605-00001'),
   } as any;
@@ -311,9 +312,9 @@ function statefulGoodsIssue(options: { available?: number } = {}) {
       product: {
         findUnique: jest.fn().mockResolvedValue({ productCode: 'SKU-1' }),
         // The books' category lookup: products answer with no category, so the stock line stays unmapped.
-        findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id }))),
+        findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id, productCode: 'SKU-1' }))),
       },
-      stockSummary: { findUnique: jest.fn().mockResolvedValue({ currentStock: new Prisma.Decimal(options.available ?? 10) }) },
+      stockSummary: { findMany: manyFrom(async () => ({ currentStock: new Prisma.Decimal(options.available ?? 10) }), 'productId') },
       idempotencyKey: {
         ...idempotencyKey,
         upsert: jest.fn(async ({ where, create }: { where: { key: string }; create: { result: unknown } }) => {
@@ -339,8 +340,8 @@ function statefulGoodsIssue(options: { available?: number } = {}) {
   const prisma = {
     goodsIssueHeader: { findUnique: jest.fn(async () => document()) },
     idempotencyKey,
-    productPlant: { findUnique: jest.fn().mockResolvedValue(null) },
-    stockSummary: { findUnique: jest.fn().mockResolvedValue(null) },
+    productPlant: { findMany: jest.fn().mockResolvedValue([]) },
+    stockSummary: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(async (work: (tx: ReturnType<typeof makeTx>) => Promise<unknown>) => {
       const transactionId = ++nextTransactionId;
       const undo: Array<() => void> = [];
@@ -360,7 +361,7 @@ function statefulGoodsIssue(options: { available?: number } = {}) {
     }),
   } as any;
 
-  const stock = { resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(options.available ?? 10)) } as any;
+  const stock = withBatchedBalances({ resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(options.available ?? 10)) }) as any;
   const valuation = {
     costingMethodFor: jest.fn().mockResolvedValue('AVERAGE'),
     postOutflow: jest.fn(

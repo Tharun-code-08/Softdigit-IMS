@@ -122,7 +122,7 @@ function RulesTable({ rules, canEdit, onEdit }: { rules: BankRule[]; canEdit: bo
   const { confirm, confirmDialog } = useConfirm();
   const onRemove = async (r: BankRule) => {
     if (!(await confirm({ title: `Delete the rule “${r.name}”?`, description: 'Lines it handled stay as they are.', confirmLabel: 'Delete rule', variant: 'destructive' }))) return;
-    remove.mutate({ id: r.id }, { onSuccess: () => toast.success('Rule deleted'), onError: fail('Could not delete the rule') });
+    void remove.mutateAsync({ id: r.id }).then(() => toast.success('Rule deleted'), fail('Could not delete the rule'));
   };
   return (
     <div className="overflow-x-auto">
@@ -131,9 +131,9 @@ function RulesTable({ rules, canEdit, onEdit }: { rules: BankRule[]; canEdit: bo
         <thead className="border-b border-border text-left text-xs text-muted-foreground">
           <tr>
             <th className={th}>Order</th>
-            <th className={th}>Rule</th>
-            <th className={th}>When a line is</th>
-            <th className={th}>Then</th>
+            <th data-mobile-cell="title" className={th}>Rule</th>
+            <th data-mobile-cell="wide" className={th}>When a line is</th>
+            <th data-mobile-cell="wide" className={th}>Then</th>
             <th className={cn(th, 'text-right')}>Used</th>
             <th className="py-2" />
           </tr>
@@ -263,7 +263,7 @@ function RuleForm({ rule, accounts, onDone }: { rule: BankRule | null; accounts:
       <h2 id="rule-form-heading" className="font-semibold">
         {rule ? `Edit “${rule.name}”` : 'Add a rule'}
       </h2>
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="m-fields grid gap-3 md:grid-cols-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Name</span>
           <Input aria-label="Rule name" maxLength={100} value={draft.name} onChange={set('name')} placeholder="Bank charges" />
@@ -342,7 +342,7 @@ function RuleForm({ rule, accounts, onDone }: { rule: BankRule | null; accounts:
           </>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="m-sticky-actions flex flex-wrap items-center gap-3">
         <Button onClick={onSave} disabled={problem !== null || create.isPending || update.isPending}>
           {rule ? 'Save rule' : 'Add rule'}
         </Button>

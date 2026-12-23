@@ -189,8 +189,8 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
       ) : null}
 
       <fieldset disabled={!canPost || busy} className="min-w-0 space-y-5">
-        <div className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-4">
-          <label className="space-y-1 text-sm">
+        <div className="m-fields grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-4">
+          <label className="m-half space-y-1 text-sm">
             <span className="text-xs font-medium text-muted-foreground">Type</span>
             <ChoiceSelect
               aria-label="Type"
@@ -245,7 +245,7 @@ function JournalEntryForm({ entry, accounts }: { entry?: JournalEntry; accounts:
         ) : null}
 
         {canPost ? (
-          <div className="flex flex-wrap gap-2">
+          <div className="m-sticky-actions flex flex-wrap gap-2">
             <Button onClick={() => void onSubmit()} disabled={busy || problem !== null || (needsApproval && !approverId)}>
               {submit.isPending ? 'Submitting…' : needsApproval ? 'Send for approval' : 'Post'}
             </Button>
@@ -316,11 +316,11 @@ function JournalEntryView({ entry, accounts }: { entry: JournalEntry; accounts: 
         <table className="w-full text-sm">
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
             <tr>
-              <th className="px-4 py-2 font-medium">Account</th>
+              <th data-mobile-cell="title" className="px-4 py-2 font-medium">Account</th>
               <th className="px-4 py-2 font-medium">Shop</th>
-              <th className="px-4 py-2 font-medium">Remarks</th>
-              <th className="px-4 py-2 text-right font-medium">Debit</th>
-              <th className="px-4 py-2 text-right font-medium">Credit</th>
+              <th data-mobile-cell="wide" className="px-4 py-2 font-medium">Remarks</th>
+              <th data-mobile-cell="amount" className="px-4 py-2 text-right font-medium">Debit</th>
+              <th data-mobile-cell="amount" className="px-4 py-2 text-right font-medium">Credit</th>
             </tr>
           </thead>
           <tbody>

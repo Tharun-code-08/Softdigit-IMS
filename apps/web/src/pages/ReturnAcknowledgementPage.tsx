@@ -112,7 +112,7 @@ export function ReturnAcknowledgementPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl px-4 py-8 pb-16">
+      <main className="mx-auto max-w-4xl px-4 py-8 pb-16 max-md:py-5">
         {!token ? (
           <div role="alert" className="rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-6 text-amber-900 dark:text-amber-300">
             <h1 className="text-base font-semibold">Invalid link</h1>
@@ -135,7 +135,7 @@ export function ReturnAcknowledgementPage() {
 
         {order ? (
           <div className="space-y-6">
-            <div className="rounded-2xl border border-border bg-card p-6 shadow-xs">
+            <div className="rounded-2xl border border-border bg-card p-6 shadow-xs max-md:p-4">
               <div className="mb-4 flex items-start gap-3">
                 <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted text-primary">
                   <PackageSearch className="h-6 w-6" />
@@ -207,7 +207,7 @@ export function ReturnAcknowledgementPage() {
                                 rel="noreferrer"
                                 className="overflow-hidden rounded-md border"
                               >
-                                <img
+                                <img loading="lazy" decoding="async"
                                   src={uploadAssetUrl(image.url) ?? undefined}
                                   alt={image.filename}
                                   className="h-16 w-16 object-cover"
@@ -226,7 +226,7 @@ export function ReturnAcknowledgementPage() {
             <div className="flex flex-wrap justify-end gap-2">
               {order.canAcknowledge ? (
                 <Button
-                  className=""
+                  className="max-md:h-11 max-md:w-full"
                   disabled={acting}
                   onClick={acknowledge}
                 >

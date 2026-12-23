@@ -123,7 +123,7 @@ function Accounts({ accounts, selected, onSelect, canEdit }: { accounts: BankAcc
               <th className={th}>Bank</th>
               <th className={th}>Account</th>
               <th className={th}>Ledger</th>
-              <th className={cn(th, 'text-right')}>Book balance</th>
+              <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Book balance</th>
               <th className={cn(th, 'text-right')}>Statement balance</th>
               <th className={cn(th, 'text-right')}>Unreconciled</th>
               <th className="py-2" />
@@ -211,7 +211,7 @@ function AddBankAccount({ accounts, onClose }: { accounts: BankAccount[]; onClos
       <h2 id="add-bank-heading" className="font-semibold">
         Add a bank account
       </h2>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className={field}>
           <span className={caption}>Bank</span>
           <Input aria-label="Bank name" className="w-full sm:w-44" maxLength={100} value={form.bankName} onChange={set('bankName')} placeholder="HDFC Bank" />
@@ -339,7 +339,7 @@ function ImportStatement({ account }: { account: BankAccount }) {
               ))}
             </ul>
           ) : null}
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="m-fields grid gap-3 md:grid-cols-3">
             {STATEMENT_FIELDS.map((f) => (
               <label key={f.key} className="space-y-1 text-sm">
                 <span className={caption}>{f.label}</span>
@@ -484,10 +484,10 @@ function Transactions({ account }: { account: BankAccount }) {
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className={th}>Date</th>
-                <th className={th}>Description</th>
+                <th data-mobile-cell="title" className={th}>Description</th>
                 <th className={th}>Reference</th>
-                <th className={cn(th, 'text-right')}>Deposit</th>
-                <th className={cn(th, 'text-right')}>Withdrawal</th>
+                <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Deposit</th>
+                <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Withdrawal</th>
                 <th className={cn(th, 'text-right')}>Balance</th>
                 <th className={th}>Status</th>
               </tr>

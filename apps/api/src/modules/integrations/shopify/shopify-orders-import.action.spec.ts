@@ -40,9 +40,7 @@ function setup(opts: { orders?: unknown[]; more?: boolean; linked?: string[]; pr
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => syncUpdates.push(data)),
     },
     integrationLink: {
-      findUnique: jest.fn(async ({ where }: { where: { connectionId_entity_externalId: { externalId: string } } }) =>
-        linked.has(where.connectionId_entity_externalId.externalId) ? { id: 'l' } : null,
-      ),
+      findMany: jest.fn(async ({ where }: { where: { externalId: { in: string[] } } }) => where.externalId.in.filter((id) => linked.has(id)).map((externalId) => ({ externalId }))),
       upsert: jest.fn(async ({ create }: { create: { externalId: string } }) => linked.add(create.externalId)),
     },
     product: {

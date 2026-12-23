@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { referenceWritten } from '../../common/cache/reference-cache';
 
 /**
  * Starts every plan that was paid for in advance and is now due: a workspace that renewed on a different plan keeps
@@ -22,5 +23,7 @@ export async function applyDuePlanSwitches(
        AND plan_switch_at IS NOT NULL
        AND plan_switch_at <= ${now}
     RETURNING id`;
+  // Raw SQL: PrismaService does not see this write to companies.
+  if (rows.length) referenceWritten('Company');
   return rows.map((r) => r.id);
 }

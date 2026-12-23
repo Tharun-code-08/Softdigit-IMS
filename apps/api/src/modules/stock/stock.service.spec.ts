@@ -41,3 +41,19 @@ describe('StockService.resolveBalance', () => {
     expect(balance.toString()).toBe('15');
   });
 });
+
+describe('StockService.resolveBalances', () => {
+  it('reads each product once: the ledger, then the summary for products with no ledger rows, else zero', async () => {
+    const prisma = {
+      stockLedger: { groupBy: jest.fn().mockResolvedValue([{ productId: 'p1', _sum: { inQty: new Prisma.Decimal(50), outQty: new Prisma.Decimal(8) } }]) },
+      stockSummary: { findMany: jest.fn().mockResolvedValue([{ productId: 'p2', currentStock: new Prisma.Decimal(15) }]) },
+    } as any;
+
+    const balances = await new StockService(prisma).resolveBalances(prisma, 'shop-1', ['p1', 'p2', 'p1', 'p3']);
+
+    expect([...balances].map(([id, qty]) => [id, qty.toString()])).toEqual([['p1', '42'], ['p2', '15'], ['p3', '0']]);
+    expect(prisma.stockLedger.groupBy).toHaveBeenCalledTimes(1);
+    expect(prisma.stockSummary.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.stockSummary.findMany.mock.calls[0][0].where).toEqual({ shopId: 'shop-1', productId: { in: ['p2', 'p3'] } });
+  });
+});

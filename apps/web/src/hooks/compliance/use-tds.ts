@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from '../accounting/use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { patchIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 type Money = string | number;
 
@@ -63,9 +64,9 @@ export function useTdsOverview(options: { quiet?: boolean } = {}) {
   });
 }
 
-function useTdsMutation<I, O = unknown>(fn: (input: I) => Promise<O>) {
+function useTdsMutation<I, O = unknown>(fn: (input: I) => Promise<O>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
 export const useSeedTdsSections = () => useTdsMutation(async () => unwrap<{ created: number }>(await api.post('/accounting/tds/seed-defaults', {})));
@@ -85,7 +86,7 @@ export type TdsSectionInput = {
 
 export const useCreateTdsSection = () => useTdsMutation(async (input: TdsSectionInput) => unwrap<TdsSection>(await api.post('/accounting/tds/sections', input)));
 export const useUpdateTdsSection = () =>
-  useTdsMutation(async ({ id, ...input }: Partial<TdsSectionInput> & { id: string }) => unwrap<TdsSection>(await api.patch(`/accounting/tds/sections/${id}`, input)));
+  useTdsMutation(async ({ id, ...input }: Partial<TdsSectionInput> & { id: string }) => unwrap<TdsSection>(await api.patch(`/accounting/tds/sections/${id}`, input)), ({ id, ...input }) => patchIn(accountingKeys.all, id, input));
 
 export type TdsCertificateInput = { supplierId: string; sectionId: string; certificateNumber: string; rate: number; limitAmount: number; validFrom: string; validTo: string };
 

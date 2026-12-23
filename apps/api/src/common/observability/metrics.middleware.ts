@@ -30,7 +30,7 @@ export class MetricsMiddleware implements NestMiddleware {
         // Admission is already durable. Record the observed outcome off the response
         // path; failures are visible and the summary reports unmatched admissions.
         void TenantContext.run({ companyId: request.user.companyId, inRLSTx: false, systemAccess: false }, async () => {
-          await this.usage!.record({ companyId: request.user!.companyId!, eventKey: `${request.tenantUsageKey}:response`, category: 'api', metric: 'responses', durationMs,
+          await this.usage!.recordOnce({ companyId: request.user!.companyId!, eventKey: `${request.tenantUsageKey}:response`, category: 'api', metric: 'responses', durationMs,
             dimensions: { endpoint: request.tenantUsageEndpoint, method: req.method as 'GET', status: responseStatus, latencyBucket }, actorId: request.user!.id, correlationId });
           if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && responseStatus >= 200 && responseStatus < 300) await this.usage!.markSnapshotDirty(request.user!.companyId!);
         }).catch(() => this.logger.error('Durable HTTP outcome write failed; admitted request remains recorded with unknown outcome'));

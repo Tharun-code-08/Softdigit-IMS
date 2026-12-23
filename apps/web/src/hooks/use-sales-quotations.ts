@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { SentVia } from '@/lib/document-send-result';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type SalesQuotationItem = {
   id: string;
@@ -97,11 +98,12 @@ export function useSendSalesQuotation() {
 
 export function useAcceptSalesQuotation() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.post(`/sales-quotations/${id}/accept`);
       return res.data.data as SalesQuotation;
     },
+    optimistic: (id) => patchIn(keys.all, id, { status: 'ACCEPTED' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }
@@ -144,11 +146,12 @@ export function useResendSalesQuotation() {
 
 export function useCancelSalesQuotation() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.post(`/sales-quotations/${id}/cancel`);
       return res.data.data as SalesQuotation;
     },
+    optimistic: (id) => patchIn(keys.all, id, { status: 'CANCELLED' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }

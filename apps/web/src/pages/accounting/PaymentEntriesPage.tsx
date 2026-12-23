@@ -71,7 +71,8 @@ export function PaymentEntriesPage() {
       </p>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by kind">
+        <div className="m-chip-row max-md:w-screen md:contents">
+        <div className="flex flex-wrap gap-2 max-md:flex-nowrap max-md:[&>button]:shrink-0 max-md:[&>button]:min-h-[38px]" role="group" aria-label="Filter by kind">
           {TYPES.map((t) => (
             <button key={t.label} type="button" aria-pressed={paymentType === t.value} onClick={() => {
                 setPaymentType(t.value);
@@ -87,6 +88,7 @@ export function PaymentEntriesPage() {
           }} className={pill(unallocatedOnly)}>
           With money left to allocate
         </button>
+        </div>
         <Input
           type="search"
           className="h-8 w-full sm:ml-auto sm:w-64"
@@ -115,9 +117,9 @@ export function PaymentEntriesPage() {
               <tr>
                 <th className="px-4 py-2 font-medium">Number</th>
                 <th className="px-4 py-2 font-medium">Date</th>
-                <th className="px-4 py-2 font-medium">Party</th>
+                <th data-mobile-cell="wide" className="px-4 py-2 font-medium">Party</th>
                 <th className="px-4 py-2 font-medium">Method</th>
-                <th className="px-4 py-2 text-right font-medium">Amount</th>
+                <th data-mobile-cell="amount" className="px-4 py-2 text-right font-medium">Amount</th>
                 <th className="px-4 py-2 text-right font-medium">Unallocated</th>
                 <th className="px-4 py-2 font-medium">Status</th>
               </tr>

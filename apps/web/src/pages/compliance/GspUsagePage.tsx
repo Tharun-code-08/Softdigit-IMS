@@ -80,8 +80,8 @@ export function GspUsagePage() {
                   <table className="w-full min-w-[32rem] text-sm" data-testid="gsp-usage-operations">
                     <thead className="border-b border-border text-left text-xs text-muted-foreground">
                       <tr>
-                        <th className="px-3 py-2 font-medium">Operation</th>
-                        <th className="px-3 py-2 text-right font-medium">Calls</th>
+                        <th data-mobile-cell="title" className="px-3 py-2 font-medium">Operation</th>
+                        <th data-mobile-cell="amount" className="px-3 py-2 text-right font-medium">Calls</th>
                         <th className="px-3 py-2 text-right font-medium">Failed</th>
                         <th className="px-3 py-2 text-right font-medium">Succeeded</th>
                         <th className="px-3 py-2 text-right font-medium">Average time</th>
@@ -141,9 +141,9 @@ export function GspUsagePage() {
                       <thead className="border-b border-border text-left text-xs text-muted-foreground">
                         <tr>
                           <th className="px-3 py-2 font-medium">When</th>
-                          <th className="px-3 py-2 font-medium">Operation</th>
+                          <th data-mobile-cell="title" className="px-3 py-2 font-medium">Operation</th>
                           <th className="px-3 py-2 font-medium">GSTIN</th>
-                          <th className="px-3 py-2 font-medium">Error</th>
+                          <th data-mobile-cell="wide" className="px-3 py-2 font-medium">Error</th>
                         </tr>
                       </thead>
                       <tbody>

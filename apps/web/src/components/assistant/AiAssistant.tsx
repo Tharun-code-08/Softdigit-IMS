@@ -29,6 +29,7 @@ import { useSupportStore } from '@/lib/support-store';
 import { useAuthStore } from '@/store/authStore';
 import { AssistantMark } from './AssistantMark';
 import { ChatHistory, ChatSkeleton, Composer, ConfirmDialog, DraftCard, Greeting, MessageRow, ThinkingRow, UsageBar, UsageNotice, UsageRing, WritingRow, resetDay, type MessageLike } from './assistant-parts';
+import { editIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export { FormattedReply, fromWhatsApp } from './assistant-parts';
 
@@ -299,8 +300,13 @@ export function AiAssistant() {
     },
   });
 
-  const remove = useMutation({
+  /** Changes the chats in every loaded page of the sidebar. */
+  const pageChats = (change: (chats: ChatSummary[]) => ChatSummary[]) =>
+    editIn<InfiniteData<ChatPage, string | undefined>>(chatsKey(companyId), (old) => ({ ...old, pages: old.pages.map((page) => ({ ...page, chats: change(page.chats) })) }));
+
+  const remove = useOptimisticMutation({
     mutationFn: (target: ChatSummary) => assistantApi.deleteChat(target.id),
+    optimistic: (target) => pageChats((chats) => chats.filter((c) => c.id !== target.id)),
     onSuccess: (_void, target) => {
       setConfirmDelete(null);
       if (useAssistantStore.getState().activeId === target.id) newChat();
@@ -314,8 +320,13 @@ export function AiAssistant() {
     onError: (err) => toast.error(getApiErrorMessage(err, 'The chat could not be deleted. Try again.')),
   });
 
-  const rename = useMutation({
+  const rename = useOptimisticMutation({
+    refetch: false,
     mutationFn: ({ chat, title }: { chat: ChatSummary; title: string }) => assistantApi.renameChat(chat.id, title),
+    optimistic: ({ chat, title }) => [
+      ...pageChats((chats) => chats.map((c) => (c.id === chat.id ? { ...c, title } : c))),
+      ...editIn<ChatDetail>(chatKey(companyId, chat.id), (old) => ({ ...old, chat: { ...old.chat, title } })),
+    ],
     onSuccess: (saved) => {
       queryClient.setQueryData<ChatDetail>(chatKey(companyId, saved.id), (old) => (old ? { ...old, chat: { ...old.chat, title: saved.title } } : old));
       queryClient.setQueriesData<InfiniteData<ChatPage, string | undefined>>({ queryKey: chatsKey(companyId) }, (old) =>
@@ -326,21 +337,16 @@ export function AiAssistant() {
   });
 
   /** A thumbs up or down, shown at once; put back if the server says no. */
-  const rate = useMutation({
+  const rate = useOptimisticMutation({
+    refetch: false,
     mutationFn: ({ messageId, value, reason }: { chatId: string; messageId: string; value: ReplyFeedback['value'] | null; reason?: FeedbackReason }) =>
       assistantApi.feedback(messageId, value, reason),
-    onMutate: ({ chatId, messageId, value, reason }) => {
-      const key = chatKey(companyId, chatId);
-      const before = queryClient.getQueryData<ChatDetail>(key)?.messages.find((m) => m.id === messageId)?.feedback ?? null;
-      const set = (feedback: ReplyFeedback | null) =>
-        queryClient.setQueryData<ChatDetail>(key, (old) => (old ? { ...old, messages: old.messages.map((m) => (m.id === messageId ? { ...m, feedback } : m)) } : old));
-      set(value ? { value, reason: reason ?? null } : null);
-      return { restore: () => set(before) };
-    },
-    onError: (err, _vars, context) => {
-      context?.restore();
-      toast.error(getApiErrorMessage(err, 'Your feedback could not be saved. Try again.'));
-    },
+    optimistic: ({ chatId, messageId, value, reason }) =>
+      editIn<ChatDetail>(chatKey(companyId, chatId), (old) => ({
+        ...old,
+        messages: old.messages.map((m) => (m.id === messageId ? { ...m, feedback: value ? { value, reason: reason ?? null } : null } : m)),
+      })),
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Your feedback could not be saved. Try again.')),
   });
 
   function close() {

@@ -30,7 +30,7 @@ export function StoreMultiSelect({ stores, selected, onChange, label = 'Stores' 
       <span id={`${id}-label`}>{label}</span>
       <Popover>
         <PopoverTrigger asChild>
-          <Button type="button" variant="outline" className="h-10 min-w-48 justify-between font-normal" aria-labelledby={`${id}-label ${id}-value`}>
+          <Button type="button" variant="outline" className="h-10 min-w-48 justify-between font-normal max-md:h-11 max-md:w-full max-md:min-w-0" aria-labelledby={`${id}-label ${id}-value`}>
             <span id={`${id}-value`} className="truncate">{storeSelectionLabel(stores, selected)}</span>
             <ChevronDown className="h-4 w-4 opacity-60" aria-hidden="true" />
           </Button>

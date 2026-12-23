@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { countBy, edit, useOptimisticMutation } from '@/lib/optimistic';
 
 /**
  * Live notification feed backed by the `/notifications` API (per-user inbox).
@@ -87,10 +88,29 @@ export function useUnreadNotificationCount(enabled = true) {
 
 export function useMarkNotificationRead() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       await api.patch(`/notifications/${id}/read`);
     },
+    optimistic: (id) => {
+      const unread = qc
+        .getQueriesData<NotificationFeed>({ queryKey: [...keys.all, 'list'] })
+        .some(([, feed]) => feed?.data.some((n) => n.id === id && !n.isRead));
+      if (!unread) return [];
+      const readAt = new Date().toISOString();
+      return [
+        {
+          key: [...keys.all, 'list'],
+          update: edit<NotificationFeed>((feed) => ({
+            ...feed,
+            unreadCount: feed.data.some((n) => n.id === id && !n.isRead) ? Math.max(0, feed.unreadCount - 1) : feed.unreadCount,
+            data: feed.data.map((n) => (n.id === id ? { ...n, isRead: true, readAt } : n)),
+          })),
+        },
+        { key: keys.unread(), update: countBy((count) => count - 1) },
+      ];
+    },
+    errorMessage: 'Could not mark it as read',
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.all });
     },
@@ -99,10 +119,21 @@ export function useMarkNotificationRead() {
 
 export function useMarkAllNotificationsRead() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async () => {
       await api.patch('/notifications/read-all');
     },
+    optimistic: () => {
+      const readAt = new Date().toISOString();
+      return [
+        {
+          key: [...keys.all, 'list'],
+          update: edit<NotificationFeed>((feed) => ({ ...feed, unreadCount: 0, data: feed.data.map((n) => (n.isRead ? n : { ...n, isRead: true, readAt })) })),
+        },
+        { key: keys.unread(), update: countBy(() => 0) },
+      ];
+    },
+    errorMessage: 'Could not mark them as read',
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.all });
     },

@@ -229,7 +229,7 @@ const isPhoneScreen = useIsPhoneScreen();
             <Button onClick={() => navigate('/products/new')}><Plus className="h-4 w-4" /> Add product</Button>
           )}
           <Select value={periodKey} onValueChange={(value) => setPeriodKey(value as DashboardPeriodKey)}>
-            <SelectTrigger className="h-9 w-full sm:w-[160px]" aria-label="Sales and purchases period">
+            <SelectTrigger className="h-9 w-full max-md:w-auto max-md:flex-1 max-md:basis-2/5 sm:w-[160px]" aria-label="Sales and purchases period">
               <SelectValue placeholder="Period" />
             </SelectTrigger>
             <SelectContent>
@@ -242,7 +242,7 @@ const isPhoneScreen = useIsPhoneScreen();
           </Select>
           {isAdmin && shopList.length > 0 && (
             <Select value={shopFilter} onValueChange={setShopFilter}>
-              <SelectTrigger className="h-9 w-full sm:w-[200px]" aria-label="Plant">
+              <SelectTrigger className="h-9 w-full max-md:w-auto max-md:flex-1 max-md:basis-2/5 sm:w-[200px]" aria-label="Plant">
                 <SelectValue placeholder="Plant" />
               </SelectTrigger>
               <SelectContent>
@@ -311,6 +311,7 @@ const isPhoneScreen = useIsPhoneScreen();
                       tick={{ fill: chart.tick }}
                     />
                     <YAxis
+                      width={isPhoneScreen ? 40 : 60}
                       fontSize={12}
                       tickLine={false}
                       axisLine={false}

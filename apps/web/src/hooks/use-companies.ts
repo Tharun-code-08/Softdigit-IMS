@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { apiData } from '@/lib/api-data';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type Company = {
   id: string;
@@ -57,11 +58,12 @@ export function useCreateCompany() {
 export function useUpdateCompany() {
   const qc = useQueryClient();
   const tenant = currentTenantKey();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, ...payload }: Partial<Company> & { id: string }) => {
       const res = await api.patch(`/companies/${id}`, payload);
       return res.data.data as Company;
     },
+    optimistic: ({ id, ...input }) => patchIn(companyKeys.list(tenant), id, input),
     onSuccess: () => qc.invalidateQueries({ queryKey: companyKeys.list(tenant) }),
   });
 }
@@ -69,11 +71,12 @@ export function useUpdateCompany() {
 export function useDeleteCompany() {
   const qc = useQueryClient();
   const tenant = currentTenantKey();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.delete(`/companies/${id}`);
       return res.data.data;
     },
+    optimistic: (id) => patchIn(companyKeys.list(tenant), id, { isActive: false }),
     onSuccess: () => qc.invalidateQueries({ queryKey: companyKeys.list(tenant) }),
   });
 }

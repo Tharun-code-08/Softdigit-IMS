@@ -1,7 +1,8 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 /** B3.7a: serial numbers of serialised products (`/serial-numbers`, serials module). */
 
@@ -73,8 +74,9 @@ export function useSerialNumber(id: string | null) {
 
 export function useUpdateSerialNumber() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, ...body }: { id: string; warrantyEnd?: string | null; notes?: string }) => apiData<SerialNumber>(await api.patch(`/serial-numbers/${id}`, body)),
+    optimistic: ({ id, ...input }) => patchIn(['serial-numbers'], id, input),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['serial-numbers'] }),
   });
 }

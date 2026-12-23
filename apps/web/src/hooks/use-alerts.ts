@@ -1,5 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { api } from '@/api/client';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type AlertEvent = {
   id: string;
@@ -37,16 +40,18 @@ export function useRunAlertChecks() {
       return res.data.data as { generated: number };
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
+    onError: (err) => toast.error(getApiErrorMessage(err, 'The checks could not run')),
   });
 }
 
 export function useMarkAlertRead() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.post(`/alerts/${id}/read`);
       return res.data.data;
     },
+    optimistic: (id) => patchIn(keys.all, id, { isRead: true }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }

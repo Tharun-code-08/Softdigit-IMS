@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { apiData } from '@/lib/api-data';
+import { editIn, mergeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type OnboardingStep = 'business' | 'configuration' | 'template' | 'data' | 'verification';
 export type TaskStatus = 'PENDING' | 'COMPLETED' | 'SKIPPED';
@@ -148,6 +149,9 @@ function useRefresh() {
   return () => qc.invalidateQueries({ queryKey: ['onboarding', tenant()] });
 }
 
+const taskIn = (key: string, changes: Partial<OnboardingTask>) =>
+  editIn<OnboardingState>(keys.state(), (state) => ({ ...state, tasks: state.tasks.map((task) => (task.key === key ? { ...task, ...changes } : task)) }));
+
 export function useSaveProfile() {
   const refresh = useRefresh();
   return useMutation({ mutationFn: async (args: { profile: BusinessProfile; revision: number }) => body<OnboardingState>(await api.put('/onboarding/profile', args)), onSuccess: refresh });
@@ -155,22 +159,26 @@ export function useSaveProfile() {
 
 export function useSetStep() {
   const refresh = useRefresh();
-  return useMutation({ mutationFn: async (step: OnboardingStep) => body(await api.put('/onboarding/step', { step })), onSuccess: refresh });
+  return useOptimisticMutation({ mutationFn: async (step: OnboardingStep) => body(await api.put('/onboarding/step', { step })), optimistic: (currentStep) => mergeIn(keys.state(), { currentStep }), onSuccess: refresh });
 }
 
 export function useSkipTask() {
   const refresh = useRefresh();
-  return useMutation({ mutationFn: async (args: { key: string; reason: string }) => body<OnboardingState>(await api.post(`/onboarding/tasks/${args.key}/skip`, { reason: args.reason })), onSuccess: refresh });
+  return useOptimisticMutation({ mutationFn: async (args: { key: string; reason: string }) => body<OnboardingState>(await api.post(`/onboarding/tasks/${args.key}/skip`, { reason: args.reason })), optimistic: ({ key, reason }) => taskIn(key, { status: 'SKIPPED', skipReason: reason }), onSuccess: refresh });
 }
 
 export function useUnskipTask() {
   const refresh = useRefresh();
-  return useMutation({ mutationFn: async (key: string) => body<OnboardingState>(await api.delete(`/onboarding/tasks/${key}/skip`)), onSuccess: refresh });
+  return useOptimisticMutation({ mutationFn: async (key: string) => body<OnboardingState>(await api.delete(`/onboarding/tasks/${key}/skip`)), optimistic: (key) => taskIn(key, { status: 'PENDING', skipReason: null }), errorMessage: 'Could not bring the task back', onSuccess: refresh });
 }
 
 export function useSetModule() {
   const refresh = useRefresh();
-  return useMutation({ mutationFn: async (args: { key: string; enabled: boolean | null; revision?: number }) => body(await api.put(`/onboarding/config/modules/${args.key}`, { enabled: args.enabled, revision: args.revision })), onSuccess: refresh });
+  return useOptimisticMutation({ mutationFn: async (args: { key: string; enabled: boolean | null; revision?: number }) => body(await api.put(`/onboarding/config/modules/${args.key}`, { enabled: args.enabled, revision: args.revision })), optimistic: ({ key, enabled }) =>
+      editIn<ConfigOverview>(keys.config(), (config) => ({
+        ...config,
+        modules: config.modules.map((module) => (module.key === key ? { ...module, draftEnabled: enabled ?? module.liveEnabled } : module)),
+      })), onSuccess: refresh });
 }
 
 export function usePublishConfig() {

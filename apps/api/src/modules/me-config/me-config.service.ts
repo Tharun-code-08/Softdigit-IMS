@@ -22,6 +22,7 @@ import type { UserPreferences } from '../../common/config/user-preference.schema
 import { entitledTo, grantedFeatures } from '../../common/plans/feature-grants';
 import { planAllowsFeature } from '../../common/plans/plan-config';
 import type { RequestUser } from '../../common/types/request-user';
+import { cachedReference } from '../../common/cache/reference-cache';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ExtensionRuntimeService } from '../extensions/extension-runtime.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
@@ -80,10 +81,10 @@ export class MeConfigService {
   /** Everything the client needs to render for this user, plus a strong ETag over it. */
   async build(user: RequestUser): Promise<{ body: MeConfigResponse; etag: string }> {
     const companyId = requireTenantCompanyId();
-    const company = await this.prisma.company.findUnique({
+    const company = await cachedReference(this.prisma, ['Company', 'TenantRegionalSettings', 'CompanyFeatureGrant'], `me-config:${companyId}`, () => this.prisma.company.findUnique({
       where: { id: companyId },
       select: { subscriptionPlan: true, regionalSettings: true, featureGrants: { where: { revokedAt: null }, select: { feature: true, endsAt: true, revokedAt: true } } },
-    });
+    }));
     if (!company) throw new NotFoundException('Company not found');
     // The phone reads this: a feature granted to this shop is usable and unlocked, so no screen keeps saying "Upgrade".
     const grants = grantedFeatures(company.featureGrants);

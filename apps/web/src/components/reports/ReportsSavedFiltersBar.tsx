@@ -75,7 +75,7 @@ export function ReportsSavedFiltersBar({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5 max-md:flex-nowrap">
       <Select
         value={selectedId ?? NONE}
         onValueChange={(value) => {
@@ -87,7 +87,7 @@ export function ReportsSavedFiltersBar({
           onSelect(match);
         }}
       >
-        <SelectTrigger className="h-8 w-[170px] text-xs" aria-label="Saved filters">
+        <SelectTrigger className="h-8 w-[170px] text-xs max-md:min-w-0 max-md:flex-1 max-md:text-sm" aria-label="Saved filters">
           <SelectValue placeholder="Saved filters" />
         </SelectTrigger>
         <SelectContent>

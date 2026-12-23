@@ -1,7 +1,9 @@
 import { documentPath } from '@/lib/apps/document-links';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { useAuthStore } from '@/store/authStore';
+import { addIn, countBy, draftRow, edit, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /**
  * Pending Approvals feed backed by the `/approvals` API.
@@ -141,22 +143,43 @@ export function useApprovalComments(id: string | null) {
   });
 }
 
+/** Changes one request wherever it is cached: the lists and its own page. */
+const patchApproval = (id: string, change: (row: ApprovalRequest) => ApprovalRequest) =>
+  edit<ApprovalFeed | ApprovalRequest>((data) => {
+    if (!data || typeof data !== 'object') return data;
+    if ('data' in data) return data.data.some((row) => row.id === id) ? { ...data, data: data.data.map((row) => (row.id === id ? change(row) : row)) } : data;
+    return data.id === id ? change(data) : data;
+  });
+
+/** A decision shows at once: on the request, and in the counts of what is still waiting. */
+function decided(qc: QueryClient, id: string, status: 'APPROVED' | 'REJECTED', changes: Partial<ApprovalRequest>): OptimisticPatch[] {
+  const lists = { queryKey: [...keys.all, 'list'] };
+  const waiting =
+    qc.getQueriesData<ApprovalFeed>(lists).some(([, feed]) => feed?.data.some((row) => row.id === id && row.status === 'PENDING')) ||
+    qc.getQueryData<ApprovalRequest>(keys.detail(id))?.status === 'PENDING';
+  const patches: OptimisticPatch[] = [{ key: keys.all, update: patchApproval(id, (row) => ({ ...row, ...changes, status })) }];
+  if (waiting) patches.push({ key: keys.pendingCount(), update: countBy((count) => count - 1) });
+  return patches;
+}
+
 export function useApproveApproval() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, comment, lineReasons }: { id: string; comment?: string; lineReasons?: { itemId: string; reason: string }[] }) => {
       await api.post(`/approvals/${id}/approve`, { comment, ...(lineReasons ? { lineReasons } : {}) });
     },
+    optimistic: ({ id }) => decided(qc, id, 'APPROVED', { approvedAt: new Date().toISOString() }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }
 
 export function useRejectApproval() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, rejectionReason, comment }: { id: string; rejectionReason: string; comment?: string }) => {
       await api.post(`/approvals/${id}/reject`, { rejectionReason, comment });
     },
+    optimistic: ({ id, rejectionReason }) => decided(qc, id, 'REJECTED', { rejectedAt: new Date().toISOString(), rejectionReason }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }
@@ -172,9 +195,13 @@ export function useApprovalAssignees(id: string | null) {
 
 export function useReassignApproval() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, assignedTo, reason }: { id: string; assignedTo: string; reason?: string }) => {
       await api.post(`/approvals/${id}/reassign`, { assignedTo, reason });
+    },
+    optimistic: ({ id, assignedTo }) => {
+      const approver = qc.getQueryData<{ id: string; name: string }[]>(keys.assignees(id))?.find((person) => person.id === assignedTo);
+      return approver ? [{ key: keys.all, update: patchApproval(id, (row) => ({ ...row, assignedTo, approver })) }] : [];
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
@@ -182,10 +209,12 @@ export function useReassignApproval() {
 
 export function useAddApprovalComment() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, comment }: { id: string; comment: string }) => {
       await api.post(`/approvals/${id}/comments`, { comment });
     },
+    optimistic: ({ id, comment }) =>
+      addIn(keys.comments(id), draftRow({ approvalId: id, userId: useAuthStore.getState().user?.id ?? '', comment, createdAt: new Date().toISOString() })),
     onSuccess: (_data, vars) => qc.invalidateQueries({ queryKey: keys.comments(vars.id) }),
   });
 }

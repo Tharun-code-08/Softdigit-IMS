@@ -74,8 +74,10 @@ export class PosService {
       // B3.7b: with the serials module on, a serialised product is sold with its serial numbers.
       const serialsOn = Boolean(this.serials && priced.shop.companyId && (await this.serials.enabled(priced.shop.companyId, prepared.shopId)));
       const shortfalls = [] as { productId: string; productCode: string; needed: string; available: string }[];
-      for (const [productId, need] of this.demandOf(priced.lines)) {
-        const balance = await this.stock.resolveBalance(tx, prepared.shopId, productId);
+      const demand = this.demandOf(priced.lines);
+      const balances = await this.stock.resolveBalances(tx, prepared.shopId, [...demand.keys()]);
+      for (const [productId, need] of demand) {
+        const balance = balances.get(productId) ?? new Prisma.Decimal(0);
         if (balance.lt(need.qty)) shortfalls.push({ productId, productCode: need.productCode, needed: need.qty.toString(), available: balance.toString() });
       }
       return {
@@ -328,8 +330,10 @@ export class PosService {
       if (!paid.eq(total)) throw new BadRequestException(`Payment total must equal invoice total (${total.toString()})`);
 
       // Check stock per product, summing lines that repeat a product.
-      for (const [productId, need] of this.demandOf(lines)) {
-        const balance = await this.stock.resolveBalance(tx, shopId, productId);
+      const demand = this.demandOf(lines);
+      const balances = await this.stock.resolveBalances(tx, shopId, [...demand.keys()]);
+      for (const [productId, need] of demand) {
+        const balance = balances.get(productId) ?? new Prisma.Decimal(0);
         if (balance.lt(need.qty)) throw new BadRequestException(`Insufficient stock for ${need.productCode}`);
       }
 

@@ -184,7 +184,7 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
         <KpiCard label="Expired" value={stats?.expired ?? 0} accent="bg-amber-500" icon={<Truck className="h-5 w-5" />} />
       </div>
 
-      <div className="mb-3 flex gap-1 rounded-xl border border-border bg-card p-1 dark:border-slate-800 dark:bg-slate-900 sm:w-fit">
+      <div className="mb-3 flex gap-1 rounded-xl border border-border bg-card p-1 dark:border-slate-800 dark:bg-slate-900 max-md:overflow-x-auto sm:w-fit">
         {TABS.map((t) => (
           <button
             key={t.key}
@@ -192,7 +192,7 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
             onClick={() => setTab(t.key)}
             aria-pressed={tab === t.key}
             className={
-              'rounded-lg px-4 py-1.5 text-sm font-medium transition-colors ' +
+              'rounded-lg px-4 py-1.5 text-sm font-medium transition-colors max-md:min-h-10 max-md:flex-1 max-md:px-2 ' +
               (tab === t.key
                 ? 'bg-primary text-primary-foreground'
                 : 'text-muted-foreground hover:bg-muted dark:text-muted-foreground dark:hover:bg-slate-800')
@@ -227,7 +227,7 @@ export function EwayBillsPage({ createOnly = false }: { createOnly?: boolean }) 
                 <TableRow>
                   <TableHead>EWB / Document</TableHead>
                   <TableHead>Consignee</TableHead>
-                  <TableHead className="text-right">Value</TableHead>
+                  <TableHead data-mobile-cell="amount" className="text-right">Value</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Valid upto</TableHead>
                   <TableHead className="text-right">Action</TableHead>
@@ -387,7 +387,7 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
   return (
     <div className="flex items-center justify-between gap-4">
       <dt className="shrink-0 text-muted-foreground">{label}</dt>
-      <dd className="font-medium text-foreground">{value}</dd>
+      <dd className="font-medium text-foreground max-md:min-w-0 max-md:text-right max-md:[overflow-wrap:anywhere]">{value}</dd>
     </div>
   );
 }

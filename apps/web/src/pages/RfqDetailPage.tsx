@@ -436,7 +436,7 @@ export function RfqDetailPage() {
     <AppLayout active="RFQs">
       <div className="space-y-6">
         <div>
-          <PageHeader title={rfq.rfqNumber} description={rfq.title}>
+          <PageHeader title={rfq.rfqNumber} description={rfq.title} className="m-head-scroll">
             <Button
               variant="ghost"
               size="sm"
@@ -466,7 +466,7 @@ export function RfqDetailPage() {
             {quotations.length > 0 && (
               <Button
                 size="sm"
-                className="bg-emerald-700 text-white hover:bg-emerald-800"
+                className="bg-emerald-700 text-white hover:bg-emerald-800 max-md:order-first"
                 disabled={acceptQuote.isPending}
                 onClick={() => {
                   if (allocationPlans.length === 0) {
@@ -522,7 +522,7 @@ export function RfqDetailPage() {
               <CardTitle className="text-base">RFQ details</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-1 flex-col pt-0">
-              <div className="grid gap-5 sm:grid-cols-2">
+              <div className="grid gap-5 max-md:grid-cols-2 max-md:gap-4 sm:grid-cols-2">
                 <DetailField label="Title">
                   <p className="font-medium">{rfq.title}</p>
                 </DetailField>
@@ -535,7 +535,7 @@ export function RfqDetailPage() {
                 <DetailField label="Created">
                   <p>{formatDate(rfq.rfqDate)}</p>
                 </DetailField>
-                <DetailField label="Notes" className="sm:col-span-2">
+                <DetailField label="Notes" className="max-md:col-span-2 sm:col-span-2">
                   <p className="whitespace-pre-wrap text-foreground">
                     {formatDisplayNotes(rfq.notes)}
                   </p>
@@ -554,7 +554,7 @@ export function RfqDetailPage() {
                   <p className="mt-2 font-mono text-2xl font-bold tracking-[0.2em] text-primary">
                     {accessCode}
                   </p>
-                  <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div className="mt-4 grid grid-cols-1 gap-2 max-md:grid-cols-2 max-md:[&>:last-child]:col-span-2 sm:grid-cols-3">
                     <Button
                       size="sm"
                       variant="outline"
@@ -654,7 +654,7 @@ export function RfqDetailPage() {
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
             <CardTitle className="text-base">Supplier responses</CardTitle>
             {suppliersWithoutResponses.length > 0 ? (
-              <div className="flex flex-wrap justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2 max-md:w-full max-md:[&>button]:w-full max-md:[&>button]:justify-start">
                 {suppliersWithoutResponses.map((supplier) => (
                   <Button
                     key={supplier.supplierId}
@@ -672,16 +672,16 @@ export function RfqDetailPage() {
           </CardHeader>
           <CardContent className="p-0">
             {quotations.length === 0 ? (
-              <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+              <p className="px-6 py-8 text-center text-sm text-muted-foreground max-md:px-4 max-md:py-5">
                 {suppliersWithoutResponses.length > 0
                   ? 'No responses yet. Add a quote manually or share the portal link with suppliers.'
                   : 'No quotes yet. Share the portal link after you send this RFQ.'}
               </p>
             ) : (
-              <Table>
+              <Table className="m-corner-foot">
                 <TableHeader>
                   <TableRow className="bg-muted/80">
-                    <TableHead className="w-10"><span className="sr-only">Quoted lines</span></TableHead>
+                    <TableHead className="w-10" data-mobile-cell="corner"><span className="sr-only">Quoted lines</span></TableHead>
                     <TableHead className="text-xs uppercase">Supplier</TableHead>
                     <TableHead className="text-right text-xs uppercase">Total price</TableHead>
                     <TableHead className="text-xs uppercase">Lead time</TableHead>

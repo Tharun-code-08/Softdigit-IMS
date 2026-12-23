@@ -107,7 +107,7 @@ export function BankGuaranteesPage() {
           <h2 id="guarantees-heading" className="font-semibold">
             Register
           </h2>
-          <div className="flex flex-wrap items-end gap-3">
+          <div className="m-filters flex flex-wrap items-end gap-3">
             <label className="space-y-1 text-sm">
               <span className={caption}>Kind</span>
               <ChoiceSelect
@@ -166,9 +166,9 @@ function Register({ rows, canEdit, onEdit }: { rows: BankGuarantee[]; canEdit: b
             <th className={th}>Guarantee</th>
             <th className={th}>Bank</th>
             <th className={th}>For</th>
-            <th className={cn(th, 'text-right')}>Amount</th>
+            <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Amount</th>
             <th className={th}>Valid</th>
-            <th className={th}>Standing</th>
+            <th data-mobile-cell="status" className={th}>Standing</th>
             <th className="py-2" />
           </tr>
         </thead>
@@ -188,7 +188,7 @@ function Register({ rows, canEdit, onEdit }: { rows: BankGuarantee[]; canEdit: b
                 <td className={td}>
                   {g.beneficiary}
                   {g.partyName && g.partyName !== g.beneficiary ? <div className="text-xs text-muted-foreground">{g.partyName}</div> : null}
-                  {g.purpose ? <div className="max-w-[18rem] truncate text-xs text-muted-foreground" title={g.purpose}>{g.purpose}</div> : null}
+                  {g.purpose ? <div className="max-w-[18rem] truncate max-md:whitespace-normal text-xs text-muted-foreground" title={g.purpose}>{g.purpose}</div> : null}
                 </td>
                 <td className={cn(td, 'text-right tabular-nums')}>
                   {money(g.amount)}
@@ -335,7 +335,7 @@ function GuaranteeForm({ guarantee, onDone }: { guarantee: BankGuarantee | null;
       <h2 id="guarantee-form-heading" className="font-semibold">
         {guarantee ? `Edit guarantee ${guarantee.guaranteeNumber}` : 'Record a bank guarantee'}
       </h2>
-      <div className="grid gap-3 md:grid-cols-4">
+      <div className="m-fields grid gap-3 md:grid-cols-4">
         <label className="space-y-1 text-sm">
           <span className={caption}>Kind</span>
           <ChoiceSelect
@@ -434,7 +434,7 @@ function GuaranteeForm({ guarantee, onDone }: { guarantee: BankGuarantee | null;
           <Input aria-label="Notes" maxLength={1000} value={d.notes} onChange={set('notes')} />
         </label>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="m-sticky-actions flex flex-wrap items-center gap-3">
         <Button onClick={onSave} disabled={problem !== null || create.isPending || update.isPending}>
           {guarantee ? 'Save guarantee' : 'Record guarantee'}
         </Button>

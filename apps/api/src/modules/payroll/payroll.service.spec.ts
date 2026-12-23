@@ -27,14 +27,14 @@ function setup(permissions: string[]) {
     employeeSalaryStructureLine: {
       findFirst: jest.fn().mockResolvedValue(null),
       findUnique: jest.fn().mockResolvedValue(null),
-      findMany: jest.fn(async ({ where }: { where: { employeeId: string } }) =>
-        where.employeeId === 'e1'
+      findMany: jest.fn(async ({ where }: { where: { employeeId: { in: string[] } } }) =>
+        where.employeeId.in.includes('e1')
           ? [
               // Newest first: the 5,000 basic takes over the 4,000 from January.
-              { componentId: 'c-basic', amount: D('5000'), effectiveFrom: new Date('2027-05-01'), component: { code: 'BASIC', name: 'Basic pay', type: 'EARNING', isStatutory: false } },
-              { componentId: 'c-basic', amount: D('4000'), effectiveFrom: new Date('2027-01-01'), component: { code: 'BASIC', name: 'Basic pay', type: 'EARNING', isStatutory: false } },
-              { componentId: 'c-hra', amount: D('2000'), effectiveFrom: new Date('2027-01-01'), component: { code: 'HRA', name: 'House allowance', type: 'EARNING', isStatutory: false } },
-              { componentId: 'c-pf', amount: D('600'), effectiveFrom: new Date('2027-01-01'), component: { code: 'PF', name: 'Provident fund', type: 'DEDUCTION', isStatutory: true } },
+              { employeeId: 'e1', componentId: 'c-basic', amount: D('5000'), effectiveFrom: new Date('2027-05-01'), component: { code: 'BASIC', name: 'Basic pay', type: 'EARNING', isStatutory: false } },
+              { employeeId: 'e1', componentId: 'c-basic', amount: D('4000'), effectiveFrom: new Date('2027-01-01'), component: { code: 'BASIC', name: 'Basic pay', type: 'EARNING', isStatutory: false } },
+              { employeeId: 'e1', componentId: 'c-hra', amount: D('2000'), effectiveFrom: new Date('2027-01-01'), component: { code: 'HRA', name: 'House allowance', type: 'EARNING', isStatutory: false } },
+              { employeeId: 'e1', componentId: 'c-pf', amount: D('600'), effectiveFrom: new Date('2027-01-01'), component: { code: 'PF', name: 'Provident fund', type: 'DEDUCTION', isStatutory: true } },
             ]
           : []),
       update: jest.fn(),

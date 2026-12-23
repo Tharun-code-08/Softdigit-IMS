@@ -818,12 +818,12 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
   const renderReceiptForm = (inPage: boolean) => (
           <form
             onSubmit={submitDraft}
-            className={inPage ? 'rounded-[10px] border border-border bg-card' : 'flex min-h-0 flex-1 flex-col'}
+            className={inPage ? 'm-flat rounded-[10px] border border-border bg-card' : 'flex min-h-0 flex-1 flex-col'}
             data-testid={inPage ? 'goods-receipt-editor' : undefined}
             noValidate
             {...(inPage ? draft.bind : {})}
           >
-            <div className={inPage ? 'px-4 py-5 sm:px-6' : 'min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8'} data-testid="goods-receipt-editor-body">
+            <div className={inPage ? 'px-4 py-5 max-md:p-0 sm:px-6' : 'min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8'} data-testid="goods-receipt-editor-body">
             <div className="mx-auto w-full max-w-7xl space-y-6">
             {inPage && <DraftNotice draft={draft} />}
             <p className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-300">
@@ -989,13 +989,13 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
 
             {/* Items table */}
             <div className="space-y-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-3 max-md:flex-row max-md:flex-wrap max-md:items-center max-md:justify-between sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-base font-medium leading-none">Line Items *</p>
                 <BarcodeInput
                   onScan={handleBarcodeScan}
                   allowRepeatScans
                   autoFocus={false}
-                  className="w-full sm:w-72"
+                  className="w-full max-md:order-2 max-md:w-full sm:w-72"
                   placeholder="Scan barcode to add item…"
                 />
                 <Button
@@ -1003,7 +1003,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                   variant="outline"
                   size="sm"
                   onClick={() => append({ ...emptyItem })}
-                  className="w-full sm:w-auto"
+                  className="w-full max-md:order-1 max-md:w-auto sm:w-auto"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Add Row
@@ -1016,7 +1016,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                 </p>
               )}
 
-              <div className="overflow-x-auto rounded-lg border">
+              <div className="m-flat overflow-x-auto rounded-lg border">
                 <Table className="min-w-[1080px]">
                   <TableHeader>
                     <TableRow className="bg-muted/50 hover:bg-muted/50">
@@ -1029,7 +1029,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                       <TableHead className="font-semibold w-[130px]">Serial number</TableHead>
                       <TableHead className="font-semibold text-right w-[120px]">Purchase rate</TableHead>
                       <TableHead className="font-semibold text-right w-[110px]">Total value</TableHead>
-                      <TableHead className="w-[40px]">
+                      <TableHead className="w-[40px]" data-mobile-cell="corner">
                         <span className="sr-only">Actions</span>
                       </TableHead>
                     </TableRow>
@@ -1195,9 +1195,9 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
             </div>
 
             {/* Actions stay visible at the bottom while the receipt scrolls. */}
-            <div className={inPage ? 'sticky bottom-0 z-10 rounded-b-[10px] border-t border-border bg-card/95 px-4 py-3 backdrop-blur sm:px-6' : 'border-t border-border bg-card px-4 py-3 sm:px-8'}>
-              <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 sm:flex-row sm:items-center">
-                <p className="text-sm text-muted-foreground sm:mr-auto">
+            <div className={inPage ? 'm-sticky-actions sticky bottom-0 z-10 rounded-b-[10px] max-md:rounded-none border-t border-border bg-card/95 px-4 py-3 backdrop-blur sm:px-6' : 'border-t border-border bg-card px-4 py-3 sm:px-8'}>
+              <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 max-md:flex-row max-md:flex-wrap max-md:gap-2 max-md:[&>button]:flex-1 max-md:[&>button]:px-2 sm:flex-row sm:items-center">
+                <p className="text-sm text-muted-foreground max-md:w-full sm:mr-auto">
                   Total value <span className="ml-1 font-semibold tabular-nums text-foreground">{totalValue.toFixed(2)}</span>
                 </p>
                 <Button type="button" variant="outline" onClick={requestCloseEditor} disabled={isMutating}>
@@ -1225,21 +1225,21 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
       <div className="space-y-5">
         {/* Page Header */}
         <PageHeader
-          className="mb-0"
+          className={cn('mb-0', createOnly && 'm-head-inline')}
           title={createOnly ? 'New goods receipt' : 'Goods receipts'}
           description={createOnly ? 'Record the items that arrived. Save as a draft, or save and post to add them to stock.' : 'Record incoming stock from suppliers'}
         >
           {createOnly ? (
-            <Button variant="outline" onClick={requestCloseEditor} disabled={isMutating} className="w-full sm:w-auto">
+            <Button variant="outline" onClick={requestCloseEditor} disabled={isMutating} className="w-full max-md:w-auto sm:w-auto">
               Back
             </Button>
           ) : (
             <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-              <Button variant="outline" onClick={handleExportReceiptList} className="w-full sm:w-auto">
+              <Button variant="outline" onClick={handleExportReceiptList} className="w-full max-md:w-auto max-md:flex-1 sm:w-auto">
                 <Download className="h-4 w-4" />
                 Export CSV
               </Button>
-              <Button onClick={() => navigate('/goods-receipts/new')} className="premium-button w-full border-0 text-primary-foreground sm:w-auto" data-testid="gr-top-new-receipt">
+              <Button onClick={() => navigate('/goods-receipts/new')} className="premium-button w-full border-0 text-primary-foreground max-md:w-auto max-md:flex-1 sm:w-auto" data-testid="gr-top-new-receipt">
                 <Plus className="h-4 w-4" />
                 New Receipt
               </Button>
@@ -1252,7 +1252,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
         {!createOnly && (
           <>
         {/* Toolbar */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="flex flex-col gap-3 max-md:flex-row max-md:flex-wrap max-md:gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="relative w-full min-w-0 flex-1 sm:min-w-[220px] sm:max-w-sm">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input
@@ -1285,7 +1285,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
               setPage(1);
             }}
           >
-            <SelectTrigger aria-label="Filter by status" className="w-full sm:w-44">
+            <SelectTrigger aria-label="Filter by status" className="w-full max-md:w-[118px] sm:w-44">
               <SelectValue placeholder="Status" />
             </SelectTrigger>
             <SelectContent>
@@ -1297,7 +1297,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
         </div>
 
         {/* Table Card */}
-        <div className="surface-1 rounded-xl shadow-xs">
+        <div className="m-flat surface-1 rounded-xl shadow-xs">
           {isLoading ? (
             <div className="p-6 space-y-4">
               {Array.from({ length: 5 }).map((_, i) => (
@@ -1356,7 +1356,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                     <TableHead className="font-semibold">Date</TableHead>
                     <TableHead className="font-semibold">Supplier</TableHead>
                     <TableHead className="font-semibold text-center">Items</TableHead>
-                    <TableHead className="font-semibold text-right">Total Value</TableHead>
+                    <TableHead className="font-semibold text-right" data-mobile-cell="amount">Total Value</TableHead>
                     <TableHead className="font-semibold">Status</TableHead>
                     <CustomFieldHeads fields={customFieldFilters.fields} />
                     <TableHead className="font-semibold text-center">Actions</TableHead>
@@ -1537,7 +1537,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
           {viewingGR && (
       <div className="min-w-0 space-y-4">
         {poFlow ? <P2PFlowTimeline title={`PO-linked GR flow (${poQuery.data?.poNumber ?? ''})`} steps={poFlow} /> : null}
-              <div className="surface-2 grid gap-4 rounded-lg border p-4 text-sm sm:grid-cols-2">
+              <div className="surface-2 grid gap-4 rounded-lg border p-4 text-sm max-md:grid-cols-2 max-md:gap-3 max-md:p-3 sm:grid-cols-2">
                 <div>
                   <span className="text-muted-foreground">Supplier</span>
                   <p className="font-medium">{viewingGR.purchaseOrder?.oneTimeSupplierName ?? viewingGR.supplierName}</p>
@@ -1585,24 +1585,24 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                   <CustomFieldValuesList fields={customFieldFilters.fields} values={viewingGR.customFields} />
                 </div>
                 {viewingGR.remarks && (
-                  <div className="sm:col-span-2">
+                  <div className="max-md:col-span-2 sm:col-span-2">
                     <span className="text-muted-foreground">Remarks</span>
                     <p className="font-medium">{viewingGR.remarks}</p>
                   </div>
                 )}
               </div>
 
-              <div className="surface-1 rounded-lg border">
+              <div className="surface-1 rounded-lg border max-md:border-0! max-md:shadow-none!">
                 <Table>
                   <TableHeader>
                     <TableRow className="bg-muted/50 hover:bg-muted/50">
-                      <TableHead className="font-semibold">#</TableHead>
-                      <TableHead className="font-semibold">Product</TableHead>
+                      <TableHead className="font-semibold" data-mobile-cell="hide">#</TableHead>
+                      <TableHead className="font-semibold" data-mobile-cell="title">Product</TableHead>
                       <TableHead className="font-semibold text-right">Received Quantity</TableHead>
                       <TableHead className="font-semibold">UOM</TableHead>
                       <TableHead className="font-semibold">Batch</TableHead>
                       <TableHead className="font-semibold">Serial</TableHead>
-                      <TableHead className="font-semibold text-right">Value</TableHead>
+                      <TableHead className="font-semibold text-right" data-mobile-cell="amount">Value</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>

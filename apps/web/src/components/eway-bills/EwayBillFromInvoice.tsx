@@ -59,7 +59,7 @@ export function EwayBillFromInvoice({ onCreated }: { onCreated: (bill: EwayBill)
         <CardTitle className="text-base">From an invoice</CardTitle>
         <p className="text-sm text-muted-foreground">Takes the invoice’s lines, the customer’s address and your GSTIN and address, ready to generate on the GST portal. Or fill in the form below by hand.</p>
       </CardHeader>
-      <CardContent className="flex flex-wrap items-end gap-3">
+      <CardContent className="m-fields flex flex-wrap items-end gap-3">
         <label className="min-w-64 flex-1 space-y-2 text-sm">
           <span className={caption}>Invoice</span>
           {issued.length > 0 ? (
@@ -87,7 +87,7 @@ export function EwayBillFromInvoice({ onCreated }: { onCreated: (bill: EwayBill)
             ) : null}
           </select>
         </label>
-        <label className="space-y-2 text-sm">
+        <label className="m-half space-y-2 text-sm">
           <span className={caption}>Vehicle no.</span>
           <Input aria-label="Vehicle number for the invoice's e-way bill" className="w-36" value={vehicleNumber} onChange={(e) => setVehicleNumber(e.target.value)} placeholder="KA01AB1234" />
         </label>
@@ -99,13 +99,13 @@ export function EwayBillFromInvoice({ onCreated }: { onCreated: (bill: EwayBill)
           Make the draft
         </Button>
         {exported ? (
-          <div className="flex w-full flex-wrap items-end gap-3 rounded-md border border-border p-3" data-testid="eway-export-port">
+          <div className="m-fields flex w-full flex-wrap items-end gap-3 rounded-md border border-border p-3" data-testid="eway-export-port">
             <p className="w-full text-xs text-muted-foreground">An export: the e-way bill takes the goods to the port of export, billed to the buyer abroad. Give the port, and the distance to it.</p>
             <label className="min-w-56 flex-1 space-y-1 text-sm">
               <span className={caption}>Port (name or address)</span>
               <Input aria-label="Port address" value={port.address} onChange={(e) => setPort((p) => ({ ...p, address: e.target.value }))} placeholder="Chennai Port, Rajaji Salai" />
             </label>
-            <label className="space-y-1 text-sm">
+            <label className="m-half space-y-1 text-sm">
               <span className={caption}>Place</span>
               <Input aria-label="Port place" className="w-36" value={port.place} onChange={(e) => setPort((p) => ({ ...p, place: e.target.value }))} placeholder="Chennai" />
             </label>

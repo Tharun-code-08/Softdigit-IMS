@@ -60,7 +60,7 @@ export function FinancialAnalysisPage() {
             </Button>
           ))}
         </div>
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="m-filters flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span className={caption}>From (blank: this fiscal year)</span>
             <Input aria-label="From" type="date" className="w-40" value={from} max={to || localDateString()} onChange={(e) => setFrom(e.target.value)} />
@@ -125,7 +125,7 @@ function RatiosTab({ range }: { range: Range }) {
         </p>
       ) : null}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[40rem] text-sm" data-testid="ratios-table">
+        <table data-mobile="scroll" className="w-full min-w-[40rem] text-sm" data-testid="ratios-table">
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
             <tr>
               <th className={th}>Ratio</th>
@@ -181,7 +181,7 @@ function ProfitabilityTab({ range }: { range: Range }) {
           </h2>
           <p className="text-xs text-muted-foreground">Gross profit is income less direct expenses (cost of goods sold and the like); net profit takes off indirect expenses as well.</p>
         </div>
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="m-filters flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span className={caption}>By</span>
             <ChoiceSelect
@@ -201,7 +201,7 @@ function ProfitabilityTab({ range }: { range: Range }) {
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[48rem] text-sm" data-testid="profitability-table">
+          <table data-mobile="scroll" className="w-full min-w-[48rem] text-sm" data-testid="profitability-table">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className={th}>{dimension === 'SHOP' ? 'Shop' : 'Cost center'}</th>
@@ -271,7 +271,7 @@ function GrossProfitTab({ range }: { range: Range }) {
             without a product costs nothing.
           </p>
         </div>
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="m-filters flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span className={caption}>By</span>
             <ChoiceSelect
@@ -298,7 +298,7 @@ function GrossProfitTab({ range }: { range: Range }) {
             {data.creditNotes.count ? ` · ${data.creditNotes.count} credit ${data.creditNotes.count === 1 ? 'note' : 'notes'} for ${formatAmount(data.creditNotes.amount)} in the range, not taken off` : ''}.
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[48rem] text-sm" data-testid="gross-table">
+            <table data-mobile="scroll" className="w-full min-w-[48rem] text-sm" data-testid="gross-table">
               <thead className="border-b border-border text-left text-xs text-muted-foreground">
                 <tr>
                   <th className={th}>{group.label}</th>
@@ -359,7 +359,7 @@ function BranchesTab({ range }: { range: Range }) {
               : 'At the end of the range, a column for each shop. Bank accounts, loans and equity belong to the company, so they sit in "Not assigned to a shop" and a shop’s column does not balance on its own; the total does.'}
           </p>
         </div>
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="m-filters flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span className={caption}>Statement</span>
             <ChoiceSelect
@@ -381,7 +381,7 @@ function BranchesTab({ range }: { range: Range }) {
         <EmptyState compact title="Nothing posted in this range." />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[48rem] text-sm" data-testid="branch-table">
+          <table data-mobile="scroll" className="w-full min-w-[48rem] text-sm" data-testid="branch-table">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className={th}>Account</th>

@@ -6,7 +6,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { reportCsvCell } from '../../reports/report-csv';
 import { assertBooksSetUp } from '../core/books-guards';
-import { monthKey, monthlyActuals } from './budget-actuals';
+import { monthKey, monthlyActualsOf } from './budget-actuals';
 import { budgetsToDate, CostCenterMap, dimensionValueLabel, dimensionValueRef, distributionProblem, monthBudgets, monthWeights, variance } from './budget-rules';
 import type { BudgetListQueryDto, BudgetVarianceQueryDto, SaveBudgetDto, SaveDistributionDto } from './dto/budget.dto';
 
@@ -325,17 +325,21 @@ export class BudgetsService {
     const costCenters = new CostCenterMap(
       await this.prisma.costCenter.findMany({ where: { companyId }, select: { id: true, parentId: true, shopId: true, isGroup: true, code: true, name: true } }),
     );
-    const out = [];
-    for (const budget of budgets) {
-      const weights = monthWeights(periods.map((p) => p.startDate), distributionMap(budget));
-      const actuals = await monthlyActuals(this.prisma, {
+    const actualsOf = await monthlyActualsOf(
+      this.prisma,
+      budgets.map((budget) => ({
         companyId,
         accountIds: budget.accounts.map((a) => a.accountId),
         scope: costCenters.scope(budget.costCenterId),
         from: fy.startDate,
         to: fy.endDate,
         dimensionValueId: budget.dimensionValueId,
-      });
+      })),
+    );
+    const out = [];
+    for (const [index, budget] of budgets.entries()) {
+      const weights = monthWeights(periods.map((p) => p.startDate), distributionMap(budget));
+      const actuals = actualsOf[index];
       const lines = budget.accounts.map((line) => {
         const months = monthBudgets(line.amount, weights);
         const byMonth = actuals.get(line.accountId);

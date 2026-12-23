@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import type { JournalEntryStatus, JournalEntryType, JournalLineInput, PartyType } from './use-journal-entries';
 import { apiData } from '@/lib/api-data';
+import { patchIn, removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /** How often a recurring journal is made (accounting roadmap 6.6). */
 export type RecurringFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'HALF_YEARLY' | 'YEARLY';
@@ -98,16 +99,16 @@ export function useRecurringJournal(id: string | null) {
   });
 }
 
-function useRecurringMutation<I, O>(fn: (input: I) => Promise<O>) {
+function useRecurringMutation<I, O>(fn: (input: I) => Promise<O>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
 export const useSaveRecurringJournal = () =>
-  useRecurringMutation(async ({ id, input }: { id?: string; input: RecurringJournalInput }) => unwrap<RecurringJournal>(id ? await api.patch(`${BASE}/${id}`, input) : await api.post(BASE, input)));
+  useRecurringMutation(async ({ id, input }: { id?: string; input: RecurringJournalInput }) => unwrap<RecurringJournal>(id ? await api.patch(`${BASE}/${id}`, input) : await api.post(BASE, input)), ({ id, input }) => (id ? patchIn(accountingKeys.all, id, input) : []));
 export const useRecurringAction = () =>
-  useRecurringMutation(async ({ id, action }: { id: string; action: 'pause' | 'resume' | 'end' }) => unwrap<RecurringJournal>(await api.post(`${BASE}/${id}/${action}`, {})));
-export const useDeleteRecurringJournal = () => useRecurringMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`${BASE}/${id}`)));
+  useRecurringMutation(async ({ id, action }: { id: string; action: 'pause' | 'resume' | 'end' }) => unwrap<RecurringJournal>(await api.post(`${BASE}/${id}/${action}`, {})), ({ id, action }) => patchIn(accountingKeys.all, id, { status: ({ pause: 'PAUSED', resume: 'ACTIVE', end: 'ENDED' } as const)[action] }));
+export const useDeleteRecurringJournal = () => useRecurringMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`${BASE}/${id}`)), (id) => removeIn(accountingKeys.all, id));
 /** Makes every date due up to today, as the nightly job does. */
 export const useRunRecurringJournals = () => useRecurringMutation(async () => unwrap<RecurringRunSummary>(await api.post(`${BASE}/run`, {})));
 export const useRetryRecurringRun = () => useRecurringMutation(async (runId: string) => unwrap<RecurringRunSummary>(await api.post(`${BASE}/runs/${runId}/retry`, {})));

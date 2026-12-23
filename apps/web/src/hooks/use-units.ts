@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
+import { addIn, draftRow, useOptimisticMutation } from '@/lib/optimistic';
 
 /** B3.1: units of measure (`/uoms`) and a product's other units (`/products/:id/units`). */
 
@@ -33,8 +34,9 @@ export function useProductUnits(productId: string | null | undefined) {
 
 export function useCreateUom() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (input: { code: string; name: string; wholeNumber: boolean }) => apiData<Uom>(await api.post('/uoms', input)),
+    optimistic: (input) => addIn(['uoms'], draftRow({ isActive: true, ...input })),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['uoms'] }),
   });
 }

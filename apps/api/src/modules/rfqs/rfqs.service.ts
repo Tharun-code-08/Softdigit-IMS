@@ -70,7 +70,6 @@ export class RfqsService {
     const rfqs = await this.prisma.rfqHeader.findMany({
       where: { shop: shopListWhere(user) },
       orderBy: { createdAt: 'desc' },
-      // Each RFQ costs a few extra queries for its fulfilment summary.
       take: 200,
       include: {
         shop: true,
@@ -78,13 +77,29 @@ export class RfqsService {
         items: { include: { product: true } },
       },
     });
-    const withFulfillment = await Promise.all(
-      rfqs.map(async (rfq) => ({
-        ...rfq,
-        fulfillment: await this.buildFulfillmentSummary(rfq.id, rfq.items),
-      })),
-    );
-    return withFulfillment;
+    if (rfqs.length === 0) return [];
+    // The orders raised from all of them, in two queries for the whole page.
+    const header = { rfqId: { in: rfqs.map((rfq) => rfq.id) }, status: { not: PurchaseOrderStatus.CANCELLED } };
+    const [poLines, poCounts] = await Promise.all([
+      this.prisma.purchaseOrderItem.findMany({
+        where: { rfqItemId: { not: null }, header },
+        select: { rfqItemId: true, orderQty: true, header: { select: { rfqId: true } } },
+      }),
+      this.prisma.purchaseOrderHeader.groupBy({ by: ['rfqId'], where: header, _count: { _all: true } }),
+    ]);
+    const linesByRfq = new Map<string, typeof poLines>();
+    for (const line of poLines) {
+      const rfqId = line.header.rfqId;
+      if (!rfqId) continue;
+      const lines = linesByRfq.get(rfqId);
+      if (lines) lines.push(line);
+      else linesByRfq.set(rfqId, [line]);
+    }
+    const countByRfq = new Map(poCounts.map((row) => [row.rfqId, row._count._all]));
+    return rfqs.map((rfq) => ({
+      ...rfq,
+      fulfillment: this.fulfillmentOf(rfq.items, linesByRfq.get(rfq.id) ?? [], countByRfq.get(rfq.id) ?? 0),
+    }));
   }
 
   private async resolveRfqShopId(user: RequestUser, shopId?: string | null): Promise<string> {
@@ -685,7 +700,22 @@ export class RfqsService {
             },
             select: { rfqItemId: true, orderQty: true },
           });
+    const posCreated = await db.purchaseOrderHeader.count({
+      where: {
+        rfqId,
+        status: { not: PurchaseOrderStatus.CANCELLED },
+        ...(options?.excludePoHeaderId ? { id: { not: options.excludePoHeaderId } } : {}),
+      },
+    });
+    return this.fulfillmentOf(rfqItems, poLines, posCreated);
+  }
 
+  /** What has been ordered of each RFQ line, from the lines and number of its live purchase orders. */
+  private fulfillmentOf(
+    rfqItems: Array<{ id: string; quantity: Prisma.Decimal; productId?: string | null }>,
+    poLines: Array<{ rfqItemId: string | null; orderQty: Prisma.Decimal }>,
+    posCreated: number,
+  ) {
     const orderedByItem = new Map<string, number>();
     for (const line of poLines) {
       const key = line.rfqItemId;
@@ -711,13 +741,6 @@ export class RfqsService {
     const linesFullyOrdered = lines.filter((l) => l.remainingQty === 0).length;
     const linesRemaining = totalLines - linesFullyOrdered;
     const maxPos = totalLines;
-    const posCreated = await db.purchaseOrderHeader.count({
-      where: {
-        rfqId,
-        status: { not: PurchaseOrderStatus.CANCELLED },
-        ...(options?.excludePoHeaderId ? { id: { not: options.excludePoHeaderId } } : {}),
-      },
-    });
     const posRemaining = Math.max(0, maxPos - posCreated);
 
     return {

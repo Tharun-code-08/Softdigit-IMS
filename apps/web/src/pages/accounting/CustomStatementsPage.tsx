@@ -123,13 +123,10 @@ export function CustomStatementsPage() {
               variant="ghost"
               disabled={remove.isPending}
               onClick={() =>
-                remove.mutate(current, {
-                  onSuccess: () => {
+                void remove.mutateAsync(current).then(() => {
                     toast.success('Statement deleted');
                     setSelected(null);
-                  },
-                  onError: failed('Could not delete it'),
-                })
+                  }, failed('Could not delete it'))
               }
             >
               Delete
@@ -172,7 +169,7 @@ function RunView({ id }: { id: string }) {
           </h2>
           <p className="text-xs text-muted-foreground">{data ? `${BASIS_LABEL[data.template.basis]}${data.template.description ? ` · ${data.template.description}` : ''}` : ''}</p>
         </div>
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="m-filters flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span className={caption}>From</span>
             <Input aria-label="From" type="date" className="w-40" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -215,7 +212,7 @@ function RunView({ id }: { id: string }) {
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[32rem] text-sm" data-testid="statement-table">
+          <table data-mobile="scroll" className="w-full min-w-[32rem] text-sm" data-testid="statement-table">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className={th}>Line</th>
@@ -293,7 +290,7 @@ function Editor({ template, accounts, onDone }: { template: StatementTemplate | 
   return (
     <section className={section} aria-label={title} data-testid="statement-editor">
       <h2 className="font-semibold">{title}</h2>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="m-fields grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm">
           <span className={caption}>Name</span>
           <Input aria-label="Statement name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
@@ -318,16 +315,16 @@ function Editor({ template, accounts, onDone }: { template: StatementTemplate | 
       <div className="space-y-2" data-testid="statement-rows">
         {rows.map((row, i) => (
           <div key={i} className="space-y-2 rounded-lg border border-border/60 p-2" data-testid={`row-${i + 1}`}>
-            <div className="grid gap-2 sm:grid-cols-[8rem_1fr_7rem_auto]">
+            <div className="grid gap-2 max-md:grid-cols-2 sm:grid-cols-[8rem_1fr_7rem_auto]">
               <ChoiceSelect
                 aria-label={`Row ${i + 1} kind`}
                 value={row.kind}
                 onValueChange={(next) => setRow(i, { kind: next as StatementRowKind })}
                 options={(Object.keys(ROW_KIND_LABEL) as StatementRowKind[]).map((k) => ({ value: k, label: ROW_KIND_LABEL[k] }))}
               />
-              <Input aria-label={`Row ${i + 1} label`} value={row.label} maxLength={120} placeholder="Label" onChange={(e) => setRow(i, { label: e.target.value })} />
+              <Input aria-label={`Row ${i + 1} label`} value={row.label} maxLength={120} placeholder="Label" className="max-md:order-first max-md:col-span-2" onChange={(e) => setRow(i, { label: e.target.value })} />
               <Input aria-label={`Row ${i + 1} code`} value={row.code ?? ''} maxLength={20} placeholder="Code" disabled={row.kind === 'HEADING'} onChange={(e) => setRow(i, { code: e.target.value.toUpperCase() })} />
-              <div className="flex gap-1">
+              <div className="flex gap-1 max-md:col-span-2 max-md:justify-end">
                 <Button size="sm" variant="ghost" aria-label={`Move row ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}>
                   ↑
                 </Button>
@@ -340,7 +337,7 @@ function Editor({ template, accounts, onDone }: { template: StatementTemplate | 
               </div>
             </div>
             {row.kind === 'ACCOUNTS' ? (
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="m-fields grid gap-2 sm:grid-cols-2">
                 <CheckList
                   label={`Row ${i + 1} accounts`}
                   caption="Accounts and groups"
@@ -404,7 +401,7 @@ function Editor({ template, accounts, onDone }: { template: StatementTemplate | 
           {problem}
         </p>
       ) : null}
-      <div className="flex gap-2">
+      <div className="m-sticky-actions flex gap-2">
         <Button onClick={onSave} disabled={problem !== null || save.isPending}>
           {save.isPending ? 'Saving…' : 'Save statement'}
         </Button>

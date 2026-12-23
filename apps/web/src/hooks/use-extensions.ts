@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { extensionRuntimeApi, extensionsApi } from '@/api/extensions';
 import { useAuthStore } from '@/store/authStore';
+import { useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 const tenantKey = () => {
   const user = useAuthStore.getState().user;
@@ -43,10 +44,10 @@ export function useUninstallPreview(extensionId: string | null) {
 }
 
 /** Every lifecycle change: refreshes the extension views and the sidebar (`/me/config`). */
-export function useExtensionMutation<A, R>(fn: (args: A) => Promise<R>) {
+export function useExtensionMutation<A, R>(fn: (args: A) => Promise<R>, optimistic?: (args: A) => OptimisticPatch[]) {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: fn,
+  return useOptimisticMutation({
+    mutationFn: fn, optimistic,
     onSettled: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: extensionKeys.all }),
@@ -84,10 +85,10 @@ export function useExtensionRecord(extensionId: string, entity: string | undefin
   });
 }
 
-export function useRecordMutation<A, R>(fn: (args: A) => Promise<R>) {
+export function useRecordMutation<A, R>(fn: (args: A) => Promise<R>, optimistic?: (args: A) => OptimisticPatch[]) {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: fn,
+  return useOptimisticMutation({
+    mutationFn: fn, optimistic,
     onSettled: () => queryClient.invalidateQueries({ queryKey: extensionKeys.all }),
   });
 }

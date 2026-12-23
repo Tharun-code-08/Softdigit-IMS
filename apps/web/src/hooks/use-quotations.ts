@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type QuotationItem = {
   id: string;
@@ -72,11 +73,12 @@ export function useCreateQuotation() {
 
 export function useSubmitQuotation() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.post(`/quotations/${id}/submit`);
       return res.data.data;
     },
+    optimistic: (id) => patchIn(keys.all, id, { status: 'POSTED' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }

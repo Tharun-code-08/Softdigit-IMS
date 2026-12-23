@@ -120,8 +120,8 @@ export function BankReconciliationPage() {
         </section>
       ) : (
         <>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="w-full space-y-1 text-sm sm:w-auto">
+          <div className="m-filters flex flex-wrap items-end gap-3">
+            <label className="m-wide w-full space-y-1 text-sm sm:w-auto">
               <span className={caption}>Bank account</span>
               <ChoiceSelect
                 aria-label="Bank account"
@@ -170,7 +170,7 @@ function PostingCell({ p }: { p: ReconPosting }) {
         {p.outsideReference ? <span className="ml-2 font-mono text-xs text-muted-foreground">{p.outsideReference}</span> : null}
       </div>
       {p.description ? (
-        <div className="max-w-[28rem] truncate text-xs text-muted-foreground" title={p.description}>
+        <div className="max-w-[28rem] truncate max-md:whitespace-normal text-xs text-muted-foreground" title={p.description}>
           {p.description}
         </div>
       ) : null}
@@ -315,11 +315,11 @@ function Lines({ account, canEdit }: { account: BankAccount; canEdit: boolean })
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className={th}>Date</th>
-                <th className={th}>Description</th>
-                <th className={cn(th, 'text-right')}>Money in</th>
-                <th className={cn(th, 'text-right')}>Money out</th>
+                <th data-mobile-cell="title" className={th}>Description</th>
+                <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Money in</th>
+                <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Money out</th>
                 <th className={cn(th, 'text-right')}>Left to match</th>
-                <th className={th}>Status</th>
+                <th data-mobile-cell="wide" className={th}>Status</th>
                 <th className="py-2" />
               </tr>
             </thead>
@@ -331,7 +331,7 @@ function Lines({ account, canEdit }: { account: BankAccount; canEdit: boolean })
                     <tr className={cn('border-b border-border/60', open && 'bg-accent/50')} data-testid={`line-${line.id}`}>
                       <td className={cn(td, 'whitespace-nowrap')}>{day(line.txnDate)}</td>
                       <td className={cn(td, 'max-w-[24rem]')}>
-                        <div className="truncate" title={line.description}>
+                        <div className="truncate max-md:whitespace-normal" title={line.description}>
                           {line.description}
                         </div>
                         {line.reference ? <div className="font-mono text-xs text-muted-foreground">{line.reference}</div> : null}
@@ -553,7 +553,7 @@ function RecordJournal({ line, account, onDone }: { line: ReconLine; account: Ba
         {line.side === 'OUT' ? 'Money out debits the account you choose (bank charges, a loan instalment…).' : 'Money in credits the account you choose (interest received, a refund…).'} Dated{' '}
         {day(line.txnDate)}, for {money(line.amount)}.
       </p>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Account</span>
           <ChoiceSelect
@@ -663,9 +663,9 @@ function ClearByHand({ account }: { account: BankAccount }) {
                         <input type="checkbox" className="h-4 w-4 accent-primary" aria-label="Choose all" checked={allPicked} onChange={() => setPicked(allPicked ? [] : open.map((p) => p.id))} />
                       </th>
                       <th className={th}>Date</th>
-                      <th className={th}>Posting</th>
-                      <th className={cn(th, 'text-right')}>Money in</th>
-                      <th className={cn(th, 'text-right')}>Money out</th>
+                      <th data-mobile-cell="title" className={th}>Posting</th>
+                      <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Money in</th>
+                      <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Money out</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -685,7 +685,7 @@ function ClearByHand({ account }: { account: BankAccount }) {
                   </tbody>
                 </table>
               </div>
-              <div className="flex flex-wrap items-end gap-3">
+              <div className="m-fields flex flex-wrap items-end gap-3">
                 <label className="space-y-1 text-sm">
                   <span className={caption}>Cleared by the bank on</span>
                   <Input aria-label="Cleared on" type="date" className="w-44" value={clearedOn} onChange={(e) => setClearedOn(e.target.value)} />
@@ -707,8 +707,8 @@ function ClearByHand({ account }: { account: BankAccount }) {
                   <thead className="border-b border-border text-left text-xs text-muted-foreground">
                     <tr>
                       <th className={th}>Cleared on</th>
-                      <th className={th}>Posting</th>
-                      <th className={cn(th, 'text-right')}>Amount</th>
+                      <th data-mobile-cell="title" className={th}>Posting</th>
+                      <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Amount</th>
                       <th className="py-2" />
                     </tr>
                   </thead>

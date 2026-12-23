@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { patchIn, removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 export type BankAccountKind = 'CURRENT' | 'SAVINGS' | 'OVERDRAFT' | 'CASH_CREDIT';
 export const BANK_ACCOUNT_KINDS: { value: BankAccountKind; label: string }[] = [
@@ -123,9 +124,9 @@ export function useStatementImports(accountId: string | null) {
   });
 }
 
-function useBankMutation<I, O = unknown>(fn: (input: I) => Promise<O>) {
+function useBankMutation<I, O = unknown>(fn: (input: I) => Promise<O>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
 export type BankAccountInput = {
@@ -141,7 +142,7 @@ export type BankAccountInput = {
 
 export const useCreateBankAccount = () => useBankMutation(async (input: BankAccountInput) => unwrap<BankAccount>(await api.post('/accounting/bank-accounts', input)));
 export const useUpdateBankAccount = () =>
-  useBankMutation(async ({ id, ...input }: { id: string } & Partial<BankAccountInput> & { isActive?: boolean }) => unwrap<BankAccount>(await api.patch(`/accounting/bank-accounts/${id}`, input)));
+  useBankMutation(async ({ id, ...input }: { id: string } & Partial<BankAccountInput> & { isActive?: boolean }) => unwrap<BankAccount>(await api.patch(`/accounting/bank-accounts/${id}`, input)), ({ id, ...input }) => patchIn(accountingKeys.all, id, { ...input, isDefault: undefined }));
 
 /** Reads a statement file: its header, the suggested columns, a sample and what importing it would take. */
 export function usePreviewStatement() {
@@ -278,7 +279,7 @@ export const useMatchLine = () =>
   useBankMutation(async ({ lineId, glEntryIds }: { lineId: string; glEntryIds: string[] }) => unwrap<ReconLine>(await api.post(`${RECON}/lines/${lineId}/match`, { glEntryIds })));
 export const useUnmatchLine = () => useBankMutation(async ({ lineId }: { lineId: string }) => unwrap<ReconLine>(await api.post(`${RECON}/lines/${lineId}/unmatch`, {})));
 export const useIgnoreLine = () =>
-  useBankMutation(async ({ lineId, ignored }: { lineId: string; ignored: boolean }) => unwrap<ReconLine>(await api.post(`${RECON}/lines/${lineId}/ignore`, { ignored })));
+  useBankMutation(async ({ lineId, ignored }: { lineId: string; ignored: boolean }) => unwrap<ReconLine>(await api.post(`${RECON}/lines/${lineId}/ignore`, { ignored })), ({ lineId, ignored }) => patchIn(accountingKeys.all, lineId, { status: ignored ? 'IGNORED' : 'UNRECONCILED' }));
 
 export type RecordLineJournalResult = { journal: { id: string; entryNumber: string | null; status: string }; matched: boolean; line: ReconLine };
 export const useRecordLineJournal = () =>
@@ -352,8 +353,8 @@ export function useBankRules() {
 }
 
 export const useCreateBankRule = () => useBankMutation(async (input: BankRuleInput) => unwrap<BankRule>(await api.post(RULES, input)));
-export const useUpdateBankRule = () => useBankMutation(async ({ id, ...input }: { id: string } & Partial<BankRuleInput>) => unwrap<BankRule>(await api.patch(`${RULES}/${id}`, input)));
-export const useDeleteBankRule = () => useBankMutation(async ({ id }: { id: string }) => unwrap<{ deleted: boolean }>(await api.delete(`${RULES}/${id}`)));
+export const useUpdateBankRule = () => useBankMutation(async ({ id, ...input }: { id: string } & Partial<BankRuleInput>) => unwrap<BankRule>(await api.patch(`${RULES}/${id}`, input)), ({ id, ...input }) => patchIn(accountingKeys.all, id, input));
+export const useDeleteBankRule = () => useBankMutation(async ({ id }: { id: string }) => unwrap<{ deleted: boolean }>(await api.delete(`${RULES}/${id}`)), ({ id }) => removeIn(accountingKeys.all, id));
 
 /** The statement lines still to reconcile that a rule would handle now. */
 export function usePreviewBankRule() {

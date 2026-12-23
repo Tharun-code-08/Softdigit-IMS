@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { StocktakeService } from './stocktake.service';
 import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
+import { manyFrom, withBatchedBalances } from '../stock/batched-reads.testing';
 
 describe('StocktakeService', () => {
   const counter = { id: 'counter', email: 'counter@example.com', role: 'STAFF', shopId: 'shop1', companyId: 'company1', tenantShopIds: ['shop1'], permissions: ['shop:write'] } as any;
@@ -15,12 +16,12 @@ describe('StocktakeService', () => {
       stockCountSession: { create: jest.fn().mockResolvedValue({ id: 'st1', sessionNumber: 'STC-1', status: 'DRAFT', items: [{ id: 'item1', productId: 'p1' }] }), update: jest.fn().mockResolvedValue({ id: 'st1', status: 'PENDING_APPROVAL', items: [] }), findUnique: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       stockCountItem: { update: jest.fn().mockResolvedValue({ id: 'item1', countedQty: 5 }) },
       approvalRequest: { create: jest.fn().mockResolvedValue({ id: 'approval1' }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      stockSummary: { findUnique: jest.fn().mockResolvedValue({ avgCost: new Prisma.Decimal(10) }) },
+      stockSummary: { findMany: manyFrom(async () => ({ avgCost: new Prisma.Decimal(10) }), 'productId') },
       // Variances move stock today in the shop's calendar: no settings found, so India's.
       shop: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const prisma: any = { $transaction: jest.fn((work: any) => work(tx)), user: { findFirst: jest.fn().mockResolvedValue({ id: 'approver' }) }, stockCountSession: { findUnique: jest.fn() } };
-    const stock: any = { resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(4)), postMovementOnce: jest.fn() };
+    const stock: any = withBatchedBalances({ resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(4)), postMovementOnce: jest.fn() });
     const valuation: any = { costingMethodFor: jest.fn().mockResolvedValue('AVERAGE'), postInflow: jest.fn().mockResolvedValue({ movement: { value: null } }), postOutflow: jest.fn().mockResolvedValue({ movement: { value: null } }) };
     const numbers: any = { nextConfiguredNumber: jest.fn().mockResolvedValue('STC-1') };
     const audit: any = { logTenant: jest.fn() };

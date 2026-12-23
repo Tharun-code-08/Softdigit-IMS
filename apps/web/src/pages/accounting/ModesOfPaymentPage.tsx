@@ -93,7 +93,7 @@ function ModeEditor({ mode, onDone }: { mode: ModeOfPayment | null; onDone: () =
     );
 
   return (
-    <section className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4" aria-label={mode ? `Edit ${mode.name}` : 'New mode of payment'}>
+    <section className="m-fields flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4" aria-label={mode ? `Edit ${mode.name}` : 'New mode of payment'}>
       <label className="space-y-1 text-sm">
         <span className={caption}>Name</span>
         <Input aria-label="Mode name" className="w-48" placeholder="UPI, Card, Cheque…" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />

@@ -40,7 +40,7 @@ export default function ProductProfitabilityReport({ shopId, dateFrom, dateTo }:
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-6 rounded-xl border border-border bg-card p-4 print:hidden">
+      <div className="flex flex-wrap items-end gap-6 rounded-xl border border-border bg-card p-4 max-md:gap-3 max-md:border-0 max-md:bg-transparent max-md:p-0 max-md:[&_[role=combobox]]:w-full max-md:[&>.space-y-2]:w-full print:hidden">
         <div className="space-y-2">
           <Label htmlFor="profitability-sort">Sort by</Label>
           <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortBy)}>
@@ -64,7 +64,7 @@ export default function ProductProfitabilityReport({ shopId, dateFrom, dateTo }:
         <ReportError query={query} what="profitability report" />
       ) : (
         <ReportBody busy={query.isPlaceholderData}>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-3 max-md:grid-cols-2 max-md:gap-2.5 max-md:[&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-5">
             <TabKpiCard label="Revenue" loading={isLoading} value={formatMoney(summary?.totalRevenue ?? 0)} />
             <TabKpiCard label="Cost of goods" loading={isLoading} value={formatMoney(summary?.totalCogs ?? 0)} />
             <TabKpiCard

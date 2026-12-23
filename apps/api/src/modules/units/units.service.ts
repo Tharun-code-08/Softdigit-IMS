@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
+import { cachedReference } from '../../common/cache/reference-cache';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyIsGuestHouse } from '../../common/business-template';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -74,7 +75,8 @@ export class UnitsService {
   constructor(private readonly prisma: PrismaService) {}
 
   list(user: RequestUser) {
-    return this.prisma.uom.findMany({ where: { companyId: requireCompanyId(user) }, orderBy: [{ isActive: 'desc' }, { code: 'asc' }] });
+    const companyId = requireCompanyId(user);
+    return cachedReference(this.prisma, ['Uom'], `uoms:${companyId}`, () => this.prisma.uom.findMany({ where: { companyId }, orderBy: [{ isActive: 'desc' }, { code: 'asc' }] }));
   }
 
   async create(user: RequestUser, dto: CreateUomDto) {

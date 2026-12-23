@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
+import { addIn, addRow, draftRow, useOptimisticMutation, withinRow } from '@/lib/optimistic';
 
 /** B3.2: attributes products vary by (`/product-attributes`), and a product's variants (`/products/:id/variants`). */
 
@@ -40,16 +41,19 @@ export function useProductVariants(productId: string | null | undefined, shopId?
 
 export function useCreateAttribute() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (input: { name: string; values: { value: string }[] }) => apiData<ProductAttribute>(await api.post('/product-attributes', input)),
+    optimistic: ({ name, values }) => addIn(['product-attributes'], draftRow({ name, values: values.map(({ value }) => draftRow({ value, code: '' })) })),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['product-attributes'] }),
   });
 }
 
 export function useAddAttributeValues() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, values }: { id: string; values: { value: string }[] }) => apiData<ProductAttribute>(await api.post(`/product-attributes/${id}/values`, { values })),
+    optimistic: ({ id, values }) =>
+      values.map(({ value }) => ({ key: ['product-attributes'], update: withinRow(id, 'values', addRow(draftRow({ value, code: '' }))) })),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['product-attributes'] }),
   });
 }

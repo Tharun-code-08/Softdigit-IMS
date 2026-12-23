@@ -36,7 +36,7 @@ export function AuthLayout({ children, headline = 'Your business.\nConnected.', 
     </section>
     <main className="erp-auth-main">
       <div className="auth-mobile-brand"><BrandLogoMark size={28} /><strong>SoftdigitIMS</strong></div>
-      <a href={marketingHomeHref()} className="auth-back min-h-6"><ArrowLeft size={15} aria-hidden="true" />Back to home</a>
+      <a href={marketingHomeHref()} className="auth-back min-h-6 max-md:-mt-2 max-md:min-h-10"><ArrowLeft size={15} aria-hidden="true" />Back to home</a>
       <div className="erp-auth-form">{children}</div>
       <footer className="auth-legal"><span className="inline-flex min-h-6 items-center">© {new Date().getFullYear()} SoftdigitIMS</span><Link to="/privacy" className="inline-flex min-h-6 items-center">Privacy</Link><Link to="/terms" className="inline-flex min-h-6 items-center">Terms</Link></footer>
     </main>

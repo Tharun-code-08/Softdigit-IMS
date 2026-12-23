@@ -38,7 +38,7 @@ vi.mock('@/hooks/accounting/use-statement-templates', async (importOriginal) => 
     return { data: run, isLoading: false, isError: false };
   },
   useSaveStatementTemplate: () => ({ mutate: mutates.save, isPending: false }),
-  useDeleteStatementTemplate: () => ({ mutate: mutates.remove, isPending: false }),
+  useDeleteStatementTemplate: () => ({ mutateAsync: async (...args: unknown[]) => mutates.remove(...args), isPending: false }),
   useAddSampleStatement: () => ({ mutate: mutates.sample, isPending: false }),
   downloadStatementCsv: vi.fn(),
 }));
@@ -104,7 +104,7 @@ describe('CustomStatementsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add the sample profit and loss' }));
     expect(mutates.sample).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(mutates.remove).toHaveBeenCalledWith('t-1', expect.anything());
+    expect(mutates.remove).toHaveBeenCalledWith('t-1');
   });
 
   it('lays out a statement: accounts rows with accounts and types, a formula row, reordering', () => {

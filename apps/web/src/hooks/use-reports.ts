@@ -12,6 +12,7 @@ import {
   type ProfitabilityFilters,
   type ReorderFilters,
 } from '@/api/reports';
+import { removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type ReportFilters = {
   shopId?: string;
@@ -500,11 +501,12 @@ export function useCreateSavedFilter() {
 }
 
 export function useDeleteSavedFilter() {
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.delete(`/reports/saved-filters/${id}`);
       return res.data.data;
     },
+    optimistic: (id) => removeIn(reportKeys.all, id),
   });
 }
 

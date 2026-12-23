@@ -883,7 +883,7 @@ function UsersTab() {
                 <TableCell className="font-medium">
                   <div className="flex items-center gap-3">
                     {u.avatarUrl ? (
-                      <img
+                      <img loading="lazy" decoding="async"
                         src={uploadAssetUrl(u.avatarUrl) ?? undefined}
                         alt={`${u.name} avatar`}
                         className="h-8 w-8 rounded-full object-cover"
@@ -1319,7 +1319,7 @@ function BrandingTab() {
             <div className="flex items-end gap-4">
               <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border-2 border-border bg-muted">
                 {logoSrc && !logoBroken ? (
-                  <img
+                  <img loading="lazy" decoding="async"
                     key={logoSrc}
                     src={logoSrc}
                     alt="Company logo"
@@ -1629,12 +1629,12 @@ function CategoriesTab() {
         <CardHeader>
           <CardTitle className="text-base">Add product category</CardTitle>
         </CardHeader>
-        <CardContent className="grid gap-3 md:grid-cols-4">
-          <div className="space-y-1"><Label htmlFor="category-name">Category name</Label><Input id="category-name" value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} /></div>
+        <CardContent className="grid gap-3 max-md:grid-cols-2 md:grid-cols-4">
+          <div className="space-y-1 max-md:col-span-2"><Label htmlFor="category-name">Category name</Label><Input id="category-name" value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} /></div>
           <div className="space-y-1"><Label htmlFor="category-code">Code</Label><Input id="category-code" value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))} /></div>
           <div className="space-y-1"><Label htmlFor="category-sku-prefix">SKU prefix</Label><Input id="category-sku-prefix" value={form.skuPrefix} onChange={(e) => setForm((p) => ({ ...p, skuPrefix: e.target.value }))} /></div>
-          <div className="space-y-1"><Label htmlFor="category-description">Description</Label><Input id="category-description" value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} /></div>
-          <div className="space-y-1 md:col-span-2">
+          <div className="space-y-1 max-md:col-span-2"><Label htmlFor="category-description">Description</Label><Input id="category-description" value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} /></div>
+          <div className="space-y-1 max-md:col-span-2 md:col-span-2">
             <Label htmlFor="category-stock-account">Stock account (accounting)</Label>
             <Select value={form.stockAccountId} onValueChange={(v) => setForm((p) => ({ ...p, stockAccountId: v }))}>
               <SelectTrigger id="category-stock-account"><SelectValue placeholder="Stock In Hand (default)" /></SelectTrigger>
@@ -1646,7 +1646,7 @@ function CategoriesTab() {
             </Select>
             <p className="text-xs text-muted-foreground">Which accounting account the stock of this category posts to. Leave it on Stock In Hand unless the books split stock by category.</p>
           </div>
-          <div className="md:col-span-4">
+          <div className="max-md:col-span-2 md:col-span-4">
             <Button size="sm" onClick={() => void onAdd()} disabled={isSaving}><Plus className="h-4 w-4 mr-1" />Add category</Button>
           </div>
         </CardContent>
@@ -1805,19 +1805,19 @@ export function SettingsPage() {
           }}
           className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[230px_minmax(0,1fr)]"
         >
-          <nav aria-label="Settings sections" className="min-w-0 rounded-xl border border-border bg-card p-2 lg:sticky lg:top-20">
-            <TabsList className="flex h-auto w-full flex-row flex-nowrap items-stretch gap-1 overflow-x-auto rounded-none bg-transparent p-0 lg:flex-col lg:overflow-visible" data-testid="settings-menu">
+          <nav aria-label="Settings sections" className="min-w-0 rounded-xl border border-border bg-card p-2 max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:p-0 lg:sticky lg:top-20">
+            <TabsList className="flex h-auto w-full flex-row flex-nowrap items-stretch gap-1 overflow-x-auto rounded-none bg-transparent p-0 max-md:gap-0 max-md:bg-transparent! max-md:border-b max-md:border-border lg:flex-col lg:overflow-visible" data-testid="settings-menu">
               {groups.map((group) => {
                 const items = group.items.filter((item) => item.show);
                 if (items.length === 0) return null;
                 return (
                   <div key={group.title} role="presentation" className="contents lg:block lg:pb-1 lg:last:pb-0">
-                    <p role="presentation" className="flex shrink-0 items-center pl-2 pr-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground lg:block lg:px-3 lg:pb-0.5 lg:pt-1.5">{group.title}</p>
+                    <p role="presentation" className="flex shrink-0 max-md:hidden items-center pl-2 pr-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground lg:block lg:px-3 lg:pb-0.5 lg:pt-1.5">{group.title}</p>
                     {items.map(({ value, label, icon: Icon }) => (
                       <TabsTrigger
                         key={value}
                         value={value}
-                        className="w-auto shrink-0 justify-start gap-2 rounded-md px-3 py-1.5 lg:min-h-0 lg:w-full lg:py-1 data-[state=active]:bg-accent data-[state=active]:text-primary"
+                        className="w-auto shrink-0 justify-start gap-2 rounded-md px-3 py-1.5 lg:min-h-0 lg:w-full lg:py-1 max-md:rounded-none max-md:border-0! max-md:border-b-2! max-md:border-transparent max-md:data-[state=active]:bg-transparent! data-[state=active]:bg-accent data-[state=active]:text-primary"
                       >
                         <Icon className="h-4 w-4" />
                         {label}
@@ -1838,7 +1838,7 @@ export function SettingsPage() {
               </div>
             )}
             {moreLinks.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-1 pt-2 text-sm lg:hidden">
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-1 pt-2 text-sm max-md:mt-0 max-md:flex-nowrap max-md:overflow-x-auto max-md:border-0 max-md:pt-0 max-md:whitespace-nowrap max-md:[scrollbar-width:none] lg:hidden">
                 {moreLinks.map((link) => (
                   <Link key={link.to} to={link.to} className="inline-flex min-h-6 items-center underline underline-offset-4">{link.label}</Link>
                 ))}

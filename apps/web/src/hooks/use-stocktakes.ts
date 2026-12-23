@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import type { CountDetail, CountLine, CountSummary } from '@/lib/stocktake';
+import { mergeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export const stocktakeKeys = {
   all: ['stocktakes'] as const,
@@ -43,8 +44,9 @@ export function useCountSettings() {
 
 export function useSaveCountSettings() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (values: CountThresholds) => apiData<CountThresholds>(await api.put('/stocktakes/settings', values)),
+    optimistic: (values) => mergeIn(stocktakeKeys.settings, values),
     onSuccess: (saved) => qc.setQueryData(stocktakeKeys.settings, saved),
   });
 }

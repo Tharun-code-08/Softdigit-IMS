@@ -126,6 +126,7 @@ button:focus-visible, a:focus-visible { outline:2px solid hsl(var(--ring)); outl
 .erp-summary-metric > span { color:hsl(var(--muted-foreground)); }
 .erp-summary-metric svg { width:18px; height:18px; }
 .erp-approval-summary .erp-summary-metric { min-width:0; padding:12px; }
+@media screen and (max-width:767px) { .m-redesign .erp-view-switch { width:100%; } .m-redesign .erp-view-switch button { flex:1; min-height:40px; font-size:13px; } .m-redesign main div.erp-approval-summary { grid-template-columns:repeat(3,minmax(0,1fr)) !important; } .m-redesign main div.erp-approval-summary > :last-child:nth-child(odd) { grid-column:auto; } }
 @media(max-width:767px) { .erp-approval-summary .erp-summary-metric > span { display:none; } .erp-approval-summary .erp-summary-metric strong { font-size:22px; } }
 .erp-view-switch { display:flex; align-items:center; padding:3px; border:1px solid hsl(var(--border)); border-radius:7px; background:hsl(var(--card)); }
 .erp-view-switch button { padding:7px 13px; font-size:11px; color:hsl(var(--muted-foreground)); text-transform:capitalize; border-radius:4px; }

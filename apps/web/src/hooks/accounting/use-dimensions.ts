@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import type { StatementSection } from './use-financial-statements';
+import { addIn, addRow, draftRow, patchIn, patchRow, removeIn, removeRow, useOptimisticMutation, within, withinRow, type OptimisticPatch } from '@/lib/optimistic';
 
 /** At most this many dimensions per company (as the server checks). */
 export const MAX_DIMENSIONS = 5;
@@ -70,22 +71,24 @@ export function chosenDimensions(value: Record<string, string> | undefined): Rec
   return Object.keys(chosen).length ? chosen : undefined;
 }
 
-function useWrite<A, R>(fn: (args: A) => Promise<R>) {
+function useWrite<A, R>(fn: (args: A) => Promise<R>, optimistic?: (args: A) => OptimisticPatch[]) {
   const qc = useQueryClient();
   // Reports and journals show dimension names, so everything accounting is refreshed.
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
 export const useCreateDimension = () =>
-  useWrite(async (input: { name: string; requiredOnPnl?: boolean }) => unwrap<Dimension>(await api.post('/accounting/dimensions', input)));
+  useWrite(async (input: { name: string; requiredOnPnl?: boolean }) => unwrap<Dimension>(await api.post('/accounting/dimensions', input)), (input) => addIn([...accountingKeys.all, 'dimensions'], draftRow({ requiredOnPnl: false, isActive: true, sortOrder: 0, values: [], ...input })));
 export const useUpdateDimension = () =>
-  useWrite(async ({ id, ...input }: { id: string; name?: string; requiredOnPnl?: boolean; isActive?: boolean }) => unwrap<Dimension>(await api.patch(`/accounting/dimensions/${id}`, input)));
-export const useDeleteDimension = () => useWrite(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/dimensions/${id}`)));
+  useWrite(async ({ id, ...input }: { id: string; name?: string; requiredOnPnl?: boolean; isActive?: boolean }) => unwrap<Dimension>(await api.patch(`/accounting/dimensions/${id}`, input)), ({ id, ...input }) => patchIn(accountingKeys.all, id, input));
+export const useDeleteDimension = () => useWrite(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/dimensions/${id}`)), (id) => removeIn(accountingKeys.all, id));
 export const useCreateDimensionValue = () =>
-  useWrite(async ({ dimensionId, ...input }: { dimensionId: string; code: string; name: string }) => unwrap<DimensionValue>(await api.post(`/accounting/dimensions/${dimensionId}/values`, input)));
+  useWrite(async ({ dimensionId, ...input }: { dimensionId: string; code: string; name: string }) => unwrap<DimensionValue>(await api.post(`/accounting/dimensions/${dimensionId}/values`, input)), ({ dimensionId, code, name }) => [
+      { key: [...accountingKeys.all, 'dimensions'], update: withinRow(dimensionId, 'values', addRow(draftRow({ dimensionId, code, name, isActive: true }))) },
+    ]);
 export const useUpdateDimensionValue = () =>
-  useWrite(async ({ id, ...input }: { id: string; code?: string; name?: string; isActive?: boolean }) => unwrap<DimensionValue>(await api.patch(`/accounting/dimensions/values/${id}`, input)));
-export const useDeleteDimensionValue = () => useWrite(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/dimensions/values/${id}`)));
+  useWrite(async ({ id, ...input }: { id: string; code?: string; name?: string; isActive?: boolean }) => unwrap<DimensionValue>(await api.patch(`/accounting/dimensions/values/${id}`, input)), ({ id, ...input }) => [{ key: [...accountingKeys.all, 'dimensions'], update: within('values', patchRow(id, input)) }]);
+export const useDeleteDimensionValue = () => useWrite(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`/accounting/dimensions/values/${id}`)), (id) => [{ key: [...accountingKeys.all, 'dimensions'], update: within('values', removeRow(id)) }]);
 
 export function useProfitAndLossByDimension(query: { from: string; to: string; dimensionId: string; shopId?: string }) {
   const tenant = useTenant();

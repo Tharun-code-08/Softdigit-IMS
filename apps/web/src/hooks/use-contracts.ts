@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type ContractItem = {
   productId?: string | null;
@@ -67,22 +68,24 @@ export function useCreateContract() {
 
 export function useActivateContract() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.post(`/contracts/${id}/activate`);
       return res.data.data;
     },
+    optimistic: (id) => patchIn(keys.all, id, { status: 'POSTED' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }
 
 export function useUpdateContract() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, ...payload }: UpdateContractPayload & { id: string }) => {
       const res = await api.patch(`/contracts/${id}`, payload);
       return res.data.data as Contract;
     },
+    optimistic: ({ id, ...input }) => patchIn(keys.all, id, input),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }

@@ -68,12 +68,12 @@ export class ShopifyOrdersImportAction implements WorkflowAction {
         .join('; ');
     try {
       const page = await ordersChangedSince(store.access, sync.cursorAt, shopifyCall(this.deps, this.type, ctx));
+      const links = page.orders.length
+        ? await prisma.integrationLink.findMany({ where: { connectionId: store.id, entity: ORDER_LINK, externalId: { in: page.orders.map((o) => o.id) } }, select: { externalId: true } })
+        : [];
+      const linked = new Set(links.map((l) => l.externalId));
       for (const order of page.orders) {
-        const linked = await prisma.integrationLink.findUnique({
-          where: { connectionId_entity_externalId: { connectionId: store.id, entity: ORDER_LINK, externalId: order.id } },
-          select: { id: true },
-        });
-        if (!linked) {
+        if (!linked.has(order.id)) {
           const reason = skipReason(order);
           if (reason) skipped.push(`${order.name} (${reason})`);
           else {

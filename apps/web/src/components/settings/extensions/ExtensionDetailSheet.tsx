@@ -8,13 +8,14 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import { extensionErrorDetails, extensionsApi } from '@/api/extensions';
-import { useExtensionDetail, useExtensionMutation, useUninstallPreview } from '@/hooks/use-extensions';
+import { extensionKeys, useExtensionDetail, useExtensionMutation, useUninstallPreview } from '@/hooks/use-extensions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { ExtensionAuditHistory } from './ExtensionAuditHistory';
 import { CompatibilityTable, ManifestIssueTable, ManifestWarnings } from './ExtensionValidationReport';
 import { InstallExtensionDialog } from './InstallExtensionDialog';
 import { STATUS_LABEL, STATUS_VARIANT, formatWhen } from './extension-format';
 import type { ManifestIssue } from '@/api/extensions';
+import { patchIn } from '@/lib/optimistic';
 
 type Props = { extensionId: string | null; onOpenChange: (open: boolean) => void };
 
@@ -40,7 +41,7 @@ export function ExtensionDetailSheet({ extensionId, onOpenChange }: Props) {
     if (!extensionId) return null;
     if (op.kind === 'rollback') return extensionsApi.rollback(extensionId, op.version);
     return extensionsApi[op.kind](extensionId);
-  });
+  }, (op) => (op.kind === 'enable' || op.kind === 'disable' ? patchIn(extensionKeys.all, (row) => row.extensionId === extensionId, { status: op.kind === 'enable' ? 'ENABLED' : 'DISABLED' }) : []));
 
   const perform = async (op: Parameters<typeof run.mutateAsync>[0], success: string) => {
     setRefusal(null);

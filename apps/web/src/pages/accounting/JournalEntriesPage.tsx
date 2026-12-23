@@ -61,6 +61,7 @@ export function JournalEntriesPage() {
       </PageHeader>
 
       <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
+        <div className="m-chip-row max-md:w-screen md:contents">
         {FILTERS.map((filter) => (
           <button
             key={filter.label}
@@ -78,6 +79,7 @@ export function JournalEntriesPage() {
             {filter.label}
           </button>
         ))}
+        </div>
         <Input
           type="search"
           className="h-8 w-full sm:ml-auto sm:w-64"
@@ -112,9 +114,9 @@ export function JournalEntriesPage() {
               <tr>
                 <th className="px-4 py-2 font-medium">Number</th>
                 <th className="px-4 py-2 font-medium">Date</th>
-                <th className="px-4 py-2 font-medium">Remarks</th>
+                <th data-mobile-cell="wide" className="px-4 py-2 font-medium">Remarks</th>
                 <th className="px-4 py-2 font-medium">Status</th>
-                <th className="px-4 py-2 text-right font-medium">Amount</th>
+                <th data-mobile-cell="amount" className="px-4 py-2 text-right font-medium">Amount</th>
               </tr>
             </thead>
             <tbody>

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
+import { patchIn, removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type User = {
   id: string;
@@ -106,11 +107,12 @@ export function useInviteUser() {
 export function useUpdateUser() {
   const qc = useQueryClient();
   const tenant = currentTenantKey();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, ...payload }: UpdateUserPayload & { id: string }) => {
       const res = await api.patch(`/users/${id}`, payload);
       return res.data.data as User;
     },
+    optimistic: ({ id, ...input }) => patchIn(userKeys.all, id, input),
     onSuccess: (_data, variables) => {
       qc.invalidateQueries({ queryKey: userKeys.lists(tenant) });
       qc.invalidateQueries({ queryKey: userKeys.detail(tenant, variables.id) });
@@ -121,11 +123,12 @@ export function useUpdateUser() {
 export function useDeleteUser() {
   const qc = useQueryClient();
   const tenant = currentTenantKey();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.delete(`/users/${id}`);
       return res.data.data;
     },
+    optimistic: (id) => removeIn(userKeys.lists(tenant), id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: userKeys.lists(tenant) });
     },

@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { patchIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 export type PayableBill = {
   supplierBillId: string;
@@ -75,9 +76,9 @@ export function usePayableBills() {
   return useQuery({ queryKey: keys.payable(tenant), queryFn: async () => unwrap<PayableBill[]>(await api.get('/accounting/payment-orders/payable')) });
 }
 
-function useOrderMutation<I>(fn: (input: I) => Promise<PaymentOrder>) {
+function useOrderMutation<I>(fn: (input: I) => Promise<PaymentOrder>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
 export function useCreatePaymentOrder() {
@@ -89,7 +90,7 @@ export function useSubmitPaymentOrder() {
 }
 
 export function useCancelPaymentOrder() {
-  return useOrderMutation(async (id: string) => unwrap<PaymentOrder>(await api.post(`/accounting/payment-orders/${id}/cancel`, {})));
+  return useOrderMutation(async (id: string) => unwrap<PaymentOrder>(await api.post(`/accounting/payment-orders/${id}/cancel`, {})), (id) => patchIn(accountingKeys.all, id, { status: 'CANCELLED' }));
 }
 
 /** The order's bank upload file (CSV). */

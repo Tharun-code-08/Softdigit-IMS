@@ -4,6 +4,7 @@ import { billingPortStub } from '../../common/ledger-port/billing-port.testing';
 import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 import { pricingOff } from '../pricing/line-pricing.testing';
 import { Prisma } from '@prisma/client';
+import { withBatchedBalances } from '../stock/batched-reads.testing';
 
 describe('PosService', () => {
   const user = { id: 'u1', email: 'cashier@example.com', role: 'STAFF', shopId: 'shop1', companyId: 'company1', tenantShopIds: ['shop1'], permissions: ['shop:write'] } as any;
@@ -37,7 +38,7 @@ describe('PosService', () => {
     };
     // No business template: the standard till (the Guest house one is switched on per test).
     const prisma: any = { $transaction: jest.fn((work: any) => work(tx)), product: { findMany: jest.fn().mockResolvedValue([]) }, companySetting: { findUnique: jest.fn().mockResolvedValue(null) } };
-    const stock: any = { resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(10)), postMovementOnce: jest.fn() };
+    const stock: any = withBatchedBalances({ resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(10)), postMovementOnce: jest.fn() });
     const valuation: any = { postOutflow: jest.fn().mockResolvedValue({ movement: { id: 'm1', value: new Prisma.Decimal(50) }, totalCost: new Prisma.Decimal(50), unitCost: new Prisma.Decimal(50), replayed: false }) };
     const numbers: any = { nextConfiguredShopScopedNumber: jest.fn().mockResolvedValue('SO-1'), nextConfiguredNumber: jest.fn().mockResolvedValue('RCPT-N').mockResolvedValueOnce('INV-1').mockResolvedValueOnce('RCPT-1') };
     const audit: any = { logTenant: jest.fn() };

@@ -721,6 +721,10 @@ model Company {
 
   aiFreeAnswerLogs AiFreeAnswerLog[]
   aiAnswerCache    AiAnswerCache[]
+  @@index([companyName])
+  @@index([trialEndsAt])
+  @@index([subscriptionEndsAt])
+  @@index([createdAt])
 
   @@map("companies")
 }
@@ -766,6 +770,8 @@ model TenantOperation {
   @@index([companyId, category, status, updatedAt])
   @@index([companyId, correlationId])
   @@index([status, heartbeatAt])
+  @@index([companyId, queuedAt])
+
   @@map("tenant_operations")
 }
 
@@ -788,6 +794,8 @@ model TenantStorageObject {
   @@unique([companyId, keyHash])
   @@index([companyId, status])
   @@index([status, updatedAt])
+  @@index([companyId, allocatedBytes])
+
   @@map("tenant_storage_objects")
 }
 
@@ -813,6 +821,8 @@ model TenantUsageAlert {
 
   @@unique([companyId, fingerprint])
   @@index([companyId, createdAt, id])
+  @@index([companyId, periodStart])
+
   @@map("tenant_usage_alerts")
 }
 
@@ -988,6 +998,8 @@ model MediaAsset {
   @@index([shopId])
   @@index([brandingProfileId])
   @@index([type, active])
+  @@index([companyId, version])
+
   @@map("media_assets")
 }
 
@@ -1119,6 +1131,9 @@ model Shop {
   serialNumbers SerialNumber[]
 
   @@index([gstRegistrationId])
+  @@index([companyId, shopName])
+  @@index([companyId, createdAt])
+
   @@map("shops")
 }
 
@@ -1226,6 +1241,10 @@ model SubscriptionPayment {
   @@index([companyId])
   @@index([invoiceId])
   @@index([couponId])
+  @@index([companyId, consumedAt])
+  @@index([companyId, createdAt])
+  @@index([companyId, verifiedAt])
+
   @@map("subscription_payments")
 }
 
@@ -1290,6 +1309,9 @@ model CompanyFeatureGrant {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@unique([companyId, feature])
+  @@index([companyId, createdAt])
+  @@index([companyId, endsAt])
+
   @@map("company_feature_grants")
 }
 
@@ -1321,6 +1343,12 @@ model SalesLead {
 
   @@index([status, createdAt])
   @@index([createdAt])
+  @@index([name])
+  @@index([businessName])
+  @@index([email])
+  @@index([phone])
+  @@index([followUpOn])
+
   @@map("sales_leads")
 }
 
@@ -1365,6 +1393,7 @@ model SubscriptionCoupon {
 
   payments      SubscriptionPayment[]
   signupIntents SignupIntent[]
+  @@index([createdAt])
 
   @@map("subscription_coupons")
 }
@@ -1511,6 +1540,8 @@ model PasswordResetRequest {
   @@index([email])
   @@index([linkTokenHash])
   @@index([expiresAt])
+  @@index([userId, createdAt])
+
   @@map("password_reset_requests")
 }
 
@@ -1535,6 +1566,8 @@ model AuthChallenge {
   @@index([userId])
   @@index([tokenHash])
   @@index([expiresAt])
+  @@index([userId, createdAt])
+
   @@map("auth_challenges")
 }
 
@@ -1729,6 +1762,11 @@ model User {
 
   @@index([deletedAt])
   @@index([phoneE164])
+  @@index([shopId, lastLoginAt])
+  @@index([shopId, createdAt])
+  @@index([shopId, name])
+  @@index([shopId, lockedUntil])
+
   @@map("users")
 }
 
@@ -1846,6 +1884,8 @@ model SignupIntent {
 
   @@index([expiresAt])
   @@index([userId])
+  @@index([userId, createdAt])
+
   @@map("signup_intents")
 }
 
@@ -1862,6 +1902,7 @@ model EmailSuppression {
   providerMessageId String?  @map("provider_message_id")
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  @@index([updatedAt])
 
   @@map("email_suppressions")
 }
@@ -1954,6 +1995,8 @@ model UserConsent {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([userId, acceptedAt])
+
   @@map("user_consents")
 }
 
@@ -1978,6 +2021,7 @@ model SignupSurvey {
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt])
 
   @@map("signup_surveys")
 }
@@ -2022,6 +2066,8 @@ model PhoneVerification {
   @@index([deviceId, sentAt])
   @@index([ip, sentAt])
   @@index([sentAt])
+  @@index([userId, expiresAt])
+
   @@map("phone_verifications")
 }
 
@@ -2067,6 +2113,9 @@ model Session {
   @@index([userId, revokedAt])
   @@index([userId, deviceId])
   @@index([expiresAt])
+  @@index([userId, createdAt])
+  @@index([userId, lastSeenAt])
+
   @@map("sessions")
 }
 
@@ -2081,6 +2130,8 @@ model ReportSavedFilter {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, reportType])
+  @@index([userId, createdAt])
+
   @@map("report_saved_filters")
 }
 
@@ -2169,6 +2220,9 @@ model Product {
 
   @@unique([companyId, productCode])
   @@index([customFields(ops: JsonbPathOps)], map: "products_custom_fields_idx", type: Gin)
+  @@index([companyId, updatedAt])
+  @@index([companyId, createdAt])
+
   @@map("products")
 }
 
@@ -2200,6 +2254,8 @@ model ProductBarcode {
 
   @@unique([companyId, barcode])
   @@index([supplierId])
+  @@index([productId, createdAt])
+
   @@map("product_barcodes")
 }
 
@@ -2387,6 +2443,8 @@ model StockCountSession {
   @@index([companyId, status])
   @@index([shopId])
   @@index([shopId, status])
+  @@index([companyId, createdAt])
+
   @@map("stock_count_sessions")
 }
 
@@ -2456,6 +2514,8 @@ model StockCountRecount {
   session StockCountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId])
+  @@index([sessionId, sentBackAt])
+
   @@map("stock_count_recounts")
 }
 
@@ -2483,6 +2543,8 @@ model ProductPlant {
   @@unique([productId, shopId])
   @@index([shopId])
   @@index([storageLocationId])
+  @@index([shopId, createdAt])
+
   @@map("product_plants")
 }
 
@@ -2563,6 +2625,9 @@ model Supplier {
   @@index([supplierName])
   @@index([deletedAt])
   @@index([customFields(ops: JsonbPathOps)], map: "suppliers_custom_fields_idx", type: Gin)
+  @@index([companyId, taxId])
+  @@index([companyId, createdAt])
+
   @@map("suppliers")
 }
 
@@ -2603,6 +2668,8 @@ model SupplierBankAccount {
   supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@index([supplierId])
+  @@index([supplierId, createdAt])
+
   @@map("supplier_bank_accounts")
 }
 
@@ -2639,6 +2706,10 @@ model RfqHeader {
   @@unique([shopId, rfqNumber])
   @@index([materialRequestId])
   @@index([shopId, rfqDate])
+  @@index([shopId, deadline])
+  @@index([shopId, createdAt])
+  @@index([shopId, postedAt])
+
   @@map("rfq_header")
 }
 
@@ -2653,6 +2724,8 @@ model RfqSupplier {
 
   @@unique([rfqId, supplierId])
   @@index([supplierId])
+  @@index([supplierId, createdAt])
+
   @@map("rfq_suppliers")
 }
 
@@ -2675,6 +2748,8 @@ model RfqItem {
   purchaseOrderItems PurchaseOrderItem[]
 
   @@index([rfqHeaderId])
+  @@index([rfqHeaderId, createdAt])
+
   @@map("rfq_items")
 }
 
@@ -2708,6 +2783,9 @@ model ContractHeader {
   @@unique([shopId, contractNumber])
   @@index([shopId, startDate])
   @@index([supplierId])
+  @@index([shopId, endDate])
+  @@index([shopId, createdAt])
+
   @@map("contract_header")
 }
 
@@ -2757,6 +2835,8 @@ model SupplierQuotationHeader {
   @@unique([shopId, quoteNumber])
   @@index([shopId, quoteDate])
   @@index([rfqId, supplierId])
+  @@index([shopId, createdAt])
+
   @@map("supplier_quote_header")
 }
 
@@ -2823,6 +2903,11 @@ model GoodsReceiptHeader {
   @@index([shopId, status, grDate])
   @@index([purchaseOrderId])
   @@index([customFields(ops: JsonbPathOps)], map: "goods_receipt_header_custom_fields_idx", type: Gin)
+  @@index([shopId, createdAt])
+  @@index([shopId, supplierName])
+  @@index([shopId, supplierRef])
+  @@index([shopId, postedAt])
+
   @@map("goods_receipt_header")
 }
 
@@ -2895,6 +2980,9 @@ model GoodsIssueHeader {
   @@index([shopId, giDate])
   @@index([shopId, status, giDate])
   @@index([customFields(ops: JsonbPathOps)], map: "goods_issue_header_custom_fields_idx", type: Gin)
+  @@index([shopId, createdAt])
+  @@index([shopId, issueReason])
+
   @@map("goods_issue_header")
 }
 
@@ -2919,6 +3007,8 @@ model GoodsIssueItem {
 
   @@index([giHeaderId])
   @@index([productId])
+  @@index([giHeaderId, createdAt])
+
   @@map("goods_issue_items")
 }
 
@@ -2947,6 +3037,8 @@ model DamagedStock {
   @@index([shopId, damageDate])
   @@index([shopId, productId])
   @@index([status, damageDate])
+  @@index([shopId, createdAt])
+
   @@map("damaged_stock")
 }
 
@@ -3006,6 +3098,10 @@ model PurchaseOrderHeader {
   @@index([rfqId])
   @@index([contractId])
   @@index([customFields(ops: JsonbPathOps)], map: "purchase_order_header_custom_fields_idx", type: Gin)
+  @@index([shopId, createdAt])
+  @@index([shopId, supplier])
+  @@index([shopId, oneTimeSupplierName])
+
   @@map("purchase_order_header")
 }
 
@@ -3069,6 +3165,9 @@ model StockLedger {
   product Product @relation(fields: [productId], references: [id])
 
   @@index([shopId, productId, transactionDate])
+  @@index([shopId, createdAt])
+  @@index([shopId, transactionRef])
+
   @@map("stock_ledger")
 }
 
@@ -3107,6 +3206,8 @@ model StockSummary {
   product Product @relation(fields: [productId], references: [id])
 
   @@unique([shopId, productId])
+  @@index([shopId, updatedAt])
+
   @@map("stock_summary")
 }
 
@@ -3172,6 +3273,7 @@ model SystemSetting {
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById String?  @map("created_by") @db.Uuid
   updatedById String?  @map("updated_by") @db.Uuid
+  @@index([updatedAt])
 
   @@map("system_settings")
 }
@@ -3193,6 +3295,8 @@ model EmailDeliveryLog {
 
   @@unique([templateId, entityType, entityId, recipient], map: "email_delivery_log_template_entity_recipient_key")
   @@index([companyId])
+  @@index([companyId, sentAt])
+
   @@map("email_delivery_log")
 }
 
@@ -3269,6 +3373,11 @@ model DocumentEmailOutbox {
   @@index([providerMessageId])
   @@index([companyId, createdAt(sort: Desc)])
   @@index([senderMode, createdAt(sort: Desc)])
+  @@index([companyId, processingAt])
+  @@index([companyId, updatedAt])
+  @@index([companyId, recipient])
+  @@index([companyId, documentNumber])
+
   @@map("document_email_outbox")
 }
 
@@ -3378,6 +3487,8 @@ model EmailSenderDomain {
   senders EmailSenderIdentity[]
 
   @@unique([companyId, domain])
+  @@index([companyId, sesCheckedAt])
+
   @@map("email_sender_domains")
 }
 
@@ -3407,6 +3518,8 @@ model EmailSenderIdentity {
 
   @@unique([companyId, email])
   @@index([companyId, isPrimary])
+  @@index([companyId, createdAt])
+
   @@map("email_sender_identities")
 }
 
@@ -3422,6 +3535,8 @@ model EmailSenderVerification {
   sender EmailSenderIdentity @relation(fields: [senderId], references: [id], onDelete: Cascade)
 
   @@index([senderId, expiresAt])
+  @@index([senderId, createdAt])
+
   @@map("email_sender_verifications")
 }
 
@@ -3456,6 +3571,9 @@ model WorkspaceMailAddress {
   company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
 
   @@index([companyId])
+  @@index([companyId, status])
+  @@index([companyId, createdAt])
+
   @@map("workspace_mail_addresses")
 }
 
@@ -3574,6 +3692,8 @@ model MailAttachment {
   company Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([messageId])
+  @@index([companyId, createdAt])
+
   @@map("mail_attachments")
 }
 
@@ -3827,6 +3947,8 @@ model Customer {
   @@index([shopId, customerName])
   @@index([groupCompanyId])
   @@index([customFields(ops: JsonbPathOps)], map: "customers_custom_fields_idx", type: Gin)
+  @@index([shopId, phone])
+
   @@map("customers")
 }
 
@@ -3864,6 +3986,8 @@ model SalesQuotationHeader {
   @@index([shopId, quoteDate])
   @@index([customerId])
   @@index([status])
+  @@index([shopId, createdAt])
+
   @@map("sales_quote_header")
 }
 
@@ -3959,6 +4083,8 @@ model SalesOrderHeader {
   @@index([customerId])
   @@index([shopId, fulfillmentStatus])
   @@index([customFields(ops: JsonbPathOps)], map: "sales_order_header_custom_fields_idx", type: Gin)
+  @@index([shopId, createdAt])
+
   @@map("sales_order_header")
 }
 
@@ -4016,6 +4142,8 @@ model SalesOrderItem {
   deliveryNoteItems DeliveryNoteItem[]
 
   @@index([soHeaderId])
+  @@index([soHeaderId, createdAt])
+
   @@map("sales_order_items")
 }
 
@@ -4128,6 +4256,12 @@ model InvoiceHeader {
   /// The invoices made under a letter of undertaking: its list count, narrowing it, and deleting it.
   @@index([lutId])
   @@index([customFields(ops: JsonbPathOps)], map: "invoice_header_custom_fields_idx", type: Gin)
+  @@index([shopId, updatedAt])
+  @@index([shopId, dueDate])
+  @@index([shopId, createdAt])
+  @@index([shopId, walkInName])
+  @@index([shopId, walkInPhone])
+
   @@map("invoice_header")
 }
 
@@ -4178,6 +4312,8 @@ model InvoiceItem {
   product   Product?      @relation(fields: [productId], references: [id], onDelete: Restrict)
 
   @@index([invoiceId])
+  @@index([invoiceId, lineNo])
+
   @@map("invoice_items")
 }
 
@@ -4216,6 +4352,8 @@ model PaymentReceipt {
   @@index([shopId, receiptDate])
   @@index([invoiceId])
   @@index([paymentEntryId])
+  @@index([shopId, createdAt])
+
   @@map("payment_receipts")
 }
 
@@ -4309,6 +4447,9 @@ model EwayBill {
   @@index([shopId, status])
   @@index([invoiceId])
   @@index([customerId])
+  @@index([shopId, validUpto])
+  @@index([shopId, createdAt])
+
   @@map("eway_bills")
 }
 
@@ -4332,6 +4473,8 @@ model EwayBillItem {
   ewayBill EwayBill @relation(fields: [ewayBillId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([ewayBillId])
+  @@index([ewayBillId, productName])
+
   @@map("eway_bill_items")
 }
 
@@ -4419,6 +4562,8 @@ model PlatformOpsAlert {
 
   @@index([status, lastSeenAt])
   @@index([key, resolvedAt])
+  @@index([lastPagedAt])
+
   @@map("platform_ops_alerts")
 }
 
@@ -4498,6 +4643,8 @@ model PlatformIncident {
 
   @@index([status, startedAt])
   @@index([startedAt])
+  @@index([resolvedAt])
+
   @@map("platform_incidents")
 }
 
@@ -4654,6 +4801,8 @@ model CustomerReturn {
   @@index([shopId, returnDate])
   @@index([customerId])
   @@index([invoiceId])
+  @@index([shopId, createdAt])
+
   @@map("customer_returns")
 }
 
@@ -4744,6 +4893,8 @@ model SupplierReturn {
   @@index([purchaseOrderId])
   @@index([goodsReceiptId])
   @@index([supplierBillId])
+  @@index([shopId, createdAt])
+
   @@map("supplier_returns")
 }
 
@@ -4800,6 +4951,8 @@ model SupplierReturnImage {
 
   @@index([returnId])
   @@index([returnItemId])
+  @@index([returnId, createdAt])
+
   @@map("supplier_return_images")
 }
 
@@ -4844,6 +4997,8 @@ model CreditNote {
   @@unique([shopId, creditNumber])
   @@index([shopId, creditDate])
   @@index([customerId])
+  @@index([shopId, createdAt])
+
   @@map("credit_notes")
 }
 
@@ -4892,6 +5047,8 @@ model PoCancelVerification {
 
   @@index([poId, userId])
   @@index([expiresAt])
+  @@index([userId, createdAt])
+
   @@map("po_cancel_verifications")
 }
 
@@ -4983,6 +5140,10 @@ model SupplierBillHeader {
   @@index([purchaseOrderId])
   @@index([goodsReceiptId])
   @@index([supplierId, tdsSectionId, billDate])
+  @@index([shopId, createdAt])
+  @@index([shopId, dueDate])
+  @@index([shopId, supplierInvoiceNumber])
+
   @@map("supplier_bill_header")
 }
 
@@ -5029,6 +5190,8 @@ model SupplierBillItem {
 
   @@index([billHeaderId])
   @@index([grItemId])
+  @@index([billHeaderId, lineNo])
+
   @@map("supplier_bill_items")
 }
 
@@ -5066,6 +5229,8 @@ model SupplierPayment {
   @@index([shopId, paymentDate])
   @@index([supplierBillId])
   @@index([paymentEntryId])
+  @@index([shopId, createdAt])
+
   @@map("supplier_payments")
 }
 
@@ -5105,6 +5270,8 @@ model StockTransferHeader {
   @@index([fromShopId, transferDate])
   @@index([toShopId, transferDate])
   @@index([status])
+  @@index([fromShopId, createdAt])
+
   @@map("stock_transfer_header")
 }
 
@@ -5585,6 +5752,10 @@ model ApprovalRequest {
   @@index([companyId, status, createdAt])
   @@index([assignedTo, status])
   @@index([approvalType, referenceId])
+  @@index([companyId, documentNumber])
+  @@index([companyId, requiredAt])
+  @@index([companyId, updatedAt])
+
   @@map("approval_requests")
 }
 
@@ -5599,6 +5770,8 @@ model ApprovalComment {
   user     User            @relation(fields: [userId], references: [id])
 
   @@index([approvalId])
+  @@index([approvalId, createdAt])
+
   @@map("approval_comments")
 }
 
@@ -5723,6 +5896,11 @@ model SupportSession {
 
   @@index([companyId, status, expiresAt])
   @@index([operatorId, status, expiresAt])
+  @@index([companyId, activatedAt])
+  @@index([companyId, revokedAt])
+  @@index([companyId, startsAt])
+  @@index([companyId, createdAt])
+
   @@map("support_sessions")
 }
 
@@ -5896,6 +6074,8 @@ model DocumentRegistry {
   @@index([renderDurationMs], map: "idx_document_registry_render_duration")
   @@index([renderedAt(sort: Desc)], map: "idx_document_registry_rendered_at")
   @@index([metadata], type: Gin, map: "idx_document_registry_metadata")
+  @@index([tenantId, generatedAt])
+
   @@map("document_registry")
 }
 
@@ -6058,6 +6238,8 @@ model WhatsAppMessageTemplate {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@unique([companyId, wabaId, kind])
+  @@index([companyId, updatedAt])
+
   @@map("whatsapp_message_templates")
 }
 
@@ -6183,6 +6365,8 @@ model WhatsAppIntakeSender {
 
   @@unique([companyId, phoneNumber])
   @@index([phoneNumber])
+  @@index([companyId, createdAt])
+
   @@map("whatsapp_intake_senders")
 }
 
@@ -6271,6 +6455,8 @@ model WhatsAppIntakeDocument {
 
   @@index([companyId, status, createdAt])
   @@index([companyId, createdAt])
+  @@index([companyId, updatedAt])
+
   @@map("whatsapp_intake_documents")
 }
 
@@ -6337,6 +6523,8 @@ model UserChannelLink {
   @@unique([channel, phoneNumber])
   @@index([userId])
   @@index([companyId])
+  @@index([userId, updatedAt])
+
   @@map("user_channel_links")
 }
 
@@ -6396,6 +6584,8 @@ model WhatsAppLinkToken {
   @@index([userId, status])
   @@index([status, expiresAt])
   @@index([companyId])
+  @@index([userId, createdAt])
+
   @@map("whatsapp_link_tokens")
 }
 
@@ -6424,6 +6614,8 @@ model WhatsAppDevice {
 
   @@index([userId, status])
   @@index([companyId])
+  @@index([userId, linkedAt])
+
   @@map("whatsapp_devices")
 }
 
@@ -6456,6 +6648,8 @@ model Conversation {
   @@index([companyId, lastMessageAt])
   @@index([userChannelLinkId, status])
   @@index([userChannelLinkId, deletedAt, lastMessageAt(sort: Desc), id])
+  @@index([companyId, createdAt])
+
   @@map("conversations")
 }
 
@@ -6549,6 +6743,8 @@ model AiAnswerCache {
 
   @@unique([companyId, questionHash, language, promptVersion, contextHash], map: "ai_answer_cache_company_question_prompt_context_key")
   @@index([language, promptVersion, companyId])
+  @@index([companyId, createdAt])
+
   @@map("ai_answer_cache")
 }
 
@@ -6641,6 +6837,9 @@ model AiUsageLog {
   @@index([userId, createdAt])
   @@index([turnId])
   @@index([purpose, createdAt])
+  @@index([companyId, attempt])
+  @@index([companyId, round])
+
   @@map("ai_usage_logs")
 }
 
@@ -6703,6 +6902,8 @@ model AiAllowanceGrant {
 
   @@index([userId, monthStart])
   @@index([companyId, monthStart])
+  @@index([companyId, createdAt])
+
   @@map("ai_allowance_grants")
 }
 
@@ -7125,6 +7326,8 @@ model FollowupThread {
   @@unique([entityType, entityId])
   @@index([companyId, state, nextActionAt])
   @@index([customerId])
+  @@index([companyId, updatedAt])
+
   @@map("followup_threads")
 }
 
@@ -7182,6 +7385,8 @@ model NotificationPolicy {
   @@index([companyId, scope, enabled, priority])
   /// Also: partial unique index notification_policies_feature_flag_key on
   /// (company_id, name) WHERE scope = 'feature-flag' (raw SQL; Prisma can't express it).
+  @@index([companyId, createdAt])
+
   @@map("notification_policies")
 }
 
@@ -7298,6 +7503,8 @@ model AssistantAction {
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@index([companyId, status, kind])
+  @@index([companyId, createdAt])
+
   @@map("assistant_actions")
 }
 
@@ -7320,6 +7527,9 @@ model DispatchBatchItem {
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@index([companyId, customerId, status])
+  @@index([eventId, claimedAt])
+  @@index([eventId, createdAt])
+
   @@map("dispatch_batch_items")
 }
 
@@ -7405,6 +7615,8 @@ model CustomFieldDefinition {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@unique([companyId, moduleKey, fieldKey])
+  @@index([companyId, sortOrder])
+
   @@map("custom_field_definitions")
 }
 
@@ -7550,6 +7762,8 @@ model IndustryTemplate {
 
   @@unique([ownerCompanyId, templateKey], map: "industry_templates_owner_key")
   @@index([visibility, templateKey], map: "industry_templates_visibility_key_idx")
+  @@index([ownerCompanyId, industry])
+
   @@map("industry_templates")
 }
 
@@ -7689,6 +7903,8 @@ model ConnectorExecution {
   @@index([companyId, createdAt])
   @@index([companyId, connection, createdAt])
   @@index([correlationId])
+  @@index([companyId, updatedAt])
+
   @@map("connector_executions")
 }
 
@@ -7806,6 +8022,8 @@ model IntegrationLink {
   @@unique([connectionId, entity, localId])
   @@unique([connectionId, entity, externalId])
   @@index([companyId])
+  @@index([companyId, updatedAt])
+
   @@map("integration_links")
 }
 
@@ -7870,6 +8088,8 @@ model TenantExtension {
 
   @@unique([companyId, extensionId])
   @@index([companyId, status])
+  @@index([companyId, name])
+
   @@map("tenant_extensions")
 }
 
@@ -7897,6 +8117,8 @@ model ExtensionManifestVersion {
 
   @@unique([tenantExtensionId, version])
   @@index([companyId])
+  @@index([tenantExtensionId, createdAt])
+
   @@map("extension_manifest_versions")
 }
 
@@ -8183,6 +8405,8 @@ model ModeOfPayment {
   account GlAccount? @relation(fields: [accountId], references: [id], onDelete: NoAction)
 
   @@unique([companyId, name])
+  @@index([companyId, type])
+
   @@map("modes_of_payment")
 }
 
@@ -8276,6 +8500,8 @@ model FiscalYear {
 
   @@unique([companyId, label])
   @@unique([companyId, startDate])
+  @@index([companyId, endDate])
+
   @@map("fiscal_years")
 }
 
@@ -8301,6 +8527,8 @@ model AccountingPeriod {
 
   @@unique([fiscalYearId, periodNumber])
   @@index([companyId, startDate])
+  @@index([companyId, endDate])
+
   @@map("accounting_periods")
 }
 
@@ -8396,6 +8624,9 @@ model ProductCategory {
 
   @@index([companyId])
   @@index([stockAccountId])
+  @@index([companyId, sortOrder])
+  @@index([companyId, name])
+
   @@map("product_categories")
 }
 
@@ -8417,6 +8648,9 @@ model AccountingDimension {
   entries GlEntryDimension[]
 
   @@unique([companyId, name])
+  @@index([companyId, sortOrder])
+  @@index([companyId, createdAt])
+
   @@map("accounting_dimensions")
 }
 
@@ -8562,6 +8796,8 @@ model DeferredSchedule {
 
   @@index([companyId, status])
   @@index([documentId])
+  @@index([companyId, createdAt])
+
   @@map("deferred_schedules")
 }
 
@@ -8680,6 +8916,8 @@ model Budget {
 
   @@index([companyId, fiscalYearId, status])
   @@index([dimensionValueId, dimensionId])
+  @@index([companyId, createdAt])
+
   @@map("budgets")
 }
 
@@ -8730,6 +8968,8 @@ model FxRevaluation {
   lines   FxRevaluationLine[]
 
   @@index([companyId, revaluationDate])
+  @@index([companyId, createdAt])
+
   @@map("fx_revaluations")
 }
 
@@ -8759,6 +8999,9 @@ model FxRevaluationLine {
   company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([revaluationId])
+  @@index([revaluationId, documentType])
+  @@index([revaluationId, documentNumber])
+
   @@map("fx_revaluation_lines")
 }
 
@@ -8833,6 +9076,8 @@ model GlVoucher {
 
   @@unique([companyId, sourceType, sourceId, sourceEvent])
   @@index([companyId, postingDate])
+  @@index([companyId, createdAt])
+
   @@map("gl_vouchers")
 }
 
@@ -8965,6 +9210,8 @@ model PaymentEntry {
   @@index([companyId, partyType, partyId])
   @@index([companyId, postingDate])
   @@index([partyId, tdsSectionId, postingDate])
+  @@index([companyId, createdAt])
+
   @@map("payment_entries")
 }
 
@@ -9149,6 +9396,8 @@ model JournalEntry {
   @@unique([companyId, entryNumber])
   @@index([companyId, status, postingDate])
   @@index([companyId, generatedBy])
+  @@index([companyId, createdAt])
+
   @@map("journal_entry_header")
 }
 
@@ -9416,6 +9665,9 @@ model Gstr2bDocument {
 
   @@index([importId])
   @@index([companyId, supplierGstin])
+  @@index([importId, documentDate])
+  @@index([importId, numberKey])
+
   @@map("gstr2b_documents")
 }
 
@@ -10321,6 +10573,8 @@ model TenantTemplateInstallation {
 
   @@index([companyId, installedAt])
   @@index([companyId, templateKey, status])
+  @@index([companyId, publishedAt])
+
   @@map("tenant_template_installations")
 }
 
@@ -10392,6 +10646,8 @@ model ImportJob {
   @@index([companyId, createdAt])
   @@index([companyId, domain, status])
   @@index([status, updatedAt])
+  @@index([companyId, completedAt])
+
   @@map("import_jobs")
 }
 
@@ -10457,6 +10713,8 @@ model ImportRecordLink {
 
   @@unique([importJobId, entityType, entityId])
   @@index([entityType, entityId])
+  @@index([importJobId, rowNumber])
+
   @@map("import_record_links")
 }
 
@@ -10495,6 +10753,8 @@ model ImportMappingProfile {
   jobs    ImportJob[]
 
   @@unique([companyId, domain, name])
+  @@index([companyId, updatedAt])
+
   @@map("import_mapping_profiles")
 }
 
@@ -10681,6 +10941,8 @@ model GstRegistration {
   gspRequests       GspRequest[]
 
   @@unique([companyId, gstin])
+  @@index([companyId, createdAt])
+
   @@map("gst_registrations")
 }
 
@@ -10739,6 +11001,8 @@ model EinvoiceDocument {
 
   @@unique([documentType, documentId])
   @@index([companyId, status])
+  @@index([documentId, requestedAt])
+
   @@map("einvoice_documents")
 }
 
@@ -10790,6 +11054,8 @@ model CompanyBankAccount {
   guarantees      BankGuarantee[]
 
   @@unique([companyId, accountNumber])
+  @@index([companyId, bankName])
+
   @@map("company_bank_accounts")
 }
 
@@ -10859,6 +11125,8 @@ model BankTransaction {
   @@unique([bankAccountId, dedupeKey])
   @@index([companyId, bankAccountId, txnDate])
   @@index([ruleId])
+  @@index([bankAccountId, seq])
+
   @@map("bank_transactions")
 }
 
@@ -10896,6 +11164,9 @@ model BankReconciliationMatch {
 
   @@index([companyId, bankAccountId])
   @@index([bankTransactionId])
+  @@index([bankTransactionId, createdAt])
+  @@index([bankTransactionId, clearedOn])
+
   @@map("bank_reconciliation_matches")
 }
 
@@ -10947,6 +11218,9 @@ model BankMatchingRule {
   transactions BankTransaction[]
 
   @@index([companyId, isActive])
+  @@index([companyId, priority])
+  @@index([companyId, createdAt])
+
   @@map("bank_matching_rules")
 }
 
@@ -10992,6 +11266,8 @@ model ChequePrintTemplate {
   bankAccount CompanyBankAccount? @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
 
   @@index([companyId])
+  @@index([companyId, name])
+
   @@map("cheque_print_templates")
 }
 
@@ -11048,6 +11324,8 @@ model BankGuarantee {
 
   @@unique([companyId, kind, guaranteeNumber])
   @@index([companyId, status, expiryDate])
+  @@index([companyId, createdAt])
+
   @@map("bank_guarantees")
 }
 
@@ -11136,6 +11414,8 @@ model ItemTaxTemplate {
   hsnCodes HsnCode[]
 
   @@unique([companyId, name])
+  @@index([companyId, gstRate])
+
   @@map("item_tax_templates")
 }
 
@@ -11238,6 +11518,8 @@ model TaxRule {
   template     TaxTemplate      @relation(fields: [taxTemplateId], references: [id], onDelete: Cascade)
 
   @@index([companyId, kind, priority])
+  @@index([companyId, createdAt])
+
   @@map("tax_rules")
 }
 
@@ -11302,6 +11584,9 @@ model LowerDeductionCertificate {
 
   @@unique([companyId, certificateNumber])
   @@index([supplierId, sectionId])
+  @@index([companyId, validFrom])
+  @@index([companyId, validTo])
+
   @@map("lower_deduction_certificates")
 }
 
@@ -11335,6 +11620,9 @@ model CompanyMembership {
 
   @@unique([userId, companyId])
   @@index([companyId, status])
+  @@index([companyId, lastUsedAt])
+  @@index([companyId, joinedAt])
+
   @@map("company_memberships")
 }
 
@@ -11394,6 +11682,9 @@ model TdsChallan {
   allocations    TdsChallanAllocation[]
 
   @@index([companyId, depositDate])
+  @@index([companyId, createdAt])
+  @@index([companyId, challanSerial])
+
   @@map("tds_challans")
 }
 
@@ -11687,6 +11978,9 @@ model Employee {
   @@index([companyId, name])
   @@index([companyId, departmentId])
   @@index([companyId, status])
+  @@index([companyId, email])
+  @@index([companyId, phone])
+
   @@map("employees")
 }
 
@@ -11724,6 +12018,9 @@ model SalaryComponent {
 
   @@unique([companyId, code])
   @@index([companyId, isActive])
+  @@index([companyId, type])
+  @@index([companyId, name])
+
   @@map("salary_components")
 }
 
@@ -11815,6 +12112,8 @@ model PayslipLine {
   component   SalaryComponent?   @relation(fields: [componentId], references: [id], onDelete: SetNull)
 
   @@index([payslipId])
+  @@index([payslipId, type])
+
   @@map("payslip_lines")
 }
 
@@ -11850,6 +12149,8 @@ model PartyAddress {
   @@index([companyId])
   @@index([customerId])
   @@index([supplierId])
+  @@index([companyId, label])
+
   @@map("party_addresses")
 }
 
@@ -11876,6 +12177,8 @@ model PartyContact {
   @@index([companyId])
   @@index([customerId])
   @@index([supplierId])
+  @@index([companyId, name])
+
   @@map("party_contacts")
 }
 
@@ -11961,6 +12264,8 @@ model ProductUom {
 
   @@unique([productId, uomId])
   @@index([companyId])
+  @@index([companyId, factor])
+
   @@map("product_uoms")
 }
 
@@ -11994,6 +12299,8 @@ model ProductAttributeValue {
 
   @@unique([attributeId, value])
   @@index([companyId])
+  @@index([companyId, sortOrder])
+
   @@map("product_attribute_values")
 }
 
@@ -12056,6 +12363,8 @@ model PosShift {
 
   @@unique([shopId, openTill])
   @@index([companyId, shopId, businessDate])
+  @@index([shopId, openedAt])
+
   @@map("pos_shifts")
 }
 
@@ -12077,6 +12386,8 @@ model ItemPrice {
 
   @@index([priceListId, productId])
   @@index([companyId])
+  @@index([companyId, validFrom])
+
   @@map("item_prices")
 }
 
@@ -12117,6 +12428,9 @@ model PricingRule {
   shop            Shop?            @relation(fields: [shopId], references: [id], onDelete: Cascade)
 
   @@index([companyId, kind, isActive])
+  @@index([companyId, priority])
+  @@index([companyId, name])
+
   @@map("pricing_rules")
 }
 
@@ -12174,6 +12488,8 @@ model MaterialRequest {
   @@unique([shopId, requestNumber])
   @@index([companyId, status])
   @@index([shopId, status])
+  @@index([shopId, createdAt])
+
   @@map("material_requests")
 }
 
@@ -12234,6 +12550,8 @@ model LandedCostVoucher {
   /// Numbers come from a per-shop document series (LCV), so they repeat across shops.
   @@unique([shopId, voucherNumber])
   @@index([companyId, status])
+  @@index([shopId, createdAt])
+
   @@map("landed_cost_vouchers")
 }
 
@@ -12324,6 +12642,8 @@ model StockReservation {
   @@index([companyId, status])
   @@index([shopId, productId, status])
   @@index([salesOrderId])
+  @@index([companyId, createdAt])
+
   @@map("stock_reservations")
 }
 
@@ -12365,6 +12685,8 @@ model DeliveryNote {
   @@unique([shopId, dnNumber])
   @@index([companyId, status])
   @@index([salesOrderId])
+  @@index([shopId, createdAt])
+
   @@map("delivery_notes")
 }
 
@@ -12419,6 +12741,8 @@ model StockRepostRequest {
 
   @@index([companyId, status])
   @@index([shopId, productId, status])
+  @@index([companyId, createdAt])
+
   @@map("stock_repost_requests")
 }
 
@@ -12463,6 +12787,8 @@ model SerialNumber {
   @@index([shopId, productId, status])
   @@index([grItemId])
   @@index([customerId])
+  @@index([companyId, updatedAt])
+
   @@map("serial_numbers")
 }
 
@@ -12514,6 +12840,10 @@ model ApiKey {
   revokedBy User?   @relation("ApiKeyRevoker", fields: [revokedById], references: [id])
 
   @@index([companyId, revokedAt])
+  @@index([companyId, createdAt])
+  @@index([companyId, expiresAt])
+  @@index([companyId, lastUsedAt])
+
   @@map("api_keys")
 }
 
@@ -12554,6 +12884,8 @@ model WebhookEndpoint {
   deliveries WebhookDelivery[]
 
   @@index([companyId, isActive])
+  @@index([companyId, createdAt])
+
   @@map("webhook_endpoints")
 }
 
@@ -12723,6 +13055,11 @@ model SupportConversation {
   @@index([assigneeId, status])
   @@index([teamId, status])
   @@index([userId, createdAt])
+  @@index([companyId, firstResponseDueAt])
+  @@index([companyId, resolvedAt])
+  @@index([companyId, customerReadAt])
+  @@index([companyId, overdueNotifiedAt])
+
   @@map("support_conversations")
 }
 
@@ -12798,6 +13135,7 @@ model SupportTeam {
   conversations SupportConversation[]
   escalations   SupportEscalation[]
   routingRules  SupportRoutingRule[]
+  @@index([sortOrder])
 
   @@map("support_teams")
 }
@@ -12930,6 +13268,9 @@ model SupportHelpArticle {
   revisions SupportHelpArticleRevision[]
 
   @@index([status, category])
+  @@index([sortOrder])
+  @@index([updatedAt])
+
   @@map("support_help_articles")
 }
 

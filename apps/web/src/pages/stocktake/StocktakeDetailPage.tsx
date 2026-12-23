@@ -45,7 +45,7 @@ function Count({ count }: { count: CountDetail }) {
 
   return (
     <>
-      <PageHeader title={countName(count)} description={`${count.sessionNumber} · ${TYPE_LABEL[count.countType] ?? count.countType} · ${count.shop?.shopName ?? ''}`}>
+      <PageHeader title={countName(count)} description={`${count.sessionNumber} · ${TYPE_LABEL[count.countType] ?? count.countType} · ${count.shop?.shopName ?? ''}`} className="m-head-scroll">
         <CountStatusBadge status={count.status} />
         <Button variant="outline" size="sm" asChild>
           <Link to="/stocktakes">All counts</Link>
@@ -123,7 +123,7 @@ function Draft({ count, canStart, manager }: { count: CountDetail; canStart: boo
     <div className="space-y-3">
       <p className="text-sm">{count.items.length} product{count.items.length === 1 ? '' : 's'} to count.</p>
       {clashes.length ? <Clashes clashes={clashes} /> : null}
-      <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+      <div className="flex flex-col gap-2 max-md:[&>button]:w-full sm:flex-row sm:justify-end">
         {manager && movable.length ? (
           <Button
             variant="outline"

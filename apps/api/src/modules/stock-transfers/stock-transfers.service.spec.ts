@@ -4,6 +4,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { DocumentAlreadyPostedException } from '../../common/exceptions/domain.exceptions';
 import { StockTransfersService } from './stock-transfers.service';
 import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
+import { withBatchedBalances } from '../stock/batched-reads.testing';
 
 const orgAdmin: RequestUser = {
   id: 'user-admin',
@@ -38,6 +39,9 @@ function buildTx(overrides: Record<string, unknown> = {}) {
     productPlant: { createMany: jest.fn() },
     stockSummary: {
       findUnique: jest.fn().mockResolvedValue({ currentStock: new Prisma.Decimal(10) }),
+      findMany: jest.fn(async ({ where }: { where: { shopId: { in: string[] }; productId: { in: string[] } } }) =>
+        where.shopId.in.flatMap((shopId) => where.productId.in.map((productId) => ({ shopId, productId, currentStock: new Prisma.Decimal(10) }))),
+      ),
     },
     storageLocation: { findUnique: jest.fn() },
     idempotencyKey: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) },
@@ -54,10 +58,10 @@ function makeService(tx: ReturnType<typeof buildTx>) {
     $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
   } as any;
 
-  const stock = {
+  const stock = withBatchedBalances({
     postMovementOnce: jest.fn(),
     resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(10)),
-  } as any;
+  }) as any;
   const numbers = {
     nextShopScopedNumber: jest.fn().mockResolvedValue('ST-202605-00001'),
   } as any;
@@ -408,7 +412,7 @@ function statefulTransfer() {
       movement: tx.insertLedger(input.idempotencyKey),
     })),
   } as any;
-  const stock = { resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(10)) } as any;
+  const stock = withBatchedBalances({ resolveBalance: jest.fn().mockResolvedValue(new Prisma.Decimal(10)) }) as any;
   const audit = { log: jest.fn(), logTenant: jest.fn(), logPlatform: jest.fn() } as any;
   const service = new StockTransfersService(prisma, stock, { nextShopScopedNumber: jest.fn() } as any, audit, valuation, ledgerPortStub() as never, { resolve: jest.fn().mockResolvedValue(null), refresh: jest.fn() } as any);
   return { service, state, prisma };

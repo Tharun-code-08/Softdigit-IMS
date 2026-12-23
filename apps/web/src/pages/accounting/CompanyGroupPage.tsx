@@ -121,17 +121,11 @@ function GroupCard({ group, canConfigure }: { group: CompanyGroup; canConfigure:
       }))
     )
       return;
-    remove.mutate(undefined, {
-      onSuccess: () => toast.success('Group ended'),
-      onError: (e) => toast.error(getApiErrorMessage(e, 'Could not end the group')),
-    });
+    void remove.mutateAsync(undefined).then(() => toast.success('Group ended'), (e) => toast.error(getApiErrorMessage(e, 'Could not end the group')));
   };
   const onRemove = async (companyId: string, label: string) => {
     if (!(await confirm({ title: `Take ${label} out of the group?`, description: 'Its books stay as they are.', confirmLabel: 'Take it out', variant: 'destructive' }))) return;
-    removeMember.mutate(companyId, {
-      onSuccess: () => toast.success(`${label} taken out of the group`),
-      onError: (e) => toast.error(getApiErrorMessage(e, 'Could not take the company out')),
-    });
+    void removeMember.mutateAsync(companyId).then(() => toast.success(`${label} taken out of the group`), (e) => toast.error(getApiErrorMessage(e, 'Could not take the company out')));
   };
 
   return (
@@ -225,7 +219,7 @@ function AddCompany({ group }: { group: CompanyGroup }) {
         <p className="text-sm text-muted-foreground">You belong to no other company that could join. Companies you are invited to appear here.</p>
       ) : (
         <>
-          <div className="flex flex-wrap items-end gap-2">
+          <div className="m-fields flex flex-wrap items-end gap-2">
             <label className="space-y-1 text-sm">
               <span className={caption}>Company</span>
               <ChoiceSelect
@@ -360,7 +354,7 @@ function LinkParty({ companies, linked }: { companies: { companyId: string; code
     );
 
   return (
-    <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3" data-testid="link-party">
+    <div className="m-fields flex flex-wrap items-end gap-2 border-t border-border pt-3" data-testid="link-party">
       <label className="space-y-1 text-sm">
         <span className={caption}>Kind</span>
         <ChoiceSelect

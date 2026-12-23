@@ -47,22 +47,22 @@ export function MarketingFooter() {
 
   return (
     <footer className="border-t border-slate-200 bg-white dark:border-border dark:bg-card">
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-        <div className="grid gap-10 lg:grid-cols-[1.4fr_1fr_1fr_auto] lg:gap-8">
+      <div className="mx-auto max-w-6xl px-4 py-12 max-md:py-8 sm:px-6">
+        <div className="grid gap-10 max-md:grid-cols-2 max-md:gap-x-4 max-md:gap-y-8 max-md:[&>:first-child]:col-span-2 lg:grid-cols-[1.4fr_1fr_1fr_auto] lg:gap-8">
           <div>
-            <img
+            <img loading="lazy" decoding="async"
               src="/LandingPageLogo.svg"
               alt={BRAND.companyName}
               width={240}
               height={64}
-              className="h-12 w-auto sm:h-14 lg:h-16 dark:hidden"
+              className="h-12 w-auto max-md:h-9 sm:h-14 lg:h-16 dark:hidden"
             />
-            <img
+            <img loading="lazy" decoding="async"
               src="/LandingPageLogo-dark.svg"
               alt={BRAND.companyName}
               width={240}
               height={64}
-              className="hidden h-12 w-auto sm:h-14 lg:h-16 dark:block"
+              className="hidden h-12 w-auto max-md:h-9 sm:h-14 lg:h-16 dark:block"
             />
             <p className="mt-4 max-w-sm text-sm leading-relaxed text-slate-600 dark:text-slate-400">{tagline}</p>
           </div>

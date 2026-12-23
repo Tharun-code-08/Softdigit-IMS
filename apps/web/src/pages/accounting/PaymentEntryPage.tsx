@@ -68,7 +68,7 @@ export function PaymentEntryPage() {
         </p>
       ) : null}
 
-      <dl className="grid gap-3 sm:grid-cols-4" data-testid="payment-facts">
+      <dl className="m-kpi-grid grid gap-3 sm:grid-cols-4" data-testid="payment-facts">
         {[
           ['Amount', formatAmount(entry.amount)],
           ['Allocated', formatAmount(entry.allocated)],
@@ -138,7 +138,7 @@ function Allocations({ entry, canPost }: { entry: PaymentEntry; canPost: boolean
               <tr>
                 <th className="px-3 py-2 text-left font-medium">{entry.paymentType === 'RECEIVE' ? 'Invoice' : 'Bill'}</th>
                 <th className="px-3 py-2 text-left font-medium">When</th>
-                <th className="px-3 py-2 text-right font-medium">Amount</th>
+                <th data-mobile-cell="amount" className="px-3 py-2 text-right font-medium">Amount</th>
                 <th className="px-3 py-2 text-left font-medium" />
               </tr>
             </thead>
@@ -245,7 +245,7 @@ function CancelEntry({ entry }: { entry: PaymentEntry }) {
   return (
     <div className="mt-6">
       {open ? (
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="m-fields flex flex-wrap items-end gap-2">
           <label className="space-y-1 text-sm">
             <span className="text-xs font-medium text-muted-foreground">Why is it being cancelled?</span>
             <Input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} autoFocus />

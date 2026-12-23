@@ -188,7 +188,7 @@ describe('billing emails', () => {
       ];
       const prisma = {
         company: { findMany: jest.fn(async () => companies) },
-        companyEngagementSnapshot: { findUnique: jest.fn(async () => null) },
+        companyEngagementSnapshot: { findMany: jest.fn(async () => []) },
       };
       const engagement = {
         runDailySnapshot: jest.fn(async () => undefined),
@@ -223,7 +223,7 @@ describe('billing emails', () => {
     });
 
     it('still finishes the day when the payment reminders cannot run', async () => {
-      const prisma = { company: { findMany: jest.fn(async () => []) }, companyEngagementSnapshot: { findUnique: jest.fn(async () => null) } };
+      const prisma = { company: { findMany: jest.fn(async () => []) }, companyEngagementSnapshot: { findMany: jest.fn(async () => []) } };
       const engagement = { runDailySnapshot: jest.fn(async () => undefined), expireTrialsPastEnd: jest.fn(async () => []), eligibleCampaignKeys: jest.fn(() => []) };
       const orchestrator = { sendPaymentFollowUps: jest.fn().mockRejectedValue(new Error('db down')) };
       const processor = new SubscriptionLifecycleProcessor(prisma as never, { isConfigured: () => true } as never, engagement as never, {} as never, orchestrator as never, { isEnabled: jest.fn(async () => false) } as never);
@@ -232,7 +232,7 @@ describe('billing emails', () => {
 
     it('sends the data-deletion warnings only to workspaces on the new pricing', async () => {
       const company = (id: string) => ({ id, companyName: id, subscriptionPlan: 'PRO', subscriptionStatus: 'ACTIVE', trialStartsAt: null, trialEndsAt: null, subscriptionEndsAt: new Date('2026-01-01T00:00:00Z'), billingCycle: 'YEARLY', paidActivatedAt: null, createdAt: new Date('2025-01-01T00:00:00Z'), platformMarketingOptOut: false });
-      const prisma = { company: { findMany: jest.fn(async () => [company('old'), company('new')]) }, companyEngagementSnapshot: { findUnique: jest.fn(async () => null) } };
+      const prisma = { company: { findMany: jest.fn(async () => [company('old'), company('new')]) }, companyEngagementSnapshot: { findMany: jest.fn(async () => []) } };
       const engagement = { runDailySnapshot: jest.fn(async () => undefined), expireTrialsPastEnd: jest.fn(async () => []), eligibleCampaignKeys: jest.fn(() => ['data_deletion_warning_1']) };
       const orchestrator = { sendPaymentFollowUps: jest.fn(async () => ({ sent: 0, failed: 0 })), resolveOwnerEmail: jest.fn(async () => ({ email: 'o@x.test', companyName: 'X' })) };
       const lifecycleMail = { sendCampaignEmail: jest.fn(async () => ({ sent: true })) };

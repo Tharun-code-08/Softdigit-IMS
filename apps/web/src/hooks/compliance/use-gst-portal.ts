@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from '../accounting/use-accounting-status';
 import { apiData } from '@/lib/api-data';
+import { patchIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 export type EinvoiceStatus = 'PENDING' | 'GENERATED' | 'FAILED' | 'CANCELLED';
 export type EinvoiceDocumentType = 'INVOICE' | 'DEBIT_NOTE' | 'CREDIT_NOTE';
@@ -92,10 +93,10 @@ export function useEinvoices(filter: { status?: EinvoiceStatus | '' } = {}) {
 }
 
 /** Portal and e-invoice changes show on the accounting pages and on invoice and credit note lists. */
-function usePortalMutation<I, O = unknown>(fn: (input: I) => Promise<O>) {
+function usePortalMutation<I, O = unknown>(fn: (input: I) => Promise<O>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: fn,
+  return useOptimisticMutation({
+    mutationFn: fn, optimistic,
     onSuccess: () =>
       Promise.all([qc.invalidateQueries({ queryKey: accountingKeys.all }), qc.invalidateQueries({ queryKey: ['invoices'] }), qc.invalidateQueries({ queryKey: ['credit-notes'] })]),
   });
@@ -111,11 +112,11 @@ export const useRemoveGspCredentials = () =>
   usePortalMutation(async (registrationId: string) => unwrap<PortalRegistration>(await api.delete(`/accounting/gst-portal/registrations/${registrationId}/credentials`)));
 export const useSetEinvoicing = () =>
   usePortalMutation(async ({ registrationId, enabled }: { registrationId: string; enabled: boolean }) =>
-    unwrap<PortalRegistration>(await api.patch(`/accounting/gst-portal/registrations/${registrationId}/einvoicing`, { enabled })),
+    unwrap<PortalRegistration>(await api.patch(`/accounting/gst-portal/registrations/${registrationId}/einvoicing`, { enabled })), ({ registrationId, enabled }) => patchIn([...accountingKeys.all, 'gst-portal'], registrationId, { einvoiceEnabled: enabled }),
   );
 export const useSetEwaybills = () =>
   usePortalMutation(async ({ registrationId, enabled }: { registrationId: string; enabled: boolean }) =>
-    unwrap<PortalRegistration>(await api.patch(`/accounting/gst-portal/registrations/${registrationId}/ewaybills`, { enabled })),
+    unwrap<PortalRegistration>(await api.patch(`/accounting/gst-portal/registrations/${registrationId}/ewaybills`, { enabled })), ({ registrationId, enabled }) => patchIn([...accountingKeys.all, 'gst-portal'], registrationId, { ewaybillEnabled: enabled }),
   );
 export const useGenerateEinvoice = () =>
   usePortalMutation(async (input: { documentType: EinvoiceDocumentType; documentId: string }) => unwrap<Einvoice>(await api.post('/accounting/einvoices/generate', input)));

@@ -225,7 +225,7 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
       <CardHeader>
         <CardTitle>Contract Details</CardTitle>
       </CardHeader>
-      <CardContent className="grid gap-4 md:grid-cols-2">
+      <CardContent className="grid gap-4 max-md:grid-cols-2 max-md:gap-x-3 max-md:[&>*]:col-span-2 max-md:[&>.m-half]:col-span-1 md:grid-cols-2">
         {!user?.shopId && (
           <div className="space-y-2 md:col-span-2">
             <Label htmlFor="contract-plant">Plant *</Label>
@@ -273,7 +273,7 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
             onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
           />
         </div>
-        <div className="space-y-2">
+        <div className="m-half space-y-2">
           <Label htmlFor="contract-start">Start Date</Label>
           <Input
             id="contract-start"
@@ -282,7 +282,7 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
             onChange={(e) => setForm((p) => ({ ...p, startDate: e.target.value }))}
           />
         </div>
-        <div className="space-y-2">
+        <div className="m-half space-y-2">
           <Label htmlFor="contract-end">End Date</Label>
           <Input
             id="contract-end"
@@ -291,7 +291,7 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
             onChange={(e) => setForm((p) => ({ ...p, endDate: e.target.value }))}
           />
         </div>
-        <div className="space-y-2">
+        <div className="m-half space-y-2">
           <Label htmlFor="contract-quantity">Quantity *</Label>
           <Input
             id="contract-quantity"
@@ -303,7 +303,7 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
             onChange={(e) => setForm((p) => ({ ...p, quantity: e.target.value }))}
           />
         </div>
-        <div className="space-y-2">
+        <div className="m-half space-y-2">
           <Label htmlFor="contract-unit-price">Unit Price *</Label>
           <Input
             id="contract-unit-price"
@@ -315,7 +315,7 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
             onChange={(e) => setForm((p) => ({ ...p, unitPrice: e.target.value }))}
           />
         </div>
-        <div className="md:col-span-2">
+        <div className="m-sticky-actions md:col-span-2">
           <Button onClick={onCreate} disabled={createContract.isPending}>
             {createContract.isPending ? 'Saving...' : 'Create Contract'}
           </Button>
@@ -484,7 +484,7 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
                 onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))}
               />
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label htmlFor="contract-edit-start">Start Date</Label>
                 <Input
@@ -504,7 +504,7 @@ export function ContractsPage({ createOnly = false }: { createOnly?: boolean }) 
                 />
               </div>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label htmlFor="contract-edit-quantity">Quantity *</Label>
                 <Input

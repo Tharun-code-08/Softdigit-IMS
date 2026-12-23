@@ -47,9 +47,9 @@ vi.mock('@/hooks/accounting/use-share-register', async (importOriginal) => ({
     return { data: balance, isLoading: false };
   },
   useSaveShareType: () => ({ mutate: mutates.saveType, isPending: false }),
-  useDeleteShareType: () => ({ mutate: mutates.removeType, isPending: false }),
+  useDeleteShareType: () => ({ mutateAsync: async (...args: unknown[]) => mutates.removeType(...args), isPending: false }),
   useSaveShareholder: () => ({ mutate: mutates.saveHolder, isPending: false }),
-  useDeleteShareholder: () => ({ mutate: mutates.removeHolder, isPending: false }),
+  useDeleteShareholder: () => ({ mutateAsync: async (...args: unknown[]) => mutates.removeHolder(...args), isPending: false }),
   useRecordShareEntry: () => ({ mutate: mutates.record, isPending: false }),
   useReverseShareEntry: () => ({ mutate: mutates.reverse, isPending: false }),
 }));
@@ -240,7 +240,7 @@ describe('ShareRegisterPage', () => {
     fireEvent.click(within(spare).getByRole('button', { name: /^Delete/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(mutates.removeHolder).toHaveBeenCalled());
-    expect(mutates.removeHolder).toHaveBeenCalledWith('h-spare', expect.anything());
+    expect(mutates.removeHolder).toHaveBeenCalledWith('h-spare');
 
     fireEvent.click(screen.getByRole('button', { name: 'New shareholder' }));
     const editor = screen.getByTestId('shareholder-editor');
@@ -262,7 +262,7 @@ describe('ShareRegisterPage', () => {
     fireEvent.click(within(pref).getByRole('button', { name: /^Delete/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(mutates.removeType).toHaveBeenCalled());
-    expect(mutates.removeType).toHaveBeenCalledWith('t-pref', expect.anything());
+    expect(mutates.removeType).toHaveBeenCalledWith('t-pref');
 
     fireEvent.click(within(eq).getByRole('button', { name: /^Edit/ }));
     const editor = screen.getByTestId('class-editor');

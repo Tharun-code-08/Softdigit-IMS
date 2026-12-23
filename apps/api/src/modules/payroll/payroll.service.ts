@@ -309,19 +309,28 @@ export class PayrollService {
         orderBy: { employeeCode: 'asc' },
       });
 
+      const structure = await tx.employeeSalaryStructureLine.findMany({
+        where: { companyId, employeeId: { in: employees.map((employee) => employee.id) }, effectiveFrom: { lt: asOf } },
+        orderBy: [{ effectiveFrom: 'desc' }, { id: 'desc' }],
+        select: {
+          employeeId: true,
+          componentId: true,
+          amount: true,
+          effectiveFrom: true,
+          component: { select: { code: true, name: true, type: true, isStatutory: true } },
+        },
+      });
+      const structureOf = new Map<string, typeof structure>();
+      for (const row of structure) {
+        const own = structureOf.get(row.employeeId);
+        if (own) own.push(row);
+        else structureOf.set(row.employeeId, [row]);
+      }
+
       let created = 0;
       let skippedWithoutStructure = 0;
       for (const employee of employees) {
-        const rows = await tx.employeeSalaryStructureLine.findMany({
-          where: { companyId, employeeId: employee.id, effectiveFrom: { lt: asOf } },
-          orderBy: [{ effectiveFrom: 'desc' }, { id: 'desc' }],
-          select: {
-            componentId: true,
-            amount: true,
-            effectiveFrom: true,
-            component: { select: { code: true, name: true, type: true, isStatutory: true } },
-          },
-        });
+        const rows = structureOf.get(employee.id) ?? [];
         // The latest effective row per component wins; a component replaced mid-period pays the new value.
         const byComponent = new Map<string, (typeof rows)[number]>();
         for (const row of rows) {

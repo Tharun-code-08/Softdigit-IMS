@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { fetchAllCursorPages } from '@/lib/fetch-cursor-pages';
 import { dashboardKeys } from '@/hooks/use-dashboard';
+import { removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type GoodsReceiptStatus = 'DRAFT' | 'POSTED';
 
@@ -203,11 +204,12 @@ export function usePostGoodsReceipt() {
 
 export function useDeleteGoodsReceipt() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.delete(`/goods-receipts/${id}`);
       return res.data.data;
     },
+    optimistic: (id) => removeIn(grKeys.lists(), id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: grKeys.lists() });
     },

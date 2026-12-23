@@ -165,7 +165,7 @@ function BillOfEntryForm({ billId, onDone, onCancel }: { billId: string | null; 
         ) : null}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="m-fields grid gap-3 sm:grid-cols-4">
         <div className="space-y-1">
           <Label htmlFor="boe-shop">Importer</Label>
           <ChoiceSelect
@@ -225,7 +225,7 @@ function BillOfEntryForm({ billId, onDone, onCancel }: { billId: string | null; 
         <table className="w-full min-w-[60rem] text-sm" data-testid="boe-lines">
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
             <tr>
-              <th className="px-2 py-2 font-medium">Item</th>
+              <th data-mobile-cell="wide" className="px-2 py-2 font-medium">Item</th>
               <th className="px-2 py-2 font-medium">HSN</th>
               <th className="px-2 py-2 font-medium">Qty</th>
               <th className="px-2 py-2 text-right font-medium">Assessable value</th>
@@ -234,7 +234,7 @@ function BillOfEntryForm({ billId, onDone, onCancel }: { billId: string | null; 
               <th className="px-2 py-2 text-right font-medium">IGST</th>
               <th className="px-2 py-2 text-right font-medium">Cess</th>
               <th className="px-2 py-2 font-medium">Credit</th>
-              <th className="px-2 py-2" />
+              <th data-mobile-cell="corner" className="px-2 py-2" />
             </tr>
           </thead>
           <tbody>
@@ -286,7 +286,7 @@ function BillOfEntryForm({ billId, onDone, onCancel }: { billId: string | null; 
         <Button type="button" variant="outline" size="sm" onClick={() => setLines((cur) => [...cur, blankLine()])}>
           Add a line
         </Button>
-        <p className="text-sm tabular-nums" data-testid="boe-totals">
+        <p className="text-sm tabular-nums max-md:sticky max-md:top-[112px] max-md:z-20 max-md:-order-1 max-md:w-full max-md:rounded-xl max-md:border max-md:border-border max-md:bg-card max-md:p-3" data-testid="boe-totals">
           Assessable ₹{formatAmount(totals.assessable)} · Duty ₹{formatAmount(totals.duty)} · IGST ₹{formatAmount(totals.igst)}
           {totals.cess ? ` · Cess ₹${formatAmount(totals.cess)}` : ''} · <span className="font-semibold">Paid to customs ₹{formatAmount(totals.total)}</span>
         </p>
@@ -296,7 +296,7 @@ function BillOfEntryForm({ billId, onDone, onCancel }: { billId: string | null; 
         <Label htmlFor="boe-remarks">Remarks</Label>
         <Input id="boe-remarks" value={head.remarks} onChange={(e) => setHead((h) => ({ ...h, remarks: e.target.value }))} />
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="m-sticky-actions flex flex-wrap items-center gap-3">
         <Button onClick={save} disabled={Boolean(problem) || create.isPending}>
           {create.isPending ? 'Recording…' : 'Record and post'}
         </Button>
@@ -414,11 +414,11 @@ function BillsOfEntryTable({ rows, onOpen }: { rows: BillOfEntry[]; onOpen: (id:
         <thead className="border-b border-border text-left text-xs text-muted-foreground">
           <tr>
             <th className="px-3 py-2 font-medium">Bill of entry</th>
-            <th className="px-3 py-2 font-medium">Supplier</th>
+            <th data-mobile-cell="wide" className="px-3 py-2 font-medium">Supplier</th>
             <th className="px-3 py-2 text-right font-medium">Assessable</th>
             <th className="px-3 py-2 text-right font-medium">Duty</th>
             <th className="px-3 py-2 text-right font-medium">IGST + cess</th>
-            <th className="px-3 py-2 text-right font-medium">Paid to customs</th>
+            <th data-mobile-cell="amount" className="px-3 py-2 text-right font-medium">Paid to customs</th>
           </tr>
         </thead>
         <tbody>

@@ -101,7 +101,7 @@ function NoteDetail({ id, canEdit, onClose }: { id: string; canEdit: boolean; on
               <th className="py-1 font-medium">Product</th>
               <th className="py-1 text-right font-medium">Ordered</th>
               <th className="py-1 text-right font-medium">Shipped before</th>
-              <th className="py-1 text-right font-medium">On this note</th>
+              <th data-mobile-cell="wide" className="py-1 text-right font-medium">On this note</th>
             </tr>
           </thead>
           <tbody>
@@ -219,7 +219,7 @@ function NoteDetail({ id, canEdit, onClose }: { id: string; canEdit: boolean; on
           </div>
         ) : null}
         {canEdit && draft ? (
-          <div className="flex flex-wrap gap-2 border-t pt-3">
+          <div className="flex flex-wrap gap-2 border-t pt-3 max-md:[&>button]:flex-1">
             <Button disabled={post.isPending || update.isPending} onClick={() => void deliver()}>
               Deliver
             </Button>
@@ -269,9 +269,9 @@ export function DeliveryNotesPage() {
         ) : (
           <Card>
             <CardContent className="space-y-3 pt-6">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 max-md:flex-nowrap">
                 <Label htmlFor="dn-status">Status</Label>
-                <select id="dn-status" className={`${fieldClass} w-48`} value={status} onChange={(e) => setStatus(e.target.value)}>
+                <select id="dn-status" className={`${fieldClass} w-48 max-md:min-w-0 max-md:flex-1`} value={status} onChange={(e) => setStatus(e.target.value)}>
                   <option value="">All</option>
                   {(Object.keys(DELIVERY_NOTE_STATUS_LABEL) as DeliveryNoteStatus[]).map((s) => (
                     <option key={s} value={s}>
@@ -330,9 +330,9 @@ export function DeliveryNotesPage() {
               </div>
               {canSet ? (
                 <div className="flex flex-wrap items-end gap-2 border-t pt-3" data-testid="reservation-expiry">
-                  <div className="space-y-1">
+                  <div className="space-y-1 max-md:w-full">
                     <Label htmlFor="dn-expiry">Release stock reserved for orders after (days)</Label>
-                    <Input id="dn-expiry" type="number" min="0" className="w-32" placeholder={String(expiry.data ?? 0)} value={days} onChange={(e) => setDays(e.target.value)} />
+                    <Input id="dn-expiry" type="number" min="0" className="w-32 max-md:w-full" placeholder={String(expiry.data ?? 0)} value={days} onChange={(e) => setDays(e.target.value)} />
                   </div>
                   <Button
                     variant="outline"

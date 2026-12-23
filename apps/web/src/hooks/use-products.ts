@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { dashboardKeys } from '@/hooks/use-dashboard';
 import { apiData } from '@/lib/api-data';
 import { normalizeUom } from '@/components/products/uom';
+import { edit, patchIn, removeIn, tempId, useOptimisticMutation, type Updater } from '@/lib/optimistic';
 
 export type TaxPreference = 'TAXABLE' | 'NON_TAXABLE';
 
@@ -396,19 +397,31 @@ export function useProduct(id: string) {
   });
 }
 
+/** Puts a new product at the top of a loaded list page, and the saved one in its place once stored. */
+function addProduct(product: Product): Updater {
+  const update: Updater = edit<ProductListResult>((old) => {
+    if (!Array.isArray(old?.items) || old.items.some((row) => row.id === product.id)) return old;
+    const limit = old.meta?.limit ?? 10;
+    const items = [product, ...old.items].slice(0, limit);
+    const total = (old.meta?.total ?? old.items.length) + 1;
+    return { ...old, items, data: items, meta: { ...old.meta, total, page: 1, limit, totalPages: Math.max(1, Math.ceil(total / limit)) } };
+  });
+  update.once = true;
+  update.saved = (result) => addProduct(result as Product);
+  return update;
+}
+
 export function useCreateProduct() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (payload: CreateProductPayload) => {
       const res = await api.post('/products', payload);
       return normalizeProduct(res.data.data);
     },
-    onMutate: async (payload) => {
-      await qc.cancelQueries({ queryKey: productKeys.lists() });
-      const tempId = `optimistic-${Date.now()}`;
+    optimistic: (payload) => {
       const now = new Date().toISOString();
-      const optimistic = normalizeProduct({
-        id: tempId,
+      const row = normalizeProduct({
+        id: tempId(),
         productCode: payload.productCode || '…',
         description: payload.description,
         uom: payload.uom,
@@ -428,55 +441,9 @@ export function useCreateProduct() {
         createdAt: now,
         updatedAt: now,
       });
-      const snapshots = qc.getQueriesData<ProductListResult>({ queryKey: productKeys.lists() });
-      snapshots.forEach(([queryKey, old]) => {
-        if (!old || !Array.isArray(old.items)) return;
-        const limit = old.meta?.limit ?? 10;
-        const items = [optimistic, ...old.items].slice(0, limit);
-        const total = (old.meta?.total ?? old.items.length) + 1;
-        qc.setQueryData<ProductListResult>(queryKey, {
-          ...old,
-          items,
-          data: items,
-          meta: {
-            ...old.meta,
-            total,
-            page: 1,
-            limit,
-            totalPages: Math.max(1, Math.ceil(total / limit)),
-          },
-        });
-      });
-      return { snapshots, tempId };
+      return [{ key: productKeys.lists(), update: addProduct(row) }];
     },
-    onError: (_err, _payload, context) => {
-      context?.snapshots?.forEach(([queryKey, data]) => {
-        qc.setQueryData(queryKey, data);
-      });
-    },
-    onSuccess: async (product) => {
-      qc.setQueriesData<ProductListResult>(
-        { queryKey: productKeys.lists() },
-        (old) => {
-          if (!old || !Array.isArray(old.items)) return old;
-          if (old.items.some((row) => row.id === product.id)) return old;
-          const limit = old.meta?.limit ?? 10;
-          const items = [product, ...old.items.filter((row) => !row.id.startsWith('optimistic-'))].slice(0, limit);
-          const total = old.meta?.total ?? old.items.length;
-          return {
-            ...old,
-            items,
-            data: items,
-            meta: {
-              ...old.meta,
-              total,
-              page: 1,
-              limit,
-              totalPages: Math.max(1, Math.ceil(total / limit)),
-            },
-          };
-        },
-      );
+    onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: productKeys.lists() });
       await qc.refetchQueries({ queryKey: productKeys.lists(), type: 'active' });
       await qc.invalidateQueries({ queryKey: dashboardKeys.all });
@@ -499,11 +466,12 @@ async function refreshProductQueries(qc: ReturnType<typeof useQueryClient>, id: 
 
 export function useUpdateProduct() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, ...payload }: UpdateProductPayload & { id: string }) => {
       const res = await api.patch(`/products/${id}`, payload);
       return normalizeProduct(res.data.data);
     },
+    optimistic: ({ id, ...input }) => patchIn(productKeys.all, id, input),
     // Awaited: mutateAsync resolves (and isPending stays true) until the refetch is done.
     onSuccess: (_product, variables) => refreshProductQueries(qc, variables.id),
   });
@@ -511,22 +479,24 @@ export function useUpdateProduct() {
 
 export function useToggleProductStatus(id: string) {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (isActive: boolean) => {
       const res = await api.patch(`/products/${id}`, { isActive });
       return normalizeProduct(res.data.data);
     },
+    optimistic: (isActive) => patchIn(productKeys.all, id, { isActive }),
     onSuccess: () => refreshProductQueries(qc, id),
   });
 }
 
 export function useDeleteProduct() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       await api.delete(`/products/${id}`);
       return id;
     },
+    optimistic: (id) => removeIn(productKeys.lists(), id),
     onSuccess: async (id) => {
       // The product is gone: drop its detail instead of refetching it into a 404.
       qc.removeQueries({ queryKey: productKeys.detail(id), exact: true });

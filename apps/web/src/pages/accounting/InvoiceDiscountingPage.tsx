@@ -132,7 +132,7 @@ function DiscountingCard({ row: r, canChange, onEdit }: { row: InvoiceDiscountin
         </p>
       </div>
 
-      <dl className="grid gap-2 text-sm sm:grid-cols-5" data-testid="discounting-figures">
+      <dl className="grid gap-2 text-sm max-md:grid-cols-2 sm:grid-cols-5" data-testid="discounting-figures">
         <div>
           <dt className={caption}>Invoices outstanding</dt>
           <dd className="tabular-nums">{formatAmount(r.invoiceTotal)}</dd>
@@ -174,11 +174,11 @@ function DiscountingCard({ row: r, canChange, onEdit }: { row: InvoiceDiscountin
         <table className="mt-2 w-full text-xs">
           <thead className="text-left text-muted-foreground">
             <tr>
-              <th className={th}>Invoice</th>
+              <th data-mobile-cell="title" className={th}>Invoice</th>
               <th className={th}>Customer</th>
               <th className={th}>Due</th>
-              <th className={cn(th, 'text-right')}>Pledged</th>
-              <th className={cn(th, 'text-right')}>Outstanding now</th>
+              <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Pledged</th>
+              <th data-mobile-cell="value" className={cn(th, 'text-right')}>Outstanding now</th>
             </tr>
           </thead>
           <tbody>
@@ -207,7 +207,7 @@ function DiscountingCard({ row: r, canChange, onEdit }: { row: InvoiceDiscountin
               </Button>
               <Button aria-label={`Delete ${r.discountingNumber}`} size="sm" variant="ghost" disabled={remove.isPending} onClick={async () => {
                   if (await confirm({ title: `Delete ${r.discountingNumber}?`, description: 'The draft goes; nothing has been posted from it.', confirmLabel: 'Delete', variant: 'destructive' }))
-                    remove.mutate(r.id, { onSuccess: () => toast.success(`${r.discountingNumber} deleted`), onError: failed('Could not delete it') });
+                    void remove.mutateAsync(r.id).then(() => toast.success(`${r.discountingNumber} deleted`), failed('Could not delete it'));
                 }}
               >
                 Delete
@@ -269,7 +269,7 @@ function SettleForm({ row, onDone }: { row: InvoiceDiscounting; onDone: () => vo
 
   return (
     <div className="space-y-3 rounded-lg border border-border/60 p-3" role="group" aria-label={`Repayment of ${row.discountingNumber}`} data-testid="settle-form">
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="m-fields grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm">
           <span className={caption}>Repaid on</span>
           <Input aria-label="Repaid on" type="date" value={settledDate} min={row.discountDate} max={today} onChange={(e) => setSettledDate(e.target.value)} />
@@ -430,7 +430,7 @@ function DiscountingEditor({ row, onDone }: { row: InvoiceDiscounting | null; on
   return (
     <section className={section} aria-label={title} data-testid="discounting-editor">
       <h2 className="font-semibold">{title}</h2>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="m-fields grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm">
           <span className={caption}>Shop</span>
           <ChoiceSelect
@@ -464,10 +464,10 @@ function DiscountingEditor({ row, onDone }: { row: InvoiceDiscounting | null; on
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
             <tr>
               <th className={th} />
-              <th className={th}>Invoice</th>
+              <th data-mobile-cell="title" className={th}>Invoice</th>
               <th className={th}>Customer</th>
               <th className={th}>Due</th>
-              <th className={cn(th, 'text-right')}>Outstanding</th>
+              <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Outstanding</th>
             </tr>
           </thead>
           <tbody>
@@ -504,7 +504,7 @@ function DiscountingEditor({ row, onDone }: { row: InvoiceDiscounting | null; on
         {loan > 0 && total > 0 ? `: an advance of ${((loan * 100) / total).toFixed(2)}%, ${formatAmount(loan - fee)} into the bank` : ''}.
       </p>
 
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="m-fields grid gap-3 sm:grid-cols-4">
         <label className="space-y-1 text-sm">
           <span className={caption}>Amount advanced</span>
           <Input aria-label="Amount advanced" type="number" min="0" step="0.01" value={loanAmount} onChange={(e) => setLoanAmount(e.target.value)} />
@@ -561,7 +561,7 @@ function DiscountingEditor({ row, onDone }: { row: InvoiceDiscounting | null; on
           {problem}
         </p>
       ) : null}
-      <div className="flex gap-2">
+      <div className="m-sticky-actions flex gap-2">
         <Button onClick={onSave} disabled={problem !== null || save.isPending}>
           {save.isPending ? 'Saving…' : 'Save draft'}
         </Button>

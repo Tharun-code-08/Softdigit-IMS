@@ -120,8 +120,8 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
 
   return (
     <div className="space-y-4" data-testid="standalone-bill-form">
-      <div className="grid gap-4 md:grid-cols-3">
-        <div className="space-y-2">
+      <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 max-md:[&>*]:min-w-0 md:grid-cols-3">
+        <div className="space-y-2 max-md:col-span-2">
           <Label htmlFor="sb-supplier">Supplier</Label>
           <ChoiceSelect
             id="sb-supplier"
@@ -146,7 +146,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
           <Label htmlFor="sb-date">Bill date</Label>
           <Input id="sb-date" type="date" value={head.billDate} onChange={(e) => setHead((h) => ({ ...h, billDate: e.target.value }))} />
         </div>
-        <div className="space-y-2">
+        <div className="space-y-2 max-md:col-span-2">
           <Label htmlFor="sb-inv">Supplier&apos;s invoice no.</Label>
           <Input id="sb-inv" maxLength={60} value={head.supplierInvoiceNumber} onChange={(e) => setHead((h) => ({ ...h, supplierInvoiceNumber: e.target.value }))} />
         </div>
@@ -191,7 +191,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
                 <th className="w-24 px-2 py-2 font-medium">GST %</th>
                 <th className="w-24 px-2 py-2 font-medium">HSN/SAC</th>
                 <th className="w-20 px-2 py-2 text-center font-medium">Claim input tax</th>
-                <th className="w-16 px-2 py-2" />
+                <th className="w-16 px-2 py-2" data-mobile-cell="actions" />
               </tr>
             </thead>
             <tbody>
@@ -292,7 +292,7 @@ export function StandaloneBillForm({ defaultShopId, onCreated }: { defaultShopId
         <Label htmlFor="sb-remarks">Remarks</Label>
         <Input id="sb-remarks" value={head.remarks} onChange={(e) => setHead((h) => ({ ...h, remarks: e.target.value }))} />
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 max-md:gap-2 max-md:[&>button]:w-full">
         <Button onClick={save} disabled={Boolean(problem) || create.isPending}>
           {create.isPending ? 'Creating…' : 'Create bill'}
         </Button>

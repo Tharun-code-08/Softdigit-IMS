@@ -97,7 +97,7 @@ export function GstRegistersPage() {
         ))}
       </div>
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
+      <div className="m-filters mb-4 flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>From</span>
           <Input type="date" aria-label="From" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -245,11 +245,11 @@ function DocumentRows({ rows, totals, purchases }: { rows: GstDocumentRow[]; tot
       <thead className="sticky top-0 z-10 border-b border-border bg-card text-xs text-muted-foreground">
         <tr>
           <th className={`${head} text-left`}>Date</th>
-          <th className={`${head} text-left`}>Document</th>
+          <th data-mobile-cell="title" className={`${head} text-left`}>Document</th>
           <th className={`${head} text-left`}>{purchases ? 'Supplier' : 'Customer'}</th>
           <th className={`${head} text-left`}>Place of supply</th>
           <TaxHeads />
-          <th className={`${head} text-right`}>Total</th>
+          <th data-mobile-cell="amount" className={`${head} text-right`}>Total</th>
           {purchases ? <th className={`${head} text-right`}>ITC eligible</th> : null}
         </tr>
       </thead>
@@ -298,7 +298,7 @@ function ItemRows({ rows, totals, purchases }: { rows: GstItemRow[]; totals: Gst
       <thead className="sticky top-0 z-10 border-b border-border bg-card text-xs text-muted-foreground">
         <tr>
           <th className={`${head} text-left`}>Date</th>
-          <th className={`${head} text-left`}>Document</th>
+          <th data-mobile-cell="title" className={`${head} text-left`}>Document</th>
           <th className={`${head} text-left`}>{purchases ? 'Supplier' : 'Customer'}</th>
           <th className={`${head} text-left`}>HSN · item</th>
           <th className={`${head} text-right`}>Quantity</th>
@@ -362,7 +362,7 @@ function HsnTable({ filters }: { filters: { from: string; to: string; registrati
               <th className={`${head} text-right`}>Rate</th>
               <th className={`${head} text-right`}>Quantity</th>
               <TaxHeads />
-              <th className={`${head} text-right`}>Total</th>
+              <th data-mobile-cell="amount" className={`${head} text-right`}>Total</th>
             </tr>
           </thead>
           <tbody>
@@ -419,11 +419,11 @@ function Gstr1Exports({ entries }: { entries: Gstr1Export[] }) {
         <table className="w-full min-w-[48rem] text-sm" data-testid="gstr1-exp">
           <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>
-              <th className={`${head} text-left`}>Document</th>
+              <th data-mobile-cell="title" className={`${head} text-left`}>Document</th>
               <th className={`${head} text-left`}>Buyer</th>
               <th className={`${head} text-left`}>Port and shipping bill</th>
               <th className={`${head} text-left`}>Rates</th>
-              <th className={`${head} text-right`}>Value</th>
+              <th data-mobile-cell="amount" className={`${head} text-right`}>Value</th>
             </tr>
           </thead>
           <tbody>
@@ -463,11 +463,11 @@ function Gstr1Entries({ title, entries, testId }: { title: string; entries: Gstr
         <table className="w-full min-w-[44rem] text-sm" data-testid={testId}>
           <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>
-              <th className={`${head} text-left`}>Document</th>
+              <th data-mobile-cell="title" className={`${head} text-left`}>Document</th>
               <th className={`${head} text-left`}>Buyer</th>
               <th className={`${head} text-left`}>Place of supply</th>
               <th className={`${head} text-left`}>Rates</th>
-              <th className={`${head} text-right`}>Value</th>
+              <th data-mobile-cell="amount" className={`${head} text-right`}>Value</th>
             </tr>
           </thead>
           <tbody>
@@ -592,7 +592,7 @@ function Gstr1View({ filters }: { filters: { from: string; to: string; registrat
                   <th className={`${head} text-left`}>Documents</th>
                   <th className={`${head} text-left`}>From</th>
                   <th className={`${head} text-left`}>To</th>
-                  <th className={`${head} text-right`}>Total</th>
+                  <th data-mobile-cell="amount" className={`${head} text-right`}>Total</th>
                   <th className={`${head} text-right`}>Cancelled</th>
                   <th className={`${head} text-right`}>Issued</th>
                 </tr>
@@ -713,7 +713,7 @@ function ReclaimedDocuments({ rows }: { rows: Gstr3b['itcReclaimed'] }) {
           <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>
               <th className={`${head} text-left`}>Reversed in</th>
-              <th className={`${head} text-left`}>Document</th>
+              <th data-mobile-cell="title" className={`${head} text-left`}>Document</th>
               <th className={`${head} text-left`}>Why it was reversed</th>
               <th className={`${head} text-right`}>Taken back now (total tax)</th>
             </tr>
@@ -789,7 +789,7 @@ function FilingPanel({ data, gstin, month, registrationId }: { data: Gstr3b; gst
           </p>
           {canAct && latest?.id === filing.id ? (
             undoing ? (
-              <div className="flex flex-wrap items-end gap-2">
+              <div className="m-fields flex flex-wrap items-end gap-2">
                 <label className="space-y-1">
                   <span className={caption}>Why undo it?</span>
                   <Input aria-label="Why undo it" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Marked before the portal accepted it" className="w-72" />
@@ -819,7 +819,7 @@ function FilingPanel({ data, gstin, month, registrationId }: { data: Gstr3b; gst
               {formatAmount(taxTotal(data.itcReclaimable))} on {data.itcReclaimable.documents} document{data.itcReclaimable.documents === 1 ? '' : 's'} may be taken back later.
             </p>
           ) : null}
-          <div className="flex flex-wrap items-end gap-2">
+          <div className="m-fields flex flex-wrap items-end gap-2">
             <label className="space-y-1">
               <span className={caption}>Filed on</span>
               <Input type="date" aria-label="Filed on" value={filedOn} onChange={(e) => setFiledOn(e.target.value)} />

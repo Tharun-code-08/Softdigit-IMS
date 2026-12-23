@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { patchIn, removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type SupplierReturnReasonCode = 'DAMAGED' | 'WRONG_ITEM' | 'EXPIRED' | 'EXCESS';
 export type SupplierReturnStatus =
@@ -199,11 +200,12 @@ export function useUploadSupplierReturnImage() {
 
 export function useDeleteSupplierReturnImage() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async ({ id, imageId }: { id: string; imageId: string }) => {
       const res = await api.delete(`/returns/supplier/${id}/images/${imageId}`);
       return res.data.data as { deleted: boolean; id: string };
     },
+    optimistic: ({ imageId }) => removeIn(keys.all, imageId),
     onSuccess: (_data, variables) => {
       qc.invalidateQueries({ queryKey: keys.all });
       qc.invalidateQueries({ queryKey: keys.supplierDetail(variables.id) });
@@ -241,11 +243,12 @@ export function useAcknowledgeSupplierReturn() {
 
 export function useCancelSupplierReturn() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       const res = await api.post(`/returns/supplier/${id}/cancel`);
       return res.data.data as SupplierReturn;
     },
+    optimistic: (id) => patchIn(keys.all, id, { status: 'CANCELLED' }),
     onSuccess: (_data, id) => {
       qc.invalidateQueries({ queryKey: keys.all });
       qc.invalidateQueries({ queryKey: keys.supplierDetail(id) });

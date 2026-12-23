@@ -36,7 +36,7 @@ vi.mock('@/hooks/accounting/use-invoice-discounting', async (importOriginal) => 
   useInvoiceDiscountings: () => ({ data: rows, isLoading: false, isError: false }),
   useDiscountableInvoices: (shopId: string | null) => ({ data: shopId ? open : [], isLoading: false }),
   useSaveInvoiceDiscounting: () => ({ mutate: mutates.save, isPending: false }),
-  useDeleteInvoiceDiscounting: () => ({ mutate: mutates.remove, isPending: false }),
+  useDeleteInvoiceDiscounting: () => ({ mutateAsync: async (...args: unknown[]) => mutates.remove(...args), isPending: false }),
   useDisburseInvoiceDiscounting: () => ({ mutate: mutates.disburse, isPending: false }),
   useSettleInvoiceDiscounting: () => ({ mutate: mutates.settle, isPending: false }),
   useCancelInvoiceDiscounting: () => ({ mutate: mutates.cancel, isPending: false }),
@@ -115,7 +115,7 @@ describe('InvoiceDiscountingPage', () => {
     fireEvent.click(within(draft).getByRole('button', { name: /^Delete/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(mutates.remove).toHaveBeenCalled());
-    expect(mutates.remove).toHaveBeenCalledWith('d-2', expect.anything());
+    expect(mutates.remove).toHaveBeenCalledWith('d-2');
 
     const settled = screen.getByTestId('discounting-INVD-00003');
     expect(settled).toHaveTextContent('Repaid');

@@ -111,8 +111,8 @@ export function ReviewPanel({ count, canDecide, canPost }: { count: CountDetail;
 
       {canDecide ? (
         /* The right padding keeps the buttons clear of the floating help button. */
-        <div className="sticky bottom-0 -mx-1 flex flex-wrap items-center justify-end gap-2 border-t bg-background py-2 pl-1 pr-16 sm:pr-40">
-          {missing ? <p className="w-full text-xs text-muted-foreground sm:mr-auto sm:w-auto sm:text-sm">{missing} differing line{missing === 1 ? ' needs' : 's need'} a reason.</p> : null}
+        <div className="m-sticky-actions sticky bottom-0 -mx-1 flex flex-wrap items-center justify-end gap-2 border-t bg-background py-2 pl-1 pr-16 sm:pr-40">
+          {missing ? <p className="w-full text-xs text-muted-foreground max-md:min-h-0! max-md:basis-full! sm:mr-auto sm:w-auto sm:text-sm">{missing} differing line{missing === 1 ? ' needs' : 's need'} a reason.</p> : null}
           <Button variant="outline" disabled={action.isPending} onClick={() => { setWhy(''); setSendingBack(true); }}>
             {chosen.size ? `Recount ${chosen.size} line${chosen.size === 1 ? '' : 's'}` : 'Send back'}
           </Button>

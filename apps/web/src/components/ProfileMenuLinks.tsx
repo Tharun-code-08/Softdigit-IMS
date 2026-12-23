@@ -1,5 +1,6 @@
-import { Compass, HelpCircle, LogOut, Settings, UserCircle, CreditCard } from '@/components/ui/icons';
+import { Compass, HelpCircle, LogOut, MessageCircle, Settings, UserCircle, CreditCard } from '@/components/ui/icons';
 import { useWalkthroughStore } from '@/lib/walkthrough';
+import { useSupportStore } from '@/lib/support-store';
 import { useAuthStore } from '@/store/authStore';
 import { isOrgAdminUser } from '@/lib/roles';
 import { cn } from '@/lib/cn';
@@ -21,6 +22,7 @@ export function ProfileMenuLinks({
   variant = 'header',
 }: ProfileMenuLinksProps) {
   const startTour = useWalkthroughStore((s) => s.start);
+  const openSupport = useSupportStore((s) => s.setOpen);
   const user = useAuthStore((s) => s.user);
   const canManageBilling = isOrgAdminUser(user) || user?.permissions?.includes('billing:manage');
   const itemClass =
@@ -44,6 +46,11 @@ export function ProfileMenuLinks({
       <button type="button" onClick={() => onNavigate('/help')} className={itemClass}>
         <HelpCircle className="h-4 w-4" />
         Help & Support
+      </button>
+      {/* Phones hide the floating support button unless a reply is waiting (mobile.css). */}
+      <button type="button" onClick={() => { onClose?.(); openSupport(true); }} className={cn(itemClass, 'md:hidden')}>
+        <MessageCircle className="h-4 w-4" />
+        Support chat
       </button>
       <button type="button" onClick={() => { onClose?.(); startTour(); }} className={itemClass}>
         <Compass className="h-4 w-4" />

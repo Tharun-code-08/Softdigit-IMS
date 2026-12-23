@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type ActivityStatus = 'PENDING_PDF' | 'PENDING_SEND' | 'SENT' | 'DELIVERED' | 'FAILED' | 'BOUNCED' | 'COMPLAINED';
 
@@ -103,8 +104,9 @@ export function useBlockedAddresses(enabled = true) {
 
 export function useUnblockAddress() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => apiData<{ ok: boolean }>(await api.delete(`/email-activity/blocked/${id}`)),
+    optimistic: (id) => removeIn([...KEY, 'blocked'], id),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 }

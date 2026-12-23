@@ -105,8 +105,8 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
 
   return (
     <AppLayout active="Payments">
-      <div className={createOnly ? 'create-page-shell space-y-6 p-4 sm:p-6' : 'space-y-6'}>
-        <PageHeader title={createOnly ? 'Record payment' : 'Payments'} description={createOnly ? 'Create a new payment receipt' : 'Record inbound payments against issued invoices.'}>
+      <div className={createOnly ? 'create-page-shell space-y-6 p-4 max-md:space-y-4 max-md:p-0! sm:p-6' : 'space-y-6'}>
+        <PageHeader title={createOnly ? 'Record payment' : 'Payments'} className={createOnly ? 'm-head-inline' : undefined} description={createOnly ? 'Create a new payment receipt' : 'Record inbound payments against issued invoices.'}>
           {createOnly ? (
             <Button variant="outline" size="sm" onClick={() => navigate('/payments')}>Back</Button>
           ) : (
@@ -115,7 +115,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
                 <Download className="mr-2 h-4 w-4" />
                 Export CSV
               </Button>
-              <Button variant="outline" onClick={() => navigate('/payments/new')} disabled={!canCreatePayment}>Add Payment</Button>
+              <Button variant="outline" className="max-md:border-primary max-md:bg-primary max-md:text-primary-foreground" onClick={() => navigate('/payments/new')} disabled={!canCreatePayment}>Add Payment</Button>
             </>
           )}
         </PageHeader>
@@ -125,14 +125,15 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
             <CardTitle>Receivables Aging</CardTitle>
             <Link to="/aging" className="text-sm font-medium text-primary hover:underline">Full aging →</Link>
           </CardHeader>
-          <CardContent className="grid gap-3 md:grid-cols-3">
-            <div className="surface-2 rounded-lg border p-3"><p className="text-xs text-muted-foreground">Current</p><p className="text-lg font-semibold tabular-nums text-foreground">{amount(aging.current)}</p></div>
-            <div className="surface-2 rounded-lg border p-3"><p className="text-xs text-muted-foreground">1-30 days overdue</p><p className="text-lg font-semibold tabular-nums text-foreground">{amount(aging.overdue30)}</p></div>
-            <div className="surface-2 rounded-lg border p-3"><p className="text-xs text-muted-foreground">{'>'}30 days overdue</p><p className="text-lg font-semibold tabular-nums text-foreground">{amount(aging.overdueMore)}</p></div>
+          <CardContent className="grid gap-3 max-md:grid-cols-3 max-md:gap-2 max-md:[&_p+p]:text-[15px] max-md:[&_p+p]:[overflow-wrap:anywhere] md:grid-cols-3">
+            <div className="surface-2 rounded-lg border p-3 max-md:flex max-md:flex-col max-md:justify-between max-md:p-2.5"><p className="text-xs text-muted-foreground">Current</p><p className="text-lg font-semibold tabular-nums text-foreground">{amount(aging.current)}</p></div>
+            <div className="surface-2 rounded-lg border p-3 max-md:flex max-md:flex-col max-md:justify-between max-md:p-2.5"><p className="text-xs text-muted-foreground">1-30 days overdue</p><p className="text-lg font-semibold tabular-nums text-foreground">{amount(aging.overdue30)}</p></div>
+            <div className="surface-2 rounded-lg border p-3 max-md:flex max-md:flex-col max-md:justify-between max-md:p-2.5"><p className="text-xs text-muted-foreground">{'>'}30 days overdue</p><p className="text-lg font-semibold tabular-nums text-foreground">{amount(aging.overdueMore)}</p></div>
           </CardContent>
         </Card>}
 
-        <Card className="surface-1 border-white/10">
+        {/* On phones the list page leaves this form to Add Payment, so the payments come first. */}
+        <Card className={createOnly ? 'surface-1 border-white/10' : 'surface-1 border-white/10 max-md:hidden'}>
           <CardHeader><CardTitle>Record Payment</CardTitle></CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
@@ -157,7 +158,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
               <p className="tabular-nums">Total: {amount(totalValue)} | Paid: {amount(paidValue)} | Open: <span className="font-semibold">{amount(openBalance)}</span></p>
               {selectedInvoice?.dueDate ? <p className="text-xs text-muted-foreground">Due: {formatRegionalDate(selectedInvoice.dueDate)}</p> : null}
             </div>
-            <div className="md:col-span-2">
+            <div className="m-sticky-actions md:col-span-2">
               <Button onClick={onCreate} className="premium-button border-0 text-primary-foreground" disabled={!canCreatePayment || createPayment.isPending}>
                 {createPayment.isPending ? 'Recording…' : 'Record Payment'}
               </Button>
@@ -169,7 +170,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
           <CardHeader><CardTitle>Payments</CardTitle></CardHeader>
           <CardContent>
             <Table>
-              <TableHeader><TableRow><TableHead>Receipt</TableHead><TableHead>Date</TableHead><TableHead>Invoice</TableHead><TableHead className="text-right">Amount</TableHead><TableHead>Method</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Receipt</TableHead><TableHead>Date</TableHead><TableHead>Invoice</TableHead><TableHead data-mobile-cell="amount" className="text-right">Amount</TableHead><TableHead>Method</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
               <TableBody>
                 {payments.length === 0 ? <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">No payments yet. Record one above against an issued invoice.</TableCell></TableRow> : payments.map((p) => (
                   <TableRow key={p.id}>

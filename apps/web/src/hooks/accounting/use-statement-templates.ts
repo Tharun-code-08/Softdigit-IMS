@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { accountingKeys } from './use-accounting-status';
 import type { Periodicity, ReportColumn } from './use-financial-statements';
 import { apiData } from '@/lib/api-data';
+import { patchIn, removeIn, useOptimisticMutation, type OptimisticPatch } from '@/lib/optimistic';
 
 /** Custom financial statements (accounting roadmap 8.1c). */
 export type StatementBasis = 'PERIOD' | 'BALANCE';
@@ -64,14 +65,14 @@ export function useStatementRun(id: string | null, query: RunQuery) {
   });
 }
 
-function useTemplateMutation<I, O>(fn: (input: I) => Promise<O>) {
+function useTemplateMutation<I, O>(fn: (input: I) => Promise<O>, optimistic?: (input: I) => OptimisticPatch[]) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
+  return useOptimisticMutation({ mutationFn: fn, optimistic, onSuccess: () => qc.invalidateQueries({ queryKey: accountingKeys.all }) });
 }
 
 export const useSaveStatementTemplate = () =>
-  useTemplateMutation(async ({ id, input }: { id?: string; input: StatementTemplateInput }) => unwrap<StatementTemplate>(id ? await api.patch(`${BASE}/${id}`, input) : await api.post(BASE, input)));
-export const useDeleteStatementTemplate = () => useTemplateMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`${BASE}/${id}`)));
+  useTemplateMutation(async ({ id, input }: { id?: string; input: StatementTemplateInput }) => unwrap<StatementTemplate>(id ? await api.patch(`${BASE}/${id}`, input) : await api.post(BASE, input)), ({ id, input }) => (id ? patchIn(accountingKeys.all, id, input) : []));
+export const useDeleteStatementTemplate = () => useTemplateMutation(async (id: string) => unwrap<{ deleted: true }>(await api.delete(`${BASE}/${id}`)), (id) => removeIn(accountingKeys.all, id));
 export const useAddSampleStatement = () => useTemplateMutation(async () => unwrap<StatementTemplate>(await api.post(`${BASE}/sample`, {})));
 
 export async function downloadStatementCsv(id: string, query: RunQuery, filename: string) {

@@ -214,14 +214,18 @@ export class LandedCostService {
       const key = method === CostingMethod.FIFO ? `${item.gr.id}:${item.productId}` : item.productId;
       groups.set(key, [...(groups.get(key) ?? []), item]);
     }
+    const productIds = [...new Set(items.map((item) => item.productId))];
+    const pools = new Map<string, Prisma.Decimal>();
+    if (method === CostingMethod.FIFO) {
+      const layers = await db.costLayer.groupBy({ by: ['grId', 'productId'], where: { shopId: voucher.shopId, productId: { in: productIds }, grId: { in: voucher.receipts.map((r) => r.goodsReceipt.id) } }, _sum: { qtyRemaining: true } });
+      for (const layer of layers) pools.set(`${layer.grId}:${layer.productId}`, layer._sum.qtyRemaining ?? ZERO);
+    } else {
+      const summaries = await db.stockSummary.findMany({ where: { shopId: voucher.shopId, productId: { in: productIds } }, select: { productId: true, currentStock: true } });
+      for (const summary of summaries) pools.set(summary.productId, summary.currentStock);
+    }
     for (const [key, group] of groups) {
-      let pool: Prisma.Decimal;
-      if (method === CostingMethod.FIFO) {
-        const agg = await db.costLayer.aggregate({ where: { shopId: voucher.shopId, productId: group[0].productId, grId: group[0].gr.id }, _sum: { qtyRemaining: true } });
-        pool = agg._sum.qtyRemaining ?? ZERO;
-      } else {
-        const summary = await db.stockSummary.findUnique({ where: { shopId_productId: { shopId: voucher.shopId, productId: key } }, select: { currentStock: true } });
-        pool = summary?.currentStock ?? ZERO;
+      const pool = pools.get(key) ?? ZERO;
+      if (method !== CostingMethod.FIFO) {
         group.sort((a, b) => b.gr.grDate.getTime() - a.gr.grDate.getTime());
       }
       onHandPerLine(pool, group.map((g) => g.quantity)).forEach((q, i) => onHand.set(group[i].id, q));

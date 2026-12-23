@@ -123,7 +123,7 @@ export function IntegrationSpread({ tools, heading, note }: { tools: Tool[]; hea
           <div className="absolute left-1/2 top-1/2 z-10 flex w-32 -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2.5">
             <span className="relative flex h-24 w-24 items-center justify-center rounded-3xl bg-white shadow-[0_24px_50px_-24px_rgba(23,62,115,0.6)] ring-2 ring-[#173e73] sm:h-28 sm:w-28">
               <span className="absolute inset-0 rounded-3xl ring-2 ring-[#2d2bb8]/40 motion-safe:animate-[lp-halo_2.4s_ease-out_infinite]" aria-hidden />
-              <img src="/favicon.svg" alt="" className="h-12 w-12 sm:h-14 sm:w-14" />
+              <img loading="lazy" decoding="async" src="/favicon.svg" alt="" className="h-12 w-12 sm:h-14 sm:w-14" />
             </span>
             <span className="text-sm font-semibold text-[#173e73]">SoftdigitIMS</span>
           </div>

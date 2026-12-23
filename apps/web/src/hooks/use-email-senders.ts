@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { editIn, useOptimisticMutation } from '@/lib/optimistic';
 
 export type EmailSenderStatus = 'PENDING' | 'VERIFIED' | 'FAILED';
 
@@ -97,23 +98,36 @@ export function useCreateEmailSender() {
   });
 }
 
+/** Shows a change to the senders, wherever they are listed; null takes a sender off. */
+const sendersIn = (change: (sender: EmailSenderRow) => EmailSenderRow | null) =>
+  editIn<EmailSendersResponse>(keys.all, (data) => {
+    const apply = (rows: EmailSenderRow[]) => rows.map(change).filter((row): row is EmailSenderRow => row !== null);
+    const customDomains = data.customDomains.map((domain) => ({ ...domain, senders: apply(domain.senders) }));
+    const publicSenders = apply(data.publicSenders);
+    const primary = [...publicSenders, ...customDomains.flatMap((domain) => domain.senders)].find((row) => row.isPrimary);
+    return { ...data, customDomains, publicSenders, primarySenderId: primary?.id ?? null };
+  });
+
 export function useUpdateEmailSender() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (payload: { id: string; displayName?: string; isPrimary?: boolean }) => {
       const res = await api.patch(`/settings/email-notifications/senders/${payload.id}`, payload);
       return apiData(res) as EmailSenderRow;
     },
+    optimistic: ({ id, ...input }) =>
+      sendersIn((sender) => (sender.id === id ? { ...sender, displayName: input.displayName ?? sender.displayName, isPrimary: input.isPrimary ?? sender.isPrimary } : input.isPrimary ? { ...sender, isPrimary: false } : sender)),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }
 
 export function useDeleteEmailSender() {
   const qc = useQueryClient();
-  return useMutation({
+  return useOptimisticMutation({
     mutationFn: async (id: string) => {
       await api.delete(`/settings/email-notifications/senders/${id}`);
     },
+    optimistic: (id) => sendersIn((sender) => (sender.id === id ? null : sender)),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }

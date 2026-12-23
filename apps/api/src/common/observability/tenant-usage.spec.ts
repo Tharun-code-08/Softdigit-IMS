@@ -4,6 +4,7 @@ import { policiesSchema, quotaDecision, quotaPeriod, usageInputSchema, ratePolic
 import { TenantUsageService } from './tenant-usage.service';
 import { MetricsInterceptor } from './metrics.interceptor';
 import { MetricsMiddleware } from './metrics.middleware';
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { PlatformAdminGuard } from '../../modules/platform/platform-admin.guard';
 import { of, throwError, lastValueFrom } from 'rxjs';
@@ -183,16 +184,49 @@ describe('durable ingestion and aggregation transaction boundaries', () => {
     await expect(service.record({ ...value, durationMs: 1 })).rejects.toMatchObject({ status: 409 });
     expect(dirty).toHaveBeenCalledTimes(1);
   });
-  it('claims a bounded batch and updates aggregates and processed markers on the same transaction client', async () => {
-    const event = { id: 'event', companyId, category: 'api', metric: 'requests', quantity: 1n, durationMs: 15, dimensions: { method: 'GET', operationId: 'a'.repeat(64), attemptId: '22222222-2222-4222-8222-222222222222' }, occurredAt: new Date('2026-11-12T10:25:00Z') };
-    const tx = { $queryRaw: jest.fn().mockResolvedValue([{ id: event.id }]), $executeRaw: jest.fn(), tenantUsageEvent: { findMany: jest.fn().mockResolvedValue([event]), updateMany: jest.fn() }, tenantUsageAggregate: { upsert: jest.fn() } };
+  it('claims a bounded batch and writes grouped aggregates and processed markers on the same transaction client', async () => {
+    const event = { id: 'e1', companyId, category: 'api', metric: 'requests', quantity: 1n, durationMs: 15, dimensions: { method: 'GET', operationId: 'a'.repeat(64), attemptId: '22222222-2222-4222-8222-222222222222' }, occurredAt: new Date('2026-11-12T10:25:00Z') };
+    const other = '44444444-4444-4444-8444-444444444444';
+    const events = [
+      event,
+      { ...event, id: 'e2', quantity: 4n, durationMs: 5, dimensions: { attemptId: 'x', method: 'GET' }, occurredAt: new Date('2026-11-12T10:59:59Z') }, // same hour and dimensions
+      { ...event, id: 'e3', occurredAt: new Date('2026-11-12T11:00:00Z') }, // next hour
+      { ...event, id: 'e4', companyId: other }, // another tenant
+    ];
+    const ids = events.map((e) => e.id);
+    const tx = { $queryRaw: jest.fn().mockResolvedValue(ids.map((id) => ({ id }))), $executeRaw: jest.fn(), tenantUsageEvent: { findMany: jest.fn().mockResolvedValue(events), updateMany: jest.fn() } };
     const transaction = jest.fn(async (work: (client: typeof tx) => unknown) => work(tx));
     const service = new TenantUsageService({ $transaction: transaction } as never, new ConfigService(), {} as never);
-    expect(await service.aggregateBatch()).toBe(1);
+    expect(await service.aggregateBatch()).toBe(4);
     expect(tx.$queryRaw.mock.calls[0][0].strings.join('')).toMatch(/FOR UPDATE SKIP LOCKED LIMIT 200/);
-    expect(tx.tenantUsageAggregate.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ bucket: new Date('2026-11-12T10:00:00Z'), quantity: 1n, events: 1 }) }));
-    expect(tx.tenantUsageAggregate.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ dimensions: { method: 'GET' } }) }));
-    expect(tx.tenantUsageEvent.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['event'] }, processedAt: null } }));
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(2); // aggregates, then rollups: not one per event
+    const { strings, values } = tx.$executeRaw.mock.calls[0][0];
+    expect(strings.join('')).toMatch(/INSERT INTO tenant_usage_aggregates[\s\S]*ON CONFLICT\(company_id,bucket,category,metric,dimension_key\) DO UPDATE/);
+    const rows = Array.from({ length: values.length / 10 }, (_, i) => values.slice(i * 10 + 1, i * 10 + 10));
+    const key = createHash('sha256').update('{"method":"GET"}').digest('hex');
+    expect(rows).toEqual([
+      [companyId, '2026-11-12T10:00:00.000Z', 'api', 'requests', key, '{"method":"GET"}', 5n, 2, 20n],
+      [companyId, '2026-11-12T11:00:00.000Z', 'api', 'requests', key, '{"method":"GET"}', 1n, 1, 15n],
+      [other, '2026-11-12T10:00:00.000Z', 'api', 'requests', key, '{"method":"GET"}', 1n, 1, 15n],
+    ]);
+    expect(tx.tenantUsageEvent.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ids }, processedAt: null } }));
+  });
+  it('admits a request with one insert when the company has no API quota, and refuses a reused key', async () => {
+    const createMany = jest.fn().mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    const prisma = { company: { findUniqueOrThrow: jest.fn().mockResolvedValue({ subscriptionPlan: 'PLUS' }) }, companySetting: { findUnique: jest.fn().mockResolvedValue(null) }, tenantUsageEvent: { createMany }, $transaction: jest.fn() };
+    const service = new TenantUsageService(prisma as never, new ConfigService({}), {} as never);
+    await expect(service.admitRequest(user, 'key', 'Orders.list', 'GET')).resolves.toEqual({ warning: false });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(createMany).toHaveBeenCalledWith(expect.objectContaining({ data: [expect.objectContaining({ companyId, eventKey: 'key', metric: 'requests', quantity: 1n })] }));
+    await expect(service.admitRequest(user, 'key', 'Orders.list', 'GET')).rejects.toMatchObject({ status: 409 });
+  });
+  it('still reserves and locks the budget when the company has an API quota', async () => {
+    const { service, prisma, tx } = harness();
+    const setting = { value: JSON.stringify({ api_requests: { ...policy, limit: 0 } }) };
+    Object.assign(prisma, { company: tx.company, companySetting: { findUnique: jest.fn().mockResolvedValue(setting) } });
+    tx.companySetting.findUnique.mockResolvedValue(setting);
+    await expect(service.admitRequest(user, 'key', 'Orders.list', 'GET')).rejects.toMatchObject({ status: 429 });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
   it('rejects non-admin summaries before reading another tenant\'s data', async () => {
     const db = { tenantUsageAggregate: { findMany: jest.fn() } };

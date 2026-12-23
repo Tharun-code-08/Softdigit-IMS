@@ -32,6 +32,10 @@ const execution = (id: string, status: ConnectorExecution['status'], extra: Part
 
 function setup(rows: ConnectorExecution[], events: { eventId: string; status: string; retryCount: number; nextAttemptAt: Date | null }[] = []) {
   const prisma = {
+    // lastRuns: the first row of each connection asked for.
+    $queryRaw: jest.fn(async (sql: { values: unknown[] }) =>
+      (sql.values[0] as string[]).flatMap((name) => rows.filter((r) => r.connection === name).slice(0, 1).map(({ id, status, detail, updatedAt }) => ({ connection: name, id, status, detail, updatedAt }))),
+    ),
     connectorExecution: {
       // Copies, as Prisma returns: a later update must not change what the service read.
       findMany: jest.fn(async () => rows.map((r) => ({ ...r }))),
@@ -106,10 +110,12 @@ describe('ConnectorExecutionsService', () => {
   });
 
   it("gives each connection its latest execution, and none for one that wasn't used", async () => {
-    const { service, asTenant } = setup([execution('a', 'FAILED', { detail: 'webhook: HTTP 401' })]);
+    const { service, prisma, asTenant } = setup([execution('a', 'FAILED', { detail: 'webhook: HTTP 401' })]);
     const runs = await asTenant(() => service.lastRuns(['erp', 'crm']));
     expect(runs.get('erp')).toEqual({ id: 'a', status: 'FAILED', detail: 'webhook: HTTP 401', at });
     expect(runs.has('crm')).toBe(false);
+    // Both connections in one query.
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
   });
 
   it('runs a failed execution again through its own event, once, and audits it', async () => {

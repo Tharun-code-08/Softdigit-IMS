@@ -16,7 +16,7 @@ export function PaperIcon({ paper, className }: { paper: PaperSize; className?: 
 /** Two-way switch between half A4 and full A4. */
 export function PaperSizeToggle({ value, onChange, label = 'Paper size', className }: { value: PaperSize; onChange: (paper: PaperSize) => void; label?: string; className?: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cn('inline-flex h-9 items-center rounded-md border border-input bg-background p-0.5', className)}>
+    <div role="radiogroup" aria-label={label} className={cn('m-compact inline-flex h-9 items-center rounded-md max-md:h-10 max-md:w-full border border-input bg-background p-0.5', className)}>
       {SIZES.map((paper) => (
         <button
           key={paper}
@@ -25,7 +25,7 @@ export function PaperSizeToggle({ value, onChange, label = 'Paper size', classNa
           aria-checked={value === paper}
           onClick={() => onChange(paper)}
           className={cn(
-            'inline-flex h-full items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors',
+            'inline-flex h-full items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors max-md:min-w-0 max-md:flex-1 max-md:justify-center max-md:whitespace-nowrap max-md:px-1',
             value === paper ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
           )}
         >

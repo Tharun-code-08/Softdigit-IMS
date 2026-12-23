@@ -168,7 +168,7 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
         </span>
       </div>
 
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="m-fields flex flex-wrap items-end gap-3">
         <label className="space-y-1 text-sm">
           <span className={caption}>Legal name, as registered for GST</span>
           <Input aria-label={`Legal name of ${r.gstin}`} className="w-64" maxLength={200} value={legalName} disabled={!canEdit} onChange={(e) => setLegalName(e.target.value)} />
@@ -204,7 +204,7 @@ function PortalCard({ registration: r, providers, canEdit }: { registration: Por
           )}
         </p>
         {canEdit && providers.length ? (
-          <div className="flex flex-wrap items-end gap-3">
+          <div className="m-fields flex flex-wrap items-end gap-3">
             <label className="space-y-1 text-sm">
               <span className={caption}>Provider</span>
               <ChoiceSelect
@@ -375,7 +375,7 @@ function EinvoicesTable({ canEdit }: { canEdit: boolean }) {
                     {e.errorMessage ? <div className="text-xs text-red-700 dark:text-red-300">{e.errorMessage}</div> : null}
                     {e.status === 'CANCELLED' && e.cancelRemark ? <div className="text-xs text-muted-foreground">Cancelled: {e.cancelRemark}</div> : null}
                     {cancelling === e.id ? (
-                      <div className="mt-2 flex flex-wrap items-end gap-2">
+                      <div className="m-fields mt-2 flex flex-wrap items-end gap-2">
                         <ChoiceSelect
                           aria-label="Reason for cancelling"
                           className="w-44"

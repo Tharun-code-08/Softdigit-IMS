@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import { Badge } from '@/components/ui/badge';
@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Switch } from '@/components/ui/switch';
 import { apiData } from '@/lib/api-data';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { mergeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 type EmailGroup = { key: string; label: string; description: string; canTurnOff: boolean; enabled: boolean };
 type EmailPreferences = { email: string; groups: EmailGroup[] };
@@ -27,8 +28,9 @@ export function EmailPreferencesCard() {
     queryFn: async () => apiData<EmailPreferences>(await api.get('/email-preferences/me')),
   });
 
-  const save = useMutation({
+  const save = useOptimisticMutation({
     mutationFn: async ({ key, on }: Change) => apiData<EmailPreferences>(await api.put('/email-preferences/me', key === 'news' ? { news: on } : { productTips: on })),
+    optimistic: ({ key, on }) => mergeIn(QUERY_KEY, key === 'news' ? { news: on } : { productTips: on }),
     onSuccess: (next, { key, on }) => {
       queryClient.setQueryData(QUERY_KEY, next);
       toast.success(`${TOAST[key]} turned ${on ? 'on' : 'off'}`);

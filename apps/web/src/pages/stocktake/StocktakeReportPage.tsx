@@ -54,7 +54,7 @@ function Report({ count }: { count: CountDetail }) {
                   <th className="py-1 font-medium">Product</th>
                   <th className="py-1 pl-2 text-right font-medium">System</th>
                   <th className="py-1 pl-2 text-right font-medium">Counted</th>
-                  <th className="py-1 pl-2 text-right font-medium">Difference</th>
+                  <th className="py-1 pl-2 text-right font-medium" data-mobile-cell="amount">Difference</th>
                   <th className="py-1 pl-2 text-right font-medium">Value</th>
                   <th className="py-1 pl-3 font-medium">Reason</th>
                 </tr>

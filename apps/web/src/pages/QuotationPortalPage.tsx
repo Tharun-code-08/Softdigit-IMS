@@ -177,7 +177,7 @@ export function QuotationPortalPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 py-8 pb-16">
+      <main className="mx-auto max-w-3xl px-4 py-8 pb-16 max-md:py-5">
         {!token && (
           <div role="alert" className="rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-6 text-amber-900 dark:text-amber-300">
             <h1 className="text-base font-semibold">Invalid link</h1>
@@ -200,7 +200,7 @@ export function QuotationPortalPage() {
 
         {quote && (
           <div className="space-y-6">
-            <div className="rounded-2xl border border-border bg-card p-6 shadow-xs">
+            <div className="rounded-2xl border border-border bg-card p-6 shadow-xs max-md:p-4">
               <div className="mb-4 flex items-start gap-3">
                 <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted text-primary">
                   <FileText className="h-6 w-6" />
@@ -249,7 +249,7 @@ export function QuotationPortalPage() {
                     <TableHead className="text-right">Qty</TableHead>
                     <TableHead>UoM</TableHead>
                     <TableHead className="text-right">Unit price</TableHead>
-                    <TableHead className="text-right">Amount</TableHead>
+                    <TableHead data-mobile-cell="amount" className="text-right">Amount</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -292,7 +292,7 @@ export function QuotationPortalPage() {
             {quote.canRespond && (
               <div className="flex flex-col gap-3 sm:flex-row">
                 <Button
-                  className="flex-1 bg-emerald-700 text-white hover:bg-emerald-800"
+                  className="flex-1 max-sm:min-h-11 bg-emerald-700 text-white hover:bg-emerald-800"
                   disabled={acting}
                   onClick={handleAccept}
                 >
@@ -301,7 +301,7 @@ export function QuotationPortalPage() {
                 </Button>
                 <Button
                   variant="outline"
-                  className="flex-1 border-border"
+                  className="flex-1 max-sm:min-h-11 border-border"
                   disabled={acting}
                   onClick={() => setRevisionOpen(true)}
                 >

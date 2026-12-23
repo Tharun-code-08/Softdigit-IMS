@@ -73,7 +73,7 @@ export function LedgerHealthCard({ canRun }: { canRun: boolean }) {
                             <th className="pr-4 font-medium">Where</th>
                             <th className="pr-4 text-right font-medium">Ledger</th>
                             <th className="pr-4 text-right font-medium">Documents</th>
-                            <th className="text-right font-medium">Difference</th>
+                            <th data-mobile-cell="amount" className="text-right font-medium">Difference</th>
                           </tr>
                         </thead>
                         <tbody>

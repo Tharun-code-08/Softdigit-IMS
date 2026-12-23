@@ -112,7 +112,7 @@ export function TalkToUsForm({ source, analyticsSource, onClose, idPrefix = 'lea
 
   return (
     <form noValidate onSubmit={handleSubmit(submit)} className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 max-md:grid-cols-2 max-md:items-end max-md:*:col-span-2 max-md:[&>:nth-child(7)]:col-span-1 max-md:[&>:nth-child(8)]:col-span-1 sm:grid-cols-2">
         <Field id={id('name')} label="Your name" required error={errors.name?.message}>
           <Input id={id('name')} autoComplete="name" aria-invalid={invalid('name')} aria-describedby={describedBy('name')} {...register('name')} />
         </Field>

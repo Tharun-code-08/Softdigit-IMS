@@ -159,7 +159,7 @@ function ReportExportButton({
   const canExport = useAuthStore((s) => hasPermission(s.user, 'report:export'));
   if (!canExport) return null;
   return (
-    <Button variant="outline" size="sm" onClick={onExport} disabled={disabled} className="shrink-0 print:hidden">
+    <Button variant="outline" size="sm" onClick={onExport} disabled={disabled} className="shrink-0 max-md:ml-auto print:hidden">
       <Download className="mr-1.5 h-4 w-4" />
       Export CSV
     </Button>
@@ -261,7 +261,7 @@ function ExecutiveSummaryTab({ filters, onOpenReport }: Pick<TabShellProps, 'fil
 
   return (
     <ReportBody busy={query.isPlaceholderData}>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 max-md:grid-cols-2 max-md:gap-2.5 max-md:[&>*]:min-w-0 max-md:[&>*]:p-3! sm:grid-cols-2 xl:grid-cols-4">
         {isLoading
           ? Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-[104px] w-full rounded-xl" />)
           : kpis.map((kpi: any) => {
@@ -276,8 +276,8 @@ function ExecutiveSummaryTab({ filters, onOpenReport }: Pick<TabShellProps, 'fil
                     <span className="truncate">{kpi.label}</span>
                     {target ? <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true" /> : null}
                   </p>
-                  <p className="mt-1.5 text-2xl font-semibold tabular-nums tracking-tight text-foreground">{value}</p>
-                  {trend ? <p className={`mt-1 truncate text-xs ${tone}`}>{trend.label}</p> : null}
+                  <p className="mt-1.5 text-2xl max-md:text-xl font-semibold tabular-nums tracking-tight text-foreground">{value}</p>
+                  {trend ? <p className={`mt-1 truncate max-md:whitespace-normal text-xs ${tone}`}>{trend.label}</p> : null}
                 </>
               );
               return target ? (
@@ -438,8 +438,8 @@ function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' 
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden max-md:justify-start max-md:gap-2 max-md:[&_input]:min-w-[40%] max-md:[&_input]:flex-1">
+        <div className="flex flex-wrap items-center gap-2 max-md:contents">
           <Input
             className="h-9 w-[180px]"
             placeholder="PO number"
@@ -473,7 +473,7 @@ function PurchaseOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' 
         <ReportError query={query} what="purchase orders" />
       ) : (
         <ReportBody busy={query.isPlaceholderData}>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 max-md:grid-cols-2 max-md:gap-2.5 max-md:[&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-4">
             <TabKpiCard label="Total POs" loading={isLoading} value={countLabel(kpis.totalCount)} />
             <TabKpiCard label="PO value" loading={isLoading} value={formatMoney(Number(kpis.totalValue ?? 0))} />
             <TabKpiCard label="Confirmed" loading={isLoading} value={countLabel(kpis.confirmedCount)} />
@@ -594,8 +594,8 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden max-md:justify-start max-md:gap-2 max-md:[&_input]:min-w-[40%] max-md:[&_input]:flex-1">
+        <div className="flex flex-wrap items-center gap-2 max-md:contents">
           <Input
             className="h-9 w-[180px]"
             placeholder="Order number"
@@ -631,7 +631,7 @@ function SalesOrdersTab({ filters, onChange }: Pick<TabShellProps, 'filters' | '
         <ReportError query={query} what="sales orders" />
       ) : (
         <ReportBody busy={query.isPlaceholderData}>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 max-md:grid-cols-2 max-md:gap-2.5 max-md:[&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-4">
             <TabKpiCard label="Total orders" loading={isLoading} value={countLabel(kpis.totalCount)} />
             <TabKpiCard label="Sales value" loading={isLoading} value={formatMoney(Number(kpis.totalValue ?? 0))} />
             <TabKpiCard label="Confirmed" loading={isLoading} value={countLabel(kpis.confirmedCount)} />
@@ -740,7 +740,7 @@ function InventoryAgingTab({ filters, onChange, shops }: Pick<TabShellProps, 'fi
         <ReportError query={query} what="inventory aging report" />
       ) : (
         <ReportBody busy={query.isPlaceholderData}>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 max-md:grid-cols-2 max-md:gap-2.5 max-md:[&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-4">
             {isLoading
               ? AGING_BUCKETS.map((bucket) => <TabKpiCard key={bucket} label={`${bucket} days`} value="" loading />)
               : buckets.map((bucket: any) => (
@@ -834,7 +834,7 @@ function RfqAnalyticsTab({ filters }: Pick<TabShellProps, 'filters'>) {
 
   return (
     <ReportBody busy={query.isPlaceholderData}>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-3 max-md:grid-cols-2 max-md:gap-2.5 max-md:[&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-5">
         <TabKpiCard label="RFQs created" loading={isLoading} value={countLabel(data?.createdCount)} />
         <TabKpiCard label="RFQs posted" loading={isLoading} value={countLabel(data?.postedCount)} />
         <TabKpiCard label="RFQs awarded" loading={isLoading} value={countLabel(data?.awardedCount)} />
@@ -888,7 +888,7 @@ function lowStockSeverity(currentStock: number, minStockLevel: number) {
 function RegisterSearch({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   return (
     <Input
-      className="h-9 w-[220px]"
+      className="h-9 w-[220px] max-md:grow-[9]!"
       type="search"
       placeholder={placeholder}
       aria-label={placeholder}
@@ -934,8 +934,8 @@ function LowStockTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden max-md:justify-start max-md:gap-2 max-md:[&_input]:min-w-[40%] max-md:[&_input]:flex-1">
+        <div className="flex flex-wrap items-center gap-1 max-md:contents">
           <RegisterSearch value={search} onChange={setSearch} placeholder="Search product code or name" />
           <ColumnFilter
             label="CATEGORY"
@@ -1062,8 +1062,8 @@ function StockLedgerTab({ filters }: Pick<TabShellProps, 'filters'>) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden max-md:justify-start max-md:gap-2 max-md:[&_input]:min-w-[40%] max-md:[&_input]:flex-1">
+        <div className="flex flex-wrap items-center gap-1 max-md:contents">
           <RegisterSearch value={search} onChange={setSearch} placeholder="Search product or reference" />
           <ColumnFilter
             label="PRODUCT"
@@ -1183,8 +1183,8 @@ function GrRegisterTab({
           Tax on these receipts: Purchase register, input GST and ITC by supplier bill (Compliance) →
         </AcrossLink>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden max-md:justify-start max-md:gap-2 max-md:[&_input]:min-w-[40%] max-md:[&_input]:flex-1">
+        <div className="flex flex-wrap items-center gap-1 max-md:contents">
           <Input
             className="h-9 w-[170px]"
             placeholder="GR number"
@@ -1306,8 +1306,8 @@ function GiRegisterTab({ filters }: Pick<TabShellProps, 'filters'>) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden max-md:justify-start max-md:gap-2 max-md:[&_input]:min-w-[40%] max-md:[&_input]:flex-1">
+        <div className="flex flex-wrap items-center gap-1 max-md:contents">
           <RegisterSearch value={search} onChange={setSearch} placeholder="Search GI number or remarks" />
           <ColumnFilter
             label="REASON"
@@ -1697,8 +1697,8 @@ export function ReportsPage() {
   function renderReport(tab: ReportTab) {
     const tabProps: TabShellProps = { filters, onChange: updateFilters, shops, categoryOptions };
     const inCard = (node: React.ReactNode) => (
-      <Card>
-        <CardContent className="pt-6">{node}</CardContent>
+      <Card className="m-flat">
+        <CardContent className="pt-6 max-md:p-0!">{node}</CardContent>
       </Card>
     );
     switch (tab) {
@@ -1759,7 +1759,7 @@ export function ReportsPage() {
         {onHome ? (
           <>
             <div>
-              <h1 className="text-2xl font-semibold text-foreground">Reports</h1>
+              <h1 className="text-2xl font-semibold max-md:font-bold max-md:tracking-tight text-foreground">Reports</h1>
               <p className="mt-1 text-sm text-muted-foreground">Pick a report to open it. Sales, stock and buying reports work for any period and store.</p>
             </div>
             <ReportsHome onOpen={handleTabChange} />
@@ -1776,10 +1776,10 @@ export function ReportsPage() {
                 >
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" /> All reports
                 </button>
-                <h1 className="text-2xl font-semibold text-foreground">{activeInfo.label}</h1>
+                <h1 className="text-2xl font-semibold max-md:font-bold max-md:tracking-tight text-foreground">{activeInfo.label}</h1>
                 <p className="mt-1 text-sm text-muted-foreground">{activeInfo.description}</p>
               </div>
-              <div className="flex shrink-0 items-center gap-2 print:hidden">
+              <div className="flex shrink-0 items-center gap-2 max-md:[&>:first-child]:flex-1 print:hidden">
                 <Select value={activeTab} onValueChange={handleTabChange}>
                   <SelectTrigger className="h-9 w-[210px]" aria-label="Switch report">
                     <SelectValue />
@@ -1805,7 +1805,7 @@ export function ReportsPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card px-4 py-3 print:hidden">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card px-4 py-3 print:hidden max-md:gap-2 max-md:border-0 max-md:bg-transparent max-md:p-0">
               {activeInfo.dated ? (
                 <ReportsDateRangeBar
                   preset={datePreset}
@@ -1815,14 +1815,14 @@ export function ReportsPage() {
                   onCustomChange={handleCustomChange}
                 />
               ) : (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-muted-foreground max-md:w-full">
                   {activeTab === 'action-center' ? 'Shows what needs attention today.' : 'Shows stock as it stands today.'}
                 </p>
               )}
               {showStorePicker && (
                 shops.length === 0 ? <Skeleton className="h-9 w-[200px]" /> : (
                   <Select value={filters.shopId ?? ALL} onValueChange={handleStoreChange}>
-                    <SelectTrigger className="h-9 w-[200px]" aria-label="Store filter for all reports">
+                    <SelectTrigger className="h-9 w-[200px] max-md:min-w-[45%] max-md:flex-1" aria-label="Store filter for all reports">
                       <SelectValue placeholder="All stores" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1836,7 +1836,7 @@ export function ReportsPage() {
                   </Select>
                 )
               )}
-              <div className="sm:ml-auto">
+              <div className="max-md:w-full sm:ml-auto">
                 <ReportsSavedFiltersBar
                   filters={savedFilters}
                   selectedId={selectedFilterId}

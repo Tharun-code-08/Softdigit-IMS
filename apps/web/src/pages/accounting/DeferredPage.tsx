@@ -56,7 +56,7 @@ export function DeferredPage() {
               Give an invoice line a service period and its revenue waits in Deferred Revenue; give a supplier bill line one and its cost waits in Deferred Expense. Each month is recognized on its last day, by days, every night; process to catch up now.
             </p>
           </div>
-          <div className="flex flex-wrap items-end gap-3">
+          <div className="m-filters flex flex-wrap items-end gap-3">
             <label className="space-y-1 text-sm">
               <span className="block text-xs font-medium text-muted-foreground">Kind</span>
               <ChoiceSelect
@@ -99,7 +99,7 @@ export function DeferredPage() {
                   <th className={th}>Kind</th>
                   <th className={th}>Line</th>
                   <th className={th}>Service period</th>
-                  <th className={cn(th, 'text-right')}>Amount</th>
+                  <th data-mobile-cell="amount" className={cn(th, 'text-right')}>Amount</th>
                   <th className={cn(th, 'text-right')}>Recognized</th>
                   <th className={cn(th, 'text-right')}>Left</th>
                   <th className={th}>Next</th>

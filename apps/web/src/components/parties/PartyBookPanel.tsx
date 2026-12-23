@@ -129,7 +129,7 @@ function Addresses({ kind, partyId, canEdit }: { kind: PartyBookKind; partyId: s
                     variant="ghost"
                     disabled={remove.isPending}
                     onClick={() => {
-                      if (window.confirm(`Delete the address “${a.label}”?`)) remove.mutate({ id: a.id }, { onSuccess: () => toast.success('Address deleted'), onError: fail('Could not delete the address') });
+                      if (window.confirm(`Delete the address “${a.label}”?`)) void remove.mutateAsync({ id: a.id }).then(() => toast.success('Address deleted'), fail('Could not delete the address'));
                     }}
                   >
                     Delete
@@ -265,7 +265,7 @@ function Contacts({ kind, partyId, canEdit }: { kind: PartyBookKind; partyId: st
                     variant="ghost"
                     disabled={remove.isPending}
                     onClick={() => {
-                      if (window.confirm(`Delete the contact ${c.name}?`)) remove.mutate({ id: c.id }, { onSuccess: () => toast.success('Contact deleted'), onError: fail('Could not delete the contact') });
+                      if (window.confirm(`Delete the contact ${c.name}?`)) void remove.mutateAsync({ id: c.id }).then(() => toast.success('Contact deleted'), fail('Could not delete the contact'));
                     }}
                   >
                     Delete

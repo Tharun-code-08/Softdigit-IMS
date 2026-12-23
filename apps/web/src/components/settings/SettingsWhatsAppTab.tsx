@@ -29,6 +29,7 @@ import { useAuthStore } from '@/store/authStore';
 import { isOrgAdminUser } from '@/lib/roles';
 import { WhatsAppBusinessCard } from './WhatsAppBusinessCard';
 import { WhatsAppDocumentsIntakeCard } from './WhatsAppDocumentsIntakeCard';
+import { removeIn, useOptimisticMutation } from '@/lib/optimistic';
 
 type LinkToken = {
   token: string;
@@ -107,10 +108,11 @@ export function SettingsWhatsAppTab() {
   });
 
   const { confirm, confirmDialog } = useConfirm();
-  const revoke = useMutation({
+  const revoke = useOptimisticMutation({
     mutationFn: async (deviceId: string) => {
       await api.delete(`/agent-platform/whatsapp/link/devices/${deviceId}`);
     },
+    optimistic: (deviceId) => removeIn(['whatsapp', 'devices'], deviceId),
     onSuccess: () => {
       toast.success('Device removed. Its next message will be rejected.');
       void queryClient.invalidateQueries({ queryKey: ['whatsapp', 'devices'] });
@@ -218,7 +220,7 @@ export function SettingsWhatsAppTab() {
                         </div>
                         {linkToken.qrCodeDataUrl && (
                           <div className="flex items-center gap-3">
-                            <img src={linkToken.qrCodeDataUrl} alt="QR code that opens the WhatsApp chat with the link message" className="h-28 w-28 rounded-lg border bg-white p-1" />
+                            <img loading="lazy" decoding="async" src={linkToken.qrCodeDataUrl} alt="QR code that opens the WhatsApp chat with the link message" className="h-28 w-28 rounded-lg border bg-white p-1" />
                             <p className="max-w-[12rem] text-xs text-muted-foreground">On a computer: scan this with your phone’s camera, then open it in WhatsApp.</p>
                           </div>
                         )}

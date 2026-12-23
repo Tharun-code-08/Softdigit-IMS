@@ -148,10 +148,7 @@ function DimensionCard({ dimension, canConfigure }: { dimension: Dimension; canC
       }))
     )
       return;
-    remove.mutate(dimension.id, {
-      onSuccess: () => toast.success(`${dimension.name} deleted`),
-      onError: (e) => toast.error(getApiErrorMessage(e, 'Could not delete the dimension')),
-    });
+    void remove.mutateAsync(dimension.id).then(() => toast.success(`${dimension.name} deleted`), (e) => toast.error(getApiErrorMessage(e, 'Could not delete the dimension')));
   };
 
   return (
@@ -225,15 +222,16 @@ function ValuesTable({ dimension, canConfigure }: { dimension: Dimension; canCon
     );
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[32rem] text-sm">
-        <thead className="border-b border-border text-left text-xs text-muted-foreground">
+      <table data-mobile="off" className="w-full min-w-[32rem] text-sm max-md:block max-md:min-w-0">
+        <thead className="max-md:hidden border-b border-border text-left text-xs text-muted-foreground">
           <tr>
             <th className="w-36 px-4 py-2 font-medium">Code</th>
             <th className="px-4 py-2 font-medium">Name</th>
             <th className="w-48 px-4 py-2 font-medium" />
           </tr>
         </thead>
-        <tbody>
+        {/* Phones: one line per value, its code under the name; the new value's boxes take their own row. */}
+        <tbody className="max-md:block">
           {dimension.values.length === 0 ? (
             <tr>
               <td colSpan={3} className="px-4 py-3 text-muted-foreground">
@@ -245,15 +243,15 @@ function ValuesTable({ dimension, canConfigure }: { dimension: Dimension; canCon
           )}
         </tbody>
         {canConfigure ? (
-          <tfoot className="border-t border-border bg-muted/30">
-            <tr>
-              <td className="px-4 py-2">
+          <tfoot className="border-t border-border bg-muted/30 max-md:block">
+            <tr className="max-md:grid max-md:grid-cols-[1fr_2fr] max-md:gap-2 max-md:p-4">
+              <td className="px-4 py-2 max-md:p-0!">
                 <Input aria-label={`New ${dimension.name} code`} className="h-8" placeholder="Code" maxLength={30} value={code} onChange={(e) => setCode(e.target.value)} />
               </td>
-              <td className="px-4 py-2">
+              <td className="px-4 py-2 max-md:p-0!">
                 <Input aria-label={`New ${dimension.name} name`} className="h-8" placeholder="Name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
               </td>
-              <td className="px-4 py-2 text-right">
+              <td className="px-4 py-2 text-right max-md:col-span-2 max-md:p-0! max-md:[&>button]:w-full">
                 <Button size="sm" disabled={!code.trim() || !name.trim() || create.isPending} onClick={onAdd}>
                   Add value
                 </Button>
@@ -278,18 +276,15 @@ function ValueRow({ value, canConfigure }: { value: DimensionValue; canConfigure
       },
     );
   const onDelete = () =>
-    remove.mutate(value.id, {
-      onSuccess: () => toast.success(`${value.code} deleted`),
-      onError: (e) => toast.error(getApiErrorMessage(e, 'Could not delete the value')),
-    });
+    void remove.mutateAsync(value.id).then(() => toast.success(`${value.code} deleted`), (e) => toast.error(getApiErrorMessage(e, 'Could not delete the value')));
   return (
-    <tr className={cn('border-b border-border/60 last:border-0', !value.isActive && 'text-muted-foreground')}>
-      <td className="px-4 py-2 font-mono text-xs">{value.code}</td>
-      <td className="px-4 py-2">
+    <tr className={cn('border-b border-border/60 last:border-0 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:px-4 max-md:py-1.5', !value.isActive && 'text-muted-foreground')}>
+      <td className="px-4 py-2 font-mono text-xs max-md:row-start-2 max-md:p-0! max-md:text-muted-foreground">{value.code}</td>
+      <td className="px-4 py-2 max-md:row-start-1 max-md:p-0!">
         {value.name}
         {!value.isActive ? <span className="ml-2 text-xs">(not in use)</span> : null}
       </td>
-      <td className="px-4 py-2 text-right">
+      <td className="px-4 py-2 text-right max-md:row-span-2 max-md:row-start-1 max-md:col-start-2 max-md:-mr-3 max-md:p-0!">
         {canConfigure ? (
           <span className="inline-flex gap-1">
             <Button size="sm" variant="ghost" aria-label={`${value.isActive ? 'Stop using' : 'Use again'} ${value.code}`} disabled={update.isPending} onClick={onToggle}>

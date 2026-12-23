@@ -37,7 +37,7 @@ export function PricingRulesSection({
   const remove = useDeletePricingRule();
   const onRemove = (r: PricingRule) => {
     if (!window.confirm(`Delete the rule “${r.name}”? Documents already made keep their prices.`)) return;
-    remove.mutate({ id: r.id }, { onSuccess: () => toast.success('Rule deleted'), onError: fail('Could not delete the rule') });
+    void remove.mutateAsync({ id: r.id }).then(() => toast.success('Rule deleted'), fail('Could not delete the rule'));
   };
   return (
     <div className="space-y-6">

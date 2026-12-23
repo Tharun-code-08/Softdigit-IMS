@@ -88,8 +88,8 @@ function RequestForm({ initial, onDone }: { initial?: MaterialRequest; onDone: (
         <CardTitle>{initial ? `Change ${initial.requestNumber}` : 'New material request'}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="space-y-1">
+        <div className="grid gap-3 max-md:grid-cols-2 max-md:[&>*]:min-w-0 sm:grid-cols-3">
+          <div className="space-y-1 max-md:col-span-2">
             <Label htmlFor="mr-shop">Shop</Label>
             <select id="mr-shop" className={fieldClass} value={draft.shopId} disabled={!!initial} onChange={(e) => setDraft({ ...draft, shopId: e.target.value })}>
               <option value="">Choose a shop</option>
@@ -132,7 +132,7 @@ function RequestForm({ initial, onDone }: { initial?: MaterialRequest; onDone: (
                 <Input aria-label={`Line ${index + 1} quantity`} className="col-span-4 sm:col-span-2" type="number" inputMode="decimal" min="0" value={line.quantity} onChange={(e) => setLine(index, { quantity: e.target.value })} />
                 <span className="col-span-2 text-xs text-muted-foreground sm:col-span-1">{product?.uom ?? ''}</span>
                 <Input aria-label={`Line ${index + 1} note`} className="col-span-5 sm:col-span-2" placeholder="Note" value={line.notes} onChange={(e) => setLine(index, { notes: e.target.value })} />
-                <Button type="button" variant="ghost" size="sm" className="col-span-1" aria-label={`Remove line ${index + 1}`} disabled={draft.items.length <= 1} onClick={() => setDraft((d) => ({ ...d, items: d.items.filter((_, i) => i !== index) }))}>
+                <Button type="button" variant="ghost" size="sm" className="col-span-1 max-md:px-0 max-md:text-lg" aria-label={`Remove line ${index + 1}`} disabled={draft.items.length <= 1} onClick={() => setDraft((d) => ({ ...d, items: d.items.filter((_, i) => i !== index) }))}>
                   ×
                 </Button>
               </div>
@@ -146,7 +146,7 @@ function RequestForm({ initial, onDone }: { initial?: MaterialRequest; onDone: (
           <Label htmlFor="mr-notes">Notes</Label>
           <Input id="mr-notes" value={draft.notes} maxLength={1000} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />
         </div>
-        <div className="flex gap-2">
+        <div className="m-sticky-actions flex gap-2">
           <Button onClick={save} disabled={busy}>
             {busy ? 'Saving…' : 'Save'}
           </Button>
@@ -184,7 +184,7 @@ function RequestDetail({ id, canEdit, onEdit, onClose }: { id: string; canEdit: 
         </Button>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
-        <dl className="grid gap-2 sm:grid-cols-4">
+        <dl className="grid gap-2 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-4">
           <div>
             <dt className="text-xs text-muted-foreground">Shop</dt>
             <dd>{request.shop.shopName}</dd>
@@ -210,7 +210,7 @@ function RequestDetail({ id, canEdit, onEdit, onClose }: { id: string; canEdit: 
           <thead className="text-left text-xs text-muted-foreground">
             <tr>
               <th className="py-1 font-medium">Product</th>
-              <th className="py-1 text-right font-medium">Quantity</th>
+              <th className="py-1 text-right font-medium" data-mobile-cell="amount">Quantity</th>
               <th className="py-1 pl-3 font-medium">Note</th>
             </tr>
           </thead>
@@ -243,10 +243,10 @@ function RequestDetail({ id, canEdit, onEdit, onClose }: { id: string; canEdit: 
           </p>
         ) : null}
         {canEdit && editable ? (
-          <div className="flex flex-wrap items-end gap-2 border-t pt-3">
-            <div className="space-y-1">
+          <div className="flex flex-wrap items-end gap-2 border-t pt-3 max-md:[&>button]:flex-1">
+            <div className="space-y-1 max-md:w-full">
               <Label htmlFor="mr-approver">Approver</Label>
-              <select id="mr-approver" className={`${fieldClass} w-64`} value={approverId} onChange={(e) => setApproverId(e.target.value)}>
+              <select id="mr-approver" className={`${fieldClass} w-64 max-md:w-full`} value={approverId} onChange={(e) => setApproverId(e.target.value)}>
                 <option value="">Choose who approves it</option>
                 {approvers.map((u) => (
                   <option key={u.id} value={u.id}>
@@ -349,7 +349,7 @@ export function MaterialRequestsPage() {
             <CardContent className="space-y-3 pt-6">
               <div className="flex items-center gap-2">
                 <Label htmlFor="mr-status">Status</Label>
-                <select id="mr-status" className={`${fieldClass} w-56`} value={status} onChange={(e) => setStatus(e.target.value)}>
+                <select id="mr-status" className={`${fieldClass} w-56 max-md:w-full`} value={status} onChange={(e) => setStatus(e.target.value)}>
                   <option value="">All</option>
                   {(Object.keys(MATERIAL_REQUEST_STATUS_LABEL) as MaterialRequestStatus[]).map((s) => (
                     <option key={s} value={s}>

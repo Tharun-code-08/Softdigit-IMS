@@ -20,7 +20,7 @@ export function PartyBalancesPage() {
   return (
     <div>
       <PageHeader title={receivable ? 'Customer balances' : 'Supplier balances'} description="From the ledger: opening balance, what was charged and settled in the period, and what is left" />
-      <div className="mb-3 flex gap-2" role="group" aria-label="Side">
+      <div className="mb-3 flex gap-2 max-md:[&>button]:flex-1" role="group" aria-label="Side">
         {(['RECEIVABLE', 'PAYABLE'] as const).map((s) => (
           <Button key={s} size="sm" variant={side === s ? 'default' : 'outline'} aria-pressed={side === s} onClick={() => setSide(s)}>
             {s === 'RECEIVABLE' ? 'Customers' : 'Suppliers'}
@@ -42,7 +42,7 @@ export function PartyBalancesPage() {
                 <th className="px-3 py-2 text-right font-medium">Opening</th>
                 <th className="px-3 py-2 text-right font-medium">{receivable ? 'Invoiced' : 'Billed'}</th>
                 <th className="px-3 py-2 text-right font-medium">{receivable ? 'Received and credited' : 'Paid and debited'}</th>
-                <th className="px-3 py-2 text-right font-medium">Closing</th>
+                <th data-mobile-cell="amount" className="px-3 py-2 text-right font-medium">Closing</th>
               </tr>
             </thead>
             <tbody>

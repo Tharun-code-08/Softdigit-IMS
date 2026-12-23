@@ -80,8 +80,9 @@ export class StockTransfersService {
     };
   }
 
-  private async available(tx: Prisma.TransactionClient, shopId: string, productId: string) {
-    return this.stock.resolveBalance(tx, shopId, productId);
+  /** Stock on hand of each product in the shop, for all of a document's lines at once. */
+  private available(tx: Prisma.TransactionClient, shopId: string, lines: Array<{ productId: string }>) {
+    return this.stock.resolveBalances(tx, shopId, lines.map((line) => line.productId));
   }
 
   private userCanAccessShop(user: RequestUser, shopId: string): boolean {
@@ -348,14 +349,16 @@ export class StockTransfersService {
       await this.assertSameCompanyShops(tx, fresh.fromShopId, fresh.toShopId);
 
       const failures: { productId: string; productCode: string; available: string; requested: string }[] = [];
-      for (const line of fresh.items) {
-        const avail = await this.available(tx, fresh.fromShopId, line.productId);
-        if (avail.lt(line.quantity)) {
-          const product = await tx.product.findUnique({ where: { id: line.productId } });
+      const onHand = await this.available(tx, fresh.fromShopId, fresh.items);
+      const short = fresh.items.filter((line) => (onHand.get(line.productId) ?? new Prisma.Decimal(0)).lt(line.quantity));
+      if (short.length) {
+        const products = await tx.product.findMany({ where: { id: { in: short.map((line) => line.productId) } }, select: { id: true, productCode: true } });
+        const codeOf = new Map(products.map((product) => [product.id, product.productCode]));
+        for (const line of short) {
           failures.push({
             productId: line.productId,
-            productCode: product?.productCode ?? line.productId,
-            available: avail.toString(),
+            productCode: codeOf.get(line.productId) ?? line.productId,
+            available: (onHand.get(line.productId) ?? new Prisma.Decimal(0)).toString(),
             requested: line.quantity.toString(),
           });
         }
@@ -367,15 +370,12 @@ export class StockTransfersService {
       // Capture before quantities for both shops
       const beforeQtyMapFrom = new Map<string, number>();
       const beforeQtyMapTo = new Map<string, number>();
-      for (const line of fresh.items) {
-        const fromSummary = await tx.stockSummary.findUnique({
-          where: { shopId_productId: { shopId: fresh.fromShopId, productId: line.productId } },
-        });
-        const toSummary = await tx.stockSummary.findUnique({
-          where: { shopId_productId: { shopId: fresh.toShopId, productId: line.productId } },
-        });
-        beforeQtyMapFrom.set(line.productId, Number(fromSummary?.currentStock ?? 0));
-        beforeQtyMapTo.set(line.productId, Number(toSummary?.currentStock ?? 0));
+      const summaries = await tx.stockSummary.findMany({
+        where: { shopId: { in: [fresh.fromShopId, fresh.toShopId] }, productId: { in: fresh.items.map((line) => line.productId) } },
+        select: { shopId: true, productId: true, currentStock: true },
+      });
+      for (const summary of summaries) {
+        (summary.shopId === fresh.fromShopId ? beforeQtyMapFrom : beforeQtyMapTo).set(summary.productId, Number(summary.currentStock));
       }
 
       const transitioned = await tx.stockTransferHeader.updateMany({

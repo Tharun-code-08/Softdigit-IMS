@@ -1,5 +1,5 @@
 import { ChoiceSelect } from '@/components/shared/choice-select';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { PageHeader } from '@/components/shared/page-header';
@@ -65,8 +65,8 @@ export function ChartOfAccountsPage() {
         <p className="text-sm text-muted-foreground">The books are not set up yet, so there is no chart of accounts.</p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
-          <table className="w-full text-sm" data-testid="chart-table">
-            <thead className="border-b border-border text-left text-xs text-muted-foreground">
+          <table className="w-full text-sm max-md:block" data-mobile="off" data-testid="chart-table">
+            <thead className="max-md:hidden border-b border-border text-left text-xs text-muted-foreground">
               <tr>
                 <th className="px-4 py-2 font-medium">Code</th>
                 <th className="px-4 py-2 font-medium">Account</th>
@@ -75,11 +75,12 @@ export function ChartOfAccountsPage() {
                 {canMerge ? <th className="px-4 py-2" /> : null}
               </tr>
             </thead>
-            <tbody>
+            {/* Phones: code and name on one line, the type and the actions under them; the root is the group at the top. */}
+            <tbody className="max-md:block">
               {rows.map(({ account, depth }) => (
-                <tr key={account.id} className={cn('border-b border-border/60 last:border-0', !account.isActive && 'opacity-50')}>
-                  <td className="px-4 py-1.5 font-mono text-xs text-muted-foreground">{account.code}</td>
-                  <td className="px-4 py-1.5" style={{ paddingLeft: `${1 + depth * 1.25}rem` }}>
+                <tr key={account.id} className={cn('border-b border-border/60 last:border-0 max-md:grid max-md:grid-cols-[3.5rem_minmax(0,1fr)_auto] max-md:items-center max-md:px-3 max-md:pt-2.5 max-md:pb-0.5', !account.isActive && 'opacity-50')}>
+                  <td className="px-4 py-1.5 font-mono text-xs text-muted-foreground max-md:p-0!">{account.code}</td>
+                  <td className="py-1.5 pr-4 pl-[calc(1rem+var(--depth)*1.25rem)]! max-md:col-span-2 max-md:py-0! max-md:pr-0! max-md:pl-[calc(var(--depth)*0.75rem)]!" style={{ '--depth': depth } as CSSProperties}>
                     <span className={cn(account.isGroup && 'font-semibold')}>{account.name}</span>
                     {account.mergedIntoId ? (
                       <span className="ml-2 rounded bg-muted px-1.5 text-xs text-muted-foreground">Merged into {byId.get(account.mergedIntoId)?.code ?? 'another account'}</span>
@@ -88,10 +89,10 @@ export function ChartOfAccountsPage() {
                     ) : null}
                     {!account.isActive && !account.mergedIntoId ? <span className="ml-2 rounded bg-muted px-1.5 text-xs text-muted-foreground">Inactive</span> : null}
                   </td>
-                  <td className="px-4 py-1.5 text-muted-foreground">{account.isGroup ? 'Group' : typeLabel(account.accountType)}</td>
-                  <td className="px-4 py-1.5 text-muted-foreground">{ROOT_LABEL[account.rootType]}</td>
+                  <td className="px-4 py-1.5 text-muted-foreground max-md:col-start-2 max-md:py-0! max-md:pr-0! max-md:pl-[calc(var(--depth)*0.75rem)]! max-md:text-xs" style={{ '--depth': depth } as CSSProperties}>{account.isGroup ? 'Group' : typeLabel(account.accountType)}</td>
+                  <td className="px-4 py-1.5 text-muted-foreground max-md:hidden">{ROOT_LABEL[account.rootType]}</td>
                   {canMerge ? (
-                    <td className="px-4 py-1 text-right whitespace-nowrap">
+                    <td className="px-4 py-1 text-right whitespace-nowrap max-md:col-start-3 max-md:-mr-2 max-md:p-0!">
                       {!account.mergedIntoId ? (
                         <Button size="sm" variant="ghost" aria-label={`Edit ${account.code}`} onClick={() => open('edit', account)}>
                           Edit
@@ -201,16 +202,16 @@ function MergeHistory() {
       <h2 id="merges-heading" className="font-semibold">
         Accounts merged
       </h2>
-      <table className="w-full text-xs" data-testid="merge-history">
-        <tbody>
+      <table data-mobile="off" className="w-full text-xs max-md:block" data-testid="merge-history">
+        <tbody className="max-md:block">
           {data.map((m) => (
-            <tr key={m.id} className="border-t border-border/60">
-              <td className="py-1.5 pr-3 whitespace-nowrap">{day(m.mergeDate)}</td>
-              <td className="py-1.5 pr-3">
+            <tr key={m.id} className="border-t border-border/60 max-md:grid max-md:grid-cols-[1fr_auto] max-md:gap-1 max-md:py-3">
+              <td className="py-1.5 pr-3 whitespace-nowrap max-md:p-0!">{day(m.mergeDate)}</td>
+              <td className="py-1.5 pr-3 max-md:order-first max-md:col-span-2 max-md:p-0! max-md:text-sm max-md:font-medium">
                 {m.source.code} {m.source.name} into {m.target.code} {m.target.name}
               </td>
-              <td className="py-1.5 pr-3 text-right tabular-nums">{formatAmount(m.moved.balance)}</td>
-              <td className="py-1.5 pr-3 text-muted-foreground">{m.reason}</td>
+              <td className="py-1.5 pr-3 text-right tabular-nums max-md:p-0!">{formatAmount(m.moved.balance)}</td>
+              <td className="py-1.5 pr-3 text-muted-foreground max-md:col-span-2 max-md:p-0!">{m.reason}</td>
             </tr>
           ))}
         </tbody>

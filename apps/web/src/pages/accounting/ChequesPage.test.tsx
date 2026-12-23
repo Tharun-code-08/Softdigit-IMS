@@ -52,7 +52,7 @@ vi.mock('@/hooks/accounting/use-cheques', async (importOriginal) => {
     useChequeTemplates: () => ({ data: templates, isLoading: false }),
     useCreateChequeTemplate: () => ({ mutate: mutates.create, isPending: false }),
     useUpdateChequeTemplate: () => ({ mutate: mutates.update, isPending: false }),
-    useDeleteChequeTemplate: () => ({ mutate: mutates.remove, isPending: false }),
+    useDeleteChequeTemplate: () => ({ mutateAsync: async (...args: unknown[]) => mutates.remove(...args), isPending: false }),
     printCheque: (...args: unknown[]) => print(...args),
   };
 });
@@ -84,7 +84,7 @@ describe('ChequesPage', () => {
     expect(row).toHaveTextContent('Cheque-size page · 202 × 92 mm');
     fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete layout' }));
-    await waitFor(() => expect(mutates.remove).toHaveBeenCalledWith({ id: 'ct-hdfc' }, expect.anything()));
+    await waitFor(() => expect(mutates.remove).toHaveBeenCalledWith({ id: 'ct-hdfc' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Add a layout' }));
     const form = screen.getByTestId('cheque-template-form');
