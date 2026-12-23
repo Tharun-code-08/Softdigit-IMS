@@ -1,10 +1,11 @@
 import { Logger } from '@nestjs/common';
-import { createHash, timingSafeEqual } from 'crypto';
+import { createHmac, timingSafeEqual } from 'crypto';
 import type { PhoneVerificationPurpose } from '@prisma/client';
 import type { OtpProvider } from './otp-provider';
 import { maskPhone } from './phone';
 
-const hash = (code: string) => createHash('sha256').update(code).digest('hex');
+/** Keyed like the real provider's codes. The key is no secret: this only ever holds the fixed local test code. */
+const hash = (code: string) => createHmac('sha256', 'local-test-code').update(code).digest('hex');
 
 /**
  * Local development and tests only: sends nothing and accepts one fixed code
