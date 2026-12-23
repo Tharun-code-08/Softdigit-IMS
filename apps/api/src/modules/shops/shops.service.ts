@@ -232,7 +232,7 @@ export class ShopsService {
   /**
    * Hard-delete a plant. Refuses if the plant has any dependents
    * (product assignments, users, storage locations, transactions, ledgers,
-   * cost layers). The recommended path for a "used" plant is the
+   * cost layers, holidays, check-in rules). The recommended path for a "used" plant is the
    * isActive toggle exposed via PATCH — this method exists for true cleanup
    * of mistyped or never-used plants only.
    */
@@ -252,6 +252,8 @@ export class ShopsService {
         ledgerCount,
         summaryCount,
         costLayerCount,
+        holidayCount,
+        checkInRulesCount,
       ] = await Promise.all([
         this.prisma.productPlant.count({ where: { shopId: id } }),
         this.prisma.storageLocation.count({ where: { shopId: id } }),
@@ -264,6 +266,9 @@ export class ShopsService {
         this.prisma.stockLedger.count({ where: { shopId: id } }),
         this.prisma.stockSummary.count({ where: { shopId: id } }),
         this.prisma.costLayer.count({ where: { shopId: id } }),
+        this.prisma.hrHolidayShop.count({ where: { shopId: id } }),
+        // The row itself stays once it is there; HR can only empty it.
+        this.prisma.hrShopRules.count({ where: { shopId: id, OR: [{ latitude: { not: null } }, { attendanceFrom: { not: null } }] } }),
       ]);
 
       const blockers: string[] = [];
@@ -272,6 +277,8 @@ export class ShopsService {
       if (userCount > 0) blockers.push('users');
       if (grCount + giCount + dmgCount + poCount > 0) blockers.push('transactions');
       if (ledgerCount + summaryCount + costLayerCount > 0) blockers.push('stock history');
+      if (holidayCount > 0) blockers.push('holidays');
+      if (checkInRulesCount > 0) blockers.push('check-in rules');
       return blockers;
     };
 

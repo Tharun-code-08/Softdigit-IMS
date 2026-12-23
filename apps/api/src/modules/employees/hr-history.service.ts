@@ -8,7 +8,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import type { HrAction, HrChange, LoginAction } from './hr-history';
+import type { HrAction, HrChange, LoginAction, SetupAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
@@ -25,6 +25,10 @@ const LOGIN = Object.keys({
   LOGIN_INVITED: 1, LOGIN_NUMBER_CORRECTED: 1, LOGIN_INVITATION_CANCELLED: 1, LOGIN_CODE_SHOWN: 1, LOGIN_JOINED: 1, LOGIN_CODE_USED: 1,
   LOGIN_BLOCKED: 1, LOGIN_UNBLOCKED: 1, LOGIN_RESET: 1, PHONE_NEW: 1, PHONE_APPROVED: 1, PHONE_SIGNED_OUT: 1,
 } satisfies Record<LoginAction, 1>);
+const SETUP = Object.keys({
+  SHOP_RULES_CHANGED: 1, SHIFT_ADDED: 1, SHIFT_RENAMED: 1, SHIFT_TIMES_CHANGED: 1, SHIFT_CHANGE_TAKEN_BACK: 1, SHIFT_ARCHIVED: 1, SHIFT_RESTORED: 1,
+  HOLIDAY_ADDED: 1, HOLIDAY_CHANGED: 1, HOLIDAY_REMOVED: 1,
+} satisfies Record<SetupAction, 1>);
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */
 const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED', 'PHONE_NEW'] satisfies LoginAction[]);
@@ -59,6 +63,7 @@ export class HrHistoryService {
       login: [{ action: { in: LOGIN } }],
       pay: seesPay ? [{ action: { in: PAY } }] : [],
       run: seesPay ? [{ action: { in: RUN } }] : [],
+      setup: [{ action: { in: SETUP } }],
     };
     const allowed = query.kind ? kinds[query.kind] : Object.values(kinds).flat();
     if (!allowed.length) return { data: [], meta: { nextCursor: null, limit: take, hasMore: false } };
