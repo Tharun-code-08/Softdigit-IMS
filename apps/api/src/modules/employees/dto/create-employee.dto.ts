@@ -2,7 +2,6 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
-  IsDateString,
   IsEmail,
   IsEnum,
   IsNumber,
@@ -13,6 +12,7 @@ import {
   Min,
 } from 'class-validator';
 import { EmployeeStatus, EmploymentType, PayType } from '@prisma/client';
+import { IsCalendarDay } from '../../../common/dto/is-calendar-day.decorator';
 
 const emptyToUndefined = ({ value }: { value: unknown }) =>
   typeof value === 'string' && value.trim() === '' ? undefined : value;
@@ -43,7 +43,7 @@ export class CreateEmployeeDto {
 
   @ApiPropertyOptional({ description: 'Date of birth, ISO date (YYYY-MM-DD)' })
   @IsOptional()
-  @IsDateString({ strict: true })
+  @IsCalendarDay({ minYear: 1900 })
   dateOfBirth?: string | null;
 
   @ApiPropertyOptional({ example: 'Male', maxLength: 20 })
@@ -94,12 +94,12 @@ export class CreateEmployeeDto {
 
   @ApiPropertyOptional({ description: 'First day of work, ISO date (YYYY-MM-DD)' })
   @IsOptional()
-  @IsDateString({ strict: true })
+  @IsCalendarDay({ minYear: 1900 })
   joiningDate?: string | null;
 
   @ApiPropertyOptional({ description: 'Last day of work, ISO date (YYYY-MM-DD)' })
   @IsOptional()
-  @IsDateString({ strict: true })
+  @IsCalendarDay({ minYear: 1900 })
   exitDate?: string | null;
 
   @ApiPropertyOptional({ enum: EmployeeStatus, default: EmployeeStatus.ACTIVE })

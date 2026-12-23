@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { RoleName } from '@prisma/client';
+import { Prisma, RoleName } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { EmployeesService } from './employees.service';
 
@@ -20,6 +20,8 @@ function setup() {
               employeeCode: 'EMP-00001',
               status: 'ACTIVE',
               isActive: true,
+              joiningDate: null as Date | null,
+              exitDate: null as Date | null,
             }
           : null,
       ),
@@ -28,7 +30,7 @@ function setup() {
         companyId: 'co-1',
         ...data,
       })),
-      update: jest.fn(async ({ data }: { data: { status?: string } }) => ({
+      update: jest.fn(async ({ data }: { data: { status?: string; [field: string]: unknown } }) => ({
         id: 'e1',
         companyId: 'co-1',
         name: 'Asha Rao',
@@ -37,6 +39,7 @@ function setup() {
       })),
     },
     department: { findFirst: jest.fn().mockResolvedValue({ id: 'd1', isActive: true }) },
+    tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
     companyMembership: { findFirst: jest.fn().mockResolvedValue({ id: 'm1' }) },
   };
   // runSerializableTxWithRetry runs `work` inside $transaction; hand it the same mock object.
@@ -60,6 +63,67 @@ describe('employees service', () => {
     );
   });
 
+  it('skips automatic numbers in use, and works the number out again when the save is retried', async () => {
+    const { svc, prisma, numbers, user } = setup();
+    prisma.employee.findFirst.mockImplementation(async ({ where }: { where: { employeeCode?: string } }) =>
+      where.employeeCode === 'EMP-00002' ? { id: 'e7' } : null,
+    );
+    let last = 0;
+    numbers.nextConfiguredNumber.mockImplementation(async (_tx: unknown, { isTaken }: { isTaken: (number: string) => Promise<boolean> }) => {
+      do last += 1;
+      while (await isTaken(`EMP-0000${last}`));
+      return `EMP-0000${last}`;
+    });
+    // The first attempt loses against another save: its number and the counter are gone with it.
+    prisma.employee.create.mockImplementationOnce(async () => {
+      last = 0;
+      prisma.employee.findFirst.mockImplementation(async ({ where }: { where: { employeeCode?: string } }) =>
+        ['EMP-00001', 'EMP-00002'].includes(where.employeeCode ?? '') ? { id: 'e7' } : null,
+      );
+      throw new Prisma.PrismaClientKnownRequestError('conflict', { code: 'P2034', clientVersion: 'x' });
+    });
+    await expect(svc.create(user, { name: 'Vikram' })).resolves.toMatchObject({ employeeCode: 'EMP-00003' });
+    expect(prisma.employee.create.mock.calls.map(([{ data }]) => data.employeeCode)).toEqual(['EMP-00001', 'EMP-00003']);
+  });
+
+  it('refuses a last day before the joining date, looking at what is stored as well', async () => {
+    const { svc, prisma, user } = setup();
+    const refused = { status: 400, message: 'exitDate must not be before the joining date' };
+    await expect(svc.create(user, { name: 'Vikram', status: 'EXITED', joiningDate: '2026-12-01', exitDate: '2026-11-30' })).rejects.toMatchObject(refused);
+    const stored = (await prisma.employee.findUnique({ where: { id: 'e1' } }))!;
+    prisma.employee.findUnique.mockResolvedValue({ ...stored, joiningDate: new Date('2026-06-01'), exitDate: new Date('2026-05-01') });
+    await expect(svc.update(user, 'e1', { exitDate: '2026-05-31' })).rejects.toMatchObject(refused);
+    await expect(svc.update(user, 'e1', { joiningDate: '2026-05-02' })).rejects.toMatchObject(refused);
+    expect(prisma.employee.update).not.toHaveBeenCalled();
+    await svc.update(user, 'e1', { exitDate: '2026-06-01' });
+    await svc.update(user, 'e1', { joiningDate: null });
+    // Stored the wrong way round before this rule: other fields can still be changed.
+    await svc.update(user, 'e1', { designation: 'Lead' });
+    expect(prisma.employee.update).toHaveBeenCalledTimes(3);
+  });
+
+  it('someone who is at work again needs a last day that is not in the past', async () => {
+    const { svc, prisma, user } = setup();
+    const refused = { status: 409, response: { code: 'LAST_DAY_IN_PAST', message: 'The last working day is in the past. Clear it or choose a later one.' } };
+    await expect(svc.create(user, { name: 'Vikram', exitDate: '2020-01-31' })).rejects.toMatchObject(refused);
+    await svc.create(user, { name: 'Vikram', exitDate: '2020-01-31', status: 'EXITED' });
+
+    const stored = (await prisma.employee.findUnique({ where: { id: 'e1' } }))!;
+    const left = (over: object) => prisma.employee.findUnique.mockResolvedValue({ ...stored, exitDate: new Date('2020-01-31'), ...over });
+    left({ isActive: false });
+    await expect(svc.update(user, 'e1', { isActive: true })).rejects.toMatchObject(refused);
+    left({ status: 'EXITED' });
+    await expect(svc.update(user, 'e1', { status: 'ACTIVE', joiningDate: '2026-12-01' })).rejects.toMatchObject(refused);
+    expect(prisma.employee.update).not.toHaveBeenCalled();
+    await svc.update(user, 'e1', { status: 'ACTIVE', exitDate: null });
+    await svc.update(user, 'e1', { status: 'ON_NOTICE' });
+    left({ status: 'EXITED', isActive: false });
+    await svc.update(user, 'e1', { isActive: true }); // the record is back, the person is still marked as left
+    left({});
+    await svc.update(user, 'e1', { designation: 'Lead' });
+    expect(prisma.employee.update).toHaveBeenCalledTimes(4);
+  });
+
   it('refuses a department outside the company', async () => {
     const { svc, prisma, user } = setup();
     prisma.department.findFirst.mockResolvedValue(null);
@@ -76,12 +140,50 @@ describe('employees service', () => {
     );
   });
 
-  it('refuses a duplicate name in the company', async () => {
+  it('takes a name that is already used, and says who has it', async () => {
     const { svc, prisma, user } = setup();
-    prisma.employee.findFirst.mockImplementation(({ where }: { where: object }) =>
-      JSON.stringify(where).includes('name') ? { id: 'e2', name: 'Vikram', employeeCode: 'EMP-00007', isActive: true } : null,
+    const other = { id: 'e7', name: 'vikram', employeeCode: 'EMP-00007', isActive: false };
+    prisma.employee.findMany.mockResolvedValue([other]);
+    await expect(svc.create(user, { name: 'Vikram' })).resolves.toMatchObject({ name: 'Vikram', sameNameAs: [other] });
+    await expect(svc.update(user, 'e1', { name: 'Vikram' })).resolves.toMatchObject({ sameNameAs: [other] });
+    expect(prisma.employee.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { companyId: 'co-1', id: { not: 'e1' }, name: { equals: 'Asha Rao', mode: 'insensitive' } }, take: 5 }),
     );
-    await expect(svc.create(user, { name: 'Vikram' })).rejects.toThrow(/already exists/);
+  });
+
+  it('refuses an employee number that someone else has, on create and on update', async () => {
+    const { svc, prisma, user } = setup();
+    prisma.employee.findFirst.mockImplementation(({ where }: { where: { employeeCode?: string } }) =>
+      where.employeeCode === 'EMP-00007' ? { id: 'e7', name: 'Vikram', employeeCode: 'EMP-00007', isActive: true } : null,
+    );
+    await expect(svc.create(user, { name: 'New', employeeCode: 'EMP-00007' })).rejects.toThrow(/already exists/);
+    await expect(svc.update(user, 'e1', { employeeCode: 'EMP-00007' })).rejects.toThrow(/already exists/);
+    expect(prisma.employee.update).not.toHaveBeenCalled();
+  });
+
+  it('saves a changed employee number, and leaves the own record out of the check', async () => {
+    const { svc, prisma, user } = setup();
+    await svc.update(user, 'e1', { employeeCode: ' A-9 ' });
+    expect(prisma.employee.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { companyId: 'co-1', employeeCode: 'A-9', id: { not: 'e1' } } }),
+    );
+    expect(prisma.employee.update.mock.calls[0][0].data).toMatchObject({ employeeCode: 'A-9' });
+    await expect(svc.update(user, 'e1', { employeeCode: ' ' })).rejects.toThrow(/cannot be empty/);
+  });
+
+  it('keeps the manager and the login when they are not sent, and clears them on null', async () => {
+    const { svc, prisma, user } = setup();
+    await svc.update(user, 'e1', { designation: 'Lead' });
+    expect(prisma.employee.update.mock.calls[0][0].data).toMatchObject({ reportsToId: undefined, userId: undefined });
+    await svc.update(user, 'e1', { reportsToId: null, userId: null });
+    expect(prisma.employee.update.mock.calls[1][0].data).toMatchObject({ reportsToId: null, userId: null });
+  });
+
+  it('names the holder when another request takes the login first', async () => {
+    const { svc, prisma, user } = setup();
+    prisma.employee.findFirst.mockResolvedValueOnce(null).mockResolvedValue({ id: 'e7', name: 'Vikram' });
+    prisma.employee.update.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('taken', { code: 'P2002', clientVersion: 'x' }));
+    await expect(svc.update(user, 'e1', { userId: 'u-9' })).rejects.toThrow('already linked to Vikram');
   });
 
   it('hides another company\'s employee', async () => {
