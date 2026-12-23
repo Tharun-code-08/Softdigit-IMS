@@ -77,15 +77,29 @@ export type EmployeeFilters = {
   state?: 'all' | 'active' | 'inactive';
 };
 
+const listParams = (filters: EmployeeFilters) => ({
+  search: filters.search || undefined,
+  departmentId: filters.departmentId || undefined,
+  status: filters.status || undefined,
+  shopId: filters.shopId || undefined,
+  state: filters.state && filters.state !== 'all' ? filters.state : undefined,
+  take: 60,
+});
+
+/** Everybody the filters find, page by page, for an export. */
+export async function fetchAllEmployees(filters: EmployeeFilters): Promise<Employee[]> {
+  const everybody: Employee[] = [];
+  let cursor: string | undefined;
+  do {
+    const res = await api.get('/employees', { params: { ...listParams(filters), cursor } });
+    everybody.push(...((res.data.data ?? []) as Employee[]));
+    cursor = (res.data.meta as { nextCursor?: string | null } | undefined)?.nextCursor ?? undefined;
+  } while (cursor);
+  return everybody;
+}
+
 export function useEmployees(filters: EmployeeFilters = {}) {
-  const params = {
-    search: filters.search || undefined,
-    departmentId: filters.departmentId || undefined,
-    status: filters.status || undefined,
-    shopId: filters.shopId || undefined,
-    state: filters.state && filters.state !== 'all' ? filters.state : undefined,
-    take: 60,
-  };
+  const params = listParams(filters);
   const infinite = useInfiniteQuery({
     queryKey: [...keys.list(filters.search), params],
     queryFn: async ({ pageParam }) => {

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { uploadAssetUrl } from '@/lib/upload-url';
-import { activeSupportSession, endSupportSession } from '@/lib/support-session';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Bell, ChevronDown, Menu, Loader2 } from '@/components/ui/icons';
 import { ProfileMenuLinks } from '@/components/ProfileMenuLinks';
@@ -14,14 +13,11 @@ import { CommandSpotlight } from '@/components/CommandSpotlight';
 import { AiAssistant } from '@/components/assistant/AiAssistant';
 import { SupportChat } from '@/components/support/SupportChat';
 import { FeatureWalkthrough } from '@/components/walkthrough/FeatureWalkthrough';
-import { useQueryClient } from '@tanstack/react-query';
-import { resetClientSessionState } from '@/lib/reset-session-state';
 import { Sidebar } from './Sidebar';
 import { MobileBottomNav } from '@/components/navigation/MobileBottomNav';
 import { Toaster } from '@/components/ui/sonner';
 import { useAuthStore } from '@/store/authStore';
 import { useMeConfigSync } from '@/hooks/use-me-config';
-import { api } from '@/api/client';
 import { cn } from '@/lib/cn';
 import {
   useNotificationFeed,
@@ -32,20 +28,14 @@ import {
 import { notificationVisual, timeAgo } from '@/lib/notification-presentation';
 import { AppFooter } from '@/components/AppFooter';
 import { OrganisationIdBadge } from '@/components/OrganisationIdBadge';
-import { TrialUpgradeBanner } from '@/components/TrialUpgradeBanner';
-import { AccountSecurityBanner } from '@/components/AccountSecurityBanner';
-import { ServiceNoticeBanner } from '@/components/ServiceNoticeBanner';
-import { useSubscription } from '@/hooks/use-subscription';
+import { ShellNotices } from '@/components/ShellNotices';
+import { useSignOut } from '@/hooks/use-sign-out';
 import { resolvePageTitle } from '@/lib/page-titles';
 import { PageTransition, RouteProgressBar } from '@/components/motion';
 import { WorkspaceSwitcher } from '@/components/WorkspaceSwitcher';
 import { ShopSwitcher } from '@/components/ShopSwitcher';
 import { activeWorkspace } from '@/lib/workspaces';
 import { roleDisplayLabel } from '@/lib/roles';
-import { setExportAllowed } from '@/lib/export-gate';
-import { subscriptionPricingVersion } from '@/lib/plans';
-import { planAllows } from '@/components/FeatureGate';
-import { formatRegionalDateTime } from '@/lib/format-money';
 
 /** Below this width the sidebar starts collapsed to icons, so tablets keep room for content. */
 const COMPACT_SIDEBAR_QUERY = '(max-width: 1023px)';
@@ -100,9 +90,8 @@ type AppLayoutProps = {
 export function AppLayout({ children, active }: AppLayoutProps) {
   const location = useLocation();
   const nav = useNavigate();
-  const queryClient = useQueryClient();
+  const { signOut, signingOut } = useSignOut();
   const user = useAuthStore((s) => s.user);
-  const clear = useAuthStore((s) => s.clear);
   const isMobile = useIsMobile();
   // Loads /me/config so navigation follows the company's module config.
   useMeConfigSync();
@@ -117,9 +106,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
   const [spotlightOpen, setSpotlightOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [showLogoutSplash, setShowLogoutSplash] = useState(false);
   const [routeProgress, setRouteProgress] = useState(false);
-  const [supportSession, setSupportSession] = useState(activeSupportSession());
   const profileRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const feedQuery = useNotificationFeed({ limit: 8 });
@@ -128,11 +115,6 @@ export function AppLayout({ children, active }: AppLayoutProps) {
   const markAllRead = useMarkAllNotificationsRead();
   const notifications = feedQuery.data?.data ?? [];
   const unreadCount = unreadCountQuery.data ?? feedQuery.data?.unreadCount ?? 0;
-  const { data: subscription } = useSubscription(Boolean(user));
-  // Downloads follow the plan: report_export is on Pro and Plus, not the trial.
-  useEffect(() => {
-    setExportAllowed(planAllows(subscription, 'reportExport'), subscriptionPricingVersion(subscription));
-  }, [subscription]);
 
   const pageTitle = active ?? resolvePageTitle(location.pathname);
   const breadcrumbs = useBreadcrumbs();
@@ -157,12 +139,6 @@ export function AppLayout({ children, active }: AppLayoutProps) {
       setMobileSidebarOpen(false);
     }
   }, [isMobile, location.pathname]);
-
-  useEffect(() => {
-    const update = () => setSupportSession(activeSupportSession());
-    window.addEventListener('support-session-changed', update);
-    return () => window.removeEventListener('support-session-changed', update);
-  }, []);
 
   useEffect(() => {
     setRouteProgress(true);
@@ -214,16 +190,6 @@ export function AppLayout({ children, active }: AppLayoutProps) {
     return () => document.body.classList.remove('has-m-bottom-nav');
   }, [isMobile]);
 
-  async function handleLogout() {
-    if (showLogoutSplash) return;
-    setShowLogoutSplash(true);
-    try { await api.post('/auth/logout'); } catch { /* best-effort server logout */ }
-    delete api.defaults.headers.common.Authorization;
-    resetClientSessionState(queryClient);
-    clear();
-    nav('/login', { replace: true });
-  }
-
   const avatarUrl = uploadAssetUrl(user?.avatarUrl);
 
   return (
@@ -232,7 +198,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
       <FeatureWalkthrough />
       <AiAssistant />
       <SupportChat />
-      {showLogoutSplash && <div className="fixed inset-0 z-100 flex items-center justify-center bg-background" role="status"><div className="flex items-center gap-3 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Signing you out…</div></div>}
+      {signingOut && <div className="fixed inset-0 z-100 flex items-center justify-center bg-background" role="status"><div className="flex items-center gap-3 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Signing you out…</div></div>}
       <Sidebar
         collapsed={sidebarCollapsed}
         onCollapsedChange={changeSidebarCollapsed}
@@ -419,7 +385,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
                         setProfileOpen(false);
                         nav(path);
                       }}
-                      onLogout={handleLogout}
+                      onLogout={() => void signOut()}
                       onClose={() => setProfileOpen(false)}
                     />
                   </div>
@@ -434,13 +400,7 @@ export function AppLayout({ children, active }: AppLayoutProps) {
         <main className="flex min-w-0 flex-1 flex-col p-4 sm:p-6">
           <RouteProgressBar active={routeProgress} />
           <div className="mx-auto w-full max-w-[1400px] flex-1">
-            {supportSession && <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-amber-400/70 bg-amber-950/30 px-3 py-2 text-sm text-amber-950 dark:text-amber-100"><span><strong>Limited support access is active.</strong> {supportSession.tenantName && `Tenant: ${supportSession.tenantName}. `}{supportSession.operatorName && `Operator: ${supportSession.operatorName}. `}{supportSession.purpose && `Purpose: ${supportSession.purpose}. `}{supportSession.permissions?.length ? `Scope: ${supportSession.permissions.join(', ')}. ` : ''}{supportSession.expiresAt && `Expires: ${formatRegionalDateTime(supportSession.expiresAt)}. `}Every request is tenant-scoped and audited.</span><button type="button" className="font-medium underline" onClick={() => { void endSupportSession((url) => api.post(url)).finally(() => setSupportSession(null)); }}>End support session</button></div>}
-            {/* Notices are for the screen: a printed page is the document only. */}
-            <div className="contents print:hidden">
-              <ServiceNoticeBanner />
-              <TrialUpgradeBanner subscription={subscription} />
-              <AccountSecurityBanner />
-            </div>
+            <ShellNotices />
             <PageTransition routeKey={location.pathname}>{children}</PageTransition>
           </div>
           {/* Create pages and Settings leave out the footer so they fit on one screen. */}

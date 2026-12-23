@@ -1,0 +1,134 @@
+import { useState } from 'react';
+import { useInviteStaff, useShowOneTimeCode, useStaffLogin, useStaffLoginAction, type OneTimeCode, type StaffLogin, type StaffLoginAction } from '@/hooks/use-staff-logins';
+import { showActionError, showActionSuccess } from '@/lib/action-feedback';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { formatRegionalDateTime } from '@/lib/format-money';
+import { useAuthStore } from '@/store/authStore';
+import { Badge, Banner, Button, Card } from '../ui/basics';
+import { Confirm } from '../ui/dialogs';
+import { Loaded } from '../ui/page';
+import { APP_ACCESS, PROBLEM_TEXT } from './app-access';
+import { OneTimeCodeDialog } from './OneTimeCodeDialog';
+
+/** What the state means for HR, in one or two sentences. */
+function explain(login: StaffLogin): string {
+  switch (login.state) {
+    case 'NOT_INVITED':
+      return 'This person cannot sign in to the phone app yet.';
+    case 'INVITED':
+      return `Waiting for the first sign-in with this number. The invitation works until ${formatRegionalDateTime(login.expiresAt!)}.`;
+    case 'EXPIRED':
+      return `Nobody signed in before the invitation ended on ${formatRegionalDateTime(login.expiresAt!)}.`;
+    case 'JOINED':
+      return `Joined on ${formatRegionalDateTime(login.joinedAt!)}.${login.numberProven ? '' : ' The number is not proven yet: that happens at the first sign-in with an SMS code.'}`;
+    case 'BLOCKED':
+      return 'Signed out of this company everywhere, and cannot sign in until you unblock the login.';
+    case 'OTHER_LOGIN':
+      return 'This person uses a paid login of the company. It is managed on the Users page.';
+  }
+}
+
+const QUESTIONS: Record<StaffLoginAction, { title: (name: string) => string; text: string; confirm: string; done: string; destructive?: boolean }> = {
+  cancel: { title: (name) => `Cancel the invitation of ${name}?`, text: 'The number can no longer be used to join. You can invite this person again at any time.', confirm: 'Cancel invitation', done: 'Invitation cancelled' },
+  block: { title: (name) => `Block ${name}?`, text: 'The person is signed out of your company on every phone and stays out until you unblock the login.', confirm: 'Block', done: 'Login blocked', destructive: true },
+  unblock: { title: (name) => `Unblock ${name}?`, text: 'The person can sign in to your company again.', confirm: 'Unblock', done: 'Login unblocked' },
+  reset: {
+    title: (name) => `Reset the login of ${name}?`,
+    text: 'Use this when the wrong person got the login. It is taken away from the employee. The employee record and its history stay, and the person can be invited afresh.',
+    confirm: 'Reset login', done: 'Login reset', destructive: true,
+  },
+};
+
+/** The employee's login for the HR phone app. Shows only the steps that make sense now; the server checks each again. */
+export function LoginPanel({ employeeId, name, canInvite }: { employeeId: string; name: string; canInvite: boolean }) {
+  const login = useStaffLogin(employeeId);
+  return (
+    <Loaded query={login}>{(data) => <LoginDetails login={data} name={name} canInvite={canInvite} />}</Loaded>
+  );
+}
+
+function LoginDetails({ login, name, canInvite }: { login: StaffLogin; name: string; canInvite: boolean }) {
+  const isOwner = useAuthStore((s) => s.user?.role) === 'OWNER';
+  const invite = useInviteStaff();
+  const action = useStaffLoginAction(login.employeeId);
+  const showCode = useShowOneTimeCode(login.employeeId);
+  const [asking, setAsking] = useState<StaffLoginAction | null>(null);
+  const [code, setCode] = useState<OneTimeCode | null>(null);
+  const [gettingCode, setGettingCode] = useState(false);
+  const { state, numberChanged } = login;
+
+  async function onInvite() {
+    try {
+      const [result] = await invite.mutateAsync([login.employeeId]);
+      if (result.result === 'NOT_INVITED') showActionError({ message: result.message });
+      else showActionSuccess({ message: result.result === 'INVITED' ? 'Invited. Ask the person to install the app and sign in with this number.' : 'Number of the login updated' });
+    } catch (err: unknown) {
+      showActionError({ message: getApiErrorMessage(err, 'Could not invite this person') });
+    }
+  }
+
+  async function onConfirm() {
+    if (!asking) return;
+    try {
+      await action.mutateAsync(asking);
+      showActionSuccess({ message: QUESTIONS[asking].done });
+      setAsking(null);
+    } catch (err: unknown) {
+      showActionError({ message: getApiErrorMessage(err, 'That did not go through') });
+    }
+  }
+
+  async function onCode() {
+    setGettingCode(true);
+    try {
+      setCode(await showCode());
+    } catch (err: unknown) {
+      showActionError({ message: getApiErrorMessage(err, 'Could not show a code') });
+    } finally {
+      setGettingCode(false);
+    }
+  }
+
+  const blocking = login.problems.some((problem) => problem !== 'BIRTH_DATE_MISSING');
+  const inviteLabel = { NOT_INVITED: 'Invite to the phone app', INVITED: 'Invite again', EXPIRED: 'Invite again', JOINED: 'Update the number of the login' }[state as string];
+  // Joined people are invited again only to correct a number nobody has proven.
+  const mayInvite = canInvite && login.working && inviteLabel && (state !== 'JOINED' || numberChanged);
+  const mayShowCode = canInvite && isOwner && login.working && !numberChanged && (state === 'INVITED' || state === 'JOINED');
+  const question = asking ? QUESTIONS[asking] : null;
+
+  return (
+    <Card className="p-5" data-testid="login-panel">
+      <div className="flex flex-wrap items-center gap-3"><h2 className="hr-headline">Phone app login</h2><Badge status={APP_ACCESS[state]} /></div>
+      <p className="hr-body mt-3">{explain(login)}</p>
+      <p className="hr-body mt-1"><span className="text-hr-muted">Mobile number: </span>{login.phone ?? 'none'}</p>
+      <div className="mt-4 flex flex-col gap-3 empty:hidden">
+        {!login.working && (state === 'JOINED' || state === 'INVITED') && <Banner tone="warning" title="This employee has left, but the login is still open" message={state === 'JOINED' ? 'Block it.' : 'Cancel the invitation.'} />}
+        {numberChanged && <Banner tone="warning" title="The mobile number was changed" message={state === 'JOINED' ? 'The login still belongs to the old number.' : 'The invitation still belongs to the old number.'} />}
+        {state !== 'OTHER_LOGIN' && login.working && login.problems.map((problem) => <Banner key={problem} tone="warning" title={PROBLEM_TEXT[problem]} />)}
+      </div>
+      <div className="mt-5 flex flex-wrap gap-3 empty:hidden">
+        {mayInvite && <Button size="small" disabled={blocking} busy={invite.isPending && 'Inviting'} onClick={() => void onInvite()}>{inviteLabel}</Button>}
+        {mayShowCode && <Button size="small" look="secondary" busy={gettingCode && 'Getting a code'} onClick={() => void onCode()}>Show a one-time code</Button>}
+        {(state === 'INVITED' || state === 'EXPIRED') && <Button size="small" look="secondary" onClick={() => setAsking('cancel')}>Cancel invitation</Button>}
+        {state === 'JOINED' && <Button size="small" look="secondary" onClick={() => setAsking('block')}>Block</Button>}
+        {state === 'BLOCKED' && login.working && <Button size="small" onClick={() => setAsking('unblock')}>Unblock</Button>}
+        {(state === 'JOINED' || state === 'BLOCKED') && <Button size="small" look="tertiary" onClick={() => setAsking('reset')}>Reset login</Button>}
+      </div>
+      {question && (
+        <Confirm
+          title={question.title(name)}
+          confirmLabel={question.confirm}
+          busyLabel="Working"
+          cancelLabel="Go back"
+          danger={question.destructive}
+          busy={action.isPending}
+          onClose={() => setAsking(null)}
+          onConfirm={() => void onConfirm()}
+        >
+          <p className="hr-body">{question.text}</p>
+        </Confirm>
+      )}
+      {code && <OneTimeCodeDialog code={code} name={name} onClose={() => setCode(null)} />}
+    </Card>
+  );
+}

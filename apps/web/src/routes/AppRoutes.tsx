@@ -6,20 +6,16 @@ import { dashboardHomePath, isOrgAdminUser } from '@/lib/roles';
 import { isMarketingOnlyHost } from '@/lib/marketing-links';
 import { PageFallback } from '@/components/shared/page-fallback';
 import { lazyPage } from '@/lib/lazy-page';
-import { OldHrAddress } from '@/pages/hr/OldHrAddress';
+import { OldHrAddress } from '@/features/hr/OldHrAddress';
 import { LandingSkeleton } from '@/components/marketing/LandingSkeleton';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { useSubscription } from '@/hooks/use-subscription';
-import { FeatureGate } from '@/components/FeatureGate';
 import { TrialFeatureGate } from '@/components/TrialFeatureGate';
-import { moduleKeyForPath } from '@/lib/module-routes';
 import { preloadForCurrentRoute } from '@/lib/route-preload';
-import { hasPermission } from '@/lib/permissions';
+import { PermissionOnly, Protected } from './guards';
 import { MOVED_TO_COMMUNICATION, MOVED_TO_COMPLIANCE, movedPageRoutes, RedirectKeepingQuery } from './moved-pages';
 const HomePage = lazyPage(() => import('@/pages/HomePage'), 'HomePage');
-// The HR module runs on sample data until it is connected to the API, so it is left out of production builds.
-// When it is connected: register it always, inside <Protected>, and add HR to the app registry.
-const HrApp = import.meta.env.DEV ? lazyPage(() => import('@/features/hr/HrApp'), 'HrApp') : null;
+const HrApp = lazyPage(() => import('@/features/hr/HrApp'), 'HrApp');
 const NotFoundPage = lazyPage(() => import('@/pages/NotFoundPage'), 'NotFoundPage');
 const PrivacyPolicyPage = lazyPage(() => import('@/pages/PrivacyPolicyPage'), 'PrivacyPolicyPage');
 const TermsOfServicePage = lazyPage(() => import('@/pages/TermsOfServicePage'), 'TermsOfServicePage');
@@ -125,10 +121,6 @@ const RfqComparePage = lazyPage(() => import('@/pages/RfqComparePage'), 'RfqComp
 const QuotationsPage = lazyPage(() => import('@/pages/QuotationsPage'), 'QuotationsPage');
 const ContractsPage = lazyPage(() => import('@/pages/ContractsPage'), 'ContractsPage');
 const CustomersPage = lazyPage(() => import('@/pages/CustomersPage'), 'CustomersPage');
-const EmployeesPage = lazyPage(() => import('@/pages/EmployeesPage'), 'EmployeesPage');
-const EmployeePage = lazyPage(() => import('@/pages/hr/EmployeePage'), 'EmployeePage');
-const HrHistoryPage = lazyPage(() => import('@/pages/hr/HrHistoryPage'), 'HrHistoryPage');
-const PayrollPage = lazyPage(() => import('@/pages/PayrollPage'), 'PayrollPage');
 const SupplierPortalPage = lazyPage(() => import('@/pages/SupplierPortalPage'), 'SupplierPortalPage');
 const SupplierPortalSubmitPage = lazyPage(
   () => import('@/pages/SupplierPortalSubmitPage'),
@@ -286,22 +278,6 @@ function AppHome() {
 }
 
 /** `module`: the module the page needs; by default from the URL, `null` for a page that gates itself. `alsoNeeds`: further modules it needs. */
-function Protected({ children, module, alsoNeeds }: { children: React.ReactNode; module?: string | null; alsoNeeds?: readonly string[] }) {
-  const { pathname } = useLocation();
-  const initialized = useAuthStore((s) => s.initialized);
-  const token = useAuthStore((s) => s.accessToken);
-  const user = useAuthStore((s) => s.user);
-  if (!initialized) {
-    return <PageFallback />;
-  }
-  if (!token || !user) return <Navigate to="/login" replace state={{ from: window.location.pathname + window.location.search }} />;
-  // Unfinished onboarding (about you, plan, or required two-step setup) comes first; the API enforces it too.
-  const onboarding = onboardingPath(user.onboardingStage);
-  if (onboarding) return <Navigate to={onboarding} replace />;
-  // Every module page: a module the organisation's config switched off is not reachable by URL either.
-  return <FeatureGate module={module === undefined ? moduleKeyForPath(pathname) : module} alsoNeeds={alsoNeeds}>{children}</FeatureGate>;
-}
-
 /**
  * A first-run step after Google sign-up. Signed in, at that stage (or the stage before:
  * "about you" can be revisited from the plan step). Anyone else goes where they belong.
@@ -315,15 +291,6 @@ function OnboardingStep({ stage, children }: { stage: 'PROFILE' | 'PLAN'; childr
   const current = user.onboardingStage ?? 'DONE';
   if (current === stage || (stage === 'PROFILE' && current === 'PLAN')) return <>{children}</>;
   return <Navigate to={onboardingPath(current) ?? '/dashboard'} replace />;
-}
-
-/** Admin pages (apps plan S8b): each needs its own permission; the API checks it too. */
-function PermissionOnly({ permission, children }: { permission: string; children: React.ReactNode }) {
-  const user = useAuthStore((s) => s.user);
-  if (!hasPermission(user, permission)) {
-    return <Navigate to="/access-denied" replace />;
-  }
-  return <>{children}</>;
 }
 
 function AdminOnly({ children }: { children: React.ReactNode }) {
@@ -523,12 +490,8 @@ export function AppRoutes() {
           />
           <Route path="/customers" element={<Protected><CustomersPage /></Protected>} />
           <Route path="/customers/new" element={<Protected><CustomersPage createOnly /></Protected>} />
-          <Route path="/hr" element={<Navigate to="/hr/employees" replace />} />
-          <Route path="/hr/employees" element={<Protected><EmployeesPage /></Protected>} />
-          <Route path="/hr/employees/new" element={<Protected><PermissionOnly permission="employee:write"><EmployeesPage createOnly /></PermissionOnly></Protected>} />
-          <Route path="/hr/employees/:id" element={<Protected><EmployeePage /></Protected>} />
-          <Route path="/hr/payroll" element={<Protected><PermissionOnly permission="payroll:read"><PayrollPage /></PermissionOnly></Protected>} />
-          <Route path="/hr/history" element={<Protected><PermissionOnly permission="employee:write"><HrHistoryPage /></PermissionOnly></Protected>} />
+          {/* HR guards its own pages, each with its permission. */}
+          <Route path="/hr/*" element={<HrApp />} />
           {/* The addresses before HR became its own app: links in mails, bookmarks and the server's menu. */}
           {['/employees', '/employees/new', '/payroll'].map((path) => <Route key={path} path={path} element={<OldHrAddress />} />)}
           <Route
@@ -862,7 +825,6 @@ export function AppRoutes() {
           <Route path="/pricing" element={<Protected><PricingPage /></Protected>} />
           <Route path="/crm" element={<Protected><CrmPage /></Protected>} />
           <Route path="/profile" element={<Navigate to="/settings" replace />} />
-          {HrApp && <Route path="/hr/*" element={<HrApp />} />}
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>

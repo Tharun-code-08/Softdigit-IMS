@@ -22,11 +22,19 @@ export const STATUS = status({
   using: { label: 'Using the app', icon: 'check', tone: 'success' },
   invited: { label: 'Invited', icon: 'clock', tone: 'neutral' },
   'not-invited': { label: 'Not invited', icon: 'minus', tone: 'neutral' },
+  'invitation-ended': { label: 'Invitation ended', icon: 'warning', tone: 'warning' },
+  blocked: { label: 'Blocked', icon: 'lock', tone: 'danger' },
+  'other-login': { label: 'Uses another login', icon: 'info', tone: 'neutral' },
+  exited: { label: 'Exited', icon: 'logout', tone: 'neutral' },
 
   waiting: { label: 'Waiting', icon: 'clock', tone: 'neutral' },
   approved: { label: 'Approved', icon: 'check', tone: 'success' },
   rejected: { label: 'Rejected', icon: 'close', tone: 'danger' },
   cancelled: { label: 'Cancelled', icon: 'minus', tone: 'neutral' },
+
+  current: { label: 'Current', icon: 'check', tone: 'success' },
+  upcoming: { label: 'Upcoming', icon: 'clock', tone: 'info' },
+  ended: { label: 'Ended', icon: 'minus', tone: 'neutral' },
 
   'run-draft': { label: 'Draft', icon: 'edit', tone: 'neutral' },
   'run-review': { label: 'In review', icon: 'eye', tone: 'info' },

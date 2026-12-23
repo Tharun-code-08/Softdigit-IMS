@@ -11,6 +11,8 @@ type PanelProps = {
   onClose: () => void;
   /** While the server works the panel stays, and cannot be closed by accident. */
   busy?: boolean;
+  /** Neither a click outside nor Escape closes it: for something that is shown only once. */
+  onlyButtonsClose?: boolean;
   footer?: ReactNode;
   /** Makes the panel a form, so Enter in a field saves. */
   onSubmit?: () => void;
@@ -19,7 +21,7 @@ type PanelProps = {
 
 type FrameProps = PanelProps & { className: string; body: string; drawer?: boolean; plain?: boolean };
 
-function Panel({ title, subtitle, onClose, busy, footer, onSubmit, children, className, body, drawer, plain }: FrameProps) {
+function Panel({ title, subtitle, onClose, busy, onlyButtonsClose, footer, onSubmit, children, className, body, drawer, plain }: FrameProps) {
   const inner = (
     <>
       <div className={cn('flex items-start justify-between gap-4', plain ? 'absolute right-4 top-4' : 'border-b border-hr-line px-6 py-5')}>
@@ -30,7 +32,7 @@ function Panel({ title, subtitle, onClose, busy, footer, onSubmit, children, cla
         <Dialog.Close asChild><IconButton icon="close" label="Close" disabled={busy} /></Dialog.Close>
       </div>
       <div className={cn('min-h-0 overflow-y-auto', body)}>{children}</div>
-      {footer && <div className="flex justify-end gap-3 border-t border-hr-line px-6 py-4">{footer}</div>}
+      {footer && <div className="flex flex-wrap justify-end gap-3 border-t border-hr-line px-6 py-4">{footer}</div>}
     </>
   );
   const layout = cn('flex min-h-0 flex-col', drawer ? 'h-full' : 'max-h-[calc(100dvh-48px)]');
@@ -39,7 +41,11 @@ function Panel({ title, subtitle, onClose, busy, footer, onSubmit, children, cla
     <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-hr-scrim/40 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
-        <Dialog.Content className={cn('hr-root fixed z-[60] bg-hr-surface outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0', className)}>
+        <Dialog.Content
+          onEscapeKeyDown={(event) => { if (onlyButtonsClose) event.preventDefault(); }}
+          onInteractOutside={(event) => { if (onlyButtonsClose) event.preventDefault(); }}
+          className={cn('hr-root fixed z-[60] bg-hr-surface outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0', className)}
+        >
           {onSubmit ? <form noValidate onSubmit={submit} className={layout}>{inner}</form> : <div className={layout}>{inner}</div>}
         </Dialog.Content>
       </Dialog.Portal>
@@ -65,6 +71,29 @@ export function Drawer(props: PanelProps) {
 
 export function CancelButton({ busy, onClick, children = 'Cancel' }: { busy?: boolean; onClick: () => void; children?: ReactNode }) {
   return <Button look="secondary" disabled={busy} onClick={onClick}>{children}</Button>;
+}
+
+type ConfirmProps = Pick<PanelProps, 'title' | 'subtitle' | 'busy' | 'onClose'> & {
+  confirmLabel: string;
+  /** What the button says while the server works. */
+  busyLabel: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  children?: ReactNode;
+};
+
+/** Asks once before a step that cannot be taken back with a click. */
+export function Confirm({ confirmLabel, busyLabel, cancelLabel, danger, busy, onConfirm, children, ...panel }: ConfirmProps) {
+  return (
+    <Modal
+      {...panel}
+      busy={busy}
+      footer={<><CancelButton busy={busy} onClick={panel.onClose}>{cancelLabel}</CancelButton><Button look={danger ? 'danger' : 'primary'} busy={busy && busyLabel} onClick={onConfirm}>{confirmLabel}</Button></>}
+    >
+      {children}
+    </Modal>
+  );
 }
 
 /** Shown only after the server has answered. */
