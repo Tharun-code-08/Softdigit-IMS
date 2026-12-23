@@ -23,11 +23,11 @@ const PAY = Object.keys({
 const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1 } satisfies Record<RunAction, 1>);
 const LOGIN = Object.keys({
   LOGIN_INVITED: 1, LOGIN_NUMBER_CORRECTED: 1, LOGIN_INVITATION_CANCELLED: 1, LOGIN_CODE_SHOWN: 1, LOGIN_JOINED: 1, LOGIN_CODE_USED: 1,
-  LOGIN_BLOCKED: 1, LOGIN_UNBLOCKED: 1, LOGIN_RESET: 1,
+  LOGIN_BLOCKED: 1, LOGIN_UNBLOCKED: 1, LOGIN_RESET: 1, PHONE_NEW: 1, PHONE_APPROVED: 1, PHONE_SIGNED_OUT: 1,
 } satisfies Record<LoginAction, 1>);
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */
-const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED'] satisfies LoginAction[]);
+const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED', 'PHONE_NEW'] satisfies LoginAction[]);
 
 const payFields = new Set<string>(PAY_FIELDS);
 const privateFields = new Set<string>(PRIVATE_FIELDS);

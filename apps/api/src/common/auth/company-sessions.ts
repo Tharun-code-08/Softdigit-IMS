@@ -1,9 +1,15 @@
 import type { Prisma } from '@prisma/client';
+import type { SessionClient } from './app-session';
 
-/** Ends the person's sessions working in this company (and company-less ones, when it is their last-used one). */
-export async function endSessionsIn(tx: Prisma.TransactionClient, userId: string, companyId: string, lastUsedHere: boolean): Promise<void> {
+/**
+ * Ends the person's sessions working in this company (and company-less ones, when it is their last-used one). `app`: only
+ * the sign-in of one phone app on one phone.
+ */
+export async function endSessionsIn(
+  tx: Prisma.TransactionClient, userId: string, companyId: string, lastUsedHere: boolean, app?: { client: SessionClient; deviceId: string },
+): Promise<void> {
   await tx.session.updateMany({
-    where: { userId, revokedAt: null, OR: [{ activeCompanyId: companyId }, ...(lastUsedHere ? [{ activeCompanyId: null }] : [])] },
+    where: { ...app, userId, revokedAt: null, OR: [{ activeCompanyId: companyId }, ...(lastUsedHere ? [{ activeCompanyId: null }] : [])] },
     data: { revokedAt: new Date() },
   });
 }

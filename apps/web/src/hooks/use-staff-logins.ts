@@ -22,6 +22,19 @@ export type StaffLogin = {
   invitedAt: string | null;
   expiresAt: string | null;
   joinedAt: string | null;
+  /** A new phone that nobody has approved yet. */
+  phoneWaiting: boolean;
+};
+
+/** A phone somebody used the HR app on. At most one of a person is APPROVED. */
+export type StaffPhone = {
+  id: string;
+  name: string | null;
+  state: 'APPROVED' | 'WAITING' | 'REMOVED';
+  firstSeenAt: string;
+  lastSeenAt: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
 };
 
 export type InviteResult =
@@ -34,6 +47,7 @@ const keys = {
   all: ['staff-logins'] as const,
   available: ['staff-logins', 'available'] as const,
   one: (employeeId: string) => ['staff-logins', 'one', employeeId] as const,
+  phones: (employeeId: string) => ['staff-logins', 'phones', employeeId] as const,
   many: (ids: string[]) => ['staff-logins', 'many', ids] as const,
 };
 
@@ -56,6 +70,14 @@ export function useStaffLogin(employeeId: string, enabled = true) {
   });
   // A failed refresh keeps what is shown, or a one-time code on screen would be lost with it.
   return { ...query, isError: query.isLoadingError };
+}
+
+export function useStaffPhones(employeeId: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.phones(employeeId),
+    queryFn: async () => apiData(await api.get(`/staff-logins/${employeeId}/phones`)) as StaffPhone[],
+    enabled: enabled && !!employeeId,
+  });
 }
 
 /** How many people one request asks about: as many as the list loads at a time. */
@@ -104,6 +126,18 @@ export function useStaffLoginAction(employeeId: string) {
   return useMutation({
     mutationFn: async (action: StaffLoginAction) => {
       await api.post(`/staff-logins/${employeeId}/${action}`);
+    },
+    onSettled: refresh,
+  });
+}
+
+export type StaffPhoneAction = 'approve' | 'sign-out';
+
+export function useStaffPhoneAction(employeeId: string) {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: async ({ phoneId, step }: { phoneId: string; step: StaffPhoneAction }) => {
+      await api.post(`/staff-logins/${employeeId}/phones/${phoneId}/${step}`);
     },
     onSettled: refresh,
   });

@@ -1,9 +1,10 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AuditAction, EmployeeStatus, MembershipStatus, Prisma, RoleName } from '@prisma/client';
+import { AuditAction, EmployeeStatus, MembershipStatus, Prisma, RoleName, StaffPhoneState } from '@prisma/client';
 import { lastUsedCompanyId } from '../../common/auth/company-members';
 import { endSessionsIn } from '../../common/auth/company-sessions';
 import { NO_EMAIL } from '../../common/auth/no-email';
+import { lockEmployee } from '../../common/auth/staff-phones';
 import { HR_CODE_TTL_MS, INVITATION_TTL_MS, NO_HR_CODE, hashHrCode, indianMobile, newHrCode } from '../../common/auth/staff-login';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -21,6 +22,8 @@ import type { ListStaffLoginsDto } from './staff-logins.dto';
 /** OTHER_LOGIN: the employee uses a paid login of the company. */
 export type StaffLoginState = 'NOT_INVITED' | 'INVITED' | 'EXPIRED' | 'JOINED' | 'BLOCKED' | 'OTHER_LOGIN';
 export type StaffLoginProblem = 'NUMBER_MISSING' | 'NUMBER_WRONG' | 'NUMBER_USED_TWICE' | 'BIRTH_DATE_MISSING';
+/** Somebody uses the HR app with it; the website shows the phones of these logins. */
+const HAS_LOGIN: ReadonlySet<StaffLoginState> = new Set(['JOINED', 'BLOCKED', 'OTHER_LOGIN']);
 type NotInvited = Exclude<StaffLoginProblem, 'BIRTH_DATE_MISSING'> | 'NOT_FOUND' | 'LEFT' | 'NUMBER_IN_USE' | 'JOINED' | 'BLOCKED' | 'OTHER_LOGIN' | 'FAILED';
 
 const REASONS: Record<NotInvited, string> = {
@@ -48,9 +51,17 @@ const EMPLOYEE_FIELDS = {
   id: true, employeeCode: true, name: true, phone: true, dateOfBirth: true, isActive: true, status: true, userId: true,
   shop: { select: { id: true, shopName: true } },
   staffLogin: { select: LOGIN_FIELDS },
+  staffPhones: { where: { state: StaffPhoneState.WAITING }, select: { id: true }, take: 1 },
 } satisfies Prisma.EmployeeSelect;
 type EmployeeRow = Prisma.EmployeeGetPayload<{ select: typeof EMPLOYEE_FIELDS }>;
 type Membership = { status: MembershipStatus; role: { name: RoleName } };
+
+/** The company of a signed-in person who manages logins and phones. */
+export function companyOf(actor: RequestUser): string {
+  // A key acts with its creator's role, and support looks through somebody's eyes: neither gives out logins.
+  if (actor.apiKeyId || actor.supportSessionId) throw new ForbiddenException('Staff logins can be managed only by a signed-in person of the company.');
+  return requireCompanyId(actor);
+}
 
 /**
  * HR's side of the HR app's logins: who is invited, joined or blocked, inviting by mobile number, and the one-time code
@@ -71,7 +82,7 @@ export class StaffLoginsService {
 
   /** Whether this company can invite people yet. Off until the phone app can sign them in. */
   async available(actor: RequestUser): Promise<{ available: boolean }> {
-    return { available: await this.flags.isEnabled(this.companyOf(actor), 'hr-app-logins') };
+    return { available: await this.flags.isEnabled(companyOf(actor), 'hr-app-logins') };
   }
 
   private async assertAvailable(actor: RequestUser) {
@@ -83,7 +94,7 @@ export class StaffLoginsService {
    * people who left are answered too: their login may still be open.
    */
   async list(actor: RequestUser, query: ListStaffLoginsDto) {
-    const companyId = this.companyOf(actor);
+    const companyId = companyOf(actor);
     const take = clampTake(query.take);
     const search = query.search?.trim();
     const [rows, shared] = await Promise.all([
@@ -118,6 +129,8 @@ export class StaffLoginsService {
           joinedAt: login?.joinedAt ?? null,
           // False after joining with HR's code, until the person signs in once with an SMS code.
           numberProven: Boolean(login?.user?.phoneE164),
+          // A new phone nobody has approved yet.
+          phoneWaiting: HAS_LOGIN.has(state) && employee.staffPhones.length > 0,
         };
       }),
       meta,
@@ -132,7 +145,7 @@ export class StaffLoginsService {
 
   /** Invites each person, or invites them again. One person's problem never stops the others. */
   async invite(actor: RequestUser, employeeIds: string[]): Promise<{ results: InviteResult[] }> {
-    const companyId = this.companyOf(actor);
+    const companyId = companyOf(actor);
     await this.assertAvailable(actor);
     await this.subscriptions.assertUserLimit(companyId, undefined, RoleName.STAFF);
     const [employees, shared] = await Promise.all([
@@ -218,6 +231,8 @@ export class StaffLoginsService {
 
   /** Takes a staff login out of the company and off the employee. A paid login only leaves the employee record. */
   private async release(tx: Prisma.TransactionClient, companyId: string, employeeId: string, userId: string) {
+    // First of all, as every change to the phones does: two of them at once wait for each other.
+    await lockEmployee(tx, companyId, employeeId);
     // The number goes with it when this was the login's only place: whoever has the number now gets a login of their own,
     // and never the old one with its two-step. A login that works elsewhere, or has an email, is the person's own.
     const elsewhere = await TenantContext.runWithSystemAccess(() =>
@@ -331,14 +346,8 @@ export class StaffLoginsService {
     return login.userId;
   }
 
-  private companyOf(actor: RequestUser): string {
-    // A key acts with its creator's role, and support looks through somebody's eyes: neither gives out logins.
-    if (actor.apiKeyId || actor.supportSessionId) throw new ForbiddenException('Staff logins can be managed only by a signed-in person of the company.');
-    return requireCompanyId(actor);
-  }
-
   private async find(actor: RequestUser, employeeId: string) {
-    const companyId = this.companyOf(actor);
+    const companyId = companyOf(actor);
     const employee = await this.prisma.employee.findFirst({ where: { id: employeeId, companyId }, select: EMPLOYEE_FIELDS });
     if (!employee) throw new NotFoundException(REASONS.NOT_FOUND);
     if (!employee.staffLogin) throw new BadRequestException('Invite this person first.');

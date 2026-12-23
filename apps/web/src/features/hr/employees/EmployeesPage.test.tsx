@@ -81,7 +81,7 @@ describe('EmployeesPage', () => {
       if (url === '/employees') return list();
       if (url === '/employees/summary') return Promise.resolve(ok({ working: 212, onNotice: 7 }));
       if (url === '/staff-logins/available') return Promise.resolve(ok({ available }));
-      if (url === '/staff-logins') return Promise.resolve(ok([{ employeeId: 'e1', state: 'JOINED' }, { employeeId: 'e2', state: 'NOT_INVITED' }]));
+      if (url === '/staff-logins') return Promise.resolve(ok([{ employeeId: 'e1', state: 'JOINED', phoneWaiting: true }, { employeeId: 'e2', state: 'NOT_INVITED', phoneWaiting: false }]));
       if (url === '/employees/departments') return Promise.resolve(ok([{ id: 'd1', name: 'Operations', isActive: true }]));
       if (url === '/employees/e1') return detail();
       return Promise.reject(new Error(`unexpected GET ${url}`));
@@ -119,6 +119,13 @@ describe('EmployeesPage', () => {
     await waitFor(() => expect(api.get).toHaveBeenCalledWith('/staff-logins/available'));
     expect(screen.queryByText('App access')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Invite/ })).not.toBeInTheDocument();
+  });
+
+  it('marks the person whose new phone waits, beside the app access', async () => {
+    available = true;
+    renderPage();
+    expect((await screen.findByText('New phone')).closest('td')).toHaveTextContent('Using the appNew phone');
+    expect(screen.getAllByText('New phone')).toHaveLength(1);
   });
 
   it('names everybody it is about to invite, also those a search has hidden, and can clear the choice', async () => {

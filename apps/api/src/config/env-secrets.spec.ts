@@ -62,3 +62,13 @@ describe('production secrets', () => {
     expect(secretProblem({ ...production, NODE_ENV: 'test', REFRESH_SECRET: production.JWT_SECRET })).toBeNull();
   });
 });
+
+describe('the oldest HR app that is served', () => {
+  const read = (HR_APP_MIN_VERSION?: string) => envValidationSchema.validate({ ...production, HR_APP_MIN_VERSION });
+
+  it('is a version like 1.2.0, or not set', () => {
+    expect(read('1.2.0').error).toBeUndefined();
+    for (const none of [undefined, '']) expect(read(none).error).toBeUndefined();
+    for (const wrong of ['1.2', 'v1.2.0', '1.2.0-beta', 'latest']) expect(read(wrong).error?.message).toMatch(/HR_APP_MIN_VERSION/);
+  });
+});

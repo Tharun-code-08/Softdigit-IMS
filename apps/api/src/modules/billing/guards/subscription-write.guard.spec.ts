@@ -44,6 +44,17 @@ describe('SubscriptionWriteGuard', () => {
     await expect(guard.canActivate(ctx('POST', '/api/v1/api-access/keys/x/revoke/more'))).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('lets a login be blocked and a phone be signed out on an expired plan, and nothing else about logins', async () => {
+    const guard = new SubscriptionWriteGuard(blocked as never);
+    const [employee, phone] = ['7c0e6d2a-1111-4222-8333-944444444444', '7c0e6d2a-1111-4222-8333-955555555555'];
+    for (const path of [`${employee}/block`, `${employee}/phones/${phone}/sign-out`]) {
+      await expect(guard.canActivate(ctx('POST', `/api/v1/staff-logins/${path}`))).resolves.toBe(true);
+    }
+    for (const path of ['invite', `${employee}/unblock`, `${employee}/phones/${phone}/approve`, `${employee}/phones/${phone}/sign-out/more`]) {
+      await expect(guard.canActivate(ctx('POST', `/api/v1/staff-logins/${path}`))).rejects.toBeInstanceOf(ForbiddenException);
+    }
+  });
+
   it('allows writes on an active plan and for requests without a company', async () => {
     await expect(new SubscriptionWriteGuard(active as never).canActivate(ctx('POST', '/api/v1/products'))).resolves.toBe(true);
     await expect(

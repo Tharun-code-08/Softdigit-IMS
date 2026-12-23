@@ -25,6 +25,10 @@ export const STATUS = status({
   'invitation-ended': { label: 'Invitation ended', icon: 'warning', tone: 'warning' },
   blocked: { label: 'Blocked', icon: 'lock', tone: 'danger' },
   'other-login': { label: 'Uses another login', icon: 'info', tone: 'neutral' },
+  'new-phone': { label: 'New phone', icon: 'smartphone', tone: 'warning' },
+  'phone-in-use': { label: 'In use', icon: 'check', tone: 'success' },
+  'phone-waiting': { label: 'Waiting for you', icon: 'clock', tone: 'warning' },
+  'phone-signed-out': { label: 'Signed out', icon: 'logout', tone: 'neutral' },
   exited: { label: 'Exited', icon: 'logout', tone: 'neutral' },
 
   waiting: { label: 'Waiting', icon: 'clock', tone: 'neutral' },

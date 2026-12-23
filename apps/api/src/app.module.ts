@@ -21,6 +21,7 @@ import type Redis from 'ioredis';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
 import { envValidationSchema } from './config/env.validation';
 import { resolveEnvFilePaths } from './config/resolve-env-files';
+import { AppVersionGuard } from './common/guards/app-version.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { OnboardingAccessGuard } from './common/guards/onboarding-access.guard';
 import { StaffAccessGuard } from './common/guards/staff-access.guard';
@@ -63,6 +64,7 @@ import { ContractsModule } from './modules/contracts/contracts.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { EmployeesModule } from './modules/employees/employees.module';
 import { StaffLoginsModule } from './modules/staff-logins/staff-logins.module';
+import { HrAppModule } from './modules/hr-app/hr-app.module';
 import { PayrollModule } from './modules/payroll/payroll.module';
 import { SalesOrdersModule } from './modules/sales-orders/sales-orders.module';
 import { SalesQuotationsModule } from './modules/sales-quotations/sales-quotations.module';
@@ -279,6 +281,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     CustomersModule,
     EmployeesModule,
     StaffLoginsModule,
+    HrAppModule,
     PayrollModule,
     SalesOrdersModule,
     SalesQuotationsModule,
@@ -339,6 +342,8 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
   providers: [
     // The throttler, recording each refusal (429) as a security event.
     { provide: APP_GUARD, useClass: SecurityThrottlerGuard },
+    // Before auth: an HR app that is too old hears that it must update, also when its sign-in has ended.
+    { provide: APP_GUARD, useClass: AppVersionGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     // Right after auth: a user who has not finished onboarding only reaches the routes for their stage.
     { provide: APP_GUARD, useClass: OnboardingAccessGuard },

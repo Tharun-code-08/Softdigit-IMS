@@ -640,6 +640,7 @@ model Company {
   departments                 Department[]
   employees                   Employee[]
   staffLogins                 StaffLogin[]
+  staffPhones                 StaffPhone[]
   salaryComponents            SalaryComponent[]
   salaryStructureLines        EmployeeSalaryStructureLine[]
   payrollRuns                 PayrollRun[]
@@ -1758,6 +1759,8 @@ model User {
   /// The employee records this login belongs to, at most one per company (an optional link; an employee may have no login).
   employeeProfiles         Employee[]             @relation("EmployeeUser")
   staffLogins              StaffLogin[]
+  staffPhones              StaffPhone[]                @relation("StaffPhoneUser")
+  staffPhonesDecided       StaffPhone[]                @relation("StaffPhoneDecider")
   apiKeysCreated           ApiKey[]               @relation("ApiKeyCreator")
   apiKeysRevoked           ApiKey[]               @relation("ApiKeyRevoker")
   webhookEndpointsCreated  WebhookEndpoint[]
@@ -2103,6 +2106,10 @@ model Session {
   id              String    @id @default(uuid()) @db.Uuid
   userId          String    @map("user_id") @db.Uuid
   refreshHash     String    @map("refresh_hash")
+  /// HR app only: the token the current one replaced, and when it was first replaced. It works again while the current
+  /// one was never used, because the answer that brought it may not have arrived (auth.service.ts).
+  previousRefreshHash String?   @map("previous_refresh_hash")
+  refreshReplacedAt   DateTime? @map("refresh_replaced_at") @db.Timestamptz(6)
   ip              String?
   userAgent       String?   @map("user_agent")
   deviceName      String?   @map("device_name")
@@ -11993,6 +12000,8 @@ model Employee {
   payslips      Payslip[]
   /// Their invitation to the HR app, and the login it became.
   staffLogin    StaffLogin?
+  /// The phones they used the HR app on.
+  staffPhones   StaffPhone[]
   secrets       EmployeeSecret[]
 
   @@unique([companyId, employeeCode])
@@ -12039,6 +12048,45 @@ model StaffLogin {
   @@index([phoneE164])
   @@index([userId])
   @@map("staff_logins")
+}
+
+enum StaffPhoneState {
+  APPROVED
+  WAITING
+  REMOVED
+}
+
+/// A phone somebody used the HR app on, per employee. At most one is APPROVED, by a partial unique index in the
+/// migration. The rows go away when the login is taken off the employee, so the next login starts with a first phone.
+model StaffPhone {
+  id          String          @id @default(uuid()) @db.Uuid
+  companyId   String          @map("company_id") @db.Uuid
+  employeeId  String          @map("employee_id") @db.Uuid
+  userId      String          @map("user_id") @db.Uuid
+  /// X-Device-Id, X-Device-Name and X-App-Version, as the app sent them. The device id never goes to the website.
+  deviceId    String          @map("device_id") @db.VarChar(128)
+  deviceName  String?         @map("device_name") @db.VarChar(100)
+  appVersion  String?         @map("app_version") @db.VarChar(20)
+  state       StaffPhoneState
+  firstSeenAt DateTime        @map("first_seen_at") @db.Timestamptz(6)
+  /// Written at most once an hour.
+  lastSeenAt  DateTime        @map("last_seen_at") @db.Timestamptz(6)
+  /// Who approved it or signed it out. Empty for a first phone, and for one that ended because another was approved.
+  decidedAt   DateTime?       @map("decided_at") @db.Timestamptz(6)
+  decidedById String?         @map("decided_by_id") @db.Uuid
+  /// Only a sign-in made after this brings the phone back.
+  removedAt   DateTime?       @map("removed_at") @db.Timestamptz(6)
+
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee  Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  user      User     @relation("StaffPhoneUser", fields: [userId], references: [id], onDelete: Cascade)
+  decidedBy User?    @relation("StaffPhoneDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, employeeId, deviceId])
+  @@index([employeeId])
+  @@index([userId])
+  @@index([decidedById])
+  @@map("staff_phones")
 }
 
 /// HR (employees): which number of a person is sealed.

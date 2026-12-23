@@ -9,6 +9,7 @@ import { Confirm } from '../ui/dialogs';
 import { Loaded } from '../ui/page';
 import { APP_ACCESS, PROBLEM_TEXT } from './app-access';
 import { OneTimeCodeDialog } from './OneTimeCodeDialog';
+import { PhonesPanel } from './PhonesPanel';
 
 /** What the state means for HR, in one or two sentences. */
 function explain(login: StaffLogin): string {
@@ -39,11 +40,21 @@ const QUESTIONS: Record<StaffLoginAction, { title: (name: string) => string; tex
   },
 };
 
-/** The employee's login for the HR phone app. Shows only the steps that make sense now; the server checks each again. */
+/** Somebody with a login of this company, so there may be phones. An invitation has none yet. */
+const HAS_LOGIN = new Set<StaffLogin['state']>(['JOINED', 'BLOCKED', 'OTHER_LOGIN']);
+
+/** The employee's login for the HR phone app, and the phones it is used on. Shows only the steps that make sense now; the server checks each again. */
 export function LoginPanel({ employeeId, name, canInvite }: { employeeId: string; name: string; canInvite: boolean }) {
   const login = useStaffLogin(employeeId);
   return (
-    <Loaded query={login}>{(data) => <LoginDetails login={data} name={name} canInvite={canInvite} />}</Loaded>
+    <Loaded query={login}>
+      {(data) => (
+        <div className="flex flex-col gap-5">
+          <LoginDetails login={data} name={name} canInvite={canInvite} />
+          {HAS_LOGIN.has(data.state) && <PhonesPanel employeeId={employeeId} name={name} />}
+        </div>
+      )}
+    </Loaded>
   );
 }
 

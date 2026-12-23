@@ -6,7 +6,7 @@ import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import type { RequestUser } from '../types/request-user';
 
 /** Signing out stays possible in a suspended workspace. */
-const ALWAYS_ALLOWED = /^\/api\/v1\/auth\/(?:mobile\/)?logout(?:\/|$)/;
+export const SIGN_OUT_PATH = /^\/api\/v1\/auth\/(?:mobile\/)?logout(?:\/|$)/;
 
 /**
  * Refuses every request into a workspace a platform admin suspended (or that was deleted), with 403
@@ -28,7 +28,7 @@ export class CompanySuspensionGuard implements CanActivate {
     const req = context.switchToHttp().getRequest<{ user?: RequestUser; path?: string }>();
     const user = req.user;
     if (!user?.companyId || user.supportSessionId) return true;
-    if (ALWAYS_ALLOWED.test(req.path ?? '')) return true;
+    if (SIGN_OUT_PATH.test(req.path ?? '')) return true;
     if (await isCompanySuspended(this.prisma, user.companyId)) throw suspendedError();
     return true;
   }

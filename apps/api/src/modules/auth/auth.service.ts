@@ -1,5 +1,6 @@
 import { SecurityEventsService, type SecurityEventKind } from '../../common/security/security-events.service';
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -12,10 +13,10 @@ import { SecurityAlertsService, type SecurityAlertExtra, type SecurityAlertKind 
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
-import { AuditAction, MembershipStatus, OnboardingStage, RoleName } from '@prisma/client';
+import { AuditAction, MembershipStatus, OnboardingStage, RoleName, StaffPhoneState, type Session } from '@prisma/client';
 import { lastUsedCompanyId, markLastUsed, memberOf, roleInCompany } from '../../common/auth/company-members';
 import { assertCompanyOpen, lastUsableCompanyId } from '../../common/auth/company-suspension';
-import { mfaRecommendedFor, mfaRequiredFor, securityStageUpdateFor, storedSignInMethod, type SignInMethod } from '../../common/auth/onboarding-stage';
+import { assertAppCanGoOn, mfaRecommendedFor, mfaRequiredFor, securityStageUpdateFor, storedSignInMethod, type SignInMethod } from '../../common/auth/onboarding-stage';
 import {
   appSessionExpiry,
   appSessionLimits,
@@ -27,6 +28,7 @@ import {
   type ClientCapability,
   type SessionClient,
 } from '../../common/auth/app-session';
+import { signInEnded, type SignInEnd } from '../../common/auth/hr-app-refusals';
 import { DEFAULT_REFRESH_EXPIRES, webSessionTtlMs } from '../../common/auth/session-cookie';
 import {
   idleTimeoutHoursFor,
@@ -57,6 +59,10 @@ import {
 } from '../platform/platform-admin.util';
 
 type RefreshPayload = { sub: string; sid: string; refreshId: string };
+/** HR app: how long a replaced renewal token still works while nobody used the one that replaced it. */
+const LOST_ANSWER_MS = 72 * 3600_000;
+/** HR app: how often a renewal starts again because another one of the same sign-in was faster. */
+const RENEWAL_TRIES = 5;
 /** `cid` = the session's active company: the request resolves role and shop from that membership. */
 /** `dev`: the phone app's device id, only on tokens of phone-app sessions (step-up, mobile A10). */
 type AccessPayload = { sub: string; email: string; role: string; pwd?: string; cid?: string; dev?: string };
@@ -108,6 +114,11 @@ const SECURITY_EVENT_FOR_ALERT: Partial<Record<SecurityAlertKind, SecurityEventK
   sessions_revoked: 'sessions_revoked',
   token_reuse: 'refresh_token_reuse',
 };
+
+/** The request comes from the HR app on the phone this sign-in belongs to. */
+const isOnItsHrPhone = (session: Session, ctx: LoginContext) =>
+  session.client === HR_APP_CLIENT && ctx.client === HR_APP_CLIENT && Boolean(ctx.deviceId) && ctx.deviceId === session.deviceId;
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -364,13 +375,13 @@ export class AuthService {
    * embedded in the JWT so we can find the matching session in O(1) and
    * compare-and-swap on it during rotation.
    */
-  private async issueSession(userId: string, ctx: LoginContext, activeCompanyId: string | null = null) {
+  private async issueSession(userId: string, ctx: LoginContext, activeCompanyId: string | null = null, roleName: string | null = null) {
     const refreshId = randomUUID();
     const refreshHash = await bcrypt.hash(refreshId, this.bcryptRounds());
     const now = new Date();
     // The new phone app (always with a device id): sliding lifetime, one session per device.
     const app = isPhoneApp(ctx.client) && ctx.deviceId ? { client: ctx.client, deviceId: ctx.deviceId } : null;
-    const expiresAt = app ? appSessionExpiry(now, now, this.appSessionLimits()) : new Date(now.getTime() + this.refreshTtlMs());
+    const expiresAt = app ? this.phoneSessionEnd(app.client, activeCompanyId ? roleName : null, now, now) : new Date(now.getTime() + this.refreshTtlMs());
     if (app) {
       // Signing in again on the same phone ends that phone's previous session in the same app.
       await this.prisma.session.updateMany({
@@ -411,6 +422,13 @@ export class AuthService {
       refresh: this.config.get<string>('MOBILE_REFRESH_EXPIRES', DEFAULT_MOBILE_REFRESH_EXPIRES),
       maxAge: this.config.get<string>('MOBILE_SESSION_MAX_AGE', DEFAULT_MOBILE_SESSION_MAX_AGE),
     });
+  }
+
+  /** When a phone-app session ends if it is renewed (or created) at `now`; `roleName` is the one in its active company. */
+  private phoneSessionEnd(client: SessionClient, roleName: string | null, createdAt: Date, now: Date): Date {
+    // A staff login in the HR app has no longest age: only a long time without use ends it.
+    if (client === HR_APP_CLIENT && roleName === RoleName.STAFF) return new Date(now.getTime() + this.refreshTtlMs());
+    return appSessionExpiry(createdAt, now, this.appSessionLimits());
   }
 
   private dummyPasswordHash?: Promise<string>;
@@ -600,25 +618,42 @@ export class AuthService {
     if (!refreshToken) {
       throw new UnauthorizedException('Missing refresh token');
     }
-    let payload: RefreshPayload;
-    try {
-      payload = await this.jwt.verifyAsync<RefreshPayload>(refreshToken, {
-        secret: this.config.getOrThrow<string>('REFRESH_SECRET'),
-      });
-    } catch {
-      throw new UnauthorizedException('Invalid refresh token');
+    const { payload, expired } = await this.readRefreshToken(refreshToken, ctx);
+    for (let tries = 0; tries < RENEWAL_TRIES; tries += 1) {
+      const renewed = await this.renewSession(payload, expired, ctx);
+      if (renewed) return renewed;
     }
+    throw new ConflictException('This sign-in is being renewed already. Try again.');
+  }
 
+  /** An HR app token whose time is over is still read: to say that the sign-in has ended, or because its answer was lost. */
+  private async readRefreshToken(refreshToken: string, ctx: LoginContext): Promise<{ payload: RefreshPayload; expired: boolean }> {
+    const secret = this.config.getOrThrow<string>('REFRESH_SECRET');
+    try {
+      return { payload: await this.jwt.verifyAsync<RefreshPayload>(refreshToken, { secret }), expired: false };
+    } catch (error) {
+      const expired = ctx.client === HR_APP_CLIENT && (error as Error)?.name === 'TokenExpiredError';
+      const payload = expired ? await this.jwt.verifyAsync<RefreshPayload>(refreshToken, { secret, ignoreExpiration: true }).catch(() => null) : null;
+      if (!payload) throw new UnauthorizedException('Invalid refresh token');
+      return { payload, expired };
+    }
+  }
+
+  /** Null when another renewal of the same HR app sign-in was faster: the caller starts again with the new state. */
+  private async renewSession(payload: RefreshPayload, tokenExpired: boolean, ctx: LoginContext) {
     const session = await this.prisma.session.findUnique({ where: { id: payload.sid } });
-    if (!session || session.userId !== payload.sub || session.revokedAt) {
+    if (!session || session.userId !== payload.sub) {
       throw new UnauthorizedException('Invalid refresh token');
     }
-    if (session.expiresAt && session.expiresAt.getTime() < Date.now()) {
-      throw new UnauthorizedException('Refresh token expired');
-    }
+    const refuse = (message = 'Invalid refresh token') => this.refuseRenewal(session, payload.refreshId, ctx, message);
+    if (session.revokedAt) return refuse();
+    if (session.expiresAt && session.expiresAt.getTime() < Date.now()) return refuse('Refresh token expired');
 
     const matches = await bcrypt.compare(payload.refreshId, session.refreshHash);
-    if (!matches) {
+    const answerWasLost = !matches && (await this.isLostAnswer(session, payload.refreshId, ctx));
+    // The renewal moved the end of the sign-in, so a lost answer counts also after the replaced token's own time.
+    if (tokenExpired && !answerWasLost) return refuse();
+    if (!matches && !answerWasLost) {
       // Bad refreshId on a valid session id → likely replay. Revoke ALL active
       // sessions for this user so an attacker who stole one cookie can't keep
       // refreshing.
@@ -628,20 +663,19 @@ export class AuthService {
       });
       await this.forgetPhones(session.userId);
       this.alert(session.userId, 'token_reuse', ctx);
-      throw new UnauthorizedException('Invalid refresh token');
+      return refuse();
     }
 
     const user = await this.prisma.user.findUnique({
       where: { id: session.userId },
       include: { role: true },
     });
-    if (!user || !user.isActive || user.onboardingRequired) {
-      throw new UnauthorizedException('Invalid refresh token');
-    }
+    if (!user || !user.isActive || user.onboardingRequired) return refuse();
 
     // A phone-app session refreshes only from its own device; a copied token used elsewhere
     // (or without the app headers) ends the session.
     const isApp = isPhoneApp(session.client);
+    const isHrApp = session.client === HR_APP_CLIENT;
     if (isApp && (!ctx.deviceId || ctx.deviceId !== session.deviceId)) {
       await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
       throw new UnauthorizedException('Invalid refresh token');
@@ -652,7 +686,8 @@ export class AuthService {
     // A suspended company ends the refresh with WORKSPACE_SUSPENDED (release 4).
     const activeCompanyId = session.activeCompanyId ?? (await TenantContext.runWithSystemAccess(() => lastUsableCompanyId(this.prisma, user.id)));
     await assertCompanyOpen(this.prisma, activeCompanyId);
-    await this.applySecurityPolicy({ ...user, role: await this.roleForPolicy(user, activeCompanyId) }, storedSignInMethod(session.authMethod), user);
+    const role = await this.roleForPolicy(user, activeCompanyId);
+    await this.applySecurityPolicy({ ...user, role }, storedSignInMethod(session.authMethod), user);
     const policy = await this.sessionPolicy(activeCompanyId);
     const idleFor = inactiveMs(session.lastSeenAt, ctx.idleMs);
     // The phone app locks itself after time away instead of being signed out; its session
@@ -662,7 +697,18 @@ export class AuthService {
     const idleHours = idleTimeoutHoursFor(policy, { phoneApp: isApp, appLockOff: ctx.appLockOff === true });
     if (idleHours > 0 && idleFor > idleHours * 3600_000) {
       await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
-      throw new UnauthorizedException(`Signed out after ${idleHours} hours without activity. Please sign in again.`);
+      const message = `Signed out after ${idleHours} hours without activity. Please sign in again.`;
+      throw isHrApp ? signInEnded('SIGNED_OUT', message) : new UnauthorizedException(message);
+    }
+
+    if (isHrApp) {
+      // The role may have become a paid one since the last use: the sign-in ends as that role's would.
+      if (this.phoneSessionEnd(HR_APP_CLIENT, activeCompanyId ? role.name : null, session.createdAt, session.lastSeenAt).getTime() <= Date.now()) {
+        await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
+        throw signInEnded('SIGNED_OUT');
+      }
+      // The app sends the same token again after this refusal, so it comes before the token is replaced.
+      assertAppCanGoOn(user.onboardingStage, ctx.capabilities);
     }
 
     // Issue the new secret BEFORE rotating, then atomic compare-and-swap on the
@@ -671,15 +717,39 @@ export class AuthService {
     const newRefreshHash = await bcrypt.hash(newRefreshId, this.bcryptRounds());
     const now = new Date();
     // Phone app: each refresh moves the end date forward, never past the maximum age.
-    const appExpiresAt = isApp ? appSessionExpiry(session.createdAt, now, this.appSessionLimits()) : null;
+    const appExpiresAt = isPhoneApp(session.client) ? this.phoneSessionEnd(session.client, activeCompanyId ? role.name : null, session.createdAt, now) : null;
     // Browser and desktop: each refresh moves the end date forward, so the session lasts
     // until the person logs out (or stays away for the whole JWT_REFRESH_EXPIRES window).
     const expiresAt = appExpiresAt ?? new Date(now.getTime() + this.refreshTtlMs());
+    const prepareAnswer = async () => {
+      const sessionUser = await this.toSessionUser(user as SessionUserRecord, activeCompanyId);
+      const accessToken = await this.signAccessToken({
+        userId: user.id,
+        email: user.email,
+        roleName: sessionUser.role,
+        passwordChangedAt: user.passwordChangedAt,
+        companyId: activeCompanyId,
+        deviceId: isPhoneApp(session.client) ? session.deviceId : null,
+      });
+      const refreshCookieValue = await this.jwt.signAsync(
+        { sub: user.id, sid: session.id, refreshId: newRefreshId } satisfies RefreshPayload,
+        {
+          secret: this.config.getOrThrow<string>('REFRESH_SECRET'),
+          expiresIn: appExpiresAt ? secondsUntil(appExpiresAt, now) : this.refreshTtl(),
+        },
+      );
+      return { accessToken, refreshCookieValue, sessionId: session.id, user: sessionUser };
+    };
+    // HR app: everything that can fail comes before the token is replaced.
+    const prepared = isHrApp ? await prepareAnswer() : null;
     const rotated = await this.prisma.session.updateMany({
-      where: { id: session.id, refreshHash: session.refreshHash, revokedAt: null },
+      // HR app: a change of company under way is not undone; the renewal starts again in the new one.
+      where: { id: session.id, refreshHash: session.refreshHash, revokedAt: null, ...(isHrApp ? { activeCompanyId: session.activeCompanyId } : {}) },
       data: {
         expiresAt,
         refreshHash: newRefreshHash,
+        // A lost answer keeps the first token and its time: the one that got lost is the one that is dead.
+        ...(isHrApp && !answerWasLost ? { previousRefreshHash: session.refreshHash, refreshReplacedAt: now } : {}),
         // The last real activity: now, less what the browser reports as idle.
         lastSeenAt: new Date(Date.now() - (ctx.idleMs ?? 0)),
         ip: ctx.ip ?? session.ip,
@@ -687,6 +757,7 @@ export class AuthService {
         activeCompanyId,
       },
     });
+    if (rotated.count === 0 && isHrApp) return null;
     if (rotated.count === 0) {
       // Lost the race or someone else already rotated. Either way, revoke and
       // force a new login — never re-use a refreshId.
@@ -697,29 +768,42 @@ export class AuthService {
       throw new UnauthorizedException('Refresh token already used');
     }
 
-    const sessionUser = await this.toSessionUser(user as SessionUserRecord, activeCompanyId);
-    const accessToken = await this.signAccessToken({
-      userId: user.id,
-      email: user.email,
-      roleName: sessionUser.role,
-      passwordChangedAt: user.passwordChangedAt,
-      companyId: activeCompanyId,
-      deviceId: isPhoneApp(session.client) ? session.deviceId : null,
-    });
-    const newRefreshToken = await this.jwt.signAsync(
-      { sub: user.id, sid: session.id, refreshId: newRefreshId } satisfies RefreshPayload,
-      {
-        secret: this.config.getOrThrow<string>('REFRESH_SECRET'),
-        expiresIn: appExpiresAt ? secondsUntil(appExpiresAt, now) : this.refreshTtl(),
-      },
-    );
+    return prepared ?? prepareAnswer();
+  }
 
-    return {
-      accessToken,
-      refreshCookieValue: newRefreshToken,
-      sessionId: session.id,
-      user: sessionUser,
-    };
+  /** The answer to the last renewal may never have arrived: the phone then sends the token it replaced once more. */
+  private async isLostAnswer(session: Session, refreshId: string, ctx: LoginContext): Promise<boolean> {
+    if (!isOnItsHrPhone(session, ctx) || !session.previousRefreshHash || !session.refreshReplacedAt) return false;
+    if (Date.now() - session.refreshReplacedAt.getTime() > LOST_ANSWER_MS) return false;
+    return bcrypt.compare(refreshId, session.previousRefreshHash);
+  }
+
+  /** Refuses a renewal. Only the HR app that holds the real token, on its own phone, hears why the sign-in ended. */
+  private async refuseRenewal(session: Session, refreshId: string, ctx: LoginContext, message: string): Promise<never> {
+    if (!isOnItsHrPhone(session, ctx)) throw new UnauthorizedException(message);
+    const { refreshHash, previousRefreshHash } = session;
+    const holdsToken = (await bcrypt.compare(refreshId, refreshHash)) || Boolean(previousRefreshHash && (await bcrypt.compare(refreshId, previousRefreshHash)));
+    throw holdsToken ? signInEnded(await this.endOf(session)) : new UnauthorizedException(message);
+  }
+
+  /** Ending a sign-in keeps no reason, so it is worked out from how the person and the phone stand now. */
+  private endOf(session: Session): Promise<SignInEnd> {
+    const { userId, activeCompanyId: companyId, deviceId, createdAt } = session;
+    return TenantContext.runWithSystemAccess(async () => {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { isActive: true, memberships: { where: { status: MembershipStatus.ACTIVE }, select: { companyId: true, company: { select: { suspendedAt: true, isActive: true } } } } },
+      });
+      // A suspended company does not end this person's place in it, but it is no place to go on either.
+      const goesOn = user?.memberships.some((m) => m.companyId === companyId || (m.company.isActive && !m.company.suspendedAt));
+      if (!user?.isActive || !goesOn) return 'ACCESS_ENDED';
+      if (!companyId || !deviceId) return 'SIGNED_OUT';
+      const removed = await this.prisma.staffPhone.findFirst({
+        where: { companyId, userId, deviceId, state: StaffPhoneState.REMOVED, removedAt: { gte: createdAt } },
+        select: { id: true },
+      });
+      return removed ? 'PHONE_SIGNED_OUT' : 'SIGNED_OUT';
+    });
   }
 
   async getSessionIdFromRefreshToken(refreshToken: string | undefined): Promise<string | null> {
@@ -750,6 +834,15 @@ export class AuthService {
       where: { userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+  }
+
+  /** Signs the person out of the HR app on one phone. Their other sign-ins go on. */
+  async signOutHrPhone(userId: string, deviceId: string) {
+    await this.prisma.session.updateMany({
+      where: { userId, client: HR_APP_CLIENT, deviceId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await this.forgetStepUpKeys(userId, deviceId);
   }
 
   async listSessions(userId: string) {
@@ -1214,7 +1307,7 @@ export class AuthService {
     // Create session and log LOGIN in same transaction
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const session = await this.issueSession(user.id, ctx, companyId);
+      const session = await this.issueSession(user.id, ctx, companyId, sessionUser.role);
 
       await tx.user.update({
         where: { id: user.id },

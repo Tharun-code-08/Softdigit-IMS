@@ -22,6 +22,8 @@ export const envValidationSchema = Joi.object({
   // Phone-app sessions (common/auth/app-session.ts): sliding lifetime and its hard cap.
   MOBILE_REFRESH_EXPIRES: Joi.string().pattern(/^\d+[mhd]$/).default('60d'),
   MOBILE_SESSION_MAX_AGE: Joi.string().pattern(/^\d+[mhd]$/).default('180d'),
+  // The oldest HR app that is still served (common/guards/app-version.guard.ts). Empty: every version is.
+  HR_APP_MIN_VERSION: Joi.string().trim().pattern(/^\d{1,6}\.\d{1,6}\.\d{1,6}$/).empty('').optional(),
   REFRESH_COOKIE_NAME: Joi.string().default('session_id'),
   AUTH_COOKIE_SAME_SITE: Joi.string().valid('lax', 'strict', 'none').optional(),
 

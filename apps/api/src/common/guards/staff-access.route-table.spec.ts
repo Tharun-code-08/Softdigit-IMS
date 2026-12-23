@@ -27,6 +27,8 @@ const OPEN_TO_STAFF = [
   'AuthController.mfaSettingsEnrollStart',
   'AuthController.mfaSettingsEnrollVerify',
   'AuthController.mfaStatus',
+  // The HR app's first call: the person's own name, companies, employee record and phone.
+  'HrAppController.start',
 ].sort();
 
 type Constructor = new (...args: never[]) => unknown;

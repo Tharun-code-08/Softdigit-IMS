@@ -6,6 +6,7 @@ import { RequirePermission } from '../../common/decorators/require-permission.de
 import type { RequestUser } from '../../common/types/request-user';
 import { InviteStaffDto, ListStaffLoginsDto } from './staff-logins.dto';
 import { StaffLoginsService } from './staff-logins.service';
+import { StaffPhonesService } from './staff-phones.service';
 
 @ApiTags('staff-logins')
 @ApiBearerAuth()
@@ -13,7 +14,10 @@ import { StaffLoginsService } from './staff-logins.service';
 @RequirePermission('employee:write')
 @Controller('staff-logins')
 export class StaffLoginsController {
-  constructor(private readonly logins: StaffLoginsService) {}
+  constructor(
+    private readonly logins: StaffLoginsService,
+    private readonly phones: StaffPhonesService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Working employees with the state of their HR app login, and what is missing before inviting' })
@@ -73,5 +77,25 @@ export class StaffLoginsController {
   @ApiOperation({ summary: 'Open a blocked staff login again' })
   unblock(@CurrentUser() user: RequestUser, @Param('employeeId', new ParseUUIDPipe()) employeeId: string) {
     return this.logins.unblock(user, employeeId);
+  }
+
+  @Get(':employeeId/phones')
+  @ApiOperation({ summary: 'The phones an employee used the HR app on; signed-out ones last' })
+  phonesOf(@CurrentUser() user: RequestUser, @Param('employeeId', new ParseUUIDPipe()) employeeId: string) {
+    return this.phones.list(user, employeeId);
+  }
+
+  @Post(':employeeId/phones/:phoneId/approve')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Approve a waiting phone (Owner); the phone in use until now is signed out of this company' })
+  approvePhone(@CurrentUser() user: RequestUser, @Param('employeeId', new ParseUUIDPipe()) employeeId: string, @Param('phoneId', new ParseUUIDPipe()) phoneId: string) {
+    return this.phones.approve(user, employeeId, phoneId);
+  }
+
+  @Post(':employeeId/phones/:phoneId/sign-out')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Sign one phone out of the HR app in this company; other phones and the website stay signed in' })
+  signOutPhone(@CurrentUser() user: RequestUser, @Param('employeeId', new ParseUUIDPipe()) employeeId: string, @Param('phoneId', new ParseUUIDPipe()) phoneId: string) {
+    return this.phones.signOut(user, employeeId, phoneId);
   }
 }

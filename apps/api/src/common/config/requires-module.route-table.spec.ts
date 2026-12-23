@@ -66,6 +66,7 @@ const EXEMPT: Record<string, string> = {
   PlatformPolicyVocabularyController: 'platform admin (policy vocabulary)',
   PlatformTemplatesController: 'platform admin (config templates)',
   PlatformConfigCompatibilityController: 'platform admin (config compatibility report)',
+  HrAppController: 'HR phone app: who is signed in and their companies; each part of the app is on only when its own module is',
   MeConfigController: 'the user\'s own resolved config and preferences',
   PhoneNumberController: 'the person\'s own mobile number (a sign-in identity, no business module)',
   ExtensionRuntimeController: 'tenant extensions name their own required modules; ExtensionRuntimeService refuses one while any is unavailable',

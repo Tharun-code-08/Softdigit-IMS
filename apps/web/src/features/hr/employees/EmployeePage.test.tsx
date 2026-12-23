@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { Employee } from '@/hooks/use-employees';
-import type { StaffLogin } from '@/hooks/use-staff-logins';
+import type { StaffLogin, StaffPhone } from '@/hooks/use-staff-logins';
 import { useAuthStore } from '@/store/authStore';
 import { OldHrAddress } from '../OldHrAddress';
 import { EmployeeFormPage } from './EmployeeFormPage';
@@ -23,12 +23,15 @@ const asha: Employee = {
 };
 const invited: StaffLogin = {
   employeeId: 'e1', name: 'Asha Rao', phone: '9800000001', state: 'INVITED', problems: [], working: true, numberChanged: false, numberProven: false,
-  invitedAt: '2026-12-23T06:00:00Z', expiresAt: '2026-12-26T06:00:00Z', joinedAt: null,
+  invitedAt: '2026-12-23T06:00:00Z', expiresAt: '2026-12-26T06:00:00Z', joinedAt: null, phoneWaiting: false,
 };
+const phone: StaffPhone = { id: 'p1', name: 'Galaxy A12', state: 'APPROVED', firstSeenAt: '2026-06-01T06:00:00Z', lastSeenAt: '2026-12-20T06:00:00Z', decidedAt: null, decidedBy: null };
+const newPhone: StaffPhone = { ...phone, id: 'p2', name: 'Pixel 9', state: 'WAITING', firstSeenAt: '2026-12-22T06:00:00Z', lastSeenAt: '2026-12-23T06:00:00Z' };
 
 let detail: () => Promise<unknown>;
 let login: StaffLogin;
 let loginAnswer: () => Promise<unknown>;
+let phones: () => Promise<unknown>;
 let available: boolean;
 let history: unknown[];
 const ok = (data: unknown, meta: unknown = {}) => ({ data: { success: true, data, meta } });
@@ -67,6 +70,7 @@ beforeEach(() => {
   detail = async () => ok(asha);
   login = invited;
   loginAnswer = async () => ok(login);
+  phones = async () => ok([]);
   available = true;
   history = [];
   api.get.mockImplementation((url: string) => {
@@ -74,6 +78,7 @@ beforeEach(() => {
     if (url === '/employees/departments') return Promise.resolve(ok([{ id: 'd1', name: 'Operations', isActive: true }]));
     if (url === '/staff-logins/available') return Promise.resolve(ok({ available }));
     if (url === '/staff-logins/e1') return loginAnswer();
+    if (url === '/staff-logins/e1/phones') return phones();
     if (url === '/hr-history') return Promise.resolve(ok(history, { nextCursor: null }));
     return Promise.reject(new Error(`unexpected GET ${url}`));
   });
@@ -268,7 +273,142 @@ describe('Login and phones', () => {
   });
 });
 
+describe('Phones of a login', () => {
+  const panel = async () => within(await screen.findByTestId('phones-panel'));
+  const phoneRow = async (name: string) => (await (await panel()).findByText(name)).closest('li')!;
+  const open = () => renderAt('/hr/employees/e1?tab=login');
+
+  beforeEach(() => {
+    login = { ...invited, state: 'JOINED', joinedAt: '2026-12-23T07:00:00Z', expiresAt: null, phoneWaiting: true };
+    phones = async () => ok([{ ...phone, id: 'p0', name: null, state: 'REMOVED' }, newPhone, phone]);
+  });
+
+  it('lists the phones with their state, signed-out ones last', async () => {
+    open();
+    await phoneRow('Pixel 9');
+    const lines = (await panel()).getAllByRole('listitem').map((line) => line.textContent);
+    expect(lines).toEqual([
+      expect.stringMatching(/^Pixel 9Waiting for you.*First used 22 Dec 2026.*Last used 23 Dec 2026/),
+      expect.stringMatching(/^Galaxy A12In use.*First used 1 Jun 2026/),
+      expect.stringMatching(/^Phone without a nameSigned out/),
+    ]);
+  });
+
+  it.each([['OWNER', ['Approve', 'Sign out']], ['ADMIN', ['Sign out']]])('%s: the buttons of each phone', async (role, waiting) => {
+    signIn(role);
+    open();
+    expect(buttons(await phoneRow('Pixel 9'))).toEqual(waiting);
+    expect(buttons(await phoneRow('Galaxy A12'))).toEqual(['Sign out']);
+    expect(buttons(await phoneRow('Phone without a name'))).toEqual([]);
+  });
+
+  it('tells an Admin that the Owner approves a new phone', async () => {
+    signIn('ADMIN');
+    open();
+    expect(await phoneRow('Pixel 9')).toHaveTextContent('The Owner approves a new phone.');
+    expect(screen.queryByText('Waiting for you')).not.toBeInTheDocument();
+  });
+
+  it('asks before approving, says that the old phone is signed out, then sends it and reads the phones again', async () => {
+    open();
+    fireEvent.click(within(await phoneRow('Pixel 9')).getByRole('button', { name: /Approve/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('heading', { name: 'Approve “Pixel 9”?' })).toBeInTheDocument();
+    expect(dialog.getByText(/The old phone, “Galaxy A12”, is signed out/)).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+    phones = async () => ok([{ ...newPhone, state: 'APPROVED' }, { ...phone, state: 'REMOVED' }]);
+    fireEvent.click(dialog.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.post.mock.calls).toEqual([['/staff-logins/e1/phones/p2/approve']]);
+    await waitFor(async () => expect(await phoneRow('Pixel 9')).toHaveTextContent('In use'));
+    expect(await phoneRow('Galaxy A12')).toHaveTextContent('Signed out');
+  });
+
+  it('speaks of no old phone when none is in use', async () => {
+    phones = async () => ok([{ ...newPhone, name: null }]);
+    open();
+    fireEvent.click(within(await phoneRow('Phone without a name')).getByRole('button', { name: /Approve/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('heading', { name: 'Approve the phone without a name?' })).toBeInTheDocument();
+    expect(dialog.getByText('This becomes the phone of Asha Rao.')).toBeInTheDocument();
+  });
+
+  it("asks before signing out, and shows the server's reason when it is refused", async () => {
+    const { toast } = await import('sonner');
+    api.post.mockRejectedValue(refusal(409, { message: 'This phone is already signed out.' }));
+    open();
+    fireEvent.click(within(await phoneRow('Galaxy A12')).getByRole('button', { name: /Sign out/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('heading', { name: 'Sign out “Galaxy A12”?' })).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This phone is already signed out.', expect.anything()));
+    expect(api.post.mock.calls).toEqual([['/staff-logins/e1/phones/p1/sign-out']]);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('says that the phones did not load, keeps the login, and tries again', async () => {
+    phones = async () => { throw refusal(500, { message: 'Server trouble' }); };
+    open();
+    expect(await (await panel()).findByText('Server trouble')).toBeInTheDocument();
+    expect(screen.getByTestId('login-panel')).toBeInTheDocument();
+    phones = async () => ok([phone]);
+    fireEvent.click((await panel()).getByRole('button', { name: 'Try again' }));
+    expect(await phoneRow('Galaxy A12')).toBeInTheDocument();
+    expect(screen.queryByText('Server trouble')).not.toBeInTheDocument();
+  });
+
+  it('keeps the phones on screen when reading them again fails, and says so', async () => {
+    open();
+    fireEvent.click(within(await phoneRow('Galaxy A12')).getByRole('button', { name: /Sign out/ }));
+    phones = async () => { throw refusal(500, { message: 'Server trouble' }); };
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText('Server trouble')).toBeInTheDocument();
+    expect(await phoneRow('Galaxy A12')).toBeInTheDocument();
+  });
+
+  it('says when no phone was used yet', async () => {
+    phones = async () => ok([]);
+    open();
+    expect(await (await panel()).findByText(/No phone yet/)).toBeInTheDocument();
+  });
+
+  it('asks for no phones while the person is only invited', async () => {
+    login = invited;
+    open();
+    await screen.findByTestId('login-panel');
+    expect(screen.queryByTestId('phones-panel')).not.toBeInTheDocument();
+    expect(api.get).not.toHaveBeenCalledWith('/staff-logins/e1/phones');
+  });
+
+  it.each<StaffLogin['state']>(['JOINED', 'BLOCKED', 'OTHER_LOGIN'])('while switched off still signs out a phone of a login that is %s', async (state) => {
+    available = false;
+    login = { ...login, state };
+    renderAt();
+    await openTab('Login and phones');
+    fireEvent.click(within(await phoneRow('Galaxy A12')).getByRole('button', { name: /Sign out/ }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/staff-logins/e1/phones/p1/sign-out'));
+  });
+
+  it('while switched off shows no tab for a paid login without a phone', async () => {
+    available = false;
+    login = { ...login, state: 'OTHER_LOGIN', phoneWaiting: false };
+    phones = async () => ok([]);
+    renderAt();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/staff-logins/e1/phones'));
+    expect(screen.queryByRole('tab', { name: 'Login and phones' })).not.toBeInTheDocument();
+  });
+});
+
 describe('History of one employee', () => {
+  it('names the steps of a phone', async () => {
+    const line = { at: '2026-12-23T06:00:00Z', by: 'Meena', employee: { id: 'e1', name: 'Asha Rao' }, runId: null, reason: null, changes: [] };
+    history = ['PHONE_NEW', 'PHONE_APPROVED', 'PHONE_SIGNED_OUT'].map((action) => ({ ...line, id: action, action }));
+    renderAt('/hr/employees/e1?tab=history');
+    for (const words of ['New phone used', 'Phone approved', 'Phone signed out']) expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
   it('asks for this person only, and writes changes in words', async () => {
     history = [
       { id: 'h1', at: '2026-12-23T06:00:00Z', action: 'EMPLOYEE_CHANGED', by: 'Meena', employee: { id: 'e1', name: 'Asha Rao' }, runId: null, reason: null, changes: [{ field: 'joiningDate', from: '2026-01-05', to: '2026-02-01' }, { field: 'shopId', from: null, to: 'HQ' }, { field: 'notes', from: 'x', to: null }] },

@@ -5,9 +5,11 @@
  * `X-Device-Id`. Its sessions differ from browser and desktop ones:
  * - the end date slides: every refresh moves it to MOBILE_REFRESH_EXPIRES from now (60 days),
  *   never past MOBILE_SESSION_MAX_AGE from the sign-in (180 days);
+ *   A staff login in the HR app has no longest age and follows JWT_REFRESH_EXPIRES (400 days from the last use);
  * - the workspace idle timeout does not sign it out (the app locks itself instead);
  * - one live session per device: signing in again on that phone ends the old one;
- * - a refresh must come from the same device.
+ * - a refresh must come from the same device. In the HR app the token it replaced works again while the new one was not
+ *   used (72 hours, same device), and an ended sign-in says why (common/auth/hr-app-refusals.ts).
  * When the app cannot lock (lock turned off, or the phone has no screen lock) it says
  * `X-App-Lock: off` on refresh, and the workspace idle timeout applies again (mobile P2).
  *

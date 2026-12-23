@@ -31,6 +31,7 @@ import { SessionPolicyDto } from './dto/session-policy.dto';
 import { MobileSwitchWorkspaceDto, SwitchWorkspaceDto } from './dto/switch-workspace.dto';
 import { parseIdleMs } from '../../common/auth/session-policy';
 import { HR_APP_CLIENT, isPhoneApp, readNativeClient } from '../../common/auth/app-session';
+import { assertAppCanGoOn } from '../../common/auth/onboarding-stage';
 import { AllowStaff } from '../../common/decorators/allow-staff.decorator';
 import type { LoginContext } from './auth.service';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -388,20 +389,7 @@ export class AuthController {
     },
     ctx: LoginContext = {},
   ) {
-    // Older apps have no enrollment screen: an owner/admin who still has to set up two-step
-    // verification does it in the web app first, so their tokens are not handed out and those
-    // apps show this message instead of a session that every request would refuse. A phone app
-    // that can show the set-up screens (X-Client-Capabilities: onboarding) gets the session;
-    // OnboardingAccessGuard limits it to the set-up routes until two-step is on.
-    const canSetUp = ctx.capabilities?.includes('onboarding') ?? false;
-    if (!canSetUp && (result.user as { onboardingStage?: string } | null)?.onboardingStage === 'SECURITY') {
-      throw new ForbiddenException({
-        statusCode: 403,
-        code: 'ONBOARDING_INCOMPLETE',
-        details: { stage: 'SECURITY' },
-        message: 'Set up two-step verification in the SoftdigitIMS web app, then sign in here again.',
-      });
-    }
+    assertAppCanGoOn((result.user as { onboardingStage?: string } | null)?.onboardingStage, ctx.capabilities);
     return {
       accessToken: result.accessToken,
       refreshToken: result.refreshCookieValue,
@@ -628,6 +616,8 @@ export class AuthController {
     summary: 'Mobile: rotate refresh token and return new access token',
     description: 'Accepts refresh token in JSON body. No CSRF cookie required.',
   })
+  @ApiResponse({ status: 401, description: 'Sign in again. The HR app also hears why, on the phone of the sign-in: ACCESS_ENDED, PHONE_SIGNED_OUT or SIGNED_OUT.' })
+  @ApiResponse({ status: 403, description: 'The company is suspended, or two-step verification has to be set up first. The HR app keeps its refresh token and sends it again later.' })
   async mobileRefresh(@Req() req: Request, @Body() dto: MobileRefreshDto) {
     const ctx = { ...this.mobileCtx(req), idleMs: dto.idleMs };
     const result = await this.auth.refreshFromToken(dto.refreshToken, ctx);
@@ -657,9 +647,12 @@ export class AuthController {
   async mobileLogout(
     @CurrentUser() user: RequestUser,
     @Body() dto: MobileLogoutDto,
+    @Req() req: Request,
   ) {
     const sessionId = await this.auth.getSessionIdFromRefreshToken(dto.refreshToken);
-    await this.auth.logout(user.id, sessionId);
+    // Without a renewal token that still works, the HR app's access token says which phone it is.
+    if (!sessionId && user.appDeviceId && this.mobileCtx(req).client === HR_APP_CLIENT) await this.auth.signOutHrPhone(user.id, user.appDeviceId);
+    else await this.auth.logout(user.id, sessionId);
     return { ok: true };
   }
 
