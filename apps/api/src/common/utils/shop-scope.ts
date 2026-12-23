@@ -11,6 +11,7 @@ const SHOP_SCOPED_ROLES = new Set<RoleName>([
   RoleName.SALES,
   RoleName.VIEWER,
   RoleName.VENDOR,
+  RoleName.STAFF,
 ]);
 
 function isShopScopedRole(role: RoleName): boolean {
@@ -172,12 +173,13 @@ export function assertCompanyInTenant(actor: RequestUser, targetCompanyId: strin
  * - Tenant admins: members whose home shop in this company is one of its shops.
  * - Shop users: members of their own shop.
  * - Platform/demo admins (no company/shop): fail closed.
+ * Staff logins are left out of lists; pass `staff: 'include'` to look one person up.
  */
-export function userListWhere(actor: RequestUser): Prisma.UserWhereInput {
+export function userListWhere(actor: RequestUser, opts: { staff?: 'include' } = {}): Prisma.UserWhereInput {
   const statuses = [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED];
   const tenantShops = shopIdsForUser(actor);
   if (actor.companyId) {
-    return memberOf(actor.companyId, { statuses, ...(tenantShops && tenantShops.length > 0 ? { shopIds: tenantShops } : {}) });
+    return memberOf(actor.companyId, { ...opts, statuses, ...(tenantShops && tenantShops.length > 0 ? { shopIds: tenantShops } : {}) });
   }
   // No company -> fail closed (a home shop only exists inside a company)
   return { id: { in: [] } };

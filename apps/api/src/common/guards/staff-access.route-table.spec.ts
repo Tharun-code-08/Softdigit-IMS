@@ -1,0 +1,70 @@
+import { readdirSync, statSync } from 'fs';
+import { join } from 'path';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { ALLOW_STAFF_KEY } from '../decorators/allow-staff.decorator';
+import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+
+/**
+ * Staff logins use only the HR app. They reach the public routes and the ones below, nothing else.
+ * Opening another route to them is a security decision: add it here on purpose.
+ */
+const OPEN_TO_STAFF = [
+  'AuthController.logout',
+  'AuthController.me',
+  'AuthController.mobileLogout',
+  'AuthController.mobileSwitchWorkspace',
+  'AuthController.switchWorkspace',
+  // Joining another company by an invitation sent to their own email address.
+  'AuthController.inviteJoin',
+  'AuthController.mobileInviteJoin',
+  // Two-step set-up of their own account: someone parked at that stage could not sign in anywhere else.
+  'AuthController.mfaPhoneResend',
+  'AuthController.mfaPhoneStart',
+  'AuthController.mfaPhoneVerify',
+  'AuthController.mfaSettingsEnrollStart',
+  'AuthController.mfaSettingsEnrollVerify',
+  'AuthController.mfaStatus',
+].sort();
+
+type Constructor = new (...args: never[]) => unknown;
+
+function controllerFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return controllerFiles(path);
+    return name.endsWith('.controller.ts') ? [path] : [];
+  });
+}
+
+const controllers = controllerFiles(join(__dirname, '..', '..')).flatMap((file) =>
+  Object.values(require(file) as Record<string, unknown>)
+    .filter((value): value is Constructor => typeof value === 'function')
+    .filter((cls) => Reflect.getMetadata(PATH_METADATA, cls) !== undefined),
+);
+
+const routes = controllers.flatMap((cls) =>
+  Object.getOwnPropertyNames(cls.prototype)
+    .map((name) => ({ name, handler: cls.prototype[name] as object }))
+    .filter(({ handler }) => typeof handler === 'function' && Reflect.getMetadata(METHOD_METADATA, handler) !== undefined)
+    .map(({ name, handler }) => ({ route: `${cls.name}.${name}`, handler, cls })),
+);
+
+describe('routes open to staff logins', () => {
+  it('reads every controller', () => {
+    expect(routes.length).toBeGreaterThan(1000);
+  });
+
+  it('match the reviewed list exactly', () => {
+    const open = routes.filter(({ handler }) => Reflect.getMetadata(ALLOW_STAFF_KEY, handler) === true).map(({ route }) => route);
+    expect(open.sort()).toEqual(OPEN_TO_STAFF);
+  });
+
+  it('are marked one by one, never a whole controller', () => {
+    expect(controllers.filter((cls) => Reflect.getMetadata(ALLOW_STAFF_KEY, cls) !== undefined).map((cls) => cls.name)).toEqual([]);
+  });
+
+  it('are not public, where the mark would mean nothing', () => {
+    const both = routes.filter(({ handler, cls }) => Reflect.getMetadata(ALLOW_STAFF_KEY, handler) && (Reflect.getMetadata(IS_PUBLIC_KEY, handler) ?? Reflect.getMetadata(IS_PUBLIC_KEY, cls)));
+    expect(both.map(({ route }) => route)).toEqual([]);
+  });
+});

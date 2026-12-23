@@ -116,7 +116,7 @@ describe('securityOverview', () => {
     const result = await svc.securityOverview('co-1');
     expect(result.policy).toEqual({ idleTimeoutHours: 0, maxSessionsPerUser: 0 });
     expect(result.soleOperator).toBeNull();
-    expect(findMany.mock.calls[0][0].where).toEqual({ isActive: true, memberships: { some: { companyId: 'co-1', status: 'ACTIVE' } } });
+    expect(findMany.mock.calls[0][0].where).toEqual({ isActive: true, memberships: { some: { companyId: 'co-1', status: 'ACTIVE', role: { name: { not: 'STAFF' } } } } });
     expect(result.users[0]).toMatchObject({ role: RoleName.ACCOUNTANT, mfaEnabled: false, mfaRequired: true, sessions: [{ id: 's1' }] });
   });
 });

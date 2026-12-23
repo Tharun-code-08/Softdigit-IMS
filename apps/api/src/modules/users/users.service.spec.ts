@@ -175,6 +175,50 @@ describe('UsersService logins that see salaries', () => {
   });
 });
 
+describe('UsersService staff logins', () => {
+  const staffRole = { id: 'r-staff', name: RoleName.STAFF, permissions: [] };
+  const roles = { findFirst: jest.fn().mockResolvedValue(staffRole), findUnique: jest.fn().mockResolvedValue(staffRole), findMany: jest.fn().mockResolvedValue([staffRole, { id: 'r-sales', name: RoleName.SALES, permissions: ['quote:read'] }]) };
+
+  it('leaves the staff role out of the roles a company can pick', async () => {
+    const { service } = build({ role: roles });
+    expect((await service.listRoles(owner)).map((r) => r.name)).toEqual([RoleName.SALES]);
+  });
+
+  it('nobody gives the staff role on the Users page, not even the Owner', async () => {
+    const { service } = build({ role: roles, user: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) }, company: { findUnique: jest.fn().mockResolvedValue({ companyName: 'Acme' }) } });
+    const create = service.create(owner, { name: 'Priya', email: 'p@example.com', password: 'Passw0rd!x', roleId: 'STAFF', shopId: 'shop-1' } as any);
+    await expect(create).rejects.toThrow('Staff logins are given from the employee page');
+    await expect(service.invite(owner, { email: 'p@example.com', roleId: 'STAFF', shopId: 'shop-1' } as any)).rejects.toThrow('Staff logins are given from the employee page');
+  });
+
+  it('nobody turns a paid user into a staff login there, which would free a paid place', async () => {
+    const sales = { ...ownerRow, id: 'u-2', role: { id: 'r-sales', name: RoleName.SALES }, memberships: [{ roleId: 'r-sales', defaultShopId: 'shop-1', role: { id: 'r-sales', name: RoleName.SALES }, defaultShop: null }] };
+    const { service } = build({ role: roles, user: { findFirst: jest.fn().mockResolvedValue(sales) } });
+    await expect(service.update(owner, 'u-2', { roleId: 'STAFF' } as any)).rejects.toThrow('Staff logins are given from the employee page');
+  });
+
+  it('refuses to change what staff logins may do', async () => {
+    const { service, prisma } = build({ role: roles });
+    await expect(service.updateRolePermissions(owner, 'STAFF', ['product:read'])).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.systemSetting.upsert).not.toHaveBeenCalled();
+  });
+
+  it('a staff login that gets another role takes a paid place', async () => {
+    const person = { ...ownerRow, id: 'u-3', roleId: 'r-staff', role: staffRole, memberships: [{ roleId: 'r-staff', defaultShopId: 'shop-1', role: staffRole, defaultShop: null }] };
+    const salesRole = { id: 'r-sales', name: RoleName.SALES, permissions: [] };
+    const { service, prisma } = build({
+      role: { findFirst: jest.fn().mockResolvedValue(salesRole), findUnique: jest.fn().mockResolvedValue(salesRole) },
+      user: { findFirst: jest.fn().mockResolvedValue(person), findUniqueOrThrow: jest.fn().mockResolvedValue({ isActive: true }), update: jest.fn().mockResolvedValue({ id: 'u-3' }) },
+    });
+    const assertUserLimit = jest.fn().mockRejectedValue(new ForbiddenException('full'));
+    (service as any).subscriptions = { assertUserLimit };
+    (service as any).lastUsedHere = jest.fn().mockResolvedValue(true);
+    prisma.$transaction = jest.fn((run: (tx: unknown) => unknown) => run({ ...prisma, companyMembership: { update: jest.fn() } }));
+    await expect(service.update(owner, 'u-3', { roleId: 'SALES' } as any)).rejects.toThrow('full');
+    expect(assertUserLimit).toHaveBeenCalledWith('co-1', expect.anything(), RoleName.SALES);
+  });
+});
+
 describe('UsersService platform admin emails', () => {
   // Platform admin status follows the account's email, so a tenant must not be
   // able to put an allowlisted address on an account it controls.
@@ -211,7 +255,7 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
   function harness(row = staffRow(), membershipStatus = 'ACTIVE') {
     const tx = {
       user: { update: jest.fn().mockResolvedValue(row), findUniqueOrThrow: jest.fn().mockResolvedValue(row) },
-      companyMembership: { update: jest.fn(), findUniqueOrThrow: jest.fn().mockResolvedValue({ status: membershipStatus }) },
+      companyMembership: { update: jest.fn(), findUniqueOrThrow: jest.fn().mockResolvedValue({ status: membershipStatus, role: { name: RoleName.SALES } }) },
       session: { updateMany: jest.fn() },
       trustedMfaDevice: { updateMany: jest.fn() },
     };
@@ -251,7 +295,7 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
   it('reactivating a suspended member takes a seat again', async () => {
     const { service, tx, subscriptions } = harness(staffRow(), 'SUSPENDED');
     await service.update(admin, 'staff-1', { isActive: true } as any);
-    expect(subscriptions.assertUserLimit).toHaveBeenCalledWith('co-1', tx);
+    expect(subscriptions.assertUserLimit).toHaveBeenCalledWith('co-1', tx, RoleName.SALES);
     expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { status: 'ACTIVE', removedAt: null } });
   });
 
@@ -293,7 +337,7 @@ describe('UsersService email and password of a shared account (multi-workspace)'
   function harness(row = memberRow(), opts: { otherCompanies?: number; accountActive?: boolean; allowlist?: string } = {}) {
     const tx = {
       user: { update: jest.fn().mockResolvedValue(row), findUniqueOrThrow: jest.fn().mockResolvedValue(row) },
-      companyMembership: { update: jest.fn(), findUniqueOrThrow: jest.fn().mockResolvedValue({ status: 'ACTIVE' }) },
+      companyMembership: { update: jest.fn(), findUniqueOrThrow: jest.fn().mockResolvedValue({ status: 'ACTIVE', role: { name: RoleName.SALES } }) },
       session: { updateMany: jest.fn() },
       trustedMfaDevice: { updateMany: jest.fn() },
     };

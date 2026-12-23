@@ -5,7 +5,7 @@ import { createHash, createPublicKey, randomBytes, randomInt, verify as verifySi
 import { MailService } from '../../common/mail/mail.service';
 import { stepUpCodeHtml, stepUpCodeSubject, stepUpCodeText } from '../../common/mail/phone-sign-in.template';
 import { OtpService } from '../../common/otp/otp.service';
-import { MOBILE_APP_CLIENT } from '../../common/auth/app-session';
+import { HR_APP_CLIENT, MOBILE_APP_CLIENT } from '../../common/auth/app-session';
 import { signStepUpPass, stepUpPassValid } from '../../common/auth/step-up';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -88,7 +88,7 @@ export class StepUpService {
     const withPass = stepUpPassValid(this.config, ctx.headers?.['x-step-up'], user.id, deviceId);
     if (!withPass) {
       const session = await this.system(() => this.prisma.session.findFirst({
-        where: { userId: user.id, deviceId, client: MOBILE_APP_CLIENT, revokedAt: null },
+        where: { userId: user.id, deviceId, client: { in: [MOBILE_APP_CLIENT, HR_APP_CLIENT] }, revokedAt: null },
         orderBy: { createdAt: 'desc' }, select: { createdAt: true },
       }));
       if (!session || Date.now() - session.createdAt.getTime() > FRESH_SIGN_IN_MS) {

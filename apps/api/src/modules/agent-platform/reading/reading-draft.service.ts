@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
 import type { BulkProductUpsertDto } from '@/modules/products/dto/bulk-product-upsert.dto';
 import type { AgentTask } from '@prisma/client';
+import { paidMemberships } from '../../../common/auth/company-members';
 import type { RequestUser } from '@/common/types/request-user';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { CustomersService } from '@/modules/customers/customers.service';
@@ -722,7 +723,7 @@ export class ReadingDraftService implements OnModuleInit {
   /** People who may approve a count: active members, other than the counter, whose role may change stock. */
   private async countApprovers(companyId: string, userId: string): Promise<Array<{ id: string; label: string }>> {
     const members = await this.prisma.companyMembership.findMany({
-      where: { companyId, status: 'ACTIVE', userId: { not: userId }, user: { isActive: true, deletedAt: null } },
+      where: { ...paidMemberships(companyId), userId: { not: userId }, user: { isActive: true, deletedAt: null } },
       select: { role: true, user: { select: { id: true, name: true } } },
       orderBy: { user: { name: 'asc' } },
       take: 50,

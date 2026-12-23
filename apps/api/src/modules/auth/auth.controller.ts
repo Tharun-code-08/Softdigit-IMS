@@ -30,7 +30,8 @@ import { UpdatePasswordDto } from './dto/update-password.dto';
 import { SessionPolicyDto } from './dto/session-policy.dto';
 import { MobileSwitchWorkspaceDto, SwitchWorkspaceDto } from './dto/switch-workspace.dto';
 import { parseIdleMs } from '../../common/auth/session-policy';
-import { readNativeClient } from '../../common/auth/app-session';
+import { isPhoneApp, readNativeClient } from '../../common/auth/app-session';
+import { AllowStaff } from '../../common/decorators/allow-staff.decorator';
 import type { LoginContext } from './auth.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { InviteTokenDto } from './dto/invite-token.dto';
@@ -78,13 +79,13 @@ export class AuthController {
   }
 
   /**
-   * Tokens for a full sign-in. The phone app (X-Client: mobile-app with a device id) also gets
+   * Tokens for a full sign-in. A phone app (X-Client with its name, and a device id) also gets
    * a device token, so this phone is remembered for later number sign-ins.
    */
   private async signedIn(result: { accessToken: string; refreshCookieValue: string; user: unknown }, ctx: LoginContext, req: { headers: Record<string, unknown> }) {
     const body = this.mobileAuthResponse(result, ctx);
     const userId = (result.user as { id?: string } | null)?.id;
-    if (ctx.client !== 'mobile-app' || !ctx.deviceId || !userId) return body;
+    if (!isPhoneApp(ctx.client) || !ctx.deviceId || !userId) return body;
     const deviceToken = await this.deviceTrust.remember(userId, ctx.deviceId, ctx.deviceName, this.deviceToken(req));
     return { ...body, deviceToken };
   }
@@ -405,10 +406,10 @@ export class AuthController {
     };
   }
 
-  /** Number sign-in is for the phone app only (X-Client: mobile-app with a device id). */
+  /** Number sign-in is for the phone apps only (X-Client with the name of one, and a device id). */
   private phoneAppCtx(req: Request, message = 'Signing in with a mobile number works in the SoftdigitIMS phone app.') {
     const ctx = this.mobileCtx(req);
-    if (ctx.client !== 'mobile-app' || !ctx.deviceId) {
+    if (!isPhoneApp(ctx.client) || !ctx.deviceId) {
       throw new BadRequestException(message);
     }
     return ctx;
@@ -607,6 +608,7 @@ export class AuthController {
   }
 
   @AllowDuringOnboarding()
+  @AllowStaff()
   @Post('mobile/logout')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Mobile: revoke refresh session' })
@@ -652,6 +654,7 @@ export class AuthController {
 
   @UseGuards(CsrfGuard)
   @AllowDuringOnboarding()
+  @AllowStaff()
   @Post('logout')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Revoke the current refresh token and clear cookies' })
@@ -670,6 +673,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @AllowDuringOnboarding()
+  @AllowStaff()
   @Get('me')
   @ApiOperation({ summary: 'Return the current session user' })
   async me(@CurrentUser() user: RequestUser) {
@@ -682,6 +686,7 @@ export class AuthController {
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   // Joining is also how someone who has not created their own workspace gets their first one.
   @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN)
+  @AllowStaff()
   @Post('invite/join')
   @ApiOperation({ summary: 'Signed in: accept an invitation sent to your email, join that workspace and switch to it' })
   async inviteJoin(@CurrentUser() user: RequestUser, @Body() dto: InviteTokenDto, @Req() req: any, @Res({ passthrough: true }) res: Response) {
@@ -695,6 +700,7 @@ export class AuthController {
   @ApiBearerAuth()
   @UseGuards(CsrfGuard)
   @Throttle({ auth: { ttl: 60_000, limit: 20 } })
+  @AllowStaff()
   @Post('workspaces/switch')
   @ApiOperation({ summary: 'Switch this session to another workspace the person belongs to; rotates the session cookie and returns a new access token' })
   async switchWorkspace(@CurrentUser() user: RequestUser, @Body() dto: SwitchWorkspaceDto, @Req() req: any, @Res({ passthrough: true }) res: Response) {
@@ -719,6 +725,7 @@ export class AuthController {
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   // Joining is also how someone who has not created their own workspace gets their first one.
   @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN)
+  @AllowStaff()
   @Post('mobile/invite/join')
   @ApiOperation({ summary: 'Phone app, signed in as the invited email: join that workspace and switch to it; new tokens returned' })
   async mobileInviteJoin(@CurrentUser() user: RequestUser, @Body() dto: MobileInviteJoinDto, @Req() req: Request) {
@@ -730,6 +737,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @Throttle({ auth: { ttl: 60_000, limit: 20 } })
+  @AllowStaff()
   @Post('mobile/workspaces/switch')
   @ApiOperation({ summary: 'Apps: switch to another workspace; refresh token in the body, new tokens returned' })
   async mobileSwitchWorkspace(@CurrentUser() user: RequestUser, @Body() dto: MobileSwitchWorkspaceDto, @Req() req: Request) {
@@ -780,6 +788,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @AllowDuringOnboarding()
+  @AllowStaff()
   @Get('mfa/status')
   @ApiOperation({ summary: 'Return the current user MFA status' })
   async mfaStatus(@CurrentUser() user: RequestUser) {
@@ -788,6 +797,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @AllowDuringOnboarding()
+  @AllowStaff()
   @Post('mfa/settings/enroll/start')
   @ApiOperation({ summary: 'Start authenticator setup for the current user from settings' })
   async mfaSettingsEnrollStart(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() dto: MfaAppStartDto) {
@@ -797,6 +807,7 @@ export class AuthController {
   @ApiBearerAuth()
   @AllowDuringOnboarding()
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @AllowStaff()
   @Post('mfa/settings/phone/start')
   @ApiOperation({ summary: 'Two-step by mobile code: check the number and send it a code' })
   async mfaPhoneStart(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() dto: MfaPhoneStartDto) {
@@ -806,6 +817,7 @@ export class AuthController {
   @ApiBearerAuth()
   @AllowDuringOnboarding()
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @AllowStaff()
   @Post('mfa/settings/phone/resend')
   @ApiOperation({ summary: 'Send the setup code again, by text message or on WhatsApp' })
   async mfaPhoneResend(@CurrentUser() user: RequestUser, @Body() dto: MfaPhoneResendDto) {
@@ -815,6 +827,7 @@ export class AuthController {
   @ApiBearerAuth()
   @AllowDuringOnboarding()
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @AllowStaff()
   @Post('mfa/settings/phone/verify')
   @ApiOperation({ summary: 'Turn on two-step by mobile code with the code sent to the number' })
   async mfaPhoneVerify(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() dto: MfaPhoneVerifyDto) {
@@ -831,6 +844,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @AllowDuringOnboarding()
+  @AllowStaff()
   @Post('mfa/settings/enroll/verify')
   @ApiOperation({ summary: 'Verify authenticator setup for the current user and issue backup codes' })
   async mfaSettingsEnrollVerify(

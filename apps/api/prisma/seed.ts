@@ -194,6 +194,9 @@ const SALES_PERMISSIONS = [
   EWAY_BILL_WRITE,
 ];
 
+/** Staff logins use only the HR app: closed by StaffAccessGuard, so no permission at all. */
+const STAFF_PERMISSIONS: string[] = [];
+
 const EMPLOYEE_PERMISSIONS = ['shop:read', 'company:read', 'product:read'];
 
 /** Company-wide finance role: the books plus read access to the documents they come from. */
@@ -233,6 +236,7 @@ const ROLE_DEFINITIONS: Array<{ name: RoleName; permissions: string[] }> = [
   { name: RoleName.VIEWER, permissions: VIEWER_PERMISSIONS },
   { name: RoleName.VENDOR, permissions: VENDOR_PERMISSIONS },
   { name: RoleName.ACCOUNTANT, permissions: ACCOUNTANT_PERMISSIONS },
+  { name: RoleName.STAFF, permissions: STAFF_PERMISSIONS },
 ];
 
 async function main() {

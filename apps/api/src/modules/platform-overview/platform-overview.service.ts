@@ -1,9 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { AiUsagePurpose, AuditAction, MembershipStatus, SubscriptionPlan, SubscriptionStatus, SupportStatus } from '@prisma/client';
+import { AiUsagePurpose, AuditAction, SubscriptionPlan, SubscriptionStatus, SupportStatus } from '@prisma/client';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { FeatureFlagsService } from '@/common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { RevenueFiguresService } from '../platform/revenue-figures.service';
+import { paidMemberships } from '../../common/auth/company-members';
+import { lastPaidSignIns, notStaffOf, paidSignIns } from '../../common/auth/paid-sign-ins';
 
 const DAY = 86_400_000;
 /** Below this many items a share or median is "not enough data" (docs/platform-admin/metrics.md). */
@@ -37,14 +39,9 @@ export class PlatformOverviewService {
     return TenantContext.runWithSystemAccess(fn);
   }
 
-  /** Companies whose people signed in (a LOGIN audit row) since `since`. */
+  /** Companies whose people signed in (a LOGIN audit row) since `since`, staff logins left out. */
   private async signedInCompanies(since: Date, companyId?: string): Promise<Set<string>> {
-    const rows = await this.prisma.auditLog.findMany({
-      where: { action: AuditAction.LOGIN, createdAt: { gte: since }, companyId: companyId ?? { not: null } },
-      distinct: ['companyId'],
-      select: { companyId: true },
-    });
-    return new Set(rows.map((r) => r.companyId!).filter(Boolean));
+    return new Set((await lastPaidSignIns(this.prisma, { since, companyIds: companyId ? [companyId] : undefined })).keys());
   }
 
   /** Tenants card: active, dormant and suspended counts, sign-ups, running trials and trial conversion. */
@@ -115,7 +112,7 @@ export class PlatformOverviewService {
       const from = new Date(firstDay * DAY - IST_MS);
       const [companies, signIns, payments] = await Promise.all([
         this.prisma.company.findMany({ where: { createdAt: { gte: from } }, select: { createdAt: true } }),
-        this.prisma.auditLog.findMany({ where: { action: AuditAction.LOGIN, createdAt: { gte: from }, companyId: { not: null } }, select: { companyId: true, createdAt: true } }),
+        paidSignIns(this.prisma, { since: from }),
         this.prisma.subscriptionPayment.findMany({ where: { status: 'paid', consumedAt: { gte: from } }, select: { consumedAt: true, amountPaise: true, refundedPaise: true } }),
       ]);
       const buckets = Array.from({ length: count }, (_, i) => ({
@@ -176,14 +173,14 @@ export class PlatformOverviewService {
       const since30 = new Date(now.getTime() - 30 * DAY);
       const monthStart = startOfUtcMonth(now);
       const [members, signIns, signedInUsers, shops, config, flags, ai, supportOpen, supportOverdue, supportTotal, supportRecent, failedPayments, actions, payments] = await Promise.all([
-        this.prisma.companyMembership.count({ where: { companyId, status: MembershipStatus.ACTIVE } }),
+        this.prisma.companyMembership.count({ where: paidMemberships(companyId) }),
         this.prisma.auditLog.findMany({
-          where: { companyId, action: AuditAction.LOGIN },
+          where: { companyId, action: AuditAction.LOGIN, ...notStaffOf(companyId) },
           orderBy: { createdAt: 'desc' },
           take: 5,
           select: { createdAt: true, user: { select: { id: true, name: true } } },
         }),
-        this.prisma.auditLog.findMany({ where: { companyId, action: AuditAction.LOGIN, createdAt: { gte: since30 } }, distinct: ['userId'], select: { userId: true } }),
+        this.prisma.auditLog.findMany({ where: { companyId, action: AuditAction.LOGIN, createdAt: { gte: since30 }, ...notStaffOf(companyId) }, distinct: ['userId'], select: { userId: true } }),
         this.prisma.shop.groupBy({ by: ['isActive'], where: { companyId }, _count: { _all: true } }),
         this.prisma.configVersion.findFirst({ where: { companyId }, orderBy: { version: 'desc' }, select: { version: true, publishedAt: true } }),
         this.flags.list(companyId),

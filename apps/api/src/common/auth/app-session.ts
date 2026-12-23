@@ -17,7 +17,16 @@
  */
 
 export const MOBILE_APP_CLIENT = 'mobile-app';
-export type SessionClient = typeof MOBILE_APP_CLIENT;
+/** The HR app (Flutter). The same session rules as the first phone app; stored in sessions.client (16 characters). */
+export const HR_APP_CLIENT = 'hr-app';
+export type SessionClient = typeof MOBILE_APP_CLIENT | typeof HR_APP_CLIENT;
+
+const PHONE_APPS: readonly string[] = [MOBILE_APP_CLIENT, HR_APP_CLIENT];
+
+/** Whether a session or request belongs to one of the phone apps. */
+export function isPhoneApp(client: string | null | undefined): client is SessionClient {
+  return client != null && PHONE_APPS.includes(client);
+}
 
 /** What the new app can handle; `onboarding` = it can show the set-up screens (two-step, plan). */
 export type ClientCapability = 'onboarding';
@@ -88,15 +97,15 @@ export function cleanDeviceName(raw: string | undefined | null): string | null {
 
 /**
  * Reads the native-client headers. Everything is null/empty for browser requests (Origin or
- * Referer present) and for clients that do not send `X-Client: mobile-app`, except the device
+ * Referer present) and for clients that do not send the name of a phone app in `X-Client`, except the device
  * name, which any native sign-in may give (body `deviceName` or `X-Device-Name`).
  */
 export function readNativeClient(headers: HeaderBag, bodyDeviceName?: string | null): NativeClientInfo {
   const fromBrowser = Boolean(header(headers, 'origin') || header(headers, 'referer'));
   const deviceName = cleanDeviceName(bodyDeviceName ?? header(headers, 'x-device-name'));
   if (fromBrowser) return { client: null, deviceId: null, deviceName: null, capabilities: [], appLockOff: false };
-  const isApp = header(headers, 'x-client')?.trim().toLowerCase() === MOBILE_APP_CLIENT;
-  if (!isApp) return { client: null, deviceId: null, deviceName, capabilities: [], appLockOff: false };
+  const client = header(headers, 'x-client')?.trim().toLowerCase();
+  if (!isPhoneApp(client)) return { client: null, deviceId: null, deviceName, capabilities: [], appLockOff: false };
   const rawDevice = header(headers, 'x-device-id')?.trim();
   // The app rules need a device: without a valid id the request keeps the old rules.
   if (!rawDevice || !DEVICE_ID.test(rawDevice)) return { client: null, deviceId: null, deviceName, capabilities: [], appLockOff: false };
@@ -105,5 +114,5 @@ export function readNativeClient(headers: HeaderBag, bodyDeviceName?: string | n
     .map((c) => c.trim().toLowerCase())
     .filter((c): c is ClientCapability => c === 'onboarding');
   const appLockOff = header(headers, 'x-app-lock')?.trim().toLowerCase() === 'off';
-  return { client: MOBILE_APP_CLIENT, deviceId: rawDevice, deviceName, capabilities: [...new Set(capabilities)], appLockOff };
+  return { client, deviceId: rawDevice, deviceName, capabilities: [...new Set(capabilities)], appLockOff };
 }
