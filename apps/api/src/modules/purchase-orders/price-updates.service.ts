@@ -1,0 +1,73 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import type { RequestUser } from '../../common/types/request-user';
+import { assertShopScope, requireCompanyId, shopListWhere } from '../../common/utils/shop-scope';
+import { PrismaService } from '../../prisma/prisma.service';
+import type { ListPriceUpdatesDto } from './dto/list-price-updates.dto';
+
+function dayOf(value: string): Date {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  // 31 February parses to March: refuse it rather than filter on another day.
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) throw new BadRequestException(`${value} is not a date`);
+  return date;
+}
+
+@Injectable()
+export class PriceUpdatesService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Prices that differed on confirmed orders, newest first, with how many went up and down for the same filters. */
+  async list(user: RequestUser, query: ListPriceUpdatesDto) {
+    if (query.shop_id) assertShopScope(user, query.shop_id);
+    if (query.from && query.to && query.from > query.to) throw new BadRequestException('The from date is after the to date');
+    const limit = query.limit ?? 50;
+    const page = query.page ?? 1;
+    const term = query.search?.trim();
+    const contains = { contains: term, mode: 'insensitive' as const };
+    const base: Prisma.ProductPriceUpdateWhereInput = {
+      companyId: requireCompanyId(user),
+      shop: shopListWhere(user),
+      ...(query.shop_id ? { shopId: query.shop_id } : {}),
+      ...(query.from || query.to ? { changedOn: { ...(query.from ? { gte: dayOf(query.from) } : {}), ...(query.to ? { lte: dayOf(query.to) } : {}) } } : {}),
+      ...(term
+        ? { OR: [{ product: { description: contains } }, { product: { productCode: contains } }, { purchaseOrder: { poNumber: contains } }, { purchaseOrder: { supplier: contains } }, { purchaseOrder: { oneTimeSupplierName: contains } }] }
+        : {}),
+    };
+    const old = this.prisma.productPriceUpdate.fields.oldPrice;
+    const up: Prisma.ProductPriceUpdateWhereInput = { AND: [base, { newPrice: { gt: old } }] };
+    const down: Prisma.ProductPriceUpdateWhereInput = { AND: [base, { newPrice: { lt: old } }] };
+    const [rows, increased, decreased] = await this.prisma.$transaction([
+      this.prisma.productPriceUpdate.findMany({
+        where: query.direction === 'up' ? up : query.direction === 'down' ? down : base,
+        orderBy: [{ changedOn: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          product: { select: { id: true, productCode: true, description: true, uom: true } },
+          shop: { select: { id: true, shopName: true } },
+          purchaseOrder: { select: { id: true, poNumber: true, supplier: true, oneTimeSupplierName: true, status: true } },
+        },
+      }),
+      this.prisma.productPriceUpdate.count({ where: up }),
+      this.prisma.productPriceUpdate.count({ where: down }),
+    ]);
+    const total = query.direction === 'up' ? increased : query.direction === 'down' ? decreased : increased + decreased;
+    return {
+      data: rows.map((row) => ({
+        id: row.id,
+        changedOn: row.changedOn.toISOString().slice(0, 10),
+        oldPrice: Number(row.oldPrice),
+        newPrice: Number(row.newPrice),
+        product: row.product,
+        shop: row.shop,
+        purchaseOrder: {
+          id: row.purchaseOrder.id,
+          poNumber: row.purchaseOrder.poNumber,
+          supplier: row.purchaseOrder.oneTimeSupplierName ?? row.purchaseOrder.supplier,
+          status: row.purchaseOrder.status,
+        },
+      })),
+      meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)), increased, decreased },
+    };
+  }
+}

@@ -59,6 +59,7 @@ export const APP_MANIFEST: AppManifest[] = [
         icon: 'purchaseOrders',
         links: [
           { id: 'purchase-orders', label: 'Purchase orders', hint: 'Order items from a supplier', path: '/purchase-orders', module: 'purchase-orders', permission: 'purchase_order:read', keywords: ['PO'], actions: [{ label: 'New purchase order', path: '/purchase-orders/new' }] },
+          { id: 'price-updates', label: 'Price updates', hint: 'Orders whose rate differs from the product price', path: '/price-updates', module: 'purchase-orders', permission: 'purchase_order:read', template: 'guest-house', keywords: ['price change', 'rate', 'price history', 'increase', 'decrease'] },
           { id: 'material-requests', label: 'Material requests', hint: 'Ask for goods to buy or move, with approval', path: '/material-requests', module: 'purchase-orders', permission: 'shop:read', keywords: ['MR', 'indent', 'requisition'] },
           { id: 'rfqs', label: 'RFQ', hint: 'Request a price quote from suppliers', path: '/rfqs', module: 'rfqs', permission: 'rfq:read', keywords: ['RFQ', 'ask for prices', 'quote request'], actions: [{ label: 'New price request', path: '/rfqs/new' }] },
           { id: 'contracts', label: 'Supplier agreements', hint: 'Manage the terms agreed with suppliers', path: '/contracts', module: 'contracts', permission: 'contract:read', actions: [{ label: 'New supplier agreement', path: '/contracts/new' }] },
