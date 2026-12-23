@@ -52,7 +52,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, selection, onOpen
   };
 
   /* Below this the table scrolls inside its card instead of squeezing the columns. */
-  const narrowest = columns.reduce((sum, column) => sum + (column.width ? column.width + 16 : 200), selection ? 48 : 0);
+  const narrowest = columns.reduce((sum, column) => sum + (column.width ? column.width + 16 : 190), selection ? 48 : 0);
 
   return (
     <div className="overflow-hidden rounded-hr-card border border-hr-line bg-hr-surface">

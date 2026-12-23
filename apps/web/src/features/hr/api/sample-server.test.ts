@@ -38,7 +38,7 @@ describe('the rules the real server has to keep', () => {
 
   it('a run is approved only by someone who may', () => {
     server.resetSample('payroll-no-approval');
-    expect(() => server.approveRun('2026-12')).toThrow('Approving is for the Owner, an Admin or the Accountant.');
+    expect(() => server.approveRun('2026-12')).toThrow('Approving is for the Owner.');
   });
 
   it('a part that is not ready cannot be turned on', () => {

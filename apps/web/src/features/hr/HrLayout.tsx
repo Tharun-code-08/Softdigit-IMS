@@ -181,9 +181,9 @@ export function HrLayout({ sample, children }: { sample?: Sample; children?: Rea
           <IconLink to="/notifications" icon="bell" label={unread ? `Notifications, ${unread} unread` : 'Notifications'} dot={unread > 0} />
           <AccountMenu name={name} />
         </header>
-        <main ref={page} className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-5 lg:px-8 lg:py-6 [&>*]:shrink-0">
+        <main ref={page} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 lg:px-8 lg:py-6">
           {user && <ShellNotices />}
-          {children ?? <Outlet />}
+          <div className="mt-2 flex flex-col gap-5">{children ?? <Outlet />}</div>
         </main>
       </div>
       {menuOpen && <MenuDrawer waiting={waiting} onClose={() => setMenuOpen(false)} />}

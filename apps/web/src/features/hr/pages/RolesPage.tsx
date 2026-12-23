@@ -4,18 +4,21 @@ import { PageHeader } from '../ui/page';
 import { DataTable, type Column } from '../ui/table';
 import { SettingsTabs } from './shared';
 
-type Role = { name: string; see: boolean; edit: boolean; approve: boolean; pay: boolean };
+type Role = { name: string; see: boolean; edit: boolean; pay: boolean; run: boolean };
 
-/* The site's seeded roles. Read only here: roles are edited in the site's main Settings. */
+/*
+  What the site's roles start with. Pay and bank details are the Owner's; the Owner may give those rights to others, so
+  this page has to read the company's own roles before customers see it.
+*/
 const ROLES: Role[] = [
-  { name: 'Owner', see: true, edit: true, approve: true, pay: true },
-  { name: 'Admin', see: true, edit: true, approve: true, pay: true },
-  { name: 'Accountant', see: true, edit: false, approve: true, pay: true },
-  { name: 'Inventory manager', see: true, edit: false, approve: false, pay: false },
-  { name: 'Sales, Purchase manager, Warehouse staff, Viewer, Employee, Vendor', see: false, edit: false, approve: false, pay: false },
+  { name: 'Owner', see: true, edit: true, pay: true, run: true },
+  { name: 'Admin', see: true, edit: true, pay: false, run: false },
+  { name: 'Accountant', see: true, edit: false, pay: true, run: false },
+  { name: 'Inventory manager', see: true, edit: false, pay: false, run: false },
+  { name: 'Sales, Purchase manager, Warehouse staff, Viewer, Employee, Vendor', see: false, edit: false, pay: false, run: false },
 ];
 
-const permission = (key: 'see' | 'edit' | 'approve' | 'pay', header: string, width: number): Column<Role> => ({
+const permission = (key: 'see' | 'edit' | 'pay' | 'run', header: string, width: number): Column<Role> => ({
   key, header, width,
   cell: (role) => (role[key]
     ? <HrIcon name="check" size={18} aria-label="Yes" className="text-hr-success" />
@@ -24,10 +27,10 @@ const permission = (key: 'see' | 'edit' | 'approve' | 'pay', header: string, wid
 
 const COLUMNS: Column<Role>[] = [
   { key: 'name', header: 'Role', cell: (role) => role.name },
-  permission('see', 'See employees and payroll', 190),
-  permission('edit', 'Edit employees, build runs', 190),
-  permission('approve', 'Approve a run', 130),
-  permission('pay', 'Pay a run', 110),
+  permission('see', 'See employees', 130),
+  permission('edit', 'Edit employees', 130),
+  permission('pay', 'See pay', 110),
+  permission('run', 'Build, approve and pay runs', 200),
 ];
 
 export function RolesPage() {
