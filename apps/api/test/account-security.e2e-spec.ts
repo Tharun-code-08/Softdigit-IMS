@@ -224,4 +224,35 @@ describe('Phone app: account security (e2e)', () => {
     expect(await alertSent(who.email, 'Your password was reset – SoftdigitIMS')).toBe(true);
     expect(createHash).toBeDefined();
   });
+
+  it('a phone app sets a new password with the emailed code, and hears one reason for every code that does not work', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const who = await person('app-reset');
+    const old = await phoneSignIn(who.email);
+    const service = app.get(PasswordResetService) as unknown as { generateOtp: () => string };
+    const otp = jest.spyOn(service, 'generateOtp').mockReturnValue('482913');
+    const next = `Ap-${randomBytes(4).toString('hex')}-2026!`;
+    const finish = (body: Record<string, unknown>, headers: Record<string, string> = { ...phoneHeaders(`device-as-${tag}-reset`), 'X-Client': 'hr-app' }) =>
+      http().post('/api/v1/auth/mobile/password-reset/complete').set(headers).send({ email: who.email, otp: '482913', newPassword: next, ...body });
+
+    await http().post('/api/v1/auth/password-reset/request').set(phoneHeaders(`device-as-${tag}-reset`)).send({ email: who.email, method: 'otp' }).expect((res) => expect(res.status).toBeLessThan(300));
+    otp.mockRestore();
+
+    await finish({}, {}).expect(400); // not a phone app
+    const wrong = await finish({ otp: '111111' }).expect(400);
+    const unknown = await finish({ email: `nobody-${tag}@e2e.local` }).expect(400);
+    expect(code(wrong)).toBe('RESET_CODE_REFUSED');
+    expect(wrong.body.error).toEqual({ ...unknown.body.error, ...(wrong.body.error.requestId ? { requestId: wrong.body.error.requestId } : {}) });
+    const weak = await finish({ newPassword: 'short' }).expect(400);
+    expect(code(weak)).not.toBe('RESET_CODE_REFUSED');
+
+    const signedIn = data<SignedIn & { deviceToken?: string }>(await finish({}).expect(201));
+    expect(signedIn).toMatchObject({ accessToken: expect.any(String), refreshToken: expect.any(String), user: { id: who.id }, deviceToken: expect.any(String) });
+
+    // Once only; the old sign-in and the old password are over, the new one works.
+    expect(code(await finish({}).expect(400))).toBe('RESET_CODE_REFUSED');
+    await http().post('/api/v1/auth/mobile/refresh').set(phoneHeaders(old.deviceId)).send({ refreshToken: old.refreshToken }).expect(401);
+    await http().post('/api/v1/auth/mobile/login').set(phoneHeaders(old.deviceId)).send({ email: who.email, password: PASSWORD }).expect(401);
+    await http().post('/api/v1/auth/mobile/login').set(phoneHeaders(old.deviceId)).send({ email: who.email, password: next }).expect(201);
+  });
 });
