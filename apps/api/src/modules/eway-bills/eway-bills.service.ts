@@ -20,6 +20,9 @@ import {
   EwayBillItemDto,
 } from './dto/eway-bill.dto';
 
+/** The lines in the same order in every answer: by name, as a saved bill is shown. */
+export const EWAY_LINES = { items: { orderBy: [{ productName: 'asc' }, { id: 'asc' }] } } satisfies Prisma.EwayBillInclude;
+
 @Injectable()
 export class EwayBillsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -56,7 +59,7 @@ export class EwayBillsService {
       orderBy: { createdAt: 'desc' },
       include: {
         invoice: { select: { invoiceNumber: true } },
-        items: true,
+        ...EWAY_LINES,
       },
     });
   }
@@ -69,7 +72,7 @@ export class EwayBillsService {
       include: {
         invoice: { select: { invoiceNumber: true } },
         shop: { select: { shopName: true } },
-        items: { orderBy: { productName: 'asc' } },
+        ...EWAY_LINES,
       },
     });
     if (!bill) throw new NotFoundException('E-way bill not found');
@@ -173,7 +176,7 @@ export class EwayBillsService {
           create: (dto.items ?? []).map(this.mapItem),
         },
       },
-      include: { items: true },
+      include: EWAY_LINES,
     });
   }
 
@@ -194,7 +197,7 @@ export class EwayBillsService {
       const prior = await getIdempotentResult<{ ewayBillId: string; fingerprint?: string }>(tx, key, scope);
       assertIdempotentPayload(prior, fingerprint);
       if (prior?.ewayBillId) {
-        const existing = await tx.ewayBill.findUnique({ where: { id: prior.ewayBillId }, include: { items: true } });
+        const existing = await tx.ewayBill.findUnique({ where: { id: prior.ewayBillId }, include: EWAY_LINES });
         if (existing) {
           assertShopScope(user, existing.shopId);
           return existing;
@@ -323,7 +326,7 @@ export class EwayBillsService {
         createdById: user.id,
         items: { create: lineItems.map(this.mapItem) },
       },
-      include: { items: true },
+      include: EWAY_LINES,
     });
   }
 
@@ -409,7 +412,7 @@ export class EwayBillsService {
         createdById: user.id,
         items: { create: lineItems.map(this.mapItem) },
       },
-      include: { items: true },
+      include: EWAY_LINES,
     });
   }
 
@@ -476,7 +479,7 @@ export class EwayBillsService {
             ? { items: { create: dto.items.map(this.mapItem) } }
             : {}),
         },
-        include: { items: true },
+        include: EWAY_LINES,
       });
     });
   }
@@ -520,7 +523,7 @@ export class EwayBillsService {
     if (count === 0) {
       throw new BadRequestException('E-way bill has already been generated or cancelled');
     }
-    return this.prisma.ewayBill.findUnique({ where: { id }, include: { items: true } });
+    return this.prisma.ewayBill.findUnique({ where: { id }, include: EWAY_LINES });
   }
 
   // ─── Cancel ─────────────────────────────────────────────────────────────────

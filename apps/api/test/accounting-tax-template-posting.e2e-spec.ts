@@ -188,13 +188,15 @@ describe('Posting through tax templates (e2e)', () => {
     const invoice = ok<{ id: string }>(
       await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: ctx.customerId, invoiceDate: today, items: [{ productId: car, quantity: 1 }, { description: 'Delivery', quantity: 1, unitPrice: 1000, gstRate: 18, hsnCode: '996511' }] }),
     );
-    const eway = ok<{ cessValue: string; cgstValue: string; items: { hsnCode: string; taxableAmount: string; gstRate: string; cess: string }[] }>(
+    const eway = ok<{ id: string; cessValue: string; cgstValue: string; items: { hsnCode: string; taxableAmount: string; gstRate: string; cess: string }[] }>(
       await api.post('/api/v1/eway-bills/from-invoice').send({ invoiceId: invoice.id }),
     );
+    // By name, now and when the bill is opened later: Delivery, then the hatchback.
     expect(eway.items.map((i) => [i.hsnCode, Number(i.taxableAmount), Number(i.gstRate), Number(i.cess)])).toEqual([
-      ['87032291', 500000, 28, 60100],
       ['996511', 1000, 18, 0],
+      ['87032291', 500000, 28, 60100],
     ]);
+    expect(ok<typeof eway>(await api.get(`/api/v1/eway-bills/${eway.id}`)).items.map((i) => i.hsnCode)).toEqual(['996511', '87032291']);
     expect([Number(eway.cessValue), Number(eway.cgstValue)]).toEqual([60100, 70090]);
   });
 });

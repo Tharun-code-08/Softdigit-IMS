@@ -17,7 +17,7 @@ import {
 } from '../compliance/gsp/gst-portal.provider';
 import { GstPortalService } from '../compliance/gsp/gst-portal.service';
 import { GspProviderRegistry } from '../compliance/gsp/gsp-providers';
-import { EwayBillsService } from './eway-bills.service';
+import { EWAY_LINES, EwayBillsService } from './eway-bills.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -106,7 +106,7 @@ export class EwayBillPortalService {
           vehicleNumber: payload.vehicleNo ?? bill.vehicleNumber,
           updatedById: user.id,
         },
-        include: { items: true },
+        include: EWAY_LINES,
       });
       await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'EWAY_BILL', entityId: id, newValues: { status: 'GENERATED', ewayBillNumber: result.ewayBillNo, provider: registration.gspProvider } });
       return generated;
