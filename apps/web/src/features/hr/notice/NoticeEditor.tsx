@@ -1,18 +1,21 @@
 import { useState } from 'react';
+import { useSaveNoticeDraft, type NoticeText } from '@/hooks/use-hr-notice';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { NO_PROBLEM, saveProblem } from '../roster/save-problem';
 import { Banner, Button, Card, Note } from '../ui/basics';
 import { TextArea, TextField } from '../ui/fields';
 import { MOST_CHARACTERS, openPlaces } from './notice-text';
-import type { NoticeText } from './notice-types';
 import { NoticePreview } from './NoticePreview';
-import { useSaveNoticeDraft } from './use-notice';
 
 const EMPTY: NoticeText = { text: '', textTamil: '', bankText: '', bankTextTamil: '', contactName: '', contactReach: '' };
 
-/** The draft. It can be saved unfinished; only publishing asks for everything. */
-export function NoticeEditor({ start, onClose }: { start: NoticeText | null; onClose: () => void }) {
+/**
+ * The draft. It can be saved unfinished; only publishing asks for everything. `version` is that of the draft that was
+ * opened, null when there was none: the server refuses to write over a draft that somebody else saved in the meantime.
+ */
+export function NoticeEditor({ start, version: openedVersion, onClose }: { start: NoticeText | null; version: number | null; onClose: () => void }) {
   const save = useSaveNoticeDraft();
+  const [version] = useState(openedVersion);
   const [form, setForm] = useState(() => ({ ...EMPTY, ...start }));
   const [problem, setProblem] = useState(NO_PROBLEM);
   const [preview, setPreview] = useState(false);
@@ -29,7 +32,7 @@ export function NoticeEditor({ start, onClose }: { start: NoticeText | null; onC
     if (Object.keys(tooLong).length) return;
     try {
       const { text, textTamil, bankText, bankTextTamil, contactName, contactReach } = form;
-      await save.mutateAsync({ text, textTamil: textTamil?.trim() ? textTamil : null, bankText, bankTextTamil: bankTextTamil?.trim() ? bankTextTamil : null, contactName: contactName.trim(), contactReach: contactReach.trim() });
+      await save.mutateAsync({ version, text, textTamil: textTamil?.trim() ? textTamil : null, bankText, bankTextTamil: bankTextTamil?.trim() ? bankTextTamil : null, contactName: contactName.trim(), contactReach: contactReach.trim() });
       showActionSuccess({ message: 'Draft saved' });
       onClose();
     } catch (err: unknown) {

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { usePublishNotice, useSignedOnPaper, useTakeBackNotice, type Notice, type NoticeDraft, type NoticePerson } from '@/hooks/use-hr-notice';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { addDays, formatDay } from '../data/dates';
@@ -7,11 +8,11 @@ import { Banner, Button } from '../ui/basics';
 import { CancelButton, Confirm, Modal } from '../ui/dialogs';
 import { Checkbox, DateField, SelectField } from '../ui/fields';
 import { bankTextChanged } from './notice-text';
-import type { Notice, NoticeDraft, PersonAnswer } from './notice-types';
-import { usePublishNotice, useSignedOnPaper, useTakeBackNotice } from './use-notice';
 
 export function PublishDialog({ draft, before, today, onClose }: { draft: NoticeDraft; before: Notice | null; today: string; onClose: () => void }) {
   const publish = usePublishNotice();
+  // The text that was on the screen. A draft that somebody else saves now is refused, not published unread.
+  const [version] = useState(draft.version);
   const [from, setFrom] = useState(today);
   const [problem, setProblem] = useState(NO_PROBLEM);
   const bankAgain = bankTextChanged(draft, before);
@@ -22,7 +23,7 @@ export function PublishDialog({ draft, before, today, onClose }: { draft: Notice
     setProblem({ fields: outside ? { from: outside } : {}, window: '' });
     if (outside) return;
     try {
-      await publish.mutateAsync(from);
+      await publish.mutateAsync({ from, version });
       showActionSuccess({ message: 'Notice published' });
       onClose();
     } catch (err: unknown) {
@@ -76,7 +77,7 @@ const BANK = [
 ];
 
 /** Somebody signed on paper instead of answering in the app. */
-export function PaperDialog({ person, versions, today, onClose }: { person: PersonAnswer; versions: Notice[]; today: string; onClose: () => void }) {
+export function PaperDialog({ person, versions, today, onClose }: { person: NoticePerson; versions: Notice[]; today: string; onClose: () => void }) {
   const save = useSignedOnPaper();
   const [noticeId, setNoticeId] = useState(versions[0].id);
   const [signedOn, setSignedOn] = useState(today);

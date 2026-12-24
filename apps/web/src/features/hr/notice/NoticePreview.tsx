@@ -1,9 +1,9 @@
 import { useState } from 'react';
+import type { NoticeText } from '@/hooks/use-hr-notice';
 import { Button } from '../ui/basics';
 import { Modal } from '../ui/dialogs';
 import { Segmented } from '../ui/page';
 import { blocksOf } from './notice-text';
-import type { NoticeText } from './notice-types';
 
 const LANGUAGES = ['English', 'Tamil'] as const;
 

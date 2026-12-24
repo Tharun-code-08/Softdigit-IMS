@@ -1,5 +1,5 @@
+import type { Notice, NoticePeopleFilter, NoticeText } from '@/hooks/use-hr-notice';
 import type { StatusName } from '../ui/status';
-import type { Notice, NoticeText, PeopleFilter, PersonAnswer } from './notice-types';
 
 export const MOST_CHARACTERS = 20_000;
 
@@ -44,7 +44,7 @@ export const bankTextChanged = (draft: NoticeText, before: Notice | null) => !be
 export const ANSWER_STATUS = { READ: 'read', NOT_AGREED: 'not-agreed' } as const satisfies Record<string, StatusName>;
 export const BANK_STATUS = { YES: 'bank-yes', NO: 'bank-no' } as const satisfies Record<string, StatusName>;
 
-export const FILTERS: { value: PeopleFilter | 'ALL'; label: string }[] = [
+export const FILTERS: { value: NoticePeopleFilter | 'ALL'; label: string }[] = [
   { value: 'ALL', label: 'Everybody' },
   { value: 'NOT_YET', label: 'Not read yet' },
   { value: 'READ', label: 'Read' },
@@ -52,12 +52,3 @@ export const FILTERS: { value: PeopleFilter | 'ALL'; label: string }[] = [
   { value: 'NO_BANK_YES', label: 'No answer for the bank account' },
   { value: 'BANK_NO', label: 'No for the bank account' },
 ];
-export const isIn = (person: PersonAnswer, filter: PeopleFilter | 'ALL') => {
-  switch (filter) {
-    case 'ALL': return true;
-    case 'NOT_YET': return person.answer === null;
-    case 'NO_BANK_YES': return person.bank === null;
-    case 'BANK_NO': return person.bank === 'NO';
-    default: return person.answer === filter;
-  }
-};

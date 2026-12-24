@@ -1,25 +1,24 @@
 import { useState } from 'react';
+import { useNoticePeople, type Notice, type NoticePerson } from '@/hooks/use-hr-notice';
 import { formatDay } from '../data/dates';
-import { matches, SearchBox } from '../pages/shared';
-import { Badge, Button, EmptyState } from '../ui/basics';
-import { SelectField } from '../ui/fields';
+import { Badge, Button, EmptyState, LoadProblem } from '../ui/basics';
+import { SelectField, TextField } from '../ui/fields';
 import { Loaded } from '../ui/page';
 import { DataTable, PersonCell, type Column } from '../ui/table';
 import { useParam } from '../ui/use-param';
+import { useSearchBox } from '../ui/use-search-box';
 import { ANSWER_STATUS, BANK_STATUS, FILTERS } from './notice-text';
-import type { Notice, PersonAnswer } from './notice-types';
 import { PaperDialog } from './NoticeDialogs';
-import { useNoticePeople } from './use-notice';
 
 /** Who has read it. "Read" is what the person said, and the page never calls it consent. */
-export function NoticePeople({ versions, today }: { versions: Notice[]; today: string }) {
+export function NoticePeople({ versions, today, mayChange }: { versions: Notice[]; today: string; mayChange: boolean }) {
   const [shown, setShown] = useParam('show', 'ALL');
   const filter = FILTERS.find((entry) => entry.value === shown)?.value ?? 'ALL';
-  const people = useNoticePeople(filter);
-  const [search, setSearch] = useState('');
-  const [signing, setSigning] = useState<PersonAnswer | null>(null);
+  const [typed, setTyped, search] = useSearchBox();
+  const people = useNoticePeople({ state: filter === 'ALL' ? undefined : filter, search });
+  const [signing, setSigning] = useState<NoticePerson | null>(null);
 
-  const columns: Column<PersonAnswer>[] = [
+  const columns: Column<NoticePerson>[] = [
     { key: 'person', header: 'Employee', cell: (row) => <PersonCell name={row.name} sub={row.shop ?? 'No shop'} /> },
     {
       key: 'notice', header: 'Notice', width: 270,
@@ -40,23 +39,30 @@ export function NoticePeople({ versions, today }: { versions: Notice[]; today: s
         </span>
       ),
     },
-    { key: 'paper', header: <span className="sr-only">Actions</span>, width: 170, right: true, cell: (row) => <Button look="tertiary" size="small" aria-label={`Signed on paper: ${row.name}`} onClick={() => setSigning(row)}>Signed on paper</Button> },
+    ...(mayChange ? [{ key: 'paper', header: <span className="sr-only">Actions</span>, width: 170, right: true, cell: (row: NoticePerson) => <Button look="tertiary" size="small" aria-label={`Signed on paper: ${row.name}`} onClick={() => setSigning(row)}>Signed on paper</Button> }] : []),
   ];
 
   if (versions.length === 0) return <EmptyState icon="people" title="Nobody can read it yet" body="Publish a notice first. Then this list shows who has read it." />;
   return (
     <>
       <div className="flex flex-wrap items-center gap-4">
-        <SearchBox value={search} onChange={setSearch} placeholder="Search people" className="w-full sm:w-[280px]" />
+        <TextField type="search" label="Search people" hideLabel leading="search" placeholder="Search people" value={typed} onChange={setTyped} className="w-full sm:w-[280px]" />
         <SelectField label="Answer" hideLabel value={filter} onChange={setShown} options={FILTERS} className="w-full sm:w-[300px]" />
       </div>
       <Loaded query={people}>
-        {(rows) => {
-          const found = rows.filter((row) => matches(row.name, search));
-          return found.length === 0
-            ? <EmptyState icon="people" title="Nobody here" body="Nobody fits this filter and search." action={<Button look="secondary" onClick={() => { setShown('ALL'); setSearch(''); }}>Show everybody</Button>} />
-            : <DataTable caption="Answers to the privacy notice" columns={columns} rows={found} rowKey={(row) => row.employeeId} />;
-        }}
+        {(rows) => (rows.length === 0
+          ? <EmptyState icon="people" title="Nobody here" body="Nobody fits this filter and search." action={<Button look="secondary" onClick={() => { setShown('ALL'); setTyped(''); }}>Show everybody</Button>} />
+          : (
+            <DataTable caption="Answers to the privacy notice" columns={columns} rows={rows} rowKey={(row) => row.employeeId}>
+              {people.isFetchNextPageError ? (
+                <LoadProblem what="rest of the list" error={people.error} onRetry={() => void people.fetchNextPage()} />
+              ) : people.hasNextPage && (
+                <div className="flex justify-center border-t border-hr-pressed py-3">
+                  <Button look="secondary" size="small" busy={people.isFetchingNextPage && 'Loading'} onClick={() => void people.fetchNextPage()}>Show more people</Button>
+                </div>
+              )}
+            </DataTable>
+          ))}
       </Loaded>
       {signing && <PaperDialog person={signing} versions={versions} today={today} onClose={() => setSigning(null)} />}
     </>

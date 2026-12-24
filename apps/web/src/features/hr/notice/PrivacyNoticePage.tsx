@@ -1,56 +1,73 @@
 import { useState } from 'react';
+import { useHrNoticeAvailable, useNotice, type Notice, type NoticeState } from '@/hooks/use-hr-notice';
+import { formatRegionalDate } from '@/lib/format-money';
 import { formatDay } from '../data/dates';
-import { useMe } from '../me';
-import { SettingsTabs } from '../pages/shared';
-import { Badge, Banner, Button, Card, EmptyState } from '../ui/basics';
+import { useHrCan } from '../door/use-hr-can';
+import { companyToday } from '../payroll/payroll-format';
+import { Badge, Banner, Button, ButtonLink, Card, EmptyState, Note } from '../ui/basics';
 import { HrIcon } from '../ui/icons';
 import { Loaded, PageHeader, Segmented } from '../ui/page';
 import { DataTable, type Column } from '../ui/table';
 import { useParam } from '../ui/use-param';
 import { notReady } from './notice-text';
-import type { Notice, NoticeState } from './notice-types';
 import { PublishDialog, TakeBackNoticeDialog } from './NoticeDialogs';
 import { NoticeEditor } from './NoticeEditor';
 import { NoticePeople } from './NoticePeople';
 import { NoticePreview } from './NoticePreview';
-import { useNotice } from './use-notice';
 
 const VIEWS = ['Text and versions', 'Who has read it'] as const;
 
-/** `/hr/settings/privacy-notice`: the text people read before they check in, and what they answered. */
+/** The text people read before they check in, and what they answered. */
 export function PrivacyNoticePage() {
-  const { today } = useMe();
-  const notice = useNotice();
-  const [view, setView] = useParam('view', VIEWS[0]);
-  const [editing, setEditing] = useState(false);
+  const available = useHrNoticeAvailable(true);
   return (
     <>
       <PageHeader
-        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Settings', to: '/hr/settings' }, { label: 'Privacy notice' }]}
+        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Privacy notice' }]}
         title="Privacy notice"
         subtitle="What you collect about your staff, and why. Everybody reads it before they check in."
       />
-      <SettingsTabs />
-      <Loaded query={notice}>
-        {(state) => {
-          // Newest first, also those that are over.
-          const versions = [state.coming, state.current, ...state.earlier].filter((entry) => entry !== null);
-          if (editing) return <NoticeEditor start={state.draft ?? versions[0] ?? null} onClose={() => setEditing(false)} />;
-          return (
-            <>
-              <Segmented label="Privacy notice" value={view === VIEWS[1] ? VIEWS[1] : VIEWS[0]} onChange={setView} options={VIEWS} />
-              {view === VIEWS[1] ? <NoticePeople versions={versions} today={today} /> : <TextAndVersions state={state} versions={versions} today={today} onEdit={() => setEditing(true)} />}
-            </>
-          );
-        }}
+      <Loaded query={available}>
+        {(isOn) => (isOn
+          ? <PrivacyNotice />
+          : <EmptyState icon="shield" title="The privacy notice is not switched on" body="Once it is switched on for your company, you write the notice here and see who has read it." action={<ButtonLink to="/hr/employees">Open employees</ButtonLink>} />)}
       </Loaded>
     </>
   );
 }
 
+function PrivacyNotice() {
+  const today = companyToday();
+  // In a company with an HR role an Admin may read all of this, but not change it.
+  const mayChange = useHrCan().changePeople;
+  const notice = useNotice();
+  const [view, setView] = useParam('view', VIEWS[0]);
+  const [editing, setEditing] = useState(false);
+  return (
+    <Loaded query={notice}>
+      {(state) => {
+        // Newest first, also those that are over.
+        const versions = [state.coming, state.current, ...state.earlier].filter((entry) => entry !== null);
+        if (editing) return <NoticeEditor start={state.draft ?? versions[0] ?? null} version={state.draft?.version ?? null} onClose={() => setEditing(false)} />;
+        return (
+          <>
+            <Segmented label="Privacy notice" value={view === VIEWS[1] ? VIEWS[1] : VIEWS[0]} onChange={setView} options={VIEWS} />
+            {!mayChange && <Note icon="lock">Only the Owner and HR can change the notice or record a signature.</Note>}
+            {view === VIEWS[1]
+              ? <NoticePeople versions={versions} today={today} mayChange={mayChange} />
+              : <TextAndVersions state={state} versions={versions} today={today} mayChange={mayChange} onEdit={() => setEditing(true)} />}
+          </>
+        );
+      }}
+    </Loaded>
+  );
+}
+
 type Open = { window: 'preview' | 'publish' } | { window: 'view' | 'take-back'; notice: Notice } | null;
 
-function TextAndVersions({ state, versions, today, onEdit }: { state: NoticeState; versions: Notice[]; today: string; onEdit: () => void }) {
+type TextAndVersionsProps = { state: NoticeState; versions: Notice[]; today: string; mayChange: boolean; onEdit: () => void };
+
+function TextAndVersions({ state, versions, today, mayChange, onEdit }: TextAndVersionsProps) {
   const { draft, coming, current } = state;
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
@@ -64,12 +81,12 @@ function TextAndVersions({ state, versions, today, onEdit }: { state: NoticeStat
     },
     { key: 'from', header: 'First day', width: 170, cell: (row) => formatDay(row.from) },
     { key: 'languages', header: 'Languages', width: 150, cell: (row) => (row.textTamil ? 'English, Tamil' : 'English') },
-    { key: 'published', header: 'Published', width: 190, cell: (row) => <>{formatDay(row.publishedAt.slice(0, 10))}<span className="hr-foot block text-hr-muted">{row.publishedBy}</span></> },
+    { key: 'published', header: 'Published', width: 190, cell: (row) => <>{formatRegionalDate(row.publishedAt)}<span className="hr-foot block text-hr-muted">{row.publishedBy}</span></> },
     {
       key: 'actions', header: <span className="sr-only">Actions</span>, width: 200, right: true,
       cell: (row) => (
         <span className="inline-flex">
-          {row === coming && <Button look="tertiary" size="small" aria-label={`Take back version ${row.version}`} onClick={() => setOpen({ window: 'take-back', notice: row })}>Take back</Button>}
+          {mayChange && row === coming && <Button look="tertiary" size="small" aria-label={`Take back version ${row.version}`} onClick={() => setOpen({ window: 'take-back', notice: row })}>Take back</Button>}
           <Button look="tertiary" size="small" aria-label={`Read version ${row.version}`} onClick={() => setOpen({ window: 'view', notice: row })}>Read</Button>
         </span>
       ),
@@ -83,8 +100,8 @@ function TextAndVersions({ state, versions, today, onEdit }: { state: NoticeStat
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="hr-headline flex-1">{draft ? 'Draft of the next version' : 'Next version'}</h2>
           {draft && <Button look="tertiary" size="small" onClick={() => setOpen({ window: 'preview' })}>Preview</Button>}
-          <Button look="secondary" size="small" icon="edit" onClick={onEdit}>{draft ? 'Edit draft' : 'Write a new version'}</Button>
-          {draft && <Button size="small" disabled={missing.length > 0 || Boolean(coming)} onClick={() => setOpen({ window: 'publish' })}>Publish</Button>}
+          {mayChange && <Button look="secondary" size="small" icon="edit" onClick={onEdit}>{draft ? 'Edit draft' : 'Write a new version'}</Button>}
+          {mayChange && draft && <Button size="small" disabled={missing.length > 0 || Boolean(coming)} onClick={() => setOpen({ window: 'publish' })}>Publish</Button>}
         </div>
         {!draft && <p className="hr-sub mt-2 text-hr-muted">{versions.length ? 'It starts with the text of the newest version. People see it only after you publish it.' : 'People see it only after you publish it.'}</p>}
         {draft && missing.length === 0 && !waits && <p className="hr-sub mt-2 flex items-center gap-2"><HrIcon name="check-circle" size={18} className="text-hr-success" />Ready to publish</p>}
