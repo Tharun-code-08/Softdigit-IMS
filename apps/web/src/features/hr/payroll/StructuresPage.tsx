@@ -7,9 +7,10 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { formatDate } from '@/pages/accounting/format-date';
 import { useAuthStore } from '@/store/authStore';
+import { useIsOwnRecord } from '../door/use-hr-can';
 import { EmployeePicker } from '../employees/EmployeePicker';
 import { FIRST_PAYROLL_YEAR, unfinishedInputs, yearProblem } from '../employees/typed-inputs';
-import { Badge, Banner, Button, Card, EmptyState, LoadProblem, TextLink } from '../ui/basics';
+import { Badge, Banner, Button, Card, EmptyState, LoadProblem, Note, TextLink } from '../ui/basics';
 import { Field, SelectField, TextField } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, type Column } from '../ui/table';
@@ -33,6 +34,7 @@ export function StructuresPage() {
   const joiningDate = record.data ? (record.data.joiningDate?.slice(0, 10) ?? null) : record.isError ? null : undefined;
   const employee: EmployeeRef | null = record.data ?? (picked?.id === employeeId ? picked : null);
   const hourly = record.data?.payType === 'HOURLY';
+  const isOwn = useIsOwnRecord(record.data);
 
   function pick(next: EmployeeRef | null) {
     if (!next) return;
@@ -61,7 +63,7 @@ export function StructuresPage() {
         />
       )}
       {employeeId
-        ? <PayLines key={employeeId} employeeId={employeeId} employeeName={employee?.name ?? 'This employee'} joiningDate={joiningDate} runMonth={runMonth} hourly={hourly} />
+        ? <PayLines key={employeeId} employeeId={employeeId} employeeName={employee?.name ?? 'This employee'} joiningDate={joiningDate} runMonth={runMonth} hourly={hourly} isOwn={isOwn} />
         : <EmptyState icon="people" title="Choose an employee" body="Type a name or a number to see what the person is paid." />}
     </>
   );
@@ -84,11 +86,11 @@ function suggestedFrom(componentId: string, lines: StructureLine[] | undefined, 
   return joiningDate && joiningDate > monthStart ? joiningDate : monthStart;
 }
 
-type PayLinesProps = { employeeId: string; employeeName: string; joiningDate: string | null | undefined; runMonth: string | null; hourly: boolean };
+type PayLinesProps = { employeeId: string; employeeName: string; joiningDate: string | null | undefined; runMonth: string | null; hourly: boolean; isOwn: boolean };
 
-function PayLines({ employeeId, employeeName, joiningDate, runMonth, hourly }: PayLinesProps) {
+function PayLines({ employeeId, employeeName, joiningDate, runMonth, hourly, isOwn }: PayLinesProps) {
   const lines = useEmployeeStructure(employeeId);
-  const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
+  const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage')) && !isOwn;
   const [ending, setEnding] = useState<StructureLine | null>(null);
   const columns: Column<StructureLine>[] = [
     { key: 'component', header: 'Component', cell: (row) => <>{row.component.name} <span className="hr-foot text-hr-muted">{row.component.code}</span></> },
@@ -109,6 +111,7 @@ function PayLines({ employeeId, employeeName, joiningDate, runMonth, hourly }: P
           ? <DataTable caption={`Pay lines of ${employeeName}`} columns={columns} rows={rows} rowKey={(row) => row.id} />
           : <EmptyState icon="file" title="No pay lines yet" body={canManage ? `${employeeName} gets no payslip without them. Set the first line below.` : `${employeeName} gets no payslip without them.`} />)}
       </Loaded>
+      {isOwn && <Note icon="info">These are your own pay lines. Only the Owner can change them.</Note>}
       {canManage && <SetLineCard employeeId={employeeId} lines={lines.data} joiningDate={joiningDate} runMonth={runMonth} hourly={hourly} />}
       {ending && <EndPayLineDialog line={ending} employeeName={employeeName} onClose={() => setEnding(null)} />}
     </>
@@ -118,7 +121,7 @@ function PayLines({ employeeId, employeeName, joiningDate, runMonth, hourly }: P
 /** `effectiveFrom` is null until someone changes the date: the box then shows the suggested one. */
 const BLANK: { componentId: string; amount: string; effectiveFrom: string | null } = { componentId: '', amount: '', effectiveFrom: null };
 
-function SetLineCard({ employeeId, lines, joiningDate, runMonth, hourly }: Omit<PayLinesProps, 'employeeName'> & { lines: StructureLine[] | undefined }) {
+function SetLineCard({ employeeId, lines, joiningDate, runMonth, hourly }: Omit<PayLinesProps, 'employeeName' | 'isOwn'> & { lines: StructureLine[] | undefined }) {
   const components = useSalaryComponents();
   const addLine = useAddStructureLine(employeeId);
   const [draft, setDraft] = useState(BLANK);

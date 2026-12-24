@@ -9,10 +9,8 @@ export const LEAVE_TABS = [
   { label: 'Leave types', to: '/hr/leave/types' },
   { label: 'Permission', to: '/hr/leave/permission' },
 ];
-export const SETTINGS_TABS = [{ label: 'HR parts', to: '/hr/settings' }, { label: 'Roles', to: '/hr/settings/roles' }];
 
 export const LeaveTabs = () => <TabLinks label="Leave and permission" tabs={LEAVE_TABS} />;
-export const SettingsTabs = () => <TabLinks label="Settings" tabs={SETTINGS_TABS} />;
 
 export const FIRST_SHOP = 'anna-nagar';
 

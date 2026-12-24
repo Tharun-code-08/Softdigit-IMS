@@ -839,8 +839,8 @@ function UsersTab() {
       await deleteUser.mutateAsync(deleteConfirm.id);
       toast.success('User deleted.');
       setDeleteConfirm(null);
-    } catch {
-      toast.error('Failed to delete user.');
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Failed to delete user.'));
     }
   };
 

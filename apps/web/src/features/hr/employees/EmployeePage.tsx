@@ -8,14 +8,15 @@ import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { useHrCan, useIsOwnRecord } from '../door/use-hr-can';
 import { HistoryLines } from '../history/HistoryLines';
 import { rupees } from '../payroll/payroll-format';
-import { Badge, Button, ButtonLink, Card, CardTitle } from '../ui/basics';
+import { Badge, Button, ButtonLink, Card, CardTitle, Note } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
 import { Loaded, PageHeader } from '../ui/page';
 import { AccountNumber } from './AccountNumber';
 import { EMPLOYEE_STATUS, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
-import { FROM_HR } from './form-link';
+import { FROM_HR, OWN_RECORD_NOTE } from './form-link';
 import { LoginPanel } from './LoginPanel';
 
 /** One employee: details, bank, the phone app login and what was changed. Each tab has its own address. */
@@ -32,6 +33,8 @@ const TAB = 'hr-sub flex outline-offset-[-3px] h-11 w-[190px] shrink-0 items-cen
 function EmployeeDetails({ employee }: { employee: Employee }) {
   const user = useAuthStore((s) => s.user);
   const canChange = hasPermission(user, 'employee:write');
+  const canEdit = useHrCan().changePeople && canChange;
+  const isOwn = useIsOwnRecord(employee);
   const canSeePay = hasPermission(user, 'payroll:read');
   const canSeeBank = hasPermission(user, 'employee:private');
   const canInvite = useStaffLoginsAvailable(canChange) === true;
@@ -62,7 +65,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
         actions={(
           <>
             {canSeePay && <ButtonLink look="secondary" icon="file" to={`/hr/payroll/structures?employee=${encodeURIComponent(employee.id)}`}>Pay</ButtonLink>}
-            {canChange && <ButtonLink icon="edit" to={`/hr/employees/${encodeURIComponent(employee.id)}/edit`} state={FROM_HR}>Edit</ButtonLink>}
+            {canEdit && <ButtonLink icon="edit" to={`/hr/employees/${encodeURIComponent(employee.id)}/edit`} state={FROM_HR}>Edit</ButtonLink>}
           </>
         )}
       />
@@ -83,7 +86,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
             ['Linked login', employee.user ? [employee.user.name, employee.user.email && `(${employee.user.email})`].filter(Boolean).join(' ') : 'None'],
           ]} />
           {employee.notes ? <Card><CardTitle>Notes</CardTitle><p className="hr-body whitespace-pre-wrap break-words px-4 pb-4">{employee.notes}</p></Card> : null}
-          {canChange && <div className="lg:col-span-2"><ArchiveButton employee={employee} /></div>}
+          {canEdit && <div className="lg:col-span-2">{isOwn ? <Note icon="info">{OWN_RECORD_NOTE}</Note> : <ArchiveButton employee={employee} />}</div>}
         </Tabs.Content>
         <Tabs.Content value="bank" className={panels}>
           {canSeeBank && (
@@ -94,7 +97,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
           )}
           {canSeePay && <Details title="Pay" rows={[['Pay basis', PAY_TYPES.find((t) => t.value === employee.payType)?.label], ['Basic pay, for your records', employee.basicSalary ? rupees(employee.basicSalary) : undefined]]} />}
         </Tabs.Content>
-        {showLogin && <Tabs.Content value="login" className="outline-none"><LoginPanel employeeId={employee.id} name={employee.name} canInvite={canInvite} /></Tabs.Content>}
+        {showLogin && <Tabs.Content value="login" className="outline-none"><LoginPanel employeeId={employee.id} name={employee.name} canInvite={canInvite} isOwn={isOwn} /></Tabs.Content>}
         {canChange && <Tabs.Content value="history" className="outline-none"><HistoryLines filters={{ employeeId: employee.id }} /></Tabs.Content>}
       </Tabs.Root>
     </>

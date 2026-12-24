@@ -3,6 +3,8 @@ import axios from 'axios';
 import { readBrowserCookie } from '@/lib/browser-cookies';
 import { CSRF_COOKIE_NAME } from '@/lib/cookie-consent';
 import { installDesktopAuth, isDesktopApp } from '@/platform/desktop';
+import { doorCodeOf, tellsIdleTime, timesOpened, waitAtDoor } from '@/lib/hr-door';
+import { idleMs } from '@/lib/idle-time';
 import { onboardingPath } from '@/lib/onboarding-route';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { activeSupportSessionId } from '@/lib/support-session';
@@ -77,8 +79,15 @@ api.interceptors.request.use((config) => {
   if (csrfToken) {
     config.headers.set(CSRF_HEADER_NAME, csrfToken);
   }
+  if (tellsIdleTime(config.url)) {
+    config.headers.set('x-idle-ms', String(idleMs()));
+    (config as HrRequest).__hrSentAt = timesOpened();
+  }
   return config;
 });
+
+/** What the door of the HR pages needs to know about a request it refuses (lib/hr-door). */
+type HrRequest = InternalAxiosRequestConfig & { __hrSentAt?: number; __hrRepeat?: boolean; __isRetry?: boolean };
 
 export function applyAccessToken(accessToken: string | null) {
   if (accessToken) {
@@ -134,23 +143,7 @@ function gatewayErrorMessage(status: number | undefined): string | undefined {
 // old cookie would revoke the session.
 let refreshInFlight: Promise<AxiosResponse> | null = null;
 
-// The idle timeout (B1.2) counts clicks and keys, not requests: background polling
-// alone must not keep an unattended tab signed in. The server gets this with each refresh.
-let lastInteraction = Date.now();
-if (typeof window !== 'undefined') {
-  const touch = () => {
-    lastInteraction = Date.now();
-  };
-  for (const event of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
-    window.addEventListener(event, touch, { capture: true, passive: true });
-  }
-}
-
-/** Milliseconds since the user last clicked, typed, scrolled or touched. */
-export function idleMs(now = Date.now()): number {
-  return Math.max(0, now - lastInteraction);
-}
-
+// The server gets the idle time with each refresh, for the idle timeout (B1.2).
 export function refreshRequestOnce(): Promise<AxiosResponse> {
   if (!refreshInFlight) {
     refreshInFlight = api.post('/auth/refresh', { idleMs: idleMs() }).finally(() => {
@@ -217,6 +210,26 @@ api.interceptors.response.use(
     if (isWorkspaceSuspended(error) && requestHadAuthorization(original) && !isPublicAuthEndpoint(original)) {
       leaveSuspendedWorkspace();
       return Promise.reject(error);
+    }
+
+    // The door of the HR pages: once it is open, or a code was typed, the same request goes out again, one time.
+    const doorCode = doorCodeOf(error);
+    if (doorCode && original) {
+      const request = original as HrRequest;
+      const mayGo = waitAtDoor(doorCode, { url: request.url, method: request.method, sentAt: request.__hrSentAt, isRepeat: request.__hrRepeat });
+      if (mayGo) {
+        try {
+          await mayGo;
+        } catch (why) {
+          throw why ?? (doorCode === 'HR_CODE_REQUIRED' ? new Error('This step was not done, because no code was typed.') : error);
+        }
+        request.__hrRepeat = true;
+        // The sign-in may have been renewed while it waited.
+        request.__isRetry = false;
+        const { accessToken } = useAuthStore.getState();
+        if (accessToken) setRequestAuthorization(request, accessToken);
+        return api.request(request);
+      }
     }
 
     if (status === 401 && !original?.__isRetry && requestHadAuthorization(original) && !isPublicAuthEndpoint(original)) {

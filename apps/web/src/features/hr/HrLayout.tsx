@@ -12,10 +12,15 @@ import { useSignOut } from '@/hooks/use-sign-out';
 import { showActionError } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
+import { doorCodeOf, useHrDoor } from '@/lib/hr-door';
 import { hasPermission } from '@/lib/permissions';
 import { useSupportStore } from '@/lib/support-store';
 import { activeWorkspace, switchWorkspace } from '@/lib/workspaces';
 import { useAuthStore } from '@/store/authStore';
+import { lockHr } from './door/hr-access';
+import { HrDoor } from './door/HrDoor';
+import { PAGE_ID } from './door/LockScreen';
+import { useNeedsRolesPage } from './door/use-hr-can';
 import { Avatar, IconButton, IconLink } from './ui/basics';
 import { ActionMenu } from './ui/dialogs';
 import { BrandMark, HrIcon, type HrIconName } from './ui/icons';
@@ -33,6 +38,8 @@ type NavItem = {
   sample?: true;
   /** Needs attendance switched on for the company. */
   attendance?: true;
+  /** For the Owner, where there is an HR role to give or to take away. */
+  owner?: true;
 };
 
 const NAV: NavItem[] = [
@@ -44,15 +51,20 @@ const NAV: NavItem[] = [
   { label: 'Approvals', to: '/hr/approvals', icon: 'check-circle', sample: true },
   { label: 'Payroll', to: '/hr/payroll', icon: 'file', needs: 'payroll:read' },
   { label: 'Change history', to: '/hr/history', icon: 'refresh', needs: 'employee:write' },
+  { label: 'Roles', to: '/hr/settings/roles', icon: 'lock', owner: true },
   { label: 'Settings', to: '/hr/settings', icon: 'settings', sample: true },
 ];
 const NAV_ITEM = 'flex h-10 items-center gap-3 rounded-hr-control px-3 transition-colors';
 
 function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () => void }) {
   const user = useAuthStore((s) => s.user);
-  const attendanceOn = useHrSetupAvailable(hasPermission(user, 'employee:read')).data === true;
+  const attendance = useHrSetupAvailable(hasPermission(user, 'employee:read'));
+  // Locked is not switched off.
+  const attendanceOn = attendance.data === true || doorCodeOf(attendance.error) !== null;
+  const needsRolesPage = useNeedsRolesPage();
   const items = NAV.filter((item) => {
     if (item.sample) return import.meta.env.DEV;
+    if (item.owner) return needsRolesPage;
     return (!item.attendance || attendanceOn) && (!item.needs || hasPermission(user, item.needs));
   });
   return (
@@ -69,7 +81,7 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
           <NavLink
             key={item.to}
             to={item.to}
-            end={item.to === '/hr'}
+            end={item.to === '/hr' || item.to === '/hr/settings'}
             onClick={onNavigate}
             className={({ isActive }) => cn(NAV_ITEM, isActive ? 'hr-sub-strong bg-hr-accent-subtle text-hr-accent' : 'hr-sub hover:bg-hr-subtle [&>svg]:text-hr-muted')}
           >
@@ -141,6 +153,12 @@ function AccountMenu({ name }: { name: string }) {
   );
 }
 
+/** Only for somebody who can open it again with a code. */
+function LockButton() {
+  const applies = useHrDoor((s) => s.access?.applies ?? false);
+  return applies && <IconButton icon="lock" label="Lock HR now" onClick={() => void lockHr()} />;
+}
+
 function PeopleSearch() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
@@ -177,6 +195,7 @@ export function HrLayout({ sample, children }: { sample?: Sample; children?: Rea
   useEffect(() => { page.current?.scrollTo?.(0, 0); }, [pathname]);
   const name = sample?.name || user?.name || 'Account';
   const company = sample?.company || activeWorkspace(user?.workspaces)?.companyName || 'HR';
+  const content = children ?? <Outlet />;
   return (
     <div className="hr-root flex h-dvh bg-hr-canvas print:h-auto">
       <aside className="hidden w-[248px] shrink-0 flex-col gap-5 overflow-y-auto border-r border-hr-line bg-hr-surface px-4 py-5 lg:flex print:hidden"><Navigation waiting={waiting} /></aside>
@@ -185,13 +204,14 @@ export function HrLayout({ sample, children }: { sample?: Sample; children?: Rea
           <IconButton icon="menu" label="Open the HR menu" className="lg:hidden" onClick={() => setMenuOpen(true)} />
           <div className="min-w-0 flex-1">{sample ? <span className="hr-sub-strong block truncate">{company}</span> : <CompanyMenu company={company} />}</div>
           <PeopleSearch />
+          {!sample && <LockButton />}
           <IconLink to="/notifications" icon="bell" label={unread ? `Notifications, ${unread} unread` : 'Notifications'} dot={unread > 0} />
           <AccountMenu name={name} />
         </header>
-        <main ref={page} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 lg:px-8 lg:py-6">
+        <main ref={page} id={PAGE_ID} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 outline-none lg:px-8 lg:py-6">
           {/* The notices follow the site's dark theme, the HR pages are always light: so they bring their own background. */}
           {user && <div className="rounded-lg dark:bg-background"><ShellNotices /></div>}
-          <div className="mt-2 flex flex-col gap-5">{children ?? <Outlet />}</div>
+          <div className="mt-2 flex flex-col gap-5">{sample ? content : <HrDoor>{content}</HrDoor>}</div>
         </main>
       </div>
       {menuOpen && <MenuDrawer waiting={waiting} onClose={() => setMenuOpen(false)} />}

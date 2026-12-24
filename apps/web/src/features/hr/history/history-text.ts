@@ -27,6 +27,10 @@ const ACTIONS: Record<string, string> = {
   RUN_APPROVED: 'Payroll run approved',
   RUN_RETURNED: 'Payroll run sent back',
   RUN_PAID: 'Payroll run paid',
+  HR_GIVEN: 'HR role given',
+  HR_TAKEN: 'HR role taken away',
+  SALARIES_ALLOWED: 'Allowed to see salaries',
+  SALARIES_REFUSED: 'Not allowed to see salaries',
   SHOP_RULES_CHANGED: 'Check-in rules of a shop changed',
   SHIFT_ADDED: 'Shift added',
   SHIFT_RENAMED: 'Shift renamed',
@@ -41,6 +45,9 @@ const ACTIONS: Record<string, string> = {
   USUAL_SHIFT_TAKEN_BACK: 'Coming usual shift taken back',
   ROSTER_DAYS_CHANGED: 'Days on the roster changed',
 };
+
+/** Who works for HR and sees salaries. Their one change names the person. */
+const RIGHTS = new Set(['HR_GIVEN', 'HR_TAKEN', 'SALARIES_ALLOWED', 'SALARIES_REFUSED']);
 
 const FIELDS: Record<string, string> = {
   employeeCode: 'Employee number', name: 'Name', email: 'Email', phone: 'Phone', dateOfBirth: 'Date of birth', gender: 'Gender',
@@ -86,7 +93,8 @@ export function valueText(field: string, value: string | null): string {
 }
 
 /** One change in words. A number that was only shown has no old or new value. */
-export function changeText({ field, from, to }: HrHistoryLine['changes'][number]): string {
+export function changeText({ field, from, to }: HrHistoryLine['changes'][number], action?: string): string {
+  if (action && RIGHTS.has(action)) return `Person: ${to ?? 'not known'}`;
   if (from === null && to === null) return fieldText(field);
   if (from === null) return `${fieldText(field)}: ${valueText(field, to)}`;
   // A usual shift that was taken back before it started.
