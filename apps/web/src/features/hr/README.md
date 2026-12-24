@@ -58,6 +58,9 @@ is switched on, the tab "Login and phones" always shows, if only with the card "
   `modules/hr-setup/shift-times.ts`. Change both together.
 - `roster/roster-hints.ts` works out the hints for a week: no day off, and more than 48 hours of work. Only the browser has
   them, and they never stop a save.
+- `notice/` is the page "Privacy notice" (`/hr/settings/privacy-notice`), made up so far. It works with the planned
+  addresses of the server: `use-notice.ts` names each one, and only that file changes when it is connected. The texts in
+  `notice-stand-in.ts` are an example to see the page with. Do not give them to staff.
 - `ui/` has the design's parts: buttons, fields, tables, dialogs, badges, icons.
 - `theme.css` has the colours and corners as Tailwind tokens (`bg-hr-accent`). `hr.css` has the text styles
   (`hr-title-1`) and loads only with the HR pages: the site's main stylesheet has a size limit.

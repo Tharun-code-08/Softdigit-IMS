@@ -13,6 +13,7 @@ import { LeaveCalendarPage } from './pages/LeaveCalendarPage';
 import { LeaveRequestsPage } from './pages/LeaveRequestsPage';
 import { LeaveTypesPage } from './pages/LeaveTypesPage';
 import { PermissionPage } from './pages/PermissionPage';
+import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
 import { RolesPage } from './pages/RolesPage';
 import { SelfieCheckPage } from './pages/SelfieCheckPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -39,6 +40,7 @@ export function SampleApp() {
         <Route path="approvals" element={<ApprovalsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="settings/roles" element={<RolesPage />} />
+        <Route path="settings/privacy-notice" element={<PrivacyNoticePage />} />
         <Route
           path="*"
           element={<EmptyState icon="search" title="This page does not exist" body="The link may be old or mistyped." action={<ButtonLink to="/hr">Open the dashboard</ButtonLink>} />}

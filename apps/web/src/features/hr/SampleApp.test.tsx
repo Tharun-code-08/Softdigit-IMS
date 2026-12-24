@@ -36,6 +36,7 @@ describe('every page opens', () => {
     ['/hr/approvals', 'Approvals'],
     ['/hr/settings', 'HR parts'],
     ['/hr/settings/roles', 'Roles'],
+    ['/hr/settings/privacy-notice', 'Privacy notice'],
   ])('%s', async (path, name) => {
     open(path);
     expect(await title(name)).toBeInTheDocument();
