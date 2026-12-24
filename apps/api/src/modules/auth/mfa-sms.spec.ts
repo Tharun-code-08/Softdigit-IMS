@@ -203,7 +203,7 @@ describe('Two-step by mobile code', () => {
       const { challengeToken } = await svc.createLoginChallenge('u1', 'owner@example.com');
       await svc.verifyLogin({ challengeToken, code: '123456' });
       expect(otp.verifyVerification).toHaveBeenCalledWith('u1', PHONE, 'MFA', '123456', { once: true });
-      expect(auth.issueSessionForUser).toHaveBeenCalledWith('u1', {});
+      expect(auth.issueSessionForUser).toHaveBeenCalledWith('u1', { secondStepTyped: true });
     });
 
     describe('says why, for the apps to choose their own words', () => {

@@ -1,6 +1,7 @@
 import { RevenueFiguresService } from '../platform/revenue-figures.service';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { LifecycleStage, MembershipStatus, Prisma, SubscriptionPlan, SubscriptionStatus, TenantModuleConfig } from '@prisma/client';
+import { withHrMarks } from '../../common/auth/hr-marks';
 import { resolveRolePermissions } from '../../common/auth/role-permissions';
 import { ConfigDraftService, DraftRevisionConflictException } from '../../common/config/config-draft.service';
 import { ConfigPublishService } from '../../common/config/config-publish.service';
@@ -399,10 +400,10 @@ export class ConfigAdminService {
 
       const user = await this.prisma.user.findFirst({
         where: { id: userId, deletedAt: null, ...memberOf(companyId, { staff: 'include' }) },
-        select: { id: true, email: true, role: { select: { name: true, permissions: true } }, memberships: { where: { companyId }, select: { role: { select: { name: true, permissions: true } } }, take: 1 } },
+        select: { id: true, email: true, role: { select: { name: true, permissions: true } }, memberships: { where: { companyId }, select: { isHr: true, seesPay: true, role: { select: { name: true, permissions: true } } }, take: 1 } },
       });
       if (!user) throw new NotFoundException('User not found in this company');
-      const permissions = new Set(await resolveRolePermissions(this.prisma, companyId, roleInCompany(user)));
+      const permissions = new Set(withHrMarks(await resolveRolePermissions(this.prisma, companyId, roleInCompany(user)), user.memberships[0]));
       return {
         config,
         user: {

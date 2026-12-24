@@ -1,6 +1,6 @@
 ﻿import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AuthChallengePurpose, MfaMethod, OnboardingStage } from '@prisma/client';
+import { AuthChallengePurpose, MfaMethod, OnboardingStage, type Prisma } from '@prisma/client';
 import { HR_APP_CLIENT } from '../../common/auth/app-session';
 import { realEmail } from '../../common/auth/no-email';
 import { mfaRequiredFor, stageAfterSecurity } from '../../common/auth/onboarding-stage';
@@ -25,6 +25,12 @@ import { MfaRemoveMethodDto, MfaSettingsVerifyDto } from './dto/mfa-settings-ver
 import type { MfaPhoneResendDto, MfaPhoneStartDto, MfaPhoneVerifyDto } from './dto/mfa-phone.dto';
 import { SecurityAlertsService, type SecurityAlertExtra, type SecurityAlertKind } from './security-alerts.service';
 import { PhoneShareService } from './phone-share.service';
+
+/** What a code to the mobile is for. One for the HR pages opens nothing else, and the other way round. */
+type CodePurpose = 'MFA' | 'HR_ACCESS';
+
+/** An authenticator code works for about 90 seconds; a used one is remembered for this long. */
+const USED_APP_CODE_MS = 3 * 60_000;
 
 type ChallengeRecord = Awaited<ReturnType<MfaService['findValidChallenge']>>;
 
@@ -90,11 +96,11 @@ export class MfaService {
   }
 
   /** Sends a two-step code; with no text-message service it goes on WhatsApp instead. */
-  private async sendMfaCode(userId: string, phoneE164: string, channel: OtpChannel = 'sms'): Promise<{ expiresAt: Date; channel: OtpChannel }> {
+  private async sendMfaCode(userId: string, phoneE164: string, channel: OtpChannel = 'sms', purpose: CodePurpose = 'MFA'): Promise<{ expiresAt: Date; channel: OtpChannel }> {
     const otp = this.requireOtp();
     const ways = otp.channels();
     const use: OtpChannel = channel === 'sms' && !ways.sms && ways.whatsapp ? 'whatsapp' : channel;
-    const { expiresAt } = await otp.sendVerification(userId, phoneE164, 'MFA', use);
+    const { expiresAt } = await otp.sendVerification(userId, phoneE164, purpose, use);
     return { expiresAt, channel: use };
   }
 
@@ -138,9 +144,24 @@ export class MfaService {
       await this.checkMfaCode(user.id, user.phoneE164!, code);
       return;
     }
+    this.assertAppCode(user, code);
+    await this.noteUsedAppCode(user.id, code);
+  }
+
+  private assertAppCode(user: FactorUser, code: string): void {
     if (!user.mfaSecretEncrypted || !this.isValidTotp(this.decryptSecret(user.mfaSecretEncrypted), code)) {
       throw new BadRequestException('Invalid authenticator code.');
     }
+  }
+
+  private usedAppCode(userId: string, code: string) {
+    return { userId, purpose: AuthChallengePurpose.HR_ACCESS, tokenHash: this.hashToken(`used-app-code:${userId}:${code}`) };
+  }
+
+  /** Remembers a right authenticator code, wherever it was typed: the HR pages take a code only once. */
+  private async noteUsedAppCode(userId: string, code: string, db: Pick<Prisma.TransactionClient, 'authChallenge'> = this.prisma): Promise<void> {
+    const now = new Date();
+    await db.authChallenge.create({ data: { ...this.usedAppCode(userId, code), consumedAt: now, expiresAt: new Date(now.getTime() + USED_APP_CODE_MS) } });
   }
 
   /** Security email after a committed change; never blocks or fails the request. */
@@ -646,12 +667,12 @@ export class MfaService {
   }
 
   /** Settings: a code to the account's number, needed before backup codes, switching or turning off. */
-  async sendSettingsCode(userId: string, channel: OtpChannel = 'sms') {
+  async sendSettingsCode(userId: string, channel: OtpChannel = 'sms', purpose: CodePurpose = 'MFA') {
     const user = await this.findActiveUser(userId);
     if (!hasMobileCodes(user)) {
       throw new BadRequestException('This account uses an authenticator app. Use the code from the app.');
     }
-    const sent = await this.sendMfaCode(userId, user.phoneE164!, channel);
+    const sent = await this.sendMfaCode(userId, user.phoneE164!, channel, purpose);
     return { phone: maskPhone(user.phoneE164!), channel: sent.channel, expiresAt: sent.expiresAt.toISOString(), testCode: this.otp?.testCode() ?? null };
   }
 
@@ -744,7 +765,32 @@ export class MfaService {
   async verifyAuthenticatorCode(userId: string, code: string): Promise<boolean> {
     const user = await this.findActiveUser(userId);
     if (!user.mfaEnabled || !user.mfaSecretEncrypted) return false;
-    return this.isValidTotp(this.decryptSecret(user.mfaSecretEncrypted), code);
+    const isRight = this.isValidTotp(this.decryptSecret(user.mfaSecretEncrypted), code);
+    if (isRight) await TenantContext.runWithSystemAccess(() => this.noteUsedAppCode(userId, code));
+    return isRight;
+  }
+
+  /**
+   * A fresh code for the HR pages: one sent for them, or one of the authenticator app that was not used yet, here or
+   * anywhere else. So one code seen by somebody else never does both, signing in and a step that needs a fresh code.
+   */
+  async useFreshCode(userId: string, code: string, method: MfaCodeMethod): Promise<void> {
+    const user = await this.findActiveUser(userId);
+    if (method === 'sms') {
+      if (!hasMobileCodes(user)) throw new BadRequestException('Codes to a mobile are not on for this account.');
+      await this.requireOtp().verifyVerification(userId, user.phoneE164!, 'HR_ACCESS', code, { once: true });
+      return;
+    }
+    this.assertAppCode(user, code);
+    await TenantContext.runWithSystemAccess(() =>
+      this.prisma.$transaction(async (tx) => {
+        // In turn, so that two requests with the same code cannot both find it unused.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`used-app-code:${userId}`}::text))`;
+        const used = await tx.authChallenge.findFirst({ where: { ...this.usedAppCode(userId, code), expiresAt: { gt: new Date() } }, select: { id: true } });
+        if (used) throw new BadRequestException(refusal(400, 'CODE_ENDED', 'That code was already used. Wait for the next one.'));
+        await this.noteUsedAppCode(userId, code, tx);
+      }),
+    );
   }
 
   async regenerateBackupCodes(userId: string, dto: MfaSettingsVerifyDto, ctx: LoginContext = {}) {
@@ -976,6 +1022,7 @@ export class MfaService {
         });
         if (backup.count !== 1) throw new BadRequestException('Backup code was already used.');
       }
+      if (!usingBackupCode && useApp) await this.noteUsedAppCode(challenge.userId, dto.code!, tx);
     });
     if (matchedBackupCodeId && this.securityAlerts) {
       const userId = challenge.userId;
@@ -998,7 +1045,7 @@ export class MfaService {
 
   async verifyLogin(dto: MfaLoginVerifyDto, ctx: LoginContext = {}) {
     const { userId, usingBackupCode, numberProven } = await this.verifyLoginFactor(dto, ctx);
-    const authResult = await this.auth.issueSessionForUser(userId, numberProven && ctx.client === HR_APP_CLIENT ? { ...ctx, method: 'phone' } : ctx);
+    const authResult = await this.auth.issueSessionForUser(userId, { ...ctx, ...(numberProven && ctx.client === HR_APP_CLIENT ? { method: 'phone' as const } : {}), secondStepTyped: true });
     if (dto.rememberDevice && !usingBackupCode) {
       const rawToken = randomBytes(32).toString('base64url');
       await this.prisma.trustedMfaDevice.create({

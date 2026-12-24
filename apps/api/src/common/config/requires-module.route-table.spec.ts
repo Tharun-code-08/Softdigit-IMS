@@ -14,6 +14,7 @@ const EXEMPT: Record<string, string> = {
   AuthController: 'sign-in and session',
   GoogleOnboardingController: 'public sign-up before a company exists',
   StepUpController: 'sign-in security: confirming it is you on the phone (mobile A10)',
+  HrAccessController: 'sign-in security: opening the HR pages with a code, which must work when they are locked',
   EmailChangeController: 'the person\'s own sign-in email (identity, no business module)',
   EmailPreferencesController: "the person's own email choices and the unsubscribe link (no business module)",
   WelcomeController: 'first-run plan choice before a company exists (no modules to gate yet)',

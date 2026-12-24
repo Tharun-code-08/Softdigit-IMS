@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import type { ConfigService } from '@nestjs/config';
 import { BillingCycle, EmployeeStatus, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { rolePermissionsKey } from '../src/common/auth/role-permissions';
 import { HrOffice } from '../src/common/auth/hr-office.service';
 import { endHrCodeSessions } from '../src/common/auth/company-sessions';
 import { hasRealEmail } from '../src/common/auth/no-email';
@@ -347,6 +348,18 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
         await invite(shop, id);
         expect(await join.accept({ id: admin }, open.id, own.id, {})).toBe(shop.companyId);
         expect((await prisma.employee.findUniqueOrThrow({ where: { id } })).userId).toBe(admin);
+
+        // What counts is what the person really may do: a role that runs payroll, less the Owner's no to salaries.
+        await prisma.systemSetting.create({ data: { key: rolePermissionsKey(shop.companyId), value: { ACCOUNTANT: ['payroll:manage'] } } });
+        const accountantsPhone = number();
+        const accountant = await person(RoleName.ACCOUNTANT, shop.shopId, accountantsPhone);
+        const accountantsRecord = await employee(shop, accountantsPhone);
+        await invite(asAdmin, accountantsRecord);
+        const accountants = await prisma.staffLogin.findUniqueOrThrow({ where: { employeeId: accountantsRecord } });
+        const theirs = await session(accountant, 'phone');
+        await expect(join.accept({ id: accountant }, accountants.id, theirs.id, {})).rejects.toMatchObject({ response: { code: 'OWN_RECORD' } });
+        await prisma.companyMembership.updateMany({ where: { userId: accountant, companyId: shop.companyId }, data: { seesPay: false } });
+        expect(await join.accept({ id: accountant }, accountants.id, theirs.id, {})).toBe(shop.companyId);
       } finally {
         hrIsOn = false;
       }

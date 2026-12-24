@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { MembershipStatus, type Prisma, type Role } from '@prisma/client';
 import type { RequestUser } from '../types/request-user';
+import { withHrMarks, type HrMarks } from './hr-marks';
 import { resolveRolePermissions } from './role-permissions';
 import { lastUsedCompanyId } from './company-members';
 import { isShopScopedRole } from '../utils/shop-scope';
@@ -21,7 +22,7 @@ export type ResolvableUser = {
   role: Role;
 };
 
-type MembershipRow = { status: MembershipStatus; defaultShopId: string | null; role: Role };
+type MembershipRow = { status: MembershipStatus; defaultShopId: string | null; role: Role } & HrMarks;
 
 const logger = new Logger('MembershipResolver');
 
@@ -43,6 +44,7 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
 
   let role: Role = user.role;
   let shopId: string | null = null;
+  let marks: HrMarks = {};
   if (companyId) {
     const membership = (await db.companyMembership.findUnique({
       where: { userId_companyId: { userId: user.id, companyId } },
@@ -54,6 +56,7 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
     }
     role = membership.role;
     shopId = membership.defaultShopId;
+    marks = { isHr: membership.isHr, seesPay: membership.seesPay };
   }
 
   let tenantShopIds: string[] = [];
@@ -76,7 +79,9 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
     for (const row of rows) {
       if (!row.role || row.shopId === shopId) continue;
       shopPermissions ??= {};
-      shopPermissions[row.shopId] = narrowPermissions(permissions, await resolveRolePermissions(db, companyId, row.role));
+      const inShop = narrowPermissions(permissions, await resolveRolePermissions(db, companyId, row.role));
+      // The marks belong to the person, not to a shop: a role-in-shop narrows only what the role gives.
+      shopPermissions[row.shopId] = withHrMarks(inShop, marks);
     }
   } else {
     accessibleShopIds = tenantShopIds;
@@ -91,7 +96,9 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
     tenantShopIds,
     accessibleShopIds,
     ...(shopPermissions ? { shopPermissions } : {}),
-    permissions,
+    permissions: withHrMarks(permissions, marks),
+    ...(marks.isHr ? { isHr: true } : {}),
+    ...(marks.seesPay ? { seesPay: true } : {}),
     onboardingStage: user.onboardingStage,
   };
 }

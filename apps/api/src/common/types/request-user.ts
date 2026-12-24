@@ -30,6 +30,12 @@ export type RequestUser = {
   permissions: string[];
   /** The person works for HR in this company, beside the role. */
   isHr?: boolean;
+  /** The Owner said yes to this person seeing salaries, beside the role. */
+  seesPay?: boolean;
+  /** The sign-in this request belongs to. Absent on access tokens from before it was added, API keys and jobs. */
+  sessionId?: string;
+  /** Set on HR pages by HrDoorGuard: the person has to type a code before a step that asks for a fresh one. */
+  hrCodeNeeded?: boolean;
   /**
    * Mobile roadmap A10: set when the access token belongs to a phone-app session (its device id).
    * Routes marked @RequireStepUp() then need a fresh step-up pass from that phone.

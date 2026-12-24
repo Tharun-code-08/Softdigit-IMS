@@ -344,6 +344,8 @@ enum AuthChallengePurpose {
   STEP_UP_EMAIL
   /// Control Center step-up (release 13): a code emailed to a platform admin before a money or account change.
   PLATFORM_STEP_UP_EMAIL
+  /// Opening the HR pages: the tries of one person, and authenticator codes that were used already. No token of its own.
+  HR_ACCESS
 }
 
 enum EmailSenderType {
@@ -2063,6 +2065,8 @@ enum PhoneVerificationPurpose {
   SIGN_UP
   /// Two-step sign-in by mobile code: setting it up, signing in, and confirming changes to it.
   MFA
+  /// Opening the HR pages, or a step there that needs a fresh code.
+  HR_ACCESS
 }
 
 /// One phone OTP challenge, bound to a user, phone, purpose and expiry. SIGN_IN and LINK
@@ -2138,6 +2142,9 @@ model Session {
   client          String?   @db.VarChar(16)
   /// The phone app's device id (X-Device-Id); refreshes must come from the same device.
   deviceId        String?   @map("device_id") @db.VarChar(128)
+  /// HR pages (common/auth/hr-door.service.ts): when they were last used, and when a code was last typed for them. Empty: locked.
+  hrUsedAt        DateTime? @map("hr_used_at") @db.Timestamptz(6)
+  hrCodeAt        DateTime? @map("hr_code_at") @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

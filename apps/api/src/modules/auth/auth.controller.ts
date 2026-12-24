@@ -913,6 +913,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @RequireStepUp()
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
   @Post('mfa/settings/backup-codes/regenerate')
   @ApiOperation({ summary: 'Regenerate current user backup codes after TOTP confirmation' })
   async mfaSettingsRegenerateBackupCodes(
@@ -941,6 +942,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @RequireStepUp()
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
   @Post('mfa/settings/disable')
   @ApiOperation({ summary: 'Disable MFA for the current user after TOTP confirmation' })
   async mfaSettingsDisable(

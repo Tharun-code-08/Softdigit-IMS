@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditAction, MembershipStatus, OnboardingStage, Prisma, RoleName } from '@prisma/client';
-import { NO_HR_MARKS } from '../../common/auth/hr-marks';
+import { NO_HR_MARKS, withHrMarks } from '../../common/auth/hr-marks';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
 import { HrOffice } from '../../common/auth/hr-office.service';
@@ -303,11 +303,11 @@ export class StaffJoinService {
     const placeOf = (id: string) => this.prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: id, companyId } }, include: { role: true } });
     const place = await placeOf(userId);
     if (place?.status !== MembershipStatus.ACTIVE) return;
-    const rights = await resolveRolePermissions(this.prisma, companyId, place.role);
-    if (!place.isHr && !['employee:write', 'payroll:manage'].some((right) => holdsPermission(rights, right))) return;
+    const rights = withHrMarks(await resolveRolePermissions(this.prisma, companyId, place.role), place);
+    if (!['employee:write', 'payroll:manage'].some((right) => holdsPermission(rights, right))) return;
     const inviter = invitedById ? await placeOf(invitedById) : null;
     if (inviter?.status === MembershipStatus.ACTIVE && inviter.role.name === RoleName.OWNER) return;
-    (await this.hrOffice.rulesFor({ id: userId, companyId, role: place.role.name, isHr: place.isHr })).assertNotOwn({ userId });
+    (await this.hrOffice.rulesFor({ id: userId, companyId, role: place.role.name, isHr: place.isHr, seesPay: place.seesPay ?? undefined })).assertNotOwn({ userId });
   }
 
   /** A person who already works here keeps their role; a blocked one stays out. */
