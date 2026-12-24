@@ -16,6 +16,13 @@ export const STATUS = status({
   'no-location': { label: 'No location', icon: 'warning', tone: 'warning' },
   'no-flag': { label: 'No flag', icon: 'check', tone: 'neutral' },
 
+  read: { label: 'Has read it', icon: 'check', tone: 'success' },
+  'not-read': { label: 'Not read yet', icon: 'clock', tone: 'neutral' },
+  'not-agreed': { label: 'Does not agree', icon: 'close', tone: 'danger' },
+  'bank-yes': { label: 'Yes', icon: 'check', tone: 'success' },
+  'bank-no': { label: 'No', icon: 'close', tone: 'danger' },
+  'bank-open': { label: 'No answer yet', icon: 'clock', tone: 'neutral' },
+
   active: { label: 'Active', icon: 'check', tone: 'success' },
   notice: { label: 'On notice', icon: 'clock', tone: 'warning' },
   archived: { label: 'Archived', icon: 'minus', tone: 'neutral' },

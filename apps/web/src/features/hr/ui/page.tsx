@@ -55,14 +55,14 @@ export function TabLinks({ label, tabs }: { label: string; tabs: { label: string
 
 export function Segmented<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (value: T) => void; options: readonly T[] }) {
   return (
-    <div role="group" aria-label={label} className="flex h-9 w-[168px] rounded-full bg-hr-subtle p-0.5">
+    <div role="group" aria-label={label} className="flex h-9 w-fit min-w-[168px] rounded-full bg-hr-subtle p-0.5">
       {options.map((option) => (
         <button
           key={option}
           type="button"
           aria-pressed={option === value}
           onClick={() => onChange(option)}
-          className={cn('hr-sub flex-1 rounded-full', option === value ? 'bg-hr-surface font-semibold text-hr-ink shadow-sm' : 'text-hr-muted')}
+          className={cn('hr-sub flex-1 whitespace-nowrap rounded-full px-3.5', option === value ? 'bg-hr-surface font-semibold text-hr-ink shadow-sm' : 'text-hr-muted')}
         >
           {option}
         </button>
