@@ -1,8 +1,8 @@
 import { CompanySuspensionGuard } from './common/guards/company-suspension.guard';
 import { BullModule } from '@nestjs/bullmq';
-import { ExecutionContext, MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { APP_GUARD, APP_INTERCEPTOR, Reflector } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { TenantRlsInterceptor } from './common/tenant/tenant-rls.interceptor';
 import { PlatformAuditOutcomeInterceptor } from './modules/platform/platform-audit-outcome.interceptor';
 import { StepUpGuard } from './common/auth/step-up';
@@ -16,6 +16,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { CacheModule } from './common/cache/cache.module';
 import { OpsSignalsModule } from './common/ops-signals/ops-signals.module';
 import { REDIS_CLIENT } from './common/cache/redis.provider';
+import { namedThrottlers } from './common/throttler/named-throttlers';
 import { ThrottlerRedisStorage } from './common/throttler/throttler-redis.storage';
 import type Redis from 'ioredis';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
@@ -64,6 +65,7 @@ import { ContractsModule } from './modules/contracts/contracts.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { EmployeesModule } from './modules/employees/employees.module';
 import { StaffLoginsModule } from './modules/staff-logins/staff-logins.module';
+import { AttendanceModule } from './modules/attendance/attendance.module';
 import { HrAppModule } from './modules/hr-app/hr-app.module';
 import { HrSetupModule } from './modules/hr-setup/hr-setup.module';
 import { PayrollModule } from './modules/payroll/payroll.module';
@@ -147,23 +149,6 @@ import { redisConnectionOptions } from './common/cache/redis-connection';
 
 const envFileCandidates = resolveEnvFilePaths(__dirname);
 
-const reflector = new Reflector();
-
-/**
- * Named throttlers apply to every route by default. The strict `auth` budget is
- * meant only for routes that opt in with `@Throttle({ auth: ... })` (login,
- * signup, password reset, MFA); without this, every other endpoint was capped
- * at RATE_LIMIT_AUTH_LIMIT requests per minute per client.
- */
-function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
-  return (
-    reflector.getAllAndOverride<number | undefined>('THROTTLER:LIMITauth', [
-      context.getHandler(),
-      context.getClass(),
-    ]) !== undefined
-  );
-}
-
 @Module({
   imports: [
     CacheModule,
@@ -215,19 +200,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
       inject: [ConfigService, REDIS_CLIENT],
       useFactory: (config: ConfigService, redis: Redis) => ({
         storage: new ThrottlerRedisStorage(redis),
-        throttlers: [
-          {
-            name: 'global',
-            ttl: Number(config.get<string | number>('RATE_LIMIT_GLOBAL_TTL') ?? 60) * 1000,
-            limit: Number(config.get<string | number>('RATE_LIMIT_GLOBAL_LIMIT') ?? 120),
-          },
-          {
-            name: 'auth',
-            ttl: Number(config.get<string | number>('RATE_LIMIT_AUTH_TTL') ?? 60) * 1000,
-            limit: Number(config.get<string | number>('RATE_LIMIT_AUTH_LIMIT') ?? 10),
-            skipIf: (context: ExecutionContext) => !routeOptsIntoAuthThrottle(context),
-          },
-        ],
+        throttlers: namedThrottlers(config),
       }),
     }),
     PrismaModule,
@@ -284,6 +257,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     StaffLoginsModule,
     HrAppModule,
     HrSetupModule,
+    AttendanceModule,
     PayrollModule,
     SalesOrdersModule,
     SalesQuotationsModule,

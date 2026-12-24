@@ -14,6 +14,19 @@ import { captureServerError } from '../observability/sentry';
 import { redactUrl } from '../utils/redact-url';
 import { isWriteConflict } from '../utils/serializable-tx';
 
+/**
+ * Where the HR app sends check-ins. It deletes one when the answer has the code BAD_CHECK_IN and sends it again after any
+ * other, so a body that no route gets to see needs that code too. See modules/attendance/punch-refusals.ts.
+ */
+const CHECK_IN = /^\/api\/v1\/hr\/me\/punches\/?(\?|$)/i;
+
+/** Only a body that arrived and is no JSON. One that was cut off on the way is a fault of the network, and is sent again. */
+function isUnreadCheckIn(exception: unknown, request: Request): boolean {
+  // Nest hands the error of the body-parser on as the cause of its own.
+  const error = (exception instanceof HttpException ? exception.cause : exception) as { type?: string } | null | undefined;
+  return error?.type === 'entity.parse.failed' && CHECK_IN.test(request.originalUrl);
+}
+
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
@@ -144,6 +157,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
       this.logger.warn(`Error after the response started (request ${requestId}): ${exception instanceof Error ? exception.name : 'unknown'}`);
       if (!response.writableEnded) response.end();
       return;
+    }
+
+    if (isUnreadCheckIn(exception, request)) {
+      return response.status(400).json({
+        success: false,
+        error: { code: 'BAD_CHECK_IN', message: 'This check-in cannot be read.', requestId },
+      });
     }
 
     // body-parser errors (too large, bad JSON) are plain errors with a status.

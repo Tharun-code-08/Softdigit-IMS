@@ -127,6 +127,67 @@ describe('Joining the HR app over HTTP (e2e)', () => {
     await http().get('/api/v1/auth/me').set(bearer(owner)).expect(200);
   });
 
+  /**
+   * The app reads `sub` (the person) and `cid` (the open company) of its access token, and compares both before it sends a
+   * check-in that waited. Without one of them nothing can be sent: change this only together with the app.
+   */
+  it('every access token of the HR app names the person and the open company', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const phone = number();
+    const id = await employee(phone);
+    await invite([id]).expect(200);
+    const device = phoneApp();
+    type Named = { sub?: string; cid?: string };
+    const named = (res: request.Response): Named => {
+      const { sub, cid } = JSON.parse(Buffer.from(data<SignedIn>(res).accessToken.split('.')[1], 'base64url').toString()) as Named;
+      return { sub, cid };
+    };
+    const signIn = async (on: Record<string, string>) => {
+      const { ticket } = data<{ ticket: string }>(await http().post('/api/v1/auth/mobile/phone/start').set(on).send({ phone }).expect(201));
+      return http().post('/api/v1/auth/mobile/phone/verify').set(on).send({ ticket, code: '000000' }).expect(201);
+    };
+
+    // Joining, signing in again, and with the code HR shows.
+    const joined = await signIn(device);
+    const { userId: sub } = await prisma.employee.findUniqueOrThrow({ where: { id } });
+    const here = { sub, cid: companyId };
+    expect(sub).toEqual(expect.any(String));
+    expect(named(joined)).toEqual(here);
+    expect(named(await signIn(phoneApp()))).toEqual(here);
+    const { code } = data<{ code: string }>(await http().post(`/api/v1/staff-logins/${id}/code`).set(bearer(owner)).expect(200));
+    expect(named(await http().post('/api/v1/auth/mobile/staff-code').set(phoneApp()).send({ phone, code }).expect(201))).toEqual(here);
+
+    const renew = (res: request.Response) => http().post('/api/v1/auth/mobile/refresh').set(device).send({ refreshToken: data<SignedIn>(res).refreshToken }).expect(201);
+    const renewed = await renew(joined);
+    expect(named(renewed)).toEqual(here);
+
+    // With a password, as the Owner signs in.
+    const { id: ownerId } = await prisma.user.findFirstOrThrow({ where: { email: `sj-owner-${tag}@e2e.local` } });
+    const withPassword = await http().post('/api/v1/auth/mobile/login').set(phoneApp()).send({ email: `sj-owner-${tag}@e2e.local`, password: PASSWORD }).expect(201);
+    expect(named(withPassword)).toEqual({ sub: ownerId, cid: companyId });
+
+    // Joining another company, there and back, and renewing in each.
+    const second = (await prisma.company.create({ data: { companyCode: `SK${tag}`, companyName: `Second ${tag}`, subscriptionPlan: SubscriptionPlan.PLUS, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: BillingCycle.YEARLY, subscriptionEndsAt: new Date(Date.now() + 30 * 24 * 3600_000) } })).id;
+    try {
+      const there = { sub, cid: second };
+      const { id: employeeId } = await prisma.employee.create({ data: { companyId: second, employeeCode: `SJ${++seq}`, name: `Person ${tag} ${seq}`, phone } });
+      const invitation = await prisma.staffLogin.create({ data: { companyId: second, employeeId, phoneE164: `+91${phone}`, invitedById: ownerId, expiresAt: new Date(Date.now() + 24 * 3600_000) } });
+      const asMe = (res: request.Response) => ({ ...device, ...bearer(data<SignedIn>(res).accessToken) });
+      const refresh = (res: request.Response) => ({ refreshToken: data<SignedIn>(res).refreshToken });
+      const inSecond = await http().post(`/api/v1/auth/mobile/staff-invitations/${invitation.id}/join`).set(asMe(renewed)).send(refresh(renewed)).expect(201);
+      expect(named(inSecond)).toEqual(there);
+      const again = await renew(inSecond);
+      expect(named(again)).toEqual(there);
+      const back = await http().post('/api/v1/auth/mobile/workspaces/switch').set(asMe(again)).send({ ...refresh(again), companyId }).expect(201);
+      expect(named(back)).toEqual(here);
+      expect(named(await renew(back))).toEqual(here);
+    } finally {
+      await prisma.companyMembership.deleteMany({ where: { companyId: second } });
+      await prisma.session.updateMany({ where: { activeCompanyId: second }, data: { activeCompanyId: null } });
+      await deleteTestCompanies(prisma, [second]);
+    }
+  });
+
   it('checks the input', async () => {
     if (!E2E_DB_ENABLED) return;
     await invite([]).expect(400);

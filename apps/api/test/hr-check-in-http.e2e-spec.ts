@@ -1,0 +1,269 @@
+import { randomUUID } from 'crypto';
+import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { type INestApplication, RequestMethod } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { HEADERS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { ModulesContainer } from '@nestjs/core';
+import { BillingCycle, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
+import sharp from 'sharp';
+import request = require('supertest');
+import { ALLOW_STAFF_KEY } from '../src/common/decorators/allow-staff.decorator';
+import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
+import { AuthService } from '../src/modules/auth/auth.service';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { deleteTestCompanies } from './helpers/delete-test-companies';
+import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { unwrap } from './helpers/e2e-http';
+
+const PASSWORD = 'Hr-Check-In-Pass-2026!';
+const DAY_MS = 24 * 3600_000;
+/** Days from today in India, where the company is. */
+const day = (n: number) => new Date(Date.now() + 5.5 * 3600_000 + n * DAY_MS).toISOString().slice(0, 10);
+const LOCATION = { latitude: 13.0827, longitude: 80.2707, accuracy: 8, ageSeconds: 1.5, mock: false };
+
+/** Check-in over real HTTP with a staff login of the HR app and every guard of the server. The rules: hr-check-in.e2e-spec.ts. */
+describe('Check-in of the HR app over HTTP (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let companyId: string;
+  let shopId: string;
+  let employeeId: string;
+  let owner: string;
+  let accountant: string;
+  let staffId: string;
+  let staff: string;
+  const tag = randomUUID().slice(0, 6).toLowerCase();
+  const device = `device-hci-${tag}-staff`;
+  const HR_APP = { 'X-Client': 'hr-app', 'X-Device-Id': device, 'X-App-Version': '1.0.0' };
+  const saved: Record<string, string | undefined> = {};
+  /** Where the server under test keeps files. */
+  let uploads: string;
+  let jpeg: Buffer;
+  jest.setTimeout(120_000);
+
+  const data = <T = Record<string, unknown>>(res: request.Response) => unwrap<T>(res.body) as T;
+  const call = (method: 'get' | 'post' | 'put' | 'delete' | 'patch', path: string, body?: object, token = owner) =>
+    request(app.getHttpServer())[method](`/api/v1/${path}`).set({ Authorization: `Bearer ${token}` }).send(body);
+  const punch = (more: object = {}) => ({ key: randomUUID(), kind: 'IN', secondsAgo: 2.5, timeSure: true, phoneTime: '2026-12-24T08:58:03.120+05:30', location: LOCATION, noLocation: null, photo: true, ...more });
+  const sendPhoto = (id: string, token = staff, headers: object = HR_APP) =>
+    request(app.getHttpServer()).post(`/api/v1/hr/me/punches/${id}/photo`).set({ Authorization: `Bearer ${token}`, ...headers }).attach('photo', jpeg, { filename: 'photo.jpg', contentType: 'image/jpeg' });
+  const send = (body: object, token = staff, headers: object = HR_APP) => call('post', 'hr/me/punches', body, token).set(headers);
+  const refusal = async (sent: request.Test) => {
+    const { status, body } = await sent;
+    return `${status} ${body.error?.code}`;
+  };
+
+  async function account(role: RoleName, name: string = role): Promise<string> {
+    const { id: roleId } = await prisma.role.findFirstOrThrow({ where: { name: role } });
+    return (await prisma.user.create({ data: { name, email: `hci-${name.toLowerCase()}-${tag}@e2e.local`, passwordHash: await bcrypt.hash(PASSWORD, 4), roleId, shopId } })).id;
+  }
+  async function signIn(role: RoleName): Promise<string> {
+    await account(role);
+    const res = await request(app.getHttpServer()).post('/api/v1/auth/mobile/login').set({ 'X-Client': 'mobile-app', 'X-Device-Id': `device-hci-${tag}-${role}` }).send({ email: `hci-${role.toLowerCase()}-${tag}@e2e.local`, password: PASSWORD }).expect(201);
+    return data<{ accessToken: string }>(res).accessToken;
+  }
+
+  beforeAll(async () => {
+    if (!E2E_DB_ENABLED) return;
+    for (const key of ['MFA_REQUIRED_ROLES', 'SECRET_VAULT_KEYS', 'SECRET_VAULT_ACTIVE_KEY']) saved[key] = process.env[key];
+    Object.assign(process.env, { MFA_REQUIRED_ROLES: '', SECRET_VAULT_KEYS: `hci:${Buffer.alloc(32, 7).toString('base64')}`, SECRET_VAULT_ACTIVE_KEY: 'hci' });
+    jpeg = await sharp({ create: { width: 60, height: 40, channels: 3, background: '#804020' } }).jpeg().toBuffer();
+    app = await createE2eApp();
+    prisma = app.get(PrismaService);
+    uploads = app.get(ConfigService).get<string>('UPLOAD_STORAGE_DIR', './storage/uploads');
+    companyId = (await prisma.company.create({ data: { companyCode: `CI${tag}`, companyName: `Check-in ${tag}`, subscriptionPlan: SubscriptionPlan.PLUS, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: BillingCycle.YEARLY, subscriptionEndsAt: new Date(Date.now() + 30 * DAY_MS) } })).id;
+    shopId = (await prisma.shop.create({ data: { companyId, shopNumber: `CI-${tag}`, shopName: 'Main shop', address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `ci-${tag}@e2e.local` } })).id;
+    owner = await signIn(RoleName.OWNER);
+    accountant = await signIn(RoleName.ACCOUNTANT);
+    staffId = await account(RoleName.STAFF);
+    // A staff login has no password: its sign-in is made directly.
+    staff = (await app.get(AuthService).issueSessionForUser(staffId, { client: 'hr-app', deviceId: device, method: 'phone' })).accessToken;
+    employeeId = data<{ id: string }>(await call('post', 'employees', { name: 'Asha', employeeCode: 'E-1', shopId }).expect(201)).id;
+  });
+
+  afterAll(async () => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    if (!app) return;
+    rmSync(join(uploads, `tenant-${companyId}`), { recursive: true, force: true });
+    const ids = (await prisma.companyMembership.findMany({ where: { companyId }, select: { userId: true } })).map((m) => m.userId);
+    await prisma.session.deleteMany({ where: { userId: { in: ids } } });
+    await prisma.companyMembership.deleteMany({ where: { companyId } });
+    await deleteTestCompanies(prisma, [companyId]);
+    await app.close();
+  });
+
+  it('says each step that is still missing by its code, and takes the same check-in once HR has done them', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const body = punch();
+    expect(await refusal(send(body))).toBe('403 NOT_AN_EMPLOYEE');
+    await call('patch', `employees/${employeeId}`, { userId: staffId }).expect(200);
+    expect(await refusal(send(body))).toBe('403 ATTENDANCE_OFF');
+    expect(await refusal(send(punch({ secondsAgo: 36 * 86_400 })))).toBe('409 TOO_OLD');
+    expect(await refusal(call('get', `check-in-rules/${employeeId}`))).toBe('403 FORBIDDEN');
+    await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-attendance', true);
+    expect(await refusal(send(body))).toBe('409 ATTENDANCE_NOT_STARTED');
+    await call('put', `hr-shops/${shopId}`, { latitude: 13.0827, longitude: 80.2707, radius: 100, outside: 'REFUSE', noLocation: 'REFUSE', attendanceFrom: day(-3) }).expect(200);
+    await call('patch', `employees/${employeeId}`, { joiningDate: day(3) }).expect(200);
+    expect(await refusal(send(body))).toBe('409 NOT_WORKING_THEN');
+    await call('patch', `employees/${employeeId}`, { joiningDate: day(-3) }).expect(200);
+
+    const res = await send(body).expect(201);
+    expect(res.body.success).toBe(true);
+    const answer = data<{ punch: { id: string; time: string; receivedAt: string }; day: object }>(res);
+    expect(answer.punch).toEqual({ id: expect.any(String), kind: 'IN', time: expect.any(String), receivedAt: expect.any(String), state: 'COUNTED', marks: [], shop: { id: shopId, name: 'Main shop' }, place: 'AT_SHOP', distance: null, photo: 'WAITING', reason: null });
+    expect(Date.parse(answer.punch.receivedAt) - Date.parse(answer.punch.time)).toBe(2500);
+    // No shift was given yet.
+    expect(answer.day).toMatchObject({ state: 'WORKING', kind: 'NO_SHIFT', shift: null, way: 'PHONE', checkIn: answer.punch.time, punches: [answer.punch] });
+    // Again, as after an answer that was lost.
+    expect(data<{ punch: object }>(await send({ ...body, secondsAgo: 30 }).expect(201)).punch).toEqual(answer.punch);
+    expect(await refusal(send({ ...body, kind: 'OUT' }))).toBe('409 KEY_USED');
+  });
+
+  it('refuses at the shop door with the distance, and everything that cannot be read with one code', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const away = data<{ punch: object }>(await send(punch({ kind: 'OUT', location: { ...LOCATION, latitude: 13.0854 } })).expect(201));
+    expect(away.punch).toMatchObject({ state: 'REFUSED', marks: ['OUTSIDE'], place: 'OUTSIDE', distance: 300 });
+    for (const bad of [{}, [], [punch()], punch({ kind: 'x' }), punch({ location: [] }), punch({ secondsAgo: -1 }), { ...punch(), noLocation: undefined }]) expect(await refusal(send(bad))).toBe('400 BAD_CHECK_IN');
+    for (const text of ['null', '"x"', '{"key":']) expect(await refusal(send({}).set('Content-Type', 'application/json').send(text))).toBe('400 BAD_CHECK_IN');
+  });
+
+  it('is taken only from the HR app on the phone of the sign-in', async () => {
+    if (!E2E_DB_ENABLED) return;
+    expect(await refusal(send(punch(), staff, {}))).toBe('400 BAD_REQUEST');
+    expect(await refusal(send(punch(), staff, { ...HR_APP, 'X-Device-Id': `device-hci-${tag}-other` }))).toBe('400 BAD_REQUEST');
+    expect(await refusal(send(punch(), owner))).toBe('400 BAD_REQUEST');
+    await request(app.getHttpServer()).post('/api/v1/hr/me/punches').set(HR_APP).send(punch()).expect(401);
+  });
+
+  it('takes the photo, and nobody can fetch it', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { punch: { id } } = data<{ punch: { id: string } }>(await send(punch()).expect(201));
+    const res = await sendPhoto(id).expect(200);
+    expect(res.body).toMatchObject({ success: true, data: { photo: 'HERE' } });
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(data(await sendPhoto(id).expect(200))).toEqual({ photo: 'HERE' });
+    expect(await refusal(sendPhoto(randomUUID()))).toBe('404 PUNCH_NOT_FOUND');
+    expect(await refusal(sendPhoto('12'))).toBe('404 PUNCH_NOT_FOUND');
+    const bad = (photo: Buffer) => request(app.getHttpServer()).post(`/api/v1/hr/me/punches/${id}/photo`).set({ Authorization: `Bearer ${staff}`, ...HR_APP }).attach('photo', photo, 'photo.jpg');
+    expect(await refusal(bad(Buffer.alloc(1_048_577)))).toBe('400 BAD_PHOTO');
+
+    const { storageKey } = await prisma.hrPunchPhoto.findFirstOrThrow({ where: { punchId: id } });
+    expect(readFileSync(join(uploads, storageKey)).toString('latin1')).not.toContain('JFIF');
+    for (const path of [`uploads/${storageKey}`, `api/v1/uploads/${storageKey}`, `api/v1/hr/me/punches/${id}/photo`]) await request(app.getHttpServer()).get(`/${path}`).set({ Authorization: `Bearer ${owner}` }).expect(404);
+  });
+
+  it('shows the own days', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const res = await call('get', 'hr/me/attendance', undefined, staff).set(HR_APP).expect(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(data(res)).toMatchObject({ serverTime: expect.any(String), way: 'PHONE', canCheckInOutside: false, shops: [{ id: shopId, name: 'Main shop', latitude: 13.0827, longitude: 80.2707, radius: 100 }] });
+    const days = data<{ date: string }[]>(await call('get', `hr/me/days?from=${day(-10)}&to=${day(20)}`, undefined, staff).set(HR_APP).expect(200));
+    expect([days[0].date, days.at(-1)!.date]).toEqual([day(-3), day(7)]);
+    expect(await refusal(call('get', `hr/me/days?from=${day(-61)}&to=${day(1)}`, undefined, staff).set(HR_APP))).toBe('400 BAD_REQUEST');
+    expect(data(await call('get', 'hr-app/start', undefined, staff).set(HR_APP).expect(200))).toMatchObject({ parts: { attendance: true } });
+  });
+
+  /**
+   * Every address under /hr/me is a person's own. A new one has to be written here with a call that is right, or this fails:
+   * then the same questions are asked about it as about the others.
+   */
+  it('every address under /hr/me is open to staff logins, only in the HR app on their phone, and only for what is their own', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { punch: { id: mine } } = data<{ punch: { id: string } }>(await send(punch()).expect(201));
+    type By = { token: string; headers: object };
+    const calls: Record<string, (by: By) => request.Test> = {
+      'GET hr/me/attendance': (by) => call('get', 'hr/me/attendance', undefined, by.token).set(by.headers),
+      'GET hr/me/days': (by) => call('get', `hr/me/days?from=${day(-3)}&to=${day(1)}`, undefined, by.token).set(by.headers),
+      'POST hr/me/punches': (by) => send(punch(), by.token, by.headers),
+      'POST hr/me/punches/:id/photo': (by) => sendPhoto(mine, by.token, by.headers),
+    };
+    /** What somebody else hears who names a record of this person. The others name none. */
+    const NOT_THEIRS: Record<string, string> = { 'POST hr/me/punches/:id/photo': '404 PUNCH_NOT_FOUND' };
+
+    const routes = [...app.get(ModulesContainer).values()].flatMap((module) => [...module.controllers.values()]).flatMap(({ metatype }) => {
+      const type = metatype as { prototype: Record<string, object> } & object;
+      return Object.getOwnPropertyNames(type.prototype).flatMap((name) => {
+        const handler = type.prototype[name];
+        const method = typeof handler === 'function' ? (Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod | undefined) : undefined;
+        if (method === undefined) return [];
+        const paths = [Reflect.getMetadata(PATH_METADATA, type), Reflect.getMetadata(PATH_METADATA, handler)].map((path: string | string[]) => [path].flat());
+        return paths[0].flatMap((base) => paths[1].map((path) => ({ route: `${RequestMethod[method]} ${[base, path].join('/').split('/').filter(Boolean).join('/')}`, handler })));
+      });
+    }).filter(({ route }) => /^\S+ hr\/me(\/|$)/.test(route));
+    expect(routes.map(({ route }) => route).sort()).toEqual(Object.keys(calls).sort());
+    for (const { route, handler } of routes) {
+      expect([route, Reflect.getMetadata(ALLOW_STAFF_KEY, handler)]).toEqual([route, true]);
+      expect([route, Reflect.getMetadata(HEADERS_METADATA, handler)]).toEqual([route, [{ name: 'Cache-Control', value: 'no-store' }]]);
+    }
+
+    const colleagueId = await account(RoleName.STAFF, 'Colleague');
+    const theirDevice = `device-hci-${tag}-colleague`;
+    const colleague = { token: (await app.get(AuthService).issueSessionForUser(colleagueId, { client: 'hr-app', deviceId: theirDevice, method: 'phone' })).accessToken, headers: { ...HR_APP, 'X-Device-Id': theirDevice } };
+    const ask = async (by: By) => Object.fromEntries(await Promise.all(Object.entries(calls).map(async ([route, sent]) => [route, await refusal(sent(by))])));
+    const all = (answer: string) => Object.fromEntries(Object.keys(calls).map((route) => [route, answer]));
+
+    expect(await ask({ token: 'x', headers: HR_APP })).toEqual(all('401 UNAUTHORIZED'));
+    expect(await ask({ token: staff, headers: {} })).toEqual(all('400 BAD_REQUEST'));
+    expect(await ask({ token: staff, headers: { ...HR_APP, 'X-Client': 'mobile-app' } })).toEqual(all('400 BAD_REQUEST'));
+    expect(await ask({ token: staff, headers: colleague.headers })).toEqual(all('400 BAD_REQUEST'));
+    expect(await ask({ token: owner, headers: HR_APP })).toEqual(all('400 BAD_REQUEST'));
+    // A login of the company that is not linked to an employee.
+    expect(await ask(colleague)).toEqual(all('403 NOT_AN_EMPLOYEE'));
+    // Now a colleague in the same shop: their own answer, with nothing of the first person.
+    const { id: theirEmployee } = data<{ id: string }>(await call('post', 'employees', { name: 'Bala', employeeCode: 'E-2', shopId, userId: colleagueId, joiningDate: day(-3) }).expect(201));
+    const known = (await prisma.hrPunch.findMany({ where: { employeeId } })).map(({ id }) => id);
+    for (const [route, sent] of Object.entries(calls)) {
+      const res = await sent(colleague);
+      if (NOT_THEIRS[route]) expect([route, `${res.status} ${res.body.error?.code}`]).toEqual([route, NOT_THEIRS[route]]);
+      else expect([route, res.status]).toEqual([route, route.startsWith('GET') ? 200 : 201]);
+      for (const id of [employeeId, staffId, ...known]) expect(res.text).not.toContain(id);
+    }
+    expect(await prisma.hrPunch.count({ where: { employeeId: theirEmployee } })).toBe(1);
+    expect(await prisma.hrPunch.count({ where: { employeeId } })).toBe(known.length);
+    expect(await ask({ token: staff, headers: HR_APP })).toEqual({ ...all('200 undefined'), 'POST hr/me/punches': '201 undefined' });
+  });
+
+  it('the migration gives the right to see photos and map points to the Owner alone', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const sql = readFileSync(join(__dirname, '../prisma/migrations/20270708000000_hr_check_in/migration.sql'), 'utf8');
+    const done = new Error('done');
+    await prisma.$transaction(async (tx) => {
+      const before = await tx.role.findMany({ select: { id: true, name: true, permissions: true } });
+      for (const { id, permissions } of before) await tx.role.update({ where: { id }, data: { permissions: (permissions as string[]).filter((right) => right !== 'attendance:private') } });
+      for (let run = 0; run < 2; run += 1) await tx.$executeRawUnsafe(`DO $run$ BEGIN EXECUTE $script$${sql}$script$; END $run$`);
+      await tx.$executeRawUnsafe(`SELECT set_config('app.allow_unscoped_access', 'true', true)`);
+      const holders = await tx.role.findMany({ where: { permissions: { array_contains: ['attendance:private'] } }, select: { name: true, permissions: true } });
+      expect(holders.map(({ name }) => name)).toEqual(['OWNER']);
+      expect((holders[0].permissions as string[]).filter((right) => right === 'attendance:private')).toHaveLength(1);
+      throw done;
+    }, { timeout: 60_000 }).catch((error: unknown) => { if (error !== done) throw error; });
+  });
+
+  it('the rule of a person: read with the right to read, changed with the right to change, closed to staff logins', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const path = `check-in-rules/${employeeId}`;
+    const rule = { way: 'PHONE', shopIds: [], outside: true, from: day(0), reason: 'Field staff' };
+    const saved = data<{ id: string }>(await call('post', path, rule).expect(201));
+    expect(saved).toEqual({ id: expect.any(String), way: 'PHONE', shops: [], outside: true, from: day(0), reason: 'Field staff' });
+    const coming = data<{ id: string }>(await call('post', path, { ...rule, way: 'HR_MARKS', outside: false, from: day(10) }).expect(201));
+    const shown = { now: saved, coming: [coming], earlier: [], under18: false, birthDateKnown: false, homeShop: { id: shopId, name: 'Main shop' } };
+    expect(data(await call('get', path).expect(200))).toEqual(shown);
+    expect(data(await call('get', path, undefined, accountant).expect(200))).toEqual({ ...shown, now: { ...saved, reason: null }, coming: [{ ...coming, reason: null }] });
+    await call('post', path, rule, accountant).expect(403);
+    await call('delete', `${path}/${coming.id}`, undefined, accountant).expect(403);
+    await call('get', path, undefined, staff).expect(403);
+    expect((await call('post', path, { ...rule, reason: '' }).expect(400)).body.error).toMatchObject({ message: 'Write why.', details: { field: 'reason' } });
+
+    // Outside the shop is allowed now.
+    expect(data<{ punch: object }>(await send(punch({ kind: 'OUT', location: { ...LOCATION, latitude: 13.0854 } })).expect(201)).punch).toMatchObject({ state: 'COUNTED', marks: [], place: 'OUTSIDE', distance: null });
+    expect(data(await call('delete', `${path}/${coming.id}`).expect(200))).toEqual({ ok: true });
+    await call('delete', `${path}/${saved.id}`).expect(409);
+    const lines = data<{ action: string }[]>(await call('get', `hr-history?kind=setup&employeeId=${employeeId}`).expect(200));
+    expect(lines.map((line) => line.action)).toEqual(['CHECK_IN_RULE_TAKEN_BACK', 'CHECK_IN_RULE_SET', 'CHECK_IN_RULE_SET']);
+  });
+});

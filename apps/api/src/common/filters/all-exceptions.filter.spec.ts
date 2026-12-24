@@ -57,6 +57,19 @@ describe('AllExceptionsFilter', () => {
     expect(json.mock.calls[0][0].error.message).toBe('bad');
   });
 
+  it('gives BAD_CHECK_IN only for a check-in that arrived and is no JSON, never for one that was cut off', () => {
+    const codeOf = (path: string, type: string) => {
+      const { host, json } = fakeHost();
+      host.switchToHttp().getRequest<{ originalUrl: string }>().originalUrl = path;
+      filter.catch(new BadRequestException('x', { cause: { type, status: 400 } }), host);
+      return json.mock.calls[0][0].error.code;
+    };
+    expect(codeOf('/api/v1/hr/me/punches', 'entity.parse.failed')).toBe('BAD_CHECK_IN');
+    expect(codeOf('/api/v1/hr/me/punches', 'request.aborted')).toBe('BAD_REQUEST');
+    expect(codeOf('/api/v1/hr/me/punches', 'request.size.invalid')).toBe('BAD_REQUEST');
+    expect(codeOf('/api/v1/hr/me/punches/1/photo', 'entity.parse.failed')).toBe('BAD_REQUEST');
+  });
+
   it('answers a refused sign-in with its reason, the wait and the message', () => {
     const { host, status, json } = fakeHost();
     filter.catch(new HttpException(refusal(429, 'CODE_LIMIT', 'Try again later.', { retryAfterSeconds: 360 }), 429), host);

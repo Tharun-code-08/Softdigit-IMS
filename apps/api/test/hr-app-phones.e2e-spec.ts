@@ -44,6 +44,8 @@ const SETTINGS: Record<string, string> = {
   let employees: EmployeesService;
   let roles: Record<string, string>;
   const companies: string[] = [];
+  /** With attendance. */
+  const switchedOn = new Set<string>();
   const users: string[] = [];
   let seq = 0;
   jest.setTimeout(120_000);
@@ -134,7 +136,7 @@ const SETTINGS: Record<string, string> = {
     strategy = new JwtStrategy(prisma, config);
     logins = new StaffLoginsService(prisma, config, subscriptions, audit, staffJoin, { isEnabled: async () => true } as unknown as FeatureFlagsService);
     phones = new StaffPhonesService(prisma, audit);
-    hrApp = new HrAppService(prisma, config, staffJoin, phones);
+    hrApp = new HrAppService(prisma, config, staffJoin, phones, { isEnabled: async (companyId: string) => switchedOn.has(companyId) } as unknown as FeatureFlagsService);
     employees = new EmployeesService(prisma, {} as never, audit);
   });
 
@@ -378,6 +380,38 @@ const SETTINGS: Record<string, string> = {
         parts: { attendance: false, leave: false, permission: false, payslips: false, team: false },
       });
       expect(JSON.stringify(answer)).not.toMatch(/31313|somebody@upi|Colleague/);
+    });
+
+    it('shows attendance only while it is switched on, for somebody who works here today or later, in a shop with a first day', async () => {
+      const shop = await company();
+      const who = await worker(shop);
+      const other = (await prisma.shop.create({ data: { companyId: shop.companyId, shopNumber: `HP-${tag}-${++seq}`, shopName: 'Other', address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `hp-${tag.toLowerCase()}-${seq}@e2e.local` } })).id;
+      const d = device();
+      const { access } = await signIn(who.userId, d);
+      const shows = async (data: Prisma.EmployeeUncheckedUpdateInput = {}) => {
+        await prisma.employee.update({ where: { id: who.employeeId }, data });
+        return (await start(access, d)).parts.attendance;
+      };
+      const day = (n: number) => new Date(new Date(Date.now() + 5.5 * HOUR + n * DAY).toISOString().slice(0, 10));
+      const begins = (shopId: string, attendanceFrom: Date | null) => prisma.hrShopRules.upsert({ where: { shopId }, create: { companyId: shop.companyId, shopId, attendanceFrom }, update: { attendanceFrom } });
+
+      await begins(shop.shopId, day(-1));
+      expect(await shows()).toBe(false);
+      switchedOn.add(shop.companyId);
+      expect(await shows()).toBe(true);
+      // Attendance begins, or the person does.
+      await begins(shop.shopId, day(30));
+      expect(await shows({ joiningDate: day(10) })).toBe(true);
+      expect(await shows({ joiningDate: day(-10), exitDate: day(0) })).toBe(true);
+      expect(await shows({ exitDate: day(-1) })).toBe(false);
+      // Left before the server wrote a last day.
+      expect(await shows({ exitDate: null, status: EmployeeStatus.EXITED })).toBe(false);
+      expect(await shows({ status: EmployeeStatus.ACTIVE, shopId: other })).toBe(false);
+      // Without a shop the earliest first day of any shop counts.
+      expect(await shows({ shopId: null })).toBe(true);
+      await begins(shop.shopId, null);
+      expect(await shows()).toBe(false);
+      expect(await shows({ shopId: shop.shopId })).toBe(false);
     });
 
     it('has no employee and notes no phone for a login that is no employee, and refuses other apps', async () => {

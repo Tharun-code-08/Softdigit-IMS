@@ -57,10 +57,11 @@ const ALL_PERMISSIONS = [
   // managers keep the read but not the write (they run the sites, not the people).
   'employee:read',
   'employee:write',
-  // Bank and ID numbers, salaries and running payroll: only the Owner can give these to somebody.
+  // Bank and ID numbers, salaries, running payroll, photos and map points of check-ins: only the Owner can give these to somebody.
   'employee:private',
   'payroll:read',
   'payroll:manage',
+  'attendance:private',
   'rfq:read',
   'rfq:write',
   'quote:read',
@@ -100,7 +101,7 @@ const ALL_PERMISSIONS = [
 
 const OWNER_PERMISSIONS = [...ALL_PERMISSIONS];
 
-const OWNER_GRANTED_PERMISSIONS = ['employee:private', 'payroll:read', 'payroll:manage'];
+const OWNER_GRANTED_PERMISSIONS = ['employee:private', 'payroll:read', 'payroll:manage', 'attendance:private'];
 
 const ADMIN_PERMISSIONS = ALL_PERMISSIONS.filter((p) => p !== 'billing:manage' && !OWNER_GRANTED_PERMISSIONS.includes(p));
 

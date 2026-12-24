@@ -199,7 +199,7 @@ COMMIT;
 
 ## Rotating the secret vault master key
 
-Tenant secrets (#195), webhook signing secrets, and the bank and ID numbers of staff are sealed under a master key from `SECRET_VAULT_KEYS`, and new ones under `SECRET_VAULT_ACTIVE_KEY`. Each secret records which key sealed it, so old and new keys can be configured side by side.
+Tenant secrets (#195), webhook signing secrets, the bank and ID numbers of staff, and the keys of the check-in photos are sealed under a master key from `SECRET_VAULT_KEYS`, and new ones under `SECRET_VAULT_ACTIVE_KEY`. Each secret records which key sealed it, so old and new keys can be configured side by side.
 
 1. **Add the new key without activating it.** Generate it with `openssl rand -base64 32` and append `<id>:<key>` to `SECRET_VAULT_KEYS`. Leave `SECRET_VAULT_ACTIVE_KEY` as it is, and deploy. Every instance must be able to open secrets under the new key before any instance writes one.
 2. **Activate it.** Set `SECRET_VAULT_ACTIVE_KEY=<new id>` and deploy. New and rotated secrets are now sealed under it, and existing ones still open with the old key.
@@ -207,7 +207,7 @@ Tenant secrets (#195), webhook signing secrets, and the bank and ID numbers of s
    ```bash
    DATABASE_URL=... npm run vault:rewrap -w apps/api
    ```
-   It re-seals every secret under another key with a fresh data key. A secret's value never changes and is never printed. Each re-wrap is audited for the secret's company as `SECRET_REWRAPPED`. A secret a tenant rotates while this runs is left alone, because that write already used the active key.
+   It re-seals every secret under another key with a fresh data key. A secret's value never changes and is never printed. Each re-wrap is audited for the secret's company as `SECRET_REWRAPPED` (check-in photos: one line per company with the number of photos; the photo files do not change). A secret a tenant rotates while this runs is left alone, because that write already used the active key.
 4. **Check, then remove the old key.** Run `npm run vault:rewrap -w apps/api -- --check`, which reports how many secrets each key holds and exits 1 if any is under a key other than the active one. Once it passes, remove the old key from `SECRET_VAULT_KEYS` and deploy. Never remove a key that still holds secrets: they could no longer be opened.
 
 ## Troubleshooting and rollback

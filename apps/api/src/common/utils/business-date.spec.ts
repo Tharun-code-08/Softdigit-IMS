@@ -1,4 +1,4 @@
-import { businessDate, calendarDateIn, fiscalYearOf, isValidTimeZone, toDateOnly } from './business-date';
+import { businessDate, calendarDateIn, fiscalYearOf, instantIn, isValidTimeZone, startOfDayIn, toDateOnly } from './business-date';
 
 describe('business-date', () => {
   // 02:00 IST on 1 April 2027 is 20:30 UTC on 31 March 2027.
@@ -47,5 +47,28 @@ describe('business-date', () => {
 
   it('writes a calendar date as UTC midnight', () => {
     expect(toDateOnly({ year: 2026, month: 11, day: 14 }).toISOString()).toBe('2026-11-14T00:00:00.000Z');
+  });
+
+  it('finds the instant at which the clocks of a zone show a time', () => {
+    expect(instantIn('2026-12-24', 9 * 60 + 30, 'Asia/Kolkata').toISOString()).toBe('2026-12-24T04:00:00.000Z');
+    expect(instantIn('2026-12-24', 60, 'Asia/Kolkata').toISOString()).toBe('2026-12-23T19:30:00.000Z');
+    expect(instantIn('2026-12-24', 22 * 60, 'America/New_York').toISOString()).toBe('2026-12-25T03:00:00.000Z');
+    expect(startOfDayIn('2026-12-24', 'Asia/Kolkata').toISOString()).toBe('2026-12-23T18:30:00.000Z');
+  });
+
+  it('follows the clocks on the days they change', () => {
+    // Berlin: 02:00 becomes 03:00 on 29 March 2026, and 03:00 becomes 02:00 on 25 October 2026.
+    const berlin = (day: string, hour: number) => instantIn(day, hour * 60, 'Europe/Berlin').toISOString().slice(5, 16);
+    expect([0, 1, 3, 6].map((hour) => berlin('2026-03-29', hour))).toEqual(['03-28T23:00', '03-29T00:00', '03-29T01:00', '03-29T04:00']);
+    expect([0, 1, 3, 6].map((hour) => berlin('2026-10-25', hour))).toEqual(['10-24T22:00', '10-24T23:00', '10-25T02:00', '10-25T05:00']);
+  });
+
+  it('moves a time that the clocks skip forward, east and west of Greenwich', () => {
+    // 02:30 is skipped in both: 03:30 there.
+    expect(instantIn('2026-03-29', 150, 'Europe/Berlin').toISOString()).toBe('2026-03-29T01:30:00.000Z');
+    expect(instantIn('2026-03-08', 150, 'America/New_York').toISOString()).toBe('2026-03-08T07:30:00.000Z');
+    expect([60, 180].map((minutes) => instantIn('2026-03-08', minutes, 'America/New_York').toISOString().slice(11, 16))).toEqual(['06:00', '07:00']);
+    // Here midnight itself is skipped, and the day begins at 01:00.
+    expect(startOfDayIn('2026-03-08', 'America/Havana').toISOString()).toBe('2026-03-08T05:00:00.000Z');
   });
 });

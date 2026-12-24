@@ -58,6 +58,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'PayrollRun', 'Payslip', 'PayslipLine', 'EmployeeSecret', 'HrHistory',
     'HrShopRules', 'Shift', 'ShiftVersion', 'HrHoliday', 'HrHolidayShop',
     'HrUsualShift', 'HrRosterDay', 'HrHomeShop',
+    'HrPersonCheckInRule', 'HrPersonCheckInShop', 'HrPunch', 'HrPunchPoint', 'HrPunchPhoto', 'HrPunchDecision', 'HrConfirmedEnd',
   ],
   accounting: [
     // Billing documents
@@ -168,7 +169,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
  */
 export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
   inventory: [
-    'modules/barcodes', 'modules/contracts', 'modules/crm-groups', 'modules/customers', 'modules/damaged-stock',
+    'modules/attendance', 'modules/barcodes', 'modules/contracts', 'modules/crm-groups', 'modules/customers', 'modules/damaged-stock',
     'modules/dashboard', 'modules/dispatch', 'modules/employees', 'modules/goods-issues', 'modules/goods-receipts',
     'modules/hr-setup', 'modules/landed-cost', 'modules/material-requests', 'modules/party-book', 'modules/payroll', 'modules/pos',
     'modules/pricing', 'modules/products', 'modules/purchase-orders', 'modules/quotation-portal', 'modules/quotations',

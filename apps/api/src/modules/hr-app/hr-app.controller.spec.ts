@@ -7,6 +7,7 @@ import request = require('supertest');
 import { signInEnded } from '../../common/auth/hr-app-refusals';
 import { AllExceptionsFilter } from '../../common/filters/all-exceptions.filter';
 import { AppVersionGuard } from '../../common/guards/app-version.guard';
+import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StaffJoinService } from '../auth/staff-join.service';
 import { StaffPhonesService } from '../staff-logins/staff-phones.service';
@@ -55,6 +56,7 @@ describe('the start address over HTTP', () => {
         { provide: ConfigService, useValue: { get: (key: string) => settings[key] } },
         { provide: StaffJoinService, useValue: { invitationsFor: async () => [] } },
         { provide: StaffPhonesService, useValue: phones },
+        { provide: FeatureFlagsService, useValue: { isEnabled: async () => false } },
         // In the order of app.module.ts.
         { provide: APP_GUARD, useClass: AppVersionGuard },
         { provide: APP_GUARD, useClass: SignInGuard },
