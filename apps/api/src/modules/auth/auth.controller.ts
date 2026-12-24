@@ -32,11 +32,12 @@ import { MobileSwitchWorkspaceDto, SwitchWorkspaceDto } from './dto/switch-works
 import { parseIdleMs } from '../../common/auth/session-policy';
 import { HR_APP_CLIENT, isPhoneApp, readNativeClient } from '../../common/auth/app-session';
 import { assertAppCanGoOn } from '../../common/auth/onboarding-stage';
+import { AllowHrAlone } from '../../common/decorators/allow-hr-alone.decorator';
 import { AllowStaff } from '../../common/decorators/allow-staff.decorator';
 import type { LoginContext } from './auth.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { InviteTokenDto } from './dto/invite-token.dto';
-import { InviteAcceptDto, MobileInviteAcceptDto, MobileInviteJoinDto } from './dto/invite-accept.dto';
+import { InviteAcceptDto, MobileInviteAcceptDto, MobileInviteJoinDto, InviteJoinWithPasswordDto } from './dto/invite-accept.dto';
 import { CompleteAppPasswordResetDto } from './dto/complete-app-password-reset.dto';
 import { RequestPasswordResetDto } from './dto/request-password-reset.dto';
 import { PasswordResetLinkTokenDto } from './dto/password-reset-link-token.dto';
@@ -214,6 +215,28 @@ export class AuthController {
   @ApiOperation({ summary: 'Preview invitation details (no auth)' })
   async invitePreview(@Query() query: InviteTokenDto) {
     return this.invite.preview(query.token);
+  }
+
+  @Public()
+  @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @UseGuards(SameOriginGuard)
+  @Post('invite/join-with-password')
+  @ApiOperation({ summary: 'Existing account: join with the link from the mail and the password; it opens no session, the person signs in afterwards' })
+  async inviteJoinWithPassword(@Req() req: Request, @Body() dto: InviteJoinWithPasswordDto) {
+    // Somebody who left their last workspace cannot sign in first. Two-step is asked by the sign-in that follows.
+    const email = await this.invite.invitedEmail(dto.token);
+    await this.loginLockout.assertNotLocked(email);
+    let user: { id: string; email: string };
+    try {
+      user = await this.auth.validateCredentials({ email, password: dto.password }, this.loginCtx(req));
+      await this.loginLockout.recordSuccessfulAttempt(email);
+    } catch (error) {
+      await this.loginLockout.recordFailedAttempt(email);
+      throw error;
+    }
+    await this.invite.joinSignedIn(dto.token, user);
+    return { joined: true as const };
   }
 
   @Public()
@@ -822,6 +845,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AllowHrAlone()
   @Get('account-security')
   @ApiOperation({ summary: 'Whether two-step verification is on (and recommended for this role) and whether Google is connected' })
   async accountSecurity(@CurrentUser() user: RequestUser) {
@@ -832,6 +856,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @UseGuards(CsrfGuard)
+  @AllowHrAlone()
   @Post('google/link/start')
   @ApiOperation({ summary: 'Connect Google to the signed-in account (redirects through Google, then back to Settings)' })
   async googleLinkStart(@CurrentUser() user: RequestUser, @Res({ passthrough: true }) res: Response) {
@@ -895,6 +920,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @AllowStaff()
   @Post('mfa/settings/code')
   @ApiOperation({ summary: 'Send a code to the account’s number before changing two-step settings' })
   async mfaSettingsCode(@CurrentUser() user: RequestUser, @Body() dto: MfaChannelDto) {
@@ -918,6 +944,7 @@ export class AuthController {
   @ApiBearerAuth()
   @RequireStepUp()
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @AllowHrAlone()
   @Post('mfa/settings/backup-codes/regenerate')
   @ApiOperation({ summary: 'Regenerate current user backup codes after TOTP confirmation' })
   async mfaSettingsRegenerateBackupCodes(
@@ -931,6 +958,7 @@ export class AuthController {
   @ApiBearerAuth()
   @RequireStepUp()
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @AllowHrAlone()
   @Post('mfa/settings/method/remove')
   @ApiOperation({ summary: 'Stop using the mobile codes or the authenticator app and keep the other, after a code from either' })
   async mfaSettingsRemoveMethod(
@@ -947,6 +975,7 @@ export class AuthController {
   @ApiBearerAuth()
   @RequireStepUp()
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @AllowStaff()
   @Post('mfa/settings/disable')
   @ApiOperation({ summary: 'Disable MFA for the current user after TOTP confirmation' })
   async mfaSettingsDisable(
@@ -961,6 +990,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AllowHrAlone()
   @Patch('profile')
   @ApiOperation({ summary: 'Update the current user profile (and optional avatar upload)' })
   @UseInterceptors(FileInterceptor('avatar', avatarMulterOptions))
@@ -974,6 +1004,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @RequireStepUp()
+  @AllowHrAlone()
   @Patch('password')
   @ApiOperation({ summary: 'Change current user password (revokes any active refresh tokens)' })
   async updatePassword(@CurrentUser() user: RequestUser, @Body() dto: UpdatePasswordDto, @Req() req: Request) {
@@ -981,6 +1012,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AllowHrAlone()
   @Get('sessions')
   @ApiOperation({ summary: 'List active refresh sessions for the current user; `current` marks this browser' })
   async listSessions(@CurrentUser() user: RequestUser, @Req() req: any) {
@@ -1013,6 +1045,7 @@ export class AuthController {
   // NativeOrCsrfGuard: the phone app signs its other devices out with its bearer token.
   @UseGuards(NativeOrCsrfGuard)
   @RequireStepUp()
+  @AllowHrAlone()
   @Delete('sessions/:id')
   @ApiOperation({ summary: 'Revoke a specific refresh session (self or admin)' })
   async revokeSession(

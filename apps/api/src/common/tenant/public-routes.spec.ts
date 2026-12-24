@@ -14,6 +14,7 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'AppVersionsController.minimum': 'none',
   'AuthController.clearFunctionalCookies': 'none',
   'AuthController.inviteAccept': 'system',
+  'AuthController.inviteJoinWithPassword': 'system',
   'AuthController.invitePreview': 'system',
   'AuthController.login': 'system',
   'AuthController.mfaLoginSend': 'system',

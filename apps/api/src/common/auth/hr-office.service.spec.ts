@@ -8,8 +8,8 @@ const rulesFor = (user: RequestUser, isOn: boolean) => {
   return new HrOffice(flags as never).rulesFor(user);
 };
 const refusal = (code: string) => expect.objectContaining({ status: 403, response: expect.objectContaining({ code }) });
-const MINE = { userId: 'me' };
-const OTHERS = { userId: 'somebody' };
+const MINE = { id: 'e-1', userId: 'me' };
+const OTHERS = { id: 'e-2', userId: 'somebody' };
 
 describe('HrOffice', () => {
   it.each([RoleName.ADMIN, RoleName.ACCOUNTANT, RoleName.SALES])('refuses nothing to %s while the company has no HR role', async (role) => {
@@ -30,9 +30,15 @@ describe('HrOffice', () => {
     const rules = await rulesFor(person(RoleName.SALES, { isHr: true }), true);
     expect(() => rules.assertMayChangePeople()).not.toThrow();
     expect(() => rules.assertNotOwn(OTHERS)).not.toThrow();
-    expect(() => rules.assertNotOwn({ userId: null })).not.toThrow();
+    expect(() => rules.assertNotOwn({ id: null, userId: null })).not.toThrow();
     expect(() => rules.assertNotOwn(MINE)).toThrow(refusal('OWN_RECORD'));
     expect(() => rules.assertOwnerStep('x')).toThrow(refusal('OWNER_ONLY'));
+  });
+
+  it('knows the own record also when it holds another login of the person', async () => {
+    const rules = await rulesFor(person(RoleName.STAFF, { isHr: true, ownEmployeeId: 'e-2' }), true);
+    expect(() => rules.assertNotOwn(OTHERS)).toThrow(refusal('OWN_RECORD'));
+    expect(() => rules.assertNotOwn({ id: 'e-3', userId: null })).not.toThrow();
   });
 
   it.each([RoleName.ADMIN, RoleName.SALES, RoleName.INVENTORY_MANAGER])('lets %s change nobody, whatever rights the role was given', async (role) => {

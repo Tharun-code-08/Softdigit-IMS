@@ -1,6 +1,6 @@
 import { AuditAction, ChannelLinkStatus, ChatChannel, MembershipStatus, type Prisma, type Role, RoleName, type Shop } from '@prisma/client';
 import { NO_HR_MARKS, NOT_FOR_HR } from '../../common/auth/hr-marks';
-import { HrOffice } from '../../common/auth/hr-office.service';
+import { HrOffice, worksForHr } from '../../common/auth/hr-office.service';
 import { assertMayTouchLogin, lockPlace, payLoginRefusal, placeIn, seesPayIn } from '../../common/auth/pay-logins';
 import {
   BadRequestException,
@@ -200,6 +200,13 @@ export class UsersService {
     const place = await placeIn(tx, companyId, userId);
     if (!place || !seesPayIn(place)) return;
     if (touchesLogin || place.isHr || place.seesPay || (await this.hrOffice.rulesFor(actor)).isOn) throw payLoginRefusal();
+  }
+
+  /** Somebody in HR may have a second login, for the HR app, on their own staff record: only the Owner changes it. */
+  private async assertNotOwnOtherLogin(actor: RequestUser, userId: string): Promise<void> {
+    if (!actor.ownEmployeeId || !actor.companyId) return;
+    const record = await this.prisma.employee.findFirst({ where: { companyId: actor.companyId, userId }, select: { id: true, userId: true } });
+    if (record) (await this.hrOffice.rulesFor(actor)).assertNotOwn(record);
   }
 
   /** Refuses a role this actor may not give; returns its name, for the plan limit. */
@@ -404,10 +411,11 @@ export class UsersService {
     if (actor.companyId) {
       const member = await this.prisma.user.findFirst({
         where: { email, ...memberOf(actor.companyId, { statuses: [MembershipStatus.ACTIVE, MembershipStatus.SUSPENDED], staff: 'include' }) },
-        include: { memberships: { where: { companyId: actor.companyId }, select: { status: true, role: { select: { name: true } } }, take: 1 } },
+        include: { memberships: { where: { companyId: actor.companyId }, select: { status: true, isHr: true, role: { select: { name: true } } }, take: 1 } },
       });
+      if (member?.memberships[0]?.isHr) throw worksForHr();
       // Someone with a staff login can be invited to a paid role: joining gives them that role and takes a place.
-      if (member && member.memberships[0]?.role.name !== RoleName.STAFF) {
+      if (member && (member.memberships[0]?.role.name !== RoleName.STAFF || member.memberships[0].status === MembershipStatus.SUSPENDED)) {
         throw new ConflictException(member.memberships[0]?.status === MembershipStatus.SUSPENDED
           ? 'This person is already in your workspace but deactivated. Reactivate them from the list.'
           : 'This person is already a member of your workspace.');
@@ -438,7 +446,8 @@ export class UsersService {
 
     const invitation = await this.prisma.$transaction(async (tx) => {
       await tx.userInvitation.updateMany({
-        where: { email, consumedAt: null },
+        // The Owner's invitation to HR is only theirs to cancel.
+        where: { email, consumedAt: null, isHr: false },
         data: { consumedAt: new Date() },
       });
 
@@ -635,6 +644,7 @@ export class UsersService {
     if (reopens) await assertMayTouchLogin(this.prisma, actor, id);
     const changesRole = !!resolvedRoleId && resolvedRoleId !== existing.roleId;
     const changesEmail = !!dto.email && dto.email.toLowerCase().trim() !== existing.email.toLowerCase().trim();
+    if (changesRole || changesEmail || dto.password || reopens) await this.assertNotOwnOtherLogin(actor, id);
     if (changesRole || dto.isActive === false) {
       await this.assertNotLastOwner(actor.companyId, existing);
     }

@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { InviteService } from './invite.service';
 
 describe('Existing accounts join by invitation (multi-workspace 4d)', () => {
@@ -17,7 +18,8 @@ describe('Existing accounts join by invitation (multi-workspace 4d)', () => {
         findUniqueOrThrow: jest.fn().mockResolvedValue({ roleId: 'role-sales', defaultShopId: 'shop-b' }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
-      user: { findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: stage }), update: jest.fn(), create: jest.fn() },
+      user: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }), findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: stage }), update: jest.fn(), create: jest.fn() },
       oAuthAccount: { create: jest.fn() },
       session: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     };
@@ -27,7 +29,7 @@ describe('Existing accounts join by invitation (multi-workspace 4d)', () => {
       $transaction: jest.fn(async (work: (t: unknown) => unknown) => work(tx)),
     } as any;
     const subscriptions = { assertUserLimit: jest.fn() };
-    const service = new InviteService(prisma, { get: jest.fn() } as any, {} as any, subscriptions as any);
+    const service = new InviteService(prisma, { get: jest.fn() } as any, {} as any, subscriptions as any, new HrOffice({ isEnabled: async () => true } as never));
     return { service, prisma, tx, subscriptions };
   }
   const identity = { subject: 'g-1', email: 'ravi@example.com', name: 'Ravi', picture: null };
@@ -35,7 +37,7 @@ describe('Existing accounts join by invitation (multi-workspace 4d)', () => {
   it('Google: an account working elsewhere joins B with the invited role, taking a seat; B becomes last-used', async () => {
     const { service, tx, subscriptions } = setup(null);
     await expect(service.acceptWithGoogle('inv-1', identity, 'u1')).resolves.toBe('u1');
-    expect(subscriptions.assertUserLimit).toHaveBeenCalledWith('B', tx);
+    expect(subscriptions.assertUserLimit).toHaveBeenCalledWith('B', tx, 'SALES');
     expect(tx.companyMembership.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ userId: 'u1', companyId: 'B', roleId: 'role-sales', defaultShopId: 'shop-b' }) }));
     expect(tx.companyMembership.updateMany).toHaveBeenCalledWith({ where: { userId: 'u1', companyId: 'B' }, data: { lastUsedAt: expect.any(Date) } });
     expect(tx.user.update).not.toHaveBeenCalled();
@@ -53,7 +55,7 @@ describe('Existing accounts join by invitation (multi-workspace 4d)', () => {
     const staff = { status: 'ACTIVE', roleId: 'role-staff', role: { name: 'STAFF' } };
     const { service, tx, subscriptions } = setup(staff);
     await service.acceptWithGoogle('inv-1', identity, 'u1');
-    expect(subscriptions.assertUserLimit).toHaveBeenCalledWith('B', tx);
+    expect(subscriptions.assertUserLimit).toHaveBeenCalledWith('B', tx, 'SALES');
     expect(tx.companyMembership.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: expect.objectContaining({ roleId: 'role-sales' }) }));
     expect(tx.session.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId: 'u1', authMethod: 'hr_code' }) }));
 

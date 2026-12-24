@@ -1531,15 +1531,21 @@ model UserInvitation {
   invitedById String    @map("invited_by") @db.Uuid
   expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
   consumedAt  DateTime? @map("consumed_at") @db.Timestamptz(6)
+  /// To work for HR alone: the role is STAFF, and the login gets the HR mark.
+  isHr        Boolean   @default(false) @map("is_hr")
+  /// The staff record of the person, as the Owner says when inviting to HR.
+  employeeId  String?   @map("employee_id") @db.Uuid
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   role      Role  @relation(fields: [roleId], references: [id])
   shop      Shop? @relation(fields: [shopId], references: [id])
   invitedBy User  @relation("UserInvitationsSent", fields: [invitedById], references: [id])
+  employee  Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
 
   @@index([email])
   @@index([tokenHash])
   @@index([expiresAt])
+  @@index([employeeId])
   @@map("user_invitations")
 }
 
@@ -11667,14 +11673,18 @@ model CompanyMembership {
   isHr          Boolean          @default(false) @map("is_hr")
   /// The Owner's yes or no to seeing salaries. Empty: what the role says.
   seesPay       Boolean?         @map("sees_pay")
+  /// The person's own staff record when this login works for HR alone; the record itself may hold their login for the HR app.
+  ownEmployeeId String?          @map("own_employee_id") @db.Uuid
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
   user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   company       Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
   role          Role             @relation(fields: [roleId], references: [id])
   defaultShop   Shop?            @relation(fields: [defaultShopId], references: [id], onDelete: SetNull)
+  ownEmployee   Employee?        @relation(fields: [ownEmployeeId], references: [id], onDelete: SetNull)
 
   @@unique([userId, companyId])
+  @@index([ownEmployeeId])
   @@index([companyId, status])
   @@index([companyId, lastUsedAt])
   @@index([companyId, joinedAt])
@@ -12040,6 +12050,8 @@ model Employee {
   rosterDays    HrRosterDay[]
   /// Where they worked from which day on; shopId is the shop of today.
   homeShops     HrHomeShop[]
+  hrInvitations UserInvitation[]
+  hrMemberships CompanyMembership[]
 
   @@unique([companyId, employeeCode])
   @@unique([companyId, userId])

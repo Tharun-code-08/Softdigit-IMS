@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { RoleName } from '@prisma/client';
 import type { RequestUser } from '../types/request-user';
 import { FeatureFlagsService } from '../workflow-engine/ops/feature-flags.service';
@@ -19,10 +19,19 @@ export type HrRefusal =
   /** The pages are open, but this step needs a code typed in the last minutes. */
   | 'HR_CODE_REQUIRED';
 
+/** Somebody with a login here is not invited to HR: the Owner gives them the role beside the one they have. */
+export const alreadyMember = () => new ConflictException({ message: 'This person already has a login in the company. The Owner can give them the HR role instead.', code: 'ALREADY_MEMBER' });
+
+/** Their role is changed on the Users page, which keeps the HR role; an ordinary invitation would end it. */
+export const worksForHr = () => new ConflictException({ message: 'This person already works for HR in the company. The Owner can change their role in the list of users.', code: 'ALREADY_MEMBER' });
+
 export const hrRefusal = (code: HrRefusal, message: string) => new ForbiddenException({ message, code });
 
 /** The person whose rights are asked for: the signed-in one, or somebody about to join. */
-type Person = Pick<RequestUser, 'id' | 'companyId' | 'role' | 'isHr' | 'seesPay'>;
+type Person = Pick<RequestUser, 'id' | 'companyId' | 'role' | 'isHr' | 'seesPay' | 'ownEmployeeId'>;
+
+/** A staff record; without `id` it does not exist yet. */
+type OwnedRecord = { id: string | null; userId: string | null };
 
 /** Who may do what in HR, for one person and one request. Nothing is refused here while the company has no HR role. */
 export class HrRules {
@@ -52,11 +61,11 @@ export class HrRules {
   }
 
   /** Whether this is the person's own record, which only the Owner may change where it touches pay. */
-  isOwn(employee: { userId: string | null }): boolean {
-    return this.isOn && !this.isOwner && employee.userId === this.user.id;
+  isOwn(employee: OwnedRecord): boolean {
+    return this.isOn && !this.isOwner && (employee.userId === this.user.id || (!!employee.id && employee.id === this.user.ownEmployeeId));
   }
 
-  assertNotOwn(employee: { userId: string | null }): void {
+  assertNotOwn(employee: OwnedRecord): void {
     if (this.isOwn(employee)) throw hrRefusal('OWN_RECORD', 'This is your own record. Only the Owner can change your pay, bank details, dates and login.');
   }
 

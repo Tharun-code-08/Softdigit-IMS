@@ -17,6 +17,17 @@ export class InviteAcceptDto {
   turnstileToken?: string;
 }
 
+/** Somebody who has an account and no workspace any more: the link from the mail and the account's password. */
+export class InviteJoinWithPasswordDto {
+  @IsString()
+  @Length(16, 256)
+  token!: string;
+
+  @IsString()
+  @Length(1, 200)
+  password!: string;
+}
+
 /** Phone app (mobile A9): a new person accepts with a password. No captcha: the emailed token is the proof. */
 export class MobileInviteAcceptDto {
   @IsString()

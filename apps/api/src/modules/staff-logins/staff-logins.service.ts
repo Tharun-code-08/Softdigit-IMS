@@ -27,7 +27,7 @@ export type StaffLoginState = 'NOT_INVITED' | 'INVITED' | 'EXPIRED' | 'JOINED' |
 export type StaffLoginProblem = 'NUMBER_MISSING' | 'NUMBER_WRONG' | 'NUMBER_USED_TWICE' | 'BIRTH_DATE_MISSING';
 /** Somebody uses the HR app with it; the website shows the phones of these logins. */
 const HAS_LOGIN: ReadonlySet<StaffLoginState> = new Set(['JOINED', 'BLOCKED', 'OTHER_LOGIN']);
-type NotInvited = Exclude<StaffLoginProblem, 'BIRTH_DATE_MISSING'> | 'NOT_FOUND' | 'LEFT' | 'NUMBER_IN_USE' | 'JOINED' | 'BLOCKED' | 'OTHER_LOGIN' | 'OWNER_ONLY' | 'FAILED';
+type NotInvited = Exclude<StaffLoginProblem, 'BIRTH_DATE_MISSING'> | 'NOT_FOUND' | 'LEFT' | 'NUMBER_IN_USE' | 'JOINED' | 'BLOCKED' | 'OTHER_LOGIN' | 'OWNER_ONLY' | 'OWN_RECORD' | 'WORKS_FOR_HR' | 'FAILED';
 
 const REASONS: Record<NotInvited, string> = {
   NOT_FOUND: 'Employee not found.',
@@ -40,9 +40,18 @@ const REASONS: Record<NotInvited, string> = {
   BLOCKED: 'This login is blocked. Unblock it instead.',
   OTHER_LOGIN: 'This employee already uses another login of the company.',
   OWNER_ONLY: 'The number opens a login that can see salaries. Only the Owner can change it.',
+  OWN_RECORD: 'This is your own record. Only the Owner can invite you to the HR app.',
+  WORKS_FOR_HR: 'This mobile number opens the login of somebody who works for HR. Take the HR role away from them first.',
   FAILED: 'That did not work. Try again.',
 };
 export type InviteResult = { employeeId: string; result: 'INVITED' | 'NUMBER_UPDATED' } | { employeeId: string; result: 'NOT_INVITED'; reason: NotInvited; message: string };
+
+/** The login is more than one for the phone app, so it does not end with it. */
+class WorksForHr extends ConflictException {
+  constructor() {
+    super('This person also works for HR with this login. Take the HR role away first.');
+  }
+}
 
 const PAID_LOGIN = 'This person has a paid login. Change it on the Users page.';
 
@@ -184,6 +193,7 @@ export class StaffLoginsService {
 
   private async inviteOne(actor: RequestUser, companyId: string, employee: EmployeeRow, memberships: Map<string, Membership>, shared: Set<string>): Promise<NotInvited | 'INVITED' | 'NUMBER_UPDATED'> {
     if (!isWorking(employee)) return 'LEFT';
+    if ((await this.hrOffice.rulesFor(actor)).isOwn(employee)) return 'OWN_RECORD';
     const state = stateOf(employee, memberships);
     if (state === 'BLOCKED' || state === 'OTHER_LOGIN') return state;
     const problem = this.numberProblem(employee.phone, shared);
@@ -211,6 +221,7 @@ export class StaffLoginsService {
         await this.history(tx, actor, employee.id, correcting ? 'LOGIN_NUMBER_CORRECTED' : 'LOGIN_INVITED');
       });
     } catch (error) {
+      if (error instanceof WorksForHr) return 'WORKS_FOR_HR';
       if (error instanceof ConflictException) return 'JOINED';
       if (error instanceof ForbiddenException) return 'OWNER_ONLY';
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return 'NUMBER_IN_USE';
@@ -241,6 +252,8 @@ export class StaffLoginsService {
   private async release(tx: Prisma.TransactionClient, companyId: string, employeeId: string, userId: string) {
     // First of all, as every change to the phones does: two of them at once wait for each other.
     await lockEmployee(tx, companyId, employeeId);
+    const forHr = await tx.companyMembership.count({ where: { companyId, userId, isHr: true, status: { not: MembershipStatus.REMOVED }, role: { name: RoleName.STAFF } } });
+    if (forHr) throw new WorksForHr();
     // The number goes with it when this was the login's only place: whoever has the number now gets a login of their own,
     // and never the old one with its two-step. A login that works elsewhere, or has an email, is the person's own.
     const elsewhere = await TenantContext.runWithSystemAccess(() =>
@@ -262,8 +275,10 @@ export class StaffLoginsService {
    */
   async reset(actor: RequestUser, employeeId: string) {
     // It takes the login off the staff record, which the employee form refuses too.
-    (await this.hrOffice.rulesFor(actor)).assertMayChangePeople();
+    const rules = await this.hrOffice.rulesFor(actor);
+    rules.assertMayChangePeople();
     const { companyId, employee, login } = await this.find(actor, employeeId);
+    rules.assertNotOwn(employee);
     const userId = this.joinedUser(login);
     await this.prisma.$transaction(async (tx) => {
       await assertMayTouchLogin(tx, actor, userId);
@@ -290,9 +305,11 @@ export class StaffLoginsService {
 
   /** The code HR shows when the SMS does not come. Not for an Admin: whoever sees it could sign in with it. */
   async showCode(actor: RequestUser, employeeId: string) {
-    if (!(await this.hrOffice.rulesFor(actor)).mayLetIn) throw new ForbiddenException('Only the Owner and HR can show a one-time code.');
+    const rules = await this.hrOffice.rulesFor(actor);
+    if (!rules.mayLetIn) throw new ForbiddenException('Only the Owner and HR can show a one-time code.');
     await this.assertAvailable(actor);
     const { employee, login } = await this.find(actor, employeeId);
+    rules.assertNotOwn(employee);
     await assertMayTouchLogin(this.prisma, actor, login.userId);
     const refusal = await this.staffJoin.hrCodeRefusal(login.id);
     if (refusal) throw new ConflictException(refusal);
@@ -332,6 +349,7 @@ export class StaffLoginsService {
   async unblock(actor: RequestUser, employeeId: string) {
     const { companyId, employee, login } = await this.find(actor, employeeId);
     if (!isWorking(employee)) throw new ConflictException(REASONS.LEFT);
+    (await this.hrOffice.rulesFor(actor)).assertNotOwn(employee);
     const userId = this.joinedUser(login);
     await this.prisma.$transaction(async (tx) => {
       await assertMayTouchLogin(tx, actor, userId);

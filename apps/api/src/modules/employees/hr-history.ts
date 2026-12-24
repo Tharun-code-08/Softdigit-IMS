@@ -17,8 +17,8 @@ export type LoginAction =
   | 'LOGIN_BLOCKED' | 'LOGIN_UNBLOCKED' | 'LOGIN_RESET'
   | 'PHONE_NEW' | 'PHONE_APPROVED' | 'PHONE_SIGNED_OUT';
 
-/** Who works for HR and who sees salaries, decided by the Owner. The one change names the login. */
-export type RightsAction = 'HR_GIVEN' | 'HR_TAKEN' | 'SALARIES_ALLOWED' | 'SALARIES_REFUSED';
+/** Who works for HR and who sees salaries, decided by the Owner. The one change names the login, or the invited email. */
+export type RightsAction = 'HR_INVITED' | 'HR_INVITATION_CANCELLED' | 'HR_JOINED' | 'HR_GIVEN' | 'HR_TAKEN' | 'SALARIES_ALLOWED' | 'SALARIES_REFUSED';
 
 /**
  * What was changed for shops, shifts, holidays and the roster. A line of the roster is about its employee; in the others
@@ -39,10 +39,10 @@ export type HrChange = { field: string; from?: string | null; to?: string | null
  */
 export async function recordHrChange(
   tx: Prisma.TransactionClient,
-  user: RequestUser,
+  user: Pick<RequestUser, 'id' | 'companyId'>,
   entry: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string },
 ) {
-  await tx.hrHistory.create({ data: { ...entry, companyId: requireCompanyId(user), actorId: user.id } });
+  await tx.hrHistory.create({ data: { ...entry, companyId: requireCompanyId(user as RequestUser), actorId: user.id } });
 }
 
 /** The same for one change to many employees: a line for each of them. */
