@@ -297,6 +297,8 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       ['is blocked everywhere', (_, id) => prisma.user.update({ where: { id }, data: { isActive: false } }), (_, id) => prisma.user.update({ where: { id }, data: { isActive: true } })],
       ['was taken out of the company', (of, meena) => place(of, meena, { status: 'REMOVED', isHr: false }), (of, meena) => place(of, meena, { status: 'ACTIVE', isHr: true })],
       ['no longer works for HR', (of, meena) => place(of, meena, { isHr: false }), (of, meena) => place(of, meena, { isHr: true })],
+      // Until then they stand for HR, also when the last day is known already.
+      ['only sends check-ins after the last day', (of, meena) => place(of, meena, { workEndedAt: new Date('2026-12-23T18:30:00Z'), sendsUntil: new Date('2026-12-25T18:30:00Z') }), (of, meena) => place(of, meena, { workEndedAt: new Date('2026-12-31T18:30:00Z'), sendsUntil: new Date('2027-01-02T18:30:00Z') })],
     ];
     for (const [what, drop, bring] of DROPS) it(`is the Owner while the named login ${what}; the setting stays and says so`, async () => {
       const of = await company();

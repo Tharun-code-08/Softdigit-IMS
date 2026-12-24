@@ -33,6 +33,7 @@ import { parseIdleMs } from '../../common/auth/session-policy';
 import { HR_APP_CLIENT, isPhoneApp, readNativeClient } from '../../common/auth/app-session';
 import { assertAppCanGoOn } from '../../common/auth/onboarding-stage';
 import { AllowHrAlone } from '../../common/decorators/allow-hr-alone.decorator';
+import { AllowAfterLastDay } from '../../common/decorators/after-last-day.decorator';
 import { AllowStaff } from '../../common/decorators/allow-staff.decorator';
 import type { LoginContext } from './auth.service';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -547,6 +548,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @AllowStaff()
+  @AllowAfterLastDay('LEAVE')
   @Get('mobile/staff-invitations')
   @ApiOperation({ summary: 'HR app, signed in: companies that invited your own proven mobile number ("Join this company?")' })
   staffInvitations(@CurrentUser() user: RequestUser) {
@@ -556,6 +558,7 @@ export class AuthController {
   @ApiBearerAuth()
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
   @AllowStaff()
+  @AllowAfterLastDay('LEAVE')
   @Post('mobile/staff-invitations/:id/join')
   @ApiOperation({ summary: 'HR app, signed in: join that company and switch to it; new tokens returned' })
   async joinStaffInvitation(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: StaffInvitationJoinDto, @Req() req: Request) {
@@ -683,6 +686,7 @@ export class AuthController {
 
   @AllowDuringOnboarding()
   @AllowStaff()
+  @AllowAfterLastDay('LEAVE')
   @Post('mobile/logout')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Mobile: revoke refresh session' })
@@ -732,6 +736,7 @@ export class AuthController {
   @UseGuards(CsrfGuard)
   @AllowDuringOnboarding()
   @AllowStaff()
+  @AllowAfterLastDay('LEAVE')
   @Post('logout')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Revoke the current refresh token and clear cookies' })
@@ -764,6 +769,7 @@ export class AuthController {
   // Joining is also how someone who has not created their own workspace gets their first one.
   @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN)
   @AllowStaff()
+  @AllowAfterLastDay('LEAVE')
   @Post('invite/join')
   @ApiOperation({ summary: 'Signed in: accept an invitation sent to your email, join that workspace and switch to it' })
   async inviteJoin(@CurrentUser() user: RequestUser, @Body() dto: InviteTokenDto, @Req() req: any, @Res({ passthrough: true }) res: Response) {
@@ -778,6 +784,7 @@ export class AuthController {
   @UseGuards(CsrfGuard)
   @Throttle({ auth: { ttl: 60_000, limit: 20 } })
   @AllowStaff()
+  @AllowAfterLastDay('LEAVE')
   @Post('workspaces/switch')
   @ApiOperation({ summary: 'Switch this session to another workspace the person belongs to; rotates the session cookie and returns a new access token' })
   async switchWorkspace(@CurrentUser() user: RequestUser, @Body() dto: SwitchWorkspaceDto, @Req() req: any, @Res({ passthrough: true }) res: Response) {
@@ -803,6 +810,7 @@ export class AuthController {
   // Joining is also how someone who has not created their own workspace gets their first one.
   @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN)
   @AllowStaff()
+  @AllowAfterLastDay('LEAVE')
   @Post('mobile/invite/join')
   @ApiOperation({ summary: 'Phone app, signed in as the invited email: join that workspace and switch to it; new tokens returned' })
   async mobileInviteJoin(@CurrentUser() user: RequestUser, @Body() dto: MobileInviteJoinDto, @Req() req: Request) {
@@ -815,6 +823,7 @@ export class AuthController {
   @ApiBearerAuth()
   @Throttle({ auth: { ttl: 60_000, limit: 20 } })
   @AllowStaff()
+  @AllowAfterLastDay('LEAVE')
   @Post('mobile/workspaces/switch')
   @ApiOperation({ summary: 'Apps: switch to another workspace; refresh token in the body, new tokens returned' })
   async mobileSwitchWorkspace(@CurrentUser() user: RequestUser, @Body() dto: MobileSwitchWorkspaceDto, @Req() req: Request) {

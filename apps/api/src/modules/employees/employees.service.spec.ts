@@ -7,6 +7,9 @@ import { EmployeesService } from './employees.service';
 // HR (employees): the staff master. Company scoped; a linked login must be a member of
 // the same company and may be linked to only one employee.
 
+/** What of a record the job and its history are worked out from. */
+const JOB = { userId: null, shopId: null, departmentId: null, designation: null, reportsToId: null, employmentType: 'FULL_TIME', dateOfBirth: null, joiningDate: null as Date | null, exitDate: null as Date | null, jobVersion: 1 };
+
 function setup({ hrIsOn = false, peopleIsOn = false } = {}) {
   let added: Record<string, unknown> | undefined;
   const prisma = {
@@ -22,9 +25,7 @@ function setup({ hrIsOn = false, peopleIsOn = false } = {}) {
               employeeCode: 'EMP-00001',
               status: 'ACTIVE',
               isActive: true,
-              shopId: null,
-              joiningDate: null as Date | null,
-              exitDate: null as Date | null,
+              ...JOB,
               bankAccountNumber: null,
               idProofNumber: null,
               secrets: [],
@@ -32,7 +33,7 @@ function setup({ hrIsOn = false, peopleIsOn = false } = {}) {
           : null,
       ),
       create: jest.fn(async ({ data }: { data: { employeeCode: string; name: string } }) => {
-        added = { id: 'e2', companyId: 'co-1', secrets: [], ...data };
+        added = { id: 'e2', companyId: 'co-1', secrets: [], ...JOB, ...data };
         return added;
       }),
       // Create reads back what it added; an edit reads the person again under its lock.
@@ -43,16 +44,20 @@ function setup({ hrIsOn = false, peopleIsOn = false } = {}) {
         name: 'Asha Rao',
         employeeCode: 'EMP-00001',
         status: data.status ?? 'ACTIVE',
-        shopId: null,
+        isActive: true,
+        ...JOB,
         secrets: [],
       })),
     },
     hrHistory: { create: jest.fn() },
-    hrHomeShop: { findFirst: jest.fn().mockResolvedValue({ shopId: null }), create: jest.fn(), deleteMany: jest.fn() },
+    hrJobLine: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn(), deleteMany: jest.fn() },
+    hrHomeShop: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn(), deleteMany: jest.fn() },
+    hrLastDay: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn(), updateMany: jest.fn() },
     // No department is found by it.
     $queryRaw: jest.fn().mockResolvedValue([]),
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
-    companyMembership: { findFirst: jest.fn().mockResolvedValue({ id: 'm1' }) },
+    companyMembership: { findFirst: jest.fn().mockResolvedValue({ id: 'm1' }), findMany: jest.fn().mockResolvedValue([]) },
+    staffLogin: { updateMany: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
   };
   // runSerializableTxWithRetry runs `work` inside $transaction; hand it the same mock object.
   (prisma as Record<string, unknown>).$transaction = jest.fn(async (work: (tx: unknown) => Promise<unknown>) => work(prisma));
@@ -61,7 +66,9 @@ function setup({ hrIsOn = false, peopleIsOn = false } = {}) {
   const svc = new EmployeesService(prisma as never, numbers as never, audit as never, new HrOffice({ isEnabled: async (_: string, feature: string) => (feature === 'hr-people' ? peopleIsOn : hrIsOn) } as never), { isNeeded: async () => false } as never);
   // Owner of co-1: org-wide, so the shop is only for auto-numbering.
   const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: RoleName.OWNER, permissions: ['employee:write'] } as RequestUser;
-  return { svc, prisma, audit, numbers, user };
+  /** What the form saved. The version of the job is counted in a second step. */
+  const saved = () => prisma.employee.update.mock.calls.map(([args]) => args).filter((args) => 'include' in args).map(({ data }) => data);
+  return { svc, prisma, audit, numbers, user, saved };
 }
 
 describe('employees service', () => {
@@ -99,7 +106,7 @@ describe('employees service', () => {
   });
 
   it('refuses a last day before the joining date, looking at what is stored as well', async () => {
-    const { svc, prisma, user } = setup();
+    const { svc, prisma, user, saved } = setup();
     const refused = { status: 400, message: 'exitDate must not be before the joining date' };
     await expect(svc.create(user, { name: 'Vikram', status: 'EXITED', joiningDate: '2026-12-01', exitDate: '2026-11-30' })).rejects.toMatchObject(refused);
     const stored = (await prisma.employee.findUnique({ where: { id: 'e1' } }))!;
@@ -111,11 +118,11 @@ describe('employees service', () => {
     await svc.update(user, 'e1', { joiningDate: null });
     // Stored the wrong way round before this rule: other fields can still be changed.
     await svc.update(user, 'e1', { designation: 'Lead' });
-    expect(prisma.employee.update).toHaveBeenCalledTimes(3);
+    expect(saved()).toHaveLength(3);
   });
 
   it('someone who is at work again needs a last day that is not in the past', async () => {
-    const { svc, prisma, user } = setup();
+    const { svc, prisma, user, saved } = setup();
     const refused = { status: 409, response: { code: 'LAST_DAY_IN_PAST', message: 'The last working day is in the past. Clear it or choose a later one.' } };
     await expect(svc.create(user, { name: 'Vikram', exitDate: '2020-01-31' })).rejects.toMatchObject(refused);
     await svc.create(user, { name: 'Vikram', exitDate: '2020-01-31', status: 'EXITED' });
@@ -136,7 +143,7 @@ describe('employees service', () => {
     await svc.update(user, 'e1', { isActive: true }); // the record is back, the person is still marked as left
     left({});
     await svc.update(user, 'e1', { designation: 'Lead' });
-    expect(prisma.employee.update).toHaveBeenCalledTimes(4);
+    expect(saved()).toHaveLength(4);
   });
 
   describe('leaving without a last working day', () => {
@@ -148,7 +155,7 @@ describe('employees service', () => {
       const { prisma, ...rest } = setup();
       const record = (await prisma.employee.findUnique({ where: { id: 'e1' } }))!;
       prisma.employee.findUnique.mockResolvedValue({ ...record, ...over });
-      const exitDate = () => prisma.employee.update.mock.calls.at(-1)![0].data.exitDate;
+      const exitDate = () => rest.saved().at(-1)!.exitDate;
       return { ...rest, prisma, exitDate };
     };
 
@@ -179,7 +186,7 @@ describe('employees service', () => {
       const old = await stored({ status: 'EXITED' });
       await old.svc.update(old.user, 'e1', { designation: 'Lead', status: 'EXITED' });
       await old.svc.update(old.user, 'e1', { isActive: false });
-      expect(old.prisma.employee.update.mock.calls.map(([{ data }]) => data.exitDate)).toEqual([undefined, undefined]);
+      expect(old.saved().map((data) => data.exitDate)).toEqual([undefined, undefined]);
     });
 
     it('taking somebody back on the day they left asks about that day too, or they would count as gone tomorrow', async () => {
@@ -243,11 +250,11 @@ describe('employees service', () => {
   });
 
   it('keeps the manager and the login when they are not sent, and clears them on null', async () => {
-    const { svc, prisma, user } = setup();
+    const { svc, user, saved } = setup();
     await svc.update(user, 'e1', { designation: 'Lead' });
-    expect(prisma.employee.update.mock.calls[0][0].data).toMatchObject({ reportsToId: undefined, userId: undefined });
+    expect(saved()[0]).toMatchObject({ reportsToId: undefined, userId: undefined });
     await svc.update(user, 'e1', { reportsToId: null, userId: null });
-    expect(prisma.employee.update.mock.calls[1][0].data).toMatchObject({ reportsToId: null, userId: null });
+    expect(saved()[1]).toMatchObject({ reportsToId: null, userId: null });
   });
 
   it('names the holder when another request takes the login first', async () => {
@@ -302,7 +309,7 @@ describe('employees service', () => {
       const hr = { ...made.user, id: 'hr-1', role: RoleName.SALES, isHr: true, permissions: ALL } as RequestUser;
       /** What the record held, and what the save makes of it. */
       const record = (before: object, after: object) => {
-        const base = { id: 'e1', companyId: 'co-1', name: 'Asha Rao', employeeCode: 'EMP-00001', status: 'ACTIVE', isActive: true, joiningDate: null, exitDate: null, bankAccountNumber: null, idProofNumber: null, secrets: [], userId: null };
+        const base = { id: 'e1', companyId: 'co-1', name: 'Asha Rao', employeeCode: 'EMP-00001', status: 'ACTIVE', isActive: true, ...JOB, bankAccountNumber: null, idProofNumber: null, secrets: [] };
         made.prisma.employee.findUnique.mockResolvedValue({ ...base, ...before } as never);
         made.prisma.employee.update.mockResolvedValue({ ...base, ...before, ...after } as never);
       };

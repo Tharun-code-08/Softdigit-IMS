@@ -8,15 +8,20 @@ export type HrAction =
   | 'PAY_HIDDEN' | 'PAY_SHOWN'
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED'
+  | JobAction
   | LoginAction
   | RightsAction
   | NoticeAction
   | SetupAction;
 
+/** Somebody's job from a day on, their joining day and their last day. */
+export const JOB_ACTIONS = ['JOB_CHANGED', 'JOB_CHANGE_TAKEN_BACK', 'LAST_DAY_SET', 'LAST_DAY_TAKEN_BACK'] as const;
+export type JobAction = (typeof JOB_ACTIONS)[number];
+
 /** What happened to somebody's login for the HR phone app, and to the phones they use it on. */
 export type LoginAction =
   | 'LOGIN_INVITED' | 'LOGIN_NUMBER_CORRECTED' | 'LOGIN_INVITATION_CANCELLED' | 'LOGIN_CODE_SHOWN' | 'LOGIN_JOINED' | 'LOGIN_CODE_USED'
-  | 'LOGIN_BLOCKED' | 'LOGIN_UNBLOCKED' | 'LOGIN_RESET'
+  | 'LOGIN_BLOCKED' | 'LOGIN_UNBLOCKED' | 'LOGIN_RESET' | 'LOGIN_CLOSED' | 'LOGIN_OPENED_AGAIN'
   | 'PHONE_NEW' | 'PHONE_APPROVED' | 'PHONE_SIGNED_OUT';
 
 /** Who works for HR and who sees salaries, decided by the Owner. The one change names the login, or the invited email. */
@@ -68,7 +73,7 @@ export async function recordHrChanges(
  * The same for an employee's login. The person may do it alone, before they work in any company, so it takes ids and not
  * a request user. PHONE_APPROVED names the setting when that approved the phone and nobody pressed Approve.
  */
-export async function recordLoginEvent(tx: Pick<Prisma.TransactionClient, 'hrHistory'>, entry: { companyId: string; actorId: string; employeeId: string; action: LoginAction; changes?: HrChange[] }) {
+export async function recordLoginEvent(tx: Pick<Prisma.TransactionClient, 'hrHistory'>, entry: { companyId: string; actorId: string; employeeId: string; action: LoginAction; changes?: HrChange[]; reason?: string }) {
   await tx.hrHistory.create({ data: { changes: [], ...entry } });
 }
 

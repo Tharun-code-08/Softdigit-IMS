@@ -1,6 +1,7 @@
 import { readdirSync, statSync } from 'fs';
 import { join } from 'path';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { AFTER_LAST_DAY_KEY } from '../decorators/after-last-day.decorator';
 import { ALLOW_HR_ALONE_KEY } from '../decorators/allow-hr-alone.decorator';
 import { ALLOW_STAFF_KEY } from '../decorators/allow-staff.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
@@ -68,6 +69,21 @@ const OPEN_TO_HR_ALONE = [
   'NotificationController.markAsRead',
 ].sort();
 
+/** What a staff login still does when its person has left: send what waits on the phone for two days, sign out, and go to another company. */
+const OPEN_AFTER_LAST_DAY = {
+  'AuthController.inviteJoin': 'LEAVE',
+  'AuthController.joinStaffInvitation': 'LEAVE',
+  'AuthController.logout': 'LEAVE',
+  'AuthController.mobileInviteJoin': 'LEAVE',
+  'AuthController.mobileLogout': 'LEAVE',
+  'AuthController.mobileSwitchWorkspace': 'LEAVE',
+  'AuthController.staffInvitations': 'LEAVE',
+  'AuthController.switchWorkspace': 'LEAVE',
+  'HrAppController.start': 'SEND',
+  'PunchesController.send': 'SEND',
+  'PunchesController.sendPhoto': 'SEND',
+};
+
 type Constructor = new (...args: never[]) => unknown;
 
 function controllerFiles(dir: string): string[] {
@@ -104,6 +120,13 @@ describe('routes open to staff logins', () => {
   it('match the reviewed list for HR alone exactly, one by one', () => {
     expect(routes.filter(({ handler }) => Reflect.getMetadata(ALLOW_HR_ALONE_KEY, handler) === true).map(({ route }) => route).sort()).toEqual(OPEN_TO_HR_ALONE);
     expect(controllers.filter((cls) => Reflect.getMetadata(ALLOW_HR_ALONE_KEY, cls) !== undefined).map((cls) => cls.name)).toEqual([]);
+  });
+
+  it('that stay open after the last day match their own list exactly', () => {
+    const marked = routes.flatMap(({ route, handler }) => (Reflect.hasMetadata(AFTER_LAST_DAY_KEY, handler) ? [[route, Reflect.getMetadata(AFTER_LAST_DAY_KEY, handler)]] : []));
+    expect(Object.fromEntries(marked)).toEqual(OPEN_AFTER_LAST_DAY);
+    expect(controllers.filter((cls) => Reflect.hasMetadata(AFTER_LAST_DAY_KEY, cls))).toEqual([]);
+    expect(Object.keys(OPEN_AFTER_LAST_DAY).filter((route) => !OPEN_TO_STAFF.includes(route))).toEqual([]);
   });
 
   it('are marked one by one, never a whole controller', () => {

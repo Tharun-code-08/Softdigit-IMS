@@ -60,6 +60,7 @@ export class HrAppService {
       app: { minVersion: hrAppMinVersion(this.config) },
       person: { id: user.id, name: person.name, phone: person.phoneE164 && shownNumber(person.phoneE164), role: user.role },
       company: { id: companyId, name: companies.find((c) => c.active)?.name ?? '', timeZone },
+      access: accessOf(user),
       companies,
       invitations,
       employee: employee && employeeAnswer(employee, leads),
@@ -99,6 +100,9 @@ export class HrAppService {
     return this.prisma.employee.count({ where: { companyId, reportsToId: employeeId, isActive: true, status: { not: EmployeeStatus.EXITED } } });
   }
 }
+
+const accessOf = ({ workEndedAt, sendsUntil }: RequestUser): HrAppStartDto['access'] =>
+  workEndedAt && sendsUntil && workEndedAt <= new Date() ? { state: 'ENDED', sendUntil: sendsUntil.toISOString() } : { state: 'OPEN', sendUntil: null };
 
 /** "+91 ••••• •4321" */
 const shownNumber = (phoneE164: string) => maskPhone(phoneE164).replace(/^(\+91)(.{5})/, '$1 $2 ');

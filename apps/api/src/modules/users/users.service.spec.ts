@@ -307,7 +307,7 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
   it('removing ends the membership here and their sessions here, never the account', async () => {
     const { service, prisma, tx } = harness();
     await service.remove(admin, 'staff-1');
-    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { status: 'REMOVED', removedAt: expect.any(Date), isHr: false, seesPay: null, ownEmployeeId: null } });
+    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { status: 'REMOVED', removedAt: expect.any(Date), isHr: false, seesPay: null, ownEmployeeId: null, workEndedAt: null, sendsUntil: null } });
     expect(tx.session.updateMany).toHaveBeenCalledWith({ where: { userId: 'staff-1', revokedAt: null, OR: [{ activeCompanyId: 'co-1' }, { activeCompanyId: null }] }, data: { revokedAt: expect.any(Date) } });
     expect(prisma.user.update).not.toHaveBeenCalled();
   });

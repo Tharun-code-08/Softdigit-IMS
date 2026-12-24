@@ -388,7 +388,8 @@ export class StaffLoginsService {
   private async changeStatus(tx: Prisma.TransactionClient, companyId: string, userId: string, from: MembershipStatus, to: MembershipStatus, otherwise: string) {
     const changed = await tx.companyMembership.updateMany({
       where: { companyId, userId, status: from, role: { name: RoleName.STAFF } },
-      data: { status: to },
+      // What HR decides counts, and not when the person's work ended. The hourly job writes that again where it still holds.
+      data: { status: to, workEndedAt: null, sendsUntil: null },
     });
     if (changed.count) return;
     const paid = await tx.companyMembership.findFirst({ where: { companyId, userId, role: { name: { not: RoleName.STAFF } } }, select: { id: true } });

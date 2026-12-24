@@ -19,7 +19,8 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
-import { companyToday } from '../../common/utils/tenant-today';
+import { businessDate } from '../../common/utils/business-date';
+import { companyTimeZone, companyToday } from '../../common/utils/tenant-today';
 import { BankYes } from '../hr-notice/bank-yes.service';
 import { bankYesMissing } from '../hr-notice/notice-refusals';
 import { workingPeriod } from '../hr-setup/roster-day';
@@ -30,7 +31,10 @@ import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { hintOf, maskNumber, openEmployeeSecret, saveSecret, SECRET_FIELDS, typedNumber, type SecretField } from './employee-secrets';
 import { realEmail } from '../../common/auth/no-email';
 import { forgetPhones } from '../../common/auth/staff-phones';
-import { keepHomeShop, startHomeShop } from './home-shop';
+import { followForm, startJob } from '../hr-job/employee-form';
+import { under14 } from '../hr-job/job-refusals';
+import { lockManagers, PERSON } from '../hr-job/job-store';
+import { isUnder14 } from '../hr-job/under-14';
 import { changedFields, recordHrChange } from './hr-history';
 import { hasLeft, leavesWithoutDay } from './leaving';
 
@@ -88,7 +92,7 @@ const savedInclude = {
   secrets: secretsSelect,
 } as const;
 
-type StoredEmployee = { bankAccountNumber: string | null; idProofNumber: string | null; payHiddenAt: Date | null; secrets: Pick<EmployeeSecret, 'kind' | 'hint'>[] };
+type StoredEmployee = { bankAccountNumber: string | null; idProofNumber: string | null; payHiddenAt: Date | null; jobVersion: number; secrets: Pick<EmployeeSecret, 'kind' | 'hint'>[] };
 
 /**
  * The masked number of a field. A plain one, which only the release before encryption writes, is newer than a sealed one:
@@ -103,7 +107,8 @@ const may = (user: RequestUser, permission: string) => holdsPermission(user.perm
 
 /** An employee as this person may see them: numbers masked, pay and private fields left out without the right. */
 function present<T extends StoredEmployee & object>(user: RequestUser, employee: T) {
-  const { secrets: _secrets, payHiddenAt, ...shown } = {
+  // The version is of the job history, which gives it with its own answer.
+  const { secrets: _secrets, payHiddenAt, jobVersion: _jobVersion, ...shown } = {
     ...employee,
     bankAccountNumber: maskedNumber(employee, 'bankAccountNumber'),
     idProofNumber: maskedNumber(employee, 'idProofNumber'),
@@ -265,6 +270,7 @@ export class EmployeesService {
     const writeToday = leavesWithoutDay(null, { status: dto.status ?? 'ACTIVE', isActive: dto.isActive ?? true, exitDate });
     if ((dto.isActive ?? true) && (dto.status ?? 'ACTIVE') === 'ACTIVE') await this.assertNotLeftYet(companyId, exitDate);
     this.assertLeavesAfterJoining(joiningDate, exitDate);
+    if (await this.hrOffice.hasPeoplePartsIn(companyId)) this.assertOldEnough({ dateOfBirth: this.toDate(dto.dateOfBirth), joiningDate }, await companyToday(this.prisma, companyId));
     if (dto.shopId) await verifyShopInTenant(this.prisma, user, dto.shopId);
     const reportsToId = await this.verifyReportsTo(companyId, dto.reportsToId ?? undefined);
     const userId = await this.verifyLinkedUser(companyId, dto.userId ?? undefined, null);
@@ -312,9 +318,9 @@ export class EmployeesService {
             isActive: dto.isActive ?? true,
             createdById: user.id,
           },
-          select: { id: true, companyId: true, shopId: true },
+          select: PERSON,
         });
-        await startHomeShop(tx, added);
+        await startJob(tx, added, user);
         const numbers = await this.saveNumbers(tx, companyId, added.id, dto);
         const stored = await tx.employee.findUniqueOrThrow({ where: { id: added.id }, include: savedInclude });
         const changes = [
@@ -361,6 +367,7 @@ export class EmployeesService {
 
     const needsBankYes = BANK_FIELDS.some((field) => dto[field]) && (await this.bankYes.isNeeded(companyId));
     const { employee, changes } = await this.prisma.$transaction(async (tx) => {
+      if (hasPeopleParts && dto.reportsToId) await lockManagers(tx, companyId);
       // One edit at a time, and none while the start-up job moves this person's numbers. The record is read again under
       // the lock, or the history could name this person for a change somebody else made a moment ago.
       await tx.$queryRaw`SELECT id FROM employees WHERE id = ${id}::uuid FOR UPDATE`;
@@ -370,7 +377,8 @@ export class EmployeesService {
       if (isHidden && [...PAY_FIELDS, ...PRIVATE_FIELDS].some((field) => dto[field] !== undefined)) throw new PayHidden();
       // The form sends every field, and somebody who left keeps a department that is in the archive now.
       if (dto.departmentId !== current.departmentId) await assertDepartmentOpen(tx, companyId, dto.departmentId);
-      const today = await companyToday(tx, companyId);
+      const clock = { now: new Date(), timeZone: await companyTimeZone(tx, companyId) };
+      const today = businessDate(clock.now, clock.timeZone);
       const { status = current.status, isActive = current.isActive } = dto;
       const writeToday = leavesWithoutDay(current, { status, isActive, exitDate: exitDate === undefined ? current.exitDate : exitDate });
       const numbers = await this.saveNumbers(tx, companyId, id, dto);
@@ -422,6 +430,8 @@ export class EmployeesService {
         ...changedFields(current, employee, HISTORY_FIELDS),
         ...(Object.keys(numbers) as SecretField[]).map((field) => ({ field, from: before[field], to: numbers[field] })),
       ];
+      const ofAge = changes.find(({ field }) => field === 'dateOfBirth' || field === 'joiningDate');
+      if (hasPeopleParts && ofAge) this.assertOldEnough(employee, today, ofAge.field);
       // By what really changed, because the form sends every field. Before and after: a login can be put on or taken off.
       if (changes.some(({ field }) => OWN_RECORD_FIELDS.has(field) || (hasPeopleParts && OWN_JOB_FIELDS.has(field)))) [current, employee].forEach((record) => rules.assertNotOwn(record));
       const bankChanges = changes.filter(({ field }) => (BANK_FIELDS as readonly string[]).includes(field));
@@ -434,10 +444,11 @@ export class EmployeesService {
       }
       // A code of HR, or a sign-in that began with one, must not come back with the login.
       if (current.payHiddenAt && employee.userId && employee.userId !== current.userId) await endCodeSignIns(tx, companyId, id, employee.userId);
-      await keepHomeShop(tx, employee, current.shopId, today);
+      const wroteAgain = await followForm(tx, this.prisma, { before: current, after: employee, clock, user, isStrict: hasPeopleParts });
       if (current.userId && current.userId !== employee.userId) await forgetPhones(tx, { companyId, employeeId: id, userId: current.userId });
       if (changes.length) await recordHrChange(tx, user, { action: 'EMPLOYEE_CHANGED', employeeId: id, changes });
-      return { employee, changes };
+      // A change that was entered for today may just have reached the record.
+      return { employee: wroteAgain ? await tx.employee.findUniqueOrThrow({ where: { id }, include: savedInclude }) : employee, changes };
     }).catch(async (error: unknown) => {
       await this.explainTakenValue(error, user, companyId, { employeeCode, userId }, id);
       throw error;
@@ -490,6 +501,10 @@ export class EmployeesService {
       message: `The last working day is ${isToday ? 'today' : 'in the past'}. Clear it or choose a later one.`,
       code: 'LAST_DAY_IN_PAST',
     });
+  }
+
+  private assertOldEnough({ dateOfBirth, joiningDate }: { dateOfBirth: Date | null; joiningDate: Date | null }, today: Date, field = 'dateOfBirth') {
+    if (isUnder14(dateOfBirth, joiningDate ?? today)) throw under14(field);
   }
 
   private assertLeavesAfterJoining(joiningDate: Date | null, exitDate: Date | null) {

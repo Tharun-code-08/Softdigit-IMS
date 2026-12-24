@@ -441,6 +441,7 @@ const SETTINGS: Record<string, string> = {
         app: { minVersion: null },
         person: { id: who.userId, name: user.name, phone: `+91 ••••• •${user.phoneE164!.slice(-4)}`, role: 'STAFF' },
         company: { id: shop.companyId, name: expect.stringContaining(tag), timeZone: 'Asia/Kolkata' },
+        access: { state: 'OPEN', sendUntil: null },
         companies: [{ id: shop.companyId, name: expect.any(String), active: true }, { id: other.companyId, name: expect.any(String), active: false }],
         invitations: [],
         employee: { id: who.employeeId, code: expect.any(String), name: expect.any(String), designation: 'Cashier', department: `Sales ${tag}`, shop: { id: shop.shopId, name: expect.any(String) }, joiningDate: '2026-01-05', leads: 1 },

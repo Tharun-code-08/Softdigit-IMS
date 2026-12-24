@@ -656,6 +656,8 @@ model Company {
   hrUsualShifts               HrUsualShift[]
   hrRosterDays                HrRosterDay[]
   hrHomeShops                 HrHomeShop[]
+  hrJobLines                  HrJobLine[]
+  hrLastDays                  HrLastDay[]
   hrPersonCheckInRules        HrPersonCheckInRule[]
   hrPersonCheckInShops        HrPersonCheckInShop[]
   hrPunches                   HrPunch[]
@@ -11691,6 +11693,10 @@ model CompanyMembership {
   isHr          Boolean          @default(false) @map("is_hr")
   /// The Owner's yes or no to seeing salaries. Empty: what the role says.
   seesPay       Boolean?         @map("sees_pay")
+  /// Of a staff login whose person has left: when their work here ended, and until when their phone may still send
+  /// check-ins. Empty while they work here.
+  workEndedAt   DateTime?        @map("work_ended_at") @db.Timestamptz(6)
+  sendsUntil    DateTime?        @map("sends_until") @db.Timestamptz(6)
   /// The person's own staff record when this login works for HR alone; the record itself may hold their login for the HR app.
   ownEmployeeId String?          @map("own_employee_id") @db.Uuid
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -12001,6 +12007,7 @@ model Department {
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employees   Employee[]
+  jobLines    HrJobLine[]
 
   @@unique([companyId, name])
   @@index([companyId, isActive])
@@ -12050,6 +12057,8 @@ model Employee {
   notes            String?
   /// Since when only the Owner sees this person's pay and bank details; empty for everybody else.
   payHiddenAt      DateTime?      @map("pay_hidden_at") @db.Timestamptz(6)
+  /// Goes up with every change of the job, the joining day or the last day.
+  jobVersion       Int            @default(1) @map("job_version")
   isActive         Boolean        @default(true) @map("is_active")
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -12074,6 +12083,11 @@ model Employee {
   rosterDays    HrRosterDay[]
   /// Where they worked from which day on; shopId is the shop of today.
   homeShops     HrHomeShop[]
+  /// The rest of their job from which day on; the fields above are a copy of the line of today.
+  jobLines      HrJobLine[]   @relation("JobOfEmployee")
+  leadsInLines  HrJobLine[]   @relation("ManagerInJobLine")
+  /// exitDate is a copy of the open one.
+  lastDays      HrLastDay[]
   hrInvitations UserInvitation[]
   hrMemberships CompanyMembership[]
   checkInRules  HrPersonCheckInRule[]
@@ -12394,13 +12408,18 @@ model HrRosterDay {
 /// HR: the shop of an employee from a day on until the next line, so moving somebody does not change past days. Written
 /// with every change of Employee.shopId. Somebody without any line (saved by an older server) has that shop on every day.
 model HrHomeShop {
-  id         String    @id @default(uuid()) @db.Uuid
-  companyId  String    @map("company_id") @db.Uuid
-  employeeId String    @map("employee_id") @db.Uuid
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  employeeId  String    @map("employee_id") @db.Uuid
   /// Empty for the first line, which holds from any day; one per employee, by a partial unique index in the migration.
-  validFrom  DateTime? @map("valid_from") @db.Date
+  validFrom   DateTime? @map("valid_from") @db.Date
   /// Empty: no shop. A shop that is deleted for good becomes empty here and on the employee.
-  shopId     String?   @map("shop_id") @db.Uuid
+  shopId      String?   @map("shop_id") @db.Uuid
+  /// It has reached the employee's record.
+  applied     Boolean   @default(true)
+  reason      String?   @db.VarChar(500)
+  enteredById String?   @map("entered_by_id") @db.Uuid
+  enteredAt   DateTime? @map("entered_at") @db.Timestamptz(6)
 
   company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -12410,6 +12429,83 @@ model HrHomeShop {
   @@index([companyId])
   @@index([shopId])
   @@map("hr_home_shops")
+}
+
+/// HR: the group of a person that rules on hours and leave ask for. TRAVELLING: the work is mainly travelling.
+enum HrLegalGroup {
+  MANAGER
+  SUPERVISOR
+  WORKER
+  TRAVELLING
+}
+
+/// HR: everything of a job but the shop, from a day on, until the next line.
+model HrJobLine {
+  id             String         @id @default(uuid()) @db.Uuid
+  companyId      String         @map("company_id") @db.Uuid
+  employeeId     String         @map("employee_id") @db.Uuid
+  /// Empty for the first line, which holds from any day; one per employee, by a partial unique index in the migration.
+  validFrom      DateTime?      @map("valid_from") @db.Date
+  departmentId   String?        @map("department_id") @db.Uuid
+  designation    String?
+  reportsToId    String?        @map("reports_to_id") @db.Uuid
+  employmentType EmploymentType @map("employment_type")
+  legalGroup     HrLegalGroup?  @map("legal_group")
+  apprentice     Boolean        @default(false)
+  /// The names of the fields that this line changed itself. The rest it has from the line before.
+  ownFields      String[]       @default([]) @map("own_fields")
+  /// It has reached the employee's record.
+  applied        Boolean
+  reason         String?        @db.VarChar(500)
+  enteredById    String?        @map("entered_by_id") @db.Uuid
+  enteredAt      DateTime?      @map("entered_at") @db.Timestamptz(6)
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee   Employee    @relation("JobOfEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  reportsTo  Employee?   @relation("ManagerInJobLine", fields: [reportsToId], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, validFrom])
+  @@index([companyId])
+  @@index([departmentId])
+  @@index([reportsToId])
+  @@map("hr_job_lines")
+}
+
+enum HrLeavingKind {
+  RESIGNED
+  DISMISSED
+  RETRENCHED
+  CONTRACT_ENDED
+  RETIRED
+  DIED
+  OTHER
+}
+
+/// HR: the last day of a person. One that was taken back stays; at most one is open, by a partial unique index in the
+/// migration.
+model HrLastDay {
+  id              String        @id @default(uuid()) @db.Uuid
+  companyId       String        @map("company_id") @db.Uuid
+  employeeId      String        @map("employee_id") @db.Uuid
+  day             DateTime      @db.Date
+  kind            HrLeavingKind
+  reason          String?       @db.VarChar(500)
+  /// Empty when the server took the day over from the record.
+  enteredById     String?       @map("entered_by_id") @db.Uuid
+  enteredAt       DateTime      @map("entered_at") @db.Timestamptz(6)
+  takenBackById   String?       @map("taken_back_by_id") @db.Uuid
+  takenBackAt     DateTime?     @map("taken_back_at") @db.Timestamptz(6)
+  takenBackReason String?       @map("taken_back_reason") @db.VarChar(500)
+  /// When the server closed the login because of this day. Empty when it was closed already.
+  loginClosedAt   DateTime?     @map("login_closed_at") @db.Timestamptz(6)
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([employeeId])
+  @@map("hr_last_days")
 }
 
 /// HR: HR_MARKS: HR enters the days. NOT_NEEDED: present on every working day.

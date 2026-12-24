@@ -7,11 +7,11 @@ import { loadCompanyRules } from './company-rules.loader';
 
 export type HrContact = { userId: string; name: string; role: 'OWNER' | 'HR' };
 
-/** Who can stand for HR now: the active Owners, then the active logins that work for HR; who joined first comes first. */
+/** Who can stand for HR now: the active Owners, then the active logins that work for HR and whose last day is not over; who joined first comes first. */
 export async function possibleContacts(prisma: PrismaService, companyId: string): Promise<HrContact[]> {
   const members = await TenantContext.runWithSystemAccess(() =>
     prisma.companyMembership.findMany({
-      where: { companyId, status: MembershipStatus.ACTIVE, user: { isActive: true }, OR: [{ role: { name: RoleName.OWNER } }, { isHr: true }] },
+      where: { companyId, status: MembershipStatus.ACTIVE, user: { isActive: true }, OR: [{ role: { name: RoleName.OWNER } }, { isHr: true, OR: [{ workEndedAt: null }, { workEndedAt: { gt: new Date() } }] }] },
       orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
       select: { userId: true, role: { select: { name: true } }, user: { select: { name: true } } },
     }),

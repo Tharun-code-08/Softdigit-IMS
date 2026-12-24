@@ -39,7 +39,7 @@ export class DepartmentsService {
     const today = await companyToday(this.prisma, companyId);
     const [departments, people] = await Promise.all([
       this.prisma.department.findMany({ where: { companyId }, orderBy: [{ isActive: 'desc' }, { name: 'asc' }], select: SHOWN }),
-      peopleByDepartment(this.prisma, companyId, today, today),
+      peopleByDepartment(this.prisma, companyId, today),
     ]);
     return departments.map((department) => ({ ...department, people: people.get(department.id) ?? 0 }));
   }
@@ -91,7 +91,7 @@ export class DepartmentsService {
     if (changes.length) await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'EMPLOYEE_DEPARTMENT', entityId: id, newValues: { name: department.name, changes } });
     const today = await companyToday(this.prisma, companyId);
     const { version, isActive, name, code } = department;
-    return { id, name, code, isActive, version, people: (await peopleByDepartment(this.prisma, companyId, today, today)).get(id) ?? 0 };
+    return { id, name, code, isActive, version, people: (await peopleByDepartment(this.prisma, companyId, today)).get(id) ?? 0 };
   }
 
   private async assertNameFree(tx: Raw, companyId: string, name: string, exceptId: string) {
@@ -101,8 +101,15 @@ export class DepartmentsService {
     throw new ConflictException({ message: `There is already a department called "${other.name}"${where}.`, code: 'NAME_TAKEN', details: { field: 'name' } });
   }
 
+  /** Also not by a change of their job that is still to come. */
   private async assertNobodyHas(tx: Prisma.TransactionClient, companyId: string, id: string) {
-    const people = (await peopleByDepartment(tx, companyId, await companyToday(tx, companyId), null)).get(id);
+    const today = await companyToday(tx, companyId);
+    const [{ people }] = await tx.$queryRaw<{ people: number }[]>`
+      SELECT count(*)::int AS people FROM employees e ${workingDays(today, null)}
+      WHERE e.company_id = ${companyId}::uuid AND (
+        e.department_id = ${id}::uuid
+        OR EXISTS (SELECT 1 FROM hr_job_lines l WHERE l.employee_id = e.id AND l.department_id = ${id}::uuid AND l.valid_from BETWEEN works.first AND works.last)
+      )`;
     if (!people) return;
     const message = `${people === 1 ? '1 person has' : `${people} people have`} this department today or later. Give them another department first.`;
     throw new ConflictException({ message, code: 'DEPARTMENT_IN_USE', details: { field: 'archived', people } });
@@ -111,22 +118,22 @@ export class DepartmentsService {
 
 /**
  * For somebody who gets a department, in the transaction that saves them. The department then cannot go into the archive
- * before that transaction ends.
+ * before that transaction ends. `inArchive`: what to do about one that is there already.
  */
-export async function assertDepartmentOpen(tx: Raw, companyId: string, id: string | null | undefined): Promise<void> {
+export async function assertDepartmentOpen(tx: Raw, companyId: string, id: string | null | undefined, inArchive = 'That department is in the archive. Choose another one.'): Promise<void> {
   if (!id) return;
   const [department] = await tx.$queryRaw<{ isActive: boolean }[]>`
     SELECT is_active AS "isActive" FROM departments WHERE id = ${id}::uuid AND company_id = ${companyId}::uuid FOR SHARE`;
-  if (!department) throw new BadRequestException('The department must belong to your organisation');
+  if (!department) throw new BadRequestException({ message: 'The department must belong to your organisation', code: 'DEPARTMENT_NOT_FOUND', details: { field: 'departmentId' } });
   if (!department.isActive) {
-    throw new BadRequestException({ message: 'That department is in the archive. Choose another one.', code: 'DEPARTMENT_ARCHIVED', details: { field: 'departmentId' } });
+    throw new BadRequestException({ message: inArchive, code: 'DEPARTMENT_ARCHIVED', details: { field: 'departmentId' } });
   }
 }
 
-/** How many people each department has who work here on a day of a period; without `to` there is no end. */
-async function peopleByDepartment(db: Raw, companyId: string, from: Date, to: Date | null): Promise<Map<string, number>> {
+/** How many people each department has who work here on a day. */
+async function peopleByDepartment(db: Raw, companyId: string, day: Date): Promise<Map<string, number>> {
   const rows = await db.$queryRaw<{ id: string; people: number }[]>`
-    SELECT e.department_id AS id, count(*)::int AS people FROM employees e ${workingDays(from, to)}
+    SELECT e.department_id AS id, count(*)::int AS people FROM employees e ${workingDays(day, day)}
     WHERE e.company_id = ${companyId}::uuid AND e.department_id IS NOT NULL GROUP BY e.department_id`;
   return new Map(rows.map(({ id, people }) => [id, people]));
 }

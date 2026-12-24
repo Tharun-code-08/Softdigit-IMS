@@ -41,7 +41,7 @@ export const WORKFLOW_FEATURES = [
   'hr-office',
   // Attendance in HR: shops and check-in rules, shifts, roster, holidays. Platform-only; off until the check-in exists.
   'hr-attendance',
-  // The settings of HR, and changing departments. Platform-only; off until the pages exist.
+  // The settings of HR, changing departments, and the job history with the last day. Platform-only; off until the pages exist.
   'hr-people',
   // The privacy notice for staff, and the yes for their bank account. Platform-only, off by default.
   'hr-notice',
@@ -71,7 +71,7 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   'hr-office': false,
   // Off: the addresses answer 403 and the pages are not in the menu.
   'hr-attendance': false,
-  // Off: nothing can be changed there. Settings that were saved go on.
+  // Off: nothing can be changed there, and no login closes by itself. Settings that were saved go on, and the job lines are kept all the same.
   'hr-people': false,
   'hr-notice': false,
 };
@@ -119,7 +119,7 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
   'hr-app-logins': { description: 'Inviting staff to the HR phone app.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-23', reviewBy: '2027-03-23' },
   'hr-office': { description: 'The HR role, with its own rules for staff and pay.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
   'hr-attendance': { description: 'Attendance in HR: shops and check-in rules, shifts, roster, holidays and check-ins.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
-  'hr-people': { description: 'HR settings with start dates, the contact person for HR, and changing departments.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
+  'hr-people': { description: 'HR settings with start dates, the contact person for HR, changing departments, and the job history with the last day and the login of a leaver.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
   'hr-notice': { description: 'The privacy notice for staff with its versions, who has read it, and the yes for the bank account.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
 };
 
