@@ -109,6 +109,8 @@ function useRefresh() {
     void qc.invalidateQueries({ queryKey: ['hr-history'] });
     // The linked login shows on the employee too.
     void qc.invalidateQueries({ queryKey: ['employees', 'detail'] });
+    // And the job says when the login closes, or was closed.
+    void qc.invalidateQueries({ queryKey: ['employees', 'job'] });
   };
 }
 

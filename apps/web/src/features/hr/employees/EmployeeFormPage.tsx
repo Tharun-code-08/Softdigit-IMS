@@ -9,11 +9,14 @@ import {
   useUpdateEmployee,
   type Employee,
 } from '@/hooks/use-employees';
+import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { useShops } from '@/hooks/use-shops';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { useIsOwnRecord } from '../door/use-hr-can';
+import { under18Text } from '../job/job-text';
+import { companyToday } from '../payroll/payroll-format';
 import { Banner, Button, Card, LoadProblem, Note, TextLink } from '../ui/basics';
 import { Field, SelectField, TextArea, TextField, type Option } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
@@ -31,7 +34,7 @@ import {
 import { EMPLOYEE_STATUSES, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
 import { EmployeePicker } from './EmployeePicker';
 import { FROM_HR, jobTabPath, OWN_RECORD_NOTE } from './form-link';
-import { unfinishedInputs } from './typed-inputs';
+import { FIRST_EMPLOYEE_YEAR, unfinishedInputs, yearProblem } from './typed-inputs';
 
 /** New employee, and at `/hr/employees/:id/edit` the same form for one who is already there. */
 export function EmployeeFormPage() {
@@ -47,7 +50,9 @@ export function EmployeeFormPage() {
 function EditEmployee({ id }: { id: string }) {
   const query = useEmployeeForEdit(id);
   const job = useEmployeeJob(id);
-  return <Loaded query={{ ...query, data: job.isLoading ? undefined : query.data }}>{(employee) => <Editor employee={employee} hasJobTab={!!job.data} />}</Loaded>;
+  // Only the first answer is waited for: when it failed and is asked again, somebody is typing in the form already.
+  const isAsked = job.isPending && job.errorUpdateCount === 0;
+  return <Loaded query={{ ...query, data: isAsked ? undefined : query.data }}>{(employee) => <Editor employee={employee} hasJobTab={!!job.data} />}</Loaded>;
 }
 
 const NONE = 'none';
@@ -85,6 +90,12 @@ function Editor({ employee, hasJobTab = false }: { employee: Employee | null; ha
   const hadLeft = loaded?.status === 'EXITED' || loaded?.isActive === false;
   const todayIsSaved = form.status === 'EXITED' && !form.exitDate && !hadLeft;
   const fieldsRef = useRef<HTMLDivElement>(null);
+  const attendance = useHrSetupAvailable(true);
+  // Only where it makes a difference. While a year is typed, the browser gives days such as in the year 2.
+  const startsOn = form.joiningDate || companyToday();
+  const under18 = (attendance.data || jobElsewhere) && !yearProblem(startsOn, FIRST_EMPLOYEE_YEAR) && !yearProblem(form.dateOfBirth, FIRST_EMPLOYEE_YEAR)
+    ? under18Text(form.dateOfBirth, startsOn, attendance.data === true)
+    : null;
 
   const set = <K extends keyof EmployeeForm>(key: K, value: EmployeeForm[K]) => setForm({ ...form, [key]: value });
   type TextKey = { [K in keyof EmployeeForm]: EmployeeForm[K] extends string ? K : never }[keyof EmployeeForm];
@@ -153,7 +164,7 @@ function Editor({ employee, hasJobTab = false }: { employee: Employee | null; ha
             <TextField label="Employee number" placeholder="EMP-00001" autoComplete="off" helper={loaded ? undefined : 'Leave it empty to number automatically.'} {...field('employeeCode')} />
             <TextField label="Email" type="email" placeholder="Enter email" autoComplete="off" {...field('email')} />
             <TextField label="Phone" type="tel" placeholder="+91 90000 00000" autoComplete="off" helper="The phone app opens with this number." {...field('phone')} />
-            <TextField label="Date of birth" name="dateOfBirth" type="date" {...field('dateOfBirth')} />
+            <TextField label="Date of birth" name="dateOfBirth" type="date" helper={under18} {...field('dateOfBirth')} />
             <TextField label="Emergency contact" placeholder="Name and phone" autoComplete="off" {...field('emergencyContact')} />
             <TextArea label="Address" placeholder="Enter address" className={wide} {...field('address')} />
           </Card>

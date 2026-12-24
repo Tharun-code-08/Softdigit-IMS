@@ -36,6 +36,7 @@ const ACTIONS: Record<string, string> = {
   RUN_RETURNED: 'Payroll run sent back',
   RUN_PAID: 'Payroll run paid',
   RUN_EXPORTED: 'Salaries exported',
+  HR_INVITATION_CANCELLED: 'Invitation to work for HR cancelled',
   HR_GIVEN: 'HR role given',
   HR_TAKEN: 'HR role taken away',
   SALARIES_ALLOWED: 'Allowed to see salaries',

@@ -49,7 +49,8 @@ export function ChangeJobDrawer({ employeeId, name, today, job: openedWith, onCl
   const shops = useJobShops();
   const departments = useEmployeeDepartments();
   const { job, errors, show, clear, refused, banner } = useJobWindow(employeeId, openedWith, FIELDS);
-  const [from, setFrom] = useState(personsDay(openedWith, today));
+  const [typedFrom, setFrom] = useState<string>();
+  const from = typedFrom ?? personsDay(job, today);
   const [reason, setReason] = useState('');
   const [typed, setTyped] = useState<Partial<Values>>({});
 

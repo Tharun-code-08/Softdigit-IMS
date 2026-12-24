@@ -44,6 +44,12 @@ export const dayOf = (moment: string) => companyToday(new Date(moment));
 export const personsDay = ({ joiningDay, lastDay }: EmployeeJob, today: string) =>
   joiningDay && joiningDay > today ? joiningDay : lastDay && lastDay.day < today ? lastDay.day : today;
 
+/** A warning that stops nothing. Without a birth date nobody is treated as under 18. */
+export function under18Text(dateOfBirth: string | null | undefined, day: string, hrMarks: boolean): string | null {
+  if (!dateOfBirth || day >= `${Number(dateOfBirth.slice(0, 4)) + 18}${dateOfBirth.slice(4, 10)}`) return null;
+  return `This person is under 18 on ${formatDay(day)}.${hrMarks ? ' HR always marks their days until the 18th birthday.' : ''}`;
+}
+
 /** Days HR may choose: from the first day of last month to one year ahead. */
 export const firstOpenDay = (today: string) => `${addMonths(today.slice(0, 7), -1)}-01`;
 export const isOpenDay = (day: string, today: string) => day >= firstOpenDay(today) && day <= `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
@@ -86,18 +92,30 @@ type Known = {
   /** Undefined while it is not known. */
   login: StaffLoginState | undefined;
   runs: PayrollRun[] | undefined;
+  isArchived: boolean;
+  /** Whether the company has attendance, where HR marks the days of people under 18. */
+  hasAttendance: boolean;
 };
 
+/** Nothing starts after a last day. The earliest first. */
+function changesTakenBack({ lines }: EmployeeJob, day: string): string[] {
+  const late = lines.flatMap(({ from }) => (from && from > day ? [`from ${formatDay(from)}`] : [])).reverse();
+  if (!late.length) return [];
+  return [late.length > 1 ? `The job changes ${inOneLine(late)} are taken back.` : `The job change ${late[0]} is taken back.`];
+}
+
+const LEAVES_ARCHIVE = 'The record leaves the archive.';
+
 /** What follows from a last day, in the order it happens. Said before it is saved. */
-export function lastDayEffects(day: string, { name, today, job, login, runs }: Known): string[] {
-  const lateChanges = job.lines.flatMap((line) => (line.from && line.from > day ? [`from ${formatDay(line.from)}`] : [])).reverse();
+export function lastDayEffects(day: string, { name, today, job, login, runs, isArchived }: Known): string[] {
   const team = job.leads.length;
   const old = job.lastDay?.day;
   // The days between the two are paid now and were not before, or the other way round.
   const [earlier, later] = !old || day < old ? [day, old ?? null] : [old, day];
   return [
     day < today ? `${name} is marked as left at once.` : `${name} is on notice until then, and marked as left from ${formatDay(addDays(day, 1))}.`,
-    ...(lateChanges.length ? [`The job change${lateChanges.length > 1 ? 's' : ''} ${inOneLine(lateChanges)} ${lateChanges.length > 1 ? 'are' : 'is'} taken back.`] : []),
+    ...(isArchived && day >= today ? [LEAVES_ARCHIVE] : []),
+    ...changesTakenBack(job, day),
     ...(team ? [`${team === 1 ? '1 person reports' : `${team} people report`} to ${name}. Choose another manager for them.`] : []),
     ...loginText(name, day, today, job, login),
     'The last wages are due within two working days after the last day.',
@@ -105,20 +123,33 @@ export function lastDayEffects(day: string, { name, today, job, login, runs }: K
   ];
 }
 
-export function lastDayTakenBackEffects({ name, today, job: { lastDay }, runs }: Known): string[] {
+/** What else goes with a record that is archived. Today becomes the last day of somebody who has none. */
+export function archiveEffects({ name, today, job, login }: Pick<Known, 'name' | 'today' | 'job' | 'login'>): string[] {
+  const day = job.lastDay?.day ?? today;
+  // With a last day that is long over there is nothing left to send.
+  const ofLogin = day >= today ? loginText(name, day, today, job, login) : login === 'JOINED' ? ['The login of the phone app is closed.'] : [];
+  return [...changesTakenBack(job, day), ...ofLogin];
+}
+
+/** Also of somebody who is on notice or has left without a last day. */
+export function lastDayTakenBackEffects({ name, today, job: { lastDay }, login, runs, isArchived }: Known): string[] {
   return [
     `${name} goes on working here.`,
-    ...(lastDay?.loginClosedAt ? [`The login of the phone app opens again. It was closed on ${formatDay(dayOf(lastDay.loginClosedAt))}.`] : []),
-    'Job changes that were taken back because of the last day have to be entered again.',
-    ...(lastDay ? payText(addDays(lastDay.day, 1), null, today, runs) : []),
+    ...(isArchived ? [LEAVES_ARCHIVE] : []),
+    // One that was reset since is gone.
+    ...(lastDay?.loginClosedAt && login !== 'NOT_INVITED' ? [`The login of the phone app opens again. It was closed on ${formatDay(dayOf(lastDay.loginClosedAt))}.`] : []),
+    ...(lastDay ? ['Job changes that were taken back because of the last day have to be entered again.', ...payText(addDays(lastDay.day, 1), null, today, runs)] : []),
   ];
 }
 
-export function joiningDayEffects(day: string, { today, job: { joiningDay: old, lines }, runs }: Known): string[] {
+export function joiningDayEffects(day: string, { today, job: { joiningDay: old, lines }, runs, hasAttendance }: Known, dateOfBirth?: string | null): string[] {
   if (day === old) return [];
   const [first, next] = !old || old < day ? [old, day] : [day, old];
+  // A change that starts on the joining day belongs to it, unless another one lies on the way or on the new day.
+  const moves = lines.some(({ from }) => from && from === old) && !lines.some(({ from }) => from && from !== old && (!first || from >= first) && from <= next);
   return [
-    ...(old && lines.some(({ from }) => from === old) ? [`The job change from ${formatDay(old)} moves with it.`] : []),
+    ...(moves ? [`The job change from ${formatDay(old!)} moves with it.`] : []),
+    ...[under18Text(dateOfBirth, day, hasAttendance)].filter((text) => text !== null),
     ...payText(first, addDays(next, -1), today, runs),
   ];
 }
