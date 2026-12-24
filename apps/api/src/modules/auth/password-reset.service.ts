@@ -10,12 +10,14 @@ import { PasswordResetMethod } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes, randomInt } from 'crypto';
 import { request } from 'undici';
+import { refusal } from '../../common/auth/sign-in-refusals';
 import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { AuthService, type LoginContext } from './auth.service';
 import { MfaService } from './mfa.service';
 import { SecurityAlertsService } from './security-alerts.service';
+import { CompleteAppPasswordResetDto } from './dto/complete-app-password-reset.dto';
 import { CompletePasswordResetLinkDto } from './dto/complete-password-reset-link.dto';
 import { CompletePasswordResetOtpDto } from './dto/complete-password-reset-otp.dto';
 import { RequestPasswordResetDto } from './dto/request-password-reset.dto';
@@ -24,10 +26,24 @@ const RESET_TTL_MINUTES = 10;
 const RESET_MAX_ATTEMPTS = 5;
 const RESET_REQUEST_COOLDOWN_SECONDS = 60;
 const RESET_MAX_REQUESTS_PER_HOUR = 5;
+/** For one connection, as for codes by text message. */
+const RESET_MAX_PER_NETWORK = [
+  { windowMs: 600_000, limit: 10 },
+  { windowMs: 86_400_000, limit: 50 },
+];
+
+/** The code does not open a reset. The website reads the message. `compared`: the code was held against a stored one. */
+class ResetCodeRefused extends BadRequestException {
+  constructor(message: string, readonly compared = false) {
+    super(message);
+  }
+}
 
 @Injectable()
 export class PasswordResetService {
   private readonly logger = new Logger(PasswordResetService.name);
+  /** Stands in for the stored code when there is none. */
+  private noCode?: Promise<string>;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -123,7 +139,7 @@ export class PasswordResetService {
   private async applyPasswordReset(userId: string, email: string, requestId: string, newPassword: string, ctx: LoginContext = {}) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user || !user.isActive) {
-      throw new BadRequestException('Reset request is invalid or expired.');
+      throw new ResetCodeRefused('Reset request is invalid or expired.', true);
     }
 
     const passwordHash = await bcrypt.hash(newPassword, this.bcryptRounds());
@@ -141,7 +157,7 @@ export class PasswordResetService {
         data: { consumedAt: passwordChangedAt },
       });
       if (current.count !== 1) {
-        throw new BadRequestException('Reset request is invalid or expired.');
+        throw new ResetCodeRefused('Reset request is invalid or expired.', true);
       }
 
       await tx.passwordResetRequest.updateMany({
@@ -212,6 +228,13 @@ export class PasswordResetService {
     });
     if (lastHour >= RESET_MAX_REQUESTS_PER_HOUR) return this.genericRequestResponse(dto.method);
 
+    if (ctx.ip) {
+      for (const { windowMs, limit } of RESET_MAX_PER_NETWORK) {
+        const sent = await this.prisma.passwordResetRequest.count({ where: { requestedIp: ctx.ip, createdAt: { gt: new Date(now - windowMs) } } });
+        if (sent >= limit) return this.genericRequestResponse(dto.method);
+      }
+    }
+
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (!user || !user.isActive) {
       return this.genericRequestResponse(dto.method);
@@ -261,7 +284,7 @@ export class PasswordResetService {
       }
     } catch (err) {
       await this.prisma.passwordResetRequest.delete({ where: { id: reset.id } }).catch(() => undefined);
-      this.logger.error(`Password reset delivery failed for ${email}: ${(err as Error).message}`);
+      this.logger.error(`Password reset delivery failed for user ${user.id}: ${(err as Error).message}`);
       throw new ServiceUnavailableException(
         'Could not deliver the password reset email. Please try again in a few minutes.',
       );
@@ -326,7 +349,24 @@ export class PasswordResetService {
 
   async completeOtp(dto: CompletePasswordResetOtpDto, ctx: LoginContext = {}) {
     await this.verifyTurnstile(dto.turnstileToken);
+    return this.finishOtp(dto, ctx);
+  }
 
+  /** The same step in a phone app. Every code that does not work gets one answer. */
+  async completeOtpInApp(dto: CompleteAppPasswordResetDto, ctx: LoginContext) {
+    try {
+      return await this.finishOtp(dto, ctx);
+    } catch (error) {
+      if (!(error instanceof ResetCodeRefused)) throw error;
+      if (!error.compared) {
+        this.noCode ??= bcrypt.hash(randomBytes(16).toString('hex'), this.bcryptRounds());
+        await bcrypt.compare(dto.otp, await this.noCode);
+      }
+      throw new BadRequestException(refusal(400, 'RESET_CODE_REFUSED', 'That code is not right, or it has ended. Ask for a new one.'));
+    }
+  }
+
+  private async finishOtp(dto: CompleteAppPasswordResetDto, ctx: LoginContext) {
     const email = this.normalizeEmail(dto.email);
     const reset = await this.prisma.passwordResetRequest.findFirst({
       where: {
@@ -339,15 +379,15 @@ export class PasswordResetService {
     });
 
     if (!reset || !reset.user?.isActive || !reset.otpHash) {
-      throw new BadRequestException('Invalid or expired reset code.');
+      throw new ResetCodeRefused('Invalid or expired reset code.');
     }
 
     if (reset.expiresAt.getTime() <= Date.now()) {
-      throw new BadRequestException('Reset code has expired. Request a new code.');
+      throw new ResetCodeRefused('Reset code has expired. Request a new code.');
     }
 
     if (reset.attemptCount >= this.maxOtpAttempts()) {
-      throw new BadRequestException('Too many attempts. Request a new reset code.');
+      throw new ResetCodeRefused('Too many attempts. Request a new reset code.');
     }
 
     // Reserve the attempt atomically before comparing, so parallel guesses
@@ -358,7 +398,7 @@ export class PasswordResetService {
       data: { attemptCount: { increment: 1 } },
     });
     if (reserved.count !== 1) {
-      throw new BadRequestException('Too many attempts. Request a new reset code.');
+      throw new ResetCodeRefused('Too many attempts. Request a new reset code.');
     }
 
     const otpOk = await bcrypt.compare(dto.otp, reset.otpHash);
@@ -368,9 +408,9 @@ export class PasswordResetService {
         data: { consumedAt: new Date() },
       });
       if (exhausted.count > 0) {
-        throw new BadRequestException('Too many attempts. Request a new reset code.');
+        throw new ResetCodeRefused('Too many attempts. Request a new reset code.', true);
       }
-      throw new BadRequestException('Invalid or expired reset code.');
+      throw new ResetCodeRefused('Invalid or expired reset code.', true);
     }
 
     await this.applyPasswordReset(reset.userId, reset.email, reset.id, dto.newPassword, ctx);
