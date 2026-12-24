@@ -29,7 +29,7 @@ import { assertDepartmentOpen } from './departments.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import type { EmployeesExportedDto } from './dto/employees-exported.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
-import { nextEmployeeCodes } from './employee-number';
+import { againWhenTaken, nextEmployeeCodes } from './employee-number';
 import { hintOf, isFullAadhaar, isPlainField, numberLabel, openEmployeeSecret, saveSecret, SECRET_FIELDS, secretFields, shownNumber, typedNumber, type PlainField, type SecretField } from './employee-secrets';
 import { realEmail } from '../../common/auth/no-email';
 import { forgetPhones } from '../../common/auth/staff-phones';
@@ -38,6 +38,7 @@ import { noEmployee, under14 } from '../hr-job/job-refusals';
 import { lockManagers, PERSON } from '../hr-job/job-store';
 import { isUnder14 } from '../hr-job/under-14';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
+import { BEHIND_AN_IMPORT } from '../hr-setup/hr-setup-changes';
 import { BANK_FIELDS, changedFields, recordHrChange, type HrChange } from './hr-history';
 import { hasLeft, leavesWithoutDay } from './leaving';
 import { assertGender, assertNoFullAadhaar, assertNoNewerField, assertWholeRelative } from './person-fields';
@@ -317,7 +318,7 @@ export class EmployeesService {
 
     let attemptedCode = manualCode ?? '';
     try {
-      const created = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const created = await againWhenTaken(manualCode ? 1 : 3, () => runSerializableTxWithRetry(this.prisma, async (tx) => {
         await assertDepartmentOpen(tx, companyId, dto.departmentId);
         // Again on every attempt: a retry has undone the counter, so the number before is not counted any more.
         const employeeCode = manualCode || (await this.nextEmployeeCode(tx, user, companyId));
@@ -368,7 +369,7 @@ export class EmployeesService {
         ];
         await recordHrChange(tx, user, { action: 'EMPLOYEE_ADDED', employeeId: added.id, changes });
         return stored;
-      });
+      }));
       await this.auditEmployee(user, AuditAction.CREATE, created.id, []);
       return { ...present(user, created), sameNameAs: await this.sameNameAs(companyId, created) };
     } catch (error) {
@@ -495,7 +496,7 @@ export class EmployeesService {
       const { recordVersion } = changes.length ? await this.keepChange(tx, user, id, changes) : employee;
       // A change that was entered for today may just have reached the record.
       return { employee: { ...(wroteAgain ? await tx.employee.findUniqueOrThrow({ where: { id }, include: savedInclude }) : employee), recordVersion }, changes };
-    }).catch(async (error: unknown) => {
+    }, BEHIND_AN_IMPORT).catch(async (error: unknown) => {
       await this.explainTakenValue(error, user, companyId, { employeeCode, userId }, id);
       throw error;
     });

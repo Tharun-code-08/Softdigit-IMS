@@ -44,10 +44,10 @@ describe('Import of employees (e2e)', () => {
 
   const flag = (on: boolean) => app.get(FeatureFlagsService, { strict: false }).setEnabled(owner.companyId, 'hr-people', on);
   const get = (token: string, path: string) => request(app.getHttpServer()).get(`/api/v1${path}`).set('Authorization', `Bearer ${token}`);
-  function send(token: string, what: 'check' | 'save', file: Buffer | null, fields: Record<string, string> = {}, name = 'people.xlsx') {
+  function send(token: string, what: 'check' | 'save', file: Buffer | null, fields: Record<string, string> = {}, name = 'people.xlsx', contentType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
     const sent = request(app.getHttpServer()).post(`/api/v1/employee-import/${what}`).set('Authorization', `Bearer ${token}`);
     for (const [field, value] of Object.entries(fields)) sent.field(field, value);
-    return file ? sent.attach('file', file, { filename: name, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }) : sent.field('nothing', '1');
+    return file ? sent.attach('file', file, { filename: name, contentType }) : sent.field('nothing', '1');
   }
   const check = async (file: Buffer, token = owner.token) => unwrap<Json>((await send(token, 'check', file).expect(200)).body)!;
   const save = (file: Buffer, checked: string, key: string = randomUUID(), token = owner.token) => send(token, 'save', file, { checked, key });
@@ -130,7 +130,7 @@ describe('Import of employees (e2e)', () => {
     const added = lines.find(({ action }) => action === 'EMPLOYEE_ADDED')!;
     expect(added).toMatchObject({ reason: 'From an Excel file' });
     expect(Object.fromEntries(added.changes.map(({ field, to }: Json) => [field, to]))).toMatchObject({ name: 'Bala Kumar', departmentId: 'Packing', reportsToId: 'Chitra Devi', panNumber: '•••• 234F', legalGroup: 'WORKER', apprentice: 'true' });
-    expect(await prisma.hrHistory.count({ where: { companyId: owner.companyId, action: 'DEPARTMENT_ADDED' } })).toBe(1);
+    expect(await prisma.hrHistory.findMany({ where: { companyId: owner.companyId, action: 'DEPARTMENT_ADDED' }, select: { changes: true, reason: true } })).toEqual([{ changes: [{ field: 'department', from: null, to: 'Packing' }], reason: 'From an Excel file' }]);
     expect(await prisma.hrOwnerAlert.count({ where: { companyId: owner.companyId } })).toBe(0);
     // Numbers only: no names in what is kept of the file, or in the general audit log.
     const [audit] = await prisma.auditLog.findMany({ where: { companyId: owner.companyId, entityType: 'EMPLOYEE_IMPORT' } });
@@ -184,6 +184,8 @@ describe('Import of employees (e2e)', () => {
     expect(await answer(send(owner.token, 'check', Buffer.from('MZ is no workbook')))).toBe('400 BAD_FILE file');
     expect(await answer(send(owner.token, 'check', Buffer.concat([file, Buffer.alloc(2 * 1024 * 1024)])))).toBe('400 BAD_FILE file');
     expect(await answer(send(owner.token, 'check', xlsx()))).toBe('400 NO_PEOPLE file');
+    // Some computers have a name of their own for an Excel file.
+    expect(await answer(send(owner.token, 'check', file, {}, 'People.XLSX', 'application/x-msexcel'))).toBe('200');
     expect(await answer(send(owner.token, 'save', file, { checked: 'x', key: randomUUID() }))).toBe('400 BAD_REQUEST checked');
     expect(await answer(send(owner.token, 'save', file, { checked: 'a'.repeat(64), key: 'x' }))).toBe('400 BAD_REQUEST key');
   });
@@ -226,11 +228,15 @@ describe('Import of employees (e2e)', () => {
     expect(checked).toMatchObject({ people: 500, errors: 0 });
     expect(checked.newDepartments).toHaveLength(20);
     const started = Date.now();
-    const result = unwrap<Json>((await save(file, checked.checked).expect(200)).body)!;
-    const seconds = (Date.now() - started) / 1000;
-    expect(result).toMatchObject({ people: 500, departments: 20 });
-    expect(await people()).toBe(before + 500);
-    expect(new Set((await prisma.employee.findMany({ where: { companyId: owner.companyId }, select: { employeeCode: true } })).map(({ employeeCode }) => employeeCode)).size).toBe(before + 500);
+    const add = (path: string, name: string) => answer(request(app.getHttpServer()).post(`/api/v1${path}`).set('Authorization', `Bearer ${owner.token}`).send({ name }));
+    const [saving, ...others] = await Promise.all([save(file, checked.checked).then((sent) => ({ sent, seconds: (Date.now() - started) / 1000 })), add('/employees', 'Form One'), add('/employees', 'Form Two'), add('/employees/departments', 'At the same time')]);
+    const { sent: { status, body }, seconds } = saving;
+    expect(status).toBe(200);
+    expect(unwrap(body)).toMatchObject({ people: 500, departments: 20 });
+    // Whoever adds somebody with the form meanwhile gets a number too.
+    expect(others).toEqual(['201', '201', '201']);
+    expect(await people()).toBe(before + 502);
+    expect(new Set((await prisma.employee.findMany({ where: { companyId: owner.companyId }, select: { employeeCode: true } })).map(({ employeeCode }) => employeeCode)).size).toBe(before + 502);
     console.log(`500 people in ${seconds.toFixed(1)} s`);
     expect(seconds).toBeLessThan(20);
   });

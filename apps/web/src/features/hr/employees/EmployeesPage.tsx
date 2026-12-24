@@ -32,7 +32,9 @@ export function EmployeesPage() {
   const user = useAuthStore((s) => s.user);
   const canChange = hasPermission(user, 'employee:write');
   const canEdit = useHrCan().changePeople && canChange;
-  const canImport = !!useHrSettings(canEdit).data;
+  // What was loaded once stays there, also for somebody who may not change anything any more.
+  const hasImport = !!useHrSettings(canEdit).data;
+  const canImport = canEdit && hasImport;
   const canInvite = useStaffLoginsAvailable(canChange) === true;
   // Search and filters are in the address, so Back from an employee leads to the same list.
   const [params, setParams] = useSearchParams();

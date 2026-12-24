@@ -10,6 +10,7 @@ import { AuditService } from '../audit/audit.service';
 import { assertDepartmentOpen } from '../employees/departments.service';
 import { changedFields, JOB_ACTIONS, recordHrChange, type HrChange, type JobAction } from '../employees/hr-history';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
+import { BEHIND_AN_IMPORT } from '../hr-setup/hr-setup-changes';
 import { firstOpenDay } from '../hr-setup/refusals';
 import { workingPeriod } from '../hr-setup/roster-day';
 import { dayAfter, parseDay } from '../payroll/pay-lines';
@@ -189,7 +190,7 @@ export class HrJobService {
       for (const entry of changed.history) await recordHrChange(tx, user, { ...entry, employeeId });
       await settleLogin(tx, this.prisma, next, { now, timeZone }, user);
       return changed;
-    });
+    }, touchesManagers ? BEHIND_AN_IMPORT : undefined);
     if (done) {
       // Which fields, never the values: those are in the HR history only.
       const fields = [...new Set(done.history.flatMap(({ changes }) => changes.map(({ field }) => field)))];

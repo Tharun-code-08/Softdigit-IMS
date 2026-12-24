@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
-import { checkedAgain, fetchImportTemplate, useCheckImport, useSaveImport, type CheckedImport, type ImportProblem, type SavedImport } from '@/hooks/use-employee-import';
+import { useEffect, useRef, useState } from 'react';
+import { checkedAgain, fetchImportTemplate, useCheckImport, useSaveImport, wasChanged, type CheckedImport, type ImportProblem, type SavedImport } from '@/hooks/use-employee-import';
+import { useStaffLoginsAvailable } from '@/hooks/use-staff-logins';
 import { showActionError } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { Badge, Banner, Button, ButtonLink, Card, Note, Tile } from '../ui/basics';
@@ -17,6 +18,7 @@ const people = (count: number) => (count === 1 ? 'person' : 'people');
 export function ImportPage() {
   const check = useCheckImport();
   const save = useSaveImport();
+  const canInvite = useStaffLoginsAvailable(true) === true;
   const [file, setFile] = useState<File | null>(null);
   const [problem, setProblem] = useState('');
   const [result, setResult] = useState<Result | null>(null);
@@ -26,6 +28,16 @@ export function ImportPage() {
 
   /** A check can still run when another file is chosen: only the answer for the newest one counts. */
   const newest = useRef<File | null>(null);
+
+  /** The button that was pressed is gone after a save and after "Import another file". The focus goes to what stands there now. */
+  const done = useRef<HTMLElement>(null);
+  const start = useRef<HTMLDivElement>(null);
+  const wasSaved = useRef(false);
+  useEffect(() => {
+    if (saved) done.current?.focus();
+    else if (wasSaved.current) start.current?.querySelector('input')?.focus();
+    wasSaved.current = !!saved;
+  }, [saved]);
 
   async function choose(chosen: File) {
     newest.current = chosen;
@@ -61,6 +73,7 @@ export function ImportPage() {
     } catch (err: unknown) {
       const now = checkedAgain(err);
       if (now) { setResult({ checked: now, key: crypto.randomUUID() }); setChanged(true); }
+      else if (await wasChanged(err, file)) { setResult(null); setProblem('The file was changed after the check. Choose it again.'); }
       else showActionError({ message: getApiErrorMessage(err, 'Nobody was saved. Try again.') });
     } finally {
       setAsking(false);
@@ -68,13 +81,14 @@ export function ImportPage() {
   }
 
   if (saved) {
+    const numbers = saved.people === 1 ? `Employee number ${saved.firstCode}.` : `The first row has the number ${saved.firstCode}, the last one ${saved.lastCode}.`;
     return (
       <>
         <PageHeader crumbs={CRUMBS} title="Import employees" />
-        <Card className="flex flex-col items-center gap-5 p-6">
+        <Card ref={done} tabIndex={-1} aria-label="Result" className="flex flex-col items-center gap-5 p-6">
           <Success
             title={`${saved.people} ${people(saved.people)} added`}
-            body={`Employee numbers ${saved.firstCode} to ${saved.lastCode}.${saved.departments ? ` New departments: ${saved.departments}.` : ''} Choose them in the list to invite them to the phone app.`}
+            body={`${numbers}${saved.departments ? ` New departments: ${saved.departments}.` : ''}${canInvite ? ' Choose them in the list to invite them to the phone app.' : ''}`}
           />
           <div className="flex flex-wrap justify-center gap-3">
             <Button look="secondary" onClick={() => { setSaved(null); setResult(null); setFile(null); }}>Import another file</Button>
@@ -89,7 +103,7 @@ export function ImportPage() {
   return (
     <>
       <PageHeader crumbs={CRUMBS} title="Import employees" subtitle="Add many new people at once from an Excel file. People who are here already stay as they are." />
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div ref={start} className="grid gap-5 lg:grid-cols-2">
         <Card className="flex flex-col items-start gap-3 p-5">
           <h2 className="hr-headline">1. Fill in the template</h2>
           <p className="hr-sub text-hr-muted">One row for each person, up to {MOST_PEOPLE}. The sheet “How to” explains every column. Bank accounts, pay and leave do not belong in this file.</p>
@@ -148,7 +162,7 @@ function Problems({ checked }: { checked: CheckedImport }) {
   return (
     <>
       {checked.errors > 0 && checked.warnings > 0 && <Segmented label="Problems" value={shown} onChange={setShown} options={KINDS} />}
-      <DataTable caption="Problems in the file" columns={columns} rows={rows} rowKey={(line) => line.id} foot={lines.length > 25 ? <Pagination pager={pager} /> : undefined} />
+      <DataTable caption="Problems in the file" columns={columns} rows={rows} rowKey={(line) => line.id}>{lines.length > 25 && <Pagination pager={pager} />}</DataTable>
     </>
   );
 }

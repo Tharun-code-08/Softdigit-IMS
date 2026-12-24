@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import type { DocumentNumberService } from '../stock/document-number.service';
 
@@ -13,4 +13,17 @@ export async function nextEmployeeCodes(tx: Prisma.TransactionClient, numbers: D
   const shopId = user.shopId ?? (await tx.shop.findFirst({ where: { companyId, isActive: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } }))?.id;
   if (!shopId) throw new BadRequestException('Type an employee number yourself. People are numbered automatically once the company has a shop.');
   return numbers.nextConfiguredNumbers(tx, { shopId, docType: 'EMP', date: new Date(), count, isTaken });
+}
+
+export const isTaken = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+
+/** Somebody else can take the same number at this moment. The next attempt sees theirs and takes the one after it. */
+export async function againWhenTaken<T>(mostAttempts: number, work: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await work();
+    } catch (error) {
+      if (attempt >= mostAttempts || !isTaken(error)) throw error;
+    }
+  }
 }

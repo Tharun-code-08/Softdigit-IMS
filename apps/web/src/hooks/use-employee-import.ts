@@ -33,14 +33,18 @@ export async function fetchImportTemplate(): Promise<Blob> {
   }
 }
 
+/** The names and numbers of the file are for this page only, and nothing of them stays behind it. */
+const FOR_THIS_PAGE = { gcTime: 0 };
+
 /** Every problem of every row. Changes nothing. */
 export const useCheckImport = () =>
-  useMutation({ mutationFn: async (file: File) => apiData(await api.post(`${PATH}/check`, formOf({ file }))) as CheckedImport });
+  useMutation({ ...FOR_THIS_PAGE, mutationFn: async (file: File) => apiData(await api.post(`${PATH}/check`, formOf({ file }))) as CheckedImport });
 
 /** The file goes a second time, because the server keeps nothing between the check and the save. */
 export function useSaveImport() {
   const qc = useQueryClient();
   return useMutation({
+    ...FOR_THIS_PAGE,
     mutationFn: async (input: SaveImport) => apiData(await api.post(`${PATH}/save`, formOf(input))) as SavedImport,
     onSuccess: () => {
       // People who are new stand in all of these from now on.
@@ -51,6 +55,17 @@ export function useSaveImport() {
 
 /** The new result that comes with a refusal, when something changed here between the check and the save. */
 export const checkedAgain = (error: unknown) => (error as { response?: { data?: { error?: { details?: { checked?: CheckedImport } } } } }).response?.data?.error?.details?.checked;
+
+/** A browser cannot send a file that was saved again, moved or deleted since it was chosen. It then looks as if the server did not answer. */
+export async function wasChanged(error: unknown, file: File): Promise<boolean> {
+  if ((error as { response?: unknown }).response) return false;
+  try {
+    await file.arrayBuffer();
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 function formOf({ file, ...fields }: { file: File; checked?: string; key?: string }): FormData {
   const form = new FormData();

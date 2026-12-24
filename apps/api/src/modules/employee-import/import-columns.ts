@@ -1,4 +1,5 @@
 import type { EmploymentType, HrFatherOrHusband, HrLegalGroup } from '@prisma/client';
+import { tidy } from '../../common/spreadsheets/first-sheet';
 import type { SecretField } from '../employees/employee-secrets';
 import { GENDERS } from '../employees/person-fields';
 
@@ -48,5 +49,5 @@ export const EMPLOYMENT_TYPES: Record<string, EmploymentType> = { 'Full time': '
 export const LEGAL_GROUPS: Record<string, HrLegalGroup> = { Manager: 'MANAGER', Supervisor: 'SUPERVISOR', Worker: 'WORKER', 'Mainly travelling': 'TRAVELLING' };
 export const APPRENTICE: Record<string, boolean> = { Yes: true, No: false };
 
-/** Capital letters and outer spaces make no difference. */
-export const same = (text: string) => text.trim().toLowerCase();
+/** What looks the same is the same: capital letters, the number of spaces and signs that nobody sees make no difference. */
+export const same = (text: string) => tidy(text).replace(/\s+/g, ' ').toLowerCase();

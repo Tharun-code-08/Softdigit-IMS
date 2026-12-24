@@ -138,7 +138,7 @@ export function Avatar({ name, size = 32 }: { name: string; size?: 32 | 40 }) {
   );
 }
 
-export function Card({ className, ...props }: React.HTMLAttributes<HTMLElement>) {
+export function Card({ className, ...props }: React.ComponentProps<'section'>) {
   return <section {...props} className={cn('overflow-hidden rounded-hr-card border border-hr-line bg-hr-surface', className)} />;
 }
 

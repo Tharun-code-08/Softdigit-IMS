@@ -3,14 +3,15 @@ import { Injectable } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
-import { assertSafeXlsx, detectKind, extensionOf, FileRejectedError, readFirstSheet, sha256 } from '../../common/spreadsheets/file-inspection';
+import { assertSafeXlsx, detectKind, extensionOf, FileRejectedError, sha256 } from '../../common/spreadsheets/file-inspection';
+import { readFirstSheet } from '../../common/spreadsheets/first-sheet';
 import type { RequestUser } from '../../common/types/request-user';
 import { isWriteConflict } from '../../common/utils/serializable-tx';
 import { accessibleShopIds, isShopScopedRole, requireCompanyId } from '../../common/utils/shop-scope';
 import { companyToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { nextEmployeeCodes } from '../employees/employee-number';
+import { isTaken, nextEmployeeCodes } from '../employees/employee-number';
 import { SECRET_FIELDS, sealedNumber, secretFields, shownNumber, type SecretField } from '../employees/employee-secrets';
 import { HISTORY_FIELDS } from '../employees/employees.service';
 import { changedFields, recordHrChange, recordHrChanges, type HrChange } from '../employees/hr-history';
@@ -25,7 +26,7 @@ import { badFile, checkAgain, hasErrors, keyUsed, noFile } from './import-refusa
 import { importTemplate } from './import-template';
 
 type Tx = Prisma.TransactionClient;
-type Upload = Pick<Express.Multer.File, 'buffer' | 'originalname' | 'mimetype'>;
+type Upload = Pick<Express.Multer.File, 'buffer' | 'originalname'>;
 /** Who imports, and what they may do. */
 type Who = { user: RequestUser; companyId: string; mayPrivate: boolean };
 
@@ -143,9 +144,10 @@ export class EmployeeImportService {
 /** The first sheet. Every cell counts, or the file is refused. */
 function sheetOf(file: Upload | undefined): { sheet: Sheet; checksum: string } {
   if (!file || extensionOf(file.originalname) !== 'xlsx') throw noFile();
-  const { buffer, originalname, mimetype } = file;
+  const { buffer, originalname } = file;
   try {
-    detectKind(originalname, mimetype, buffer);
+    // What a browser calls the file depends on the programs of the computer: its name and its content are enough.
+    detectKind(originalname, '', buffer);
     assertSafeXlsx(buffer, MOST_UNPACKED_BYTES);
     return { sheet: readFirstSheet(buffer), checksum: sha256(buffer) };
   } catch (error) {
@@ -172,7 +174,7 @@ async function loadCompany(db: Tx, who: Who, checksum: string): Promise<Company>
     db.department.findMany({ where: { companyId }, orderBy: { id: 'asc' }, select: { id: true, name: true, isActive: true } }),
     db.hrEmployeeImport.findFirst({ where: { companyId, checksum }, select: { id: true } }),
   ]);
-  return { today, mayPrivate, people, shops, departments, wasSaved: !!saved };
+  return { today, mayPrivate, canNumber: !!who.user.shopId || shops.length > 0, people, shops, departments, wasSaved: !!saved };
 }
 
 /** The active shops. A role that is kept to some shops puts nobody into another one. */
@@ -187,7 +189,7 @@ async function addDepartments(tx: Tx, { user, companyId }: Who, names: string[])
   const ids = new Map<string, string>();
   for (const name of names) {
     const { id } = await tx.department.create({ data: { companyId, name, createdById: user.id }, select: { id: true } });
-    await recordHrChange(tx, user, { action: 'DEPARTMENT_ADDED', changes: [about('department', name), { field: 'name', from: null, to: name }], reason: FROM_A_FILE });
+    await recordHrChange(tx, user, { action: 'DEPARTMENT_ADDED', changes: [about('department', name)], reason: FROM_A_FILE });
     ids.set(same(name), id);
   }
   return ids;
@@ -203,5 +205,3 @@ function sealedNumbers(owner: { companyId: string; employeeId: string }, numbers
   const shown = sealed.map(({ field, row }: { field: SecretField; row: { hint: string } }) => ({ field, from: null, to: shownNumber(field, row.hint) }));
   return { sealed: sealed.map(({ row }) => row), shown };
 }
-
-const isTaken = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';

@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { Employee, EmploymentType, HrFatherOrHusband, HrLegalGroup } from '@prisma/client';
 import { indianMobile } from '../../common/auth/staff-login';
-import type { SheetCell } from '../../common/spreadsheets/file-inspection';
+import type { SheetCell } from '../../common/spreadsheets/first-sheet';
 import type { SecretField } from '../employees/employee-secrets';
 import { isUnder14 } from '../hr-job/under-14';
 import { inWords } from '../hr-setup/refusals';
 import { workingPeriod, type Employment } from '../hr-setup/roster-day';
-import { CellProblem, dayOf, digits, emailOf, inYears, linesUpTo, mobileOf, oneOf, panOf, textUpTo, type CellReader } from './import-cells';
+import { CellProblem, codeUpTo, dayOf, digits, emailOf, inYears, linesUpTo, mobileOf, oneOf, panOf, textUpTo, type CellReader } from './import-cells';
 import {
   APPRENTICE, COLUMNS, EMPLOYMENT_TYPES, GENDER_WORDS, LEGAL_GROUPS, MOST_PEOPLE, PRIVATE_COLUMNS, RELATIVES, same, type ColumnName, type PrivateColumn,
 } from './import-columns';
@@ -28,6 +28,8 @@ export type Company = {
   today: Date;
   /** Whether the person who imports may see PAN, PF, ESI and Aadhaar. */
   mayPrivate: boolean;
+  /** Whether a person without an employee number gets one. The numbers belong to a shop. */
+  canNumber: boolean;
   people: KnownPerson[];
   /** The active ones. `isOpen`: this person may put somebody there. */
   shops: { id: string; name: string; isOpen: boolean }[];
@@ -94,6 +96,7 @@ class Row {
     if (!cell) return null;
     try {
       if (cell.kind === 'broken') throw new CellProblem('BAD_CELL', 'This cell has an error in it. Type the value itself.');
+      if (cell.kind === 'merged') throw new CellProblem('MERGED', 'This cell is merged with others. Unmerge it, and fill in every row.');
       return reader(cell);
     } catch (error) {
       if (!(error instanceof CellProblem)) throw error;
@@ -106,7 +109,8 @@ class Row {
 /** Throws only what concerns the file as a whole. `checksum`: of the file. */
 export function checkFile(sheet: Sheet, checksum: string, company: Company): { result: CheckedFile; people: NewPerson[] } {
   const { columnOf, problems: headProblems } = readHeader(sheet);
-  const filled = sheet.flatMap((cells, index) => (index > 0 && [...columnOf.values()].some((column) => cells[column]) ? [new Row(index + 1, cells, columnOf)] : []));
+  const columns = [...columnOf.values()];
+  const filled = sheet.flatMap((cells, index) => (index > 0 && columns.some((column) => hasValue(cells[column])) ? [new Row(index + 1, cells, columnOf)] : []));
   if (filled.length > MOST_PEOPLE) throw tooManyPeople(filled.length);
   if (!filled.length && !headProblems.length) throw nobodyInFile();
 
@@ -129,12 +133,15 @@ export function checkFile(sheet: Sheet, checksum: string, company: Company): { r
   return { result: { checked, ...result }, people };
 }
 
+/** A row or a column with nothing but the rest of merged cells has nothing of its own. */
+const hasValue = (cell: SheetCell | undefined) => !!cell && cell.kind !== 'merged';
+
 function readHeader(sheet: Sheet): { columnOf: Map<ColumnName, number>; problems: Problem[] } {
   const columnOf = new Map<ColumnName, number>();
   const problems: Problem[] = [];
   const error = (column: string, code: string, text: string) => void problems.push({ column, code, text, kind: 'ERROR' });
   const used = new Set<number>();
-  for (const cells of sheet) cells.forEach((cell, at) => { if (cell) used.add(at); });
+  for (const cells of sheet) cells.forEach((cell, at) => { if (hasValue(cell)) used.add(at); });
   for (const at of [...used].sort((a, b) => a - b)) {
     const header = sheet[0][at]?.text.slice(0, 100) ?? '';
     const found = COLUMNS.find(({ name }) => same(name) === same(header).replace(/'/g, '’'));
@@ -155,28 +162,54 @@ const letterOf = (at: number): string => (at < 26 ? '' : letterOf(Math.floor(at 
 class Known {
   readonly today: Date;
   readonly mayPrivate: boolean;
+  readonly canNumber: boolean;
   readonly working: KnownPerson[];
-  private readonly codes: ReadonlyMap<string, KnownPerson>;
+  private readonly codes: ReadonlySet<string>;
   private readonly names: ReadonlySet<string>;
   private readonly mobiles: ReadonlyMap<string, KnownPerson>;
+  private readonly leavers: ReadonlyMap<string, KnownPerson>;
+  private readonly shopsByName: ReadonlyMap<string, Company['shops']>;
+  private readonly departmentsByName: ReadonlyMap<string, Company['departments']>;
 
-  constructor(private readonly company: Company) {
-    const { people, today, mayPrivate } = company;
+  constructor({ people, today, mayPrivate, canNumber, shops, departments }: Company) {
     this.today = today;
     this.mayPrivate = mayPrivate;
+    this.canNumber = canNumber;
     this.working = people.filter((person) => workingPeriod(person, today, null));
-    this.codes = new Map(people.map((person) => [same(person.employeeCode), person]));
+    this.codes = new Set(people.map(({ employeeCode }) => same(employeeCode)));
     this.names = new Set(people.map(({ name }) => same(name)));
     this.mobiles = new Map(people.flatMap((person) => { const mobile = indianMobile(person.phone); return mobile ? [[mobile.slice(-10), person] as const] : []; }));
+    this.leavers = new Map(people.flatMap((person) => [person.name, person.employeeCode].map((value) => [same(value), person] as const)));
+    this.shopsByName = byKey(shops, ({ name }) => name);
+    this.departmentsByName = byKey(departments, ({ name }) => name);
   }
 
   hasCode = (code: string) => this.codes.has(same(code));
   hasName = (name: string) => this.names.has(same(name));
   withMobile = (mobile: string) => this.mobiles.get(mobile);
-  shops = (name: string) => this.company.shops.filter((shop) => same(shop.name) === same(name));
-  department = (name: string) => this.company.departments.find((department) => same(department.name) === same(name));
-  /** Somebody who is here but has left, by number or name. */
-  leaver = (text: string) => this.company.people.find((person) => [person.employeeCode, person.name].some((value) => same(value) === same(text)));
+  shops = (name: string) => this.shopsByName.get(same(name)) ?? [];
+  /** Two that look the same can be here already. Then an active one counts, and among these the one that is typed exactly. */
+  department = (name: string) => {
+    const [alike, typed] = [this.departmentsByName.get(same(name)) ?? [], name.toLowerCase()];
+    const active = alike.filter(({ isActive }) => isActive);
+    const from = active.length ? active : alike;
+    return from.find((department) => department.name.toLowerCase() === typed) ?? from.at(0);
+  };
+  /** Somebody who was here and is asked for after everybody who works here, by number or name. */
+  leaver = (text: string) => this.leavers.get(same(text));
+}
+
+/** What looks the same together. Nothing without a value. */
+function byKey<T>(all: readonly T[], valueOf: (one: T) => string | null): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const one of all) {
+    const key = same(valueOf(one) ?? '');
+    if (!key) continue;
+    const group = groups.get(key);
+    if (group) group.push(one);
+    else groups.set(key, [one]);
+  }
+  return groups;
 }
 
 const NOBODY: NewPerson = {
@@ -188,9 +221,10 @@ function checkRow(row: Row, columnOf: ReadonlyMap<ColumnName, number>, known: Kn
   const { error, warn } = row;
   const { today } = known;
   row.person = NOBODY;
-  const employeeCode = row.read('Employee number', textUpTo(MOST.code));
+  const employeeCode = row.read('Employee number', codeUpTo(MOST.code));
   if (/^example/i.test(employeeCode ?? '')) return error('Employee number', 'EXAMPLE_ROW', 'This is the example of the template. Delete the row.');
   if (employeeCode && known.hasCode(employeeCode)) error('Employee number', 'NUMBER_TAKEN', 'Somebody has this number already. The file adds only new people.');
+  if (row.isEmpty('Employee number') && !known.canNumber) error('Employee number', 'NUMBER_NEEDED', 'Type an employee number. People are numbered automatically once the company has a shop.');
 
   const isMissing = (column: ColumnName) => columnOf.has(column) && row.isEmpty(column);
   const name = row.read('Full name', textUpTo(MOST.name)) ?? '';
@@ -223,7 +257,7 @@ function checkRow(row: Row, columnOf: ReadonlyMap<ColumnName, number>, known: Kn
     if (!known.mayPrivate) error(column, 'NOT_ALLOWED', 'You may not save this number. Delete the column.');
   }
 
-  row.managerText = row.read('Manager', textUpTo(MOST.name));
+  row.managerText = row.read('Manager', codeUpTo(MOST.name));
   if (row.isEmpty('Manager')) warn('Manager', 'NO_MANAGER', 'No manager. HR decides about this person’s requests.');
   row.person = {
     employeeCode, name, fatherOrHusbandName, fatherOrHusband, gender, dateOfBirth, phone, numbers, joiningDate,
@@ -259,21 +293,11 @@ function departmentOf(row: Row, known: Known): NewPerson['department'] {
   return department ? { id: department.id, name: department.name } : { id: null, name };
 }
 
-/** The rows by a value that only one of them should have. */
-function byValue(rows: Row[], valueOf: (person: NewPerson) => string | null): Row[][] {
-  const groups = new Map<string, Row[]>();
-  for (const row of rows) {
-    const value = valueOf(row.person);
-    if (value) groups.set(same(value), [...(groups.get(same(value)) ?? []), row]);
-  }
-  return [...groups.values()];
-}
-
 function findTwins(rows: Row[], known: Known): void {
-  for (const twins of byValue(rows, ({ employeeCode }) => employeeCode)) {
+  for (const twins of byKey(rows, ({ person }) => person.employeeCode).values()) {
     if (twins.length > 1) for (const row of twins) row.error('Employee number', 'NUMBER_TWICE', 'This number is in the file twice.');
   }
-  for (const twins of byValue(rows, ({ phone }) => phone)) {
+  for (const twins of byKey(rows, ({ person }) => person.phone).values()) {
     const owner = known.withMobile(twins[0].person.phone!);
     for (const row of twins) {
       const other = twins.find((twin) => twin !== row);
@@ -289,20 +313,15 @@ function findManagers(rows: Row[], known: Known): void {
     ...known.working.map(({ id, employeeCode, name }) => ({ code: employeeCode, name, who: { id } as Manager })),
     ...rows.map(({ person }, place) => ({ code: person.employeeCode, name: person.name, who: { place } as Manager })),
   ];
-  const group = (keyOf: (one: (typeof all)[number]) => string | null) => {
-    const groups = new Map<string, Manager[]>();
-    for (const one of all) {
-      const key = same(keyOf(one) ?? '');
-      if (key) groups.set(key, [...(groups.get(key) ?? []), one.who]);
-    }
-    return (text: string) => groups.get(same(text)) ?? [];
-  };
-  const [withCode, withName] = [group(({ code }) => code), group(({ name }) => name)];
+  const [codes, names] = [byKey(all, ({ code }) => code), byKey(all, ({ name }) => name)];
   for (const row of rows) {
     const text = row.managerText;
     if (!text) continue;
-    const found = withCode(text).length ? withCode(text).slice(0, 1) : withName(text);
-    if (found.length === 1) row.person = { ...row.person, manager: found[0] };
+    const numbered = codes.get(same(text)) ?? [];
+    const exact = numbered.filter(({ code }) => code === text);
+    const found = exact.length ? exact.slice(0, 1) : numbered.length ? numbered : names.get(same(text)) ?? [];
+    if (found.length === 1) row.person = { ...row.person, manager: found[0].who };
+    else if (numbered.length > 1) row.error('Manager', 'MANAGER_UNCLEAR', 'Two people have this number, one of them with other capital letters. Type it exactly.');
     else if (found.length > 1) row.error('Manager', 'MANAGER_UNCLEAR', `${found.length} people are called ${text}. Type the employee number.`);
     else if (known.leaver(text)) row.error('Manager', 'MANAGER_LEFT', `${known.leaver(text)!.name} does not work here any more. Type another manager.`);
     else row.error('Manager', 'MANAGER_UNKNOWN', 'Nobody has this number or name. Check it, or add the person to the file.');

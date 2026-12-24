@@ -1,17 +1,19 @@
-import type { SheetCell } from '../../common/spreadsheets/file-inspection';
+import type { SheetCell } from '../../common/spreadsheets/first-sheet';
 import { parseDay } from '../payroll/pay-lines';
 import { checkFile, type Company } from './import-check';
 import type { ColumnName } from './import-columns';
 
 const day = (text: string): SheetCell => ({ kind: 'day', text });
 const BROKEN: SheetCell = { kind: 'broken', text: '' };
+const MERGED: SheetCell = { kind: 'merged', text: '' };
+const seven: SheetCell = { kind: 'number', text: '7', format: '"EMP"000' };
 type Typed = string | number | SheetCell;
 const cell = (typed: Typed): SheetCell | undefined => (typeof typed === 'object' ? typed : typed === '' ? undefined : { kind: typeof typed === 'number' ? 'number' : 'text', text: String(typed) });
 const sheet = (headers: string[], ...rows: Typed[][]) => [headers, ...rows].map((row) => row.map(cell));
 
 const works = { joiningDate: null, exitDate: null, status: 'ACTIVE' as const, isActive: true };
 const COMPANY: Company = {
-  today: parseDay('2026-12-24'), mayPrivate: true, wasSaved: false,
+  today: parseDay('2026-12-24'), mayPrivate: true, canNumber: true, wasSaved: false,
   people: [
     { ...works, id: 'meena', employeeCode: 'EMP-00002', name: 'Meena Iyer', phone: '+91 98400 12345' },
     { ...works, id: 'ravi-1', employeeCode: 'EMP-00003', name: 'Ravi', phone: null },
@@ -56,6 +58,9 @@ describe('one row', () => {
 
   it.each<[string, Partial<Record<ColumnName, Typed>>, string[]]>([
     ['a name that is missing', { 'Full name': '' }, ['Full name: NEEDED']],
+    ['an employee number that looks like more than it is', { 'Employee number': seven }, ['Employee number: NOT_TEXT']],
+    ['a manager who is typed the same way', { Manager: seven }, ['Manager: NOT_TEXT']],
+    ['the rest of a merged cell', { Shop: MERGED }, ['Shop: MERGED']],
     ['a joining day that is missing', { 'Joining day': '' }, ['Joining day: NEEDED']],
     ['the month before the day', { 'Joining day': '12/13/2026' }, ['Joining day: BAD_DATE']],
     ['a day that does not exist', { 'Joining day': '31/02/2026' }, ['Joining day: BAD_DATE']],
@@ -100,6 +105,26 @@ describe('one row', () => {
     expect(codesOf(check(cells))).toEqual(problems.map((problem) => `2 ${problem}`));
   });
 
+  it('says what Excel shows and what the cell holds', () => {
+    expect(check({ 'Employee number': seven }).result.rows[0].problems[0].text).toBe('Excel shows EMP007 here, but the cell holds 7. Type it as text.');
+    expect(check({ 'Employee number': { kind: 'number', text: '7', format: 'General' } }).people[0].employeeCode).toBe('7');
+  });
+
+  it('asks for the employee number where nobody can be numbered', () => {
+    expect(codesOf(check({}, { canNumber: false }))).toEqual(['2 Employee number: NUMBER_NEEDED']);
+    expect(codesOf(check({ 'Employee number': '' }, { canNumber: false }))).toEqual(['2 Employee number: NUMBER_NEEDED']);
+    expect(codesOf(check({ 'Employee number': 'KK-7' }, { canNumber: false }))).toEqual([]);
+  });
+
+  it('knows names that look the same', () => {
+    const shops = [{ id: 'anna', name: 'Anna  Nagar\u00a0shop ', isOpen: true }];
+    expect(check({ Shop: 'anna nagar shop' }, { shops }).people[0].shopId).toBe('anna');
+    const departments = [{ id: 'old', name: 'Sales', isActive: false }, { id: 'wide', name: 'Sales  team', isActive: true }, { id: 'now', name: 'Sales\u200b', isActive: true }, { id: 'team', name: 'SALES TEAM', isActive: true }];
+    expect(check({ Department: 'sales' }, { departments }).people[0].department).toEqual({ id: 'now', name: 'Sales\u200b' });
+    expect(check({ Department: 'Sales team' }, { departments }).people[0].department).toEqual({ id: 'team', name: 'SALES TEAM' });
+    expect(check({ Department: 'Sales   team' }, { departments: [] }).result.newDepartments).toEqual(['Sales team']);
+  });
+
   it('names no private number without the right to them', () => {
     expect(codesOf(check({ PAN: 'ABCDE1234F' }, { mayPrivate: false }))).toEqual(['2 PAN: NOT_ALLOWED']);
     expect(check({ PAN: 'ABCDE1234F' }, { mayPrivate: false }).people[0].numbers).toEqual({});
@@ -123,6 +148,14 @@ describe('the rows together', () => {
 
   it('takes an employee number before a name', () => {
     expect(people(['Full name', 'Employee number', 'Manager'], ['A One', '', 'EMP-00002'], ['EMP-00002', '', 'EMP-00003']).people[0].manager).toEqual({ id: 'meena' });
+  });
+
+  it('tells numbers apart that differ in their capital letters only', () => {
+    const twins = [{ ...works, id: 'low', employeeCode: 'kk-1', name: 'Asha', phone: null }, { ...works, id: 'high', employeeCode: 'KK-1', name: 'Bala', phone: null }];
+    expect(check({ Manager: 'KK-1' }, { people: twins }).people[0].manager).toEqual({ id: 'high' });
+    const { result } = check({ Manager: 'Kk-1' }, { people: twins });
+    expect(result.rows[0].problems).toEqual([{ column: 'Manager', code: 'MANAGER_UNCLEAR', kind: 'ERROR', text: 'Two people have this number, one of them with other capital letters. Type it exactly.' }]);
+    expect(check({ Manager: 'Kk-1' }, { people: twins.slice(0, 1) }).people[0].manager).toEqual({ id: 'low' });
   });
 
   it('counts people of the same name here and in the file together', () => {
@@ -156,6 +189,12 @@ describe('the file as a whole', () => {
     expect(codesOf(checkFile(sheet([...headers, 'full name'], [...row, 'x']), 'file', COMPANY))).toEqual(['1 full name: COLUMN_TWICE']);
     expect(codesOf(checkFile(sheet([...headers, '', ''], [...row, '', 'a note']), 'file', COMPANY))).toEqual(['1 Column H: NO_HEADER']);
     expect(codesOf(checkFile(sheet(['Full name'], ['Priya Raman']), 'file', COMPANY)).filter((code) => !code.includes('warning'))).toEqual(['1 Joining day: COLUMN_MISSING']);
+  });
+
+  it('asks for nothing where only the rest of a merged cell stands', () => {
+    const result = checkFile(sheet(['Full name', 'Joining day', ''], ['Priya Raman', '04/03/2024', MERGED], [MERGED, MERGED, MERGED]), 'file', COMPANY).result;
+    expect(result.rows.map(({ row }) => row)).toEqual([2]);
+    expect(checkFile(sheet(['Full name', 'Joining day', MERGED as never], ['Priya Raman', '04/03/2024', 'Chennai']), 'file', COMPANY).result.rows[0]).toMatchObject({ row: 1, problems: [{ code: 'NO_HEADER', column: 'Column C' }] });
   });
 
   it('skips empty rows, and counts the others as Excel does', () => {
