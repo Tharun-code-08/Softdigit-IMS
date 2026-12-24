@@ -7,7 +7,7 @@ const user = (role: string, permissions: string[] = []) => ({ role, permissions 
 describe('hasPermission', () => {
   it('gives an Admin everything but what only the Owner can give', () => {
     expect(hasPermission(user('ADMIN'), 'settings:write')).toBe(true);
-    for (const permission of ['payroll:read', 'payroll:manage', 'employee:private']) {
+    for (const permission of ['payroll:read', 'payroll:manage', 'employee:private', 'attendance:private']) {
       expect(hasPermission(user('ADMIN'), permission)).toBe(false);
       expect(hasPermission(user('OWNER'), permission)).toBe(true);
       expect(hasPermission(user('ACCOUNTANT', [permission]), permission)).toBe(true);

@@ -34,6 +34,7 @@ let login: StaffLogin;
 let loginAnswer: () => Promise<unknown>;
 let phones: () => Promise<unknown>;
 let available: boolean;
+let attendance: () => Promise<unknown>;
 let history: unknown[];
 const ok = (data: unknown, meta: unknown = {}) => ({ data: { success: true, data, meta } });
 const refusal = (status: number, error: object) => ({ response: { status, data: { success: false, error } } });
@@ -73,10 +74,12 @@ beforeEach(() => {
   loginAnswer = async () => ok(login);
   phones = async () => ok([]);
   available = true;
+  attendance = async () => ok({ available: false });
   history = [];
   api.get.mockImplementation((url: string) => {
     if (url === '/employees/e1') return detail();
     if (url === '/employees/departments') return Promise.resolve(ok([{ id: 'd1', name: 'Operations', isActive: true }]));
+    if (url === '/hr-setup/available') return attendance();
     if (url === '/staff-logins/available') return Promise.resolve(ok({ available }));
     if (url === '/staff-logins/e1') return loginAnswer();
     if (url === '/staff-logins/e1/phones') return phones();
