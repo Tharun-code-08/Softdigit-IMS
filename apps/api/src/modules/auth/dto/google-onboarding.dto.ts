@@ -43,7 +43,7 @@ export class MobileGoogleStartDto {
   @IsOptional() @IsString() @Length(16, 256) inviteToken?: string;
   /** base64url SHA-256 of the secret the phone keeps (PKCE S256). */
   @IsString() @Length(43, 43) @Matches(BASE64URL) codeChallenge!: string;
-  /** Where the browser tab returns the code: retailims://auth/google (Expo Go's address outside production). */
+  /** Where the browser tab returns the code: the app's own address, such as retailims://auth/google or softdigit-hr://auth/google (Expo Go's address outside production). */
   @IsString() @Length(10, 300) returnUrl!: string;
 }
 /** Connect Google to the signed-in account from the phone app (mobile A11). */
