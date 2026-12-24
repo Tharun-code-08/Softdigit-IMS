@@ -121,12 +121,12 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(menu()).not.toContain('Roles');
   });
 
-  it('has the settings in the menu once they are switched on', async () => {
+  it('has the settings and the setup list in the menu once they are switched on', async () => {
     answers['/hr-settings'] = [];
     await openHr('/hr/settings', { role: 'OWNER' });
     expect(await heading('Company settings')).toBeInTheDocument();
     expect(screen.getByTestId('address')).toHaveTextContent(/^\/hr\/settings\/company$/);
-    expect(menu()).toEqual(['Employees', 'Payroll', 'Change history', 'Settings']);
+    expect(menu()).toEqual(['Employees', 'Payroll', 'Change history', 'Settings', 'Setup list']);
   });
 
   it.each(['/hr/settings', '/hr/settings/departments'])('says at %s that the settings are not switched on', async (path) => {
@@ -138,6 +138,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     await openHr(path, { role: 'OWNER' });
     expect(await screen.findByText('Settings are not switched on', undefined, { timeout: 30_000 })).toBeInTheDocument();
     expect(menu()).not.toContain('Settings');
+    expect(menu()).not.toContain('Setup list');
   });
 
   it.each(['/hr/leave', '/hr/approvals'])('has no %s', async (path) => {
