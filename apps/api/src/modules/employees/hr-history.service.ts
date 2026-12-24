@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, RoleName } from '@prisma/client';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
@@ -9,7 +9,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import type { HrAction, HrChange, LoginAction, RightsAction, SetupAction } from './hr-history';
+import type { HrAction, HrChange, LoginAction, NoticeAction, RightsAction, SetupAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
@@ -19,7 +19,7 @@ type RunAction = Extract<HrAction, `RUN_${string}`>;
 const RECORD: RecordAction[] = ['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED'];
 // Records, so the type check fails here when an action is added without deciding who may see it.
 const PAY = Object.keys({
-  PAY_SET: 1, PAY_ENDED: 1, PAY_TAKEN_OUT: 1, COMPONENT_CHANGED: 1, PAYSLIP_LINE_ADDED: 1, PAYSLIP_LINE_REMOVED: 1,
+  PAY_SET: 1, PAY_ENDED: 1, PAY_TAKEN_OUT: 1, COMPONENT_CHANGED: 1, PAY_HIDDEN: 1, PAY_SHOWN: 1, PAYSLIP_LINE_ADDED: 1, PAYSLIP_LINE_REMOVED: 1,
 } satisfies Record<PayAction, 1>);
 const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1 } satisfies Record<RunAction, 1>);
 const LOGIN = Object.keys({
@@ -27,10 +27,11 @@ const LOGIN = Object.keys({
   LOGIN_BLOCKED: 1, LOGIN_UNBLOCKED: 1, LOGIN_RESET: 1, PHONE_NEW: 1, PHONE_APPROVED: 1, PHONE_SIGNED_OUT: 1,
 } satisfies Record<LoginAction, 1>);
 const RIGHTS = Object.keys({ HR_INVITED: 1, HR_INVITATION_CANCELLED: 1, HR_JOINED: 1, HR_GIVEN: 1, HR_TAKEN: 1, SALARIES_ALLOWED: 1, SALARIES_REFUSED: 1 } satisfies Record<RightsAction, 1>);
+const NOTICE = Object.keys({ NOTICE_ON_PAPER: 1, BANK_YES_ON_PAPER: 1, BANK_YES_ENDED: 1 } satisfies Record<NoticeAction, 1>);
 const SETUP = Object.keys({
   SHOP_RULES_CHANGED: 1, SHIFT_ADDED: 1, SHIFT_RENAMED: 1, SHIFT_TIMES_CHANGED: 1, SHIFT_CHANGE_TAKEN_BACK: 1, SHIFT_ARCHIVED: 1, SHIFT_RESTORED: 1,
   HOLIDAY_ADDED: 1, HOLIDAY_CHANGED: 1, HOLIDAY_REMOVED: 1, USUAL_SHIFT_SET: 1, USUAL_SHIFT_TAKEN_BACK: 1, ROSTER_DAYS_CHANGED: 1,
-  CHECK_IN_RULE_SET: 1, CHECK_IN_RULE_TAKEN_BACK: 1,
+  CHECK_IN_RULE_SET: 1, CHECK_IN_RULE_TAKEN_BACK: 1, NOTICE_PUBLISHED: 1, NOTICE_TAKEN_BACK: 1,
 } satisfies Record<SetupAction, 1>);
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */
@@ -57,14 +58,22 @@ export class HrHistoryService {
     const seesPrivate = holdsPermission(user.permissions ?? [], 'employee:private');
     const fields = new Set([...HISTORY_FIELDS, ...PRIVATE_FIELDS].filter((field) => (seesPay || !payFields.has(field)) && (seesPrivate || !privateFields.has(field))));
 
+    const hidden = await this.hiddenPay(user, companyId);
+    const plainFields = new Set([...fields].filter((field) => !payFields.has(field) && !privateFields.has(field)));
+    // The list of changes holds at least one field this person may see.
+    const showsOne = (of: Set<string>) => [...of].map((field) => ({ changes: { array_contains: [{ field }] } }));
+    // A line about no employee counts as well: "not in" alone would drop it.
+    const notHidden: Prisma.HrHistoryWhereInput = hidden.ids.length ? { OR: [{ employeeId: null }, { employeeId: { notIn: hidden.ids } }] } : {};
+
     const kinds: Record<HrHistoryKind, Prisma.HrHistoryWhereInput[]> = {
       employee: [
-        // The list of changes holds at least one field this person may see.
-        { action: { in: RECORD }, OR: [...fields].map((field) => ({ changes: { array_contains: [{ field }] } })) },
-        ...(seesPrivate ? [{ action: 'NUMBER_SHOWN' }] : []),
+        { action: { in: RECORD }, AND: [notHidden, { OR: showsOne(fields) }] },
+        ...(hidden.ids.length ? [{ action: { in: RECORD }, employeeId: { in: hidden.ids }, OR: showsOne(plainFields) }] : []),
+        ...(seesPrivate ? [{ action: 'NUMBER_SHOWN', ...notHidden }] : []),
+        { action: { in: NOTICE } },
       ],
       login: [{ action: { in: LOGIN } }],
-      pay: seesPay ? [{ action: { in: PAY } }] : [],
+      pay: seesPay ? [{ action: { in: PAY }, ...notHidden }] : [],
       run: seesPay ? [{ action: { in: RUN } }] : [],
       rights: [{ action: { in: RIGHTS } }],
       setup: [{ action: { in: SETUP } }],
@@ -86,10 +95,16 @@ export class HrHistoryService {
     });
     const { items, meta } = buildMeta(rows, take);
 
+    const withHidden = await this.runsWithHiddenPay(hidden, companyId, items);
     const shown = items.map((row) => {
       const changes = (Array.isArray(row.changes) ? row.changes : []) as HrChange[];
-      const record = (RECORD as string[]).includes(row.action);
-      return { row, changes: record ? changes.filter((change) => fields.has(change.field as never)) : changes };
+      const mayShow = ({ field }: HrChange) => {
+        if ((RECORD as string[]).includes(row.action)) return (row.employeeId && hidden.ids.includes(row.employeeId) ? plainFields : fields).has(field as never);
+        // The total from before somebody was hidden, less the total after it, is their pay.
+        const holdsHidden = (hidden.since && row.createdAt < hidden.since) || (row.runId && withHidden.has(row.runId));
+        return !(field === 'netTotal' && RUN.includes(row.action) && holdsHidden);
+      };
+      return { row, changes: changes.filter(mayShow) };
     });
     const names = await this.namesFor(companyId, shown);
     const named = ({ field, from, to }: HrChange) => {
@@ -110,6 +125,21 @@ export class HrHistoryService {
       })),
       meta,
     };
+  }
+
+  /** Whose pay this person may not see, and since when the last of them is hidden. Nobody's for the Owner. */
+  private async hiddenPay(user: RequestUser, companyId: string): Promise<{ ids: string[]; since: Date | null }> {
+    if (user.role === RoleName.OWNER) return { ids: [], since: null };
+    const people = await this.prisma.employee.findMany({ where: { companyId, payHiddenAt: { not: null } }, select: { id: true, payHiddenAt: true }, orderBy: { payHiddenAt: 'desc' } });
+    return { ids: people.map(({ id }) => id), since: people[0]?.payHiddenAt ?? null };
+  }
+
+  /** Runs that still hold hidden pay: from before the mark, or built by an older server after it. */
+  private async runsWithHiddenPay(hidden: { ids: string[] }, companyId: string, rows: { runId: string | null }[]): Promise<Set<string>> {
+    const runIds = [...new Set(rows.flatMap(({ runId }) => runId ?? []))];
+    if (!hidden.ids.length || !runIds.length) return new Set();
+    const payslips = await this.prisma.payslip.findMany({ where: { companyId, runId: { in: runIds }, employeeId: { in: hidden.ids } }, select: { runId: true } });
+    return new Set(payslips.map(({ runId }) => runId));
   }
 
   /** Names of everybody and everything on one page, read inside the company. */

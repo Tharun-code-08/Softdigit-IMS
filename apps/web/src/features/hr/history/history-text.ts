@@ -52,6 +52,11 @@ const ACTIONS: Record<string, string> = {
   SETTING_TAKEN_BACK: 'Coming setting taken back',
   DEPARTMENT_ADDED: 'Department added',
   DEPARTMENT_CHANGED: 'Department changed',
+  NOTICE_PUBLISHED: 'Privacy notice published',
+  NOTICE_TAKEN_BACK: 'Coming privacy notice taken back',
+  NOTICE_ON_PAPER: 'Privacy notice read on paper',
+  BANK_YES_ON_PAPER: 'Yes for the bank account on paper',
+  BANK_YES_ENDED: 'Yes for the bank account ended',
 };
 
 /** Who works for HR and sees salaries. Their one change names the person. */
@@ -68,6 +73,7 @@ const FIELDS: Record<string, string> = {
   holiday: 'Holiday', date: 'Date', kind: 'Kind', allShops: 'All shops', shopIds: 'Shops', shops: 'Shops',
   weeklyOffs: 'Weekly days off', from: 'From which day', days: 'Days', to: 'Changed to', way: 'Way of checking in',
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
+  version: 'Version', signedOn: 'Signed on',
 };
 
 const VALUES: Record<string, Record<string, string>> = {
@@ -88,7 +94,7 @@ const VALUES: Record<string, Record<string, string>> = {
   shops: { none: 'No other shop' },
   employmentType: { FULL_TIME: 'Full time', PART_TIME: 'Part time', CONTRACT: 'Contract', INTERN: 'Intern' },
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn']);
 
 /** "netTotal" to "Net total": a field of payroll that has no name of its own above. */
 const spelledOut = (key: string) => {
@@ -110,8 +116,14 @@ export function valueText(field: string, value: string | null): string {
 /** One change in words. A number that was only shown has no old or new value. */
 export function changeText({ field, from, to }: HrHistoryLine['changes'][number], action?: string): string {
   if (action && RIGHTS.has(action)) return `Person: ${to ?? 'not known'}`;
-  // Nobody named stands for the Owner.
-  if (field === 'userId' && action?.startsWith('SETTING_')) return `Contact person: ${from ?? 'The Owner'} → ${to ?? 'The Owner'}`;
+  if (action?.startsWith('SETTING_') && (field === 'userId' || field === 'value')) {
+    const [label, before, after] = field === 'userId'
+      // Nobody named stands for the Owner.
+      ? ['Contact person', from ?? 'The Owner', to ?? 'The Owner']
+      : ['Value', valueText(field, from), valueText(field, to)];
+    // Only the first day or the reason changed.
+    return before === after ? `${label}: ${after}` : `${label}: ${before} → ${after}`;
+  }
   if (from === null && to === null) return fieldText(field);
   if (from === null) return `${fieldText(field)}: ${valueText(field, to)}`;
   // A usual shift or a way of checking in that was taken back before it started.

@@ -1,6 +1,7 @@
 import { AuditAction, ChannelLinkStatus, ChatChannel, MembershipStatus, type Prisma, type Role, RoleName, type Shop } from '@prisma/client';
 import { NO_HR_MARKS, NOT_FOR_HR } from '../../common/auth/hr-marks';
 import { HrOffice, worksForHr } from '../../common/auth/hr-office.service';
+import { assertNotHiddenLogin } from '../../common/auth/hidden-pay';
 import { assertMayTouchLogin, lockPlace, payLoginRefusal, placeIn, seesPayIn } from '../../common/auth/pay-logins';
 import {
   BadRequestException,
@@ -197,6 +198,7 @@ export class UsersService {
   private async assertMayChangeLogin(tx: Prisma.TransactionClient, actor: RequestUser, userId: string, touchesLogin: boolean): Promise<void> {
     const companyId = assertCompanyId(actor);
     await lockPlace(tx, companyId, userId);
+    await assertNotHiddenLogin(tx, actor, companyId, userId);
     const place = await placeIn(tx, companyId, userId);
     if (!place || !seesPayIn(place)) return;
     if (touchesLogin || place.isHr || place.seesPay || (await this.hrOffice.rulesFor(actor)).isOn) throw payLoginRefusal();
@@ -420,6 +422,7 @@ export class UsersService {
           ? 'This person is already in your workspace but deactivated. Reactivate them from the list.'
           : 'This person is already a member of your workspace.');
       }
+      if (member) await assertNotHiddenLogin(this.prisma, actor, actor.companyId, member.id);
     } else if (await this.prisma.user.findUnique({ where: { email } })) {
       throw new ConflictException('Email already in use');
     }

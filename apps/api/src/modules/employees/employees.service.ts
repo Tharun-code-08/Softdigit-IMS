@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { AuditAction, EmployeeStatus, Prisma, type EmployeeSecret } from '@prisma/client';
 import { assertHrCode } from '../../common/auth/hr-door.service';
+import { assertPayShown, endCodeSignIns, isPayHiddenFrom, PayHidden } from '../../common/auth/hidden-pay';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { assertMayTouchLogin } from '../../common/auth/pay-logins';
 import { holdsPermission } from '../../common/auth/permission-catalog';
@@ -19,6 +20,8 @@ import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { companyToday } from '../../common/utils/tenant-today';
+import { BankYes } from '../hr-notice/bank-yes.service';
+import { bankYesMissing } from '../hr-notice/notice-refusals';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
@@ -52,6 +55,7 @@ const listSelect = {
   shop: { select: { id: true, shopName: true } },
   isActive: true,
   companyId: true,
+  payHiddenAt: true,
 } satisfies Prisma.EmployeeSelect;
 
 /** Shown with payroll:read, changed with payroll:manage. */
@@ -80,7 +84,7 @@ const savedInclude = {
   secrets: secretsSelect,
 } as const;
 
-type StoredEmployee = { bankAccountNumber: string | null; idProofNumber: string | null; secrets: Pick<EmployeeSecret, 'kind' | 'hint'>[] };
+type StoredEmployee = { bankAccountNumber: string | null; idProofNumber: string | null; payHiddenAt: Date | null; secrets: Pick<EmployeeSecret, 'kind' | 'hint'>[] };
 
 /**
  * The masked number of a field. A plain one, which only the release before encryption writes, is newer than a sealed one:
@@ -95,14 +99,16 @@ const may = (user: RequestUser, permission: string) => holdsPermission(user.perm
 
 /** An employee as this person may see them: numbers masked, pay and private fields left out without the right. */
 function present<T extends StoredEmployee & object>(user: RequestUser, employee: T) {
-  const { secrets: _secrets, ...shown } = {
+  const { secrets: _secrets, payHiddenAt, ...shown } = {
     ...employee,
     bankAccountNumber: maskedNumber(employee, 'bankAccountNumber'),
     idProofNumber: maskedNumber(employee, 'idProofNumber'),
   };
-  const hidden = [...(may(user, 'payroll:read') ? [] : PAY_FIELDS), ...(may(user, 'employee:private') ? [] : PRIVATE_FIELDS)];
+  const isHidden = isPayHiddenFrom(user, employee);
+  const hidden = [...(may(user, 'payroll:read') && !isHidden ? [] : PAY_FIELDS), ...(may(user, 'employee:private') && !isHidden ? [] : PRIVATE_FIELDS)];
   for (const field of hidden) delete (shown as Record<string, unknown>)[field];
-  return shown;
+  // Whether, for people who would otherwise miss the pay; since when is nobody's business.
+  return may(user, 'payroll:read') ? { ...shown, payHidden: payHiddenAt !== null } : shown;
 }
 
 @Injectable()
@@ -112,6 +118,7 @@ export class EmployeesService {
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly hrOffice: HrOffice,
+    private readonly bankYes: BankYes,
   ) {}
 
   async list(
@@ -157,7 +164,8 @@ export class EmployeesService {
       select: listSelect,
     });
     const { items, meta } = buildMeta(rows, take);
-    return { data: items, meta };
+    const seesPay = may(user, 'payroll:read');
+    return { data: items.map(({ payHiddenAt, ...item }) => ({ ...item, ...(seesPay ? { payHidden: payHiddenAt !== null } : {}) })), meta };
   }
 
   /** Head counts of the whole company, so a page never adds up only the rows it has loaded. */
@@ -198,6 +206,7 @@ export class EmployeesService {
   async reveal(user: RequestUser, id: string, field: SecretField) {
     const companyId = requireCompanyId(user);
     const employee = await this.load(user, id);
+    assertPayShown(user, employee);
     const kind = SECRET_FIELDS[field];
     const row = await this.prisma.employeeSecret.findUnique({ where: { employeeId_kind: { employeeId: id, kind } } });
     const value = employee[field] ?? (row && openEmployeeSecret(row));
@@ -240,7 +249,11 @@ export class EmployeesService {
     // The same rule as for an existing record: only the Owner says whose it is.
     rules.assertNotOwn({ id: null, userId: dto.userId ?? null });
     if (rules.isOn) await assertMayTouchLogin(this.prisma, user, dto.userId);
-    if (BANK_FIELDS.some((field) => dto[field])) assertHrCode(user);
+    if (BANK_FIELDS.some((field) => dto[field])) {
+      assertHrCode(user);
+      // Nobody can have said yes before they are on file.
+      if (await this.bankYes.isNeeded(companyId)) throw bankYesMissing('Save the person without a bank account first. Then record their yes for it, and enter the account after that.');
+    }
     const name = dto.name.trim();
     const manualCode = dto.employeeCode?.trim();
     const joiningDate = this.toDate(dto.joiningDate);
@@ -342,11 +355,15 @@ export class EmployeesService {
     const employeeCode = this.changedCode(dto.employeeCode, existing.employeeCode);
     if (employeeCode) await this.assertCodeFree(companyId, employeeCode, user, id);
 
+    const needsBankYes = BANK_FIELDS.some((field) => dto[field]) && (await this.bankYes.isNeeded(companyId));
     const { employee, changes } = await this.prisma.$transaction(async (tx) => {
       // One edit at a time, and none while the start-up job moves this person's numbers. The record is read again under
       // the lock, or the history could name this person for a change somebody else made a moment ago.
       await tx.$queryRaw`SELECT id FROM employees WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.employee.findUniqueOrThrow({ where: { id }, include: { secrets: secretsSelect } });
+      const isHidden = isPayHiddenFrom(user, current);
+      // By what is sent, not by what differs: otherwise the answer would say whether a guess is right.
+      if (isHidden && [...PAY_FIELDS, ...PRIVATE_FIELDS].some((field) => dto[field] !== undefined)) throw new PayHidden();
       const today = await companyToday(tx, companyId);
       const { status = current.status, isActive = current.isActive } = dto;
       const writeToday = leavesWithoutDay(current, { status, isActive, exitDate: exitDate === undefined ? current.exitDate : exitDate });
@@ -399,11 +416,16 @@ export class EmployeesService {
       ];
       // By what really changed, because the form sends every field. Before and after: a login can be put on or taken off.
       if (changes.some(({ field }) => OWN_RECORD_FIELDS.has(field))) [current, employee].forEach((record) => rules.assertNotOwn(record));
-      if (changes.some(({ field }) => (BANK_FIELDS as readonly string[]).includes(field))) assertHrCode(user);
+      const bankChanges = changes.filter(({ field }) => (BANK_FIELDS as readonly string[]).includes(field));
+      if (bankChanges.length) assertHrCode(user);
+      if (needsBankYes && bankChanges.some(({ to }) => to)) await this.bankYes.assertGiven(tx, companyId, id);
       // The number and the link decide who gets in with the phone app.
+      if (isHidden && changes.some(({ field }) => field === 'phone' || field === 'userId')) throw new PayHidden();
       if (rules.isOn && changes.some(({ field }) => field === 'phone' || field === 'userId')) {
         for (const userId of new Set([current.userId, employee.userId])) await assertMayTouchLogin(tx, user, userId);
       }
+      // A code of HR, or a sign-in that began with one, must not come back with the login.
+      if (current.payHiddenAt && employee.userId && employee.userId !== current.userId) await endCodeSignIns(tx, companyId, id, employee.userId);
       await keepHomeShop(tx, employee, current.shopId, today);
       if (current.userId && current.userId !== employee.userId) await forgetPhones(tx, { companyId, employeeId: id, userId: current.userId });
       if (changes.length) await recordHrChange(tx, user, { action: 'EMPLOYEE_CHANGED', employeeId: id, changes });

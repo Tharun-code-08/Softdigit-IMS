@@ -8,6 +8,7 @@ import { EmployeePage } from './employees/EmployeePage';
 import { EmployeesPage } from './employees/EmployeesPage';
 import { HistoryPage } from './history/HistoryPage';
 import { HrLayout } from './HrLayout';
+import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
 import { ComponentsPage } from './payroll/ComponentsPage';
 import { RunPage } from './payroll/RunPage';
 import { RunsPage } from './payroll/RunsPage';
@@ -39,6 +40,7 @@ export function HrApp() {
         <Route path="employees/:id" element={<EmployeePage />} />
         <Route path="employees/:id/edit" element={allowed('employee:write', <PeopleForm />)} />
         <Route path="history" element={allowed('employee:write', <HistoryPage />)} />
+        <Route path="settings/privacy-notice" element={allowed('employee:write', <PrivacyNoticePage />)} />
         <Route path="settings/roles" element={<RolesPage />} />
         <Route path="settings" element={allowed('employee:write', <SettingsSwitch />)}>
           <Route index element={<Navigate to="/hr/settings/company" replace />} />

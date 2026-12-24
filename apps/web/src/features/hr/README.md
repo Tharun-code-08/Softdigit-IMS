@@ -6,6 +6,7 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 |---|---|
 | Employees, app logins, change history, payroll | **Connected** to the API. Part of every build |
 | The lock of the HR pages, and who works for HR and sees salaries | **Connected** to the API. Part of every build, for companies with an HR role |
+| The privacy notice, and who has read it | **Connected** to the API. Part of every build, for companies with the notice switched on |
 | Roster, shifts, holidays, shops and check-in rules, and how each person checks in | **Connected** to the API. Part of every build, for companies with attendance switched on |
 | Dashboard, attendance, leave and permission, approvals | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
 
@@ -15,6 +16,9 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 - Made-up pages: run `npm run dev` in `apps/web` and open `/hr`. No sign-in and no API are needed. What you save stays
   until the page is reloaded. `?sample=` starts from another situation: `parts-off`, `no-employees`, `no-requests`,
   `month-locked`.
+
+- The tabs "Job history" and "Documents" of an employee: `/hr/employee-tabs`, with `?tab=Documents`. The page of one
+  employee is connected already, so they wait on an address of their own. See "The two tabs that wait".
 
 ## Connected pages
 
@@ -36,6 +40,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/roster/shops` | Where each shop is, its check-in rules and its first day of attendance | the same |
 | `/hr/settings/company` | What happens with a new phone, and who stands for HR: today, coming and earlier values. `/hr/settings` leads here | `employee:write`, and the switch `hr-people` |
 | `/hr/settings/departments` | Departments: add, rename, archive. `?archived=yes` shows the archived ones too | the same |
+| `/hr/settings/privacy-notice` | The privacy notice: draft and versions. `?view=Who+has+read+it` shows the answers, with `show` and `search`, and records signatures on paper | `employee:write`, changes for the Owner and HR, and its own switch |
 | `/hr/settings/roles` | Who works for HR and who sees salaries, what each person still has to do, and the roles that give rights | the Owner. In the menu for a company with an HR role, and without one while somebody still has something to take away |
 
 The switch is the `hr-attendance` feature flag, off by default. The pages ask `GET /hr-setup/available`. While it is off,
@@ -44,6 +49,9 @@ show. That is the same in development: these pages need a sign-in and the API th
 
 "Use my location" on a shop works only when the site's `Permissions-Policy` header has `geolocation=(self)`. While the
 header forbids it, the button is not shown.
+
+The privacy notice has its own switch, the `hr-notice` feature flag, also off by default. The page asks
+`GET /hr-notice/available`. While that says no, or the server does not know the address yet, the page is not in the menu.
 
 App logins show only for companies with the `hr-app-logins` feature flag. A login that is already open, and the phones it
 is used on, still show on the employee's page without it. A new phone waits until the Owner or HR approves it, unless the company accepts new phones at once (`/hr/settings/company`).
@@ -76,19 +84,27 @@ verification. It locks after 30 minutes without use. For everybody else nothing 
 - `HrApp.tsx` has the connected routes with their rights; `SampleApp.tsx` the made-up ones.
 - `HrLayout.tsx` is the frame: sidebar, top bar, and the menu of narrow windows. Add a page to `NAV` there.
   The name on top, "Switch app" and the button in the top bar open the switcher of the site (`@/components/ApplicationLauncher`).
-- `employees/`, `history/`, `payroll/`, `roles/` and `roster/` are the connected pages. They use the site's hooks, such as
-  `@/hooks/use-employees`, `@/hooks/use-payroll`, `@/hooks/use-hr-setup`, `@/hooks/use-roster` and
+- `employees/`, `history/`, `notice/`, `payroll/`, `roles/` and `roster/` are the connected pages. They use the site's hooks, such as
+  `@/hooks/use-employees`, `@/hooks/use-payroll`, `@/hooks/use-hr-notice`, `@/hooks/use-hr-setup`, `@/hooks/use-roster` and
   `@/hooks/use-check-in-rules`.
 - `employees/CheckInCard.tsx` shows how one person checks in. A person under 18 always has "HR marks the days": the server
   decides that, and the card only says why there is no button.
+- `import/` adds new people from Excel, made up so far: `/hr/employee-import`. `import-stand-in.ts` really reads the file
+  and checks it, against made-up people. `use-import.ts` names the planned address of each call. Once connected, the page
+  moves to `/hr/employees/import`, with a button on the list and without its line in `NAV` and its example.
 - `roster/shift-times.ts` works out the hours and the warnings of a shift while typing, by the same rule as the server's
   `modules/hr-setup/shift-times.ts`. Change both together.
 - `roster/roster-hints.ts` works out the hints for a week: no day off, and more than 48 hours of work. Only the browser has
   them, and they never stop a save.
+- `notice/` is the page "Privacy notice". The draft carries a version: the server refuses to save or publish one that
+  somebody else has changed in the meantime. "Read" is what a person said, and no page may call it consent.
 - `ui/` has the design's parts: buttons, fields, tables, dialogs, badges, icons.
 - `theme.css` has the colours and corners as Tailwind tokens (`bg-hr-accent`). `hr.css` has the text styles
   (`hr-title-1`) and loads only with the HR pages: the site's main stylesheet has a size limit.
 - `pages/`, `api/` and `data/` belong to the made-up pages (`data/dates.ts` is shared).
+- `setup/` is the Setup list, `/hr/setup`: what is entered, and what is still missing. Made up so far. Nothing is ticked on
+  it: the server works it out when somebody asks, and sends the sentence and the page of each line. `use-setup-list.ts`
+  names the planned address.
 
 ## Connect the next part
 
@@ -98,6 +114,13 @@ verification. It locks after 30 minutes without use. For everybody else nothing 
    that imports it would bring the made-up people into the production build.
 3. Move its route from `SampleApp.tsx` to `HrApp.tsx` with its permission, take `sample` off its line in `NAV`, and
    remove its lines from `api/hr-api.ts`.
+
+### The two tabs that wait
+
+`job/` and `documents/` already work with the planned addresses and answers of the server. `use-job.ts` and
+`use-documents.ts` name the address of each call. To connect a tab, put the API call in place of the stand-in there, move
+the file to `@/hooks`, and show the tab in `employees/EmployeePage.tsx`. When both are there, `pages/EmployeeTabsPage.tsx`
+and its line in `NAV` go.
 
 ## Good to know
 

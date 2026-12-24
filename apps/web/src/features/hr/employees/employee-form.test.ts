@@ -59,6 +59,12 @@ it('puts a last working day in the past on its own field', () => {
   expect(employeeSaveProblem(err)).toEqual({ fieldErrors: { exitDate: message }, message });
 });
 
+it('puts an archived department on its own field', () => {
+  const message = 'That department is in the archive. Choose another one.';
+  const err = { response: { status: 400, data: { error: { code: 'DEPARTMENT_ARCHIVED', message, details: { field: 'departmentId' } } } } };
+  expect(employeeSaveProblem(err)).toEqual({ fieldErrors: { departmentId: message }, message });
+});
+
 it('puts a refused date on its own field, under the name the form uses', () => {
   const err = { response: { status: 400, data: { error: { code: 'BAD_REQUEST', message: 'exitDate must not be before the joining date' } } } };
   const message = 'Last working day must not be before the joining date';

@@ -409,7 +409,7 @@ describe('HR and payroll (e2e)', () => {
 
       // The first Generate already stores the right totals: 18,000 + 7,800 + 19,500 + 6,000 - 600.
       const first = await call('post', `${run}/generate`, 201);
-      expect(first).toEqual({ created: 4, removed: [], notCalculated, payGaps: [], grossTotal: '51300.00', deductionsTotal: '600.00', netTotal: '50700.00', employeeCount: 4 });
+      expect(first).toEqual({ created: 4, removed: [], notCalculated, payGaps: [], ownerOnlyCount: 0, grossTotal: '51300.00', deductionsTotal: '600.00', netTotal: '50700.00', employeeCount: 4 });
       expect(await stored()).toEqual({ status: 'DRAFT', count: 4, gross: '51300.00', deductions: '600.00', net: '50700.00' });
       expect((await call('get', run, 200)).notCalculated).toEqual(notCalculated);
       expect(Number((await payslipOf(joiner.id)).net)).toBe(7_800);

@@ -255,5 +255,6 @@ it('the change history says it in words', () => {
   expect(changeText({ field: 'setting', from: null, to: 'NEW_PHONE' }, 'SETTING_SET')).toBe('Setting: New phone');
   expect(changeText({ field: 'value', from: 'FLAG', to: 'ACCEPT' }, 'SETTING_SET')).toBe('Value: HR checks it first → Accept it at once');
   expect(changeText({ field: 'userId', from: null, to: 'Meena' }, 'SETTING_SET')).toBe('Contact person: The Owner → Meena');
+  expect(changeText({ field: 'value', from: 'ACCEPT', to: 'ACCEPT' }, 'SETTING_SET')).toBe('Value: Accept it at once');
   expect(changeText({ field: 'archived', from: 'false', to: 'true' }, 'DEPARTMENT_CHANGED')).toBe('Archived: No → Yes');
 });
