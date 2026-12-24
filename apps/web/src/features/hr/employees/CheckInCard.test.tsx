@@ -295,6 +295,15 @@ describe('changing it', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/check-in-rules/e1', expect.objectContaining({ shopIds: [] })));
   });
 
+  it('goes to the first field with a problem, which can lie outside the part on screen, and leaves it alone while typing', async () => {
+    const window = await change();
+    press(window, 'Save');
+    expect(window.getByLabelText('Reason')).toHaveFocus();
+    window.getByLabelText('From which day').focus();
+    type(window.getByLabelText('From which day'), '2026-12-28');
+    expect(window.getByLabelText('From which day')).toHaveFocus();
+  });
+
   it('asks for a day and a reason before it sends anything', async () => {
     const window = await change();
     type(window.getByLabelText('From which day'), '');
