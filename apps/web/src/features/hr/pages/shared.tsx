@@ -1,6 +1,5 @@
 import { downloadCsv, toCsv, type CsvColumn } from '@/lib/csv';
-import { useHr } from '../api/hooks';
-import { SelectField, TextField } from '../ui/fields';
+import { TextField } from '../ui/fields';
 import { TabLinks } from '../ui/page';
 
 export const LEAVE_TABS = [
@@ -11,15 +10,6 @@ export const LEAVE_TABS = [
 ];
 
 export const LeaveTabs = () => <TabLinks label="Leave and permission" tabs={LEAVE_TABS} />;
-
-export const FIRST_SHOP = 'anna-nagar';
-
-export function ShopField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const shops = useHr('shops');
-  return (
-    <SelectField label="Shop" hideLabel value={value} onChange={onChange} options={(shops.data ?? []).map((shop) => ({ value: shop.id, label: shop.name }))} className="w-[220px]" />
-  );
-}
 
 export function SearchBox({ value, onChange, placeholder, className }: { value: string; onChange: (value: string) => void; placeholder: string; className?: string }) {
   return <TextField type="search" label={placeholder} hideLabel leading="search" placeholder={placeholder} value={value} onChange={onChange} className={className} />;

@@ -356,6 +356,32 @@ const SETTINGS: Record<string, string> = {
       expect(await stateAt((await signIn(userId, c)).access, c)).toBe(accepts ? 'APPROVED' : 'WAITING');
     });
 
+    it('one that came back and waited is not accepted by itself after a reset or after the login was linked again', async () => {
+      const shop = await company();
+      await acceptPhones(shop);
+      const who = await worker(shop);
+      const [a, b] = [device(), device()];
+      const signedOut = async () => signOut(who, (await listOf(who)).find(({ state }) => state === 'APPROVED')!.id);
+      await start((await signIn(who.userId, a)).access, a);
+      await signedOut();
+      const back = await signIn(who.userId, a);
+      // The only phone, but one that HR signed out.
+      expect(await stateAt(back.access, a)).toBe('WAITING');
+      for (const userId of [null, who.userId]) await asHr(shop, (hr) => employees.update(hr, who.employeeId, { userId }));
+      const own = await signIn(who.userId, b);
+      expect(await stateAt(own.access, b)).toBe('APPROVED');
+      expect(await stateAt(back.access, a)).toBe('WAITING');
+
+      await asHr(shop, (hr) => logins.reset(hr, who.employeeId));
+      const userId = await account(RoleName.STAFF);
+      await join(userId, shop.companyId, RoleName.STAFF);
+      await prisma.employee.update({ where: { id: who.employeeId }, data: { userId } });
+      const again = await signIn(userId, b);
+      expect(await stateAt(again.access, b)).toBe('APPROVED');
+      expect(await stateAt((await signIn(userId, a)).access, a)).toBe('WAITING');
+      expect(await stateAt(again.access, b)).toBe('APPROVED');
+    });
+
     it('one that was signed out can be the first phone again after a reset, with a new sign-in', async () => {
       const shop = await company();
       const who = await worker(shop);
@@ -413,7 +439,7 @@ const SETTINGS: Record<string, string> = {
       const id = await waitingOf(who);
       await approve(who, id);
       await signOut(who, id);
-      const history = await asHr(who.shop, (hr) => new HrHistoryService(prisma).list(hr, { employeeId: who.employeeId, kind: 'login' }));
+      const history = await asHr(who.shop, (hr) => new HrHistoryService(prisma, new HrOffice({ isEnabled: async () => false } as never)).list(hr, { employeeId: who.employeeId, kind: 'login' }));
       expect(history.data.map((line) => line.action)).toEqual(['PHONE_SIGNED_OUT', 'PHONE_APPROVED', 'PHONE_NEW', 'PHONE_NEW']);
       const lines = await prisma.auditLog.findMany({ where: { companyId: who.shop.companyId, entityType: 'STAFF_LOGIN', entityId: who.employeeId }, orderBy: { createdAt: 'asc' } });
       expect(lines.map((line) => (line.newValues as { event: string }).event)).toEqual(['PHONE_NEW', 'PHONE_NEW', 'PHONE_APPROVED', 'PHONE_SIGNED_OUT']);

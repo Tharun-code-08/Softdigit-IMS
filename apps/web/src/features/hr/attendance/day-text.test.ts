@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import type { Day, HalfResult } from '@/hooks/use-attendance';
+import { asha, at, closed, day, empty, night, punch, row } from './attendance-fixtures';
+import { dayText, flagsOf, GROUPS, inGroup, placeText, REASON, reasonsOf, resultText, shiftText } from './day-text';
+
+const PLAIN = { waiting: false, corrected: false };
+const halves = (first: HalfResult | null, second = first): Partial<Day> => ({ first, second });
+const told = { id: 'c1', reason: 'Forgot', by: 'Meena', at: at('19:00') };
+const correctedBy = (patch: Partial<NonNullable<Day['corrected']>>) => ({ corrected: { times: null, result: null, lookAgain: null, ...patch } });
+
+describe('the word for a day', () => {
+  it.each<[Partial<Day>, string]>([
+    [{}, 'Present'],
+    [{ state: 'WORKING', ...halves(null), checkOut: null }, 'In'],
+    [{ state: 'NOT_IN', ...empty }, 'Not in'],
+    [{ state: 'STARTS_LATER', ...empty }, 'Starts later'],
+    [{ state: 'NOT_CHECKED_OUT', ...halves(null) }, 'Not checked out'],
+    [{ state: 'NOT_COMPLETE', ...halves(null) }, 'Not complete'],
+    [{ state: 'NO_SHIFT', kind: 'NO_SHIFT', shift: null, ...empty }, 'No shift'],
+    // In and out on a day without a shift.
+    [{ kind: 'NO_SHIFT', shift: null, ...halves(null) }, 'No shift'],
+    [{ state: 'TO_BE_MARKED', way: 'HR_MARKS', ...empty }, 'To be marked by HR'],
+    [{ ...empty, ...halves('ABSENT') }, 'Absent'],
+    [halves('UNPAID_LEAVE'), 'Unpaid leave'],
+    [halves('PRESENT', 'ABSENT'), 'First half present, second half absent'],
+    [{ state: 'FREE', kind: 'OFF', shift: null, ...empty, ...halves('OFF') }, 'Day off'],
+    [{ state: 'FREE', kind: 'HOLIDAY', shift: null, holiday: 'Christmas', ...empty, ...halves('HOLIDAY') }, 'Christmas'],
+    [{ state: 'COMING', ...empty }, 'Still to come'],
+    [{ state: 'NO_ATTENDANCE', ...empty }, 'No attendance'],
+    [{ state: 'NO_ATTENDANCE', kind: 'NOT_WORKING', shift: null, ...empty }, 'Does not work here'],
+  ])('%o is "%s"', (patch, text) => {
+    expect(resultText(day(patch))).toBe(text);
+  });
+
+  it('is never "Absent" while the day is open', () => {
+    for (const state of ['STARTS_LATER', 'NOT_IN', 'WORKING', 'NOT_CHECKED_OUT', 'NOT_COMPLETE', 'NO_SHIFT', 'TO_BE_MARKED'] as const) {
+      expect(resultText(day({ state, ...halves(null) }))).not.toMatch(/absent/i);
+    }
+  });
+
+  it('has the times, how late, and who has to look at it', () => {
+    expect(dayText(day({ lateMinutes: 22, checkIn: at('09:22') }), PLAIN)).toBe('Present, late 22 minutes, in 09:22, out 18:04, worked 8 h 6 min');
+    expect(dayText(day({ lateMinutes: 65 }), PLAIN)).toMatch('late 1 h 5 min');
+    expect(dayText(day({ lateMinutes: 1 }), PLAIN)).toMatch('late 1 minute,');
+    expect(dayText(closed(), { waiting: true, corrected: true })).toBe('Present, in 08:58, out 18:00, closed automatically, worked 8 h 6 min, corrected by HR, waiting for HR');
+    expect(dayText(day({ shift: night, checkIn: at('20:55'), checkOut: at('06:05', '2026-12-24') }), PLAIN)).toBe('Present, in 20:55, out 06:05, 24 Dec, worked 8 h 6 min');
+  });
+
+  it('says how long they worked: a day with both times can still be nearly empty', () => {
+    expect(dayText(day({ workedMinutes: 20 }), PLAIN)).toBe('Present, in 08:58, out 18:04, worked 20 minutes');
+    expect(dayText(day({ workedMinutes: 0 }), PLAIN)).toMatch(/worked 0 minutes$/);
+    expect(dayText(day({ state: 'WORKING', ...halves(null), checkOut: null, workedMinutes: 0 }), PLAIN)).toBe('In, in 08:58');
+    expect(dayText(day({ state: 'NOT_IN', ...empty }), PLAIN)).toBe('Not in');
+  });
+
+  it('says when a shift ends on the next day', () => {
+    expect(shiftText(day())).toBe('General, 09:00 to 18:00');
+    expect(shiftText(day({ shift: night }))).toBe('Night, 21:00 to 06:00, next day');
+  });
+});
+
+describe('the groups', () => {
+  const groups = (one: Day, waiting = one.waitingForHr) => GROUPS.filter(({ value }) => inGroup(row(asha, one, waiting), value)).map(({ value }) => value);
+
+  it.each<[string, Partial<Day>, string[]]>([
+    ['somebody at work', { state: 'WORKING', ...halves(null), checkOut: null }, ['in']],
+    ['somebody who came late', { state: 'WORKING', ...halves(null), checkOut: null, lateMinutes: 12 }, ['in', 'late']],
+    ['somebody who worked half the day', halves('PRESENT', 'ABSENT'), ['in']],
+    ['work on a day off', { kind: 'OFF', shift: null, ...halves('OFF') }, ['in']],
+    ['a check-out alone', { state: 'NOT_COMPLETE', ...halves(null), checkIn: null, waitingForHr: true }, ['in', 'look']],
+    ['nobody came yet', { state: 'NOT_IN', ...empty }, ['out']],
+    ['an absent day', { ...empty, ...halves('ABSENT'), waitingForHr: true }, ['out', 'look']],
+    ['an absent day by hand, with a check-in', { ...halves('ABSENT'), ...correctedBy({ result: { ...told, first: 'ABSENT', second: 'ABSENT' } }) }, ['out']],
+    ['work outside the shift only', { ...halves('ABSENT'), checkIn: at('18:30'), checkOut: at('20:30'), waitingForHr: true }, ['in', 'look']],
+    ['before the shift', { state: 'STARTS_LATER', ...empty }, ['later']],
+    ['before a shift that HR marks', { state: 'TO_BE_MARKED', way: 'HR_MARKS', ...empty }, ['later']],
+    ['a shift that HR has to mark', { state: 'TO_BE_MARKED', way: 'HR_MARKS', ...empty, waitingForHr: true }, ['look']],
+    ['a holiday', { state: 'FREE', kind: 'HOLIDAY', shift: null, ...empty, ...halves('HOLIDAY') }, ['off']],
+    ['no shift', { state: 'NO_SHIFT', kind: 'NO_SHIFT', shift: null, ...empty, waitingForHr: true }, ['look']],
+    ['no attendance', { state: 'NO_ATTENDANCE', ...empty }, []],
+  ])('%s', (_name, patch, expected) => {
+    expect(groups(day(patch))).toEqual(expected);
+  });
+
+  it('has somebody refused at the door under "To look at", though the day itself does not wait', () => {
+    expect(groups(day({ state: 'NOT_IN', ...empty, punches: [punch({ state: 'REFUSED' })] }), true)).toEqual(['out', 'look']);
+  });
+});
+
+describe('the marks beside the result', () => {
+  it('has each mark once, and "Sent later" also when nobody has to look', () => {
+    const punches = [punch({ state: 'TO_CHECK', marks: ['OUTSIDE', 'SENT_LATER'] }), punch({ id: 'p2', kind: 'OUT', state: 'TO_CHECK', marks: ['OUTSIDE'] })];
+    expect(flagsOf(row(asha, day({ punches, waitingForHr: true })))).toEqual(['for-hr', 'outside', 'sent-later']);
+    expect(flagsOf(row(asha, day({ punches: [punch({ state: 'ACCEPTED', marks: ['OUTSIDE', 'SENT_LATER'] })] })))).toEqual(['sent-later']);
+    expect(flagsOf(row(asha, day()))).toEqual([]);
+  });
+});
+
+describe('why a day waits', () => {
+  const waits = (patch: Partial<Day>) => reasonsOf(day({ waitingForHr: true, ...patch }));
+  const two = (second: Partial<Parameters<typeof punch>[0]>) => [punch(), punch({ id: 'p2', kind: 'OUT', time: at('18:04'), ...second })];
+
+  it.each<[string, Partial<Day>, string[]]>([
+    ['a check-in to look at', { punches: [punch({ state: 'TO_CHECK' })] }, ['CHECK']],
+    ['closed automatically', closed(), ['CLOSED']],
+    ['closed automatically, with a check-in to look at', closed({ punches: [punch({ state: 'TO_CHECK' })] }), ['CHECK', 'CLOSED']],
+    ['two times', closed({ checkOut: at('18:04'), punches: two({}) }), ['TWO_TIMES']],
+    ['no shift', { state: 'NO_SHIFT', ...empty }, ['NO_SHIFT']],
+    ['work without a shift', { shift: null, kind: 'NO_SHIFT', ...halves(null) }, ['NO_SHIFT']],
+    ['to be marked', { state: 'TO_BE_MARKED', ...empty }, ['TO_BE_MARKED']],
+    ['not complete', { state: 'NOT_COMPLETE', ...halves(null), checkOut: null }, ['NOT_COMPLETE']],
+    ['absent', { ...empty, ...halves('ABSENT') }, ['ABSENT']],
+    ['another shift after a confirmed end', { endOpen: true }, ['END']],
+    ['a check-in to look at, after HR confirmed the end', closed({ endOpen: false, punches: [punch({ state: 'TO_CHECK' })] }), ['CHECK']],
+    ['two check-ins in a row, after HR confirmed the end', closed({ endOpen: false, punches: [punch(), punch({ id: 'p3', time: at('09:05') })] }), ['NOT_SURE']],
+    ['two check-ins in a row while they work', { state: 'WORKING', ...halves(null), checkOut: null, punches: [punch(), punch({ id: 'p3', time: at('10:00') })] }, ['NOT_SURE']],
+    ['two check-outs at the end', { endOpen: true, checkOut: at('13:00'), punches: [punch(), punch({ id: 'p3', kind: 'OUT', time: at('13:00') }), punch({ id: 'p2', kind: 'OUT', time: at('18:04') })] }, ['TWO_ENDS']],
+    ['two check-outs in the middle, with both times typed', {
+      ...correctedBy({ times: { ...told, checkIn: at('08:58'), checkOut: at('18:04') } }),
+      punches: [punch(), punch({ id: 'p3', kind: 'OUT', time: at('10:00') }), punch({ id: 'p4', kind: 'OUT', time: at('13:00') }), punch({ id: 'p5', time: at('14:00') })],
+    }, ['MISSING_IN']],
+    ['work outside the shift only', { ...halves('ABSENT'), checkIn: at('18:30'), checkOut: at('20:30'), workedMinutes: 120 }, ['OUTSIDE_SHIFT']],
+    ['nobody came, on a holiday with a shift', { ...empty, ...halves('ABSENT'), holiday: 'Pongal' }, ['ABSENT_HOLIDAY']],
+    ['times typed after a result that takes the pay', { ...halves('ABSENT'), ...correctedBy({ lookAgain: 'TIMES_AFTER_RESULT', result: { ...told, first: 'ABSENT', second: 'ABSENT' } }) }, ['TIMES_AFTER_RESULT']],
+    ['two check-ins in a row', { punches: [punch(), punch({ id: 'p3', time: at('09:10') }), punch({ id: 'p2', kind: 'OUT' })] }, ['NOT_SURE']],
+    ['a result by hand that leaves the end open', { endOpen: true, checkOut: null, punches: [punch({ state: 'TO_CHECK' })], ...correctedBy({ result: { ...told, first: 'PRESENT', second: 'PRESENT' } }) }, ['NOT_COMPLETE']],
+    ['a shift changed after a correction', correctedBy({ lookAgain: 'DAY_CHANGED', result: { ...told, first: 'ABSENT', second: 'ABSENT' } }), ['DAY_CHANGED']],
+  ])('%s', (_name, patch, reasons) => {
+    expect(waits(patch)).toEqual(reasons);
+  });
+
+  it('says what is left to do about a refused check-in once HR has corrected the day', () => {
+    const refused = { punches: [punch({ state: 'REFUSED' })] };
+    for (const corrected of [{ result: { ...told, first: 'PRESENT', second: 'PRESENT' } as const }, { times: { ...told, checkIn: at('09:00'), checkOut: at('18:00') } }]) {
+      expect(reasonsOf(day({ ...refused, ...correctedBy(corrected) }))).toEqual(['REFUSED_CORRECTED']);
+    }
+    expect(reasonsOf(day({ ...refused, ...correctedBy({ times: { ...told, checkIn: at('09:00'), checkOut: null } }) }))).toEqual(['REFUSED']);
+  });
+
+  it('has a sentence for each that does not say what is not so', () => {
+    expect(REASON.CLOSED).not.toMatch(/Nobody/);
+    expect(REASON.OUTSIDE_SHIFT).not.toMatch(/did not come/);
+    expect(REASON.ABSENT_HOLIDAY).not.toMatch(/“Absent”/);
+  });
+
+  it('is only the refused check-in when the day itself does not wait', () => {
+    expect(reasonsOf(day({ state: 'NOT_IN', ...empty, punches: [punch({ state: 'REFUSED' })] }))).toEqual(['REFUSED']);
+    expect(reasonsOf(day({ state: 'NO_ATTENDANCE', ...empty, punches: [punch({ state: 'REFUSED' })] }))).toEqual([]);
+    expect(reasonsOf(day())).toEqual([]);
+  });
+});
+
+describe('the place', () => {
+  it.each([
+    [{ place: 'AT_SHOP', distance: 40 }, 'At Main shop (40 m)'],
+    [{ place: 'AT_SHOP', distance: null }, 'At Main shop'],
+    [{ place: 'OUTSIDE', distance: 1204 }, '1.2 km from Main shop'],
+    [{ place: 'UNKNOWN', distance: 300 }, 'Place not sure, by the phone 300 m from Main shop'],
+    [{ place: 'UNKNOWN', distance: null, shop: null }, 'Place not known'],
+  ] as const)('%o', (patch, text) => {
+    expect(placeText(punch(patch))).toBe(text);
+  });
+});

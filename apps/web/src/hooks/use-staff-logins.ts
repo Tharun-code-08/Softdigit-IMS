@@ -107,6 +107,8 @@ function useRefresh() {
   return () => {
     void qc.invalidateQueries({ queryKey: keys.all });
     void qc.invalidateQueries({ queryKey: ['hr-history'] });
+    // Approving a phone takes the mark off its check-ins.
+    void qc.invalidateQueries({ queryKey: ['attendance'] });
     // The linked login shows on the employee too.
     void qc.invalidateQueries({ queryKey: ['employees', 'detail'] });
   };

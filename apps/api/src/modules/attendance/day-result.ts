@@ -2,7 +2,8 @@ import { businessDate, startOfDayIn } from '../../common/utils/business-date';
 import type { RosterDayKind } from '../hr-setup/roster-day';
 import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
 import type { CheckInWay } from './check-in-rule';
-import { counts, showPunch, type Punch, type PunchFacts, type ShopName } from './punch';
+import { handedHalf, lookAgainAt, standing, withTyped, type Correction, type LookAgain, type ResultCorrection, type TimesCorrection } from './corrections';
+import { counts, showPunch, wholeMinute, type Punch, type PunchFacts, type ShopName } from './punch';
 import { lastCheckOut, punchesByDay, shiftSpan, type PlacedPunch, type ShiftSpan, type Span, type WorkDay, type WorkShift } from './punch-days';
 
 /** The result of a day. Worked out when somebody asks and never stored. No database here, and `now` always comes from outside. */
@@ -35,11 +36,24 @@ export type Day = {
   /** Closed automatically with this time. With a check-out beside it, there are two times: HR has to choose, or chose this one. */
   closedAt: string | null;
   waitingForHr: boolean;
+  /** Only for HR: when the work ended is not settled. HR confirms a time, chooses one or types one. */
+  endOpen?: boolean;
   workedMinutes: number;
   lateMinutes: number;
   earlyMinutes: number;
   extraMinutes: number;
+  /** What the phone sent, never what HR typed. */
   punches: Punch[];
+  /** The corrections of HR that count. */
+  corrected: Corrected | null;
+};
+
+type Told<T extends Correction> = Pick<T, 'id' | 'reason' | 'by'> & { at: string };
+export type Corrected = {
+  times: (Told<TimesCorrection> & { checkIn: string | null; checkOut: string | null }) | null;
+  result: (Told<ResultCorrection> & Pick<ResultCorrection, 'first' | 'second'>) | null;
+  /** Why HR has to look at the corrected day again. */
+  lookAgain: LookAgain | null;
 };
 
 /** The automatic time that HR confirmed for a day, and when HR did. */
@@ -52,61 +66,102 @@ export type AttendanceFacts = {
   punches: PunchFacts[];
   /** By the day. */
   confirmed: Map<string, ConfirmedEnd>;
+  /** By the day, in any order, also those that were undone. */
+  corrections: Map<string, Correction[]>;
 };
 export type Asked = { from: string; to: string; now: Date; timeZone: string; forHr: boolean };
 
 /** The results from `from` to `to`. */
-export function attendanceDays({ days, punches, confirmed }: AttendanceFacts, { from, to, ...asked }: Asked): Day[] {
+export function attendanceDays({ days, punches, confirmed, corrections }: AttendanceFacts, { from, to, ...asked }: Asked): Day[] {
   const placed = punchesByDay(days, punches, asked.timeZone);
   return days
     .filter(({ date }) => date >= from && date <= to)
-    .map((day) => dayResult(day, placed.get(day.date) ?? [], confirmed.get(day.date) ?? null, asked));
+    .map((day) => dayResult(day, placed.get(day.date) ?? [], confirmed.get(day.date) ?? null, asked, corrections.get(day.date)));
 }
 
 /** What the table of the states says. */
 type Outcome = Pick<Day, 'state' | 'first' | 'second' | 'waitingForHr'>;
 const outcome = (state: DayState, waitingForHr = false, first: HalfResult | null = null, second = first): Outcome => ({ state, first, second, waitingForHr });
 
+type AskedDay = Pick<Asked, 'now' | 'timeZone' | 'forHr'>;
+
 /** `punches` are those of this day, in the order of their time. */
-export function dayResult(day: WorkDay, punches: PlacedPunch[], confirmed: ConfirmedEnd | null, { now, timeZone, forHr }: Pick<Asked, 'now' | 'timeZone' | 'forHr'>): Day {
+export function dayResult(day: WorkDay, punches: PlacedPunch[], confirmed: ConfirmedEnd | null, asked: AskedDay, corrections: Correction[] = []): Day {
+  const { times, result, newest } = standing(corrections);
+  const { endOpen, ...byDay } = byTimes(day, punches, confirmed, times, asked);
+  const found = { ...byDay, ...(asked.forHr && { endOpen }) };
+  if (!newest) return { ...found, corrected: null };
+  const told = { times: times && tellTimes(times), result: result && tellResult(result) };
+  // A day without attendance never waits for HR.
+  if (found.state === 'NO_ATTENDANCE') return { ...found, corrected: { ...told, lookAgain: null } };
+  const byHand = result && outcome('DONE', endOpen, handedHalf(result.first, day), handedHalf(result.second, day));
+  const isOldResult = byHand !== null && newest === times && takesPay(byHand, found);
+  const lookAgain = lookAgainAt(newest, day, punches) ?? (isOldResult ? 'TIMES_AFTER_RESULT' : null);
+  const shown = { ...found, ...byHand };
+  return { ...shown, waitingForHr: shown.waitingForHr || lookAgain !== null, corrected: { ...told, lookAgain } };
+}
+
+/** The result takes the pay of a half in which they worked, or of the whole day although they worked at some time. */
+function takesPay(byHand: Outcome, { first, second, workedMinutes }: Pick<Day, 'first' | 'second' | 'workedMinutes'>): boolean {
+  const isCut = (half: HalfResult | null) => half === 'ABSENT' || half === 'UNPAID_LEAVE';
+  const cut = [isCut(byHand.first), isCut(byHand.second)];
+  return workedMinutes > 0 && (cut.every(Boolean) || [first, second].some((half, index) => cut[index] && half !== 'ABSENT'));
+}
+
+const tellTimes = ({ id, checkIn, checkOut, reason, by, at }: TimesCorrection) => ({ id, checkIn: isoOf(checkIn), checkOut: isoOf(checkOut), reason, by, at: at.toISOString() });
+const tellResult = ({ id, first, second, reason, by, at }: ResultCorrection) => ({ id, first, second, reason, by, at: at.toISOString() });
+
+/** `endOpen`: when the work ended is not settled, so a result by hand does not settle the day either. */
+type FromTimes = Omit<Day, 'corrected' | 'endOpen'> & { endOpen: boolean };
+
+/** The day by its check-ins and the times HR typed. */
+function byTimes(day: WorkDay, punches: PlacedPunch[], confirmed: ConfirmedEnd | null, typed: TimesCorrection | null, { now, timeZone, forHr }: AskedDay): FromTimes {
   const { date, kind, holiday, way } = day;
   const empty = {
     date, kind, holiday, way, shift: day.shift && withoutGrace(day.shift), shop: day.shop,
     checkIn: null, checkOut: null, checkOutUntil: null, closedAt: null, workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, extraMinutes: 0,
-    punches: punches.map((punch) => showPunch(punch, now, forHr)),
+    punches: punches.map((punch) => showPunch(punch, now, forHr)), endOpen: false,
   };
   if (kind === 'NOT_WORKING' || !day.attendance) return { ...empty, ...outcome('NO_ATTENDANCE') };
 
   const shift = shiftSpan(day, timeZone);
   const counted = punches.filter(counts);
-  const work = pairUp(counted);
-  const toCheck = work.leftOut || empty.punches.some(({ state }) => state === 'TO_CHECK');
+  const taps = typed ? withTyped(counted, typedTap('IN', typed.checkIn, typed), typedTap('OUT', typed.checkOut, typed)) : counted;
+  const work = pairUp(taps);
+  const doubtful = new Set<Tap>(punches.filter((_, index) => empty.punches[index].state === 'TO_CHECK'));
+  // With both times typed HR has settled every check-in, with one of them those that it replaced.
+  // A check-out that was left out still waits: the work before it is in no minutes.
+  const toCheck = (!(typed?.checkIn && typed.checkOut) && taps.some((tap) => doubtful.has(tap))) || (typed ? work.outLeftOut : work.leftOut);
   const came = {
     ...empty,
     shop: counted.find(({ place }) => place === 'AT_SHOP')?.shop ?? day.shop,
     checkIn: isoOf((work.pairs[0]?.in ?? work.open)?.time),
-    checkOut: work.open ? null : isoOf((work.pairs.at(-1)?.out ?? counted.at(-1))?.time),
+    checkOut: work.open ? null : isoOf((work.pairs.at(-1)?.out ?? taps.at(-1))?.time),
     workedMinutes: minutesOf(spansOf(work, null), shift?.rest),
   };
-  // On a day with a shift only somebody who checks in by phone gets the result from the check-ins.
-  if (shift && way !== 'PHONE') {
-    const result = !counted.length && isAfterToday(date, now, timeZone) ? outcome('COMING') : withoutPhone(way, shift, now);
-    return { ...came, ...result, waitingForHr: result.waitingForHr || toCheck };
+  // On a day with a shift only somebody who checks in by phone gets the result from the check-ins, or from times HR typed when both ends are there.
+  if (shift && way !== 'PHONE' && !(typed && work.pairs.length && !work.open)) {
+    const result = !taps.length && isAfterToday(date, now, timeZone) ? outcome('COMING') : withoutPhone(way, shift, now);
+    // Once HR has typed a check-in, its end is asked for here too.
+    return { ...came, ...result, waitingForHr: result.waitingForHr || toCheck || typed !== null, endOpen: typed !== null && work.open !== null };
   }
 
-  const lastIn = lastCheckInOf(counted);
+  // Also a check-in that a typed one replaced: it still says that the person was there.
+  const lastIn = lastCheckInOf([...counted, ...taps]);
   const until = lastCheckOut(shift, lastIn);
   const checkOutUntil = until === null ? null : new Date(until).toISOString();
-  if (!counted.length) return { ...came, checkOutUntil, ...nobodyCame(day, shift, now, timeZone) };
+  if (!taps.length) return { ...came, checkOutUntil, ...nobodyCame(day, shift, now, timeZone) };
 
-  const closing = closingOf(work, punches, shift, { lastIn, until }, confirmed, now);
+  const closing = typed?.checkOut ? { at: null, waits: false } : closingOf(work, punches, shift, { lastIn, until }, confirmed, now);
   const spans = spansOf(work, closing.at);
   const result = byPunches(day, shift, work, spans, closing.at !== null, until, now);
   const done = result.state === 'DONE';
+  const twoEnds = done && !typed?.checkOut && work.pairs.length > 0 && taps.slice(-2).every(({ kind }) => kind === 'OUT');
   const workedMinutes = minutesOf(spans, shift?.rest);
   return {
     ...came, ...result, checkOutUntil, workedMinutes,
     waitingForHr: result.waitingForHr || closing.waits || toCheck,
+    endOpen: closing.waits || twoEnds || (work.open !== null && closing.at === null && now.getTime() > until!),
     closedAt: closing.at === null ? null : new Date(closing.at).toISOString(),
     lateMinutes: shift && came.checkIn ? lateMinutesOf(shift, day.shift!.graceMinutes, wholeMinute(new Date(came.checkIn))) : 0,
     earlyMinutes: shift && done ? minutesOf([{ from: Math.max(shift.from, spans.at(-1)!.to), to: shift.to }], shift.rest) : 0,
@@ -115,21 +170,34 @@ export function dayResult(day: WorkDay, punches: PlacedPunch[], confirmed: Confi
 }
 
 const withoutGrace = ({ id, name, starts, ends, restFrom, restTo }: WorkShift) => ({ id, name, starts, ends, restFrom, restTo });
-const isoOf = (time: Date | undefined): string | null => time?.toISOString() ?? null;
+const isoOf = (time: Date | null | undefined): string | null => time?.toISOString() ?? null;
 const isAfterToday = (date: string, now: Date, timeZone: string) => date > formatDay(businessDate(now, timeZone));
-const lastCheckInOf = (counted: PlacedPunch[]): number | null => counted.filter(({ kind }) => kind === 'IN').at(-1)?.time.getTime() ?? null;
+const lastCheckInOf = (taps: Tap[]): number | null => {
+  const times = taps.filter(({ kind }) => kind === 'IN').map(({ time }) => time.getTime());
+  return times.length ? Math.max(...times) : null;
+};
 
-/** Each check-in with its check-out. `leftOut`: a second check-in or check-out in a row, which does not count here. */
-type Work = { pairs: { in: PlacedPunch; out: PlacedPunch }[]; open: PlacedPunch | null; leftOut: boolean };
+/** A check-in or check-out of the phone, or a time HR typed. */
+type Tap = Pick<PlacedPunch, 'kind' | 'time' | 'receivedAt' | 'decision'>;
+const typedTap = (kind: Tap['kind'], time: Date | null, { at }: TimesCorrection): Tap | null => time && { kind, time, receivedAt: at, decision: null };
 
-function pairUp(counted: PlacedPunch[]): Work {
-  const work: Work = { pairs: [], open: null, leftOut: false };
-  for (const punch of counted) {
+/**
+ * Each check-in with its check-out. `leftOut`: a second check-in or check-out in a row, which does not count here.
+ * `outLeftOut`: one of them is a check-out, so the work before it is in no minutes.
+ */
+type Work<T = Tap> = { pairs: { in: T; out: T }[]; open: T | null; leftOut: boolean; outLeftOut: boolean };
+
+export function pairUp<T extends Pick<Tap, 'kind'>>(taps: T[]): Work<T> {
+  const work: Work<T> = { pairs: [], open: null, leftOut: false, outLeftOut: false };
+  for (const punch of taps) {
     if (punch.kind === 'IN' && !work.open) work.open = punch;
     else if (punch.kind === 'OUT' && work.open) {
       work.pairs.push({ in: work.open, out: punch });
       work.open = null;
-    } else work.leftOut = true;
+    } else {
+      work.leftOut = true;
+      if (punch.kind === 'OUT') work.outLeftOut = true;
+    }
   }
   return work;
 }
@@ -173,7 +241,7 @@ function closingOf(work: Work, punches: PlacedPunch[], shift: Span | null, { las
   const out = work.open ? null : work.pairs.at(-1)?.out ?? null;
   const automatic = shift && lastIn !== null && lastIn < shift.to ? shift.to : null;
   const stillConfirmed = confirmed !== null && confirmed.time.getTime() === automatic;
-  const cameAfter = ({ receivedAt }: PlacedPunch) => confirmed !== null && receivedAt > confirmed.at;
+  const cameAfter = ({ receivedAt }: Pick<PlacedPunch, 'receivedAt'>) => confirmed !== null && receivedAt > confirmed.at;
   if (!out) {
     if (automatic === null || now.getTime() <= until!) return { at: null, waits: false };
     const refusedAfter = punches.some((punch) => punch.kind === 'OUT' && punch.refused && !punch.decision && cameAfter(punch));
@@ -187,9 +255,6 @@ function closingOf(work: Work, punches: PlacedPunch[], shift: Span | null, { las
   });
   return stillConfirmed && !wentWith ? { at: automatic, waits: cameAfter(out) } : { at: null, waits: true };
 }
-
-/** Whole minutes, as people see the times: every number can be worked out by hand from the day. */
-const wholeMinute = (time: Date): number => Math.floor(time.getTime() / MINUTE) * MINUTE;
 
 /** The time worked, from check-in to check-out. `closedAt` ends the last one. */
 function spansOf({ pairs, open }: Work, closedAt: number | null): Span[] {

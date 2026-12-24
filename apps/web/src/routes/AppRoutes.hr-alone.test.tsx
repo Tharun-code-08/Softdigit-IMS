@@ -6,7 +6,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), defaults: { headers: { common: {} } } }));
 vi.mock('@/api/client', () => ({ api, applyAccessToken: vi.fn() }));
 
-const HR_RIGHTS = ['employee:read', 'employee:write', 'employee:private', 'payroll:read', 'payroll:manage'];
+const HR_RIGHTS = ['employee:read', 'employee:write', 'employee:private', 'attendance:private', 'payroll:read', 'payroll:manage'];
 const HR_ALONE = { role: 'STAFF', isHr: true, permissions: HR_RIGHTS };
 const Address = () => <output data-testid="address">{useLocation().pathname}</output>;
 const address = () => screen.getByTestId('address').textContent;
@@ -30,7 +30,7 @@ const settle = () => act(async () => { await new Promise((resolve) => setTimeout
 
 /** What the server answers to somebody who works only for HR, beside the HR addresses. Everything else is refused. */
 const OPEN = ['/auth/me', '/auth/hr-access', '/auth/account-security', '/auth/mfa/status', '/me/config', '/notifications', '/notifications/unread/count'];
-const HR_ADDRESS = /^\/(employees|staff-logins|hr-setup|payroll|hr-history|hr-notice|hr-roles|hr-settings|roster|shifts|hr-shops|hr-holidays|check-in-rules)(\/|$)/;
+const HR_ADDRESS = /^\/(attendance|employees|staff-logins|hr-setup|payroll|hr-history|hr-notice|hr-roles|hr-settings|roster|shifts|hr-shops|hr-holidays|check-in-rules)(\/|$)/;
 const asked = () => [...new Set(api.get.mock.calls.map(([url]) => String(url)))];
 const refused = () => asked().filter((url) => !OPEN.includes(url) && !HR_ADDRESS.test(url));
 
@@ -47,6 +47,7 @@ beforeEach(() => {
     '/employees': [{ id: 'e1', employeeCode: 'EMP-1', name: 'Kumar', isActive: true }],
     '/employees/summary': { working: 1, onNotice: 0 },
     '/employees/departments': [], '/employees/shops': [{ id: 's1', shopNumber: 'S1', shopName: 'Main shop' }],
+    '/attendance': [], '/attendance/month': [], '/hr-shops': [],
     '/notifications/unread/count': { count: 0 },
   };
   api.get.mockImplementation(async (url: string) => {
@@ -80,6 +81,32 @@ describe('somebody who works only for HR', { timeout: 60_000 }, () => {
     expect(await heading('New employee')).toBeInTheDocument();
     await settle();
     expect(asked()).toContain('/employees/shops');
+    expect(refused()).toEqual([]);
+  });
+
+  /** Attendance is off until the company switches it on. */
+  function switchAttendanceOn() {
+    const others = api.get.getMockImplementation()!;
+    api.get.mockImplementation(async (url: string) => (url === '/hr-setup/available' ? { data: { success: true, data: { available: true }, meta: {} } } : others(url)));
+  }
+
+  it.each([['Attendance', '/hr/attendance'], ['Selfie check', '/hr/attendance/selfies']])('opens %s', async (name, path) => {
+    switchAttendanceOn();
+    await openAt(path, HR_ALONE);
+    // The title is there before the page has loaded, and once more with it.
+    await waitFor(() => expect(asked()).toContain('/attendance'), soon);
+    await settle();
+    expect(await heading(name)).toBeInTheDocument();
+    expect(address()).toBe(path);
+    expect(refused()).toEqual([]);
+  });
+
+  it('opens the month of attendance', async () => {
+    switchAttendanceOn();
+    await openAt('/hr/attendance/month', HR_ALONE);
+    await waitFor(() => expect(asked()).toContain('/attendance/month'), soon);
+    await settle();
+    expect(address()).toBe('/hr/attendance/month');
     expect(refused()).toEqual([]);
   });
 

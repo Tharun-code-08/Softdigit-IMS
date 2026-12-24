@@ -9,12 +9,13 @@ import {
   useUpdateEmployee,
   type Employee,
 } from '@/hooks/use-employees';
+import { useBankYesNeeded, useNoticePerson } from '@/hooks/use-hr-notice';
 import { useHrSettings } from '@/hooks/use-hr-settings';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { useIsOwnRecord, useIsPayHiddenFromMe } from '../door/use-hr-can';
-import { Banner, Button, Card, LoadProblem } from '../ui/basics';
+import { Banner, Button, Card, LoadProblem, Note } from '../ui/basics';
 import { Field, SelectField, TextArea, TextField, type Option } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
 import {
@@ -76,6 +77,11 @@ function Editor({ employee }: { employee: Employee | null }) {
   const canSetPay = hasPermission(user, 'payroll:manage') && !isPayHidden && (canSetBank || !hasBankRight);
   const isOwn = useIsOwnRecord(loaded);
   const settings = useHrSettings(isOwn);
+  // With the privacy notice on, an account is written down only after the person's yes. The server checks it too.
+  const asksForYes = useBankYesNeeded(canSetBank).data === true;
+  const notice = useNoticePerson(loaded?.id ?? '', asksForYes && loaded !== null);
+  const needsBankYes = asksForYes && (!loaded || (notice.data !== undefined && notice.data.bank !== 'YES'));
+  const hasBankData = Boolean(loaded && (loaded.bankAccountNumber || loaded.bankAccountName || loaded.bankIfsc || loaded.upiId));
   const savedAccount = loaded?.bankAccountNumber ?? null;
   // The server's rule: not for somebody who had left before.
   const hadLeft = loaded?.status === 'EXITED' || loaded?.isActive === false;
@@ -90,6 +96,12 @@ function Editor({ employee }: { employee: Employee | null }) {
 
   /** Back to the page that opened the form, with its search and filters. An address opened by itself has nothing to go back to. */
   const leave = () => ((state as typeof FROM_HR | null)?.fromHr ? navigate(-1) : navigate(loaded ? `/hr/employees/${loaded.id}` : '/hr/employees'));
+
+  function toggleBankData() {
+    if (!loaded) return;
+    const { bankAccountName, bankIfsc, upiId } = formFromEmployee(loaded);
+    setForm({ ...form, bankAccountNumber: '', removeBankAccount: !form.removeBankAccount, ...(form.removeBankAccount ? { bankAccountName, bankIfsc, upiId } : { bankAccountName: '', bankIfsc: '', upiId: '' }) });
+  }
 
   async function save() {
     const payload = loaded ? employeeChanges(loaded, form) : employeePayload(form);
@@ -161,7 +173,17 @@ function Editor({ employee }: { employee: Employee | null }) {
               <TextField label="Basic pay" name="basicSalary" type="number" min="0" step="0.01" placeholder="0" helper="For your records. Payroll pays what is set under Payroll, Pay structures." {...field('basicSalary')} />
             </Card>
           )}
-          {canSetBank && (
+          {canSetBank && needsBankYes && (
+            <Card className="flex flex-col items-start gap-3 p-5">
+              <h2 className="hr-headline">Bank</h2>
+              <Note icon="lock">{loaded
+                ? 'This person has not said yes to the bank text of the privacy notice. They answer in the phone app, or you record "Signed on paper" under Login and phones. Then the account can be entered here.'
+                : 'Save the employee first. They say yes to the bank text of the privacy notice, in the phone app or on paper, and then the account can be entered.'}</Note>
+              {hasBankData && <p className="hr-sub">{form.removeBankAccount ? 'The saved bank details are removed when you save.' : 'Bank details from before are saved and stay in use.'}</p>}
+              {hasBankData && <Button look="tertiary" size="small" onClick={toggleBankData}>{form.removeBankAccount ? 'Keep the bank details' : 'Remove the bank details'}</Button>}
+            </Card>
+          )}
+          {canSetBank && !needsBankYes && (
             <Card className={two}>
               <h2 className={`hr-headline ${wide}`}>Bank</h2>
               <TextField label="Bank account holder" placeholder="Name on the account" autoComplete="off" {...field('bankAccountName')} />

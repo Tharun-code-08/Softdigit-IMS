@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 describe('how long nobody has touched the page', () => {
-  it.each(['/check-in-rules/e1', '/employees', '/employees/e1', 'payroll/runs', '/staff-logins/available', '/hr-history', '/hr-setup/available', '/hr-shops', '/hr-holidays?year=2027', '/hr-notice/people', '/shifts', '/roster', '/hr-roles', '/auth/hr-access'])('goes with %s', async (url) => {
+  it.each(['/attendance?date=2026-12-24', '/attendance/month', '/check-in-rules/e1', '/employees', '/employees/e1', 'payroll/runs', '/staff-logins/available', '/hr-history', '/hr-setup/available', '/hr-shops', '/hr-holidays?year=2027', '/hr-notice/people', '/shifts', '/roster', '/hr-roles', '/auth/hr-access'])('goes with %s', async (url) => {
     await api.get(url);
     expect(Number(sent[0].headers.get('x-idle-ms'))).toBeGreaterThanOrEqual(0);
     expect(sent[0].headers.has('x-idle-ms')).toBe(true);

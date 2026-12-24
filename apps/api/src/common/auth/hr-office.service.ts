@@ -30,7 +30,7 @@ export const hrRefusal = (code: HrRefusal, message: string) => new ForbiddenExce
 /** The person whose rights are asked for: the signed-in one, or somebody about to join. */
 type Person = Pick<RequestUser, 'id' | 'companyId' | 'role' | 'isHr' | 'seesPay' | 'ownEmployeeId'>;
 
-/** A staff record; without `id` it does not exist yet. */
+/** A staff record as the database gives it, never an id as somebody sent it; without `id` it does not exist yet. */
 type OwnedRecord = { id: string | null; userId: string | null };
 
 /** Who may do what in HR, for one person and one request. Nothing is refused here while the company has no HR role. */
@@ -65,8 +65,9 @@ export class HrRules {
     return this.isOn && !this.isOwner && (employee.userId === this.user.id || (!!employee.id && employee.id === this.user.ownEmployeeId));
   }
 
-  assertNotOwn(employee: OwnedRecord): void {
-    if (this.isOwn(employee)) throw hrRefusal('OWN_RECORD', 'This is your own record. Only the Owner can change your job, pay, bank details, dates and login.');
+  /** `withJob` where the job is refused too: a company with hr-people. */
+  assertNotOwn(employee: OwnedRecord, { withJob = false } = {}): void {
+    if (this.isOwn(employee)) throw hrRefusal('OWN_RECORD', `This is your own record. Only the Owner can change your ${withJob ? 'job, ' : ''}pay, bank details, dates and login.`);
   }
 
   get mayDoOwnerSteps(): boolean {

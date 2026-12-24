@@ -57,6 +57,7 @@ function Roles({ data: { available, people, roles, invitations } }: { data: HrRo
         </Card>
       )}
       {invitations && (available || invitations.length > 0) && <HrInvitations invitations={invitations} people={people} mayInvite={available} />}
+      {available && <Note icon="info">When somebody else changes the salary or bank details of staff, you are told under the bell and by email. You are not told of lines typed into a payslip: open the payslips before you approve the run.</Note>}
       {roles.length > 0 && <RightsOfRoles roles={roles} />}
       {asking && question && (
         <Confirm title={question.title(asking.person.name)} confirmLabel={question.confirm} busyLabel="Working" cancelLabel="Go back" danger={question.danger} busy={step.isPending} onClose={() => setAsking(null)} onConfirm={() => void onConfirm()}>
@@ -139,7 +140,7 @@ function RightsOfRoles({ roles }: { roles: RoleRow[] }) {
         <ButtonLink look="secondary" size="small" icon="settings" to="/settings?tab=roles">Change roles</ButtonLink>
       </div>
       <DataTable caption="What each role can do in HR" columns={COLUMNS} rows={roles} rowKey={({ name }) => name} />
-      <Note icon="info">Everybody with the role has these rights, unless you said no to salaries for one person above. Where HR has its own role, only the Owner and HR change staff records.</Note>
+      <Note icon="info">Everybody with the role has these rights, unless you said no to salaries for one person above. Where HR has its own role, only the Owner and HR change staff records and see attendance with its photos.</Note>
     </>
   );
 }

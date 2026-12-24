@@ -71,6 +71,8 @@ function useRosterMutation<Input, Result>(mutationFn: (input: Input) => Promise<
     mutationFn,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['roster'] });
+      // The result of a day is worked out from its shift.
+      void qc.invalidateQueries({ queryKey: ['attendance'] });
       void qc.invalidateQueries({ queryKey: ['hr-history'] });
     },
   });

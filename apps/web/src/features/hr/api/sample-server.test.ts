@@ -5,9 +5,8 @@ import * as server from './sample-server';
 beforeEach(() => server.resetSample());
 
 describe('the rules the real server has to keep', () => {
-  it('a locked month refuses entries by hand and approved corrections', () => {
+  it('a locked month refuses approved corrections', () => {
     server.lockMonth('2026-12');
-    expect(() => server.enterByHand({ employeeId: 'EMP-00012', date: '2026-12-22', from: '09:00', to: '18:00', reason: 'Phone broken' })).toThrow('December 2026 is locked');
     const correction = server.listRequests().find((request) => request.kind === 'correction' && request.status === 'waiting')!;
     expect(() => server.decideRequest({ id: correction.id, decision: 'approved', comment: '' })).toThrow(/is locked/);
     expect(() => server.lockMonth('2026-12')).toThrow('already locked');

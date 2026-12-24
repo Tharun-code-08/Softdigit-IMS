@@ -22,7 +22,7 @@ const DRAWING = 'drawing';
 /** For one file. The phone gives up after a minute, and the photos of the whole company wait. */
 const STORE_ANSWERS_WITHIN = 30_000;
 
-/** Takes and deletes the photos of check-ins. They lie encrypted in the store of the server; no address shows them yet. */
+/** Takes and deletes the photos of check-ins. They lie encrypted in the store of the server. OpenPunchService shows them. */
 @Injectable()
 export class PunchPhotosService {
   private readonly logger = new Logger(PunchPhotosService.name);

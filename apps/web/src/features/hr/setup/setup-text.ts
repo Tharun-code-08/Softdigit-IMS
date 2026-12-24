@@ -12,6 +12,8 @@ const TITLES: Record<string, string> = {
   managersInApp: 'Managers in the phone app',
   contactPerson: 'HR contact person',
   privacyNotice: 'Privacy notice',
+  fullAadhaar: 'Full Aadhaar numbers',
+  leaverLogins: 'Logins of leavers',
   shopLocations: 'Location of each shop',
   shifts: 'Shifts',
   usualShift: 'Usual shift',

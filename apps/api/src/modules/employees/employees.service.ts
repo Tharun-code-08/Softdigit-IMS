@@ -31,7 +31,7 @@ import { hintOf, maskNumber, openEmployeeSecret, saveSecret, SECRET_FIELDS, type
 import { realEmail } from '../../common/auth/no-email';
 import { forgetPhones } from '../../common/auth/staff-phones';
 import { keepHomeShop, startHomeShop } from './home-shop';
-import { changedFields, recordHrChange } from './hr-history';
+import { BANK_FIELDS, changedFields, recordHrChange } from './hr-history';
 import { hasLeft, leavesWithoutDay } from './leaving';
 
 type EmployeeDuplicateRow = {
@@ -72,9 +72,6 @@ export const HISTORY_FIELDS = [
   'employmentType', 'joiningDate', 'exitDate', 'status', 'reportsToId', 'shopId', 'userId', 'payType', 'basicSalary',
   'bankAccountName', 'bankIfsc', 'upiId', 'idProofType', 'notes', 'isActive',
 ] as const;
-
-/** Where the salary goes: a change needs a fresh code. */
-const BANK_FIELDS = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId'] as const;
 
 /** What decides about somebody's pay, or whose record it is: nobody but the Owner changes these on their own record. */
 const OWN_RECORD_FIELDS: ReadonlySet<string> = new Set([...PAY_FIELDS, ...PRIVATE_FIELDS, 'userId', 'joiningDate', 'exitDate', 'status', 'isActive']);
@@ -423,7 +420,7 @@ export class EmployeesService {
         ...(Object.keys(numbers) as SecretField[]).map((field) => ({ field, from: before[field], to: numbers[field] })),
       ];
       // By what really changed, because the form sends every field. Before and after: a login can be put on or taken off.
-      if (changes.some(({ field }) => OWN_RECORD_FIELDS.has(field) || (hasPeopleParts && OWN_JOB_FIELDS.has(field)))) [current, employee].forEach((record) => rules.assertNotOwn(record));
+      if (changes.some(({ field }) => OWN_RECORD_FIELDS.has(field) || (hasPeopleParts && OWN_JOB_FIELDS.has(field)))) [current, employee].forEach((record) => rules.assertNotOwn(record, { withJob: hasPeopleParts }));
       const bankChanges = changes.filter(({ field }) => (BANK_FIELDS as readonly string[]).includes(field));
       if (bankChanges.length) assertHrCode(user);
       if (needsBankYes && bankChanges.some(({ to }) => to)) await this.bankYes.assertGiven(tx, companyId, id);
