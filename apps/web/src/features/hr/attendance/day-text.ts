@@ -103,7 +103,7 @@ export const REASON: Record<Reason, string> = {
   TIMES_AFTER_RESULT: 'They worked, but the result that HR set before the times takes the pay. Keep the result, or undo it so that the times count.',
   CHECK: 'Accept or reject what is marked “To look at”.',
   REFUSED: 'A check-in or check-out was refused at the phone. It counts only if you accept it.',
-  REFUSED_CORRECTED: 'HR has corrected the day, but the phone was refused and nobody has decided about it. Reject it to settle the day. If you accept it, look at the day again.',
+  REFUSED_CORRECTED: 'HR has corrected the day, but nobody has decided about a check-in or check-out that was refused at the phone. Reject it to settle the day. If you accept it, look at the day again.',
   CLOSED: 'No check-out counts, so the day was closed automatically. Confirm the time, or enter the real one.',
   TWO_TIMES: 'There are two times for the end of the work. Choose one, or enter the real one.',
   TWO_ENDS: 'There are two check-outs at the end, and the first one counts. Enter the real time, or reject the wrong one.',
