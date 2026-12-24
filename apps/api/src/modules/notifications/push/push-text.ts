@@ -47,6 +47,8 @@ const BY_TYPE: Partial<Record<AlertType, string>> = {
   INVOICE_OVERDUE: 'An invoice is overdue',
   PERIOD_LOCK_REMINDER: 'An accounting period is ready to close',
   SUPPORT_REPLY: 'SoftDigit support replied',
+  HR_BANK_CHANGED: 'Bank details of staff were changed',
+  HR_PAY_CHANGED: 'Pay of staff was changed',
 };
 
 /**

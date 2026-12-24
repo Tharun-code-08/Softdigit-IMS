@@ -74,6 +74,7 @@ import { describeSecurityAlert, type SecurityAlertExtra, type SecurityAlertKind 
 import { describeWorkspaceNotice, type WorkspaceNotice } from '../workspace-notice.template';
 import { renderLifecycleCampaign } from '../../../modules/subscription-lifecycle/lifecycle-campaign-render';
 import { LIFECYCLE_CAMPAIGN_MAP } from '../../../modules/subscription-lifecycle/lifecycle-rules.constants';
+import { describeInMail, type OwnerAlert } from '../../../modules/hr-owner-alerts/owner-alert-text';
 import { renderNoticeEmail } from './notice';
 import type { EmailKind } from './layout';
 
@@ -91,6 +92,8 @@ export type EmailPreview = {
 const user = 'Priya Sharma';
 const company = 'Example Traders';
 const app = 'https://app.softdigitconsulting.com';
+const hrPerson = { id: 'hr', name: 'Meena Raj', email: 'meena@example.com' };
+const ravi = { id: '1', name: 'Ravi Kumar', code: 'EMP-0012', isNew: false, before: [] };
 
 /** A security alert as SecurityAlertsService sends it, on a fixed date so snapshots stay stable. */
 function securityAlert(id: string, label: string, kind: SecurityAlertKind, extra: SecurityAlertExtra = {}): EmailPreview {
@@ -110,6 +113,11 @@ function accountEmail(id: string, label: string, email: AccountEmail): EmailPrev
 /** A workspace notice as WorkspaceNoticesService sends it. */
 function workspaceNotice(id: string, label: string, notice: WorkspaceNotice): EmailPreview {
   return { id, label, kind: describeWorkspaceNotice(notice, app).kind, render: () => renderNoticeEmail(describeWorkspaceNotice(notice, app)) };
+}
+
+/** Changes to pay or bank details as HrOwnerAlertsService emails them to the Owner. */
+function ownerAlert(id: string, label: string, alerts: OwnerAlert[]): EmailPreview {
+  return { id, label, kind: 'account', render: () => renderNoticeEmail(describeInMail(alerts, { companyName: company, timeZone: 'Asia/Kolkata', origin: app })) };
 }
 
 /** A lifecycle campaign as PlatformLifecycleMailService sends it: the same words, rendered with sample data. */
@@ -814,6 +822,15 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     scheduled: true,
     at: '4 Dec 2026, 2:00 am IST',
   }),
+  ownerAlert('hr-bank-details-changed', 'Bank details of staff changed (to the owner)', [
+    { kind: 'BANK', at: new Date('2026-12-04T10:00:00Z'), actor: hrPerson, employee: ravi, component: null },
+  ]),
+  ownerAlert('hr-pay-changed', 'Pay of staff changed (to the owner, once a day)', [
+    { kind: 'PAY', at: new Date('2026-12-04T08:00:00Z'), actor: hrPerson, employee: ravi, component: 'BASIC' },
+    { kind: 'PAY', at: new Date('2026-12-04T08:05:00Z'), actor: hrPerson, employee: ravi, component: 'HRA' },
+    { kind: 'PAY', at: new Date('2026-12-04T09:00:00Z'), actor: hrPerson, employee: { id: '2', name: 'Anitha Devi', code: 'EMP-0031', isNew: true, before: ['Anita'] }, component: null },
+    { kind: 'PAY', at: new Date('2026-12-04T10:00:00Z'), actor: hrPerson, employee: null, component: 'TRAVEL' },
+  ]),
   {
     id: 'internal-platform-alert',
     label: 'Platform alert to the SoftdigitIMS team',
