@@ -78,8 +78,8 @@ const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Roo
     const [suganya, meena] = [await account('Suganya', RoleName.OWNER, companyId), await account('Meena', RoleName.SALES, companyId)];
     return {
       companyId, asha: await hire(companyId, 'Asha'), bala: await hire(companyId, 'Bala'),
-      owner: { id: suganya, email: 'owner@e2e.local', role: RoleName.OWNER, shopId: null, companyId, permissions },
-      hr: { id: meena, email: 'hr@e2e.local', role: RoleName.SALES, isHr: true, shopId: null, companyId, permissions },
+      owner: { id: suganya, email: 'owner@e2e.local', role: RoleName.OWNER, shopId: null, companyId, tenantShopIds: [], permissions },
+      hr: { id: meena, email: 'hr@e2e.local', role: RoleName.SALES, isHr: true, shopId: null, companyId, tenantShopIds: [], permissions },
     };
   }
 
@@ -135,7 +135,7 @@ const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Roo
     office = new HrOffice({ isEnabled: async (companyId: string) => withHrRole.has(companyId) } as unknown as FeatureFlagsService);
     documents = new HrDocumentsService(prisma, storage, new ClamavScannerService(config), audit, office, config);
     cleanup = new DocumentCleanupService(prisma, documents);
-    history = new HrHistoryService(prisma);
+    history = new HrHistoryService(prisma, office);
     const picture = () => sharp({ create: { width: 60, height: 40, channels: 3, background: '#804020' } });
     jpeg = await picture().jpeg().withExif({ IFD0: { Make: 'SecretCamera' } }).withMetadata({ orientation: 6 }).toBuffer();
     png = await picture().png().withExif({ IFD0: { Make: 'SecretCamera' } }).toBuffer();

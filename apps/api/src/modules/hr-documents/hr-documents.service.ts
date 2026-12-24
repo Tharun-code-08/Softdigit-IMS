@@ -1,6 +1,6 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AuditAction, type HrDocument, type HrDocumentFile, type HrDocumentKind, type HrDocumentType, type Prisma } from '@prisma/client';
+import { AuditAction, type HrDocument, type HrDocumentFile, type HrDocumentKind, type Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { isPayHiddenFrom } from '../../common/auth/hidden-pay';
 import { HrOffice, type HrRules } from '../../common/auth/hr-office.service';
