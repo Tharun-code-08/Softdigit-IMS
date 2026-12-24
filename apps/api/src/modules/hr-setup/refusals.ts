@@ -8,9 +8,9 @@ export const taken = (field: string, message: string) => new ConflictException({
 /** The first day of last month, which is still open for pay. */
 export const firstOpenDay = (today: Date) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
 
-/** To one year ahead. */
-export function assertOpenDay(field: string, day: string, today: Date) {
-  const [first, last] = [firstOpenDay(today), new Date(Date.UTC(today.getUTCFullYear() + 1, today.getUTCMonth(), today.getUTCDate()))];
+/** From the first open day, or a later one, to one year ahead. */
+export function assertOpenDay(field: string, day: string, today: Date, first = firstOpenDay(today)) {
+  const last = new Date(Date.UTC(today.getUTCFullYear() + 1, today.getUTCMonth(), today.getUTCDate()));
   if (day < formatDay(first) || day > formatDay(last)) throw refused(field, `Choose a day from ${inWords(first)} to ${inWords(last)}.`);
 }
 

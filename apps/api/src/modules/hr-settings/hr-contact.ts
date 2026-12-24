@@ -1,0 +1,34 @@
+import { MembershipStatus, RoleName } from '@prisma/client';
+import { TenantContext } from '../../common/tenant/tenant-context';
+import { companyToday } from '../../common/utils/tenant-today';
+import type { PrismaService } from '../../prisma/prisma.service';
+import { ruleOn } from './company-rules';
+import { loadCompanyRules } from './company-rules.loader';
+
+export type HrContact = { userId: string; name: string; role: 'OWNER' | 'HR' };
+
+/** Who can stand for HR now: the active Owners, then the active logins that work for HR; who joined first comes first. */
+export async function possibleContacts(prisma: PrismaService, companyId: string): Promise<HrContact[]> {
+  const members = await TenantContext.runWithSystemAccess(() =>
+    prisma.companyMembership.findMany({
+      where: { companyId, status: MembershipStatus.ACTIVE, user: { isActive: true }, OR: [{ role: { name: RoleName.OWNER } }, { isHr: true }] },
+      orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
+      select: { userId: true, role: { select: { name: true } }, user: { select: { name: true } } },
+    }),
+  );
+  const contacts = members.map(({ userId, role, user }): HrContact => ({ userId, name: user.name, role: role.name === RoleName.OWNER ? 'OWNER' : 'HR' }));
+  return [...contacts.filter(({ role }) => role === 'OWNER'), ...contacts.filter(({ role }) => role === 'HR')];
+}
+
+/**
+ * The person who stands for HR in a company at this moment. Everybody asks here: the setting alone can name a login that is
+ * blocked, gone, or no longer in HR, and then it is the Owner. Null only for a company without an active Owner. Works
+ * outside a request too, and never inside a transaction: it has a connection of its own.
+ */
+export function hrContact(prisma: PrismaService, companyId: string): Promise<HrContact | null> {
+  return TenantContext.runWithSystemAccess(async () => {
+    const [lines, today, possible] = await Promise.all([loadCompanyRules(prisma, companyId), companyToday(prisma, companyId), possibleContacts(prisma, companyId)]);
+    const named = ruleOn(lines, 'HR_CONTACT', today);
+    return possible.find(({ userId }) => userId === named) ?? possible.find(({ role }) => role === 'OWNER') ?? null;
+  });
+}

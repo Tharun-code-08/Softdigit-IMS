@@ -1,3 +1,4 @@
+import { AllowHrAlone } from '../../common/decorators/allow-hr-alone.decorator';
 import {
   Controller,
   Get,
@@ -71,6 +72,7 @@ export class NotificationController {
   }
 
   @AuthenticatedOnly(OWN_NOTIFICATIONS)
+  @AllowHrAlone()
   @Get()
   @ApiOperation({ summary: 'Get notifications for current user' })
   @ApiResponse({ status: 200, type: NotificationListResponseDto })
@@ -104,6 +106,7 @@ export class NotificationController {
   }
 
   @AuthenticatedOnly(OWN_NOTIFICATIONS)
+  @AllowHrAlone()
   @Get('/unread/count')
   @ApiOperation({ summary: 'Get unread notification count' })
   @ApiResponse({ status: 200, schema: { properties: { count: { type: 'number' } } } })
@@ -126,6 +129,7 @@ export class NotificationController {
   }
 
   @AuthenticatedOnly(OWN_NOTIFICATIONS)
+  @AllowHrAlone()
   @Patch(':id/read')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mark notification as read' })
@@ -138,6 +142,7 @@ export class NotificationController {
   }
 
   @AuthenticatedOnly(OWN_NOTIFICATIONS)
+  @AllowHrAlone()
   @Patch('/read-all')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mark all notifications as read' })

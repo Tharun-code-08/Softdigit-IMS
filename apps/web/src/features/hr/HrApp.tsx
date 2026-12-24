@@ -5,11 +5,13 @@ import { PermissionOnly, Protected } from '@/routes/guards';
 import { AttendanceMonthPage } from './attendance/AttendanceMonthPage';
 import { AttendancePage } from './attendance/AttendancePage';
 import { SelfieCheckPage } from './attendance/SelfieCheckPage';
+import { useHrCan } from './door/use-hr-can';
 import { EmployeeFormPage } from './employees/EmployeeFormPage';
 import { EmployeePage } from './employees/EmployeePage';
 import { EmployeesPage } from './employees/EmployeesPage';
 import { HistoryPage } from './history/HistoryPage';
 import { HrLayout } from './HrLayout';
+import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
 import { ComponentsPage } from './payroll/ComponentsPage';
 import { RunPage } from './payroll/RunPage';
 import { RunsPage } from './payroll/RunsPage';
@@ -19,6 +21,7 @@ import { HolidaysPage } from './roster/HolidaysPage';
 import { RosterPage } from './roster/RosterPage';
 import { ShiftsPage } from './roster/ShiftsPage';
 import { ShopRulesPage } from './roster/ShopRulesPage';
+import { RolesPage } from './roles/RolesPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import './hr.css';
 
@@ -33,15 +36,17 @@ export function HrApp() {
     <Routes>
       <Route element={<Protected><HrLayout /></Protected>}>
         <Route path="employees" element={<EmployeesPage />} />
-        <Route path="employees/new" element={allowed('employee:write', <EmployeeFormPage />)} />
+        <Route path="employees/new" element={allowed('employee:write', <PeopleForm />)} />
         <Route path="employees/:id" element={<EmployeePage />} />
-        <Route path="employees/:id/edit" element={allowed('employee:write', <EmployeeFormPage />)} />
+        <Route path="employees/:id/edit" element={allowed('employee:write', <PeopleForm />)} />
         <Route path="history" element={allowed('employee:write', <HistoryPage />)} />
+        <Route path="settings/privacy-notice" element={allowed('employee:write', <PrivacyNoticePage />)} />
+        <Route path="settings/roles" element={<RolesPage />} />
         <Route path="payroll" element={allowed('payroll:read', <RunsPage />)} />
         <Route path="payroll/runs/:month" element={allowed('payroll:read', <RunPage />)} />
         <Route path="payroll/structures" element={allowed('payroll:read', <StructuresPage />)} />
         <Route path="payroll/components" element={allowed('payroll:read', <ComponentsPage />)} />
-        <Route element={allowed('employee:write', <AttendanceSwitch title="Attendance" tabs={null} />)}>
+        <Route element={allowed('employee:write', <Attendance />)}>
           <Route path="attendance" element={<AttendancePage />} />
           <Route path="attendance/month" element={<AttendanceMonthPage />} />
           <Route path="attendance/selfies" element={allowed('attendance:private', <SelfieCheckPage />)} />
@@ -62,6 +67,22 @@ export function HrApp() {
       {SampleApp && <Route path="*" element={<SampleApp />} />}
     </Routes>
   );
+}
+
+/** In a company with an HR role an Admin may look at people, but not change them. */
+function PeopleForm() {
+  if (useHrCan().changePeople) return <EmployeeFormPage />;
+  return <ForHr title="You can look, but not change" body="Only the Owner and HR can change staff records." />;
+}
+
+/** Nor does the server show them attendance. */
+function Attendance() {
+  if (useHrCan().changePeople) return <AttendanceSwitch title="Attendance" tabs={null} />;
+  return <ForHr title="Attendance is for the Owner and HR" body="Ask the Owner or HR when you need to know something about it." />;
+}
+
+function ForHr({ title, body }: { title: string; body: string }) {
+  return <EmptyState icon="lock" title={title} body={body} action={<ButtonLink to="/hr/employees">Open employees</ButtonLink>} />;
 }
 
 function PageNotFound({ to, label }: { to: string; label: string }) {

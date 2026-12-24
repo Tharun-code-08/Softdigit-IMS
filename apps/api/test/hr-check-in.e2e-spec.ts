@@ -191,7 +191,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
     shops = new HrShopsService(prisma, audit);
     shifts = new ShiftsService(prisma, audit);
     roster = new RosterService(prisma, audit);
-    employees = new EmployeesService(prisma, {} as never, audit, office);
+    employees = new EmployeesService(prisma, {} as never, audit, office, { isNeeded: async () => false } as never);
     history = new HrHistoryService(prisma, office);
   });
   beforeEach(() => {
@@ -281,6 +281,8 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
 
       expect(await change(admin)).toBe('403 PEOPLE_READ_ONLY');
       expect(await change(own)).toBe('403 OWN_RECORD');
+      // Their login for HR alone, while the staff record has the one for the app.
+      expect(await change({ ...staffOfHr, ownEmployeeId: who.id })).toBe('403 OWN_RECORD');
       expect((await rulesOf(who)).coming).toEqual([]);
       expect(await change(staffOfHr)).toBe('done');
       const [{ id }] = (await rulesOf(who)).coming;
@@ -797,7 +799,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
       expect((await marks()).map(([, mark]) => mark)).toEqual(['', '', '', '']);
       await edit(who, { userId: null });
       await edit(who, { userId: who.userId });
-      expect(await prisma.staffPhone.count({ where: { employeeId: who.id } })).toBe(0);
+      expect(await prisma.staffPhone.count({ where: { employeeId: who.id, forgottenAt: null } })).toBe(0);
       expect((await marks()).map(([, mark]) => mark)).toEqual(['', '', '', '']);
     });
 

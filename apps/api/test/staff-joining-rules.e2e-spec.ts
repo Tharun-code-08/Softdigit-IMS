@@ -187,6 +187,7 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
       await invite(shop, id);
       const shown = await code(shop, id);
       expect(shown.code).toMatch(/^\d{6}$/);
+      expect(shown.qrCodeDataUrl).toMatch(/^data:image\/png;base64,/);
       expect(JSON.stringify(await prisma.auditLog.findMany({ where: { companyId: shop.companyId } }))).not.toContain(shown.code);
 
       // One reason for a wrong code, a used code and a number without a code, so nobody learns which numbers have one.
@@ -278,13 +279,24 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
       await expect(code(a, inA)).rejects.toThrow('only with the SMS code');
     });
 
-    it('is only for the Owner, never for an API key or a support session', async () => {
+    it('is for the Owner and HR, never for an Admin, an API key or a support session', async () => {
       const shop = await company();
       const id = await employee(shop, number());
       await invite(shop, id);
       await expect(asHr(shop, (hr) => logins.showCode({ ...hr, role: RoleName.ADMIN }, id))).rejects.toThrow('Only the Owner');
+      expect(await asHr(shop, (hr) => logins.showCode({ ...hr, role: RoleName.SALES, isHr: true }, id))).toMatchObject({ code: expect.any(String) });
       await expect(asHr(shop, (hr) => logins.showCode({ ...hr, apiKeyId: 'k' }, id))).rejects.toThrow('signed-in person');
       await expect(asHr(shop, (hr) => logins.invite({ ...hr, supportSessionId: 's' }, [id]))).rejects.toThrow('signed-in person');
+    });
+
+    it('opens no login that works for HR, also when that person came as plain staff', async () => {
+      const shop = await company();
+      const phone = number();
+      const id = await employee(shop, phone);
+      await invite(shop, id);
+      const userId = await byCode(phone, (await code(shop, id)).code);
+      await prisma.companyMembership.updateMany({ where: { userId, companyId: shop.companyId }, data: { isHr: true } });
+      await expect(code(shop, id)).rejects.toThrow('only with the SMS code');
     });
 
     it('lets HR correct a number nobody has proven', async () => {
@@ -363,6 +375,23 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
       } finally {
         hrIsOn = false;
       }
+    });
+
+    it('HR takes no number, and so no staff record, from a login that sees salaries', async () => {
+      const shop = await company();
+      const phone = number();
+      const id = await employee(shop, phone);
+      await invite(shop, id);
+      const userId = await sms(phone);
+      // Joined as staff, works for HR beside another role today, and their record was set to "left".
+      await prisma.companyMembership.updateMany({ where: { userId, companyId: shop.companyId }, data: { roleId: roles.SALES, isHr: true } });
+      await edit(id, { status: EmployeeStatus.EXITED, isActive: false });
+      const next = await employee(shop, phone);
+      const asHrPerson = { ...shop, owner: { ...shop.owner, id: userId, role: RoleName.SALES, isHr: true } };
+      expect(await invite(asHrPerson, next)).toMatchObject({ result: 'NOT_INVITED', reason: 'OWNER_ONLY' });
+      expect((await prisma.employee.findUniqueOrThrow({ where: { id } })).userId).toBe(userId);
+      expect(await invite(shop, next)).toMatchObject({ result: 'INVITED' });
+      expect((await prisma.employee.findUniqueOrThrow({ where: { id } })).userId).toBeNull();
     });
 
     it('with an HR role in the company, only the Owner and HR reset a login', async () => {

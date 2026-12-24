@@ -59,6 +59,8 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'HrShopRules', 'Shift', 'ShiftVersion', 'HrHoliday', 'HrHolidayShop',
     'HrUsualShift', 'HrRosterDay', 'HrHomeShop',
     'HrPersonCheckInRule', 'HrPersonCheckInShop', 'HrPunch', 'HrPunchPoint', 'HrPunchPhoto', 'HrPunchDecision', 'HrConfirmedEnd', 'HrDayCorrection',
+    'HrCompanyRule', 'HrSettingVersion',
+    'HrNotice', 'HrNoticeAnswer',
   ],
   accounting: [
     // Billing documents
@@ -171,7 +173,7 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
   inventory: [
     'modules/attendance', 'modules/barcodes', 'modules/contracts', 'modules/crm-groups', 'modules/customers', 'modules/damaged-stock',
     'modules/dashboard', 'modules/dispatch', 'modules/employees', 'modules/goods-issues', 'modules/goods-receipts',
-    'modules/hr-setup', 'modules/landed-cost', 'modules/material-requests', 'modules/party-book', 'modules/payroll', 'modules/pos',
+    'modules/hr-notice', 'modules/hr-settings', 'modules/hr-setup', 'modules/landed-cost', 'modules/material-requests', 'modules/party-book', 'modules/payroll', 'modules/pos',
     'modules/pricing', 'modules/products', 'modules/purchase-orders', 'modules/quotation-portal', 'modules/quotations',
     'modules/returns', 'modules/rfqs', 'modules/sales-orders', 'modules/sales-quotations', 'modules/serials',
     'modules/stock', 'modules/stock-transfers', 'modules/stocktake', 'modules/storage-locations', 'modules/supplier-portal',
@@ -189,7 +191,7 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
     'modules/backup', 'modules/billing', 'modules/business-mail', 'modules/companies', 'modules/company-settings', 'modules/config-admin',
     'modules/coupons', 'modules/data-import', 'modules/device-registration', 'modules/document-email',
     'modules/document-series', 'modules/email-activity', 'modules/email-notifications', 'modules/email-preferences', 'modules/email-senders',
-    'modules/extensions', 'modules/integrations', 'modules/job-health', 'modules/mail-inbox', 'modules/me-config',
+    'modules/extensions', 'modules/hr-roles', 'modules/integrations', 'modules/job-health', 'modules/mail-inbox', 'modules/me-config',
     'modules/onboarding', 'modules/regional-settings', 'modules/secret-vault', 'modules/shops',
     'modules/staff-logins', 'modules/subscription-lifecycle', 'modules/users', 'modules/welcome', 'modules/whatsapp-business',
     'modules/whatsapp-intake',

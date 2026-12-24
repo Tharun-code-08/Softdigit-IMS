@@ -1,0 +1,111 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import { Allow, IsInt, IsNotEmpty, IsString, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsCalendarDay } from '../../common/dto/is-calendar-day.decorator';
+import { HrSetupAnswer, TidyText } from '../hr-setup/hr-setup.dto';
+import { RULE_KEYS, type RuleKey } from './company-rules';
+
+const WHY = { message: 'Write why.' };
+const VERSION = { message: 'Reload the page and try again.' };
+
+export class TakeBackHrSettingDto {
+  @ApiPropertyOptional({ type: 'integer', minimum: 0, description: 'The version the page was opened with. Without it nobody checks whether somebody else changed the setting since' })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @Type(() => Number)
+  @IsInt(VERSION)
+  @Min(0, VERSION)
+  version?: number;
+}
+
+/** Every field but the version must be sent. */
+export class SetHrSettingDto {
+  @ApiProperty({ type: String, nullable: true, description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner', example: 'ACCEPT' })
+  @Allow()
+  value!: unknown;
+
+  @ApiProperty({ format: 'date', description: 'The first day: today or up to one year ahead. HR_CONTACT: always today', example: '2027-01-15' })
+  @IsCalendarDay({ message: 'Use a day like 2027-01-15.' })
+  from!: string;
+
+  @ApiProperty({ maxLength: 500, example: 'Everybody gets a new phone' })
+  @TidyText()
+  @IsString(WHY)
+  @IsNotEmpty(WHY)
+  @MaxLength(500, { message: 'The reason can have at most 500 letters.' })
+  reason!: string;
+
+  @ApiPropertyOptional({ type: 'integer', minimum: 0, description: 'The version the page was opened with. Without it nobody checks whether somebody else changed the setting since' })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsInt(VERSION)
+  @Min(0, VERSION)
+  version?: number;
+}
+
+export class HrSettingLineDto {
+  @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'Null: the start value, which holds until somebody sets another one' })
+  id!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  value!: unknown;
+
+  @ApiProperty({ description: 'The value in words', example: 'Flag its check-ins until HR approves the phone' })
+  text!: string;
+
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The first day', example: '2027-01-15' })
+  from!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, example: 'Meena Iyer' })
+  by!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  reason!: string | null;
+}
+
+export class HrSettingDto {
+  @ApiProperty({ enum: RULE_KEYS })
+  key!: RuleKey;
+
+  @ApiProperty({ type: 'integer', description: 'Goes up with every change' })
+  version!: number;
+
+  @ApiProperty({ type: HrSettingLineDto, description: 'The one that holds today' })
+  now!: HrSettingLineDto;
+
+  @ApiProperty({ type: [HrSettingLineDto], description: 'Later ones, soonest first' })
+  coming!: HrSettingLineDto[];
+
+  @ApiProperty({ type: [HrSettingLineDto], description: 'Before the one of today, newest first, at most 20' })
+  earlier!: HrSettingLineDto[];
+
+  @ApiProperty({ enum: ['HR', 'OWNER'] })
+  whoMayChange!: 'HR' | 'OWNER';
+
+  @ApiProperty({ type: String, enum: ['CONTACT_NOT_VALID'], nullable: true, description: 'CONTACT_NOT_VALID: the named person no longer works for HR, and the Owner stands for them' })
+  problem!: 'CONTACT_NOT_VALID' | null;
+}
+
+export class HrContactDto {
+  @ApiProperty({ format: 'uuid' })
+  userId!: string;
+
+  @ApiProperty({ example: 'Meena Iyer' })
+  name!: string;
+
+  @ApiProperty({ enum: ['OWNER', 'HR'] })
+  role!: 'OWNER' | 'HR';
+}
+
+export class HrSettingAnswerDto extends HrSetupAnswer {
+  @ApiProperty({ type: HrSettingDto })
+  data!: HrSettingDto;
+}
+
+export class HrSettingsAnswerDto extends HrSetupAnswer {
+  @ApiProperty({ type: [HrSettingDto] })
+  data!: HrSettingDto[];
+}
+
+export class HrContactsAnswerDto extends HrSetupAnswer {
+  @ApiProperty({ type: [HrContactDto] })
+  data!: HrContactDto[];
+}

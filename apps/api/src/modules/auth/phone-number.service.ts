@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, Logger } from '@nes
 import { AuditAction, MfaMethod, Prisma } from '@prisma/client';
 import { OtpService, type OtpRequester } from '../../common/otp/otp.service';
 import { maskPhone, toE164 } from '../../common/otp/phone';
+import { isOwnSignIn } from '../../common/auth/pay-logins';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -88,7 +89,7 @@ export class PhoneNumberService {
           if (!me.phoneE164) throw new ConflictException('Your account has no mobile number yet. Add one instead.');
           if (me.phoneE164 === phone) throw new ConflictException('This is already your number.');
           // Two-step codes go to the new number from now on, so it counts as set up anew, like a change in the settings.
-          const twoStep = me.mfaEnabled && me.mfaMethod === MfaMethod.SMS ? { mfaEnrolledAt: now } : {};
+          const twoStep = me.mfaEnabled && me.mfaMethod === MfaMethod.SMS ? { mfaEnrolledAt: now, ...((await isOwnSignIn(tx, actor.id, actor.sessionId)) ? {} : { mfaOwnSince: null }) } : {};
           await tx.user.update({ where: { id: actor.id }, data: { phoneE164: phone, phoneShared, phoneVerifiedAt: now, ...twoStep } });
           return me.phoneE164;
         }),

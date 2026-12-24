@@ -1,7 +1,5 @@
 import { useState } from 'react';
 import { useCheckInRules, type PersonCheckInRule, type PersonCheckInRules } from '@/hooks/use-check-in-rules';
-import { hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
 import { formatDate } from '../data/dates';
 import { Banner, Button, ButtonLink, Card, CardTitle, DetailList, DetailRow, LoadProblem } from '../ui/basics';
 import { Loaded } from '../ui/page';
@@ -15,9 +13,8 @@ const TITLE = 'How this person checks in';
 /** This button goes with the change it takes back, so the window gives the keyboard back to the card. */
 const focusCard = (button: HTMLElement) => button.closest('section')?.focus();
 
-export function CheckInCard({ employeeId, name }: { employeeId: string; name: string }) {
+export function CheckInCard({ employeeId, name, canChange }: { employeeId: string; name: string; canChange: boolean }) {
   const rules = useCheckInRules(employeeId);
-  const canChange = useAuthStore((s) => hasPermission(s.user, 'employee:write'));
   const [changing, setChanging] = useState(false);
   const [takingBack, setTakingBack] = useState<PersonCheckInRule | null>(null);
   const mayChange = canChange && rules.data?.under18 === false;

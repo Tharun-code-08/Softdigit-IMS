@@ -26,13 +26,15 @@ beforeEach(() => { latency.save = 0; });
 describe('every page opens', () => {
   it.each([
     ['/hr', 'Good morning, Suganya'],
+    ['/hr/employee-tabs', 'Priya Raman'],
     ['/hr/leave', 'Leave requests'],
     ['/hr/leave/calendar', 'Leave calendar'],
     ['/hr/leave/types', 'Leave types'],
     ['/hr/leave/permission', 'Permission'],
+    ['/hr/employee-import', 'Import employees'],
     ['/hr/approvals', 'Approvals'],
+    ['/hr/setup', 'Setup list'],
     ['/hr/settings', 'HR parts'],
-    ['/hr/settings/roles', 'Roles'],
   ])('%s', async (path, name) => {
     open(path);
     expect(await title(name)).toBeInTheDocument();

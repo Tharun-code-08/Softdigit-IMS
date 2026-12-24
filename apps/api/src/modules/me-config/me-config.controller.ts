@@ -1,3 +1,4 @@
+import { AllowHrAlone } from '../../common/decorators/allow-hr-alone.decorator';
 import { Body, Controller, Get, Headers, HttpStatus, Param, Put, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -12,6 +13,7 @@ import { CustomFieldsPassthrough } from '../../common/config/custom-field-values
 export class MeConfigController {
   constructor(private readonly meConfig: MeConfigService) {}
 
+  @AllowHrAlone()
   @Get('config')
   @ApiOperation({ summary: "The current user's modules, sidebar and preferences; supports If-None-Match" })
   async config(
@@ -29,6 +31,7 @@ export class MeConfigController {
     return body;
   }
 
+  @AllowHrAlone()
   @Put('preferences/:scope')
   @ApiOperation({ summary: "Replace the current user's preferences for one scope (module key or 'sidebar')" })
   setPreferences(

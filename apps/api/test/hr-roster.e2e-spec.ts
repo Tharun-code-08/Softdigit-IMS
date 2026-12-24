@@ -100,7 +100,7 @@ const WEEK = { from: '2026-12-21', to: '2026-12-27' };
     shifts = new ShiftsService(prisma, audit);
     holidays = new HrHolidaysService(prisma, audit);
     // Everybody here gets their number by hand.
-    employees = new EmployeesService(prisma, {} as never, audit, new HrOffice({ isEnabled: async () => false } as never));
+    employees = new EmployeesService(prisma, {} as never, audit, new HrOffice({ isEnabled: async () => false } as never), { isNeeded: async () => false } as never);
     history = new HrHistoryService(prisma, new HrOffice({ isEnabled: async () => false } as never));
   });
   beforeEach(() => { at(NOON); });

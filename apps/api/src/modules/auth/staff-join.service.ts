@@ -1,9 +1,11 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditAction, MembershipStatus, OnboardingStage, Prisma, RoleName } from '@prisma/client';
+import { endHrCodeSessions } from '../../common/auth/company-sessions';
 import { NO_HR_MARKS, withHrMarks } from '../../common/auth/hr-marks';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
+import { isHiddenLogin } from '../../common/auth/hidden-pay';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { resolveRolePermissions } from '../../common/auth/role-permissions';
@@ -13,6 +15,7 @@ import { NO_EMAIL, hasRealEmail, noEmailAddress } from '../../common/auth/no-ema
 import { refusal as because } from '../../common/auth/sign-in-refusals';
 import { HR_CODE_MAX_ATTEMPTS, NO_HR_CODE, hashHrCode, sameHash, worksWithNumber, type JoinedBy } from '../../common/auth/staff-login';
 import { TenantContext } from '../../common/tenant/tenant-context';
+import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SubscriptionService } from '../billing/subscription.service';
@@ -22,11 +25,11 @@ import type { LoginContext } from './auth.service';
 
 const WITH_PEOPLE = {
   company: { select: { companyName: true, suspendedAt: true, isActive: true } },
-  employee: { select: { name: true, phone: true, shopId: true, isActive: true, status: true, userId: true } },
+  employee: { select: { name: true, phone: true, shopId: true, isActive: true, status: true, userId: true, payHiddenAt: true } },
   user: {
     select: {
       isActive: true, deletedAt: true, email: true, mfaEnabled: true, phoneE164: true,
-      memberships: { where: { status: { not: MembershipStatus.REMOVED } }, select: { companyId: true, status: true, role: { select: { name: true } } } },
+      memberships: { where: { status: { not: MembershipStatus.REMOVED } }, select: { companyId: true, status: true, isHr: true, seesPay: true, role: { select: { name: true } } } },
     },
   },
 } satisfies Prisma.StaffLoginInclude;
@@ -51,6 +54,9 @@ const canUse = (row: StaffLoginRow) => Boolean(row.userId && row.user?.isActive 
  * invitation. When a number is proven, or a login joins another company, its older sessions end: whoever showed or used
  * a code before must not come along.
  */
+/** Who signs in with HR's code, and whether their pay was hidden when the code was looked up. */
+type OpenedWithCode = { userId: string; companyId: string; wasHidden: boolean };
+
 @Injectable()
 export class StaffJoinService {
   constructor(
@@ -96,7 +102,7 @@ export class StaffJoinService {
    * HR's code in place of the SMS code. One answer for every failure, so nobody learns which numbers have a code.
    * Two companies may each have shown a code for the number: the code decides which login opens.
    */
-  openWithHrCode(phoneE164: string, code: string, ctx: LoginContext): Promise<{ userId: string; companyId: string }> {
+  openWithHrCode(phoneE164: string, code: string, ctx: LoginContext): Promise<OpenedWithCode> {
     return TenantContext.runWithSystemAccess(async () => {
       const live = await this.prisma.staffLogin.findMany({ where: { phoneE164, codeHash: { not: null }, codeExpiresAt: { gt: new Date() } }, include: WITH_PEOPLE });
       let match: StaffLoginRow | null = null;
@@ -117,6 +123,7 @@ export class StaffJoinService {
       };
       const refusal = await this.hrCodeRefusal(id);
       let userId = match.userId;
+      const wasHidden = match.employee.payHiddenAt !== null || (!!userId && (await isHiddenLogin(this.prisma, companyId, userId)));
       if (refusal || !userId) await useUp(this.prisma);
       if (refusal) throw new ForbiddenException(because(403, 'HR_CODE_NOT_ALLOWED', refusal));
       if (userId) {
@@ -128,7 +135,20 @@ export class StaffJoinService {
         });
       } else userId = await this.join(match, null, 'HR_CODE', ctx);
       await this.record(match, userId, 'HR_CODE_USED', ctx);
-      return { userId, companyId };
+      return { userId, companyId, wasHidden };
+    });
+  }
+
+  /**
+   * After the sign-in is opened: the Owner may have hidden this person's pay while HR's code was being used, and ended the
+   * sign-ins there were. A code used for somebody already hidden is one the Owner showed.
+   */
+  endIfHiddenMeanwhile({ userId, companyId, wasHidden }: OpenedWithCode): Promise<void> {
+    if (wasHidden) return Promise.resolve();
+    return TenantContext.runWithSystemAccess(async () => {
+      if (!(await isHiddenLogin(this.prisma, companyId, userId))) return;
+      await this.prisma.$transaction((tx) => endHrCodeSessions(tx, userId));
+      throw new ForbiddenException(because(403, 'HR_CODE_NOT_ALLOWED', SMS_ONLY));
     });
   }
 
@@ -153,7 +173,7 @@ export class StaffJoinService {
       if (!canUse(row)) return 'This login is switched off.';
       if (!row.employee.isActive || row.employee.status === 'EXITED') return 'This employee has left.';
       const [membership, ...others] = row.user!.memberships;
-      const plainHere = !others.length && membership?.companyId === row.companyId && membership.role.name === RoleName.STAFF;
+      const plainHere = !others.length && membership?.companyId === row.companyId && membership.role.name === RoleName.STAFF && !membership.isHr && !membership.seesPay;
       if (!plainHere || row.user!.mfaEnabled || hasRealEmail(row.user!.email)) return SMS_ONLY;
       return membership.status === MembershipStatus.ACTIVE ? null : 'This login is blocked. Unblock it first.';
     });
@@ -186,9 +206,10 @@ export class StaffJoinService {
   }
 
   /** A session HR's code opened may use the app, but not tie the login to an authenticator or a number of its own. */
-  async assertOwnSignIn(actor: { id: string; role: RoleName; appDeviceId?: string }): Promise<void> {
+  async assertOwnSignIn(actor: Pick<RequestUser, 'id' | 'role' | 'appDeviceId' | 'sessionId'>): Promise<void> {
     const session = await this.prisma.session.findFirst({
-      where: { userId: actor.id, deviceId: actor.appDeviceId ?? null },
+      // Tokens from before they named their session: the newest one of this phone or browser.
+      where: { userId: actor.id, ...(actor.sessionId ? { id: actor.sessionId } : { deviceId: actor.appDeviceId ?? null }) },
       orderBy: { createdAt: 'desc' },
       select: { authMethod: true, revokedAt: true },
     });
@@ -307,7 +328,7 @@ export class StaffJoinService {
     if (!['employee:write', 'payroll:manage'].some((right) => holdsPermission(rights, right))) return;
     const inviter = invitedById ? await placeOf(invitedById) : null;
     if (inviter?.status === MembershipStatus.ACTIVE && inviter.role.name === RoleName.OWNER) return;
-    (await this.hrOffice.rulesFor({ id: userId, companyId, role: place.role.name, isHr: place.isHr, seesPay: place.seesPay ?? undefined })).assertNotOwn({ userId });
+    (await this.hrOffice.rulesFor({ id: userId, companyId, role: place.role.name, isHr: place.isHr, seesPay: place.seesPay ?? undefined })).assertNotOwn({ id: null, userId });
   }
 
   /** A person who already works here keeps their role; a blocked one stays out. */

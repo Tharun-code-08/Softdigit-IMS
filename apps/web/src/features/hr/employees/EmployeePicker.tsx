@@ -3,6 +3,7 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useEmployeeSearch, type EmployeeRef } from '@/hooks/use-employees';
 import { cn } from '@/lib/cn';
+import { noteTyping } from '../door/typing';
 import { LoadProblem } from '../ui/basics';
 
 type FieldControl = { id: string; 'aria-invalid'?: true; 'aria-describedby'?: string };
@@ -75,6 +76,8 @@ export function EmployeePicker({
       if (!person) return;
       onChange({ id: person.id, name: person.name, employeeCode: person.employeeCode });
     }
+    // A choice sends no change event, and the lock of HR keeps a page with one.
+    noteTyping(inputRef.current);
     close();
   };
 

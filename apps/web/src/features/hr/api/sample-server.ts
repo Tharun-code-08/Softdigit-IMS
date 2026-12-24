@@ -89,6 +89,7 @@ const person = (id: string) => {
 const onRoster = () => db.employees.filter((employee) => employee.status !== 'archived');
 
 export const me = (): Me => ({ name: ME, firstName: 'Suganya', company: sample.COMPANY, canApprovePayroll: db.canApprovePayroll, today: sample.TODAY, now: sample.NOW });
+export const listEmployees = (): Employee[] => db.employees;
 export const nextEmployeeId = () => `EMP-${String(Math.max(0, ...db.employees.map((employee) => Number(employee.id.slice(4)))) + 1).padStart(5, '0')}`;
 
 export function saveEmployee({ id, form }: { id?: string; form: EmployeeForm }): Employee {

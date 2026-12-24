@@ -1,6 +1,7 @@
 import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { RoleName } from '@prisma/client';
+import { HrPages } from '../auth/hr-door.guard';
 import { Public } from '../decorators/public.decorator';
 import { RequirePermission } from '../decorators/require-permission.decorator';
 import { PermissionsGuard } from './permissions.guard';
@@ -11,6 +12,9 @@ class Routes {
   declared() {}
   @Public()
   open() {}
+  @HrPages()
+  @RequirePermission('employee:read')
+  hr() {}
 }
 
 type Req = { user?: unknown; params?: object; body?: object; query?: object };
@@ -28,6 +32,17 @@ const owner = { id: 'u2', role: RoleName.OWNER, shopId: null, permissions: ['*']
 
 describe('PermissionsGuard', () => {
   const guard = new PermissionsGuard(new Reflector());
+
+  it('lets HR name every shop of the company on the HR pages, beside a role that is kept to one, and only there', () => {
+    const person = () => ({
+      id: 'u3', role: RoleName.SALES, shopId: 'shop-a', permissions: ['stock:read', 'employee:read'],
+      tenantShopIds: ['shop-a', 'shop-b'], accessibleShopIds: ['shop-a'], shopPermissions: { 'shop-b': [] }, isHr: true,
+    });
+    expect(guard.canActivate(context('hr', { user: person(), query: { shopId: 'shop-b' } }))).toBe(true);
+    expect(() => guard.canActivate(context('hr', { user: person(), query: { shopId: 'of-another-company' } }))).toThrow('Shop scope mismatch');
+    expect(() => guard.canActivate(context('declared', { user: person(), query: { shopId: 'shop-b' } }))).toThrow(ForbiddenException);
+    expect(() => guard.canActivate(context('hr', { user: { ...person(), isHr: undefined }, query: { shopId: 'shop-b' } }))).toThrow(ForbiddenException);
+  });
 
   describe.each(['undeclared', 'declared'] as const)('shop scope on a route that is %s', (handler) => {
     it.each([

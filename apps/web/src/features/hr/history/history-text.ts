@@ -28,6 +28,11 @@ const ACTIONS: Record<string, string> = {
   RUN_APPROVED: 'Payroll run approved',
   RUN_RETURNED: 'Payroll run sent back',
   RUN_PAID: 'Payroll run paid',
+  RUN_EXPORTED: 'Salaries exported',
+  HR_GIVEN: 'HR role given',
+  HR_TAKEN: 'HR role taken away',
+  SALARIES_ALLOWED: 'Allowed to see salaries',
+  SALARIES_REFUSED: 'Not allowed to see salaries',
   SHOP_RULES_CHANGED: 'Check-in rules of a shop changed',
   SHIFT_ADDED: 'Shift added',
   SHIFT_RENAMED: 'Shift renamed',
@@ -49,7 +54,15 @@ const ACTIONS: Record<string, string> = {
   DAYS_CORRECTED: 'Attendance corrected',
   CORRECTION_UNDONE: 'Correction of attendance undone',
   CORRECTION_KEPT: 'Correction of attendance kept',
+  NOTICE_PUBLISHED: 'Privacy notice published',
+  NOTICE_TAKEN_BACK: 'Coming privacy notice taken back',
+  NOTICE_ON_PAPER: 'Privacy notice read on paper',
+  BANK_YES_ON_PAPER: 'Yes for the bank account on paper',
+  BANK_YES_ENDED: 'Yes for the bank account ended',
 };
+
+/** Who works for HR and sees salaries. Their one change names the person. */
+const RIGHTS = new Set(['HR_GIVEN', 'HR_TAKEN', 'SALARIES_ALLOWED', 'SALARIES_REFUSED']);
 
 const FIELDS: Record<string, string> = {
   employeeCode: 'Employee number', name: 'Name', email: 'Email', phone: 'Phone', dateOfBirth: 'Date of birth', gender: 'Gender',
@@ -62,6 +75,7 @@ const FIELDS: Record<string, string> = {
   holiday: 'Holiday', date: 'Date', kind: 'Kind', allShops: 'All shops', shopIds: 'Shops', shops: 'Shops',
   weeklyOffs: 'Weekly days off', from: 'From which day', days: 'Days', to: 'Changed to', way: 'Way of checking in',
   checkIn: 'Check-in', checkOut: 'Check-out', closedAt: 'End of the work', decision: 'Decision', firstHalf: 'First half', secondHalf: 'Second half',
+  version: 'Version', signedOn: 'Signed on',
 };
 
 const HALVES = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', UNPAID_LEAVE: 'Unpaid leave', OFF: 'Day off', HOLIDAY: 'Holiday' };
@@ -85,7 +99,7 @@ const VALUES: Record<string, Record<string, string>> = {
   secondHalf: HALVES,
   employmentType: { FULL_TIME: 'Full time', PART_TIME: 'Part time', CONTRACT: 'Contract', INTERN: 'Intern' },
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt']);
 
@@ -108,7 +122,8 @@ export function valueText(field: string, value: string | null): string {
 }
 
 /** One change in words. A number that was only shown has no old or new value. */
-export function changeText({ field, from, to }: HrHistoryLine['changes'][number]): string {
+export function changeText({ field, from, to }: HrHistoryLine['changes'][number], action?: string): string {
+  if (action && RIGHTS.has(action)) return `Person: ${to ?? 'not known'}`;
   if (from === null && to === null) return fieldText(field);
   if (from === null) return `${fieldText(field)}: ${valueText(field, to)}`;
   // A usual shift or a way of checking in that was taken back before it started.

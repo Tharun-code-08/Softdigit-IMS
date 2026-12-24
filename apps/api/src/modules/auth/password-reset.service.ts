@@ -136,7 +136,8 @@ export class PasswordResetService {
     }
   }
 
-  private async applyPasswordReset(userId: string, email: string, requestId: string, newPassword: string, ctx: LoginContext = {}) {
+  /** Returns when the new password was set: the sign-in that follows was opened with it. */
+  private async applyPasswordReset(userId: string, email: string, requestId: string, newPassword: string, ctx: LoginContext = {}): Promise<Date> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user || !user.isActive) {
       throw new ResetCodeRefused('Reset request is invalid or expired.', true);
@@ -168,14 +169,23 @@ export class PasswordResetService {
         data: { consumedAt: passwordChangedAt },
       });
 
-      await tx.user.update({
-        where: { id: userId },
+      // Only for the address the mail went to.
+      const isStillTheirs = await tx.user.updateMany({
+        where: { id: userId, email },
         data: {
           passwordHash,
           passwordChangedAt,
           failedLoginCount: 0,
           lockedUntil: null,
         },
+      });
+      if (isStillTheirs.count !== 1) throw new ResetCodeRefused('Reset request is invalid or expired.', true);
+
+      // Only the person reads this mailbox. The first time for an address counts: two-step turned on after it stays theirs
+      // through later resets, and one from before does not count.
+      await tx.user.updateMany({
+        where: { id: userId, OR: [{ loginProvenAt: null }, { loginProvenFor: null }, { loginProvenFor: { not: email } }] },
+        data: { loginProvenAt: passwordChangedAt, loginProvenFor: email, mfaOwnSince: null },
       });
 
       await tx.session.updateMany({
@@ -202,6 +212,7 @@ export class PasswordResetService {
       deviceName: ctx.deviceName,
       deviceKey: ctx.deviceId ?? ctx.userAgent,
     });
+    return passwordChangedAt;
   }
 
   async requestReset(dto: RequestPasswordResetDto, ctx: LoginContext = {}) {
@@ -334,8 +345,8 @@ export class PasswordResetService {
       throw new BadRequestException('Reset link is invalid or expired.');
     }
 
-    await this.applyPasswordReset(reset.userId, reset.email, reset.id, dto.newPassword, ctx);
-    return this.signInAfterReset(reset.user, ctx);
+    const passwordSetAt = await this.applyPasswordReset(reset.userId, reset.email, reset.id, dto.newPassword, ctx);
+    return this.signInAfterReset(reset.user, { ...ctx, passwordSetAt });
   }
 
   /**
@@ -413,7 +424,7 @@ export class PasswordResetService {
       throw new ResetCodeRefused('Invalid or expired reset code.', true);
     }
 
-    await this.applyPasswordReset(reset.userId, reset.email, reset.id, dto.newPassword, ctx);
-    return this.signInAfterReset(reset.user, ctx);
+    const passwordSetAt = await this.applyPasswordReset(reset.userId, reset.email, reset.id, dto.newPassword, ctx);
+    return this.signInAfterReset(reset.user, { ...ctx, passwordSetAt });
   }
 }

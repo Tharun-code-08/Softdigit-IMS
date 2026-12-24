@@ -251,6 +251,27 @@ describe('payroll runs', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-9/approve', { expectedNetTotal: '6400.5' }));
   });
 
+  it('names the review that was shown when it approves, not a later one', async () => {
+    run = { ...draftRun, status: 'REVIEW', reviewedAt: '2027-05-28T10:00:00.000Z' };
+    const detail = await openRun();
+    fireEvent.click(detail.getByRole('button', { name: 'Approve' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-9/approve', { expectedNetTotal: '6400.5', reviewedAt: '2027-05-28T10:00:00.000Z' }));
+  });
+
+  it('offers only what the server says this person may do with the run', async () => {
+    run = { ...draftRun, status: 'REVIEW', actions: ['return'] };
+    const detail = await openRun();
+    expect(detail.getByRole('button', { name: 'Send back to draft' })).toBeInTheDocument();
+    expect(detail.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(detail.getByText(/Only the Owner can approve it/)).toBeInTheDocument();
+    run = { ...draftRun, status: 'APPROVED', actions: ['pay'] };
+    cleanup();
+    const next = await openRun();
+    expect(next.getByRole('button', { name: 'Pay the run' })).toBeInTheDocument();
+    expect(next.queryByRole('button', { name: 'Send back to draft' })).not.toBeInTheDocument();
+  });
+
   it('reloads the run and explains when the total changed before the approval', async () => {
     run = { ...draftRun, status: 'REVIEW' };
     const detail = await openRun();
@@ -317,6 +338,30 @@ describe('payroll runs', () => {
     expect(detail.getByText('Paid on 31 May 2027')).toBeInTheDocument();
     expect(detail.getByText('Bank reference: NEFT-1')).toBeInTheDocument();
     expect(detail.queryByRole('button', { name: 'Send back to draft' })).not.toBeInTheDocument();
+  });
+
+  it('exports a paid run through the server, and shows why when it refuses', async () => {
+    run = { ...draftRun, status: 'PAID', paymentReference: 'NEFT-1' };
+    const saved: Blob[] = [];
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn((file: Blob) => { saved.push(file); return 'blob:x'; }), revokeObjectURL: vi.fn() }));
+    const detail = await openRun();
+    const answer = api.get.getMockImplementation()!;
+    const exported = () => api.get.mock.calls.filter(([url]) => url === '/payroll/runs/run-9/export').length;
+
+    api.get.mockImplementation(async (url: string, ...rest: unknown[]) => {
+      if (url === '/payroll/runs/run-9/export') throw refusal(403, { code: 'HR_CODE_REQUIRED', message: 'Type the code from your app first.' });
+      return answer(url, ...rest);
+    });
+    fireEvent.click(detail.getByRole('button', { name: 'Export' }));
+    await waitFor(() => expect(JSON.stringify([vi.mocked(toast.error).mock.calls, document.body.textContent])).toContain('Type the code from your app first.'));
+    expect(saved).toEqual([]);
+
+    api.get.mockImplementation(async (url: string, ...rest: unknown[]) => (url === '/payroll/runs/run-9/export' ? { data: '\uFEFFName,Net\r\nAsha Rao,6400.5\r\n' } : answer(url, ...rest)));
+    fireEvent.click(await detail.findByRole('button', { name: 'Export' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(exported()).toBe(2);
+    // One mark at the start for Excel, not two.
+    expect(saved[0].size).toBe(new TextEncoder().encode('\uFEFFName,Net\r\nAsha Rao,6400.5\r\n').length);
   });
 
   it('still says why when someone else paid the run first', async () => {
@@ -605,6 +650,39 @@ describe('pay structures', () => {
 });
 
 describe('salary components', () => {
+  it('renames one: only the name is sent, and an empty name is not', async () => {
+    renderPage('/hr/payroll/components');
+    fireEvent.click(await screen.findByRole('button', { name: 'Rename Basic pay' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const name = dialog.getByLabelText('Name');
+    expect(name).toHaveValue('Basic pay');
+    fireEvent.change(name, { target: { value: '  ' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(name).toHaveAccessibleDescription('Type a name');
+    expect(api.patch).not.toHaveBeenCalled();
+    fireEvent.change(name, { target: { value: ' Basic wage ' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.patch.mock.calls).toEqual([['/payroll/components/c1', { name: 'Basic wage' }]]);
+  });
+
+  it('keeps the window open and says why when the server refuses the new name', async () => {
+    renderPage('/hr/payroll/components');
+    api.patch.mockRejectedValueOnce(refusal(403, { message: 'Only the Owner may do this' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Rename Provident fund' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'PF' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Only the Owner may do this')).toBeInTheDocument();
+  });
+
+  it('offers no change to somebody who may only read payroll', async () => {
+    signIn('ACCOUNTANT', ['payroll:read']);
+    renderPage('/hr/payroll/components');
+    expect(await screen.findByText('Basic pay')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Rename/ })).not.toBeInTheDocument();
+  });
+
   it('asks for the last day when people still have the component, and sends it', async () => {
     renderPage('/hr/payroll/components');
     api.patch.mockRejectedValueOnce(refusal(409, { code: 'COMPONENT_IN_USE', message: 'x', details: { employeeCount: 12 } }));

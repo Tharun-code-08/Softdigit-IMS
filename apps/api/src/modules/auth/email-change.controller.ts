@@ -4,6 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import { IsEmail, IsString, Length, MaxLength } from 'class-validator';
 import type { Request } from 'express';
 import { RequireStepUp } from '../../common/auth/step-up';
+import { AllowHrAlone } from '../../common/decorators/allow-hr-alone.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { SystemAccess } from '../../common/decorators/system-access.decorator';
@@ -46,6 +47,7 @@ export class EmailChangeController {
   @ApiBearerAuth()
   @RequireStepUp()
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @AllowHrAlone()
   @Post('me/email-change/start')
   @ApiOperation({ summary: 'Start changing the sign-in email: sends a code to the current address' })
   start(@CurrentUser() user: RequestUser, @Body() dto: EmailChangeStartDto) {
@@ -54,6 +56,7 @@ export class EmailChangeController {
 
   @ApiBearerAuth()
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @AllowHrAlone()
   @Post('me/email-change/verify')
   @ApiOperation({ summary: 'Check the code from the current address: sends a confirmation link to the new address' })
   verify(@CurrentUser() user: RequestUser, @Body() dto: EmailChangeVerifyDto) {

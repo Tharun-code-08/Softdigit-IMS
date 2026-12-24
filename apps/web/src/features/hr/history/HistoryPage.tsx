@@ -2,15 +2,17 @@ import { useSearchParams } from 'react-router-dom';
 import type { HrHistoryKind } from '@/hooks/use-hr-history';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { useHasHrRole, useNeedsRolesPage } from '../door/use-hr-can';
 import { SelectField, TextField } from '../ui/fields';
 import { PageHeader } from '../ui/page';
 import { HistoryLines } from './HistoryLines';
 
-const KINDS: { value: HrHistoryKind; label: string; pay?: boolean }[] = [
+const KINDS: { value: HrHistoryKind; label: string; pay?: boolean; hrRole?: boolean }[] = [
   { value: 'employee', label: 'Staff details' },
   { value: 'login', label: 'App logins' },
   { value: 'pay', label: 'Pay', pay: true },
   { value: 'run', label: 'Payroll runs', pay: true },
+  { value: 'rights', label: 'HR role and salaries', hrRole: true },
   { value: 'setup', label: 'Shops, shifts, roster, holidays and attendance' },
 ];
 
@@ -18,7 +20,9 @@ const KINDS: { value: HrHistoryKind; label: string; pay?: boolean }[] = [
 export function HistoryPage() {
   const [params, setParams] = useSearchParams();
   const canSeePay = hasPermission(useAuthStore((s) => s.user), 'payroll:read');
-  const kinds = KINDS.filter((kind) => canSeePay || !kind.pay);
+  const hasHrRole = useHasHrRole();
+  const needsRolesPage = useNeedsRolesPage();
+  const kinds = KINDS.filter((kind) => (canSeePay || !kind.pay) && (hasHrRole || needsRolesPage || !kind.hrRole));
   const kind = kinds.find((k) => k.value === params.get('kind'))?.value;
   const [from, to] = [params.get('from') ?? '', params.get('to') ?? ''];
   // While a year is being typed the box already reports days like 0002-01-01.

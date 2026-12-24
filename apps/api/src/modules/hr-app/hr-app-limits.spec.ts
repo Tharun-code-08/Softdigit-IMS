@@ -9,6 +9,7 @@ import { ThrottlerRedisStorage } from '../../common/throttler/throttler-redis.st
 import { MyAttendanceController } from '../attendance/my-attendance.controller';
 import { PunchesController } from '../attendance/punches.controller';
 import { AuthController } from '../auth/auth.controller';
+import { MyNoticeController } from '../hr-notice/my-notice.controller';
 import { HrAppController } from './hr-app.controller';
 
 /** Counts as the script in ThrottlerRedisStorage does: a counter for each key, and a block once it is above the limit. */
@@ -41,6 +42,8 @@ describe('how often one internet address may call the HR app', () => {
     days: () => http().get('/hr/me/days?from=2026-12-01&to=2026-12-31'),
     checkIn: () => http().post('/hr/me/punches').send(PUNCH),
     photo: () => http().post(`/hr/me/punches/${KEY}/photo`).attach('photo', Buffer.from('x'), 'photo.jpg'),
+    notice: () => http().get('/hr/me/notice'),
+    answer: () => http().post('/hr/me/notice/answers').send({ key: KEY, noticeId: KEY, language: 'EN', answer: 'READ' }),
     renewal: () => http().post('/auth/mobile/refresh').send({ refreshToken: 'token' }),
     login: () => http().post('/auth/mobile/login').send({ email: 'person@example.com', password: 'x' }),
     me: () => http().get('/auth/me'),
@@ -59,7 +62,7 @@ describe('how often one internet address may call the HR app', () => {
     const module = await Test.createTestingModule({
       // The numbers of a server without settings of its own.
       imports: [ThrottlerModule.forRoot({ storage: new ThrottlerRedisStorage(redis as never), throttlers: namedThrottlers({ get: () => undefined }) })],
-      controllers: [HrAppController, PunchesController, MyAttendanceController, AuthController],
+      controllers: [HrAppController, PunchesController, MyAttendanceController, MyNoticeController, AuthController],
       providers: [{ provide: APP_GUARD, useClass: SecurityThrottlerGuard }],
     })
       .useMocker(() => new Proxy({}, { get: (_, name) => (name === 'then' ? undefined : async () => ({ accessToken: 'a', refreshCookieValue: 'r', user: {} })) }))
@@ -77,7 +80,7 @@ describe('how often one internet address may call the HR app', () => {
   }, 60_000);
 
   it('and still a limit on each of them, counted alone', async () => {
-    const limits = { start: 600, attendance: 600, days: 600, checkIn: 600, photo: 600, renewal: 300 } as const;
+    const limits = { start: 600, attendance: 600, days: 600, checkIn: 600, photo: 600, notice: 600, answer: 600, renewal: 300 } as const;
     for (const [name, limit] of Object.entries(limits)) expect([name, await refused(name as keyof typeof limits, limit), await refused(name as keyof typeof limits, 2)]).toEqual([name, 0, 2]);
   }, 120_000);
 

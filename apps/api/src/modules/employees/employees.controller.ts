@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -7,11 +7,15 @@ import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { ListEmployeesDto } from './dto/list-employees.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { CreateDepartmentDto } from './dto/create-department.dto';
+import { ChangeDepartmentDto } from './dto/change-department.dto';
+import { DepartmentsService } from './departments.service';
 import { EmployeesService } from './employees.service';
 import { RevealNumberDto } from './dto/reveal-number.dto';
 import { HrPages, RequireHrCode } from '../../common/auth/hr-door.guard';
 import { RequireStepUp } from '../../common/auth/step-up';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { HrPeopleGuard } from '../hr-setup/hr-people.guard';
+import { NamedFields, type Checked } from '../hr-setup/refusals';
 
 @ApiTags('employees')
 @ApiBearerAuth()
@@ -19,7 +23,10 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 @HrPages()
 @Controller('employees')
 export class EmployeesController {
-  constructor(private readonly employees: EmployeesService) {}
+  constructor(
+    private readonly employees: EmployeesService,
+    private readonly departments: DepartmentsService,
+  ) {}
 
   @RequirePermission('employee:read')
   @Get()
@@ -37,16 +44,37 @@ export class EmployeesController {
 
   @RequirePermission('employee:read')
   @Get('departments')
-  @ApiOperation({ summary: "The organisation's departments" })
+  @ApiOperation({ summary: "The organisation's departments, each with how many people have it today" })
   listDepartments(@CurrentUser() user: RequestUser) {
-    return this.employees.listDepartments(user);
+    return this.departments.list(user);
+  }
+
+  @RequirePermission('employee:read')
+  @Get('shops')
+  @ApiOperation({ summary: 'The active shops by name, for the staff form; HR alone may not open the shop list of the company' })
+  listShops(@CurrentUser() user: RequestUser) {
+    return this.employees.listShops(user);
   }
 
   @RequirePermission('employee:write')
   @Post('departments')
   @ApiOperation({ summary: 'Add a department' })
   createDepartment(@CurrentUser() user: RequestUser, @Body() dto: CreateDepartmentDto) {
-    return this.employees.createDepartment(user, dto);
+    return this.departments.add(user, dto);
+  }
+
+  @RequirePermission('employee:write')
+  @UseGuards(HrPeopleGuard)
+  @Patch('departments/:id')
+  @ApiOperation({ summary: 'Rename a department, change its code, put it in the archive or take it out' })
+  @ApiBody({ type: ChangeDepartmentDto })
+  @ApiResponse({ status: 200, description: 'The department, as in the list' })
+  @ApiResponse({ status: 400, description: 'details.field names the field that is wrong.' })
+  @ApiResponse({ status: 403, description: 'NOT_SWITCHED_ON: not switched on for the company. PEOPLE_READ_ONLY: with an HR role in the company only the Owner and HR change this. Or the right is missing.' })
+  @ApiResponse({ status: 404, description: 'No department of the company.' })
+  @ApiResponse({ status: 409, description: 'NAME_TAKEN. DEPARTMENT_IN_USE: details.people have it today or later. CHANGED_MEANWHILE: details.by and details.at say who changed it and when.' })
+  changeDepartment(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body(new NamedFields(ChangeDepartmentDto)) dto: Checked<ChangeDepartmentDto>) {
+    return this.departments.change(user, id, dto);
   }
 
   @RequirePermission('employee:read')

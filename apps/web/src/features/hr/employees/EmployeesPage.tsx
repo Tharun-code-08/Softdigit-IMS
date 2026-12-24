@@ -10,6 +10,7 @@ import { downloadCsv, toCsv } from '@/lib/csv';
 import { checkExportAllowed } from '@/lib/export-gate';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { useHrCan } from '../door/use-hr-can';
 import { Badge, Button, ButtonLink, EmptyState, LoadProblem, Tile } from '../ui/basics';
 import { RowMenu, type MenuItem } from '../ui/dialogs';
 import { Checkbox, SelectField, TextField } from '../ui/fields';
@@ -28,6 +29,7 @@ export function EmployeesPage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const canChange = hasPermission(user, 'employee:write');
+  const canEdit = useHrCan().changePeople && canChange;
   const canInvite = useStaffLoginsAvailable(canChange) === true;
   // Search and filters are in the address, so Back from an employee leads to the same list.
   const [params, setParams] = useSearchParams();
@@ -104,7 +106,7 @@ export function EmployeesPage() {
     const mayInvite = canInvite && employee.isActive && employee.status !== 'EXITED' && (state === 'NOT_INVITED' || state === 'INVITED' || state === 'EXPIRED');
     return [
       { label: 'Open', icon: 'eye', onSelect: () => open(employee) },
-      ...(canChange ? [{ label: 'Edit', icon: 'edit' as const, onSelect: () => navigate(`/hr/employees/${employee.id}/edit`, { state: FROM_HR }) }] : []),
+      ...(canEdit ? [{ label: 'Edit', icon: 'edit' as const, onSelect: () => navigate(`/hr/employees/${employee.id}/edit`, { state: FROM_HR }) }] : []),
       ...(mayInvite ? [{ label: state === 'NOT_INVITED' ? 'Invite to the app' : 'Invite again', icon: 'smartphone' as const, onSelect: () => setInviting([employee]) }] : []),
     ];
   }
@@ -146,7 +148,7 @@ export function EmployeesPage() {
                 {chosen.size ? `Invite ${chosen.size} to the app` : 'Invite to the app'}
               </Button>
             )}
-            <ButtonLink icon="plus" to="/hr/employees/new" state={FROM_HR}>Add employee</ButtonLink>
+            {canEdit && <ButtonLink icon="plus" to="/hr/employees/new" state={FROM_HR}>Add employee</ButtonLink>}
           </>
         )}
       />

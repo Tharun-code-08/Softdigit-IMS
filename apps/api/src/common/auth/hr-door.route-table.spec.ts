@@ -41,7 +41,12 @@ describe('the door of the HR pages', () => {
   it('asks for a fresh code at exactly these addresses; a bank change asks in its service', () => {
     expect(routes.filter(({ read }) => read(HR_CODE_KEY) === true).map(({ name }) => name).sort()).toEqual([
       'EmployeesController.reveal',
+      'HiddenPayController.set',
+      'HrRolesController.allowSalaries',
+      'HrRolesController.give',
+      'HrRolesController.invite',
       'PayrollController.approve',
+      'PayrollController.exportRun',
       'PayrollController.pay',
     ]);
   });

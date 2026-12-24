@@ -12,8 +12,10 @@ import { PayrollService } from './payroll.service';
 const D = (value: string) => new Prisma.Decimal(value);
 
 const employee = (id: string, over = {}) => ({
-  id, name: id, employeeCode: id, status: 'ACTIVE', isActive: true, payType: 'MONTHLY', joiningDate: null, exitDate: null, ...over,
+  id, name: id, employeeCode: id, status: 'ACTIVE', isActive: true, payType: 'MONTHLY', joiningDate: null, exitDate: null, payHiddenAt: null, ...over,
 });
+/** Whose pay it is, for somebody else than the person asking. */
+const SOMEBODY = { id: 'e1', userId: null as string | null, payHiddenAt: null as Date | null };
 const payLine = (employeeId: string, componentId: string, amount: string, type = 'EARNING') => ({
   employeeId, componentId, amount: D(amount), payType: 'MONTHLY', effectiveFrom: parseDay('2027-01-01'), effectiveTo: null, endReason: null,
   component: { name: componentId, type },
@@ -44,7 +46,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
       update: jest.fn(async ({ data }) => ({ id: 'c1', name: 'House allowance', ...data })),
     },
     employee: {
-      findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1', payType: 'MONTHLY' }),
+      findUnique: jest.fn().mockResolvedValue({ ...SOMEBODY, companyId: 'co-1', payType: 'MONTHLY' }),
       findMany: jest.fn().mockResolvedValue([employee('e1'), employee('e2')]),
     },
     employeeSalaryStructureLine: {
@@ -66,8 +68,9 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
     },
     payslip: {
       // Generate asks which payslips exist; review asks for their calculated lines, here the ones Generate would build.
-      findMany: jest.fn(async ({ select }: { select: { lines?: unknown } }) => (select.lines ? [builtPayslip] : [])),
-      findUnique: jest.fn(async () => ({ companyId: 'co-1', runId: run.id, run: { status: run.status } })),
+      // Every step of a run asks for hidden people's payslips, and there are none.
+      findMany: jest.fn(async ({ where, select }: { where: { employee?: unknown }; select: { lines?: unknown } }) => (select.lines && !where.employee ? [builtPayslip] : [])),
+      findUnique: jest.fn(async () => ({ companyId: 'co-1', runId: run.id, employee: SOMEBODY, run: { status: run.status } })),
       deleteMany: jest.fn(),
       createMany: jest.fn(),
       count: jest.fn().mockResolvedValue(1),
@@ -112,6 +115,7 @@ describe('payroll runs', () => {
       removed: [],
       notCalculated: [{ employeeId: 'e2', name: 'e2', employeeCode: 'e2', reason: 'NO_PAY_LINES' }],
       payGaps: [],
+      ownerOnlyCount: 0,
       grossTotal: '7000.00', deductionsTotal: '600.00', netTotal: '6400.00', employeeCount: 1,
     });
     expect(run).toMatchObject({ employeeCount: 1 });
@@ -120,7 +124,7 @@ describe('payroll runs', () => {
 
   it.each(['REVIEW', 'APPROVED', 'PAID'])('changes nothing once the run is %s', async (status) => {
     const { svc, tx, user } = setup({ status });
-    tx.payslipLine.findUnique.mockResolvedValue({ isManual: true, payslipId: 'p1', payslip: { companyId: 'co-1', runId: 'run-9', run: { status } } });
+    tx.payslipLine.findUnique.mockResolvedValue({ isManual: true, payslipId: 'p1', payslip: { companyId: 'co-1', runId: 'run-9', employee: SOMEBODY, run: { status } } });
     await expect(svc.generate(user, 'run-9')).rejects.toEqual(code('RUN_STATUS_CHANGED'));
     await expect(svc.addPayslipLine(user, 'p1', { name: 'Advance', amount: 5 })).rejects.toEqual(code('RUN_STATUS_CHANGED'));
     await expect(svc.removePayslipLine(user, 'line-1')).rejects.toEqual(code('RUN_STATUS_CHANGED'));
@@ -141,7 +145,7 @@ describe('payroll runs', () => {
 
   it('refuses to remove a calculated line', async () => {
     const { svc, tx, user } = setup();
-    const line = { isManual: false, componentId: 'basic', amount: D('5'), payslipId: 'p1', payslip: { companyId: 'co-1', runId: 'run-9', run: { status: 'DRAFT' } } };
+    const line = { isManual: false, componentId: 'basic', amount: D('5'), payslipId: 'p1', payslip: { companyId: 'co-1', runId: 'run-9', employee: SOMEBODY, run: { status: 'DRAFT' } } };
     tx.payslipLine.findUnique.mockResolvedValue(line);
     await expect(svc.removePayslipLine(user, 'line-1')).rejects.toThrow(/comes from the employee's pay/);
     expect(tx.payslipLine.delete).not.toHaveBeenCalled();
@@ -244,7 +248,7 @@ describe('payroll runs', () => {
 describe('switching a component off', () => {
   const entry = (id: string, employeeId: string, from: string, over = {}) => ({
     id, employeeId, effectiveFrom: parseDay(from), createdAt: new Date('2026-01-01T06:00:00Z'), endedOn: null, endedAt: null, voidedAt: null,
-    effectiveTo: null, endReason: null, ...over,
+    effectiveTo: null, endReason: null, employee: SOMEBODY, ...over,
   });
 
   it('asks for a last day while staff still have it, and for a yes when lines start after that day', async () => {
@@ -336,7 +340,7 @@ describe('payroll with an HR role in the company', () => {
 
   it('HR changes no pay of their own, by any way in', async () => {
     const { svc, tx, user, hr } = withHr();
-    const own = { userId: 'hr-1' };
+    const own = { ...SOMEBODY, userId: 'hr-1' };
     tx.employee.findUnique.mockResolvedValue({ companyId: 'co-1', payType: 'MONTHLY', ...own });
     await expect(svc.addStructureLine(hr, 'e1', { componentId: 'c1', amount: 9000 })).rejects.toEqual(refusal('OWN_RECORD'));
     tx.employeeSalaryStructureLine.findUnique.mockResolvedValue({ companyId: 'co-1', employeeId: 'e1', componentId: 'c1', effectiveFrom: parseDay('2027-01-01'), effectiveTo: null, endReason: null, employee: own });

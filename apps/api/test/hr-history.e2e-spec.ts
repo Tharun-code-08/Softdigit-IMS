@@ -74,10 +74,11 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   it('without the rights shows no amount and no bank data, and no empty line for them', async () => {
     const { data, meta } = await read(['employee:write']);
     expect(data.map((d) => [d.action, d.changes.map((c) => c.field)])).toEqual([['LOGIN_BLOCKED', []], ['EMPLOYEE_CHANGED', ['shopId', 'departmentId']], ['EMPLOYEE_CHANGED', ['name']]]);
-    expect(JSON.stringify(data)).not.toMatch(/20000|25000|31313|42424|99999|4521|HDFC|777|888/);
+    // Without the ids: they are random, and may hold such digits by chance.
+    expect(JSON.stringify(data.map(({ by, action, changes, reason }) => ({ by, action, changes, reason })))).not.toMatch(/20000|25000|31313|42424|99999|4521|HDFC|777|888/);
     expect(meta.hasMore).toBe(false);
     for (const kind of ['pay', 'run'] as const) expect((await read(['employee:write'], { kind })).data).toEqual([]);
-    const pay = JSON.stringify((await read(['employee:write', 'payroll:read'])).data);
+    const pay = JSON.stringify((await read(['employee:write', 'payroll:read'])).data.map(({ action, changes }) => ({ action, changes })));
     expect(pay).toContain('42424');
     expect(pay).not.toMatch(/4521|HDFC/);
   });

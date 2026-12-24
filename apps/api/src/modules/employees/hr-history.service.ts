@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, RoleName } from '@prisma/client';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { startOfDayIn } from '../../common/utils/business-date';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
@@ -9,7 +10,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import type { AttendanceAction, HrAction, HrChange, LoginAction, SetupAction } from './hr-history';
+import type { AttendanceAction, HrAction, HrChange, LoginAction, NoticeAction, RightsAction, SetupAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
@@ -19,17 +20,20 @@ type RunAction = Extract<HrAction, `RUN_${string}`>;
 const RECORD: RecordAction[] = ['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED'];
 // Records, so the type check fails here when an action is added without deciding who may see it.
 const PAY = Object.keys({
-  PAY_SET: 1, PAY_ENDED: 1, PAY_TAKEN_OUT: 1, COMPONENT_CHANGED: 1, PAYSLIP_LINE_ADDED: 1, PAYSLIP_LINE_REMOVED: 1,
+  PAY_SET: 1, PAY_ENDED: 1, PAY_TAKEN_OUT: 1, COMPONENT_CHANGED: 1, PAY_HIDDEN: 1, PAY_SHOWN: 1, PAYSLIP_LINE_ADDED: 1, PAYSLIP_LINE_REMOVED: 1,
 } satisfies Record<PayAction, 1>);
-const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1 } satisfies Record<RunAction, 1>);
+const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1, RUN_EXPORTED: 1 } satisfies Record<RunAction, 1>);
 const LOGIN = Object.keys({
   LOGIN_INVITED: 1, LOGIN_NUMBER_CORRECTED: 1, LOGIN_INVITATION_CANCELLED: 1, LOGIN_CODE_SHOWN: 1, LOGIN_JOINED: 1, LOGIN_CODE_USED: 1,
   LOGIN_BLOCKED: 1, LOGIN_UNBLOCKED: 1, LOGIN_RESET: 1, PHONE_NEW: 1, PHONE_APPROVED: 1, PHONE_SIGNED_OUT: 1,
 } satisfies Record<LoginAction, 1>);
+const RIGHTS = Object.keys({ HR_INVITED: 1, HR_INVITATION_CANCELLED: 1, HR_JOINED: 1, HR_GIVEN: 1, HR_TAKEN: 1, SALARIES_ALLOWED: 1, SALARIES_REFUSED: 1 } satisfies Record<RightsAction, 1>);
+const NOTICE = Object.keys({ NOTICE_ON_PAPER: 1, BANK_YES_ON_PAPER: 1, BANK_YES_ENDED: 1 } satisfies Record<NoticeAction, 1>);
 const SETUP = Object.keys({
   SHOP_RULES_CHANGED: 1, SHIFT_ADDED: 1, SHIFT_RENAMED: 1, SHIFT_TIMES_CHANGED: 1, SHIFT_CHANGE_TAKEN_BACK: 1, SHIFT_ARCHIVED: 1, SHIFT_RESTORED: 1,
   HOLIDAY_ADDED: 1, HOLIDAY_CHANGED: 1, HOLIDAY_REMOVED: 1, USUAL_SHIFT_SET: 1, USUAL_SHIFT_TAKEN_BACK: 1, ROSTER_DAYS_CHANGED: 1,
-  CHECK_IN_RULE_SET: 1, CHECK_IN_RULE_TAKEN_BACK: 1,
+  CHECK_IN_RULE_SET: 1, CHECK_IN_RULE_TAKEN_BACK: 1, SETTING_SET: 1, SETTING_TAKEN_BACK: 1, DEPARTMENT_ADDED: 1, DEPARTMENT_CHANGED: 1,
+  NOTICE_PUBLISHED: 1, NOTICE_TAKEN_BACK: 1,
 } satisfies Record<SetupAction, 1>);
 const ATTENDANCE = Object.keys({
   CHECK_INS_ACCEPTED: 1, CHECK_INS_REJECTED: 1, DAY_ENDS_CONFIRMED: 1, DAYS_CORRECTED: 1, CORRECTION_UNDONE: 1, CORRECTION_KEPT: 1,
@@ -37,11 +41,13 @@ const ATTENDANCE = Object.keys({
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */
 const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED', 'PHONE_NEW'] satisfies LoginAction[]);
+/** A phone that the setting approved counts as approved by the person who used it. */
+const isOwn = (action: string, changes: HrChange[]) => OWN.has(action) || (action === 'PHONE_APPROVED' && changes.some(({ field }) => field === 'setting'));
 
 const payFields = new Set<string>(PAY_FIELDS);
 const privateFields = new Set<string>(PRIVATE_FIELDS);
 /** Fields whose value is an id, shown by name. */
-const NAMED = { departmentId: 'department', shopId: 'shop', reportsToId: 'employee', userId: 'user' } as const;
+const NAMED = { departmentId: 'department', shopId: 'shop', reportsToId: 'employee', userId: 'person' } as const;
 
 /**
  * Who changed what in HR. A line holds salaries and (masked) bank numbers beside ordinary fields, so each field is left
@@ -64,15 +70,24 @@ export class HrHistoryService {
     const seesAttendance = (await this.hrOffice.rulesFor(user)).mayChangePeople;
     const fields = new Set([...HISTORY_FIELDS, ...PRIVATE_FIELDS].filter((field) => (seesPay || !payFields.has(field)) && (seesPrivate || !privateFields.has(field))));
 
+    const hidden = await this.hiddenPay(user, companyId);
+    const plainFields = new Set([...fields].filter((field) => !payFields.has(field) && !privateFields.has(field)));
+    // The list of changes holds at least one field this person may see.
+    const showsOne = (of: Set<string>) => [...of].map((field) => ({ changes: { array_contains: [{ field }] } }));
+    // A line about no employee counts as well: "not in" alone would drop it.
+    const notHidden: Prisma.HrHistoryWhereInput = hidden.ids.length ? { OR: [{ employeeId: null }, { employeeId: { notIn: hidden.ids } }] } : {};
+
     const kinds: Record<HrHistoryKind, Prisma.HrHistoryWhereInput[]> = {
       employee: [
-        // The list of changes holds at least one field this person may see.
-        { action: { in: RECORD }, OR: [...fields].map((field) => ({ changes: { array_contains: [{ field }] } })) },
-        ...(seesPrivate ? [{ action: 'NUMBER_SHOWN' }] : []),
+        { action: { in: RECORD }, AND: [notHidden, { OR: showsOne(fields) }] },
+        ...(hidden.ids.length ? [{ action: { in: RECORD }, employeeId: { in: hidden.ids }, OR: showsOne(plainFields) }] : []),
+        ...(seesPrivate ? [{ action: 'NUMBER_SHOWN', ...notHidden }] : []),
+        { action: { in: NOTICE } },
       ],
       login: [{ action: { in: LOGIN } }],
-      pay: seesPay ? [{ action: { in: PAY } }] : [],
+      pay: seesPay ? [{ action: { in: PAY }, ...notHidden }] : [],
       run: seesPay ? [{ action: { in: RUN } }] : [],
+      rights: [{ action: { in: RIGHTS } }],
       setup: [{ action: { in: seesAttendance ? [...SETUP, ...ATTENDANCE] : SETUP } }],
     };
     const allowed = query.kind ? kinds[query.kind] : Object.values(kinds).flat();
@@ -92,10 +107,16 @@ export class HrHistoryService {
     });
     const { items, meta } = buildMeta(rows, take);
 
+    const withHidden = await this.runsWithHiddenPay(hidden, companyId, items);
     const shown = items.map((row) => {
       const changes = (Array.isArray(row.changes) ? row.changes : []) as HrChange[];
-      const record = (RECORD as string[]).includes(row.action);
-      return { row, changes: record ? changes.filter((change) => fields.has(change.field as never)) : changes };
+      const mayShow = ({ field }: HrChange) => {
+        if ((RECORD as string[]).includes(row.action)) return (row.employeeId && hidden.ids.includes(row.employeeId) ? plainFields : fields).has(field as never);
+        // The total from before somebody was hidden, less the total after it, is their pay.
+        const holdsHidden = (hidden.since && row.createdAt < hidden.since) || (row.runId && withHidden.has(row.runId));
+        return !(field === 'netTotal' && RUN.includes(row.action) && holdsHidden);
+      };
+      return { row, changes: changes.filter(mayShow) };
     });
     const names = await this.namesFor(companyId, shown);
     const named = ({ field, from, to }: HrChange) => {
@@ -108,7 +129,7 @@ export class HrHistoryService {
         id: row.id,
         at: row.createdAt.toISOString(),
         action: row.action,
-        by: names.user.get(row.actorId) ?? (OWN.has(row.action) && row.employeeId ? names.employee.get(row.employeeId) : undefined) ?? 'A former user',
+        by: names.user.get(row.actorId) ?? (isOwn(row.action, changes) && row.employeeId ? names.employee.get(row.employeeId) : undefined) ?? (row.action === 'HR_JOINED' ? names.person.get(row.actorId) : undefined) ?? 'A former user',
         employee: row.employeeId ? { id: row.employeeId, name: names.employee.get(row.employeeId) ?? 'Employee' } : null,
         runId: row.runId,
         changes: changes.map(named),
@@ -118,9 +139,24 @@ export class HrHistoryService {
     };
   }
 
+  /** Whose pay this person may not see, and since when the last of them is hidden. Nobody's for the Owner. */
+  private async hiddenPay(user: RequestUser, companyId: string): Promise<{ ids: string[]; since: Date | null }> {
+    if (user.role === RoleName.OWNER) return { ids: [], since: null };
+    const people = await this.prisma.employee.findMany({ where: { companyId, payHiddenAt: { not: null } }, select: { id: true, payHiddenAt: true }, orderBy: { payHiddenAt: 'desc' } });
+    return { ids: people.map(({ id }) => id), since: people[0]?.payHiddenAt ?? null };
+  }
+
+  /** Runs that still hold hidden pay: from before the mark, or built by an older server after it. */
+  private async runsWithHiddenPay(hidden: { ids: string[] }, companyId: string, rows: { runId: string | null }[]): Promise<Set<string>> {
+    const runIds = [...new Set(rows.flatMap(({ runId }) => runId ?? []))];
+    if (!hidden.ids.length || !runIds.length) return new Set();
+    const payslips = await this.prisma.payslip.findMany({ where: { companyId, runId: { in: runIds }, employeeId: { in: hidden.ids } }, select: { runId: true } });
+    return new Set(payslips.map(({ runId }) => runId));
+  }
+
   /** Names of everybody and everything on one page, read inside the company. */
   private async namesFor(companyId: string, lines: { row: { actorId: string; employeeId: string | null }; changes: HrChange[] }[]) {
-    const ids = { department: new Set<string>(), shop: new Set<string>(), employee: new Set<string>(), user: new Set<string>() };
+    const ids = { department: new Set<string>(), shop: new Set<string>(), employee: new Set<string>(), user: new Set<string>(), person: new Set<string>() };
     for (const { row, changes } of lines) {
       ids.user.add(row.actorId);
       if (row.employeeId) ids.employee.add(row.employeeId);
@@ -130,17 +166,20 @@ export class HrHistoryService {
       }
     }
     const within = (set: Set<string>) => ({ in: [...set] });
-    const [departments, shops, employees, users] = await Promise.all([
+    const [departments, shops, employees, users, people] = await Promise.all([
       this.prisma.department.findMany({ where: { companyId, id: within(ids.department) }, select: { id: true, name: true } }),
       this.prisma.shop.findMany({ where: { companyId, id: within(ids.shop) }, select: { id: true, shopName: true } }),
       this.prisma.employee.findMany({ where: { companyId, id: within(ids.employee) }, select: { id: true, name: true } }),
       this.prisma.user.findMany({ where: { id: within(ids.user) }, select: { id: true, name: true } }),
+      // Whose rights were changed, or who was named as the contact person: shown also when their login here ended. The ids come from this company's own lines.
+      TenantContext.runWithSystemAccess(() => this.prisma.user.findMany({ where: { id: within(ids.person) }, select: { id: true, name: true } })),
     ]);
     return {
       department: new Map(departments.map((d) => [d.id, d.name])),
       shop: new Map(shops.map((s) => [s.id, s.shopName])),
       employee: new Map(employees.map((e) => [e.id, e.name])),
       user: new Map(users.map((u) => [u.id, u.name])),
+      person: new Map(people.map((p) => [p.id, p.name])),
     };
   }
 }

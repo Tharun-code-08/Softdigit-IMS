@@ -664,6 +664,10 @@ model Company {
   hrPunchDecisions            HrPunchDecision[]
   hrConfirmedEnds             HrConfirmedEnd[]
   hrDayCorrections            HrDayCorrection[]
+  hrCompanyRules              HrCompanyRule[]
+  hrSettingVersions           HrSettingVersion[]
+  hrNotices                   HrNotice[]
+  hrNoticeAnswers             HrNoticeAnswer[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
   posProfiles                 PosProfile[]
@@ -1541,15 +1545,21 @@ model UserInvitation {
   invitedById String    @map("invited_by") @db.Uuid
   expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
   consumedAt  DateTime? @map("consumed_at") @db.Timestamptz(6)
+  /// To work for HR alone: the role is STAFF, and the login gets the HR mark.
+  isHr        Boolean   @default(false) @map("is_hr")
+  /// The staff record of the person, as the Owner says when inviting to HR.
+  employeeId  String?   @map("employee_id") @db.Uuid
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   role      Role  @relation(fields: [roleId], references: [id])
   shop      Shop? @relation(fields: [shopId], references: [id])
   invitedBy User  @relation("UserInvitationsSent", fields: [invitedById], references: [id])
+  employee  Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
 
   @@index([email])
   @@index([tokenHash])
   @@index([expiresAt])
+  @@index([employeeId])
   @@map("user_invitations")
 }
 
@@ -1596,6 +1606,8 @@ model AuthChallenge {
   deviceId            String?              @map("device_id") @db.VarChar(128)
   /// LOGIN_MFA_VERIFY in the HR app: how the person signed in before the second step (`phone` = the number was proven).
   signInMethod        String?              @map("sign_in_method") @db.VarChar(20)
+  /// LOGIN_MFA_VERIFY after a password: when that password was set. The session takes it over.
+  passwordSetAt       DateTime?            @map("password_set_at") @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1704,8 +1716,14 @@ model User {
   mfaEnabled           Boolean             @default(false) @map("mfa_enabled")
   mfaMethod            MfaMethod?          @map("mfa_method")
   mfaEnrolledAt        DateTime?           @map("mfa_enrolled_at") @db.Timestamptz(6)
+  /// Two-step is the person's own: turned on in a sign-in with the password they proved to be theirs. Empty: not known.
+  mfaOwnSince          DateTime?           @map("mfa_own_since") @db.Timestamptz(6)
   mfaSecretEncrypted   String?             @map("mfa_secret_encrypted")
   passwordChangedAt    DateTime?           @map("password_changed_at") @db.Timestamptz(6)
+  /// When, and for which email, the person proved the login is theirs alone (common/auth/pay-logins.ts). Empty: not
+  /// known, or somebody else set the password since.
+  loginProvenAt        DateTime?           @map("login_proven_at") @db.Timestamptz(6)
+  loginProvenFor       String?             @map("login_proven_for")
   /// The person's own verified mobile number (E.164), used to sign in to the phone app. One account per number, plus
   /// one more a platform admin approved (PhoneShareRequest). Unique per phoneShared value, by partial index.
   phoneE164            String?             @map("phone_e164") @db.VarChar(20)
@@ -1789,6 +1807,9 @@ model User {
   hrConfirmedEnds          HrConfirmedEnd[]
   hrDayCorrections         HrDayCorrection[]           @relation("HrDayCorrector")
   hrDayCorrectionsUndone   HrDayCorrection[]           @relation("HrDayCorrectionUndoer")
+  hrNoticesPublished       HrNotice[]                  @relation("HrNoticePublisher")
+  hrNoticesEdited          HrNotice[]                  @relation("HrNoticeEditor")
+  hrNoticeAnswers          HrNoticeAnswer[]
   apiKeysCreated           ApiKey[]               @relation("ApiKeyCreator")
   apiKeysRevoked           ApiKey[]               @relation("ApiKeyRevoker")
   webhookEndpointsCreated  WebhookEndpoint[]
@@ -2159,6 +2180,8 @@ model Session {
   /// HR pages (common/auth/hr-door.service.ts): when they were last used, and when a code was last typed for them. Empty: locked.
   hrUsedAt        DateTime? @map("hr_used_at") @db.Timestamptz(6)
   hrCodeAt        DateTime? @map("hr_code_at") @db.Timestamptz(6)
+  /// Opened with a password: when that password was set (User.passwordChangedAt). Empty for Google, a number, HR's code.
+  passwordSetAt   DateTime? @map("password_set_at") @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -11671,14 +11694,18 @@ model CompanyMembership {
   isHr          Boolean          @default(false) @map("is_hr")
   /// The Owner's yes or no to seeing salaries. Empty: what the role says.
   seesPay       Boolean?         @map("sees_pay")
+  /// The person's own staff record when this login works for HR alone; the record itself may hold their login for the HR app.
+  ownEmployeeId String?          @map("own_employee_id") @db.Uuid
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
   user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   company       Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
   role          Role             @relation(fields: [roleId], references: [id])
   defaultShop   Shop?            @relation(fields: [defaultShopId], references: [id], onDelete: SetNull)
+  ownEmployee   Employee?        @relation(fields: [ownEmployeeId], references: [id], onDelete: SetNull)
 
   @@unique([userId, companyId])
+  @@index([ownEmployeeId])
   @@index([companyId, status])
   @@index([companyId, lastUsedAt])
   @@index([companyId, joinedAt])
@@ -11967,8 +11994,12 @@ model Department {
   companyId   String   @map("company_id") @db.Uuid
   name        String
   code        String?
+  /// False: in the archive. Its name stays taken.
   isActive    Boolean  @default(true) @map("is_active")
+  /// Goes up with every change; a form that was opened with an older one is refused.
+  version     Int      @default(1)
   createdById String?  @map("created_by_id") @db.Uuid
+  updatedById String?  @map("updated_by_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -12020,6 +12051,8 @@ model Employee {
   bankIfsc         String?        @map("bank_ifsc")
   upiId            String?        @map("upi_id")
   notes            String?
+  /// Since when only the Owner sees this person's pay and bank details; empty for everybody else.
+  payHiddenAt      DateTime?      @map("pay_hidden_at") @db.Timestamptz(6)
   isActive         Boolean        @default(true) @map("is_active")
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -12044,10 +12077,13 @@ model Employee {
   rosterDays    HrRosterDay[]
   /// Where they worked from which day on; shopId is the shop of today.
   homeShops     HrHomeShop[]
+  hrInvitations UserInvitation[]
+  hrMemberships CompanyMembership[]
   checkInRules  HrPersonCheckInRule[]
   punches       HrPunch[]
   confirmedEnds HrConfirmedEnd[]
   corrections   HrDayCorrection[]
+  noticeAnswers HrNoticeAnswer[]
 
   @@unique([companyId, employeeCode])
   @@unique([companyId, userId])
@@ -12102,7 +12138,8 @@ enum StaffPhoneState {
 }
 
 /// A phone somebody used the HR app on, per employee. At most one is APPROVED, by a partial unique index in the
-/// migration. The rows go away when the login is taken off the employee, so the next login starts with a first phone.
+/// migration. When the login is taken off the employee, only signed-out phones stay, with `forgottenAt`: the next login
+/// starts with a first phone.
 model StaffPhone {
   id          String          @id @default(uuid()) @db.Uuid
   companyId   String          @map("company_id") @db.Uuid
@@ -12121,6 +12158,8 @@ model StaffPhone {
   decidedById String?         @map("decided_by_id") @db.Uuid
   /// Only a sign-in made after this brings the phone back.
   removedAt   DateTime?       @map("removed_at") @db.Timestamptz(6)
+  /// When its login was taken off the employee. It is not listed, and is no phone of the next login until it is used again.
+  forgottenAt DateTime?       @map("forgotten_at") @db.Timestamptz(6)
 
   company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee  Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -12180,6 +12219,39 @@ model HrHistory {
   @@index([companyId, createdAt])
   @@index([companyId, employeeId, createdAt])
   @@map("hr_history")
+}
+
+/// HR: a setting of the company from a day on, until the next line of the same key. Without a line the start value holds,
+/// which stands in the code. Read only through ruleOn (modules/hr-settings/company-rules.ts).
+model HrCompanyRule {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  key       String   @db.VarChar(40)
+  value     Json
+  validFrom DateTime @map("valid_from") @db.Date
+  reason    String   @db.VarChar(500)
+  /// A plain id, so the line outlives the login.
+  setById   String   @map("set_by_id") @db.Uuid
+  setAt     DateTime @default(now()) @map("set_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, key, validFrom])
+  @@map("hr_company_rules")
+}
+
+/// HR: how often a setting was changed, and the last change. Apart from the lines, because a line that is taken back goes.
+model HrSettingVersion {
+  companyId   String   @map("company_id") @db.Uuid
+  key         String   @db.VarChar(40)
+  version     Int
+  changedById String   @map("changed_by_id") @db.Uuid
+  changedAt   DateTime @map("changed_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, key])
+  @@map("hr_setting_versions")
 }
 
 /// HR: what happens with a check-in outside the shop, or without a location. FLAG lets it through for HR to look at.
@@ -12608,6 +12680,87 @@ model HrDayCorrection {
   @@index([correctedById])
   @@index([undoneById])
   @@map("hr_day_corrections")
+}
+
+enum HrNoticeReply {
+  READ
+  NOT_AGREED
+  BANK_YES
+  BANK_NO
+}
+
+enum HrNoticeWay {
+  APP
+  PAPER
+}
+
+enum HrNoticeLanguage {
+  EN
+  TA
+}
+
+/// HR: the privacy notice of a company. Without a version it is the draft, one per company by a partial unique index in the
+/// migration. A published text never changes; one that has not started can become the draft again.
+model HrNotice {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @map("company_id") @db.Uuid
+  version       Int?
+  text          String
+  textTamil     String?   @map("text_tamil")
+  bankText      String    @map("bank_text")
+  bankTextTamil String?   @map("bank_text_tamil")
+  /// Goes up only when the bank text changed: the yes for the bank account belongs to it.
+  bankVersion   Int?      @map("bank_version")
+  contactName   String    @map("contact_name") @db.VarChar(150)
+  contactReach  String    @map("contact_reach") @db.VarChar(150)
+  validFrom     DateTime? @map("valid_from") @db.Date
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(6)
+  publishedById String?   @map("published_by_id") @db.Uuid
+  /// Goes up with every change of the draft and is never used twice in a company.
+  edit          Int
+  editedAt      DateTime  @map("edited_at") @db.Timestamptz(6)
+  editedById    String?   @map("edited_by_id") @db.Uuid
+
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  publishedBy User?            @relation("HrNoticePublisher", fields: [publishedById], references: [id], onDelete: SetNull)
+  editedBy    User?            @relation("HrNoticeEditor", fields: [editedById], references: [id], onDelete: SetNull)
+  answers     HrNoticeAnswer[]
+
+  @@unique([companyId, version])
+  @@index([publishedById])
+  @@index([editedById])
+  @@map("hr_notices")
+}
+
+/// HR: what a person said about a version of the notice. Rows are only added, and the newest one counts.
+model HrNoticeAnswer {
+  id         String            @id @default(uuid()) @db.Uuid
+  companyId  String            @map("company_id") @db.Uuid
+  employeeId String            @map("employee_id") @db.Uuid
+  noticeId   String            @map("notice_id") @db.Uuid
+  reply      HrNoticeReply
+  way        HrNoticeWay
+  /// The language that was read; empty on paper.
+  language   HrNoticeLanguage?
+  /// On paper the day of the signature.
+  day        DateTime          @db.Date
+  /// Made once by the app, so the same answer sent twice is kept once.
+  key        String?           @db.Uuid
+  answeredAt DateTime          @map("answered_at") @db.Timestamptz(6)
+  /// Who entered it.
+  userId     String?           @map("user_id") @db.Uuid
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  notice   HrNotice @relation(fields: [noticeId], references: [id], onDelete: NoAction)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, key, reply])
+  @@index([employeeId, day, answeredAt])
+  @@index([companyId])
+  @@index([noticeId])
+  @@index([userId])
+  @@map("hr_notice_answers")
 }
 
 /// Payroll: whether a component adds to the pay or takes from it.

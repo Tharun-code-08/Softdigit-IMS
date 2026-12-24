@@ -85,6 +85,17 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(menu()).toEqual(['Employees', 'Shifts and roster']);
   });
 
+  it('has no attendance for an Admin of a company with an HR role, who may change nobody', async () => {
+    Object.assign(answers, {
+      '/hr-setup/available': { available: true },
+      '/auth/hr-access': { applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: false, showCode: false, approvePhone: false, giveHr: false }, twoStep: null },
+    });
+    await openHr('/hr/attendance', { role: 'ADMIN' });
+    expect(await screen.findByText('Attendance is for the Owner and HR', undefined, { timeout: 30_000 })).toBeInTheDocument();
+    expect(menu()).toEqual(['Employees', 'Shifts and roster', 'Change history']);
+    expect(api.get.mock.calls.some(([url]) => String(url).startsWith('/attendance'))).toBe(false);
+  });
+
   it.each([['/hr/attendance', ['employee:read']], ['/hr/attendance/selfies', ['employee:read', 'employee:write']]])('keeps somebody without the right out of %s', async (path, permissions) => {
     answers['/hr-setup/available'] = { available: true };
     await openHr(path, { role: 'INVENTORY_MANAGER', permissions });
@@ -103,7 +114,14 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(api.get).not.toHaveBeenCalledWith('/hr-setup/available');
   });
 
-  it.each(['/hr/leave', '/hr/approvals', '/hr/settings/roles'])('has no %s', async (path) => {
+  it('has the page of the roles, which says that the HR role is not switched on', async () => {
+    answers['/hr-roles'] = { available: false, people: [], roles: [] };
+    await openHr('/hr/settings/roles', { role: 'OWNER' });
+    expect(await screen.findByText('The HR role is not switched on', undefined, { timeout: 30_000 })).toBeInTheDocument();
+    expect(menu()).not.toContain('Roles');
+  });
+
+  it.each(['/hr/leave', '/hr/approvals', '/hr/settings'])('has no %s', async (path) => {
     await openHr(path, { role: 'OWNER' });
     expect(await screen.findByText('This page does not exist', undefined, { timeout: 30_000 })).toBeInTheDocument();
     expect(screen.queryByText('Priya Raman')).not.toBeInTheDocument();

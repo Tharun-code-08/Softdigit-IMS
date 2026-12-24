@@ -164,9 +164,9 @@ export function PersonCell({ name, sub, onOpen, to }: { name: string; sub?: stri
 }
 
 /** Sorts all rows and cuts them into pages. `list` says which list it is: another one starts on its first page. */
-export function usePages<T>(rows: T[], columns: Column<T>[], list = '') {
+export function usePages<T>(rows: T[], columns: Column<T>[], list = '', initialSize = 8) {
   const sorting = useSorting();
-  const [size, setSize] = useState(8);
+  const [size, setSize] = useState(initialSize);
   const [wanted, setWanted] = useState({ page: 1, of: '' });
   const of = [list, sorting.sort.key, sorting.sort.order].join(' ');
   const pages = Math.max(1, Math.ceil(rows.length / size));

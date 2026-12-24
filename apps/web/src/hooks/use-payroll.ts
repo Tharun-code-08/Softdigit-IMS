@@ -91,7 +91,12 @@ export type PayrollRun = {
   /** Building now would give other payslips. Only ever true in a draft or a run in review. */
   outOfDate?: boolean;
   payslips?: Payslip[];
+  /** When it was sent for review. Approving names it, so that another review is never approved by mistake. */
+  reviewedAt?: string | null;
+  /** What this person may do with the run now. An older server leaves it out. */
+  actions?: RunAction[];
 };
+export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const MONTH_NAMES = MONTHS;
@@ -254,8 +259,8 @@ export function useReviewPayrollRun() {
 export function useApprovePayrollRun() {
   const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async ({ runId, expectedNetTotal }: { runId: string; expectedNetTotal: string }) => {
-      const res = await api.post(`/payroll/runs/${runId}/approve`, { expectedNetTotal });
+    mutationFn: async ({ runId, ...shown }: { runId: string; expectedNetTotal: string; reviewedAt?: string }) => {
+      const res = await api.post(`/payroll/runs/${runId}/approve`, shown);
       return apiData(res) as PayrollRun;
     },
     onSettled: invalidate,
@@ -292,6 +297,17 @@ export function useAddPayslipLine() {
       return apiData(res) as PayslipLine;
     },
     onSettled: invalidate,
+  });
+}
+
+/** The salaries of a paid run, made by the server, which keeps in the history who exported them. */
+export function useExportRun() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    // Read as text and not as a file, so a refusal comes with its code and message like any other.
+    mutationFn: async (runId: string) => String((await api.get<unknown>(`/payroll/runs/${runId}/export`)).data).replace(/^\uFEFF/, ''),
+    // The line is written before the file is sent, so it can be there even when the answer got lost.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['hr-history'] }),
   });
 }
 

@@ -3,7 +3,7 @@ import { useStaffPhoneAction, useStaffPhones, type StaffPhone, type StaffPhoneAc
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatRegionalDateTime } from '@/lib/format-money';
-import { useAuthStore } from '@/store/authStore';
+import { useHasHrRole, useHrCan } from '../door/use-hr-can';
 import { Badge, Button, Card, CardTitle, LoadProblem } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
 import { Loaded } from '../ui/page';
@@ -14,10 +14,10 @@ const signedOutLast = (phones: StaffPhone[]) => [...phones.filter((p) => p.state
 /** For the middle of a sentence. An app that does not tell its phone's name leaves it empty. */
 const called = (phone: StaffPhone) => (phone.name ? `“${phone.name}”` : 'the phone without a name');
 
-function badgeOf(phone: StaffPhone, isOwner: boolean): StatusName {
+function badgeOf(phone: StaffPhone, mayApprove: boolean): StatusName {
   if (phone.state === 'APPROVED') return 'phone-in-use';
   if (phone.state === 'REMOVED') return 'phone-signed-out';
-  return isOwner ? 'phone-waiting' : 'waiting';
+  return mayApprove ? 'phone-waiting' : 'waiting';
 }
 
 const ACTIONS: Record<StaffPhoneAction, { label: string; busy: string; done: string }> = {
@@ -25,21 +25,23 @@ const ACTIONS: Record<StaffPhoneAction, { label: string; busy: string; done: str
   'sign-out': { label: 'Sign out', busy: 'Signing out', done: 'Phone signed out' },
 };
 
-/** The phones an employee uses the HR app on. Only the Owner approves a new one; the server checks that again. */
-export function PhonesPanel({ employeeId, name }: { employeeId: string; name: string }) {
+/** The phones an employee uses the HR app on. The Owner and HR approve a new one; the server checks that again. */
+export function PhonesPanel({ employeeId, name, isOwn }: { employeeId: string; name: string; isOwn: boolean }) {
   const phones = useStaffPhones(employeeId);
   return (
     <Card data-testid="phones-panel">
       <CardTitle>Phones</CardTitle>
       {phones.isError && <div className="px-4 pb-4"><LoadProblem what="list of phones" error={phones.error} onRetry={() => void phones.refetch()} /></div>}
       {/* A failed refresh keeps the phones on screen, under the message. */}
-      {(phones.data || !phones.isError) && <Loaded query={phones}>{(data) => <PhoneList phones={data} employeeId={employeeId} name={name} />}</Loaded>}
+      {(phones.data || !phones.isError) && <Loaded query={phones}>{(data) => <PhoneList phones={data} employeeId={employeeId} name={name} isOwn={isOwn} />}</Loaded>}
     </Card>
   );
 }
 
-function PhoneList({ phones, employeeId, name }: { phones: StaffPhone[]; employeeId: string; name: string }) {
-  const isOwner = useAuthStore((s) => s.user?.role) === 'OWNER';
+function PhoneList({ phones, employeeId, name, isOwn }: { phones: StaffPhone[]; employeeId: string; name: string; isOwn: boolean }) {
+  const mayApprove = useHrCan().approvePhone && !isOwn;
+  const hasHrRole = useHasHrRole();
+  const approvers = isOwn ? 'The Owner approves this phone.' : hasHrRole ? 'The Owner or HR approves a new phone.' : 'The Owner approves a new phone.';
   const action = useStaffPhoneAction(employeeId);
   const [asking, setAsking] = useState<{ step: StaffPhoneAction; phone: StaffPhone } | null>(null);
   const oldPhone = phones.find((phone) => phone.state === 'APPROVED' && phone.id !== asking?.phone.id);
@@ -62,13 +64,13 @@ function PhoneList({ phones, employeeId, name }: { phones: StaffPhone[]; employe
         {signedOutLast(phones).map((phone) => (
           <li key={phone.id} className="hr-sub flex flex-wrap items-center justify-between gap-4 border-t border-hr-pressed px-4 py-3">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-3"><p className="min-w-0 break-words font-semibold">{phone.name || 'Phone without a name'}</p><Badge status={badgeOf(phone, isOwner)} /></div>
+              <div className="flex flex-wrap items-center gap-3"><p className="min-w-0 break-words font-semibold">{phone.name || 'Phone without a name'}</p><Badge status={badgeOf(phone, mayApprove)} /></div>
               <p className="hr-foot mt-1 text-hr-muted">First used {formatRegionalDateTime(phone.firstSeenAt)} · Last used {formatRegionalDateTime(phone.lastSeenAt)}</p>
-              {phone.state === 'WAITING' && <p className="mt-1">{isOwner ? `Approve it if ${name} uses this phone now.` : 'The Owner approves a new phone.'}</p>}
+              {phone.state === 'WAITING' && <p className="mt-1">{mayApprove ? `Approve it if ${name} uses this phone now.` : approvers}</p>}
             </div>
             {phone.state !== 'REMOVED' && (
               <div className="flex flex-wrap gap-3">
-                {phone.state === 'WAITING' && isOwner && <Button size="small" aria-label={`Approve ${called(phone)}`} onClick={() => setAsking({ step: 'approve', phone })}>Approve</Button>}
+                {phone.state === 'WAITING' && mayApprove && <Button size="small" aria-label={`Approve ${called(phone)}`} onClick={() => setAsking({ step: 'approve', phone })}>Approve</Button>}
                 <Button size="small" look="secondary" aria-label={`Sign out ${called(phone)}`} onClick={() => setAsking({ step: 'sign-out', phone })}>Sign out</Button>
               </div>
             )}

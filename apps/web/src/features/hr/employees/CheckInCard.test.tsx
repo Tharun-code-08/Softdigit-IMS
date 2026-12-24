@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { PersonCheckInRule, PersonCheckInRules } from '@/hooks/use-check-in-rules';
+import { useHrDoor, type HrAccess } from '@/lib/hr-door';
 import { useAuthStore } from '@/store/authStore';
 import { EmployeeFormPage } from './EmployeeFormPage';
 import { EmployeePage } from './EmployeePage';
@@ -80,7 +81,7 @@ beforeEach(() => {
   api.patch.mockResolvedValue(ok({ id: 'e1', sameNameAs: [] }));
   api.delete.mockResolvedValue(ok({ ok: true }));
 });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); useHrDoor.setState({ access: null }); });
 
 describe('when the card shows', () => {
   it('opens the tab for it alone, for somebody who may only look, without a button and without asking for the login', async () => {
@@ -94,6 +95,19 @@ describe('when the card shows', () => {
     expect(shown.queryByText(/Reason/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('login-panel')).not.toBeInTheDocument();
     expect(api.get.mock.calls.map(([url]) => url).filter((url) => url.startsWith('/staff-logins'))).toEqual([]);
+  });
+
+  it.each([
+    ['only looks where just the Owner and HR change staff', false, 'u9'],
+    ['only looks at their own record', true, 'u1'],
+    ['changes it for somebody else', true, 'u9'],
+  ])('with an HR role: somebody %s', async (what, changePeople, userId) => {
+    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople }, twoStep: null } satisfies HrAccess });
+    answers['/employees/e1'] = () => ({ id: 'e1', employeeCode: 'EMP-1', name: 'Asha Rao', status: 'ACTIVE', isActive: true, dateOfBirth: null, shop: null, user: { id: userId, name: 'A' } });
+    open();
+    const shown = await inCard();
+    expect(await shown.findByText('By phone')).toBeInTheDocument();
+    expect(shown.queryByRole('button', { name: 'Change' }) !== null).toBe(what.startsWith('changes'));
   });
 
   it('is not there while attendance is switched off', async () => {
@@ -293,6 +307,15 @@ describe('changing it', () => {
     type(window.getByLabelText('Reason'), 'Closed');
     press(window, 'Save');
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/check-in-rules/e1', expect.objectContaining({ shopIds: [] })));
+  });
+
+  it('goes to the first field with a problem, which can lie outside the part on screen, and leaves it alone while typing', async () => {
+    const window = await change();
+    press(window, 'Save');
+    expect(window.getByLabelText('Reason')).toHaveFocus();
+    window.getByLabelText('From which day').focus();
+    type(window.getByLabelText('From which day'), '2026-12-28');
+    expect(window.getByLabelText('From which day')).toHaveFocus();
   });
 
   it('asks for a day and a reason before it sends anything', async () => {

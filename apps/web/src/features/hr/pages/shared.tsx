@@ -8,10 +8,8 @@ export const LEAVE_TABS = [
   { label: 'Leave types', to: '/hr/leave/types' },
   { label: 'Permission', to: '/hr/leave/permission' },
 ];
-export const SETTINGS_TABS = [{ label: 'HR parts', to: '/hr/settings' }, { label: 'Roles', to: '/hr/settings/roles' }];
 
 export const LeaveTabs = () => <TabLinks label="Leave and permission" tabs={LEAVE_TABS} />;
-export const SettingsTabs = () => <TabLinks label="Settings" tabs={SETTINGS_TABS} />;
 
 export function SearchBox({ value, onChange, placeholder, className }: { value: string; onChange: (value: string) => void; placeholder: string; className?: string }) {
   return <TextField type="search" label={placeholder} hideLabel leading="search" placeholder={placeholder} value={value} onChange={onChange} className={className} />;

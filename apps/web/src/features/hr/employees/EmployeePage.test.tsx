@@ -255,12 +255,13 @@ describe('Login and phones', () => {
   });
 
   it('shows the one-time code once and forgets it when the window closes', async () => {
-    api.post.mockResolvedValue(ok({ code: '042917', phone: '+919800000001', validForSeconds: 600 }));
+    api.post.mockResolvedValue(ok({ code: '042917', phone: '+919800000001', validForSeconds: 600, qrCodeDataUrl: 'data:image/png;base64,qr' }));
     renderAt('/hr/employees/e1?tab=login');
     const button = within(await panel()).getByRole('button', { name: 'Show a one-time code' });
     loginAnswer = async () => { throw refusal(429, { message: 'Too many requests' }); };
     fireEvent.click(button);
     expect(await screen.findByTestId('one-time-code')).toHaveTextContent('042917');
+    expect(screen.getByRole('img', { name: 'QR code to scan with the phone app' })).toHaveAttribute('src', 'data:image/png;base64,qr');
     expect(api.post).toHaveBeenCalledWith('/staff-logins/e1/code');
     // Neither a failed refresh nor a stray key takes the code away: the server shows it only once.
     await waitFor(() => expect(api.get.mock.calls.filter(([url]) => url === '/staff-logins/e1').length).toBeGreaterThan(1));
@@ -268,6 +269,15 @@ describe('Login and phones', () => {
     expect(screen.getByTestId('one-time-code')).toHaveTextContent('042917');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(screen.queryByText('042917')).not.toBeInTheDocument());
+  });
+
+  it('shows the digits alone when the server could not draw the QR code', async () => {
+    api.post.mockResolvedValue(ok({ code: '042917', phone: '+919800000001', validForSeconds: 600, qrCodeDataUrl: null }));
+    renderAt('/hr/employees/e1?tab=login');
+    fireEvent.click(within(await panel()).getByRole('button', { name: 'Show a one-time code' }));
+    expect(await screen.findByTestId('one-time-code')).toHaveTextContent('042917');
+    expect(screen.queryByRole('img', { name: 'QR code to scan with the phone app' })).not.toBeInTheDocument();
+    expect(screen.getByText(/chooses the code from HR and types this code/)).toBeInTheDocument();
   });
 
   it('while switched off shows the tab only for a login that is open, without inviting', async () => {

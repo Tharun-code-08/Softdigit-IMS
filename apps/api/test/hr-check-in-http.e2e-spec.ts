@@ -175,10 +175,15 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
   it('every address under /hr/me is open to staff logins, only in the HR app on their phone, and only for what is their own', async () => {
     if (!E2E_DB_ENABLED) return;
     const { punch: { id: mine } } = data<{ punch: { id: string } }>(await send(punch()).expect(201));
+    await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-notice', true);
+    await call('put', 'hr-notice/draft', { text: 'What we keep', textTamil: null, bankText: 'To pay you', bankTextTamil: null, contactName: 'Meena', contactReach: '+91 90000 00161' }).expect(200);
+    const { id: noticeId } = data<{ id: string }>(await call('post', 'hr-notice/publish', { from: day(0) }).expect(201));
     type By = { token: string; headers: object };
     const calls: Record<string, (by: By) => request.Test> = {
       'GET hr/me/attendance': (by) => call('get', 'hr/me/attendance', undefined, by.token).set(by.headers),
       'GET hr/me/days': (by) => call('get', `hr/me/days?from=${day(-3)}&to=${day(1)}`, undefined, by.token).set(by.headers),
+      'GET hr/me/notice': (by) => call('get', 'hr/me/notice', undefined, by.token).set(by.headers),
+      'POST hr/me/notice/answers': (by) => call('post', 'hr/me/notice/answers', { key: randomUUID(), noticeId, language: 'EN', answer: 'READ' }, by.token).set(by.headers),
       'POST hr/me/punches': (by) => send(punch(), by.token, by.headers),
       'POST hr/me/punches/:id/photo': (by) => sendPhoto(mine, by.token, by.headers),
     };
@@ -220,7 +225,7 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     for (const [route, sent] of Object.entries(calls)) {
       const res = await sent(colleague);
       if (NOT_THEIRS[route]) expect([route, `${res.status} ${res.body.error?.code}`]).toEqual([route, NOT_THEIRS[route]]);
-      else expect([route, res.status]).toEqual([route, route.startsWith('GET') ? 200 : 201]);
+      else expect([route, res.status]).toEqual([route, route === 'POST hr/me/punches' ? 201 : 200]);
       for (const id of [employeeId, staffId, ...known]) expect(res.text).not.toContain(id);
     }
     expect(await prisma.hrPunch.count({ where: { employeeId: theirEmployee } })).toBe(1);

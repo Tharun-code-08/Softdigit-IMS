@@ -89,7 +89,7 @@ export function TextArea({ label, hideLabel, helper, error, className, value, on
   const id = useId();
   return (
     <Frame {...{ id, label, hideLabel, helper, error, className }}>
-      <div className={cn(boxClass(Boolean(error)), 'h-[104px] py-3.5')}>
+      <div className={cn(boxClass(Boolean(error)), props.rows ? 'h-auto py-3.5' : 'h-[104px] py-3.5')}>
         <textarea
           {...props}
           id={id}
@@ -97,7 +97,7 @@ export function TextArea({ label, hideLabel, helper, error, className, value, on
           onChange={(event) => onChange(event.target.value)}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || helper ? `${id}-help` : undefined}
-          className={cn(INPUT, 'h-full resize-none')}
+          className={cn(INPUT, props.rows ? 'h-auto resize-none' : 'h-full resize-none')}
         />
       </div>
     </Frame>

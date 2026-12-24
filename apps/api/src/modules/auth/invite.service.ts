@@ -11,12 +11,15 @@ import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
 import { MembershipStatus, OnboardingStage, Prisma, RoleName } from '@prisma/client';
 import { NO_HR_MARKS } from '../../common/auth/hr-marks';
+import { assertNotHiddenLogin } from '../../common/auth/hidden-pay';
+import { alreadyMember, HrOffice, worksForHr } from '../../common/auth/hr-office.service';
 import { markLastUsed } from '../../common/auth/company-members';
 import { endHrCodeSessions } from '../../common/auth/company-sessions';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { verifyTurnstile } from '../../common/security/turnstile';
 import { tagFlowError } from './google-flow-errors';
 import { PrismaService } from '../../prisma/prisma.service';
+import { recordHrChange } from '../employees/hr-history';
 import { SubscriptionService } from '../billing/subscription.service';
 import { AuthService, type LoginContext } from './auth.service';
 import { InviteAcceptDto } from './dto/invite-accept.dto';
@@ -32,6 +35,7 @@ export class InviteService {
     private readonly config: ConfigService,
     private readonly auth: AuthService,
     private readonly subscriptions: SubscriptionService,
+    private readonly hrOffice: HrOffice,
     @Optional() private readonly accountEmails?: AccountEmailsService,
   ) {}
 
@@ -78,7 +82,7 @@ export class InviteService {
       accountExists,
       email: invite.email,
       name: invite.name,
-      roleName: invite.role.name,
+      roleName: invite.isHr ? 'HR' : invite.role.name,
       shopName: invite.shop?.shopName ?? null,
       companyName: invite.shop?.company?.companyName ?? null,
       inviterName: invite.invitedBy?.name ?? invite.invitedBy?.email ?? null,
@@ -112,8 +116,13 @@ export class InviteService {
       : null;
 
     const passwordHash = await bcrypt.hash(dto.password, this.bcryptRounds());
+    const now = new Date();
+    // Chosen through a mail from us, as after "Forgot password": the login is proven to be the person's own.
+    const proof = invite.isHr ? { passwordChangedAt: now, loginProvenAt: now, loginProvenFor: invite.email } : {};
     const user = await this.prisma.$transaction(async (tx) => {
-      if (limitCompanyId) await this.subscriptions.assertUserLimit(limitCompanyId, tx);
+      const claimed = await tx.userInvitation.updateMany({ where: { id: invite.id, consumedAt: null }, data: { consumedAt: now } });
+      if (claimed.count !== 1) throw new BadRequestException('Invalid or expired invitation link.');
+      if (limitCompanyId) await this.subscriptions.assertUserLimit(limitCompanyId, tx, invite.role.name);
       const created = await tx.user.create({
         data: {
           name: dto.name?.trim() || invite.name || invite.email.split('@')[0],
@@ -123,20 +132,21 @@ export class InviteService {
           shopId: invite.shopId ?? null,
           isActive: true,
           createdById: invite.invitedById,
+          ...proof,
         },
         include: { role: true },
       });
-
-      await tx.userInvitation.update({
-        where: { id: invite.id },
-        data: { consumedAt: new Date() },
-      });
-
+      if (invite.isHr) await this.startInHr(tx, invite, limitCompanyId, created.id);
       return created;
     });
     void this.accountEmails?.invitationAccepted(invite.id, user.id, true);
 
-    return this.auth.issueSessionForUser(user.id, ctx);
+    return this.auth.issueSessionForUser(user.id, invite.isHr ? { ...ctx, passwordSetAt: now } : ctx);
+  }
+
+  /** Whose account the link in the mail is for. */
+  async invitedEmail(token: string): Promise<string> {
+    return (await this.findValidInvite(token)).email.trim().toLowerCase();
   }
 
   /** The invitation a Google INVITE round trip carries: same validity rules as accept(). */
@@ -161,7 +171,7 @@ export class InviteService {
     const joined = await this.prisma.$transaction(async (tx) => {
       const invite = await tx.userInvitation.findFirst({
         where: { id: inviteId, consumedAt: null, expiresAt: { gt: new Date() } },
-        include: { shop: { select: { companyId: true } } },
+        include: { role: { select: { name: true } }, shop: { select: { companyId: true } } },
       });
       if (!invite) throw new BadRequestException('Invalid or expired invitation link.');
       if (invite.email.trim().toLowerCase() !== identity.email) {
@@ -171,7 +181,7 @@ export class InviteService {
       // Claim the invitation first: two concurrent acceptances cannot both join.
       const claimed = await tx.userInvitation.updateMany({ where: { id: invite.id, consumedAt: null }, data: { consumedAt: new Date() } });
       if (claimed.count !== 1) throw new ConflictException('This invitation was already accepted.');
-      if (!existingUserId && invite.shop?.companyId) await this.subscriptions.assertUserLimit(invite.shop.companyId, tx);
+      if (!existingUserId && invite.shop?.companyId) await this.subscriptions.assertUserLimit(invite.shop.companyId, tx, invite.role.name);
 
       if (existingUserId) {
         const { changed } = await this.joinExisting(tx, invite, existingUserId);
@@ -193,6 +203,7 @@ export class InviteService {
         },
       });
       await tx.oAuthAccount.create({ data: { provider: 'google', providerSubject: identity.subject, verifiedEmail: identity.email, userId: created.id } });
+      if (invite.isHr) await this.startInHr(tx, invite, invite.shop?.companyId, created.id);
       return { inviteId: invite.id, userId: created.id, newAccount: true, changed: true };
     });
     if (joined.changed) void this.accountEmails?.invitationAccepted(joined.inviteId, joined.userId, joined.newAccount);
@@ -200,29 +211,45 @@ export class InviteService {
   }
 
   /**
-   * An existing account joins the invited company: a new membership, or a removed or
-   * suspended one reinstated, with the invitation's role and shop. Joining takes a seat.
+   * An existing account joins the invited company: a new membership, or a removed one
+   * reinstated, with the invitation's role and shop. Joining takes a seat.
    * Already an active member: nothing changes, unless a staff login gets another role. The company becomes their last-used one, so
    * the session that follows opens it.
    */
   private async joinExisting(
     tx: Prisma.TransactionClient,
-    invite: { roleId: string; shopId: string | null; invitedById: string; shop: { companyId: string | null } | null },
+    invite: { roleId: string; role: { name: RoleName }; shopId: string | null; invitedById: string; isHr: boolean; employeeId: string | null; createdAt: Date; shop: { companyId: string | null } | null },
     userId: string,
   ): Promise<{ companyId: string; changed: boolean }> {
     const companyId = invite.shop?.companyId;
     if (!companyId) throw new BadRequestException('This invitation is not linked to a workspace.');
     const current = await tx.companyMembership.findUnique({ where: { userId_companyId: { userId, companyId } }, include: { role: { select: { name: true } } } });
+    // Whoever left after the invitation was sent needs a new one.
+    if (current?.status === MembershipStatus.REMOVED && current.removedAt && current.removedAt > invite.createdAt) {
+      throw new BadRequestException('This invitation has ended. Ask the company to invite you again.');
+    }
+    // They got a login here after the Owner invited them: it keeps its role, and the Owner decides about HR.
+    if (invite.isHr && current && current.status !== MembershipStatus.REMOVED) throw alreadyMember();
+    if (current?.isHr && current.status !== MembershipStatus.REMOVED) throw worksForHr();
+    // Whoever paused them opens the login again; an invitation from before that does not.
+    if (current?.status === MembershipStatus.SUSPENDED) throw new ForbiddenException('Your login in this company is paused. Ask the company to open it again.');
     // A staff login that accepts an invitation to another role becomes a paid user.
     const leavesStaff = current?.role.name === RoleName.STAFF && current.roleId !== invite.roleId;
     const changed = current?.status !== MembershipStatus.ACTIVE || leavesStaff;
+    // The Owner alone changes the login of somebody whose pay is hidden: also after removing it, or with an older invitation.
+    if (current && changed) await assertNotHiddenLogin(tx, { role: await this.roleOf(tx, companyId, invite.invitedById) }, companyId, userId);
     if (changed) {
-      await this.subscriptions.assertUserLimit(companyId, tx);
+      await this.subscriptions.assertUserLimit(companyId, tx, invite.role.name);
       await tx.companyMembership.upsert({
         where: { userId_companyId: { userId, companyId } },
         create: { userId, companyId, roleId: invite.roleId, defaultShopId: invite.shopId, invitedById: invite.invitedById },
         update: { status: MembershipStatus.ACTIVE, removedAt: null, roleId: invite.roleId, defaultShopId: invite.shopId, invitedById: invite.invitedById, joinedAt: new Date(), ...NO_HR_MARKS },
       });
+    }
+    if (invite.isHr) {
+      // Of an earlier stay: it ended with their place, and must not count as a login for the HR app now.
+      await tx.staffLogin.deleteMany({ where: { companyId, userId } });
+      await this.startInHr(tx, invite, companyId, userId);
     }
     if (changed) await endHrCodeSessions(tx, userId);
     await markLastUsed(tx, userId, companyId);
@@ -231,7 +258,28 @@ export class InviteService {
     if (user.onboardingStage === OnboardingStage.PROFILE || user.onboardingStage === OnboardingStage.PLAN) {
       await tx.user.update({ where: { id: userId }, data: { onboardingStage: OnboardingStage.DONE } });
     }
+    await tx.user.updateMany({ where: { id: userId, securityReturnStage: { in: [OnboardingStage.PROFILE, OnboardingStage.PLAN] } }, data: { securityReturnStage: OnboardingStage.DONE } });
     return { companyId, changed };
+  }
+
+  /** The role the person who invited has now; somebody who left has none that counts. */
+  private async roleOf(tx: Prisma.TransactionClient, companyId: string, userId: string): Promise<RoleName> {
+    const place = await tx.companyMembership.findUnique({ where: { userId_companyId: { userId, companyId } }, include: { role: { select: { name: true } } } });
+    return place?.status === MembershipStatus.ACTIVE ? place.role.name : RoleName.VIEWER;
+  }
+
+  /**
+   * The place of somebody invited to work for HR alone, in the transaction that made it. The Owner who invited them must
+   * still be one, and the company still have an HR role.
+   */
+  private async startInHr(tx: Prisma.TransactionClient, invite: { invitedById: string; employeeId: string | null }, companyId: string | null | undefined, userId: string): Promise<void> {
+    const place = (id: string) => ({ userId_companyId: { userId: id, companyId: companyId! } });
+    const inviter = companyId ? await tx.companyMembership.findUnique({ where: place(invite.invitedById), include: { role: { select: { name: true } } } }) : null;
+    if (inviter?.status !== MembershipStatus.ACTIVE || inviter.role.name !== RoleName.OWNER || !(await this.hrOffice.isOnIn(companyId!))) {
+      throw new BadRequestException('This invitation has ended. Ask the owner of the company to invite you again.');
+    }
+    await tx.companyMembership.update({ where: place(userId), data: { isHr: true, ownEmployeeId: invite.employeeId } });
+    await recordHrChange(tx, { id: userId, companyId: companyId! }, { action: 'HR_JOINED', changes: [{ field: 'userId', to: userId }] });
   }
 
   /**
@@ -249,7 +297,7 @@ export class InviteService {
       const joined = await this.prisma.$transaction(async (tx) => {
         const claimed = await tx.userInvitation.updateMany({ where: { id: found.id, consumedAt: null }, data: { consumedAt: new Date() } });
         if (claimed.count !== 1) throw new ConflictException('This invitation was already accepted.');
-        return this.joinExisting(tx, { roleId: found.roleId, shopId: found.shopId, invitedById: found.invitedById, shop: found.shop ? { companyId: found.shop.companyId } : null }, actor.id);
+        return this.joinExisting(tx, { roleId: found.roleId, role: found.role, isHr: found.isHr, employeeId: found.employeeId, createdAt: found.createdAt, shopId: found.shopId, invitedById: found.invitedById, shop: found.shop ? { companyId: found.shop.companyId } : null }, actor.id);
       });
       if (joined.changed) void this.accountEmails?.invitationAccepted(found.id, actor.id, false);
       return joined.companyId;
