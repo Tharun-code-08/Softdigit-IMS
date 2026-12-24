@@ -2,11 +2,12 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { ConfigService } from '@nestjs/config';
 import { AuditAction, EmployeeStatus, MembershipStatus, Prisma, RoleName, StaffPhoneState } from '@prisma/client';
 import { NO_HR_MARKS } from '../../common/auth/hr-marks';
+import { assertNotHiddenLogin, assertPayShown, isPayHiddenFrom, PayHidden } from '../../common/auth/hidden-pay';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { lastUsedCompanyId } from '../../common/auth/company-members';
 import { endSessionsIn } from '../../common/auth/company-sessions';
 import { NO_EMAIL } from '../../common/auth/no-email';
-import { assertMayTouchLogin } from '../../common/auth/pay-logins';
+import { assertMayTouchLogin, lockPlace } from '../../common/auth/pay-logins';
 import { lockEmployee } from '../../common/auth/staff-phones';
 import { HR_CODE_TTL_MS, INVITATION_TTL_MS, NO_HR_CODE, hashHrCode, indianMobile, newHrCode } from '../../common/auth/staff-login';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
@@ -27,7 +28,7 @@ export type StaffLoginState = 'NOT_INVITED' | 'INVITED' | 'EXPIRED' | 'JOINED' |
 export type StaffLoginProblem = 'NUMBER_MISSING' | 'NUMBER_WRONG' | 'NUMBER_USED_TWICE' | 'BIRTH_DATE_MISSING';
 /** Somebody uses the HR app with it; the website shows the phones of these logins. */
 const HAS_LOGIN: ReadonlySet<StaffLoginState> = new Set(['JOINED', 'BLOCKED', 'OTHER_LOGIN']);
-type NotInvited = Exclude<StaffLoginProblem, 'BIRTH_DATE_MISSING'> | 'NOT_FOUND' | 'LEFT' | 'NUMBER_IN_USE' | 'JOINED' | 'BLOCKED' | 'OTHER_LOGIN' | 'OWNER_ONLY' | 'OWN_RECORD' | 'WORKS_FOR_HR' | 'FAILED';
+type NotInvited = Exclude<StaffLoginProblem, 'BIRTH_DATE_MISSING'> | 'NOT_FOUND' | 'LEFT' | 'NUMBER_IN_USE' | 'JOINED' | 'BLOCKED' | 'OTHER_LOGIN' | 'OWNER_ONLY' | 'OWN_RECORD' | 'WORKS_FOR_HR' | 'PAY_HIDDEN' | 'FAILED';
 
 const REASONS: Record<NotInvited, string> = {
   NOT_FOUND: 'Employee not found.',
@@ -42,6 +43,7 @@ const REASONS: Record<NotInvited, string> = {
   OWNER_ONLY: 'The number opens a login that can see salaries. Only the Owner can change it.',
   OWN_RECORD: 'This is your own record. Only the Owner can invite you to the HR app.',
   WORKS_FOR_HR: 'This mobile number opens the login of somebody who works for HR. Take the HR role away from them first.',
+  PAY_HIDDEN: 'Only the Owner can do this: it is about the login of somebody whose pay is hidden.',
   FAILED: 'That did not work. Try again.',
 };
 export type InviteResult = { employeeId: string; result: 'INVITED' | 'NUMBER_UPDATED' } | { employeeId: string; result: 'NOT_INVITED'; reason: NotInvited; message: string };
@@ -61,7 +63,7 @@ const LOGIN_FIELDS = {
   user: { select: { phoneE164: true } },
 } satisfies Prisma.StaffLoginSelect;
 const EMPLOYEE_FIELDS = {
-  id: true, employeeCode: true, name: true, phone: true, dateOfBirth: true, isActive: true, status: true, userId: true,
+  id: true, employeeCode: true, name: true, phone: true, dateOfBirth: true, isActive: true, status: true, userId: true, payHiddenAt: true,
   shop: { select: { id: true, shopName: true } },
   staffLogin: { select: LOGIN_FIELDS },
   staffPhones: { where: { state: StaffPhoneState.WAITING }, select: { id: true }, take: 1 },
@@ -194,6 +196,7 @@ export class StaffLoginsService {
   private async inviteOne(actor: RequestUser, companyId: string, employee: EmployeeRow, memberships: Map<string, Membership>, shared: Set<string>): Promise<NotInvited | 'INVITED' | 'NUMBER_UPDATED'> {
     if (!isWorking(employee)) return 'LEFT';
     if ((await this.hrOffice.rulesFor(actor)).isOwn(employee)) return 'OWN_RECORD';
+    if (isPayHiddenFrom(actor, employee)) return 'PAY_HIDDEN';
     const state = stateOf(employee, memberships);
     if (state === 'BLOCKED' || state === 'OTHER_LOGIN') return state;
     const problem = this.numberProblem(employee.phone, shared);
@@ -210,6 +213,7 @@ export class StaffLoginsService {
       await this.prisma.$transaction(async (tx) => {
         if (correcting) await assertMayTouchLogin(tx, actor, login!.userId);
         await this.freeNumber(tx, actor, companyId, phoneE164, employee.id);
+        await this.assertStillShown(tx, actor, companyId, employee.id, login?.userId);
         // A login that was removed from the company, still on the employee record.
         if (state !== 'JOINED' && employee.userId) await unlinkLogin(tx, { companyId, employeeId: employee.id, userId: employee.userId });
         if (correcting) await tx.staffLogin.update({ where: { id: login!.id }, data: { phoneE164, ...NO_HR_CODE } });
@@ -222,6 +226,7 @@ export class StaffLoginsService {
       });
     } catch (error) {
       if (error instanceof WorksForHr) return 'WORKS_FOR_HR';
+      if (error instanceof PayHidden) return 'PAY_HIDDEN';
       if (error instanceof ConflictException) return 'JOINED';
       if (error instanceof ForbiddenException) return 'OWNER_ONLY';
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return 'NUMBER_IN_USE';
@@ -241,11 +246,22 @@ export class StaffLoginsService {
       select: { id: true, employeeId: true, userId: true, employee: { select: { isActive: true, status: true } } },
     });
     if (!old || (old.userId && isWorking(old.employee))) return;
+    // Taking the login off a hidden person's record would open it to changes on the Users page.
+    if (old.userId) await this.assertStillShown(tx, actor, companyId, old.employeeId, old.userId);
     await assertMayTouchLogin(tx, actor, old.userId);
     if (old.userId) await this.release(tx, companyId, old.employeeId, old.userId);
     await tx.staffLogin.delete({ where: { id: old.id } });
     // The other person's history says why their invitation or login is gone.
     await this.history(tx, actor, old.employeeId, old.userId ? 'LOGIN_RESET' : 'LOGIN_INVITATION_CANCELLED');
+  }
+
+  /** Asked under the locks, as the Owner may be hiding pay in the same moment: about the record, and about its login. */
+  private async assertStillShown(tx: Prisma.TransactionClient, actor: RequestUser, companyId: string, employeeId: string, userId: string | null | undefined) {
+    const employee = await lockEmployee(tx, companyId, employeeId);
+    if (employee) assertPayShown(actor, employee);
+    if (!userId) return;
+    await lockPlace(tx, companyId, userId);
+    await assertNotHiddenLogin(tx, actor, companyId, userId);
   }
 
   /** Takes a staff login out of the company and off the employee. A paid login only leaves the employee record. */
@@ -308,8 +324,10 @@ export class StaffLoginsService {
     const rules = await this.hrOffice.rulesFor(actor);
     if (!rules.mayLetIn) throw new ForbiddenException('Only the Owner and HR can show a one-time code.');
     await this.assertAvailable(actor);
-    const { employee, login } = await this.find(actor, employeeId);
+    const { companyId, employee, login } = await this.find(actor, employeeId);
     rules.assertNotOwn(employee);
+    assertPayShown(actor, employee);
+    if (login.userId) await assertNotHiddenLogin(this.prisma, actor, companyId, login.userId);
     await assertMayTouchLogin(this.prisma, actor, login.userId);
     const refusal = await this.staffJoin.hrCodeRefusal(login.id);
     if (refusal) throw new ConflictException(refusal);
@@ -321,6 +339,7 @@ export class StaffLoginsService {
       newValues: { event: 'HR_CODE_SHOWN', name: employee.name },
     });
     await this.prisma.$transaction(async (tx) => {
+      await this.assertStillShown(tx, actor, companyId, employee.id, login.userId);
       await this.history(tx, actor, employee.id, 'LOGIN_CODE_SHOWN');
       await tx.staffLogin.update({
         where: { id: login.id },
@@ -352,6 +371,7 @@ export class StaffLoginsService {
     (await this.hrOffice.rulesFor(actor)).assertNotOwn(employee);
     const userId = this.joinedUser(login);
     await this.prisma.$transaction(async (tx) => {
+      await this.assertStillShown(tx, actor, companyId, employeeId, userId);
       await assertMayTouchLogin(tx, actor, userId);
       await this.subscriptions.assertUserLimit(companyId, tx, RoleName.STAFF);
       await this.changeStatus(tx, companyId, userId, MembershipStatus.SUSPENDED, MembershipStatus.ACTIVE, 'This login is not blocked.');
