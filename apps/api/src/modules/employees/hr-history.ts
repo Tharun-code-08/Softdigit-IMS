@@ -8,6 +8,7 @@ export type HrAction =
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID'
   | LoginAction
+  | RightsAction
   | SetupAction;
 
 /** What happened to somebody's login for the HR phone app, and to the phones they use it on. */
@@ -15,6 +16,9 @@ export type LoginAction =
   | 'LOGIN_INVITED' | 'LOGIN_NUMBER_CORRECTED' | 'LOGIN_INVITATION_CANCELLED' | 'LOGIN_CODE_SHOWN' | 'LOGIN_JOINED' | 'LOGIN_CODE_USED'
   | 'LOGIN_BLOCKED' | 'LOGIN_UNBLOCKED' | 'LOGIN_RESET'
   | 'PHONE_NEW' | 'PHONE_APPROVED' | 'PHONE_SIGNED_OUT';
+
+/** Who works for HR and who sees salaries, decided by the Owner. The one change names the login. */
+export type RightsAction = 'HR_GIVEN' | 'HR_TAKEN' | 'SALARIES_ALLOWED' | 'SALARIES_REFUSED';
 
 /**
  * What was changed for shops, shifts, holidays and the roster. A line of the roster is about its employee; in the others

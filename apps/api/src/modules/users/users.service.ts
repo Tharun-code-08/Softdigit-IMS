@@ -1,5 +1,7 @@
-import { AuditAction, ChannelLinkStatus, ChatChannel, MembershipStatus, type Role, RoleName, type Shop } from '@prisma/client';
-import { NO_HR_MARKS } from '../../common/auth/hr-marks';
+import { AuditAction, ChannelLinkStatus, ChatChannel, MembershipStatus, type Prisma, type Role, RoleName, type Shop } from '@prisma/client';
+import { NO_HR_MARKS, NOT_FOR_HR } from '../../common/auth/hr-marks';
+import { HrOffice } from '../../common/auth/hr-office.service';
+import { assertMayTouchLogin, lockPlace, payLoginRefusal, placeIn, seesPayIn } from '../../common/auth/pay-logins';
 import {
   BadRequestException,
   ConflictException,
@@ -52,6 +54,9 @@ const USER_SECRET_FIELDS = {
   passwordHash: true,
   refreshTokenHash: true,
   mfaSecretEncrypted: true,
+  loginProvenAt: true,
+  loginProvenFor: true,
+  mfaOwnSince: true,
 } as const;
 
 @Injectable()
@@ -64,6 +69,7 @@ export class UsersService {
     private readonly subscriptions: SubscriptionService,
     private readonly emailNotifications: EmailNotificationsService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    private readonly hrOffice: HrOffice,
     @Optional() private readonly securityAlerts?: SecurityAlertsService,
     @Optional() private readonly accountEmails?: AccountEmailsService,
   ) {}
@@ -178,10 +184,22 @@ export class UsersService {
     return OWNER_GRANTED_PERMISSIONS.some((permission) => holdsPermission(held, permission));
   }
 
-  /** An Admin could otherwise make themselves an Accountant, or take over the login of one, and read every salary. */
-  private async assertMayTouchLogin(actor: RequestUser, role: { name: RoleName; permissions?: unknown }) {
+  /** An Admin could otherwise make themselves an Accountant, and read every salary. For a login that exists: pay-logins.ts. */
+  private async assertMayGiveRole(actor: RequestUser, role: { name: RoleName; permissions?: unknown }) {
     if (this.isOwner(actor) || !(await this.holdsOwnerGranted(actor.companyId, role))) return;
-    throw new ForbiddenException('This role can see salaries. Only the organisation owner can give it, or change such a login.');
+    throw new ForbiddenException('This role can see salaries. Only the organisation owner can give it.');
+  }
+
+  /**
+   * Asked again in the write, one change to a person at a time: the Owner may be giving this person HR in the same
+   * moment. A role that sees salaries counts also when it is taken away, in a company with an HR role.
+   */
+  private async assertMayChangeLogin(tx: Prisma.TransactionClient, actor: RequestUser, userId: string, touchesLogin: boolean): Promise<void> {
+    const companyId = assertCompanyId(actor);
+    await lockPlace(tx, companyId, userId);
+    const place = await placeIn(tx, companyId, userId);
+    if (!place || !seesPayIn(place)) return;
+    if (touchesLogin || place.isHr || place.seesPay || (await this.hrOffice.rulesFor(actor)).isOn) throw payLoginRefusal();
   }
 
   /** Refuses a role this actor may not give; returns its name, for the plan limit. */
@@ -189,7 +207,7 @@ export class UsersService {
     const role = await this.prisma.role.findUnique({ where: { id: roleId } });
     if (!role) throw new NotFoundException('Role not found');
     // The form always sends the role; one that does not change gives nothing.
-    if (roleId !== currentRoleId && role.name !== RoleName.OWNER) await this.assertMayTouchLogin(actor, role);
+    if (roleId !== currentRoleId && role.name !== RoleName.OWNER) await this.assertMayGiveRole(actor, role);
 
     // A staff login takes no paid place, so turning a user into one here would get around the plan limit.
     if (role.name === RoleName.STAFF) {
@@ -251,7 +269,11 @@ export class UsersService {
 
     const overrides = await loadRolePermissionOverrides(this.prisma, companyId);
     const previous = overrides[role.name] ?? (role.permissions as string[]);
-    if (!this.isOwner(actor) && OWNER_GRANTED_PERMISSIONS.some((p) => permissions.includes(p) && !previous.includes(p))) {
+    const added = OWNER_GRANTED_PERMISSIONS.filter((p) => permissions.includes(p) && !previous.includes(p));
+    const removed = OWNER_GRANTED_PERMISSIONS.filter((p) => !permissions.includes(p) && previous.includes(p));
+    const hrIsOn = (await this.hrOffice.rulesFor(actor)).isOn;
+    // With an HR role in the company, the Owner alone decides who sees salaries, in both directions.
+    if (!this.isOwner(actor) && (added.length || (hrIsOn && removed.length))) {
       throw new ForbiddenException('Only the organisation owner can let a role see salaries, run payroll or see bank and ID numbers');
     }
     const next = { ...overrides, [role.name]: permissions };
@@ -563,7 +585,7 @@ export class UsersService {
     if ((target.role.name === RoleName.OWNER || target.role.name === RoleName.ADMIN) && !this.isOrgAdmin(actor)) {
       throw new ForbiddenException('Only an administrator can change the email or password of an Owner or Admin');
     }
-    await this.assertMayTouchLogin(actor, target.role);
+    await assertMayTouchLogin(this.prisma, actor, target.id);
     if (await this.belongsElsewhere(target.id, actor.companyId)) {
       throw new ForbiddenException(
         'This person also belongs to another company, so only they can change their email or password (Forgot password on the sign-in page).',
@@ -609,8 +631,11 @@ export class UsersService {
       const keepsStaff = existing.role.name === RoleName.STAFF && resolvedRoleId === existing.roleId;
       if (!keepsStaff) newRole = await this.assertRoleAssignable(actor, resolvedRoleId, existing.roleId);
     }
-    if (dto.isActive === true && !existing.isActive) await this.assertMayTouchLogin(actor, existing.role);
-    if ((resolvedRoleId && resolvedRoleId !== existing.roleId) || dto.isActive === false) {
+    const reopens = dto.isActive === true && !existing.isActive;
+    if (reopens) await assertMayTouchLogin(this.prisma, actor, id);
+    const changesRole = !!resolvedRoleId && resolvedRoleId !== existing.roleId;
+    const changesEmail = !!dto.email && dto.email.toLowerCase().trim() !== existing.email.toLowerCase().trim();
+    if (changesRole || dto.isActive === false) {
       await this.assertNotLastOwner(actor.companyId, existing);
     }
 
@@ -638,6 +663,8 @@ export class UsersService {
       dto.isActive === true && !account.isActive && !(await this.belongsElsewhere(id, actor.companyId));
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      const touchesLogin = changesEmail || !!dto.password || reopens;
+      if (actor.companyId && !this.isOwner(actor) && (changesRole || touchesLogin)) await this.assertMayChangeLogin(tx, actor, id, touchesLogin);
       const nextUser = await tx.user.update({
         where: { id },
         data: {
@@ -645,6 +672,8 @@ export class UsersService {
           email: dto.email ? dto.email.toLowerCase().trim() : undefined,
           passwordHash,
           passwordChangedAt,
+          // Somebody else knows the password now, until the person proves the login again. A new address ends the proof too.
+          loginProvenAt: changesEmail || dto.password ? null : undefined,
           // Role and shop are per company (the membership, below); without a company only the
           // account's own role can change.
           roleId: actor.companyId ? undefined : resolvedRoleId,
@@ -667,7 +696,11 @@ export class UsersService {
         if (resolvedRoleId || dto.shopId !== undefined) {
           await tx.companyMembership.update({
             where: membershipKey,
-            data: { roleId: resolvedRoleId, defaultShopId: dto.shopId === undefined ? undefined : dto.shopId },
+            data: {
+              roleId: resolvedRoleId, defaultShopId: dto.shopId === undefined ? undefined : dto.shopId,
+              // The Owner's yes or no to salaries was for the old role. HR stays beside any role that can have it.
+              ...(changesRole ? { seesPay: null, ...(newRole && NOT_FOR_HR.has(newRole) ? { isHr: false } : {}) } : {}),
+            },
           });
         }
         if (dto.isActive === false) {

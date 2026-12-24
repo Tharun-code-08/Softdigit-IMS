@@ -1,5 +1,6 @@
 import { RoleName } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { UsersService } from './users.service';
 
 const admin: RequestUser = {
@@ -16,7 +17,7 @@ describe('UsersService.invite and existing accounts (multi-workspace 4d)', () =>
       $transaction: jest.fn(async () => { throw new Error('stop after the checks'); }),
     } as any;
     const subscriptions = { resolveCompanyIdForUser: jest.fn().mockResolvedValue('co-1'), assertUserLimit: jest.fn() };
-    const service = new UsersService(prisma, { get: jest.fn() } as any, { log: jest.fn() } as any, {} as any, subscriptions as any, {} as any, { del: jest.fn() } as any);
+    const service = new UsersService(prisma, { get: jest.fn() } as any, { log: jest.fn() } as any, {} as any, subscriptions as any, {} as any, { del: jest.fn() } as any, new HrOffice({ isEnabled: async () => false } as never));
     return { service, prisma };
   }
   const dto = { email: 'Ravi@Example.com', roleId: RoleName.SALES } as any;

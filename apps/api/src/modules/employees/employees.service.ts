@@ -8,6 +8,7 @@ import {
 import { AuditAction, EmployeeStatus, Prisma, type EmployeeSecret } from '@prisma/client';
 import { assertHrCode } from '../../common/auth/hr-door.service';
 import { HrOffice } from '../../common/auth/hr-office.service';
+import { assertMayTouchLogin } from '../../common/auth/pay-logins';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { AuditService } from '../audit/audit.service';
 import { throwDuplicateRecordConflict } from '../../common/errors/duplicate-conflict';
@@ -238,6 +239,7 @@ export class EmployeesService {
     rules.assertMayChangePeople();
     // The same rule as for an existing record: only the Owner says whose it is.
     rules.assertNotOwn({ userId: dto.userId ?? null });
+    if (rules.isOn) await assertMayTouchLogin(this.prisma, user, dto.userId);
     if (BANK_FIELDS.some((field) => dto[field])) assertHrCode(user);
     const name = dto.name.trim();
     const manualCode = dto.employeeCode?.trim();
@@ -398,6 +400,10 @@ export class EmployeesService {
       // By what really changed, because the form sends every field. Before and after: a login can be put on or taken off.
       if (changes.some(({ field }) => OWN_RECORD_FIELDS.has(field))) [current, employee].forEach((record) => rules.assertNotOwn(record));
       if (changes.some(({ field }) => (BANK_FIELDS as readonly string[]).includes(field))) assertHrCode(user);
+      // The number and the link decide who gets in with the phone app.
+      if (rules.isOn && changes.some(({ field }) => field === 'phone' || field === 'userId')) {
+        for (const userId of new Set([current.userId, employee.userId])) await assertMayTouchLogin(tx, user, userId);
+      }
       await keepHomeShop(tx, employee, current.shopId, today);
       if (current.userId && current.userId !== employee.userId) await forgetPhones(tx, { companyId, employeeId: id, userId: current.userId });
       if (changes.length) await recordHrChange(tx, user, { action: 'EMPLOYEE_CHANGED', employeeId: id, changes });

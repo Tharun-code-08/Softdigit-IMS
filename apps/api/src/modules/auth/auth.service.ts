@@ -108,6 +108,10 @@ export type LoginContext = {
   appLockOff?: boolean;
   /** A second step was typed just now, not skipped by a remembered browser: the HR pages open with this sign-in. */
   secondStepTyped?: boolean;
+  /** A password was typed or chosen for this sign-in: when that password was set. Never for Google, a number or HR's code. */
+  passwordSetAt?: Date | null;
+  /** The sign-in the request belongs to. */
+  sessionId?: string;
 };
 
 
@@ -411,6 +415,7 @@ export class AuthService {
         client: app?.client ?? null,
         deviceId: app?.deviceId ?? null,
         ...(ctx.secondStepTyped ? { hrUsedAt: now } : {}),
+        ...(ctx.passwordSetAt ? { passwordSetAt: ctx.passwordSetAt } : {}),
       },
     });
     await this.enforceSessionLimit(userId, session.id, activeCompanyId);
@@ -1185,41 +1190,27 @@ export class AuthService {
     if (!ok) {
       throw new UnauthorizedException('Current password is incorrect');
     }
-    await this.forceResetPassword(userId, dto.newPassword);
+    await this.replacePassword(userId, user.passwordHash, dto.newPassword);
     this.alert(userId, 'password_changed', ctx);
     return { ok: true };
   }
 
-  async forceResetPassword(userId: string, nextPassword: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('Account is not active');
-    }
+  /** Replaces the password that was checked, and no newer one. */
+  private async replacePassword(userId: string, checkedHash: string, nextPassword: string) {
     const newHash = await bcrypt.hash(nextPassword, this.bcryptRounds());
     const passwordChangedAt = new Date();
-    await this.prisma.$transaction([
-      this.prisma.user.update({
-        where: { id: userId },
-        data: {
-          passwordHash: newHash,
-          passwordChangedAt,
-          failedLoginCount: 0,
-          lockedUntil: null,
-        },
-      }),
+    await this.prisma.$transaction(async (tx) => {
+      const replaced = await tx.user.updateMany({
+        where: { id: userId, isActive: true, passwordHash: checkedHash },
+        data: { passwordHash: newHash, passwordChangedAt, failedLoginCount: 0, lockedUntil: null },
+      });
+      if (replaced.count !== 1) throw new UnauthorizedException('Current password is incorrect');
       // Revoke every active session so prior cookies cannot be replayed.
-      this.prisma.session.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: passwordChangedAt },
-      }),
-      this.prisma.trustedMfaDevice.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: passwordChangedAt },
-      }),
-    ]);
+      await tx.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: passwordChangedAt } });
+      await tx.trustedMfaDevice.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: passwordChangedAt } });
+    });
     // Remembered phones too: a number sign-in on any of them asks for the emailed code again.
     await this.forgetPhones(userId);
-    return { ok: true, passwordChangedAt };
   }
 
   /**

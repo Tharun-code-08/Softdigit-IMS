@@ -12,6 +12,9 @@ export type HrRefusal =
   | 'HR_WEBSITE_ONLY'
   | 'HR_TWO_STEP_REQUIRED'
   | 'HR_SIGN_IN_AGAIN'
+  | 'HR_NEEDS_EMAIL'
+  | 'HR_NEEDS_OWN_PASSWORD'
+  | 'HR_NEEDS_NEW_TWO_STEP'
   | 'HR_LOCKED'
   /** The pages are open, but this step needs a code typed in the last minutes. */
   | 'HR_CODE_REQUIRED';
@@ -30,6 +33,11 @@ export class HrRules {
 
   get isOwner(): boolean {
     return this.user.role === RoleName.OWNER;
+  }
+
+  /** Showing a one-time code and approving a phone let somebody in, so an Admin does neither, with the switch on or off. */
+  get mayLetIn(): boolean {
+    return this.isOwner || !!this.user.isHr;
   }
 
   /** By who the person is, not by "everybody but the Admin": a role can be given the right to change staff. */
@@ -65,10 +73,15 @@ export class HrRules {
 export class HrOffice {
   constructor(private readonly flags: FeatureFlagsService) {}
 
+  /** Whether the company has an HR role. For one person ask rulesFor: their marks count with the switch off too. */
+  isOnIn(companyId: string): Promise<boolean> {
+    return this.flags.isEnabled(companyId, 'hr-office');
+  }
+
   /** Ask before a transaction starts: the switch is read outside it. */
   async rulesFor(user: Person): Promise<HrRules> {
     // Without a company there is no staff to protect, and the services refuse. Switching the company off must not loosen
     // anything for somebody who works for HR, or sees salaries by the Owner's yes.
-    return new HrRules(user, !!user.isHr || !!user.seesPay || (!!user.companyId && (await this.flags.isEnabled(user.companyId, 'hr-office'))));
+    return new HrRules(user, !!user.isHr || !!user.seesPay || (!!user.companyId && (await this.isOnIn(user.companyId))));
   }
 }

@@ -26,7 +26,7 @@ const WITH_PEOPLE = {
   user: {
     select: {
       isActive: true, deletedAt: true, email: true, mfaEnabled: true, phoneE164: true,
-      memberships: { where: { status: { not: MembershipStatus.REMOVED } }, select: { companyId: true, status: true, role: { select: { name: true } } } },
+      memberships: { where: { status: { not: MembershipStatus.REMOVED } }, select: { companyId: true, status: true, isHr: true, seesPay: true, role: { select: { name: true } } } },
     },
   },
 } satisfies Prisma.StaffLoginInclude;
@@ -153,7 +153,7 @@ export class StaffJoinService {
       if (!canUse(row)) return 'This login is switched off.';
       if (!row.employee.isActive || row.employee.status === 'EXITED') return 'This employee has left.';
       const [membership, ...others] = row.user!.memberships;
-      const plainHere = !others.length && membership?.companyId === row.companyId && membership.role.name === RoleName.STAFF;
+      const plainHere = !others.length && membership?.companyId === row.companyId && membership.role.name === RoleName.STAFF && !membership.isHr && !membership.seesPay;
       if (!plainHere || row.user!.mfaEnabled || hasRealEmail(row.user!.email)) return SMS_ONLY;
       return membership.status === MembershipStatus.ACTIVE ? null : 'This login is blocked. Unblock it first.';
     });

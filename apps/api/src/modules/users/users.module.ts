@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { HrOfficeModule } from '../../common/auth/hr-office.module';
 import { CacheModule } from '../../common/cache/cache.module';
 import { BillingModule } from '../billing/billing.module';
 import { EmailNotificationsModule } from '../email-notifications/email-notifications.module';
@@ -9,7 +10,7 @@ import { AccountEmailsService } from '../auth/account-emails.service';
 import { UserShopAccessService } from './user-shop-access.service';
 
 @Module({
-  imports: [BillingModule, EmailNotificationsModule, CacheModule],
+  imports: [HrOfficeModule, BillingModule, EmailNotificationsModule, CacheModule],
   controllers: [UsersController],
   providers: [UsersService, UserShopAccessService, SecurityAlertsService, AccountEmailsService],
 })

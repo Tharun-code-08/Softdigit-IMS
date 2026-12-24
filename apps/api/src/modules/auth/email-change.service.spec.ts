@@ -84,7 +84,7 @@ describe('EmailChangeService', () => {
     const done = await t.svc.confirm(t.tokenFrom(1), { ip: '1.2.3.4' });
     expect(done.email).toBe('new.address@example.com');
     expect(t.tx.user.updateMany).toHaveBeenCalledWith({
-      where: { id: 'u1', email: 'priya@example.com', isActive: true },
+      where: { id: 'u1', email: 'priya@example.com', isActive: true, OR: [{ passwordChangedAt: null }, { passwordChangedAt: { lte: expect.any(Date) } }] },
       data: { email: 'new.address@example.com' },
     });
     expect(t.tx.passwordResetRequest.updateMany).toHaveBeenCalled();
