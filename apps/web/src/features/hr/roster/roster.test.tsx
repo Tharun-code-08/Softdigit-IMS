@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { Holiday, HolidayYear, HrShop, Shift, ShiftVersion } from '@/hooks/use-hr-setup';
+import { useHrDoor } from '@/lib/hr-door';
 import { useAuthStore } from '@/store/authStore';
 import { choose, optionsOf } from '@/test/choose';
 import { toast } from 'sonner';
@@ -91,7 +92,7 @@ beforeEach(() => {
   });
   for (const call of [api.post, api.patch, api.put, api.delete]) call.mockResolvedValue(ok({}));
 });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); useHrDoor.setState({ access: null }); });
 
 describe('the switch', () => {
   it.each(['shops', 'shifts', 'holidays'])('says that attendance is not switched on, and asks for nothing else: %s', async (page) => {
@@ -135,6 +136,31 @@ describe('somebody who may only look', () => {
     fireEvent.click(await screen.findByText(text));
     expect(screen.queryByRole('button', { name: /Add|Actions/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText('Only the Owner and HR can change this.')).not.toBeInTheDocument();
+  });
+
+  it.each([['shops?edit=s1', 'Main shop'], ['shifts?edit=new', 'General'], ['holidays?edit=new', 'Pongal']])('so does an Admin once the company has an HR role, who is told why: %s', async (page, text) => {
+    signIn(['employee:read', 'employee:write']);
+    useHrDoor.setState({ access: { applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: false }, twoStep: null } });
+    open(`/hr/roster/${page}`);
+    fireEvent.click(await screen.findByText(text));
+    expect(screen.getByText('Only the Owner and HR can change this.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add|Actions/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('a window that is open when the page learns that only the Owner and HR may change this', () => {
+  it.each([
+    ['shifts', 'General', 'Change the times'],
+    ['holidays', 'Pongal', 'Remove'],
+  ])('closes: %s', async (page, name, item) => {
+    open(`/hr/roster/${page}`);
+    await pick(name, item);
+    await dialog();
+    act(() => useHrDoor.setState({ access: { applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: false }, twoStep: null } }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByText('Only the Owner and HR can change this.')).toBeInTheDocument();
   });
 });
 

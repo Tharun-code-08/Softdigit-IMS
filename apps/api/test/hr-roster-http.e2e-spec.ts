@@ -119,4 +119,18 @@ describe('Roster of HR over HTTP (e2e)', () => {
     await call('get', week, undefined, staff).expect(403);
     await request(app.getHttpServer()).get(`/api/v1/${week}`).expect(401);
   });
+
+  // The last one: from here on HR asks the Owner for a code.
+  it('is read by an Admin as before, but not changed, once the company has an HR role', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const admin = await signIn(RoleName.ADMIN);
+    const changes = () => [
+      call('post', 'roster/days', { employeeIds: [employeeId], from: day(3), to: day(3), change: 'OFF' }, admin),
+      call('post', 'shifts', { name: `Late ${randomUUID().slice(0, 4)}`, starts: '12:00', ends: '20:00', restFrom: null, restTo: null, graceMinutes: 0 }, admin),
+    ];
+    for (const sent of changes()) await sent.expect(201);
+    await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-office', true);
+    for (const sent of changes()) expect((await sent.expect(403)).body.error).toMatchObject({ code: 'PEOPLE_READ_ONLY', message: 'Only the Owner and HR can change this.' });
+    await call('get', week, undefined, admin).expect(200);
+  });
 });

@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { Shift, ShiftVersion } from '@/hooks/use-hr-setup';
 import type { RosterDay, RosterRow, UsualShift } from '@/hooks/use-roster';
+import { useHrDoor } from '@/lib/hr-door';
 import { useAuthStore } from '@/store/authStore';
 import { choose, optionsOf } from '@/test/choose';
 import { addDays } from '../data/dates';
@@ -110,7 +111,7 @@ beforeEach(() => {
   api.post.mockResolvedValue(saved(1));
   api.delete.mockResolvedValue(ok({ ok: true }));
 });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); useHrDoor.setState({ access: null }); });
 
 describe('the week', () => {
   it('shows what each kind of day is', async () => {
@@ -291,6 +292,16 @@ describe('somebody who may only look', () => {
     expect(screen.queryByRole('button', { name: 'Assign shifts' })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it('so does an Admin once the company has an HR role, who is told why', async () => {
+    signIn(['employee:read', 'employee:write']);
+    useHrDoor.setState({ access: { applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: false }, twoStep: null } });
+    open('/hr/roster?assign=yes');
+    await row(/Asha Rao/);
+    expect(screen.getByText('Only the Owner and HR can change this.')).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
 });
 
 describe('assign shifts', () => {
@@ -299,6 +310,16 @@ describe('assign shifts', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Assign shifts' }));
     return dialog();
   }
+
+  it('says beside the people that HR plans their own days only from tomorrow on', async () => {
+    const window = await openDay(/^Asha Rao, Wed 23 Dec 2026/);
+    const own = 'You can plan your own days only from tomorrow on. The days up to today are for the Owner.';
+    api.post.mockRejectedValue({ response: { status: 403, data: { success: false, error: { code: 'OWN_RECORD', message: own, details: { field: 'employeeIds' } } } } });
+    // The day has a shift, which is there once the shifts have loaded.
+    await waitFor(() => expect(window.getByRole('combobox', { name: /^Shift/ })).toHaveTextContent('Night'));
+    press(window, 'Assign');
+    await waitFor(() => expect(window.getByRole('combobox', { name: 'People' })).toHaveAccessibleDescription(own));
+  });
 
   it('gives several people a usual shift from a day on, then reads the roster again', async () => {
     const window = await openEmpty();

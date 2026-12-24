@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useHolidays, type Holiday } from '@/hooks/use-hr-setup';
-import { hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
 import { formatDay } from '../data/dates';
 import { companyToday } from '../payroll/payroll-format';
 import { Button, EmptyState, Note } from '../ui/basics';
@@ -13,11 +11,12 @@ import { DataTable, type Column } from '../ui/table';
 import { appliesTo, HOLIDAY_KIND, paidHolidaysText } from './holiday-text';
 import { HolidayDialog, RemoveHolidayDialog } from './HolidayDialogs';
 import { RosterTabs } from './RosterTabs';
+import { useMayPlan } from './use-may-plan';
 
 export function HolidaysPage() {
   const thisYear = Number(companyToday().slice(0, 4));
   const years = [thisYear - 1, thisYear, thisYear + 1];
-  const canChange = useAuthStore((s) => hasPermission(s.user, 'employee:write'));
+  const { mayPlan: canChange } = useMayPlan();
   const [params, setParams] = useSearchParams();
   const year = years.find((one) => String(one) === params.get('year')) ?? thisYear;
   const edit = params.get('edit');
@@ -64,7 +63,7 @@ export function HolidaysPage() {
           );
         }}
       </Loaded>
-      {removing && <RemoveHolidayDialog holiday={removing} onClose={() => setRemoving(null)} />}
+      {canChange && removing && <RemoveHolidayDialog holiday={removing} onClose={() => setRemoving(null)} />}
     </>
   );
 }

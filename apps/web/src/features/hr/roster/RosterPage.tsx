@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { useHrShops } from '@/hooks/use-hr-setup';
 import { NO_SHOP, useRoster, type RosterRow, type UsualShift } from '@/hooks/use-roster';
-import { hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
 import { addDays, eachDay, formatWeek, mondayOf } from '../data/dates';
 import { companyToday, people } from '../payroll/payroll-format';
 import { Button, Card, EmptyState, LoadProblem, Note } from '../ui/basics';
@@ -15,6 +13,7 @@ import { RosterGrid, type RosterActions } from './RosterGrid';
 import { RosterTabs } from './RosterTabs';
 import { TakeBackUsualDialog } from './TakeBackUsualDialog';
 import { weekIn } from './roster-text';
+import { useMayPlan } from './use-may-plan';
 
 const ALL = 'all';
 
@@ -26,7 +25,7 @@ const NOBODY_AT_SHOP = { title: 'Nobody works at this shop', body: 'Choose anoth
 
 export function RosterPage() {
   const today = companyToday();
-  const canChange = useAuthStore((s) => hasPermission(s.user, 'employee:write'));
+  const { mayPlan: canChange } = useMayPlan();
   const [weekInAddress, setWeek] = useParam('week');
   const [shop, setShop] = useParam('shop', ALL);
   const [assign, setAssign] = useParam('assign');

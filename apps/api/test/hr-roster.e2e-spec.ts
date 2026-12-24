@@ -34,6 +34,8 @@ const WEEK = { from: '2026-12-21', to: '2026-12-27' };
   let history: HrHistoryService;
   const companies: string[] = [];
   let seq = 0;
+  /** Whether the companies have an HR role. */
+  let hasHrRole = false;
   jest.setTimeout(120_000);
 
   type Company = { hr: RequestUser; companyId: string; shopIds: string[]; morning: string; night: string };
@@ -96,14 +98,14 @@ const WEEK = { from: '2026-12-21', to: '2026-12-27' };
     prisma = new PrismaService();
     await prisma.$connect();
     const audit = new AuditService(prisma);
-    roster = new RosterService(prisma, audit);
+    roster = new RosterService(prisma, audit, new HrOffice({ isEnabled: async () => hasHrRole } as never));
     shifts = new ShiftsService(prisma, audit);
     holidays = new HrHolidaysService(prisma, audit);
     // Everybody here gets their number by hand.
     employees = new EmployeesService(prisma, {} as never, audit, new HrOffice({ isEnabled: async () => false } as never), { isNeeded: async () => false } as never);
     history = new HrHistoryService(prisma, new HrOffice({ isEnabled: async () => false } as never));
   });
-  beforeEach(() => { at(NOON); });
+  beforeEach(() => { at(NOON); hasHrRole = false; });
   afterEach(() => { jest.useRealTimers(); });
   afterAll(async () => {
     if (!prisma) return;
@@ -323,6 +325,71 @@ const WEEK = { from: '2026-12-21', to: '2026-12-27' };
     const west = await company(['One'], 'America/New_York');
     const theirs = await hire(west);
     expect(await refusal(give(west, [theirs], { from: '2026-12-31' }))).toBe('done');
+  });
+
+  describe('the own days of somebody who works for HR', () => {
+    const [TODAY, TOMORROW] = ['2026-12-24', '2026-12-25'];
+    const reason = 'Came later';
+
+    const KNOWN: [string, Partial<RequestUser>, boolean][] = [
+      ['by the login that is linked to it', { role: RoleName.ADMIN, isHr: true }, true],
+      ['because the Owner named it in the invitation', { role: RoleName.STAFF, isHr: true }, false],
+    ];
+    // Not it.each: the rights to create a company reach only plain tests.
+    for (const [how, who, isLinked] of KNOWN) {
+      it(`are theirs to plan only from tomorrow on. Their record is known ${how}`, async () => {
+        hasHrRole = true;
+        const own = await company();
+        const [id, other] = [await hire(own), await hire(own, 'Bala')];
+        if (isLinked) await prisma.employee.update({ where: { id }, data: { userId: own.hr.id } });
+        const me: Company = { ...own, hr: { ...own.hr, ...who, ...(isLinked ? {} : { ownEmployeeId: id }) } };
+        await give(own, [id, other], { from: '2026-12-01', reason });
+        const before = await lines(own);
+
+        const refused = [
+          () => change(me, [id], { from: TODAY, to: TODAY }),
+          () => change(me, [id], { from: '2026-12-21', to: '2026-12-22', reason }),
+          // Also as one of many, and when only the first of the days is today.
+          () => change(me, [other, id], { from: TODAY, to: '2026-12-30', change: 'SHIFT', shiftId: own.night }),
+          () => change(me, [id], { from: '2026-12-21', to: '2026-12-21', change: 'USUAL', reason }),
+          () => give(me, [id], { from: TODAY, shiftId: own.night }),
+          () => give(me, [other, id], { from: '2026-12-10', weeklyOffs: [1, 2, 3], reason }),
+        ];
+        for (const one of refused) {
+          await expect(one()).rejects.toMatchObject({ status: 403, response: { code: 'OWN_RECORD', message: 'You can plan your own days only from tomorrow on. The days up to today are for the Owner.', details: { field: 'employeeIds' } } });
+        }
+        expect(await lines(own)).toHaveLength(before.length);
+        expect(await prisma.hrRosterDay.count({ where: { companyId: own.companyId } })).toBe(0);
+
+        // Coming days, and taking back what has not started.
+        expect(await refusal(change(me, [id, other], { from: TOMORROW, to: TOMORROW }))).toBe('done');
+        expect(await refusal(give(me, [id], { from: TOMORROW, shiftId: own.night }))).toBe('done');
+        expect(await refusal(takeBack(me, (await row(own, id)).coming[0].id))).toBe('done');
+        // Everybody else's days as before, and the Owner plans theirs.
+        expect(await refusal(change(me, [other], { from: '2026-12-21', to: TODAY, reason }))).toBe('done');
+        expect(await refusal(change(own, [id], { from: '2026-12-21', to: TODAY, reason }))).toBe('done');
+        expect((await week(own, id)).slice(0, 5)).toEqual(['21 OFF changed', '22 OFF changed', '23 OFF changed', '24 OFF changed', '25 OFF changed']);
+      });
+    }
+
+    it('today is the day of the company, also just after midnight', async () => {
+      hasHrRole = true;
+      const own = await company();
+      const id = await hire(own);
+      const me: Company = { ...own, hr: { ...own.hr, role: RoleName.STAFF, isHr: true, ownEmployeeId: id } };
+      await give(own, [id]);
+      // 00:01 on the 25th in India, still the 24th in Greenwich.
+      at('2026-12-24T18:31:00Z');
+      expect([await refusal(change(me, [id], { from: TOMORROW, to: TOMORROW })), await refusal(change(me, [id], { from: '2026-12-26', to: '2026-12-26' }))]).toEqual(['403 employeeIds', 'done']);
+    });
+
+    it('stay free to plan in a company without an HR role', async () => {
+      const own = await company();
+      const id = await hire(own);
+      await prisma.employee.update({ where: { id }, data: { userId: own.hr.id } });
+      const admin: Company = { ...own, hr: { ...own.hr, role: RoleName.ADMIN } };
+      expect([await refusal(give(admin, [id], { from: '2026-12-21', reason })), await refusal(change(admin, [id], { from: TODAY, to: TODAY }))]).toEqual(['done', 'done']);
+    });
   });
 
   describe('a shift in the archive', () => {

@@ -90,6 +90,21 @@ describe('Webhooks (e2e)', () => {
     return eventId;
   }
   const deliver = () => asSystem(() => app.get(WebhooksService).deliverDue());
+  /**
+   * Relays and sends until the receiver has a request for this address. The server's own jobs do both beside the test, so
+   * it does not matter who sent it. Without one it says what became of the deliveries.
+   */
+  async function sentTo(url: string): Promise<Sent> {
+    for (let i = 0; i < 200; i += 1) {
+      await asSystem(() => app.get(EventRelayService).tick());
+      await deliver();
+      const found = sent.find((s) => s.url === url);
+      if (found) return found;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const left = await asSystem(() => prisma.webhookDelivery.findMany({ where: { endpoint: { url } }, select: { status: true, attempts: true, lastError: true, nextAttemptAt: true } }));
+    throw new Error(`Nothing was sent to ${url}. Its deliveries: ${JSON.stringify(left)}`);
+  }
   const deliveries = (ctx: WorkflowContext, endpointId: string) => asSystem(() => prisma.webhookDelivery.findMany({ where: { companyId: ctx.companyId, endpointId }, orderBy: { createdAt: 'asc' } }));
 
   it('sends subscribed events signed, retries failures, and refuses unsafe or foreign endpoints', async () => {
@@ -205,17 +220,14 @@ describe('Webhooks (e2e)', () => {
     expect(await asSystem(() => prisma.webhookDelivery.count({ where: { companyId: rival.companyId } }))).toBe(0);
 
     // An issued invoice reaches an endpoint subscribed to invoice.created, with its number and total.
-    const invoiceHook = ok<WithSecret>(await api.post('/api/v1/api-access/webhooks').send({ url: 'https://hooks.example.test/invoices', events: ['invoice.created'] }));
+    ok(await api.post('/api/v1/api-access/webhooks').send({ url: 'https://hooks.example.test/invoices', events: ['invoice.created'] }));
+    sent.length = 0;
+    answer = 200;
     const issued = ok<{ id: string; invoiceNumber: string }>(
       await api.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: ctx.customerId, items: [{ description: 'Webhook widget', quantity: 2, unitPrice: 50, gstRate: 0 }] }),
     );
-    await relayUntil(async () => (await asSystem(() => prisma.webhookDelivery.count({ where: { endpointId: invoiceHook.id } }))) > 0);
-    sent.length = 0;
-    answer = 200;
-    await deliver();
-    const invoiceSend = sent.find((s) => s.url === 'https://hooks.example.test/invoices');
-    expect(invoiceSend).toBeTruthy();
-    expect(JSON.parse(invoiceSend!.body)).toMatchObject({ type: 'invoice.created', data: { invoiceId: issued.id, invoiceNumber: issued.invoiceNumber, kind: 'INVOICE', source: 'INVOICE', customerId: ctx.customerId, totalValue: 100 } });
+    const invoiceSend = await sentTo('https://hooks.example.test/invoices');
+    expect(JSON.parse(invoiceSend.body)).toMatchObject({ type: 'invoice.created', data: { invoiceId: issued.id, invoiceNumber: issued.invoiceNumber, kind: 'INVOICE', source: 'INVOICE', customerId: ctx.customerId, totalValue: 100 } });
 
     // Removed: gone with its log; audited throughout.
     ok(await api.delete(`/api/v1/api-access/webhooks/${other.id}`));

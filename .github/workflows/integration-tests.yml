@@ -19,9 +19,14 @@ concurrency:
 
 jobs:
   api-business-workflows:
-    name: API business workflows
+    name: API business workflows (${{ matrix.half }} of 2)
     runs-on: ubuntu-latest
-    # The full API e2e takes 22-30 minutes and grows with every module; at 30 it was cancelled with no test failing.
+    # The full API e2e grows with every module: in one go it reached 45 minutes and was cancelled with only a few suites left.
+    # Each half has its own database and Redis.
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     timeout-minutes: 45
     services:
       postgres:
@@ -130,7 +135,7 @@ jobs:
       # query made outside any TenantContext gets no tenant and no system access,
       # so every request, guard, job and timer must set its own context. Test code
       # itself runs with explicit system access (apps/api/test/helpers/system-access.ts).
-      - run: npm run test:e2e --workspace=api -- --forceExit
+      - run: npm run test:e2e --workspace=api -- --forceExit --shard=${{ matrix.half }}/2
 
   playwright-mobile:
     name: Playwright (Phase 8 mobile)
