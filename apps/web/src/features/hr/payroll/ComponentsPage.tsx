@@ -11,6 +11,7 @@ import { DataTable, type Column } from '../ui/table';
 import { ArchiveComponentDialog } from './ArchiveComponentDialog';
 import { employeeCountOf } from './payroll-format';
 import { PayrollTabs } from './PayrollTabs';
+import { RenameComponentDialog } from './RenameComponentDialog';
 
 const TYPES = [{ value: 'EARNING', label: 'Earning' }, { value: 'DEDUCTION', label: 'Deduction' }];
 
@@ -20,6 +21,7 @@ export function ComponentsPage() {
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
   /** Set when the server says people still have the component being archived. */
   const [inUse, setInUse] = useState<{ component: SalaryComponent; employeeCount: number | null } | null>(null);
+  const [renaming, setRenaming] = useState<SalaryComponent | null>(null);
 
   async function toggle(component: SalaryComponent) {
     try {
@@ -41,10 +43,15 @@ export function ComponentsPage() {
     { key: 'statutory', header: 'Statutory', width: 110, cell: (row) => (row.isStatutory ? 'Yes' : 'No') },
     { key: 'status', header: 'Status', width: 130, cell: (row) => <Badge status={row.isActive ? 'active' : 'archived'} /> },
     ...(canManage ? [{
-      key: 'actions', header: <span className="sr-only">Actions</span>, width: 100, right: true,
+      key: 'actions', header: <span className="sr-only">Actions</span>, width: 190, right: true,
       cell: (row: SalaryComponent) => {
         const label = row.isActive ? 'Archive' : 'Restore';
-        return <Button look="tertiary" size="small" disabled={update.isPending} aria-label={`${label} ${row.name}`} onClick={() => void toggle(row)}>{label}</Button>;
+        return (
+          <span className="inline-flex">
+            <Button look="tertiary" size="small" disabled={update.isPending} aria-label={`Rename ${row.name}`} onClick={() => setRenaming(row)}>Rename</Button>
+            <Button look="tertiary" size="small" disabled={update.isPending} aria-label={`${label} ${row.name}`} onClick={() => void toggle(row)}>{label}</Button>
+          </span>
+        );
       },
     }] : []),
   ];
@@ -63,6 +70,7 @@ export function ComponentsPage() {
       </Loaded>
       {canManage && <AddComponentCard />}
       {inUse && <ArchiveComponentDialog {...inUse} onClose={() => setInUse(null)} />}
+      {renaming && <RenameComponentDialog component={renaming} onClose={() => setRenaming(null)} />}
     </>
   );
 }
