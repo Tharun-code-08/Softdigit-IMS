@@ -81,11 +81,11 @@ describe('Privacy notice for staff over HTTP (e2e)', () => {
 
   it('is closed until it is switched on for the company', async () => {
     if (!E2E_DB_ENABLED) return;
-    expect(data(await call('get', 'hr-notice/available').expect(200))).toEqual({ available: false });
+    expect(data(await call('get', 'hr-notice/available').expect(200))).toEqual({ available: false, bankYesNeeded: false });
     for (const sent of [call('get', 'hr-notice'), call('get', 'hr-notice/people'), call('put', 'hr-notice/draft', TEXT), call('post', 'hr-notice/publish', { from: TODAY }), inApp('get', 'hr/me/notice')]) expect(await refusal(sent)).toBe('403 NOT_SWITCHED_ON');
     expect(data(await inApp('get', 'hr-app/start').expect(200))).toMatchObject({ notice: null });
     await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-notice', true);
-    expect(data(await call('get', 'hr-notice/available').expect(200))).toEqual({ available: true });
+    expect(data(await call('get', 'hr-notice/available').expect(200))).toEqual({ available: true, bankYesNeeded: true });
     expect(data(await call('get', 'hr-notice').expect(200))).toEqual({ draft: null, current: null, coming: null, earlier: [] });
     expect((await inApp('get', 'hr/me/notice').expect(200)).body.data).toBeNull();
   });
@@ -106,7 +106,7 @@ describe('Privacy notice for staff over HTTP (e2e)', () => {
     expect(data(res)).toMatchObject({ company: `Notice ${tag}`, answer: { value: 'READ', at: TODAY }, bank: { value: 'YES', at: TODAY } });
     expect(data(await inApp('get', 'hr/me/notice').expect(200))).toEqual(data(res));
 
-    const line = { employeeId, name: 'Asha', shop: 'Main shop', answer: 'READ', version: 1, at: TODAY, how: 'APP', bank: 'YES' };
+    const line = { employeeId, name: 'Asha', shop: 'Main shop', answer: 'READ', version: 1, at: TODAY, how: 'APP', bank: 'YES', hasAccount: false };
     expect((await call('get', 'hr-notice/people?state=READ&take=1').expect(200)).body).toMatchObject({ data: [line], meta: { nextCursor: null, limit: 1, hasMore: false } });
     expect(data(await call('get', `hr-notice/people/${employeeId}`).expect(200))).toEqual(line);
     expect(data(await call('post', 'hr-notice/paper', { employeeId, noticeId, notice: false, bank: 'NO', signedOn: TODAY }).expect(200))).toEqual({ ...line, bank: 'NO' });

@@ -139,6 +139,13 @@ describe('who works for HR and who sees salaries', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
+  it.each([[true, 1], [false, 0]])('says that the Owner is told of changes to pay and bank details only where there is an HR role: %s', async (available, times) => {
+    roles = { ...roles, available };
+    open();
+    await row('Ravi');
+    expect(screen.queryAllByText(/somebody else changes the salary or bank details of staff, you are told/)).toHaveLength(times);
+  });
+
   it('shows which roles give rights to staff or pay', async () => {
     open();
     const table = within(await screen.findByRole('table', { name: 'What each role can do in HR' }));

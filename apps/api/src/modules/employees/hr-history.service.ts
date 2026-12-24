@@ -41,8 +41,14 @@ const ATTENDANCE = Object.keys({
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */
 const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED', 'PHONE_NEW'] satisfies LoginAction[]);
-/** A phone that the setting approved counts as approved by the person who used it. */
-const isOwn = (action: string, changes: HrChange[]) => OWN.has(action) || (action === 'PHONE_APPROVED' && changes.some(({ field }) => field === 'setting'));
+/**
+ * A phone that the setting approved counts as approved by the person who used it. A bank yes ends in the app, by the
+ * person, or on a paper that HR enters: only the paper has a day of signature.
+ */
+const isOwn = (action: string, changes: HrChange[]) => {
+  const has = (name: string) => changes.some(({ field }) => field === name);
+  return OWN.has(action) || (action === 'PHONE_APPROVED' && has('setting')) || (action === 'BANK_YES_ENDED' && !has('signedOn'));
+};
 
 const payFields = new Set<string>(PAY_FIELDS);
 const privateFields = new Set<string>(PRIVATE_FIELDS);

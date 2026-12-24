@@ -216,6 +216,7 @@ const ACCOUNT = { bankAccountName: 'Asha', bankAccountNumber: '000123456789', ba
       const missing: [Partial<SaveNoticeDraftDto>, string][] = [
         [{ text: '' }, 'text'], [{ bankText: '' }, 'bankText'], [{ contactName: '' }, 'contactName'], [{ contactReach: '' }, 'contactReach'],
         [{ textTamil: 'x' }, 'bankTextTamil'], [{ bankTextTamil: 'x' }, 'textTamil'], [{ text: 'Kept for [[years]]' }, 'text'],
+        [{ contactName: '[[name for complaints]]' }, 'contactName'], [{ contactReach: '[[phone]]' }, 'contactReach'],
       ];
       for (const [more, field] of missing) {
         await save(own, more);
@@ -342,6 +343,10 @@ const ACCOUNT = { bankAccountName: 'Asha', bankAccountNumber: '000123456789', ba
       await answer(who, notice.id, { bank: 'NO' });
       expect(await lines(own, who.id)).toEqual(['BANK_YES_ENDED, version - 1']);
       expect(await names(own, { state: 'BANK_NO' })).toEqual(['Asha']);
+      // After a reset the login is not of this company any more, but the person who said it still is.
+      await prisma.companyMembership.updateMany({ where: { userId: who.userId, companyId: own.companyId }, data: { status: 'REMOVED' } });
+      const by = async () => (await as(own, (hr) => history.list(hr, { kind: 'employee', employeeId: who.id, take: 100 }))).data.find(({ action }) => action === 'BANK_YES_ENDED')?.by;
+      expect(await by()).toBe('Asha');
     });
 
     it('under 18 the app does not ask about the bank account, and nobody has to answer before a check-in', async () => {
@@ -385,10 +390,10 @@ const ACCOUNT = { bankAccountName: 'Asha', bankAccountNumber: '000123456789', ba
       await answer(asha, notice.id, { answer: 'READ', bank: 'YES' });
       await answer(bala, notice.id, { answer: 'NOT_AGREED', bank: 'NO' });
       expect((await list(own)).data).toEqual([
-        { employeeId: asha.id, name: 'Asha', shop: 'Main', answer: 'READ', version: 1, at: '2026-12-24', how: 'APP', bank: 'YES' },
-        { employeeId: bala.id, name: 'Bala', shop: 'Second', answer: 'NOT_AGREED', version: 1, at: '2026-12-24', how: 'APP', bank: 'NO' },
-        { employeeId: chitra.id, name: 'Chitra', shop: 'Main', answer: null, version: null, at: null, how: null, bank: null },
-        { employeeId: expect.any(String), name: 'Dev 100%', shop: 'Main', answer: null, version: null, at: null, how: null, bank: null },
+        { employeeId: asha.id, name: 'Asha', shop: 'Main', answer: 'READ', version: 1, at: '2026-12-24', how: 'APP', bank: 'YES', hasAccount: false },
+        { employeeId: bala.id, name: 'Bala', shop: 'Second', answer: 'NOT_AGREED', version: 1, at: '2026-12-24', how: 'APP', bank: 'NO', hasAccount: false },
+        { employeeId: chitra.id, name: 'Chitra', shop: 'Main', answer: null, version: null, at: null, how: null, bank: null, hasAccount: false },
+        { employeeId: expect.any(String), name: 'Dev 100%', shop: 'Main', answer: null, version: null, at: null, how: null, bank: null, hasAccount: false },
       ]);
       expect(await names(own, { state: 'READ' })).toEqual(['Asha']);
       expect(await names(own, { state: 'NOT_AGREED' })).toEqual(['Bala']);
@@ -439,7 +444,7 @@ const ACCOUNT = { bankAccountName: 'Asha', bankAccountNumber: '000123456789', ba
       expect(await refusal(paper(own, id, notice.id, { signedOn: '2026-12-23' }))).toBe('400 SIGNED_TOO_EARLY signedOn');
       expect(await refusal(paper(own, id, notice.id, { signedOn: '2026-12-29' }))).toBe('400 SIGNED_TOO_LATE signedOn');
       const signed = await paper(own, id, notice.id, { bank: 'YES', signedOn: '2026-12-26' });
-      expect(signed).toEqual({ employeeId: id, name: 'Asha', shop: 'Main', answer: 'READ', version: 1, at: '2026-12-26', how: 'PAPER', bank: 'YES' });
+      expect(signed).toEqual({ employeeId: id, name: 'Asha', shop: 'Main', answer: 'READ', version: 1, at: '2026-12-26', how: 'PAPER', bank: 'YES', hasAccount: false });
       expect(await paper(own, id, notice.id, { bank: 'YES', signedOn: '2026-12-26' })).toEqual(signed);
       expect(await prisma.hrNoticeAnswer.count({ where: { employeeId: id } })).toBe(2);
       expect((await lines(own, id)).sort()).toEqual(['BANK_YES_ON_PAPER, version - 1, signedOn - 2026-12-26', 'NOTICE_ON_PAPER, version - 1, signedOn - 2026-12-26']);
@@ -477,12 +482,20 @@ const ACCOUNT = { bankAccountName: 'Asha', bankAccountNumber: '000123456789', ba
       await paper(own, id, notice.id, { bank: 'YES' });
       expect(await refusal(edit(own, id, ACCOUNT))).toBe('done');
 
+      const saved = async (of = own) => (await list(of)).data[0].hasAccount;
+      expect(await saved()).toBe(true);
+      // Whether there is one is not told about somebody whose pay the Owner has hidden.
+      await prisma.employee.update({ where: { id }, data: { payHiddenAt: new Date() } });
+      expect([await saved(), await saved({ ...own, hr: { ...own.hr, role: RoleName.ADMIN } })]).toEqual([true, false]);
+      await prisma.employee.update({ where: { id }, data: { payHiddenAt: null } });
+
       await paper(own, id, notice.id, { notice: false, bank: 'NO' });
       // The form sends every field; what stays the same is no change.
       expect(await refusal(edit(own, id, { designation: 'Cashier', bankAccountName: ACCOUNT.bankAccountName, bankIfsc: ACCOUNT.bankIfsc }))).toBe('done');
       expect(await refusal(edit(own, id, { bankIfsc: 'HDFC0000002' }))).toBe('409 BANK_YES_MISSING');
       expect(await refusal(edit(own, id, { bankAccountName: '', bankAccountNumber: '', bankIfsc: '' }))).toBe('done');
       expect(await as(own, (hr) => employees.get(hr, id))).toMatchObject({ bankAccountName: '', bankAccountNumber: null, bankIfsc: '' });
+      expect(await saved()).toBe(false);
     });
 
     it('a yes to an older bank text is no yes', async () => {

@@ -199,11 +199,17 @@ export class NoticePersonDto {
 
   @ApiProperty({ enum: BANK_ANSWERS, nullable: true, description: 'The answer to the present bank text' })
   bank!: BankAnswer | null;
+
+  @ApiProperty({ description: 'Whether any bank detail is saved. False for a person whose pay is hidden from the reader' })
+  hasAccount!: boolean;
 }
 
 class NoticeAvailableDto {
   @ApiProperty({ description: 'Whether the privacy notice is switched on for the company' })
   available!: boolean;
+
+  @ApiProperty({ description: 'Whether a new bank account needs the yes of the person now' })
+  bankYesNeeded!: boolean;
 }
 
 export class NoticeAvailableAnswerDto extends HrSetupAnswer {

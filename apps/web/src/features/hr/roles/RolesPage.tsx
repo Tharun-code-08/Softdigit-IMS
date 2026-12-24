@@ -53,6 +53,7 @@ function Roles({ data: { available, people, roles } }: { data: HrRoles }) {
         <CardTitle>People</CardTitle>
         <ul>{shown.map((person) => <Person key={person.userId} person={person} ofRole={ofRole(person)} mayGive={available} onAsk={(next) => setAsking({ step: next, person })} />)}</ul>
       </Card>
+      {available && <Note icon="info">When somebody else changes the salary or bank details of staff, you are told under the bell and by email. You are not told of lines typed into a payslip: open the payslips before you approve the run.</Note>}
       {roles.length > 0 && <RightsOfRoles roles={roles} />}
       {asking && question && (
         <Confirm title={question.title(asking.person.name)} confirmLabel={question.confirm} busyLabel="Working" cancelLabel="Go back" danger={question.danger} busy={step.isPending} onClose={() => setAsking(null)} onConfirm={() => void onConfirm()}>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { showActionError } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { people } from '../pages/shared';
@@ -28,16 +28,21 @@ export function ImportPage({ example }: { example?: () => Promise<File> }) {
   const [asking, setAsking] = useState(false);
   const [saved, setSaved] = useState<Saved | null>(null);
 
+  /** A check can still run when another file is chosen: only the answer for the newest one counts. */
+  const newest = useRef<File | null>(null);
+
   async function choose(chosen: File) {
+    newest.current = chosen;
     setFile(chosen);
     setResult(null);
     setChanged(false);
     setProblem(importFileProblem(chosen));
     if (importFileProblem(chosen)) return;
     try {
-      setResult({ checked: await check.mutateAsync(chosen), key: crypto.randomUUID() });
+      const checked = await check.mutateAsync(chosen);
+      if (newest.current === chosen) setResult({ checked, key: crypto.randomUUID() });
     } catch (err: unknown) {
-      setProblem(getApiErrorMessage(err, 'The file could not be checked. Try again.'));
+      if (newest.current === chosen) setProblem(getApiErrorMessage(err, 'The file could not be checked. Try again.'));
     }
   }
 

@@ -14,16 +14,16 @@ export const useDocuments = (employeeId: string) => useQuery({ queryKey: key(emp
 
 function useDocumentMutation<T>(employeeId: string, work: (input: T) => unknown) {
   const queryClient = useQueryClient();
-  return useMutation({ mutationFn: (input: T) => save(() => work(input)), onSuccess: () => queryClient.invalidateQueries({ queryKey: key(employeeId) }) });
+  return useMutation({ mutationFn: (input: T) => save(() => work(input)), onSettled: () => queryClient.invalidateQueries({ queryKey: key(employeeId) }) });
 }
 
 /** POST /employees/:id/documents, as multipart */
 export const useAddDocument = (employeeId: string) => useDocumentMutation(employeeId, (input: NewDocument) => server.addDocument(employeeId, input));
 /** PATCH /employees/:id/documents/:documentId */
 export const useChangeDocument = (employeeId: string) =>
-  useDocumentMutation(employeeId, ({ id, ...change }: { id: string; title: string | null; endsOn: string | null }) => server.changeDocument(employeeId, id, change));
+  useDocumentMutation(employeeId, ({ id, ...change }: { id: string; version: number; title: string | null; endsOn: string | null }) => server.changeDocument(employeeId, id, change));
 /** POST /employees/:id/documents/:documentId/delete */
-export const useDeleteDocument = (employeeId: string) => useDocumentMutation(employeeId, ({ id, reason }: { id: string; reason: string }) => server.deleteDocument(employeeId, id, reason));
+export const useDeleteDocument = (employeeId: string) => useDocumentMutation(employeeId, ({ id, version, reason }: { id: string; version: number; reason: string }) => server.deleteDocument(employeeId, id, reason, version));
 
 /** POST /employees/:id/documents/:documentId/open. It asks for a fresh code and is recorded, so nothing is kept or loaded ahead. */
 export const openDocument = async (employeeId: string, id: string): Promise<Blob> => server.openDocument(employeeId, id);

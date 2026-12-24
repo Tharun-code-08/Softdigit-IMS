@@ -15,7 +15,7 @@ import { useJob, useJobChoices, useTakeBackJobChange } from './use-job';
 
 const STATE = { PAST: 'ended', CURRENT: 'current', COMING: 'upcoming' } as const satisfies Record<JobLine['state'], StatusName>;
 
-type Open = { window: 'change' | 'last-day' | 'take-back-last-day' | 'joining-day' } | { window: 'take-back'; line: JobLine } | null;
+type Open = { window: 'change' | 'last-day' | 'take-back-last-day' | 'joining-day' } | { window: 'take-back'; line: JobLine; version: number } | null;
 
 /** The tab "Job history" of one employee: the job of today, every change with its start day, and the last day. */
 export function JobHistoryTab({ employeeId, name, today }: { employeeId: string; name: string; today: string }) {
@@ -33,7 +33,7 @@ export function JobHistoryTab({ employeeId, name, today }: { employeeId: string;
               <CardTitle action={data.canChange && <Button size="small" icon="edit" disabled={!choices.data} onClick={() => setOpen({ window: 'change' })}>Change the job</Button>}>Job history</CardTitle>
               <ol>
                 {data.lines.map((line, index) => (
-                  <HistoryLine key={line.from ?? 'first'} line={line} before={data.lines[index + 1]} joiningDay={data.joiningDay} onTakeBack={data.canChange ? () => setOpen({ window: 'take-back', line }) : undefined} />
+                  <HistoryLine key={line.from ?? 'first'} line={line} before={data.lines[index + 1]} joiningDay={data.joiningDay} onTakeBack={data.canChange ? () => setOpen({ window: 'take-back', line, version: data.version }) : undefined} />
                 ))}
               </ol>
             </Card>
@@ -50,9 +50,9 @@ export function JobHistoryTab({ employeeId, name, today }: { employeeId: string;
           </div>
           {open?.window === 'change' && choices.data && <ChangeJobDrawer {...{ employeeId, name, today }} job={data} choices={choices.data} onClose={close} />}
           {open?.window === 'last-day' && <LastDayDialog {...{ employeeId, name, today }} job={data} onClose={close} />}
-          {open?.window === 'take-back-last-day' && <TakeBackLastDayDialog {...{ employeeId, name }} onClose={close} />}
-          {open?.window === 'joining-day' && <JoiningDayDialog {...{ employeeId, name }} job={data} onClose={close} />}
-          {open?.window === 'take-back' && <TakeBackChange employeeId={employeeId} line={open.line} onClose={close} />}
+          {open?.window === 'take-back-last-day' && <TakeBackLastDayDialog {...{ employeeId, name, today }} job={data} onClose={close} />}
+          {open?.window === 'joining-day' && <JoiningDayDialog {...{ employeeId, name, today }} job={data} onClose={close} />}
+          {open?.window === 'take-back' && <TakeBackChange employeeId={employeeId} line={open.line} version={open.version} onClose={close} />}
         </div>
       )}
     </Loaded>
@@ -138,11 +138,11 @@ function FirstAndLastDay({ job, onOpen }: { job: Job; onOpen: (window: 'joining-
   );
 }
 
-function TakeBackChange({ employeeId, line, onClose }: { employeeId: string; line: JobLine; onClose: () => void }) {
+function TakeBackChange({ employeeId, line, version, onClose }: { employeeId: string; line: JobLine; version: number; onClose: () => void }) {
   const takeBack = useTakeBackJobChange(employeeId);
   async function confirm() {
     try {
-      await takeBack.mutateAsync(line.from!);
+      await takeBack.mutateAsync({ from: line.from!, version });
       showActionSuccess({ message: 'Coming change taken back' });
       onClose();
     } catch (err: unknown) {

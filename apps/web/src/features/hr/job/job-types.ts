@@ -46,7 +46,9 @@ export type Job = {
   canChange: boolean;
 };
 
-export type JobChange = {
+/** Every change sends the version it was opened with, so that nobody writes over what somebody else changed meanwhile. */
+export type Opened = { version: number };
+export type JobChange = Opened & {
   from: string;
   reason: string;
   shopId?: string | null;
@@ -57,6 +59,6 @@ export type JobChange = {
   legalGroup?: LegalGroup | null;
   apprentice?: boolean;
 };
-export type LastDayEntry = { day: string; kind: LeavingKind; reason?: string };
+export type LastDayEntry = Opened & { day: string; kind: LeavingKind; reason?: string };
 /** What the window can choose from. */
 export type JobChoices = { shops: Ref[]; departments: Ref[]; managers: (Ref & { employeeCode: string })[] };

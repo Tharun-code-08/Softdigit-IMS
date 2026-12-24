@@ -6,7 +6,7 @@ import { Banner, Button } from '../ui/basics';
 import { CancelButton, Modal } from '../ui/dialogs';
 import { DateField, SelectField, TextArea } from '../ui/fields';
 import { HrIcon } from '../ui/icons';
-import { firstOpenDay, lastDayEffects, LEAVING_KINDS } from './job-text';
+import { firstOpenDay, lastDayEffects, LEAVING_KINDS, paidMonthNote } from './job-text';
 import type { Job, LeavingKind } from './job-types';
 import { useChangeJoiningDay, useSetLastDay, useTakeBackLastDay } from './use-job';
 
@@ -14,6 +14,8 @@ type DialogProps = { employeeId: string; name: string; job: Job; today: string; 
 
 export function LastDayDialog({ employeeId, name, job, today, onClose }: DialogProps) {
   const save = useSetLastDay(employeeId);
+  // The one that was opened: the data below can be loaded again meanwhile.
+  const [version] = useState(job.version);
   const old = job.lastDay;
   const [day, setDay] = useState(old?.day ?? '');
   const [kind, setKind] = useState<LeavingKind | ''>(old?.kind ?? '');
@@ -30,7 +32,7 @@ export function LastDayDialog({ employeeId, name, job, today, onClose }: DialogP
     setProblem({ fields, window: '' });
     if (!kind || Object.keys(fields).length > 0) return;
     try {
-      await save.mutateAsync({ day, kind, ...(reason.trim() && { reason: reason.trim() }) });
+      await save.mutateAsync({ version, day, kind, ...(reason.trim() && { reason: reason.trim() }) });
       showActionSuccess({ message: 'Last day saved' });
       onClose();
     } catch (err: unknown) {
@@ -65,15 +67,17 @@ export function LastDayDialog({ employeeId, name, job, today, onClose }: DialogP
   );
 }
 
-export function TakeBackLastDayDialog({ employeeId, name, onClose }: Omit<DialogProps, 'job' | 'today'>) {
+export function TakeBackLastDayDialog({ employeeId, name, job, today, onClose }: DialogProps) {
   const save = useTakeBackLastDay(employeeId);
+  const [{ version, lastDay }] = useState(job);
+  const paid = paidMonthNote(today, lastDay?.day);
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState(NO_PROBLEM);
 
   async function submit() {
     if (!reason.trim()) return setProblem({ fields: { reason: 'Write why.' }, window: '' });
     try {
-      await save.mutateAsync({ reason: reason.trim() });
+      await save.mutateAsync({ version, reason: reason.trim() });
       showActionSuccess({ message: 'Last day taken back' });
       onClose();
     } catch (err: unknown) {
@@ -91,17 +95,21 @@ export function TakeBackLastDayDialog({ employeeId, name, onClose }: Omit<Dialog
       footer={<><CancelButton busy={save.isPending} onClick={onClose}>Keep it</CancelButton><Button type="submit" busy={save.isPending && 'Taking back'}>Take it back</Button></>}
     >
       <p className="hr-body">{name} goes on working here. A login that was closed because of the last day opens again. Job changes that were taken back with it have to be entered again.</p>
+      {paid && <Banner tone="warning" title={paid} />}
       <TextArea label="Reason" maxLength={500} value={reason} onChange={(value) => { setReason(value); setProblem(NO_PROBLEM); }} error={problem.fields.reason} />
       {problem.window && <Banner tone="danger" title={problem.window} />}
     </Modal>
   );
 }
 
-export function JoiningDayDialog({ employeeId, name, job, onClose }: Omit<DialogProps, 'today'>) {
+export function JoiningDayDialog({ employeeId, name, job, today, onClose }: DialogProps) {
   const save = useChangeJoiningDay(employeeId);
+  // The one that was opened: the data below can be loaded again meanwhile.
+  const [version] = useState(job.version);
   const [day, setDay] = useState(job.joiningDay ?? '');
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState(NO_PROBLEM);
+  const paid = day && day !== job.joiningDay ? paidMonthNote(today, day, job.joiningDay) : '';
 
   async function submit() {
     const fields: Record<string, string> = {};
@@ -111,7 +119,7 @@ export function JoiningDayDialog({ employeeId, name, job, onClose }: Omit<Dialog
     setProblem({ fields, window: '' });
     if (Object.keys(fields).length > 0) return;
     try {
-      await save.mutateAsync({ day, reason: reason.trim() });
+      await save.mutateAsync({ version, day, reason: reason.trim() });
       showActionSuccess({ message: 'Joining day changed' });
       onClose();
     } catch (err: unknown) {
@@ -129,6 +137,7 @@ export function JoiningDayDialog({ employeeId, name, job, onClose }: Omit<Dialog
       footer={<><CancelButton busy={save.isPending} onClick={onClose} /><Button type="submit" busy={save.isPending && 'Saving'}>Save</Button></>}
     >
       <DateField label="Joining day" value={day} onChange={(value) => { setDay(value); setProblem(NO_PROBLEM); }} error={problem.fields.day} />
+      {paid && <Banner tone="warning" title={paid} />}
       <TextArea label="Reason" maxLength={500} value={reason} onChange={(value) => { setReason(value); setProblem(NO_PROBLEM); }} error={problem.fields.reason} />
       {problem.window && <Banner tone="danger" title={problem.window} />}
     </Modal>
