@@ -124,7 +124,18 @@ describe('Setup list of HR (e2e)', () => {
     expect((await list()).leaverLogins.state).toBe('DONE');
     const second = await login(RoleName.OWNER);
     expect((await list()).leaverLogins).toMatchObject({ state: 'LOOK', count: 1, to: `/hr/employees/${record.id}` });
-    await prisma.companyMembership.updateMany({ where: { userId: second.id }, data: { status: 'REMOVED' } });
+    await prisma.user.update({ where: { id: second.id }, data: { isActive: false } });
+    expect((await list()).leaverLogins.state).toBe('DONE');
+  });
+
+  it('shows the login of somebody who worked for HR alone and got a paid role, until their account is off', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const divya = await hire('Divya');
+    const forHr = await login(RoleName.ADMIN, { isHr: true, ownEmployeeId: divya.id });
+    expect((await list()).leaverLogins.state).toBe('DONE');
+    await prisma.employee.update({ where: { id: divya.id }, data: { status: 'EXITED', isActive: false, exitDate: new Date('2026-01-31') } });
+    expect((await list()).leaverLogins).toMatchObject({ state: 'LOOK', count: 1, to: `/hr/employees/${divya.id}` });
+    await prisma.user.update({ where: { id: forHr.id }, data: { isActive: false } });
     expect((await list()).leaverLogins.state).toBe('DONE');
   });
 
@@ -157,7 +168,7 @@ describe('Setup list of HR (e2e)', () => {
     await flag('hr-app-logins', true);
     expect(await list()).toMatchObject({ privacyNotice: { state: 'MISSING', text: 'No version is in force.' }, managersInApp: { state: 'LOOK', text: 'Meera has not joined yet.' } });
     const now = new Date();
-    await prisma.hrNotice.create({ data: { companyId: companyId(), version: 1, bankVersion: 1, text: 'What we keep', bankText: 'Your account', contactName: 'HR', contactReach: 'hr@e2e.local', validFrom: new Date('2026-01-01'), publishedAt: now, edit: 1, editedAt: now } });
+    await prisma.hrNotice.create({ data: { companyId: companyId(), version: 1, bankVersion: 1, text: 'What we keep', textTamil: 'உரை', bankText: 'Your account', bankTextTamil: 'கணக்கு', contactName: 'HR', contactReach: 'hr@e2e.local', validFrom: new Date('2026-01-01'), publishedAt: now, edit: 1, editedAt: now } });
     expect((await list()).privacyNotice).toMatchObject({ state: 'LOOK', text: 'Asha and Meera have not read it yet.' });
     const notice = await prisma.hrNotice.findFirstOrThrow({ where: { companyId: companyId() } });
     const people = await prisma.employee.findMany({ where: { companyId: companyId(), name: { in: ['Asha', 'Meera'] } } });

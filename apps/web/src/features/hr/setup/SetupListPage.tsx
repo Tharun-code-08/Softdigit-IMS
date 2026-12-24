@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSetupList, type SetupLine } from '@/hooks/use-setup-list';
 import { NotUpToDate } from '../attendance/NotUpToDate';
@@ -6,6 +5,7 @@ import { FROM_HR } from '../employees/form-link';
 import { Badge, Banner, ButtonLink, Card, CardTitle, EmptyState } from '../ui/basics';
 import { HrIcon } from '../ui/icons';
 import { Loaded, PageHeader, Segmented } from '../ui/page';
+import { useParam } from '../ui/use-param';
 import { GROUPS, STATE, summaryOf, titleOf } from './setup-text';
 
 const SHOWN = ['All', 'Still open'] as const;
@@ -27,12 +27,13 @@ export function SetupListPage() {
 }
 
 function SetupGroups({ lines }: { lines: SetupLine[] }) {
-  const [shown, setShown] = useState<(typeof SHOWN)[number]>('All');
+  const [show, setShow] = useParam('show', SHOWN[0]);
+  const shown = show === SHOWN[1] ? SHOWN[1] : SHOWN[0];
   const visible = shown === 'All' ? lines : lines.filter((line) => line.state !== 'DONE');
   return (
     <>
       <Banner {...summaryOf(lines)} />
-      <Segmented label="Lines" value={shown} onChange={setShown} options={SHOWN} />
+      <Segmented label="Lines" value={shown} onChange={setShow} options={SHOWN} />
       {visible.length === 0 && <EmptyState icon="check-circle" title="Nothing is open" body="Every line of the list is done." />}
       <div className="grid items-start gap-5 xl:grid-cols-2">
         {GROUPS.map(({ key, title }) => {

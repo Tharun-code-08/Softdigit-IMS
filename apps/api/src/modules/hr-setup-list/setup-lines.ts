@@ -103,15 +103,19 @@ function privacyNotice({ isInForce, needsTamil, unread, withoutYes }: Notice): F
   return { state: 'LOOK', count: new Set([...unread, ...withoutYes].map(({ id }) => id)).size, text, to: `${NOTICE}?view=Who+has+read+it` };
 }
 
+/** The place in the record of the only person, or else the list with those who have left. */
+const alsoLeft = (people: readonly Named[]) => (people.length === 1 ? at(people, OVERVIEW) : `${EMPLOYEES}?rows=all`);
+
 function fullAadhaar({ people, ofEverybody }: WholeAadhaar): Finding {
-  return about('LOOK', people, OVERVIEW, `A full Aadhaar number is still saved for ${names(people)}.`, ofEverybody ? 'None is saved.' : 'None is saved for the people whose numbers you may see.');
+  if (!people.length) return done(ofEverybody ? 'None is saved.' : 'None is saved for the people whose numbers you may see.', EMPLOYEES);
+  return { state: 'LOOK', count: people.length, text: `A full Aadhaar number is still saved for ${names(people)}.`, to: alsoLeft(people) };
 }
 
 function leaverLogins(people: readonly Named[]): Finding {
   if (!people.length) return done('None is open.', EMPLOYEES);
   const isOne = people.length === 1;
   return {
-    state: 'LOOK', count: people.length, to: isOne ? at(people, OVERVIEW) : `${EMPLOYEES}?rows=all`,
+    state: 'LOOK', count: people.length, to: alsoLeft(people),
     text: `${who(people, 'has', 'have')} left, and their paid ${isOne ? 'login is' : 'logins are'} still open. The Owner or an Admin closes ${isOne ? 'it' : 'them'} on the Users page.`,
   };
 }

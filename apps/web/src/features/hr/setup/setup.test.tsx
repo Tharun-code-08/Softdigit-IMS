@@ -79,6 +79,13 @@ describe('the setup list', () => {
     expect(screen.getByText('2 of 4 done')).toBeInTheDocument();
   });
 
+  it('keeps that in the address, so Back leads to the same lines', async () => {
+    open('/hr/setup?show=Still+open');
+    expect(await screen.findByRole('link', { name: /Dates of birth/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Joining days/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Still open' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('leaves out a group whose part is not switched on', async () => {
     answers['/hr-setup-list'] = () => people;
     open();

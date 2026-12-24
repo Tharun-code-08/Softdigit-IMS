@@ -16,15 +16,12 @@ import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { possibleContacts } from '../hr-settings/hr-contact';
 import { HrHolidaysService } from '../hr-setup/hr-holidays.service';
 import { HrShopsService } from '../hr-setup/hr-shops.service';
-import { parseDay } from '../payroll/pay-lines';
 import { numberProblem, numbersUsedTwice } from '../staff-logins/phone-numbers';
 import { StaffLoginsService } from '../staff-logins/staff-logins.service';
-import { byName, peopleFacts, type Named, type PeopleFacts } from './setup-facts';
+import { byName, needsTamil, peopleFacts, type Named, type PeopleFacts } from './setup-facts';
 import { attendanceLines, peopleLines, type Attendance, type Contact, type Notice, type Numbers, type WholeAadhaar } from './setup-lines';
 import type { SetupLineDto } from './setup-list.dto';
 
-/** From this day on staff can ask for the notice in Tamil. */
-const TAMIL_FROM = parseDay('2027-05-13');
 const DECEMBER = 11;
 const NOT_JOINED = new Set(['NOT_INVITED', 'INVITED', 'EXPIRED']);
 
@@ -89,7 +86,7 @@ export class SetupListService {
 
   private async notice(user: RequestUser, today: Date): Promise<Notice> {
     const { notice, unread, withoutYes } = await this.noticePeople.stillOpen(user);
-    return { isInForce: notice !== null, needsTamil: !!notice && !notice.textTamil && today >= TAMIL_FROM, unread, withoutYes };
+    return { isInForce: notice !== null, needsTamil: needsTamil(notice, today), unread, withoutYes };
   }
 
   /** Whoever may not see the numbers of a person cannot shorten them either, so nobody is named to them. */
@@ -102,17 +99,18 @@ export class SetupListService {
 
   /** People who have left and whose paid login still opens. The only Owner's own is nothing to close. */
   private async leaversWithLogin(companyId: string, everybody: Everybody, today: Date): Promise<Named[]> {
-    const leavers = everybody.filter((person) => hasLeft(person) && !(person.exitDate && person.exitDate >= today));
+    const leavers = new Map(everybody.filter((person) => hasLeft(person) && !(person.exitDate && person.exitDate >= today)).map((person) => [person.id, person]));
     const loginsOf = ({ userId, staffLogin }: Everybody[number]) => [userId, staffLogin?.userId].filter((id) => !!id) as string[];
+    const ofLeavers = { role: { name: { not: RoleName.STAFF } }, OR: [{ userId: { in: [...leavers.values()].flatMap(loginsOf) } }, { ownEmployeeId: { in: [...leavers.keys()] } }] };
     const open = await this.prisma.companyMembership.findMany({
-      where: { companyId, status: MembershipStatus.ACTIVE, OR: [{ role: { name: RoleName.OWNER } }, { userId: { in: leavers.flatMap(loginsOf) }, role: { name: { not: RoleName.STAFF } } }] },
-      select: { userId: true, role: { select: { name: true } } },
+      where: { companyId, status: MembershipStatus.ACTIVE, user: { isActive: true }, OR: [{ role: { name: RoleName.OWNER } }, ofLeavers] },
+      select: { userId: true, ownEmployeeId: true, role: { select: { name: true } } },
     });
     const owners = open.filter(({ role }) => role.name === RoleName.OWNER).length;
-    const isOpen = new Set(open.filter(({ role }) => role.name !== RoleName.OWNER || owners > 1).map(({ userId }) => userId));
+    const records = open.filter(({ role }) => role.name !== RoleName.OWNER || owners > 1).map(({ userId, ownEmployeeId }) => everybody.filter((person) => person.id === ownEmployeeId || loginsOf(person).includes(userId)));
     // Somebody who came back has a second record with the same login.
-    const works = new Set(everybody.filter((person) => !leavers.includes(person)).flatMap(loginsOf));
-    return named(leavers.filter((person) => loginsOf(person).some((id) => isOpen.has(id) && !works.has(id))));
+    const left = records.filter((ofLogin) => ofLogin.every(({ id }) => leavers.has(id))).flat();
+    return named([...new Set(left)]);
   }
 
   private async attendance(user: RequestUser, companyId: string, today: Date, facts: PeopleFacts): Promise<Attendance> {

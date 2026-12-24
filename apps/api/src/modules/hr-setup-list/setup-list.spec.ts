@@ -1,4 +1,4 @@
-import { peopleFacts, type PersonRow } from './setup-facts';
+import { needsTamil, peopleFacts, type PersonRow } from './setup-facts';
 import { attendanceLines, names, peopleLines, type Attendance, type People } from './setup-lines';
 
 const day = (text: string) => new Date(`${text}T00:00:00Z`);
@@ -17,6 +17,10 @@ const list = (people: PersonRow[], more: Partial<People> = {}) => {
 };
 const nameOf = (people: { name: string }[]) => people.map(({ name }) => name);
 const [asha, bala, chitra] = ['Asha', 'Bala', 'Chitra'].map((name) => ({ id: name.toLowerCase(), name }));
+
+it.each([[null, '2027-05-13', false], [{ textTamil: null }, '2027-05-12', false], [{ textTamil: null }, '2027-05-13', true], [{ textTamil: 'உரை' }, '2027-05-13', false]])('the notice %j on %s', (notice, today, needs) => {
+  expect(needsTamil(notice, day(today))).toBe(needs);
+});
 
 describe('who the setup list looks at', () => {
   it.each([
@@ -109,6 +113,8 @@ describe('the lines about people', () => {
   it('leaves out what nobody can say, and never calls it done', () => {
     expect(list([], { wholeAadhaar: null })).not.toHaveProperty('fullAadhaar');
     expect(list([], { wholeAadhaar: { people: [asha], ofEverybody: true } }).fullAadhaar).toEqual(['LOOK', 1, 'A full Aadhaar number is still saved for Asha.', '/hr/employees/asha']);
+    // Some of them may have left, and the list shows only who works here.
+    expect(list([], { wholeAadhaar: { people: [asha, bala], ofEverybody: true } }).fullAadhaar).toEqual(['LOOK', 2, 'A full Aadhaar number is still saved for Asha and Bala.', '/hr/employees?rows=all']);
     expect(list([]).fullAadhaar).toEqual(['DONE', 0, 'None is saved.', '/hr/employees']);
     // The same words whether or not one of the hidden people has such a number.
     expect(list([], { wholeAadhaar: { people: [], ofEverybody: false } }).fullAadhaar).toEqual(['DONE', 0, 'None is saved for the people whose numbers you may see.', '/hr/employees']);

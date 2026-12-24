@@ -2,6 +2,7 @@ import type { Employee } from '@prisma/client';
 import { hasLeft } from '../employees/leaving';
 import { workingPeriod, type Employment } from '../hr-setup/roster-day';
 import { versionOn, type FromDay } from '../hr-setup/shift-times';
+import { parseDay } from '../payroll/pay-lines';
 
 /** Somebody or something a line of the setup list names. */
 export type Named = { id: string; name: string };
@@ -15,6 +16,10 @@ export type RegisterFact = (typeof REGISTER_FACTS)[number];
 
 export const byName = (a: Named, b: Named) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
 const named = (people: PersonRow[]): Named[] => people.map(({ id, name }) => ({ id, name })).sort(byName);
+
+/** From this day on staff can ask for the notice in Tamil. */
+const TAMIL_FROM = parseDay('2027-05-13');
+export const needsTamil = (notice: { textTamil: string | null } | null, today: Date) => !!notice && !notice.textTamil && today >= TAMIL_FROM;
 
 /** What is missing about the people of a company. "Working" is somebody who works here today or later. */
 export function peopleFacts(everybody: readonly PersonRow[], today: Date) {
