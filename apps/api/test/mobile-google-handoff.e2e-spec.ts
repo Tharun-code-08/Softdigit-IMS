@@ -48,9 +48,9 @@ describe('Phone app: Continue with Google (e2e)', () => {
   const appLink = (html: string) => new URL(/href="([^"]+)"/.exec(html)![1].replace(/&amp;/g, '&'));
 
   /** Phone → begin link → (stand-in) Google → callback; returns what the tab hands back to the app. */
-  async function roundTrip(who: VerifiedGoogleIdentity, deviceId: string, purpose: 'login' | 'signup' = 'login', googleError?: string) {
+  async function roundTrip(who: VerifiedGoogleIdentity, deviceId: string, purpose: 'login' | 'signup' = 'login', googleError?: string, headers = phoneApp(deviceId), returnUrl = RETURN) {
     const { verifier, challenge } = pkce();
-    const started = data<Started>(await http().post('/api/v1/auth/mobile/google/start').set(phoneApp(deviceId)).send({ purpose, codeChallenge: challenge, returnUrl: RETURN }).expect(201));
+    const started = data<Started>(await http().post('/api/v1/auth/mobile/google/start').set(headers).send({ purpose, codeChallenge: challenge, returnUrl }).expect(201));
     const begin = await http().get(pathOf(started.beginUrl)).expect(302);
     const google = new URL(begin.headers.location);
     expect(google.hostname).toBe('accounts.google.com');
@@ -59,10 +59,10 @@ describe('Phone app: Continue with Google (e2e)', () => {
     const back = await http().get(`/api/v1/auth/onboarding/google/callback?state=${google.searchParams.get('state')}&${query}`).set('Cookie', begin.headers['set-cookie']).expect(200);
     expect(back.headers['content-security-policy']).toContain("default-src 'none'");
     const link = appLink(back.text);
-    expect(`${link.protocol}//${link.host}${link.pathname}`).toBe(RETURN);
-    return { code: link.searchParams.get('code'), error: link.searchParams.get('error'), verifier, beginUrl: started.beginUrl, cookie: begin.headers['set-cookie'] as unknown as string[] };
+    expect(`${link.protocol}//${link.host}${link.pathname}`).toBe(returnUrl);
+    return { page: back.text, code: link.searchParams.get('code'), error: link.searchParams.get('error'), verifier, beginUrl: started.beginUrl, cookie: begin.headers['set-cookie'] as unknown as string[] };
   }
-  const exchange = (code: string, verifier: string, deviceId: string) => http().post('/api/v1/auth/mobile/google/exchange').set(phoneApp(deviceId)).send({ code, verifier });
+  const exchange = (code: string, verifier: string, deviceId: string, headers = phoneApp(deviceId)) => http().post('/api/v1/auth/mobile/google/exchange').set(headers).send({ code, verifier });
 
   async function passwordUser(who: string, extra: { mfaEnabled?: boolean } = {}) {
     const role = await prisma.role.findFirstOrThrow({ where: { name: RoleName.OWNER } });
@@ -122,6 +122,51 @@ describe('Phone app: Continue with Google (e2e)', () => {
     }
     // Expo Go's address works outside production.
     expect((await http().post('/api/v1/auth/mobile/google/start').set(phoneApp(device())).send({ purpose: 'login', codeChallenge: challenge, returnUrl: 'exp://192.168.1.5:8081/--/auth/google' })).status).toBe(201);
+  });
+
+  describe('the HR app', () => {
+    const HR_RETURN = 'softdigit-hr://auth/google';
+    const hrApp = (deviceId: string) => ({ ...phoneApp(deviceId), 'X-Client': 'hr-app' });
+    const startAt = (headers: Record<string, string>, returnUrl: string) =>
+      http().post('/api/v1/auth/mobile/google/start').set(headers).send({ purpose: 'login', codeChallenge: pkce().challenge, returnUrl });
+
+    it('gets the code at its own addresses, and neither app at those of the other', async () => {
+      if (!E2E_DB_ENABLED) return;
+      for (const url of [HR_RETURN, 'softdigit-hr-staging://auth/google', 'softdigit-hr-dev://auth/google']) {
+        await startAt(hrApp(device()), url).expect(201);
+        expect(message(await startAt(phoneApp(device()), url).expect(400))).toContain('not allowed');
+      }
+      for (const url of [RETURN, 'exp://192.168.1.5:8081/--/auth/google', `${HR_RETURN}/other`, 'softdigit-hr-x://auth/google']) {
+        expect(message(await startAt(hrApp(device()), url).expect(400))).toContain('not allowed');
+      }
+    });
+
+    it('signs in, and says with one reason that an attempt has ended', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const { user, id } = await googleUser('hr');
+      const phone = device();
+      const trip = await roundTrip(id, phone, 'login', undefined, hrApp(phone), HR_RETURN);
+      expect(trip.page).toContain('Going back to the HR app');
+      const send = (deviceId = phone) => exchange(trip.code!, trip.verifier, deviceId, hrApp(deviceId));
+      expect(message(await send(device()).expect(400))).toContain('GOOGLE_ENDED');
+      const signedIn = data<SignedIn>(await send().expect(201));
+      expect(signedIn.user.id).toBe(user.id);
+      expect(signedIn.deviceToken).toBeTruthy();
+      expect(await prisma.session.findFirstOrThrow({ where: { userId: user.id }, orderBy: { createdAt: 'desc' } })).toMatchObject({ client: 'hr-app', deviceId: phone });
+      expect(message(await send().expect(400))).toContain('GOOGLE_ENDED');
+    });
+
+    it('a wrong password is not an ended attempt; the sixth one is', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const user = await passwordUser('hrlink');
+      const phone = device();
+      const trip = await roundTrip(googleIdentity('hrlink', user.email), phone, 'login', undefined, hrApp(phone), HR_RETURN);
+      const step = data<Step>(await exchange(trip.code!, trip.verifier, phone, hrApp(phone)).expect(201));
+      const link = (password: string) => http().post('/api/v1/auth/mobile/google/link').set(hrApp(phone)).send({ ticket: step.ticket, password });
+      expect(message(await link('Wrong-Password-1!').expect(401))).not.toContain('GOOGLE_ENDED');
+      await prisma.signupIntent.updateMany({ where: { appDeviceId: phone }, data: { linkAttempts: 5 } });
+      expect(message(await link(PASSWORD).expect(403))).toContain('GOOGLE_ENDED');
+    });
   });
 
   it('signs in an account Google is connected to; the code works once, only on that phone, only with its secret', async () => {

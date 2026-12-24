@@ -7,7 +7,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { SystemAccess } from '../../common/decorators/system-access.decorator';
 import { CSRF_COOKIE_NAME, CsrfGuard } from '../../common/guards/csrf.guard';
 import { GoogleIdentityService, hashOAuthValue } from './google-identity.service';
-import { GoogleOnboardingService, HANDOFF_MS } from './google-onboarding.service';
+import { appNameOf, GoogleOnboardingService, HANDOFF_MS } from './google-onboarding.service';
 import { sharedCookieDomain } from './shared-cookie-domain';
 import { flowErrorCode } from './google-flow-errors';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -75,7 +75,7 @@ export class GoogleOnboardingController {
       res.cookie(COOKIE, begun.session, this.cookieOptions(10 * 60_000));
       return res.redirect(begun.authorizationUrl);
     } catch {
-      return sendAppReturnPage(res, 400, { title: 'This sign-in link has expired', message: 'Go back to the SoftdigitIMS app and tap Continue with Google again.', appUrl: null });
+      return sendAppReturnPage(res, 400, { title: 'This sign-in link has expired', message: 'Go back to the app and tap Continue with Google again.', appUrl: null });
     }
   }
 
@@ -118,10 +118,10 @@ export class GoogleOnboardingController {
       // Connecting Google to a signed-in phone account (A11): linked here, nothing to exchange.
       if (next === 'linked') return sendAppReturnPage(res, 200, { title: 'Google connected', message: 'Going back to the SoftdigitIMS app…', appUrl: appReturnUrl(back, { linked: '1' }) });
       const appCode = await this.onboarding.issueAppCode(started.id);
-      return sendAppReturnPage(res, 200, { title: 'Signed in with Google', message: 'Going back to the SoftdigitIMS app…', appUrl: appReturnUrl(back, { code: appCode }) });
+      return sendAppReturnPage(res, 200, { title: 'Signed in with Google', message: `Going back to the ${appNameOf(back)}…`, appUrl: appReturnUrl(back, { code: appCode }) });
     } catch (failure) {
       const reason = error === 'access_denied' ? 'cancelled' : flowErrorCode(failure) ?? 'invalid-callback';
-      return sendAppReturnPage(res, 200, { title: reason === 'cancelled' ? 'Google sign-in cancelled' : 'Google sign-in did not finish', message: 'Go back to the SoftdigitIMS app to try again or sign in another way.', appUrl: appReturnUrl(back, { error: reason }) });
+      return sendAppReturnPage(res, 200, { title: reason === 'cancelled' ? 'Google sign-in cancelled' : 'Google sign-in did not finish', message: `Go back to the ${appNameOf(back)} to try again or sign in another way.`, appUrl: appReturnUrl(back, { error: reason }) });
     }
   }
 

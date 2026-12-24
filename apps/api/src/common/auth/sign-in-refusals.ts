@@ -29,6 +29,8 @@ export type SignInRefusal =
   | 'TWO_STEP_ENDED'
   /** The code to set a new password is wrong, has ended, or was never sent: one reason for all, so nobody learns which emails have an account. */
   | 'RESET_CODE_REFUSED'
+  /** The Google sign-in of a phone app has ended, was used, or has no try left: start it again. */
+  | 'GOOGLE_ENDED'
   /** HR's code is wrong, has ended, or was never shown: one reason for all, so nobody learns which numbers have one. */
   | 'HR_CODE_REFUSED'
   /** HR's code was right, but this login does not open with one. The message says why. */
