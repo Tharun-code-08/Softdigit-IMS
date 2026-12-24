@@ -177,7 +177,7 @@ Workflow [`.github/workflows/integration-tests.yml`](../../.github/workflows/int
 
 | Job | What runs |
 |-----|-----------|
-| `api-business-workflows` | Postgres 15 + Redis → migrate → seed → `npm run test:e2e:workflows` (includes concurrent GR) |
+| `api-business-workflows`, in two halves at the same time | Postgres 15 + Redis → migrate → seed → `npm run test:e2e:workflows` (includes concurrent GR) |
 | `playwright-mobile` | Build API + web → Playwright Phase 8 specs (`apps/web/e2e`) |
 
 ## Playwright (Phase 8 — mobile / PO / reports)
