@@ -37,6 +37,8 @@ export const WORKFLOW_FEATURES = [
   'new-pricing',
   // Inviting staff to the HR phone app (HR, Login and phones). Platform-only; off until the app can sign people in.
   'hr-app-logins',
+  // Attendance in HR: shops and check-in rules, shifts, holidays. Platform-only; off until the roster and the check-in exist.
+  'hr-attendance',
 ] as const;
 
 export type WorkflowFeature = (typeof WORKFLOW_FEATURES)[number];
@@ -60,6 +62,8 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   'new-pricing': false,
   // Off: nobody can be invited yet. Logins that exist can still be blocked, unblocked and reset.
   'hr-app-logins': false,
+  // Off: the addresses answer 403 and the pages are not in the menu.
+  'hr-attendance': false,
 };
 
 /**
@@ -103,6 +107,7 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
   'support-chat': { description: 'The in-app support chat (bot first, then the SoftDigit team).', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-05', reviewBy: '2027-03-05' },
   'new-pricing': { description: 'The 2027 pricing rules: GST on top, upgrade credit, downgrade at renewal, one promotion per order.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-09', reviewBy: '2027-03-09' },
   'hr-app-logins': { description: 'Inviting staff to the HR phone app.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-23', reviewBy: '2027-03-23' },
+  'hr-attendance': { description: 'Attendance in HR: shops and check-in rules, shifts and holidays.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
 };
 
 /** SystemSetting holding flags switched off for every tenant (the emergency off switch). */

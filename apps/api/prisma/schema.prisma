@@ -646,6 +646,11 @@ model Company {
   payrollRuns                 PayrollRun[]
   employeeSecrets             EmployeeSecret[]
   hrHistory                   HrHistory[]
+  hrShopRules                 HrShopRules[]
+  shifts                      Shift[]
+  shiftVersions               ShiftVersion[]
+  hrHolidays                  HrHoliday[]
+  hrHolidayShops              HrHolidayShop[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
   posProfiles                 PosProfile[]
@@ -1139,6 +1144,9 @@ model Shop {
   serialNumbers SerialNumber[]
 
   priceUpdates ProductPriceUpdate[]
+
+  hrRules    HrShopRules?
+  hrHolidays HrHolidayShop[]
 
   @@index([gstRegistrationId])
   @@index([companyId, shopName])
@@ -12135,6 +12143,107 @@ model HrHistory {
   @@index([companyId, createdAt])
   @@index([companyId, employeeId, createdAt])
   @@map("hr_history")
+}
+
+/// HR: what happens with a check-in outside the shop, or without a location. FLAG lets it through for HR to look at.
+enum HrCheckInRule {
+  FLAG
+  REFUSE
+}
+
+/// HR: where a shop is and how strict its check-in is. A shop without a row has the start values.
+model HrShopRules {
+  shopId         String        @id @map("shop_id") @db.Uuid
+  companyId      String        @map("company_id") @db.Uuid
+  /// Both or neither.
+  latitude       Decimal?      @db.Decimal(9, 7)
+  longitude      Decimal?      @db.Decimal(10, 7)
+  /// Metres.
+  radius         Int           @default(100) @db.SmallInt
+  outside        HrCheckInRule @default(FLAG)
+  noLocation     HrCheckInRule @default(FLAG) @map("no_location")
+  /// Empty: no attendance in this shop.
+  attendanceFrom DateTime?     @map("attendance_from") @db.Date
+
+  shop    Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("hr_shop_rules")
+}
+
+/// HR: a shift, such as "Morning". Among the shifts in use a name exists once, by a partial unique index in the migration.
+model Shift {
+  id        String  @id @default(uuid()) @db.Uuid
+  companyId String  @map("company_id") @db.Uuid
+  name      String  @db.VarChar(60)
+  archived  Boolean @default(false)
+
+  company  Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  versions ShiftVersion[]
+
+  @@index([companyId])
+  @@map("shifts")
+}
+
+/// HR: the times of a shift from a day on, so old days keep their old times. Times are minutes after midnight in the
+/// company's time zone; an end before the start is on the next day.
+model ShiftVersion {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @map("company_id") @db.Uuid
+  shiftId      String    @map("shift_id") @db.Uuid
+  starts       Int       @db.SmallInt
+  ends         Int       @db.SmallInt
+  /// Both or neither.
+  restFrom     Int?      @map("rest_from") @db.SmallInt
+  restTo       Int?      @map("rest_to") @db.SmallInt
+  graceMinutes Int       @default(0) @map("grace_minutes") @db.SmallInt
+  /// Empty for the first version, which holds from any day; one per shift, by a partial unique index in the migration.
+  validFrom    DateTime? @map("valid_from") @db.Date
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shift   Shift   @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+
+  @@unique([shiftId, validFrom])
+  @@index([companyId])
+  @@map("shift_versions")
+}
+
+enum HrHolidayKind {
+  NATIONAL
+  FESTIVAL
+}
+
+/// HR: a paid holiday. One shop never has two on a day; HrHolidaysService holds that.
+model HrHoliday {
+  id        String        @id @default(uuid()) @db.Uuid
+  companyId String        @map("company_id") @db.Uuid
+  date      DateTime      @db.Date
+  name      String        @db.VarChar(100)
+  kind      HrHolidayKind
+  /// Also for shops that open later. Otherwise the shops are listed.
+  allShops  Boolean       @map("all_shops")
+
+  company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shops   HrHolidayShop[]
+
+  @@index([companyId, date])
+  @@map("hr_holidays")
+}
+
+model HrHolidayShop {
+  holidayId String @map("holiday_id") @db.Uuid
+  shopId    String @map("shop_id") @db.Uuid
+  companyId String @map("company_id") @db.Uuid
+
+  holiday HrHoliday @relation(fields: [holidayId], references: [id], onDelete: Cascade)
+  shop    Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([holidayId, shopId])
+  @@index([shopId])
+  @@index([companyId])
+  @@map("hr_holiday_shops")
 }
 
 /// Payroll: whether a component adds to the pay or takes from it.

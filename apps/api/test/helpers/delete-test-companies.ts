@@ -47,7 +47,8 @@ export async function deleteTestCompanies(prisma: PrismaService, companyIds: rea
         // at an invoice with ON DELETE SET NULL).
         await tx.subscriptionInvoice.deleteMany(byCompany);
         await tx.company.deleteMany({ where: { id: { in: ids } } });
-      });
+        // Each company is looked up in every table that points at it, about 250: several at once can take over 5 seconds.
+      }, { timeout: 30_000 });
       return;
     } catch (err) {
       // P2003: a usage row arrived after the cleanup. P2034: write conflict or deadlock.

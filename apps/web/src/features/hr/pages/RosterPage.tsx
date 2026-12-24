@@ -11,7 +11,8 @@ import { HrIcon } from '../ui/icons';
 import { Loaded, PageHeader, Stepped } from '../ui/page';
 import { PersonCell } from '../ui/table';
 import { useParam } from '../ui/use-param';
-import { FIRST_SHOP, RosterTabs, ShopField } from './shared';
+import { RosterTabs } from '../roster/RosterTabs';
+import { FIRST_SHOP, ShopField } from './shared';
 
 const CELL: Record<RosterCell['kind'], string> = {
   shift: 'bg-hr-subtle',

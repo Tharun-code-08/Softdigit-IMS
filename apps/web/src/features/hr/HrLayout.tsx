@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ShellNotices } from '@/components/ShellNotices';
 import { SupportChat } from '@/components/support/SupportChat';
 import { Toaster } from '@/components/ui/sonner';
+import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { useMeConfigSync } from '@/hooks/use-me-config';
 import { useUnreadNotificationCount } from '@/hooks/use-notification-feed';
 import { useSignOut } from '@/hooks/use-sign-out';
@@ -30,13 +31,15 @@ type NavItem = {
   needs?: string;
   /** Has no server yet, so it is in development only. */
   sample?: true;
+  /** Needs attendance switched on for the company. In development it is always there, for the made-up roster. */
+  attendance?: true;
 };
 
 const NAV: NavItem[] = [
   { label: 'Dashboard', to: '/hr', icon: 'home', sample: true },
   { label: 'Employees', to: '/hr/employees', icon: 'people' },
   { label: 'Attendance', to: '/hr/attendance', icon: 'clock', sample: true },
-  { label: 'Shifts and roster', to: '/hr/roster', icon: 'calendar', sample: true },
+  { label: 'Shifts and roster', to: '/hr/roster', icon: 'calendar', needs: 'employee:read', attendance: true },
   { label: 'Leave and permission', to: '/hr/leave', icon: 'sun', sample: true },
   { label: 'Approvals', to: '/hr/approvals', icon: 'check-circle', sample: true },
   { label: 'Payroll', to: '/hr/payroll', icon: 'file', needs: 'payroll:read' },
@@ -47,7 +50,11 @@ const NAV_ITEM = 'flex h-10 items-center gap-3 rounded-hr-control px-3 transitio
 
 function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () => void }) {
   const user = useAuthStore((s) => s.user);
-  const items = NAV.filter((item) => (item.sample ? import.meta.env.DEV : !item.needs || hasPermission(user, item.needs)));
+  const attendanceOn = useHrSetupAvailable(hasPermission(user, 'employee:read')).data === true;
+  const items = NAV.filter((item) => {
+    if (import.meta.env.DEV && (item.sample || item.attendance)) return true;
+    return !item.sample && (!item.attendance || attendanceOn) && (!item.needs || hasPermission(user, item.needs));
+  });
   return (
     <>
       <div className="flex items-center gap-2.5 px-2 text-hr-accent">

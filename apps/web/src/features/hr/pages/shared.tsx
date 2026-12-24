@@ -3,12 +3,6 @@ import { useHr } from '../api/hooks';
 import { SelectField, TextField } from '../ui/fields';
 import { TabLinks } from '../ui/page';
 
-export const ROSTER_TABS = [
-  { label: 'Roster', to: '/hr/roster' },
-  { label: 'Shifts', to: '/hr/roster/shifts' },
-  { label: 'Holidays', to: '/hr/roster/holidays' },
-  { label: 'Shops and check-in rules', to: '/hr/roster/shops' },
-];
 export const LEAVE_TABS = [
   { label: 'Requests', to: '/hr/leave' },
   { label: 'Calendar', to: '/hr/leave/calendar' },
@@ -17,7 +11,6 @@ export const LEAVE_TABS = [
 ];
 export const SETTINGS_TABS = [{ label: 'HR parts', to: '/hr/settings' }, { label: 'Roles', to: '/hr/settings/roles' }];
 
-export const RosterTabs = () => <TabLinks label="Shifts and roster" tabs={ROSTER_TABS} />;
 export const LeaveTabs = () => <TabLinks label="Leave and permission" tabs={LEAVE_TABS} />;
 export const SettingsTabs = () => <TabLinks label="Settings" tabs={SETTINGS_TABS} />;
 

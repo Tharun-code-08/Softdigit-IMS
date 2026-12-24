@@ -11,6 +11,10 @@ import { ComponentsPage } from './payroll/ComponentsPage';
 import { RunPage } from './payroll/RunPage';
 import { RunsPage } from './payroll/RunsPage';
 import { StructuresPage } from './payroll/StructuresPage';
+import { AttendanceSwitch } from './roster/AttendanceSwitch';
+import { HolidaysPage } from './roster/HolidaysPage';
+import { ShiftsPage } from './roster/ShiftsPage';
+import { ShopRulesPage } from './roster/ShopRulesPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import './hr.css';
 
@@ -33,8 +37,14 @@ export function HrApp() {
         <Route path="payroll/runs/:month" element={allowed('payroll:read', <RunPage />)} />
         <Route path="payroll/structures" element={allowed('payroll:read', <StructuresPage />)} />
         <Route path="payroll/components" element={allowed('payroll:read', <ComponentsPage />)} />
+        <Route element={allowed('employee:read', <AttendanceSwitch />)}>
+          <Route path="roster/shifts" element={<ShiftsPage />} />
+          <Route path="roster/holidays" element={<HolidaysPage />} />
+          <Route path="roster/shops" element={<ShopRulesPage />} />
+        </Route>
         {!SampleApp && (
           <>
+            <Route path="roster" element={<Navigate to="/hr/roster/shifts" replace />} />
             <Route index element={<Navigate to="/hr/employees" replace />} />
             <Route path="*" element={<PageNotFound to="/hr/employees" label="Open employees" />} />
           </>

@@ -9,7 +9,6 @@ import { ApprovalsPage } from './pages/ApprovalsPage';
 import { AttendanceMonthPage } from './pages/AttendanceMonthPage';
 import { AttendancePage } from './pages/AttendancePage';
 import { DashboardPage } from './pages/DashboardPage';
-import { HolidaysPage } from './pages/HolidaysPage';
 import { LeaveCalendarPage } from './pages/LeaveCalendarPage';
 import { LeaveRequestsPage } from './pages/LeaveRequestsPage';
 import { LeaveTypesPage } from './pages/LeaveTypesPage';
@@ -18,8 +17,6 @@ import { RolesPage } from './pages/RolesPage';
 import { RosterPage } from './pages/RosterPage';
 import { SelfieCheckPage } from './pages/SelfieCheckPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { ShiftsPage } from './pages/ShiftsPage';
-import { ShopRulesPage } from './pages/ShopRulesPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import { Loaded } from './ui/page';
 import { useParam } from './ui/use-param';
@@ -37,9 +34,6 @@ export function SampleApp() {
         <Route path="attendance/month" element={<AttendanceMonthPage />} />
         <Route path="attendance/selfies" element={<SelfieCheckPage />} />
         <Route path="roster" element={<RosterPage />} />
-        <Route path="roster/shifts" element={<ShiftsPage />} />
-        <Route path="roster/holidays" element={<HolidaysPage />} />
-        <Route path="roster/shops" element={<ShopRulesPage />} />
         <Route path="leave" element={<LeaveRequestsPage />} />
         <Route path="leave/calendar" element={<LeaveCalendarPage />} />
         <Route path="leave/types" element={<LeaveTypesPage />} />
