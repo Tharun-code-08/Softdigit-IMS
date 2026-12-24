@@ -19,7 +19,7 @@ import { hasRealEmail } from '../auth/no-email';
 import { MailRefusedError, SuppressedRecipientError, withMailSender, type MailSenderInfo } from './mail-failure';
 import type { MailTemplateId } from './mail-body-policy';
 import { PrismaService } from '../../prisma/prisma.service';
-import { PLATFORM_MAIL_ATTEMPTS, PLATFORM_MAIL_BACKOFF_MS, PLATFORM_MAIL_QUEUE } from './platform-mail.constants';
+import { PLATFORM_MAIL_ATTEMPTS, PLATFORM_MAIL_BACKOFF_MS, PLATFORM_MAIL_QUEUE, PLATFORM_MAIL_WAITS } from './platform-mail.constants';
 import { recordSystemMessage } from './system-mail-log';
 import {
   buildPasswordResetUrl,
@@ -335,7 +335,8 @@ export class MailService implements OnModuleInit {
       if (cached) return cached;
       const region = this.env('SES_REGION') || this.env('AWS_REGION') || this.env('AWS_DEFAULT_REGION');
       if (!region) throw new Error('MAIL_TRANSPORT=ses needs SES_REGION (or AWS_REGION).');
-      const sesClient = new SESv2Client({ region });
+      // The client tries a send that waited too long twice more by itself, and then fails.
+      const sesClient = new SESv2Client({ region, requestHandler: { ...PLATFORM_MAIL_WAITS } });
       const t = nodemailer.createTransport({ SES: { sesClient, SendEmailCommand } });
       this.senderTransports.set('ses', t);
       this.logger.log(`Amazon SES API ready (region ${region})`);
@@ -379,6 +380,8 @@ export class MailService implements OnModuleInit {
       requireTLS: !secure && port === 587,
       auth: user && pass ? { user, pass } : undefined,
       tls: { minVersion: 'TLSv1.2', servername: host },
+      ...PLATFORM_MAIL_WAITS,
+      greetingTimeout: PLATFORM_MAIL_WAITS.connectionTimeout,
     });
 
     await transport.verify();

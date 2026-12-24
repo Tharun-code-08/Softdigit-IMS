@@ -4,6 +4,7 @@ import { SalesQuotationStatus } from '@prisma/client';
 import request = require('supertest');
 import { ConfigDraftService } from '../src/common/config/config-draft.service';
 import { ConfigPublishService } from '../src/common/config/config-publish.service';
+import { ConfigResolverService } from '../src/common/config/config-resolver.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -56,6 +57,26 @@ describe('ModuleEnabledGuard (e2e)', () => {
 
     // Another company keeps its own (default) config.
     await apiB.get('/api/v1/contracts').expect(200);
+  });
+
+  it('has Notifications on in every company, whatever a stored version says, and nobody can switch it off', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const { version } = await app.get(ConfigPublishService).publish({ companyId: ctx.companyId, expectedBaseVersion: 0, actorId: ctx.user.id });
+    const stored = JSON.parse(JSON.stringify(version.snapshot));
+    stored.version = 2;
+    stored.company.notifications.enabled = false;
+    stored.shops = { [ctx.shopId]: { notifications: { enabled: false, config: {} } } };
+    await app.get(PrismaService).configVersion.create({ data: { companyId: ctx.companyId, version: 2, schemaVersion: 1, snapshot: stored, publishedBy: ctx.user.id } });
+    app.get(ConfigResolverService).invalidateLatest(ctx.companyId);
+
+    await api.get('/api/v1/notifications/unread/count').expect(200);
+    for (const shopId of [null, ctx.shopId]) {
+      await expect(
+        app.get(ConfigDraftService).create({ companyId: ctx.companyId, shopId, moduleKey: 'notifications', enabled: false, actorId: ctx.user.id }),
+      ).rejects.toMatchObject({ details: [{ path: 'enabled', message: 'Notifications cannot be disabled' }] });
+    }
   });
 
   /** A SENT quotation with a portal link, created directly so the test doesn't depend on the send flow. */

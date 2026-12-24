@@ -4,7 +4,7 @@ import { ActionRegistry } from '../workflow-engine/plugins/action-registry';
 import { ConditionRegistry } from '../workflow-engine/plugins/condition-registry';
 import { TriggerRegistry } from '../workflow-engine/plugins/trigger-registry';
 import { CompatibilityScan, checkSnapshot, checkWorkflowDocument, currentRelease, readSnapshot, reconcileSnapshot, scanBlocksDeploy } from './config-compatibility';
-import { PublishedSnapshot, compileSnapshot } from './config-snapshot';
+import { PublishedSnapshot, compileSnapshot, draftsFromSnapshot } from './config-snapshot';
 import { MODULE_KEYS } from './module-registry';
 
 const SHOP = '11111111-1111-1111-1111-111111111111';
@@ -86,6 +86,19 @@ describe('reconciling a stored snapshot with this release', () => {
     const { snapshot, report } = readSnapshot(stored((s) => (s.company.settings.enabled = false)));
     expect(snapshot.company.settings.enabled).toBe(true);
     expect(report.issues).toEqual([{ path: 'modules.settings.enabled', message: 'Settings can no longer be disabled; it is on' }]);
+  });
+
+  it('has Notifications on for the company and in every shop, whatever a stored version says, so it can also be restored', () => {
+    const { snapshot, report } = readSnapshot(
+      stored((s) => {
+        s.company.notifications.enabled = false;
+        s.shops[SHOP].notifications = { enabled: false, config: {} };
+      }),
+    );
+    expect(snapshot.company.notifications.enabled).toBe(true);
+    expect(snapshot.shops[SHOP]).toEqual({ sales: { enabled: false, config: {} } });
+    expect(report.issues.map((i) => i.path)).toEqual(['modules.notifications.enabled', `shops.${SHOP}.notifications.enabled`]);
+    expect(compileSnapshot(draftsFromSnapshot(snapshot), new Set([SHOP]), 8).issues).toEqual([]);
   });
 
   it('reports a dependency a module gained since, without changing what the tenant set', () => {

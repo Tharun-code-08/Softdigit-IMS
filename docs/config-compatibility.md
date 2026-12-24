@@ -70,10 +70,11 @@ It exits **1** if anything is `incompatible` (with `--strict`, also if anything 
 You don't need a migration for these. Reconciliation covers them, and the preflight lists the tenants affected before the release ships:
 - adding a module, a customizable field or a setting;
 - removing one;
-- making a field mandatory;
-- making a module always-on.
+- making a field mandatory.
 
-Add a migration only when a stored value should be *moved* rather than dropped, for example a renamed field whose tenants should keep it mandatory.
+Making a module always-on needs a small one. Reconciliation turns the module on in published versions, but drafts (`tenant_module_configs`) are compiled as they are, and an "off" in one refuses every later publish of its company. The migration sets `enabled` to NULL there, as `20270721010000_notifications_always_on` does. An exported file with the module off is refused on import, with the reason: change it to on in the file.
+
+Otherwise, add a migration only when a stored value should be *moved* rather than dropped, for example a renamed field whose tenants should keep it mandatory.
 
 ## Not covered here
 

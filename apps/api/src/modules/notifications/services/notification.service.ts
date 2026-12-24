@@ -1,7 +1,7 @@
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '@/prisma/prisma.service';
 import { CreateNotificationDto, NotificationFilterDto } from '../dto';
-import { Notification, NotificationStatus, RoleName } from '@prisma/client';
+import { MembershipStatus, Notification, NotificationStatus, RoleName } from '@prisma/client';
 import { memberOf } from '../../../common/auth/company-members';
 import { PushService } from '../push/push.service';
 
@@ -17,13 +17,14 @@ export class NotificationService {
     @Optional() private readonly push?: PushService,
   ) {}
 
-  /** Throws unless the user belongs to one of the company's shops. */
-  async assertUserInCompany(userId: string, companyId: string): Promise<void> {
-    const user = await this.prisma.user.findFirst({
-      where: { id: userId, ...memberOf(companyId, { staff: 'include' }) },
-      select: { id: true },
+  /** The role the person has in the company. Throws unless they belong to it. */
+  async roleIn(userId: string, companyId: string): Promise<RoleName> {
+    const membership = await this.prisma.companyMembership.findFirst({
+      where: { companyId, userId, status: MembershipStatus.ACTIVE },
+      select: { role: { select: { name: true } } },
     });
-    if (!user) throw new NotFoundException('User not found');
+    if (!membership) throw new NotFoundException('User not found');
+    return membership.role.name;
   }
 
   /**

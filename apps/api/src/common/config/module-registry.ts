@@ -558,6 +558,8 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     sidebarPath: '/notifications',
     sidebarIcon: 'notifications',
     inSidebar: false,
+    // What people have to be told reaches them here.
+    alwaysEnabled: true,
     requiredPermission: 'report:view',
   }),
   approvals: defineModule('approvals', {

@@ -106,7 +106,7 @@ describe('MODULE_REGISTRY', () => {
   });
 
   it('keeps the app shell modules always enabled', () => {
-    for (const key of ['companies', 'plants', 'settings', 'upgrade'] as const) {
+    for (const key of ['companies', 'plants', 'settings', 'upgrade', 'notifications'] as const) {
       expect(MODULE_REGISTRY[key].alwaysEnabled).toBe(true);
     }
   });
