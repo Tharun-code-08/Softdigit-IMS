@@ -271,4 +271,44 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     const lines = data<{ action: string }[]>(await call('get', `hr-history?kind=setup&employeeId=${employeeId}`).expect(200));
     expect(lines.map((line) => line.action)).toEqual(['CHECK_IN_RULE_TAKEN_BACK', 'CHECK_IN_RULE_SET', 'CHECK_IN_RULE_SET']);
   });
+
+  it('the attendance pages: each address with what it answers, for the Owner and nobody without the right to change people', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { punch: { id } } = data<{ punch: { id: string } }>(await send(punch()).expect(201));
+    await sendPhoto(id).expect(200);
+    const yesterday = { employeeId, date: day(-1) };
+    const correction = { days: [yesterday], change: { kind: 'RESULT', first: 'PRESENT', second: 'ABSENT' }, reason: 'Was at the fair', preview: false };
+    const person = { employeeId, name: 'Asha', employeeCode: 'E-1', designation: null, shop: { id: shopId, name: 'Main shop' } };
+
+    /** What the Owner hears, once the others were refused. */
+    const asOwner = async (status: number, method: 'get' | 'post' | 'delete', path: string, body?: object) => {
+      expect([path, await refusal(call(method, path, body, accountant)), await refusal(call(method, path, body, staff))]).toEqual([path, '403 FORBIDDEN', '403 STAFF_NOT_ALLOWED']);
+      return call(method, path, body).expect(status);
+    };
+    const all = data<{ employeeId: string }[]>(await asOwner(200, 'get', `attendance?date=${day(0)}&shopId=${shopId}`));
+    expect(all.find((row) => row.employeeId === employeeId)).toMatchObject({ ...person, waiting: expect.any(Boolean), day: { date: day(0), punches: expect.arrayContaining([expect.objectContaining({ id, distance: 0, decision: null })]) } });
+    const month = await asOwner(200, 'get', `attendance/month?month=${day(0).slice(0, 7)}&take=100`);
+    expect(month.body).toMatchObject({ success: true, data: expect.arrayContaining([expect.objectContaining(person)]), meta: { nextCursor: null, limit: 100, hasMore: false } });
+    const ofPerson = `attendance/people/${employeeId}/${day(-1)}`;
+    expect(data(await asOwner(200, 'get', ofPerson))).toMatchObject({ ...person, forgottenThisMonth: 0, canChange: true, mayOpenPhotos: true, day: { date: day(-1), corrected: null } });
+
+    expect(data(await asOwner(201, 'post', 'attendance/punches/decide', { ids: [id], verdict: 'ACCEPTED' }))).toMatchObject({ done: 1, results: [{ employeeId, name: 'Asha', date: day(0), ok: true }] });
+    const opened = await asOwner(200, 'post', `attendance/punches/${id}/open`);
+    expect(opened.headers['cache-control']).toBe('no-store');
+    const { photo, point } = data<{ photo: string; point: object }>(opened);
+    expect((await sharp(Buffer.from(photo, 'base64')).metadata()).format).toBe('jpeg');
+    expect(point).toEqual({ latitude: LOCATION.latitude, longitude: LOCATION.longitude, accuracy: LOCATION.accuracy });
+    expect(data(await asOwner(201, 'post', 'attendance/ends/confirm', { days: [{ ...yesterday, time: new Date().toISOString() }] }))).toMatchObject({ done: 0, results: [{ ...yesterday, ok: false, problem: expect.stringContaining('no automatic end') }] });
+    // What HR saw goes back with the change: another day than that one is not saved.
+    const { results: [{ seen }] } = data<{ results: { seen: string }[] }>(await call('post', 'attendance/corrections', { ...correction, reason: undefined, preview: true }).expect(201));
+    const saw = (what: string) => ({ ...correction, days: [{ ...yesterday, seen: what }] });
+    expect(data(await call('post', 'attendance/corrections', saw('another day')).expect(201))).toMatchObject({ done: 0, results: [{ ok: false, problem: expect.stringContaining('has changed since you looked') }] });
+    expect(data(await asOwner(201, 'post', 'attendance/corrections', saw(seen)))).toMatchObject({ done: 1, results: [{ ...yesterday, ok: true, after: { first: 'PRESENT', second: 'ABSENT', corrected: true } }] });
+    expect((await call('post', 'attendance/corrections', { ...correction, reason: '' }).expect(400)).body.error).toMatchObject({ message: 'Write why.', details: { field: 'reason' } });
+    const { day: { corrected } } = data<{ day: { corrected: { result: { id: string } } } }>(await call('get', ofPerson).expect(200));
+    await asOwner(409, 'post', `attendance/corrections/${corrected.result.id}/keep`);
+    await call('post', `attendance/corrections/${corrected.result.id}/keep`, { seen: 5 }).expect(400);
+    expect(data(await asOwner(200, 'delete', `attendance/corrections/${corrected.result.id}`))).toEqual({ ok: true });
+    expect(data(await asOwner(201, 'post', 'attendance/exported', { from: day(-3), to: day(0), people: all.length }))).toEqual({ ok: true });
+  });
 });

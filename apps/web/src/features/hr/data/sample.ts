@@ -1,6 +1,6 @@
 import { addDays, daysInMonth, weekdayOf } from './dates';
 import type {
-  AttendanceFlag, AttendanceStatus, CorrectionRequest, DayCode, Employee, Evidence, Holiday, HrRequest, LeaveRequest, LeaveType,
+  AttendanceFlag, AttendanceStatus, CorrectionRequest, DayCode, Employee, Holiday, HrRequest, LeaveRequest, LeaveType,
   PayComponent, PayLine, PermissionPolicy, PermissionRequest, Shift, Shop,
 } from './types';
 
@@ -74,23 +74,22 @@ export const holidays = (): Holiday[] => ([
   ['2026-08-15', 'Independence Day'], ['2026-11-08', 'Deepavali'], ['2026-12-25', 'Christmas'],
 ] as const).map(([date, name]) => ({ id: date, date, name, appliesTo: 'All shops' }));
 
-type Punch = { employeeId: string; status: AttendanceStatus; in: string | null; out: string | null; flag: AttendanceFlag | null; evidence: Evidence | null };
+type Punch = { employeeId: string; status: AttendanceStatus; in: string | null; out: string | null; flag: AttendanceFlag | null };
 
-const AT_SHOP: Evidence = { phoneTime: '', location: 'At the shop', accuracy: '12 m' };
-const punch = (employeeId: string, time: string, status: AttendanceStatus = 'present', flag: AttendanceFlag | null = null, evidence: Partial<Evidence> = {}): Punch =>
-  ({ employeeId, status, in: time, out: null, flag, evidence: { ...AT_SHOP, phoneTime: `${time}, clock checked`, ...evidence } });
-const away = (employeeId: string, status: 'absent' | 'leave'): Punch => ({ employeeId, status, in: null, out: null, flag: null, evidence: null });
+const punch = (employeeId: string, time: string, status: AttendanceStatus = 'present', flag: AttendanceFlag | null = null): Punch =>
+  ({ employeeId, status, in: time, out: null, flag });
+const away = (employeeId: string, status: 'absent' | 'leave'): Punch => ({ employeeId, status, in: null, out: null, flag: null });
 
 export const todayPunches = (): Punch[] => [
   punch('EMP-00005', '08:51'),
   punch('EMP-00006', '08:58'),
   punch('EMP-00008', '07:14', 'late'),
-  punch('EMP-00004', '09:22', 'late', 'outside', { phoneTime: '09:21, clock checked', location: 'About 1.2 km from the shop', accuracy: '18 m' }),
+  punch('EMP-00004', '09:22', 'late', 'outside'),
   away('EMP-00012', 'absent'),
   away('EMP-00007', 'leave'),
-  punch('EMP-00003', '08:47', 'present', 'sent-late', { phoneTime: '08:47, sent at 09:31' }),
+  punch('EMP-00003', '08:47', 'present', 'sent-late'),
   punch('EMP-00011', '08:56'),
-  punch('EMP-00013', '09:00', 'present', 'no-location', { location: 'The phone could not read it', accuracy: 'None' }),
+  punch('EMP-00013', '09:00', 'present', 'no-location'),
   away('EMP-00009', 'leave'),
   punch('EMP-00001', '08:40'),
   punch('EMP-00002', '08:35'),

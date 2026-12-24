@@ -11,9 +11,9 @@ import { DocumentsTab } from './DocumentsTab';
 const PRIYA = 'EMP-00011';
 const pdf = (name = 'letter.pdf') => new File(['%PDF-1.4'], name, { type: 'application/pdf' });
 
-function open(employeeId = PRIYA) {
+function open(employeeId = PRIYA, canChange = true) {
   render(
-    <QueryClientProvider client={new QueryClient()}><DocumentsTab employeeId={employeeId} name="Priya Raman" today={TODAY} /></QueryClientProvider>,
+    <QueryClientProvider client={new QueryClient()}><DocumentsTab employeeId={employeeId} name="Priya Raman" today={TODAY} canChange={canChange} /></QueryClientProvider>,
   );
   return userEvent.setup();
 }
@@ -41,8 +41,9 @@ describe('documents', () => {
     await user.upload(box.getByLabelText('File'), pdf());
     await user.click(box.getByRole('combobox', { name: 'What it is' }));
     await user.click(await screen.findByRole('option', { name: 'ID proof' }));
+    expect(box.getByText(/Take another ID than Aadhaar if the person has one/)).toBeInTheDocument();
     await user.click(box.getByRole('button', { name: 'Add document' }));
-    expect(await box.findByText(/Take another ID if the person has one/)).toBeInTheDocument();
+    expect(await box.findByText('Tick that the Aadhaar number is covered.')).toBeInTheDocument();
     expect(server.listDocuments('EMP-00002')).toHaveLength(0);
     await user.click(box.getByRole('checkbox', { name: /first eight digits/ }));
     await user.click(box.getByRole('button', { name: 'Add document' }));
@@ -61,6 +62,20 @@ describe('documents', () => {
     expect(await screen.findByText(/: Added twice$/)).toBeInTheDocument();
     expect(screen.queryByText('Retail training')).not.toBeInTheDocument();
     expect(() => server.openDocument(PRIYA, 'd1')).toThrow('not there any more');
+  });
+
+  it('offers nothing to change on the own record', async () => {
+    open(PRIYA, false);
+    expect(await button('Open Retail training')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add document' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /(menu|actions|more).*Retail training|Retail training.*(menu|actions)/i })).not.toBeInTheDocument();
+  });
+
+  it('never writes over what somebody else changed after the window was opened', () => {
+    const [{ id, version }] = server.listDocuments(PRIYA);
+    server.changeDocument(PRIYA, id, { version, title: 'New title', endsOn: null });
+    expect(() => server.changeDocument(PRIYA, id, { version, title: 'Other', endsOn: null })).toThrow(/in the meantime/);
+    expect(() => server.deleteDocument(PRIYA, id, 'x', version)).toThrow(/in the meantime/);
   });
 
   it('refuses other files and large ones, and adds one document for one window', () => {

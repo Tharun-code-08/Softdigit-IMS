@@ -192,7 +192,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
     shifts = new ShiftsService(prisma, audit);
     roster = new RosterService(prisma, audit);
     employees = new EmployeesService(prisma, {} as never, audit, office, { isNeeded: async () => false } as never);
-    history = new HrHistoryService(prisma);
+    history = new HrHistoryService(prisma, office);
   });
   beforeEach(() => {
     at(MORNING);
@@ -276,13 +276,13 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
       const of = await company();
       const who = await worker(of);
       withHrRole.add(of.companyId);
-      const change = (by: Partial<RequestUser>) => refusal(as(of, (hr) => rules.set({ ...hr, ...by }, who.id, { way: 'NOT_NEEDED', shopIds: [], outside: false, from: '2026-12-25', reason: 'Field staff' })));
+      const change = (by: Partial<RequestUser>, id = who.id) => refusal(as(of, (hr) => rules.set({ ...hr, ...by }, id, { way: 'NOT_NEEDED', shopIds: [], outside: false, from: '2026-12-25', reason: 'Field staff' })));
       const [admin, staffOfHr, own] = [{ role: RoleName.ADMIN }, { role: RoleName.ADMIN, isHr: true }, { role: RoleName.ADMIN, isHr: true, id: who.userId }];
 
       expect(await change(admin)).toBe('403 PEOPLE_READ_ONLY');
       expect(await change(own)).toBe('403 OWN_RECORD');
       // Their login for HR alone, while the staff record has the one for the app.
-      expect(await change({ ...staffOfHr, ownEmployeeId: who.id })).toBe('403 OWN_RECORD');
+      for (const id of [who.id, who.id.toUpperCase()]) expect(await change({ ...staffOfHr, ownEmployeeId: who.id }, id)).toBe('403 OWN_RECORD');
       expect((await rulesOf(who)).coming).toEqual([]);
       expect(await change(staffOfHr)).toBe('done');
       const [{ id }] = (await rulesOf(who)).coming;
@@ -410,7 +410,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
         date: '2026-12-24', state: 'WORKING', first: null, second: null, kind: 'SHIFT', holiday: null, way: 'PHONE', shop: { id: own.main, name: 'Main' },
         shift: { id: own.day, name: 'Day', starts: '09:00', ends: '18:00', restFrom: '13:00', restTo: '14:00' },
         checkIn: TAPPED, checkOut: null, checkOutUntil: '2026-12-24T16:30:00.000Z', closedAt: null, waitingForHr: false,
-        workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, extraMinutes: 0, punches: [punch],
+        workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, extraMinutes: 0, punches: [punch], corrected: null,
       });
       const { point, ...row } = await rowOf(punch.id);
       const receivedAt = new Date(MORNING);

@@ -93,15 +93,6 @@ export function useEmployeeJob(employeeId: string, enabled = true) {
   return { ...query, isError: query.isLoadingError };
 }
 
-/** The shops somebody can be moved to. Not the shop list of the site, which not everybody who keeps the records may open. */
-export function useJobShops() {
-  return useQuery({
-    queryKey: ['employees', 'shops'],
-    queryFn: async () => (apiData(await api.get('/employees/shops')) as { id: string; shopName: string }[]).map(({ id, shopName }): JobRef => ({ id, name: shopName })),
-    staleTime: 60_000,
-  });
-}
-
 function useJobMutation<Input>(employeeId: string, path: string) {
   const qc = useQueryClient();
   return useMutation({

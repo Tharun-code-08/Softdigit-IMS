@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import type { HttpException } from '@nestjs/common';
-import { BillingCycle, Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { BillingCycle, type HrHandResult, Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import { HrOffice } from '../src/common/auth/hr-office.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
@@ -129,6 +129,10 @@ const OPEN = ['ACTIVE', null, null];
   const checksIn = (of: Company, employeeId: string, instant: string, refused = false) => prisma.hrPunch.create({ data: {
     companyId: of.companyId, employeeId, key: randomUUID(), kind: 'IN', secondsAgo: 1, timeSure: true, phoneTime: instant, deviceId: 'phone', time: new Date(instant), receivedAt: new Date(instant), refused, marks: [], place: 'AT_SHOP', shopId: of.main, photo: 'NONE',
   } });
+  /** HR types a time of the day, or sets its two halves. */
+  const corrects = (of: Company, employeeId: string, day: string, entry: { checkIn: Date } | { first: HrHandResult; second: HrHandResult }) => prisma.hrDayCorrection.create({ data: {
+    companyId: of.companyId, employeeId, date: parseDay(day), kind: 'first' in entry ? 'RESULT' : 'TIMES', ...entry, reason: 'Phone was broken', basis: { kind: 'WORK', holiday: null, shift: null }, correctedAt: new Date(),
+  } });
 
   /** Status with the code and the named field of a refusal, or 'done'. */
   const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: HttpException) => {
@@ -143,7 +147,7 @@ const OPEN = ['ACTIVE', null, null];
   beforeAll(async () => {
     prisma = new PrismaService();
     await prisma.$connect();
-    await prisma.role.createMany({ data: [{ name: RoleName.STAFF, permissions: [] }], skipDuplicates: true });
+    await prisma.role.createMany({ data: [RoleName.STAFF, RoleName.ADMIN].map((name) => ({ name, permissions: [] })), skipDuplicates: true });
     roles = Object.fromEntries((await prisma.role.findMany()).map((role) => [role.name, role.id]));
     const audit = new AuditService(prisma);
     const office = new HrOffice({ isEnabled: async (companyId: string, feature: string) => (feature === 'hr-people' ? withParts : withHrRole).has(companyId) } as unknown as FeatureFlagsService);
@@ -151,7 +155,7 @@ const OPEN = ['ACTIVE', null, null];
     upkeep = new JobUpkeepService(prisma, office);
     employees = new EmployeesService(prisma, {} as never, audit, office, { isNeeded: async () => false } as never);
     departments = new DepartmentsService(prisma, audit, office);
-    history = new HrHistoryService(prisma);
+    history = new HrHistoryService(prisma, office);
     logins = new StaffLoginsService(prisma, {} as never, { assertUserLimit: async () => undefined } as never, audit, {} as never, { isEnabled: async () => true } as never, office);
     people = new UsersService(prisma, { get: () => undefined } as never, audit, {} as never, {} as never, {} as never, {} as never, office);
   });
@@ -667,9 +671,23 @@ const OPEN = ['ACTIVE', null, null];
       await checksIn(of, id, '2026-12-14T09:01:00+05:30');
       await checksIn(of, id, '2026-12-18T09:02:00+05:30');
       await checksIn(of, id, '2026-12-21T09:00:00+05:30', true);
-      expect(await message(leaves(of, id, '2026-12-17'))).toBe('Anand checked in on 18 December 2026. Choose that day or a later one.');
+      expect(await message(leaves(of, id, '2026-12-17'))).toBe('Anand worked on 18 December 2026. Choose that day or a later one.');
       expect(await refusal(leaves(of, id, '2026-12-17'))).toBe('400 WORKED_AFTER day');
       expect(await refusal(leaves(of, id, '2026-12-18'))).toBe('done');
+    });
+
+    it('is not before a day that HR entered by hand as worked, nor the joining day after it', async () => {
+      const of = await company();
+      const id = await hire(of, 'Anand', { joiningDate: '2026-11-02' });
+      await corrects(of, id, '2026-12-11', { checkIn: new Date('2026-12-11T09:00:00+05:30') });
+      const present = await corrects(of, id, '2026-12-16', { first: 'ABSENT', second: 'PRESENT' });
+      await corrects(of, id, '2026-12-18', { first: 'ABSENT', second: 'UNPAID_LEAVE' });
+      expect(await message(leaves(of, id, '2026-12-15'))).toBe('Anand worked on 16 December 2026. Choose that day or a later one.');
+      await prisma.hrDayCorrection.update({ where: { id: present.id }, data: { undoneAt: new Date() } });
+      expect(await message(leaves(of, id, '2026-12-10'))).toBe('Anand worked on 11 December 2026. Choose that day or a later one.');
+      expect(await message(joins(of, id, '2026-12-12'))).toBe('Anand worked on 11 December 2026. Choose that day or an earlier one.');
+      expect(await refusal(joins(of, id, '2026-12-11'))).toBe('done');
+      expect(await refusal(leaves(of, id, '2026-12-11'))).toBe('done');
     });
 
     it('follows the old form with the switch on or off, and by the day, not by the status', async () => {
@@ -936,7 +954,7 @@ const OPEN = ['ACTIVE', null, null];
       const of = await company();
       const id = await hire(of, 'Asha', { joiningDate: '2026-11-02' });
       await checksIn(of, id, '2026-11-20T09:01:00+05:30');
-      expect(await message(joins(of, id, '2026-11-21'))).toBe('Asha checked in on 20 November 2026. Choose that day or an earlier one.');
+      expect(await message(joins(of, id, '2026-11-21'))).toBe('Asha worked on 20 November 2026. Choose that day or an earlier one.');
       expect(await refusal(joins(of, id, '2026-11-21'))).toBe('400 WORKED_BEFORE day');
       await change(of, id, { from: '2026-11-16', designation: 'Lead' });
       expect(await refusal(joins(of, id, '2026-11-17'))).toBe('400 AFTER_JOB_CHANGE day');

@@ -9,6 +9,7 @@ import { api } from '@/api/client';
 import { getDocumentTitlePageOverride } from '@/lib/document-title-override';
 import type { HrAccess, HrTwoStep } from '@/lib/hr-door';
 import { useAuthStore } from '@/store/authStore';
+import { asha as cashier, monthRow } from '../attendance/attendance-fixtures';
 import { HrApp } from '../HrApp';
 
 // The real client runs against a fake server, so the way from a refusal to the lock and back is the real one.
@@ -35,7 +36,7 @@ let door: HrAccess;
 let accessAnswer: () => unknown;
 let sent: { line: string; body: unknown; idle: number }[];
 let routes: Record<string, (body: any) => unknown>;
-const HR = /^\/(employees|hr-|payroll|roster|shifts|staff-logins)/;
+const HR = /^\/(attendance|employees|hr-|payroll|roster|shifts|staff-logins)/;
 const lines = (start: string) => sent.map(({ line }) => line).filter((line) => line.startsWith(start));
 
 const server: AxiosAdapter = async (config) => {
@@ -90,7 +91,7 @@ async function typeCode(code = '123456') {
   fireEvent.change(box, { target: { value: code } });
   fireEvent.submit(box.closest('form')!);
 }
-const cachedHrData = () => client.getQueryCache().findAll().filter(({ queryKey, state }) => ['employees', 'employee-edit', 'payroll', 'hr-history', 'staff-logins'].includes(String(queryKey[0])) && queryKey[1] !== 'available' && state.data !== undefined);
+const cachedHrData = () => client.getQueryCache().findAll().filter(({ queryKey, state }) => ['attendance', 'employees', 'employee-edit', 'payroll', 'hr-history', 'staff-logins'].includes(String(queryKey[0])) && queryKey[1] !== 'available' && state.data !== undefined);
 
 const adapter = api.defaults.adapter;
 beforeEach(() => {
@@ -123,6 +124,24 @@ afterEach(() => {
   vi.useRealTimers();
   api.defaults.adapter = adapter;
   delete api.defaults.headers.common.Authorization;
+});
+
+describe('the own record', () => {
+  it('is known too when the page was refused before the server said how the door stands', async () => {
+    signIn('SALES', ['employee:read', 'employee:write']);
+    door = { ...door, state: 'LOCKED', ownEmployeeId: 'e1', can: { ...door.can!, giveHr: false } };
+    const locked = door;
+    let answer = () => {};
+    const first = new Promise<void>((resolve) => { answer = resolve; });
+    // The lock asks once more for the ways to a code. That answer is still on its way when the door opens.
+    accessAnswer = () => (lines('GET /auth/hr-access').length === 1 ? first.then(() => locked) : new Promise(() => {}));
+    openPage('/hr/employees/e1');
+    await lockScreen();
+    await act(async () => answer());
+    await typeCode();
+    expect(await screen.findByText(/This is your own record/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Archive this record' })).not.toBeInTheDocument();
+  });
 });
 
 describe('where the door does not apply', () => {
@@ -258,6 +277,15 @@ describe('HR that is locked', () => {
     fireEvent.click(within(lock).getByRole('link', { name: 'All apps' }));
     expect(await screen.findByRole('heading', { name: 'Outside HR' })).toBeVisible();
     expect(isLocked()).toBe(false);
+  });
+
+  it('leads somebody who works only for HR to their account, as they have no other app', async () => {
+    signIn('STAFF', ['employee:read', 'employee:write', 'payroll:read']);
+    useAuthStore.setState(({ user }) => ({ user: user && { ...user, isHr: true } }));
+    openPage('/hr/employees');
+    const lock = within(await lockScreen());
+    expect(lock.queryByRole('link', { name: 'All apps' })).not.toBeInTheDocument();
+    expect(lock.getByRole('link', { name: 'My profile' })).toHaveAttribute('href', '/settings');
   });
 
   it('shows how many tries are left after a wrong code, and empties the field', async () => {
@@ -477,6 +505,20 @@ describe('a page that is locked while somebody works on it', () => {
     await lockScreen();
     await typeCode();
     expect(await screen.findByRole('checkbox', { name: 'Choose Asha Rao' })).toBeChecked();
+  });
+
+  it('keeps the days that were chosen in the month of attendance', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T06:00:00Z') });
+    routes['GET /attendance/month'] = () => [monthRow(cashier, '2026-12')];
+    routes['GET /hr-shops'] = () => [];
+    openPage('/hr/attendance/month');
+    fireEvent.click(await screen.findByRole('button', { name: 'Change many days' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose all working days of Asha Rao' }));
+    expect(screen.getByText('23 days chosen')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Lock HR now' }));
+    await lockScreen();
+    await typeCode();
+    expect(await screen.findByText('23 days chosen')).toBeInTheDocument();
   });
 
   it('keeps a form that nobody has saved yet, and gives the focus back to its field', async () => {

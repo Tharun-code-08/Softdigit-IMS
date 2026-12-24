@@ -37,7 +37,7 @@ describe('the setup list', () => {
     await user.click(await screen.findByRole('button', { name: 'Still open' }));
     expect(screen.queryByRole('link', { name: /Joining days/ })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Last days/ })).toBeInTheDocument();
-    expect(screen.getByText('4 of 10 done')).toBeInTheDocument();
+    expect(screen.getByText('5 of 12 done')).toBeInTheDocument();
   });
 
   it('leaves out a group whose part is not switched on', async () => {

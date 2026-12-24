@@ -171,7 +171,7 @@ export class HrJobService {
       if (touchesManagers) await lockManagers(tx, companyId);
       const person = await lockPerson(tx, who);
       if (!person) throw noEmployee();
-      rules.assertNotOwn(person);
+      rules.assertNotOwn(person, { withJob: true });
       if (typeof version === 'number' && version !== person.jobVersion) await assertUnchanged(tx, version, { version: person.jobVersion, ...(await this.lastChange(tx, who)) });
       const [now, timeZone] = [new Date(), await companyTimeZone(tx, companyId)];
       const today = businessDate(now, timeZone);

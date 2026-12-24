@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AuditAction, HrNoticeWay, Prisma } from '@prisma/client';
+import { isPayHiddenFrom } from '../../common/auth/hidden-pay';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { lockEmployee } from '../../common/auth/staff-phones';
 import type { RequestUser } from '../../common/types/request-user';
@@ -9,6 +10,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone, companyToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { SECRET_FIELDS } from '../employees/employee-secrets';
 import { recordHrChange, type NoticeAction } from '../employees/hr-history';
 import { lockHrSetup } from '../hr-setup/hr-setup-changes';
 import { formatDay, parseDay } from '../payroll/pay-lines';
@@ -17,7 +19,7 @@ import { noSuchEmployee, nothingSigned, noticeNotFound, signedTooEarly, signedTo
 import { answerTo, bankAnswer, isPublished, noticeInForce, type PublishedNotice } from './notice-state';
 
 type Tx = Prisma.TransactionClient;
-type PersonRow = { id: string; name: string; shop: string | null; answer: NoticeAnswer | null; version: number | null; day: Date | null; how: HrNoticeWay | null; bank: BankAnswer | null };
+type PersonRow = { id: string; name: string; shop: string | null; answer: NoticeAnswer | null; version: number | null; day: Date | null; how: HrNoticeWay | null; bank: BankAnswer | null; hasAccount: boolean; payHiddenAt: Date | null };
 
 /** The conditions of each answer. NO_BANK_YES is somebody who was never asked or never answered. */
 const STATE: Record<NoticePeopleState, Prisma.Sql> = {
@@ -50,7 +52,7 @@ export class NoticePeopleService {
       ${cursor ? Prisma.sql`AND (e.name, e.id) > (SELECT name, id FROM employees WHERE id = ${cursor}::uuid AND company_id = ${companyId}::uuid)` : Prisma.empty}
       ORDER BY e.name, e.id LIMIT ${limit + 1}`);
     const { items, meta } = buildMeta(rows, limit);
-    return { data: items.map(shown), meta };
+    return { data: items.map((row) => shown(user, row)), meta };
   }
 
   /** The line of one employee, also of somebody who has left. */
@@ -59,7 +61,7 @@ export class NoticePeopleService {
     const notice = await noticeInForce(this.prisma, companyId, await companyToday(this.prisma, companyId));
     const [row] = await this.rows(companyId, notice, Prisma.sql`e.id = ${employeeId}::uuid`);
     if (!row) throw noSuchEmployee();
-    return shown(row);
+    return shown(user, row);
   }
 
   /** What somebody signed. It counts like an answer in the app, for the version that was signed and its bank text. */
@@ -73,7 +75,7 @@ export class NoticePeopleService {
       await lockHrSetup(tx, companyId, 'notice');
       const employee = await lockEmployee(tx, companyId, employeeId);
       if (!employee) throw noSuchEmployee();
-      office.assertNotOwn({ id: employeeId, userId: employee.userId });
+      office.assertNotOwn(employee);
       const notice = await tx.hrNotice.findFirst({ where: { id: noticeId, companyId } });
       if (!notice || !isPublished(notice)) throw noticeNotFound();
       const [today, timeZone, day] = [await companyToday(tx, companyId), await companyTimeZone(tx, companyId), parseDay(signedOn)];
@@ -116,7 +118,9 @@ export class NoticePeopleService {
   /** The answer to the version in force, or else the last one to any version; and the answer to the present bank text. */
   private rows(companyId: string, notice: PublishedNotice | null, where: Prisma.Sql): Promise<PersonRow[]> {
     return this.prisma.$queryRaw<PersonRow[]>`
-      SELECT e.id, e.name, s.shop_name AS shop, last.current_reply::text AS answer, last.version, last.day, last.way::text AS how, substr(bank.reply::text, 6) AS bank
+      SELECT e.id, e.name, s.shop_name AS shop, last.current_reply::text AS answer, last.version, last.day, last.way::text AS how, substr(bank.reply::text, 6) AS bank, e.pay_hidden_at AS "payHiddenAt",
+        (COALESCE(e.bank_account_name, '') || COALESCE(e.bank_account_number, '') || COALESCE(e.bank_ifsc, '') || COALESCE(e.upi_id, '') <> ''
+          OR EXISTS (SELECT 1 FROM employee_secrets x WHERE x.employee_id = e.id AND x.company_id = e.company_id AND x.kind::text = ${SECRET_FIELDS.bankAccountNumber})) AS "hasAccount"
       FROM employees e
       LEFT JOIN shops s ON s.id = e.shop_id
       LEFT JOIN LATERAL (
@@ -138,4 +142,6 @@ export class NoticePeopleService {
 /** 1 November 2026 */
 const inWords = (day: Date) => day.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-const shown = ({ id, name, shop, answer, version, day, how, bank }: PersonRow): NoticePersonDto => ({ employeeId: id, name, shop, answer, version, at: day && formatDay(day), how, bank });
+const shown = (user: RequestUser, { id, name, shop, answer, version, day, how, bank, hasAccount, payHiddenAt }: PersonRow): NoticePersonDto => ({
+  employeeId: id, name, shop, answer, version, at: day && formatDay(day), how, bank, hasAccount: hasAccount && !isPayHiddenFrom(user, { payHiddenAt }),
+});

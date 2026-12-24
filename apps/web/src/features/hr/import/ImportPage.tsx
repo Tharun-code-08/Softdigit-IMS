@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { showActionError } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { people } from '../pages/shared';
@@ -28,16 +28,21 @@ export function ImportPage({ example }: { example?: () => Promise<File> }) {
   const [asking, setAsking] = useState(false);
   const [saved, setSaved] = useState<Saved | null>(null);
 
+  /** A check can still run when another file is chosen: only the answer for the newest one counts. */
+  const newest = useRef<File | null>(null);
+
   async function choose(chosen: File) {
+    newest.current = chosen;
     setFile(chosen);
     setResult(null);
     setChanged(false);
     setProblem(importFileProblem(chosen));
     if (importFileProblem(chosen)) return;
     try {
-      setResult({ checked: await check.mutateAsync(chosen), key: crypto.randomUUID() });
+      const checked = await check.mutateAsync(chosen);
+      if (newest.current === chosen) setResult({ checked, key: crypto.randomUUID() });
     } catch (err: unknown) {
-      setProblem(getApiErrorMessage(err, 'The file could not be checked. Try again.'));
+      if (newest.current === chosen) setProblem(getApiErrorMessage(err, 'The file could not be checked. Try again.'));
     }
   }
 
@@ -136,8 +141,6 @@ const KINDS = ['All', 'Only errors'] as const;
 function Problems({ checked }: { checked: Checked }) {
   const [shown, setShown] = useState<(typeof KINDS)[number]>('All');
   const lines = checked.rows.flatMap((row) => row.problems.map((problem, index): Line => ({ ...problem, id: `${row.row}-${index}`, row: row.row, name: row.name })));
-  const { rows, ...pager } = usePages(shown === 'All' ? lines : lines.filter((line) => line.kind === 'ERROR'), 25);
-  if (lines.length === 0) return null;
   const columns: Column<Line>[] = [
     { key: 'row', header: 'Row', width: 60, cell: (line) => <span className="tabular-nums">{line.row}</span> },
     { key: 'kind', header: 'Kind', width: 110, cell: (line) => <Badge status={line.kind === 'ERROR' ? 'import-error' : 'import-warning'} /> },
@@ -145,9 +148,11 @@ function Problems({ checked }: { checked: Checked }) {
     { key: 'column', header: 'Column', width: 190, cell: (line) => line.column ?? '' },
     { key: 'text', header: 'What to do', cell: (line) => line.text },
   ];
+  const { rows, ...pager } = usePages(shown === 'All' ? lines : lines.filter((line) => line.kind === 'ERROR'), columns, shown, 25);
+  if (lines.length === 0) return null;
   return (
     <>
-      {checked.errors > 0 && checked.warnings > 0 && <Segmented label="Problems" value={shown} onChange={(value) => { setShown(value); pager.setPage(1); }} options={KINDS} />}
+      {checked.errors > 0 && checked.warnings > 0 && <Segmented label="Problems" value={shown} onChange={setShown} options={KINDS} />}
       <DataTable caption="Problems in the file" columns={columns} rows={rows} rowKey={(line) => line.id} foot={lines.length > 25 ? <Pagination pager={pager} /> : undefined} />
     </>
   );

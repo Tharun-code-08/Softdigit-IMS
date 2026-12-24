@@ -38,7 +38,7 @@ export function AddDocumentDialog({ employeeId, name, onClose }: { employeeId: s
     else if (fileProblem(file)) fields.file = fileProblem(file);
     if (!kind) fields.kind = 'Choose what it is.';
     if (endsOn === '') fields.endsOn = 'Choose the end date.';
-    const uncovered = kind === 'ID_PROOF' && !covered ? 'Tick that the Aadhaar number is covered. Take another ID if the person has one.' : '';
+    const uncovered = kind === 'ID_PROOF' && !covered ? 'Tick that the Aadhaar number is covered.' : '';
     setProblem({ fields, window: uncovered });
     if (!file || !kind || uncovered || Object.keys(fields).length > 0) return;
     try {
@@ -62,6 +62,7 @@ export function AddDocumentDialog({ employeeId, name, onClose }: { employeeId: s
       <FileField label="File" helper="PDF, JPEG or PNG, up to 5 MB." accept="application/pdf,image/jpeg,image/png" file={file} onChange={change(setFile)} error={problem.fields.file} />
       <SelectField label="What it is" placeholder="Choose one" value={kind} onChange={(value) => change(setKind)(value as DocumentKind)} options={DOCUMENT_KINDS} error={problem.fields.kind} />
       {kind === 'ID_PROOF' && <Checkbox showLabel label={AADHAAR} checked={covered} onChange={change(setCovered)} />}
+      {kind === 'ID_PROOF' && <Note icon="info">Take another ID than Aadhaar if the person has one.</Note>}
       <TextField label="Title, if you want to add one" placeholder="Driving licence" maxLength={100} value={title} onChange={change(setTitle)} error={problem.fields.title} />
       <EndDate endsOn={endsOn} onChange={change(setEndsOn)} error={problem.fields.endsOn} />
       <Note icon="info">Do not add medical papers. The Owner and HR can open these files, nobody else.</Note>
@@ -79,7 +80,7 @@ export function ChangeDocumentDialog({ employeeId, document, onClose }: { employ
   async function submit() {
     if (endsOn === '') return setProblem({ fields: { endsOn: 'Choose the end date.' }, window: '' });
     try {
-      await save.mutateAsync({ id: document.id, title: title.trim() || null, endsOn });
+      await save.mutateAsync({ id: document.id, version: document.version, title: title.trim() || null, endsOn });
       showActionSuccess({ message: 'Document changed' });
       onClose();
     } catch (err: unknown) {
@@ -111,7 +112,7 @@ export function DeleteDocumentDialog({ employeeId, document, onClose }: { employ
   async function submit() {
     if (!reason.trim()) return setProblem({ fields: { reason: 'Write why. The reason stays in the list.' }, window: '' });
     try {
-      await remove.mutateAsync({ id: document.id, reason: reason.trim() });
+      await remove.mutateAsync({ id: document.id, version: document.version, reason: reason.trim() });
       showActionSuccess({ message: 'Document deleted' });
       onClose();
     } catch (err: unknown) {

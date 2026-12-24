@@ -21,7 +21,7 @@ describe('the table of the states', () => {
     expect(day({ ...GENERAL, id: 'g', name: 'General', graceMinutes: 5 }, [checkIn('24 09:10'), checkOut('24 18:30')], '24 19:00')).toEqual({
       date: '2026-12-24', state: 'DONE', first: 'PRESENT', second: 'PRESENT', kind: 'SHIFT', holiday: null, shop: MAIN, way: 'PHONE',
       shift: { id: 'g', name: 'General', starts: '09:00', ends: '18:00', restFrom: '13:00', restTo: '14:00' },
-      checkIn: '2026-12-24T03:40:00.000Z', checkOut: '2026-12-24T13:00:00.000Z', checkOutUntil: '2026-12-24T16:30:00.000Z', closedAt: null, waitingForHr: false,
+      checkIn: '2026-12-24T03:40:00.000Z', checkOut: '2026-12-24T13:00:00.000Z', checkOutUntil: '2026-12-24T16:30:00.000Z', closedAt: null, waitingForHr: false, corrected: null,
       // 9 h 20 less an hour of rest.
       workedMinutes: 500, lateMinutes: 10, earlyMinutes: 0, extraMinutes: 20,
       punches: [expect.objectContaining({ id: 'IN 24 09:10', state: 'COUNTED' }), expect.objectContaining({ id: 'OUT 24 18:30', state: 'COUNTED' })],
@@ -698,7 +698,7 @@ it('two shops with different first days, and a move between them', () => {
   };
   const shops = [{ ...MAIN, attendanceFrom: parseDay('2026-12-22') }, { ...SECOND, attendanceFrom: parseDay('2026-12-25') }];
   const days = workDays({ person, holidays: [], shifts: [MORNING], shops, rules: [], dateOfBirth: null }, parseDay('2026-12-19'), parseDay('2026-12-29'));
-  const results = attendanceDays({ days, punches: [], confirmed: new Map() }, { from: '2026-12-21', to: '2026-12-27', now: at('31 12:00'), timeZone: INDIA, forHr: false });
+  const results = attendanceDays({ days, punches: [], confirmed: new Map(), corrections: new Map() }, { from: '2026-12-21', to: '2026-12-27', now: at('31 12:00'), timeZone: INDIA, forHr: false });
   expect(results.map((one) => `${one.date.slice(8)} ${short(one)}`)).toEqual([
     '21 NO_ATTENDANCE', '22 DONE ABSENT ABSENT waits', '23 NO_ATTENDANCE', '24 NO_ATTENDANCE', '25 DONE ABSENT ABSENT waits', '26 DONE ABSENT ABSENT waits', '27 NO_ATTENDANCE',
   ]);
@@ -717,7 +717,7 @@ describe('for many days and check-ins at random', () => {
   const dates = Array.from({ length: 24 }, (_, index) => formatDay(new Date(Date.UTC(2026, 11, 1 + index))));
   const start = Date.parse('2026-12-01T00:00:00Z');
   const ask = (days: WorkDay[], punches: PunchFacts[], from: string, to: string) =>
-    attendanceDays({ days, punches, confirmed: new Map() }, { from, to, now: at('2027-01-05 12:00'), timeZone: INDIA, forHr: true });
+    attendanceDays({ days, punches, confirmed: new Map(), corrections: new Map() }, { from, to, now: at('2027-01-05 12:00'), timeZone: INDIA, forHr: true });
 
   it.each(Array.from({ length: 40 }, (_, run) => run))('run %i: the order of arrival and the range asked for change no day', () => {
     const days = dates.map((date) => workDay(date, KINDS[random(KINDS.length)]));

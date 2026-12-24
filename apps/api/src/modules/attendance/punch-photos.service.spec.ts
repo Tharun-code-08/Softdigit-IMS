@@ -26,7 +26,7 @@ describe('photos of check-ins that come together', () => {
     return id;
   };
   const prisma = {
-    employee: { findFirst: async () => ({ dateOfBirth: null }) },
+    employee: { findMany: async () => [] },
     hrPersonCheckInRule: { findMany: async () => [] },
     hrPunch: {
       findFirst: async ({ where: { id } }: { where: { id: string } }) => ({ ...punches.get(id)! }),

@@ -648,6 +648,7 @@ model Company {
   payrollRuns                 PayrollRun[]
   employeeSecrets             EmployeeSecret[]
   hrHistory                   HrHistory[]
+  hrOwnerAlerts               HrOwnerAlert[]
   hrShopRules                 HrShopRules[]
   shifts                      Shift[]
   shiftVersions               ShiftVersion[]
@@ -665,6 +666,7 @@ model Company {
   hrPunchPhotos               HrPunchPhoto[]
   hrPunchDecisions            HrPunchDecision[]
   hrConfirmedEnds             HrConfirmedEnd[]
+  hrDayCorrections            HrDayCorrection[]
   hrCompanyRules              HrCompanyRule[]
   hrSettingVersions           HrSettingVersion[]
   hrNotices                   HrNotice[]
@@ -1806,6 +1808,8 @@ model User {
   staffPhonesDecided       StaffPhone[]                @relation("StaffPhoneDecider")
   hrPunchDecisions         HrPunchDecision[]
   hrConfirmedEnds          HrConfirmedEnd[]
+  hrDayCorrections         HrDayCorrection[]           @relation("HrDayCorrector")
+  hrDayCorrectionsUndone   HrDayCorrection[]           @relation("HrDayCorrectionUndoer")
   hrNoticesPublished       HrNotice[]                  @relation("HrNoticePublisher")
   hrNoticesEdited          HrNotice[]                  @relation("HrNoticeEditor")
   hrNoticeAnswers          HrNoticeAnswer[]
@@ -3966,6 +3970,10 @@ enum AlertType {
   PERIOD_LOCK_REMINDER
   // Support chat: a person from SoftDigit replied (Control Center release 9 follow-up). Never carries the reply text.
   SUPPORT_REPLY
+
+  // HR, to the Owner: somebody changed bank details or pay. Never carries an amount or a number.
+  HR_BANK_CHANGED
+  HR_PAY_CHANGED
 }
 
 model Customer {
@@ -12093,6 +12101,7 @@ model Employee {
   checkInRules  HrPersonCheckInRule[]
   punches       HrPunch[]
   confirmedEnds HrConfirmedEnd[]
+  corrections   HrDayCorrection[]
   noticeAnswers HrNoticeAnswer[]
 
   @@unique([companyId, employeeCode])
@@ -12148,7 +12157,7 @@ enum StaffPhoneState {
 }
 
 /// A phone somebody used the HR app on, per employee. At most one is APPROVED, by a partial unique index in the
-/// migration. When the login is taken off the employee, only signed-out phones stay, with `forgottenAt`: the next login
+/// migration. When the login is taken off the employee, all but the approved phone stay, with `forgottenAt`: the next login
 /// starts with a first phone.
 model StaffPhone {
   id          String          @id @default(uuid()) @db.Uuid
@@ -12225,6 +12234,7 @@ model HrHistory {
   reason     String?
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  alerts     HrOwnerAlert[]
 
   @@index([companyId, createdAt])
   @@index([companyId, employeeId, createdAt])
@@ -12262,6 +12272,35 @@ model HrSettingVersion {
 
   @@id([companyId, key])
   @@map("hr_setting_versions")
+}
+
+enum HrOwnerAlertKind {
+  BANK
+  PAY
+}
+
+/// HR: what the Owner still has to be told of a line of the history, in the app and by email. Written with the line, and
+/// deleted when nobody has to be told, or after 30 days.
+model HrOwnerAlert {
+  id         String           @id @default(uuid()) @db.Uuid
+  companyId  String           @map("company_id") @db.Uuid
+  historyId  String           @map("history_id") @db.Uuid
+  kind       HrOwnerAlertKind
+  /// Who made the change worked for HR, or saw salaries by the Owner's yes, at that moment.
+  marked     Boolean
+  toldAt     DateTime?        @map("told_at") @db.Timestamptz(6)
+  mailedAt   DateTime?        @map("mailed_at") @db.Timestamptz(6)
+  mailTries  Int              @default(0) @map("mail_tries") @db.SmallInt
+  mailNextAt DateTime?        @map("mail_next_at") @db.Timestamptz(6)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  history HrHistory @relation(fields: [historyId], references: [id], onDelete: Cascade)
+
+  @@unique([historyId, kind])
+  @@index([companyId, kind, mailedAt])
+  @@index([createdAt])
+  @@map("hr_owner_alerts")
 }
 
 /// HR: what happens with a check-in outside the shop, or without a location. FLAG lets it through for HR to look at.
@@ -12727,6 +12766,51 @@ model HrConfirmedEnd {
   @@index([companyId])
   @@index([confirmedById])
   @@map("hr_confirmed_ends")
+}
+
+enum HrCorrectionKind {
+  TIMES
+  RESULT
+}
+
+/// Leave comes with the leave part: it takes from a balance.
+enum HrHandResult {
+  PRESENT
+  ABSENT
+  UNPAID_LEAVE
+}
+
+/// HR: what HR corrected on the day of a person, beside the check-ins. Of each kind the newest one that is not undone counts.
+model HrDayCorrection {
+  id            String           @id @default(uuid()) @db.Uuid
+  companyId     String           @map("company_id") @db.Uuid
+  employeeId    String           @map("employee_id") @db.Uuid
+  date          DateTime         @db.Date
+  kind          HrCorrectionKind
+  /// For TIMES at least one of the two.
+  checkIn       DateTime?        @map("check_in") @db.Timestamptz(6)
+  checkOut      DateTime?        @map("check_out") @db.Timestamptz(6)
+  /// Both for RESULT: the halves of the day.
+  first         HrHandResult?
+  second        HrHandResult?
+  reason        String           @db.VarChar(500)
+  /// Kind of the day, shift with its times, and holiday, as they were then: Basis in attendance/corrections.ts.
+  basis         Json
+  correctedAt   DateTime         @map("corrected_at") @db.Timestamptz(6)
+  correctedById String?          @map("corrected_by_id") @db.Uuid
+  undoneAt      DateTime?        @map("undone_at") @db.Timestamptz(6)
+  undoneById    String?          @map("undone_by_id") @db.Uuid
+
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  correctedBy User?    @relation("HrDayCorrector", fields: [correctedById], references: [id], onDelete: SetNull)
+  undoneBy    User?    @relation("HrDayCorrectionUndoer", fields: [undoneById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, date])
+  @@index([companyId])
+  @@index([correctedById])
+  @@index([undoneById])
+  @@map("hr_day_corrections")
 }
 
 enum HrNoticeReply {

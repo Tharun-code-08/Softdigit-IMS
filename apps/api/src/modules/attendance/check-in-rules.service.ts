@@ -115,7 +115,7 @@ export class CheckInRulesService {
       const employee = await lockEmployee(tx, companyId, employeeId);
       if (!employee) throw noEmployee();
       // "No check-in needed" makes every day a paid one, so nobody sets it for themselves.
-      office.assertNotOwn({ id: employeeId, userId: employee.userId });
+      office.assertNotOwn(employee);
       return work(tx, { companyId, employeeId }, await companyToday(tx, companyId));
     });
   }

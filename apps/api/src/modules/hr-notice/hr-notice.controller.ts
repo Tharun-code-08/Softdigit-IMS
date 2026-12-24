@@ -12,6 +12,7 @@ import {
   ListNoticePeopleDto, NoticeAnswerDto, NoticeAvailableAnswerDto, NoticeDraftAnswerDto, NoticeOverviewAnswerDto, NoticePeopleAnswerDto, NoticePersonAnswerDto,
   PublishNoticeDto, SaveNoticeDraftDto, SignedOnPaperDto, type NoticeDraftDto, type NoticeDto, type NoticeOverviewDto, type NoticePersonDto,
 } from './hr-notice.dto';
+import { BankYes } from './bank-yes.service';
 import { HrNoticeGuard } from './hr-notice.guard';
 import { HrNoticeService } from './hr-notice.service';
 import { NoticePeopleService } from './notice-people.service';
@@ -29,14 +30,16 @@ export class HrNoticeController {
     private readonly notices: HrNoticeService,
     private readonly people: NoticePeopleService,
     private readonly flags: FeatureFlagsService,
+    private readonly bankYes: BankYes,
   ) {}
 
   @RequirePermission('employee:read')
   @Get('available')
   @ApiOperation({ summary: 'Whether the privacy notice is switched on for this company; also answers while it is off' })
   @ApiResponse({ status: 200, type: NoticeAvailableAnswerDto })
-  async available(@CurrentUser() user: RequestUser): Promise<{ available: boolean }> {
-    return { available: await this.flags.isEnabled(requireCompanyId(user), 'hr-notice') };
+  async available(@CurrentUser() user: RequestUser): Promise<{ available: boolean; bankYesNeeded: boolean }> {
+    const companyId = requireCompanyId(user);
+    return { available: await this.flags.isEnabled(companyId, 'hr-notice'), bankYesNeeded: await this.bankYes.isNeeded(companyId) };
   }
 
   @UseGuards(HrNoticeGuard)

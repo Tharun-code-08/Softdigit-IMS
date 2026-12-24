@@ -3,6 +3,7 @@ import { HrOfficeModule } from '../../common/auth/hr-office.module';
 import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engine.module';
 import { MeService } from '../attendance/me.service';
 import { StaffLoginsModule } from '../staff-logins/staff-logins.module';
+import { BankYes } from './bank-yes.service';
 import { HrNoticeController } from './hr-notice.controller';
 import { HrNoticeService } from './hr-notice.service';
 import { MyNoticeController } from './my-notice.controller';
@@ -13,7 +14,7 @@ import { NoticePeopleService } from './notice-people.service';
 @Module({
   imports: [WorkflowEngineModule, HrOfficeModule, StaffLoginsModule],
   controllers: [HrNoticeController, MyNoticeController],
-  providers: [HrNoticeService, NoticePeopleService, MyNoticeService, MeService],
+  providers: [BankYes, HrNoticeService, NoticePeopleService, MyNoticeService, MeService],
   exports: [MyNoticeService],
 })
 export class HrNoticeModule {}

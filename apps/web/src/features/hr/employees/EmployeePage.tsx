@@ -4,13 +4,16 @@ import * as Tabs from '@radix-ui/react-tabs';
 import { formatDate } from '@/pages/accounting/format-date';
 import { useEmployeeJob, type EmployeeJob } from '@/hooks/use-employee-job';
 import { useEmployee, useUpdateEmployee, type Employee } from '@/hooks/use-employees';
+import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
+import { useHrNoticeAvailable } from '@/hooks/use-hr-notice';
 import { useStaffLogin, useStaffLoginsAvailable, useStaffPhones, type StaffLoginState } from '@/hooks/use-staff-logins';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
+import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
-import { useHrCan, useIsOwnRecord } from '../door/use-hr-can';
+import { useHasHrRole, useHrCan, useIsOwnRecord, useIsPayHiddenFromMe } from '../door/use-hr-can';
 import { HistoryLines } from '../history/HistoryLines';
 import { archiveEffects } from '../job/job-text';
 import { WhatHappens } from '../job/job-window';
@@ -22,9 +25,12 @@ import { Confirm } from '../ui/dialogs';
 import { Loaded, PageHeader } from '../ui/page';
 import { AccountNumber } from './AccountNumber';
 import { CheckInCard } from './CheckInCard';
+import { PRIVATE_FIELDS, wasShown } from './employee-form';
 import { EMPLOYEE_STATUS, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
-import { FROM_HR, OWN_RECORD_NOTE } from './form-link';
+import { FROM_HR, ownRecordNote } from './form-link';
 import { LoginPanel } from './LoginPanel';
+import { NoticeCard } from './NoticeCard';
+import { PayHiddenCard } from './PayHiddenCard';
 
 /** One employee: details, job history, bank, the phone app login and what was changed. Each tab has its own address. */
 export function EmployeePage() {
@@ -42,8 +48,14 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const canChange = hasPermission(user, 'employee:write');
   const canEdit = useHrCan().changePeople && canChange;
   const isOwn = useIsOwnRecord(employee);
-  const canSeePay = hasPermission(user, 'payroll:read');
-  const canSeeBank = hasPermission(user, 'employee:private');
+  const settings = useHrSettings(isOwn);
+  const isPayHidden = useIsPayHiddenFromMe(employee);
+  const canSeePay = hasPermission(user, 'payroll:read') && !isPayHidden;
+  // A field the server left out is not an empty one: the card would say “None”.
+  const canSeeBank = hasPermission(user, 'employee:private') && !isPayHidden && wasShown(employee, PRIVATE_FIELDS);
+  const hasHrRole = useHasHrRole();
+  // What is hidden can be shown again also after the HR role was switched off.
+  const canHidePay = isOwnerUser(user) && (hasHrRole || employee.payHidden === true);
   const canInvite = useStaffLoginsAvailable(canChange) === true;
   const login = useStaffLogin(employee.id, canChange);
   // A paid login is managed elsewhere, but the phones it is used on only here.
@@ -52,6 +64,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   // and when it is not known whether there is one.
   const showLogin = canChange && (canInvite || login.isError || paidLoginPhones.isError || !!paidLoginPhones.data?.length || (login.data !== undefined && !['NOT_INVITED', 'OTHER_LOGIN'].includes(login.data.state)));
   const attendance = useHrSetupAvailable(hasPermission(user, 'employee:read'));
+  const hasNotice = useHrNoticeAvailable(canChange).data === true;
   // Also while it is asked again, or the tab would go away under the button.
   const attendanceFailed = attendance.data === undefined && attendance.errorUpdateCount > 0;
   const job = useEmployeeJob(employee.id, canChange);
@@ -61,7 +74,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
     { value: 'overview', label: 'Overview', show: true },
     { value: 'job', label: 'Job history', show: canChange && (!!job.data || jobFailed) },
     { value: 'bank', label: canSeeBank ? 'Bank and pay' : 'Pay', show: canSeeBank || canSeePay },
-    { value: 'login', label: 'Login and phones', show: showLogin || attendance.data === true || attendanceFailed },
+    { value: 'login', label: 'Login and phones', show: showLogin || attendance.data === true || attendanceFailed || hasNotice },
     { value: 'history', label: 'History', show: canChange },
   ].filter((tab) => tab.show);
   const [params, setParams] = useSearchParams();
@@ -74,7 +87,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
         crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Employees', to: '/hr/employees' }, { label: employee.name }]}
         title={employee.name}
         subtitle={[employee.employeeCode, employee.designation].filter(Boolean).join(' · ')}
-        badge={<><Badge status={EMPLOYEE_STATUS[employee.status ?? 'ACTIVE']} />{!employee.isActive && <Badge status="archived" />}</>}
+        badge={<><Badge status={EMPLOYEE_STATUS[employee.status ?? 'ACTIVE']} />{!employee.isActive && <Badge status="archived" />}{employee.payHidden && <Badge status="pay-hidden" />}</>}
         actions={(
           <>
             {canSeePay && <ButtonLink look="secondary" icon="file" to={`/hr/payroll/structures?employee=${encodeURIComponent(employee.id)}`}>Pay</ButtonLink>}
@@ -99,7 +112,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
             ['Linked login', employee.user ? [employee.user.name, employee.user.email && `(${employee.user.email})`].filter(Boolean).join(' ') : 'None'],
           ]} />
           {employee.notes ? <Card><CardTitle>Notes</CardTitle><p className="hr-body whitespace-pre-wrap break-words px-4 pb-4">{employee.notes}</p></Card> : null}
-          {canEdit && <div className="lg:col-span-2">{isOwn ? <Note icon="info">{OWN_RECORD_NOTE}</Note> : <ArchiveButton employee={employee} job={job.data} login={login.data?.state} />}</div>}
+          {canEdit && <div className="lg:col-span-2">{isOwn ? <Note icon="info">{ownRecordNote(!!settings.data)}</Note> : <ArchiveButton employee={employee} job={job.data} login={login.data?.state} />}</div>}
         </Tabs.Content>
         <Tabs.Content value="job" className="outline-none"><JobHistoryTab employee={employee} isOwn={isOwn} /></Tabs.Content>
         <Tabs.Content value="bank" className={panels}>
@@ -110,10 +123,12 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
             ]} />
           )}
           {canSeePay && <Details title="Pay" rows={[['Pay basis', PAY_TYPES.find((t) => t.value === employee.payType)?.label], ['Basic pay, for your records', employee.basicSalary ? rupees(employee.basicSalary) : undefined]]} />}
+          {canHidePay && <PayHiddenCard employee={employee} />}
         </Tabs.Content>
         <Tabs.Content value="login" className="flex flex-col gap-5 outline-none">
-          {showLogin && <LoginPanel employeeId={employee.id} name={employee.name} canInvite={canInvite} isOwn={isOwn} lastDay={job.data?.lastDay} />}
+          {showLogin && <LoginPanel employeeId={employee.id} name={employee.name} canInvite={canInvite} isOwn={isOwn} isPayHidden={isPayHidden} lastDay={job.data?.lastDay} />}
           {attendance.data && <CheckInCard employeeId={employee.id} name={employee.name} canChange={canEdit && !isOwn} />}
+          {hasNotice && <NoticeCard employeeId={employee.id} canChange={canEdit && !isOwn} />}
           {attendance.isLoadingError && <LoadProblem what="way of checking in" error={attendance.error} onRetry={() => void attendance.refetch()} />}
         </Tabs.Content>
         {canChange && <Tabs.Content value="history" className="outline-none"><HistoryLines filters={{ employeeId: employee.id }} /></Tabs.Content>}

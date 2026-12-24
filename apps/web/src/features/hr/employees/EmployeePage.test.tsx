@@ -14,7 +14,6 @@ import { EmployeePage } from './EmployeePage';
 // The real hooks run against a fake API, so these tests see exactly what is sent.
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('@/api/client', () => ({ api }));
-vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [{ id: 's1', shopName: 'HQ' }] }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 const asha: Employee = {
@@ -46,6 +45,9 @@ let loginAnswer: () => Promise<unknown>;
 let phones: () => Promise<unknown>;
 let available: boolean;
 let attendance: () => Promise<unknown>;
+/** What the server says about the privacy notice; empty: it does not have it yet. */
+let noticeSwitch: object | null;
+let noticeAnswer: { bank: 'YES' | 'NO' | null; hasAccount: boolean };
 let history: unknown[];
 const ok = (data: unknown, meta: unknown = {}) => ({ data: { success: true, data, meta } });
 const refusal = (status: number, error: object) => ({ response: { status, data: { success: false, error } } });
@@ -55,6 +57,7 @@ function Address() {
   return <output data-testid="address">{pathname + search}</output>;
 }
 
+let client: QueryClient;
 function renderAt(path = '/hr/employees/e1') {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
   render(
@@ -72,6 +75,7 @@ function renderAt(path = '/hr/employees/e1') {
   );
 }
 
+let departments: object[];
 const signIn = (role: string, permissions: string[] = []) =>
   useAuthStore.setState({ user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'A', role, permissions } } as never);
 const openTab = async (name: string) => fireEvent.mouseDown(await screen.findByRole('tab', { name }), { button: 0 });
@@ -87,15 +91,23 @@ beforeEach(() => {
   phones = async () => ok([]);
   available = true;
   attendance = async () => ok({ available: false });
+  noticeSwitch = null;
+  noticeAnswer = { bank: null, hasAccount: true };
   history = [];
+  departments = [{ id: 'd1', name: 'Operations', isActive: true }];
   api.get.mockImplementation((url: string) => {
     if (url === '/employees/e1') return detail();
     if (url === '/employees/e1/job') return job();
-    if (url === '/employees/departments') return Promise.resolve(ok([{ id: 'd1', name: 'Operations', isActive: true }]));
+    if (url === '/employees/departments') return Promise.resolve(ok(departments));
+    if (url === '/employees/shops') return Promise.resolve(ok([{ id: 's1', shopNumber: 'S1', shopName: 'HQ' }]));
     if (url === '/hr-setup/available') return attendance();
     if (url === '/staff-logins/available') return Promise.resolve(ok({ available }));
     if (url === '/staff-logins/e1') return loginAnswer();
     if (url === '/staff-logins/e1/phones') return phones();
+    if (url === '/hr-notice/available' && noticeSwitch) return Promise.resolve(ok(noticeSwitch));
+    if (url === '/hr-notice/available') return Promise.reject(refusal(404, { message: 'Cannot GET' }));
+    if (url === '/hr-notice/people/e1') return Promise.resolve(ok({ employeeId: 'e1', name: 'Asha Rao', shop: 'HQ', answer: 'READ', version: 2, at: '2026-12-02', how: 'PAPER', ...noticeAnswer }));
+    if (url === '/hr-notice') return Promise.resolve(ok({ draft: null, coming: null, earlier: [], current: { id: 'n2', version: 2, from: '2026-12-01' } }));
     if (url === '/hr-history') return Promise.resolve(ok(history, { nextCursor: null }));
     return Promise.reject(new Error(`unexpected GET ${url}`));
   });
@@ -103,7 +115,46 @@ beforeEach(() => {
   api.post.mockResolvedValue(ok({ ok: true }));
 });
 
+describe('the privacy notice', () => {
+  it('shows what the person answered, with the paper beside it', async () => {
+    noticeSwitch = { available: true, bankYesNeeded: true };
+    renderAt('/hr/employees/e1?tab=login');
+    expect(await screen.findByText(/^Version 2, .*2026, on paper$/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Signed on paper' })).toBeInTheDocument();
+  });
+
+  it('gives no field for the account without the yes, says why, and can still remove what is saved', async () => {
+    noticeSwitch = { available: true, bankYesNeeded: true };
+    renderAt('/hr/employees/e1/edit');
+    expect(await screen.findByText(/has not said yes to the bank text/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('IFSC code')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the bank details' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { bankAccountNumber: null, bankIfsc: null }));
+  });
+
+  it.each([['the yes is there', { available: true, bankYesNeeded: true }, 'YES'], ['nobody is asked any more', { available: true, bankYesNeeded: false }, null], ['the notice is not there', null, null]] as const)('gives the fields when %s', async (_, answer, bank) => {
+    noticeSwitch = answer;
+    noticeAnswer = { bank, hasAccount: true };
+    renderAt('/hr/employees/e1/edit');
+    expect(await screen.findByLabelText('IFSC code')).toBeInTheDocument();
+    await waitFor(() => expect(api.get.mock.calls.some(([url]) => url === '/hr-notice/available')).toBe(true));
+    expect(screen.queryByText(/has not said yes/)).not.toBeInTheDocument();
+  });
+});
+
 describe('EmployeePage', () => {
+  it.each([
+    ['their own archived department', false, ['No department', 'Sales', 'Operations']],
+    ['no archived one', true, ['No department', 'Operations', 'Sales']],
+  ])('offers in the form %s', async (_, isActive, offered) => {
+    departments = [{ id: 'd1', name: 'Operations', isActive }, { id: 'd2', name: 'Sales', isActive: true }, { id: 'd3', name: 'Old store', isActive: false }];
+    renderAt('/hr/employees/e1/edit');
+    fireEvent.keyDown(await screen.findByRole('combobox', { name: 'Department' }), { key: 'Enter' });
+    await screen.findByRole('option', { name: 'Sales' });
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(offered);
+  });
+
   it('shows the details, and a login without an email by name only', async () => {
     renderAt();
     expect(await screen.findByText('Prefers evening shifts.')).toBeInTheDocument();
@@ -541,9 +592,12 @@ describe('Phones of a login', () => {
     expect(dialog.getByText(/The old phone, “Galaxy A12”, is signed out/)).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
     phones = async () => ok([{ ...newPhone, state: 'APPROVED' }, { ...phone, state: 'REMOVED' }]);
+    client.setQueryData(['attendance', 'day', '2026-12-23', ''], []);
     fireEvent.click(dialog.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.post.mock.calls).toEqual([['/staff-logins/e1/phones/p2/approve']]);
+    // The check-ins from it are not marked any more.
+    expect(client.getQueryState(['attendance', 'day', '2026-12-23', ''])?.isInvalidated).toBe(true);
     await waitFor(async () => expect(await phoneRow('Pixel 9')).toHaveTextContent('In use'));
     expect(await phoneRow('Galaxy A12')).toHaveTextContent('Signed out');
   });

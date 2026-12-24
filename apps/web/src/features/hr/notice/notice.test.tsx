@@ -7,7 +7,7 @@ import type { Notice, NoticeDraft, NoticePerson, NoticeState } from '@/hooks/use
 import { useHrDoor, type HrAccess } from '@/lib/hr-door';
 import { useAuthStore } from '@/store/authStore';
 import { HrLayout } from '../HrLayout';
-import { blocksOf, openPlaces } from './notice-text';
+import { blocksOf, notReady, openPlaces } from './notice-text';
 import { PrivacyNoticePage } from './PrivacyNoticePage';
 
 // The real hooks run against a fake API, so these tests see exactly what is sent.
@@ -82,6 +82,24 @@ describe('the text', () => {
     open();
     expect(await button('Publish')).toBeDisabled();
     expect(screen.getByText('Fill in: name of the bank.')).toBeInTheDocument();
+  });
+
+  it('counts an open place in the contact too', () => {
+    expect(notReady({ ...text, contactName: '[[name for complaints]]' })).toEqual({ contactName: 'Fill in: name for complaints.' });
+  });
+
+  it('a paper starts with the version in force, not with the coming one', async () => {
+    state.coming = coming;
+    const user = open(PEOPLE);
+    await user.click(await button('Signed on paper: Mohammed Irfan'));
+    expect((await dialog()).getByRole('combobox', { name: 'Version on the paper' })).toHaveTextContent('Version 2');
+  });
+
+  it('stops asking to empty an account that is empty', async () => {
+    peoplePages = [[deepa, { ...deepa, employeeId: 'e3', name: 'Gone', hasAccount: false }]];
+    open(PEOPLE);
+    await screen.findByText('Gone');
+    expect(screen.getAllByText(/Empty the account/)).toHaveLength(1);
   });
 
   it('saves the draft with the version that was opened', async () => {
@@ -210,6 +228,15 @@ describe('who has read it', () => {
     await user.click(box.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.post).toHaveBeenLastCalledWith('/hr-notice/paper', { employeeId: 'e1', noticeId: 'n2', notice: true, bank: null, signedOn: '2026-12-23' });
+  });
+
+  it('is not offered to somebody who works for HR for their own signature', async () => {
+    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true }, twoStep: null, ownEmployeeId: 'e1' } satisfies HrAccess });
+    useAuthStore.setState((now) => ({ user: { ...now.user!, role: 'STAFF' } }) as never);
+    open(PEOPLE);
+    expect(await button('Signed on paper: Deepa Venkataraman')).toBeInTheDocument();
+    expect(screen.getByText('Mohammed Irfan')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Signed on paper: Mohammed Irfan' })).not.toBeInTheDocument();
   });
 });
 

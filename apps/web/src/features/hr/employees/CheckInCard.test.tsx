@@ -12,7 +12,6 @@ import { EmployeePage } from './EmployeePage';
 // The real hooks run against a fake API, so these tests see exactly what is sent.
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('@/api/client', () => ({ api }));
-vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [{ id: 's1', shopName: 'Main shop' }] }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 const main = { id: 's1', name: 'Main shop' };
@@ -66,6 +65,7 @@ beforeEach(() => {
   answers = {
     '/employees/e1': () => ({ id: 'e1', employeeCode: 'EMP-1', name: 'Asha Rao', status: 'ACTIVE', isActive: true, dateOfBirth: null, shop: { id: 's1', shopName: 'Main shop' } }),
     '/employees/departments': () => [],
+    '/employees/shops': () => [{ id: 's1', shopNumber: 'S1', shopName: 'Main shop' }],
     '/hr-setup/available': () => ({ available: true }),
     '/hr-shops': () => [harbour, main, town],
     '/check-in-rules/e1': () => rules,

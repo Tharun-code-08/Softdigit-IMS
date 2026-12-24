@@ -9,6 +9,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { IN_NO_WORKSPACE, isInNoWorkspace } from '@/lib/no-workspace';
 import { portalGet, portalPost } from '@/lib/portal-api';
 import { dashboardHomePath } from '@/lib/roles';
 import { initializeSessionFromAuthResponse } from '@/lib/session';
@@ -25,7 +26,7 @@ export function ResetPasswordPage() {
   const token = searchParams.get('token') ?? '';
   const nav = useNavigate();
   const queryClient = useQueryClient();
-  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [state, setState] = useState<'loading' | 'ready' | 'saved' | 'error'>('loading');
   const [preview, setPreview] = useState<ResetPreview | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -90,6 +91,10 @@ export function ResetPasswordPage() {
       await initializeSessionFromAuthResponse(payload, queryClient);
       nav(dashboardHomePath(useAuthStore.getState().user?.role));
     } catch (err) {
+      if (isInNoWorkspace(err)) {
+        setState('saved');
+        return;
+      }
       // The captcha token was spent by this attempt; get a fresh one.
       setTurnstileResetKey((n) => n + 1);
       setError(getApiErrorMessage(err, 'Could not reset the password.'));
@@ -99,7 +104,7 @@ export function ResetPasswordPage() {
   }
 
   return <AuthLayout headline={'A fresh start.\nA secure workspace.'} description="Get back to your business with the account recovery options already set up for your workspace.">
-    <div className="auth-form-heading"><span className="auth-eyebrow">ACCOUNT RECOVERY</span><h1>Set a new password</h1>{state !== 'error' && <p>Choose a strong password to protect your account.</p>}</div>
+    <div className="auth-form-heading"><span className="auth-eyebrow">ACCOUNT RECOVERY</span><h1>Set a new password</h1>{(state === 'loading' || state === 'ready') && <p>Choose a strong password to protect your account.</p>}</div>
     <Card className="auth-inner-card">
           <CardContent className="space-y-4">
             {state === 'loading' ? <p role="status" className="text-sm text-muted-foreground">Validating reset link...</p> : null}
@@ -113,6 +118,12 @@ export function ResetPasswordPage() {
                   Need another email? <Link to="/forgot-password" className="text-primary hover:underline">Request a new reset link</Link>.
                 </p>
               </>
+            ) : null}
+
+            {state === 'saved' ? (
+              <div role="status" className="rounded-md border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-300">
+                Your new password is saved. {IN_NO_WORKSPACE}
+              </div>
             ) : null}
 
             {state === 'ready' && preview ? (

@@ -7,17 +7,21 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Toaster } from '@/components/ui/sonner';
 import { portalGet, portalPost } from '@/lib/portal-api';
 import { initializeSessionFromAuthResponse } from '@/lib/session';
-import { getApiErrorMessage } from '@/lib/api-error';
+import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { TurnstileField } from '@/components/TurnstileField';
 import { GoogleSignIn } from '@/components/auth/GoogleSignIn';
 import { passwordProblem, PASSWORD_RULE } from '@/lib/password-policy';
 import { api, applyAccessToken } from '@/api/client';
 import { resetClientSessionState } from '@/lib/reset-session-state';
+import { onboardingPath } from '@/lib/onboarding-route';
 import { dashboardHomePath } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
 import { androidAppLink, isAndroidPhone } from '@/lib/app-link';
+import { apiData } from '@/lib/api-data';
+import type { MfaChallenge } from '@/lib/google-onboarding';
 
 type InvitePreview = {
   /** The invited email already has an account: they join by signing in, not by creating one. */
@@ -35,7 +39,7 @@ export function InviteAcceptPage() {
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token') ?? '';
   const nav = useNavigate();
-  const signedIn = useAuthStore((s) => (s.accessToken ? s.user : null));
+  const session = useAuthStore((s) => (s.accessToken ? s.user : null));
   const [joining, setJoining] = useState(false);
   const queryClient = useQueryClient();
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -47,8 +51,11 @@ export function InviteAcceptPage() {
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [isSubmitting, setSubmitting] = useState(false);
+  // Joining signs the person in before the next page opens. Until then the form stays, with its busy button.
+  const signedIn = isSubmitting ? null : session;
   const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim();
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [joinError, setJoinError] = useState<unknown>(null);
 
   useEffect(() => {
     if (!token) {
@@ -106,10 +113,16 @@ export function InviteAcceptPage() {
       // The captcha token was spent by this attempt; get a fresh one.
       setTurnstileResetKey((n) => n + 1);
       toast.error(getApiErrorMessage(err, 'Failed to accept invitation.'));
-    } finally {
       setSubmitting(false);
     }
   };
+
+  const forHr = preview?.roleName === 'HR';
+  const isMember = (err: unknown) => getApiErrorCode(err) === 'ALREADY_MEMBER';
+  /** Somebody with a login here already does not join again. The server says that to the Owner, not to them. */
+  const joinProblem = (err: unknown) => (isMember(err)
+    ? `You already have a login in ${preview?.companyName ?? 'this workspace'}. Use it as usual, without this invitation. ${forHr ? 'If you do not have the HR role yet, the Owner can give it to you.' : 'The Owner can change your role.'}`
+    : getApiErrorMessage(err, 'Could not join this workspace.'));
 
   /** Signed in as the invited email: join that workspace and switch to it. */
   const join = async () => {
@@ -121,7 +134,7 @@ export function InviteAcceptPage() {
       window.location.assign(dashboardHomePath(useAuthStore.getState().user?.role));
     } catch (err) {
       setJoining(false);
-      toast.error(getApiErrorMessage(err, 'Could not join this workspace.'));
+      toast.error(joinProblem(err));
     }
   };
   /** Signed in as someone else: sign out here and stay on the invitation. */
@@ -130,6 +143,37 @@ export function InviteAcceptPage() {
     applyAccessToken(null);
     useAuthStore.getState().clear();
     resetClientSessionState(queryClient);
+  };
+  /**
+   * An existing account joins with its password first, because somebody without any workspace could not sign in. Joining
+   * opens no session: the usual sign-in follows, with two-step where it is on. The link works only once, so after joining
+   * a problem with the sign-in is solved on the sign-in page.
+   */
+  const joinWithPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!preview || isSubmitting) return;
+    setSubmitting(true);
+    setJoinError(null);
+    try {
+      await portalPost('/auth/invite/join-with-password', { token, password });
+    } catch (err) {
+      setSubmitting(false);
+      setJoinError(err);
+      return;
+    }
+    try {
+      const response = await api.post('/auth/login', { email: preview.email, password });
+      const answer = apiData<Partial<MfaChallenge> & { mfaRequired?: boolean }>(response);
+      if (answer.mfaRequired) {
+        nav('/login', { replace: true, state: { mfaChallenge: answer as MfaChallenge } });
+        return;
+      }
+      await initializeSessionFromAuthResponse(response.data, queryClient);
+      const { user } = useAuthStore.getState();
+      nav(onboardingPath(user?.onboardingStage) ?? dashboardHomePath(user?.role), { replace: true });
+    } catch {
+      nav('/login?reason=joined', { replace: true });
+    }
   };
   const returnHere = `/login?returnTo=${encodeURIComponent(`/invite/accept?token=${token}`)}`;
   const sameEmail = Boolean(signedIn && preview && signedIn.email.trim().toLowerCase() === preview.email.trim().toLowerCase());
@@ -151,12 +195,12 @@ export function InviteAcceptPage() {
                 <div className="rounded-md bg-muted p-3 text-sm text-foreground">
                   <p className="font-medium">{preview.companyName ?? 'SoftdigitIMS'}</p>
                   <p className="mt-1">Role: {preview.roleName}</p>
-                  {preview.shopName && <p>Shop: {preview.shopName}</p>}
+                  {preview.shopName && !forHr && <p>Shop: {preview.shopName}</p>}
                   <p>Email: {preview.email}</p>
                   {preview.inviterName && <p>Invited by: {preview.inviterName}</p>}
                 </div>
-                {/* Android phones: open this invitation in the phone app (only that app can receive it). */}
-                {isAndroidPhone() && (
+                {/* Android phones: open this invitation in the phone app (only that app can receive it). HR works on the website alone. */}
+                {isAndroidPhone() && !forHr && (
                   <Button asChild variant="outline" className="w-full">
                     <a href={androidAppLink('invite', { token }, window.location.href)}>Open in the app</a>
                   </Button>
@@ -165,7 +209,7 @@ export function InviteAcceptPage() {
                   <div className="space-y-3">
                     <p className="text-sm">You are signed in as <strong>{signedIn.email}</strong>.</p>
                     <Button type="button" className="w-full" loading={joining} disabled={joining} onClick={() => void join()}>
-                      Join {preview.companyName ?? 'this workspace'} as {preview.roleName.replace(/_/g, ' ').toLowerCase()}
+                      Join {preview.companyName ?? 'this workspace'} as {forHr ? 'HR' : preview.roleName.replace(/_/g, ' ').toLowerCase()}
                     </Button>
                     <p className="text-xs text-muted-foreground">Your other workspaces stay as they are; switch between them from your account menu.</p>
                   </div>
@@ -187,7 +231,28 @@ export function InviteAcceptPage() {
                       onMfa={(challenge) => nav('/login', { replace: true, state: { mfaChallenge: challenge } })}
                       destination={() => '/dashboard'}
                     />
-                    <Link to={returnHere} className="block text-center text-sm font-medium text-primary hover:underline">Sign in with email and password</Link>
+                    {!passwordOpen ? (
+                      <button type="button" className="min-h-6 w-full text-center text-sm font-medium text-primary hover:underline" onClick={() => setPasswordOpen(true)}>Sign in with your password to join</button>
+                    ) : (
+                      <form className="space-y-4" onSubmit={(e) => void joinWithPassword(e)}>
+                        <div className="space-y-2">
+                          <Label htmlFor="invite-join-password">Password of {preview.email}</Label>
+                          <Input id="invite-join-password" type="password" autoComplete="current-password" required autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+                        </div>
+                        {Boolean(joinError) && (
+                          <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm">
+                            <p>{joinProblem(joinError)}</p>
+                            {isMember(joinError) && <Link to="/login" className="font-medium text-primary hover:underline">Sign in</Link>}
+                          </div>
+                        )}
+                        <Button type="submit" className="w-full" loading={isSubmitting} disabled={isSubmitting}>Sign in and join</Button>
+                        <div className="text-center">
+                          <Link to="/forgot-password" className="text-sm font-medium text-primary hover:underline">Forgot password?</Link>
+                          <p className="text-xs text-muted-foreground">When you have a new one, open this invitation from your email again.</p>
+                        </div>
+                      </form>
+                    )}
+                    <Link to={returnHere} className="block text-center text-xs text-muted-foreground hover:underline">Other ways to sign in</Link>
                   </div>
                 )}
                 {!signedIn && !preview.accountExists && <>
@@ -251,6 +316,6 @@ export function InviteAcceptPage() {
               </div>
             )}
           </CardContent>
-        </Card></AuthLayout>;
+        </Card><Toaster /></AuthLayout>;
 }
 export default InviteAcceptPage;

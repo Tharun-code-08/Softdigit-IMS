@@ -31,7 +31,6 @@ export type Shop = { id: string; name: string; latitude: string; longitude: stri
 
 export type AttendanceStatus = 'present' | 'late' | 'absent' | 'leave';
 export type AttendanceFlag = 'outside' | 'sent-late' | 'no-location';
-export type Evidence = { phoneTime: string; location: string; accuracy: string };
 export type AttendanceRow = {
   employeeId: string;
   shopId: string;
@@ -42,8 +41,6 @@ export type AttendanceRow = {
   in: string | null;
   out: string | null;
   flag: AttendanceFlag | null;
-  evidence: Evidence | null;
-  byHand: { by: string; reason: string } | null;
 };
 /** P present, L late, A absent, V leave, H holiday, W week off, R needs review, a dot for a day that has not come. */
 export type DayCode = 'P' | 'L' | 'A' | 'V' | 'H' | 'W' | 'R' | '.';

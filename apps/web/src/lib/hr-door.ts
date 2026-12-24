@@ -30,6 +30,8 @@ export type HrAccess = {
   lockMinutes: number;
   /** Missing when a request was refused before the server said how the door stands. */
   can?: HrCan;
+  /** The own staff record of somebody who was invited to work for HR. It can be linked to another login of theirs, or to none. */
+  ownEmployeeId?: string | null;
   twoStep: HrTwoStep | null;
 };
 
@@ -57,7 +59,7 @@ const CLOSED_BY: Record<string, HrClosedState> = {
 const CODE_REQUIRED = 'HR_CODE_REQUIRED';
 
 /** The addresses behind the server's `@HrPages()`, by their first part: `/pos/shifts` is not one of them. */
-const HR_ADDRESS = /^\/?(check-in-rules|employees|hr-history|hr-holidays|hr-notice|hr-roles|hr-setup|hr-shops|payroll|roster|shifts|staff-logins)(?=[/?]|$)/;
+const HR_ADDRESS = /^\/?(attendance|check-in-rules|employees|hr-history|hr-holidays|hr-notice|hr-roles|hr-settings|hr-setup|hr-shops|payroll|roster|shifts|staff-logins)(?=[/?]|$)/;
 const DOOR_ADDRESS = /^\/?auth\/hr-access(?=[/?]|$)/;
 
 /** Requests that say how long nobody has touched the page, so that loading in the background keeps nothing open. */
@@ -129,9 +131,9 @@ export function setDoor(change: Partial<HrAccess>, isOwnCode = false) {
   settle(({ needsCode }) => !needsCode || !access.applies, 'giveUp', new Error('This is not done yet. Do it again.'));
 }
 
-/** An answer that is too old to say how the door stands still knows the person's ways to a code, and their rights. */
-export const describeDoor = ({ can, twoStep }: Partial<HrAccess>) =>
-  useHrDoor.setState(({ access }) => ({ access: access && { ...access, can, twoStep: twoStep ?? access.twoStep } }));
+/** An answer that is too old to say how the door stands still knows the person: their ways to a code, their rights and their own record. */
+export const describeDoor = ({ can, twoStep, ownEmployeeId }: Partial<HrAccess>) =>
+  useHrDoor.setState(({ access }) => ({ access: access && { ...access, can, ownEmployeeId, twoStep: twoStep ?? access.twoStep } }));
 
 /** Nobody will type a code for these: the steps end, and the page says so. */
 export const giveUpCodeSteps = () => settle(({ needsCode }) => needsCode, 'giveUp');

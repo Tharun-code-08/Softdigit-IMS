@@ -25,7 +25,7 @@ export function EmployeeTabsPage() {
               subtitle={employee.id}
               actions={<SelectField label="Made-up employee" hideLabel value={employee.id} onChange={choose} options={list.map(({ id, name }) => ({ value: id, label: name }))} className="w-[280px]" />}
             />
-            <DocumentsTab key={employee.id} employeeId={employee.id} name={employee.name} today={today} />
+            <DocumentsTab key={employee.id} employeeId={employee.id} name={employee.name} today={today} canChange />
           </>
         );
       }}

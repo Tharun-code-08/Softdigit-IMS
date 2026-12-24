@@ -18,6 +18,8 @@ export function AccountNumber({ employeeId, masked }: { employeeId: string; mask
       void queryClient.invalidateQueries({ queryKey: ['hr-history'] });
     } catch (err: unknown) {
       showActionError({ message: getApiErrorMessage(err, 'Could not show the account number') });
+      // The pay may have been hidden meanwhile, which the record says.
+      void queryClient.invalidateQueries({ queryKey: ['employees'] });
     } finally {
       setLoading(false);
     }

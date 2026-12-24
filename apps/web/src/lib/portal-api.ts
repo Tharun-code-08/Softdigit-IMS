@@ -47,7 +47,8 @@ async function portalRequest<T>(
   };
 
   if (!res.ok) {
-    throw new Error(extractErrorMessage(payload, `Request failed (${res.status})`));
+    // With the body, for getApiErrorCode.
+    throw Object.assign(new Error(extractErrorMessage(payload, `Request failed (${res.status})`)), { data: payload });
   }
 
   if (payload && typeof payload === 'object' && 'data' in payload && payload.data !== undefined) {

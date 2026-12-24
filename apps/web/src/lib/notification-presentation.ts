@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Banknote,
   Bell,
   CheckCircle2,
   FileText,
@@ -19,11 +20,14 @@ export type NotificationVisual = {
 /**
  * Map a notification's `AlertType` to an icon + colour, matching the design:
  * green truck for goods received, orange check for approvals, blue doc for
- * bids/RFQs, red alert for stock warnings.
+ * bids/RFQs, red alert for stock warnings, money for changed pay or bank details.
  */
 export function notificationVisual(type: string, priority?: string): NotificationVisual {
   const t = (type || '').toUpperCase();
 
+  if (t === 'HR_BANK_CHANGED' || t === 'HR_PAY_CHANGED') {
+    return { Icon: Banknote, badgeClass: 'bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400' };
+  }
   if (t.includes('GOODS_RECEIPT') || t.includes('TRANSFER')) {
     return { Icon: Truck, badgeClass: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400' };
   }

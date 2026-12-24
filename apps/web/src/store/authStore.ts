@@ -41,6 +41,8 @@ export type AuthUser = {
   shopId: string | null;
   companyId?: string | null;
   permissions: string[];
+  /** Works for HR, beside the role or, with the role STAFF, alone. Left out when not. */
+  isHr?: boolean;
   isPlatformAdmin?: boolean;
   shop?: AuthShop | null;
   avatarUrl?: string | null;

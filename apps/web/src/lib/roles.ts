@@ -26,6 +26,11 @@ export function isOrgAdminUser(user: AuthUser | null | undefined): boolean {
   return role === 'OWNER' || role === 'ADMIN';
 }
 
+/** Somebody who works for HR alone: the site opens the HR pages and their own account for them, and nothing else. */
+export function worksOnlyForHr(user: AuthUser | null | undefined): boolean {
+  return normalizeRole(user?.role) === 'STAFF' && user?.isHr === true;
+}
+
 /** SaaS platform super-admin (email allowlist), not tenant org admin. */
 export function isPlatformAdminUser(user: AuthUser | null | undefined): boolean {
   return user?.isPlatformAdmin === true;

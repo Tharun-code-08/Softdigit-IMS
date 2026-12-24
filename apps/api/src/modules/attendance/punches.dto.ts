@@ -5,7 +5,8 @@ import { IsBoolean, IsIn, IsNumber, IsObject, IsString, IsUUID, Max, Min, Valida
 import { HrSetupAnswer } from '../hr-setup/hr-setup.dto';
 import { ROSTER_DAY_KINDS, type RosterDayKind } from '../hr-setup/roster-day';
 import { CHECK_IN_WAYS, type CheckInWay } from './check-in-rule';
-import type { Day, DayState, HalfResult } from './day-result';
+import { HAND_RESULTS, type HandResult, type LookAgain } from './corrections';
+import type { Corrected, Day, DayState, HalfResult } from './day-result';
 import { readPhoneTime, STORED_MARKS, type Place, type Punch, type PunchMark, type PunchState } from './punch';
 import { badCheckIn } from './punch-refusals';
 
@@ -107,10 +108,10 @@ const MARKS = [...STORED_MARKS, 'PHOTO_MISSING', 'AFTER_TIME', 'SENT_LATER'] as 
 const STATES = ['COUNTED', 'TO_CHECK', 'REFUSED', 'ACCEPTED', 'REJECTED'] as const satisfies PunchState[];
 const PLACES = ['AT_SHOP', 'OUTSIDE', 'UNKNOWN'] as const satisfies Place[];
 const PHOTOS = ['NONE', 'WAITING', 'HERE'] as const;
-const DAY_STATES = [
+export const DAY_STATES = [
   'NO_ATTENDANCE', 'COMING', 'FREE', 'STARTS_LATER', 'NOT_IN', 'WORKING', 'NOT_CHECKED_OUT', 'DONE', 'NOT_COMPLETE', 'NO_SHIFT', 'TO_BE_MARKED',
 ] as const satisfies DayState[];
-const HALVES = ['PRESENT', 'ABSENT', 'LEAVE', 'UNPAID_LEAVE', 'OFF', 'HOLIDAY'] as const satisfies HalfResult[];
+export const HALVES = ['PRESENT', 'ABSENT', 'LEAVE', 'UNPAID_LEAVE', 'OFF', 'HOLIDAY'] as const satisfies HalfResult[];
 
 export class AttendanceShopDto {
   @ApiProperty({ format: 'uuid' })
@@ -145,7 +146,7 @@ export class PunchDto implements Punch {
   @ApiProperty({ enum: PLACES })
   place!: Place;
 
-  @ApiProperty({ type: 'integer', nullable: true, description: 'Metres to the shop, only when refused', example: null })
+  @ApiProperty({ type: 'integer', nullable: true, description: 'Metres to the shop; in the HR app only when refused', example: null })
   distance!: number | null;
 
   @ApiProperty({ enum: PHOTOS, description: 'WAITING: announced and not here yet' })
@@ -173,6 +174,49 @@ export class DayShiftDto {
 
   @ApiProperty({ type: String, nullable: true, example: '14:00' })
   restTo!: string | null;
+}
+
+const LOOK_AGAIN = ['NEW_CHECK_IN', 'DAY_CHANGED', 'TIMES_AFTER_RESULT'] as const satisfies LookAgain[];
+
+class CorrectionDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'Forgot to check out' })
+  reason!: string;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The name of the person who corrected the day' })
+  by!: string | null;
+
+  @ApiProperty({ format: 'date-time' })
+  at!: string;
+}
+
+export class CorrectedTimesDto extends CorrectionDto implements NonNullable<Corrected['times']> {
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Null: not typed' })
+  checkIn!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Null: not typed' })
+  checkOut!: string | null;
+}
+
+export class CorrectedResultDto extends CorrectionDto implements NonNullable<Corrected['result']> {
+  @ApiProperty({ enum: HAND_RESULTS })
+  first!: HandResult;
+
+  @ApiProperty({ enum: HAND_RESULTS })
+  second!: HandResult;
+}
+
+export class CorrectedDto implements Corrected {
+  @ApiProperty({ type: CorrectedTimesDto, nullable: true, description: 'The times HR typed' })
+  times!: CorrectedTimesDto | null;
+
+  @ApiProperty({ type: CorrectedResultDto, nullable: true, description: 'The result HR set by hand' })
+  result!: CorrectedResultDto | null;
+
+  @ApiProperty({ type: String, enum: LOOK_AGAIN, nullable: true, description: 'Why HR has to look at the day again: something came in or was accepted after the correction, the shift, day off or holiday is another one, or times that show work were typed after a result that takes the pay' })
+  lookAgain!: LookAgain | null;
 }
 
 export class AttendanceDayDto implements Day {
@@ -230,8 +274,11 @@ export class AttendanceDayDto implements Day {
   @ApiProperty({ type: 'integer', description: 'Above 8 hours of work' })
   extraMinutes!: number;
 
-  @ApiProperty({ type: [PunchDto], description: 'By the time of the tap' })
+  @ApiProperty({ type: [PunchDto], description: 'What the phone sent, by the time of the tap' })
   punches!: PunchDto[];
+
+  @ApiProperty({ type: CorrectedDto, nullable: true, description: 'What HR corrected; null when nothing' })
+  corrected!: CorrectedDto | null;
 }
 
 export class PunchAnswerDto {
