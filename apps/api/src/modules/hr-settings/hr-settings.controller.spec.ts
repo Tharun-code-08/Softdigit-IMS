@@ -1,0 +1,173 @@
+import { type ExecutionContext, type INestApplication, Injectable, ValidationPipe } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { Test } from '@nestjs/testing';
+import { RoleName } from '@prisma/client';
+import request = require('supertest');
+import { HrOffice } from '../../common/auth/hr-office.service';
+import { AllExceptionsFilter } from '../../common/filters/all-exceptions.filter';
+import type { RequestUser } from '../../common/types/request-user';
+import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
+import { DepartmentsService } from '../employees/departments.service';
+import { EmployeesController } from '../employees/employees.controller';
+import { EmployeesService } from '../employees/employees.service';
+import { HrSettingsController } from './hr-settings.controller';
+import { HrSettingsService } from './hr-settings.service';
+
+const ID = '7c0e6d2a-1111-4222-8333-944444444444';
+const signedIn: Record<string, unknown> = {};
+
+/** Stands in for sign-in. */
+@Injectable()
+class SignInGuard {
+  canActivate(context: ExecutionContext) {
+    context.switchToHttp().getRequest().user = { id: 'u1', companyId: 'c1', role: 'OWNER', ...signedIn };
+    return true;
+  }
+}
+
+const SET = { value: 'ACCEPT', from: '2027-01-15', reason: 'New phones for everybody' };
+const without = (body: object, field: string) => Object.fromEntries(Object.entries(body).filter(([key]) => key !== field));
+
+describe('the addresses of the HR settings and of a department over HTTP', () => {
+  let app: INestApplication;
+  const isEnabled = jest.fn();
+  const settings = { list: jest.fn(), contacts: jest.fn(), set: jest.fn(), takeBack: jest.fn() };
+  const departments = { list: jest.fn(), add: jest.fn(), change: jest.fn() };
+  const call = (method: 'get' | 'post' | 'patch' | 'delete', path: string, body?: object) => request(app.getHttpServer())[method](`/api/v1/${path}`).send(body);
+  const field = async (sent: request.Test) => {
+    const { error } = (await sent.expect(400)).body;
+    expect(error).toMatchObject({ code: 'BAD_REQUEST', message: expect.stringMatching(/^[A-Z][^.]*\.$/) });
+    return error.details.field;
+  };
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [HrSettingsController, EmployeesController],
+      providers: [
+        { provide: FeatureFlagsService, useValue: { isEnabled } },
+        { provide: HrSettingsService, useValue: settings },
+        { provide: DepartmentsService, useValue: departments },
+        { provide: EmployeesService, useValue: {} },
+        { provide: APP_GUARD, useClass: SignInGuard },
+      ],
+    }).compile();
+    app = module.createNestApplication();
+    app.setGlobalPrefix('api/v1');
+    // As in main.ts.
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, transformOptions: { enableImplicitConversion: true } }));
+    app.useGlobalFilters(new AllExceptionsFilter());
+    await app.init();
+  });
+
+  beforeEach(() => {
+    for (const key of Object.keys(signedIn)) delete signedIn[key];
+    isEnabled.mockReset().mockResolvedValue(true);
+    for (const mock of [settings, departments].flatMap((service) => Object.values(service))) mock.mockReset().mockResolvedValue({ ok: true });
+  });
+
+  afterAll(() => app.close());
+
+  it('are closed while the switch is off, but for the list of departments and adding one', async () => {
+    isEnabled.mockResolvedValue(false);
+    for (const [method, path] of [['get', 'hr-settings'], ['get', 'hr-settings/contacts'], ['post', 'hr-settings/NEW_PHONE'], ['delete', `hr-settings/NEW_PHONE/${ID}`], ['patch', `employees/departments/${ID}`]] as const) {
+      expect((await call(method, path).expect(403)).body.error).toMatchObject({ code: 'NOT_SWITCHED_ON' });
+    }
+    expect(isEnabled.mock.calls.every(([companyId, feature]) => companyId === 'c1' && feature === 'hr-people')).toBe(true);
+    await call('get', 'employees/departments').expect(200);
+    await call('post', 'employees/departments', { name: 'Sales' }).expect(201);
+  });
+
+  it('are read, not changed, with an API key or through support access', async () => {
+    for (const kind of ['apiKeyId', 'supportSessionId']) {
+      signedIn[kind] = 'x';
+      for (const path of ['hr-settings', 'hr-settings/contacts', 'employees/departments']) await call('get', path).expect(200);
+      await call('post', 'hr-settings/NEW_PHONE', SET).expect(403);
+      await call('delete', `hr-settings/NEW_PHONE/${ID}`).expect(403);
+      await call('patch', `employees/departments/${ID}`, { archived: true }).expect(403);
+      delete signedIn[kind];
+    }
+    for (const mock of [settings.set, settings.takeBack, departments.change]) expect(mock).not.toHaveBeenCalled();
+  });
+
+  it('take a setting, and name the field that is wrong or missing', async () => {
+    await call('post', 'hr-settings/NEW_PHONE', { ...SET, reason: ' New  phones ', version: 0 }).expect(201);
+    expect(settings.set).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'c1' }), 'NEW_PHONE', { ...SET, reason: 'New phones', version: 0 });
+    await call('post', 'hr-settings/HR_CONTACT', { ...SET, value: null }).expect(201);
+    expect(settings.set).toHaveBeenLastCalledWith(expect.anything(), 'HR_CONTACT', { ...SET, value: null });
+    for (const key of ['from', 'reason']) expect(await field(call('post', 'hr-settings/NEW_PHONE', without(SET, key)))).toBe(key);
+    for (const [key, value] of [['from', '2027-02-30'], ['from', null], ['reason', '  '], ['reason', 'x'.repeat(501)], ['version', '1'], ['version', null], ['version', -1], ['until', '2027-01-20']] as const) {
+      expect(await field(call('post', 'hr-settings/NEW_PHONE', { ...SET, [key]: value }))).toBe(key);
+    }
+    await call('delete', `hr-settings/NEW_PHONE/${ID}`).expect(200);
+    expect(settings.takeBack).toHaveBeenLastCalledWith(expect.anything(), 'NEW_PHONE', ID, undefined);
+    await call('delete', `hr-settings/NEW_PHONE/${ID}?version=3`).expect(200);
+    expect(settings.takeBack).toHaveBeenLastCalledWith(expect.anything(), 'NEW_PHONE', ID, 3);
+    expect(await field(call('delete', `hr-settings/NEW_PHONE/${ID}?version=three`))).toBe('version');
+    await call('delete', 'hr-settings/NEW_PHONE/x').expect(400);
+  });
+
+  it('take a change of a department, and name the field that is wrong', async () => {
+    await call('patch', `employees/departments/${ID}`, { name: '  Front   desk ', code: null, archived: false, version: 2 }).expect(200);
+    expect(departments.change).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'c1' }), ID, { name: 'Front desk', code: null, archived: false, version: 2 });
+    await call('patch', `employees/departments/${ID}`, {}).expect(200);
+    for (const [key, value] of [['name', null], ['name', ' '], ['name', 'x'.repeat(101)], ['code', 5], ['code', 'x'.repeat(21)], ['archived', 'false'], ['archived', null], ['version', 0], ['version', '2'], ['isActive', false]] as const) {
+      expect(await field(call('patch', `employees/departments/${ID}`, { [key]: value }))).toBe(key);
+    }
+    await call('patch', 'employees/departments/x', {}).expect(400);
+  });
+
+  it('declare what they take and answer, field by field', () => {
+    const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    const schemas = document.components!.schemas as Record<string, { properties: Record<string, object>; required?: string[] }>;
+    const fields = (name: string) => Object.keys(schemas[name].properties).sort();
+    expect(fields('HrSettingDto')).toEqual(['coming', 'earlier', 'key', 'now', 'problem', 'version', 'whoMayChange']);
+    expect(fields('HrSettingLineDto')).toEqual(['by', 'from', 'id', 'reason', 'text', 'value']);
+    expect(fields('HrContactDto')).toEqual(['name', 'role', 'userId']);
+    expect(schemas.SetHrSettingDto.required!.sort()).toEqual(['from', 'reason', 'value']);
+    expect(document.paths['/api/v1/hr-settings/{key}/{id}'].delete!.parameters).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'version', in: 'query', required: false })]));
+  });
+});
+
+/** Who may change what. What a change does is tested on a real database: test/hr-settings.e2e-spec.ts. */
+describe('who may change the HR settings and the departments', () => {
+  const prisma = { $transaction: jest.fn().mockRejectedValue(new Error('allowed')) };
+  const services = (hrIsOn: boolean) => {
+    const office = new HrOffice({ isEnabled: async () => hrIsOn } as never);
+    return { settings: new HrSettingsService(prisma as never, {} as never, office), departments: new DepartmentsService(prisma as never, {} as never, office) };
+  };
+  const actor = (more: Partial<RequestUser>) => ({ id: 'u1', companyId: 'c1', permissions: ['employee:write'], ...more }) as RequestUser;
+  const outcome = (work: Promise<unknown>) => work.then(() => 'done', (error: { message: string; getResponse?: () => { code?: string } }) => error.getResponse?.().code ?? error.message);
+  const changes = async (hrIsOn: boolean, more: Partial<RequestUser>) => {
+    const { settings, departments } = services(hrIsOn);
+    const user = actor(more);
+    return Promise.all([
+      settings.set(user, 'NEW_PHONE', SET), settings.takeBack(user, 'NEW_PHONE', ID),
+      departments.add(user, { name: 'Sales' }), departments.change(user, ID, { archived: true }),
+    ].map(outcome));
+  };
+
+  it.each([
+    [false, { role: RoleName.ADMIN }, 'allowed'],
+    [false, { role: RoleName.OWNER }, 'allowed'],
+    [true, { role: RoleName.OWNER }, 'allowed'],
+    [true, { role: RoleName.SALES, isHr: true }, 'allowed'],
+    [true, { role: RoleName.STAFF, isHr: true }, 'allowed'],
+    [true, { role: RoleName.ADMIN }, 'PEOPLE_READ_ONLY'],
+    [true, { role: RoleName.ADMIN, seesPay: true }, 'PEOPLE_READ_ONLY'],
+  ])('with an HR role in the company %s, %j: %s', async (hrIsOn, more, expected) => {
+    expect(await changes(hrIsOn, more)).toEqual([expected, expected, expected, expected]);
+  });
+
+  it('an unknown setting is not found, also by a name every object has', async () => {
+    const { settings } = services(false);
+    for (const key of ['CORRECTION_DAYS', 'new_phone', 'constructor']) {
+      expect(await outcome(settings.set(actor({ role: RoleName.OWNER }), key, SET))).toBe('SETTING_UNKNOWN');
+      expect(await outcome(settings.takeBack(actor({ role: RoleName.OWNER }), key, ID))).toBe('SETTING_UNKNOWN');
+    }
+  });
+
+  it.each([undefined, null, 'WARN', 'flag', 1, {}, ['ACCEPT']])('a new phone cannot be set to %j', async (value) => {
+    await expect(services(false).settings.set(actor({ role: RoleName.OWNER }), 'NEW_PHONE', { ...SET, value })).rejects.toMatchObject({ status: 400, response: { details: { field: 'value' } } });
+  });
+});

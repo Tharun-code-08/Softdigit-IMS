@@ -26,8 +26,8 @@ export type RightsAction = 'HR_INVITED' | 'HR_INVITATION_CANCELLED' | 'HR_JOINED
 export type NoticeAction = 'NOTICE_ON_PAPER' | 'BANK_YES_ON_PAPER' | 'BANK_YES_ENDED';
 
 /**
- * What was changed for shops, shifts, holidays, the roster, the way of checking in and the privacy notice. A line of the
- * roster and of the way of checking in is about its employee; in the others the first change names the thing.
+ * What was changed for shops, shifts, holidays, the roster, the way of checking in, the settings, the departments and the
+ * privacy notice. A line of the roster or of checking in is about its employee; in the others the first change names the thing.
  */
 export type SetupAction =
   | 'SHOP_RULES_CHANGED'
@@ -35,6 +35,8 @@ export type SetupAction =
   | 'HOLIDAY_ADDED' | 'HOLIDAY_CHANGED' | 'HOLIDAY_REMOVED'
   | 'USUAL_SHIFT_SET' | 'USUAL_SHIFT_TAKEN_BACK' | 'ROSTER_DAYS_CHANGED'
   | 'CHECK_IN_RULE_SET' | 'CHECK_IN_RULE_TAKEN_BACK'
+  | 'SETTING_SET' | 'SETTING_TAKEN_BACK'
+  | 'DEPARTMENT_ADDED' | 'DEPARTMENT_CHANGED'
   | 'NOTICE_PUBLISHED' | 'NOTICE_TAKEN_BACK';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
@@ -64,10 +66,10 @@ export async function recordHrChanges(
 
 /**
  * The same for an employee's login. The person may do it alone, before they work in any company, so it takes ids and not
- * a request user.
+ * a request user. PHONE_APPROVED names the setting when that approved the phone and nobody pressed Approve.
  */
-export async function recordLoginEvent(tx: Pick<Prisma.TransactionClient, 'hrHistory'>, entry: { companyId: string; actorId: string; employeeId: string; action: LoginAction }) {
-  await tx.hrHistory.create({ data: { ...entry, changes: [] } });
+export async function recordLoginEvent(tx: Pick<Prisma.TransactionClient, 'hrHistory'>, entry: { companyId: string; actorId: string; employeeId: string; action: LoginAction; changes?: HrChange[] }) {
+  await tx.hrHistory.create({ data: { changes: [], ...entry } });
 }
 
 const asText = (value: unknown): string | null => {
