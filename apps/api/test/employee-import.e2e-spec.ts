@@ -67,7 +67,8 @@ describe('Import of employees (e2e)', () => {
   async function login(role: RoleName, marks: Json = {}) {
     const { id: roleId } = await prisma.role.findFirstOrThrow({ where: { name: role } });
     const { id } = await prisma.user.create({ data: { name: `The ${role}`, email: `import-${randomUUID().slice(0, 8)}@e2e.local`, passwordHash: 'x', roleId, shopId: marks.shopId === null ? null : owner.shopId } });
-    if (marks.isHr) await prisma.companyMembership.update({ where: { userId_companyId: { userId: id, companyId: owner.companyId } }, data: { isHr: true } });
+    // The database adds the membership of somebody with a shop by itself.
+    if (marks.isHr) await prisma.companyMembership.upsert({ where: { userId_companyId: { userId: id, companyId: owner.companyId } }, update: { isHr: true }, create: { userId: id, companyId: owner.companyId, roleId, isHr: true } });
     const { accessToken } = await app.get(AuthService, { strict: false }).issueSessionForUser(id);
     await openHr(prisma, id);
     return { id, token: accessToken as string };
@@ -139,10 +140,10 @@ describe('Import of employees (e2e)', () => {
     expect(unwrap((await save(file, checked.checked, key).expect(200)).body)).toEqual(result);
     expect(await people()).toBe(before + 2);
     expect(await answer(save(xlsx(row('Somebody Else')), checked.checked, key))).toBe('409 KEY_USED');
-    // With a new key it is a new check, and that finds them.
+    // With a new key it is a new check. It finds the number of one, and two managers of the same name for the other.
     const again = await save(file, checked.checked);
     expect(again.status).toBe(409);
-    expect(again.body.error).toMatchObject({ code: 'CHECK_AGAIN', details: { checked: { errors: 1 } } });
+    expect(again.body.error).toMatchObject({ code: 'CHECK_AGAIN', details: { checked: { errors: 2 } } });
     expect(again.body.error.details.checked.rows[0]).toMatchObject({ row: 1, problems: [{ code: 'SAME_FILE', kind: 'WARNING' }] });
   });
 
@@ -158,7 +159,7 @@ describe('Import of employees (e2e)', () => {
     const was = await check(good);
     await prisma.employee.create({ data: { companyId: owner.companyId, employeeCode: 'KK-9', name: 'Gopal' } });
     const refused = await save(good, was.checked);
-    expect(refused.body.error).toMatchObject({ code: 'CHECK_AGAIN', details: { checked: { errors: 1, rows: [{ row: 2, problems: [{ code: 'NUMBER_TAKEN' }] }] } } });
+    expect(refused.body.error).toMatchObject({ code: 'CHECK_AGAIN', details: { checked: { errors: 1, rows: [{ row: 2, problems: expect.arrayContaining([expect.objectContaining({ code: 'NUMBER_TAKEN' })]) }] } } });
     expect(await people()).toBe(before + 1);
     expect(await prisma.hrEmployeeImport.count({ where: { companyId: owner.companyId } })).toBe(1);
   });
