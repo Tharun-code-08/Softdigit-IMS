@@ -1,11 +1,10 @@
 import { Logger } from '@nestjs/common';
-import { createHmac, timingSafeEqual } from 'crypto';
 import type { PhoneVerificationPurpose } from '@prisma/client';
 import type { OtpProvider } from './otp-provider';
 import { maskPhone } from './phone';
 
-/** Keyed like the real provider's codes. The key is no secret: this only ever holds the fixed local test code. */
-const hash = (code: string) => createHmac('sha256', 'local-test-code').update(code).digest('hex');
+/** Stored in place of a hash: the one test code is known to everybody, so there is nothing to protect. */
+const TEST_CODE_SENT = 'local-test-code';
 
 /**
  * Local development and tests only: sends nothing and accepts one fixed code
@@ -25,13 +24,10 @@ export class DummyOtpProvider implements OtpProvider {
 
   async send(phoneE164: string, purpose: PhoneVerificationPurpose) {
     this.logger.log(`Dummy ${purpose} OTP for ${maskPhone(phoneE164)}: nothing sent; use the configured test code.`);
-    return { codeHash: hash(this.code) };
+    return { codeHash: TEST_CODE_SENT };
   }
 
   async verify(challenge: { codeHash: string | null }, code: string) {
-    if (!challenge.codeHash || !/^\d{6}$/.test(code)) return false;
-    const a = Buffer.from(hash(code));
-    const b = Buffer.from(challenge.codeHash);
-    return a.length === b.length && timingSafeEqual(a, b);
+    return challenge.codeHash === TEST_CODE_SENT && code === this.code;
   }
 }

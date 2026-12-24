@@ -27,7 +27,7 @@ function setup(user: Partial<User> = {}) {
   const me: User = { id: 'u1', email: 'owner@example.com', isActive: true, mfaEnabled: false, mfaMethod: null, mfaEnrolledAt: null, mfaSecretEncrypted: null, phoneE164: null, phoneVerifiedAt: null, ...user };
   const tx = {
     user: { update: jest.fn(), findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: 'SECURITY', securityReturnStage: 'SETUP' }) },
-    authChallenge: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn() },
+    authChallenge: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn(), create: jest.fn() },
     userBackupCode: { deleteMany: jest.fn(), createMany: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     trustedMfaDevice: { updateMany: jest.fn() },
     phoneShareRequest: { deleteMany: jest.fn(), create: jest.fn().mockResolvedValue({ id: 'ps1' }) },
