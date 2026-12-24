@@ -9,7 +9,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import type { HrAction, HrChange, LoginAction, RightsAction, SetupAction } from './hr-history';
+import type { HrAction, HrChange, LoginAction, NoticeAction, RightsAction, SetupAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
@@ -21,20 +21,24 @@ const RECORD: RecordAction[] = ['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED'];
 const PAY = Object.keys({
   PAY_SET: 1, PAY_ENDED: 1, PAY_TAKEN_OUT: 1, COMPONENT_CHANGED: 1, PAY_HIDDEN: 1, PAY_SHOWN: 1, PAYSLIP_LINE_ADDED: 1, PAYSLIP_LINE_REMOVED: 1,
 } satisfies Record<PayAction, 1>);
-const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1 } satisfies Record<RunAction, 1>);
+const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1, RUN_EXPORTED: 1 } satisfies Record<RunAction, 1>);
 const LOGIN = Object.keys({
   LOGIN_INVITED: 1, LOGIN_NUMBER_CORRECTED: 1, LOGIN_INVITATION_CANCELLED: 1, LOGIN_CODE_SHOWN: 1, LOGIN_JOINED: 1, LOGIN_CODE_USED: 1,
   LOGIN_BLOCKED: 1, LOGIN_UNBLOCKED: 1, LOGIN_RESET: 1, PHONE_NEW: 1, PHONE_APPROVED: 1, PHONE_SIGNED_OUT: 1,
 } satisfies Record<LoginAction, 1>);
 const RIGHTS = Object.keys({ HR_INVITED: 1, HR_INVITATION_CANCELLED: 1, HR_JOINED: 1, HR_GIVEN: 1, HR_TAKEN: 1, SALARIES_ALLOWED: 1, SALARIES_REFUSED: 1 } satisfies Record<RightsAction, 1>);
+const NOTICE = Object.keys({ NOTICE_ON_PAPER: 1, BANK_YES_ON_PAPER: 1, BANK_YES_ENDED: 1 } satisfies Record<NoticeAction, 1>);
 const SETUP = Object.keys({
   SHOP_RULES_CHANGED: 1, SHIFT_ADDED: 1, SHIFT_RENAMED: 1, SHIFT_TIMES_CHANGED: 1, SHIFT_CHANGE_TAKEN_BACK: 1, SHIFT_ARCHIVED: 1, SHIFT_RESTORED: 1,
   HOLIDAY_ADDED: 1, HOLIDAY_CHANGED: 1, HOLIDAY_REMOVED: 1, USUAL_SHIFT_SET: 1, USUAL_SHIFT_TAKEN_BACK: 1, ROSTER_DAYS_CHANGED: 1,
-  CHECK_IN_RULE_SET: 1, CHECK_IN_RULE_TAKEN_BACK: 1,
+  CHECK_IN_RULE_SET: 1, CHECK_IN_RULE_TAKEN_BACK: 1, SETTING_SET: 1, SETTING_TAKEN_BACK: 1, DEPARTMENT_ADDED: 1, DEPARTMENT_CHANGED: 1,
+  NOTICE_PUBLISHED: 1, NOTICE_TAKEN_BACK: 1,
 } satisfies Record<SetupAction, 1>);
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */
 const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED', 'PHONE_NEW'] satisfies LoginAction[]);
+/** A phone that the setting approved counts as approved by the person who used it. */
+const isOwn = (action: string, changes: HrChange[]) => OWN.has(action) || (action === 'PHONE_APPROVED' && changes.some(({ field }) => field === 'setting'));
 
 const payFields = new Set<string>(PAY_FIELDS);
 const privateFields = new Set<string>(PRIVATE_FIELDS);
@@ -69,6 +73,7 @@ export class HrHistoryService {
         { action: { in: RECORD }, AND: [notHidden, { OR: showsOne(fields) }] },
         ...(hidden.ids.length ? [{ action: { in: RECORD }, employeeId: { in: hidden.ids }, OR: showsOne(plainFields) }] : []),
         ...(seesPrivate ? [{ action: 'NUMBER_SHOWN', ...notHidden }] : []),
+        { action: { in: NOTICE } },
       ],
       login: [{ action: { in: LOGIN } }],
       pay: seesPay ? [{ action: { in: PAY }, ...notHidden }] : [],
@@ -115,7 +120,7 @@ export class HrHistoryService {
         id: row.id,
         at: row.createdAt.toISOString(),
         action: row.action,
-        by: names.user.get(row.actorId) ?? (OWN.has(row.action) && row.employeeId ? names.employee.get(row.employeeId) : undefined) ?? (row.action === 'HR_JOINED' ? names.person.get(row.actorId) : undefined) ?? 'A former user',
+        by: names.user.get(row.actorId) ?? (isOwn(row.action, changes) && row.employeeId ? names.employee.get(row.employeeId) : undefined) ?? (row.action === 'HR_JOINED' ? names.person.get(row.actorId) : undefined) ?? 'A former user',
         employee: row.employeeId ? { id: row.employeeId, name: names.employee.get(row.employeeId) ?? 'Employee' } : null,
         runId: row.runId,
         changes: changes.map(named),
@@ -157,7 +162,7 @@ export class HrHistoryService {
       this.prisma.shop.findMany({ where: { companyId, id: within(ids.shop) }, select: { id: true, shopName: true } }),
       this.prisma.employee.findMany({ where: { companyId, id: within(ids.employee) }, select: { id: true, name: true } }),
       this.prisma.user.findMany({ where: { id: within(ids.user) }, select: { id: true, name: true } }),
-      // Whose rights were changed: shown also when their login here ended. The ids come from this company's own lines.
+      // Whose rights were changed, or who was named as the contact person: shown also when their login here ended. The ids come from this company's own lines.
       TenantContext.runWithSystemAccess(() => this.prisma.user.findMany({ where: { id: within(ids.person) }, select: { id: true, name: true } })),
     ]);
     return {

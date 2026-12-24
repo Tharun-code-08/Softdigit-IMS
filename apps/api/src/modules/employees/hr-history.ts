@@ -7,9 +7,10 @@ export type HrAction =
   | 'PAY_SET' | 'PAY_ENDED' | 'PAY_TAKEN_OUT' | 'COMPONENT_CHANGED'
   | 'PAY_HIDDEN' | 'PAY_SHOWN'
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
-  | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID'
+  | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED'
   | LoginAction
   | RightsAction
+  | NoticeAction
   | SetupAction;
 
 /** What happened to somebody's login for the HR phone app, and to the phones they use it on. */
@@ -21,16 +22,22 @@ export type LoginAction =
 /** Who works for HR and who sees salaries, decided by the Owner. The one change names the login, or the invited email. */
 export type RightsAction = 'HR_INVITED' | 'HR_INVITATION_CANCELLED' | 'HR_JOINED' | 'HR_GIVEN' | 'HR_TAKEN' | 'SALARIES_ALLOWED' | 'SALARIES_REFUSED';
 
+/** What a person said about the privacy notice on paper, and the end of their yes for the bank account, also from the app. */
+export type NoticeAction = 'NOTICE_ON_PAPER' | 'BANK_YES_ON_PAPER' | 'BANK_YES_ENDED';
+
 /**
- * What was changed for shops, shifts, holidays, the roster and the way of checking in. A line of the last two is about its
- * employee; in the others the first change names the thing.
+ * What was changed for shops, shifts, holidays, the roster, the way of checking in, the settings, the departments and the
+ * privacy notice. A line of the roster or of checking in is about its employee; in the others the first change names the thing.
  */
 export type SetupAction =
   | 'SHOP_RULES_CHANGED'
   | 'SHIFT_ADDED' | 'SHIFT_RENAMED' | 'SHIFT_TIMES_CHANGED' | 'SHIFT_CHANGE_TAKEN_BACK' | 'SHIFT_ARCHIVED' | 'SHIFT_RESTORED'
   | 'HOLIDAY_ADDED' | 'HOLIDAY_CHANGED' | 'HOLIDAY_REMOVED'
   | 'USUAL_SHIFT_SET' | 'USUAL_SHIFT_TAKEN_BACK' | 'ROSTER_DAYS_CHANGED'
-  | 'CHECK_IN_RULE_SET' | 'CHECK_IN_RULE_TAKEN_BACK';
+  | 'CHECK_IN_RULE_SET' | 'CHECK_IN_RULE_TAKEN_BACK'
+  | 'SETTING_SET' | 'SETTING_TAKEN_BACK'
+  | 'DEPARTMENT_ADDED' | 'DEPARTMENT_CHANGED'
+  | 'NOTICE_PUBLISHED' | 'NOTICE_TAKEN_BACK';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 
@@ -59,10 +66,10 @@ export async function recordHrChanges(
 
 /**
  * The same for an employee's login. The person may do it alone, before they work in any company, so it takes ids and not
- * a request user.
+ * a request user. PHONE_APPROVED names the setting when that approved the phone and nobody pressed Approve.
  */
-export async function recordLoginEvent(tx: Pick<Prisma.TransactionClient, 'hrHistory'>, entry: { companyId: string; actorId: string; employeeId: string; action: LoginAction }) {
-  await tx.hrHistory.create({ data: { ...entry, changes: [] } });
+export async function recordLoginEvent(tx: Pick<Prisma.TransactionClient, 'hrHistory'>, entry: { companyId: string; actorId: string; employeeId: string; action: LoginAction; changes?: HrChange[] }) {
+  await tx.hrHistory.create({ data: { changes: [], ...entry } });
 }
 
 const asText = (value: unknown): string | null => {

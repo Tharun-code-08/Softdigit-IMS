@@ -66,7 +66,7 @@ export class HrRules {
   }
 
   assertNotOwn(employee: OwnedRecord): void {
-    if (this.isOwn(employee)) throw hrRefusal('OWN_RECORD', 'This is your own record. Only the Owner can change your pay, bank details, dates and login.');
+    if (this.isOwn(employee)) throw hrRefusal('OWN_RECORD', 'This is your own record. Only the Owner can change your job, pay, bank details, dates and login.');
   }
 
   get mayDoOwnerSteps(): boolean {
@@ -85,6 +85,11 @@ export class HrOffice {
   /** Whether the company has an HR role. For one person ask rulesFor: their marks count with the switch off too. */
   isOnIn(companyId: string): Promise<boolean> {
     return this.flags.isEnabled(companyId, 'hr-office');
+  }
+
+  /** Whether the company has the newer parts of HR. What they refuse on addresses from before is refused only then. */
+  hasPeoplePartsIn(companyId: string): Promise<boolean> {
+    return this.flags.isEnabled(companyId, 'hr-people');
   }
 
   /** Ask before a transaction starts: the switch is read outside it. */

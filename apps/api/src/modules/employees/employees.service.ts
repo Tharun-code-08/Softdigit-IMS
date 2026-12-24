@@ -20,7 +20,11 @@ import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { companyToday } from '../../common/utils/tenant-today';
+import { BankYes } from '../hr-notice/bank-yes.service';
+import { bankYesMissing } from '../hr-notice/notice-refusals';
+import { workingPeriod } from '../hr-setup/roster-day';
 import { DocumentNumberService } from '../stock/document-number.service';
+import { assertDepartmentOpen } from './departments.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { hintOf, maskNumber, openEmployeeSecret, saveSecret, SECRET_FIELDS, typedNumber, type SecretField } from './employee-secrets';
@@ -74,6 +78,8 @@ const BANK_FIELDS = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId'
 
 /** What decides about somebody's pay, or whose record it is: nobody but the Owner changes these on their own record. */
 const OWN_RECORD_FIELDS: ReadonlySet<string> = new Set([...PAY_FIELDS, ...PRIVATE_FIELDS, 'userId', 'joiningDate', 'exitDate', 'status', 'isActive']);
+/** The same for these once the company has hr-people. */
+const OWN_JOB_FIELDS: ReadonlySet<string> = new Set(['shopId', 'departmentId', 'designation', 'reportsToId', 'employmentType']);
 
 const secretsSelect = { select: { kind: true, hint: true } } as const;
 const savedInclude = {
@@ -116,6 +122,7 @@ export class EmployeesService {
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly hrOffice: HrOffice,
+    private readonly bankYes: BankYes,
   ) {}
 
   async list(
@@ -246,7 +253,11 @@ export class EmployeesService {
     // The same rule as for an existing record: only the Owner says whose it is.
     rules.assertNotOwn({ id: null, userId: dto.userId ?? null });
     if (rules.isOn) await assertMayTouchLogin(this.prisma, user, dto.userId);
-    if (BANK_FIELDS.some((field) => dto[field])) assertHrCode(user);
+    if (BANK_FIELDS.some((field) => dto[field])) {
+      assertHrCode(user);
+      // Nobody can have said yes before they are on file.
+      if (await this.bankYes.isNeeded(companyId)) throw bankYesMissing('Save the person without a bank account first. Then record their yes for it, and enter the account after that.');
+    }
     const name = dto.name.trim();
     const manualCode = dto.employeeCode?.trim();
     const joiningDate = this.toDate(dto.joiningDate);
@@ -255,7 +266,6 @@ export class EmployeesService {
     if ((dto.isActive ?? true) && (dto.status ?? 'ACTIVE') === 'ACTIVE') await this.assertNotLeftYet(companyId, exitDate);
     this.assertLeavesAfterJoining(joiningDate, exitDate);
     if (dto.shopId) await verifyShopInTenant(this.prisma, user, dto.shopId);
-    await this.verifyDepartmentInTenant(companyId, dto.departmentId ?? undefined);
     const reportsToId = await this.verifyReportsTo(companyId, dto.reportsToId ?? undefined);
     const userId = await this.verifyLinkedUser(companyId, dto.userId ?? undefined, null);
 
@@ -264,6 +274,7 @@ export class EmployeesService {
     let attemptedCode = manualCode ?? '';
     try {
       const created = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+        await assertDepartmentOpen(tx, companyId, dto.departmentId);
         // Again on every attempt: a retry has undone the counter, so the number before is not counted any more.
         const employeeCode = manualCode || (await this.nextEmployeeCode(tx, user, companyId));
         attemptedCode = employeeCode;
@@ -326,9 +337,9 @@ export class EmployeesService {
     this.assertMaySend(user, dto, false);
     const rules = await this.hrOffice.rulesFor(user);
     rules.assertMayChangePeople();
+    const hasPeopleParts = await this.hrOffice.hasPeoplePartsIn(companyId);
     const existing = await this.load(user, id);
     if (dto.shopId) await verifyShopInTenant(this.prisma, user, dto.shopId);
-    await this.verifyDepartmentInTenant(companyId, dto.departmentId);
     const reportsToId = await this.verifyReportsTo(companyId, dto.reportsToId, existing.id);
     const userId = await this.verifyLinkedUser(companyId, dto.userId, existing.id);
 
@@ -348,6 +359,7 @@ export class EmployeesService {
     const employeeCode = this.changedCode(dto.employeeCode, existing.employeeCode);
     if (employeeCode) await this.assertCodeFree(companyId, employeeCode, user, id);
 
+    const needsBankYes = BANK_FIELDS.some((field) => dto[field]) && (await this.bankYes.isNeeded(companyId));
     const { employee, changes } = await this.prisma.$transaction(async (tx) => {
       // One edit at a time, and none while the start-up job moves this person's numbers. The record is read again under
       // the lock, or the history could name this person for a change somebody else made a moment ago.
@@ -356,6 +368,8 @@ export class EmployeesService {
       const isHidden = isPayHiddenFrom(user, current);
       // By what is sent, not by what differs: otherwise the answer would say whether a guess is right.
       if (isHidden && [...PAY_FIELDS, ...PRIVATE_FIELDS].some((field) => dto[field] !== undefined)) throw new PayHidden();
+      // The form sends every field, and somebody who left keeps a department that is in the archive now.
+      if (dto.departmentId !== current.departmentId) await assertDepartmentOpen(tx, companyId, dto.departmentId);
       const today = await companyToday(tx, companyId);
       const { status = current.status, isActive = current.isActive } = dto;
       const writeToday = leavesWithoutDay(current, { status, isActive, exitDate: exitDate === undefined ? current.exitDate : exitDate });
@@ -401,14 +415,18 @@ export class EmployeesService {
       },
       include: savedInclude,
       });
+      // Nobody who works here has one from the archive.
+      if (hasPeopleParts && !workingPeriod(current, today, null) && workingPeriod(employee, today, null)) await assertDepartmentOpen(tx, companyId, employee.departmentId);
       const before = { bankAccountNumber: maskedNumber(current, 'bankAccountNumber'), idProofNumber: maskedNumber(current, 'idProofNumber') };
       const changes = [
         ...changedFields(current, employee, HISTORY_FIELDS),
         ...(Object.keys(numbers) as SecretField[]).map((field) => ({ field, from: before[field], to: numbers[field] })),
       ];
       // By what really changed, because the form sends every field. Before and after: a login can be put on or taken off.
-      if (changes.some(({ field }) => OWN_RECORD_FIELDS.has(field))) [current, employee].forEach((record) => rules.assertNotOwn(record));
-      if (changes.some(({ field }) => (BANK_FIELDS as readonly string[]).includes(field))) assertHrCode(user);
+      if (changes.some(({ field }) => OWN_RECORD_FIELDS.has(field) || (hasPeopleParts && OWN_JOB_FIELDS.has(field)))) [current, employee].forEach((record) => rules.assertNotOwn(record));
+      const bankChanges = changes.filter(({ field }) => (BANK_FIELDS as readonly string[]).includes(field));
+      if (bankChanges.length) assertHrCode(user);
+      if (needsBankYes && bankChanges.some(({ to }) => to)) await this.bankYes.assertGiven(tx, companyId, id);
       // The number and the link decide who gets in with the phone app.
       if (isHidden && changes.some(({ field }) => field === 'phone' || field === 'userId')) throw new PayHidden();
       if (rules.isOn && changes.some(({ field }) => field === 'phone' || field === 'userId')) {
@@ -449,49 +467,9 @@ export class EmployeesService {
     });
   }
 
-  /** The company's departments, for the form's select and the list's filter. */
-  async listDepartments(user: RequestUser) {
-    const companyId = requireCompanyId(user);
-    return this.prisma.department.findMany({
-      where: { companyId },
-      orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
-      select: { id: true, name: true, code: true, isActive: true },
-    });
-  }
-
   async listShops(user: RequestUser) {
     const companyId = requireCompanyId(user);
     return this.prisma.shop.findMany({ where: { companyId, isActive: true }, orderBy: { shopName: 'asc' }, select: { id: true, shopNumber: true, shopName: true } });
-  }
-
-  /** Adds a department; names stay unique per company, and one may be renamed any time. */
-  async createDepartment(user: RequestUser, dto: { name: string; code?: string }) {
-    const companyId = requireCompanyId(user);
-    (await this.hrOffice.rulesFor(user)).assertMayChangePeople();
-    const name = dto.name?.trim();
-    if (!name) throw new BadRequestException('A department needs a name');
-    const existing = await this.prisma.department.findFirst({
-      where: { companyId, name: { equals: name, mode: 'insensitive' } },
-      select: { id: true },
-    });
-    if (existing) {
-      throwDuplicateRecordConflict(
-        `A department named "${name}" already exists.`,
-        { recordId: existing.id, recordName: name, entity: 'Department', listPath: '/employees' },
-        { userId: user.id, shopId: user.shopId, companyId: user.companyId },
-      );
-    }
-    const department = await this.prisma.department.create({
-      data: { companyId, name, code: dto.code?.trim() || null, createdById: user.id },
-      select: { id: true, name: true, code: true, isActive: true },
-    });
-    await this.audit.logTenant(user, {
-      action: AuditAction.CREATE,
-      entityType: 'EMPLOYEE_DEPARTMENT',
-      entityId: department.id,
-      newValues: { name: department.name },
-    });
-    return department;
   }
 
   private toDate(value: string | null | undefined): Date | null {
@@ -591,21 +569,6 @@ export class EmployeesService {
     const isTaken = async (employeeCode: string) =>
       (await tx.employee.findFirst({ where: { companyId, employeeCode }, select: { id: true } })) !== null;
     return this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'EMP', date: new Date(), isTaken });
-  }
-
-  private async verifyDepartmentInTenant(companyId: string, departmentId?: string | null) {
-    if (departmentId === undefined || departmentId === null) return departmentId ?? null;
-    const department = await this.prisma.department.findFirst({
-      where: { id: departmentId, companyId },
-      select: { id: true, isActive: true },
-    });
-    if (!department) {
-      throw new BadRequestException('The department must belong to your organisation');
-    }
-    if (!department.isActive) {
-      throw new BadRequestException('That department is switched off');
-    }
-    return department.id;
   }
 
   /** Undefined (not sent) and null (clear) come back as they are: turning one into the other would lose the manager. */

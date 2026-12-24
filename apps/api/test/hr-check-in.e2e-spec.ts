@@ -191,7 +191,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
     shops = new HrShopsService(prisma, audit);
     shifts = new ShiftsService(prisma, audit);
     roster = new RosterService(prisma, audit);
-    employees = new EmployeesService(prisma, {} as never, audit, office);
+    employees = new EmployeesService(prisma, {} as never, audit, office, { isNeeded: async () => false } as never);
     history = new HrHistoryService(prisma);
   });
   beforeEach(() => {
@@ -799,7 +799,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
       expect((await marks()).map(([, mark]) => mark)).toEqual(['', '', '', '']);
       await edit(who, { userId: null });
       await edit(who, { userId: who.userId });
-      expect(await prisma.staffPhone.count({ where: { employeeId: who.id } })).toBe(0);
+      expect(await prisma.staffPhone.count({ where: { employeeId: who.id, forgottenAt: null } })).toBe(0);
       expect((await marks()).map(([, mark]) => mark)).toEqual(['', '', '', '']);
     });
 

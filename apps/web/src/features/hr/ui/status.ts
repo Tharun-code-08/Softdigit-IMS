@@ -16,6 +16,13 @@ export const STATUS = status({
   'no-location': { label: 'No location', icon: 'warning', tone: 'warning' },
   'no-flag': { label: 'No flag', icon: 'check', tone: 'neutral' },
 
+  read: { label: 'Has read it', icon: 'check', tone: 'success' },
+  'not-read': { label: 'Not read yet', icon: 'clock', tone: 'neutral' },
+  'not-agreed': { label: 'Does not agree', icon: 'close', tone: 'danger' },
+  'bank-yes': { label: 'Yes', icon: 'check', tone: 'success' },
+  'bank-no': { label: 'No', icon: 'close', tone: 'danger' },
+  'bank-open': { label: 'No answer yet', icon: 'clock', tone: 'neutral' },
+
   active: { label: 'Active', icon: 'check', tone: 'success' },
   notice: { label: 'On notice', icon: 'clock', tone: 'warning' },
   archived: { label: 'Archived', icon: 'minus', tone: 'neutral' },
@@ -34,14 +41,25 @@ export const STATUS = status({
   exited: { label: 'Exited', icon: 'logout', tone: 'neutral' },
   'pay-hidden': { label: 'Pay is hidden', icon: 'lock', tone: 'neutral' },
 
+  'import-error': { label: 'Error', icon: 'x-circle', tone: 'danger' },
+  'import-warning': { label: 'Warning', icon: 'warning', tone: 'warning' },
+
   waiting: { label: 'Waiting', icon: 'clock', tone: 'neutral' },
   approved: { label: 'Approved', icon: 'check', tone: 'success' },
   rejected: { label: 'Rejected', icon: 'close', tone: 'danger' },
   cancelled: { label: 'Cancelled', icon: 'minus', tone: 'neutral' },
 
+  'setup-done': { label: 'Done', icon: 'check', tone: 'success' },
+  'setup-missing': { label: 'Missing', icon: 'x-circle', tone: 'danger' },
+  'setup-look': { label: 'Worth a look', icon: 'eye', tone: 'warning' },
+
   current: { label: 'Current', icon: 'check', tone: 'success' },
   upcoming: { label: 'Upcoming', icon: 'clock', tone: 'info' },
   ended: { label: 'Ended', icon: 'minus', tone: 'neutral' },
+
+  'ends-soon': { label: 'Ends soon', icon: 'clock', tone: 'warning' },
+  expired: { label: 'Ended', icon: 'warning', tone: 'danger' },
+  deleted: { label: 'Deleted', icon: 'minus', tone: 'neutral' },
 
   'run-draft': { label: 'Draft', icon: 'edit', tone: 'neutral' },
   'run-review': { label: 'In review', icon: 'eye', tone: 'info' },

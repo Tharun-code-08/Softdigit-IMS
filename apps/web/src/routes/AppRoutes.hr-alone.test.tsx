@@ -30,7 +30,7 @@ const settle = () => act(async () => { await new Promise((resolve) => setTimeout
 
 /** What the server answers to somebody who works only for HR, beside the HR addresses. Everything else is refused. */
 const OPEN = ['/auth/me', '/auth/hr-access', '/auth/account-security', '/auth/mfa/status', '/me/config', '/notifications', '/notifications/unread/count'];
-const HR_ADDRESS = /^\/(employees|staff-logins|hr-setup|payroll|hr-history|hr-roles|roster|shifts|hr-shops|hr-holidays|check-in-rules)(\/|$)/;
+const HR_ADDRESS = /^\/(employees|staff-logins|hr-setup|payroll|hr-history|hr-notice|hr-roles|roster|shifts|hr-shops|hr-holidays|check-in-rules)(\/|$)/;
 const asked = () => [...new Set(api.get.mock.calls.map(([url]) => String(url)))];
 const refused = () => asked().filter((url) => !OPEN.includes(url) && !HR_ADDRESS.test(url));
 
@@ -43,6 +43,7 @@ beforeEach(() => {
     '/auth/me': { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Asha Rao', ...HR_ALONE },
     '/auth/account-security': { mfaEnabled: true, mfaRecommended: false, googleConnected: true },
     '/hr-setup/available': { available: false },
+    '/hr-notice/available': { available: false },
     '/employees': [{ id: 'e1', employeeCode: 'EMP-1', name: 'Kumar', isActive: true }],
     '/employees/summary': { working: 1, onNotice: 0 },
     '/employees/departments': [], '/employees/shops': [{ id: 's1', shopNumber: 'S1', shopName: 'Main shop' }],

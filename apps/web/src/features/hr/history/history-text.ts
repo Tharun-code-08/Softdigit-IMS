@@ -30,6 +30,7 @@ const ACTIONS: Record<string, string> = {
   RUN_APPROVED: 'Payroll run approved',
   RUN_RETURNED: 'Payroll run sent back',
   RUN_PAID: 'Payroll run paid',
+  RUN_EXPORTED: 'Salaries exported',
   HR_INVITED: 'Invited to work for HR',
   HR_INVITATION_CANCELLED: 'Invitation to work for HR cancelled',
   HR_JOINED: 'Joined to work for HR',
@@ -52,6 +53,11 @@ const ACTIONS: Record<string, string> = {
   ROSTER_DAYS_CHANGED: 'Days on the roster changed',
   CHECK_IN_RULE_SET: 'Way of checking in set',
   CHECK_IN_RULE_TAKEN_BACK: 'Coming way of checking in taken back',
+  NOTICE_PUBLISHED: 'Privacy notice published',
+  NOTICE_TAKEN_BACK: 'Coming privacy notice taken back',
+  NOTICE_ON_PAPER: 'Privacy notice read on paper',
+  BANK_YES_ON_PAPER: 'Yes for the bank account on paper',
+  BANK_YES_ENDED: 'Yes for the bank account ended',
 };
 
 /** Who works for HR and sees salaries. Their one change names the person; the two about an invitation name its email. */
@@ -67,6 +73,7 @@ const FIELDS: Record<string, string> = {
   shift: 'Shift', starts: 'Starts', ends: 'Ends', restFrom: 'Rest from', restTo: 'Rest to', graceMinutes: 'Grace in minutes', validFrom: 'From which day',
   holiday: 'Holiday', date: 'Date', kind: 'Kind', allShops: 'All shops', shopIds: 'Shops', shops: 'Shops',
   weeklyOffs: 'Weekly days off', from: 'From which day', days: 'Days', to: 'Changed to', way: 'Way of checking in',
+  version: 'Version', signedOn: 'Signed on',
 };
 
 const VALUES: Record<string, Record<string, string>> = {
@@ -85,7 +92,7 @@ const VALUES: Record<string, Record<string, string>> = {
   shops: { none: 'No other shop' },
   employmentType: { FULL_TIME: 'Full time', PART_TIME: 'Part time', CONTRACT: 'Contract', INTERN: 'Intern' },
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn']);
 
 /** "netTotal" to "Net total": a field of payroll that has no name of its own above. */
 const spelledOut = (key: string) => {

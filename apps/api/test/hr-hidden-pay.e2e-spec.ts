@@ -189,6 +189,35 @@ describe('HR role: hidden pay (e2e)', () => {
     expect(paged).toEqual((await lines(hr)).map((line) => line.id));
   });
 
+  it('exports the salaries of a paid run through the server: a fresh code, a line in the history, and nobody hidden', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await asOwner('patch', `/employees/${worker.id}`, 200, { name: '=1+1 "Worker", Meena' });
+    const run = await openRun(10);
+    await payOut(run);
+    await hide(true);
+    const get = (token: string, path = run) => request(app.getHttpServer()).get(`/api/v1${path}/export`).set('Authorization', `Bearer ${token}`);
+    const file = await get(hr).expect(200);
+    expect(file.headers).toMatchObject({ 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="payroll-2026-10.csv"', 'cache-control': 'no-store' });
+    // Excel reads it with its accents, and runs nothing somebody typed as a name.
+    expect(file.text.replace(/^\uFEFF/, '').split('\r\n')).toEqual(['Employee number,Name,Gross,Deductions,Net', `${worker.employeeCode},"'=1+1 ""Worker"", Meena",12000,0,12000`, '']);
+    expectNoPay(file.text);
+    expect((await get(owner.token).expect(200)).text).toContain(`,${PAY},${PF},${NET}`);
+
+    // Who, when and how many, without a total.
+    const exported = (await lines(hr, '&kind=run')).filter((line) => line.action === 'RUN_EXPORTED');
+    expect(exported.map(({ changes }) => changes.map((change: Json) => [change.field, change.to]))).toEqual([[['period', '2026-10'], ['employeeCount', '2']], [['period', '2026-10'], ['employeeCount', '1']]]);
+    const logged = await prisma.auditLog.findMany({ where: { companyId: owner.companyId, action: 'EXPORT_REPORT' } });
+    expect(logged).toHaveLength(2);
+    expectNoPay(logged);
+
+    // Only when it is paid, only for whoever sees salaries, and only with a code typed a moment ago.
+    await get(owner.token, await openRun(11)).expect(409);
+    await get(await login(RoleName.ADMIN)).expect(403);
+    await prisma.session.updateMany({ where: { revokedAt: null }, data: { hrCodeAt: null } });
+    for (const token of [hr, owner.token]) expect((await get(token).expect(403)).body.error).toMatchObject({ code: 'HR_CODE_REQUIRED' });
+    expect((await lines(owner.token, '&kind=run')).filter((line) => line.action === 'RUN_EXPORTED')).toHaveLength(2);
+  });
+
   it('closes the ways into the login that HR may hold, and only the Owner opens new ones', async () => {
     if (!E2E_DB_ENABLED) return;
     const invite = async (token: string, person: Json) => (await call(token, 'post', '/staff-logins/invite', 200, { employeeIds: [person.id] })).results[0];
