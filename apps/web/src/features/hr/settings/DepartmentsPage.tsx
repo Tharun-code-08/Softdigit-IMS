@@ -96,7 +96,7 @@ function DepartmentDialog({ department, onClose }: { department: Department | nu
       onSubmit={() => void submit()}
       footer={<><CancelButton busy={save.isPending} onClick={onClose} /><Button type="submit" busy={save.isPending && 'Saving'}>{department ? 'Save' : 'Add department'}</Button></>}
     >
-      <TextField label="Name" placeholder="Enter a name" autoComplete="off" maxLength={100} value={name} onChange={setName} error={problem.fields.name} />
+      <TextField label="Name" placeholder="Enter a name" autoComplete="off" autoFocus maxLength={100} value={name} onChange={setName} error={problem.fields.name} />
       <TextField label="Short code" helper="Only if you use one, such as OPS." autoComplete="off" maxLength={20} value={code} onChange={setCode} error={problem.fields.code} />
       {problem.window && <Banner tone="danger" title={problem.window} />}
     </Modal>

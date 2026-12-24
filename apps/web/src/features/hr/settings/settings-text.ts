@@ -11,7 +11,7 @@ export const SETTINGS: Record<HrSettingKey, { title: string; about: string; butt
 
 export const NEW_PHONE_CHOICES: Choice<NewPhone>[] = [
   { value: 'FLAG', title: 'HR checks it first', body: 'The new phone waits, and its check-ins have a mark until HR approves it.' },
-  { value: 'ACCEPT', title: 'Accept it at once', body: 'The new phone is approved, and the old one is signed out. Logins that see salaries, and phones that were signed out before, still wait for HR.' },
+  { value: 'ACCEPT', title: 'Accept it at once', body: 'The new phone is approved, and the old one is signed out. Some still wait for HR, such as logins that see salaries and phones that were signed out before.' },
 ];
 /** What accepting means, before somebody chooses it. */
 export const ACCEPT_WARNING = 'Whoever gets into the login on another phone signs the old phone out, and nobody checks it.';

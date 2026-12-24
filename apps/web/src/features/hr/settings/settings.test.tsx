@@ -211,6 +211,7 @@ describe('departments', () => {
     const dialog = await window_();
     const name = dialog.getByLabelText('Name');
     const add = dialog.getByRole('button', { name: 'Add department' });
+    expect(name).toHaveFocus();
     fireEvent.click(add);
     expect(name).toHaveAccessibleDescription('Give the department a name.');
     fireEvent.change(name, { target: { value: 'Sales' } });
