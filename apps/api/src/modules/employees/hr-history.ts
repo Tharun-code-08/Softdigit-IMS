@@ -7,9 +7,10 @@ export type HrAction =
   | 'PAY_SET' | 'PAY_ENDED' | 'PAY_TAKEN_OUT' | 'COMPONENT_CHANGED'
   | 'PAY_HIDDEN' | 'PAY_SHOWN'
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
-  | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID'
+  | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED'
   | LoginAction
   | RightsAction
+  | NoticeAction
   | SetupAction;
 
 /** What happened to somebody's login for the HR phone app, and to the phones they use it on. */
@@ -21,9 +22,12 @@ export type LoginAction =
 /** Who works for HR and who sees salaries, decided by the Owner. The one change names the login, or the invited email. */
 export type RightsAction = 'HR_INVITED' | 'HR_INVITATION_CANCELLED' | 'HR_JOINED' | 'HR_GIVEN' | 'HR_TAKEN' | 'SALARIES_ALLOWED' | 'SALARIES_REFUSED';
 
+/** What a person said about the privacy notice on paper, and the end of their yes for the bank account, also from the app. */
+export type NoticeAction = 'NOTICE_ON_PAPER' | 'BANK_YES_ON_PAPER' | 'BANK_YES_ENDED';
+
 /**
- * What was changed for shops, shifts, holidays, the roster, the way of checking in, the settings and the departments. A
- * line of the roster or of checking in is about its employee; in the others the first change names the thing.
+ * What was changed for shops, shifts, holidays, the roster, the way of checking in, the settings, the departments and the
+ * privacy notice. A line of the roster or of checking in is about its employee; in the others the first change names the thing.
  */
 export type SetupAction =
   | 'SHOP_RULES_CHANGED'
@@ -32,7 +36,8 @@ export type SetupAction =
   | 'USUAL_SHIFT_SET' | 'USUAL_SHIFT_TAKEN_BACK' | 'ROSTER_DAYS_CHANGED'
   | 'CHECK_IN_RULE_SET' | 'CHECK_IN_RULE_TAKEN_BACK'
   | 'SETTING_SET' | 'SETTING_TAKEN_BACK'
-  | 'DEPARTMENT_ADDED' | 'DEPARTMENT_CHANGED';
+  | 'DEPARTMENT_ADDED' | 'DEPARTMENT_CHANGED'
+  | 'NOTICE_PUBLISHED' | 'NOTICE_TAKEN_BACK';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 

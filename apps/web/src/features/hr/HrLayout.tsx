@@ -6,6 +6,7 @@ import { ApplicationLauncher } from '@/components/ApplicationLauncher';
 import { ShellNotices } from '@/components/ShellNotices';
 import { SupportChat } from '@/components/support/SupportChat';
 import { Toaster } from '@/components/ui/sonner';
+import { useHrNoticeAvailable } from '@/hooks/use-hr-notice';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { useMeConfigSync } from '@/hooks/use-me-config';
 import { useUnreadNotificationCount } from '@/hooks/use-notification-feed';
@@ -40,6 +41,8 @@ type NavItem = {
   sample?: true;
   /** Needs attendance switched on for the company. */
   attendance?: true;
+  /** Needs the privacy notice switched on for the company. */
+  notice?: true;
   /** For the Owner, where there is an HR role to give or to take away. */
   owner?: true;
 };
@@ -47,14 +50,18 @@ type NavItem = {
 const NAV: NavItem[] = [
   { label: 'Dashboard', to: '/hr', icon: 'home', sample: true },
   { label: 'Employees', to: '/hr/employees', icon: 'people' },
+  { label: 'Job and documents', to: '/hr/employee-tabs', icon: 'file', sample: true },
   { label: 'Attendance', to: '/hr/attendance', icon: 'clock', sample: true },
   { label: 'Shifts and roster', to: '/hr/roster', icon: 'calendar', needs: 'employee:read', attendance: true },
   { label: 'Leave and permission', to: '/hr/leave', icon: 'sun', sample: true },
   { label: 'Approvals', to: '/hr/approvals', icon: 'check-circle', sample: true },
   { label: 'Payroll', to: '/hr/payroll', icon: 'file', needs: 'payroll:read' },
+  { label: 'Import employees', to: '/hr/employee-import', icon: 'download', sample: true },
   { label: 'Change history', to: '/hr/history', icon: 'refresh', needs: 'employee:write' },
+  { label: 'Privacy notice', to: '/hr/settings/privacy-notice', icon: 'shield', needs: 'employee:write', notice: true },
   { label: 'Roles', to: '/hr/settings/roles', icon: 'lock', owner: true },
   { label: 'Settings', to: '/hr/settings', icon: 'settings', sample: true },
+  { label: 'Setup list', to: '/hr/setup', icon: 'check', sample: true },
 ];
 const NAV_ITEM = 'flex h-10 items-center gap-3 rounded-hr-control px-3 transition-colors';
 
@@ -63,11 +70,13 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
   const attendance = useHrSetupAvailable(hasPermission(user, 'employee:read'));
   // Locked is not switched off.
   const attendanceOn = attendance.data === true || doorCodeOf(attendance.error) !== null;
+  const notice = useHrNoticeAvailable(hasPermission(user, 'employee:write'));
+  const noticeOn = notice.data === true || doorCodeOf(notice.error) !== null;
   const needsRolesPage = useNeedsRolesPage();
   const items = NAV.filter((item) => {
     if (item.sample) return import.meta.env.DEV;
     if (item.owner) return needsRolesPage;
-    return (!item.attendance || attendanceOn) && (!item.needs || hasPermission(user, item.needs));
+    return (!item.attendance || attendanceOn) && (!item.notice || noticeOn) && (!item.needs || hasPermission(user, item.needs));
   });
   return (
     <>

@@ -58,7 +58,7 @@ function setup({ hrIsOn = false, peopleIsOn = false } = {}) {
   (prisma as Record<string, unknown>).$transaction = jest.fn(async (work: (tx: unknown) => Promise<unknown>) => work(prisma));
   const audit = { logTenant: jest.fn() };
   const numbers = { nextConfiguredNumber: jest.fn().mockResolvedValue('EMP-00002') };
-  const svc = new EmployeesService(prisma as never, numbers as never, audit as never, new HrOffice({ isEnabled: async (_: string, feature: string) => (feature === 'hr-people' ? peopleIsOn : hrIsOn) } as never));
+  const svc = new EmployeesService(prisma as never, numbers as never, audit as never, new HrOffice({ isEnabled: async (_: string, feature: string) => (feature === 'hr-people' ? peopleIsOn : hrIsOn) } as never), { isNeeded: async () => false } as never);
   // Owner of co-1: org-wide, so the shop is only for auto-numbering.
   const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: RoleName.OWNER, permissions: ['employee:write'] } as RequestUser;
   return { svc, prisma, audit, numbers, user };

@@ -191,7 +191,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
     shops = new HrShopsService(prisma, audit);
     shifts = new ShiftsService(prisma, audit);
     roster = new RosterService(prisma, audit);
-    employees = new EmployeesService(prisma, {} as never, audit, office);
+    employees = new EmployeesService(prisma, {} as never, audit, office, { isNeeded: async () => false } as never);
     history = new HrHistoryService(prisma);
   });
   beforeEach(() => {

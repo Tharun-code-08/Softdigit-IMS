@@ -11,6 +11,7 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StaffJoinService } from '../auth/staff-join.service';
+import { MyNoticeService } from '../hr-notice/my-notice.service';
 import { hrContact } from '../hr-settings/hr-contact';
 import { workingPeriod } from '../hr-setup/roster-day';
 import { StaffPhonesService } from '../staff-logins/staff-phones.service';
@@ -35,6 +36,7 @@ export class HrAppService {
     private readonly staffJoin: StaffJoinService,
     private readonly phones: StaffPhonesService,
     private readonly flags: FeatureFlagsService,
+    private readonly notice: MyNoticeService,
   ) {}
 
   async start(user: RequestUser, headers: Record<string, string | string[] | undefined>): Promise<HrAppStartDto> {
@@ -64,6 +66,7 @@ export class HrAppService {
       phone: state ? { state } : null,
       hrContact: contact && { name: contact.name },
       parts: { ...PARTS, attendance: employee !== null && (await this.hasAttendance(companyId, employee, timeZone)) },
+      notice: employee && (await this.notice.onStart(companyId, employee.id, timeZone)),
     };
   }
 

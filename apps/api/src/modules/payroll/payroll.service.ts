@@ -13,6 +13,7 @@ import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { businessDate } from '../../common/utils/business-date';
 import { companyTimeZone, companyToday } from '../../common/utils/tenant-today';
 import type { ApproveRunDto } from './dto/approve-run.dto';
+import { toCsv } from '../data-import/import-files';
 import { changedFields, recordHrChange } from '../employees/hr-history';
 import type { CreateSalaryComponentDto } from './dto/create-salary-component.dto';
 import type { UpdateSalaryComponentDto } from './dto/update-salary-component.dto';
@@ -534,6 +535,24 @@ export class PayrollService {
       payGaps: now.payGaps,
       outOfDate: run.payslips.length > 0 && !payslipsMatch(run.payslips, now.included),
     };
+  }
+
+  /**
+   * The salaries of a paid run as a file, with the people and totals this person sees on the page. The lines in the
+   * history and the log come first: without them, no file.
+   */
+  async exportRun(user: RequestUser, id: string): Promise<{ filename: string; content: Buffer }> {
+    const run = await this.getRun(user, id);
+    assertRunIs(run, 'PAID', 'Salaries can be exported');
+    const period = periodLabel(run);
+    const { payslips } = run;
+    await this.prisma.$transaction((tx) =>
+      recordHrChange(tx, user, { action: 'RUN_EXPORTED', runId: id, changes: [{ field: 'period', to: period }, { field: 'employeeCount', to: String(payslips.length) }] }),
+    );
+    await this.auditStrict(user, { action: AuditAction.EXPORT_REPORT, entityType: 'PAYROLL_RUN', entityId: id, newValues: { period, payslips: payslips.length } });
+    const amount = (value: Prisma.Decimal) => Number(value.toFixed(2));
+    const rows = payslips.map(({ employee, gross, deductions, net }) => [employee.employeeCode, employee.name, amount(gross), amount(deductions), amount(net)]);
+    return { filename: `payroll-${period}.csv`, content: toCsv([['Employee number', 'Name', 'Gross', 'Deductions', 'Net'], ...rows]) };
   }
 
   /** Opens a run for a month. One run per month per company. */

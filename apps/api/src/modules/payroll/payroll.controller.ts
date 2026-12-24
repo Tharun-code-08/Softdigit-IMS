@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { PayrollRunStatus } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -17,6 +18,7 @@ import { RemoveStructureLineQuery } from './dto/remove-structure-line.query';
 import { ReturnRunDto } from './dto/return-run.dto';
 import { ReviewRunDto } from './dto/review-run.dto';
 import { HrPages, RequireHrCode } from '../../common/auth/hr-door.guard';
+import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 
 /**
@@ -111,6 +113,19 @@ export class PayrollController {
   @ApiOperation({ summary: 'One run with its payslips, lines, who is not calculated and whether it is out of date' })
   getRun(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.payroll.getRun(user, id);
+  }
+
+  @RequirePermission('payroll:read')
+  // Downloading starts at Pro, as for every report; the run itself is on the page in every plan.
+  @RequiresPlanFeature('report_export', { reads: true })
+  @RequireHrCode()
+  @Get('runs/:id/export')
+  @ApiOperation({ summary: 'The salaries of a paid run as a CSV file; each time is in the HR history' })
+  @ApiProduces('text/csv')
+  async exportRun(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Res() res: Response) {
+    const { filename, content } = await this.payroll.exportRun(user, id);
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${filename}"`, 'Cache-Control': 'no-store' });
+    res.send(content);
   }
 
   @RequirePermission('payroll:manage')
