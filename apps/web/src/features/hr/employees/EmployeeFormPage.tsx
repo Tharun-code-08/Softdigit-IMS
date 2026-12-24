@@ -181,7 +181,7 @@ function Editor({ employee }: { employee: Employee | null }) {
           <h2 className="hr-headline">Job details</h2>
           <SelectField
             label="Department"
-            options={[{ value: NONE, label: 'No department' }, ...withCurrent((departments.data ?? []).map((d) => ({ value: d.id, label: d.name })), loaded?.department ? { value: loaded.department.id, label: loaded.department.name } : null)]}
+            options={[{ value: NONE, label: 'No department' }, ...withCurrent((departments.data ?? []).filter((d) => d.isActive).map((d) => ({ value: d.id, label: d.name })), loaded?.department ? { value: loaded.department.id, label: loaded.department.name } : null)]}
             {...optional('departmentId')}
           />
           {departments.isError && <LoadProblem what="list of departments" error={departments.error} onRetry={() => void departments.refetch()} />}

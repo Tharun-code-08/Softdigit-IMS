@@ -121,7 +121,26 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(menu()).not.toContain('Roles');
   });
 
-  it.each(['/hr/leave', '/hr/approvals', '/hr/settings'])('has no %s', async (path) => {
+  it('has the settings in the menu once they are switched on', async () => {
+    answers['/hr-settings'] = [];
+    await openHr('/hr/settings', { role: 'OWNER' });
+    expect(await heading('Company settings')).toBeInTheDocument();
+    expect(screen.getByTestId('address')).toHaveTextContent(/^\/hr\/settings\/company$/);
+    expect(menu()).toEqual(['Employees', 'Payroll', 'Change history', 'Settings']);
+  });
+
+  it.each(['/hr/settings', '/hr/settings/departments'])('says at %s that the settings are not switched on', async (path) => {
+    api.get.mockImplementation(async (url: string) => {
+      if (url === '/hr-settings') throw { response: { status: 403, data: { success: false, error: { code: 'NOT_SWITCHED_ON', message: 'Not yet' } } } };
+      if (!(url in answers)) throw new Error(`no answer for ${url}`);
+      return { data: { success: true, data: answers[url], meta: {} } };
+    });
+    await openHr(path, { role: 'OWNER' });
+    expect(await screen.findByText('Settings are not switched on', undefined, { timeout: 30_000 })).toBeInTheDocument();
+    expect(menu()).not.toContain('Settings');
+  });
+
+  it.each(['/hr/leave', '/hr/approvals'])('has no %s', async (path) => {
     await openHr(path, { role: 'OWNER' });
     expect(await screen.findByText('This page does not exist', undefined, { timeout: 30_000 })).toBeInTheDocument();
     expect(screen.queryByText('Priya Raman')).not.toBeInTheDocument();
@@ -139,7 +158,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(api.get.mock.calls.some(([url]) => String(url).startsWith('/payroll'))).toBe(false);
   });
 
-  it.each(['/hr/employees/new', '/hr/employees/e1/edit', '/hr/history'])('keeps somebody who may only look out of %s', async (path) => {
+  it.each(['/hr/employees/new', '/hr/employees/e1/edit', '/hr/history', '/hr/settings/company'])('keeps somebody who may only look out of %s', async (path) => {
     await openHr(path, { role: 'INVENTORY_MANAGER', permissions: ['employee:read'] });
     expect(await screen.findByText(/access|permission/i, { selector: 'h1' }, { timeout: 30_000 })).toBeInTheDocument();
   });

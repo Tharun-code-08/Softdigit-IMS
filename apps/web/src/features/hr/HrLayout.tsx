@@ -7,6 +7,7 @@ import { ShellNotices } from '@/components/ShellNotices';
 import { SupportChat } from '@/components/support/SupportChat';
 import { Toaster } from '@/components/ui/sonner';
 import { useHrNoticeAvailable } from '@/hooks/use-hr-notice';
+import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { useMeConfigSync } from '@/hooks/use-me-config';
 import { useUnreadNotificationCount } from '@/hooks/use-notification-feed';
@@ -47,6 +48,10 @@ type NavItem = {
   notice?: true;
   /** For the Owner, where there is an HR role to give or to take away. */
   owner?: true;
+  /** Needs the settings switched on for the company. */
+  settings?: true;
+  /** Pages below this one that have entries of their own. */
+  except?: string[];
 };
 
 const NAV: NavItem[] = [
@@ -62,7 +67,7 @@ const NAV: NavItem[] = [
   { label: 'Change history', to: '/hr/history', icon: 'refresh', needs: 'employee:write' },
   { label: 'Privacy notice', to: '/hr/settings/privacy-notice', icon: 'shield', needs: 'employee:write', notice: true },
   { label: 'Roles', to: '/hr/settings/roles', icon: 'lock', owner: true },
-  { label: 'Settings', to: '/hr/settings', icon: 'settings', sample: true },
+  { label: 'Settings', to: '/hr/settings', icon: 'settings', needs: 'employee:write', settings: true, except: ['/hr/settings/privacy-notice', '/hr/settings/roles'] },
   { label: 'Setup list', to: '/hr/setup', icon: 'check', sample: true },
 ];
 const NAV_ITEM = 'flex h-10 items-center gap-3 rounded-hr-control px-3 transition-colors';
@@ -75,11 +80,14 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
   const notice = useHrNoticeAvailable(hasPermission(user, 'employee:write'));
   const noticeOn = notice.data === true || doorCodeOf(notice.error) !== null;
   const needsRolesPage = useNeedsRolesPage();
+  const settings = useHrSettings(hasPermission(user, 'employee:write'));
+  const settingsOn = !!settings.data || doorCodeOf(settings.error) !== null;
   const { changePeople } = useHrCan();
+  const { pathname } = useLocation();
   const items = NAV.filter((item) => {
     if (item.sample) return import.meta.env.DEV;
     if (item.owner) return needsRolesPage;
-    return (!item.hr || changePeople) && (!item.attendance || attendanceOn) && (!item.notice || noticeOn) && (!item.needs || hasPermission(user, item.needs));
+    return (!item.hr || changePeople) && (!item.attendance || attendanceOn) && (!item.notice || noticeOn) && (!item.settings || settingsOn) && (!item.needs || hasPermission(user, item.needs));
   });
   return (
     <>
@@ -96,9 +104,10 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
           <NavLink
             key={item.to}
             to={item.to}
-            end={item.to === '/hr' || item.to === '/hr/settings'}
+            end={item.to === '/hr'}
+            aria-current={item.except?.includes(pathname) ? false : 'page'}
             onClick={onNavigate}
-            className={({ isActive }) => cn(NAV_ITEM, isActive ? 'hr-sub-strong bg-hr-accent-subtle text-hr-accent' : 'hr-sub hover:bg-hr-subtle [&>svg]:text-hr-muted')}
+            className={({ isActive }) => cn(NAV_ITEM, isActive && !item.except?.includes(pathname) ? 'hr-sub-strong bg-hr-accent-subtle text-hr-accent' : 'hr-sub hover:bg-hr-subtle [&>svg]:text-hr-muted')}
           >
             <HrIcon name={item.icon} size={20} />
             <span className="flex-1 whitespace-nowrap">{item.label}</span>

@@ -14,7 +14,6 @@ import { LeaveCalendarPage } from './pages/LeaveCalendarPage';
 import { LeaveRequestsPage } from './pages/LeaveRequestsPage';
 import { LeaveTypesPage } from './pages/LeaveTypesPage';
 import { PermissionPage } from './pages/PermissionPage';
-import { SettingsPage } from './pages/SettingsPage';
 import { SetupListPage } from './setup/SetupListPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import { Loaded } from './ui/page';
@@ -37,7 +36,6 @@ export function SampleApp() {
         <Route path="employee-import" element={<ImportPage example={exampleFile} />} />
         <Route path="approvals" element={<ApprovalsPage />} />
         <Route path="setup" element={<SetupListPage />} />
-        <Route path="settings" element={<SettingsPage />} />
         <Route
           path="*"
           element={<EmptyState icon="search" title="This page does not exist" body="The link may be old or mistyped." action={<ButtonLink to="/hr">Open the dashboard</ButtonLink>} />}

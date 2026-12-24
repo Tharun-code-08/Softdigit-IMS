@@ -10,7 +10,7 @@ export function HistoryLines({ filters, showEmployee = false }: { filters: HrHis
   return (
     <Loaded query={history}>
       {(lines) => (lines.length === 0 ? (
-        <EmptyState icon="refresh" title="No changes found" body="Changes to staff, logins, pay, shops, shifts, roster, holidays and attendance are listed here as they happen." />
+        <EmptyState icon="refresh" title="No changes found" body="Changes to staff, logins, pay, shops, shifts, roster, holidays, attendance and settings are listed here as they happen." />
       ) : (
         <Card>
           <ol>
