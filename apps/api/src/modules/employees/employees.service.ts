@@ -20,6 +20,8 @@ import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { companyToday } from '../../common/utils/tenant-today';
+import { BankYes } from '../hr-notice/bank-yes.service';
+import { bankYesMissing } from '../hr-notice/notice-refusals';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
@@ -116,6 +118,7 @@ export class EmployeesService {
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly hrOffice: HrOffice,
+    private readonly bankYes: BankYes,
   ) {}
 
   async list(
@@ -246,7 +249,11 @@ export class EmployeesService {
     // The same rule as for an existing record: only the Owner says whose it is.
     rules.assertNotOwn({ id: null, userId: dto.userId ?? null });
     if (rules.isOn) await assertMayTouchLogin(this.prisma, user, dto.userId);
-    if (BANK_FIELDS.some((field) => dto[field])) assertHrCode(user);
+    if (BANK_FIELDS.some((field) => dto[field])) {
+      assertHrCode(user);
+      // Nobody can have said yes before they are on file.
+      if (await this.bankYes.isNeeded(companyId)) throw bankYesMissing('Save the person without a bank account first. Then record their yes for it, and enter the account after that.');
+    }
     const name = dto.name.trim();
     const manualCode = dto.employeeCode?.trim();
     const joiningDate = this.toDate(dto.joiningDate);
@@ -348,6 +355,7 @@ export class EmployeesService {
     const employeeCode = this.changedCode(dto.employeeCode, existing.employeeCode);
     if (employeeCode) await this.assertCodeFree(companyId, employeeCode, user, id);
 
+    const needsBankYes = BANK_FIELDS.some((field) => dto[field]) && (await this.bankYes.isNeeded(companyId));
     const { employee, changes } = await this.prisma.$transaction(async (tx) => {
       // One edit at a time, and none while the start-up job moves this person's numbers. The record is read again under
       // the lock, or the history could name this person for a change somebody else made a moment ago.
@@ -408,7 +416,9 @@ export class EmployeesService {
       ];
       // By what really changed, because the form sends every field. Before and after: a login can be put on or taken off.
       if (changes.some(({ field }) => OWN_RECORD_FIELDS.has(field))) [current, employee].forEach((record) => rules.assertNotOwn(record));
-      if (changes.some(({ field }) => (BANK_FIELDS as readonly string[]).includes(field))) assertHrCode(user);
+      const bankChanges = changes.filter(({ field }) => (BANK_FIELDS as readonly string[]).includes(field));
+      if (bankChanges.length) assertHrCode(user);
+      if (needsBankYes && bankChanges.some(({ to }) => to)) await this.bankYes.assertGiven(tx, companyId, id);
       // The number and the link decide who gets in with the phone app.
       if (isHidden && changes.some(({ field }) => field === 'phone' || field === 'userId')) throw new PayHidden();
       if (rules.isOn && changes.some(({ field }) => field === 'phone' || field === 'userId')) {

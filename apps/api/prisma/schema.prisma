@@ -663,6 +663,8 @@ model Company {
   hrPunchPhotos               HrPunchPhoto[]
   hrPunchDecisions            HrPunchDecision[]
   hrConfirmedEnds             HrConfirmedEnd[]
+  hrNotices                   HrNotice[]
+  hrNoticeAnswers             HrNoticeAnswer[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
   posProfiles                 PosProfile[]
@@ -1800,6 +1802,9 @@ model User {
   staffPhonesDecided       StaffPhone[]                @relation("StaffPhoneDecider")
   hrPunchDecisions         HrPunchDecision[]
   hrConfirmedEnds          HrConfirmedEnd[]
+  hrNoticesPublished       HrNotice[]                  @relation("HrNoticePublisher")
+  hrNoticesEdited          HrNotice[]                  @relation("HrNoticeEditor")
+  hrNoticeAnswers          HrNoticeAnswer[]
   apiKeysCreated           ApiKey[]               @relation("ApiKeyCreator")
   apiKeysRevoked           ApiKey[]               @relation("ApiKeyRevoker")
   webhookEndpointsCreated  WebhookEndpoint[]
@@ -12068,6 +12073,7 @@ model Employee {
   checkInRules  HrPersonCheckInRule[]
   punches       HrPunch[]
   confirmedEnds HrConfirmedEnd[]
+  noticeAnswers HrNoticeAnswer[]
 
   @@unique([companyId, employeeCode])
   @@unique([companyId, userId])
@@ -12583,6 +12589,87 @@ model HrConfirmedEnd {
   @@index([companyId])
   @@index([confirmedById])
   @@map("hr_confirmed_ends")
+}
+
+enum HrNoticeReply {
+  READ
+  NOT_AGREED
+  BANK_YES
+  BANK_NO
+}
+
+enum HrNoticeWay {
+  APP
+  PAPER
+}
+
+enum HrNoticeLanguage {
+  EN
+  TA
+}
+
+/// HR: the privacy notice of a company. Without a version it is the draft, one per company by a partial unique index in the
+/// migration. A published text never changes; one that has not started can become the draft again.
+model HrNotice {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @map("company_id") @db.Uuid
+  version       Int?
+  text          String
+  textTamil     String?   @map("text_tamil")
+  bankText      String    @map("bank_text")
+  bankTextTamil String?   @map("bank_text_tamil")
+  /// Goes up only when the bank text changed: the yes for the bank account belongs to it.
+  bankVersion   Int?      @map("bank_version")
+  contactName   String    @map("contact_name") @db.VarChar(150)
+  contactReach  String    @map("contact_reach") @db.VarChar(150)
+  validFrom     DateTime? @map("valid_from") @db.Date
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(6)
+  publishedById String?   @map("published_by_id") @db.Uuid
+  /// Goes up with every change of the draft and is never used twice in a company.
+  edit          Int
+  editedAt      DateTime  @map("edited_at") @db.Timestamptz(6)
+  editedById    String?   @map("edited_by_id") @db.Uuid
+
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  publishedBy User?            @relation("HrNoticePublisher", fields: [publishedById], references: [id], onDelete: SetNull)
+  editedBy    User?            @relation("HrNoticeEditor", fields: [editedById], references: [id], onDelete: SetNull)
+  answers     HrNoticeAnswer[]
+
+  @@unique([companyId, version])
+  @@index([publishedById])
+  @@index([editedById])
+  @@map("hr_notices")
+}
+
+/// HR: what a person said about a version of the notice. Rows are only added, and the newest one counts.
+model HrNoticeAnswer {
+  id         String            @id @default(uuid()) @db.Uuid
+  companyId  String            @map("company_id") @db.Uuid
+  employeeId String            @map("employee_id") @db.Uuid
+  noticeId   String            @map("notice_id") @db.Uuid
+  reply      HrNoticeReply
+  way        HrNoticeWay
+  /// The language that was read; empty on paper.
+  language   HrNoticeLanguage?
+  /// On paper the day of the signature.
+  day        DateTime          @db.Date
+  /// Made once by the app, so the same answer sent twice is kept once.
+  key        String?           @db.Uuid
+  answeredAt DateTime          @map("answered_at") @db.Timestamptz(6)
+  /// Who entered it.
+  userId     String?           @map("user_id") @db.Uuid
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  notice   HrNotice @relation(fields: [noticeId], references: [id], onDelete: NoAction)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, key, reply])
+  @@index([employeeId, day, answeredAt])
+  @@index([companyId])
+  @@index([noticeId])
+  @@index([userId])
+  @@map("hr_notice_answers")
 }
 
 /// Payroll: whether a component adds to the pay or takes from it.

@@ -137,8 +137,8 @@ const SETTINGS: Record<string, string> = {
     strategy = new JwtStrategy(prisma, config);
     logins = new StaffLoginsService(prisma, config, subscriptions, audit, staffJoin, { isEnabled: async () => true } as unknown as FeatureFlagsService, new HrOffice({ isEnabled: async () => false } as never));
     phones = new StaffPhonesService(prisma, audit);
-    hrApp = new HrAppService(prisma, config, staffJoin, phones, { isEnabled: async (companyId: string) => switchedOn.has(companyId) } as unknown as FeatureFlagsService);
-    employees = new EmployeesService(prisma, {} as never, audit, new HrOffice({ isEnabled: async () => false } as never));
+    hrApp = new HrAppService(prisma, config, staffJoin, phones, { isEnabled: async (companyId: string) => switchedOn.has(companyId) } as unknown as FeatureFlagsService, { onStart: async () => null } as never);
+    employees = new EmployeesService(prisma, {} as never, audit, new HrOffice({ isEnabled: async () => false } as never), { isNeeded: async () => false } as never);
   });
 
   afterAll(async () => {
@@ -379,6 +379,7 @@ const SETTINGS: Record<string, string> = {
         employee: { id: who.employeeId, code: expect.any(String), name: expect.any(String), designation: 'Cashier', department: `Sales ${tag}`, shop: { id: shop.shopId, name: expect.any(String) }, joiningDate: '2026-01-05', leads: 1 },
         phone: { state: 'APPROVED' },
         parts: { attendance: false, leave: false, permission: false, payslips: false, team: false },
+        notice: null,
       });
       expect(JSON.stringify(answer)).not.toMatch(/31313|somebody@upi|Colleague/);
     });

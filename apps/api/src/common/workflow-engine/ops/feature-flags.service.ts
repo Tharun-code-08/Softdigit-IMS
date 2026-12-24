@@ -41,6 +41,8 @@ export const WORKFLOW_FEATURES = [
   'hr-office',
   // Attendance in HR: shops and check-in rules, shifts, roster, holidays. Platform-only; off until the check-in exists.
   'hr-attendance',
+  // The privacy notice for staff, and the yes for their bank account. Platform-only, off by default.
+  'hr-notice',
 ] as const;
 
 export type WorkflowFeature = (typeof WORKFLOW_FEATURES)[number];
@@ -67,6 +69,7 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   'hr-office': false,
   // Off: the addresses answer 403 and the pages are not in the menu.
   'hr-attendance': false,
+  'hr-notice': false,
 };
 
 /**
@@ -112,6 +115,7 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
   'hr-app-logins': { description: 'Inviting staff to the HR phone app.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-23', reviewBy: '2027-03-23' },
   'hr-office': { description: 'The HR role, with its own rules for staff and pay.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
   'hr-attendance': { description: 'Attendance in HR: shops and check-in rules, shifts, roster, holidays and check-ins.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
+  'hr-notice': { description: 'The privacy notice for staff with its versions, who has read it, and the yes for the bank account.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
 };
 
 /** SystemSetting holding flags switched off for every tenant (the emergency off switch). */

@@ -67,6 +67,7 @@ import { EmployeesModule } from './modules/employees/employees.module';
 import { StaffLoginsModule } from './modules/staff-logins/staff-logins.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
 import { HrAppModule } from './modules/hr-app/hr-app.module';
+import { HrNoticeModule } from './modules/hr-notice/hr-notice.module';
 import { HrRolesModule } from './modules/hr-roles/hr-roles.module';
 import { HrSetupModule } from './modules/hr-setup/hr-setup.module';
 import { PayrollModule } from './modules/payroll/payroll.module';
@@ -262,6 +263,7 @@ const envFileCandidates = resolveEnvFilePaths(__dirname);
     HrRolesModule,
     HrSetupModule,
     AttendanceModule,
+    HrNoticeModule,
     PayrollModule,
     SalesOrdersModule,
     SalesQuotationsModule,
