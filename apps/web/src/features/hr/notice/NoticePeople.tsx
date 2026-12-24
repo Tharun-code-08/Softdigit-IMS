@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNoticePeople, type Notice, type NoticePerson } from '@/hooks/use-hr-notice';
+import { useOwnRecord } from '../door/use-hr-can';
 import { Button, EmptyState, LoadProblem } from '../ui/basics';
 import { SelectField, TextField } from '../ui/fields';
 import { Loaded } from '../ui/page';
@@ -17,12 +18,13 @@ export function NoticePeople({ versions, today, mayChange }: { versions: Notice[
   const [typed, setTyped, search] = useSearchBox();
   const people = useNoticePeople({ state: filter === 'ALL' ? undefined : filter, search });
   const [signing, setSigning] = useState<NoticePerson | null>(null);
+  const isOwn = useOwnRecord();
 
   const columns: Column<NoticePerson>[] = [
     { key: 'person', header: 'Employee', cell: (row) => <PersonCell name={row.name} sub={row.shop ?? 'No shop'} /> },
     { key: 'notice', header: 'Notice', width: 270, cell: (row) => <NoticeAnswer person={row} /> },
     { key: 'bank', header: 'Bank account', width: 230, cell: (row) => <NoticeBankAnswer person={row} /> },
-    ...(mayChange ? [{ key: 'paper', header: <span className="sr-only">Actions</span>, width: 170, right: true, cell: (row: NoticePerson) => <Button look="tertiary" size="small" aria-label={`Signed on paper: ${row.name}`} onClick={() => setSigning(row)}>Signed on paper</Button> }] : []),
+    ...(mayChange ? [{ key: 'paper', header: <span className="sr-only">Actions</span>, width: 170, right: true, cell: (row: NoticePerson) => !isOwn({ id: row.employeeId }) && <Button look="tertiary" size="small" aria-label={`Signed on paper: ${row.name}`} onClick={() => setSigning(row)}>Signed on paper</Button> }] : []),
   ];
 
   if (versions.length === 0) return <EmptyState icon="people" title="Nobody can read it yet" body="Publish a notice first. Then this list shows who has read it." />;

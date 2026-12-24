@@ -23,13 +23,15 @@ import { formatRegionalDate } from '@/lib/format-money';
 import { hasPermission } from '@/lib/permissions';
 import { formatDate } from '@/pages/accounting/format-date';
 import { useAuthStore } from '@/store/authStore';
-import { Badge, Banner, Button, ButtonLink, Card, DetailList, DetailRow, EmptyState, LoadProblem, Tile } from '../ui/basics';
+import { useIsOwnRecord, useOwnRecord } from '../door/use-hr-can';
+import { Badge, Banner, Button, ButtonLink, Card, DetailList, DetailRow, EmptyState, LoadProblem, Note, Tile } from '../ui/basics';
 import { Stepper } from '../ui/charts';
 import { Confirm, Modal } from '../ui/dialogs';
 import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, PersonCell, type Column } from '../ui/table';
 import { AddLineDialog } from './AddLineDialog';
 import { NotCalculatedList, PayGapList } from './NotCalculatedList';
+import { OwnerOnlyNote } from './OwnerOnlyNote';
 import { PayRunDialog } from './PayRunDialog';
 import { ReturnRunDialog } from './ReturnRunDialog';
 import { monthOf, people, periodLabel, rupees, STATUS_LABEL } from './payroll-format';
@@ -113,6 +115,8 @@ function Run({ run, canManage, onReload }: RunProps) {
   const actions = run.actions ?? (canManage ? ACTIONS[run.status] : []);
   const may = (action: RunAction) => actions.includes(action);
   const editable = may('generate');
+  // A draft that still holds hidden pay can be built again, which takes that pay out, but not sent.
+  const canReview = may('review');
   const notCalculated = run.notCalculated ?? [];
   const payGaps = run.payGaps ?? [];
   const payslips = run.payslips ?? [];
@@ -123,7 +127,7 @@ function Run({ run, canManage, onReload }: RunProps) {
 
   // A window whose step is over is closed for good. Only hiding it would open it again, by itself and with old names
   // or totals, once the run is back at that step.
-  if (reviewing && !editable) setReviewing(null);
+  if (reviewing && !canReview) setReviewing(null);
   if (approving && !may('approve')) setApproving(null);
   if (returning && !canReturn) setReturning(false);
   if (paying && !may('pay')) setPaying(false);
@@ -214,7 +218,7 @@ function Run({ run, canManage, onReload }: RunProps) {
             {editable && (
               <>
                 <Button look={payslips.length ? 'secondary' : 'primary'} icon={payslips.length ? 'refresh' : undefined} busy={generate.isPending && 'Building'} onClick={() => void onBuild()}>Build payslips</Button>
-                <Button look={payslips.length ? 'primary' : 'secondary'} disabled={generate.isPending} busy={checking && 'Checking'} onClick={() => void openReview()}>Send for review</Button>
+                {canReview && <Button look={payslips.length ? 'primary' : 'secondary'} disabled={generate.isPending} busy={checking && 'Checking'} onClick={() => void openReview()}>Send for review</Button>}
               </>
             )}
             {canReturn && <Button look="secondary" onClick={() => { setNotice(''); setReturning(true); }}>Send back to draft</Button>}
@@ -235,6 +239,7 @@ function Run({ run, canManage, onReload }: RunProps) {
       {notice && <Banner tone="danger" title={notice} />}
       <RunState run={run} canReturn={canReturn} canApprove={may('approve')} />
       {editable && built && <BuildReport result={built} />}
+      <OwnerOnlyNote count={run.ownerOnlyCount ?? 0} payslips={payslips} />
 
       {notCalculated.length > 0 && (
         <NamedCard testId="not-calculated" title={`Not calculated: ${people(notCalculated.length)}`} text="They get no payslip in this run.">
@@ -338,13 +343,14 @@ function NamedCard({ testId, title, text, children }: { testId: string; title: s
 }
 
 function PayslipTable({ run, payslips, onOpen, onAdd }: { run: PayrollRun; payslips: Payslip[]; onOpen: (id: string) => void; onAdd?: (id: string) => void }) {
+  const isOwn = useOwnRecord();
   const columns: Column<Payslip>[] = [
     { key: 'name', header: 'Employee', cell: (row) => <PersonCell name={row.employee.name} sub={row.employee.employeeCode} onOpen={() => onOpen(row.id)} /> },
     { key: 'gross', header: 'Gross', width: 130, right: true, cell: (row) => rupees(row.gross) },
     { key: 'deductions', header: 'Deductions', width: 130, right: true, cell: (row) => rupees(row.deductions) },
     { key: 'net', header: 'Net', width: 130, right: true, cell: (row) => <span className="font-semibold">{rupees(row.net)}</span> },
     { key: 'lines', header: 'Lines', width: 70, right: true, cell: (row) => row.lines.length },
-    ...(onAdd ? [{ key: 'actions', header: <span className="sr-only">Actions</span>, width: 120, right: true, cell: (row: Payslip) => <Button look="secondary" size="small" icon="plus" aria-label={`Add a line for ${row.employee.name}`} onClick={() => onAdd(row.id)}>Add line</Button> }] : []),
+    ...(onAdd ? [{ key: 'actions', header: <span className="sr-only">Actions</span>, width: 120, right: true, cell: (row: Payslip) => !isOwn(row.employee) && <Button look="secondary" size="small" icon="plus" aria-label={`Add a line for ${row.employee.name}`} onClick={() => onAdd(row.id)}>Add line</Button> }] : []),
   ];
   return <DataTable caption={`Payslips for ${periodLabel(run)}`} columns={columns} rows={payslips} rowKey={(row) => row.id} onOpen={(row) => onOpen(row.id)} />;
 }
@@ -382,6 +388,7 @@ function BuildReport({ result }: { result: GenerateResult }) {
 function PayslipDialog({ payslip, label, editable, onClose }: { payslip: Payslip; label: string; editable: boolean; onClose: () => void }) {
   const removeLine = useRemovePayslipLine();
   const [removing, setRemoving] = useState<PayslipLine | null>(null);
+  const isOwn = useIsOwnRecord(payslip.employee);
 
   async function remove(line: PayslipLine) {
     try {
@@ -413,7 +420,7 @@ function PayslipDialog({ payslip, label, editable, onClose }: { payslip: Payslip
                 <li key={line.id} className="flex items-center gap-3 px-4 py-2.5">
                   <span className="hr-sub min-w-0 flex-1 break-words">{line.name}{line.isManual && <span className="hr-caption ml-2 rounded-full bg-hr-subtle px-2 py-0.5 text-hr-muted">Typed</span>}</span>
                   <span className="hr-sub-strong tabular-nums">{rupees(line.amount)}</span>
-                  {line.isManual && editable && <Button look="tertiary" size="small" aria-label={`Remove ${line.name} from ${payslip.employee.name}`} onClick={() => setRemoving(line)}>Remove</Button>}
+                  {line.isManual && editable && !isOwn && <Button look="tertiary" size="small" aria-label={`Remove ${line.name} from ${payslip.employee.name}`} onClick={() => setRemoving(line)}>Remove</Button>}
                 </li>
               ))}
             </ul>
@@ -421,6 +428,7 @@ function PayslipDialog({ payslip, label, editable, onClose }: { payslip: Payslip
         );
       })}
       <DetailList><DetailRow label="Net pay">{rupees(payslip.net)}</DetailRow></DetailList>
+      {editable && isOwn && <Note icon="info">This is your own payslip. Only the Owner can add a line or take one out.</Note>}
     </Modal>
   );
 }

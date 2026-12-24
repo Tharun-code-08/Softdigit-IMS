@@ -4,6 +4,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useSignOut } from '@/hooks/use-sign-out';
 import { getDocumentTitlePageOverride, setDocumentTitlePageOverride } from '@/lib/document-title-override';
 import { useHrDoor, type HrClosedState } from '@/lib/hr-door';
+import { worksOnlyForHr } from '@/lib/roles';
+import { useAuthStore } from '@/store/authStore';
 import { Banner, Button, ButtonLink, Card, Note } from '../ui/basics';
 import { BrandMark, HrIcon } from '../ui/icons';
 import { CodeForm } from './CodeForm';
@@ -70,6 +72,7 @@ const SCREENS: Record<Exclude<HrClosedState, 'LOCKED'>, Screen> = {
  */
 export function LockScreen({ state }: { state: HrClosedState }) {
   const [before] = useState(() => document.activeElement);
+  const hrAlone = useAuthStore((s) => worksOnlyForHr(s.user));
 
   function giveFocusBack(event: Event) {
     event.preventDefault();
@@ -93,7 +96,7 @@ export function LockScreen({ state }: { state: HrClosedState }) {
           <OutOfSight>
             <header className="flex h-16 shrink-0 items-center gap-2 border-b border-hr-line bg-hr-surface px-4 text-hr-accent sm:gap-4 lg:px-8">
               <BrandMark />
-              <Link to="/dashboard" className="hr-sub-strong ml-auto rounded text-hr-accent hover:underline">All apps</Link>
+              <Link to={hrAlone ? '/settings' : '/dashboard'} className="hr-sub-strong ml-auto rounded text-hr-accent hover:underline">{hrAlone ? 'My profile' : 'All apps'}</Link>
               <SignOut look="secondary" size="small" />
             </header>
             <div className="mx-auto w-full max-w-[480px] px-4 py-5">

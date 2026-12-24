@@ -64,6 +64,7 @@ export const STATUS = status({
   'works-for-hr': { label: 'Works for HR', icon: 'check', tone: 'accent' },
   'login-paused': { label: 'Paused', icon: 'lock', tone: 'neutral' },
   exited: { label: 'Exited', icon: 'logout', tone: 'neutral' },
+  'pay-hidden': { label: 'Pay is hidden', icon: 'lock', tone: 'neutral' },
 
   'import-error': { label: 'Error', icon: 'x-circle', tone: 'danger' },
   'import-warning': { label: 'Warning', icon: 'warning', tone: 'warning' },

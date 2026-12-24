@@ -75,10 +75,10 @@ export function getApiErrorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
-/** The machine-readable code of an API error (`error.code`), when it has one. */
+/** The machine-readable code of an API error (`error.code`), when it has one. An error of portal-api.ts has the body in `data`. */
 export function getApiErrorCode(err: unknown): string | undefined {
-  const data = (err as { response?: { data?: unknown } })?.response?.data;
-  const code = (data as { error?: { code?: unknown } } | null | undefined)?.error?.code;
+  const { response, data } = (err ?? {}) as { response?: { data?: unknown }; data?: unknown };
+  const code = ((response?.data ?? data) as { error?: { code?: unknown } } | null | undefined)?.error?.code;
   return typeof code === 'string' ? code : undefined;
 }
 

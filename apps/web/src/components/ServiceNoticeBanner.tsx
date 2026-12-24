@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, X } from '@/components/ui/icons';
 import { formatRegionalDateTime } from '@/lib/format-money';
+import { worksOnlyForHr } from '@/lib/roles';
 import { useServiceNotices, type ServiceNotices } from '@/lib/service-notices';
 import { useAuthStore } from '@/store/authStore';
 
@@ -33,7 +34,7 @@ function remember(keys: Set<string>) {
 export function ServiceNoticeBanner() {
   const user = useAuthStore((s) => s.user);
   const done = (user?.onboardingStage ?? 'DONE') === 'DONE';
-  const { data } = useServiceNotices(Boolean(user) && done);
+  const { data } = useServiceNotices(Boolean(user) && done && !worksOnlyForHr(user));
   const [dismissed, setDismissed] = useState<Set<string>>(() => dismissedSet());
   if (!data) return null;
 

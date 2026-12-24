@@ -22,6 +22,8 @@ const ACTIONS: Record<string, string> = {
   PAY_SET: 'Pay line set',
   PAY_ENDED: 'Pay line ended',
   PAY_TAKEN_OUT: 'Pay line taken out',
+  PAY_HIDDEN: 'Pay hidden: only the Owner sees it',
+  PAY_SHOWN: 'Pay shown again',
   COMPONENT_CHANGED: 'Salary component changed',
   PAYSLIP_LINE_ADDED: 'Line added to a payslip',
   PAYSLIP_LINE_REMOVED: 'Line removed from a payslip',
@@ -30,6 +32,9 @@ const ACTIONS: Record<string, string> = {
   RUN_RETURNED: 'Payroll run sent back',
   RUN_PAID: 'Payroll run paid',
   RUN_EXPORTED: 'Salaries exported',
+  HR_INVITED: 'Invited to work for HR',
+  HR_INVITATION_CANCELLED: 'Invitation to work for HR cancelled',
+  HR_JOINED: 'Joined to work for HR',
   HR_GIVEN: 'HR role given',
   HR_TAKEN: 'HR role taken away',
   SALARIES_ALLOWED: 'Allowed to see salaries',
@@ -66,8 +71,8 @@ const ACTIONS: Record<string, string> = {
   BANK_YES_ENDED: 'Yes for the bank account ended',
 };
 
-/** Who works for HR and sees salaries. Their one change names the person. */
-const RIGHTS = new Set(['HR_GIVEN', 'HR_TAKEN', 'SALARIES_ALLOWED', 'SALARIES_REFUSED']);
+/** Who works for HR and sees salaries. Their one change names the person; the two about an invitation name its email. */
+const RIGHTS = new Set(['HR_JOINED', 'HR_GIVEN', 'HR_TAKEN', 'SALARIES_ALLOWED', 'SALARIES_REFUSED']);
 
 const FIELDS: Record<string, string> = {
   employeeCode: 'Employee number', name: 'Name', email: 'Email', phone: 'Phone', dateOfBirth: 'Date of birth', gender: 'Gender',
