@@ -34,7 +34,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/payroll/runs/2026-12` | One run: build, review, approve, send back, pay | `payroll:read`, changes `payroll:manage` |
 | `/hr/payroll/structures?employee=` | What one person is paid | the same |
 | `/hr/payroll/components` | Earnings and deductions | the same |
-| `/hr/roster?week=2026-12-21&shop=none` | Who works which shift in one week, usual shifts and single days. `shop` is the id of a shop, or `none` for people without one; without it all shops show. `?assign=yes` opens the window to assign shifts | `employee:read`, changes `employee:write`, and the switch |
+| `/hr/roster?week=2026-12-21&shop=none` | Who works which shift in one week, usual shifts and single days. `shop` is the id of a shop, or `none` for people without one; without it all shops show. `?assign=yes` opens the window to assign shifts | `employee:read`, changes `employee:write`, and the switch. In a company with an HR role only the Owner and HR change something, and HR their own days only from tomorrow on |
 | `/hr/roster/shifts` | Shifts, and new times from a day on. `?archived=yes` shows the archived ones too | the same |
 | `/hr/roster/holidays?year=2026` | Holidays of last year, this year or next year | the same |
 | `/hr/roster/shops` | Where each shop is, its check-in rules and its first day of attendance | the same |

@@ -190,7 +190,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
     rules = new CheckInRulesService(prisma, audit, office);
     shops = new HrShopsService(prisma, audit);
     shifts = new ShiftsService(prisma, audit);
-    roster = new RosterService(prisma, audit);
+    roster = new RosterService(prisma, audit, office);
     employees = new EmployeesService(prisma, {} as never, audit, office, { isNeeded: async () => false } as never);
     history = new HrHistoryService(prisma, office);
   });

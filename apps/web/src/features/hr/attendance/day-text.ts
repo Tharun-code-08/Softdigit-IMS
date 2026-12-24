@@ -42,6 +42,10 @@ export const lengthText = (minutes: number) => (minutes >= 60 ? formatLength(min
 /** The end that counts: the automatic time once the day is closed, even beside a check-out. */
 export const endOf = ({ checkOut, closedAt }: Pick<DayFacts, 'checkOut' | 'closedAt'>) => closedAt ?? checkOut;
 
+/** Somebody is at work. Also when HR has set the result meanwhile: a check-out can still come. */
+export const isGoingOn = ({ state, checkIn, checkOut, checkOutUntil, closedAt }: Day) =>
+  state === 'WORKING' || state === 'NOT_CHECKED_OUT' || Boolean(checkIn && !checkOut && !closedAt && checkOutUntil && Date.now() <= Date.parse(checkOutUntil));
+
 /** The day in full: "Present, late 22 minutes, in 09:22, out 18:00, closed automatically, worked 7 h 38 min, waiting for HR". */
 export function dayText(day: DayFacts, { waiting, corrected }: { waiting: boolean; corrected: boolean }): string {
   const end = endOf(day);

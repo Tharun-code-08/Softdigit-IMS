@@ -2,8 +2,6 @@ import { useState } from 'react';
 import { useShifts, useUpdateShift, type Shift, type ShiftVersion, type ShiftWarning } from '@/hooks/use-hr-setup';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
 import { formatLength } from '../data/dates';
 import { companyToday } from '../payroll/payroll-format';
 import { Badge, Button, EmptyState } from '../ui/basics';
@@ -16,11 +14,12 @@ import { RosterTabs } from './RosterTabs';
 import { AddShiftDialog, ChangeTimesDialog, RenameShiftDialog, TakeBackDialog } from './ShiftDialogs';
 import { changeText, comingOf, currentOf, restText, shortDay } from './shift-text';
 import { WarningList } from './ShiftTimesFields';
+import { useMayPlan } from './use-may-plan';
 
 export function ShiftsPage() {
   const shifts = useShifts();
   const update = useUpdateShift();
-  const canChange = useAuthStore((s) => hasPermission(s.user, 'employee:write'));
+  const { mayPlan: canChange } = useMayPlan();
   const [edit, setEdit] = useParam('edit');
   const [archived, setArchived] = useParam('archived');
   const [changing, setChanging] = useState<Shift | null>(null);
@@ -82,8 +81,8 @@ export function ShiftsPage() {
           );
         }}
       </Loaded>
-      {changing && <ChangeTimesDialog shift={changing} onClose={() => setChanging(null)} />}
-      {takingBack && <TakeBackDialog {...takingBack} onClose={() => setTakingBack(null)} />}
+      {canChange && changing && <ChangeTimesDialog shift={changing} onClose={() => setChanging(null)} />}
+      {canChange && takingBack && <TakeBackDialog {...takingBack} onClose={() => setTakingBack(null)} />}
     </>
   );
 }

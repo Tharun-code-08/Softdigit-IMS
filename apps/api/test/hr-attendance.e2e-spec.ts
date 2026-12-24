@@ -203,7 +203,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
     history = new HrHistoryService(prisma, office);
     shops = new HrShopsService(prisma, audit);
     shifts = new ShiftsService(prisma, audit);
-    roster = new RosterService(prisma, audit);
+    roster = new RosterService(prisma, audit, office);
     employees = new EmployeesService(prisma, {} as never, audit, office, { isNeeded: async () => false } as never);
   });
   beforeEach(() => {
@@ -882,6 +882,9 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
     expect(await as(of, (hr) => attendance.exported(hr, { ...file, shopId: 'none' }))).toEqual({ ok: true });
     expect(await as(of, (hr) => attendance.exported(hr, file))).toEqual({ ok: true });
     expect(await refusal(as(of, (hr) => attendance.exported(hr, { ...file, to: '2026-11-30' })))).toBe('400 to');
-    expect((await auditOf(of)).map(({ action, newValues }) => [action, newValues])).toEqual([{ ...file, shopId: of.main }, { ...file, shopId: 'none' }, file].map((said) => ['EXPORT_REPORT', said]));
+    // The clock stands still here, so all three have the same time and come in any order.
+    const logged = (await auditOf(of)).map(({ action, newValues }) => [action, newValues]);
+    expect(logged).toHaveLength(3);
+    expect(logged).toEqual(expect.arrayContaining([{ ...file, shopId: of.main }, { ...file, shopId: 'none' }, file].map((said) => ['EXPORT_REPORT', said])));
   });
 });

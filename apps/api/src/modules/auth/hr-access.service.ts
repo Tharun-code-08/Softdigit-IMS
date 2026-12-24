@@ -35,12 +35,17 @@ export class HrAccessService {
   ) {}
 
   async status(user: RequestUser, idleMs?: number) {
-    const [applies, rules] = await Promise.all([this.door.appliesTo(user), this.office.rulesFor(user)]);
+    const [applies, rules, ownEmployeeId] = await Promise.all([this.door.appliesTo(user), this.office.rulesFor(user), this.ownRecordOf(user)]);
     const can = { changePeople: rules.mayChangePeople, showCode: rules.mayLetIn, approvePhone: rules.mayLetIn, giveHr: rules.isOwner };
-    // The record the Owner named in the invitation: nothing else tells the website that it is the person's own.
-    const always = { lockMinutes: HR_LOCK_MINUTES, codeMinutes: HR_CODE_MINUTES, can, ownEmployeeId: user.ownEmployeeId ?? null };
+    const always = { lockMinutes: HR_LOCK_MINUTES, codeMinutes: HR_CODE_MINUTES, can, ownEmployeeId };
     if (!applies) return { applies, state: 'OPEN' as const, openUntil: null, codeUntil: null, ...always, twoStep: null };
     return { applies, ...(await this.door.look(user, idleMs)), ...always, twoStep: await this.mfa.getStatus(user.id) };
+  }
+
+  /** The record the Owner named in the invitation, else the one of this login. So a list can leave out what the server would refuse. */
+  private async ownRecordOf({ id: userId, companyId, ownEmployeeId }: RequestUser): Promise<string | null> {
+    if (ownEmployeeId || !companyId) return ownEmployeeId ?? null;
+    return (await this.prisma.employee.findFirst({ where: { companyId, userId }, select: { id: true } }))?.id ?? null;
   }
 
   async sendCode(user: RequestUser, channel?: OtpChannel) {

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { HrOfficeModule } from '../../common/auth/hr-office.module';
 import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engine.module';
 import { HrHolidaysController } from './hr-holidays.controller';
 import { HrHolidaysService } from './hr-holidays.service';
@@ -12,7 +13,7 @@ import { ShiftsService } from './shifts.service';
 
 /** What HR sets up before attendance can start: shops and their check-in rules, shifts and holidays; and the roster. */
 @Module({
-  imports: [WorkflowEngineModule],
+  imports: [WorkflowEngineModule, HrOfficeModule],
   controllers: [HrSetupController, HrShopsController, ShiftsController, HrHolidaysController, RosterController],
   providers: [HrShopsService, ShiftsService, HrHolidaysService, RosterService],
 })

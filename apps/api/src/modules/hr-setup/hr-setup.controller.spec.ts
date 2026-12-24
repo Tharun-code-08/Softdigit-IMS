@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import request = require('supertest');
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { AllExceptionsFilter } from '../../common/filters/all-exceptions.filter';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -34,6 +35,13 @@ const HOLIDAY = { date: '2027-01-15', name: 'Pongal', kind: 'FESTIVAL', allShops
 const USUAL = { employeeIds: [ID], shiftId: ID, weeklyOffs: [0], from: '2027-01-15' };
 const DAYS = { employeeIds: [ID], from: '2027-01-15', to: '2027-01-16', change: 'OFF' };
 const WEEK = 'roster?from=2026-12-21&to=2026-12-27';
+/** Every address that changes something, with a body that fits. */
+const CHANGES = [
+  ['put', `hr-shops/${ID}`, SHOP],
+  ['post', 'shifts', { name: 'Morning', ...TIMES }], ['patch', `shifts/${ID}`, { archived: true }], ['post', `shifts/${ID}/versions`, { ...TIMES, validFrom: '2027-01-15' }], ['delete', `shifts/${ID}/versions/${ID}`, undefined],
+  ['post', 'hr-holidays', HOLIDAY], ['patch', `hr-holidays/${ID}`, HOLIDAY], ['post', `hr-holidays/${ID}/remove`, {}],
+  ['post', 'roster/usual', USUAL], ['delete', `roster/usual/${ID}`, undefined], ['post', 'roster/days', DAYS],
+] as const;
 const without = (body: object, field: string) => Object.fromEntries(Object.entries(body).filter(([key]) => key !== field));
 
 describe('the addresses of the HR setup over HTTP', () => {
@@ -55,6 +63,7 @@ describe('the addresses of the HR setup over HTTP', () => {
       controllers: [HrSetupController, HrShopsController, ShiftsController, HrHolidaysController, RosterController],
       providers: [
         { provide: FeatureFlagsService, useValue: { isEnabled } },
+        HrOffice,
         { provide: HrShopsService, useValue: shops },
         { provide: ShiftsService, useValue: shifts },
         { provide: HrHolidaysService, useValue: holidays },
@@ -116,6 +125,28 @@ describe('the addresses of the HR setup over HTTP', () => {
     expect(shops.save).not.toHaveBeenCalled();
     expect(holidays.remove).not.toHaveBeenCalled();
     expect(roster.changeDays).not.toHaveBeenCalled();
+  });
+
+  it('are changed only by the Owner and HR in a company with an HR role, and read as before', async () => {
+    const answers = async () => {
+      const all: string[] = [];
+      for (const [method, path, body] of CHANGES) {
+        const { status, body: answer } = await call(method, path, body);
+        all.push(status < 300 ? 'done' : `${status} ${answer.error.code} ${answer.error.message}`);
+      }
+      return new Set(all);
+    };
+    signedIn.role = 'ADMIN';
+    expect(await answers()).toEqual(new Set(['403 PEOPLE_READ_ONLY Only the Owner and HR can change this.']));
+    for (const service of [shops, shifts, holidays, roster]) for (const [name, mock] of Object.entries(service)) if (!['list', 'year'].includes(name)) expect(mock).not.toHaveBeenCalled();
+    for (const path of ['hr-shops', 'shifts', 'hr-holidays?year=2026', WEEK]) await call('get', path).expect(200);
+    signedIn.isHr = true;
+    expect(await answers()).toEqual(new Set(['done']));
+    // Without an HR role it stays as it was.
+    delete signedIn.isHr;
+    isEnabled.mockImplementation(async (_company: string, feature: string) => feature === 'hr-attendance');
+    expect(await answers()).toEqual(new Set(['done']));
+    expect(isEnabled).toHaveBeenCalledWith('c1', 'hr-office');
   });
 
   it('take a whole shop, and name the field that is wrong or missing', async () => {

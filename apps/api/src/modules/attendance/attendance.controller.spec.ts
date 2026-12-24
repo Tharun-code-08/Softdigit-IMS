@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import request = require('supertest');
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { AllExceptionsFilter } from '../../common/filters/all-exceptions.filter';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { AttendanceChangesService } from './attendance-changes.service';
@@ -50,6 +51,7 @@ describe('the addresses of attendance over HTTP', () => {
       controllers: [AttendanceController, CheckInRulesController, PunchesController, MyAttendanceController],
       providers: [
         { provide: FeatureFlagsService, useValue: { isEnabled } },
+        HrOffice,
         { provide: CheckInRulesService, useValue: rules },
         { provide: PunchesService, useValue: punches },
         { provide: PunchPhotosService, useValue: photos },
