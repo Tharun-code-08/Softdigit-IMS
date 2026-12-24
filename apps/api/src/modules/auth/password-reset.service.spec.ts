@@ -20,7 +20,7 @@ function makeService() {
     },
     user: {
       findUnique: jest.fn(),
-      update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     session: {
       updateMany: jest.fn(),
@@ -210,9 +210,9 @@ describe('PasswordResetService', () => {
 
     const result = await service.completeOtp({ email: 'user@example.com', otp: '654321', newPassword: 'NewSecure123!' }, { ip: '127.0.0.1' });
 
-    expect(tx.user.update).toHaveBeenCalled();
+    expect(tx.user.updateMany).toHaveBeenCalled();
     expect(auth.issueSessionForUser).not.toHaveBeenCalled();
-    expect(mfa.createLoginChallenge).toHaveBeenCalledWith('user-1', 'user@example.com', { ip: '127.0.0.1' });
+    expect(mfa.createLoginChallenge).toHaveBeenCalledWith('user-1', 'user@example.com', { ip: '127.0.0.1', passwordSetAt: expect.any(Date) });
     expect(result).toMatchObject({ mfaRequired: true, challengeToken: 'challenge' });
   });
 
@@ -271,7 +271,7 @@ describe('PasswordResetService', () => {
     await expect(
       service.completeOtp({ email: 'user@example.com', otp: '654321', newPassword: 'NewSecure123!' }, {}),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(tx.user.update).not.toHaveBeenCalled();
+    expect(tx.user.updateMany).not.toHaveBeenCalled();
   });
 
   it('consumes the OTP reset, revokes sessions, and signs in after success', async () => {
@@ -296,7 +296,6 @@ describe('PasswordResetService', () => {
       .mockResolvedValueOnce({ count: 1 }) // attempt reserved
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 0 });
-    tx.user.update.mockResolvedValue({});
     tx.session.updateMany.mockResolvedValue({ count: 3 });
     auth.issueSessionForUser.mockResolvedValue({
       accessToken: 'access',
@@ -313,8 +312,12 @@ describe('PasswordResetService', () => {
       { ip: '127.0.0.1', userAgent: 'Jest' },
     );
 
-    expect(tx.user.update).toHaveBeenCalledWith({
-      where: { id: 'user-1' },
+    expect(tx.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 'user-1', OR: [{ loginProvenAt: null }, { loginProvenFor: null }, { loginProvenFor: { not: 'user@example.com' } }] },
+      data: { loginProvenAt: expect.any(Date), loginProvenFor: 'user@example.com', mfaOwnSince: null },
+    });
+    expect(tx.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 'user-1', email: 'user@example.com' },
       data: expect.objectContaining({
         passwordHash: expect.any(String),
         passwordChangedAt: expect.any(Date),
@@ -332,6 +335,7 @@ describe('PasswordResetService', () => {
     expect(auth.issueSessionForUser).toHaveBeenCalledWith('user-1', {
       ip: '127.0.0.1',
       userAgent: 'Jest',
+      passwordSetAt: expect.any(Date),
     });
     expect((result as { accessToken: string }).accessToken).toBe('access');
   });
@@ -360,11 +364,22 @@ describe('PasswordResetService', () => {
       auth.issueSessionForUser.mockResolvedValue({ accessToken: 'access' });
 
       await expect(service.completeOtp(dto('654321'), {})).rejects.toThrow('Captcha verification failed');
-      expect(tx.user.update).not.toHaveBeenCalled();
+      expect(tx.user.updateMany).not.toHaveBeenCalled();
 
       await expect(service.completeOtpInApp(dto('654321'), { client: 'hr-app' })).resolves.toEqual({ accessToken: 'access' });
-      expect(tx.user.update).toHaveBeenCalledTimes(1);
-      expect(auth.issueSessionForUser).toHaveBeenCalledWith('user-1', { client: 'hr-app' });
+      // The password, and the proof that the login is the person's own.
+      expect(tx.user.updateMany).toHaveBeenCalledTimes(2);
+      expect(auth.issueSessionForUser).toHaveBeenCalledWith('user-1', { client: 'hr-app', passwordSetAt: expect.any(Date) });
+    });
+
+    it('refuses a code that went to an address the account no longer has', async () => {
+      const { service, tx, auth } = makeService();
+      tx.passwordResetRequest.findFirst.mockResolvedValue(await open());
+      tx.user.findUnique.mockResolvedValue({ id: 'user-1', email: 'now@example.com', isActive: true });
+      tx.passwordResetRequest.updateMany.mockResolvedValue({ count: 1 });
+      tx.user.updateMany.mockResolvedValue({ count: 0 });
+      await expect(service.completeOtpInApp(dto('654321'), {})).rejects.toBeInstanceOf(BadRequestException);
+      expect(auth.issueSessionForUser).not.toHaveBeenCalled();
     });
 
     it('gives one reason for a wrong, ended, used-up and unknown code', async () => {
@@ -388,7 +403,7 @@ describe('PasswordResetService', () => {
         answers.push(reason(error));
         // The same work each time, so the time it takes says nothing either.
         expect([name, compare.mock.calls.length]).toEqual([name, 1]);
-        expect(tx.user.update).not.toHaveBeenCalled();
+        expect(tx.user.updateMany).not.toHaveBeenCalled();
       }
       expect(answers[0]).toMatchObject({ statusCode: 400, code: 'RESET_CODE_REFUSED' });
       expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
@@ -422,7 +437,6 @@ describe('PasswordResetService', () => {
     tx.passwordResetRequest.updateMany
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 0 });
-    tx.user.update.mockResolvedValue({});
     tx.session.updateMany.mockResolvedValue({ count: 2 });
     auth.issueSessionForUser.mockResolvedValue({
       accessToken: 'access',

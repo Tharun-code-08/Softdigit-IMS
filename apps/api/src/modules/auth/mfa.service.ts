@@ -1,7 +1,9 @@
 ﻿import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AuthChallengePurpose, MfaMethod, OnboardingStage, type Prisma } from '@prisma/client';
+import { AuthChallengePurpose, MfaMethod, OnboardingStage, type Prisma, type RoleName } from '@prisma/client';
 import { HR_APP_CLIENT } from '../../common/auth/app-session';
+import { HrDoor } from '../../common/auth/hr-door.service';
+import { isOwnSignIn } from '../../common/auth/pay-logins';
 import { realEmail } from '../../common/auth/no-email';
 import { mfaRequiredFor, stageAfterSecurity } from '../../common/auth/onboarding-stage';
 import { refusal, type SignInRefusal } from '../../common/auth/sign-in-refusals';
@@ -83,7 +85,16 @@ export class MfaService {
     @Optional() private readonly securityAlerts?: SecurityAlertsService,
     @Optional() private readonly otp?: OtpService,
     @Optional() private readonly share?: PhoneShareService,
+    @Optional() private readonly hrDoor?: HrDoor,
   ) {}
+
+  /** Some roles keep two-step on, and so does whoever sees salaries. Turning it off to set it up anew may be the way there. */
+  async whyItStaysOn(userId: string, roleName: RoleName, sessionId?: string): Promise<string | null> {
+    if (await this.hrDoor?.mayRenewTwoStep(userId, sessionId)) return null;
+    if (mfaRequiredFor(roleName)) return 'Your role must keep two-step verification on.';
+    if (!(await this.hrDoor?.isNeededBy(userId))) return null;
+    return 'You can see salaries, so two-step verification has to stay on. If HR asks you to set it up again, sign in with your email and password first.';
+  }
 
   private requireOtp(): OtpService {
     if (!this.otp) throw new BadRequestException('Mobile codes are not available right now.');
@@ -270,6 +281,7 @@ export class MfaService {
         requestedIp: ctx.ip ?? null,
         requestedUserAgent: ctx.userAgent?.slice(0, 512) ?? null,
         ...(ctx.client === HR_APP_CLIENT && ctx.method === 'phone' ? { signInMethod: ctx.method } : {}),
+        ...(ctx.passwordSetAt ? { passwordSetAt: ctx.passwordSetAt } : {}),
       },
     });
     return { rawToken, challenge };
@@ -641,6 +653,9 @@ export class MfaService {
             mfaEnabled: true,
             mfaMethod: MfaMethod.SMS,
             mfaEnrolledAt: enrolledAt,
+            // Changed in any other sign-in, it is not known any more whose it is. A change makes nothing one's own that was
+            // not: an app or backup codes from before stay beside it.
+            mfaOwnSince: !(await isOwnSignIn(tx, userId, ctx.sessionId)) ? null : firstTime ? enrolledAt : undefined,
             phoneE164: phone,
             phoneShared,
             phoneVerifiedAt: enrolledAt,
@@ -714,10 +729,9 @@ export class MfaService {
     const enrolledAt = new Date();
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.authChallenge.update({
-        where: { id: challenge.id },
-        data: { consumedAt: enrolledAt },
-      });
+      // A new password in the meantime ended this set-up, with the sign-in it began in.
+      const claimed = await tx.authChallenge.updateMany({ where: { id: challenge.id, consumedAt: null }, data: { consumedAt: enrolledAt } });
+      if (claimed.count !== 1) throw new BadRequestException('This setup has expired. Start again.');
       // A user held at SECURITY goes back to the stage they came from (an
       // existing owner to DONE, a new owner on to SETUP) in the same update.
       const stage = await tx.user.findUniqueOrThrow({
@@ -733,6 +747,7 @@ export class MfaService {
               mfaEnabled: true,
               mfaMethod: MfaMethod.TOTP,
               mfaEnrolledAt: enrolledAt,
+              mfaOwnSince: (await isOwnSignIn(tx, userId, ctx.sessionId)) ? enrolledAt : null,
               mfaSecretEncrypted: secretEncrypted,
               ...stageAfterSecurity(stage),
             },
@@ -827,9 +842,8 @@ export class MfaService {
       where: { id: userId },
       select: { role: { select: { name: true } } },
     });
-    if (mfaRequiredFor(role.role.name)) {
-      throw new ForbiddenException('Your role must keep two-step verification on.');
-    }
+    const reason = await this.whyItStaysOn(userId, role.role.name, ctx.sessionId);
+    if (reason) throw new ForbiddenException(reason);
 
     await this.verifySecondFactor(user, dto.code, dto.method);
 
@@ -1034,7 +1048,7 @@ export class MfaService {
       })();
     }
 
-    return { userId: challenge.userId, usingBackupCode, numberProven: challenge.signInMethod === 'phone' };
+    return { userId: challenge.userId, usingBackupCode, numberProven: challenge.signInMethod === 'phone', passwordSetAt: challenge.passwordSetAt };
   }
 
   async verifyOnboardingLogin(dto: MfaLoginVerifyDto, expectedUserId: string) {
@@ -1044,8 +1058,8 @@ export class MfaService {
   }
 
   async verifyLogin(dto: MfaLoginVerifyDto, ctx: LoginContext = {}) {
-    const { userId, usingBackupCode, numberProven } = await this.verifyLoginFactor(dto, ctx);
-    const authResult = await this.auth.issueSessionForUser(userId, { ...ctx, ...(numberProven && ctx.client === HR_APP_CLIENT ? { method: 'phone' as const } : {}), secondStepTyped: true });
+    const { userId, usingBackupCode, numberProven, passwordSetAt } = await this.verifyLoginFactor(dto, ctx);
+    const authResult = await this.auth.issueSessionForUser(userId, { ...ctx, ...(numberProven && ctx.client === HR_APP_CLIENT ? { method: 'phone' as const } : {}), ...(passwordSetAt ? { passwordSetAt } : {}), secondStepTyped: true });
     if (dto.rememberDevice && !usingBackupCode) {
       const rawToken = randomBytes(32).toString('base64url');
       await this.prisma.trustedMfaDevice.create({

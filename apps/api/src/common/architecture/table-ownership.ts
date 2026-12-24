@@ -188,7 +188,7 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
     'modules/backup', 'modules/billing', 'modules/business-mail', 'modules/companies', 'modules/company-settings', 'modules/config-admin',
     'modules/coupons', 'modules/data-import', 'modules/device-registration', 'modules/document-email',
     'modules/document-series', 'modules/email-activity', 'modules/email-notifications', 'modules/email-preferences', 'modules/email-senders',
-    'modules/extensions', 'modules/integrations', 'modules/job-health', 'modules/mail-inbox', 'modules/me-config',
+    'modules/extensions', 'modules/hr-roles', 'modules/integrations', 'modules/job-health', 'modules/mail-inbox', 'modules/me-config',
     'modules/onboarding', 'modules/regional-settings', 'modules/secret-vault', 'modules/shops',
     'modules/staff-logins', 'modules/subscription-lifecycle', 'modules/users', 'modules/welcome', 'modules/whatsapp-business',
     'modules/whatsapp-intake',

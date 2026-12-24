@@ -334,10 +334,11 @@ export class AuthController {
   @ApiResponse({ status: 401, description: 'Invalid credentials.' })
   @ApiResponse({ status: 429, description: 'Too many login attempts.' })
   async login(@Req() req: Request, @Body() dto: LoginDto, @Res({ passthrough: true }) res: Response) {
-    const ctx = this.loginCtx(req);
+    const from = this.loginCtx(req);
     await this.loginLockout.assertNotLocked(dto.email);
     try {
       const user = await this.auth.validateCredentials(dto);
+      const ctx = { ...from, passwordSetAt: user.passwordChangedAt };
       await this.loginLockout.recordSuccessfulAttempt(dto.email);
       if (user.mfaEnabled) {
         const hasFunctionalConsent = this.hasFunctionalCookieConsent(req);
@@ -593,10 +594,11 @@ export class AuthController {
   })
   @ApiResponse({ status: 201, description: 'Login successful.' })
   async mobileLogin(@Req() req: RequestContextRequest, @Body() dto: LoginDto) {
-    const ctx = this.mobileCtx(req, dto.deviceName);
+    const from = this.mobileCtx(req, dto.deviceName);
     await this.loginLockout.assertNotLocked(dto.email);
     try {
-      const user = await this.auth.validateCredentials(dto, ctx);
+      const user = await this.auth.validateCredentials(dto, from);
+      const ctx = { ...from, passwordSetAt: user.passwordChangedAt };
       await this.loginLockout.recordSuccessfulAttempt(dto.email);
       if (user.mfaEnabled) {
         return this.mfa.createLoginChallenge(user.id, user.email, ctx);
@@ -822,8 +824,10 @@ export class AuthController {
   @ApiBearerAuth()
   @Get('account-security')
   @ApiOperation({ summary: 'Whether two-step verification is on (and recommended for this role) and whether Google is connected' })
-  accountSecurity(@CurrentUser() user: RequestUser) {
-    return this.auth.accountSecurity(user.id, user.role);
+  async accountSecurity(@CurrentUser() user: RequestUser) {
+    const security = await this.auth.accountSecurity(user.id, user.role);
+    // The page offers to turn it off only to those who may.
+    return { ...security, mfaRequired: (await this.mfa.whyItStaysOn(user.id, user.role, user.sessionId)) !== null };
   }
 
   @ApiBearerAuth()
@@ -886,7 +890,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Turn on two-step by mobile code with the code sent to the number' })
   async mfaPhoneVerify(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() dto: MfaPhoneVerifyDto) {
     await this.staffJoin.assertOwnSignIn(user);
-    return this.mfa.verifyPhoneEnrollment(user.id, dto, this.loginCtx(req));
+    return this.mfa.verifyPhoneEnrollment(user.id, dto, { ...this.loginCtx(req), sessionId: user.sessionId });
   }
 
   @ApiBearerAuth()
@@ -908,7 +912,7 @@ export class AuthController {
     @Body() dto: MfaEnrollVerifyDto,
   ) {
     await this.staffJoin.assertOwnSignIn(user);
-    return this.mfa.verifyAccountEnrollment(user.id, dto, this.loginCtx(req));
+    return this.mfa.verifyAccountEnrollment(user.id, dto, { ...this.loginCtx(req), sessionId: user.sessionId });
   }
 
   @ApiBearerAuth()
@@ -951,7 +955,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
     @Req() req: Request,
   ) {
-    const result = await this.mfa.disableAccountMfa(user.id, dto, this.loginCtx(req));
+    const result = await this.mfa.disableAccountMfa(user.id, dto, { ...this.loginCtx(req), sessionId: user.sessionId });
     this.clearTrustedMfaCookie(res);
     return result;
   }

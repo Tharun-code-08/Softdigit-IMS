@@ -284,14 +284,14 @@ describe('HR pages: two-step, lock and fresh code (e2e)', () => {
     for (const on of [true, false]) {
       await switchHr(on);
       const hr = await colleague(RoleName.SALES, { isHr: true });
-      expect(await call(hr.token, 'get', '/employees', 403)).toMatchObject({ code: 'HR_TWO_STEP_REQUIRED' });
+      expect(await call(hr.token, 'get', '/employees', 403)).toMatchObject({ code: 'HR_NEEDS_OWN_PASSWORD' });
       await openHr(prisma, hr.id);
       await call(hr.token, 'get', '/payroll/runs', 200);
       await call(hr.token, 'post', '/employees', 201, { name: 'By HR', employeeCode: `M-${on}` });
       expect(await call(hr.token, 'get', '/auth/me', 200)).toMatchObject({ isHr: true, role: 'SALES', permissions: expect.arrayContaining(['payroll:manage', 'employee:private']) });
 
       const admin = await colleague(RoleName.ADMIN, { seesPay: true });
-      expect(await call(admin.token, 'get', '/payroll/runs', 403)).toMatchObject({ code: 'HR_TWO_STEP_REQUIRED' });
+      expect(await call(admin.token, 'get', '/payroll/runs', 403)).toMatchObject({ code: 'HR_NEEDS_OWN_PASSWORD' });
       await openHr(prisma, admin.id);
       await call(admin.token, 'get', '/payroll/runs', 200);
       expect((await call(admin.token, 'post', '/payroll/runs', 403, { periodYear: 2026, periodMonth: 11 })).code).not.toMatch(/^HR_/);

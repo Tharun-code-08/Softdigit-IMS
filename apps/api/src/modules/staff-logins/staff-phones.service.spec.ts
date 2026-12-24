@@ -11,7 +11,7 @@ describe('phones: who may do what', () => {
   afterEach(() => expect(prisma.$transaction).not.toHaveBeenCalled());
 
   it.each(Object.values(RoleName).filter((role) => role !== RoleName.OWNER))('%s cannot approve a phone, not even their own', async (role) => {
-    await expect(service.approve(actor({ role }), 'e1', 'p1')).rejects.toThrow('Only the Owner can approve a phone.');
+    await expect(service.approve(actor({ role }), 'e1', 'p1')).rejects.toThrow('Only the Owner and HR can approve a phone.');
   });
 
   it.each([{ apiKeyId: 'k1' }, { supportSessionId: 's1' }])('nothing works with an API key or through support access: %j', async (extra) => {

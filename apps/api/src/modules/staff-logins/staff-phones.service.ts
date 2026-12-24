@@ -3,6 +3,7 @@ import { AuditAction, Prisma, RoleName, StaffPhoneState, type StaffPhone } from 
 import { HR_APP_CLIENT } from '../../common/auth/app-session';
 import { endSessionsIn } from '../../common/auth/company-sessions';
 import { signInEnded } from '../../common/auth/hr-app-refusals';
+import { assertMayTouchLogin } from '../../common/auth/pay-logins';
 import { lockEmployee } from '../../common/auth/staff-phones';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -104,13 +105,15 @@ export class StaffPhonesService {
     }));
   }
 
-  /** The phone in use until now is signed out. Only the Owner for now: a new phone could be somebody else's. */
+  /** The phone in use until now is signed out. Not for an Admin: a new phone could be somebody else's. */
   async approve(actor: RequestUser, employeeId: string, phoneId: string) {
     const companyId = companyOf(actor);
-    if (actor.role !== RoleName.OWNER) throw new ForbiddenException('Only the Owner can approve a phone.');
+    // HR has its mark only in a company with an HR role, so the switch need not be asked.
+    if (actor.role !== RoleName.OWNER && !actor.isHr) throw new ForbiddenException('Only the Owner and HR can approve a phone.');
     return this.decide(actor, companyId, employeeId, phoneId, {
       event: 'PHONE_APPROVED',
       apply: async (tx, phone, now) => {
+        await assertMayTouchLogin(tx, actor, phone.userId);
         if (phone.state === StaffPhoneState.APPROVED) throw new ConflictException('This phone is already approved.');
         if (phone.state === StaffPhoneState.REMOVED) throw new ConflictException('This phone was signed out. The person must sign in on it again first.');
         const old = await tx.staffPhone.findFirst({ where: { companyId, employeeId, state: StaffPhoneState.APPROVED } });

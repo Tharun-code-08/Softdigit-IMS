@@ -1,14 +1,19 @@
 import { RoleName } from '@prisma/client';
 import type { RequestUser } from '../types/request-user';
 import { HrDoor } from './hr-door.service';
+import { noEmailAddress } from './no-email';
 import { HrOffice } from './hr-office.service';
 
 const NOW = new Date('2027-01-05T10:00:00Z');
 const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000);
 const user = (more: Partial<RequestUser> = {}) => ({ id: 'u1', companyId: 'co-1', role: RoleName.OWNER, permissions: ['payroll:read'], sessionId: 's1', ...more }) as RequestUser;
+const OWN_LOGIN = {
+  email: 'priya@example.com', loginProvenAt: minutesAgo(9500) as Date | null, loginProvenFor: 'priya@example.com' as string | null,
+  mfaEnabled: true, mfaEnrolledAt: minutesAgo(9000) as Date | null, mfaOwnSince: minutesAgo(9000) as Date | null,
+};
 const SESSION = {
   createdAt: minutesAgo(600), expiresAt: null, hrUsedAt: minutesAgo(10), hrCodeAt: null as Date | null,
-  user: { mfaEnabled: true, mfaEnrolledAt: minutesAgo(9000) as Date | null },
+  user: OWN_LOGIN,
 };
 
 function door(session: Partial<typeof SESSION> | null = {}, isOn = true) {
@@ -51,11 +56,24 @@ describe('HrDoor', () => {
       ['OPEN', { hrUsedAt: minutesAgo(30) }],
       ['LOCKED', { hrUsedAt: minutesAgo(30.1) }],
       ['LOCKED', { hrUsedAt: null as never }],
-      ['TWO_STEP_REQUIRED', { user: { mfaEnabled: false, mfaEnrolledAt: null } }],
-      ['SIGN_IN_AGAIN', { user: { mfaEnabled: true, mfaEnrolledAt: minutesAgo(5) } }],
-      ['OPEN', { user: { mfaEnabled: true, mfaEnrolledAt: null } }],
+      ['TWO_STEP_REQUIRED', { user: { ...OWN_LOGIN, mfaEnabled: false, mfaEnrolledAt: null } }],
+      ['SIGN_IN_AGAIN', { user: { ...OWN_LOGIN, mfaEnrolledAt: minutesAgo(5) } }],
+      ['OPEN', { user: { ...OWN_LOGIN, mfaEnrolledAt: null } }],
     ])('%s with %j', async (state, session) => {
       expect(await door(session).door.look(user(), 0)).toMatchObject({ state });
+    });
+
+    it.each([
+      ['EMAIL_REQUIRED', { email: noEmailAddress() }],
+      ['OWN_PASSWORD_REQUIRED', { loginProvenAt: null }],
+      ['OWN_PASSWORD_REQUIRED', { loginProvenFor: 'old@example.com' }],
+      ['TWO_STEP_REQUIRED', { mfaEnabled: false }],
+      ['NEW_TWO_STEP_REQUIRED', { mfaOwnSince: null }],
+      ['OPEN', {}],
+    ] as [string, { email?: string; loginProvenAt?: null; loginProvenFor?: string; mfaEnabled?: boolean; mfaOwnSince?: null }][])('%s for somebody in HR with %j; the Owner’s login nobody else can change', async (state, login) => {
+      const session = { user: { ...OWN_LOGIN, ...login } };
+      expect(await door(session).door.look(user({ role: RoleName.SALES, isHr: true }), 0)).toMatchObject({ state });
+      if (login.mfaEnabled !== false) expect(await door(session).door.look(user(), 0)).toMatchObject({ state: 'OPEN' });
     });
 
     it('is never open for a phone app, whatever its sign-in says', async () => {

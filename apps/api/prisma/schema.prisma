@@ -1586,6 +1586,8 @@ model AuthChallenge {
   deviceId            String?              @map("device_id") @db.VarChar(128)
   /// LOGIN_MFA_VERIFY in the HR app: how the person signed in before the second step (`phone` = the number was proven).
   signInMethod        String?              @map("sign_in_method") @db.VarChar(20)
+  /// LOGIN_MFA_VERIFY after a password: when that password was set. The session takes it over.
+  passwordSetAt       DateTime?            @map("password_set_at") @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1694,8 +1696,14 @@ model User {
   mfaEnabled           Boolean             @default(false) @map("mfa_enabled")
   mfaMethod            MfaMethod?          @map("mfa_method")
   mfaEnrolledAt        DateTime?           @map("mfa_enrolled_at") @db.Timestamptz(6)
+  /// Two-step is the person's own: turned on in a sign-in with the password they proved to be theirs. Empty: not known.
+  mfaOwnSince          DateTime?           @map("mfa_own_since") @db.Timestamptz(6)
   mfaSecretEncrypted   String?             @map("mfa_secret_encrypted")
   passwordChangedAt    DateTime?           @map("password_changed_at") @db.Timestamptz(6)
+  /// When, and for which email, the person proved the login is theirs alone (common/auth/pay-logins.ts). Empty: not
+  /// known, or somebody else set the password since.
+  loginProvenAt        DateTime?           @map("login_proven_at") @db.Timestamptz(6)
+  loginProvenFor       String?             @map("login_proven_for")
   /// The person's own verified mobile number (E.164), used to sign in to the phone app. One account per number, plus
   /// one more a platform admin approved (PhoneShareRequest). Unique per phoneShared value, by partial index.
   phoneE164            String?             @map("phone_e164") @db.VarChar(20)
@@ -2145,6 +2153,8 @@ model Session {
   /// HR pages (common/auth/hr-door.service.ts): when they were last used, and when a code was last typed for them. Empty: locked.
   hrUsedAt        DateTime? @map("hr_used_at") @db.Timestamptz(6)
   hrCodeAt        DateTime? @map("hr_code_at") @db.Timestamptz(6)
+  /// Opened with a password: when that password was set (User.passwordChangedAt). Empty for Google, a number, HR's code.
+  passwordSetAt   DateTime? @map("password_set_at") @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
