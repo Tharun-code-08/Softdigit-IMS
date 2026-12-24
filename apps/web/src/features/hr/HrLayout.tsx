@@ -195,7 +195,7 @@ function PeopleSearch() {
     <form
       role="search"
       onSubmit={(event) => { event.preventDefault(); navigate(`/hr/employees?search=${encodeURIComponent(search.trim())}`); }}
-      className="hidden h-[52px] w-[340px] items-center gap-2.5 rounded-hr-control border border-hr-control bg-hr-surface px-3.5 focus-within:border-hr-accent focus-within:shadow-[inset_0_0_0_1px_var(--color-hr-accent)] lg:flex"
+      className="hr-field hidden h-[52px] w-[340px] items-center gap-2.5 rounded-hr-control border bg-hr-surface px-3.5 lg:flex"
     >
       <HrIcon name="search" size={20} />
       <input

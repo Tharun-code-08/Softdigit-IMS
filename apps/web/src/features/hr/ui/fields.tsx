@@ -18,10 +18,8 @@ const BOX = 'relative flex items-center gap-2.5 rounded-hr-control border bg-hr-
 const boxClass = (error: boolean, readOnly = false) =>
   cn(
     BOX,
-    readOnly
-      ? 'border-transparent bg-hr-subtle'
-      : 'border-hr-control focus-within:border-hr-accent focus-within:shadow-[inset_0_0_0_1px_var(--color-hr-accent)]',
-    error && 'border-hr-danger shadow-[inset_0_0_0_1px_var(--color-hr-danger)] focus-within:border-hr-danger focus-within:shadow-[inset_0_0_0_1px_var(--color-hr-danger)]',
+    readOnly ? 'border-transparent bg-hr-subtle' : 'hr-field',
+    error && 'hr-field-error',
   );
 /* `bg-transparent border-0` also keeps the site's own form styling off these inputs. */
 const INPUT = 'placeholder-shown:[&::-webkit-search-cancel-button]:hidden hr-body w-full min-w-0 border-0 bg-transparent p-0 text-hr-ink outline-none placeholder:text-hr-muted focus:ring-0';
