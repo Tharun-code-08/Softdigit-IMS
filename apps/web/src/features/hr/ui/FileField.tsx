@@ -12,7 +12,7 @@ export function FileField({ label, helper, error, accept, file, onChange, classN
   return (
     <Field {...{ label, helper, error, className }}>
       {(control) => (
-        <div className={cn('relative flex h-[52px] items-center gap-2.5 rounded-hr-control border bg-hr-surface px-3.5 focus-within:border-hr-accent focus-within:shadow-[inset_0_0_0_1px_var(--color-hr-accent)]', error ? 'border-hr-danger' : 'border-hr-control')}>
+        <div className={cn('hr-field relative flex h-[52px] items-center gap-2.5 rounded-hr-control border bg-hr-surface px-3.5', error && 'hr-field-error')}>
           <HrIcon name="file" size={20} className="shrink-0 text-hr-muted" />
           <span aria-hidden="true" className={cn('hr-body min-w-0 flex-1 truncate', !file && 'text-hr-muted')}>{file ? file.name : 'Choose a file'}</span>
           {file && <span className="hr-foot shrink-0 text-hr-muted">{formatSize(file.size)}</span>}
