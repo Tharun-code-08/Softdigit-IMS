@@ -90,6 +90,13 @@ function assertNoCircle(person: Person, lines: Line[], from: string) {
   }
 }
 
+/** As on the server: not checked for a form that sends no version. */
+type Loose<T extends { version: number }> = Omit<T, 'version'> & { version?: number };
+function assertSame(person: Person, version: number | undefined) {
+  if (version === undefined || version === person.version) return;
+  throw refusal('CHANGED_MEANWHILE', `Changed by ${ME} in the meantime. Close this window and open it again.`, undefined, { by: ME, at: TODAY });
+}
+
 function assertOpenDay(day: string, field: string) {
   if (day < FIRST_OPEN_DAY) throw refusal('DAY_TOO_EARLY', `Choose ${formatDay(FIRST_OPEN_DAY)} or later.`, field);
   if (day > LAST_OPEN_DAY) throw refusal('DAY_TOO_LATE', `Choose a day before ${formatDay(addDays(LAST_OPEN_DAY, 1))}.`, field);
@@ -114,8 +121,9 @@ export const jobChoices = (id: string): JobChoices => ({
   managers: people.filter((entry) => entry.id !== id && !entry.lastDay).map(({ id: managerId, name, employeeCode }) => ({ id: managerId, name, employeeCode })),
 });
 
-export function changeJob(id: string, { from, reason, shopId, departmentId, managerId, ...rest }: JobChange): Job {
+export function changeJob(id: string, { version, from, reason, shopId, departmentId, managerId, ...rest }: Loose<JobChange>): Job {
   const person = find(id);
+  assertSame(person, version);
   assertOpenDay(from, 'from');
   if (from < person.joiningDay) throw refusal('BEFORE_JOINING', `${person.name} joins on ${formatDay(person.joiningDay)}.`, 'from');
   if (person.lastDay && from > person.lastDay.day) throw refusal('AFTER_LAST_DAY', `The last day is ${formatDay(person.lastDay.day)}.`, 'from');
@@ -132,8 +140,9 @@ export function changeJob(id: string, { from, reason, shopId, departmentId, mana
   return job(id);
 }
 
-export function takeBackJobChange(id: string, from: string): Job {
+export function takeBackJobChange(id: string, from: string, version?: number): Job {
   const person = find(id);
+  assertSame(person, version);
   if (from <= TODAY) throw refusal('CHANGE_HAS_STARTED', 'This change has started. Enter another one from today.');
   const lines = carried(person.lines.filter((line) => line.from !== from));
   assertNoCircle(person, lines, from);
@@ -141,8 +150,9 @@ export function takeBackJobChange(id: string, from: string): Job {
   return job(id);
 }
 
-export function changeJoiningDay(id: string, { day }: { day: string; reason: string }): Job {
+export function changeJoiningDay(id: string, { day, version }: { day: string; reason: string; version?: number }): Job {
   const person = find(id);
+  assertSame(person, version);
   if (day > LAST_OPEN_DAY) assertOpenDay(day, 'day');
   if (person.lastDay && day > person.lastDay.day) throw refusal('AFTER_LAST_DAY', `The last day is ${formatDay(person.lastDay.day)}.`, 'day');
   const next = person.lines.find((line) => line.from && line.from !== person.joiningDay && line.from < day);
@@ -153,8 +163,9 @@ export function changeJoiningDay(id: string, { day }: { day: string; reason: str
   return job(id);
 }
 
-export function setLastDay(id: string, { day, kind, reason }: LastDayEntry): Job {
+export function setLastDay(id: string, { version, day, kind, reason }: Loose<LastDayEntry>): Job {
   const person = find(id);
+  assertSame(person, version);
   if (day !== person.lastDay?.day) assertOpenDay(day, 'day');
   if (day < person.joiningDay) throw refusal('BEFORE_JOINING', `${person.name} joined on ${formatDay(person.joiningDay)}.`, 'day');
   person.lastDay = { day, kind, reason: reason || null, by: ME, at: TODAY, loginSendsUntil: addDays(day > TODAY ? day : TODAY, 2), loginClosedAt: null };
@@ -163,8 +174,9 @@ export function setLastDay(id: string, { day, kind, reason }: LastDayEntry): Job
   return job(id);
 }
 
-export function takeBackLastDay(id: string): Job {
+export function takeBackLastDay(id: string, version?: number): Job {
   const person = find(id);
+  assertSame(person, version);
   Object.assign(person, { lastDay: null, version: person.version + 1 });
   return job(id);
 }

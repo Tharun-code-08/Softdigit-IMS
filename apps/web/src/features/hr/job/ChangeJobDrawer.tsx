@@ -12,7 +12,7 @@ import { useChangeJob } from './use-job';
 
 const NONE = 'none';
 const FIELDS = ['from', 'reason', 'shopId', 'departmentId', 'designation', 'managerId', 'employmentType', 'legalGroup', 'apprentice'];
-type Values = Required<Omit<JobChange, 'from' | 'reason'>>;
+type Values = Required<Omit<JobChange, 'version' | 'from' | 'reason'>>;
 
 const valuesOf = (facts: JobFacts): Values => ({
   shopId: facts.shop?.id ?? null, departmentId: facts.department?.id ?? null, designation: facts.designation ?? '', managerId: facts.manager?.id ?? null,
@@ -25,6 +25,8 @@ const withCurrent = <T extends Ref>(list: T[], current: Ref | null) => (current 
 /** One change of the job: a start day, a reason, and only the fields that become different. */
 export function ChangeJobDrawer({ employeeId, name, job, choices, today, onClose }: { employeeId: string; name: string; job: Job; choices: JobChoices; today: string; onClose: () => void }) {
   const save = useChangeJob(employeeId);
+  // The one that was opened: the data below can be loaded again meanwhile.
+  const [version] = useState(job.version);
   const [from, setFrom] = useState(today);
   const [reason, setReason] = useState('');
   const [typed, setTyped] = useState<Partial<Values>>({});
@@ -49,7 +51,7 @@ export function ChangeJobDrawer({ employeeId, name, job, choices, today, onClose
     if (nothing || Object.keys(fields).length > 0) return;
     try {
       const { designation, ...rest } = changed;
-      await save.mutateAsync({ ...rest, ...(designation !== undefined && { designation: designation || null }), from, reason: reason.trim() });
+      await save.mutateAsync({ version, ...rest, ...(designation !== undefined && { designation: designation || null }), from, reason: reason.trim() });
       showActionSuccess({ message: 'Job changed' });
       onClose();
     } catch (err: unknown) {

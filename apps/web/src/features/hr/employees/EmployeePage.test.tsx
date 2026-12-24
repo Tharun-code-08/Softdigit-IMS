@@ -35,6 +35,9 @@ let loginAnswer: () => Promise<unknown>;
 let phones: () => Promise<unknown>;
 let available: boolean;
 let attendance: () => Promise<unknown>;
+/** What the server says about the privacy notice; empty: it does not have it yet. */
+let noticeSwitch: object | null;
+let noticeAnswer: { bank: 'YES' | 'NO' | null; hasAccount: boolean };
 let history: unknown[];
 const ok = (data: unknown, meta: unknown = {}) => ({ data: { success: true, data, meta } });
 const refusal = (status: number, error: object) => ({ response: { status, data: { success: false, error } } });
@@ -76,6 +79,8 @@ beforeEach(() => {
   phones = async () => ok([]);
   available = true;
   attendance = async () => ok({ available: false });
+  noticeSwitch = null;
+  noticeAnswer = { bank: null, hasAccount: true };
   history = [];
   departments = [{ id: 'd1', name: 'Operations', isActive: true }];
   api.get.mockImplementation((url: string) => {
@@ -85,11 +90,43 @@ beforeEach(() => {
     if (url === '/staff-logins/available') return Promise.resolve(ok({ available }));
     if (url === '/staff-logins/e1') return loginAnswer();
     if (url === '/staff-logins/e1/phones') return phones();
+    if (url === '/hr-notice/available' && noticeSwitch) return Promise.resolve(ok(noticeSwitch));
+    if (url === '/hr-notice/available') return Promise.reject(refusal(404, { message: 'Cannot GET' }));
+    if (url === '/hr-notice/people/e1') return Promise.resolve(ok({ employeeId: 'e1', name: 'Asha Rao', shop: 'HQ', answer: 'READ', version: 2, at: '2026-12-02', how: 'PAPER', ...noticeAnswer }));
+    if (url === '/hr-notice') return Promise.resolve(ok({ draft: null, coming: null, earlier: [], current: { id: 'n2', version: 2, from: '2026-12-01' } }));
     if (url === '/hr-history') return Promise.resolve(ok(history, { nextCursor: null }));
     return Promise.reject(new Error(`unexpected GET ${url}`));
   });
   api.patch.mockResolvedValue(ok({ ...asha, sameNameAs: [] }));
   api.post.mockResolvedValue(ok({ ok: true }));
+});
+
+describe('the privacy notice', () => {
+  it('shows what the person answered, with the paper beside it', async () => {
+    noticeSwitch = { available: true, bankYesNeeded: true };
+    renderAt('/hr/employees/e1?tab=login');
+    expect(await screen.findByText(/^Version 2, .*2026, on paper$/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Signed on paper' })).toBeInTheDocument();
+  });
+
+  it('gives no field for the account without the yes, says why, and can still remove what is saved', async () => {
+    noticeSwitch = { available: true, bankYesNeeded: true };
+    renderAt('/hr/employees/e1/edit');
+    expect(await screen.findByText(/has not said yes to the bank text/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('IFSC code')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the bank details' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { bankAccountNumber: null, bankIfsc: null }));
+  });
+
+  it.each([['the yes is there', { available: true, bankYesNeeded: true }, 'YES'], ['nobody is asked any more', { available: true, bankYesNeeded: false }, null], ['the notice is not there', null, null]] as const)('gives the fields when %s', async (_, answer, bank) => {
+    noticeSwitch = answer;
+    noticeAnswer = { bank, hasAccount: true };
+    renderAt('/hr/employees/e1/edit');
+    expect(await screen.findByLabelText('IFSC code')).toBeInTheDocument();
+    await waitFor(() => expect(api.get.mock.calls.some(([url]) => url === '/hr-notice/available')).toBe(true));
+    expect(screen.queryByText(/has not said yes/)).not.toBeInTheDocument();
+  });
 });
 
 describe('EmployeePage', () => {

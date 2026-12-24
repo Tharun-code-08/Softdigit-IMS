@@ -79,7 +79,7 @@ const BANK = [
 /** Somebody signed on paper instead of answering in the app. */
 export function PaperDialog({ person, versions, today, onClose }: { person: NoticePerson; versions: Notice[]; today: string; onClose: () => void }) {
   const save = useSignedOnPaper();
-  const [noticeId, setNoticeId] = useState(versions[0].id);
+  const [noticeId, setNoticeId] = useState((versions.find((version) => version.from <= today) ?? versions[0]).id);
   const [signedOn, setSignedOn] = useState(today);
   const [notice, setNotice] = useState(true);
   const [bank, setBank] = useState('NONE');
@@ -116,6 +116,9 @@ export function PaperDialog({ person, versions, today, onClose }: { person: Noti
       <DateField label="Signed on" value={signedOn} onChange={change(setSignedOn)} error={problem.fields.signedOn} />
       <Checkbox showLabel label="The person signed that they have read the notice" checked={notice} onChange={change(setNotice)} />
       <SelectField label="Bank account" value={bank} onChange={change(setBank)} options={BANK} />
+      {chosen && chosen.from > today && (
+        <Banner tone="info" title="This version has not started" message={`It counts from ${formatDay(chosen.from)} on. Until then the person still has to read the version of today.`} />
+      )}
       {chosen && chosen.from <= today && chosen !== versions.find((version) => version.from <= today) && (
         <Banner tone="info" title="This is an older version" message="It is recorded, but the person still has to read the version of today." />
       )}

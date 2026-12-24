@@ -9,7 +9,7 @@ const MOST = 50;
 type Stored = EmployeeDocument & { employeeId: string; key: string; file: File | null };
 
 const made = (id: string, patch: Partial<Stored> & Pick<Stored, 'kind' | 'addedAt'>): Stored =>
-  ({ id, key: id, employeeId: 'EMP-00011', title: null, endsOn: null, type: 'PDF', size: 186_000, addedBy: ME, deleted: null, file: null, ...patch });
+  ({ id, version: 1, key: id, employeeId: 'EMP-00011', title: null, endsOn: null, type: 'PDF', size: 186_000, addedBy: ME, deleted: null, file: null, ...patch });
 
 let store: Stored[];
 export function resetDocuments() {
@@ -22,10 +22,12 @@ export function resetDocuments() {
   ];
 }
 
-const shown = ({ id, kind, title, endsOn, type, size, addedBy, addedAt, deleted }: Stored): EmployeeDocument => ({ id, kind, title, endsOn, type, size, addedBy, addedAt, deleted });
-function find(employeeId: string, id: string) {
+const shown = ({ id, version, kind, title, endsOn, type, size, addedBy, addedAt, deleted }: Stored): EmployeeDocument => ({ id, version, kind, title, endsOn, type, size, addedBy, addedAt, deleted });
+/** `version`: the one it was opened with. As on the server, not checked when none is sent. */
+function find(employeeId: string, id: string, version?: number) {
   const document = store.find((entry) => entry.id === id && entry.employeeId === employeeId);
   if (!document || document.deleted) throw refusal('NOT_FOUND', 'This document is not there any more.');
+  if (version !== undefined && version !== document.version) throw refusal('CHANGED_MEANWHILE', `Changed by ${ME} in the meantime. Close this window and open it again.`, undefined, { by: ME, at: NOW });
   return document;
 }
 
@@ -47,12 +49,14 @@ export function addDocument(employeeId: string, { file, kind, title, endsOn, aad
   return shown(document);
 }
 
-export function changeDocument(employeeId: string, id: string, { title, endsOn }: { title: string | null; endsOn: string | null }): EmployeeDocument {
-  return shown(Object.assign(find(employeeId, id), { title, endsOn }));
+export function changeDocument(employeeId: string, id: string, { version, title, endsOn }: { version?: number; title: string | null; endsOn: string | null }): EmployeeDocument {
+  const document = find(employeeId, id, version);
+  return shown(Object.assign(document, { version: document.version + 1, title, endsOn }));
 }
 
-export function deleteDocument(employeeId: string, id: string, reason: string): EmployeeDocument {
-  return shown(Object.assign(find(employeeId, id), { title: null, file: null, deleted: { by: ME, at: NOW, reason } }));
+export function deleteDocument(employeeId: string, id: string, reason: string, version?: number): EmployeeDocument {
+  const document = find(employeeId, id, version);
+  return shown(Object.assign(document, { version: document.version + 1, title: null, file: null, deleted: { by: ME, at: NOW, reason } }));
 }
 
 /** The file itself. */
