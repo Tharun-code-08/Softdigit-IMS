@@ -220,7 +220,7 @@ describe('Webhooks (e2e)', () => {
     expect(await asSystem(() => prisma.webhookDelivery.count({ where: { companyId: rival.companyId } }))).toBe(0);
 
     // An issued invoice reaches an endpoint subscribed to invoice.created, with its number and total.
-    const invoiceHook = ok<WithSecret>(await api.post('/api/v1/api-access/webhooks').send({ url: 'https://hooks.example.test/invoices', events: ['invoice.created'] }));
+    ok(await api.post('/api/v1/api-access/webhooks').send({ url: 'https://hooks.example.test/invoices', events: ['invoice.created'] }));
     sent.length = 0;
     answer = 200;
     const issued = ok<{ id: string; invoiceNumber: string }>(
