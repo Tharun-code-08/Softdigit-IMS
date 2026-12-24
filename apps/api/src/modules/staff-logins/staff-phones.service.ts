@@ -3,6 +3,7 @@ import { AuditAction, Prisma, RoleName, StaffPhoneState, type StaffPhone } from 
 import { HR_APP_CLIENT } from '../../common/auth/app-session';
 import { endSessionsIn } from '../../common/auth/company-sessions';
 import { signInEnded } from '../../common/auth/hr-app-refusals';
+import { HrRules } from '../../common/auth/hr-office.service';
 import { assertMayTouchLogin } from '../../common/auth/pay-logins';
 import { lockEmployee } from '../../common/auth/staff-phones';
 import type { RequestUser } from '../../common/types/request-user';
@@ -116,6 +117,7 @@ export class StaffPhonesService {
     return this.decide(actor, companyId, employeeId, phoneId, {
       event: 'PHONE_APPROVED',
       apply: async (tx, phone, now) => {
+        new HrRules(actor, true).assertNotOwn({ id: employeeId, userId: phone.userId });
         await assertMayTouchLogin(tx, actor, phone.userId);
         if (phone.state === StaffPhoneState.APPROVED) throw new ConflictException('This phone is already approved.');
         if (phone.state === StaffPhoneState.REMOVED) throw new ConflictException('This phone was signed out. The person must sign in on it again first.');

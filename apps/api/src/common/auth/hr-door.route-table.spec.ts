@@ -43,6 +43,7 @@ describe('the door of the HR pages', () => {
       'EmployeesController.reveal',
       'HrRolesController.allowSalaries',
       'HrRolesController.give',
+      'HrRolesController.invite',
       'PayrollController.approve',
       'PayrollController.pay',
     ]);

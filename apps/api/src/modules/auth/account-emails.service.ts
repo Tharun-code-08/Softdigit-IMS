@@ -47,6 +47,7 @@ export class AccountEmailsService {
         this.prisma.userInvitation.findUnique({
           where: { id: inviteId },
           select: {
+            isHr: true,
             role: { select: { name: true } },
             invitedBy: { select: { email: true, name: true } },
             shop: { select: { company: { select: { companyName: true } } } },
@@ -56,7 +57,7 @@ export class AccountEmailsService {
       const member = await this.user(memberId);
       const companyName = invite?.shop?.company?.companyName;
       if (!invite || !member || !companyName) return;
-      const roleName = invite.role?.name ?? null;
+      const roleName = invite.isHr ? 'HR' : (invite.role?.name ?? null);
       await this.send(member.email, {
         type: 'joined_workspace',
         name: member.name,

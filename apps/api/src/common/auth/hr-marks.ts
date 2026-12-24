@@ -4,9 +4,9 @@ import { RoleName } from '@prisma/client';
  * The marks on a membership beside its role: whether the person works for HR, and the Owner's yes or no to seeing
  * salaries. They belong to one stay in the company, so leaving it and joining it again both clear them.
  */
-export const NO_HR_MARKS = { isHr: false, seesPay: null } as const;
-/** The Owner has every right already. A supplier's login, and one for the HR app alone, do not open the HR pages. */
-export const NOT_FOR_HR: ReadonlySet<RoleName> = new Set([RoleName.OWNER, RoleName.VENDOR, RoleName.STAFF]);
+export const NO_HR_MARKS = { isHr: false, seesPay: null, ownEmployeeId: null } as const;
+/** The Owner has every right already, and a supplier has no place in HR. STAFF with the mark works for HR alone. */
+export const NOT_FOR_HR: ReadonlySet<RoleName> = new Set([RoleName.OWNER, RoleName.VENDOR]);
 export type HrMarks = { isHr?: boolean | null; seesPay?: boolean | null };
 
 /** What working for HR gives beside the role. */

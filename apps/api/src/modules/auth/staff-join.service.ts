@@ -13,6 +13,7 @@ import { NO_EMAIL, hasRealEmail, noEmailAddress } from '../../common/auth/no-ema
 import { refusal as because } from '../../common/auth/sign-in-refusals';
 import { HR_CODE_MAX_ATTEMPTS, NO_HR_CODE, hashHrCode, sameHash, worksWithNumber, type JoinedBy } from '../../common/auth/staff-login';
 import { TenantContext } from '../../common/tenant/tenant-context';
+import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SubscriptionService } from '../billing/subscription.service';
@@ -186,9 +187,10 @@ export class StaffJoinService {
   }
 
   /** A session HR's code opened may use the app, but not tie the login to an authenticator or a number of its own. */
-  async assertOwnSignIn(actor: { id: string; role: RoleName; appDeviceId?: string }): Promise<void> {
+  async assertOwnSignIn(actor: Pick<RequestUser, 'id' | 'role' | 'appDeviceId' | 'sessionId'>): Promise<void> {
     const session = await this.prisma.session.findFirst({
-      where: { userId: actor.id, deviceId: actor.appDeviceId ?? null },
+      // Tokens from before they named their session: the newest one of this phone or browser.
+      where: { userId: actor.id, ...(actor.sessionId ? { id: actor.sessionId } : { deviceId: actor.appDeviceId ?? null }) },
       orderBy: { createdAt: 'desc' },
       select: { authMethod: true, revokedAt: true },
     });
@@ -307,7 +309,7 @@ export class StaffJoinService {
     if (!['employee:write', 'payroll:manage'].some((right) => holdsPermission(rights, right))) return;
     const inviter = invitedById ? await placeOf(invitedById) : null;
     if (inviter?.status === MembershipStatus.ACTIVE && inviter.role.name === RoleName.OWNER) return;
-    (await this.hrOffice.rulesFor({ id: userId, companyId, role: place.role.name, isHr: place.isHr, seesPay: place.seesPay ?? undefined })).assertNotOwn({ userId });
+    (await this.hrOffice.rulesFor({ id: userId, companyId, role: place.role.name, isHr: place.isHr, seesPay: place.seesPay ?? undefined })).assertNotOwn({ id: null, userId });
   }
 
   /** A person who already works here keeps their role; a blocked one stays out. */

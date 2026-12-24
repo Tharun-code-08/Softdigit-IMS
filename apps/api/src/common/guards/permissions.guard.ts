@@ -1,5 +1,6 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { HR_PAGES_KEY } from '../auth/hr-door.guard';
 import { accessibleShopIds, isShopScopedRole, shopRefusal } from '../utils/shop-scope';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { PERMISSIONS_ANY_KEY } from '../decorators/require-any-permission.decorator';
@@ -31,6 +32,11 @@ export class PermissionsGuard implements CanActivate {
     const user = request.user as RequestUser | undefined;
     // B6.1a-2: what this route asks for, so a role-in-shop can narrow it in that shop (accessibleShopIds).
     // Alternatives win over a list, as below.
+    // HR works for every shop, also beside a role that is kept to some. Only on the HR pages: elsewhere the role decides.
+    if (user?.isHr && this.reflector.getAllAndOverride<boolean>(HR_PAGES_KEY, [context.getHandler(), context.getClass()])) {
+      user.accessibleShopIds = user.tenantShopIds;
+      user.shopPermissions = undefined;
+    }
     if (user) user.routePermissions = requiredAny?.length ? { all: [], any: requiredAny } : { all: required ?? [], any: [] };
     if (!required?.length && !requiredAny?.length) {
       // B6.2a: an API key may only call routes that ask for a permission (never self-service routes open to anyone

@@ -22,7 +22,7 @@ export type ResolvableUser = {
   role: Role;
 };
 
-type MembershipRow = { status: MembershipStatus; defaultShopId: string | null; role: Role } & HrMarks;
+type MembershipRow = { status: MembershipStatus; defaultShopId: string | null; role: Role; ownEmployeeId?: string | null } & HrMarks;
 
 const logger = new Logger('MembershipResolver');
 
@@ -45,6 +45,7 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
   let role: Role = user.role;
   let shopId: string | null = null;
   let marks: HrMarks = {};
+  let ownEmployeeId: string | null | undefined;
   if (companyId) {
     const membership = (await db.companyMembership.findUnique({
       where: { userId_companyId: { userId: user.id, companyId } },
@@ -57,6 +58,7 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
     role = membership.role;
     shopId = membership.defaultShopId;
     marks = { isHr: membership.isHr, seesPay: membership.seesPay };
+    ownEmployeeId = membership.ownEmployeeId;
   }
 
   let tenantShopIds: string[] = [];
@@ -99,6 +101,7 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
     permissions: withHrMarks(permissions, marks),
     ...(marks.isHr ? { isHr: true } : {}),
     ...(marks.seesPay ? { seesPay: true } : {}),
+    ...(ownEmployeeId ? { ownEmployeeId } : {}),
     onboardingStage: user.onboardingStage,
   };
 }

@@ -2,6 +2,8 @@ import { Controller, ForbiddenException, Get } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { RoleName } from '@prisma/client';
+import { HrPages } from '../auth/hr-door.guard';
+import { AllowHrAlone } from '../decorators/allow-hr-alone.decorator';
 import { AllowStaff } from '../decorators/allow-staff.decorator';
 import { Public } from '../decorators/public.decorator';
 import { StaffAccessGuard } from './staff-access.guard';
@@ -11,6 +13,8 @@ class SampleController {
   @Get('assistant') assistant() {}
   @Public() @Get('public') open() {}
   @AllowStaff() @Get('me') me() {}
+  @AllowHrAlone() @Get('config') config() {}
+  @HrPages() @Get('employees') employees() {}
 }
 
 function contextFor(handler: keyof SampleController, user?: Record<string, unknown>, type = 'http'): ExecutionContext {
@@ -26,6 +30,13 @@ const guard = new StaffAccessGuard(new Reflector());
 const staff = { id: 'u1', role: RoleName.STAFF, permissions: [] };
 
 describe('StaffAccessGuard', () => {
+  it('lets somebody who works for HR alone into the HR pages and the few shared addresses, and nowhere else', () => {
+    const hrAlone = { ...staff, isHr: true };
+    for (const open of ['me', 'config', 'employees', 'open'] as const) expect(guard.canActivate(contextFor(open, hrAlone))).toBe(true);
+    expect(() => guard.canActivate(contextFor('assistant', hrAlone))).toThrow('works only for HR');
+    for (const closed of ['config', 'employees'] as const) expect(() => guard.canActivate(contextFor(closed, staff))).toThrow('only in the HR app');
+  });
+
   it('refuses a staff login every route that is not marked for staff, with its own code', () => {
     let refusal: unknown;
     try {

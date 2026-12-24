@@ -238,7 +238,7 @@ export class EmployeesService {
     const rules = await this.hrOffice.rulesFor(user);
     rules.assertMayChangePeople();
     // The same rule as for an existing record: only the Owner says whose it is.
-    rules.assertNotOwn({ userId: dto.userId ?? null });
+    rules.assertNotOwn({ id: null, userId: dto.userId ?? null });
     if (rules.isOn) await assertMayTouchLogin(this.prisma, user, dto.userId);
     if (BANK_FIELDS.some((field) => dto[field])) assertHrCode(user);
     const name = dto.name.trim();
@@ -445,6 +445,11 @@ export class EmployeesService {
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
       select: { id: true, name: true, code: true, isActive: true },
     });
+  }
+
+  async listShops(user: RequestUser) {
+    const companyId = requireCompanyId(user);
+    return this.prisma.shop.findMany({ where: { companyId, isActive: true }, orderBy: { shopName: 'asc' }, select: { id: true, shopNumber: true, shopName: true } });
   }
 
   /** Adds a department; names stay unique per company, and one may be renamed any time. */

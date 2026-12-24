@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { createHash } from 'crypto';
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { InviteService } from './invite.service';
 
 describe('InviteService.accept', () => {
@@ -23,7 +24,7 @@ describe('InviteService.accept', () => {
       $transaction: jest.fn(),
     } as any;
     const config = { get: jest.fn((key: string) => (key === 'PLATFORM_ADMIN_EMAILS' ? 'root@platform.test' : undefined)) } as any;
-    const service = new InviteService(prisma, config, {} as any, {} as any);
+    const service = new InviteService(prisma, config, {} as any, {} as any, new HrOffice({ isEnabled: async () => true } as never));
 
     await expect(service.accept({ token, password: 'long-enough-pass' } as any, {} as any)).rejects.toBeInstanceOf(
       ForbiddenException,

@@ -32,6 +32,8 @@ export type RequestUser = {
   isHr?: boolean;
   /** The Owner said yes to this person seeing salaries, beside the role. */
   seesPay?: boolean;
+  /** The staff record that is this person's own, when their other login is linked to it. */
+  ownEmployeeId?: string;
   /** The sign-in this request belongs to. Absent on access tokens from before it was added, API keys and jobs. */
   sessionId?: string;
   /** Set on HR pages by HrDoorGuard: the person has to type a code before a step that asks for a fresh one. */

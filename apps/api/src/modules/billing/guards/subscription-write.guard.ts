@@ -35,7 +35,7 @@ const ALWAYS_WRITABLE = [
 const ALWAYS_WRITABLE_PATTERNS = [
   /^\/api\/v1\/api-access\/keys\/[^/]+\/revoke$/,
   /^\/api\/v1\/staff-logins\/[^/]+\/(block|phones\/[^/]+\/sign-out)$/,
-  /^\/api\/v1\/hr-roles\/[^/]+\/(take|salaries\/refuse)$/,
+  /^\/api\/v1\/hr-roles\/([^/]+\/(take|salaries\/refuse)|invitations\/[^/]+)$/,
 ];
 
 /**
