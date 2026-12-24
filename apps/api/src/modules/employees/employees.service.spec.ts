@@ -257,7 +257,7 @@ describe('employees service', () => {
     await expect(svc.update(user, 'e1', { userId: 'u-9' })).rejects.toThrow('already linked to Vikram');
   });
 
-  it('forgets the phones of a login that is taken off the employee, and of no other; signed-out ones stay known', async () => {
+  it('forgets the phones of a login that is taken off the employee, and of no other; only the approved one goes for good', async () => {
     const { svc, prisma, user } = setup();
     const linkedTo = async (before: string | null, after: string | null) => {
       const staffPhone = { deleteMany: jest.fn(), updateMany: jest.fn() };
@@ -266,12 +266,12 @@ describe('employees service', () => {
       prisma.employee.findUniqueOrThrow.mockResolvedValue({ ...record, userId: before });
       prisma.employee.update.mockResolvedValue({ ...record, userId: after } as never);
       await svc.update(user, 'e1', { designation: 'Cashier' });
-      return [staffPhone.updateMany, staffPhone.deleteMany].flatMap(({ mock }) => mock.calls);
+      return [staffPhone.deleteMany, staffPhone.updateMany].flatMap(({ mock }) => mock.calls);
     };
     const theirs = { companyId: 'co-1', employeeId: 'e1', userId: 'u-8' };
     const forgotten = [
-      [{ where: { ...theirs, state: 'REMOVED', forgottenAt: null }, data: { forgottenAt: expect.any(Date) } }],
-      [{ where: { ...theirs, state: { not: 'REMOVED' } } }],
+      [{ where: { ...theirs, state: 'APPROVED' } }],
+      [{ where: { ...theirs, forgottenAt: null }, data: { state: 'REMOVED', forgottenAt: expect.any(Date) } }],
     ];
     expect(await linkedTo('u-8', null)).toEqual(forgotten);
     expect(await linkedTo('u-8', 'u-9')).toEqual(forgotten);
@@ -333,6 +333,8 @@ describe('employees service', () => {
       const { svc, prisma, hr, user, record } = withHr();
       record({ userId: 'hr-1', ...before }, after);
       await expect(svc.update(hr, 'e1', {})).rejects.toEqual(refusal('OWN_RECORD'));
+      // The job is not refused without hr-people, so it is not named.
+      await expect(svc.update(hr, 'e1', {})).rejects.toThrow('can change your pay, bank details');
       expect(prisma.hrHistory.create).not.toHaveBeenCalled();
       await expect(svc.update({ ...user, id: 'hr-1' }, 'e1', {})).resolves.toBeTruthy();
     });
@@ -343,6 +345,7 @@ describe('employees service', () => {
       const { svc, prisma, hr, user, record } = withHr(true);
       record({ userId: 'hr-1' }, after);
       await expect(svc.update(hr, 'e1', {})).rejects.toEqual(refusal('OWN_RECORD'));
+      await expect(svc.update(hr, 'e1', {})).rejects.toThrow('can change your job, pay, bank details');
       expect(prisma.hrHistory.create).not.toHaveBeenCalled();
       await expect(svc.update({ ...user, id: 'hr-1' }, 'e1', {})).resolves.toBeTruthy();
       record({ userId: 'u-2' }, after);

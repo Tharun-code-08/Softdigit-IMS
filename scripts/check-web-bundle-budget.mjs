@@ -11,7 +11,7 @@ const limits = {
   // The entry chunk includes AppLayout (the app shell) and the router.
   entryJsKb: Number(process.env.BUNDLE_BUDGET_ENTRY_JS_KB ?? process.env.BUNDLE_BUDGET_APP_LAYOUT_KB ?? 90),
   // Tailwind writes the utilities of every page into this one stylesheet, and it scans every file
-  // under apps/web, imported or not: components left behind by a removed page still cost CSS here.
+  // under apps/web but the tests, imported or not: components left behind by a removed page still cost CSS here.
   // Raised from 220KB to 235KB after the new landing page (#778), the assistant panel and the shared
   // field style (#638) took it to 239.8KB. Deleting the old landing page's components and the
   // hand-written rules nothing used brought it back to 220.3KB.
