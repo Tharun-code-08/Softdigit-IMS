@@ -81,9 +81,9 @@ describe('the first sheet of a workbook', () => {
   it.each([
     ['whose result is an empty text', '<c r="A1" t="str"><f>IF(B1="","",B1)</f><v/></c>', undefined],
     ['the same, written in another way', '<c r="A1" t="str"><f>IF(B1="","",B1)</f><v></v></c>', undefined],
-    ['the same, without a value', '<c r="A1" t="str"><f>IF(B1="","",B1)</f></c>', undefined],
     ['that nobody has worked out', '<c r="A1"><f>UPPER("a")</f><v></v></c>', { kind: 'broken', text: '' }],
     ['the same, written in another way', '<c r="A1"><f>UPPER("a")</f><v/></c>', { kind: 'broken', text: '' }],
+    ['the same, without a value', '<c r="A1" t="str"><f>UPPER("a")</f></c>', { kind: 'broken', text: '' }],
     ['with a number', '<c r="A1"><f>1+1</f><v>2</v></c>', { kind: 'number', text: '2', format: 'General' }],
   ])('reads a formula %s', (_what, cell, read) => expect(oneCell(cell)).toEqual(read));
 
@@ -139,6 +139,19 @@ describe('the first sheet of a workbook', () => {
 
   it('takes the same text for the same, however it was typed', () => {
     for (const text of ['Rene\u0301', 'Rene\u00ad\u0301', ' Ren\u00e9\u200b ']) expect(tidy(text)).toBe('Ren\u00e9');
+  });
+
+  it.each([
+    ['attributes', () => packed(rows(`<row r="1"><c ${'a="" '.repeat(1_000_001)}/></row>`))],
+    ['signs that are written in another way', () => packed(rows(''), { texts: `<sst>${`<si><t>${'&amp;'.repeat(79_000)}</t></si>`.repeat(13)}</sst>` })],
+    ['cells far to the right', () => packed(rows(Array.from({ length: 5_100 }, (_, at) => `<row r="${at + 1}"><c r="GR${at + 1}"><v>1</v></c></row>`).join('')))],
+    ['long texts', () => packed(rows(Array.from({ length: 410 }, (_, at) => `<row r="${at + 1}"><c t="s"><v>${at}</v></c></row>`).join('')), { texts: `<sst>${Array.from({ length: 410 }, (_, at) => `<si><t>${at}${'x'.repeat(4_900)}</t></si>`).join('')}</sst>` })],
+  ])('refuses a workbook with far too many %s', (_what, file) => expect(() => readFirstSheet(file())).toThrow('far more cells'));
+
+  it('still reads a full list with every letter written as its number', () => {
+    const letters = '&#2965;'.repeat(40);
+    const file = packed(rows(Array.from({ length: 501 }, (_, row) => `<row r="${row + 1}">${`<c t="str"><v>${letters}</v></c>`.repeat(22)}</row>`).join('')));
+    expect(readFirstSheet(file)[500][21]).toEqual({ kind: 'text', text: '\u0b95'.repeat(40) });
   });
 
   it('refuses what it cannot read as a whole', () => {
