@@ -12134,7 +12134,7 @@ enum StaffPhoneState {
 }
 
 /// A phone somebody used the HR app on, per employee. At most one is APPROVED, by a partial unique index in the
-/// migration. When the login is taken off the employee, only signed-out phones stay, with `forgottenAt`: the next login
+/// migration. When the login is taken off the employee, all but the approved phone stay, with `forgottenAt`: the next login
 /// starts with a first phone.
 model StaffPhone {
   id          String          @id @default(uuid()) @db.Uuid

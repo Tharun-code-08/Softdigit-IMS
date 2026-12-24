@@ -65,8 +65,9 @@ export class HrRules {
     return this.isOn && !this.isOwner && (employee.userId === this.user.id || (!!employee.id && employee.id === this.user.ownEmployeeId));
   }
 
-  assertNotOwn(employee: OwnedRecord): void {
-    if (this.isOwn(employee)) throw hrRefusal('OWN_RECORD', 'This is your own record. Only the Owner can change your job, pay, bank details, dates and login.');
+  /** `withJob` where the job is refused too: a company with hr-people. */
+  assertNotOwn(employee: OwnedRecord, { withJob = false } = {}): void {
+    if (this.isOwn(employee)) throw hrRefusal('OWN_RECORD', `This is your own record. Only the Owner can change your ${withJob ? 'job, ' : ''}pay, bank details, dates and login.`);
   }
 
   get mayDoOwnerSteps(): boolean {
