@@ -10,6 +10,7 @@ const admin: RequestUser = {
 describe('UsersService.invite and existing accounts (multi-workspace 4d)', () => {
   function harness(member: unknown) {
     const prisma = {
+      employee: { count: jest.fn().mockResolvedValue(0) },
       user: { findFirst: jest.fn().mockResolvedValue(member), findUnique: jest.fn().mockResolvedValue({ id: 'admin-1', shop: null }) },
       role: { findFirst: jest.fn().mockResolvedValue({ id: 'role-sales', name: RoleName.SALES }), findUnique: jest.fn().mockResolvedValue({ id: 'role-sales', name: RoleName.SALES }) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -35,6 +36,12 @@ describe('UsersService.invite and existing accounts (multi-workspace 4d)', () =>
 
   it('lets an admin invite someone with a staff login to a paid role', async () => {
     await expect(harness({ memberships: [{ status: 'ACTIVE', role: { name: 'STAFF' } }] }).service.invite(admin, dto)).rejects.toThrow('stop after the checks');
+  });
+
+  it('leaves the login of somebody whose pay is hidden to the Owner', async () => {
+    const { service, prisma } = harness({ id: 'u-9', memberships: [{ status: 'ACTIVE', role: { name: 'STAFF' } }] });
+    prisma.employee.count.mockResolvedValue(1);
+    await expect(service.invite(admin, dto)).rejects.toMatchObject({ response: { code: 'PAY_HIDDEN' } });
   });
 
   it('creating a user with a password is refused for an email that already has an account', async () => {

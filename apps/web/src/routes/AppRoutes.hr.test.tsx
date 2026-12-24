@@ -79,7 +79,14 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(api.get).not.toHaveBeenCalledWith('/hr-setup/available');
   });
 
-  it.each(['/hr/attendance', '/hr/approvals', '/hr/settings/roles'])('has no %s', async (path) => {
+  it('has the page of the roles, which says that the HR role is not switched on', async () => {
+    answers['/hr-roles'] = { available: false, people: [], roles: [] };
+    await openHr('/hr/settings/roles', { role: 'OWNER' });
+    expect(await screen.findByText('The HR role is not switched on', undefined, { timeout: 30_000 })).toBeInTheDocument();
+    expect(menu()).not.toContain('Roles');
+  });
+
+  it.each(['/hr/attendance', '/hr/approvals', '/hr/settings'])('has no %s', async (path) => {
     await openHr(path, { role: 'OWNER' });
     expect(await screen.findByText('This page does not exist', undefined, { timeout: 30_000 })).toBeInTheDocument();
     expect(screen.queryByText('Priya Raman')).not.toBeInTheDocument();

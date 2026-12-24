@@ -25,7 +25,7 @@ export function HistoryLines({ filters, showEmployee = false }: { filters: HrHis
                 </div>
                 {line.changes.length > 0 && (
                   <ul className="mt-1 space-y-0.5 text-hr-muted">
-                    {line.changes.map((change, index) => <li key={`${change.field}-${index}`} className="wrap-anywhere">{changeText(change)}</li>)}
+                    {line.changes.map((change, index) => <li key={`${change.field}-${index}`} className="wrap-anywhere">{changeText(change, line.action)}</li>)}
                   </ul>
                 )}
                 {line.reason && <p className="mt-1 wrap-anywhere">Reason: {line.reason}</p>}

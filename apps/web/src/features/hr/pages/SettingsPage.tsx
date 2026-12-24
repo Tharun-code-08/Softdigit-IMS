@@ -4,7 +4,6 @@ import { Card } from '../ui/basics';
 import { Switch } from '../ui/fields';
 import { HrIcon } from '../ui/icons';
 import { Loaded, PageHeader } from '../ui/page';
-import { SettingsTabs } from './shared';
 
 export function SettingsPage() {
   const parts = useHr('parts');
@@ -16,7 +15,6 @@ export function SettingsPage() {
         title="HR parts"
         subtitle="Turn each part on when it is ready. The phone app shows only the parts that are on."
       />
-      <SettingsTabs />
       <Loaded query={parts}>
         {(list) => list.map((part) => (
           <Card key={part.id} className="p-5">

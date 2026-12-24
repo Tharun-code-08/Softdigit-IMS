@@ -111,6 +111,7 @@ export class PhoneSignInService {
   async verifyHrCode(rawPhone: string, code: string, ctx: LoginContext) {
     const opened = await this.staffJoin.openWithHrCode(signInPhone(rawPhone), code, ctx);
     const result = await this.auth.issueSessionForUser(opened.userId, { ...ctx, method: 'hr_code' }, opened.companyId);
+    await this.staffJoin.endIfHiddenMeanwhile(opened);
     return { ...result, mfaRequired: false as const };
   }
 

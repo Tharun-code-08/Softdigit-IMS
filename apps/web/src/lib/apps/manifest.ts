@@ -218,7 +218,7 @@ export const APP_MANIFEST: AppManifest[] = [
   },
   {
     id: 'hr',
-    title: 'HR',
+    title: 'HRMS',
     description: 'Your staff, their app logins and their pay',
     icon: 'employees',
     sections: [
