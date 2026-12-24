@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSetupList, type SetupLine } from '@/hooks/use-setup-list';
+import { NotUpToDate } from '../attendance/NotUpToDate';
+import { FROM_HR } from '../employees/form-link';
 import { Badge, Banner, ButtonLink, Card, CardTitle, EmptyState } from '../ui/basics';
 import { HrIcon } from '../ui/icons';
 import { Loaded, PageHeader, Segmented } from '../ui/page';
@@ -14,6 +16,7 @@ export function SetupListPage() {
   return (
     <>
       <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Setup list' }]} title="Setup list" subtitle="What is entered, and what is still missing. Each line opens the page where you enter it." />
+      <NotUpToDate query={list} />
       <Loaded query={list}>
         {(lines) => (lines
           ? <SetupGroups lines={lines} />
@@ -52,7 +55,7 @@ function SetupRow({ line }: { line: SetupLine }) {
   const title = titleOf(line);
   return (
     <li className="border-t border-hr-line">
-      <Link to={line.to} className="flex items-center gap-3 px-4 py-3 hover:bg-hr-subtle">
+      <Link to={line.to} state={FROM_HR} className="flex items-center gap-3 px-4 py-3 hover:bg-hr-subtle">
         <span className="min-w-0 flex-1">
           <span className="hr-body-medium block">{title}</span>
           {title !== line.text && <span className="hr-foot block text-hr-muted">{line.text}</span>}

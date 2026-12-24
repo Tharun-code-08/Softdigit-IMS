@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
-import { refusalCode } from './use-hr-settings';
+import { isOff } from './use-employee-job';
 
 export type SetupGroup = 'PEOPLE' | 'ATTENDANCE';
 /** `MISSING` has to be done before the part starts. `LOOK` is worth a look and stops nothing. */
@@ -20,7 +20,7 @@ export function useSetupList() {
       try {
         return apiData(await api.get('/hr-setup-list')) as SetupLine[];
       } catch (error: unknown) {
-        if (refusalCode(error) === 'NOT_SWITCHED_ON') return null;
+        if (isOff(error)) return null;
         throw error;
       }
     },

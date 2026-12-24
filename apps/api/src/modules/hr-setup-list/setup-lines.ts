@@ -1,5 +1,5 @@
 import type { SetupGroup, SetupLineDto, SetupState } from './setup-list.dto';
-import type { Named, PeopleFacts } from './setup-facts';
+import type { Named, PeopleFacts, RegisterFact } from './setup-facts';
 
 /** What a line says about itself; its key and its group come from where it stands. */
 type Finding = { state: SetupState; count: number; text: string; to: string };
@@ -22,8 +22,11 @@ const counted = (count: number, one: string, many: string) => `${count} ${count 
 const done = (text: string, to: string, count = 0): Finding => ({ state: 'DONE', count, text, to });
 /** The place in the record of the only person it is about, or else the list. */
 const at = (people: readonly Named[], place: string) => (people.length === 1 ? `${EMPLOYEES}/${people[0].id}${place}` : EMPLOYEES);
+const OVERVIEW = '';
 const JOB = '?tab=job';
 const FORM = '/edit';
+/** The facts that are entered with the job, and not in the form. */
+const OF_THE_JOB: readonly RegisterFact[] = ['designation', 'legal group'];
 
 /** A line about people: done while nobody is in it. */
 function about(state: SetupState, people: readonly Named[], place: string, text: string, otherwise: string): Finding {
@@ -33,6 +36,8 @@ function about(state: SetupState, people: readonly Named[], place: string, text:
 export type Numbers = { wrong: Named[]; twice: Named[]; missing: Named[] };
 export type Contact = { isNamed: boolean; name: string | null };
 export type Notice = { isInForce: boolean; needsTamil: boolean; unread: Named[]; withoutYes: Named[] };
+/** Whose full number is still saved. `ofEverybody`: nobody's numbers are hidden from the reader. */
+export type WholeAadhaar = { people: Named[]; ofEverybody: boolean };
 export type People = {
   facts: PeopleFacts;
   numbers: Numbers;
@@ -41,8 +46,8 @@ export type People = {
   contact: Contact;
   /** Null: the privacy notice is not switched on. */
   notice: Notice | null;
-  /** Null: the numbers cannot be read at the moment, so nobody can say. */
-  wholeAadhaar: Named[] | null;
+  /** Null: the reader may not see such numbers, or they cannot be read at the moment, so nobody can say. */
+  wholeAadhaar: WholeAadhaar | null;
   leaversWithLogin: Named[];
 };
 
@@ -52,16 +57,17 @@ function employees({ facts: { working } }: People): Finding {
 }
 
 function registerFacts({ facts: { withoutFacts: { people, facts } } }: People): Finding {
-  return about('LOOK', people, FORM, `${who(people, 'has', 'have')} no ${facts.join(' or no ')}.`, 'Everybody has them.');
+  const place = facts.every((fact) => OF_THE_JOB.includes(fact)) ? JOB : FORM;
+  return about('LOOK', people, place, `${who(people, 'has', 'have')} no ${facts.join(' or no ')}.`, 'Everybody has them.');
 }
 
-/** A wrong number stops the start; without one somebody only cannot use the app. */
+/** A wrong number stops the start; without one somebody only cannot be invited. */
 function mobileNumbers({ numbers: { wrong, twice, missing } }: People): Finding {
   const people = [...wrong, ...twice, ...missing];
   const text = [
     wrong.length && `${who(wrong, 'has', 'have')} a number that is not an Indian mobile number.`,
     twice.length && `${who(twice, 'has', 'have')} a number that somebody else has too.`,
-    missing.length && `${who(missing, 'has', 'have')} no mobile number and cannot use the phone app.`,
+    missing.length && `${who(missing, 'has', 'have')} no mobile number and cannot be invited to the phone app.`,
   ].filter(Boolean).join(' ');
   return about(wrong.length || twice.length ? 'MISSING' : 'LOOK', people, FORM, text, 'Everybody has one.');
 }
@@ -93,16 +99,20 @@ function privacyNotice({ isInForce, needsTamil, unread, withoutYes }: Notice): F
     unread.length && `${who(unread, 'has', 'have')} not read it yet.`,
     withoutYes.length && `${who(withoutYes, 'has', 'have')} a bank account here without having said yes to it.`,
   ].filter(Boolean).join(' ');
-  if (!text) return done('Everybody has read it.', NOTICE);
-  return { state: 'LOOK', count: new Set([...unread, ...withoutYes].map(({ id }) => id)).size, text, to: NOTICE };
+  if (!text) return done('Everybody has answered it.', NOTICE);
+  return { state: 'LOOK', count: new Set([...unread, ...withoutYes].map(({ id }) => id)).size, text, to: `${NOTICE}?view=Who+has+read+it` };
+}
+
+function fullAadhaar({ people, ofEverybody }: WholeAadhaar): Finding {
+  return about('LOOK', people, OVERVIEW, `A full Aadhaar number is still saved for ${names(people)}.`, ofEverybody ? 'None is saved.' : 'None is saved for the people whose numbers you may see.');
 }
 
 function leaverLogins(people: readonly Named[]): Finding {
-  const [only] = people;
-  if (!only) return done('None is open.', EMPLOYEES);
+  if (!people.length) return done('None is open.', EMPLOYEES);
+  const isOne = people.length === 1;
   return {
-    state: 'LOOK', count: people.length, to: people.length === 1 ? `${EMPLOYEES}/${only.id}${JOB}` : `${EMPLOYEES}?rows=all&status=EXITED`,
-    text: `${who(people, 'has', 'have')} left, and their paid ${people.length === 1 ? 'login is' : 'logins are'} still open.`,
+    state: 'LOOK', count: people.length, to: isOne ? at(people, OVERVIEW) : `${EMPLOYEES}?rows=all`,
+    text: `${who(people, 'has', 'have')} left, and their paid ${isOne ? 'login is' : 'logins are'} still open. The Owner or an Admin closes ${isOne ? 'it' : 'them'} on the Users page.`,
   };
 }
 
@@ -118,7 +128,7 @@ export function peopleLines(people: People): SetupLineDto[] {
     managers: managers(people),
     managersInApp: people.managersNotJoined && managersInApp(people.managersNotJoined),
     contactPerson: contactPerson(people.contact),
-    fullAadhaar: people.wholeAadhaar && about('LOOK', people.wholeAadhaar, FORM, `A full Aadhaar number is still saved for ${names(people.wholeAadhaar)}.`, 'None is saved.'),
+    fullAadhaar: people.wholeAadhaar && fullAadhaar(people.wholeAadhaar),
     leaverLogins: leaverLogins(people.leaversWithLogin),
     privacyNotice: people.notice && privacyNotice(people.notice),
   });
@@ -138,7 +148,7 @@ function holidays({ holidays: { allowed, year, short, nextShort } }: Attendance)
   const fewer = (shops: Named[], of: number) => `${who(shops, 'has', 'have')} fewer than ${allowed.national} national or ${allowed.festival} festival holidays in ${of}.`;
   const to = `${ROSTER}/holidays`;
   if (short.length) return { state: 'MISSING', count: short.length, text: fewer(short, year), to };
-  if (nextShort.length) return { state: 'LOOK', count: nextShort.length, text: fewer(nextShort, year + 1), to };
+  if (nextShort.length) return { state: 'LOOK', count: nextShort.length, text: fewer(nextShort, year + 1), to: `${to}?year=${year + 1}` };
   return done(`Every shop has ${allowed.national} national and ${allowed.festival} festival holidays.`, to);
 }
 

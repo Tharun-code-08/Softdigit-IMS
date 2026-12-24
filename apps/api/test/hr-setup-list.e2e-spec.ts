@@ -115,9 +115,26 @@ describe('Setup list of HR (e2e)', () => {
     const left = { status: 'EXITED', isActive: false, exitDate: new Date('2026-01-31') } as const;
     const ravi = await hire('Ravi', { ...left, userId: paid.id });
     await hire('Sita', { ...left, userId: staff.id });
-    expect((await list()).leaverLogins).toMatchObject({ state: 'LOOK', count: 1, text: 'Ravi has left, and their paid login is still open.', to: `/hr/employees/${ravi.id}?tab=job` });
+    expect((await list()).leaverLogins).toMatchObject({ state: 'LOOK', count: 1, text: 'Ravi has left, and their paid login is still open. The Owner or an Admin closes it on the Users page.', to: `/hr/employees/${ravi.id}` });
     await prisma.companyMembership.updateMany({ where: { userId: paid.id }, data: { status: 'SUSPENDED' } });
     expect((await list()).leaverLogins.state).toBe('DONE');
+
+    // The only Owner keeps their login, also after their own record has ended. With a second Owner it can be closed.
+    const record = await hire('Uma', { ...left, userId: owner.user.id });
+    expect((await list()).leaverLogins.state).toBe('DONE');
+    const second = await login(RoleName.OWNER);
+    expect((await list()).leaverLogins).toMatchObject({ state: 'LOOK', count: 1, to: `/hr/employees/${record.id}` });
+    await prisma.companyMembership.updateMany({ where: { userId: second.id }, data: { status: 'REMOVED' } });
+    expect((await list()).leaverLogins.state).toBe('DONE');
+  });
+
+  it('finds a number twice as the invitation does: also with somebody whose last day has passed', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const asha = await prisma.employee.findFirstOrThrow({ where: { companyId: companyId(), name: 'Asha' } });
+    const past = await hire('Vani', { phone: asha.phone, exitDate: new Date('2026-01-31') });
+    expect((await list()).mobileNumbers).toMatchObject({ state: 'MISSING', count: 1, text: 'Asha has a number that somebody else has too.' });
+    await prisma.employee.update({ where: { id: past.id }, data: { status: 'EXITED' } });
+    expect((await list()).mobileNumbers).toMatchObject({ state: 'DONE' });
   });
 
   it('has the attendance lines with attendance, from the same places as its pages', async () => {
@@ -146,8 +163,19 @@ describe('Setup list of HR (e2e)', () => {
     const people = await prisma.employee.findMany({ where: { companyId: companyId(), name: { in: ['Asha', 'Meera'] } } });
     await prisma.hrNoticeAnswer.createMany({ data: people.map(({ id }) => ({ companyId: companyId(), employeeId: id, noticeId: notice.id, reply: 'READ' as const, way: 'PAPER' as const, day: new Date('2026-12-01'), answeredAt: now })) });
     expect((await list()).privacyNotice).toMatchObject({ state: 'DONE' });
+    expect((await list()).privacyNotice.text).toBe('Everybody has answered it.');
     await prisma.employee.updateMany({ where: { name: 'Asha', companyId: companyId() }, data: { upiId: 'asha@bank' } });
-    expect((await list()).privacyNotice).toMatchObject({ state: 'LOOK', count: 1, text: 'Asha has a bank account here without having said yes to it.' });
+    expect((await list()).privacyNotice).toMatchObject({ state: 'LOOK', count: 1, to: '/hr/settings/privacy-notice?view=Who+has+read+it', text: 'Asha has a bank account here without having said yes to it.' });
+  });
+
+  it('leaves the Aadhaar line out for somebody without the right to such numbers', async () => {
+    if (!E2E_DB_ENABLED) return;
+    // Without the HR office an Admin does the work of HR.
+    const admin = await login(RoleName.ADMIN);
+    const lines = await list(admin.token);
+    expect(lines).toHaveProperty('employees');
+    expect(lines).not.toHaveProperty('fullAadhaar');
+    expect(await list()).toHaveProperty('fullAadhaar');
   });
 
   it('is for the Owner and HR, names nobody whose pay is hidden with their numbers, and stays in the company', async () => {
@@ -158,7 +186,7 @@ describe('Setup list of HR (e2e)', () => {
     await prisma.$transaction((tx) => saveSecret(tx, { companyId: companyId(), employeeId: hidden.id }, 'ID_PROOF', '234567890123'));
     expect((await list()).fullAadhaar).toMatchObject({ state: 'LOOK', text: 'A full Aadhaar number is still saved for Hidden Person.' });
     const seen = await list(hr.token);
-    expect(seen.fullAadhaar).toMatchObject({ state: 'DONE' });
+    expect(seen.fullAadhaar).toMatchObject({ state: 'DONE', text: 'None is saved for the people whose numbers you may see.' });
     expect(seen.privacyNotice.text).not.toMatch(/Hidden Person has a bank account|and Hidden Person have a bank account/);
     for (const role of [RoleName.ADMIN, RoleName.ACCOUNTANT, RoleName.STAFF]) expect({ role, code: (await code(send('get', '/hr-setup-list', undefined, (await login(role)).token))).slice(0, 3) }).toEqual({ role, code: '403' });
     const other = await seedWorkflowMasterData(app);

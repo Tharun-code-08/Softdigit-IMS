@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { MembershipStatus, RoleName } from '@prisma/client';
 import { isPayHiddenFrom } from '../../common/auth/hidden-pay';
 import { HrOffice } from '../../common/auth/hr-office.service';
+import { holdsPermission } from '../../common/auth/permission-catalog';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyToday } from '../../common/utils/tenant-today';
@@ -19,7 +20,7 @@ import { parseDay } from '../payroll/pay-lines';
 import { numberProblem, numbersUsedTwice } from '../staff-logins/phone-numbers';
 import { StaffLoginsService } from '../staff-logins/staff-logins.service';
 import { byName, peopleFacts, type Named, type PeopleFacts } from './setup-facts';
-import { attendanceLines, peopleLines, type Attendance, type Contact, type Notice, type Numbers } from './setup-lines';
+import { attendanceLines, peopleLines, type Attendance, type Contact, type Notice, type Numbers, type WholeAadhaar } from './setup-lines';
 import type { SetupLineDto } from './setup-list.dto';
 
 /** From this day on staff can ask for the notice in Tamil. */
@@ -92,20 +93,23 @@ export class SetupListService {
   }
 
   /** Whoever may not see the numbers of a person cannot shorten them either, so nobody is named to them. */
-  private async wholeAadhaar(user: RequestUser, everybody: Everybody): Promise<Named[] | null> {
+  private async wholeAadhaar(user: RequestUser, everybody: Everybody): Promise<WholeAadhaar | null> {
+    if (!holdsPermission(user.permissions ?? [], 'employee:private')) return null;
     const saved = await savedWholeAadhaar(this.prisma, requireCompanyId(user));
-    return saved && named(everybody.filter((person) => saved.has(person.id) && !isPayHiddenFrom(user, person)));
+    const shown = everybody.filter((person) => !isPayHiddenFrom(user, person));
+    return saved && { people: named(shown.filter(({ id }) => saved.has(id))), ofEverybody: shown.length === everybody.length };
   }
 
-  /** People who have left and whose paid login still opens. The Owner's own is nothing to close. */
+  /** People who have left and whose paid login still opens. The only Owner's own is nothing to close. */
   private async leaversWithLogin(companyId: string, everybody: Everybody, today: Date): Promise<Named[]> {
     const leavers = everybody.filter((person) => hasLeft(person) && !(person.exitDate && person.exitDate >= today));
     const loginsOf = ({ userId, staffLogin }: Everybody[number]) => [userId, staffLogin?.userId].filter((id) => !!id) as string[];
     const open = await this.prisma.companyMembership.findMany({
-      where: { companyId, status: MembershipStatus.ACTIVE, userId: { in: leavers.flatMap(loginsOf) }, role: { name: { notIn: [RoleName.OWNER, RoleName.STAFF] } } },
-      select: { userId: true },
+      where: { companyId, status: MembershipStatus.ACTIVE, OR: [{ role: { name: RoleName.OWNER } }, { userId: { in: leavers.flatMap(loginsOf) }, role: { name: { not: RoleName.STAFF } } }] },
+      select: { userId: true, role: { select: { name: true } } },
     });
-    const isOpen = new Set(open.map(({ userId }) => userId));
+    const owners = open.filter(({ role }) => role.name === RoleName.OWNER).length;
+    const isOpen = new Set(open.filter(({ role }) => role.name !== RoleName.OWNER || owners > 1).map(({ userId }) => userId));
     // Somebody who came back has a second record with the same login.
     const works = new Set(everybody.filter((person) => !leavers.includes(person)).flatMap(loginsOf));
     return named(leavers.filter((person) => loginsOf(person).some((id) => isOpen.has(id) && !works.has(id))));
@@ -140,7 +144,8 @@ const named = (rows: readonly Named[]): Named[] => rows.map(({ id, name }) => ({
 function numbersOf(everybody: Everybody, { working }: PeopleFacts): Numbers {
   const works = new Set(working.map(({ id }) => id));
   const people = everybody.filter(({ id }) => works.has(id));
-  const twice = numbersUsedTwice(people.map(({ phone }) => phone));
+  // Also with a number of somebody who is still marked as working after their last day, as when they are invited.
+  const twice = numbersUsedTwice(everybody.filter((person) => !hasLeft(person)).map(({ phone }) => phone));
   const having = (problem: ReturnType<typeof numberProblem>) => named(people.filter(({ phone }) => numberProblem(phone, twice) === problem));
   return { wrong: having('NUMBER_WRONG'), twice: having('NUMBER_USED_TWICE'), missing: having('NUMBER_MISSING') };
 }

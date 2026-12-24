@@ -11,7 +11,7 @@ const person = (name: string, more: Partial<PersonRow> = {}): PersonRow => ({
 const facts = (...people: PersonRow[]) => peopleFacts(people, TODAY);
 const list = (people: PersonRow[], more: Partial<People> = {}) => {
   const lines = peopleLines({
-    facts: facts(...people), numbers: { wrong: [], twice: [], missing: [] }, managersNotJoined: null, contact: { isNamed: true, name: 'Meena' }, notice: null, wholeAadhaar: [], leaversWithLogin: [], ...more,
+    facts: facts(...people), numbers: { wrong: [], twice: [], missing: [] }, managersNotJoined: null, contact: { isNamed: true, name: 'Meena' }, notice: null, wholeAadhaar: { people: [], ofEverybody: true }, leaversWithLogin: [], ...more,
   });
   return Object.fromEntries(lines.map(({ key, state, count, text, to }) => [key, [state, count, text, to]]));
 };
@@ -71,12 +71,14 @@ describe('the lines about people', () => {
       joiningDay: ['MISSING', 1, 'Asha has no joining day.', '/hr/employees/asha?tab=job'],
       registerFacts: ['LOOK', 1, 'Asha has no gender or no designation.', '/hr/employees/asha/edit'],
     });
+    // These two are entered with the job, not in the form.
+    expect(list([person('Asha', { designation: null, jobLines: [] })]).registerFacts).toEqual(['LOOK', 1, 'Asha has no designation or no legal group.', '/hr/employees/asha?tab=job']);
     expect(list([person('Bala', { dateOfBirth: null }), person('Asha', { dateOfBirth: null })]).birthDate).toEqual(['MISSING', 2, 'Asha and Bala have no date of birth.', '/hr/employees']);
     expect(list([person('Asha', { exitDate: day('2026-12-01') })]).lastDay).toEqual(['MISSING', 1, 'Asha has a last day in the past, but is still marked as working.', '/hr/employees/asha?tab=job']);
   });
 
   it('a wrong number is missing, none at all is worth a look', () => {
-    expect(list([], { numbers: { wrong: [], twice: [], missing: [asha] } }).mobileNumbers).toEqual(['LOOK', 1, 'Asha has no mobile number and cannot use the phone app.', '/hr/employees/asha/edit']);
+    expect(list([], { numbers: { wrong: [], twice: [], missing: [asha] } }).mobileNumbers).toEqual(['LOOK', 1, 'Asha has no mobile number and cannot be invited to the phone app.', '/hr/employees/asha/edit']);
     expect(list([], { numbers: { wrong: [chitra], twice: [asha, bala], missing: [] } }).mobileNumbers)
       .toEqual(['MISSING', 3, 'Chitra has a number that is not an Indian mobile number. Asha and Bala have a number that somebody else has too.', '/hr/employees']);
   });
@@ -95,23 +97,27 @@ describe('the lines about people', () => {
 
   it('the privacy notice only where it is switched on', () => {
     const notice = { isInForce: true, needsTamil: false, unread: [], withoutYes: [] };
-    const line = (more: object) => list([], { notice: { ...notice, ...more } }).privacyNotice.slice(0, 3);
-    expect(line({})).toEqual(['DONE', 0, 'Everybody has read it.']);
-    expect(line({ isInForce: false, needsTamil: false })).toEqual(['MISSING', 1, 'No version is in force.']);
-    expect(line({ needsTamil: true, unread: [asha] })).toEqual(['MISSING', 1, 'The version in force has no Tamil text.']);
+    const line = (more: object) => list([], { notice: { ...notice, ...more } }).privacyNotice;
+    const page = '/hr/settings/privacy-notice';
+    expect(line({})).toEqual(['DONE', 0, 'Everybody has answered it.', page]);
+    expect(line({ isInForce: false, needsTamil: false })).toEqual(['MISSING', 1, 'No version is in force.', page]);
+    expect(line({ needsTamil: true, unread: [asha] })).toEqual(['MISSING', 1, 'The version in force has no Tamil text.', page]);
     // One person in both sentences counts once.
-    expect(line({ unread: [asha, bala], withoutYes: [asha] })).toEqual(['LOOK', 2, 'Asha and Bala have not read it yet. Asha has a bank account here without having said yes to it.']);
+    expect(line({ unread: [asha, bala], withoutYes: [asha] })).toEqual(['LOOK', 2, 'Asha and Bala have not read it yet. Asha has a bank account here without having said yes to it.', `${page}?view=Who+has+read+it`]);
   });
 
   it('leaves out what nobody can say, and never calls it done', () => {
     expect(list([], { wholeAadhaar: null })).not.toHaveProperty('fullAadhaar');
-    expect(list([], { wholeAadhaar: [asha] }).fullAadhaar).toEqual(['LOOK', 1, 'A full Aadhaar number is still saved for Asha.', '/hr/employees/asha/edit']);
+    expect(list([], { wholeAadhaar: { people: [asha], ofEverybody: true } }).fullAadhaar).toEqual(['LOOK', 1, 'A full Aadhaar number is still saved for Asha.', '/hr/employees/asha']);
+    expect(list([]).fullAadhaar).toEqual(['DONE', 0, 'None is saved.', '/hr/employees']);
+    // The same words whether or not one of the hidden people has such a number.
+    expect(list([], { wholeAadhaar: { people: [], ofEverybody: false } }).fullAadhaar).toEqual(['DONE', 0, 'None is saved for the people whose numbers you may see.', '/hr/employees']);
     expect(list([], { managersNotJoined: [asha] }).managersInApp).toEqual(['LOOK', 1, 'Asha has not joined yet.', '/hr/employees/asha?tab=login']);
   });
 
   it('paid logins of people who left', () => {
-    expect(list([], { leaversWithLogin: [asha] }).leaverLogins).toEqual(['LOOK', 1, 'Asha has left, and their paid login is still open.', '/hr/employees/asha?tab=job']);
-    expect(list([], { leaversWithLogin: [asha, bala] }).leaverLogins).toEqual(['LOOK', 2, 'Asha and Bala have left, and their paid logins are still open.', '/hr/employees?rows=all&status=EXITED']);
+    expect(list([], { leaversWithLogin: [asha] }).leaverLogins).toEqual(['LOOK', 1, 'Asha has left, and their paid login is still open. The Owner or an Admin closes it on the Users page.', '/hr/employees/asha']);
+    expect(list([], { leaversWithLogin: [asha, bala] }).leaverLogins).toEqual(['LOOK', 2, 'Asha and Bala have left, and their paid logins are still open. The Owner or an Admin closes them on the Users page.', '/hr/employees?rows=all']);
   });
 });
 
@@ -119,6 +125,7 @@ describe('the lines about attendance', () => {
   const [anna, nagar] = [{ id: 'a', name: 'Anna Nagar' }, { id: 't', name: 'T. Nagar' }];
   const ready: Attendance = { withoutLocation: [], shifts: 3, withoutUsualShift: [], holidays: { allowed: { national: 4, festival: 5 }, year: 2026, short: [], nextShort: [] }, firstDay: { hasAny: true, without: [] } };
   const lines = (more: Partial<Attendance> = {}) => Object.fromEntries(attendanceLines({ ...ready, ...more }).map(({ key, state, count, text }) => [key, [state, count, text]]));
+  const linkOf = (more: object) => attendanceLines({ ...ready, holidays: { ...ready.holidays, ...more } }).find(({ key }) => key === 'holidays')!.to;
 
   it('are done when everything is there', () => {
     expect(lines()).toEqual({
@@ -137,6 +144,7 @@ describe('the lines about attendance', () => {
     const holidays = (more: object) => lines({ holidays: { ...ready.holidays, ...more } }).holidays;
     expect(holidays({ short: [nagar], nextShort: [anna, nagar] })).toEqual(['MISSING', 1, 'T. Nagar has fewer than 4 national or 5 festival holidays in 2026.']);
     expect(holidays({ nextShort: [anna, nagar] })).toEqual(['LOOK', 2, 'Anna Nagar and T. Nagar have fewer than 4 national or 5 festival holidays in 2027.']);
+    expect([linkOf({}), linkOf({ short: [nagar], nextShort: [nagar] }), linkOf({ nextShort: [nagar] })]).toEqual(['/hr/roster/holidays', '/hr/roster/holidays', '/hr/roster/holidays?year=2027']);
   });
 
   it('the first day: one shop is enough to start', () => {

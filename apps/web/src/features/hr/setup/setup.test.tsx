@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { SetupLine } from '@/hooks/use-setup-list';
 import { useAuthStore } from '@/store/authStore';
+import { FROM_HR } from '../employees/form-link';
 import { HrApp } from '../HrApp';
+import { SetupListPage } from './SetupListPage';
 import { summaryOf, titleOf } from './setup-text';
 
 // The real hooks run against a fake API, so these tests see exactly what is asked for.
@@ -17,7 +19,7 @@ const people = [
   line('employees', { count: 2, text: '2 people work here.' }),
   line('joiningDay'),
   line('birthDate', { state: 'MISSING', count: 1, text: 'Asha Rao has no date of birth.', to: '/hr/employees/e1/edit' }),
-  line('mobileNumbers', { state: 'LOOK', count: 1, text: 'Bala Kumar has no mobile number and cannot use the phone app.', to: '/hr/employees/e2/edit' }),
+  line('mobileNumbers', { state: 'LOOK', count: 1, text: 'Bala Kumar has no mobile number and cannot be invited to the phone app.', to: '/hr/employees/e2/edit' }),
 ];
 const attendance = [
   line('shifts', { group: 'ATTENDANCE', count: 3, text: '3 shifts.', to: '/hr/roster/shifts' }),
@@ -102,6 +104,31 @@ describe('the setup list', () => {
     expect(await screen.findByText('Everything is done')).toBeInTheDocument();
     expect(asked()).toBe(2);
   });
+
+  it('keeps the old list when it cannot be read again, and says that it is old', async () => {
+    const user = open();
+    await screen.findByText('2 things are missing');
+    await user.click(screen.getByRole('link', { name: 'Change history' }));
+    answers['/hr-setup-list'] = refused(500, 'INTERNAL');
+    await user.click(screen.getByRole('link', { name: 'Setup list' }));
+    expect(await screen.findByText(/^Not up to date since/)).toBeInTheDocument();
+    expect(screen.getByText('2 things are missing')).toBeInTheDocument();
+    answers['/hr-setup-list'] = () => [line('joiningDay')];
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Everything is done')).toBeInTheDocument();
+    expect(screen.queryByText(/^Not up to date since/)).not.toBeInTheDocument();
+  });
+
+  it('tells the page it opens where the person came from, so that saving leads back', async () => {
+    const Opened = () => <p>{JSON.stringify(useLocation().state)}</p>;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/hr/setup']}><Routes><Route path="/hr/setup" element={<SetupListPage />} /><Route path="*" element={<Opened />} /></Routes></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await userEvent.setup().click(await screen.findByRole('link', { name: /Dates of birth/ }));
+    expect(screen.getByText(JSON.stringify(FROM_HR))).toBeInTheDocument();
+  });
 });
 
 describe('who has the setup list', () => {
@@ -112,6 +139,12 @@ describe('who has the setup list', () => {
     open();
     expect(await screen.findByText('The setup list is not switched on')).toBeInTheDocument();
     expect(inMenu()).not.toBeInTheDocument();
+  });
+
+  it('says the same with a server that does not have it yet', async () => {
+    delete answers['/hr-setup-list'];
+    open();
+    expect(await screen.findByText('The setup list is not switched on')).toBeInTheDocument();
   });
 
   it('is for the Owner and HR', async () => {
