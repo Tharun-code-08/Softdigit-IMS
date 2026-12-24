@@ -1,6 +1,7 @@
 import { formatDate } from '@/pages/accounting/format-date';
 import type { HrHistoryLine } from '@/hooks/use-hr-history';
 import { WAYS } from '../employees/check-in-text';
+import { NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
@@ -53,6 +54,10 @@ const ACTIONS: Record<string, string> = {
   ROSTER_DAYS_CHANGED: 'Days on the roster changed',
   CHECK_IN_RULE_SET: 'Way of checking in set',
   CHECK_IN_RULE_TAKEN_BACK: 'Coming way of checking in taken back',
+  SETTING_SET: 'Setting changed',
+  SETTING_TAKEN_BACK: 'Coming setting taken back',
+  DEPARTMENT_ADDED: 'Department added',
+  DEPARTMENT_CHANGED: 'Department changed',
   NOTICE_PUBLISHED: 'Privacy notice published',
   NOTICE_TAKEN_BACK: 'Coming privacy notice taken back',
   NOTICE_ON_PAPER: 'Privacy notice read on paper',
@@ -73,6 +78,7 @@ const FIELDS: Record<string, string> = {
   shift: 'Shift', starts: 'Starts', ends: 'Ends', restFrom: 'Rest from', restTo: 'Rest to', graceMinutes: 'Grace in minutes', validFrom: 'From which day',
   holiday: 'Holiday', date: 'Date', kind: 'Kind', allShops: 'All shops', shopIds: 'Shops', shops: 'Shops',
   weeklyOffs: 'Weekly days off', from: 'From which day', days: 'Days', to: 'Changed to', way: 'Way of checking in',
+  setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
 };
 
@@ -87,6 +93,8 @@ const VALUES: Record<string, Record<string, string>> = {
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
+  setting: { NEW_PHONE: SETTINGS.NEW_PHONE.title, HR_CONTACT: SETTINGS.HR_CONTACT.title },
+  value: Object.fromEntries(NEW_PHONE_CHOICES.map(({ value, title }) => [value, title])),
   way: { PHONE: WAYS.PHONE.title, HR_MARKS: WAYS.HR_MARKS.title, NOT_NEEDED: WAYS.NOT_NEEDED.title },
   // The home shop is always allowed and never named.
   shops: { none: 'No other shop' },
@@ -114,6 +122,14 @@ export function valueText(field: string, value: string | null): string {
 /** One change in words. A number that was only shown has no old or new value. */
 export function changeText({ field, from, to }: HrHistoryLine['changes'][number], action?: string): string {
   if (action && RIGHTS.has(action)) return `Person: ${to ?? 'not known'}`;
+  if (action?.startsWith('SETTING_') && (field === 'userId' || field === 'value')) {
+    const [label, before, after] = field === 'userId'
+      // Nobody named stands for the Owner.
+      ? ['Contact person', from ?? 'The Owner', to ?? 'The Owner']
+      : ['Value', valueText(field, from), valueText(field, to)];
+    // Only the first day or the reason changed.
+    return before === after ? `${label}: ${after}` : `${label}: ${before} → ${after}`;
+  }
   if (from === null && to === null) return fieldText(field);
   if (from === null) return `${fieldText(field)}: ${valueText(field, to)}`;
   // A usual shift or a way of checking in that was taken back before it started.

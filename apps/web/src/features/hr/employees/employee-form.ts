@@ -186,6 +186,10 @@ export function employeeSaveProblem(err: unknown): { fieldErrors: Record<string,
     const message = getApiErrorMessage(err, 'The last working day is in the past. Clear it or choose a later one.');
     return { fieldErrors: { exitDate: message }, message };
   }
+  if (getApiErrorCode(err) === 'DEPARTMENT_ARCHIVED') {
+    const message = getApiErrorMessage(err, 'That department is in the archive. Choose another one.');
+    return { fieldErrors: { departmentId: message }, message };
+  }
   // Such as "exitDate must not be before the joining date".
   const raw = getApiErrorMessage(err, '');
   const field = Object.keys(CHECKED_FIELD_NAMES).find((name) => raw.startsWith(`${name} `));

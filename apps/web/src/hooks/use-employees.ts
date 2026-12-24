@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
-import { addIn, draftRow, patchIn, useOptimisticMutation } from '@/lib/optimistic';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 /** An employee of the company: HR master data, not a login (a login may be linked). */
 export type Employee = {
@@ -51,7 +51,8 @@ export type EmployeeRef = Pick<Employee, 'id' | 'name' | 'employeeCode'>;
 /** A saved employee, with the other people of the same name. Two may share a name; HR is only told. */
 export type SavedEmployee = Employee & { sameNameAs?: (EmployeeRef & { isActive: boolean })[] };
 
-export type Department = { id: string; name: string; isActive: boolean };
+/** The last three are missing from an older server. `people` work here today and have it. */
+export type Department = { id: string; name: string; isActive: boolean; code?: string | null; version?: number; people?: number };
 
 const keys = {
   all: ['employees'] as const,
@@ -279,15 +280,18 @@ export async function revealEmployeeNumber(id: string, field: 'bankAccountNumber
   return (apiData(res) as { value: string }).value;
 }
 
-/** The departments page: its own small CRUD until HR grows its own screens. */
-export function useCreateDepartment() {
+/** Adds a department, or changes the one with this id. The version is the one the page has seen. */
+export function useSaveDepartment() {
   const qc = useQueryClient();
-  return useOptimisticMutation({
-    mutationFn: async (payload: { name: string }) => {
-      const res = await api.post('/employees/departments', payload);
-      return res.data.data as Department;
+  return useMutation({
+    mutationFn: async ({ id, version, ...change }: { id?: string; version?: number; name?: string; code?: string | null; archived?: boolean }) => {
+      if (id) await api.patch(`/employees/departments/${id}`, { ...change, version });
+      else await api.post('/employees/departments', { name: change.name, code: change.code ?? undefined });
     },
-    optimistic: ({ name }) => addIn(keys.departments, draftRow({ name, isActive: true }), 'end', true),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.departments }),
+    // Also after a refusal: somebody else may have changed it. The name stands on the staff records too.
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.all });
+      void qc.invalidateQueries({ queryKey: ['hr-history'] });
+    },
   });
 }

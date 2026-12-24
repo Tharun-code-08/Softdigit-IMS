@@ -8,7 +8,7 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | The lock of the HR pages, and who works for HR and sees salaries | **Connected** to the API. Part of every build, for companies with an HR role |
 | The privacy notice, and who has read it | **Connected** to the API. Part of every build, for companies with the notice switched on |
 | Roster, shifts, holidays, shops and check-in rules, and how each person checks in | **Connected** to the API. Part of every build, for companies with attendance switched on |
-| Dashboard, attendance, leave and permission, approvals, settings | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
+| Dashboard, attendance, leave and permission, approvals | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
 
 ## See it
 
@@ -38,6 +38,8 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/roster/shifts` | Shifts, and new times from a day on. `?archived=yes` shows the archived ones too | the same |
 | `/hr/roster/holidays?year=2026` | Holidays of last year, this year or next year | the same |
 | `/hr/roster/shops` | Where each shop is, its check-in rules and its first day of attendance | the same |
+| `/hr/settings/company` | What happens with a new phone, and who stands for HR: today, coming and earlier values. `/hr/settings` leads here | `employee:write`, and the switch `hr-people` |
+| `/hr/settings/departments` | Departments: add, rename, archive. `?archived=yes` shows the archived ones too | the same |
 | `/hr/settings/privacy-notice` | The privacy notice: draft and versions. `?view=Who+has+read+it` shows the answers, with `show` and `search`, and records signatures on paper | `employee:write`, changes for the Owner and HR, and its own switch |
 | `/hr/settings/roles` | Who works for HR and who sees salaries, what each person still has to do, the invitations to work for HR, and the roles that give rights | the Owner. In the menu for a company with an HR role, and without one while somebody still has something to take away |
 
@@ -52,7 +54,7 @@ The privacy notice has its own switch, the `hr-notice` feature flag, also off by
 `GET /hr-notice/available`. While that says no, or the server does not know the address yet, the page is not in the menu.
 
 App logins show only for companies with the `hr-app-logins` feature flag. A login that is already open, and the phones it
-is used on, still show on the employee's page without it. A new phone waits until the Owner or HR approves it.
+is used on, still show on the employee's page without it. A new phone waits until the Owner or HR approves it, unless the company accepts new phones at once (`/hr/settings/company`).
 While attendance is switched on, the tab "Login and phones" always shows, if only with the card "How this person checks
 in".
 

@@ -60,6 +60,7 @@ function renderAt(path = '/hr/employees/e1') {
   );
 }
 
+let departments: object[];
 const signIn = (role: string, permissions: string[] = []) =>
   useAuthStore.setState({ user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'A', role, permissions } } as never);
 const openTab = async (name: string) => fireEvent.mouseDown(await screen.findByRole('tab', { name }), { button: 0 });
@@ -75,9 +76,10 @@ beforeEach(() => {
   available = true;
   attendance = async () => ok({ available: false });
   history = [];
+  departments = [{ id: 'd1', name: 'Operations', isActive: true }];
   api.get.mockImplementation((url: string) => {
     if (url === '/employees/e1') return detail();
-    if (url === '/employees/departments') return Promise.resolve(ok([{ id: 'd1', name: 'Operations', isActive: true }]));
+    if (url === '/employees/departments') return Promise.resolve(ok(departments));
     if (url === '/employees/shops') return Promise.resolve(ok([{ id: 's1', shopNumber: 'S1', shopName: 'HQ' }]));
     if (url === '/hr-setup/available') return attendance();
     if (url === '/staff-logins/available') return Promise.resolve(ok({ available }));
@@ -91,6 +93,17 @@ beforeEach(() => {
 });
 
 describe('EmployeePage', () => {
+  it.each([
+    ['their own archived department', false, ['No department', 'Sales', 'Operations']],
+    ['no archived one', true, ['No department', 'Operations', 'Sales']],
+  ])('offers in the form %s', async (_, isActive, offered) => {
+    departments = [{ id: 'd1', name: 'Operations', isActive }, { id: 'd2', name: 'Sales', isActive: true }, { id: 'd3', name: 'Old store', isActive: false }];
+    renderAt('/hr/employees/e1/edit');
+    fireEvent.keyDown(await screen.findByRole('combobox', { name: 'Department' }), { key: 'Enter' });
+    await screen.findByRole('option', { name: 'Sales' });
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(offered);
+  });
+
   it('shows the details, and a login without an email by name only', async () => {
     renderAt();
     expect(await screen.findByText('Prefers evening shifts.')).toBeInTheDocument();
