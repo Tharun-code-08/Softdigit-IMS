@@ -17,7 +17,7 @@ import { HrAppService } from './hr-app.service';
 
 const DEVICE = 'device-12345678';
 const HR_APP = { 'X-Client': 'hr-app', 'X-Device-Id': DEVICE };
-const signedIn = { id: 'u1', role: 'OWNER', companyId: 'c1', appDeviceId: DEVICE as string | undefined };
+const signedIn = { id: 'u1', role: 'OWNER', companyId: 'c1', appDeviceId: DEVICE as string | undefined, workEndedAt: undefined as Date | undefined, sendsUntil: undefined as Date | undefined };
 
 /** Stands in for sign-in: no bearer, no user. */
 @Injectable()
@@ -86,6 +86,19 @@ describe('the start address over HTTP', () => {
     expect(phones.seen).toHaveBeenCalledWith({ companyId: 'c1', employeeId: 'e1', userId: 'u1' }, { deviceId: DEVICE, name: 'Pixel 8', appVersion: '1.4.0' });
   });
 
+  it('says whether the access has ended, and until when the phone may send', async () => {
+    const DAY = 24 * 3600_000;
+    const access = async (workEndedAt?: Date) => {
+      Object.assign(signedIn, { workEndedAt, sendsUntil: workEndedAt && new Date(workEndedAt.getTime() + 2 * DAY) });
+      return (await start().expect(200)).body.access;
+    };
+    expect(await access()).toEqual({ state: 'OPEN', sendUntil: null });
+    // The last day is still to come.
+    expect(await access(new Date(Date.now() + DAY))).toEqual({ state: 'OPEN', sendUntil: null });
+    expect(await access(new Date(Date.now() - DAY))).toEqual({ state: 'ENDED', sendUntil: signedIn.sendsUntil!.toISOString() });
+    await access();
+  });
+
   it('is only for the HR app, on the phone the access token was given to', async () => {
     await start({ 'X-Client': 'mobile-app' }).expect(400);
     await start({ Origin: 'https://app.example.com' }).expect(400);
@@ -122,7 +135,7 @@ describe('the start address over HTTP', () => {
     const schemas = document.components!.schemas as Record<string, { properties: Record<string, unknown>; required?: string[] }>;
     const fields = (name: string) => Object.keys(schemas[name].properties);
     expect(document.paths['/api/v1/hr-app/start'].get!.responses['200']).toMatchObject({ content: { 'application/json': { schema: { $ref: '#/components/schemas/HrAppStartAnswerDto' } } } });
-    expect(fields('HrAppStartDto')).toEqual(['serverTime', 'app', 'person', 'company', 'companies', 'invitations', 'employee', 'phone', 'hrContact', 'parts', 'notice']);
+    expect(fields('HrAppStartDto')).toEqual(['serverTime', 'app', 'person', 'company', 'access', 'companies', 'invitations', 'employee', 'phone', 'hrContact', 'parts', 'notice']);
     expect(fields('StartEmployeeDto')).toEqual(['id', 'code', 'name', 'designation', 'department', 'shop', 'joiningDate', 'leads']);
     expect(schemas.HrAppStartDto.properties.employee).toMatchObject({ nullable: true });
     expect(fields('StartHrContactDto')).toEqual(['name']);

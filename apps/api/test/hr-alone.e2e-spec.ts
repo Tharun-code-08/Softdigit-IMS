@@ -171,6 +171,28 @@ describe('HR role: HR alone (e2e)', () => {
     expect(await prisma.user.count({ where: { email } })).toBe(0);
   });
 
+  it('does not start for somebody who has left, and ends by itself for somebody who leaves', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await app.get(FeatureFlagsService, { strict: false }).setEnabled(owner.companyId, 'hr-people', true);
+    const day = (offset: number) => new Date(new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10));
+    const [gone, leaving] = [await employee('Gone', { status: 'EXITED', exitDate: day(-3) }), await employee('Leaving')];
+    expect(await invite(400, { email: newEmail(), employeeId: gone.id })).toMatchObject({ code: 'HAS_LEFT' });
+
+    const email = newEmail();
+    await invite(201, { email, employeeId: leaving.id });
+    await prisma.employee.update({ where: { id: leaving.id }, data: { status: 'EXITED', exitDate: day(-3) } });
+    expect((await accept(email, 400)).message).toContain('has ended');
+    expect(await prisma.user.count({ where: { email } })).toBe(0);
+    await prisma.employee.update({ where: { id: leaving.id }, data: { status: 'ON_NOTICE', exitDate: day(3) } });
+    const joined = await accept(email);
+    const { workEndedAt, sendsUntil } = await place(joined.user.id);
+    expect([workEndedAt, sendsUntil].map((moment) => moment! > new Date())).toEqual([true, true]);
+
+    // Without the job history nothing of this changes.
+    await app.get(FeatureFlagsService, { strict: false }).setEnabled(owner.companyId, 'hr-people', false);
+    await invite(201, { email: newEmail(), employeeId: gone.id });
+  });
+
   it('ends with the HR role; with a login for the HR app the person stays staff', async () => {
     if (!E2E_DB_ENABLED) return;
     const hr = await hrAlone();

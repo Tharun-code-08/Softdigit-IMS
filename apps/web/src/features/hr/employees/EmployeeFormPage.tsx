@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import { useEmployeeJob } from '@/hooks/use-employee-job';
 import {
   useCreateEmployee,
   useEmployeeDepartments,
@@ -11,11 +12,14 @@ import {
 } from '@/hooks/use-employees';
 import { useBankYesNeeded, useNoticePerson } from '@/hooks/use-hr-notice';
 import { useHrSettings } from '@/hooks/use-hr-settings';
+import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { useIsOwnRecord, useIsPayHiddenFromMe } from '../door/use-hr-can';
-import { Banner, Button, Card, LoadProblem, Note } from '../ui/basics';
+import { under18Text } from '../job/job-text';
+import { companyToday } from '../payroll/payroll-format';
+import { Banner, Button, Card, LoadProblem, Note, TextLink } from '../ui/basics';
 import { Field, SelectField, TextArea, TextField, type Option } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
 import {
@@ -33,8 +37,8 @@ import {
 } from './employee-form';
 import { EMPLOYEE_STATUSES, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
 import { EmployeePicker } from './EmployeePicker';
-import { FROM_HR, ownRecordNote, PAY_HIDDEN_NOTE } from './form-link';
-import { unfinishedInputs } from './typed-inputs';
+import { FROM_HR, jobTabPath, ownRecordNote, PAY_HIDDEN_NOTE } from './form-link';
+import { FIRST_EMPLOYEE_YEAR, unfinishedInputs, yearProblem } from './typed-inputs';
 
 /** New employee, and at `/hr/employees/:id/edit` the same form for one who is already there. */
 export function EmployeeFormPage() {
@@ -42,10 +46,17 @@ export function EmployeeFormPage() {
   return id ? <EditEmployee key={id} id={id} /> : <Editor employee={null} />;
 }
 
-/** Loads the full record first: the list has no pay, bank, manager or address, and saving from it would lose them. */
+/**
+ * Loads the full record first: the list has no pay, bank, manager or address, and saving from it would lose them. And
+ * whether the company has job histories. When that cannot be known the form has the fields of the job: the server takes
+ * them in either case.
+ */
 function EditEmployee({ id }: { id: string }) {
   const query = useEmployeeForEdit(id);
-  return <Loaded query={query}>{(employee) => <Editor employee={employee} />}</Loaded>;
+  const job = useEmployeeJob(id);
+  // Only the first answer is waited for: when it failed and is asked again, somebody is typing in the form already.
+  const isAsked = job.isPending && job.errorUpdateCount === 0;
+  return <Loaded query={{ ...query, data: isAsked ? undefined : query.data }}>{(employee) => <Editor employee={employee} hasJobTab={!!job.data} />}</Loaded>;
 }
 
 const NONE = 'none';
@@ -55,12 +66,17 @@ function withCurrent(options: Option[], current: Option | null): Option[] {
   return current && !options.some((o) => o.value === current.value) ? [...options, current] : options;
 }
 
-/** An edit sends only what was changed. Pay and bank show only to those who may change them. */
-function Editor({ employee }: { employee: Employee | null }) {
+/**
+ * An edit sends only what was changed. Pay and bank show only to those who may change them. `hasJobTab`: the job, the
+ * joining day and the last day are changed on the tab Job history, where each change gets its day and its reason.
+ */
+function Editor({ employee, hasJobTab = false }: { employee: Employee | null; hasJobTab?: boolean }) {
   const navigate = useNavigate();
   const { state } = useLocation();
   // The record the form started from. It stays the same while someone types, so the comparison stays right.
   const [loaded] = useState(employee);
+  // Nor do its fields come and go.
+  const [jobElsewhere] = useState(hasJobTab);
   const [form, setForm] = useState<EmployeeForm>(() => (employee ? formFromEmployee(employee) : emptyForm()));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
@@ -76,7 +92,8 @@ function Editor({ employee }: { employee: Employee | null }) {
   // Somebody may change pay without seeing it, but not where the bank fields they may see were left out.
   const canSetPay = hasPermission(user, 'payroll:manage') && !isPayHidden && (canSetBank || !hasBankRight);
   const isOwn = useIsOwnRecord(loaded);
-  const settings = useHrSettings(isOwn);
+  // These are there in a company with job histories.
+  const settings = useHrSettings();
   // With the privacy notice on, an account is written down only after the person's yes. The server checks it too.
   const asksForYes = useBankYesNeeded(canSetBank).data === true;
   const notice = useNoticePerson(loaded?.id ?? '', asksForYes && loaded !== null);
@@ -87,6 +104,13 @@ function Editor({ employee }: { employee: Employee | null }) {
   const hadLeft = loaded?.status === 'EXITED' || loaded?.isActive === false;
   const todayIsSaved = form.status === 'EXITED' && !form.exitDate && !hadLeft;
   const fieldsRef = useRef<HTMLDivElement>(null);
+  const attendance = useHrSetupAvailable(true);
+  // Only where it makes a difference. While a year is typed, the browser gives days such as in the year 2.
+  const today = companyToday();
+  const startsOn = form.joiningDate > today ? form.joiningDate : today;
+  const under18 = (attendance.data || settings.data) && !yearProblem(startsOn, FIRST_EMPLOYEE_YEAR) && !yearProblem(form.dateOfBirth, FIRST_EMPLOYEE_YEAR)
+    ? under18Text(form.dateOfBirth, startsOn, attendance.data === true)
+    : null;
 
   const set = <K extends keyof EmployeeForm>(key: K, value: EmployeeForm[K]) => setForm({ ...form, [key]: value });
   type TextKey = { [K in keyof EmployeeForm]: EmployeeForm[K] extends string ? K : never }[keyof EmployeeForm];
@@ -162,7 +186,7 @@ function Editor({ employee }: { employee: Employee | null }) {
             <TextField label="Employee number" placeholder="EMP-00001" autoComplete="off" helper={loaded ? undefined : 'Leave it empty to number automatically.'} {...field('employeeCode')} />
             <TextField label="Email" type="email" placeholder="Enter email" autoComplete="off" {...field('email')} />
             <TextField label="Phone" type="tel" placeholder="+91 90000 00000" autoComplete="off" helper={isPayHidden ? 'Only the Owner can change this number.' : 'The phone app opens with this number.'} readOnly={isPayHidden} {...field('phone')} />
-            <TextField label="Date of birth" name="dateOfBirth" type="date" {...field('dateOfBirth')} />
+            <TextField label="Date of birth" name="dateOfBirth" type="date" helper={under18} {...field('dateOfBirth')} />
             <TextField label="Emergency contact" placeholder="Name and phone" autoComplete="off" {...field('emergencyContact')} />
             <TextArea label="Address" placeholder="Enter address" className={wide} {...field('address')} />
           </Card>
@@ -208,27 +232,33 @@ function Editor({ employee }: { employee: Employee | null }) {
           )}
         </div>
         <Card className="flex min-w-0 flex-1 flex-col gap-4 p-5">
-          <h2 className="hr-headline">Job details</h2>
-          <SelectField
-            label="Department"
-            options={[{ value: NONE, label: 'No department' }, ...withCurrent((departments.data ?? []).filter((d) => d.isActive).map((d) => ({ value: d.id, label: d.name })), loaded?.department ? { value: loaded.department.id, label: loaded.department.name } : null)]}
-            {...optional('departmentId')}
-          />
-          {departments.isError && <LoadProblem what="list of departments" error={departments.error} onRetry={() => void departments.refetch()} />}
-          <TextField label="Designation" placeholder="Enter designation" {...field('designation')} />
-          <SelectField label="Employment type" options={EMPLOYMENT_TYPES} {...field('employmentType')} />
-          <SelectField
-            label="Work location"
-            options={[{ value: NONE, label: 'Office / none' }, ...withCurrent((shops.data ?? []).map((s) => ({ value: s.id, label: s.shopName })), loaded?.shop ? { value: loaded.shop.id, label: loaded.shop.shopName } : null)]}
-            {...optional('shopId')}
-          />
-          {shops.isError && <LoadProblem what="list of locations" error={shops.error} onRetry={() => void shops.refetch()} />}
-          <Field label="Reports to" helper="The manager, if any." error={errors.reportsToId}>
-            {(control) => <EmployeePicker {...control} value={form.reportsTo} onChange={(next) => set('reportsTo', next)} excludeId={loaded?.id} noneLabel="No manager" />}
-          </Field>
-          <SelectField label="Status" options={EMPLOYEE_STATUSES} {...field('status')} />
-          <TextField label="Joining date" name="joiningDate" type="date" {...field('joiningDate')} />
-          <TextField label="Last working day" name="exitDate" type="date" helper={todayIsSaved ? 'Left empty, today is saved, and pay runs until then.' : 'For staff leaving the company.'} {...field('exitDate')} />
+          <h2 className="hr-headline">{jobElsewhere ? 'Job and notes' : 'Job details'}</h2>
+          {loaded && jobElsewhere
+            ? <Note icon="info">Shop, department, designation, manager, joining day and last day are changed on the tab <TextLink to={jobTabPath(loaded.id)} className="hr-foot-strong">Job history</TextLink>, each from its own day.</Note>
+            : (
+              <>
+                <SelectField
+                  label="Department"
+                  options={[{ value: NONE, label: 'No department' }, ...withCurrent((departments.data ?? []).filter((d) => d.isActive).map((d) => ({ value: d.id, label: d.name })), loaded?.department ? { value: loaded.department.id, label: loaded.department.name } : null)]}
+                  {...optional('departmentId')}
+                />
+                {departments.isError && <LoadProblem what="list of departments" error={departments.error} onRetry={() => void departments.refetch()} />}
+                <TextField label="Designation" placeholder="Enter designation" {...field('designation')} />
+                <SelectField label="Employment type" options={EMPLOYMENT_TYPES} {...field('employmentType')} />
+                <SelectField
+                  label="Work location"
+                  options={[{ value: NONE, label: 'Office / none' }, ...withCurrent((shops.data ?? []).map((s) => ({ value: s.id, label: s.shopName })), loaded?.shop ? { value: loaded.shop.id, label: loaded.shop.shopName } : null)]}
+                  {...optional('shopId')}
+                />
+                {shops.isError && <LoadProblem what="list of locations" error={shops.error} onRetry={() => void shops.refetch()} />}
+                <Field label="Reports to" helper="The manager, if any." error={errors.reportsToId}>
+                  {(control) => <EmployeePicker {...control} value={form.reportsTo} onChange={(next) => set('reportsTo', next)} excludeId={loaded?.id} noneLabel="No manager" />}
+                </Field>
+                <SelectField label="Status" options={EMPLOYEE_STATUSES} {...field('status')} />
+                <TextField label="Joining date" name="joiningDate" type="date" {...field('joiningDate')} />
+                <TextField label="Last working day" name="exitDate" type="date" helper={todayIsSaved ? 'Left empty, today is saved, and pay runs until then.' : 'For staff leaving the company.'} {...field('exitDate')} />
+              </>
+            )}
           <TextArea label="Notes" placeholder="Anything else worth keeping on record" {...field('notes')} />
         </Card>
       </div>

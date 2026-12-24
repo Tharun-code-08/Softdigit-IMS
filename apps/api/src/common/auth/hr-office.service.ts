@@ -61,7 +61,7 @@ export class HrRules {
     }
   }
 
-  /** Whether this is the person's own record, which only the Owner may change where it touches pay. */
+  /** Whether this is the person's own record, which only the Owner may change where it touches pay or the job. */
   isOwn(employee: OwnedRecord): boolean {
     return this.isOn && !this.isOwner && (employee.userId === this.user.id || (!!employee.id && employee.id === this.user.ownEmployeeId));
   }

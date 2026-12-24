@@ -12,7 +12,7 @@ type SnapshotRow = {
   sessionsRevokedAt: Date | null;
   role: Role;
   companyId: string | null;
-  membership: { status: MembershipStatus; defaultShopId: string | null; isHr: boolean; seesPay: boolean | null; ownEmployeeId: string | null; role: Role } | null;
+  membership: { status: MembershipStatus; defaultShopId: string | null; isHr: boolean; seesPay: boolean | null; ownEmployeeId: string | null; workEndedAt: string | null; sendsUntil: string | null; role: Role } | null;
   shopIds: string[] | null;
   shopAccess: { shopId: string; role: Role | null }[] | null;
   roleOverrides: Prisma.JsonValue | null;
@@ -36,7 +36,7 @@ export async function loadAuthSnapshot(prisma: RawDb, userId: string, cid: strin
     SELECT u.id, u.email, u.is_active AS "isActive", u.onboarding_required AS "onboardingRequired",
       u.onboarding_stage::text AS "onboardingStage", u.password_changed_at AS "passwordChangedAt",
       u.sessions_revoked_at AS "sessionsRevokedAt", ${roleJson('r')} AS role, c.id AS "companyId",
-      CASE WHEN m.id IS NOT NULL THEN jsonb_build_object('status', m.status, 'defaultShopId', m.default_shop_id, 'isHr', m.is_hr, 'seesPay', m.sees_pay, 'ownEmployeeId', m.own_employee_id, 'role', ${roleJson('mr')}) END AS membership,
+      CASE WHEN m.id IS NOT NULL THEN jsonb_build_object('status', m.status, 'defaultShopId', m.default_shop_id, 'isHr', m.is_hr, 'seesPay', m.sees_pay, 'ownEmployeeId', m.own_employee_id, 'workEndedAt', m.work_ended_at, 'sendsUntil', m.sends_until, 'role', ${roleJson('mr')}) END AS membership,
       (SELECT jsonb_agg(s.id) FROM shops s WHERE s.company_id = m.company_id) AS "shopIds",
       (SELECT jsonb_agg(jsonb_build_object('shopId', a.shop_id, 'role', CASE WHEN ar.id IS NOT NULL THEN ${roleJson('ar')} END))
         FROM user_shop_access a LEFT JOIN roles ar ON ar.id = a.role_id

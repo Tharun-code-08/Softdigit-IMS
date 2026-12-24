@@ -204,13 +204,14 @@ export function useRemoveStructureLine() {
 
 // ── Runs ─────────────────────────────────────────────────────────────────────────
 
-export function usePayrollRuns() {
+export function usePayrollRuns(enabled = true) {
   return useQuery({
     queryKey: keys.runs,
     queryFn: async () => {
       const res = await api.get('/payroll/runs');
       return (res.data.data ?? []) as PayrollRun[];
     },
+    enabled,
   });
 }
 

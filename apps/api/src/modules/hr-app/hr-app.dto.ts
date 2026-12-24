@@ -33,6 +33,14 @@ class StartCompanyDto {
   timeZone!: string;
 }
 
+class StartAccessDto {
+  @ApiProperty({ enum: ['OPEN', 'ENDED'], description: 'ENDED: the last day is over. The app shows nothing of this company any more and only sends what waits on the phone' })
+  state!: 'OPEN' | 'ENDED';
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'With ENDED: check-ins and photos are taken until this moment' })
+  sendUntil!: string | null;
+}
+
 class StartCompanyChoiceDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -142,6 +150,9 @@ export class HrAppStartDto {
 
   @ApiProperty({ type: StartCompanyDto })
   company!: StartCompanyDto;
+
+  @ApiProperty({ type: StartAccessDto })
+  access!: StartAccessDto;
 
   @ApiProperty({ type: [StartCompanyChoiceDto], description: 'Every company the person works in' })
   companies!: StartCompanyChoiceDto[];

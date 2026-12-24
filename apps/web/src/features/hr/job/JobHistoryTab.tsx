@@ -1,72 +1,89 @@
 import { useState, type ReactNode } from 'react';
+import { JOB_FIELDS, useEmployeeJob, useTakeBackJobChange, type EmployeeJob, type JobLine } from '@/hooks/use-employee-job';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
-import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { formatDay } from '../data/dates';
-import { Badge, Button, Card, CardTitle, LoadProblem } from '../ui/basics';
+import { jobTabPath } from '../employees/form-link';
+import { companyToday } from '../payroll/payroll-format';
+import { saveProblem } from '../roster/save-problem';
+import { Badge, Banner, Button, Card, CardTitle, Note, TextLink } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
 import { Loaded } from '../ui/page';
 import type { StatusName } from '../ui/status';
 import { ChangeJobDrawer } from './ChangeJobDrawer';
-import { factText, JOB_FIELD, labelOf, LEAVING_KINDS } from './job-text';
-import { JOB_FIELDS, type Job, type JobLine } from './job-types';
-import { JoiningDayDialog, LastDayDialog, TakeBackLastDayDialog } from './LastDayDialogs';
-import { useJob, useJobChoices, useTakeBackJobChange } from './use-job';
+import { changedMeanwhile, dayOf, factText, JOB_FIELD, labelOf, LEAVING_KINDS } from './job-text';
+import { JoiningDayDialog, LastDayDialog, TakeBackLastDayDialog, type Person } from './LastDayDialogs';
 
 const STATE = { PAST: 'ended', CURRENT: 'current', COMING: 'upcoming' } as const satisfies Record<JobLine['state'], StatusName>;
 
-type Open = { window: 'change' | 'last-day' | 'take-back-last-day' | 'joining-day' } | { window: 'take-back'; line: JobLine; version: number } | null;
+type JobWindow = 'change' | 'last-day' | 'take-back-last-day' | 'joining-day';
+type Open = JobWindow | { takeBack: JobLine } | null;
+
+/** For a button that goes with what it changes: its window gives the keyboard back to the card. */
+const focusCard = (button: HTMLElement) => button.closest('section')?.focus();
 
 /** The tab "Job history" of one employee: the job of today, every change with its start day, and the last day. */
-export function JobHistoryTab({ employeeId, name, today }: { employeeId: string; name: string; today: string }) {
-  const job = useJob(employeeId);
-  const choices = useJobChoices(employeeId);
+export function JobHistoryTab({ employee, isOwn }: { employee: Person; isOwn: boolean }) {
+  const { id: employeeId, name } = employee;
+  const query = useEmployeeJob(employeeId);
+  const today = companyToday();
   const [open, setOpen] = useState<Open>(null);
-  const close = () => setOpen(null);
   return (
-    <Loaded query={job}>
-      {(data) => (
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-          <div className="flex min-w-0 flex-col gap-5">
-            {choices.isError && <LoadProblem what="list of shops and managers" error={choices.error} onRetry={() => void choices.refetch()} />}
-            <Card>
-              <CardTitle action={data.canChange && <Button size="small" icon="edit" disabled={!choices.data} onClick={() => setOpen({ window: 'change' })}>Change the job</Button>}>Job history</CardTitle>
-              <ol>
-                {data.lines.map((line, index) => (
-                  <HistoryLine key={line.from ?? 'first'} line={line} before={data.lines[index + 1]} joiningDay={data.joiningDay} onTakeBack={data.canChange ? () => setOpen({ window: 'take-back', line, version: data.version }) : undefined} />
-                ))}
-              </ol>
-            </Card>
-          </div>
-          <div className="flex min-w-0 flex-col gap-5">
-            <JobToday job={data} />
-            <FirstAndLastDay job={data} onOpen={(window) => setOpen({ window })} />
-            {data.leads.length > 0 && (
-              <Card>
-                <CardTitle>Reports to {name}</CardTitle>
-                <ul>{data.leads.map((person) => <li key={person.id} className="hr-sub border-t border-hr-pressed px-4 py-3">{person.name}</li>)}</ul>
+    <Loaded query={query}>
+      {(job) => {
+        if (!job) return null;
+        const { canChange, leads, lines } = job;
+        const shared = { today, job, onClose: () => setOpen(null) };
+        const ofJob = { ...shared, employeeId, name };
+        const ofPerson = { ...shared, person: employee };
+        const isActive = employee.status === 'ACTIVE' && employee.isActive;
+        return (
+          <div className="flex flex-col gap-5">
+            {isOwn && <Note icon="info">This is your own record. Only the Owner can change your job, your joining day and your last day.</Note>}
+            <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+              <Card tabIndex={-1} aria-label="Job history">
+                <CardTitle action={canChange && <Button size="small" icon="edit" onClick={() => setOpen('change')}>Change the job</Button>}>Job history</CardTitle>
+                <ol>
+                  {lines.map((line, index) => (
+                    <HistoryLine key={line.from ?? 'first'} line={line} before={lines[index + 1]} joiningDay={job.joiningDay} onTakeBack={canChange && line.from && line.from > today ? () => setOpen({ takeBack: line }) : undefined} />
+                  ))}
+                </ol>
               </Card>
-            )}
+              <div className="flex min-w-0 flex-col gap-5">
+                <JobNow job={job} today={today} hasLeft={employee.status === 'EXITED' || !employee.isActive} />
+                <FirstAndLastDay job={job} isActive={isActive} onOpen={setOpen} />
+                {leads.length > 0 && (
+                  <Card>
+                    <CardTitle>Reports to {name}</CardTitle>
+                    <ul>{leads.map((person) => <li key={person.id} className="border-t border-hr-pressed px-4 py-3"><TextLink to={jobTabPath(person.id)} className="break-words">{person.name}</TextLink></li>)}</ul>
+                  </Card>
+                )}
+              </div>
+            </div>
+            {open === 'change' && <ChangeJobDrawer {...ofJob} />}
+            {open === 'last-day' && <LastDayDialog {...ofPerson} />}
+            {open === 'take-back-last-day' && <TakeBackLastDayDialog {...ofPerson} />}
+            {open === 'joining-day' && <JoiningDayDialog {...ofPerson} />}
+            {open !== null && typeof open === 'object' && <TakeBackChange {...ofJob} line={open.takeBack} />}
           </div>
-          {open?.window === 'change' && choices.data && <ChangeJobDrawer {...{ employeeId, name, today }} job={data} choices={choices.data} onClose={close} />}
-          {open?.window === 'last-day' && <LastDayDialog {...{ employeeId, name, today }} job={data} onClose={close} />}
-          {open?.window === 'take-back-last-day' && <TakeBackLastDayDialog {...{ employeeId, name, today }} job={data} onClose={close} />}
-          {open?.window === 'joining-day' && <JoiningDayDialog {...{ employeeId, name, today }} job={data} onClose={close} />}
-          {open?.window === 'take-back' && <TakeBackChange employeeId={employeeId} line={open.line} version={open.version} onClose={close} />}
-        </div>
-      )}
+        );
+      }}
     </Loaded>
   );
 }
 
+const enteredBy = (by: string, at: string) => `Entered by ${by} on ${formatDay(dayOf(at))}`;
+
+/** `onTakeBack`: only for a change that has not started. Before somebody joins, that can also be the one of the joining day. */
 function HistoryLine({ line, before, joiningDay, onTakeBack }: { line: JobLine; before?: JobLine; joiningDay: string | null; onTakeBack?: () => void }) {
-  const title = line.from ? `From ${formatDay(line.from)}` : joiningDay ? `Since joining, ${formatDay(joiningDay)}` : 'Since joining';
+  const { from, state, reason, by, at } = line;
+  const title = from ? `From ${formatDay(from)}` : joiningDay ? `Since joining, ${formatDay(joiningDay)}` : 'Since joining';
   return (
     <li className="border-t border-hr-pressed px-4 py-4">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="hr-sub-strong">{title}</h3>
-        <Badge status={STATE[line.state]} />
-        {line.state === 'COMING' && onTakeBack && <Button look="tertiary" size="small" className="-my-2 ml-auto" aria-label={`Take back the change from ${formatDay(line.from!)}`} onClick={onTakeBack}>Take back</Button>}
+        <Badge status={STATE[state]} />
+        {onTakeBack && <Button look="tertiary" size="small" className="-my-2 ml-auto" aria-label={`Take back the change from ${formatDay(from!)}`} onClick={(event) => { focusCard(event.currentTarget); onTakeBack(); }}>Take back</Button>}
       </div>
       <dl className="mt-2 flex flex-col gap-1.5">
         {(before ? line.changed : JOB_FIELDS.filter((field) => line[field])).map((field) => (
@@ -79,9 +96,8 @@ function HistoryLine({ line, before, joiningDay, onTakeBack }: { line: JobLine; 
           </div>
         ))}
       </dl>
-      {(line.reason || line.by) && (
-        <p className="hr-foot mt-2 text-hr-muted">{[line.reason, line.by && `Entered by ${line.by}${line.at ? ` on ${formatDay(line.at.slice(0, 10))}` : ''}`].filter(Boolean).join('. ')}</p>
-      )}
+      {reason && <p className="hr-sub mt-2 wrap-anywhere">Reason: {reason}</p>}
+      {by && at && <p className="hr-foot mt-1 text-hr-muted">{enteredBy(by, at)}</p>}
     </li>
   );
 }
@@ -91,36 +107,40 @@ function Fact({ label, children, action }: { label: string; children: ReactNode;
     <div className="border-t border-hr-pressed px-4 py-3">
       <dl className="flex items-start justify-between gap-4">
         <dt className="hr-sub shrink-0 text-hr-muted">{label}</dt>
-        <dd className="hr-sub-strong min-w-0 break-words text-right">{children}</dd>
+        <dd className="hr-sub-strong min-w-0 text-right wrap-anywhere">{children}</dd>
       </dl>
       {action && <div className="-mx-3.5 mt-1 flex flex-wrap justify-end">{action}</div>}
     </div>
   );
 }
 
-function JobToday({ job }: { job: Job }) {
-  const line = job.lines.find((entry) => entry.state === 'CURRENT');
+function JobNow({ job: { lines, joiningDay, lastDay }, today, hasLeft }: { job: EmployeeJob; today: string; hasLeft: boolean }) {
+  const line = lines.find((entry) => entry.state === 'CURRENT');
   if (!line) return null;
+  // Before the first day and after the last one there is no job of today.
+  const title = joiningDay && joiningDay > today ? 'Job on the joining day' : hasLeft && lastDay && lastDay.day !== today ? 'Job on the last day' : 'Job today';
   return (
     <Card>
-      <CardTitle>Job today</CardTitle>
+      <CardTitle>{title}</CardTitle>
       {JOB_FIELDS.map((field) => <Fact key={field} label={JOB_FIELD[field]}><span className={cn(factText(field, line) === 'Not chosen' && 'text-hr-muted')}>{factText(field, line)}</span></Fact>)}
     </Card>
   );
 }
 
-function FirstAndLastDay({ job, onOpen }: { job: Job; onOpen: (window: 'joining-day' | 'last-day' | 'take-back-last-day') => void }) {
-  const { lastDay, joiningDay, canChange } = job;
-  const small = (label: string, spoken: string, onClick: () => void) => <Button look="tertiary" size="small" aria-label={spoken} onClick={onClick}>{label}</Button>;
+/** `isActive`: works here and is not on notice. Everybody else can come back, also without a last day. */
+function FirstAndLastDay({ job: { lastDay, joiningDay, hrLogin, canChange }, isActive, onOpen }: { job: EmployeeJob; isActive: boolean; onOpen: (opened: JobWindow) => void }) {
+  const small = (label: string, spoken: string, opened: JobWindow) => (
+    <Button look="tertiary" size="small" aria-label={spoken} onClick={(event) => { if (opened !== 'joining-day') focusCard(event.currentTarget); onOpen(opened); }}>{label}</Button>
+  );
   return (
-    <Card>
+    <Card tabIndex={-1} aria-label="First and last day">
       <CardTitle>First and last day</CardTitle>
-      <Fact label="Joining day" action={canChange && small('Change', 'Change the joining day', () => onOpen('joining-day'))}>{joiningDay ? formatDay(joiningDay) : 'None'}</Fact>
+      <Fact label="Joining day" action={canChange && small('Change', 'Change the joining day', 'joining-day')}>{joiningDay ? formatDay(joiningDay) : 'None'}</Fact>
       <Fact
         label="Last day"
         action={canChange && (lastDay
-          ? <>{small('Change', 'Change the last day', () => onOpen('last-day'))}{small('Take back', 'Take back the last day', () => onOpen('take-back-last-day'))}</>
-          : small('Enter the last day', 'Enter the last day', () => onOpen('last-day')))}
+          ? <>{small('Change', 'Change the last day', 'last-day')}{small('Take back', 'Take back the last day', 'take-back-last-day')}</>
+          : <>{small('Enter the last day', 'Enter the last day', 'last-day')}{!isActive && small('Set back to Active', 'Set back to Active', 'take-back-last-day')}</>)}
       >
         {lastDay ? formatDay(lastDay.day) : 'None'}
       </Fact>
@@ -128,30 +148,40 @@ function FirstAndLastDay({ job, onOpen }: { job: Job; onOpen: (window: 'joining-
         <>
           <Fact label="How the job ends">{labelOf(LEAVING_KINDS, lastDay.kind)}</Fact>
           {lastDay.reason && <Fact label="Reason">{lastDay.reason}</Fact>}
-          <Fact label="Login of the phone app">
-            {lastDay.loginClosedAt ? `Closed on ${formatDay(lastDay.loginClosedAt.slice(0, 10))}` : lastDay.loginSendsUntil ? `Closes after ${formatDay(lastDay.loginSendsUntil)}` : 'Open'}
-          </Fact>
-          {lastDay.by && <p className="hr-foot border-t border-hr-pressed px-4 py-3 text-hr-muted">Entered by {lastDay.by} on {formatDay(lastDay.at.slice(0, 10))}</p>}
+          {(lastDay.loginClosedAt || lastDay.loginSendsUntil) && (
+            <Fact label={hrLogin ? 'Login' : 'Login of the phone app'}>{lastDay.loginClosedAt ? `Closed on ${formatDay(dayOf(lastDay.loginClosedAt))}` : `Closes after ${formatDay(lastDay.loginSendsUntil!)}`}</Fact>
+          )}
+          {lastDay.by && <p className="hr-foot border-t border-hr-pressed px-4 py-3 text-hr-muted">{enteredBy(lastDay.by, lastDay.at)}</p>}
         </>
       )}
     </Card>
   );
 }
 
-function TakeBackChange({ employeeId, line, version, onClose }: { employeeId: string; line: JobLine; version: number; onClose: () => void }) {
+function TakeBackChange({ employeeId, name, job, line, onClose }: { employeeId: string; name: string; job: EmployeeJob; line: JobLine; onClose: () => void }) {
   const takeBack = useTakeBackJobChange(employeeId);
+  // Of the job that the question was asked about. The one behind the window can be a newer one by now.
+  const [version] = useState(job.version);
+  const [problem, setProblem] = useState('');
+
   async function confirm() {
+    setProblem('');
     try {
       await takeBack.mutateAsync({ from: line.from!, version });
       showActionSuccess({ message: 'Coming change taken back' });
       onClose();
     } catch (err: unknown) {
-      showActionError({ message: getApiErrorMessage(err, 'Could not take back the change') });
+      const changed = changedMeanwhile(err);
+      if (!changed) return setProblem(saveProblem(err, []).window);
+      showActionError({ message: `${changed} Nothing was taken back.` });
+      onClose();
     }
   }
+
   return (
-    <Confirm title={`Take back the change from ${formatDay(line.from!)}?`} confirmLabel="Take it back" busyLabel="Taking back" cancelLabel="Keep it" busy={takeBack.isPending} onClose={onClose} onConfirm={() => void confirm()}>
+    <Confirm title={`Take back the change from ${formatDay(line.from!)}?`} subtitle={name} confirmLabel="Take it back" busyLabel="Taking back" cancelLabel="Keep it" busy={takeBack.isPending} onClose={onClose} onConfirm={() => void confirm()}>
       <p className="hr-body">These fields stay as they are before that day: {line.changed.map((field) => JOB_FIELD[field].toLowerCase()).join(', ')}.</p>
+      {problem && <Banner tone="danger" title={problem} />}
     </Confirm>
   );
 }

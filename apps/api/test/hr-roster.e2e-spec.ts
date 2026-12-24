@@ -8,8 +8,8 @@ import { AuditService } from '../src/modules/audit/audit.service';
 import type { CreateEmployeeDto } from '../src/modules/employees/dto/create-employee.dto';
 import type { UpdateEmployeeDto } from '../src/modules/employees/dto/update-employee.dto';
 import { EmployeesService } from '../src/modules/employees/employees.service';
-import { HomeShopRepairService } from '../src/modules/employees/home-shop-repair.service';
 import { HrHistoryService } from '../src/modules/employees/hr-history.service';
+import { JobUpkeepService } from '../src/modules/hr-job/job-upkeep.service';
 import { HrHolidaysService } from '../src/modules/hr-setup/hr-holidays.service';
 import type { ChangeRosterDaysDto, GiveUsualShiftDto, ListRosterDto, RosterRowDto } from '../src/modules/hr-setup/roster.dto';
 import { RosterService } from '../src/modules/hr-setup/roster.service';
@@ -524,8 +524,8 @@ const WEEK = { from: '2026-12-21', to: '2026-12-27' };
       const { id: added } = await prisma.employee.create({ data: { companyId: own.companyId, employeeCode: 'OLD', name: 'Added', shopId: second } });
       await addHoliday(own, '2026-12-23', 'Of second', second);
       await addHoliday(own, '2026-12-25', 'Of second', second);
-      const repair = new HomeShopRepairService(prisma);
-      await repair.repairAll();
+      const upkeep = new JobUpkeepService(prisma, new HrOffice({ isEnabled: async () => false } as never));
+      await upkeep.run();
       const written = [[['any', main], ['2026-12-24', second]], [['any', second]], [['any', main]]];
       expect([await homeLines(moved), await homeLines(added), await homeLines(stays)]).toEqual(written);
       // Without anybody saving them again.
@@ -533,7 +533,7 @@ const WEEK = { from: '2026-12-21', to: '2026-12-27' };
       expect((await week(own, moved)).slice(2, 5)).toEqual(['23 NO_SHIFT', '24 NO_SHIFT', '25 HOLIDAY (Of second)']);
       expect(await names(own, { shopId: second, from: '2026-12-24' })).toEqual(['Added', 'Moved']);
       at('2026-12-26T06:30:00Z');
-      await repair.repairAll();
+      await upkeep.run();
       expect([await homeLines(moved), await homeLines(added), await homeLines(stays)]).toEqual(written);
     });
 
@@ -653,11 +653,12 @@ const WEEK = { from: '2026-12-21', to: '2026-12-27' };
       expect(await names(own)).toEqual(['Moves', 'Nowhere', 'Second', 'Stays']);
       const shopIn = async (query: Partial<ListRosterDto>) => (await row(own, moves, query)).shop?.name;
       expect([await shopIn(before), await shopIn({}), await shopIn(after)]).toEqual(['Main', 'Second', 'Second']);
-      // Gone before the move: they never belonged to the new shop.
+      // Put right after they left: it holds from their last day.
       const gone = await hire(own, 'Gone', { exitDate: '2026-12-22', status: 'EXITED' });
       await edit(own, gone, { shopId: second });
+      expect(await homeLines(gone)).toEqual([['any', main], ['2026-12-22', second]]);
       expect(await names(own, { shopId: main })).toEqual(['Gone', 'Moves', 'Stays']);
-      expect((await row(own, gone)).shop?.name).toBe('Main');
+      expect((await row(own, gone)).shop?.name).toBe('Second');
       expect((await list(own)).data.find((one) => one.name === 'Nowhere')!.shop).toBeNull();
     });
   });

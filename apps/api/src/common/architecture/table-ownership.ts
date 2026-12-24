@@ -57,7 +57,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'Department', 'Employee', 'SalaryComponent', 'EmployeeSalaryStructureLine',
     'PayrollRun', 'Payslip', 'PayslipLine', 'EmployeeSecret', 'HrHistory', 'HrOwnerAlert',
     'HrShopRules', 'Shift', 'ShiftVersion', 'HrHoliday', 'HrHolidayShop',
-    'HrUsualShift', 'HrRosterDay', 'HrHomeShop',
+    'HrUsualShift', 'HrRosterDay', 'HrHomeShop', 'HrJobLine', 'HrLastDay',
     'HrPersonCheckInRule', 'HrPersonCheckInShop', 'HrPunch', 'HrPunchPoint', 'HrPunchPhoto', 'HrPunchDecision', 'HrConfirmedEnd', 'HrDayCorrection',
     'HrCompanyRule', 'HrSettingVersion',
     'HrNotice', 'HrNoticeAnswer',
@@ -173,7 +173,7 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
   inventory: [
     'modules/attendance', 'modules/barcodes', 'modules/contracts', 'modules/crm-groups', 'modules/customers', 'modules/damaged-stock',
     'modules/dashboard', 'modules/dispatch', 'modules/employees', 'modules/goods-issues', 'modules/goods-receipts',
-    'modules/hr-notice', 'modules/hr-owner-alerts', 'modules/hr-settings', 'modules/hr-setup', 'modules/landed-cost', 'modules/material-requests', 'modules/party-book', 'modules/payroll', 'modules/pos',
+    'modules/hr-job', 'modules/hr-notice', 'modules/hr-owner-alerts', 'modules/hr-settings', 'modules/hr-setup', 'modules/landed-cost', 'modules/material-requests', 'modules/party-book', 'modules/payroll', 'modules/pos',
     'modules/pricing', 'modules/products', 'modules/purchase-orders', 'modules/quotation-portal', 'modules/quotations',
     'modules/returns', 'modules/rfqs', 'modules/sales-orders', 'modules/sales-quotations', 'modules/serials',
     'modules/stock', 'modules/stock-transfers', 'modules/stocktake', 'modules/storage-locations', 'modules/supplier-portal',

@@ -23,7 +23,7 @@ export function period({ from, to }: { from: string; to: string }, most: number)
 }
 
 /** 1 November 2026 */
-const inWords = (day: Date) => day.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+export const inWords = (day: Date) => day.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /**
  * A body or a query that NamedFields checks. The pipe of the whole server comes first and does not name the field; it leaves a

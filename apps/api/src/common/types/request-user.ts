@@ -34,6 +34,9 @@ export type RequestUser = {
   seesPay?: boolean;
   /** The staff record that is this person's own, when their other login is linked to it. */
   ownEmployeeId?: string;
+  /** On a staff login whose person has a last day: from when on it only sends what waits on the phone, and until when. */
+  workEndedAt?: Date;
+  sendsUntil?: Date;
   /** The sign-in this request belongs to. Absent on access tokens from before it was added, API keys and jobs. */
   sessionId?: string;
   /** Set on HR pages by HrDoorGuard: the person has to type a code before a step that asks for a fresh one. */

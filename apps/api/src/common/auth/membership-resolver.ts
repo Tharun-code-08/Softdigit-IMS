@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { MembershipStatus, type Prisma, type Role } from '@prisma/client';
+import { MembershipStatus, RoleName, type Prisma, type Role } from '@prisma/client';
 import type { RequestUser } from '../types/request-user';
 import { withHrMarks, type HrMarks } from './hr-marks';
 import { resolveRolePermissions } from './role-permissions';
@@ -22,7 +22,8 @@ export type ResolvableUser = {
   role: Role;
 };
 
-type MembershipRow = { status: MembershipStatus; defaultShopId: string | null; role: Role; ownEmployeeId?: string | null } & HrMarks;
+/** A moment is text when the row comes out of the snapshot's JSON. */
+type MembershipRow = { status: MembershipStatus; defaultShopId: string | null; role: Role; ownEmployeeId?: string | null; workEndedAt?: Date | string | null; sendsUntil?: Date | string | null } & HrMarks;
 
 const logger = new Logger('MembershipResolver');
 
@@ -46,6 +47,7 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
   let shopId: string | null = null;
   let marks: HrMarks = {};
   let ownEmployeeId: string | null | undefined;
+  let ends: Pick<RequestUser, 'workEndedAt' | 'sendsUntil'> = {};
   if (companyId) {
     const membership = (await db.companyMembership.findUnique({
       where: { userId_companyId: { userId: user.id, companyId } },
@@ -59,6 +61,9 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
     shopId = membership.defaultShopId;
     marks = { isHr: membership.isHr, seesPay: membership.seesPay };
     ownEmployeeId = membership.ownEmployeeId;
+    const { workEndedAt, sendsUntil } = membership;
+    // Only a staff login ends with the work.
+    if (role.name === RoleName.STAFF && workEndedAt && sendsUntil) ends = { workEndedAt: new Date(workEndedAt), sendsUntil: new Date(sendsUntil) };
   }
 
   let tenantShopIds: string[] = [];
@@ -102,6 +107,7 @@ export async function resolveRequestUser(db: Db, user: ResolvableUser, cid?: str
     ...(marks.isHr ? { isHr: true } : {}),
     ...(marks.seesPay ? { seesPay: true } : {}),
     ...(ownEmployeeId ? { ownEmployeeId } : {}),
+    ...ends,
     onboardingStage: user.onboardingStage,
   };
 }

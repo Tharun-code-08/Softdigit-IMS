@@ -2,6 +2,7 @@ import { Controller, Get, Header, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
+import { AllowAfterLastDay } from '../../common/decorators/after-last-day.decorator';
 import { AllowStaff } from '../../common/decorators/allow-staff.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -16,6 +17,7 @@ export class HrAppController {
   constructor(private readonly hrApp: HrAppService) {}
 
   @AllowStaff()
+  @AllowAfterLastDay('SEND')
   @Throttle(HR_APP_LIMIT)
   @Get('start')
   @Header('Cache-Control', 'no-store')

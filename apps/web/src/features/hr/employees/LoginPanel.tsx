@@ -1,9 +1,12 @@
 import { useState } from 'react';
+import type { LastDay } from '@/hooks/use-employee-job';
 import { useInviteStaff, useShowOneTimeCode, useStaffLogin, useStaffLoginAction, type OneTimeCode, type StaffLogin, type StaffLoginAction } from '@/hooks/use-staff-logins';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatRegionalDateTime } from '@/lib/format-money';
+import { formatDay } from '../data/dates';
 import { useHrCan } from '../door/use-hr-can';
+import { dayOf } from '../job/job-text';
 import { Badge, Banner, Button, Card, Note } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
 import { Loaded } from '../ui/page';
@@ -12,7 +15,7 @@ import { OneTimeCodeDialog } from './OneTimeCodeDialog';
 import { PhonesPanel } from './PhonesPanel';
 
 /** What the state means for HR, in one or two sentences. */
-function explain(login: StaffLogin): string {
+function explain(login: StaffLogin, lastDay: LastDay | null | undefined): string {
   switch (login.state) {
     case 'NOT_INVITED':
       return 'This person cannot sign in to the phone app yet.';
@@ -23,6 +26,7 @@ function explain(login: StaffLogin): string {
     case 'JOINED':
       return `Joined on ${formatRegionalDateTime(login.joinedAt!)}.${login.numberProven ? '' : ' The number is not proven yet: that happens at the first sign-in with an SMS code.'}`;
     case 'BLOCKED':
+      if (lastDay?.loginClosedAt && !login.working) return `Closed on ${formatDay(dayOf(lastDay.loginClosedAt))}, after the last day. It opens again when the last day is taken back.`;
       return 'Signed out of this company everywhere, and cannot sign in until you unblock the login.';
     case 'OTHER_LOGIN':
       return 'This person uses a paid login of the company. It is managed on the Users page.';
@@ -43,14 +47,24 @@ const QUESTIONS: Record<StaffLoginAction, { title: (name: string) => string; tex
 /** Somebody with a login of this company, so there may be phones. An invitation has none yet. */
 const HAS_LOGIN = new Set<StaffLogin['state']>(['JOINED', 'BLOCKED', 'OTHER_LOGIN']);
 
+type LoginPanelProps = {
+  employeeId: string;
+  name: string;
+  canInvite: boolean;
+  isOwn: boolean;
+  isPayHidden: boolean;
+  /** With job histories the login closes by itself after the last day. */
+  lastDay?: LastDay | null;
+};
+
 /** The employee's login for the HR phone app, and the phones it is used on. Shows only the steps that make sense now; the server checks each again. */
-export function LoginPanel({ employeeId, name, canInvite, isOwn, isPayHidden }: { employeeId: string; name: string; canInvite: boolean; isOwn: boolean; isPayHidden: boolean }) {
+export function LoginPanel({ employeeId, name, canInvite, isOwn, isPayHidden, lastDay }: LoginPanelProps) {
   const login = useStaffLogin(employeeId);
   return (
     <Loaded query={login}>
       {(data) => (
         <div className="flex flex-col gap-5">
-          <LoginDetails login={data} name={name} canInvite={canInvite} isOwn={isOwn} isPayHidden={isPayHidden} />
+          <LoginDetails login={data} name={name} canInvite={canInvite} isOwn={isOwn} isPayHidden={isPayHidden} lastDay={lastDay} />
           {HAS_LOGIN.has(data.state) && <PhonesPanel employeeId={employeeId} name={name} ownerApproves={isOwn || isPayHidden} />}
         </div>
       )}
@@ -58,7 +72,7 @@ export function LoginPanel({ employeeId, name, canInvite, isOwn, isPayHidden }: 
   );
 }
 
-function LoginDetails({ login, name, canInvite, isOwn, isPayHidden }: { login: StaffLogin; name: string; canInvite: boolean; isOwn: boolean; isPayHidden: boolean }) {
+function LoginDetails({ login, name, canInvite, isOwn, isPayHidden, lastDay }: { login: StaffLogin } & Omit<LoginPanelProps, 'employeeId'>) {
   const can = useHrCan();
   const invite = useInviteStaff();
   const action = useStaffLoginAction(login.employeeId);
@@ -108,14 +122,18 @@ function LoginDetails({ login, name, canInvite, isOwn, isPayHidden }: { login: S
   const mayInvite = canInvite && mayLetIn && login.working && inviteLabel && (state !== 'JOINED' || numberChanged);
   const mayShowCode = canInvite && mayLetIn && can.showCode && login.working && !numberChanged && (state === 'INVITED' || state === 'JOINED');
   const question = asking ? QUESTIONS[asking] : null;
+  const hasLeft = !login.working && (state === 'JOINED' || state === 'INVITED');
+  const sendsUntil = state === 'JOINED' ? lastDay?.loginSendsUntil : null;
 
   return (
     <Card className="p-5" data-testid="login-panel">
       <div className="flex flex-wrap items-center gap-3"><h2 className="hr-headline">Phone app login</h2><Badge status={APP_ACCESS[state]} /></div>
-      <p className="hr-body mt-3">{explain(login)}</p>
+      <p className="hr-body mt-3">{explain(login, lastDay)}</p>
       <p className="hr-body mt-1"><span className="text-hr-muted">Mobile number: </span>{login.phone ?? 'none'}</p>
       <div className="mt-4 flex flex-col gap-3 empty:hidden">
-        {!login.working && (state === 'JOINED' || state === 'INVITED') && <Banner tone="warning" title="This employee has left, but the login is still open" message={state === 'JOINED' ? 'Block it.' : 'Cancel the invitation.'} />}
+        {hasLeft && (sendsUntil
+          ? <Banner tone="info" title="This employee has left" message={`The login closes by itself after ${formatDay(sendsUntil)}. Until then the phone may send its last check-ins.`} />
+          : <Banner tone="warning" title="This employee has left, but the login is still open" message={state === 'JOINED' ? 'Block it.' : 'Cancel the invitation.'} />)}
         {numberChanged && <Banner tone="warning" title="The mobile number was changed" message={state === 'JOINED' ? 'The login still belongs to the old number.' : 'The invitation still belongs to the old number.'} />}
         {state !== 'OTHER_LOGIN' && login.working && login.problems.map((problem) => <Banner key={problem} tone="warning" title={PROBLEM_TEXT[problem]} />)}
       </div>

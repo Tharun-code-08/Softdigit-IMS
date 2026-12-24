@@ -3,6 +3,7 @@ import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { RoleName } from '@prisma/client';
 import { HrPages } from '../auth/hr-door.guard';
+import { AllowAfterLastDay } from '../decorators/after-last-day.decorator';
 import { AllowHrAlone } from '../decorators/allow-hr-alone.decorator';
 import { AllowStaff } from '../decorators/allow-staff.decorator';
 import { Public } from '../decorators/public.decorator';
@@ -15,6 +16,8 @@ class SampleController {
   @AllowStaff() @Get('me') me() {}
   @AllowHrAlone() @Get('config') config() {}
   @HrPages() @Get('employees') employees() {}
+  @AllowStaff() @AllowAfterLastDay('SEND') @Get('send') send() {}
+  @AllowStaff() @AllowAfterLastDay('LEAVE') @Get('leave') leave() {}
 }
 
 function contextFor(handler: keyof SampleController, user?: Record<string, unknown>, type = 'http'): ExecutionContext {
@@ -55,6 +58,42 @@ describe('StaffAccessGuard', () => {
   it('serves staff the marked and the public routes', () => {
     expect(guard.canActivate(contextFor('me', staff))).toBe(true);
     expect(guard.canActivate(contextFor('open', staff))).toBe(true);
+  });
+
+  describe('after the last day of its person', () => {
+    // The last day is 31 December in India.
+    const ends = { workEndedAt: new Date('2027-01-01T00:00+05:30'), sendsUntil: new Date('2027-01-03T00:00+05:30') };
+    const leaver = { ...staff, ...ends };
+    const at = (text: string) => jest.useFakeTimers({ now: new Date(`${text}+05:30`) });
+    const answer = (handler: Parameters<typeof contextFor>[0], user: Record<string, unknown> = leaver) => {
+      try {
+        return guard.canActivate(contextFor(handler, user)) && 'open';
+      } catch (error) {
+        const { statusCode, code } = (error as ForbiddenException).getResponse() as { statusCode: number; code: string };
+        return `${statusCode} ${code}`;
+      }
+    };
+    afterEach(() => { jest.useRealTimers(); });
+
+    it('keeps everything open until the end of that day', () => {
+      at('2026-12-31T23:59:59');
+      for (const open of ['me', 'send', 'leave', 'open'] as const) expect(answer(open)).toBe('open');
+      expect(answer('assistant')).toBe('403 STAFF_NOT_ALLOWED');
+    });
+
+    it('then only sends and leaves for two days, and after that only leaves', () => {
+      at('2027-01-01T00:00');
+      expect(['me', 'send', 'leave', 'open', 'assistant'].map((route) => answer(route as 'me'))).toEqual(['403 ACCESS_ENDED', 'open', 'open', 'open', '403 ACCESS_ENDED']);
+      at('2027-01-02T23:59:59');
+      expect(answer('send')).toBe('open');
+      at('2027-01-03T00:00');
+      expect(['me', 'send', 'leave', 'open'].map((route) => answer(route as 'me'))).toEqual(['403 ACCESS_ENDED', '401 ACCESS_ENDED', 'open', 'open']);
+    });
+
+    it('closes the HR pages to somebody who worked for HR alone', () => {
+      at('2027-01-01T09:00');
+      for (const closed of ['employees', 'config'] as const) expect(answer(closed, { ...leaver, isHr: true })).toBe('403 ACCESS_ENDED');
+    });
   });
 
   it.each(Object.values(RoleName).filter((role) => role !== 'STAFF'))('leaves %s as it was', (role) => {

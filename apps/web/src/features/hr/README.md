@@ -5,6 +5,7 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | Part | State |
 |---|---|
 | Employees, app logins, change history, payroll | **Connected** to the API. Part of every build |
+| The job history of an employee, with the joining day and the last day | **Connected** to the API. Part of every build, for companies with it switched on |
 | The lock of the HR pages, and who works for HR and sees salaries | **Connected** to the API. Part of every build, for companies with an HR role |
 | The privacy notice, and who has read it | **Connected** to the API. Part of every build, for companies with the notice switched on |
 | Roster, shifts, holidays, shops and check-in rules, and how each person checks in | **Connected** to the API. Part of every build, for companies with attendance switched on |
@@ -18,8 +19,8 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
   until the page is reloaded. `?sample=` starts from another situation: `parts-off`, `no-employees`, `no-requests`,
   `month-locked`.
 
-- The tabs "Job history" and "Documents" of an employee: `/hr/employee-tabs`, with `?tab=Documents`. The page of one
-  employee is connected already, so they wait on an address of their own. See "The two tabs that wait".
+- The tab "Documents" of an employee: `/hr/employee-tabs`. The page of one employee is connected already, so it waits on
+  an address of its own. See "The tab that waits".
 
 ## Connected pages
 
@@ -29,7 +30,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 |---|---|---|
 | `/hr/employees` | List, search, export, inviting to the phone app | the employees module |
 | `/hr/employees/new`, `/hr/employees/:id/edit` | The employee form | `employee:write` |
-| `/hr/employees/:id` | One employee. `?tab=bank`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The card: `employee:read`, changes `employee:write`, and the switch |
+| `/hr/employees/:id` | One employee. `?tab=job`, `bank`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The tab `job`: `employee:write` and its own switch. The card: `employee:read`, changes `employee:write`, and the switch |
 | `/hr/history` | Every change in HR | `employee:write` |
 | `/hr/payroll` | Runs | `payroll:read` |
 | `/hr/payroll/runs/2026-12` | One run: build, review, approve, send back, pay | `payroll:read`, changes `payroll:manage` |
@@ -56,6 +57,11 @@ header forbids it, the button is not shown.
 
 The privacy notice has its own switch, the `hr-notice` feature flag, also off by default. The page asks
 `GET /hr-notice/available`. While that says no, or the server does not know the address yet, the page is not in the menu.
+
+The job history has its own switch too, the `hr-people` feature flag, off by default. No address says whether it is on: the
+page asks for the job, and `NOT_SWITCHED_ON` means that it is off. With it on, the tab "Job history" shows, and the form
+"Edit" no longer has the shop, the department, the manager, the joining day, the last day and the other fields of the job.
+When nobody can tell, the tab says why and the form keeps those fields: the server takes them either way.
 
 App logins show only for companies with the `hr-app-logins` feature flag. A login that is already open, and the phones it
 is used on, still show on the employee's page without it. A new phone waits until the Owner or HR approves it, unless the company accepts new phones at once (`/hr/settings/company`).
@@ -111,9 +117,13 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
 - `HrApp.tsx` has the connected routes with their rights; `SampleApp.tsx` the made-up ones.
 - `HrLayout.tsx` is the frame: sidebar, top bar, and the menu of narrow windows. Add a page to `NAV` there.
   The name on top, "Switch app" and the button in the top bar open the switcher of the site (`@/components/ApplicationLauncher`).
-- `attendance/`, `employees/`, `history/`, `notice/`, `payroll/`, `roles/` and `roster/` are the connected pages. They use the
-  site's hooks, such as `@/hooks/use-employees`, `@/hooks/use-payroll`, `@/hooks/use-hr-notice`, `@/hooks/use-hr-setup`,
-  `@/hooks/use-roster`, `@/hooks/use-check-in-rules` and `@/hooks/use-attendance`.
+- `attendance/`, `employees/`, `history/`, `job/`, `notice/`, `payroll/`, `roles/` and `roster/` are the connected pages. They
+  use the site's hooks, such as `@/hooks/use-employees`, `@/hooks/use-employee-job`, `@/hooks/use-payroll`,
+  `@/hooks/use-hr-notice`, `@/hooks/use-hr-setup`, `@/hooks/use-roster`, `@/hooks/use-check-in-rules` and `@/hooks/use-attendance`.
+- `job/` is the tab "Job history". Its windows send the version of the job they were opened with. When somebody else has
+  changed it since, the server refuses; "Reload" takes in the new job and keeps what was typed (`job/job-window.tsx`).
+  `job/job-text.ts` says before a save what a last day brings: the login, coming changes, people without a manager, paid
+  months. The server decides all of it; change both together.
 - `employees/CheckInCard.tsx` shows how one person checks in. A person under 18 always has "HR marks the days": the server
   decides that, and the card only says why there is no button.
 - `import/` adds new people from Excel, made up so far: `/hr/employee-import`. `import-stand-in.ts` really reads the file
@@ -149,12 +159,11 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
 3. Move its route from `SampleApp.tsx` to `HrApp.tsx` with its permission, take `sample` off its line in `NAV`, and
    remove its lines from `api/hr-api.ts`.
 
-### The two tabs that wait
+### The tab that waits
 
-`job/` and `documents/` already work with the planned addresses and answers of the server. `use-job.ts` and
-`use-documents.ts` name the address of each call. To connect a tab, put the API call in place of the stand-in there, move
-the file to `@/hooks`, and show the tab in `employees/EmployeePage.tsx`. When both are there, `pages/EmployeeTabsPage.tsx`
-and its line in `NAV` go.
+`documents/` already works with the planned addresses and answers of the server. `use-documents.ts` names the address of
+each call. To connect the tab, put the API call in place of the stand-in there, move the file to `@/hooks`, and show the
+tab in `employees/EmployeePage.tsx`. Then `pages/EmployeeTabsPage.tsx` and its line in `NAV` go.
 
 ## Good to know
 

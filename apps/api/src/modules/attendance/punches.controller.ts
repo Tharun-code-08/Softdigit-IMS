@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { AllowAfterLastDay } from '../../common/decorators/after-last-day.decorator';
 import { AllowStaff } from '../../common/decorators/allow-staff.decorator';
 import { AuthenticatedOnly } from '../../common/decorators/authenticated-only.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -30,6 +31,7 @@ export class PunchesController {
 
   // The switch is not checked by HrAttendanceGuard: a check-in that is too old, and one that is known, come before it.
   @AllowStaff()
+  @AllowAfterLastDay('SEND')
   @Post()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'HR app: check in or out. The same key again gives the same check-in' })
@@ -46,6 +48,7 @@ export class PunchesController {
 
   // Also while attendance is switched off: the check-in is stored already.
   @AllowStaff()
+  @AllowAfterLastDay('SEND')
   @Post(':id/photo')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')

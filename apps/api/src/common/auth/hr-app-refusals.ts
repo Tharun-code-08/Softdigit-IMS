@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 
 /**
  * Why a sign-in of the HR app ended. The app reads the code, people read the message. Tell it only to somebody who holds
@@ -13,3 +13,5 @@ const MESSAGES: Record<SignInEnd, string> = {
 };
 
 export const signInEnded = (code: SignInEnd, message = MESSAGES[code]) => new UnauthorizedException({ statusCode: 401, code, message });
+/** After the last day, while the sign-in still stands: it only sends what waits on the phone. */
+export const accessEnded = () => new ForbiddenException({ statusCode: 403, code: 'ACCESS_ENDED', message: MESSAGES.ACCESS_ENDED });

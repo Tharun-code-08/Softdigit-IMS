@@ -58,7 +58,7 @@ beforeEach(() => {
   answers = {
     '/employees/departments': [], '/employees/shops': [], '/staff-logins/available': { available: true }, '/staff-logins/e1': login, '/hr-history': [],
     '/staff-logins/e1/phones': [{ id: 'p1', name: 'Pixel 9', state: 'WAITING', firstSeenAt: '2026-12-22T06:00:00Z', lastSeenAt: '2026-12-23T06:00:00Z' }],
-    '/hr-setup/available': { available: false },
+    '/hr-setup/available': { available: false }, '/employees/e1/job': refusal(403, { code: 'NOT_SWITCHED_ON' }),
   };
   api.get.mockImplementation(async (url: string) => {
     if (url === '/auth/hr-access') return ok(access);

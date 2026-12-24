@@ -2,11 +2,12 @@ import { useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import * as Tabs from '@radix-ui/react-tabs';
 import { formatDate } from '@/pages/accounting/format-date';
+import { useEmployeeJob, type EmployeeJob } from '@/hooks/use-employee-job';
 import { useEmployee, useUpdateEmployee, type Employee } from '@/hooks/use-employees';
 import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { useHrNoticeAvailable } from '@/hooks/use-hr-notice';
-import { useStaffLogin, useStaffLoginsAvailable, useStaffPhones } from '@/hooks/use-staff-logins';
+import { useStaffLogin, useStaffLoginsAvailable, useStaffPhones, type StaffLoginState } from '@/hooks/use-staff-logins';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
@@ -14,7 +15,11 @@ import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
 import { useHasHrRole, useHrCan, useIsOwnRecord, useIsPayHiddenFromMe } from '../door/use-hr-can';
 import { HistoryLines } from '../history/HistoryLines';
-import { rupees } from '../payroll/payroll-format';
+import { archiveEffects } from '../job/job-text';
+import { WhatHappens } from '../job/job-window';
+import { JobHistoryTab } from '../job/JobHistoryTab';
+import { TakeBackLastDayDialog } from '../job/LastDayDialogs';
+import { companyToday, rupees } from '../payroll/payroll-format';
 import { Badge, Button, ButtonLink, Card, CardTitle, LoadProblem, Note } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
 import { Loaded, PageHeader } from '../ui/page';
@@ -27,7 +32,7 @@ import { LoginPanel } from './LoginPanel';
 import { NoticeCard } from './NoticeCard';
 import { PayHiddenCard } from './PayHiddenCard';
 
-/** One employee: details, bank, the phone app login and what was changed. Each tab has its own address. */
+/** One employee: details, job history, bank, the phone app login and what was changed. Each tab has its own address. */
 export function EmployeePage() {
   const { id = '' } = useParams();
   const employee = useEmployee(id);
@@ -62,9 +67,12 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const hasNotice = useHrNoticeAvailable(canChange).data === true;
   // Also while it is asked again, or the tab would go away under the button.
   const attendanceFailed = attendance.data === undefined && attendance.errorUpdateCount > 0;
+  const job = useEmployeeJob(employee.id, canChange);
+  const jobFailed = job.data === undefined && job.errorUpdateCount > 0;
 
   const tabs = [
     { value: 'overview', label: 'Overview', show: true },
+    { value: 'job', label: 'Job history', show: canChange && (!!job.data || jobFailed) },
     { value: 'bank', label: canSeeBank ? 'Bank and pay' : 'Pay', show: canSeeBank || canSeePay },
     { value: 'login', label: 'Login and phones', show: showLogin || attendance.data === true || attendanceFailed || hasNotice },
     { value: 'history', label: 'History', show: canChange },
@@ -104,8 +112,9 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
             ['Linked login', employee.user ? [employee.user.name, employee.user.email && `(${employee.user.email})`].filter(Boolean).join(' ') : 'None'],
           ]} />
           {employee.notes ? <Card><CardTitle>Notes</CardTitle><p className="hr-body whitespace-pre-wrap break-words px-4 pb-4">{employee.notes}</p></Card> : null}
-          {canEdit && <div className="lg:col-span-2">{isOwn ? <Note icon="info">{ownRecordNote(!!settings.data)}</Note> : <ArchiveButton employee={employee} />}</div>}
+          {canEdit && <div className="lg:col-span-2">{isOwn ? <Note icon="info">{ownRecordNote(!!settings.data)}</Note> : <ArchiveButton employee={employee} job={job.data} login={login.data?.state} />}</div>}
         </Tabs.Content>
+        <Tabs.Content value="job" className="outline-none"><JobHistoryTab employee={employee} isOwn={isOwn} /></Tabs.Content>
         <Tabs.Content value="bank" className={panels}>
           {canSeeBank && (
             <Details title="Bank" rows={[
@@ -117,7 +126,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
           {canHidePay && <PayHiddenCard employee={employee} />}
         </Tabs.Content>
         <Tabs.Content value="login" className="flex flex-col gap-5 outline-none">
-          {showLogin && <LoginPanel employeeId={employee.id} name={employee.name} canInvite={canInvite} isOwn={isOwn} isPayHidden={isPayHidden} />}
+          {showLogin && <LoginPanel employeeId={employee.id} name={employee.name} canInvite={canInvite} isOwn={isOwn} isPayHidden={isPayHidden} lastDay={job.data?.lastDay} />}
           {attendance.data && <CheckInCard employeeId={employee.id} name={employee.name} canChange={canEdit && !isOwn} />}
           {hasNotice && <NoticeCard employeeId={employee.id} canChange={canEdit && !isOwn} />}
           {attendance.isLoadingError && <LoadProblem what="way of checking in" error={attendance.error} onRetry={() => void attendance.refetch()} />}
@@ -146,9 +155,13 @@ function Details({ title, rows }: { title: string; rows: Row[] }) {
   );
 }
 
-/** Archives or restores the record. A last working day of today or before must be cleared before a restore. */
-function ArchiveButton({ employee }: { employee: Employee }) {
+/**
+ * Archives or restores the record. A last working day of today or before must be cleared before a restore. With job histories
+ * that is taking back the last day, with its reason, and an archived record can take job changes and the login with it.
+ */
+function ArchiveButton({ employee, job, login }: { employee: Employee; job: EmployeeJob | null | undefined; login: StaffLoginState | undefined }) {
   const update = useUpdateEmployee();
+  const today = companyToday();
   const [asking, setAsking] = useState<'archive' | 'clear-last-day' | null>(null);
   // The server saves today only when somebody leaves with this step, not when they had left before.
   const lastDayNote = employee.exitDate ? '' : employee.status === 'EXITED'
@@ -167,7 +180,9 @@ function ArchiveButton({ employee }: { employee: Employee }) {
 
   async function restore(clearLastDay = false) {
     try {
-      await update.mutateAsync({ id: employee.id, payload: { isActive: true, ...(clearLastDay ? { exitDate: null } : {}) } });
+      // Nobody is on notice without a last day.
+      const cleared = { exitDate: null, ...(employee.status === 'ON_NOTICE' && { status: 'ACTIVE' as const }) };
+      await update.mutateAsync({ id: employee.id, payload: { isActive: true, ...(clearLastDay && cleared) } });
       showActionSuccess({ message: 'Employee restored' });
       setAsking(null);
     } catch (err: unknown) {
@@ -184,9 +199,11 @@ function ArchiveButton({ employee }: { employee: Employee }) {
       {asking === 'archive' && (
         <Confirm title={`Archive ${employee.name}?`} confirmLabel="Archive" busyLabel="Archiving" danger busy={update.isPending} onClose={() => setAsking(null)} onConfirm={() => void archive()}>
           <p className="hr-body">The record moves to the archived rows and keeps its employee number. {lastDayNote}</p>
+          {job && employee.status !== 'EXITED' && <WhatHappens effects={archiveEffects({ name: employee.name, today, job, login })} />}
         </Confirm>
       )}
-      {asking === 'clear-last-day' && (
+      {asking === 'clear-last-day' && job && <TakeBackLastDayDialog person={employee} today={today} job={job} onClose={() => setAsking(null)} />}
+      {asking === 'clear-last-day' && !job && (
         <Confirm title={`Clear the last working day of ${employee.name}?`} confirmLabel="Clear it and restore" busyLabel="Restoring" busy={update.isPending} onClose={() => setAsking(null)} onConfirm={() => void restore(true)}>
           <p className="hr-body">The last working day is {employee.exitDate ? formatDate(employee.exitDate) : 'over'}. After it this person gets no pay and is not on the roster. If they go on working here, clear it and restore the record.</p>
         </Confirm>
