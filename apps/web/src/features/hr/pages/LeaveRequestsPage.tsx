@@ -28,7 +28,6 @@ export function LeaveRequestsPage() {
   const all = (requests.data ?? []).filter((request): request is LeaveRequest => request.kind === 'leave');
   const inShow = (row: LeaveRequest, value: Show) => value === 'all' || row.status === value;
   const rows = all.filter((row) => inShow(row, filter) && matches(row.name, search));
-  const pager = usePages(rows);
   const menu = (row: LeaveRequest): MenuItem[] => [
     ...(row.status === 'waiting' ? [
       { label: 'Approve', icon: 'check' as const, onSelect: () => setApprove(row.id) },
@@ -46,6 +45,7 @@ export function LeaveRequestsPage() {
     { key: 'sent', header: 'Sent', width: 120, cell: (row) => <span className="text-hr-muted">{formatSent(row.sentAt, today)}</span> },
     { key: 'actions', header: <span className="sr-only">Actions</span>, width: 44, cell: (row) => <RowMenu name={`${row.name}, ${formatRange(row.from, row.to)}`} items={menu(row)} /> },
   ];
+  const pager = usePages(rows, columns, `${filter} ${search}`);
   return (
     <>
       <PageHeader
@@ -78,7 +78,7 @@ export function LeaveRequestsPage() {
       </div>
       <Loaded query={requests}>
         {() => (rows.length
-          ? <DataTable caption="Leave requests" columns={columns} rows={pager.rows} rowKey={(row) => row.id}><Pagination pager={pager} /></DataTable>
+          ? <DataTable caption="Leave requests" columns={columns} rows={pager.rows} sorting={pager.sorting} rowKey={(row) => row.id}><Pagination pager={pager} /></DataTable>
           : <EmptyState icon="sun" title="No leave requests here" body="Choose another group, or clear the search." action={<Button look="secondary" size="small" onClick={() => navigate('/hr/leave')}>Show all</Button>} />)}
       </Loaded>
       {approve && <DecideDialog id={approve} decision="approved" onClose={() => setApprove(null)} />}

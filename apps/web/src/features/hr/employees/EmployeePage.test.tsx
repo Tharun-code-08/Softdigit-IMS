@@ -47,8 +47,9 @@ function Address() {
   return <output data-testid="address">{pathname + search}</output>;
 }
 
+let client: QueryClient;
 function renderAt(path = '/hr/employees/e1') {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -410,9 +411,12 @@ describe('Phones of a login', () => {
     expect(dialog.getByText(/The old phone, “Galaxy A12”, is signed out/)).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
     phones = async () => ok([{ ...newPhone, state: 'APPROVED' }, { ...phone, state: 'REMOVED' }]);
+    client.setQueryData(['attendance', 'day', '2026-12-23', ''], []);
     fireEvent.click(dialog.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.post.mock.calls).toEqual([['/staff-logins/e1/phones/p2/approve']]);
+    // The check-ins from it are not marked any more.
+    expect(client.getQueryState(['attendance', 'day', '2026-12-23', ''])?.isInvalidated).toBe(true);
     await waitFor(async () => expect(await phoneRow('Pixel 9')).toHaveTextContent('In use'));
     expect(await phoneRow('Galaxy A12')).toHaveTextContent('Signed out');
   });

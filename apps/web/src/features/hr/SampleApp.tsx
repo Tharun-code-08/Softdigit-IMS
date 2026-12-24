@@ -8,15 +8,12 @@ import { exampleFile } from './import/import-stand-in';
 import { ImportPage } from './import/ImportPage';
 import { MeContext } from './me';
 import { ApprovalsPage } from './pages/ApprovalsPage';
-import { AttendanceMonthPage } from './pages/AttendanceMonthPage';
-import { AttendancePage } from './pages/AttendancePage';
 import { DashboardPage } from './pages/DashboardPage';
 import { EmployeeTabsPage } from './pages/EmployeeTabsPage';
 import { LeaveCalendarPage } from './pages/LeaveCalendarPage';
 import { LeaveRequestsPage } from './pages/LeaveRequestsPage';
 import { LeaveTypesPage } from './pages/LeaveTypesPage';
 import { PermissionPage } from './pages/PermissionPage';
-import { SelfieCheckPage } from './pages/SelfieCheckPage';
 import { SetupListPage } from './setup/SetupListPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import { Loaded } from './ui/page';
@@ -32,9 +29,6 @@ export function SampleApp() {
       <Route element={<SampleFrame />}>
         <Route index element={<DashboardPage />} />
         <Route path="employee-tabs" element={<EmployeeTabsPage />} />
-        <Route path="attendance" element={<AttendancePage />} />
-        <Route path="attendance/month" element={<AttendanceMonthPage />} />
-        <Route path="attendance/selfies" element={<SelfieCheckPage />} />
         <Route path="leave" element={<LeaveRequestsPage />} />
         <Route path="leave/calendar" element={<LeaveCalendarPage />} />
         <Route path="leave/types" element={<LeaveTypesPage />} />

@@ -1,11 +1,11 @@
 import { StaffPhoneState, type Prisma } from '@prisma/client';
 
-type LockedEmployee = { name: string; userId: string | null; payHiddenAt: Date | null };
+type LockedEmployee = { id: string; name: string; userId: string | null; payHiddenAt: Date | null };
 
 /** One change at a time to an employee's login and phones. Null when the employee is not of this company. */
 export async function lockEmployee(tx: Pick<Prisma.TransactionClient, '$queryRaw'>, companyId: string, employeeId: string): Promise<LockedEmployee | null> {
   const [employee] = await tx.$queryRaw<LockedEmployee[]>`
-    SELECT name, user_id AS "userId", pay_hidden_at AS "payHiddenAt" FROM employees WHERE id = ${employeeId}::uuid AND company_id = ${companyId}::uuid FOR UPDATE`;
+    SELECT id, name, user_id AS "userId", pay_hidden_at AS "payHiddenAt" FROM employees WHERE id = ${employeeId}::uuid AND company_id = ${companyId}::uuid FOR UPDATE`;
   return employee ?? null;
 }
 

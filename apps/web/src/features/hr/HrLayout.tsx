@@ -24,7 +24,7 @@ import { useAuthStore } from '@/store/authStore';
 import { lockHr } from './door/hr-access';
 import { HrDoor } from './door/HrDoor';
 import { PAGE_ID } from './door/LockScreen';
-import { useNeedsRolesPage } from './door/use-hr-can';
+import { useHrCan, useNeedsRolesPage } from './door/use-hr-can';
 import { Avatar, IconButton, IconLink } from './ui/basics';
 import { ActionMenu } from './ui/dialogs';
 import { BrandMark, HrIcon, type HrIconName } from './ui/icons';
@@ -42,6 +42,8 @@ type NavItem = {
   sample?: true;
   /** Needs attendance switched on for the company. */
   attendance?: true;
+  /** For the Owner and HR alone, where there is an HR role. */
+  hr?: true;
   /** Needs the privacy notice switched on for the company. */
   notice?: true;
   /** For the Owner, where there is an HR role to give or to take away. */
@@ -56,7 +58,7 @@ const NAV: NavItem[] = [
   { label: 'Dashboard', to: '/hr', icon: 'home', sample: true },
   { label: 'Employees', to: '/hr/employees', icon: 'people' },
   { label: 'Job and documents', to: '/hr/employee-tabs', icon: 'file', sample: true },
-  { label: 'Attendance', to: '/hr/attendance', icon: 'clock', sample: true },
+  { label: 'Attendance', to: '/hr/attendance', icon: 'clock', needs: 'employee:write', attendance: true, hr: true },
   { label: 'Shifts and roster', to: '/hr/roster', icon: 'calendar', needs: 'employee:read', attendance: true },
   { label: 'Leave and permission', to: '/hr/leave', icon: 'sun', sample: true },
   { label: 'Approvals', to: '/hr/approvals', icon: 'check-circle', sample: true },
@@ -80,11 +82,12 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
   const needsRolesPage = useNeedsRolesPage();
   const settings = useHrSettings(hasPermission(user, 'employee:write'));
   const settingsOn = !!settings.data || doorCodeOf(settings.error) !== null;
+  const { changePeople } = useHrCan();
   const { pathname } = useLocation();
   const items = NAV.filter((item) => {
     if (item.sample) return import.meta.env.DEV;
     if (item.owner) return needsRolesPage;
-    return (!item.attendance || attendanceOn) && (!item.notice || noticeOn) && (!item.settings || settingsOn) && (!item.needs || hasPermission(user, item.needs));
+    return (!item.hr || changePeople) && (!item.attendance || attendanceOn) && (!item.notice || noticeOn) && (!item.settings || settingsOn) && (!item.needs || hasPermission(user, item.needs));
   });
   return (
     <>

@@ -11,7 +11,8 @@ export type HrAction =
   | LoginAction
   | RightsAction
   | NoticeAction
-  | SetupAction;
+  | SetupAction
+  | AttendanceAction;
 
 /** What happened to somebody's login for the HR phone app, and to the phones they use it on. */
 export type LoginAction =
@@ -38,6 +39,12 @@ export type SetupAction =
   | 'SETTING_SET' | 'SETTING_TAKEN_BACK'
   | 'DEPARTMENT_ADDED' | 'DEPARTMENT_CHANGED'
   | 'NOTICE_PUBLISHED' | 'NOTICE_TAKEN_BACK';
+
+/**
+ * What HR changed about the days of an employee. The changes of each day come after its date. Times are those of the clocks of
+ * the company, as in "2026-12-24 08:58".
+ */
+export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DAY_ENDS_CONFIRMED' | 'DAYS_CORRECTED' | 'CORRECTION_UNDONE' | 'CORRECTION_KEPT';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 

@@ -214,6 +214,7 @@ function useInvalidate() {
     void qc.invalidateQueries({ queryKey: ['payroll'] });
     // The roster shows joining and last days, names and shops too.
     void qc.invalidateQueries({ queryKey: ['roster'] });
+    void qc.invalidateQueries({ queryKey: ['attendance'] });
     // The birth date and the shop decide how somebody may check in.
     void qc.invalidateQueries({ queryKey: ['check-in-rules'] });
     // The number decides about the login, and every change is a line in the history.

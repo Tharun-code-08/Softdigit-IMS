@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ValidationPipe, type Type } from '@nestjs/common';
+import { BadRequestException, ConflictException, ValidationPipe, type Type, type ValidationError } from '@nestjs/common';
 import { daysInclusive, formatDay, parseDay } from '../payroll/pay-lines';
 
 /** The page puts the sentence beside the field, so a refusal names it as the body does. */
@@ -36,7 +36,18 @@ export class NamedFields extends ValidationPipe {
   constructor(body: Type) {
     super({
       expectedType: body, whitelist: true, forbidNonWhitelisted: true, transform: true, stopAtFirstError: true,
-      exceptionFactory: ([{ property, constraints = {} }]) => refused(property, 'whitelistValidation' in constraints ? 'This field is not known here.' : (Object.values(constraints)[0] ?? 'This value is not valid.')),
+      exceptionFactory: ([error]) => {
+        const { property, constraints = {} } = innermost(error);
+        return refused(property, 'whitelistValidation' in constraints ? 'This field is not known here.' : (Object.values(constraints)[0] ?? 'This value is not valid.'));
+      },
     });
   }
+}
+
+/** The field inside a list or an object that is wrong. An entry of a list has only a number, so then the list is named. */
+function innermost(error: ValidationError): Pick<ValidationError, 'property' | 'constraints'> {
+  const [inner] = error.children ?? [];
+  if (!inner) return error;
+  const { property, constraints } = innermost(inner);
+  return { property: /^\d+$/.test(property) ? error.property : property, constraints };
 }

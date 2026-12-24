@@ -150,7 +150,7 @@ export class StaffPhonesService {
       event: 'PHONE_APPROVED',
       apply: async (tx, phone, now, employee) => {
         assertPayShown(actor, employee);
-        new HrRules(actor, true).assertNotOwn({ id: employeeId, userId: phone.userId });
+        new HrRules(actor, true).assertNotOwn({ id: phone.employeeId, userId: phone.userId });
         await assertMayTouchLogin(tx, actor, phone.userId);
         if (phone.state === StaffPhoneState.APPROVED) throw new ConflictException('This phone is already approved.');
         if (phone.state === StaffPhoneState.REMOVED) throw new ConflictException('This phone was signed out. The person must sign in on it again first.');

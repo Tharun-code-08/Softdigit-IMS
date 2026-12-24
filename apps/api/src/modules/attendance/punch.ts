@@ -23,6 +23,9 @@ function isReal(wall: string): boolean {
   return !Number.isNaN(time.getTime()) && time.toISOString() === `${wall}Z`;
 }
 
+/** Whole minutes, as people see the times: every number can be worked out by hand from the day. */
+export const wholeMinute = (time: Date): number => Math.floor(time.getTime() / MINUTE) * MINUTE;
+
 /** What the phone says about when the tap was. */
 export type Tap = { secondsAgo: number; timeSure: boolean; phoneTime: Date };
 
@@ -123,8 +126,11 @@ export type PunchFacts = PlaceFound & {
   /** NONE: no photo was announced. NOT_KEPT: the server does not keep it, or no longer. */
   photo: 'NONE' | 'WAITING' | 'HERE' | 'NOT_KEPT';
   /** The last word of HR. */
-  decision: { state: 'ACCEPTED' | 'REJECTED'; at: Date; reason: string | null } | null;
+  decision: (Word & { reason: string | null; by: string | null }) | null;
+  /** What HR said before that, the newest first. */
+  earlier: Word[];
 };
+type Word = { state: 'ACCEPTED' | 'REJECTED'; at: Date };
 
 export type PunchState = 'COUNTED' | 'TO_CHECK' | 'REFUSED' | 'ACCEPTED' | 'REJECTED';
 
@@ -142,10 +148,21 @@ export type Punch = {
   photo: 'NONE' | 'WAITING' | 'HERE';
   /** HR's words when rejected. */
   reason: string | null;
+  /** Only for HR: who decided, when, and what they wrote. */
+  decision?: { by: string | null; at: string; reason: string | null } | null;
 };
 
 /** Whether a check-in counts for the day. No mark changes this: what HR has to look at counts until HR rejects it. */
 export const counts = ({ refused, decision }: Pick<PunchFacts, 'refused' | 'decision'>): boolean => (decision ? decision.state === 'ACCEPTED' : !refused);
+
+/** HR made it count after this moment: until then it was refused or rejected. */
+export function madeToCountAfter({ refused, decision, earlier }: Pick<PunchFacts, 'refused' | 'decision' | 'earlier'>, moment: Date): boolean {
+  const then = [decision, ...earlier].find((word) => word !== null && word.at <= moment);
+  return decision?.state === 'ACCEPTED' && (then ? then.state === 'REJECTED' : refused);
+}
+
+/** The same for one that is shown. */
+export const isCounted = ({ state }: Pick<Punch, 'state'>): boolean => state !== 'REFUSED' && state !== 'REJECTED';
 
 /** `afterTime`: a check-out after the last time for it, which punchesByDay finds. */
 export function showPunch(punch: PunchFacts & { afterTime: boolean }, now: Date, forHr: boolean): Punch {
@@ -159,6 +176,7 @@ export function showPunch(punch: PunchFacts & { afterTime: boolean }, now: Date,
     shop, place, distance: refused || forHr ? distance : null,
     photo: photo === 'NOT_KEPT' ? 'NONE' : photo,
     reason: decision?.state === 'REJECTED' ? decision.reason : null,
+    ...(forHr && { decision: decision && { by: decision.by, at: decision.at.toISOString(), reason: decision.reason } }),
   };
 }
 

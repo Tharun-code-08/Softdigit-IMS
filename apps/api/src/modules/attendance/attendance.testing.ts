@@ -1,4 +1,5 @@
 import { instantIn } from '../../common/utils/business-date';
+import { basisOf, type Correction, type HandResult, type ResultCorrection, type TimesCorrection } from './corrections';
 import { attendanceDays, type Asked, type ConfirmedEnd, type Day } from './day-result';
 import type { PunchFacts } from './punch';
 import type { WorkDay, WorkShift } from './punch-days';
@@ -34,19 +35,34 @@ const punch = (kind: 'IN' | 'OUT') => (time: string | Date, more: Partial<PunchF
   const tap = typeof time === 'string' ? at(time) : time;
   return {
     id: `${kind} ${typeof time === 'string' ? time : time.toISOString()}`, kind, time: tap, receivedAt: new Date(tap.getTime() + 5000), refused: false, marks: [], phoneApproved: false,
-    photo: 'HERE', place: 'AT_SHOP', shop: MAIN, distance: 12, decision: null, ...more,
+    photo: 'HERE', place: 'AT_SHOP', shop: MAIN, distance: 12, decision: null, earlier: [], ...more,
   };
 };
 export const checkIn = punch('IN');
 export const checkOut = punch('OUT');
 
-export const accepted = (when: string): Partial<PunchFacts> => ({ decision: { state: 'ACCEPTED', at: at(when), reason: null } });
-export const rejected = (when: string, reason = 'Not you'): Partial<PunchFacts> => ({ decision: { state: 'REJECTED', at: at(when), reason } });
+export const accepted = (when: string): Partial<PunchFacts> => ({ decision: { state: 'ACCEPTED', at: at(when), reason: null, by: 'HR person' } });
+export const rejected = (when: string, reason = 'Not you'): Partial<PunchFacts> => ({ decision: { state: 'REJECTED', at: at(when), reason, by: 'HR person' } });
 export const confirmedAt = (time: string, when: string): ConfirmedEnd => ({ time: at(time), at: at(when) });
 
+/** Without `basis`: made for the day as dayOf gets it. */
+type Given = (Omit<TimesCorrection, 'basis'> | Omit<ResultCorrection, 'basis'>) & Partial<Pick<Correction, 'basis'>>;
+type More = Partial<Pick<Correction, 'id' | 'reason' | 'by' | 'undoneAt' | 'basis'>>;
+const line = (when: string, more: More) => ({ id: when, reason: 'Phone was empty', by: 'HR person', at: at(when), undoneAt: null, ...more });
+/** Times HR typed, on 25 December at 10:00 when nothing else is said. */
+export const typed = (from: string | Date | null, to: string | Date | null, when = '25 10:00', more: More = {}): Given => {
+  const instant = (time: string | Date | null) => (typeof time === 'string' ? at(time) : time);
+  return { ...line(when, more), kind: 'TIMES', checkIn: instant(from), checkOut: instant(to) };
+};
+export const byHand = (first: HandResult, second = first, when = '25 10:00', more: More = {}): Given => ({ ...line(when, more), kind: 'RESULT', first, second });
+
 /** One day of those given, as it is at `now`. */
-export function dayOf(day: string, days: WorkDay[], punches: PunchFacts[], now: string | Date, { confirmed, ...more }: Partial<Omit<Asked, 'now'>> & { confirmed?: ConfirmedEnd } = {}): Day {
+export function dayOf(day: string, days: WorkDay[], punches: PunchFacts[], now: string | Date, { confirmed, corrections = [], ...more }: Partial<Omit<Asked, 'now'>> & { confirmed?: ConfirmedEnd; corrections?: Given[] } = {}): Day {
   const date = fullDay(day);
-  const facts = { days, punches, confirmed: new Map(confirmed ? [[date, confirmed]] : []) };
+  const basis = basisOf(days.find((one) => one.date === date)!);
+  const facts = {
+    days, punches, confirmed: new Map(confirmed ? [[date, confirmed]] : []),
+    corrections: new Map([[date, corrections.map((one): Correction => ({ basis, ...one }))]]),
+  };
   return attendanceDays(facts, { from: date, to: date, now: typeof now === 'string' ? at(now) : now, timeZone: INDIA, forHr: false, ...more })[0];
 }

@@ -75,7 +75,7 @@ export class NoticePeopleService {
       await lockHrSetup(tx, companyId, 'notice');
       const employee = await lockEmployee(tx, companyId, employeeId);
       if (!employee) throw noSuchEmployee();
-      office.assertNotOwn({ id: employeeId, userId: employee.userId });
+      office.assertNotOwn(employee);
       const notice = await tx.hrNotice.findFirst({ where: { id: noticeId, companyId } });
       if (!notice || !isPublished(notice)) throw noticeNotFound();
       const [today, timeZone, day] = [await companyToday(tx, companyId), await companyTimeZone(tx, companyId), parseDay(signedOn)];

@@ -11,6 +11,11 @@ describe('withHrMarks', () => {
     expect(withHrMarks(['shop:write', 'employee:read'], { isHr: true })).toEqual(['shop:write', 'employee:read', ...HR_PERMISSIONS.slice(1)]);
   });
 
+  it('HR sees photos and map points of check-ins; the Owner’s yes to salaries does not give that', () => {
+    expect(withHrMarks([], { isHr: true })).toContain('attendance:private');
+    expect(withHrMarks([], { seesPay: true })).not.toContain('attendance:private');
+  });
+
   it('the Owner’s yes shows salaries and changes nothing', () => {
     expect(withHrMarks(['user:manage'], { seesPay: true })).toEqual(['user:manage', 'payroll:read']);
   });

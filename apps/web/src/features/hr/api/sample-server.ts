@@ -1,8 +1,8 @@
-import { addDays, addMonths, eachDay, formatLength, formatMonth, formatRange, isTime, minutesOf, weekdayOf } from '../data/dates';
+import { addDays, addMonths, eachDay, formatLength, formatMonth, formatRange, minutesOf, weekdayOf } from '../data/dates';
 import * as sample from '../data/sample';
 import type {
   AttendanceMonth, AttendanceRow, Dashboard, Employee, EmployeeForm, Fact, Holiday, HrPart, HrRequest, LeaveType, LineKind, Me, MonthLock,
-  PartId, PayComponent, PayLine, Payslip, PayslipLine, PayrollRun, PermissionPolicy, RequestFacts, RequestStatus, Shift, Shop,
+  PartId, PayComponent, PayLine, Payslip, PayslipLine, PayrollRun, PermissionPolicy, RequestFacts, RequestStatus, Shift,
 } from '../data/types';
 
 /*
@@ -24,7 +24,6 @@ export const SAMPLES = [
 export type SampleName = (typeof SAMPLES)[number];
 
 type StoredRun = Omit<PayrollRun, 'totals'>;
-type ByHand = { status: 'present' | 'late'; in: string; out: string; by: string; reason: string };
 
 const ME = 'Suganya Natarajan';
 const THIS_MONTH = sample.TODAY.slice(0, 7);
@@ -38,7 +37,6 @@ function createStore(name: SampleName) {
     shops: sample.shops(),
     holidays: sample.holidays(),
     punches: sample.todayPunches(),
-    byHand: new Map<string, ByHand>(),
     locks: new Map<string, MonthLock>(name === 'month-locked' ? [[LAST_MONTH, { by: ME, at: '2026-12-02T11:20' }]] : []),
     requests: sample.requests().filter((request) => name !== 'no-requests' || request.status !== 'waiting'),
     leaveTypes: sample.leaveTypes(),
@@ -130,10 +128,8 @@ export function attendanceOn(date: string): AttendanceRow[] {
   const place = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
   return onRoster().sort((a, b) => place(a.id) - place(b.id)).flatMap((employee): AttendanceRow[] => {
     const shift = shiftOf(employee);
-    const base = { employeeId: employee.id, shopId: employee.shopId, name: employee.name, designation: employee.designation, shift, out: null, flag: null, evidence: null, byHand: null };
-    const hand = db.byHand.get(`${employee.id} ${date}`);
+    const base = { employeeId: employee.id, shopId: employee.shopId, name: employee.name, designation: employee.designation, shift, out: null, flag: null };
     const punch = date === sample.TODAY ? db.punches.find((item) => item.employeeId === employee.id) : undefined;
-    if (hand) return [{ ...base, ...punch, status: hand.status, in: hand.in, out: hand.out, byHand: { by: hand.by, reason: hand.reason } }];
     if (punch) return [{ ...base, ...punch }];
     if (approvedLeaveOn(employee.id, date)) return [{ ...base, status: 'leave', in: null }];
     if (date >= sample.TODAY) return [];
@@ -149,11 +145,9 @@ export function attendanceMonth(month: string): AttendanceMonth {
   const rows = onRoster()
     .sort((a, b) => order(a.id) - order(b.id))
     .map((employee) => {
-      const today = db.byHand.get(`${employee.id} ${sample.TODAY}`)?.status ?? db.punches.find((punch) => punch.employeeId === employee.id)?.status;
+      const today = db.punches.find((punch) => punch.employeeId === employee.id)?.status;
       const days = sample.monthCodes(month, employee.id, holidays, today).map((code, index) => {
         const date = addDays(`${month}-01`, index);
-        const hand = db.byHand.get(`${employee.id} ${date}`);
-        if (hand) return hand.status === 'late' ? 'L' as const : 'P' as const;
         return code === 'P' && approvedLeaveOn(employee.id, date) ? 'V' as const : code;
       });
       return { employeeId: employee.id, shopId: employee.shopId, name: employee.name, days };
@@ -165,27 +159,14 @@ const order = (id: string) => { const at = sample.MONTH_ORDER.indexOf(id); retur
 const lockOf = (month: string): MonthLock | null =>
   db.locks.get(month) ?? (month < LAST_MONTH ? { by: ME, at: `${addMonths(month, 1)}-02T11:20` } : null);
 
-export function enterByHand({ employeeId, date, from, to, reason }: { employeeId: string; date: string; from: string; to: string; reason: string }) {
-  const shift = shiftOf(person(employeeId));
-  if (lockOf(date.slice(0, 7))) throw new HrError(`${formatMonth(date.slice(0, 7))} is locked. Attendance can no longer be entered by hand.`);
-  if (date > sample.TODAY) throw new HrError('Choose today or an earlier day.', 'date');
-  if (!isTime(from)) throw new HrError('Enter a time like 09:00.', 'from');
-  if (!isTime(to)) throw new HrError('Enter a time like 18:00.', 'to');
-  if (minutesOf(to) <= minutesOf(from) && shift.ends > shift.starts) throw new HrError(`Choose a time after ${from}.`, 'to');
-  if (!reason.trim()) throw new HrError('Write why this is being entered by hand.', 'reason');
-  db.byHand.set(`${employeeId} ${date}`, { status: from > shift.starts ? 'late' : 'present', in: from, out: to, by: ME, reason: reason.trim() });
-}
-
 export function lockMonth(month: string) {
   if (lockOf(month)) throw new HrError(`${formatMonth(month)} is already locked.`);
   db.locks.set(month, { by: ME, at: sample.NOW });
 }
 
-/* ---------- shifts, holidays, shops ---------- */
+/* ---------- holidays ---------- */
 
-export const listShifts = (): Shift[] => db.shifts;
 export const listHolidays = (): Holiday[] => [...db.holidays].sort((a, b) => a.date.localeCompare(b.date));
-export const listShops = (): Shop[] => db.shops;
 
 /* ---------- leave, permission, approvals ---------- */
 

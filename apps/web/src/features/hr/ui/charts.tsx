@@ -1,5 +1,4 @@
 import { cn } from '@/lib/cn';
-import { minutesOf } from '../data/dates';
 import { HrIcon } from './icons';
 
 export type Bar = { label: string; value: number; now?: boolean };
@@ -31,23 +30,25 @@ export function BarChart({ bars, max, maxLabel }: { bars: Bar[]; max: number; ma
   );
 }
 
+/** A time on the line: its minutes from the start of the day, more than 24 hours on the next one, and its words. */
+type LinePoint = { at: number; text: string };
+
 /** The shift as a line, with where the person checked in and where the day is now (or ended). */
-export function DayLine({ start, end, from, to, toLabel }: { start: string; end: string; from: string; to: string; toLabel: string }) {
-  const [a, b] = [minutesOf(start), minutesOf(end)];
-  const at = (time: string) => `${Math.min(100, Math.max(0, ((minutesOf(time) - a) / (b - a)) * 100))}%`;
+export function DayLine({ start, end, from, to, toLabel }: { start: LinePoint; end: LinePoint; from: LinePoint; to: LinePoint; toLabel: string }) {
+  const at = (point: LinePoint) => `${Math.min(100, Math.max(0, ((point.at - start.at) / (end.at - start.at)) * 100))}%`;
   const marker = 'absolute top-[21px] size-[18px] -translate-x-1/2 rounded-full border-[3px]';
   return (
-    <div className="hr-caption-strong relative h-[58px]" role="img" aria-label={`Shift ${start} to ${end}. In ${from}. ${toLabel} ${to}.`}>
+    <div className="hr-caption-strong relative h-[58px] shrink-0" role="img" aria-label={`Shift ${start.text} to ${end.text}. In ${from.text}. ${toLabel} ${to.text}.`}>
       <div className="absolute inset-x-[9px] inset-y-0">
         <span className="absolute inset-x-[-9px] top-[26px] h-2 rounded bg-hr-pressed" />
         <span className="absolute top-[26px] h-2 rounded bg-hr-accent" style={{ left: at(from), right: `calc(100% - ${at(to)})` }} />
         <span className={cn(marker, 'border-white bg-hr-accent')} style={{ left: at(from) }} />
         <span className={cn(marker, 'border-hr-accent bg-white')} style={{ left: at(to) }} />
       </div>
-      <span className="absolute left-0 top-0">In {from}</span>
-      <span className="absolute top-0 -translate-x-1/2 whitespace-nowrap" style={{ left: `max(110px, min(${at(to)}, calc(100% - 40px)))` }}>{toLabel} {to}</span>
-      <span className="absolute bottom-0 left-0 text-hr-muted">{start}</span>
-      <span className="absolute bottom-0 right-0 text-hr-muted">{end}</span>
+      <span className="absolute left-0 top-0">In {from.text}</span>
+      <span className="absolute top-0 -translate-x-1/2 whitespace-nowrap" style={{ left: `max(110px, min(${at(to)}, calc(100% - 40px)))` }}>{toLabel} {to.text}</span>
+      <span className="absolute bottom-0 left-0 text-hr-muted">{start.text}</span>
+      <span className="absolute bottom-0 right-0 text-hr-muted">{end.text}</span>
     </div>
   );
 }
@@ -77,10 +78,10 @@ export function Stepper({ step }: { step: 2 | 3 | 5 }) {
   );
 }
 
-/** Stands in for the selfie until the server sends one. */
-export function SelfieFrame({ name, className }: { name: string; className?: string }) {
+/** Stands in for a selfie nobody has opened. */
+export function SelfieFrame({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 104 132" preserveAspectRatio="xMidYMid slice" role="img" aria-label={`Selfie of ${name}`} className={cn('rounded-hr-control bg-hr-line-strong fill-hr-control', className)}>
+    <svg viewBox="0 0 104 132" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className={cn('rounded-hr-control bg-hr-line-strong fill-hr-control', className)}>
       <ellipse cx={51.5} cy={55} rx={18.5} ry={23} />
       <ellipse cx={52} cy={126} rx={48} ry={43} />
     </svg>

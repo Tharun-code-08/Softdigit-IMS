@@ -9,7 +9,7 @@ import { counts, type PunchFacts, type ShopName } from './punch';
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 /** Before a shift starts and after it ends. */
-const WINDOW = 4 * HOUR;
+export const WINDOW = 4 * HOUR;
 /** For a check-out where no shift says when the work ends. */
 const WITHOUT_SHIFT = 12 * HOUR;
 
@@ -61,7 +61,7 @@ export type Span = { from: number; to: number };
 export type ShiftSpan = Span & { rest: Span | null };
 
 /** The shift of a day as instants. Its times are what the clocks show, so on the day of a clock change it is longer or shorter. */
-export function shiftSpan({ date, shift }: Pick<WorkDay, 'date' | 'shift'>, timeZone: string): ShiftSpan | null {
+export function shiftSpan({ date, shift }: { date: string; shift: Omit<WorkShift, 'graceMinutes'> | null }, timeZone: string): ShiftSpan | null {
   if (!shift) return null;
   const starts = toMinutes(shift.starts);
   const nextDay = formatDay(dayAfter(parseDay(date)));

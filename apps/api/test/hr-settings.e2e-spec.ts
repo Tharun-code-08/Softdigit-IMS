@@ -100,7 +100,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
     departments = new DepartmentsService(prisma, audit, office);
     employees = new EmployeesService(prisma, {} as never, audit, office, { isNeeded: async () => false } as never);
     phones = new StaffPhonesService(prisma, audit);
-    history = new HrHistoryService(prisma);
+    history = new HrHistoryService(prisma, office);
   });
   // 10:00 in India.
   beforeEach(() => { at(`${TODAY}T04:30:00.000Z`); });

@@ -439,7 +439,7 @@ const SETTINGS: Record<string, string> = {
       const id = await waitingOf(who);
       await approve(who, id);
       await signOut(who, id);
-      const history = await asHr(who.shop, (hr) => new HrHistoryService(prisma).list(hr, { employeeId: who.employeeId, kind: 'login' }));
+      const history = await asHr(who.shop, (hr) => new HrHistoryService(prisma, new HrOffice({ isEnabled: async () => false } as never)).list(hr, { employeeId: who.employeeId, kind: 'login' }));
       expect(history.data.map((line) => line.action)).toEqual(['PHONE_SIGNED_OUT', 'PHONE_APPROVED', 'PHONE_NEW', 'PHONE_NEW']);
       const lines = await prisma.auditLog.findMany({ where: { companyId: who.shop.companyId, entityType: 'STAFF_LOGIN', entityId: who.employeeId }, orderBy: { createdAt: 'asc' } });
       expect(lines.map((line) => (line.newValues as { event: string }).event)).toEqual(['PHONE_NEW', 'PHONE_NEW', 'PHONE_APPROVED', 'PHONE_SIGNED_OUT']);

@@ -65,7 +65,7 @@ function Today({ data }: { data: Dashboard }) {
     <>
       <div className="flex gap-4">
         <RosterTile count={data.roster} />
-        <Tile title="Present today" value={data.present} caption={`of ${data.roster}`} icon="check-circle" to="/hr/attendance?show=present" />
+        <Tile title="Present today" value={data.present} caption={`of ${data.roster}`} icon="check-circle" to="/hr/attendance?show=in" />
         <Tile title="Waiting for approval" value={data.waiting} caption={data.waiting === 1 ? 'request' : 'requests'} icon="clock" tone="violet" to="/hr/approvals" />
         <NoticeTile count={data.onNotice} />
       </div>
@@ -113,7 +113,7 @@ function Today({ data }: { data: Dashboard }) {
 
 function AttentionRows({ data }: { data: Dashboard }) {
   const rows: { icon: HrIconName; title: string; text: string; to: string }[] = [];
-  if (data.flagged) rows.push({ icon: 'warning', title: `${data.flagged} flagged ${data.flagged === 1 ? 'check-in' : 'check-ins'} today`, text: 'Outside the shop, sent late, no location', to: '/hr/attendance?show=flagged' });
+  if (data.flagged) rows.push({ icon: 'warning', title: `${data.flagged} flagged ${data.flagged === 1 ? 'check-in' : 'check-ins'} today`, text: 'Outside the shop, sent late, no location', to: '/hr/attendance?show=look' });
   if (data.oldestWaiting) {
     const day = data.oldestWaiting.slice(0, 10);
     rows.push({ icon: 'check-circle', title: `${data.waiting} ${data.waiting === 1 ? 'request' : 'requests'} waiting`, text: `The oldest is from ${day === data.today ? 'today' : formatLongDay(day).split(',')[0]}`, to: '/hr/approvals' });
