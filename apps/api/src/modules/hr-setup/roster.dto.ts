@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { IsCalendarDay } from '../../common/dto/is-calendar-day.decorator';
+import { WITHOUT_SHOP } from '../../common/utils/shop-scope';
 import { HrSetupAnswer, TidyText } from './hr-setup.dto';
 import { ROSTER_DAY_KINDS, type RosterDayKind } from './roster-day';
 
@@ -15,8 +16,7 @@ const TAKE = { message: 'Ask for 1 to 100 people.' };
 export const ROSTER_CHANGES = ['SHIFT', 'OFF', 'USUAL'] as const;
 export type RosterChange = (typeof ROSTER_CHANGES)[number];
 
-/** Instead of the id of a shop: people without one. */
-export const NO_SHOP = 'none';
+export { WITHOUT_SHOP as NO_SHOP };
 
 export class ListRosterDto {
   @ApiProperty({ format: 'date', example: '2026-12-21' })
@@ -28,7 +28,7 @@ export class ListRosterDto {
   to!: string;
 
   @ApiPropertyOptional({ description: 'Only people whose home shop this is on at least one of the days; "none": people without a shop' })
-  @ValidateIf((_, value: unknown) => value !== undefined && value !== NO_SHOP)
+  @ValidateIf((_, value: unknown) => value !== undefined && value !== WITHOUT_SHOP)
   @IsUUID(undefined, { message: 'Choose a shop from the list, or "none".' })
   shopId?: string;
 

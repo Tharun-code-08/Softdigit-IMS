@@ -129,7 +129,7 @@ function RightsOfRoles({ roles }: { roles: RoleRow[] }) {
         <ButtonLink look="secondary" size="small" icon="settings" to="/settings?tab=roles">Change roles</ButtonLink>
       </div>
       <DataTable caption="What each role can do in HR" columns={COLUMNS} rows={roles} rowKey={({ name }) => name} />
-      <Note icon="info">Everybody with the role has these rights, unless you said no to salaries for one person above. Where HR has its own role, only the Owner and HR change staff records.</Note>
+      <Note icon="info">Everybody with the role has these rights, unless you said no to salaries for one person above. Where HR has its own role, only the Owner and HR change staff records and see attendance with its photos.</Note>
     </>
   );
 }

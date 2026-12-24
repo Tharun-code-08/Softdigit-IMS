@@ -276,13 +276,13 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
       const of = await company();
       const who = await worker(of);
       withHrRole.add(of.companyId);
-      const change = (by: Partial<RequestUser>) => refusal(as(of, (hr) => rules.set({ ...hr, ...by }, who.id, { way: 'NOT_NEEDED', shopIds: [], outside: false, from: '2026-12-25', reason: 'Field staff' })));
+      const change = (by: Partial<RequestUser>, id = who.id) => refusal(as(of, (hr) => rules.set({ ...hr, ...by }, id, { way: 'NOT_NEEDED', shopIds: [], outside: false, from: '2026-12-25', reason: 'Field staff' })));
       const [admin, staffOfHr, own] = [{ role: RoleName.ADMIN }, { role: RoleName.ADMIN, isHr: true }, { role: RoleName.ADMIN, isHr: true, id: who.userId }];
 
       expect(await change(admin)).toBe('403 PEOPLE_READ_ONLY');
       expect(await change(own)).toBe('403 OWN_RECORD');
       // Their login for HR alone, while the staff record has the one for the app.
-      expect(await change({ ...staffOfHr, ownEmployeeId: who.id })).toBe('403 OWN_RECORD');
+      for (const id of [who.id, who.id.toUpperCase()]) expect(await change({ ...staffOfHr, ownEmployeeId: who.id }, id)).toBe('403 OWN_RECORD');
       expect((await rulesOf(who)).coming).toEqual([]);
       expect(await change(staffOfHr)).toBe('done');
       const [{ id }] = (await rulesOf(who)).coming;

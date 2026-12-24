@@ -241,11 +241,11 @@ export class AttendanceChangesService {
     return { companyId, office };
   }
 
-  private async peopleOf(companyId: string, items: Item[]): Promise<Map<string, { name: string; userId: string | null }>> {
+  private async peopleOf(companyId: string, items: Item[]): Promise<Map<string, { id: string; name: string; userId: string | null }>> {
     // Without a person: a check-in that was not found.
     const ids = [...new Set(items.flatMap(({ employeeId }) => employeeId || []))];
     const people = await this.prisma.employee.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, name: true, userId: true } });
-    return new Map(people.map(({ id, ...person }) => [id, person]));
+    return new Map(people.map((person) => [person.id, person]));
   }
 
   private async daysOf({ tx, ...asked }: Locked, from: Date, to: Date): Promise<PersonDays | undefined> {

@@ -30,7 +30,7 @@ export const hrRefusal = (code: HrRefusal, message: string) => new ForbiddenExce
 /** The person whose rights are asked for: the signed-in one, or somebody about to join. */
 type Person = Pick<RequestUser, 'id' | 'companyId' | 'role' | 'isHr' | 'seesPay' | 'ownEmployeeId'>;
 
-/** A staff record; without `id` it does not exist yet. */
+/** A staff record as the database gives it, never an id as somebody sent it; without `id` it does not exist yet. */
 type OwnedRecord = { id: string | null; userId: string | null };
 
 /** Who may do what in HR, for one person and one request. Nothing is refused here while the company has no HR role. */

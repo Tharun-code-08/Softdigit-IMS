@@ -9,6 +9,7 @@ import { api } from '@/api/client';
 import { getDocumentTitlePageOverride } from '@/lib/document-title-override';
 import type { HrAccess, HrTwoStep } from '@/lib/hr-door';
 import { useAuthStore } from '@/store/authStore';
+import { asha as cashier, monthRow } from '../attendance/attendance-fixtures';
 import { HrApp } from '../HrApp';
 
 // The real client runs against a fake server, so the way from a refusal to the lock and back is the real one.
@@ -35,7 +36,7 @@ let door: HrAccess;
 let accessAnswer: () => unknown;
 let sent: { line: string; body: unknown; idle: number }[];
 let routes: Record<string, (body: any) => unknown>;
-const HR = /^\/(employees|hr-|payroll|roster|shifts|staff-logins)/;
+const HR = /^\/(attendance|employees|hr-|payroll|roster|shifts|staff-logins)/;
 const lines = (start: string) => sent.map(({ line }) => line).filter((line) => line.startsWith(start));
 
 const server: AxiosAdapter = async (config) => {
@@ -90,7 +91,7 @@ async function typeCode(code = '123456') {
   fireEvent.change(box, { target: { value: code } });
   fireEvent.submit(box.closest('form')!);
 }
-const cachedHrData = () => client.getQueryCache().findAll().filter(({ queryKey, state }) => ['employees', 'employee-edit', 'payroll', 'hr-history', 'staff-logins'].includes(String(queryKey[0])) && queryKey[1] !== 'available' && state.data !== undefined);
+const cachedHrData = () => client.getQueryCache().findAll().filter(({ queryKey, state }) => ['attendance', 'employees', 'employee-edit', 'payroll', 'hr-history', 'staff-logins'].includes(String(queryKey[0])) && queryKey[1] !== 'available' && state.data !== undefined);
 
 const adapter = api.defaults.adapter;
 beforeEach(() => {
@@ -477,6 +478,20 @@ describe('a page that is locked while somebody works on it', () => {
     await lockScreen();
     await typeCode();
     expect(await screen.findByRole('checkbox', { name: 'Choose Asha Rao' })).toBeChecked();
+  });
+
+  it('keeps the days that were chosen in the month of attendance', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T06:00:00Z') });
+    routes['GET /attendance/month'] = () => [monthRow(cashier, '2026-12')];
+    routes['GET /hr-shops'] = () => [];
+    openPage('/hr/attendance/month');
+    fireEvent.click(await screen.findByRole('button', { name: 'Change many days' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose all working days of Asha Rao' }));
+    expect(screen.getByText('23 days chosen')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Lock HR now' }));
+    await lockScreen();
+    await typeCode();
+    expect(await screen.findByText('23 days chosen')).toBeInTheDocument();
   });
 
   it('keeps a form that nobody has saved yet, and gives the focus back to its field', async () => {

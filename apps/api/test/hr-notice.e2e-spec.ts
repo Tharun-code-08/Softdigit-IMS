@@ -128,7 +128,7 @@ const ACCOUNT = { bankAccountName: 'Asha', bankAccountNumber: '000123456789', ba
     people = new NoticePeopleService(prisma, audit, office);
     mine = new MyNoticeService(prisma, flags, new MeService(prisma, new StaffPhonesService(prisma, audit)));
     employees = new EmployeesService(prisma, {} as never, audit, office, new BankYes(prisma, flags, { get: (key: string) => settings[key] } as unknown as ConfigService));
-    history = new HrHistoryService(prisma);
+    history = new HrHistoryService(prisma, office);
   });
   beforeEach(() => {
     at(NOON);

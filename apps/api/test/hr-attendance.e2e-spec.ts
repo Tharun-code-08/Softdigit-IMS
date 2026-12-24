@@ -204,7 +204,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
     shops = new HrShopsService(prisma, audit);
     shifts = new ShiftsService(prisma, audit);
     roster = new RosterService(prisma, audit);
-    employees = new EmployeesService(prisma, {} as never, audit, office);
+    employees = new EmployeesService(prisma, {} as never, audit, office, { isNeeded: async () => false } as never);
   });
   beforeEach(() => {
     clock('28 12:00');
@@ -310,6 +310,14 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       expect(problems(await confirm(of, [[who, '24']], own))).toEqual([OWN]);
       expect(await refusal(as(of, (user) => changes.undo(user, correction), own))).toBe('403 OWN_RECORD');
       expect(await refusal(as(of, (user) => changes.keep(user, correction), own))).toBe('403 OWN_RECORD');
+      // Somebody who works only for HR has another login, and their record is known by its id alone.
+      const alone = { role: RoleName.STAFF, isHr: true, ownEmployeeId: who.id };
+      expect(await dayOf(who, '24', alone)).toMatchObject({ canChange: false });
+      for (const preview of [true, false]) expect(problems(await correct(who, '24', PRESENT, { ...alone, preview }))).toEqual([OWN]);
+      expect(problems(await confirm(of, [[who, '24']], alone))).toEqual([OWN]);
+      expect(problems(await decide(of, [punch.id], 'ACCEPTED', undefined, alone))).toEqual([OWN]);
+      expect(await refusal(as(of, (user) => changes.undo(user, correction), alone))).toBe('403 OWN_RECORD');
+      expect(await refusal(as(of, (user) => changes.keep(user, correction), alone))).toBe('403 OWN_RECORD');
       // The colleague is done all the same.
       expect(await decide(of, [punch.id, theirs.id], 'ACCEPTED', undefined, own)).toMatchObject({ done: 1, results: [{ employeeId: who.id, name: 'Asha', date: '2026-12-24', ok: false, problem: OWN }, { employeeId: colleague.id, ok: true }] });
       expect(await prisma.hrPunchDecision.count({ where: { companyId: of.companyId } })).toBe(1);

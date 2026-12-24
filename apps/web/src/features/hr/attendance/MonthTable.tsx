@@ -1,6 +1,7 @@
 import { cn } from '@/lib/cn';
 import type { MonthDay, MonthRow } from '@/hooks/use-attendance';
 import { formatDay, formatMonth } from '../data/dates';
+import { noteTyping } from '../door/typing';
 import { HrIcon } from '../ui/icons';
 import { STATUS, type StatusName, type Tone } from '../ui/status';
 import { PersonCell } from '../ui/table';
@@ -34,7 +35,9 @@ export function MonthTable({ month, today, rows, onOpen, choosing }: MonthTableP
   /** In a whole row or date: "Present" on a day off or a holiday means extra work, so HR chooses these days one by one. */
   const withoutFree = (days: MonthDay[]) => days.filter(({ kind }) => kind !== 'OFF' && kind !== 'HOLIDAY');
   /** Chooses all of them, or none when all are chosen already. */
-  function toggle(days: ChosenDay[]) {
+  function toggle(days: ChosenDay[], button: Element) {
+    // Pressing a button sends no change event, and the choice has to outlast the lock of the HR pages.
+    noteTyping(button);
     const next = new Map(choosing!.chosen);
     const all = days.every((day) => next.has(keyOf(day)));
     for (const day of days) { if (all) next.delete(keyOf(day)); else next.set(keyOf(day), day); }
@@ -55,7 +58,7 @@ export function MonthTable({ month, today, rows, onOpen, choosing }: MonthTableP
               return (
                 <th key={date} scope="col" className={cn('py-2 text-center', date === today && 'text-hr-ink')}>
                   {column.length > 0
-                    ? <button type="button" aria-label={`Choose ${formatDay(date)} for everybody shown`} onClick={() => toggle(column)} className="rounded text-hr-accent hover:underline">{number}</button>
+                    ? <button type="button" aria-label={`Choose ${formatDay(date)} for everybody shown`} onClick={(event) => toggle(column, event.currentTarget)} className="rounded text-hr-accent hover:underline">{number}</button>
                     : number}
                 </th>
               );
@@ -70,7 +73,7 @@ export function MonthTable({ month, today, rows, onOpen, choosing }: MonthTableP
             <tr key={row.employeeId} className="border-t border-hr-pressed">
               <th scope="row" abbr={row.name} className="sticky left-0 z-10 break-words bg-hr-surface py-1.5 pl-4 text-left">
                 <PersonCell name={row.name} sub={row.employeeCode} to={`/hr/employees/${row.employeeId}`} />
-                {working.length > 0 && <button type="button" aria-label={`Choose all working days of ${row.name}`} onClick={() => toggle(working)} className="hr-foot-strong mt-1 block rounded text-hr-accent hover:underline">All working days</button>}
+                {working.length > 0 && <button type="button" aria-label={`Choose all working days of ${row.name}`} onClick={(event) => toggle(working, event.currentTarget)} className="hr-foot-strong mt-1 block rounded text-hr-accent hover:underline">All working days</button>}
               </th>
               {row.days.map((day) => (
                 <td key={day.date} className="p-0 text-center">
@@ -78,7 +81,7 @@ export function MonthTable({ month, today, rows, onOpen, choosing }: MonthTableP
                     name={row.name}
                     day={day}
                     chosen={choosing && choosing.chosen.has(keyOf({ employeeId: row.employeeId, date: day.date }))}
-                    onPress={() => (choosing ? toggle(daysOf(row, [day])) : onOpen(row, day))}
+                    onPress={(button) => (choosing ? toggle(daysOf(row, [day]), button) : onOpen(row, day))}
                   />
                 </td>
               ))}
@@ -94,7 +97,7 @@ export function MonthTable({ month, today, rows, onOpen, choosing }: MonthTableP
 }
 
 /** `chosen` is undefined while days are opened, not chosen. */
-function Cell({ name, day, chosen, onPress }: { name: string; day: MonthDay; chosen?: boolean; onPress: () => void }) {
+function Cell({ name, day, chosen, onPress }: { name: string; day: MonthDay; chosen?: boolean; onPress: (button: Element) => void }) {
   const text = `${formatDay(day.date)}: ${monthDayText(day)}`;
   if (isEmpty(day)) return <span title={text} className="text-hr-muted"><span aria-hidden="true">{day.state === 'COMING' ? '' : '–'}</span><span className="sr-only">{monthDayText(day)}</span></span>;
   const marks = marksOf(day);
@@ -104,7 +107,7 @@ function Cell({ name, day, chosen, onPress }: { name: string; day: MonthDay; cho
       title={text}
       aria-label={`${name}, ${text}`}
       aria-pressed={chosen}
-      onClick={onPress}
+      onClick={(event) => onPress(event.currentTarget)}
       className={cn('inline-flex size-6 items-center justify-center rounded-md', chosen ? 'bg-hr-accent' : day.waiting ? 'bg-hr-warning-bg hover:bg-hr-pressed' : 'hover:bg-hr-subtle')}
     >
       {marks.map((mark, index) => <HrIcon key={index} name={STATUS[mark].icon} size={marks.length > 1 ? 12 : 14} className={chosen ? 'text-white' : INK[STATUS[mark].tone]} />)}
