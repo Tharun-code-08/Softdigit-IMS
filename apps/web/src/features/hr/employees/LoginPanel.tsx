@@ -4,7 +4,7 @@ import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatRegionalDateTime } from '@/lib/format-money';
 import { useHrCan } from '../door/use-hr-can';
-import { Badge, Banner, Button, Card } from '../ui/basics';
+import { Badge, Banner, Button, Card, Note } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
 import { Loaded } from '../ui/page';
 import { APP_ACCESS, PROBLEM_TEXT } from './app-access';
@@ -44,21 +44,21 @@ const QUESTIONS: Record<StaffLoginAction, { title: (name: string) => string; tex
 const HAS_LOGIN = new Set<StaffLogin['state']>(['JOINED', 'BLOCKED', 'OTHER_LOGIN']);
 
 /** The employee's login for the HR phone app, and the phones it is used on. Shows only the steps that make sense now; the server checks each again. */
-export function LoginPanel({ employeeId, name, canInvite, isOwn }: { employeeId: string; name: string; canInvite: boolean; isOwn: boolean }) {
+export function LoginPanel({ employeeId, name, canInvite, isOwn, isPayHidden }: { employeeId: string; name: string; canInvite: boolean; isOwn: boolean; isPayHidden: boolean }) {
   const login = useStaffLogin(employeeId);
   return (
     <Loaded query={login}>
       {(data) => (
         <div className="flex flex-col gap-5">
-          <LoginDetails login={data} name={name} canInvite={canInvite} />
-          {HAS_LOGIN.has(data.state) && <PhonesPanel employeeId={employeeId} name={name} isOwn={isOwn} />}
+          <LoginDetails login={data} name={name} canInvite={canInvite} isOwn={isOwn} isPayHidden={isPayHidden} />
+          {HAS_LOGIN.has(data.state) && <PhonesPanel employeeId={employeeId} name={name} ownerApproves={isOwn || isPayHidden} />}
         </div>
       )}
     </Loaded>
   );
 }
 
-function LoginDetails({ login, name, canInvite }: { login: StaffLogin; name: string; canInvite: boolean }) {
+function LoginDetails({ login, name, canInvite, isOwn, isPayHidden }: { login: StaffLogin; name: string; canInvite: boolean; isOwn: boolean; isPayHidden: boolean }) {
   const can = useHrCan();
   const invite = useInviteStaff();
   const action = useStaffLoginAction(login.employeeId);
@@ -67,6 +67,8 @@ function LoginDetails({ login, name, canInvite }: { login: StaffLogin; name: str
   const [code, setCode] = useState<OneTimeCode | null>(null);
   const [gettingCode, setGettingCode] = useState(false);
   const { state, numberChanged } = login;
+  /** The steps that open a login; for these two only the Owner does them. */
+  const mayLetIn = !isOwn && !isPayHidden;
 
   async function onInvite() {
     try {
@@ -103,8 +105,8 @@ function LoginDetails({ login, name, canInvite }: { login: StaffLogin; name: str
   const blocking = login.problems.some((problem) => problem !== 'BIRTH_DATE_MISSING');
   const inviteLabel = { NOT_INVITED: 'Invite to the phone app', INVITED: 'Invite again', EXPIRED: 'Invite again', JOINED: 'Update the number of the login' }[state as string];
   // Joined people are invited again only to correct a number nobody has proven.
-  const mayInvite = canInvite && login.working && inviteLabel && (state !== 'JOINED' || numberChanged);
-  const mayShowCode = canInvite && can.showCode && login.working && !numberChanged && (state === 'INVITED' || state === 'JOINED');
+  const mayInvite = canInvite && mayLetIn && login.working && inviteLabel && (state !== 'JOINED' || numberChanged);
+  const mayShowCode = canInvite && mayLetIn && can.showCode && login.working && !numberChanged && (state === 'INVITED' || state === 'JOINED');
   const question = asking ? QUESTIONS[asking] : null;
 
   return (
@@ -117,13 +119,14 @@ function LoginDetails({ login, name, canInvite }: { login: StaffLogin; name: str
         {numberChanged && <Banner tone="warning" title="The mobile number was changed" message={state === 'JOINED' ? 'The login still belongs to the old number.' : 'The invitation still belongs to the old number.'} />}
         {state !== 'OTHER_LOGIN' && login.working && login.problems.map((problem) => <Banner key={problem} tone="warning" title={PROBLEM_TEXT[problem]} />)}
       </div>
+      {!mayLetIn && state !== 'OTHER_LOGIN' && <div className="mt-4"><Note icon="lock">{isOwn ? 'This is your own login. Only the Owner can invite you, show a code, unblock or reset it.' : 'The pay of this person is hidden. Only the Owner can invite them, show a code or unblock the login.'}</Note></div>}
       <div className="mt-5 flex flex-wrap gap-3 empty:hidden">
         {mayInvite && <Button size="small" disabled={blocking} busy={invite.isPending && 'Inviting'} onClick={() => void onInvite()}>{inviteLabel}</Button>}
         {mayShowCode && <Button size="small" look="secondary" busy={gettingCode && 'Getting a code'} onClick={() => void onCode()}>Show a one-time code</Button>}
         {(state === 'INVITED' || state === 'EXPIRED') && <Button size="small" look="secondary" onClick={() => setAsking('cancel')}>Cancel invitation</Button>}
         {state === 'JOINED' && <Button size="small" look="secondary" onClick={() => setAsking('block')}>Block</Button>}
-        {state === 'BLOCKED' && login.working && <Button size="small" onClick={() => setAsking('unblock')}>Unblock</Button>}
-        {(state === 'JOINED' || state === 'BLOCKED') && can.changePeople && <Button size="small" look="tertiary" onClick={() => setAsking('reset')}>Reset login</Button>}
+        {state === 'BLOCKED' && login.working && mayLetIn && <Button size="small" onClick={() => setAsking('unblock')}>Unblock</Button>}
+        {(state === 'JOINED' || state === 'BLOCKED') && can.changePeople && !isOwn && <Button size="small" look="tertiary" onClick={() => setAsking('reset')}>Reset login</Button>}
       </div>
       {question && (
         <Confirm

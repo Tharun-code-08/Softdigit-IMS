@@ -7,6 +7,8 @@ import { Card } from '@/components/ui/card';
 import { PageHeader } from '@/components/shared/page-header';
 import { cn } from '@/lib/cn';
 import { notificationVisual, timeAgo } from '@/lib/notification-presentation';
+import { worksOnlyForHr } from '@/lib/roles';
+import { useAuthStore } from '@/store/authStore';
 import {
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
@@ -25,6 +27,7 @@ type Filter = 'all' | 'unread';
  */
 export function NotificationInboxPage() {
   const navigate = useNavigate();
+  const hrAlone = useAuthStore((s) => worksOnlyForHr(s.user));
   const [filter, setFilter] = useState<Filter>('all');
   const [limit, setLimit] = useState(PAGE_SIZE);
   const feed = useNotificationFeed({ limit, isRead: filter === 'unread' ? false : undefined });
@@ -52,12 +55,14 @@ export function NotificationInboxPage() {
           <Button variant="outline" size="sm" onClick={() => markAllRead.mutate()} disabled={unreadCount === 0 || markAllRead.isPending}>
             Mark all read
           </Button>
-          <Button asChild variant="ghost" size="sm">
-            <Link to="/notifications/settings">
-              <Settings className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Notification settings
-            </Link>
-          </Button>
+          {!hrAlone && (
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/notifications/settings">
+                <Settings className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                Notification settings
+              </Link>
+            </Button>
+          )}
         </PageHeader>
 
         <div role="tablist" aria-label="Show" className="inline-flex rounded-lg border border-border bg-card p-0.5 text-sm">
@@ -89,7 +94,7 @@ export function NotificationInboxPage() {
                 <Bell className="h-5 w-5" aria-hidden="true" />
               </span>
               <p className="text-sm font-medium">{filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}</p>
-              <p className="text-sm text-muted-foreground">New alerts about your stock, orders and approvals will show up here.</p>
+              <p className="text-sm text-muted-foreground">{hrAlone ? 'New messages for you will show up here.' : 'New alerts about your stock, orders and approvals will show up here.'}</p>
             </div>
           ) : (
             <ul className="divide-y divide-border">

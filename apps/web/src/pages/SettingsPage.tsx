@@ -106,10 +106,10 @@ import {
   type AnimalAvatarKind,
 } from '@/lib/profile-avatar';
 import { mapUserFormToCreatePayload, mapUserFormToUpdatePayload } from '@/lib/payload-mappers';
-import { getApiErrorMessage } from '@/lib/api-error';
+import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import type { AuthUser } from '@/store/authStore';
 import { ALL_SHOPS_OPTION, normalizeAllShopsSelection, toAllShopsSelection } from '@/lib/shop-scope';
-import { isOrgAdminUser, roleDisplayLabel } from '@/lib/roles';
+import { isOrgAdminUser, roleDisplayLabel, worksOnlyForHr } from '@/lib/roles';
 import {
   SYSTEM_ROLES,
   assignableRolesForActor,
@@ -401,7 +401,7 @@ function ProfileTab() {
               <Label htmlFor="profile-role">Role</Label>
               <Input
                 id="profile-role"
-                value={roleDisplayLabel(user?.role)}
+                value={worksOnlyForHr(user) ? 'HR' : roleDisplayLabel(user?.role)}
                 readOnly
                 className={`${READ_ONLY_FIELD} capitalize`}
               />
@@ -428,7 +428,7 @@ function ProfileTab() {
         </CardContent>
       </Card>
 
-      <EmailPreferencesCard />
+      {!worksOnlyForHr(user) && <EmailPreferencesCard />}
 
       {/* Change password */}
       <Card>
@@ -816,6 +816,14 @@ function UsersTab() {
     }
   };
 
+  /** For somebody who works for HR the server points to this list, but whoever works only for HR is not in it. */
+  const inviteProblem = (err: unknown, email: string) => {
+    const isListed = users?.some((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+    return getApiErrorCode(err) === 'ALREADY_MEMBER' && isListed === false
+      ? 'This person works only for HR. The Owner takes the HR role away under HR, Roles. Then invite them here.'
+      : getApiErrorMessage(err, 'Failed to send invitation.');
+  };
+
   const onInviteSubmit = async (values: InviteFormValues) => {
     try {
       const resolvedShopId = normalizeAllShopsSelection(values.shopId);
@@ -829,7 +837,7 @@ function UsersTab() {
       toast.success('Invitation sent.');
       setInviteDialogOpen(false);
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Failed to send invitation.'));
+      toast.error(inviteProblem(err, values.email));
     }
   };
 
@@ -1714,6 +1722,7 @@ function CategoriesTab() {
 export function SettingsPage() {
   const user = useAuthStore((s) => s.user);
   const isAdmin = isOrgAdminUser(user);
+  const hrAlone = worksOnlyForHr(user);
   const { data: subscription } = useSubscription();
   const backupEnabled = backupsAllowed(subscription);
   // The Integration Hub's routes need api:manage (#195).
@@ -1722,7 +1731,7 @@ export function SettingsPage() {
 
   const activeTab = useMemo(() => {
     const requested = searchParams.get('tab');
-    const allowed = new Set(['profile', 'shop', 'cookies', 'whatsapp']);
+    const allowed = new Set(hrAlone ? ['profile', 'cookies'] : ['profile', 'shop', 'cookies', 'whatsapp']);
     if (isAdmin || user?.permissions?.includes('company:read')) allowed.add('organisation');
     if (isAdmin || user?.permissions?.includes('shop:read')) allowed.add('locations');
     if (isAdmin && backupEnabled) allowed.add('backups');
@@ -1736,7 +1745,7 @@ export function SettingsPage() {
     }
     if (requested && allowed.has(requested)) return requested;
     return 'profile';
-  }, [backupEnabled, canIntegrate, isAdmin, searchParams, user?.permissions]);
+  }, [backupEnabled, canIntegrate, hrAlone, isAdmin, searchParams, user?.permissions]);
 
   const canOrganisation = isAdmin || Boolean(user?.permissions?.includes('company:read'));
   const canLocations = isAdmin || Boolean(user?.permissions?.includes('shop:read'));
@@ -1746,7 +1755,7 @@ export function SettingsPage() {
       title: 'Your account',
       items: [
         { value: 'profile', label: 'Profile', icon: UserIcon, show: true },
-        { value: 'shop', label: 'My location', icon: Store, show: true },
+        { value: 'shop', label: 'My location', icon: Store, show: !hrAlone },
         { value: 'cookies', label: 'Cookie preferences', icon: Cookie, show: true },
       ],
     },
@@ -1771,7 +1780,7 @@ export function SettingsPage() {
       items: [
         { value: 'customization', label: 'Customization', icon: SlidersHorizontal, show: isAdmin },
         { value: 'integrations', label: 'Integrations', icon: Link2, show: canIntegrate },
-        { value: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, show: true },
+        { value: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, show: !hrAlone },
         { value: 'backups', label: 'Backups', icon: DatabaseBackup, show: isAdmin && backupEnabled },
       ],
     },
@@ -1790,7 +1799,7 @@ export function SettingsPage() {
       <div className="settings-page space-y-3">
         <PageHeader
           title="Settings"
-          description="Your profile, organisation, locations and workspace preferences."
+          description={hrAlone ? 'Your profile, password and sign-in security.' : 'Your profile, organisation, locations and workspace preferences.'}
           className="mb-0"
         />
 

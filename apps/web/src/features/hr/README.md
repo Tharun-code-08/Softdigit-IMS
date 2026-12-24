@@ -34,7 +34,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/roster/shifts` | Shifts, and new times from a day on. `?archived=yes` shows the archived ones too | the same |
 | `/hr/roster/holidays?year=2026` | Holidays of last year, this year or next year | the same |
 | `/hr/roster/shops` | Where each shop is, its check-in rules and its first day of attendance | the same |
-| `/hr/settings/roles` | Who works for HR and who sees salaries, what each person still has to do, and the roles that give rights | the Owner. In the menu for a company with an HR role, and without one while somebody still has something to take away |
+| `/hr/settings/roles` | Who works for HR and who sees salaries, what each person still has to do, the invitations to work for HR, and the roles that give rights | the Owner. In the menu for a company with an HR role, and without one while somebody still has something to take away |
 
 The switch is the `hr-attendance` feature flag, off by default. The pages ask `GET /hr-setup/available`. While it is off,
 "Shifts and roster" is not in the menu, the four addresses say so, and the card "How this person checks in" does not
@@ -68,6 +68,29 @@ verification. It locks after 30 minutes without use. For everybody else nothing 
   tabs of one browser tell each other when one of them locks or opens. Without an answer the page locks by itself 30
   minutes after the last use the server has heard of. A company without an HR role is asked every 10 minutes.
 - `door/use-hr-can.ts` has what the signed-in person may do. Without an answer the old rules count.
+
+## People who work only for HR
+
+Somebody with the role STAFF and `isHr` in `/auth/me` works for HR and has nothing else in the site
+(`worksOnlyForHr` in `@/lib/roles`). The Owner invites them at `/hr/settings/roles`.
+
+- `Protected` in `@/routes/guards` opens the HR pages, `/settings` and `/notifications` for them. Every other address
+  leads to `/hr`. A new page of their account must be added there.
+- The two account pages stand in `@/components/HrAccountLayout`, outside the lock, because two-step verification is set up
+  there. `AppLayout` chooses that frame by itself.
+- The server refuses them the shop list, the plan, the support chat, service notices and the email choices. Nothing of that
+  is asked for them. A page of HR must not use it either: the staff form reads the shops from `/employees/shops`.
+
+## Hidden pay
+
+The Owner can hide the pay of one person, on the tab "Bank and pay" of the employee.
+
+- For everybody else the server leaves the pay, bank and ID fields out of the record and sets `payHidden`. The page has a
+  mark and no pay part then. `employeeChanges` sends none of these fields then, also not empty: a save with one of them
+  is refused.
+- `useIsPayHiddenFromMe` in `door/use-hr-can.ts` says whether that is so for whoever is signed in. `payHidden` comes only
+  with `payroll:read`, so ask `wasShown` too before you show bank fields: one that was left out is not an empty one.
+- No new run holds these people; one that was paid before may. `payroll/OwnerOnlyNote.tsx` tells others how many they are, and the Owner who.
 
 ## Files
 

@@ -41,6 +41,8 @@ export type Employee = {
   upiId?: string | null;
   notes?: string | null;
   isActive: boolean;
+  /** Only the Owner sees the pay, bank details and ID numbers, and changes the number and the login. Missing for people who see no pay. */
+  payHidden?: boolean;
 };
 
 /** What a picker or a link needs to name an employee. */
@@ -59,6 +61,7 @@ const keys = {
   edit: (id: string) => ['employee-edit', id] as const,
   picker: (search: string, state: string) => [...keys.all, 'picker', search, state] as const,
   departments: ['employees', 'departments'] as const,
+  shops: ['employees', 'shops'] as const,
 };
 
 /** Head counts of the whole company, counted by the server. */
@@ -196,6 +199,15 @@ export function useEmployeeDepartments() {
   });
 }
 
+/** The active shops by name, for the staff form. The full shop list of the site is closed to people who work only for HR. */
+export function useEmployeeShops() {
+  return useQuery({
+    queryKey: keys.shops,
+    queryFn: async () => apiData(await api.get('/employees/shops')) as { id: string; shopNumber: string; shopName: string }[],
+    staleTime: 60_000,
+  });
+}
+
 export type EmployeePayload = Partial<Employee> & {
   dateOfBirth?: string | null;
   joiningDate?: string | null;
@@ -241,6 +253,23 @@ export function useUpdateEmployee() {
     },
     optimistic: ({ id, payload }) => (id ? patchIn(keys.all, id, payload) : []),
     onSuccess: invalidate,
+  });
+}
+
+/** `period` is a month like "2026-12". */
+export type HidePayResult = {
+  payHidden: boolean;
+  /** The drafts the person was taken out of; `manualLines` counts the typed lines that went with the payslip. */
+  removedFromDrafts: { runId: string; period: string; manualLines: number }[];
+  invitationCancelled: boolean;
+};
+
+/** Hides somebody's pay from everybody but the Owner, or shows it again. */
+export function useSetPayHidden(employeeId: string) {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: async (change: { hidden: boolean; reason?: string }) => apiData(await api.put(`/employees/${employeeId}/pay-hidden`, change)) as HidePayResult,
+    onSettled: invalidate,
   });
 }
 

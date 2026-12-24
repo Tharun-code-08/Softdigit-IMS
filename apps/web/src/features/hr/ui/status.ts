@@ -32,6 +32,7 @@ export const STATUS = status({
   'works-for-hr': { label: 'Works for HR', icon: 'check', tone: 'accent' },
   'login-paused': { label: 'Paused', icon: 'lock', tone: 'neutral' },
   exited: { label: 'Exited', icon: 'logout', tone: 'neutral' },
+  'pay-hidden': { label: 'Pay is hidden', icon: 'lock', tone: 'neutral' },
 
   waiting: { label: 'Waiting', icon: 'clock', tone: 'neutral' },
   approved: { label: 'Approved', icon: 'check', tone: 'success' },

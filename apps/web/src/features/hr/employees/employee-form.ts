@@ -125,15 +125,25 @@ export function employeePayload(form: EmployeeForm): EmployeePayload {
   } as EmployeePayload;
 }
 
+const PAY_FIELDS = ['payType', 'basicSalary'] as const;
+export const PRIVATE_FIELDS = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId', 'idProofType', 'idProofNumber'] as const;
+
+/** The server leaves out what this person may not see. A field that is only empty is null. */
+export const wasShown = (loaded: Employee, fields: readonly (keyof Employee)[]) => fields.some((field) => loaded[field] !== undefined);
+
 /**
  * Only the fields that differ from the loaded record. Both sides go through the same clean-up, so stored spaces,
- * "35000.00" against 35000 or a lower-case IFSC never count as a change.
+ * "35000.00" against 35000 or a lower-case IFSC never count as a change. Hidden pay, and bank and ID fields the server did
+ * not show, are never sent, also not empty ones: it would refuse the whole save. Pay that is not hidden is sent also by
+ * somebody who may change it without seeing it.
  */
 export function employeeChanges(loaded: Employee, form: EmployeeForm): EmployeePayload {
   const before = employeePayload(formFromEmployee(loaded)) as Record<string, unknown>;
   const after = employeePayload(form) as Record<string, unknown>;
   const changes = Object.fromEntries(Object.entries(after).filter(([key, value]) => value !== before[key])) as EmployeePayload;
   if (form.removeBankAccount && !changes.bankAccountNumber) changes.bankAccountNumber = null;
+  if (loaded.payHidden && !wasShown(loaded, PAY_FIELDS)) PAY_FIELDS.forEach((field) => delete changes[field]);
+  if (!wasShown(loaded, PRIVATE_FIELDS)) PRIVATE_FIELDS.forEach((field) => delete changes[field]);
   return changes;
 }
 

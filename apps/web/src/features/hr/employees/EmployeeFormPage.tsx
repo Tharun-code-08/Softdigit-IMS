@@ -5,14 +5,14 @@ import {
   useCreateEmployee,
   useEmployeeDepartments,
   useEmployeeForEdit,
+  useEmployeeShops,
   useUpdateEmployee,
   type Employee,
 } from '@/hooks/use-employees';
-import { useShops } from '@/hooks/use-shops';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { useIsOwnRecord } from '../door/use-hr-can';
+import { useIsOwnRecord, useIsPayHiddenFromMe } from '../door/use-hr-can';
 import { Banner, Button, Card, LoadProblem } from '../ui/basics';
 import { Field, SelectField, TextArea, TextField, type Option } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
@@ -24,12 +24,14 @@ import {
   employeePayload,
   employeeSaveProblem,
   formFromEmployee,
+  PRIVATE_FIELDS,
   sameNameMessage,
+  wasShown,
   type EmployeeForm,
 } from './employee-form';
 import { EMPLOYEE_STATUSES, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
 import { EmployeePicker } from './EmployeePicker';
-import { FROM_HR, OWN_RECORD_NOTE } from './form-link';
+import { FROM_HR, OWN_RECORD_NOTE, PAY_HIDDEN_NOTE } from './form-link';
 import { unfinishedInputs } from './typed-inputs';
 
 /** New employee, and at `/hr/employees/:id/edit` the same form for one who is already there. */
@@ -64,10 +66,13 @@ function Editor({ employee }: { employee: Employee | null }) {
   const createEmployee = useCreateEmployee();
   const updateEmployee = useUpdateEmployee();
   const departments = useEmployeeDepartments();
-  const shops = useShops();
+  const shops = useEmployeeShops();
   const user = useAuthStore((s) => s.user);
-  const canSetPay = hasPermission(user, 'payroll:manage');
-  const canSetBank = hasPermission(user, 'employee:private');
+  const isPayHidden = useIsPayHiddenFromMe(loaded);
+  const hasBankRight = hasPermission(user, 'employee:private');
+  const canSetBank = hasBankRight && !isPayHidden && (!loaded || wasShown(loaded, PRIVATE_FIELDS));
+  // Somebody may change pay without seeing it, but not where the bank fields they may see were left out.
+  const canSetPay = hasPermission(user, 'payroll:manage') && !isPayHidden && (canSetBank || !hasBankRight);
   const isOwn = useIsOwnRecord(loaded);
   const savedAccount = loaded?.bankAccountNumber ?? null;
   // The server's rule: not for somebody who had left before.
@@ -133,6 +138,7 @@ function Editor({ employee }: { employee: Employee | null }) {
         )}
       />
       {isOwn && <Banner tone="info" title={OWN_RECORD_NOTE} />}
+      {isPayHidden && <Banner tone="info" icon="lock" title={PAY_HIDDEN_NOTE} />}
       {formError && <Banner tone="danger" title="The employee was not saved" message={formError} />}
       <div ref={fieldsRef} className="flex flex-col items-stretch gap-5 xl:flex-row xl:items-start">
         <div className="flex min-w-0 flex-[1.52] flex-col gap-5">
@@ -141,7 +147,7 @@ function Editor({ employee }: { employee: Employee | null }) {
             <TextField label="Full name" placeholder="Full name" autoComplete="off" autoFocus {...field('name')} />
             <TextField label="Employee number" placeholder="EMP-00001" autoComplete="off" helper={loaded ? undefined : 'Leave it empty to number automatically.'} {...field('employeeCode')} />
             <TextField label="Email" type="email" placeholder="Enter email" autoComplete="off" {...field('email')} />
-            <TextField label="Phone" type="tel" placeholder="+91 90000 00000" autoComplete="off" helper="The phone app opens with this number." {...field('phone')} />
+            <TextField label="Phone" type="tel" placeholder="+91 90000 00000" autoComplete="off" helper={isPayHidden ? 'Only the Owner can change this number.' : 'The phone app opens with this number.'} readOnly={isPayHidden} {...field('phone')} />
             <TextField label="Date of birth" name="dateOfBirth" type="date" {...field('dateOfBirth')} />
             <TextField label="Emergency contact" placeholder="Name and phone" autoComplete="off" {...field('emergencyContact')} />
             <TextArea label="Address" placeholder="Enter address" className={wide} {...field('address')} />

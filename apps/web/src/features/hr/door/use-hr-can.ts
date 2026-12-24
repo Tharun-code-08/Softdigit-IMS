@@ -1,5 +1,6 @@
 import { hasHrMark, useHrRoles } from '@/hooks/use-hr-roles';
 import { useHrDoor, type HrCan } from '@/lib/hr-door';
+import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
 
 /** What this person may do in HR, as the server says. Until it has answered: what was so before companies had an HR role. */
@@ -22,7 +23,13 @@ export function useNeedsRolesPage(): boolean {
   const hasHrRole = useHasHrRole();
   const { giveHr } = useHrCan();
   const roles = useHrRoles(giveHr && !hasHrRole);
-  return giveHr && (hasHrRole || !!roles.data?.people.some(hasHrMark));
+  return giveHr && (hasHrRole || !!roles.data?.people.some(hasHrMark) || !!roles.data?.invitations?.length);
+}
+
+/** Whether the Owner has hidden the pay of this person from whoever is signed in. */
+export function useIsPayHiddenFromMe(employee: { payHidden?: boolean } | null | undefined): boolean {
+  const isOwner = useAuthStore((s) => isOwnerUser(s.user));
+  return !isOwner && employee?.payHidden === true;
 }
 
 /** Whether a record is the signed-in person's own, which only the Owner may change where it touches pay. */

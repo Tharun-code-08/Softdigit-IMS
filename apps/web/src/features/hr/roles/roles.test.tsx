@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { toast } from 'sonner';
-import type { HrRolePerson, HrRoles } from '@/hooks/use-hr-roles';
+import type { HrInvitation, HrRolePerson, HrRoles } from '@/hooks/use-hr-roles';
 import { useAuthStore } from '@/store/authStore';
 import { optionsOf } from '@/test/choose';
 import { HrApp } from '../HrApp';
@@ -193,13 +193,25 @@ describe('who works for HR and who sees salaries', () => {
     ['let somebody see what the role allows', { role: 'ACCOUNTANT', canSeeSalaries: true, salaryRule: 'NO' }, /Let them see salaries/, /What their role allows counts again: .* change it, and prepare payroll runs/],
     ['let somebody see them beside the role', { role: 'ADMIN', canSeeSalaries: true, salaryRule: 'NO' }, /Let them see salaries/, /^They can then see what everybody is paid, and every payroll run\.$/],
     ['take HR from somebody with a yes', { role: 'ADMIN', isHr: true, seesSalaries: true, salaryRule: 'YES' }, /Take the HR role away/, /They still see salaries, because you allowed it/],
-    ['take HR from somebody who has nothing else here', { role: 'STAFF', isHr: true, seesSalaries: true }, /Take the HR role away/, /They work only for HR, so their login in this company ends too\.$/],
+    ['take HR from somebody who has nothing else here', { role: 'STAFF', isHr: true, seesSalaries: true }, /Take the HR role away/, /They work only for HR, so their login in this company ends too, unless they also use the phone app with it\.$/],
     ['take HR from anybody else', { isHr: true, seesSalaries: true }, /Take the HR role away/, /what that role allows\.$/],
   ] as [string, Partial<HrRolePerson>, RegExp, RegExp][])('says what really happens: %s', async (_, patch, button, text) => {
     roles.people = [person(patch)];
     open();
     fireEvent.click((await row('Meena')).getByRole('button', { name: button }));
     expect(within(await screen.findByRole('dialog')).getByText(text)).toBeInTheDocument();
+  });
+
+  it.each<[string, Partial<HrRolePerson>, string, string | undefined]>([
+    ['a paid login', { role: 'SALES' }, 'Reactivate the login in Settings, under Users, before you give anything.', undefined],
+    ['a staff login', { role: 'STAFF' }, 'Unblock the login on their staff record, under Login and phones, before you give anything.', '/hr/employees/e2?tab=login'],
+    ['a staff login without a staff record', { role: 'STAFF', employee: null }, 'Unblock the login on their staff record, under Login and phones, before you give anything.', undefined],
+  ])('says where a paused login is opened again: %s', async (_, patch, text, address) => {
+    roles.people = [person({ ...patch, active: false })];
+    open();
+    const meena = await row('Meena');
+    expect(screen.getByText('Paused').closest('li')).toHaveTextContent(text);
+    expect(meena.queryByRole('link', { name: 'their staff record' })?.getAttribute('href')).toBe(address);
   });
 
   it('while switched off with nothing given says so', async () => {
@@ -218,12 +230,151 @@ describe('who works for HR and who sees salaries', () => {
   });
 });
 
+describe('people who work only for HR', () => {
+  const invitation: HrInvitation = { id: 'i1', email: 'kala@x.test', name: 'Kala', invitedAt: '2026-12-23T06:00:00Z', expiresAt: '2026-12-26T06:00:00Z', employee: { id: 'e7', name: 'Kala Devi' } };
+  const card = async () => within(await screen.findByTestId('hr-invitations'));
+  const openDialog = async () => {
+    open();
+    fireEvent.click((await card()).getByRole('button', { name: 'Invite somebody' }));
+    return within(await screen.findByRole('dialog', { name: 'Invite somebody to work for HR' }));
+  };
+  const send = (dialog: ReturnType<typeof within>) => fireEvent.click(dialog.getByRole('button', { name: 'Send the invitation' }));
+
+  beforeEach(() => {
+    roles.invitations = [];
+    api.post.mockResolvedValue(ok({ id: 'i2', email: 'kala@x.test', expiresAt: '2026-12-27T06:00:00Z' }));
+  });
+
+  it('are named as such, and an older server without invitations offers none', async () => {
+    roles = { ...roles, people: [person({ role: 'STAFF', isHr: true, seesSalaries: true })], invitations: undefined };
+    open();
+    expect((await row('Meena')).getByText('Staff login · meena@x.test')).toBeInTheDocument();
+    expect(screen.queryByTestId('hr-invitations')).not.toBeInTheDocument();
+  });
+
+  it('lists the open invitations, until when they are open and whose record it is', async () => {
+    roles.invitations = [invitation, { ...invitation, id: 'i2', email: 'new@x.test', name: null, employee: null }];
+    open();
+    const lines = (await card()).getAllByRole('listitem').map((line) => line.textContent);
+    expect(lines[0]).toMatch(/^Kalakala@x\.test · Open until 26 Dec 2026.*Staff record: Kala Devi/);
+    expect(lines[1]).toMatch(/^new@x\.testOpen until 26 Dec 2026.*Not in the staff list/);
+  });
+
+  it('cancels one after asking', async () => {
+    roles.invitations = [invitation];
+    api.delete.mockImplementation(async () => { roles = { ...roles, invitations: [] }; return ok({ ok: true }); });
+    open();
+    fireEvent.click((await card()).getByRole('button', { name: 'Cancel the invitation: kala@x.test' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Cancel the invitation of Kala?' }));
+    expect(api.delete).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel the invitation' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Invitation cancelled', expect.anything()));
+    expect(api.delete.mock.calls).toEqual([['/hr-roles/invitations/i1']]);
+    await waitFor(() => expect(screen.queryByText('Kala')).not.toBeInTheDocument());
+  });
+
+  it('never sends an invitation without an answer about the staff record', async () => {
+    const dialog = await openDialog();
+    fireEvent.change(dialog.getByLabelText('Email'), { target: { value: 'kala@x.test' } });
+    send(dialog);
+    expect(await dialog.findByText('Say whether they are in the staff list')).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('radio', { name: /^They are in the staff list/ }));
+    send(dialog);
+    expect(await dialog.findByText('Choose their staff record')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('radio', { name: 'Not in the staff list' }));
+    send(dialog);
+    await waitFor(() => expect(api.post.mock.calls).toEqual([['/hr-roles/invitations', { email: 'kala@x.test', name: undefined, employeeId: null }]]));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/^Invitation sent to kala@x\.test\. It is open until 27 Dec 2026/), expect.anything()));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('sends the chosen staff record', async () => {
+    answers['/employees'] = [{ id: 'e7', name: 'Kala Devi', employeeCode: 'EMP-7', isActive: true }];
+    const dialog = await openDialog();
+    fireEvent.change(dialog.getByLabelText('Email'), { target: { value: ' kala@x.test ' } });
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'Kala' } });
+    fireEvent.click(dialog.getByRole('radio', { name: /^They are in the staff list/ }));
+    fireEvent.click(dialog.getByLabelText('Which staff record is theirs?'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Kala Devi · EMP-7' }));
+    send(dialog);
+    await waitFor(() => expect(api.post.mock.calls).toEqual([['/hr-roles/invitations', { email: 'kala@x.test', name: 'Kala', employeeId: 'e7' }]]));
+  });
+
+  it('asks for an email address before it sends anything', async () => {
+    const dialog = await openDialog();
+    fireEvent.change(dialog.getByLabelText('Email'), { target: { value: 'kala' } });
+    fireEvent.click(dialog.getByRole('radio', { name: 'Not in the staff list' }));
+    send(dialog);
+    expect(await dialog.findByText('Type their email address')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ALREADY_MEMBER', 409, 'This person already has a login in your company. Close this window and give them the HR role in the list of people.'],
+    ['HR_NOT_AVAILABLE', 403, 'From the server'],
+    ['SERVICE_UNAVAILABLE', 503, 'From the server'],
+  ])('says in plain words why it was refused, and keeps what was typed: %s', async (code, status, text) => {
+    api.post.mockRejectedValue(refusal(status, code, 'From the server'));
+    const dialog = await openDialog();
+    fireEvent.change(dialog.getByLabelText('Email'), { target: { value: 'kala@x.test' } });
+    fireEvent.click(dialog.getByRole('radio', { name: 'Not in the staff list' }));
+    send(dialog);
+    expect(await dialog.findByText(text)).toBeInTheDocument();
+    expect(dialog.getByLabelText('Email')).toHaveValue('kala@x.test');
+  });
+
+  describe('when the email already has a login here', () => {
+    const inviteKala = async () => {
+      const dialog = await openDialog();
+      fireEvent.change(dialog.getByLabelText('Email'), { target: { value: 'Kala@x.test' } });
+      fireEvent.click(dialog.getByRole('radio', { name: 'Not in the staff list' }));
+      send(dialog);
+      return dialog;
+    };
+    const kala = (patch: Partial<HrRolePerson>) => person({ name: 'Kala', email: 'kala@x.test', ...patch });
+
+    it.each<[string, Partial<HrRolePerson>, string | RegExp]>([
+      ['works for HR', { isHr: true, seesSalaries: true }, 'They already work for HR here.'],
+      ['is an Owner', { role: 'OWNER', canBeHr: false }, 'This is the login of an Owner, who sees everything in HR already.'],
+      ['is a supplier', { role: 'VENDOR', canBeHr: false }, 'Somebody with the role Vendor / supplier cannot work for HR.'],
+      ['can get the role', {}, /give them the HR role in the list of people\.$/],
+    ])('says what is so for a person who %s', async (_, patch, text) => {
+      roles.people = [owner, kala(patch)];
+      api.post.mockRejectedValue(refusal(409, 'ALREADY_MEMBER', 'From the server'));
+      expect(await (await inviteKala()).findByText(text)).toBeInTheDocument();
+    });
+
+    it('goes by the newest list, when the person joined after the page was opened', async () => {
+      api.post.mockImplementation(async () => { roles = { ...roles, people: [owner, kala({ isHr: true })] }; throw refusal(409, 'ALREADY_MEMBER', 'From the server'); });
+      expect(await (await inviteKala()).findByText('They already work for HR here.')).toBeInTheDocument();
+    });
+  });
+
+  it('while switched off an open invitation can still be cancelled, but nobody is invited', async () => {
+    access = doorOpen(EVERYTHING, false);
+    roles = { available: false, people: [owner], roles: [], invitations: [invitation] };
+    open();
+    expect((await card()).getByRole('button', { name: 'Cancel the invitation: kala@x.test' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Invite somebody' })).not.toBeInTheDocument();
+    expect((await screen.findAllByRole('link', { name: 'Roles' })).length).toBeGreaterThan(0);
+  });
+
+  it('the history names the email of an invitation, and the person who joined', async () => {
+    const line = (id: string, action: string, field: string, to: string) => ({ id, at: '2026-12-23T08:00:00Z', action, by: 'Someone', employee: null, runId: null, changes: [{ field, from: null, to }], reason: null });
+    answers['/hr-history'] = [line('h1', 'HR_INVITED', 'email', 'kala@x.test'), line('h2', 'HR_INVITATION_CANCELLED', 'email', 'new@x.test'), line('h3', 'HR_JOINED', 'userId', 'Kala')];
+    open('/hr/history');
+    expect(await screen.findByText('Invited to work for HR')).toBeInTheDocument();
+    for (const text of ['Email: kala@x.test', 'Invitation to work for HR cancelled', 'Email: new@x.test', 'Joined to work for HR', 'Person: Kala']) expect(screen.getByText(text)).toBeInTheDocument();
+  });
+});
+
 describe('what somebody may do', () => {
   const asha = { id: 'e1', employeeCode: 'EMP-1', name: 'Asha Rao', status: 'ACTIVE', isActive: true, employmentType: 'FULL_TIME', user: { id: 'u9', name: 'Asha Rao', email: null } };
   const login = { employeeId: 'e1', name: 'Asha Rao', phone: '9800000001', state: 'JOINED', problems: [], working: true, numberChanged: false, numberProven: true, joinedAt: '2026-12-20T06:00:00Z' };
   beforeEach(() => {
     answers = {
-      '/employees': [asha], '/employees/summary': { working: 1, onNotice: 0 }, '/employees/departments': [], '/employees/e1': asha, '/shops': [],
+      '/employees': [asha], '/employees/summary': { working: 1, onNotice: 0 }, '/employees/departments': [], '/employees/e1': asha, '/employees/shops': [],
       '/staff-logins/available': { available: true }, '/staff-logins': [login], '/staff-logins/e1': login,
       '/staff-logins/e1/phones': [{ id: 'p1', name: 'Pixel 9', state: 'WAITING', firstSeenAt: '2026-12-22T06:00:00Z', lastSeenAt: '2026-12-23T06:00:00Z' }],
       '/payroll/components': [], '/payroll/employees/e1/structure': [], '/hr-history': [],
@@ -281,6 +432,16 @@ describe('what somebody may do', () => {
     expect(screen.getByText('Waiting')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Approve/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Sign out “Pixel 9”/ })).toBeInTheDocument();
+  });
+
+  it('HR finds no way into their own login', async () => {
+    signIn('SALES', HR_RIGHTS);
+    access = doorOpen({ ...EVERYTHING, giveHr: false });
+    answers['/employees/e1'] = { ...asha, user: { ...asha.user, id: 'u1' } };
+    open('/hr/employees/e1?tab=login');
+    const panel = within(await screen.findByTestId('login-panel'));
+    expect(await panel.findByText(/This is your own login/)).toBeInTheDocument();
+    expect(names(panel)).toEqual(['Block']);
   });
 
   it('HR is told that their own record is for the Owner', async () => {

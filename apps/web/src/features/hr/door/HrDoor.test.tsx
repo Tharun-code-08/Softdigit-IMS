@@ -260,6 +260,15 @@ describe('HR that is locked', () => {
     expect(isLocked()).toBe(false);
   });
 
+  it('leads somebody who works only for HR to their account, as they have no other app', async () => {
+    signIn('STAFF', ['employee:read', 'employee:write', 'payroll:read']);
+    useAuthStore.setState(({ user }) => ({ user: user && { ...user, isHr: true } }));
+    openPage('/hr/employees');
+    const lock = within(await lockScreen());
+    expect(lock.queryByRole('link', { name: 'All apps' })).not.toBeInTheDocument();
+    expect(lock.getByRole('link', { name: 'My profile' })).toHaveAttribute('href', '/settings');
+  });
+
   it('shows how many tries are left after a wrong code, and empties the field', async () => {
     routes['POST /auth/hr-access/confirm'] = () => refuse(400, 'CODE_WRONG', 'Invalid authenticator code. 4 tries left before your login is locked for a while.');
     openPage('/hr/employees');

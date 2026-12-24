@@ -65,6 +65,7 @@ export type GenerateResult = {
   removed: { employeeId: string; name: string; employeeCode: string; manualLines: number }[];
   notCalculated: NotCalculated[];
   payGaps: PayGap[];
+  ownerOnlyCount?: number;
   grossTotal: string;
   deductionsTotal: string;
   netTotal: string;
@@ -88,6 +89,8 @@ export type PayrollRun = {
   /** Live in a draft; from review on, the list as it was when the run was sent. */
   notCalculated?: NotCalculated[] | null;
   payGaps?: PayGap[];
+  /** People of this month whose pay only the Owner sees, and who are not in the payslips. */
+  ownerOnlyCount?: number;
   /** Building now would give other payslips. Only ever true in a draft or a run in review. */
   outOfDate?: boolean;
   payslips?: Payslip[];
@@ -166,26 +169,36 @@ export function useEmployeeStructure(employeeId: string, enabled = true) {
   });
 }
 
-export function useAddStructureLine(employeeId: string) {
+/** After a refusal too: the pay may have been hidden meanwhile, which the record of the person says. */
+function usePayLinesInvalidate() {
+  const qc = useQueryClient();
   const invalidate = usePayrollInvalidate();
+  return () => {
+    invalidate();
+    void qc.invalidateQueries({ queryKey: ['employees'] });
+  };
+}
+
+export function useAddStructureLine(employeeId: string) {
+  const invalidate = usePayLinesInvalidate();
   return useMutation({
     mutationFn: async (payload: { componentId: string; amount: number; effectiveFrom: string }) => {
       const res = await api.post(`/payroll/employees/${employeeId}/structure`, payload);
       return apiData(res) as StructureLine;
     },
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 
 /** Ends a pay line after `lastDay`. A last day before the line starts marks it as a mistake that is never paid. */
 export function useRemoveStructureLine() {
-  const invalidate = usePayrollInvalidate();
+  const invalidate = usePayLinesInvalidate();
   return useMutation({
     mutationFn: async ({ lineId, lastDay }: { lineId: string; lastDay: string }) => {
       const res = await api.delete(`/payroll/structure/${lineId}`, { params: { lastDay } });
       return apiData(res) as { endReason?: 'REPLACED' | 'REMOVED' | 'CORRECTED' | null };
     },
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 

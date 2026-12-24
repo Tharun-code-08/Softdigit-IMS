@@ -8,8 +8,9 @@ import { useStaffLogin, useStaffLoginsAvailable, useStaffPhones } from '@/hooks/
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
+import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
-import { useHrCan, useIsOwnRecord } from '../door/use-hr-can';
+import { useHasHrRole, useHrCan, useIsOwnRecord, useIsPayHiddenFromMe } from '../door/use-hr-can';
 import { HistoryLines } from '../history/HistoryLines';
 import { rupees } from '../payroll/payroll-format';
 import { Badge, Button, ButtonLink, Card, CardTitle, LoadProblem, Note } from '../ui/basics';
@@ -17,9 +18,11 @@ import { Confirm } from '../ui/dialogs';
 import { Loaded, PageHeader } from '../ui/page';
 import { AccountNumber } from './AccountNumber';
 import { CheckInCard } from './CheckInCard';
+import { PRIVATE_FIELDS, wasShown } from './employee-form';
 import { EMPLOYEE_STATUS, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
 import { FROM_HR, OWN_RECORD_NOTE } from './form-link';
 import { LoginPanel } from './LoginPanel';
+import { PayHiddenCard } from './PayHiddenCard';
 
 /** One employee: details, bank, the phone app login and what was changed. Each tab has its own address. */
 export function EmployeePage() {
@@ -37,8 +40,13 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const canChange = hasPermission(user, 'employee:write');
   const canEdit = useHrCan().changePeople && canChange;
   const isOwn = useIsOwnRecord(employee);
-  const canSeePay = hasPermission(user, 'payroll:read');
-  const canSeeBank = hasPermission(user, 'employee:private');
+  const isPayHidden = useIsPayHiddenFromMe(employee);
+  const canSeePay = hasPermission(user, 'payroll:read') && !isPayHidden;
+  // A field the server left out is not an empty one: the card would say “None”.
+  const canSeeBank = hasPermission(user, 'employee:private') && !isPayHidden && wasShown(employee, PRIVATE_FIELDS);
+  const hasHrRole = useHasHrRole();
+  // What is hidden can be shown again also after the HR role was switched off.
+  const canHidePay = isOwnerUser(user) && (hasHrRole || employee.payHidden === true);
   const canInvite = useStaffLoginsAvailable(canChange) === true;
   const login = useStaffLogin(employee.id, canChange);
   // A paid login is managed elsewhere, but the phones it is used on only here.
@@ -66,7 +74,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
         crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Employees', to: '/hr/employees' }, { label: employee.name }]}
         title={employee.name}
         subtitle={[employee.employeeCode, employee.designation].filter(Boolean).join(' · ')}
-        badge={<><Badge status={EMPLOYEE_STATUS[employee.status ?? 'ACTIVE']} />{!employee.isActive && <Badge status="archived" />}</>}
+        badge={<><Badge status={EMPLOYEE_STATUS[employee.status ?? 'ACTIVE']} />{!employee.isActive && <Badge status="archived" />}{employee.payHidden && <Badge status="pay-hidden" />}</>}
         actions={(
           <>
             {canSeePay && <ButtonLink look="secondary" icon="file" to={`/hr/payroll/structures?employee=${encodeURIComponent(employee.id)}`}>Pay</ButtonLink>}
@@ -101,9 +109,10 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
             ]} />
           )}
           {canSeePay && <Details title="Pay" rows={[['Pay basis', PAY_TYPES.find((t) => t.value === employee.payType)?.label], ['Basic pay, for your records', employee.basicSalary ? rupees(employee.basicSalary) : undefined]]} />}
+          {canHidePay && <PayHiddenCard employee={employee} />}
         </Tabs.Content>
         <Tabs.Content value="login" className="flex flex-col gap-5 outline-none">
-          {showLogin && <LoginPanel employeeId={employee.id} name={employee.name} canInvite={canInvite} isOwn={isOwn} />}
+          {showLogin && <LoginPanel employeeId={employee.id} name={employee.name} canInvite={canInvite} isOwn={isOwn} isPayHidden={isPayHidden} />}
           {attendance.data && <CheckInCard employeeId={employee.id} name={employee.name} canChange={canEdit && !isOwn} />}
           {attendance.isLoadingError && <LoadProblem what="way of checking in" error={attendance.error} onRetry={() => void attendance.refetch()} />}
         </Tabs.Content>

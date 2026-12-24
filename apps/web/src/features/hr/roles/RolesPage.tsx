@@ -9,6 +9,7 @@ import { Confirm } from '../ui/dialogs';
 import { HrIcon } from '../ui/icons';
 import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, type Column } from '../ui/table';
+import { HrInvitations } from './HrInvitations';
 import { QUESTIONS, salaryText, toDo } from './roles-text';
 
 /** Who works for HR and who sees salaries. For the Owner alone; the server checks it too. */
@@ -25,7 +26,7 @@ export function RolesPage() {
   );
 }
 
-function Roles({ data: { available, people, roles } }: { data: HrRoles }) {
+function Roles({ data: { available, people, roles, invitations } }: { data: HrRoles }) {
   const step = useHrRoleStep();
   const [asking, setAsking] = useState<{ step: HrRoleStep; person: HrRolePerson } | null>(null);
   const shown = available ? people : people.filter(hasHrMark);
@@ -43,16 +44,19 @@ function Roles({ data: { available, people, roles } }: { data: HrRoles }) {
     }
   }
 
-  if (!available && shown.length === 0) {
+  if (!available && shown.length === 0 && !invitations?.length) {
     return <EmptyState icon="lock" title="The HR role is not switched on" body="Once it is switched on for your company, you decide here who works for HR and who sees salaries." action={<ButtonLink to="/hr/employees">Open employees</ButtonLink>} />;
   }
   return (
     <>
       {!available && <Banner tone="info" title="The HR role is not switched on for your company" message="You can take away what was given, but give nothing new." />}
-      <Card>
-        <CardTitle>People</CardTitle>
-        <ul>{shown.map((person) => <Person key={person.userId} person={person} ofRole={ofRole(person)} mayGive={available} onAsk={(next) => setAsking({ step: next, person })} />)}</ul>
-      </Card>
+      {shown.length > 0 && (
+        <Card>
+          <CardTitle>People</CardTitle>
+          <ul>{shown.map((person) => <Person key={person.userId} person={person} ofRole={ofRole(person)} mayGive={available} onAsk={(next) => setAsking({ step: next, person })} />)}</ul>
+        </Card>
+      )}
+      {invitations && (available || invitations.length > 0) && <HrInvitations invitations={invitations} people={people} mayInvite={available} />}
       {roles.length > 0 && <RightsOfRoles roles={roles} />}
       {asking && question && (
         <Confirm title={question.title(asking.person.name)} confirmLabel={question.confirm} busyLabel="Working" cancelLabel="Go back" danger={question.danger} busy={step.isPending} onClose={() => setAsking(null)} onConfirm={() => void onConfirm()}>
@@ -83,12 +87,12 @@ function Person({ person, ofRole, mayGive, onAsk }: { person: HrRolePerson; ofRo
           {isHr && <Badge status="works-for-hr" />}
           {!active && <Badge status="login-paused" />}
         </div>
-        <p className="hr-foot mt-1 break-words text-hr-muted">{roleDisplayLabel(role)} · {problem?.code === 'HR_NEEDS_EMAIL' ? 'No email address' : email}</p>
+        <p className="hr-foot mt-1 break-words text-hr-muted">{role === 'STAFF' ? 'Staff login' : roleDisplayLabel(role)} · {problem?.code === 'HR_NEEDS_EMAIL' ? 'No email address' : email}</p>
         <p className="mt-1">{salaryText(person)}</p>
         {employee && <p className="mt-1">Staff record: <TextLink to={`/hr/employees/${encodeURIComponent(employee.id)}`}>{employee.name}</TextLink></p>}
         <div className="mt-3 flex flex-col gap-3 empty:hidden">
           {waitsForThem && <Banner tone="warning" title={isInHr ? 'HR does not open for them yet' : 'Not ready for HR or salaries yet'} message={toDo(problem)} />}
-          {!active && mayGive && !wasGiven && <Note icon="info">Reactivate the login in Settings, under Users, before you give anything.</Note>}
+          {!active && mayGive && !wasGiven && <Note icon="info">{role === 'STAFF' ? <UnblockFirst employee={employee} /> : 'Reactivate the login in Settings, under Users, before you give anything.'}</Note>}
           {isInHr && !isOwner && !employee && (
             <Banner tone="warning" title="No staff record is linked to this login" message="So the site cannot tell which staff record is their own." />
           )}
@@ -102,6 +106,12 @@ function Person({ person, ofRole, mayGive, onAsk }: { person: HrRolePerson; ofRo
       </div>
     </li>
   );
+}
+
+/** A staff login is not on the Users page: it is opened again where it was blocked. */
+function UnblockFirst({ employee }: Pick<HrRolePerson, 'employee'>) {
+  const record = employee ? <TextLink to={`/hr/employees/${encodeURIComponent(employee.id)}?tab=login`} className="hr-foot-strong">their staff record</TextLink> : 'their staff record';
+  return <>Unblock the login on {record}, under Login and phones, before you give anything.</>;
 }
 
 type RoleRow = HrRoles['roles'][number];

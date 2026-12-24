@@ -26,6 +26,29 @@ describe('employeeChanges', () => {
   });
 });
 
+describe('pay, bank and ID fields the server left out', () => {
+  const { payType: _type, basicSalary: _basic, bankIfsc: _ifsc, bankAccountNumber: _account, ...plain } = loaded;
+  const typed = { basicSalary: '1', payType: 'HOURLY', bankAccountName: 'X', bankAccountNumber: '1', bankIfsc: 'X', upiId: 'x@bank', removeBankAccount: true };
+
+  it('are never sent, whatever the form holds, and the rest is', () => {
+    expect(employeeChanges({ ...plain, payHidden: true }, { ...formFromEmployee(plain), ...typed, designation: 'Lead' })).toEqual({ designation: 'Lead' });
+  });
+
+  it('are judged apart: somebody may see the pay and not the bank details', () => {
+    const seesPay = { ...plain, payType: 'MONTHLY' as const, basicSalary: null };
+    expect(employeeChanges(seesPay, { ...formFromEmployee(seesPay), ...typed })).toEqual({ payType: 'HOURLY', basicSalary: 1 });
+  });
+
+  it('do not stop pay that is not hidden: somebody may change it without seeing it', () => {
+    expect(employeeChanges(plain, { ...formFromEmployee(plain), ...typed })).toEqual({ payType: 'HOURLY', basicSalary: 1 });
+  });
+
+  it('are sent when they were only empty', () => {
+    const empty = { ...plain, bankAccountName: null, bankAccountNumber: null, bankIfsc: null, upiId: null };
+    expect(employeeChanges(empty, { ...formFromEmployee(empty), upiId: 'x@bank' })).toEqual({ upiId: 'x@bank' });
+  });
+});
+
 describe('sameNameMessage', () => {
   const kumar = { ...loaded, name: 'Kumar' };
   it('names the other record, and says when it is archived', () => {

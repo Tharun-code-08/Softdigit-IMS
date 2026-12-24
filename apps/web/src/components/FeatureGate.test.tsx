@@ -47,6 +47,18 @@ describe('FeatureGate', () => {
     fetchMeConfig.mockImplementation(async (_userId, previous) => previous!);
   });
 
+  it.each([
+    ['employees', 'plan', 'HR is not open at the moment'],
+    ['employees', 'config', 'HR is not open at the moment'],
+    ['notifications', 'plan', 'This module is not enabled for your organisation'],
+  ] as const)('says nothing about plans to somebody who works only for HR: %s, blocked by %s', async (module, blockedBy, title) => {
+    withConfig({ [module]: blockedBy });
+    useAuthStore.getState().setUser({ ...user, role: 'STAFF', isHr: true });
+    renderGate(<FeatureGate module={module}>{page}</FeatureGate>);
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Upgrade/ })).not.toBeInTheDocument();
+  });
+
   describe('plan gating', () => {
     it('shows the upgrade prompt on TRIAL for a feature the trial does not include', () => {
       renderGate(<FeatureGate subscription={trial({ purchaseOrders: true, contracts: false })} feature="contracts">{page}</FeatureGate>);

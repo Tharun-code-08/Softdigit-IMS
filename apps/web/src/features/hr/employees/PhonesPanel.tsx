@@ -25,23 +25,26 @@ const ACTIONS: Record<StaffPhoneAction, { label: string; busy: string; done: str
   'sign-out': { label: 'Sign out', busy: 'Signing out', done: 'Phone signed out' },
 };
 
-/** The phones an employee uses the HR app on. The Owner and HR approve a new one; the server checks that again. */
-export function PhonesPanel({ employeeId, name, isOwn }: { employeeId: string; name: string; isOwn: boolean }) {
+/**
+ * The phones an employee uses the HR app on. The Owner and HR approve a new one, and only the Owner with `ownerApproves`;
+ * the server checks that again.
+ */
+export function PhonesPanel({ employeeId, name, ownerApproves }: { employeeId: string; name: string; ownerApproves: boolean }) {
   const phones = useStaffPhones(employeeId);
   return (
     <Card data-testid="phones-panel">
       <CardTitle>Phones</CardTitle>
       {phones.isError && <div className="px-4 pb-4"><LoadProblem what="list of phones" error={phones.error} onRetry={() => void phones.refetch()} /></div>}
       {/* A failed refresh keeps the phones on screen, under the message. */}
-      {(phones.data || !phones.isError) && <Loaded query={phones}>{(data) => <PhoneList phones={data} employeeId={employeeId} name={name} isOwn={isOwn} />}</Loaded>}
+      {(phones.data || !phones.isError) && <Loaded query={phones}>{(data) => <PhoneList phones={data} employeeId={employeeId} name={name} ownerApproves={ownerApproves} />}</Loaded>}
     </Card>
   );
 }
 
-function PhoneList({ phones, employeeId, name, isOwn }: { phones: StaffPhone[]; employeeId: string; name: string; isOwn: boolean }) {
-  const mayApprove = useHrCan().approvePhone && !isOwn;
+function PhoneList({ phones, employeeId, name, ownerApproves }: { phones: StaffPhone[]; employeeId: string; name: string; ownerApproves: boolean }) {
+  const mayApprove = useHrCan().approvePhone && !ownerApproves;
   const hasHrRole = useHasHrRole();
-  const approvers = isOwn ? 'The Owner approves this phone.' : hasHrRole ? 'The Owner or HR approves a new phone.' : 'The Owner approves a new phone.';
+  const approvers = ownerApproves ? 'The Owner approves this phone.' : hasHrRole ? 'The Owner or HR approves a new phone.' : 'The Owner approves a new phone.';
   const action = useStaffPhoneAction(employeeId);
   const [asking, setAsking] = useState<{ step: StaffPhoneAction; phone: StaffPhone } | null>(null);
   const oldPhone = phones.find((phone) => phone.state === 'APPROVED' && phone.id !== asking?.phone.id);

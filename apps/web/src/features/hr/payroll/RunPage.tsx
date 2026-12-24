@@ -29,6 +29,7 @@ import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, PersonCell, type Column } from '../ui/table';
 import { AddLineDialog } from './AddLineDialog';
 import { NotCalculatedList, PayGapList } from './NotCalculatedList';
+import { OwnerOnlyNote } from './OwnerOnlyNote';
 import { PayRunDialog } from './PayRunDialog';
 import { ReturnRunDialog } from './ReturnRunDialog';
 import { monthOf, people, periodLabel, rupees, STATUS_LABEL } from './payroll-format';
@@ -111,6 +112,8 @@ function Run({ run, canManage, onReload }: RunProps) {
   const actions = run.actions ?? (canManage ? ACTIONS[run.status] : []);
   const may = (action: RunAction) => actions.includes(action);
   const editable = may('generate');
+  // A draft that still holds hidden pay can be built again, which takes that pay out, but not sent.
+  const canReview = may('review');
   const notCalculated = run.notCalculated ?? [];
   const payGaps = run.payGaps ?? [];
   const payslips = run.payslips ?? [];
@@ -121,7 +124,7 @@ function Run({ run, canManage, onReload }: RunProps) {
 
   // A window whose step is over is closed for good. Only hiding it would open it again, by itself and with old names
   // or totals, once the run is back at that step.
-  if (reviewing && !editable) setReviewing(null);
+  if (reviewing && !canReview) setReviewing(null);
   if (approving && !may('approve')) setApproving(null);
   if (returning && !canReturn) setReturning(false);
   if (paying && !may('pay')) setPaying(false);
@@ -203,7 +206,7 @@ function Run({ run, canManage, onReload }: RunProps) {
             {editable && (
               <>
                 <Button look={payslips.length ? 'secondary' : 'primary'} icon={payslips.length ? 'refresh' : undefined} busy={generate.isPending && 'Building'} onClick={() => void onBuild()}>Build payslips</Button>
-                <Button look={payslips.length ? 'primary' : 'secondary'} disabled={generate.isPending} busy={checking && 'Checking'} onClick={() => void openReview()}>Send for review</Button>
+                {canReview && <Button look={payslips.length ? 'primary' : 'secondary'} disabled={generate.isPending} busy={checking && 'Checking'} onClick={() => void openReview()}>Send for review</Button>}
               </>
             )}
             {canReturn && <Button look="secondary" onClick={() => { setNotice(''); setReturning(true); }}>Send back to draft</Button>}
@@ -224,6 +227,7 @@ function Run({ run, canManage, onReload }: RunProps) {
       {notice && <Banner tone="danger" title={notice} />}
       <RunState run={run} canReturn={canReturn} canApprove={may('approve')} />
       {editable && built && <BuildReport result={built} />}
+      <OwnerOnlyNote count={run.ownerOnlyCount ?? 0} payslips={payslips} />
 
       {notCalculated.length > 0 && (
         <NamedCard testId="not-calculated" title={`Not calculated: ${people(notCalculated.length)}`} text="They get no payslip in this run.">
