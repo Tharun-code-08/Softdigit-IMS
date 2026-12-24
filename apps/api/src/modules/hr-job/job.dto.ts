@@ -212,6 +212,9 @@ export class JobDto {
   @ApiProperty({ type: [RefDto], description: 'Who works here and reports to this person today, by name' })
   leads!: RefDto[];
 
+  @ApiProperty({ enum: ['OPEN', 'CLOSED'], nullable: true, description: 'A login of this person that works for HR alone: open, or closed with the last day. Null without one, and when HR has blocked it' })
+  hrLogin!: 'OPEN' | 'CLOSED' | null;
+
   @ApiProperty({ description: 'False without the right to change it, and for the own record' })
   canChange!: boolean;
 }

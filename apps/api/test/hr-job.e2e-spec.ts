@@ -2,6 +2,8 @@ import { randomUUID } from 'crypto';
 import type { HttpException } from '@nestjs/common';
 import { BillingCycle, type HrHandResult, Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import { HrOffice } from '../src/common/auth/hr-office.service';
+import { settleStaffLogins } from '../src/common/auth/leaver-logins';
+import { JobUsageContext } from '../src/common/observability/job-usage-context';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
 import type { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
@@ -87,8 +89,8 @@ const OPEN = ['ACTIVE', null, null];
   const leaves = (of: Company, id: string, day: string, more: Partial<SetLastDayDto> = {}) => as(of, (owner) => jobs.setLastDay(owner, id, { day, kind: 'RESIGNED', ...more }));
   const stays = (of: Company, id: string) => as(of, (owner) => jobs.takeBackLastDay(owner, id, { reason: 'Stays after all' }));
   const archive = (of: Company, departmentId: string, archived = true) => as(of, (owner) => departments.change(owner, departmentId, { archived }));
-  /** What the server does every hour and when it starts. */
-  const hourly = () => TenantContext.runWithSystemAccess(async () => await upkeep.run());
+  /** What the server does every hour and when it starts. A worker runs it beside the meter for the jobs of a company, which refuses work when the plan has ended. */
+  const hourly = () => JobUsageContext.run({ run: async () => { throw new Error('Active subscription required'); } }, () => TenantContext.runWithSystemAccess(async () => await upkeep.run()));
 
   /** Priya of the examples: Main shop, Sales, Cashier, reports to Ravi. */
   async function priya(of: Company) {
@@ -147,7 +149,7 @@ const OPEN = ['ACTIVE', null, null];
   beforeAll(async () => {
     prisma = new PrismaService();
     await prisma.$connect();
-    await prisma.role.createMany({ data: [RoleName.STAFF, RoleName.ADMIN].map((name) => ({ name, permissions: [] })), skipDuplicates: true });
+    await prisma.role.createMany({ data: [{ name: RoleName.STAFF, permissions: [] }], skipDuplicates: true });
     roles = Object.fromEntries((await prisma.role.findMany()).map((role) => [role.name, role.id]));
     const audit = new AuditService(prisma);
     const office = new HrOffice({ isEnabled: async (companyId: string, feature: string) => (feature === 'hr-people' ? withParts : withHrRole).has(companyId) } as unknown as FeatureFlagsService);
@@ -612,6 +614,17 @@ const OPEN = ['ACTIVE', null, null];
       expect(await story(of, id)).toHaveLength(told.length);
     });
 
+    it('that an older server saved is told, too, when HR changes the job before the server looks', async () => {
+      const of = await company();
+      const { id } = await priya(of);
+      await change(of, id, { from: '2027-02-01', departmentId: of.accounts });
+      await prisma.employee.update({ where: { id }, data: { exitDate: parseDay('2027-01-31') } });
+      await change(of, id, { from: '2027-01-15', designation: 'Lead' });
+      await hourly();
+      expect((await story(of, id)).filter((line) => line.startsWith('JOB_CHANGE_TAKEN_BACK'))).toEqual(['JOB_CHANGE_TAKEN_BACK: departmentId Accounts > Sales, from 2027-02-01 > -']);
+      expect(await tableOf(of, id)).toEqual(['any day CURRENT: Main shop, Sales, Cashier, Ravi', '2027-01-15 COMING: Main shop, Sales, Lead, Ravi [designation]']);
+    });
+
     it('is taken back with the archive, and also from somebody who has none and does not work here by the status', async () => {
       const of = await company();
       const asha = await hire(of, 'Asha');
@@ -862,10 +875,30 @@ const OPEN = ['ACTIVE', null, null];
       const meena = await worker(of, 'Meena');
       await prisma.companyMembership.updateMany({ where: { userId: meena.userId }, data: { isHr: true, ownEmployeeId: meena.id } });
       await prisma.employee.update({ where: { id: meena.id }, data: { userId: null } });
-      await leaves(of, meena.id, '2026-12-24');
+      expect((await leaves(of, meena.id, '2026-12-24')).hrLogin).toBe('OPEN');
       at('2026-12-27T00:35:00+05:30');
       await hourly();
       expect((await loginOf(meena))[0]).toBe(CLOSED);
+      expect((await jobOf(of, meena.id)).hrLogin).toBe('CLOSED');
+      expect((await stays(of, meena.id)).hrLogin).toBe('OPEN');
+      // Blocked by HR: that is not for the last day to open.
+      await prisma.companyMembership.updateMany({ where: { userId: meena.userId }, data: { status: 'SUSPENDED' } });
+      expect((await jobOf(of, meena.id)).hrLogin).toBeNull();
+      expect((await jobOf(of, (await worker(of)).id)).hrLogin).toBeNull();
+    });
+
+    it('stays open when it becomes a paid one in the same moment', async () => {
+      const of = await company();
+      const { id: employeeId, userId } = await worker(of);
+      const now = new Date();
+      const paid = await account('Paid', RoleName.OWNER, of.companyId);
+      const { roleId } = await prisma.companyMembership.findFirstOrThrow({ where: { userId: paid } });
+      const { closed } = await as(of, () => prisma.$transaction((tx) => settleStaffLogins(tx, prisma, { companyId: of.companyId, employeeId, userId }, {
+        ends: { workEndedAt: now, sendsUntil: now }, now,
+        // Between the reading and the writing.
+        endsOf: async () => { await tx.companyMembership.updateMany({ where: { userId }, data: { roleId } }); return undefined; },
+      })));
+      expect([closed, await loginOf({ userId })]).toEqual([false, OPEN]);
     });
 
     it('switching the job history on closes the logins of those who left earlier, and of nobody who works on', async () => {
@@ -1011,7 +1044,7 @@ const OPEN = ['ACTIVE', null, null];
     at('2026-12-25T12:00:00+05:30');
     const settle = jest.spyOn(upkeep as unknown as { bringUpToDate: (who: { employeeId: string }) => Promise<void> }, 'bringUpToDate');
     const real = settle.getMockImplementation() ?? JobUpkeepService.prototype['bringUpToDate' as never];
-    settle.mockImplementation(function (this: JobUpkeepService, ...args) {
+    settle.mockImplementation(function (this: JobUpkeepService, ...args: [{ employeeId: string }]) {
       return args[0].employeeId === broken ? Promise.reject(new Error('Broken')) : (real as (...all: unknown[]) => Promise<void>).apply(upkeep, args);
     });
     expect((await hourly()).failed).toBe(1);

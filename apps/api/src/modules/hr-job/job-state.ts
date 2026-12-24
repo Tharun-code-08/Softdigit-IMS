@@ -1,7 +1,7 @@
 import type { Employee, EmployeeStatus, HrLastDay } from '@prisma/client';
 import { hasLeft } from '../employees/leaving';
 import { versionOn } from '../hr-setup/shift-times';
-import { factsOn, firstLines, isSame, moved, newIn, NOBODY, RECORD_FIELDS, withChange, withoutAfter, type EnteredBy, type JobChange, type JobLine, type Lines, type ShopLine } from './job-lines';
+import { changeDays, factsOn, firstLines, isSame, moved, newIn, NOBODY, RECORD_FIELDS, withChange, withoutAfter, type EnteredBy, type JobChange, type JobLine, type Lines, type ShopLine } from './job-lines';
 
 /**
  * The job of one person as a whole: the lines, the last day, and the employee's record, which holds a copy of both for all
@@ -20,13 +20,23 @@ export const ON_THE_OLD_FORM = 'Entered on the old form';
 
 export const enteredBy = ({ id, now }: By, reason: string | null = null): EnteredBy => (id ? { reason, enteredById: id, enteredAt: now } : NOBODY);
 
-/**
- * The day whose lines the record shows: today, the joining day before that, and the last day of somebody who has left, or
- * who is still on notice after it. Somebody who is active with an old last day still works here.
- */
-export function personDay(person: Pick<Person, 'joiningDate' | 'exitDate' | 'status' | 'isActive'>, today: Date): Date {
-  if (person.exitDate && (hasLeft(person) || (person.status === 'ON_NOTICE' && person.exitDate < today))) return person.exitDate;
+type Period = Pick<Person, 'joiningDate' | 'exitDate' | 'status' | 'isActive'>;
+
+/** The day whose lines the record shows: today, the joining day before that, and the last day of somebody who has left. */
+export function personDay(person: Period, today: Date): Date {
+  if (person.exitDate && hasLeft(person)) return person.exitDate;
   return person.joiningDate && person.joiningDate > today ? person.joiningDate : today;
+}
+
+/**
+ * The day from which a change holds that came without one: the person's day. For somebody who is still on notice after the
+ * last day it is that day, so nothing is lost when they are marked as left. Not when another change has started since: that
+ * one would win.
+ */
+export function startOfChange(person: Period, lines: Lines, today: Date): Date {
+  const { status, exitDate } = person;
+  const isOver = status === 'ON_NOTICE' && exitDate !== null && exitDate < today && !changeDays(lines).some((day) => day > exitDate);
+  return isOver ? exitDate : personDay(person, today);
 }
 
 /** The end of every change: nothing starts after the last day, and the record gets what holds on the person's day. */
@@ -65,7 +75,7 @@ export function caughtUp({ person, lines: stored, lastDay }: JobState, today: Da
   const first = firstLines(person);
   const whole = <T extends JobLine | ShopLine>(lines: T[], start: T[]): T[] => (lines.some(({ validFrom }) => !validFrom) ? lines : [...start, ...lines]);
   const lines = { jobs: whole(stored.jobs, first.jobs), shops: whole(stored.shops, first.shops) };
-  const day = personDay(person, today);
+  const day = startOfChange(person, lines, today);
   const { shopId, departmentId, designation, reportsToId, employmentType } = person;
   const inRecord: JobChange = {
     ...(versionOn(lines.jobs, day)!.applied && { departmentId, designation, reportsToId, employmentType }),
@@ -83,7 +93,7 @@ export function edited(stored: JobState, person: Person, today: Date, by: By): J
   const start = upToDate(stored, today, by.now);
   // Compared with the record and not with the lines: the form sends every field, also one that a line of today changes.
   const change: JobChange = Object.fromEntries(RECORD_FIELDS.filter((field) => !isSame(person[field], before[field])).map((field) => [field, person[field]]));
-  const day = personDay({ ...person, joiningDate: before.joiningDate }, today);
+  const day = startOfChange({ ...person, joiningDate: before.joiningDate }, start.lines, today);
   const lines = moved(withChange(start.lines, day, newIn(start.lines, day, change), enteredBy(by)), before.joiningDate, person.joiningDate, today);
   const isOther = Object.keys(change).length > 0 || !isSame(person.joiningDate, before.joiningDate) || !isSame(person.exitDate, before.exitDate) || hasLeft(person) !== hasLeft(before);
   return settled(followed({ person: { ...person, jobVersion: before.jobVersion + Number(isOther) }, lines, lastDay: start.lastDay }, by), today);

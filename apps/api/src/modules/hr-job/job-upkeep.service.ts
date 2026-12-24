@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { forgetLoginEnds, withLoginToSettle } from '../../common/auth/leaver-logins';
-import { runJobAsCompany } from '../../common/tenant/job-tenant';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import { businessDate } from '../../common/utils/business-date';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -49,7 +49,8 @@ export class JobUpkeepService {
           if (await attempt(`employee ${employeeId}`, () => this.bringUpToDate({ companyId, employeeId }, clock, isOn))) total.people += 1;
         }
       };
-      await attempt(`company ${companyId}`, () => runJobAsCompany('hr-job-upkeep', () => companyId, ofCompany, this.logger));
+      // Not with runJobAsCompany: it counts the work as a job of the company, and refuses it when the plan has ended or a limit is used up.
+      await attempt(`company ${companyId}`, () => TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, ofCompany));
     }
     if (total.people || total.failed) this.logger.log(`Jobs of employees: ${total.people} brought up to date; ${total.failed} failed`);
     return total;

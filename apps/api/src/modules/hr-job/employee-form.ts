@@ -6,7 +6,7 @@ import { recordHrChange } from '../employees/hr-history';
 import { dropped } from './job-history';
 import { isSame, moved, RECORD_FIELDS } from './job-lines';
 import { managerLoop, managerLoopByLastDay } from './job-refusals';
-import { begun, caughtUp, edited, personDay, type Person } from './job-state';
+import { begun, caughtUp, edited, startOfChange, type Person } from './job-state';
 import { assertNoNewCircle, loadState, saveState } from './job-store';
 import { settleLogin, type Clock } from './leaver-login';
 
@@ -30,7 +30,7 @@ export async function followForm(tx: Prisma.TransactionClient, db: PrismaService
   const gone = dropped(moved(caughtUp(stored, today, clock.now).lines, before.joiningDate, after.joiningDate, today), next);
   const hasNewManager = after.reportsToId !== null && !isSame(before.reportsToId, after.reportsToId);
   if (isStrict && (hasNewManager || gone.length)) {
-    const [day] = [before, next.person].map((person) => personDay(person, today)).sort((a, b) => Number(a) - Number(b));
+    const [day] = [stored, next].map(({ person, lines }) => startOfChange(person, lines, today)).sort((a, b) => Number(a) - Number(b));
     await assertNoNewCircle(tx, before, stored.lines, next.lines, day, hasNewManager ? managerLoop : managerLoopByLastDay('exitDate'));
   }
   await saveState(tx, { ...stored, person: after }, next, by);

@@ -67,22 +67,32 @@ function payText(first: string | null, last: string | null, today: string, runs:
   return paid.length ? [`${inOneLine(paid.map(formatMonth))} ${paid.length === 1 ? 'is' : 'are'} already paid. Pay is not corrected by itself.`] : [];
 }
 
+/** Until which day the phone may still send. `entered`: when somebody wrote the last day down. */
+const lastSendingDay = (day: string, entered: string) => addDays(day > entered ? day : entered, 2);
+
 /** What the login can still do after the last day, and until when. The server keeps to the same days. */
-function loginText(name: string, day: string, today: string, { lastDay: old }: EmployeeJob, login: StaffLoginState | undefined): string[] {
-  const sendsUntil = formatDay(addDays(day > today ? day : today, 2));
+function loginText(name: string, day: string, today: string, { lastDay: old, hrLogin }: EmployeeJob, login: StaffLoginState | undefined, entered = today): string[] {
+  const sendsUntil = formatDay(lastSendingDay(day, entered));
   const pagesClose = day < today ? 'close at once' : `close on ${formatDay(addDays(day, 1))}`;
   const whileOpen = [`Payslips and requests in the phone app ${pagesClose}.`, `Check-ins that wait on the phone are taken until the end of ${sendsUntil}. Then the login is closed.`];
   switch (login) {
     case 'NOT_INVITED': case 'EXPIRED': return [];
     case 'INVITED': return [`The invitation to the phone app is cancelled after ${sendsUntil}.`];
     case 'JOINED': return whileOpen;
-    case 'OTHER_LOGIN': return [`${name} has a paid login. It stays open until somebody closes it on the Users page.`];
+    case 'OTHER_LOGIN': return hrLogin ? [] : [`${name} has a paid login. It stays open until somebody closes it on the Users page.`];
     case 'BLOCKED':
       // One that HR has blocked stays so, and one that was closed for this same day.
       if (!old?.loginClosedAt || old.day === day) return [];
       return day < today ? [`The login of the phone app opens again, but only for check-ins that wait on the phone, until the end of ${sendsUntil}.`] : ['The login of the phone app opens again.', ...whileOpen];
     default: return [`If ${name} joined the phone app by invitation: payslips and requests ${pagesClose}, and check-ins that wait on the phone are taken until the end of ${sendsUntil}. Then the login is closed.`];
   }
+}
+
+/** The same for a login that works only for HR. It has nothing to send, so its pages close with the last day. */
+function hrLoginText(name: string, day: string, today: string, { lastDay: old, hrLogin }: EmployeeJob): string[] {
+  const isClosed = hrLogin === 'CLOSED';
+  if (!hrLogin || (isClosed && (day < today || old?.day === day))) return [];
+  return [...(isClosed ? [`The HR pages open again for ${name}.`] : []), `The HR pages close ${day < today ? 'at once' : `on ${formatDay(addDays(day, 1))}`} for ${name}.`];
 }
 
 type Known = {
@@ -118,26 +128,37 @@ export function lastDayEffects(day: string, { name, today, job, login, runs, isA
     ...changesTakenBack(job, day),
     ...(team ? [`${team === 1 ? '1 person reports' : `${team} people report`} to ${name}. Choose another manager for them.`] : []),
     ...loginText(name, day, today, job, login),
+    ...hrLoginText(name, day, today, job),
     'The last wages are due within two working days after the last day.',
     ...(day === old ? [] : payText(addDays(earlier, 1), later, today, runs)),
   ];
 }
 
+/** After a last day that is long over there is nothing left to send. */
+function loginEndsNow(login: StaffLoginState | undefined): string[] {
+  if (login === 'JOINED') return ['The login of the phone app is closed.'];
+  return login === 'INVITED' ? ['The invitation to the phone app is cancelled.'] : [];
+}
+
 /** What else goes with a record that is archived. Today becomes the last day of somebody who has none. */
 export function archiveEffects({ name, today, job, login }: Pick<Known, 'name' | 'today' | 'job' | 'login'>): string[] {
   const day = job.lastDay?.day ?? today;
-  // With a last day that is long over there is nothing left to send.
-  const ofLogin = day >= today ? loginText(name, day, today, job, login) : login === 'JOINED' ? ['The login of the phone app is closed.'] : [];
-  return [...changesTakenBack(job, day), ...ofLogin];
+  // Without a name the server took the day over by itself, and only the day counts.
+  const entered = !job.lastDay ? today : job.lastDay.by ? dayOf(job.lastDay.at) : day;
+  const ofLogin = lastSendingDay(day, entered) >= today ? loginText(name, day, today, job, login, entered) : loginEndsNow(login);
+  return [...changesTakenBack(job, day), ...ofLogin, ...hrLoginText(name, day, today, job)];
 }
 
 /** Also of somebody who is on notice or has left without a last day. */
-export function lastDayTakenBackEffects({ name, today, job: { lastDay }, login, runs, isArchived }: Known): string[] {
+export function lastDayTakenBackEffects({ name, today, job: { lastDay, hrLogin }, login, runs, isArchived }: Known): string[] {
   return [
     `${name} goes on working here.`,
     ...(isArchived ? [LEAVES_ARCHIVE] : []),
     // One that was reset since is gone.
     ...(lastDay?.loginClosedAt && login !== 'NOT_INVITED' ? [`The login of the phone app opens again. It was closed on ${formatDay(dayOf(lastDay.loginClosedAt))}.`] : []),
+    // Without a last day nothing says who closed it, and one that HR has blocked stays so.
+    ...(!lastDay && login === 'BLOCKED' ? ['If the login of the phone app was closed because this person had left, it opens again.'] : []),
+    ...(hrLogin === 'CLOSED' ? [`The HR pages open again for ${name}.`] : []),
     ...(lastDay ? ['Job changes that were taken back because of the last day have to be entered again.', ...payText(addDays(lastDay.day, 1), null, today, runs)] : []),
   ];
 }
