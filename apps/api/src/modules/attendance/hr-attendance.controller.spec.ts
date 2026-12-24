@@ -2,6 +2,7 @@ import { type ExecutionContext, type INestApplication, Injectable, ValidationPip
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import request = require('supertest');
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { AllExceptionsFilter } from '../../common/filters/all-exceptions.filter';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
@@ -65,6 +66,7 @@ describe('the attendance pages over HTTP', () => {
       controllers: [AttendanceController],
       providers: [
         { provide: FeatureFlagsService, useValue: { isEnabled } },
+        HrOffice,
         { provide: AttendanceService, useValue: attendance },
         { provide: AttendanceChangesService, useValue: changes },
         { provide: OpenPunchService, useValue: punches },

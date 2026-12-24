@@ -18,7 +18,7 @@ import { useParam } from '../ui/use-param';
 import { dayIn, timeOn } from './clock';
 import { FlagBadges, ResultBadges } from './DayBadges';
 import { DayDrawer } from './DayDrawer';
-import { endOf, flagsOf, GROUPS, inGroup, resultText, shiftText, type Group } from './day-text';
+import { endOf, flagsOf, GROUPS, inGroup, isGoingOn, resultText, shiftText, type Group } from './day-text';
 import { EnterByHandDialog } from './EnterByHandDialog';
 import { NotUpToDate } from './NotUpToDate';
 import { ALL_SHOPS, ShopField, shopIdOf } from './ShopField';
@@ -33,7 +33,7 @@ const inText = ({ day }: DayRow) => (day.checkIn ? timeOn(day.date, day.checkIn)
 function outText({ day }: DayRow) {
   const end = endOf(day);
   if (end) return timeOn(day.date, end);
-  return day.state === 'WORKING' || day.state === 'NOT_CHECKED_OUT' ? 'Not yet' : 'None';
+  return isGoingOn(day) ? 'Not yet' : 'None';
 }
 
 const EXPORT: CsvColumn<DayRow>[] = [

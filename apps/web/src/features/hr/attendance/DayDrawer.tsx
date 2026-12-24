@@ -14,7 +14,7 @@ import { Loaded } from '../ui/page';
 import { minutesInto, stampText, timeOn } from './clock';
 import { CorrectDialog } from './CorrectDialog';
 import { FlagBadges, ResultBadges } from './DayBadges';
-import { endOf, lengthText, punchName, REASON, reasonsOf, resultText, shiftText } from './day-text';
+import { endOf, isGoingOn, lengthText, punchName, REASON, reasonsOf, resultText, shiftText } from './day-text';
 import { DecideDialog } from './DecideDialog';
 import { NotUpToDate } from './NotUpToDate';
 import { PunchItem } from './PunchItem';
@@ -162,10 +162,6 @@ function toKeep(corrected: Corrected | null): Told | null {
 function Side({ title, children }: { title: string; children: ReactNode }) {
   return <section aria-label={title} className="min-w-0"><h3 className="hr-headline">{title}</h3><div className="mt-2">{children}</div></section>;
 }
-
-/** Also when HR has set the result while somebody is at work: a check-out can still come. */
-const isGoingOn = ({ state, checkIn, checkOut, checkOutUntil, closedAt }: Day) =>
-  state === 'WORKING' || state === 'NOT_CHECKED_OUT' || Boolean(checkIn && !checkOut && !closedAt && checkOutUntil && Date.now() <= Date.parse(checkOutUntil));
 
 /** The shift with the first check-in, and the end, or now while the day is going on. */
 function TimeLine({ day }: { day: Day }) {

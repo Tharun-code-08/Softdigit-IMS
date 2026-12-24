@@ -217,6 +217,10 @@ describe('HR role: HR alone (e2e)', () => {
     // So the website knows it before they press anything.
     expect(await call(hr.token, 'get', '/auth/hr-access', 200)).toMatchObject({ applies: true, ownEmployeeId: own.id });
     expect(await call(owner.token, 'get', '/auth/hr-access', 200)).toMatchObject({ ownEmployeeId: null });
+    // Of everybody else it is the one that is linked to their login.
+    await prisma.employee.update({ where: { id: colleague.id }, data: { userId: owner.user.id } });
+    expect(await call(owner.token, 'get', '/auth/hr-access', 200)).toMatchObject({ ownEmployeeId: colleague.id });
+    await prisma.employee.update({ where: { id: colleague.id }, data: { userId: null } });
     expect(await call(hr.token, 'patch', `/employees/${own.id}`, 403, { basicSalary: 90000 })).toMatchObject({ code: 'OWN_RECORD' });
     await call(hr.token, 'patch', `/employees/${colleague.id}`, 200, { basicSalary: 30000 });
     // Nor do they let themselves into the phone app.

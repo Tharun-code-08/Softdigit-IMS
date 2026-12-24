@@ -33,7 +33,10 @@ const exportColumns = (month: string): CsvColumn<MonthRow>[] => [
   { header: 'Waiting for HR', value: (row) => row.waiting },
 ];
 
-/** The chosen days belong to the month and shop on the page, also when Back of the browser shows others. */
+/**
+ * The chosen days belong to the month and shop on the page, also when Back of the browser shows others. Only the window that
+ * changes them stays open then: it names its days, and has to tell what was saved.
+ */
 type Choice = { place: string; days: ReadonlyMap<string, ChosenDay>; changing?: true };
 
 export function AttendanceMonthPage() {
@@ -123,11 +126,11 @@ export function AttendanceMonthPage() {
         ))}
       </Loaded>
       {open && day && <DayDrawer key={`${open} ${day}`} employeeId={open} date={dayIn(day, today)} onClose={() => openDay(null)} />}
-      {chosen && choice?.changing && (
+      {choice?.changing && (
         <CorrectDialog
           title="Change many days"
-          about={`${daysText(chosen.size)} of ${people(new Set([...chosen.values()].map((one) => one.employeeId)).size)}`}
-          days={[...chosen.values()].map(({ employeeId, date }) => ({ employeeId, date }))}
+          about={`${daysText(choice.days.size)} of ${people(new Set([...choice.days.values()].map((one) => one.employeeId)).size)}`}
+          days={[...choice.days.values()].map(({ employeeId, date }) => ({ employeeId, date }))}
           onClose={() => setChoice((now) => now && { ...now, changing: undefined })}
           onSaved={(done) => setChoice((now) => now && { ...now, days: new Map([...now.days].filter(([key]) => !done.some((day) => keyOf(day) === key))) })}
         />

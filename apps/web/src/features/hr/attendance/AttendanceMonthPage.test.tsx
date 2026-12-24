@@ -223,6 +223,10 @@ describe('change many days', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change them' }));
     await dialog('Change many days');
     act(() => navigate(-1));
+    // The window names its days and has to tell what was saved, so it stays until it is closed.
+    const window = await dialog('Change many days');
+    expect(window.getByText('1 day of 1 person')).toBeInTheDocument();
+    press(window, 'Cancel');
     await cell(/^Ravi, Wed 2 Dec/);
     expect(status()).toBeUndefined();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

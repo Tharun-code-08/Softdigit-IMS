@@ -1,6 +1,4 @@
 import { useHrShops, type CheckInRule, type HrShop } from '@/hooks/use-hr-setup';
-import { hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
 import { formatDate } from '../data/dates';
 import { EmptyState } from '../ui/basics';
 import { RowMenu } from '../ui/dialogs';
@@ -9,12 +7,13 @@ import { DataTable, type Column } from '../ui/table';
 import { useParam } from '../ui/use-param';
 import { RosterTabs } from './RosterTabs';
 import { ShopRulesDrawer } from './ShopRulesDrawer';
+import { useMayPlan } from './use-may-plan';
 
 const RULE: Record<CheckInRule, string> = { FLAG: 'Allow and flag', REFUSE: 'Refuse' };
 
 export function ShopRulesPage() {
   const shops = useHrShops();
-  const canChange = useAuthStore((s) => hasPermission(s.user, 'employee:write'));
+  const { mayPlan: canChange } = useMayPlan();
   const [edit, setEdit] = useParam('edit');
   const open = (shop: HrShop) => setEdit(shop.id);
   const columns: Column<HrShop>[] = [
