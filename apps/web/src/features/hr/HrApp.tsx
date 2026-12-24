@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { lazyPage } from '@/lib/lazy-page';
 import { PermissionOnly, Protected } from '@/routes/guards';
+import { useHrCan } from './door/use-hr-can';
 import { EmployeeFormPage } from './employees/EmployeeFormPage';
 import { EmployeePage } from './employees/EmployeePage';
 import { EmployeesPage } from './employees/EmployeesPage';
@@ -16,6 +17,7 @@ import { HolidaysPage } from './roster/HolidaysPage';
 import { RosterPage } from './roster/RosterPage';
 import { ShiftsPage } from './roster/ShiftsPage';
 import { ShopRulesPage } from './roster/ShopRulesPage';
+import { RolesPage } from './roles/RolesPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import './hr.css';
 
@@ -30,10 +32,11 @@ export function HrApp() {
     <Routes>
       <Route element={<Protected><HrLayout /></Protected>}>
         <Route path="employees" element={<EmployeesPage />} />
-        <Route path="employees/new" element={allowed('employee:write', <EmployeeFormPage />)} />
+        <Route path="employees/new" element={allowed('employee:write', <PeopleForm />)} />
         <Route path="employees/:id" element={<EmployeePage />} />
-        <Route path="employees/:id/edit" element={allowed('employee:write', <EmployeeFormPage />)} />
+        <Route path="employees/:id/edit" element={allowed('employee:write', <PeopleForm />)} />
         <Route path="history" element={allowed('employee:write', <HistoryPage />)} />
+        <Route path="settings/roles" element={<RolesPage />} />
         <Route path="payroll" element={allowed('payroll:read', <RunsPage />)} />
         <Route path="payroll/runs/:month" element={allowed('payroll:read', <RunPage />)} />
         <Route path="payroll/structures" element={allowed('payroll:read', <StructuresPage />)} />
@@ -54,6 +57,12 @@ export function HrApp() {
       {SampleApp && <Route path="*" element={<SampleApp />} />}
     </Routes>
   );
+}
+
+/** In a company with an HR role an Admin may look at people, but not change them. */
+function PeopleForm() {
+  if (useHrCan().changePeople) return <EmployeeFormPage />;
+  return <EmptyState icon="lock" title="You can look, but not change" body="Only the Owner and HR can change staff records." action={<ButtonLink to="/hr/employees">Open employees</ButtonLink>} />;
 }
 
 function PageNotFound({ to, label }: { to: string; label: string }) {
