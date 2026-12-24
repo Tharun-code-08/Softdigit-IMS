@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { TenantUsageService } from '../src/common/observability/tenant-usage.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import { isWriteConflict } from '../src/common/utils/serializable-tx';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { AuditService } from '../src/modules/audit/audit.service';
 import type { RequestUser } from '../src/common/types/request-user';
@@ -132,11 +133,12 @@ describe('tenant usage PostgreSQL concurrency', () => {
     const row = () => db.tenantUsageSnapshot.findUniqueOrThrow({ where: { companyId } });
     await usage.markSnapshotDirty(companyId);
     const { generation } = await row();
-    await db.$transaction(async (tx) => {
+    const besideAnother = () => db.$transaction(async (tx) => {
       await tx.company.findUniqueOrThrow({ where: { id: companyId } }); // From here on it sees no change of others.
       await usage.markSnapshotDirty(companyId);
       await usage.markSnapshotDirty(companyId, tx);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    await besideAnother();
     expect(await row()).toMatchObject({ dirty: true, generation });
     // A count that is running has to hear of it: it may have read what was there before.
     await db.tenantUsageSnapshot.update({ where: { companyId }, data: { claimId: randomUUID() } });
@@ -146,6 +148,10 @@ describe('tenant usage PostgreSQL concurrency', () => {
     await db.tenantUsageSnapshot.update({ where: { companyId }, data: { claimId: null, dirty: false } });
     await usage.markSnapshotDirty(companyId);
     expect(await row()).toMatchObject({ dirty: true, generation: generation + 2n });
+    // The first one after a count does change the row. Who meets it there is told to try again, as at any other row.
+    await db.tenantUsageSnapshot.update({ where: { companyId }, data: { dirty: false } });
+    expect(isWriteConflict(await besideAnother().catch((error: unknown) => error))).toBe(true);
+    await besideAnother();
   });
   it('keeps a count away until the write that asked for it has ended', async () => {
     const { companyId } = await fixture();

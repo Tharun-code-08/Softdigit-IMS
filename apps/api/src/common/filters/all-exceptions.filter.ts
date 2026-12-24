@@ -337,8 +337,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
         });
       }
 
-      // P2034: write conflict or deadlock. The client can safely retry.
-      if (exception.code === 'P2034') {
+      // P2034, or P2010 from a raw statement: write conflict or deadlock. The client can safely retry.
+      if (isWriteConflict(exception)) {
         return response.status(409).json({
           success: false,
           error: {
