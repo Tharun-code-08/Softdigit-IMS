@@ -37,9 +37,10 @@ export class HrAccessService {
   async status(user: RequestUser, idleMs?: number) {
     const [applies, rules] = await Promise.all([this.door.appliesTo(user), this.office.rulesFor(user)]);
     const can = { changePeople: rules.mayChangePeople, showCode: rules.mayLetIn, approvePhone: rules.mayLetIn, giveHr: rules.isOwner };
-    const minutes = { lockMinutes: HR_LOCK_MINUTES, codeMinutes: HR_CODE_MINUTES };
-    if (!applies) return { applies, state: 'OPEN' as const, openUntil: null, codeUntil: null, ...minutes, can, twoStep: null };
-    return { applies, ...(await this.door.look(user, idleMs)), ...minutes, can, twoStep: await this.mfa.getStatus(user.id) };
+    // The record the Owner named in the invitation: nothing else tells the website that it is the person's own.
+    const always = { lockMinutes: HR_LOCK_MINUTES, codeMinutes: HR_CODE_MINUTES, can, ownEmployeeId: user.ownEmployeeId ?? null };
+    if (!applies) return { applies, state: 'OPEN' as const, openUntil: null, codeUntil: null, ...always, twoStep: null };
+    return { applies, ...(await this.door.look(user, idleMs)), ...always, twoStep: await this.mfa.getStatus(user.id) };
   }
 
   async sendCode(user: RequestUser, channel?: OtpChannel) {

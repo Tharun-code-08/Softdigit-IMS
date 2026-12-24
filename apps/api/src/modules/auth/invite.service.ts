@@ -17,9 +17,11 @@ import { markLastUsed } from '../../common/auth/company-members';
 import { endHrCodeSessions } from '../../common/auth/company-sessions';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { verifyTurnstile } from '../../common/security/turnstile';
+import { companyTimeZone } from '../../common/utils/tenant-today';
 import { tagFlowError } from './google-flow-errors';
 import { PrismaService } from '../../prisma/prisma.service';
 import { recordHrChange } from '../employees/hr-history';
+import { endsOf } from '../hr-job/leaver-login';
 import { SubscriptionService } from '../billing/subscription.service';
 import { AuthService, type LoginContext } from './auth.service';
 import { InviteAcceptDto } from './dto/invite-accept.dto';
@@ -270,15 +272,19 @@ export class InviteService {
 
   /**
    * The place of somebody invited to work for HR alone, in the transaction that made it. The Owner who invited them must
-   * still be one, and the company still have an HR role.
+   * still be one, the company still have an HR role, and the person not have left since. With a coming last day the login
+   * ends by itself from the start.
    */
   private async startInHr(tx: Prisma.TransactionClient, invite: { invitedById: string; employeeId: string | null }, companyId: string | null | undefined, userId: string): Promise<void> {
     const place = (id: string) => ({ userId_companyId: { userId: id, companyId: companyId! } });
     const inviter = companyId ? await tx.companyMembership.findUnique({ where: place(invite.invitedById), include: { role: { select: { name: true } } } }) : null;
-    if (inviter?.status !== MembershipStatus.ACTIVE || inviter.role.name !== RoleName.OWNER || !(await this.hrOffice.isOnIn(companyId!))) {
+    const now = new Date();
+    const ends = companyId && invite.employeeId && (await this.hrOffice.hasPeoplePartsIn(companyId))
+      ? await endsOf(tx, { id: invite.employeeId, companyId }, { now, timeZone: await companyTimeZone(tx, companyId) }) : null;
+    if (inviter?.status !== MembershipStatus.ACTIVE || inviter.role.name !== RoleName.OWNER || !(await this.hrOffice.isOnIn(companyId!)) || (ends && ends.workEndedAt <= now)) {
       throw new BadRequestException('This invitation has ended. Ask the owner of the company to invite you again.');
     }
-    await tx.companyMembership.update({ where: place(userId), data: { isHr: true, ownEmployeeId: invite.employeeId } });
+    await tx.companyMembership.update({ where: place(userId), data: { isHr: true, ownEmployeeId: invite.employeeId, ...ends } });
     await recordHrChange(tx, { id: userId, companyId: companyId! }, { action: 'HR_JOINED', changes: [{ field: 'userId', to: userId }] });
   }
 

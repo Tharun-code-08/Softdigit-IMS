@@ -1,0 +1,81 @@
+import type { HalfResult } from './day-result';
+import { madeToCountAfter, wholeMinute } from './punch';
+import type { PlacedPunch, WorkDay, WorkShift } from './punch-days';
+
+/** What HR corrected on a day, beside its check-ins, which stay as they came. No database here. */
+
+/** What HR can set by hand. Leave takes from a balance, so it is not one of them. */
+export const HAND_RESULTS = ['PRESENT', 'ABSENT', 'UNPAID_LEAVE'] as const satisfies HalfResult[];
+export type HandResult = (typeof HAND_RESULTS)[number];
+
+/** What the day was when HR corrected it. */
+export type Basis = Pick<WorkDay, 'kind' | 'holiday'> & { shift: Pick<WorkShift, (typeof SHIFT_BASIS)[number]> | null };
+const SHIFT_BASIS = ['id', 'starts', 'ends', 'restFrom', 'restTo'] as const;
+
+type Line = {
+  id: string;
+  reason: string;
+  /** The name of the person who corrected. */
+  by: string | null;
+  at: Date;
+  undoneAt: Date | null;
+  basis: Basis;
+};
+/** At least one of the two times. */
+export type TimesCorrection = Line & { kind: 'TIMES'; checkIn: Date | null; checkOut: Date | null };
+export type ResultCorrection = Line & { kind: 'RESULT'; first: HandResult; second: HandResult };
+export type Correction = TimesCorrection | ResultCorrection;
+
+/** NEW_CHECK_IN: it came after the correction, or HR made it count then. TIMES_AFTER_RESULT: times that show work stand beside an older result that takes its pay. */
+export type LookAgain = 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT';
+
+export function basisOf({ kind, holiday, shift }: Pick<WorkDay, 'kind' | 'holiday' | 'shift'>): Basis {
+  if (!shift) return { kind, holiday, shift: null };
+  const { id, starts, ends, restFrom, restTo } = shift;
+  return { kind, holiday, shift: { id, starts, ends, restFrom, restTo } };
+}
+
+/** Of each kind the newest correction that is not undone. `newest`: the newer one of the two. */
+export function standing(corrections: Correction[]): { times: TimesCorrection | null; result: ResultCorrection | null; newest: Correction | null } {
+  const lines = corrections.filter(({ undoneAt }) => !undoneAt).sort((a, b) => b.at.getTime() - a.at.getTime() || b.id.localeCompare(a.id));
+  return {
+    times: lines.find((line) => line.kind === 'TIMES') ?? null,
+    result: lines.find((line) => line.kind === 'RESULT') ?? null,
+    newest: lines[0] ?? null,
+  };
+}
+
+/**
+ * The check-ins and check-outs once typed times take the place of the ends of the work. The breaks in the middle stay.
+ * `taps` are in the order of their time.
+ */
+export function withTyped<T extends Pick<PlacedPunch, 'kind' | 'time'>>(taps: T[], checkIn: T | null, checkOut: T | null): T[] {
+  let left = taps;
+  if (checkIn) {
+    const from = checkIn.time.getTime();
+    left = left.filter(({ kind, time }) => (kind === 'IN' ? wholeMinute(time) >= from : wholeMinute(time) > from));
+    while (left[0]?.kind === 'IN') left = left.slice(1);
+    left = [checkIn, ...left];
+  }
+  if (checkOut) {
+    const to = checkOut.time.getTime();
+    left = left.filter(({ kind, time }) => (kind === 'IN' ? wholeMinute(time) < to : wholeMinute(time) <= to));
+    while (left.at(-1)?.kind === 'OUT') left = left.slice(0, -1);
+    left = [...left, checkOut];
+  }
+  return left;
+}
+
+/** A day off, or a holiday also when somebody has a shift on it: these days are never cut from pay. */
+export const neverCut = ({ kind, holiday }: Pick<WorkDay, 'kind' | 'holiday'>): 'OFF' | 'HOLIDAY' | null => (kind === 'OFF' ? 'OFF' : kind === 'HOLIDAY' || holiday !== null ? 'HOLIDAY' : null);
+
+/** One half of a result by hand. The day can have become a day off or a holiday after the correction. */
+export const handedHalf = (half: HandResult, day: Pick<WorkDay, 'kind' | 'holiday'>): HalfResult => (half === 'PRESENT' ? half : (neverCut(day) ?? half));
+
+/** Why HR has to look at a corrected day again. Every correction, also "Keep it", settles what was there before it. */
+export function lookAgainAt({ at, basis }: Correction, day: WorkDay, punches: PlacedPunch[]): LookAgain | null {
+  if (punches.some((punch) => punch.receivedAt > at || madeToCountAfter(punch, at))) return 'NEW_CHECK_IN';
+  return isSame(basis, basisOf(day)) ? null : 'DAY_CHANGED';
+}
+
+const isSame = (a: Basis, b: Basis): boolean => a.kind === b.kind && a.holiday === b.holiday && SHIFT_BASIS.every((field) => a.shift?.[field] === b.shift?.[field]);

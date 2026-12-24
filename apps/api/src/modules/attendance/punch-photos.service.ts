@@ -19,7 +19,7 @@ const HERE: PhotoSentDto = { photo: 'HERE' };
 /** The server does not keep it. */
 const NONE: PhotoSentDto = { photo: 'NONE' };
 
-/** Takes and deletes the photos of check-ins. They lie encrypted in the store of the server; no address shows them yet. */
+/** Takes and deletes the photos of check-ins. They lie encrypted in the store of the server. OpenPunchService shows them. */
 @Injectable()
 export class PunchPhotosService {
   private readonly logger = new Logger(PunchPhotosService.name);

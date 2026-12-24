@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
-import { addIn, draftRow, patchIn, useOptimisticMutation } from '@/lib/optimistic';
+import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
 
 /** An employee of the company: HR master data, not a login (a login may be linked). */
 export type Employee = {
@@ -41,6 +41,8 @@ export type Employee = {
   upiId?: string | null;
   notes?: string | null;
   isActive: boolean;
+  /** Only the Owner sees the pay, bank details and ID numbers, and changes the number and the login. Missing for people who see no pay. */
+  payHidden?: boolean;
 };
 
 /** What a picker or a link needs to name an employee. */
@@ -49,7 +51,8 @@ export type EmployeeRef = Pick<Employee, 'id' | 'name' | 'employeeCode'>;
 /** A saved employee, with the other people of the same name. Two may share a name; HR is only told. */
 export type SavedEmployee = Employee & { sameNameAs?: (EmployeeRef & { isActive: boolean })[] };
 
-export type Department = { id: string; name: string; isActive: boolean };
+/** The last three are missing from an older server. `people` work here today and have it. */
+export type Department = { id: string; name: string; isActive: boolean; code?: string | null; version?: number; people?: number };
 
 const keys = {
   all: ['employees'] as const,
@@ -59,6 +62,7 @@ const keys = {
   edit: (id: string) => ['employee-edit', id] as const,
   picker: (search: string, state: string) => [...keys.all, 'picker', search, state] as const,
   departments: ['employees', 'departments'] as const,
+  shops: ['employees', 'shops'] as const,
 };
 
 /** Head counts of the whole company, counted by the server. */
@@ -196,6 +200,15 @@ export function useEmployeeDepartments() {
   });
 }
 
+/** The active shops by name, for the staff form. The full shop list of the site is closed to people who work only for HR. */
+export function useEmployeeShops() {
+  return useQuery({
+    queryKey: keys.shops,
+    queryFn: async () => apiData(await api.get('/employees/shops')) as { id: string; shopNumber: string; shopName: string }[],
+    staleTime: 60_000,
+  });
+}
+
 export type EmployeePayload = Partial<Employee> & {
   dateOfBirth?: string | null;
   joiningDate?: string | null;
@@ -213,6 +226,7 @@ function useInvalidate() {
     void qc.invalidateQueries({ queryKey: ['payroll'] });
     // The roster shows joining and last days, names and shops too.
     void qc.invalidateQueries({ queryKey: ['roster'] });
+    void qc.invalidateQueries({ queryKey: ['attendance'] });
     // The birth date and the shop decide how somebody may check in.
     void qc.invalidateQueries({ queryKey: ['check-in-rules'] });
     // The number decides about the login, and every change is a line in the history.
@@ -244,21 +258,41 @@ export function useUpdateEmployee() {
   });
 }
 
+/** `period` is a month like "2026-12". */
+export type HidePayResult = {
+  payHidden: boolean;
+  /** The drafts the person was taken out of; `manualLines` counts the typed lines that went with the payslip. */
+  removedFromDrafts: { runId: string; period: string; manualLines: number }[];
+  invitationCancelled: boolean;
+};
+
+/** Hides somebody's pay from everybody but the Owner, or shows it again. */
+export function useSetPayHidden(employeeId: string) {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: async (change: { hidden: boolean; reason?: string }) => apiData(await api.put(`/employees/${employeeId}/pay-hidden`, change)) as HidePayResult,
+    onSettled: invalidate,
+  });
+}
+
 /** One full number, on request only: the server logs each time. It is never kept in the query cache. */
 export async function revealEmployeeNumber(id: string, field: 'bankAccountNumber' | 'idProofNumber'): Promise<string> {
   const res = await api.post(`/employees/${id}/reveal`, { field });
   return (apiData(res) as { value: string }).value;
 }
 
-/** The departments page: its own small CRUD until HR grows its own screens. */
-export function useCreateDepartment() {
+/** Adds a department, or changes the one with this id. The version is the one the page has seen. */
+export function useSaveDepartment() {
   const qc = useQueryClient();
-  return useOptimisticMutation({
-    mutationFn: async (payload: { name: string }) => {
-      const res = await api.post('/employees/departments', payload);
-      return res.data.data as Department;
+  return useMutation({
+    mutationFn: async ({ id, version, ...change }: { id?: string; version?: number; name?: string; code?: string | null; archived?: boolean }) => {
+      if (id) await api.patch(`/employees/departments/${id}`, { ...change, version });
+      else await api.post('/employees/departments', { name: change.name, code: change.code ?? undefined });
     },
-    optimistic: ({ name }) => addIn(keys.departments, draftRow({ name, isActive: true }), 'end', true),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.departments }),
+    // Also after a refusal: somebody else may have changed it. The name stands on the staff records too.
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.all });
+      void qc.invalidateQueries({ queryKey: ['hr-history'] });
+    },
   });
 }

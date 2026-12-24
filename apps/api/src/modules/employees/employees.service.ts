@@ -36,7 +36,7 @@ import { noEmployee, under14 } from '../hr-job/job-refusals';
 import { lockManagers, PERSON } from '../hr-job/job-store';
 import { isUnder14 } from '../hr-job/under-14';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
-import { changedFields, recordHrChange, type HrChange } from './hr-history';
+import { BANK_FIELDS, changedFields, recordHrChange, type HrChange } from './hr-history';
 import { hasLeft, leavesWithoutDay } from './leaving';
 import { assertGender, assertNoFullAadhaar, assertNoNewerField, assertWholeRelative } from './person-fields';
 
@@ -77,9 +77,6 @@ export const HISTORY_FIELDS = [
   'employmentType', 'joiningDate', 'exitDate', 'status', 'reportsToId', 'shopId', 'userId', 'payType', 'basicSalary',
   'bankAccountName', 'bankIfsc', 'upiId', 'idProofType', 'notes', 'isActive',
 ] as const;
-
-/** Where the salary goes: a change needs a fresh code. */
-const BANK_FIELDS = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId'] as const;
 
 /** What decides about somebody's pay, or whose record it is: nobody but the Owner changes these on their own record. */
 const OWN_RECORD_FIELDS: ReadonlySet<string> = new Set([...PAY_FIELDS, ...PRIVATE_FIELDS, 'userId', 'joiningDate', 'exitDate', 'status', 'isActive']);
@@ -402,7 +399,8 @@ export class EmployeesService {
 
     const needsBankYes = BANK_FIELDS.some((field) => dto[field]) && (await this.bankYes.isNeeded(companyId));
     const { employee, changes } = await this.prisma.$transaction(async (tx) => {
-      if (hasPeopleParts && dto.reportsToId) await lockManagers(tx, companyId);
+      // Also without another manager: a last day can take back a coming one.
+      if (hasPeopleParts) await lockManagers(tx, companyId);
       // One edit at a time, and none while the start-up job moves this person's numbers. The record is read again under
       // the lock, or the history could name this person for a change somebody else made a moment ago.
       await tx.$queryRaw`SELECT id FROM employees WHERE id = ${id}::uuid FOR UPDATE`;
@@ -474,7 +472,7 @@ export class EmployeesService {
       const ofAge = changes.find(({ field }) => field === 'dateOfBirth' || field === 'joiningDate');
       if (hasPeopleParts && ofAge) this.assertOldEnough(employee, today, ofAge.field);
       // By what really changed, because the form sends every field. Before and after: a login can be put on or taken off.
-      if (changes.some(({ field }) => OWN_RECORD_FIELDS.has(field) || (hasPeopleParts && OWN_JOB_FIELDS.has(field)))) [current, employee].forEach((record) => rules.assertNotOwn(record));
+      if (changes.some(({ field }) => OWN_RECORD_FIELDS.has(field) || (hasPeopleParts && OWN_JOB_FIELDS.has(field)))) [current, employee].forEach((record) => rules.assertNotOwn(record, { withJob: hasPeopleParts }));
       const bankChanges = changes.filter(({ field }) => (BANK_FIELDS as readonly string[]).includes(field));
       if (bankChanges.length) assertHrCode(user);
       if (needsBankYes && bankChanges.some(({ to }) => to)) await this.bankYes.assertGiven(tx, companyId, id);

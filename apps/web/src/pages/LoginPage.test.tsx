@@ -40,6 +40,11 @@ describe('enterprise login integration', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('This workspace has been suspended. Contact SoftDigit support.');
     expect(screen.queryByText(/session has expired/)).not.toBeInTheDocument();
   });
+  it('says that somebody has joined when the invitation page sends them here', () => {
+    render_('/login?reason=joined');
+    expect(screen.getByText('You have joined the company. Sign in to go on.')).toBeInTheDocument();
+  });
+
   it('someone already signed in goes straight to the app instead of the sign-in form', async () => {
     useAuthStore.setState({ accessToken: 'token', initialized: true, user: { id:'owner', email:'owner@example.test', name:'Owner', role:'OWNER', shopId:null, permissions:[], onboardingStage:'DONE' } as never });
     setup();
@@ -97,6 +102,17 @@ describe('enterprise login integration', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Invalid credentials');
     expect(initializeSessionFromAuthResponse).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name:'Sign in' })).toBeEnabled();
+  });
+  it.each(['the password', 'the two-step code'])('leads somebody in no workspace to their invitation, after %s', async (step) => {
+    if (step === 'the two-step code') vi.mocked(api.post).mockResolvedValueOnce({ data:{ data:{ mfaRequired:true, challengeToken:'challenge', email:'owner@example.test', expiresAt:new Date(Date.now()+60000).toISOString(), allowRememberDevice:false } } });
+    vi.mocked(api.post).mockRejectedValueOnce({ response:{ status:403, data:{ error:{ code:'NO_WORKSPACE', message:'You are not a member of any workspace any more.' } } } });
+    const user = setup(); await fill(user);
+    await user.click(screen.getByRole('button', { name:'Sign in' }));
+    if (step === 'the two-step code') {
+      await user.click(await screen.findByLabelText('Verification code digit 1 of 6')); await user.paste('123456');
+      await user.click(screen.getByRole('button', { name:'Verify and sign in' }));
+    }
+    expect(await screen.findByRole('alert')).toHaveTextContent('If you have an invitation, open it from your email and join there with your password.');
   });
   it('waits for MFA verification before issuing the frontend session', async () => {
     vi.mocked(api.post).mockResolvedValueOnce({ data:{ data:{ mfaRequired:true, challengeToken:'challenge', email:'owner@example.test', expiresAt:new Date(Date.now()+60000).toISOString(), availableMethods:['TOTP'], allowRememberDevice:false } } }).mockResolvedValueOnce({ data:{ data:{ accessToken:'test-token', user:{ id:'owner' } } } });

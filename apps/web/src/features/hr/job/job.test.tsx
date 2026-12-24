@@ -53,6 +53,7 @@ beforeEach(() => {
     if (url === '/employees/departments') return ok([{ id: 'd1', name: 'Sales', isActive: true }, { id: 'd2', name: 'Accounts', isActive: true }, { id: 'd3', name: 'Old counter', isActive: false }]);
     if (url === '/staff-logins/e1') return ok({ employeeId: 'e1', state: login });
     if (url === '/payroll/runs') return ok(runs);
+    if (url === '/hr-setup/available') return ok({ available: true });
     if (url === '/employees') return ok([ravi, { id: 'm2', name: 'Lakshmi Narayanan', employeeCode: 'EMP-00002' }].filter((one) => !options?.params.search || one.name.includes(options.params.search)));
     throw new Error(`unexpected GET ${url}`);
   });
@@ -243,6 +244,24 @@ describe('taking back a coming change', () => {
     expect(screen.getByRole('region', { name: 'Job history' })).toHaveFocus();
   });
 
+  it('is also offered for the change of a joining day that is still to come, not for one that has started', async () => {
+    // The joining day counts as the day of today, so its change is the current one.
+    job = { ...job, joiningDay: '2027-01-15', lines: [coming, { ...current, from: '2027-01-15' }, first] };
+    open();
+    expect((await screen.findAllByRole('button', { name: /^Take back the change/ })).map((one) => one.getAttribute('aria-label'))).toEqual(['Take back the change from Mon 1 Feb 2027', 'Take back the change from Fri 15 Jan 2027']);
+    await press('Take back the change from Fri 15 Jan 2027');
+    fireEvent.click((await dialog()).getByRole('button', { name: 'Take it back' }));
+    await closed();
+    expect(api.post.mock.calls).toEqual([['/employees/e1/job/take-back', { from: '2027-01-15', version: 7 }]]);
+  });
+
+  it('is not offered for a change after the last day that has started since', async () => {
+    job = { ...job, lastDay: { ...leaving, day: '2026-11-30' }, lines: [{ ...coming, from: '2026-12-24', state: 'COMING' }, current, first] };
+    open({ employee: { ...person, status: 'EXITED' } });
+    expect(await screen.findByText('Upcoming')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Take back the change/ })).not.toBeInTheDocument();
+  });
+
   it('says in the window why it was refused', async () => {
     api.post.mockRejectedValue(refusal(409, { code: 'CHANGE_HAS_STARTED', message: 'This change has started. Enter another one from today.' }));
     open();
@@ -281,6 +300,47 @@ describe('the last day', () => {
     // Too far back: nothing of it would happen.
     type(box, 'Last working day', '2026-10-20');
     expect(box.queryByRole('region', { name: 'What happens' })).not.toBeInTheDocument();
+  });
+
+  it('reads out what happens: the frame that is announced stands there before the words', async () => {
+    open();
+    await press('Enter the last day');
+    const frame = (await screen.findByRole('dialog')).querySelector('[aria-live="polite"]')!;
+    expect(frame).toBeEmptyDOMElement();
+    type(await dialog(), 'Last working day', '2026-12-31');
+    expect(frame).toHaveTextContent('Priya Raman is on notice until then');
+  });
+
+  it('takes in what somebody else has saved, and keeps only what was typed', async () => {
+    open();
+    await press('Enter the last day');
+    const box = await dialog();
+    choose(box.getByLabelText('How the job ends'), 'Retired');
+    type(box, 'Last working day', '2026-12-30');
+    api.post.mockRejectedValueOnce(refusal(409, { code: 'CHANGED_MEANWHILE', message: 'x', details: { by: MEENA, at: '2026-12-24T05:12:00.000Z' } }));
+    fireEvent.click(box.getByRole('button', { name: 'Save last day' }));
+    job = { ...job, version: 8, lastDay: leaving };
+    fireEvent.click(await box.findByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(box.queryByText(/Changed by/)).not.toBeInTheDocument());
+    expect(box.getByLabelText('Last working day')).toHaveValue('2026-12-30');
+    expect(box.getByLabelText('How the job ends')).toHaveTextContent('Retired');
+  });
+
+  it('shows the day that somebody else has saved where nothing was typed', async () => {
+    job = { ...job, lastDay: leaving };
+    open();
+    await press('Change the last day');
+    const box = await dialog();
+    type(box, 'Reason', 'She stays two days more');
+    api.post.mockRejectedValueOnce(refusal(409, { code: 'CHANGED_MEANWHILE', message: 'x', details: { by: MEENA, at: '2026-12-24T05:12:00.000Z' } }));
+    fireEvent.click(box.getByRole('button', { name: 'Save last day' }));
+    job = { ...job, version: 8, lastDay: { ...leaving, day: '2027-01-02', kind: 'RETIRED' } };
+    fireEvent.click(await box.findByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(box.getByLabelText('Last working day')).toHaveValue('2027-01-02'));
+    expect(box.getByLabelText('How the job ends')).toHaveTextContent('Retired');
+    fireEvent.click(box.getByRole('button', { name: 'Save last day' }));
+    await closed();
+    expect(api.post).toHaveBeenLastCalledWith('/employees/e1/last-day', { day: '2027-01-02', kind: 'RETIRED', reason: 'She stays two days more', version: 8 });
   });
 
   it('does not ask for the payroll runs without the right to see them', async () => {
@@ -343,6 +403,24 @@ describe('the last day', () => {
     expect(api.post.mock.calls).toEqual([['/employees/e1/last-day/take-back', { reason: 'Stays after all', version: 7 }]]);
     expect(await button('Enter the last day')).toBeInTheDocument();
   });
+
+  it.each([['is on notice', { status: 'ON_NOTICE', isActive: true }], ['has left', { status: 'EXITED', isActive: true }], ['is archived', { status: 'ACTIVE', isActive: false }]] as const)('somebody who %s without a last day can be set back to Active', async (_, more) => {
+    open({ employee: { ...person, ...more } });
+    await press('Set back to Active');
+    const box = await dialog();
+    expect(box.getByRole('heading', { name: 'Set Priya Raman back to Active?' })).toBeInTheDocument();
+    expect(box.queryAllByText('The record leaves the archive.')).toHaveLength(more.isActive ? 0 : 1);
+    type(box, 'Reason', 'Comes back');
+    fireEvent.click(box.getByRole('button', { name: 'Set back to Active' }));
+    await closed();
+    expect(api.post.mock.calls).toEqual([['/employees/e1/last-day/take-back', { reason: 'Comes back', version: 7 }]]);
+  });
+
+  it('offers it to nobody who works here', async () => {
+    open();
+    expect(await button('Enter the last day')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Set back to Active' })).not.toBeInTheDocument();
+  });
 });
 
 describe('the joining day', () => {
@@ -360,5 +438,17 @@ describe('the joining day', () => {
     fireEvent.click(box.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(box.getByLabelText('Joining day')).toHaveAccessibleDescription('The job changed on 1 April 2026. Choose that day or an earlier one.'));
     expect(api.post.mock.calls).toEqual([['/employees/e1/joining-day', { day: '2026-05-04', reason: 'Typed wrong', version: 7 }]]);
+  });
+
+  it('warns of somebody who is under 18 on it, and saves it all the same', async () => {
+    open({ employee: { ...person, dateOfBirth: '2008-06-15T00:00:00.000Z' } });
+    await press('Change the joining day');
+    const box = await dialog();
+    type(box, 'Joining day', '2025-08-01');
+    expect(await box.findByText('This person is under 18 on Fri 1 Aug 2025. HR always marks their days until the 18th birthday.')).toBeInTheDocument();
+    type(box, 'Reason', 'Typed wrong');
+    fireEvent.click(box.getByRole('button', { name: 'Save' }));
+    await closed();
+    expect(api.post).toHaveBeenCalledTimes(1);
   });
 });

@@ -101,10 +101,10 @@ export async function saveState(tx: Db, stored: JobState, next: JobState, by: By
  * Refuses managers who would report to each other in a circle, with the managers locked. One that is there already is no
  * reason to refuse anything.
  */
-export async function assertNoNewCircle(tx: Pick<Prisma.TransactionClient, 'hrJobLine' | 'employee'>, { id, companyId }: Person, before: Lines, after: Lines, from: Date): Promise<void> {
+export async function assertNoNewCircle(tx: Pick<Prisma.TransactionClient, 'hrJobLine' | 'employee'>, { id, companyId }: Person, before: Lines, after: Lines, from: Date, refusal = managerLoop): Promise<void> {
   const everybody = byEmployee(await tx.hrJobLine.findMany({ where: { companyId }, select: { employeeId: true, validFrom: true, reportsToId: true } }));
   const circle = newCircle(everybody, id, before.jobs, after.jobs, from);
   if (!circle) return;
   const people = await tx.employee.findMany({ where: { companyId, id: { in: circle } }, select: { id: true, name: true } });
-  throw managerLoop(circle.map((personId) => people.find((person) => person.id === personId)!.name));
+  throw refusal(circle.map((personId) => people.find((person) => person.id === personId)!.name));
 }

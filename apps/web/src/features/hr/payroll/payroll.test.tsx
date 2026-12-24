@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { PayrollRun, SalaryComponent, StructureLine } from '@/hooks/use-payroll';
+import { useHrDoor } from '@/lib/hr-door';
 import { useAuthStore } from '@/store/authStore';
 import { choose } from '@/test/choose';
 import { toast } from 'sonner';
@@ -452,6 +453,92 @@ describe('payroll runs', () => {
     fireEvent.click(detail.getByRole('button', { name: 'Remove Advance recovery from Asha Rao' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove line' }));
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/payroll/payslips/lines/l2'));
+  });
+});
+
+describe('the own payslip of somebody who works for HR', () => {
+  afterEach(() => useHrDoor.setState({ access: null }));
+
+  it('has no way to type a line or take one out, and says why', async () => {
+    signIn('STAFF', ['payroll:read', 'payroll:manage']);
+    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true }, twoStep: null, ownEmployeeId: 'e1' } });
+    const own = draftRun.payslips![0];
+    run = { ...draftRun, payslips: [own, { ...own, id: 'ps-2', employeeId: 'e2', employee: { id: 'e2', name: 'Ravi Iyer', employeeCode: 'EMP-00002' } }] };
+    const detail = await openRun();
+    expect(detail.getByRole('button', { name: 'Add a line for Ravi Iyer' })).toBeInTheDocument();
+    expect(detail.queryByRole('button', { name: 'Add a line for Asha Rao' })).not.toBeInTheDocument();
+    fireEvent.click(detail.getByRole('button', { name: 'Asha Rao' }));
+    expect(detail.getByText('This is your own payslip. Only the Owner can add a line or take one out.')).toBeInTheDocument();
+    expect(detail.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
+  });
+});
+
+describe('people whose pay only the Owner sees', () => {
+  const HR = ['employee:read', 'employee:write', 'payroll:read', 'payroll:manage'];
+  const answerEmployees = (people: object[]) => {
+    const others = api.get.getMockImplementation()!;
+    api.get.mockImplementation(async (url: string, options?: unknown) => (url === '/employees' ? ok(people) : others(url, options)));
+  };
+
+  it.each([[1, "1 person is in the Owner's run"], [2, "2 people are in the Owner's run"]])('others read only how many they are: %i', async (ownerOnlyCount, title) => {
+    signIn('SALES', HR);
+    run = { ...draftRun, ownerOnlyCount };
+    const detail = await openRun();
+    expect(detail.getByText(title)).toBeInTheDocument();
+    expect(detail.queryByTestId('pay-hidden')).not.toBeInTheDocument();
+    expect(api.get.mock.calls.some(([url]) => String(url).startsWith('/employees'))).toBe(false);
+  });
+
+  it('the Owner reads who they are, and that no run pays them', async () => {
+    run = { ...draftRun, ownerOnlyCount: 1 };
+    answerEmployees([{ id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-00001', payHidden: false }, { id: 'e7', name: 'Kala Devi', employeeCode: 'EMP-00007', payHidden: true }]);
+    const detail = await openRun();
+    const card = within(await detail.findByTestId('pay-hidden'));
+    expect(await card.findByRole('link', { name: 'Kala Devi' })).toHaveAttribute('href', '/hr/employees/e7?tab=bank');
+    expect(card.getAllByRole('listitem')).toHaveLength(1);
+    expect(card.getByText(/No payroll run pays them/)).toBeInTheDocument();
+    expect(card.queryByText(/not employed in this month/)).not.toBeInTheDocument();
+  });
+
+  it('the Owner does not find there who has a payslip in this run, from before their pay was hidden', async () => {
+    run = { ...draftRun, status: 'PAID', ownerOnlyCount: 1 };
+    answerEmployees([{ id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-00001', payHidden: true }, { id: 'e7', name: 'Kala Devi', employeeCode: 'EMP-00007', payHidden: true }]);
+    const detail = await openRun();
+    const card = within(await detail.findByTestId('pay-hidden'));
+    expect((await card.findAllByRole('listitem')).map((item) => item.textContent)).toEqual(['Kala Devi (EMP-00007)']);
+    // Why they are not in this run is not known: the pay may have been hidden after it.
+    expect(card.getByRole('heading')).toHaveTextContent(/^1 person of this month, whose pay you hid, is not in this run$/);
+    expect(card.queryByText(/not employed in this month/)).not.toBeInTheDocument();
+  });
+
+  it('the Owner is told when the list has more people than the month', async () => {
+    run = { ...draftRun, ownerOnlyCount: 1 };
+    answerEmployees(['e7', 'e8'].map((id) => ({ id, name: id, employeeCode: id, payHidden: true })));
+    const detail = await openRun();
+    expect(await within(await detail.findByTestId('pay-hidden')).findByText(/not employed in this month/)).toBeInTheDocument();
+  });
+
+  it.each([undefined, 0])('without any, nothing is said and nobody is asked for: %s', async (ownerOnlyCount) => {
+    run = { ...draftRun, ownerOnlyCount };
+    const detail = await openRun();
+    expect(detail.queryByText(/Owner's run|whose pay you hid/)).not.toBeInTheDocument();
+    expect(api.get).not.toHaveBeenCalledWith('/employees', expect.anything());
+  });
+
+  it('a draft that still holds hidden pay can be built again, and not sent', async () => {
+    signIn('SALES', HR);
+    run = { ...draftRun, ownerOnlyCount: 1, actions: ['generate'] };
+    const detail = await openRun();
+    expect(detail.getByRole('button', { name: 'Build payslips' })).toBeInTheDocument();
+    expect(detail.queryByRole('button', { name: 'Send for review' })).not.toBeInTheDocument();
+  });
+
+  it("shows the server's sentence when a step is refused", async () => {
+    signIn('SALES', HR);
+    const detail = await openRun();
+    api.post.mockRejectedValue(refusal(403, { code: 'PAY_HIDDEN', message: 'This run holds pay that only the Owner sees. Only the Owner can go on with it.' }));
+    fireEvent.click(detail.getByRole('button', { name: 'Build payslips' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This run holds pay that only the Owner sees. Only the Owner can go on with it.', expect.anything()));
   });
 });
 

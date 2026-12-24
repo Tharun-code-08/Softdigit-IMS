@@ -44,6 +44,16 @@ describe('PermissionsGuard', () => {
     expect(() => guard.canActivate(context('hr', { user: { ...person(), isHr: undefined }, query: { shopId: 'shop-b' } }))).toThrow(ForbiddenException);
   });
 
+  it('lets HR ask for the people without a shop on the HR pages, and nobody else who is kept to shops', () => {
+    const hrAlone = { id: 'u4', role: RoleName.STAFF, shopId: 'shop-a', permissions: ['stock:read', 'employee:read'], tenantShopIds: ['shop-a', 'shop-b'], isHr: true };
+    const asks = (user: object) => ({ user: { ...user }, query: { shopId: 'none' } });
+    expect(guard.canActivate(context('hr', asks(hrAlone)))).toBe(true);
+    expect(guard.canActivate(context('hr', asks({ ...hrAlone, role: RoleName.SALES })))).toBe(true);
+    expect(() => guard.canActivate(context('declared', asks(hrAlone)))).toThrow('Shop scope mismatch');
+    expect(() => guard.canActivate(context('hr', asks({ ...hrAlone, role: RoleName.SALES, isHr: undefined })))).toThrow('Shop scope mismatch');
+    expect(guard.canActivate(context('hr', asks(owner)))).toBe(true);
+  });
+
   describe.each(['undeclared', 'declared'] as const)('shop scope on a route that is %s', (handler) => {
     it.each([
       ['params', { params: { shopId: 'shop-b' } }],

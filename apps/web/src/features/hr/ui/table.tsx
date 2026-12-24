@@ -18,6 +18,9 @@ export type Column<T> = {
   sortBy?: (row: T) => string | number;
 };
 
+type Sort = { key: string; order: SortOrder };
+export type Sorting = { sort: Sort; onSort: (sort: Sort) => void };
+
 type Selection = { keys: ReadonlySet<string>; onChange: (keys: Set<string>) => void; labelOf: (key: string) => string };
 
 type DataTableProps<T> = {
@@ -25,6 +28,8 @@ type DataTableProps<T> = {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T) => string;
+  /** Left out: the table sorts its rows itself. A table that shows one page of its rows gets it from usePages. */
+  sorting?: Sorting;
   selection?: Selection;
   onOpen?: (row: T) => void;
   foot?: ReactNode;
@@ -33,21 +38,31 @@ type DataTableProps<T> = {
 
 const CELL = 'px-2 py-2.5 first:pl-4 last:pr-4';
 
-export function DataTable<T>({ caption, columns, rows, rowKey, selection, onOpen, foot, children }: DataTableProps<T>) {
-  const [sort, setSort] = useState<{ key: string; order: SortOrder }>({ key: '', order: 'given' });
-  const sortColumn = columns.find((column) => column.key === sort.key && column.sortBy);
-  const shown = sortColumn?.sortBy && sort.order !== 'given'
-    ? [...rows].sort((a, b) => {
-        const [x, y] = [sortColumn.sortBy!(a), sortColumn.sortBy!(b)];
-        const compared = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
-        return sort.order === 'up' ? compared : -compared;
-      })
-    : rows;
+function sortRows<T>(rows: T[], columns: Column<T>[], { key, order }: Sort): T[] {
+  const sortBy = columns.find((column) => column.key === key)?.sortBy;
+  if (!sortBy || order === 'given') return rows;
+  return [...rows].sort((a, b) => {
+    const [x, y] = [sortBy(a), sortBy(b)];
+    const compared = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
+    return order === 'up' ? compared : -compared;
+  });
+}
+
+function useSorting(): Sorting {
+  const [sort, onSort] = useState<Sort>({ key: '', order: 'given' });
+  return { sort, onSort };
+}
+
+export function DataTable<T>({ caption, columns, rows, rowKey, sorting, selection, onOpen, foot, children }: DataTableProps<T>) {
+  const own = useSorting();
+  const { sort, onSort } = sorting ?? own;
+  const shown = sorting ? rows : sortRows(rows, columns, sort);
   const keys = shown.map(rowKey);
   const picked = selection ? keys.filter((key) => selection.keys.has(key)).length : 0;
-  const pick = (key: string, on: boolean) => {
+  /** People chosen on other pages stay chosen. */
+  const pick = (some: string[], on: boolean) => {
     const next = new Set(selection!.keys);
-    if (on) next.add(key); else next.delete(key);
+    for (const key of some) { if (on) next.add(key); else next.delete(key); }
     selection!.onChange(next);
   };
 
@@ -73,7 +88,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, selection, onOpen
                   <Checkbox
                     label="Select everyone on this page"
                     checked={picked === 0 ? false : picked === keys.length ? true : 'some'}
-                    onChange={(on) => selection.onChange(new Set(on ? keys : []))}
+                    onChange={(on) => pick(keys, on)}
                   />
                 </th>
               )}
@@ -89,7 +104,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, selection, onOpen
                     {column.sortBy ? (
                       <button
                         type="button"
-                        onClick={() => setSort({ key: column.key, order: sorted && sort.order === 'up' ? 'down' : 'up' })}
+                        onClick={() => onSort({ key: column.key, order: sorted && sort.order === 'up' ? 'down' : 'up' })}
                         className="inline-flex items-center gap-1 rounded text-hr-ink"
                       >
                         {column.header}
@@ -116,7 +131,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, selection, onOpen
                 >
                   {selection && (
                     <td className={CELL}>
-                      <Checkbox label={`Select ${selection.labelOf(key)}`} checked={selection.keys.has(key)} onChange={(on) => pick(key, on)} />
+                      <Checkbox label={`Select ${selection.labelOf(key)}`} checked={selection.keys.has(key)} onChange={(on) => pick([key], on)} />
                     </td>
                   )}
                   {columns.map((column) => (
@@ -148,18 +163,22 @@ export function PersonCell({ name, sub, onOpen, to }: { name: string; sub?: stri
   );
 }
 
-export function usePages<T>(rows: T[], initialSize = 8) {
+/** Sorts all rows and cuts them into pages. `list` says which list it is: another one starts on its first page. */
+export function usePages<T>(rows: T[], columns: Column<T>[], list = '', initialSize = 8) {
+  const sorting = useSorting();
   const [size, setSize] = useState(initialSize);
-  const [wanted, setPage] = useState(1);
+  const [wanted, setWanted] = useState({ page: 1, of: '' });
+  const of = [list, sorting.sort.key, sorting.sort.order].join(' ');
   const pages = Math.max(1, Math.ceil(rows.length / size));
-  const page = Math.min(wanted, pages);
+  const page = wanted.of === of ? Math.min(wanted.page, pages) : 1;
+  const setPage = (next: number) => setWanted({ page: next, of });
   const start = (page - 1) * size;
-  return { rows: rows.slice(start, start + size), page, pages, size, total: rows.length, start, setPage, setSize: (next: number) => { setSize(next); setPage(1); } };
+  return { rows: sortRows(rows, columns, sorting.sort).slice(start, start + size), sorting, page, pages, size, total: rows.length, start, setPage, setSize: (next: number) => { setSize(next); setPage(1); } };
 }
 
 const PAGE_SIZES = [8, 25, 50];
 
-export function Pagination({ pager }: { pager: Omit<ReturnType<typeof usePages>, 'rows'> }) {
+export function Pagination({ pager }: { pager: Omit<ReturnType<typeof usePages>, 'rows' | 'sorting'> }) {
   const { page, pages, size, total, start, setPage, setSize } = pager;
   const numbers = Array.from({ length: pages }, (_, index) => index + 1).filter((n) => n === 1 || n === pages || Math.abs(n - page) <= 1);
   const step = (name: 'chevron-left' | 'chevron', label: string, to: number, off: boolean) => (
@@ -174,7 +193,7 @@ export function Pagination({ pager }: { pager: Omit<ReturnType<typeof usePages>,
     </button>
   );
   return (
-    <nav aria-label="Pages" className="flex items-center gap-2">
+    <nav aria-label="Pages" className="flex flex-wrap items-center gap-2">
       <span className="hr-foot mr-2 text-hr-muted">{total === 0 ? '0' : `${start + 1} to ${Math.min(start + size, total)}`} of {total}</span>
       {step('chevron-left', 'Previous page', page - 1, page === 1)}
       {numbers.map((n, index) => (

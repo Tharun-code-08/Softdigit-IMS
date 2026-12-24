@@ -20,7 +20,7 @@ export function PermissionPage() {
   const policy = useHr('permissionPolicy');
   const requests = useHr('requests');
   const rows = (requests.data ?? []).filter((request): request is PermissionRequest => request.kind === 'permission');
-  const pager = usePages(rows);
+  const pager = usePages(rows, COLUMNS);
   return (
     <>
       <PageHeader
@@ -34,7 +34,7 @@ export function PermissionPage() {
         <div className="min-w-0 flex-1">
           <Loaded query={requests}>
             {() => (rows.length
-              ? <DataTable caption="Permission requests" columns={COLUMNS} rows={pager.rows} rowKey={(row) => row.id}><Pagination pager={pager} /></DataTable>
+              ? <DataTable caption="Permission requests" columns={COLUMNS} rows={pager.rows} sorting={pager.sorting} rowKey={(row) => row.id}><Pagination pager={pager} /></DataTable>
               : <EmptyState icon="clock" title="No permission requests yet" body="They appear here when people ask in the phone app." />)}
           </Loaded>
         </div>

@@ -31,7 +31,7 @@ export function notReady({ text, textTamil, bankText, bankTextTamil, contactName
   if (bankTextTamil?.trim() && !textTamil?.trim()) found.textTamil = 'The bank text is in Tamil too, so the notice is needed in Tamil.';
   if (!contactName.trim()) found.contactName = 'Enter who people can talk to.';
   if (!contactReach.trim()) found.contactReach = 'Enter a phone number or an email address.';
-  for (const [field, value] of Object.entries({ text, textTamil, bankText, bankTextTamil })) {
+  for (const [field, value] of Object.entries({ text, textTamil, bankText, bankTextTamil, contactName, contactReach })) {
     const open = openPlaces(value);
     if (open.length) found[field as keyof NoticeText] = `Fill in: ${open.join(', ')}.`;
   }

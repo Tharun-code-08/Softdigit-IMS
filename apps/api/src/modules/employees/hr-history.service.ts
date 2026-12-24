@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, RoleName } from '@prisma/client';
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
@@ -9,7 +10,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import { DOCUMENT_ACTIONS, JOB_ACTIONS, type HrAction, type HrChange, type LoginAction, type NoticeAction, type RightsAction, type SetupAction } from './hr-history';
+import { DOCUMENT_ACTIONS, JOB_ACTIONS, type AttendanceAction, type HrAction, type HrChange, type LoginAction, type NoticeAction, type RightsAction, type SetupAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
@@ -34,11 +35,20 @@ const SETUP = Object.keys({
   CHECK_IN_RULE_SET: 1, CHECK_IN_RULE_TAKEN_BACK: 1, SETTING_SET: 1, SETTING_TAKEN_BACK: 1, DEPARTMENT_ADDED: 1, DEPARTMENT_CHANGED: 1,
   NOTICE_PUBLISHED: 1, NOTICE_TAKEN_BACK: 1,
 } satisfies Record<SetupAction, 1>);
+const ATTENDANCE = Object.keys({
+  CHECK_INS_ACCEPTED: 1, CHECK_INS_REJECTED: 1, DAY_ENDS_CONFIRMED: 1, DAYS_CORRECTED: 1, CORRECTION_UNDONE: 1, CORRECTION_KEPT: 1,
+} satisfies Record<AttendanceAction, 1>);
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */
 const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED', 'PHONE_NEW'] satisfies LoginAction[]);
-/** A phone that the setting approved counts as approved by the person who used it. */
-const isOwn = (action: string, changes: HrChange[]) => OWN.has(action) || (action === 'PHONE_APPROVED' && changes.some(({ field }) => field === 'setting'));
+/**
+ * A phone that the setting approved counts as approved by the person who used it. A bank yes ends in the app, by the
+ * person, or on a paper that HR enters: only the paper has a day of signature.
+ */
+const isOwn = (action: string, changes: HrChange[]) => {
+  const has = (name: string) => changes.some(({ field }) => field === name);
+  return OWN.has(action) || (action === 'PHONE_APPROVED' && has('setting')) || (action === 'BANK_YES_ENDED' && !has('signedOn'));
+};
 
 const payFields = new Set<string>(PAY_FIELDS);
 const privateFields = new Set<string>(PRIVATE_FIELDS);
@@ -52,13 +62,18 @@ const NAMED = { departmentId: 'department', shopId: 'shop', reportsToId: 'employ
  */
 @Injectable()
 export class HrHistoryService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly hrOffice: HrOffice,
+  ) {}
 
   async list(user: RequestUser, query: ListHrHistoryDto) {
     const companyId = requireCompanyId(user);
     const take = clampTake(query.take);
     const seesPay = holdsPermission(user.permissions ?? [], 'payroll:read');
     const seesPrivate = holdsPermission(user.permissions ?? [], 'employee:private');
+    // As on the attendance pages.
+    const seesAttendance = (await this.hrOffice.rulesFor(user)).mayChangePeople;
     const fields = new Set([...HISTORY_FIELDS, ...PRIVATE_FIELDS].filter((field) => (seesPay || !payFields.has(field)) && (seesPrivate || !privateFields.has(field))));
 
     const hidden = await this.hiddenPay(user, companyId);
@@ -80,7 +95,7 @@ export class HrHistoryService {
       pay: seesPay ? [{ action: { in: PAY }, ...notHidden }] : [],
       run: seesPay ? [{ action: { in: RUN } }] : [],
       rights: [{ action: { in: RIGHTS } }],
-      setup: [{ action: { in: SETUP } }],
+      setup: [{ action: { in: seesAttendance ? [...SETUP, ...ATTENDANCE] : SETUP } }],
     };
     const allowed = query.kind ? kinds[query.kind] : Object.values(kinds).flat();
     if (!allowed.length) return { data: [], meta: { nextCursor: null, limit: take, hasMore: false } };

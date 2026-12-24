@@ -2,6 +2,7 @@ import { formatDate } from '@/pages/accounting/format-date';
 import type { HrHistoryLine } from '@/hooks/use-hr-history';
 import { WAYS } from '../employees/check-in-text';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
+import { NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
@@ -28,6 +29,8 @@ const ACTIONS: Record<string, string> = {
   PAY_SET: 'Pay line set',
   PAY_ENDED: 'Pay line ended',
   PAY_TAKEN_OUT: 'Pay line taken out',
+  PAY_HIDDEN: 'Pay hidden: only the Owner sees it',
+  PAY_SHOWN: 'Pay shown again',
   COMPONENT_CHANGED: 'Salary component changed',
   PAYSLIP_LINE_ADDED: 'Line added to a payslip',
   PAYSLIP_LINE_REMOVED: 'Line removed from a payslip',
@@ -36,6 +39,9 @@ const ACTIONS: Record<string, string> = {
   RUN_RETURNED: 'Payroll run sent back',
   RUN_PAID: 'Payroll run paid',
   RUN_EXPORTED: 'Salaries exported',
+  HR_INVITED: 'Invited to work for HR',
+  HR_INVITATION_CANCELLED: 'Invitation to work for HR cancelled',
+  HR_JOINED: 'Joined to work for HR',
   HR_GIVEN: 'HR role given',
   HR_TAKEN: 'HR role taken away',
   SALARIES_ALLOWED: 'Allowed to see salaries',
@@ -55,6 +61,16 @@ const ACTIONS: Record<string, string> = {
   ROSTER_DAYS_CHANGED: 'Days on the roster changed',
   CHECK_IN_RULE_SET: 'Way of checking in set',
   CHECK_IN_RULE_TAKEN_BACK: 'Coming way of checking in taken back',
+  CHECK_INS_ACCEPTED: 'Check-in or check-out accepted',
+  CHECK_INS_REJECTED: 'Check-in or check-out rejected',
+  DAY_ENDS_CONFIRMED: 'Automatic end of the day confirmed',
+  DAYS_CORRECTED: 'Attendance corrected',
+  CORRECTION_UNDONE: 'Correction of attendance undone',
+  CORRECTION_KEPT: 'Correction of attendance kept',
+  SETTING_SET: 'Setting changed',
+  SETTING_TAKEN_BACK: 'Coming setting taken back',
+  DEPARTMENT_ADDED: 'Department added',
+  DEPARTMENT_CHANGED: 'Department changed',
   NOTICE_PUBLISHED: 'Privacy notice published',
   NOTICE_TAKEN_BACK: 'Coming privacy notice taken back',
   NOTICE_ON_PAPER: 'Privacy notice read on paper',
@@ -62,8 +78,8 @@ const ACTIONS: Record<string, string> = {
   BANK_YES_ENDED: 'Yes for the bank account ended',
 };
 
-/** Who works for HR and sees salaries. Their one change names the person. */
-const RIGHTS = new Set(['HR_GIVEN', 'HR_TAKEN', 'SALARIES_ALLOWED', 'SALARIES_REFUSED']);
+/** Who works for HR and sees salaries. Their one change names the person; the two about an invitation name its email. */
+const RIGHTS = new Set(['HR_JOINED', 'HR_GIVEN', 'HR_TAKEN', 'SALARIES_ALLOWED', 'SALARIES_REFUSED']);
 
 const FIELDS: Record<string, string> = {
   employeeCode: 'Employee number', name: 'Name', email: 'Email', phone: 'Phone', dateOfBirth: 'Date of birth', gender: 'Gender',
@@ -75,10 +91,13 @@ const FIELDS: Record<string, string> = {
   shift: 'Shift', starts: 'Starts', ends: 'Ends', restFrom: 'Rest from', restTo: 'Rest to', graceMinutes: 'Grace in minutes', validFrom: 'From which day',
   holiday: 'Holiday', date: 'Date', kind: 'Kind', allShops: 'All shops', shopIds: 'Shops', shops: 'Shops',
   weeklyOffs: 'Weekly days off', from: 'From which day', days: 'Days', to: 'Changed to', way: 'Way of checking in',
+  checkIn: 'Check-in', checkOut: 'Check-out', closedAt: 'End of the work', decision: 'Decision', firstHalf: 'First half', secondHalf: 'Second half',
+  setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends',
 };
 
+const HALVES = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', UNPAID_LEAVE: 'Unpaid leave', OFF: 'Day off', HOLIDAY: 'Holiday' };
 const words = (list: { value: string; label: string }[]) => Object.fromEntries(list.map(({ value, label }) => [value, label]));
 
 const VALUES: Record<string, Record<string, string>> = {
@@ -92,15 +111,22 @@ const VALUES: Record<string, Record<string, string>> = {
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
+  setting: { NEW_PHONE: SETTINGS.NEW_PHONE.title, HR_CONTACT: SETTINGS.HR_CONTACT.title },
+  value: Object.fromEntries(NEW_PHONE_CHOICES.map(({ value, title }) => [value, title])),
   way: { PHONE: WAYS.PHONE.title, HR_MARKS: WAYS.HR_MARKS.title, NOT_NEEDED: WAYS.NOT_NEEDED.title },
   // The home shop is always allowed and never named.
   shops: { none: 'No other shop' },
+  decision: { COUNTED: 'Counted', TO_CHECK: 'To look at', REFUSED: 'Refused', ACCEPTED: 'Accepted', REJECTED: 'Rejected' },
+  firstHalf: HALVES,
+  secondHalf: HALVES,
   employmentType: { FULL_TIME: 'Full time', PART_TIME: 'Part time', CONTRACT: 'Contract', INTERN: 'Intern' },
   legalGroup: words(LEGAL_GROUPS),
   leavingKind: words(LEAVING_KINDS),
   apprentice: { true: 'Yes', false: 'No' },
 };
 const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn']);
+/** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
+const TIMES = new Set(['checkIn', 'checkOut', 'closedAt']);
 
 /** "netTotal" to "Net total": a field of payroll that has no name of its own above. */
 const spelledOut = (key: string) => {
@@ -114,6 +140,7 @@ export const fieldText = (field: string) => FIELDS[field] ?? spelledOut(field);
 export function valueText(field: string, value: string | null): string {
   if (value === null || value === '') return 'empty';
   if (DATES.has(field) && /^\d{4}-\d{2}-\d{2}/.test(value)) return formatDate(value);
+  if (TIMES.has(field)) return `${formatDate(value)}, ${value.slice(11)}`;
   // One day, or two with "to" between them.
   if (field === 'days') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));
   return VALUES[field]?.[value] ?? value;
@@ -122,6 +149,14 @@ export function valueText(field: string, value: string | null): string {
 /** One change in words. A number that was only shown has no old or new value. */
 export function changeText({ field, from, to }: HrHistoryLine['changes'][number], action?: string): string {
   if (action && RIGHTS.has(action)) return `Person: ${to ?? 'not known'}`;
+  if (action?.startsWith('SETTING_') && (field === 'userId' || field === 'value')) {
+    const [label, before, after] = field === 'userId'
+      // Nobody named stands for the Owner.
+      ? ['Contact person', from ?? 'The Owner', to ?? 'The Owner']
+      : ['Value', valueText(field, from), valueText(field, to)];
+    // Only the first day or the reason changed.
+    return before === after ? `${label}: ${after}` : `${label}: ${before} → ${after}`;
+  }
   if (from === null && to === null) return fieldText(field);
   if (from === null) return `${fieldText(field)}: ${valueText(field, to)}`;
   // A usual shift or a way of checking in that was taken back before it started.

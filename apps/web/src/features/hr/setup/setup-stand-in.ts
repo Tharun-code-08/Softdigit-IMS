@@ -17,6 +17,8 @@ const PEOPLE = [
   line('managersInApp', 'DONE', 0, 'Every manager has joined.', '/hr/employees'),
   line('contactPerson', 'DONE', 0, 'Suganya Natarajan gets the notices.', '/hr/settings'),
   line('privacyNotice', 'LOOK', 3, '3 people have not read it yet.', '/hr/settings'),
+  line('fullAadhaar', 'DONE', 0, 'None is saved.', '/hr/employees'),
+  line('leaverLogins', 'LOOK', 1, '1 person has left, and their paid login is still open.', '/hr/employees'),
 ];
 const ATTENDANCE = [
   line('shopLocations', 'MISSING', 1, 'T. Nagar shop has no location.', '/hr/roster/shops'),

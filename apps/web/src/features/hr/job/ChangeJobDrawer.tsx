@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useJobShops, useChangeJob, type EmployeeJob, type EmploymentType, type JobChange, type JobFacts, type JobRef, type LegalGroup } from '@/hooks/use-employee-job';
-import { useEmployeeDepartments, type EmployeeRef } from '@/hooks/use-employees';
+import { useChangeJob, type EmployeeJob, type EmploymentType, type JobChange, type JobFacts, type JobRef, type LegalGroup } from '@/hooks/use-employee-job';
+import { useEmployeeDepartments, useEmployeeShops, type EmployeeRef } from '@/hooks/use-employees';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { formatDay } from '../data/dates';
 import { EMPLOYMENT_TYPES } from '../employees/employee-status';
@@ -46,10 +46,11 @@ const optionsOf = (list: JobRef[], current: JobRef | null, none: string) =>
 /** One change of the job: a start day, a reason, and only the fields that become different. */
 export function ChangeJobDrawer({ employeeId, name, today, job: openedWith, onClose }: { employeeId: string; name: string; today: string; job: EmployeeJob; onClose: () => void }) {
   const save = useChangeJob(employeeId);
-  const shops = useJobShops();
+  const shops = useEmployeeShops();
   const departments = useEmployeeDepartments();
   const { job, errors, show, clear, refused, banner } = useJobWindow(employeeId, openedWith, FIELDS);
-  const [from, setFrom] = useState(personsDay(openedWith, today));
+  const [typedFrom, setFrom] = useState<string>();
+  const from = typedFrom ?? personsDay(job, today);
   const [reason, setReason] = useState('');
   const [typed, setTyped] = useState<Partial<Values>>({});
 
@@ -87,7 +88,7 @@ export function ChangeJobDrawer({ employeeId, name, today, job: openedWith, onCl
       footer={<><CancelButton busy={save.isPending} onClick={onClose} /><Button type="submit" busy={save.isPending && 'Saving'}>Save</Button></>}
     >
       <DateField label="From which day" value={from} onChange={(day) => { setFrom(day); clear(); }} helper="A day in the future waits until then." error={errors.from} />
-      <SelectField label="Shop" value={values.shopId ?? NONE} onChange={(id) => set({ shopId: id === NONE ? null : id })} options={optionsOf(shops.data ?? [], before.shop, 'No shop')} error={errors.shopId} />
+      <SelectField label="Shop" value={values.shopId ?? NONE} onChange={(id) => set({ shopId: id === NONE ? null : id })} options={optionsOf((shops.data ?? []).map(({ id, shopName }) => ({ id, name: shopName })), before.shop, 'No shop')} error={errors.shopId} />
       {shops.isLoadingError && <LoadProblem what="list of shops" error={shops.error} onRetry={() => void shops.refetch()} />}
       <SelectField
         label="Department"

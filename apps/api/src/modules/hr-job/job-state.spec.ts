@@ -58,6 +58,8 @@ describe('the record of the person', () => {
     expect(personDay({ ...PRIYA, joiningDate: joins }, TODAY)).toEqual(joins);
     expect(personDay({ ...PRIYA, exitDate: left, status: 'EXITED' }, TODAY)).toEqual(left);
     expect(personDay({ ...PRIYA, exitDate: left, isActive: false }, TODAY)).toEqual(left);
+    expect(personDay({ ...PRIYA, exitDate: left, status: 'ON_NOTICE' }, TODAY)).toEqual(left);
+    expect(personDay({ ...PRIYA, exitDate: TODAY, status: 'ON_NOTICE' }, TODAY)).toEqual(TODAY);
     expect(personDay({ ...PRIYA, exitDate: left }, TODAY)).toEqual(TODAY);
     expect(personDay({ ...PRIYA, isActive: false }, TODAY)).toEqual(TODAY);
   });
@@ -77,6 +79,11 @@ describe('the employee form', () => {
     const priya = edit(start(), { departmentId: 'accounts' });
     expect(priya.lines.jobs[1]).toMatchObject({ validFrom: TODAY, reason: null, enteredById: 'meena', enteredAt: NOW, applied: true });
     expect(priya.person.jobVersion).toBe(2);
+  });
+
+  it('keeps a change of somebody whose last day was over before the status said so', () => {
+    const kumar = edit(edit(start({ exitDate: day('2026-11-30'), status: 'ON_NOTICE' }), { departmentId: 'accounts' }), { status: 'EXITED' });
+    expect([days(kumar.lines), kumar.person.departmentId]).toEqual([['2026-11-30'], 'accounts']);
   });
 
   it('lets a line whose day has come win over the old value the form sends, but not over a new one', () => {
@@ -137,5 +144,7 @@ describe('the last day', () => {
     expect(status('2026-12-23', 'ACTIVE')).toBe('ACTIVE');
     expect(status(null, 'ON_NOTICE')).toBe('ON_NOTICE');
     expect(status('2026-12-24', 'ACTIVE', false)).toBe('ACTIVE');
+    expect(status('2026-12-23', 'ON_NOTICE', false)).toBe('EXITED');
+    expect(status('2026-12-24', 'ON_NOTICE', false)).toBe('ON_NOTICE');
   });
 });

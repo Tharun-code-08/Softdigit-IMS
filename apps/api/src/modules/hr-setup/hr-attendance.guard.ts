@@ -17,7 +17,7 @@ export async function isSwitchedOn(context: ExecutionContext, flags: FeatureFlag
   return TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await flags.isEnabled(companyId, feature));
 }
 
-/** Closes the addresses of the HR setup, the roster and the check-in rules while attendance is off, and changes to everybody but a signed-in person. */
+/** Closes the addresses of the HR setup, the roster, the check-in rules and attendance while attendance is off, and changes to everybody but a signed-in person. */
 @Injectable()
 export class HrAttendanceGuard implements CanActivate {
   constructor(private readonly flags: FeatureFlagsService) {}

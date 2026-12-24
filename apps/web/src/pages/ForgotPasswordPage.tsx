@@ -10,6 +10,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { IN_NO_WORKSPACE, isInNoWorkspace } from '@/lib/no-workspace';
 import { portalPost } from '@/lib/portal-api';
 import { dashboardHomePath } from '@/lib/roles';
 import { initializeSessionFromAuthResponse } from '@/lib/session';
@@ -89,6 +90,11 @@ export function ForgotPasswordPage() {
       await initializeSessionFromAuthResponse(payload, queryClient);
       nav(dashboardHomePath(useAuthStore.getState().user?.role));
     } catch (err) {
+      if (isInNoWorkspace(err)) {
+        setRequestedMethod(null);
+        setMessage(`Your new password is saved. ${IN_NO_WORKSPACE}`);
+        return;
+      }
       // The captcha token was spent by this attempt; get a fresh one.
       setTurnstileResetKey((n) => n + 1);
       setError(getApiErrorMessage(err, 'Could not reset password with the code.'));

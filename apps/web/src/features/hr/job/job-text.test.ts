@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import type { EmployeeJob, JobLine, LastDay } from '@/hooks/use-employee-job';
 import type { PayrollRun } from '@/hooks/use-payroll';
-import { changedMeanwhile, dayOf, firstOpenDay, isOpenDay, joiningDayEffects, lastDayEffects, lastDayTakenBackEffects, personsDay } from './job-text';
+import { archiveEffects, changedMeanwhile, dayOf, firstOpenDay, isOpenDay, joiningDayEffects, lastDayEffects, lastDayTakenBackEffects, personsDay, under18Text } from './job-text';
 
 const today = '2026-12-24';
 const name = 'Priya Raman';
@@ -12,7 +12,7 @@ const job = (more: Partial<EmployeeJob> = {}): EmployeeJob => ({ version: 1, joi
 const left = (day: string, more: Partial<LastDay> = {}): LastDay => ({ day, kind: 'RESIGNED', reason: null, by: 'Meena', at: '2026-12-01T06:00:00.000Z', loginSendsUntil: null, loginClosedAt: null, ...more });
 const run = (month: string, status: PayrollRun['status'] = 'PAID') => ({ id: month, periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5)), status }) as PayrollRun;
 
-const known = { name, today, job: job({ lines: [line(null, 'CURRENT')] }), login: 'NOT_INVITED' as const, runs: [] as PayrollRun[] };
+const known = { name, today, job: job({ lines: [line(null, 'CURRENT')] }), login: 'NOT_INVITED' as const, runs: [] as PayrollRun[], isArchived: false, hasAttendance: true };
 const WAGES = 'The last wages are due within two working days after the last day.';
 
 describe('what a last day brings', () => {
@@ -22,6 +22,12 @@ describe('what a last day brings', () => {
 
   it('a day that is over', () => {
     expect(lastDayEffects('2026-12-20', known)).toEqual(['Priya Raman is marked as left at once.', WAGES]);
+  });
+
+  it('brings an archived record back as long as there are days to work', () => {
+    const archived = { ...known, isArchived: true };
+    expect(lastDayEffects('2026-12-31', archived)).toContain('The record leaves the archive.');
+    expect(lastDayEffects('2026-12-20', archived)).not.toContain('The record leaves the archive.');
   });
 
   it('names the job changes that go, the earliest first, and the people without a manager', () => {
@@ -79,8 +85,8 @@ describe('what a last day brings', () => {
       expect(paid(lastDayEffects('2026-09-30', { ...known, runs, job: moved }))).toEqual([]);
     });
     it('names those after a day that is taken back, and says what does not come back', () => {
-      expect(lastDayTakenBackEffects({ ...known, runs, job: job({ lastDay: left('2026-10-31', { loginClosedAt: '2026-11-02T19:00:00.000Z' }) }) })).toEqual([
-        'Priya Raman goes on working here.', 'The login of the phone app opens again. It was closed on Tue 3 Nov 2026.',
+      expect(lastDayTakenBackEffects({ ...known, runs, login: 'BLOCKED', isArchived: true, job: job({ lastDay: left('2026-10-31', { loginClosedAt: '2026-11-02T19:00:00.000Z' }) }) })).toEqual([
+        'Priya Raman goes on working here.', 'The record leaves the archive.', 'The login of the phone app opens again. It was closed on Tue 3 Nov 2026.',
         'Job changes that were taken back because of the last day have to be entered again.', 'November 2026 is already paid. Pay is not corrected by itself.',
       ]);
     });
@@ -97,10 +103,56 @@ describe('what a last day brings', () => {
   });
 });
 
-it('a job change that starts on the joining day moves with it', () => {
+describe('what taking back a last day brings', () => {
+  it('promises no login that was reset since', () => {
+    const closed = job({ lastDay: left('2026-12-10', { loginClosedAt: '2026-12-13T00:10:00.000Z' }) });
+    const opens = (login: typeof known.login | 'BLOCKED' | undefined) => lastDayTakenBackEffects({ ...known, job: closed, login }).some((text) => text.includes('opens again'));
+    expect([opens('BLOCKED'), opens(undefined), opens('NOT_INVITED')]).toEqual([true, true, false]);
+  });
+  it('is only that somebody works on, for one who has no last day', () => expect(lastDayTakenBackEffects(known)).toEqual(['Priya Raman goes on working here.']));
+});
+
+describe('what goes with a record that is archived', () => {
+  const lines = [line('2027-02-01', 'COMING'), line(null, 'CURRENT')];
+  it('the changes to come and the login, with today as the last day', () => {
+    expect(archiveEffects({ ...known, login: 'JOINED', job: job({ lines }) })).toEqual([
+      'The job change from Mon 1 Feb 2027 is taken back.',
+      'Payslips and requests in the phone app close on Fri 25 Dec 2026.', 'Check-ins that wait on the phone are taken until the end of Sat 26 Dec 2026. Then the login is closed.',
+    ]);
+    expect(archiveEffects({ ...known, job: job({ lines: [line(null, 'CURRENT')] }) })).toEqual([]);
+  });
+  it('at once after an old last day', () => {
+    expect(archiveEffects({ ...known, login: 'JOINED', job: job({ lines, lastDay: left('2026-11-30') }) })).toEqual(['The job change from Mon 1 Feb 2027 is taken back.', 'The login of the phone app is closed.']);
+  });
+});
+
+describe('another joining day', () => {
   const since = job({ joiningDay: '2026-04-01' });
-  expect(joiningDayEffects('2026-04-15', { ...known, job: since })).toEqual(['The job change from Wed 1 Apr 2026 moves with it.']);
-  expect(joiningDayEffects('2026-04-01', { ...known, job: since })).toEqual([]);
+
+  it('takes a job change along that starts on it', () => {
+    expect(joiningDayEffects('2026-04-15', { ...known, job: since })).toEqual(['The job change from Wed 1 Apr 2026 moves with it.']);
+    expect(joiningDayEffects('2026-04-01', { ...known, job: since })).toEqual([]);
+  });
+
+  it('leaves it with another change on the way or on the new day, as the server does', () => {
+    const two = job({ joiningDay: '2026-04-01', lines: [line('2026-04-01', 'CURRENT'), line('2026-03-10', 'PAST'), line(null, 'PAST')] });
+    expect(joiningDayEffects('2026-03-01', { ...known, job: two })).toEqual([]);
+    expect(joiningDayEffects('2026-03-10', { ...known, job: two })).toEqual([]);
+    expect(joiningDayEffects('2026-03-11', { ...known, job: two })).toEqual(['The job change from Wed 1 Apr 2026 moves with it.']);
+  });
+
+  it('warns of somebody who is under 18 on it', () => {
+    const under18 = (day: string, more = {}) => joiningDayEffects(day, { ...known, ...more }, '2008-06-15T00:00:00.000Z');
+    expect(under18('2026-06-14')).toEqual(['This person is under 18 on Sun 14 Jun 2026. HR always marks their days until the 18th birthday.']);
+    expect(under18('2026-06-14', { hasAttendance: false })).toEqual(['This person is under 18 on Sun 14 Jun 2026.']);
+    expect(under18('2026-06-15')).toEqual([]);
+  });
+});
+
+it('knows who is under 18 as the server does', () => {
+  expect(under18Text('2008-02-29', '2026-02-28', false)).toBe('This person is under 18 on Sat 28 Feb 2026.');
+  expect(under18Text('2008-02-29', '2026-03-01', false)).toBeNull();
+  expect(under18Text(null, '2026-03-01', true)).toBeNull();
 });
 
 it('knows the days that are open, and the day that counts as today', () => {

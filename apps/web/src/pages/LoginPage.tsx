@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { IN_NO_WORKSPACE, isInNoWorkspace } from '@/lib/no-workspace';
 import { initializeSessionFromAuthResponse } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
 import { useCookieConsentStore } from '@/store/cookieConsentStore';
@@ -197,7 +198,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
       }
       await finalizeSignIn(res.data);
     } catch (error) {
-      setErr(getApiErrorMessage(error, 'Login failed.'));
+      setErr(isInNoWorkspace(error) ? IN_NO_WORKSPACE : getApiErrorMessage(error, 'Login failed.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -219,7 +220,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
       });
       await finalizeSignIn(res.data);
     } catch (error) {
-      setErr(getApiErrorMessage(error, 'Could not verify the code.'));
+      setErr(isInNoWorkspace(error) ? IN_NO_WORKSPACE : getApiErrorMessage(error, 'Could not verify the code.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -235,6 +236,7 @@ export function LoginPage({ mode = 'signin' }: { mode?: 'signin' | 'signup' } = 
       <p>{step === 'mfa' ? (useBackupCode ? 'Use one of your single-use backup codes.' : otherOpen ? 'Choose another way to confirm it’s you.' : showMobile ? 'Enter the code we sent to your mobile.' : 'Enter the code from your authenticator app.') : signup ? (googleUnavailable ? 'New accounts are set up with our help for now.' : 'Continue with Google. No forms: you choose a plan right after.') : googleUnavailable ? 'Sign in with your email and password.' : 'Continue with Google, or use your email and password.'}</p>
     </div>
     {sessionExpired && <p className="auth-notice" role="status">Your session has expired. Sign in again to continue where you left off.</p>}
+    {signedOutReason === 'joined' && <p className="auth-notice" role="status">You have joined the company. Sign in to go on.</p>}
     {workspaceSuspended && <p className="auth-notice" role="alert">This workspace has been suspended. Contact SoftDigit support.</p>}
     {step === 'mfa' && <AuthStepIndicator steps={steps} current={step} />}
     {step === 'credentials' && (

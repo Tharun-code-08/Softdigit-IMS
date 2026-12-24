@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useChangeJoiningDay, useSetLastDay, useTakeBackLastDay, type EmployeeJob, type LeavingKind } from '@/hooks/use-employee-job';
+import type { Employee } from '@/hooks/use-employees';
+import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { usePayrollRuns } from '@/hooks/use-payroll';
 import { useStaffLogin } from '@/hooks/use-staff-logins';
 import { showActionSuccess } from '@/lib/action-feedback';
@@ -13,23 +15,28 @@ import { DateField, SelectField, TextArea } from '../ui/fields';
 import { firstOpenDay, isOpenDay, joiningDayEffects, lastDayEffects, lastDayTakenBackEffects, LEAVING_KINDS } from './job-text';
 import { useJobWindow, WhatHappens } from './job-window';
 
-type DialogProps = { employeeId: string; name: string; today: string; job: EmployeeJob; onClose: () => void };
+export type Person = Pick<Employee, 'id' | 'name' | 'status' | 'isActive' | 'dateOfBirth'>;
+type DialogProps = { person: Person; today: string; job: EmployeeJob; onClose: () => void };
 
 /** What the windows tell before a save besides the job itself: which months are paid, and what kind of login there is. */
-function useWhatIsKnown(employeeId: string) {
+function useWhatIsKnown({ id, name, isActive }: Person, today: string) {
   const maySeeRuns = hasPermission(useAuthStore((s) => s.user), 'payroll:read');
   const runs = usePayrollRuns(maySeeRuns);
-  const login = useStaffLogin(employeeId);
-  return { runs: runs.data, login: login.data?.state };
+  const login = useStaffLogin(id);
+  const attendance = useHrSetupAvailable(true);
+  return { name, today, isArchived: !isActive, runs: runs.data, login: login.data?.state, hasAttendance: attendance.data === true };
 }
 
-export function LastDayDialog({ employeeId, name, today, job: openedWith, onClose }: DialogProps) {
-  const save = useSetLastDay(employeeId);
-  const known = useWhatIsKnown(employeeId);
-  const { job, errors, show, clear, refused, banner } = useJobWindow(employeeId, openedWith, ['day', 'kind', 'reason']);
+export function LastDayDialog({ person, today, job: openedWith, onClose }: DialogProps) {
+  const save = useSetLastDay(person.id);
+  const known = useWhatIsKnown(person, today);
+  const { job, errors, show, clear, refused, banner } = useJobWindow(person.id, openedWith, ['day', 'kind', 'reason']);
   const old = job.lastDay;
-  const [day, setDay] = useState(old?.day ?? '');
-  const [kind, setKind] = useState<LeavingKind | ''>(old?.kind ?? '');
+  // Only what was typed is kept, so that "Reload" brings in what somebody else has saved.
+  const [typedDay, setDay] = useState<string>();
+  const [typedKind, setKind] = useState<LeavingKind>();
+  const day = typedDay ?? old?.day ?? '';
+  const kind = typedKind ?? old?.kind ?? '';
   const [reason, setReason] = useState('');
   const needsReason = Boolean(old) || kind === 'OTHER' || kind === 'DISMISSED';
   // The day that is saved already may always be confirmed. While a year is typed, the browser gives days such as in the year 2.
@@ -55,7 +62,7 @@ export function LastDayDialog({ employeeId, name, today, job: openedWith, onClos
   return (
     <Modal
       title={old ? 'Change the last day' : 'Enter the last day'}
-      subtitle={name}
+      subtitle={person.name}
       busy={save.isPending}
       onClose={onClose}
       onSubmit={() => void submit()}
@@ -64,23 +71,27 @@ export function LastDayDialog({ employeeId, name, today, job: openedWith, onClos
       <DateField label="Last working day" value={day} onChange={(value) => { setDay(value); clear(); }} error={errors.day} />
       <SelectField label="How the job ends" placeholder="Choose one" value={kind} onChange={(value) => { setKind(value as LeavingKind); clear(); }} options={LEAVING_KINDS} error={errors.kind} />
       <TextArea label={needsReason ? 'Reason' : 'Reason, if you want to add one'} maxLength={500} value={reason} onChange={(value) => { setReason(value); clear(); }} error={errors.reason} />
-      {day && isPossible && <WhatHappens effects={lastDayEffects(day, { name, today, job, ...known })} />}
+      <WhatHappens effects={day && isPossible ? lastDayEffects(day, { ...known, job }) : []} />
       {banner}
     </Modal>
   );
 }
 
-export function TakeBackLastDayDialog({ employeeId, name, today, job: openedWith, onClose }: DialogProps) {
-  const save = useTakeBackLastDay(employeeId);
-  const known = useWhatIsKnown(employeeId);
-  const { job, errors, show, clear, refused, banner } = useJobWindow(employeeId, openedWith, ['reason']);
+/** Also for somebody who is on notice or has left without a last day: the same step sets them back to Active. */
+export function TakeBackLastDayDialog({ person, today, job: openedWith, onClose }: DialogProps) {
+  const save = useTakeBackLastDay(person.id);
+  const known = useWhatIsKnown(person, today);
+  const { job, errors, show, clear, refused, banner } = useJobWindow(person.id, openedWith, ['reason']);
+  const words = job.lastDay
+    ? { title: 'Take back the last day?', confirm: 'Take it back', busy: 'Taking back', cancel: 'Keep it', done: 'Last day taken back' }
+    : { title: `Set ${person.name} back to Active?`, confirm: 'Set back to Active', busy: 'Saving', cancel: 'Cancel', done: 'Set back to Active' };
   const [reason, setReason] = useState('');
 
   async function submit() {
     if (!reason.trim()) return show({ fields: { reason: 'Write why.' }, window: '' });
     try {
       await save.mutateAsync({ reason: reason.trim(), version: job.version });
-      showActionSuccess({ message: 'Last day taken back' });
+      showActionSuccess({ message: words.done });
       onClose();
     } catch (err: unknown) {
       refused(err);
@@ -89,25 +100,26 @@ export function TakeBackLastDayDialog({ employeeId, name, today, job: openedWith
 
   return (
     <Modal
-      title="Take back the last day?"
-      subtitle={name}
+      title={words.title}
+      subtitle={person.name}
       busy={save.isPending}
       onClose={onClose}
       onSubmit={() => void submit()}
-      footer={<><CancelButton busy={save.isPending} onClick={onClose}>Keep it</CancelButton><Button type="submit" busy={save.isPending && 'Taking back'}>Take it back</Button></>}
+      footer={<><CancelButton busy={save.isPending} onClick={onClose}>{words.cancel}</CancelButton><Button type="submit" busy={save.isPending && words.busy}>{words.confirm}</Button></>}
     >
-      <WhatHappens effects={lastDayTakenBackEffects({ name, today, job, ...known })} />
+      <WhatHappens effects={lastDayTakenBackEffects({ ...known, job })} />
       <TextArea label="Reason" maxLength={500} value={reason} onChange={(value) => { setReason(value); clear(); }} error={errors.reason} />
       {banner}
     </Modal>
   );
 }
 
-export function JoiningDayDialog({ employeeId, name, today, job: openedWith, onClose }: DialogProps) {
-  const save = useChangeJoiningDay(employeeId);
-  const known = useWhatIsKnown(employeeId);
-  const { job, errors, show, clear, refused, banner } = useJobWindow(employeeId, openedWith, ['day', 'reason']);
-  const [day, setDay] = useState(job.joiningDay ?? '');
+export function JoiningDayDialog({ person, today, job: openedWith, onClose }: DialogProps) {
+  const save = useChangeJoiningDay(person.id);
+  const known = useWhatIsKnown(person, today);
+  const { job, errors, show, clear, refused, banner } = useJobWindow(person.id, openedWith, ['day', 'reason']);
+  const [typedDay, setDay] = useState<string>();
+  const day = typedDay ?? job.joiningDay ?? '';
   const [reason, setReason] = useState('');
   const wrongYear = day && day !== job.joiningDay ? yearProblem(day, FIRST_EMPLOYEE_YEAR) : '';
 
@@ -128,7 +140,7 @@ export function JoiningDayDialog({ employeeId, name, today, job: openedWith, onC
   return (
     <Modal
       title="Change the joining day"
-      subtitle={name}
+      subtitle={person.name}
       busy={save.isPending}
       onClose={onClose}
       onSubmit={() => void submit()}
@@ -136,7 +148,7 @@ export function JoiningDayDialog({ employeeId, name, today, job: openedWith, onC
     >
       <DateField label="Joining day" value={day} onChange={(value) => { setDay(value); clear(); }} error={errors.day} />
       <TextArea label="Reason" maxLength={500} value={reason} onChange={(value) => { setReason(value); clear(); }} error={errors.reason} />
-      {day && !wrongYear && <WhatHappens effects={joiningDayEffects(day, { name, today, job, ...known })} />}
+      <WhatHappens effects={day && !wrongYear ? joiningDayEffects(day, { ...known, job }, person.dateOfBirth) : []} />
       {banner}
     </Modal>
   );

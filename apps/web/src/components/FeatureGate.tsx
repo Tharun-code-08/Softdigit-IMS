@@ -5,7 +5,7 @@ import Loading from '@/components/Loading';
 import { Lock } from '@/components/ui/icons';
 import { useMeConfig } from '@/hooks/use-me-config';
 import { moduleKeyForPath } from '@/lib/module-routes';
-import { dashboardHomePath } from '@/lib/roles';
+import { dashboardHomePath, worksOnlyForHr } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
 import { planDisplayName, subscriptionPricingVersion, type PricingVersion, type SubscriptionSnapshot } from '@/lib/plans';
 
@@ -88,6 +88,7 @@ export function planAllows(sub: SubscriptionSnapshot | null | undefined, feature
  */
 export function FeatureGate({ subscription, feature, module, alsoNeeds, children }: Props) {
   const meConfig = useMeConfig();
+  const hrAlone = useAuthStore((s) => worksOnlyForHr(s.user));
   const needed = [module ?? (feature ? FEATURE_MODULE[feature] : null), ...(alsoNeeds ?? [])].filter((k): k is string => Boolean(k));
   // The first module the page needs that the company's config or its plan blocks.
   const key = needed.find((k) => meConfig?.modules[k]?.blockedBy === 'config' || meConfig?.modules[k]?.blockedBy === 'plan') ?? null;
@@ -103,6 +104,7 @@ export function FeatureGate({ subscription, feature, module, alsoNeeds, children
   if (key && (disabled || planBlocked)) {
     // The stored config may predate a publish that switched the module on, or an upgrade: check once before refusing.
     if (!confirmed) return <Loading />;
+    if (hrAlone) return key === 'employees' ? <HrNotOpen /> : <ModuleDisabled moduleKey={key} label={meConfig!.modules[key].label} />;
     if (planBlocked) return <UpgradeRequired requiredPlan={entry?.requiredPlan} version={subscriptionPricingVersion(subscription)} />;
     return <ModuleDisabled moduleKey={key} label={meConfig!.modules[key].label} />;
   }
@@ -176,6 +178,21 @@ export function UpgradeRequired({ trialEnded = false, requiredPlan, version = 'l
         className="mt-4 inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary/90"
       >
         Go to Upgrade
+      </Link>
+    </GateCard>
+  );
+}
+
+/** For somebody who works only for HR: the plan and the settings of the company are not theirs to change. */
+function HrNotOpen() {
+  return (
+    <GateCard title="HR is not open at the moment">
+      <p className="mt-2 text-sm text-muted-foreground">Ask the Owner of the company to open it again.</p>
+      <Link
+        to="/settings"
+        className="mt-4 inline-flex items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted"
+      >
+        Open your account
       </Link>
     </GateCard>
   );

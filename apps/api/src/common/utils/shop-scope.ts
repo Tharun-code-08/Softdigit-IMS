@@ -106,6 +106,9 @@ export function defaultShopFilter(user: RequestUser): string | undefined {
 /** A shop id that matches no shop: what a shop-scoped user with no shops lists (B6.1a). */
 export const NO_SHOP = '00000000-0000-0000-0000-000000000000';
 
+/** In the lists of HR, instead of the id of a shop: the people without one. */
+export const WITHOUT_SHOP = 'none';
+
 /**
  * The shops a user's lists cover. A shop-scoped role covers only the shops it may act in (B6.1a);
  * before, it fell through to every shop of the company, so list filters built on this (shopListWhere,

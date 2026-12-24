@@ -2,6 +2,9 @@ import type { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { lazyPage } from '@/lib/lazy-page';
 import { PermissionOnly, Protected } from '@/routes/guards';
+import { AttendanceMonthPage } from './attendance/AttendanceMonthPage';
+import { AttendancePage } from './attendance/AttendancePage';
+import { SelfieCheckPage } from './attendance/SelfieCheckPage';
 import { useHrCan } from './door/use-hr-can';
 import { EmployeeFormPage } from './employees/EmployeeFormPage';
 import { EmployeePage } from './employees/EmployeePage';
@@ -19,6 +22,9 @@ import { RosterPage } from './roster/RosterPage';
 import { ShiftsPage } from './roster/ShiftsPage';
 import { ShopRulesPage } from './roster/ShopRulesPage';
 import { RolesPage } from './roles/RolesPage';
+import { CompanyPage } from './settings/CompanyPage';
+import { DepartmentsPage } from './settings/DepartmentsPage';
+import { SettingsSwitch } from './settings/SettingsSwitch';
 import { ButtonLink, EmptyState } from './ui/basics';
 import './hr.css';
 
@@ -39,10 +45,20 @@ export function HrApp() {
         <Route path="history" element={allowed('employee:write', <HistoryPage />)} />
         <Route path="settings/privacy-notice" element={allowed('employee:write', <PrivacyNoticePage />)} />
         <Route path="settings/roles" element={<RolesPage />} />
+        <Route path="settings" element={allowed('employee:write', <SettingsSwitch />)}>
+          <Route index element={<Navigate to="/hr/settings/company" replace />} />
+          <Route path="company" element={<CompanyPage />} />
+          <Route path="departments" element={<DepartmentsPage />} />
+        </Route>
         <Route path="payroll" element={allowed('payroll:read', <RunsPage />)} />
         <Route path="payroll/runs/:month" element={allowed('payroll:read', <RunPage />)} />
         <Route path="payroll/structures" element={allowed('payroll:read', <StructuresPage />)} />
         <Route path="payroll/components" element={allowed('payroll:read', <ComponentsPage />)} />
+        <Route element={allowed('employee:write', <Attendance />)}>
+          <Route path="attendance" element={<AttendancePage />} />
+          <Route path="attendance/month" element={<AttendanceMonthPage />} />
+          <Route path="attendance/selfies" element={allowed('attendance:private', <SelfieCheckPage />)} />
+        </Route>
         <Route element={allowed('employee:read', <AttendanceSwitch />)}>
           <Route path="roster" element={<RosterPage />} />
           <Route path="roster/shifts" element={<ShiftsPage />} />
@@ -64,7 +80,17 @@ export function HrApp() {
 /** In a company with an HR role an Admin may look at people, but not change them. */
 function PeopleForm() {
   if (useHrCan().changePeople) return <EmployeeFormPage />;
-  return <EmptyState icon="lock" title="You can look, but not change" body="Only the Owner and HR can change staff records." action={<ButtonLink to="/hr/employees">Open employees</ButtonLink>} />;
+  return <ForHr title="You can look, but not change" body="Only the Owner and HR can change staff records." />;
+}
+
+/** Nor does the server show them attendance. */
+function Attendance() {
+  if (useHrCan().changePeople) return <AttendanceSwitch title="Attendance" tabs={null} />;
+  return <ForHr title="Attendance is for the Owner and HR" body="Ask the Owner or HR when you need to know something about it." />;
+}
+
+function ForHr({ title, body }: { title: string; body: string }) {
+  return <EmptyState icon="lock" title={title} body={body} action={<ButtonLink to="/hr/employees">Open employees</ButtonLink>} />;
 }
 
 function PageNotFound({ to, label }: { to: string; label: string }) {

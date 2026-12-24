@@ -7,6 +7,7 @@ import { ShellNotices } from '@/components/ShellNotices';
 import { SupportChat } from '@/components/support/SupportChat';
 import { Toaster } from '@/components/ui/sonner';
 import { useHrNoticeAvailable } from '@/hooks/use-hr-notice';
+import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { useMeConfigSync } from '@/hooks/use-me-config';
 import { useUnreadNotificationCount } from '@/hooks/use-notification-feed';
@@ -17,13 +18,14 @@ import { cn } from '@/lib/cn';
 import { doorCodeOf, useHrDoor } from '@/lib/hr-door';
 import { useLauncherStore } from '@/lib/apps/launcher-store';
 import { hasPermission } from '@/lib/permissions';
+import { worksOnlyForHr } from '@/lib/roles';
 import { useSupportStore } from '@/lib/support-store';
 import { activeWorkspace, switchWorkspace } from '@/lib/workspaces';
 import { useAuthStore } from '@/store/authStore';
 import { lockHr } from './door/hr-access';
 import { HrDoor } from './door/HrDoor';
 import { PAGE_ID } from './door/LockScreen';
-import { useNeedsRolesPage } from './door/use-hr-can';
+import { useHrCan, useNeedsRolesPage } from './door/use-hr-can';
 import { Avatar, IconButton, IconLink } from './ui/basics';
 import { ActionMenu } from './ui/dialogs';
 import { BrandMark, HrIcon, type HrIconName } from './ui/icons';
@@ -41,17 +43,23 @@ type NavItem = {
   sample?: true;
   /** Needs attendance switched on for the company. */
   attendance?: true;
+  /** For the Owner and HR alone, where there is an HR role. */
+  hr?: true;
   /** Needs the privacy notice switched on for the company. */
   notice?: true;
   /** For the Owner, where there is an HR role to give or to take away. */
   owner?: true;
+  /** Needs the settings switched on for the company. */
+  settings?: true;
+  /** Pages below this one that have entries of their own. */
+  except?: string[];
 };
 
 const NAV: NavItem[] = [
   { label: 'Dashboard', to: '/hr', icon: 'home', sample: true },
   { label: 'Employees', to: '/hr/employees', icon: 'people' },
   { label: 'Documents', to: '/hr/employee-tabs', icon: 'file', sample: true },
-  { label: 'Attendance', to: '/hr/attendance', icon: 'clock', sample: true },
+  { label: 'Attendance', to: '/hr/attendance', icon: 'clock', needs: 'employee:write', attendance: true, hr: true },
   { label: 'Shifts and roster', to: '/hr/roster', icon: 'calendar', needs: 'employee:read', attendance: true },
   { label: 'Leave and permission', to: '/hr/leave', icon: 'sun', sample: true },
   { label: 'Approvals', to: '/hr/approvals', icon: 'check-circle', sample: true },
@@ -60,7 +68,7 @@ const NAV: NavItem[] = [
   { label: 'Change history', to: '/hr/history', icon: 'refresh', needs: 'employee:write' },
   { label: 'Privacy notice', to: '/hr/settings/privacy-notice', icon: 'shield', needs: 'employee:write', notice: true },
   { label: 'Roles', to: '/hr/settings/roles', icon: 'lock', owner: true },
-  { label: 'Settings', to: '/hr/settings', icon: 'settings', sample: true },
+  { label: 'Settings', to: '/hr/settings', icon: 'settings', needs: 'employee:write', settings: true, except: ['/hr/settings/privacy-notice', '/hr/settings/roles'] },
   { label: 'Setup list', to: '/hr/setup', icon: 'check', sample: true },
 ];
 const NAV_ITEM = 'flex h-10 items-center gap-3 rounded-hr-control px-3 transition-colors';
@@ -73,10 +81,14 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
   const notice = useHrNoticeAvailable(hasPermission(user, 'employee:write'));
   const noticeOn = notice.data === true || doorCodeOf(notice.error) !== null;
   const needsRolesPage = useNeedsRolesPage();
+  const settings = useHrSettings(hasPermission(user, 'employee:write'));
+  const settingsOn = !!settings.data || doorCodeOf(settings.error) !== null;
+  const { changePeople } = useHrCan();
+  const { pathname } = useLocation();
   const items = NAV.filter((item) => {
     if (item.sample) return import.meta.env.DEV;
     if (item.owner) return needsRolesPage;
-    return (!item.attendance || attendanceOn) && (!item.notice || noticeOn) && (!item.needs || hasPermission(user, item.needs));
+    return (!item.hr || changePeople) && (!item.attendance || attendanceOn) && (!item.notice || noticeOn) && (!item.settings || settingsOn) && (!item.needs || hasPermission(user, item.needs));
   });
   return (
     <>
@@ -86,16 +98,17 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
           <span className="hr-sub-strong block">SoftdigitIMS</span>
           <span className="hr-foot block text-hr-muted">HRMS</span>
         </span>
-        {user && <HrIcon name="chevron-down" size={20} className="shrink-0 text-hr-muted" />}
+        {user && !worksOnlyForHr(user) && <HrIcon name="chevron-down" size={20} className="shrink-0 text-hr-muted" />}
       </SwitchApp>
       <nav aria-label="HR" className="flex flex-1 flex-col gap-1">
         {items.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
-            end={item.to === '/hr' || item.to === '/hr/settings'}
+            end={item.to === '/hr'}
+            aria-current={item.except?.includes(pathname) ? false : 'page'}
             onClick={onNavigate}
-            className={({ isActive }) => cn(NAV_ITEM, isActive ? 'hr-sub-strong bg-hr-accent-subtle text-hr-accent' : 'hr-sub hover:bg-hr-subtle [&>svg]:text-hr-muted')}
+            className={({ isActive }) => cn(NAV_ITEM, isActive && !item.except?.includes(pathname) ? 'hr-sub-strong bg-hr-accent-subtle text-hr-accent' : 'hr-sub hover:bg-hr-subtle [&>svg]:text-hr-muted')}
           >
             <HrIcon name={item.icon} size={20} />
             <span className="flex-1 whitespace-nowrap">{item.label}</span>
@@ -105,7 +118,7 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
           </NavLink>
         ))}
       </nav>
-      <SwitchApp className={cn(NAV_ITEM, 'hr-sub hover:bg-hr-subtle [&>svg]:text-hr-muted')} onPress={onNavigate}><HrIcon name="more" size={20} />Switch app</SwitchApp>
+      {!worksOnlyForHr(user) && <SwitchApp className={cn(NAV_ITEM, 'hr-sub hover:bg-hr-subtle [&>svg]:text-hr-muted')} onPress={onNavigate}><HrIcon name="more" size={20} />Switch app</SwitchApp>}
     </>
   );
 }
@@ -115,6 +128,8 @@ function SwitchApp({ name, className, onPress, children }: { name?: string; clas
   const user = useAuthStore((s) => s.user);
   const setOpen = useLauncherStore((s) => s.setOpen);
   if (!user) return <Link to="/dashboard" className={className}>{children}</Link>;
+  // Somebody who works only for HR has no other app.
+  if (worksOnlyForHr(user)) return <Link to="/hr" className={className} onClick={onPress}>{children}</Link>;
   return <button type="button" aria-label={name} aria-haspopup="dialog" className={className} onClick={() => { onPress?.(); setOpen(true); }}>{children}</button>;
 }
 
@@ -158,6 +173,7 @@ function CompanyMenu({ company }: { company: string }) {
 function AccountMenu({ name }: { name: string }) {
   const navigate = useNavigate();
   const openSupport = useSupportStore((s) => s.setOpen);
+  const hrAlone = useAuthStore((s) => worksOnlyForHr(s.user));
   const { signOut } = useSignOut();
   return (
     <ActionMenu
@@ -165,8 +181,10 @@ function AccountMenu({ name }: { name: string }) {
       label={name}
       items={[
         { label: 'My profile', icon: 'people', onSelect: () => navigate('/settings') },
-        { label: 'Help and support', icon: 'help', onSelect: () => navigate('/help') },
-        { label: 'Support chat', icon: 'phone', onSelect: () => openSupport(true) },
+        ...(hrAlone ? [] : [
+          { label: 'Help and support', icon: 'help' as const, onSelect: () => navigate('/help') },
+          { label: 'Support chat', icon: 'phone' as const, onSelect: () => openSupport(true) },
+        ]),
         { label: 'Sign out', icon: 'logout', danger: true, onSelect: () => void signOut() },
       ]}
     />
@@ -204,6 +222,8 @@ function PeopleSearch() {
 /** The frame of every HR page. `sample` is for the made-up pages, which open without a sign-in. */
 export function HrLayout({ sample, children }: { sample?: Sample; children?: ReactNode }) {
   const user = useAuthStore((s) => s.user);
+  /** Whether this person may open more than HR and their own account. */
+  const hasOtherApps = Boolean(user) && !worksOnlyForHr(user);
   const { pathname } = useLocation();
   // Loads /me/config, so the pages follow the company's module settings.
   useMeConfigSync();
@@ -222,7 +242,7 @@ export function HrLayout({ sample, children }: { sample?: Sample; children?: Rea
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-16 shrink-0 items-center gap-2 border-b border-hr-line bg-hr-surface px-4 sm:gap-4 lg:px-8 print:hidden">
           <IconButton icon="menu" label="Open the HR menu" className="lg:hidden" onClick={() => setMenuOpen(true)} />
-          {user && <ApplicationLauncher />}
+          {hasOtherApps && <ApplicationLauncher />}
           <div className="min-w-0 flex-1">{sample ? <span className="hr-sub-strong block truncate">{company}</span> : <CompanyMenu company={company} />}</div>
           <PeopleSearch />
           {!sample && <LockButton />}
@@ -236,7 +256,7 @@ export function HrLayout({ sample, children }: { sample?: Sample; children?: Rea
         </main>
       </div>
       {menuOpen && <MenuDrawer waiting={waiting} onClose={() => setMenuOpen(false)} />}
-      {user && <SupportChat />}
+      {hasOtherApps && <SupportChat />}
       <Toaster />
     </div>
   );

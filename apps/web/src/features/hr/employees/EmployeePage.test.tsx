@@ -14,7 +14,6 @@ import { EmployeePage } from './EmployeePage';
 // The real hooks run against a fake API, so these tests see exactly what is sent.
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('@/api/client', () => ({ api }));
-vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [{ id: 's1', shopName: 'HQ' }] }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 const asha: Employee = {
@@ -36,6 +35,9 @@ const jobLine: EmployeeJob['lines'][number] = {
 };
 const itsJob: EmployeeJob = { version: 1, joiningDay: '2026-01-05', lines: [jobLine], lastDay: null, leads: [], canChange: true };
 
+const lastDay: NonNullable<EmployeeJob['lastDay']> = { day: '2026-02-28', kind: 'RESIGNED', reason: null, by: 'A', at: '2026-02-20T06:00:00.000Z', loginSendsUntil: null, loginClosedAt: null };
+
+let client: QueryClient;
 let detail: () => Promise<unknown>;
 let job: () => Promise<unknown>;
 let login: StaffLogin;
@@ -43,6 +45,9 @@ let loginAnswer: () => Promise<unknown>;
 let phones: () => Promise<unknown>;
 let available: boolean;
 let attendance: () => Promise<unknown>;
+/** What the server says about the privacy notice; empty: it does not have it yet. */
+let noticeSwitch: object | null;
+let noticeAnswer: { bank: 'YES' | 'NO' | null; hasAccount: boolean };
 let history: unknown[];
 const ok = (data: unknown, meta: unknown = {}) => ({ data: { success: true, data, meta } });
 const refusal = (status: number, error: object) => ({ response: { status, data: { success: false, error } } });
@@ -52,8 +57,9 @@ function Address() {
   return <output data-testid="address">{pathname + search}</output>;
 }
 
+let client: QueryClient;
 function renderAt(path = '/hr/employees/e1') {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -69,6 +75,7 @@ function renderAt(path = '/hr/employees/e1') {
   );
 }
 
+let departments: object[];
 const signIn = (role: string, permissions: string[] = []) =>
   useAuthStore.setState({ user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'A', role, permissions } } as never);
 const openTab = async (name: string) => fireEvent.mouseDown(await screen.findByRole('tab', { name }), { button: 0 });
@@ -84,15 +91,23 @@ beforeEach(() => {
   phones = async () => ok([]);
   available = true;
   attendance = async () => ok({ available: false });
+  noticeSwitch = null;
+  noticeAnswer = { bank: null, hasAccount: true };
   history = [];
+  departments = [{ id: 'd1', name: 'Operations', isActive: true }];
   api.get.mockImplementation((url: string) => {
     if (url === '/employees/e1') return detail();
     if (url === '/employees/e1/job') return job();
-    if (url === '/employees/departments') return Promise.resolve(ok([{ id: 'd1', name: 'Operations', isActive: true }]));
+    if (url === '/employees/departments') return Promise.resolve(ok(departments));
+    if (url === '/employees/shops') return Promise.resolve(ok([{ id: 's1', shopNumber: 'S1', shopName: 'HQ' }]));
     if (url === '/hr-setup/available') return attendance();
     if (url === '/staff-logins/available') return Promise.resolve(ok({ available }));
     if (url === '/staff-logins/e1') return loginAnswer();
     if (url === '/staff-logins/e1/phones') return phones();
+    if (url === '/hr-notice/available' && noticeSwitch) return Promise.resolve(ok(noticeSwitch));
+    if (url === '/hr-notice/available') return Promise.reject(refusal(404, { message: 'Cannot GET' }));
+    if (url === '/hr-notice/people/e1') return Promise.resolve(ok({ employeeId: 'e1', name: 'Asha Rao', shop: 'HQ', answer: 'READ', version: 2, at: '2026-12-02', how: 'PAPER', ...noticeAnswer }));
+    if (url === '/hr-notice') return Promise.resolve(ok({ draft: null, coming: null, earlier: [], current: { id: 'n2', version: 2, from: '2026-12-01' } }));
     if (url === '/hr-history') return Promise.resolve(ok(history, { nextCursor: null }));
     return Promise.reject(new Error(`unexpected GET ${url}`));
   });
@@ -100,7 +115,46 @@ beforeEach(() => {
   api.post.mockResolvedValue(ok({ ok: true }));
 });
 
+describe('the privacy notice', () => {
+  it('shows what the person answered, with the paper beside it', async () => {
+    noticeSwitch = { available: true, bankYesNeeded: true };
+    renderAt('/hr/employees/e1?tab=login');
+    expect(await screen.findByText(/^Version 2, .*2026, on paper$/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Signed on paper' })).toBeInTheDocument();
+  });
+
+  it('gives no field for the account without the yes, says why, and can still remove what is saved', async () => {
+    noticeSwitch = { available: true, bankYesNeeded: true };
+    renderAt('/hr/employees/e1/edit');
+    expect(await screen.findByText(/has not said yes to the bank text/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('IFSC code')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the bank details' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { bankAccountNumber: null, bankIfsc: null }));
+  });
+
+  it.each([['the yes is there', { available: true, bankYesNeeded: true }, 'YES'], ['nobody is asked any more', { available: true, bankYesNeeded: false }, null], ['the notice is not there', null, null]] as const)('gives the fields when %s', async (_, answer, bank) => {
+    noticeSwitch = answer;
+    noticeAnswer = { bank, hasAccount: true };
+    renderAt('/hr/employees/e1/edit');
+    expect(await screen.findByLabelText('IFSC code')).toBeInTheDocument();
+    await waitFor(() => expect(api.get.mock.calls.some(([url]) => url === '/hr-notice/available')).toBe(true));
+    expect(screen.queryByText(/has not said yes/)).not.toBeInTheDocument();
+  });
+});
+
 describe('EmployeePage', () => {
+  it.each([
+    ['their own archived department', false, ['No department', 'Sales', 'Operations']],
+    ['no archived one', true, ['No department', 'Operations', 'Sales']],
+  ])('offers in the form %s', async (_, isActive, offered) => {
+    departments = [{ id: 'd1', name: 'Operations', isActive }, { id: 'd2', name: 'Sales', isActive: true }, { id: 'd3', name: 'Old store', isActive: false }];
+    renderAt('/hr/employees/e1/edit');
+    fireEvent.keyDown(await screen.findByRole('combobox', { name: 'Department' }), { key: 'Enter' });
+    await screen.findByRole('option', { name: 'Sales' });
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(offered);
+  });
+
   it('shows the details, and a login without an email by name only', async () => {
     renderAt();
     expect(await screen.findByText('Prefers evening shifts.')).toBeInTheDocument();
@@ -207,6 +261,15 @@ describe('EmployeePage', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Clear it and restore' }));
     await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/employees/e1', { isActive: true, exitDate: null }));
   });
+
+  it('leaves nobody on notice without a last day', async () => {
+    detail = async () => ok({ ...asha, status: 'ON_NOTICE', isActive: false, exitDate: '2026-02-28T00:00:00.000Z' });
+    api.patch.mockRejectedValueOnce(refusal(409, { code: 'LAST_DAY_IN_PAST', message: 'x' }));
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore this record' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clear it and restore' }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/employees/e1', { isActive: true, exitDate: null, status: 'ACTIVE' }));
+  });
 });
 
 describe('Job history', () => {
@@ -237,6 +300,79 @@ describe('Job history', () => {
     job = async () => ok(itsJob);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Since joining, Mon 5 Jan 2026')).toBeInTheDocument();
+  });
+
+  const comes = { ...jobLine, from: '2099-02-01', state: 'COMING', changed: ['designation'], designation: 'Area supervisor' } as const;
+
+  it('names in the archive question what goes with the record: coming changes and the login', async () => {
+    job = async () => ok({ ...itsJob, lines: [comes, jobLine] });
+    login = { ...invited, state: 'JOINED', joinedAt: '2026-12-23T07:00:00Z', expiresAt: null };
+    renderAt();
+    await screen.findByRole('tab', { name: 'Job history' });
+    fireEvent.click(screen.getByRole('button', { name: 'Archive this record' }));
+    const happens = within(await screen.findByRole('region', { name: 'What happens' }));
+    expect(happens.getByText('The job change from Sun 1 Feb 2099 is taken back.')).toBeInTheDocument();
+    expect(await happens.findByText(/^Check-ins that wait on the phone are taken until the end of/)).toBeInTheDocument();
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+
+  it('says nothing of it for somebody who had left before', async () => {
+    job = async () => ok(itsJob);
+    detail = async () => ok({ ...asha, status: 'EXITED' });
+    login = { ...invited, state: 'JOINED', joinedAt: '2026-12-23T07:00:00Z', expiresAt: null, working: false };
+    renderAt();
+    await screen.findByRole('tab', { name: 'Job history' });
+    fireEvent.click(screen.getByRole('button', { name: 'Archive this record' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Set the last working day first');
+    expect(screen.queryByRole('region', { name: 'What happens' })).not.toBeInTheDocument();
+  });
+
+  it('restores somebody who has left by taking back the last day, which asks for the reason', async () => {
+    job = async () => ok({ ...itsJob, version: 4, lastDay });
+    detail = async () => ok({ ...asha, isActive: false, status: 'EXITED', exitDate: '2026-02-28T00:00:00.000Z' });
+    api.patch.mockRejectedValueOnce(refusal(409, { code: 'LAST_DAY_IN_PAST', message: 'x' }));
+    renderAt();
+    await screen.findByRole('tab', { name: 'Job history' });
+    fireEvent.click(screen.getByRole('button', { name: 'Restore this record' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    for (const text of ['Take back the last day?', 'The record leaves the archive.', 'Job changes that were taken back because of the last day have to be entered again.']) expect(dialog.getByText(text)).toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Came back' } });
+    api.post.mockResolvedValue(ok(itsJob));
+    fireEvent.click(dialog.getByRole('button', { name: 'Take it back' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/employees/e1/last-day/take-back', { reason: 'Came back', version: 4 }));
+    expect(api.patch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps what is typed in the form when the job answers after all', async () => {
+    job = async () => { throw refusal(500, { message: 'Server trouble' }); };
+    renderAt('/hr/employees/e1/edit');
+    fireEvent.change(await screen.findByLabelText('Notes'), { target: { value: 'Prefers mornings.' } });
+    let answer = (_: unknown) => {};
+    job = () => new Promise((resolve) => { answer = resolve; });
+    void client.invalidateQueries({ queryKey: ['employees'] });
+    await waitFor(() => expect(api.get.mock.calls.filter(([url]) => url === '/employees/e1/job')).toHaveLength(2));
+    expect(screen.getByLabelText('Notes')).toHaveValue('Prefers mornings.');
+    answer(ok(itsJob));
+    await waitFor(() => expect(client.getQueryData(['employees', 'job', 'e1'])).toEqual(itsJob));
+    expect(screen.getByLabelText('Notes')).toHaveValue('Prefers mornings.');
+  });
+
+  it('warns in the form of somebody who is under 18 on the joining day', async () => {
+    attendance = async () => ok({ available: true });
+    renderAt('/hr/employees/e1/edit');
+    const birth = await screen.findByLabelText('Date of birth');
+    fireEvent.change(birth, { target: { value: '2008-01-06' } });
+    await waitFor(() => expect(birth).toHaveAccessibleDescription('This person is under 18 on Mon 5 Jan 2026. HR always marks their days until the 18th birthday.'));
+    fireEvent.change(birth, { target: { value: '2008-01-05' } });
+    expect(birth).not.toHaveAccessibleDescription();
+  });
+
+  it('does not warn where the company has neither part', async () => {
+    renderAt('/hr/employees/e1/edit');
+    const birth = await screen.findByLabelText('Date of birth');
+    fireEvent.change(birth, { target: { value: '2008-01-06' } });
+    await waitFor(() => expect(client.getQueryData(['hr-setup', 'available'])).toBe(false));
+    expect(birth).not.toHaveAccessibleDescription();
   });
 
   it('takes the job out of the form, which leads to the tab in its place', async () => {
@@ -277,6 +413,42 @@ describe('Login and phones', () => {
     login = { ...invited, ...state };
     renderAt('/hr/employees/e1?tab=login');
     expect(buttons(await panel())).toEqual(expected);
+  });
+
+  it('tells nobody to block a login that closes by itself', async () => {
+    login = { ...invited, ...joined, working: false };
+    job = async () => ok({ ...itsJob, lastDay: { ...lastDay, loginSendsUntil: '2026-03-02' } });
+    renderAt('/hr/employees/e1?tab=login');
+    const shown = within(await panel());
+    expect(await shown.findByText('The login closes by itself after Mon 2 Mar 2026. Until then the phone may send its last check-ins.')).toBeInTheDocument();
+    expect(shown.queryByText('Block it.')).not.toBeInTheDocument();
+    expect(shown.getByRole('button', { name: 'Block' })).toBeInTheDocument();
+  });
+
+  it('asks to block one that is open without such a day', async () => {
+    login = { ...invited, ...joined, working: false };
+    renderAt('/hr/employees/e1?tab=login');
+    expect(within(await panel()).getByText('Block it.')).toBeInTheDocument();
+  });
+
+  it('says of a login that the last day closed how it opens again', async () => {
+    login = { ...invited, ...joined, state: 'BLOCKED', working: false };
+    job = async () => ok({ ...itsJob, lastDay: { ...lastDay, loginClosedAt: '2026-03-02T19:00:00.000Z' } });
+    renderAt('/hr/employees/e1?tab=login');
+    const shown = within(await panel());
+    expect(await shown.findByText('Closed on Tue 3 Mar 2026, after the last day. It opens again when the last day is taken back.')).toBeInTheDocument();
+    expect(shown.queryByText(/until you unblock the login/)).not.toBeInTheDocument();
+  });
+
+  it('asks for the job again after a step of the login, which it speaks of', async () => {
+    login = { ...invited, ...joined };
+    job = async () => ok(itsJob);
+    renderAt('/hr/employees/e1?tab=login');
+    fireEvent.click(within(await panel()).getByRole('button', { name: 'Block' }));
+    const jobs = () => api.get.mock.calls.filter(([url]) => url === '/employees/e1/job').length;
+    await waitFor(() => expect(jobs()).toBe(1));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Block' }));
+    await waitFor(() => expect(jobs()).toBe(2));
   });
 
   it('gives an Admin no one-time code', async () => {
@@ -420,9 +592,12 @@ describe('Phones of a login', () => {
     expect(dialog.getByText(/The old phone, “Galaxy A12”, is signed out/)).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
     phones = async () => ok([{ ...newPhone, state: 'APPROVED' }, { ...phone, state: 'REMOVED' }]);
+    client.setQueryData(['attendance', 'day', '2026-12-23', ''], []);
     fireEvent.click(dialog.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.post.mock.calls).toEqual([['/staff-logins/e1/phones/p2/approve']]);
+    // The check-ins from it are not marked any more.
+    expect(client.getQueryState(['attendance', 'day', '2026-12-23', ''])?.isInvalidated).toBe(true);
     await waitFor(async () => expect(await phoneRow('Pixel 9')).toHaveTextContent('In use'));
     expect(await phoneRow('Galaxy A12')).toHaveTextContent('Signed out');
   });

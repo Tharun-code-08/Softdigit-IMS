@@ -146,7 +146,7 @@ function assertFinished({ text, textTamil, bankText, bankTextTamil, contactName,
   if (bankTextTamil && !textTamil) throw notFinished('textTamil', 'The bank text is in Tamil too, so the notice is needed in Tamil.');
   if (!contactName) throw notFinished('contactName', 'Enter who people can talk to.');
   if (!contactReach) throw notFinished('contactReach', 'Enter a phone number or an email address.');
-  const open = Object.entries({ text, textTamil, bankText, bankTextTamil }).find(([, value]) => value?.includes('[['));
+  const open = Object.entries({ text, textTamil, bankText, bankTextTamil, contactName, contactReach }).find(([, value]) => value?.includes('[['));
   if (open) throw notFinished(open[0], 'Fill in the places in [[ ]] first.');
 }
 

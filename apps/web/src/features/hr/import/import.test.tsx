@@ -98,6 +98,17 @@ describe('the page', () => {
     expect(screen.getByRole('link', { name: 'Open the list' })).toHaveAttribute('href', '/hr/employees');
   });
 
+  it('forgets the check of a file when another one was chosen meanwhile', async () => {
+    latency.save = 60;
+    open();
+    const user = userEvent.setup({ applyAccept: false });
+    await user.upload(screen.getByLabelText('Excel file'), xlsx(BASE, person('A One')));
+    await user.upload(screen.getByLabelText('Excel file'), new File(['a,b'], 'people.csv', { type: 'text/csv' }));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(screen.getByText('Choose an Excel file that ends in .xlsx.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save all' })).not.toBeInTheDocument();
+  });
+
   it('refuses another kind of file at once', async () => {
     open();
     await userEvent.setup({ applyAccept: false }).upload(screen.getByLabelText('Excel file'), new File(['a,b'], 'people.csv', { type: 'text/csv' }));

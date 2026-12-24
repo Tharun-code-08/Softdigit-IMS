@@ -87,22 +87,17 @@ export const withoutDay = (lines: Lines, day: Date) => without(lines, startsOn(d
 export const withoutAfter = (lines: Lines, lastDay: Date) => without(lines, (line) => time(line) > lastDay.getTime());
 
 /**
- * After another joining day. The change of the old one starts on the new one, and so does every change between the two:
- * the last one of a field counts. When a coming joining day is cleared, what was to start with it starts today.
+ * After another joining day: the change that starts on the old one starts on the new one. With another change between the
+ * two every line stays where it is, so a day that was typed wrong can be put right without losing any. When a coming joining
+ * day is cleared, what was to start with it starts today.
  */
 export function moved(lines: Lines, joined: Date | null, joins: Date | null, today: Date): Lines {
   const to = joins ?? (joined && joined > today ? today : null);
-  if (!to || to.getTime() === joined?.getTime()) return lines;
-  const old = joined?.getTime() ?? -Infinity;
-  const [first, last] = [Math.min(old, to.getTime()), Math.max(old, to.getTime())];
-  const isBetween = (line: FromDay) => line.validFrom !== null && time(line) >= first && time(line) <= last;
-  const [jobs, shops] = [lines.jobs.filter(isBetween), lines.shops.filter(isBetween)];
-  const [job, shop] = [jobs.at(-1), shops.at(-1)];
-  const ownFields = LINE_FIELDS.filter((field) => jobs.some((line) => line.ownFields.includes(field)));
-  return {
-    jobs: job ? carried(oldestFirst([...lines.jobs.filter((line) => !isBetween(line)), { ...job, ownFields, validFrom: to }])) : lines.jobs,
-    shops: shop ? oldestFirst([...lines.shops.filter((line) => !isBetween(line)), { ...shop, validFrom: to }]) : lines.shops,
-  };
+  if (!joined || !to || isSame(joined, to)) return lines;
+  const [first, last] = joined < to ? [joined, to] : [to, joined];
+  if (changeDays(lines).some((day) => day >= first && day <= last && !isSame(day, joined))) return lines;
+  const along = <T extends FromDay>(line: T): T => (isSame(line.validFrom, joined) ? { ...line, validFrom: to } : line);
+  return { jobs: lines.jobs.map(along), shops: lines.shops.map(along) };
 }
 
 /** Who somebody reports to, from a day on. */
@@ -124,7 +119,8 @@ export function newCircle(everybody: ReadonlyMap<string, ManagerLine[]>, personI
   };
   for (const day of [...new Set([from.getTime(), ...starts])].sort((a, b) => a - b)) {
     const circle = circleOn(new Date(day), after);
-    if (circle && !circleOn(new Date(day), before)) return circle;
+    // Not simply "was in one": out of one circle into another is a new one.
+    if (circle && circle.join() !== circleOn(new Date(day), before)?.join()) return circle;
   }
   return null;
 }
