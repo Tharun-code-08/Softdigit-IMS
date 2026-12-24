@@ -12,6 +12,7 @@ import {
   type PayrollRun,
   type Payslip,
   type PayslipLine,
+  type RunAction,
 } from '@/hooks/use-payroll';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
@@ -32,6 +33,9 @@ import { PayRunDialog } from './PayRunDialog';
 import { ReturnRunDialog } from './ReturnRunDialog';
 import { monthOf, people, periodLabel, rupees, STATUS_LABEL } from './payroll-format';
 import { RUN_STATUS } from './RunsPage';
+
+/** What a run offers at each step when the server does not say it. */
+const ACTIONS: Record<PayrollRun['status'], RunAction[]> = { DRAFT: ['generate', 'review'], REVIEW: ['approve', 'return'], APPROVED: ['return', 'pay'], PAID: [] };
 
 const STEP = { DRAFT: 2, REVIEW: 3, APPROVED: 5, PAID: 5 } as const;
 
@@ -80,7 +84,7 @@ function notCalculatedOf(err: unknown): NotCalculated[] | null {
 
 type RunProps = {
   run: PayrollRun;
-  /** Without it the run can only be read. */
+  /** The right to change payroll. What it allows with this run now is in the run. */
   canManage: boolean;
   /** Reads the run again from the server; fails when it cannot be read. */
   onReload: () => Promise<PayrollRun>;
@@ -96,7 +100,7 @@ function Run({ run, canManage, onReload }: RunProps) {
   /** The people named in the open "Send for review" window, and whether the server had others; null while it is closed. */
   const [reviewing, setReviewing] = useState<{ people: NotCalculated[]; changed: boolean } | null>(null);
   /** The totals shown in the open "Approve" window. Kept as shown, so what is approved is what was read. */
-  const [approving, setApproving] = useState<{ grossTotal?: string; deductionsTotal?: string; netTotal: string; employeeCount: number } | null>(null);
+  const [approving, setApproving] = useState<{ grossTotal?: string; deductionsTotal?: string; netTotal: string; employeeCount: number; reviewedAt?: string } | null>(null);
   const [checking, setChecking] = useState(false);
   const [returning, setReturning] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -104,21 +108,23 @@ function Run({ run, canManage, onReload }: RunProps) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [addingId, setAddingId] = useState<string | null>(null);
 
-  const editable = run.status === 'DRAFT' && canManage;
+  const actions = run.actions ?? (canManage ? ACTIONS[run.status] : []);
+  const may = (action: RunAction) => actions.includes(action);
+  const editable = may('generate');
   const notCalculated = run.notCalculated ?? [];
   const payGaps = run.payGaps ?? [];
   const payslips = run.payslips ?? [];
   const opened = payslips.find((payslip) => payslip.id === openId);
   const addingTo = payslips.find((payslip) => payslip.id === addingId);
-  const canReturn = canManage && (run.status === 'REVIEW' || run.status === 'APPROVED');
+  const canReturn = may('return');
   const label = periodLabel(run);
 
   // A window whose step is over is closed for good. Only hiding it would open it again, by itself and with old names
   // or totals, once the run is back at that step.
   if (reviewing && !editable) setReviewing(null);
-  if (approving && run.status !== 'REVIEW') setApproving(null);
+  if (approving && !may('approve')) setApproving(null);
   if (returning && !canReturn) setReturning(false);
-  if (paying && run.status !== 'APPROVED') setPaying(false);
+  if (paying && !may('pay')) setPaying(false);
   if (addingId && !editable) setAddingId(null);
 
   async function onBuild() {
@@ -169,10 +175,10 @@ function Run({ run, canManage, onReload }: RunProps) {
     }
   }
 
-  async function onApprove(expectedNetTotal: string) {
+  async function onApprove(expectedNetTotal: string, reviewedAt?: string) {
     setNotice('');
     try {
-      await approve.mutateAsync({ runId: run.id, expectedNetTotal });
+      await approve.mutateAsync({ runId: run.id, expectedNetTotal, reviewedAt });
       showActionSuccess({ message: 'Run approved' });
     } catch (err: unknown) {
       if (getApiErrorCode(err) === 'RUN_TOTAL_CHANGED') {
@@ -201,22 +207,22 @@ function Run({ run, canManage, onReload }: RunProps) {
               </>
             )}
             {canReturn && <Button look="secondary" onClick={() => { setNotice(''); setReturning(true); }}>Send back to draft</Button>}
-            {run.status === 'REVIEW' && canManage && (
+            {may('approve') && (
               <Button
                 disabled={run.netTotal === undefined}
-                onClick={() => setApproving({ grossTotal: run.grossTotal, deductionsTotal: run.deductionsTotal, netTotal: String(run.netTotal), employeeCount: run.employeeCount ?? 0 })}
+                onClick={() => setApproving({ grossTotal: run.grossTotal, deductionsTotal: run.deductionsTotal, netTotal: String(run.netTotal), employeeCount: run.employeeCount ?? 0, reviewedAt: run.reviewedAt ?? undefined })}
               >
                 Approve
               </Button>
             )}
-            {run.status === 'APPROVED' && canManage && <Button disabled={run.netTotal === undefined} onClick={() => { setNotice(''); setPaying(true); }}>Pay the run</Button>}
+            {may('pay') && <Button disabled={run.netTotal === undefined} onClick={() => { setNotice(''); setPaying(true); }}>Pay the run</Button>}
             {run.status === 'PAID' && payslips.length > 0 && <Button look="secondary" icon="download" onClick={() => exportRun(run)}>Export</Button>}
           </>
         )}
       />
       <Stepper step={STEP[run.status]} />
       {notice && <Banner tone="danger" title={notice} />}
-      <RunState run={run} canManage={canManage} />
+      <RunState run={run} canReturn={canReturn} canApprove={may('approve')} />
       {editable && built && <BuildReport result={built} />}
 
       {notCalculated.length > 0 && (
@@ -263,7 +269,7 @@ function Run({ run, canManage, onReload }: RunProps) {
         </Confirm>
       )}
       {approving && (
-        <Confirm title={`Approve the ${label} run?`} confirmLabel="Approve" busyLabel="Approving" busy={approve.isPending} onClose={() => setApproving(null)} onConfirm={() => void onApprove(approving.netTotal)}>
+        <Confirm title={`Approve the ${label} run?`} confirmLabel="Approve" busyLabel="Approving" busy={approve.isPending} onClose={() => setApproving(null)} onConfirm={() => void onApprove(approving.netTotal, approving.reviewedAt)}>
           <DetailList>
             <DetailRow label="Staff">{approving.employeeCount}</DetailRow>
             <DetailRow label="Gross">{rupees(approving.grossTotal)}</DetailRow>
@@ -281,7 +287,7 @@ function Run({ run, canManage, onReload }: RunProps) {
   );
 }
 
-function RunState({ run, canManage }: { run: PayrollRun; canManage: boolean }) {
+function RunState({ run, canReturn, canApprove }: { run: PayrollRun; canReturn: boolean; canApprove: boolean }) {
   const isDraft = run.status === 'DRAFT';
   return (
     <>
@@ -299,8 +305,8 @@ function RunState({ run, canManage }: { run: PayrollRun; canManage: boolean }) {
       {isDraft && run.returnReason && (
         <Banner tone="neutral" title={`Sent back to draft${run.returnedAt ? ` on ${formatRegionalDate(run.returnedAt)}` : ''}`} message={<span className="whitespace-pre-wrap break-words">{run.returnReason}</span>} />
       )}
-      {run.status === 'REVIEW' && (canManage
-        ? <Banner tone="info" title="Waiting for approval" message="The numbers are fixed. To change something, send the run back to draft." />
+      {run.status === 'REVIEW' && (canReturn
+        ? <Banner tone="info" title="Waiting for approval" message={`The numbers are fixed. To change something, send the run back to draft.${canApprove ? '' : ' Only the Owner can approve it.'}`} />
         : <Banner tone="neutral" title="Waiting for approval" message="You can see this run. The Owner approves it." />)}
       {run.status === 'APPROVED' && <Banner tone="success" title="Approved" message="The payslips are fixed. Pay the staff from your bank, then record the payment here." />}
       {run.status === 'PAID' && run.paymentReference && (

@@ -29,6 +29,8 @@ export const STATUS = status({
   'phone-in-use': { label: 'In use', icon: 'check', tone: 'success' },
   'phone-waiting': { label: 'Waiting for you', icon: 'clock', tone: 'warning' },
   'phone-signed-out': { label: 'Signed out', icon: 'logout', tone: 'neutral' },
+  'works-for-hr': { label: 'Works for HR', icon: 'check', tone: 'accent' },
+  'login-paused': { label: 'Paused', icon: 'lock', tone: 'neutral' },
   exited: { label: 'Exited', icon: 'logout', tone: 'neutral' },
 
   waiting: { label: 'Waiting', icon: 'clock', tone: 'neutral' },

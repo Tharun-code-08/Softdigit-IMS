@@ -12,6 +12,7 @@ import { useShops } from '@/hooks/use-shops';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { useIsOwnRecord } from '../door/use-hr-can';
 import { Banner, Button, Card, LoadProblem } from '../ui/basics';
 import { Field, SelectField, TextArea, TextField, type Option } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
@@ -28,7 +29,7 @@ import {
 } from './employee-form';
 import { EMPLOYEE_STATUSES, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
 import { EmployeePicker } from './EmployeePicker';
-import { FROM_HR } from './form-link';
+import { FROM_HR, OWN_RECORD_NOTE } from './form-link';
 import { unfinishedInputs } from './typed-inputs';
 
 /** New employee, and at `/hr/employees/:id/edit` the same form for one who is already there. */
@@ -67,6 +68,7 @@ function Editor({ employee }: { employee: Employee | null }) {
   const user = useAuthStore((s) => s.user);
   const canSetPay = hasPermission(user, 'payroll:manage');
   const canSetBank = hasPermission(user, 'employee:private');
+  const isOwn = useIsOwnRecord(loaded);
   const savedAccount = loaded?.bankAccountNumber ?? null;
   // The server's rule: not for somebody who had left before.
   const hadLeft = loaded?.status === 'EXITED' || loaded?.isActive === false;
@@ -130,6 +132,7 @@ function Editor({ employee }: { employee: Employee | null }) {
           </>
         )}
       />
+      {isOwn && <Banner tone="info" title={OWN_RECORD_NOTE} />}
       {formError && <Banner tone="danger" title="The employee was not saved" message={formError} />}
       <div ref={fieldsRef} className="flex flex-col items-stretch gap-5 xl:flex-row xl:items-start">
         <div className="flex min-w-0 flex-[1.52] flex-col gap-5">

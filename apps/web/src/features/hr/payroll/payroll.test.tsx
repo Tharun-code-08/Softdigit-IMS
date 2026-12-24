@@ -251,6 +251,27 @@ describe('payroll runs', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-9/approve', { expectedNetTotal: '6400.5' }));
   });
 
+  it('names the review that was shown when it approves, not a later one', async () => {
+    run = { ...draftRun, status: 'REVIEW', reviewedAt: '2027-05-28T10:00:00.000Z' };
+    const detail = await openRun();
+    fireEvent.click(detail.getByRole('button', { name: 'Approve' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-9/approve', { expectedNetTotal: '6400.5', reviewedAt: '2027-05-28T10:00:00.000Z' }));
+  });
+
+  it('offers only what the server says this person may do with the run', async () => {
+    run = { ...draftRun, status: 'REVIEW', actions: ['return'] };
+    const detail = await openRun();
+    expect(detail.getByRole('button', { name: 'Send back to draft' })).toBeInTheDocument();
+    expect(detail.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(detail.getByText(/Only the Owner can approve it/)).toBeInTheDocument();
+    run = { ...draftRun, status: 'APPROVED', actions: ['pay'] };
+    cleanup();
+    const next = await openRun();
+    expect(next.getByRole('button', { name: 'Pay the run' })).toBeInTheDocument();
+    expect(next.queryByRole('button', { name: 'Send back to draft' })).not.toBeInTheDocument();
+  });
+
   it('reloads the run and explains when the total changed before the approval', async () => {
     run = { ...draftRun, status: 'REVIEW' };
     const detail = await openRun();
