@@ -33,8 +33,10 @@ export function useIsPayHiddenFromMe(employee: { payHidden?: boolean } | null | 
 }
 
 /** Whether a record is the signed-in person's own, which only the Owner may change where it touches pay. */
-export function useIsOwnRecord(employee: { userId?: string | null; user?: { id: string } | null } | null | undefined): boolean {
+export function useIsOwnRecord(employee: { id?: string; userId?: string | null; user?: { id: string } | null } | null | undefined): boolean {
   const user = useAuthStore((s) => s.user);
+  const ownId = useHrDoor((s) => s.access?.ownEmployeeId);
   const hasHrRole = useHasHrRole();
-  return hasHrRole && !!user && user.role !== 'OWNER' && (employee?.user?.id ?? employee?.userId) === user.id;
+  if (!hasHrRole || !user || user.role === 'OWNER' || !employee) return false;
+  return (employee.user?.id ?? employee.userId) === user.id || (!!ownId && employee.id === ownId);
 }

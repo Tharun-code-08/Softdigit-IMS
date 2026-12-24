@@ -30,6 +30,8 @@ export type HrAccess = {
   lockMinutes: number;
   /** Missing when a request was refused before the server said how the door stands. */
   can?: HrCan;
+  /** The own staff record of somebody who was invited to work for HR. It can be linked to another login of theirs, or to none. */
+  ownEmployeeId?: string | null;
   twoStep: HrTwoStep | null;
 };
 

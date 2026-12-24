@@ -444,10 +444,13 @@ describe('what somebody may do', () => {
     expect(names(panel)).toEqual(['Block']);
   });
 
-  it('HR is told that their own record is for the Owner', async () => {
+  it.each([
+    ['by its login', { user: { ...asha.user, id: 'u1' } }, {}],
+    ['because the Owner named it in the invitation', { user: null }, { ownEmployeeId: 'e1' }],
+  ])('HR is told that their own record is for the Owner, known %s', async (_, link, named) => {
     signIn('SALES', HR_RIGHTS);
-    access = doorOpen({ ...EVERYTHING, giveHr: false });
-    answers['/employees/e1'] = { ...asha, user: { ...asha.user, id: 'u1' } };
+    access = { ...doorOpen({ ...EVERYTHING, giveHr: false }), ...named };
+    answers['/employees/e1'] = { ...asha, ...link };
     open('/hr/employees/e1');
     expect(await screen.findByText(/This is your own record/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Archive this record' })).not.toBeInTheDocument();
