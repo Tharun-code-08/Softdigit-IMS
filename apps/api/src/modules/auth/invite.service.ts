@@ -11,6 +11,7 @@ import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
 import { MembershipStatus, OnboardingStage, Prisma, RoleName } from '@prisma/client';
 import { NO_HR_MARKS } from '../../common/auth/hr-marks';
+import { assertNotHiddenLogin } from '../../common/auth/hidden-pay';
 import { alreadyMember, HrOffice, worksForHr } from '../../common/auth/hr-office.service';
 import { markLastUsed } from '../../common/auth/company-members';
 import { endHrCodeSessions } from '../../common/auth/company-sessions';
@@ -235,6 +236,8 @@ export class InviteService {
     // A staff login that accepts an invitation to another role becomes a paid user.
     const leavesStaff = current?.role.name === RoleName.STAFF && current.roleId !== invite.roleId;
     const changed = current?.status !== MembershipStatus.ACTIVE || leavesStaff;
+    // The Owner alone changes the login of somebody whose pay is hidden: also after removing it, or with an older invitation.
+    if (current && changed) await assertNotHiddenLogin(tx, { role: await this.roleOf(tx, companyId, invite.invitedById) }, companyId, userId);
     if (changed) {
       await this.subscriptions.assertUserLimit(companyId, tx, invite.role.name);
       await tx.companyMembership.upsert({
@@ -257,6 +260,12 @@ export class InviteService {
     }
     await tx.user.updateMany({ where: { id: userId, securityReturnStage: { in: [OnboardingStage.PROFILE, OnboardingStage.PLAN] } }, data: { securityReturnStage: OnboardingStage.DONE } });
     return { companyId, changed };
+  }
+
+  /** The role the person who invited has now; somebody who left has none that counts. */
+  private async roleOf(tx: Prisma.TransactionClient, companyId: string, userId: string): Promise<RoleName> {
+    const place = await tx.companyMembership.findUnique({ where: { userId_companyId: { userId, companyId } }, include: { role: { select: { name: true } } } });
+    return place?.status === MembershipStatus.ACTIVE ? place.role.name : RoleName.VIEWER;
   }
 
   /**

@@ -60,6 +60,9 @@ export class GeneratePayslipsResult {
   @ApiProperty({ type: [PayGapDto], description: 'A warning only: these people do get a payslip' })
   payGaps!: PayGapDto[];
 
+  @ApiProperty({ description: 'People of this month whose pay only the Owner sees; they are in no run on the website' })
+  ownerOnlyCount!: number;
+
   @ApiProperty({ example: '7000.00' })
   grossTotal!: string;
 

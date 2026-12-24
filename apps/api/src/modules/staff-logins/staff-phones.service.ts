@@ -3,6 +3,7 @@ import { AuditAction, Prisma, RoleName, StaffPhoneState, type StaffPhone } from 
 import { HR_APP_CLIENT } from '../../common/auth/app-session';
 import { endSessionsIn } from '../../common/auth/company-sessions';
 import { signInEnded } from '../../common/auth/hr-app-refusals';
+import { assertPayShown } from '../../common/auth/hidden-pay';
 import { HrRules } from '../../common/auth/hr-office.service';
 import { assertMayTouchLogin } from '../../common/auth/pay-logins';
 import { lockEmployee } from '../../common/auth/staff-phones';
@@ -20,7 +21,7 @@ const NOT_FOUND = { employee: 'Employee not found.', phone: 'Phone not found.' }
 export type PhoneUser = { companyId: string; employeeId: string; userId: string };
 /** The phone their sign-in belongs to: the device id comes from the access token, never only from a header. */
 export type PhoneDevice = { deviceId: string; name: string | null; appVersion: string | null };
-type Decision = { event: 'PHONE_APPROVED' | 'PHONE_SIGNED_OUT'; apply: (tx: Prisma.TransactionClient, phone: StaffPhone, now: Date) => Promise<void> };
+type Decision = { event: 'PHONE_APPROVED' | 'PHONE_SIGNED_OUT'; apply: (tx: Prisma.TransactionClient, phone: StaffPhone, now: Date, employee: NonNullable<Awaited<ReturnType<typeof lockEmployee>>>) => Promise<void> };
 
 /**
  * One phone per person. The first phone of a login is approved by itself; any other one waits for the Owner, and the
@@ -116,7 +117,8 @@ export class StaffPhonesService {
     if (actor.role !== RoleName.OWNER && !actor.isHr) throw new ForbiddenException('Only the Owner and HR can approve a phone.');
     return this.decide(actor, companyId, employeeId, phoneId, {
       event: 'PHONE_APPROVED',
-      apply: async (tx, phone, now) => {
+      apply: async (tx, phone, now, employee) => {
+        assertPayShown(actor, employee);
         new HrRules(actor, true).assertNotOwn({ id: employeeId, userId: phone.userId });
         await assertMayTouchLogin(tx, actor, phone.userId);
         if (phone.state === StaffPhoneState.APPROVED) throw new ConflictException('This phone is already approved.');
@@ -145,7 +147,7 @@ export class StaffPhonesService {
       if (!employee) throw new NotFoundException(NOT_FOUND.employee);
       const phone = await tx.staffPhone.findFirst({ where: { id: phoneId, companyId, employeeId } });
       if (!phone) throw new NotFoundException(NOT_FOUND.phone);
-      await apply(tx, phone, new Date());
+      await apply(tx, phone, new Date(), employee);
       await recordLoginEvent(tx, { companyId, actorId: actor.id, employeeId, action: event });
       return { employee, phone };
     });

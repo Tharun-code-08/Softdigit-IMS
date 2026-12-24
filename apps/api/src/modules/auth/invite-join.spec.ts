@@ -11,6 +11,7 @@ describe('Existing accounts join by invitation (multi-workspace 4d)', () => {
   function setup(found: { status: string; roleId?: string; role?: { name: string } } | null, stage = 'DONE') {
     const membership = found && { roleId: 'role-sales', role: { name: 'SALES' }, ...found };
     const tx = {
+      employee: { count: jest.fn().mockResolvedValue(0) },
       userInvitation: { findFirst: jest.fn().mockResolvedValue(invite()), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       companyMembership: {
         findUnique: jest.fn().mockResolvedValue(membership),
