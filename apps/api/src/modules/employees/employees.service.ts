@@ -423,7 +423,7 @@ export class EmployeesService {
         ...(Object.keys(numbers) as SecretField[]).map((field) => ({ field, from: before[field], to: numbers[field] })),
       ];
       // By what really changed, because the form sends every field. Before and after: a login can be put on or taken off.
-      if (changes.some(({ field }) => OWN_RECORD_FIELDS.has(field) || (hasPeopleParts && OWN_JOB_FIELDS.has(field)))) [current, employee].forEach((record) => rules.assertNotOwn(record));
+      if (changes.some(({ field }) => OWN_RECORD_FIELDS.has(field) || (hasPeopleParts && OWN_JOB_FIELDS.has(field)))) [current, employee].forEach((record) => rules.assertNotOwn(record, { withJob: hasPeopleParts }));
       const bankChanges = changes.filter(({ field }) => (BANK_FIELDS as readonly string[]).includes(field));
       if (bankChanges.length) assertHrCode(user);
       if (needsBankYes && bankChanges.some(({ to }) => to)) await this.bankYes.assertGiven(tx, companyId, id);
