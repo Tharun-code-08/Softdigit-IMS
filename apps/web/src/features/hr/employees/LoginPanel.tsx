@@ -3,7 +3,7 @@ import { useInviteStaff, useShowOneTimeCode, useStaffLogin, useStaffLoginAction,
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatRegionalDateTime } from '@/lib/format-money';
-import { useAuthStore } from '@/store/authStore';
+import { useHrCan } from '../door/use-hr-can';
 import { Badge, Banner, Button, Card } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
 import { Loaded } from '../ui/page';
@@ -44,14 +44,14 @@ const QUESTIONS: Record<StaffLoginAction, { title: (name: string) => string; tex
 const HAS_LOGIN = new Set<StaffLogin['state']>(['JOINED', 'BLOCKED', 'OTHER_LOGIN']);
 
 /** The employee's login for the HR phone app, and the phones it is used on. Shows only the steps that make sense now; the server checks each again. */
-export function LoginPanel({ employeeId, name, canInvite }: { employeeId: string; name: string; canInvite: boolean }) {
+export function LoginPanel({ employeeId, name, canInvite, isOwn }: { employeeId: string; name: string; canInvite: boolean; isOwn: boolean }) {
   const login = useStaffLogin(employeeId);
   return (
     <Loaded query={login}>
       {(data) => (
         <div className="flex flex-col gap-5">
           <LoginDetails login={data} name={name} canInvite={canInvite} />
-          {HAS_LOGIN.has(data.state) && <PhonesPanel employeeId={employeeId} name={name} />}
+          {HAS_LOGIN.has(data.state) && <PhonesPanel employeeId={employeeId} name={name} isOwn={isOwn} />}
         </div>
       )}
     </Loaded>
@@ -59,7 +59,7 @@ export function LoginPanel({ employeeId, name, canInvite }: { employeeId: string
 }
 
 function LoginDetails({ login, name, canInvite }: { login: StaffLogin; name: string; canInvite: boolean }) {
-  const isOwner = useAuthStore((s) => s.user?.role) === 'OWNER';
+  const can = useHrCan();
   const invite = useInviteStaff();
   const action = useStaffLoginAction(login.employeeId);
   const showCode = useShowOneTimeCode(login.employeeId);
@@ -104,7 +104,7 @@ function LoginDetails({ login, name, canInvite }: { login: StaffLogin; name: str
   const inviteLabel = { NOT_INVITED: 'Invite to the phone app', INVITED: 'Invite again', EXPIRED: 'Invite again', JOINED: 'Update the number of the login' }[state as string];
   // Joined people are invited again only to correct a number nobody has proven.
   const mayInvite = canInvite && login.working && inviteLabel && (state !== 'JOINED' || numberChanged);
-  const mayShowCode = canInvite && isOwner && login.working && !numberChanged && (state === 'INVITED' || state === 'JOINED');
+  const mayShowCode = canInvite && can.showCode && login.working && !numberChanged && (state === 'INVITED' || state === 'JOINED');
   const question = asking ? QUESTIONS[asking] : null;
 
   return (
@@ -123,7 +123,7 @@ function LoginDetails({ login, name, canInvite }: { login: StaffLogin; name: str
         {(state === 'INVITED' || state === 'EXPIRED') && <Button size="small" look="secondary" onClick={() => setAsking('cancel')}>Cancel invitation</Button>}
         {state === 'JOINED' && <Button size="small" look="secondary" onClick={() => setAsking('block')}>Block</Button>}
         {state === 'BLOCKED' && login.working && <Button size="small" onClick={() => setAsking('unblock')}>Unblock</Button>}
-        {(state === 'JOINED' || state === 'BLOCKED') && <Button size="small" look="tertiary" onClick={() => setAsking('reset')}>Reset login</Button>}
+        {(state === 'JOINED' || state === 'BLOCKED') && can.changePeople && <Button size="small" look="tertiary" onClick={() => setAsking('reset')}>Reset login</Button>}
       </div>
       {question && (
         <Confirm
