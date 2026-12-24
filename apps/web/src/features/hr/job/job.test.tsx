@@ -39,17 +39,25 @@ describe('job history', () => {
     expect(screen.getByText(/before: Sales Trainee/)).toBeInTheDocument();
   });
 
-  it('a change needs a reason and something that changes, and keeps the later line', async () => {
+  it('a change needs a reason and something that changes', async () => {
     const user = open();
     await user.click(await button('Change the job'));
     const box = await dialog();
     await user.click(box.getByRole('button', { name: 'Save' }));
     expect(await box.findByText('Change at least one field.')).toBeInTheDocument();
     expect(box.getByText('Write why. The reason stands in the job history.')).toBeInTheDocument();
+  });
+
+  it('a change keeps the later line', async () => {
+    const user = open();
+    await user.click(await button('Change the job'));
+    const box = await dialog();
     const designation = box.getByLabelText('Designation');
     await user.clear(designation);
-    await user.type(designation, 'Senior Sales Associate');
-    await user.type(box.getByLabelText('Reason'), 'Promoted');
+    await user.click(designation);
+    await user.paste('Senior Sales Associate');
+    await user.click(box.getByLabelText('Reason'));
+    await user.paste('Promoted');
     await user.click(box.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/Promoted/)).toBeInTheDocument();
     const [coming, current] = server.job(PRIYA).lines;
