@@ -39,26 +39,40 @@ export type NoticePerson = {
   at: string | null;
   how: 'APP' | 'PAPER' | null;
   bank: 'YES' | 'NO' | null;
+  /** Whether any bank detail is saved. An older server leaves it out. */
+  hasAccount?: boolean;
 };
 export type PaperAnswer = { employeeId: string; noticeId: string; notice: boolean; bank: 'YES' | 'NO' | null; signedOn: string };
 
 const isMissing = (error: unknown) => (error as { response?: { status?: number } } | null)?.response?.status === 404;
 
-/** Whether the notice is switched on for this company. A server that does not have it yet answers 404, which is a no. */
-export function useHrNoticeAvailable(enabled: boolean) {
+type Available = { available: boolean; bankYesNeeded?: boolean };
+
+/** A server that does not have the notice yet answers 404, which is a no. */
+function useAvailable<T>(enabled: boolean, select: (answer: Available) => T) {
   return useQuery({
     queryKey: ['hr-notice', 'available'],
     queryFn: async () => {
       try {
-        return (apiData(await api.get('/hr-notice/available')) as { available: boolean }).available;
+        return apiData(await api.get('/hr-notice/available')) as Available;
       } catch (error) {
-        if (isMissing(error)) return false;
+        if (isMissing(error)) return { available: false };
         throw error;
       }
     },
     enabled,
     staleTime: 5 * 60_000,
+    select,
   });
+}
+/** Whether the notice is switched on for this company. */
+export const useHrNoticeAvailable = (enabled: boolean) => useAvailable(enabled, ({ available }) => available);
+/** Whether a new bank account needs the yes of the person now. */
+export const useBankYesNeeded = (enabled: boolean) => useAvailable(enabled, ({ bankYesNeeded }) => bankYesNeeded === true);
+
+/** The answers of one employee. */
+export function useNoticePerson(employeeId: string, enabled: boolean) {
+  return useQuery({ queryKey: ['hr-notice', 'person', employeeId], queryFn: async () => apiData(await api.get(`/hr-notice/people/${employeeId}`)) as NoticePerson, enabled });
 }
 
 export function useNotice() {

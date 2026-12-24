@@ -19,7 +19,7 @@ export function NoticeEditor({ start, version: openedVersion, onClose }: { start
   const [form, setForm] = useState(() => ({ ...EMPTY, ...start }));
   const [problem, setProblem] = useState(NO_PROBLEM);
   const [preview, setPreview] = useState(false);
-  const open = openPlaces(form.text, form.textTamil, form.bankText, form.bankTextTamil);
+  const open = openPlaces(form.text, form.textTamil, form.bankText, form.bankTextTamil, form.contactName, form.contactReach);
   const field = (name: keyof NoticeText) => ({
     value: form[name] ?? '', error: problem.fields[name],
     onChange: (value: string) => { setForm((now) => ({ ...now, [name]: value })); setProblem(NO_PROBLEM); },

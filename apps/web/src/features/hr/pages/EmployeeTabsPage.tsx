@@ -31,7 +31,7 @@ export function EmployeeTabsPage() {
               actions={<SelectField label="Made-up employee" hideLabel value={employee.id} onChange={choose} options={list.map(({ id, name }) => ({ value: id, label: name }))} className="w-[280px]" />}
             />
             <Segmented label={employee.name} value={tab === TABS[1] ? TABS[1] : TABS[0]} onChange={setTab} options={TABS} />
-            {tab === TABS[1] ? <DocumentsTab key={employee.id} {...props} /> : <JobHistoryTab key={employee.id} {...props} />}
+            {tab === TABS[1] ? <DocumentsTab key={employee.id} {...props} canChange /> : <JobHistoryTab key={employee.id} {...props} />}
           </>
         );
       }}

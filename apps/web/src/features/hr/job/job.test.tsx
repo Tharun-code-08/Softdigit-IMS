@@ -82,6 +82,24 @@ describe('job history', () => {
   });
 });
 
+it('a change that somebody else overtook is refused, and the window says so', async () => {
+  const user = open();
+  await user.click(await button('Change the job'));
+  const box = await dialog();
+  server.changeJob(PRIYA, { from: TODAY, reason: 'Meanwhile', designation: 'Cashier' });
+  fireEvent.change(box.getByLabelText('Designation'), { target: { value: 'Manager' } });
+  fireEvent.change(box.getByLabelText('Reason'), { target: { value: 'Promoted' } });
+  await user.click(box.getByRole('button', { name: 'Save' }));
+  expect(await box.findByText(/in the meantime/)).toBeInTheDocument();
+  expect(server.job(PRIYA).lines.find((line) => line.state === 'CURRENT')?.designation).toBe('Cashier');
+});
+
+it('says that a paid month is not corrected, for the old day as for the new one', () => {
+  const left = { ...server.job(PRIYA), lastDay: { day: '2026-11-30', kind: 'RESIGNED' as const, reason: null, by: null, at: TODAY, loginSendsUntil: null, loginClosedAt: null } };
+  expect(lastDayEffects({ name: 'Priya', day: '2026-12-31', today: TODAY, job: left }).join()).toMatch(/already paid/);
+  expect(lastDayEffects({ name: 'Priya', day: '2026-12-31', today: TODAY, job: server.job(PRIYA) }).join()).not.toMatch(/already paid/);
+});
+
 describe('last day', () => {
   it('says what happens next, and asks for a reason when somebody is dismissed', async () => {
     const user = open(LAKSHMI, 'Lakshmi Narayanan');
