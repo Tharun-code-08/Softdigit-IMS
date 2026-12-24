@@ -61,6 +61,7 @@ const NAV: NavItem[] = [
   { label: 'Privacy notice', to: '/hr/settings/privacy-notice', icon: 'shield', needs: 'employee:write', notice: true },
   { label: 'Roles', to: '/hr/settings/roles', icon: 'lock', owner: true },
   { label: 'Settings', to: '/hr/settings', icon: 'settings', sample: true },
+  { label: 'Setup list', to: '/hr/setup', icon: 'check', sample: true },
 ];
 const NAV_ITEM = 'flex h-10 items-center gap-3 rounded-hr-control px-3 transition-colors';
 
