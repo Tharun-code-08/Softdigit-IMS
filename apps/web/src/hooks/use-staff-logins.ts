@@ -41,7 +41,8 @@ export type InviteResult =
   | { employeeId: string; result: 'INVITED' | 'NUMBER_UPDATED' }
   | { employeeId: string; result: 'NOT_INVITED'; reason: string; message: string };
 
-export type OneTimeCode = { code: string; phone: string; validForSeconds: number };
+/** `qrCodeDataUrl` holds the same code for the phone app's camera; null when the server could not draw it. */
+export type OneTimeCode = { code: string; phone: string; validForSeconds: number; qrCodeDataUrl: string | null };
 
 const keys = {
   all: ['staff-logins'] as const,
