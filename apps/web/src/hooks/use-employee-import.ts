@@ -33,8 +33,8 @@ export async function fetchImportTemplate(): Promise<Blob> {
   }
 }
 
-/** The names and numbers of the file are for this page only, and nothing of them stays behind it. */
-const FOR_THIS_PAGE = { gcTime: 0 };
+/** The names and numbers of the file are for this page only, and nothing of them stays behind it. Without a connection a request fails at once, and none waits to go out later. */
+const FOR_THIS_PAGE = { gcTime: 0, networkMode: 'always' as const };
 
 /** Every problem of every row. Changes nothing. */
 export const useCheckImport = () =>

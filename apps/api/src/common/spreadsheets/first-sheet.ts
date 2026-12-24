@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import * as XLSX from 'xlsx';
+import { SSF, utils } from 'xlsx';
 import { FileRejectedError, MAX_COLUMNS, readZipDirectory, readZipPart } from './file-inspection';
 
 /**
@@ -7,34 +7,89 @@ import { FileRejectedError, MAX_COLUMNS, readZipDirectory, readZipPart } from '.
  * `merged` is a cell without a value of its own, under a merged one that has a value.
  */
 export type SheetCell = { kind: 'text' | 'number' | 'day' | 'broken' | 'merged'; text: string; /** How Excel shows a number. */ format?: string };
+type Row = (SheetCell | undefined)[];
 
 /** Everything that is no letter, sign or space, but line breaks and what joins letters in Indian scripts. */
 const INVISIBLE = /[^\P{C}\n\u200c\u200d]/gu;
 /** Text without what nobody sees. Two that look the same are the same afterwards. */
 export const tidy = (text: string) => text.normalize('NFC').replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(INVISIBLE, '').trim();
 
-const EXCEL_ROWS = 1_048_576;
-const EXCEL_TEXT = 32_767;
+const LAST = { row: 1_048_575, column: 16_383 };
 /** A full list of 500 people has a third of this. */
 const MOST_TAGS = 250_000;
+/** Ten times the longest field. */
+const MOST_TEXT = 5_000;
+/** A cell of Excel holds 32,767 signs, and each can take ten in the file. */
+const MOST_WRITTEN = 400_000;
+/** No word of any script puts so many marks on one letter. */
+const MARKS = /(?<!\p{M})\p{M}{30}/u;
 
 const unreadable = () => new FileRejectedError('CORRUPT_FILE', 'The workbook could not be read. Open it in Excel and save it again as .xlsx.');
 const tooMuch = () => new FileRejectedError('TOO_LARGE', 'The first sheet has far more cells than a list of people needs. Copy the rows into a new workbook.');
+const tooWide = () => new FileRejectedError('TOO_WIDE', `The first sheet has cells to the right of column ${utils.encode_col(MAX_COLUMNS - 1)}. Delete these columns.`);
+const tooLong = (cell: string) => new FileRejectedError('TOO_LONG', `Cell ${cell} holds more text than any column takes. Shorten it.`);
 
-type Parts = { sheet: string; texts: string | null; styles: string | null; date1904: boolean };
+/** One tag, and the text up to the next one. `within`: the tags around it, from the outside. */
+type Tag = { name: string; place: 'start' | 'end' | 'empty'; within: readonly string[]; attributes: string; text: string };
 
-const tagsOf = (part: string, name: string): string[] => part.match(new RegExp(`<(?:\\w+:)?${name}(?=[\\s/>])[^<>]*>`, 'g')) ?? [];
-const valueOf = (tag: string, attribute: string) => new RegExp(`\\s(?:\\w+:)?${attribute}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag)?.slice(1).find((value) => value !== undefined) ?? '';
+/** Every tag in its order, without its prefix. What Excel would not open is refused. */
+function* tagsOf(part: string): Generator<Tag> {
+  const within: string[] = [];
+  let next = 0;
+  for (let at = part.indexOf('<'); at >= 0; at = next) {
+    const end = endOf(part, at);
+    next = part.indexOf('<', end);
+    if (part[at + 1] === '?') continue;
+    const found = /^<(\/?)(?:[\w.-]+:)?([\w.-]+)(?=[\s/>])/.exec(part.slice(at, end + 1));
+    if (!found) throw unreadable();
+    const [start, slash, name] = found;
+    const place = slash ? 'end' : part[end - 1] === '/' ? 'empty' : 'start';
+    if (place === 'end' && within.pop() !== name) throw unreadable();
+    yield { name, place, within, attributes: part.slice(at + start.length, end), text: place === 'start' ? part.slice(end + 1, next < 0 ? undefined : next) : '' };
+    if (place === 'start') within.push(name);
+  }
+  if (within.length) throw unreadable();
+}
 
-/** The parts of the workbook that say what the cells of the first sheet hold. */
+/** Where a tag ends. A value in quotes may hold a ">". */
+function endOf(part: string, start: number): number {
+  let quote = '';
+  for (let at = start + 1; at < part.length; at += 1) {
+    const sign = part[at];
+    if (quote) quote = sign === quote ? '' : quote;
+    else if (sign === '"' || sign === "'") quote = sign;
+    else if (sign === '>') return at;
+    else if (sign === '<') break;
+  }
+  throw unreadable();
+}
+
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+/** The text as it was typed: &amp;amp; is &amp;, and Excel writes _x000D_ for a sign that has no place in the file. */
+function typed(text: string): string {
+  if (text.length > MOST_WRITTEN) throw unreadable();
+  return text
+    .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(\w{1,4}));/gi, (all, decimal, hex, name) => (name ? NAMED[name] ?? all : signOf(decimal ? Number(decimal) : parseInt(hex, 16))))
+    .replace(/_x([\da-f]{4})_/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
+const signOf = (code: number) => (code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd');
+
+function valueOf(attributes: string, name: string): string {
+  const next = /\s*(?:[\w.-]+:)?([\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
+  for (let found = next.exec(attributes); found; found = next.exec(attributes)) if (found[1] === name) return typed(found[2] ?? found[3]);
+  return '';
+}
+
+type Parts = { sheet: string; texts: string; styles: string; date1904: boolean };
+
+/** The parts of the workbook that say what the cells of the first sheet hold: the first one that somebody sees in Excel. */
 function partsOf(buffer: Buffer): Parts {
   const entries = new Map(readZipDirectory(buffer).map((entry) => [entry.name.toLowerCase(), entry]));
   let left = MOST_TAGS;
-  const read = (path: string): string | null => {
+  const read = (path: string): string => {
     const entry = entries.get(path.toLowerCase());
-    if (!entry) return null;
-    // One sign for each byte: the names of the tags are plain, and everything else goes on as it is.
-    const part = readZipPart(buffer, entry).toString('latin1');
+    if (!entry) return '';
+    const part = readZipPart(buffer, entry).toString('utf8');
     if (part.includes('\0')) throw unreadable();
     for (let at = part.indexOf('<'); at >= 0; at = part.indexOf('<', at + 1)) {
       left -= 1;
@@ -42,126 +97,163 @@ function partsOf(buffer: Buffer): Parts {
     }
     return part;
   };
-  const book = tagsOf(read('[Content_Types].xml') ?? '', 'Override').find((tag) => valueOf(tag, 'ContentType').endsWith('.main+xml'));
+  const named = (part: string, name: string) => [...tagsOf(part)].filter((tag) => tag.name === name && tag.place !== 'end').map(({ attributes }) => attributes);
+
+  const book = named(read('[Content_Types].xml'), 'Override').find((tag) => valueOf(tag, 'ContentType').endsWith('.main+xml'));
   const path = (book ? valueOf(book, 'PartName') : 'xl/workbook.xml').replace(/^\//, '');
   const { dir, base } = posix.parse(path);
   const workbook = read(path);
-  const links = tagsOf(read(posix.join(dir, '_rels', `${base}.rels`)) ?? '', 'Relationship').map((tag) => {
+  const links = named(read(posix.join(dir, '_rels', `${base}.rels`)), 'Relationship').map((tag) => {
     const target = valueOf(tag, 'Target');
     return { id: valueOf(tag, 'Id'), kind: valueOf(tag, 'Type').split('/').pop(), path: target.startsWith('/') ? target.slice(1) : posix.join(dir, target) };
   });
-  const linked = (kind: string) => links.find((link) => link.kind === kind)?.path;
-  const sheets = new Map(links.flatMap((link) => (link.kind === 'worksheet' ? [[link.id, link.path] as const] : [])));
-  const first = tagsOf(workbook ?? '', 'sheet').map((tag) => sheets.get(valueOf(tag, 'id'))).find(Boolean);
-  const sheet = first ? read(first) : null;
-  if (!workbook || !sheet) throw unreadable();
-  const [texts, styles] = [linked('sharedStrings'), linked('styles')].map((part) => (part ? read(part) : null));
-  return { sheet, texts, styles, date1904: /^(1|true)$/.test(valueOf(tagsOf(workbook, 'workbookPr')[0] ?? '', 'date1904')) };
+  const sheets = new Map(links.flatMap(({ id, kind, path: at }) => (kind === 'worksheet' ? [[id, at] as const] : [])));
+  const first = named(workbook, 'sheet').filter((tag) => !/hidden$/i.test(valueOf(tag, 'state'))).map((tag) => sheets.get(valueOf(tag, 'id'))).find(Boolean);
+  const sheet = first && read(first);
+  if (!sheet) throw unreadable();
+  const [texts, styles] = ['sharedStrings', 'styles'].map((kind) => { const link = links.find((one) => one.kind === kind); return link ? read(link.path) : ''; });
+  return { sheet, texts, styles, date1904: /^(1|true)$/.test(valueOf(named(workbook, 'workbookPr')[0] ?? '', 'date1904')) };
 }
 
-const LINK = /<(?:\w+:)?hyperlink\s[^<>]*>/g;
-const FORMULA = /<(?:\w+:)?f(?=[\s/>])[^<>]*(?:\/>|>[^<]*<\/(?:\w+:)?f>)/g;
+/** Text in several fonts comes in pieces. How it is spoken (rPh) is no part of it. */
+const isText = ({ name, place, within }: Tag) => name === 't' && place === 'start' && within.at(-1) !== 'rPh';
 
-/** The values alone: a link is none, and of a formula only counts that there is one. */
-function valuesOf(sheet: string): string {
-  const values = sheet.replace(LINK, ' ').replace(FORMULA, '<f>0</f>');
-  if (/t="(?:shared|array)"/.test(values)) throw unreadable();
-  return values;
+/** The texts that the cells point to. */
+function textsOf(part: string): string[] {
+  const texts: string[] = [];
+  for (const tag of tagsOf(part)) {
+    if (tag.name === 'si' && tag.place !== 'end') texts.push('');
+    else if (isText(tag) && texts.length) texts[texts.length - 1] += typed(tag.text);
+  }
+  return texts;
 }
 
-const OFFICE = 'http://schemas.openxmlformats.org';
-const TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
+const DAY = 'd/m/yyyy';
+/** The formats that a file only names by their number, as far as they change how a number looks. */
+const BUILT_IN = new Map([
+  [1, '0'], [2, '0.00'], [3, '#,##0'], [4, '#,##0.00'], [9, '0%'], [10, '0.00%'], [11, '0.00E+00'], [12, '# ?/?'], [13, '# ??/??'],
+  [37, '#,##0 ;(#,##0)'], [38, '#,##0 ;[Red](#,##0)'], [39, '#,##0.00;(#,##0.00)'], [40, '#,##0.00;[Red](#,##0.00)'], [48, '##0.0E+0'], [49, '@'],
+  ...[[14, 22], [27, 36], [45, 47], [50, 58]].flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, at): [number, string] => [from + at, DAY])),
+]);
 
-/** A workbook with this one sheet, its texts and its formats, and nothing else. */
-function workbookOf({ sheet, texts, styles, date1904 }: Parts): Buffer {
-  const parts = [
-    { path: 'worksheets/sheet1.xml', kind: 'worksheet', text: valuesOf(sheet) },
-    { path: 'sharedStrings.xml', kind: 'sharedStrings', text: texts },
-    { path: 'styles.xml', kind: 'styles', text: styles },
-  ].filter((part): part is typeof part & { text: string } => part.text !== null);
-  const zip = XLSX.CFB.utils.cfb_new();
-  const add = (path: string, text: string) => XLSX.CFB.utils.cfb_add(zip, path, Buffer.from(text, 'latin1'));
-  add('[Content_Types].xml', `<Types xmlns="${OFFICE}/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="${TYPE}.sheet.main+xml"/>${parts.map(({ path, kind }) => `<Override PartName="/xl/${path}" ContentType="${TYPE}.${kind}+xml"/>`).join('')}</Types>`);
-  add('xl/workbook.xml', `<workbook xmlns="${OFFICE}/spreadsheetml/2006/main" xmlns:r="${OFFICE}/officeDocument/2006/relationships"><workbookPr date1904="${date1904 ? 1 : 0}"/><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`);
-  add('xl/_rels/workbook.xml.rels', `<Relationships xmlns="${OFFICE}/package/2006/relationships">${parts.map(({ path, kind }, place) => `<Relationship Id="rId${place + 1}" Type="${OFFICE}/officeDocument/2006/relationships/${kind}" Target="${path}"/>`).join('')}</Relationships>`);
-  for (const { path, text } of parts) add(`xl/${path}`, text);
-  return XLSX.CFB.write(zip, { fileType: 'zip', type: 'buffer' }) as Buffer;
+/** The number format of each style. */
+function formatsOf(part: string): string[] {
+  const [own, formats] = [new Map<number, string>(), [] as number[]];
+  for (const { name, place, within, attributes } of tagsOf(part)) {
+    if (place === 'end') continue;
+    if (name === 'numFmt' && within.at(-1) === 'numFmts') own.set(Number(valueOf(attributes, 'numFmtId')), valueOf(attributes, 'formatCode'));
+    if (name === 'xf' && within.at(-1) === 'cellXfs') formats.push(Number(valueOf(attributes, 'numFmtId')));
+  }
+  return formats.map((id) => own.get(id) ?? BUILT_IN.get(id) ?? 'General');
 }
 
-type LibraryCell = XLSX.CellObject;
-type LibrarySheet = { '!data'?: (LibraryCell | undefined)[][]; '!merges'?: XLSX.Range[] };
+/** B7 as row 6 and column 1. */
+function placeOf(name: string): { row: number; column: number } {
+  if (!/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(name)) throw unreadable();
+  const { r: row, c: column } = utils.decode_cell(name);
+  if (row > LAST.row || column > LAST.column) throw unreadable();
+  return { row, column };
+}
 
 /**
  * The first sheet of an .xlsx that assertSafeXlsx let through, by row and column. Empty cells are missing. Nothing is cut
  * off or left out: a cell that cannot be read as a value is `broken`.
  */
-export function readFirstSheet(buffer: Buffer): (SheetCell | undefined)[][] {
-  const parts = partsOf(buffer);
-  let sheet: LibrarySheet | undefined;
-  try {
-    const workbook = XLSX.read(workbookOf(parts), { type: 'buffer', dense: true, cellNF: true, sheetStubs: true, cellFormula: true, cellHTML: false, cellStyles: false, cellText: false, cellDates: false, bookVBA: false });
-    sheet = workbook.Sheets[workbook.SheetNames[0]] as LibrarySheet | undefined;
-  } catch (error) {
-    if (error instanceof FileRejectedError) throw error;
-  }
-  if (!sheet) throw unreadable();
-  const cellOf = cellReader(parts.date1904);
-  const rows = sheet['!data'] ?? [];
-  if (rows.length > EXCEL_ROWS) throw unreadable();
-  const cells = Array.from(rows, (row = []) => {
-    // One cell can stand far outside the table, and every step after this goes over all of it.
-    if (row.length > MAX_COLUMNS && Object.entries(row).some(([at, cell]) => Number(at) >= MAX_COLUMNS && cell && cellOf(cell))) {
-      throw new FileRejectedError('TOO_WIDE', `The first sheet has cells to the right of column ${XLSX.utils.encode_col(MAX_COLUMNS - 1)}. Delete these columns.`);
+export function readFirstSheet(buffer: Buffer): Row[] {
+  const { sheet, texts, styles, date1904 } = partsOf(buffer);
+  const meaningOf = cellReader(textsOf(texts), formatsOf(styles), date1904);
+  const [rows, merged]: [Row[], string[]] = [[], []];
+  let at = { row: -1, column: -1 };
+  let cell: FileCell = { type: '', style: 0, value: null, isFormula: false };
+  for (const tag of tagsOf(sheet)) {
+    const { name, place, within, attributes, text } = tag;
+    if (name === 'mergeCell' && place !== 'end') merged.push(valueOf(attributes, 'ref'));
+    if (within[1] !== 'sheetData') continue;
+    if (name === 'row' && within.length === 2 && place !== 'end') {
+      // The place of a row or a cell may be missing: then it is the one after the last.
+      at = { row: Number(valueOf(attributes, 'r') || at.row + 2) - 1, column: -1 };
+      if (!(at.row >= 0 && at.row <= LAST.row)) throw unreadable();
+    } else if (name === 'c' && within.length === 3 && place !== 'end') {
+      const known = valueOf(attributes, 'r');
+      at = known ? placeOf(known) : { ...at, column: at.column + 1 };
+      cell = { type: valueOf(attributes, 't'), style: Number(valueOf(attributes, 's')), value: null, isFormula: false };
+    } else if (name === 'c' && within.length === 3) {
+      const found = meaningOf(cell, at);
+      // A cell without a value can have a colour, wherever it stands.
+      if (found && at.column >= MAX_COLUMNS) throw tooWide();
+      if (found) (rows[at.row] ??= [])[at.column] = found;
+    } else if (name === 'f' && within.length === 4 && place !== 'end') {
+      cell.isFormula = true;
+    } else if ((name === 'v' && within.length === 4 && place === 'start') || (within[3] === 'c' && isText(tag))) {
+      cell.value = (cell.value ?? '') + typed(text);
     }
-    return row.slice(0, MAX_COLUMNS).map((cell) => cell && cellOf(cell));
-  });
-  markMerged(cells, sheet['!merges'] ?? []);
-  return cells;
+  }
+  markMerged(rows, merged);
+  return Array.from(rows, (row = []) => Array.from(row));
 }
 
-/** The same long text or format can stand in many cells, so each is looked at once. */
-function cellReader(date1904: boolean): (cell: LibraryCell) => SheetCell | undefined {
-  const [tidied, dates] = [new Map<string, string>(), new Map<string, boolean>()];
+type FileCell = { type: string; style: number; value: string | null; isFormula: boolean };
+
+function cellReader(texts: string[], formats: string[], date1904: boolean): (cell: FileCell, at: { row: number; column: number }) => SheetCell | undefined {
+  // The same text or format can stand in many cells, so each is looked at once.
+  const [tidied, days] = [new Map<string, string>(), new Map<string, boolean>()];
   const once = <T>(known: Map<string, T>, key: string, make: (key: string) => T): T => {
     if (!known.has(key)) known.set(key, make(key));
     return known.get(key)!;
   };
-  return ({ t, v, z, f }) => {
+  const broken: SheetCell = { kind: 'broken', text: '' };
+  const textOf = (text: string, { row, column }: { row: number; column: number }): SheetCell | undefined => {
+    if (text.length > MOST_TEXT || MARKS.test(text)) throw tooLong(utils.encode_cell({ r: row, c: column }));
+    // Somebody's program has lost a letter here.
+    if (text.includes('\ufffd')) return broken;
+    const tidyText = once(tidied, text, tidy);
+    return tidyText ? { kind: 'text', text: tidyText } : undefined;
+  };
+  const dayOf = (day: string): SheetCell => (/^\d{4}-\d{2}-\d{2}/.test(day) ? { kind: 'day', text: day.slice(0, 10) } : broken);
+  const numberOf = (typedNumber: string, format: string): SheetCell | undefined => {
+    if (!typedNumber.trim()) return undefined;
+    const value = Number(typedNumber);
+    if (!Number.isFinite(value)) return broken;
+    if (!once(days, format, (one) => SSF.is_date(one))) return { kind: 'number', text: String(value), format };
+    const day = SSF.parse_date_code(value, { date1904 });
+    return day ? dayOf([String(day.y).padStart(4, '0'), String(day.m).padStart(2, '0'), String(day.d).padStart(2, '0')].join('-')) : broken;
+  };
+  return ({ type, style, value, isFormula }, at) => {
     // A formula that was never worked out has no value: it must not look like an empty cell.
-    if (t === 'e' || (t === 'z' && f)) return { kind: 'broken', text: '' };
-    if (t === 'z' || v === undefined || v === null) return undefined;
-    if (t === 'n') {
-      const [value, format] = [Number(v), String(z ?? '')];
-      if (!once(dates, format, (one) => !!XLSX.SSF.is_date(one))) return { kind: 'number', text: String(value), format };
-      const day = XLSX.SSF.parse_date_code(value, { date1904 });
-      return day ? { kind: 'day', text: [String(day.y).padStart(4, '0'), String(day.m).padStart(2, '0'), String(day.d).padStart(2, '0')].join('-') } : { kind: 'broken', text: '' };
-    }
-    const text = t === 'b' ? String(v).toUpperCase() : once(tidied, String(v), tidy);
-    if (text.length > EXCEL_TEXT) throw unreadable();
-    return text ? { kind: 'text', text } : undefined;
+    if (type === 'e' || (value === null && isFormula)) return broken;
+    if (value === null) return undefined;
+    if (type === '' || type === 'n') return numberOf(value, formats[style] ?? 'General');
+    if (type === 'str' || type === 'inlineStr') return textOf(value, at);
+    if (type === 'b') return { kind: 'text', text: value === '1' || value === 'true' ? 'TRUE' : 'FALSE' };
+    if (type === 'd') return dayOf(value);
+    const shared = type === 's' && /^\d+$/.test(value) ? texts[Number(value)] : undefined;
+    if (shared === undefined) throw unreadable();
+    return textOf(shared, at);
   };
 }
 
 /** Excel shows the value over all cells of a merged one, but only the first of them holds it. */
-function markMerged(cells: (SheetCell | undefined)[][], merged: XLSX.Range[]): void {
+function markMerged(rows: Row[], merged: string[]): void {
   let left = MOST_TAGS;
-  for (const { s, e } of merged) {
-    if (!cells[s.r]?.[s.c]) continue;
-    for (let row = s.r; row <= Math.min(e.r, cells.length - 1); row += 1) {
-      for (let column = s.c; column <= Math.min(e.c, MAX_COLUMNS - 1); column += 1) {
+  for (const range of merged) {
+    const [from, to = from] = range.split(':').map(placeOf);
+    if (to.column < from.column || !rows[from.row]?.[from.column]) continue;
+    for (let row = from.row; row <= Math.min(to.row, rows.length - 1); row += 1) {
+      for (let column = from.column; column <= Math.min(to.column, MAX_COLUMNS - 1); column += 1) {
         left -= 1;
         if (left < 0) throw tooMuch();
-        cells[row][column] ??= { kind: 'merged', text: '' };
+        (rows[row] ??= [])[column] ??= { kind: 'merged', text: '' };
       }
     }
   }
 }
 
-/** A number as Excel shows it: 7 with the format "EMP"000 is EMP007. */
-export function shownNumber({ text, format }: SheetCell): string {
-  if (!format || format === 'General' || format === '@' || format.length > 255) return text;
+/** A number as Excel shows it: 7 with the format "EMP"000 is EMP007. A language without a sign for money shows nothing. */
+export function shownNumber({ text, format = '' }: SheetCell): string {
+  const plain = format.replace(/\[\$-[^\]]*\]/g, '');
+  if (!plain || plain === 'General' || plain === '@' || plain.length > 255) return text;
   try {
-    return tidy(String(XLSX.SSF.format(format, Number(text))));
+    return tidy(String(SSF.format(plain, Number(text))));
   } catch {
     return text;
   }

@@ -29,15 +29,15 @@ export function ImportPage() {
   /** A check can still run when another file is chosen: only the answer for the newest one counts. */
   const newest = useRef<File | null>(null);
 
-  /** The button that was pressed is gone after a save and after "Import another file". The focus goes to what stands there now. */
+  /** The button that was pressed is gone after a save, after "Import another file", and when the file has to be chosen again. The focus goes to what stands there now. */
   const done = useRef<HTMLElement>(null);
   const start = useRef<HTMLDivElement>(null);
-  const wasSaved = useRef(false);
+  const toFile = useRef(false);
   useEffect(() => {
     if (saved) done.current?.focus();
-    else if (wasSaved.current) start.current?.querySelector('input')?.focus();
-    wasSaved.current = !!saved;
-  }, [saved]);
+    else if (toFile.current) start.current?.querySelector('input')?.focus();
+    toFile.current = !!saved;
+  }, [saved, asking]);
 
   async function choose(chosen: File) {
     newest.current = chosen;
@@ -72,8 +72,8 @@ export function ImportPage() {
       setSaved(await save.mutateAsync({ file, checked: result.checked.checked, key: result.key }));
     } catch (err: unknown) {
       const now = checkedAgain(err);
-      if (now) { setResult({ checked: now, key: crypto.randomUUID() }); setChanged(true); }
-      else if (await wasChanged(err, file)) { setResult(null); setProblem('The file was changed after the check. Choose it again.'); }
+      if (now) { setResult({ checked: now, key: crypto.randomUUID() }); setChanged(true); toFile.current = now.errors > 0; }
+      else if (await wasChanged(err, file)) { setResult(null); setProblem('The file was changed after the check. Choose it again.'); toFile.current = true; }
       else showActionError({ message: getApiErrorMessage(err, 'Nobody was saved. Try again.') });
     } finally {
       setAsking(false);
@@ -114,7 +114,7 @@ export function ImportPage() {
           <FileField label="Excel file" helper="Only .xlsx, up to 2 MB. It is checked at once, and nothing is saved yet." accept={FILE_KIND} file={file} onChange={(chosen) => void choose(chosen)} error={problem} />
         </Card>
       </div>
-      {check.isPending && <p role="status" className="hr-sub text-hr-muted">Checking every row…</p>}
+      {check.isPending && !problem && <p role="status" className="hr-sub text-hr-muted">Checking every row…</p>}
       {checked && result && (
         <>
           <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">

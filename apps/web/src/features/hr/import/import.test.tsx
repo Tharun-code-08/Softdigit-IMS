@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -42,6 +42,8 @@ function open(path = '/hr/employees/import', client = new QueryClient({ defaultO
 }
 const excel = (name = 'people.xlsx') => new File(['x'], name);
 const choose = async (user: ReturnType<typeof userEvent.setup>, file = excel()) => user.upload(await screen.findByLabelText('Excel file'), file);
+/** The window that asked gives the focus back a moment after it closed. */
+const aMoment = () => new Promise((resolve) => setTimeout(resolve, 20));
 /** The fields of each call to an address. */
 const sent = (address: string) => api.post.mock.calls.filter(([url]) => url === `/employee-import/${address}`).map(([, form]) => Object.fromEntries((form as FormData).entries()));
 
@@ -61,6 +63,8 @@ beforeEach(() => {
   });
   api.post.mockImplementation(async (url: string) => ok(url.endsWith('/check') ? await answers.check() : await answers.save()));
 });
+
+afterEach(() => onlineManager.setOnline(true));
 
 describe('the check', () => {
   it('shows each problem with its row, and offers no save while there is an error', async () => {
@@ -111,10 +115,12 @@ describe('the check', () => {
     const user = open();
     await choose(user);
     await waitFor(() => expect(sent('check')).toHaveLength(1));
+    expect(screen.getByText('Checking every row…')).toBeInTheDocument();
     await choose(user, excel('people.csv'));
-    finish(checked());
     expect(await screen.findByText('Choose an Excel file that ends in .xlsx.')).toBeInTheDocument();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText('Checking every row…')).not.toBeInTheDocument();
+    finish(checked());
+    await aMoment();
     expect(screen.queryByRole('button', { name: 'Save all' })).not.toBeInTheDocument();
   });
 });
@@ -153,8 +159,7 @@ describe('the save', () => {
     await choose(user);
     await saveIt(user);
     const result = await screen.findByLabelText('Result');
-    // The window that asked gives the focus back a moment later.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await aMoment();
     expect(result).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'Import another file' }));
     expect(screen.getByLabelText('Excel file')).toHaveFocus();
@@ -169,6 +174,24 @@ describe('the save', () => {
     expect(await screen.findByText('The file was changed after the check. Choose it again.')).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Save all' })).not.toBeInTheDocument();
+    await aMoment();
+    expect(screen.getByLabelText('Excel file')).toHaveFocus();
+  });
+
+  it('says at once that there is no connection, and sends nothing later', async () => {
+    const user = open();
+    await choose(user);
+    await screen.findByRole('button', { name: 'Save all' });
+    answers.save = () => { throw new Error('Network Error'); };
+    onlineManager.setOnline(false);
+    await saveIt(user);
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await aMoment();
+    expect(screen.getByRole('button', { name: 'Save all' })).toHaveFocus();
+    onlineManager.setOnline(true);
+    await aMoment();
+    expect(sent('save')).toHaveLength(1);
   });
 
   it('keeps the key when the answer did not come, so nobody is added twice', async () => {
@@ -190,6 +213,8 @@ describe('the save', () => {
     await saveIt(user);
     expect(await screen.findByText('Something changed here since the check')).toBeInTheDocument();
     expect(screen.getByText('Nobody can be saved yet: 2 errors')).toBeInTheDocument();
+    await aMoment();
+    expect(screen.getByLabelText('Excel file')).toHaveFocus();
   });
 });
 
