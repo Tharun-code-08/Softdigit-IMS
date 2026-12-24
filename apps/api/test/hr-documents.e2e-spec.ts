@@ -7,6 +7,7 @@ import type { ConfigService } from '@nestjs/config';
 import { BillingCycle, type HrDocumentKind, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import sharp from 'sharp';
 import { HrOffice } from '../src/common/auth/hr-office.service';
+import { JobUsageContext } from '../src/common/observability/job-usage-context';
 import { TenantStorageService } from '../src/common/observability/tenant-storage.service';
 import { TenantUsageService } from '../src/common/observability/tenant-usage.service';
 import { openFile } from '../src/common/private-files/private-file';
@@ -100,7 +101,9 @@ const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Roo
     return existsSync(folder) ? readdirSync(folder) : [];
   };
   const fileRows = ({ companyId }: Company) => prisma.hrDocumentFile.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } });
-  const night = (now?: Date) => TenantContext.exit(() => (now ? TenantContext.runWithSystemAccess(() => cleanup.run(now)) : new DocumentCleanupProcessor(cleanup).process()));
+  /** Beside the meter for the jobs of a company, which refuses work when the plan has ended. */
+  const night = (now?: Date) => JobUsageContext.run({ run: async () => { throw new Error('Active subscription required'); } }, () =>
+    TenantContext.exit(() => (now ? TenantContext.runWithSystemAccess(() => cleanup.run(now)) : new DocumentCleanupProcessor(cleanup).process())));
   /** The HR history of a company for one person, oldest first: "DOCUMENT_DELETED: CONTRACT (why)" */
   const story = async (user: RequestUser, employeeId: string) => (await as(user, () => history.list(user, { employeeId, take: 100 }))).data.reverse()
     .map(({ action, changes, reason, by }) => `${by} ${action}: ${changes.map(({ to }) => to).join(', ')}${reason ? ` (${reason})` : ''}`);

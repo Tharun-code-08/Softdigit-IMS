@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { runJobAsCompany } from '../../common/tenant/job-tenant';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { HrDocumentsService } from './hr-documents.service';
 
@@ -27,7 +27,8 @@ export class DocumentCleanupService {
     const total: CleanedUp = { files: 0, failed: 0 };
     for (const { companyId } of await this.prisma.hrDocumentFile.groupBy({ by: ['companyId'], where: over(now), orderBy: { companyId: 'asc' } })) {
       try {
-        const done = await runJobAsCompany('hr-document-cleanup', () => companyId, () => this.deleteFiles(companyId, now), this.logger);
+        // Not with runJobAsCompany: it refuses the work when the plan has ended or a limit is used up, and these files have to go then too.
+        const done = await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, () => this.deleteFiles(companyId, now));
         total.files += done.files;
         total.failed += done.failed;
       } catch (error) {
