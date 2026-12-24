@@ -127,6 +127,37 @@ describe('tenant usage PostgreSQL concurrency', () => {
     await expect(activity.operations({ ...a.user, role: 'VIEWER' }, {})).rejects.toThrow('administrator');
     await expect(activity.operations(a.user, { limit: 101 })).rejects.toThrow('Invalid operation filters');
   });
+  it('lets writes of one company at the same moment commit, though each of them asks for a new count', async () => {
+    const { companyId } = await fixture();
+    const row = () => db.tenantUsageSnapshot.findUniqueOrThrow({ where: { companyId } });
+    await usage.markSnapshotDirty(companyId);
+    const { generation } = await row();
+    await db.$transaction(async (tx) => {
+      await tx.company.findUniqueOrThrow({ where: { id: companyId } }); // From here on it sees no change of others.
+      await usage.markSnapshotDirty(companyId);
+      await usage.markSnapshotDirty(companyId, tx);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    expect(await row()).toMatchObject({ dirty: true, generation });
+    // A count that is running has to hear of it: it may have read what was there before.
+    await db.tenantUsageSnapshot.update({ where: { companyId }, data: { claimId: randomUUID() } });
+    await usage.markSnapshotDirty(companyId);
+    expect(await row()).toMatchObject({ dirty: true, generation: generation + 1n });
+    // So has everybody after a count.
+    await db.tenantUsageSnapshot.update({ where: { companyId }, data: { claimId: null, dirty: false } });
+    await usage.markSnapshotDirty(companyId);
+    expect(await row()).toMatchObject({ dirty: true, generation: generation + 2n });
+  });
+  it('keeps a count away until the write that asked for it has ended', async () => {
+    const { companyId } = await fixture();
+    // The way a count takes its companies.
+    const free = () => db.$queryRaw<unknown[]>(Prisma.sql`SELECT 1 FROM tenant_usage_snapshots WHERE company_id=${companyId}::uuid FOR UPDATE SKIP LOCKED`);
+    await usage.markSnapshotDirty(companyId);
+    await db.$transaction(async (tx) => {
+      await usage.markSnapshotDirty(companyId, tx);
+      expect(await free()).toHaveLength(0);
+    });
+    expect(await free()).toHaveLength(1);
+  });
   it('never over-reserves a hard limit under concurrent requests, isolates tenants, and commits once', async () => {
     const a = await fixture(); const b = await fixture();
     await db.companySetting.create({ data: { companyId: a.companyId, key: 'tenant-quota-overrides-v1', value: JSON.stringify({ workflow_executions: { limit: 3, period: 'month', mode: 'hard', warningPercent: 80 } }) } });
