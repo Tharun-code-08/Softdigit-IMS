@@ -92,7 +92,7 @@ export function AttendanceMonthPage() {
       {shops.isLoadingError && <LoadProblem what="list of shops" error={shops.error} onRetry={() => void shops.refetch()} />}
       {chosen && (
         <div className="flex flex-wrap items-center gap-3 rounded-hr-control bg-hr-accent-subtle px-4 py-2.5">
-          <span role="status" className="hr-sub-strong min-w-0 flex-1 text-hr-accent">{chosen.size > 0 ? `${daysText(chosen.size)} chosen` : 'Choose days, a date for everybody, or all days of a person.'}</span>
+          <span role="status" className="hr-sub-strong min-w-0 flex-1 text-hr-accent">{chosen.size > 0 ? `${daysText(chosen.size)} chosen` : 'Choose days, a date for everybody, or all working days of a person. Days off and holidays only one by one.'}</span>
           <Button size="small" icon="edit" disabled={chosen.size === 0} onClick={() => setChanging(true)}>Change them</Button>
           <Button look="secondary" size="small" disabled={chosen.size === 0} onClick={() => setChosen(NONE_CHOSEN)}>Clear</Button>
           <Button look="tertiary" size="small" onClick={() => setChosen(null)}>Stop choosing</Button>

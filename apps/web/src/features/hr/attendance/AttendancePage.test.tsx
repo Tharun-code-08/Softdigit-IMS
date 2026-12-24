@@ -361,11 +361,20 @@ describe('the panel of a day', () => {
     expect(panel.queryByRole('button', { name: /^Confirm/ })).not.toBeInTheDocument();
   });
 
+  it('says what is worked so far, and not "0 minutes", while somebody is at work', async () => {
+    const open = { state: 'WORKING', first: null, second: null, checkOut: null, checkOutUntil: null, extraMinutes: 0 } as const;
+    const panel = await openPanel(day({ ...open, workedMinutes: 0, punches: [punch()] }));
+    expect(panel.getByText('Counted after the check-out')).toBeInTheDocument();
+    cleanup();
+    const afterRest = await openPanel(day({ ...open, workedMinutes: 240 }));
+    expect(afterRest.getByText('4 h up to the last check-out')).toBeInTheDocument();
+  });
+
   it('names the check-out the phone was refused with beside the automatic time', async () => {
     const out = punch({ id: 'p2', kind: 'OUT', time: at('18:40'), receivedAt: at('18:40'), state: 'REFUSED' });
     const panel = await openPanel(closed({ punches: [punch(), out] }));
     const end = within(panel.getByRole('region', { name: 'End of the work' }));
-    expect(end.getByText('The phone was refused with a check-out at 18:40.')).toBeInTheDocument();
+    expect(end.getByText('A check-out at 18:40 was refused at the phone.')).toBeInTheDocument();
     expect(end.getByRole('button', { name: 'Confirm 18:00' })).toBeInTheDocument();
     press(end, 'Accept the check-out, 18:40');
     // The server asks for a reason.

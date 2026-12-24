@@ -164,7 +164,7 @@ describe('change many days', () => {
   // The address on the page is an output, which has the same role.
   const status = () => screen.getAllByRole('status').find((one) => one.tagName === 'SPAN');
 
-  it('chooses single days, a date for everybody, and all days of a person', async () => {
+  it('chooses single days, a date for everybody, and all working days of a person', async () => {
     open();
     await change();
     const second = await cell(/^Asha Rao, Wed 2 Dec/);
@@ -176,13 +176,27 @@ describe('change many days', () => {
     expect(status()).toHaveTextContent('2 days chosen');
     // Pressed again it takes them out.
     fireEvent.click(screen.getByRole('button', { name: 'Choose Wed 2 Dec 2026 for everybody shown' }));
-    expect(status()).toHaveTextContent('Choose days, a date for everybody, or all days of a person.');
-    // Without the 1st, where attendance had not started, and without days to come.
-    fireEvent.click(screen.getByRole('button', { name: 'Choose all days of Asha Rao' }));
-    expect(status()).toHaveTextContent('22 days chosen');
+    expect(status()).toHaveTextContent('Choose days, a date for everybody, or all working days of a person. Days off and holidays only one by one.');
+    // Without the 1st, where attendance had not started, the 6th, a day off, and days to come.
+    fireEvent.click(screen.getByRole('button', { name: 'Choose all working days of Asha Rao' }));
+    expect(status()).toHaveTextContent('21 days chosen');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Stop choosing' }));
     expect(second).not.toHaveAttribute('aria-pressed');
+  });
+
+  it('leaves out who has a day off or a holiday when a date is chosen for everybody, and takes them one by one', async () => {
+    pages = () => ({ rows: [ashaRow, monthRow({ ...ravi, employeeId: 'e3', name: 'Meena' }, '2026-12', { 6: { state: 'DONE', kind: 'HOLIDAY', holiday: 'Festival', first: 'HOLIDAY', second: 'HOLIDAY', checkIn: null, checkOut: null, workedMinutes: 0 } }), raviRow], nextCursor: null });
+    open();
+    await change();
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose Sun 6 Dec 2026 for everybody shown' }));
+    expect(status()).toHaveTextContent('1 day chosen');
+    expect(await cell(/^Ravi, Sun 6 Dec/)).toHaveAttribute('aria-pressed', 'true');
+    for (const name of [/^Asha Rao, Sun 6 Dec/, /^Meena, Sun 6 Dec/]) {
+      expect(await cell(name)).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(await cell(name));
+    }
+    expect(status()).toHaveTextContent('3 days chosen');
   });
 
   it('shows what changes, asks for a reason, saves, and names what was not done', async () => {
@@ -258,7 +272,7 @@ describe('change many days', () => {
     open();
     await cell(/^Person 0, Wed 2 Dec/);
     await change();
-    for (let index = 0; index < 9; index += 1) fireEvent.click(screen.getByRole('button', { name: `Choose all days of Person ${index}` }));
+    for (let index = 0; index < 9; index += 1) fireEvent.click(screen.getByRole('button', { name: `Choose all working days of Person ${index}` }));
     expect(status()).toHaveTextContent('207 days chosen');
     fireEvent.click(screen.getByRole('button', { name: 'Change them' }));
     const window = await dialog('Change many days');

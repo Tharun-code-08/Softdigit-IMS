@@ -38,7 +38,7 @@ export function DayLine({ start, end, from, to, toLabel }: { start: LinePoint; e
   const at = (point: LinePoint) => `${Math.min(100, Math.max(0, ((point.at - start.at) / (end.at - start.at)) * 100))}%`;
   const marker = 'absolute top-[21px] size-[18px] -translate-x-1/2 rounded-full border-[3px]';
   return (
-    <div className="hr-caption-strong relative h-[58px]" role="img" aria-label={`Shift ${start.text} to ${end.text}. In ${from.text}. ${toLabel} ${to.text}.`}>
+    <div className="hr-caption-strong relative h-[58px] shrink-0" role="img" aria-label={`Shift ${start.text} to ${end.text}. In ${from.text}. ${toLabel} ${to.text}.`}>
       <div className="absolute inset-x-[9px] inset-y-0">
         <span className="absolute inset-x-[-9px] top-[26px] h-2 rounded bg-hr-pressed" />
         <span className="absolute top-[26px] h-2 rounded bg-hr-accent" style={{ left: at(from), right: `calc(100% - ${at(to)})` }} />

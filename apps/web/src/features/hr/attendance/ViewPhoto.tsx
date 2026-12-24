@@ -32,7 +32,7 @@ export function ViewPhoto({ punch, about }: { punch: Punch; about: string }) {
       <Button look="secondary" size="small" icon="eye" aria-label={`View the ${what}: ${about}`} title="Each time is recorded" busy={loading && 'Opening'} onClick={() => void view()}>{hasPhoto ? 'View' : 'View the map point'}</Button>
       {opened && (
         <Modal title={`${hasPhoto ? 'Photo' : 'Map point'} of the ${punchName(punch)}`} subtitle={about} onClose={() => setOpened(null)} footer={<Button onClick={() => setOpened(null)}>Close</Button>}>
-          {opened.photo && <img src={`data:image/jpeg;base64,${opened.photo}`} alt={`Selfie: ${about}`} className="mx-auto max-w-full rounded-hr-control" />}
+          {opened.photo && <img src={`data:image/jpeg;base64,${opened.photo}`} alt={`Selfie: ${about}`} className="mx-auto max-w-full rounded-hr-control" style={{ maxHeight: '55vh' }} />}
           {!opened.photo && hasPhoto && <p className="hr-body">There is no photo. Photos are deleted after 6 months.</p>}
           {!opened.point && !hasPhoto && <p className="hr-body">There is no map point. Map points are deleted after 6 months.</p>}
           {opened.point && <p className="hr-sub">Map point: {opened.point.latitude}, {opened.point.longitude}. Exact to {Math.round(opened.point.accuracy)} m.</p>}

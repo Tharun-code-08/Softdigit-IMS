@@ -31,6 +31,8 @@ type MonthTableProps = { month: string; today: string; rows: MonthRow[]; onOpen:
 export function MonthTable({ month, today, rows, onOpen, choosing }: MonthTableProps) {
   const dates = rows[0]?.days.map((day) => day.date) ?? [];
   const daysOf = (row: MonthRow, days = row.days) => days.filter((day) => !isEmpty(day)).map((day): ChosenDay => ({ employeeId: row.employeeId, name: row.name, date: day.date }));
+  /** In a whole row or date: "Present" on a day off or a holiday means extra work, so HR chooses these days one by one. */
+  const withoutFree = (days: MonthDay[]) => days.filter(({ kind }) => kind !== 'OFF' && kind !== 'HOLIDAY');
   /** Chooses all of them, or none when all are chosen already. */
   function toggle(days: ChosenDay[]) {
     const next = new Map(choosing!.chosen);
@@ -49,7 +51,7 @@ export function MonthTable({ month, today, rows, onOpen, choosing }: MonthTableP
             <th scope="col" className="sticky left-0 z-10 bg-hr-subtle py-2 pl-4 text-left">Name</th>
             {dates.map((date) => {
               const number = Number(date.slice(8));
-              const column = choosing ? rows.flatMap((row) => daysOf(row, row.days.filter((day) => day.date === date))) : [];
+              const column = choosing ? rows.flatMap((row) => daysOf(row, withoutFree(row.days.filter((day) => day.date === date)))) : [];
               return (
                 <th key={date} scope="col" className={cn('py-2 text-center', date === today && 'text-hr-ink')}>
                   {column.length > 0
@@ -64,11 +66,11 @@ export function MonthTable({ month, today, rows, onOpen, choosing }: MonthTableP
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {rows.map((row) => { const working = choosing ? daysOf(row, withoutFree(row.days)) : []; return (
             <tr key={row.employeeId} className="border-t border-hr-pressed">
               <th scope="row" abbr={row.name} className="sticky left-0 z-10 break-words bg-hr-surface py-1.5 pl-4 text-left">
                 <PersonCell name={row.name} sub={row.employeeCode} to={`/hr/employees/${row.employeeId}`} />
-                {choosing && daysOf(row).length > 0 && <button type="button" aria-label={`Choose all days of ${row.name}`} onClick={() => toggle(daysOf(row))} className="hr-foot-strong mt-1 block rounded text-hr-accent hover:underline">All days</button>}
+                {working.length > 0 && <button type="button" aria-label={`Choose all working days of ${row.name}`} onClick={() => toggle(working)} className="hr-foot-strong mt-1 block rounded text-hr-accent hover:underline">All working days</button>}
               </th>
               {row.days.map((day) => (
                 <td key={day.date} className="p-0 text-center">
@@ -84,7 +86,7 @@ export function MonthTable({ month, today, rows, onOpen, choosing }: MonthTableP
               <td className="hr-sub pl-2">{row.absent}</td>
               <td className="hr-sub pl-2">{row.waiting}</td>
             </tr>
-          ))}
+          ); })}
         </tbody>
       </table>
     </div>

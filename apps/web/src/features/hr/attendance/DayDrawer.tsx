@@ -163,12 +163,13 @@ function Side({ title, children }: { title: string; children: ReactNode }) {
   return <section aria-label={title} className="min-w-0"><h3 className="hr-headline">{title}</h3><div className="mt-2">{children}</div></section>;
 }
 
+const isGoingOn = ({ state }: Day) => state === 'WORKING' || state === 'NOT_CHECKED_OUT';
+
 /** The shift with the first check-in, and the end, or now while the day is going on. */
 function TimeLine({ day }: { day: Day }) {
   const { date, shift, checkIn } = day;
   const end = endOf(day);
-  const goingOn = day.state === 'WORKING' || day.state === 'NOT_CHECKED_OUT';
-  if (!shift || !checkIn || (!end && !goingOn)) return null;
+  if (!shift || !checkIn || (!end && !isGoingOn(day))) return null;
   const point = (instant: string) => ({ at: minutesInto(date, instant), text: timeOn(date, instant) });
   const [starts, ends] = [shift.starts, shift.ends].map((text) => ({ at: Number(text.slice(0, 2)) * 60 + Number(text.slice(3)), text }));
   return (
@@ -194,7 +195,7 @@ function End({ person: { day, forgottenThisMonth, canChange }, busy, onConfirm, 
     <section aria-label="End of the work" className="flex flex-col gap-3 rounded-hr-control border border-hr-line px-4 py-3">
       {automatic && <p className="hr-body-medium">Closed automatically at {automatic}, the end of the shift.{endOpen ? '' : ' HR confirmed this time.'}</p>}
       {sent && <p className="hr-sub">The phone sent a check-out at {timeOn(date, sent.time)}.</p>}
-      {refused.map(({ id, time }) => <p key={id} className="hr-sub">The phone was refused with a check-out at {timeOn(date, time)}.</p>)}
+      {refused.map(({ id, time }) => <p key={id} className="hr-sub">A check-out at {timeOn(date, time)} was refused at the phone.</p>)}
       {closedAt && <p className="hr-foot text-hr-muted">Check-outs forgotten in {formatMonth(date.slice(0, 7))}: {forgottenThisMonth}</p>}
       {canChange && endOpen && (
         <div className="flex flex-wrap gap-2">
@@ -246,10 +247,16 @@ function UndoDialog({ correction, text, about, onClose }: { correction: Told; te
   }
   return (
     <Confirm title="Undo this correction?" subtitle={about} confirmLabel="Undo it" busyLabel="Undoing" cancelLabel="Go back" danger busy={undo.isPending} onClose={onClose} onConfirm={() => void submit()}>
-      <p className="hr-body">{text}. Without it the day is worked out again. An older correction of the same kind counts again.</p>
+      <p className="hr-body">{text}. Without it the day is worked out again. If there is an older correction of the same kind, that one counts again.</p>
       {problem && <Banner tone="danger" title={problem} />}
     </Confirm>
   );
+}
+
+/** While somebody is at work the server has counted only what lies before the last check-out. */
+function workedText(day: Day): string {
+  if (!isGoingOn(day)) return lengthText(day.workedMinutes);
+  return day.workedMinutes > 0 ? `${lengthText(day.workedMinutes)} up to the last check-out` : 'Counted after the check-out';
 }
 
 function Facts({ day }: { day: Day }) {
@@ -262,7 +269,7 @@ function Facts({ day }: { day: Day }) {
       {shift?.restFrom && <DetailRow label="Rest">{shift.restFrom} to {shift.restTo}</DetailRow>}
       <DetailRow label="Shop">{shop?.name ?? 'None'}</DetailRow>
       {way !== 'PHONE' && <DetailRow label="Way of checking in">{WAYS[way].title}</DetailRow>}
-      <DetailRow label="Worked">{lengthText(day.workedMinutes)}</DetailRow>
+      <DetailRow label="Worked">{workedText(day)}</DetailRow>
       {minutes.filter(([, value]) => value > 0).map(([label, value]) => <DetailRow key={label} label={label}>{lengthText(value)}</DetailRow>)}
     </DetailList>
   );
