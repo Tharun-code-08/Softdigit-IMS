@@ -28,9 +28,10 @@ export const codeUpTo = (most: number): CellReader<string> => (cell) => {
   return textUpTo(most)(cell);
 };
 
+const LONGEST_WORD = 100;
 /** One of the words of the template, whatever its capital letters. */
 export const oneOf = <T>(words: Record<string, T>): CellReader<T> => ({ text }) => {
-  const [labels, typed] = [Object.keys(words), same(text)];
+  const [labels, typed] = [Object.keys(words), text.length > LONGEST_WORD ? null : same(text)];
   const found = labels.find((label) => same(label) === typed);
   if (found === undefined) throw new CellProblem('UNKNOWN_WORD', `Type ${labels.slice(0, -1).join(', ')} or ${labels.at(-1)}.`);
   return words[found];

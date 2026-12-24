@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import { assertSafeXlsx } from './file-inspection';
-import { readFirstSheet, shownNumber } from './first-sheet';
+import { readFirstSheet, shownNumber, tidy } from './first-sheet';
 
 /** A file with these cells in its first sheet, by address. */
 function xlsx(cells: Record<string, XLSX.CellObject>, workbook: Partial<XLSX.WorkBook> = {}): Buffer {
@@ -12,12 +12,12 @@ function xlsx(cells: Record<string, XLSX.CellObject>, workbook: Partial<XLSX.Wor
   return XLSX.write(Object.assign(book, workbook), { type: 'buffer', bookType: 'xlsx', compression: true }) as Buffer;
 }
 /** The same, with the parts of the workbook written by hand: Excel writes some that the library never does. */
-function packed(sheet: string, { sheetPath = 'xl/worksheets/sheet1.xml', texts, styles, state = 'visible', extra = {} }: { sheetPath?: string; texts?: string; styles?: string; /** Of the sheet before. */ state?: string; extra?: Record<string, string> } = {}): Buffer {
+function packed(sheet: string, { sheetPath = 'xl/worksheets/sheet1.xml', texts, styles, state = 'visible', calc = '', link = '', extra = {} }: { sheetPath?: string; texts?: string; styles?: string; /** Of the sheet before. */ state?: string; calc?: string; /** One more link of the workbook. */ link?: string; extra?: Record<string, string> } = {}): Buffer {
   const zip = XLSX.CFB.utils.cfb_new();
   const parts: Record<string, string> = {
     '[Content_Types].xml': `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/book2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>`,
-    'xl/book2.xml': `<x:workbook xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="r"><x:sheets><x:sheet name="Chart" sheetId="4" r:id="rId9"/>${state === 'visible' ? '' : `<x:sheet name="Old" sheetId="1" state="${state}" r:id="rId1"/>`}<x:sheet name="People" sheetId="7" r:id='rId3'/><x:sheet name="Other" sheetId="1" r:id="rId1"/></x:sheets></x:workbook>`,
-    'xl/_rels/book2.xml.rels': `<Relationships><Relationship Id="rId9" Type="t/chartsheet" Target="chart.xml"/><Relationship Id="rId1" Type="t/worksheet" Target="other.xml"/><Relationship Id="rId3" Type="t/worksheet" Target="/${sheetPath}"/><Relationship Id="rId4" Type="t/sharedStrings" Target="texts.xml"/><Relationship Id="rId5" Type="t/styles" Target="styles.xml"/></Relationships>`,
+    'xl/book2.xml': `<x:workbook xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="r"><x:sheets><x:sheet name="Chart" sheetId="4" r:id="rId9"/>${state === 'visible' ? '' : `<x:sheet name="Old" sheetId="1" state="${state}" r:id="rId1"/>`}<x:sheet name="People" sheetId="7" r:id='rId3'/><x:sheet name="Other" sheetId="1" r:id="rId1"/></x:sheets>${calc}</x:workbook>`,
+    'xl/_rels/book2.xml.rels': `<Relationships><Relationship Id="rId9" Type="t/chartsheet" Target="chart.xml"/><Relationship Id="rId1" Type="t/worksheet" Target="other.xml"/><Relationship Id="rId3" Type="t/worksheet" Target="/${sheetPath}"/><Relationship Id="rId4" Type="t/sharedStrings" Target="texts.xml"/><Relationship Id="rId5" Type="t/styles" Target="styles.xml"/>${link}</Relationships>`,
     [sheetPath]: sheet, ...(texts ? { 'xl/texts.xml': texts } : {}), ...(styles ? { 'xl/styles.xml': styles } : {}), ...extra,
   };
   for (const [path, text] of Object.entries(parts)) XLSX.CFB.utils.cfb_add(zip, path, Buffer.from(text));
@@ -78,6 +78,34 @@ describe('the first sheet of a workbook', () => {
     expect(readFirstSheet(file).map((row) => row.map((cell) => cell && [cell.kind, cell.text]))).toEqual([[['text', 'one']], [['text', 'two']], [['broken', ''], ['number', '1']]]);
   });
 
+  it.each([
+    ['whose result is an empty text', '<c r="A1" t="str"><f>IF(B1="","",B1)</f><v/></c>', undefined],
+    ['the same, written in another way', '<c r="A1" t="str"><f>IF(B1="","",B1)</f><v></v></c>', undefined],
+    ['the same, without a value', '<c r="A1" t="str"><f>IF(B1="","",B1)</f></c>', undefined],
+    ['that nobody has worked out', '<c r="A1"><f>UPPER("a")</f><v></v></c>', { kind: 'broken', text: '' }],
+    ['the same, written in another way', '<c r="A1"><f>UPPER("a")</f><v/></c>', { kind: 'broken', text: '' }],
+    ['with a number', '<c r="A1"><f>1+1</f><v>2</v></c>', { kind: 'number', text: '2', format: 'General' }],
+  ])('reads a formula %s', (_what, cell, read) => expect(oneCell(cell)).toEqual(read));
+
+  it('takes no value of a formula that Excel has to work out first', () => {
+    const cells = rows('<row r="1"><c r="A1"><f>"Priya"&amp;" Raman"</f><v>0</v></c><c r="B1"><v>0</v></c></row>');
+    const kinds = (calc: string) => readFirstSheet(packed(cells, { calc }))[0].map((cell) => cell?.kind);
+    expect(kinds('<x:calcPr calcId="124519" fullCalcOnLoad="1"/>')).toEqual(['broken', 'number']);
+    expect(kinds('<x:calcPr calcId="124519"/>')).toEqual(['number', 'number']);
+  });
+
+  it('counts a cell with an empty value as empty', () => {
+    const cells = ['s', 'b', 'd', 'n', 'str'].map((type) => `<c t="${type}"><v></v></c><c t="${type}"><v/></c>`).join('');
+    expect(readFirstSheet(packed(rows(`<row r="1">${cells}<c t="b"><v>0</v></c></row>`)))[0].filter(Boolean)).toEqual([{ kind: 'text', text: 'FALSE' }]);
+  });
+
+  it('reads past the notes that a program wrote between the tags', () => {
+    const note = '<!-- made by a <program> -->';
+    const file = packed(`${note}${rows(`<row r="1">${note}<c r="A1" t="s"><v>0</v></c><c r="B1" t="str"><v>Pri${note}ya</v></c></row>`)}`, { texts: `<sst>${note}<si><t>Asha</t></si></sst>`, calc: note });
+    expect(readFirstSheet(file)[0].map((cell) => cell?.text)).toEqual(['Asha', 'Priya']);
+    expect(() => oneCell('<c r="A1"><v>1</v></c><!-- no end')).toThrow('could not be read');
+  });
+
   it('leaves out links, comments and pictures', () => {
     const file = packed(rows('<row r="1"><c r="A1" t="str"><v>one</v></c></row>', '<hyperlinks><hyperlink ref="A1:XFD9999" location="B1"/></hyperlinks>'), {
       extra: {
@@ -94,6 +122,11 @@ describe('the first sheet of a workbook', () => {
     expect(readFirstSheet(file).map((row) => Array.from(row, (cell) => cell?.kind))).toEqual([['text', 'text'], ['merged', 'text'], ['merged', 'text']]);
   });
 
+  it('leaves a row empty that has nothing of its own', () => {
+    const file = packed(rows('<row r="1"><c r="B1" t="str"><v>x</v></c></row><row r="4"><c r="A4" t="str"><v>y</v></c></row>', '<mergeCells><mergeCell ref="B1:B4"/></mergeCells>'));
+    expect(readFirstSheet(file).map((row) => row.map((cell) => cell?.kind))).toEqual([[undefined, 'text'], [], [], ['text', 'merged']]);
+  });
+
   it('leaves out merged cells whose corners are the wrong way round', () => {
     const file = packed(rows('<row r="1"><c r="B1" t="str"><v>x</v></c></row><row r="9999"><c r="A9999" t="str"><v>y</v></c></row>', `<mergeCells>${'<mergeCell ref="B1:A9999"/>'.repeat(5_000)}</mergeCells>`));
     expect(readFirstSheet(file).flat().filter(Boolean)).toHaveLength(2);
@@ -104,7 +137,12 @@ describe('the first sheet of a workbook', () => {
     expect(() => readFirstSheet(packed(rows('<row r="1"><c r="A1" t="str"><v>one</v></c></row>', `<mergeCells>${'<mergeCell ref="A1:GR1"/>'.repeat(1_300)}</mergeCells>`)))).toThrow('far more cells');
   });
 
+  it('takes the same text for the same, however it was typed', () => {
+    for (const text of ['Rene\u0301', 'Rene\u00ad\u0301', ' Ren\u00e9\u200b ']) expect(tidy(text)).toBe('Ren\u00e9');
+  });
+
   it('refuses what it cannot read as a whole', () => {
+    expect(() => readFirstSheet(packed(rows(''), { link: `<Relationship Id="rId7" Type="t/theme" Target="${'a/'.repeat(501)}"/>` }))).toThrow('could not be read');
     expect(() => readFirstSheet(packed(rows('<row r="1"><c r="A1" t="s"><v>5</v></c></row>')))).toThrow('could not be read');
     expect(() => readFirstSheet(packed(rows('<row r="1"><c r="A1" t="str"><v>a\0b</v></c></row>')))).toThrow('could not be read');
   });
@@ -115,6 +153,7 @@ describe('the first sheet of a workbook', () => {
     ['a tag within a text', '<c r="A1" t="str"><v>a<b</v></c>'],
     ['a section that no usual program writes', '<c r="A1" t="str"><v><![CDATA[a]]></v></c>'],
     ['more text than a cell of Excel holds', `<c r="A1" t="str"><v>${'x'.repeat(400_001)}</v></c>`],
+    ['a row that is no whole number', '</row><row r="2.5"><c><v>1</v></c>'],
     ['a place that no sheet has', '<c r="A1048577"><v>1</v></c>'],
     ['a kind of cell that nobody knows', '<c r="A1" t="x"><v>1</v></c>'],
   ])('refuses %s', (_what, cell) => expect(() => oneCell(cell)).toThrow('could not be read'));
@@ -122,7 +161,7 @@ describe('the first sheet of a workbook', () => {
   it('says which cell holds too much text', () => {
     expect(oneCell(`<c r="A1" t="str"><v>${'x'.repeat(5_000)}</v></c>`)?.text).toHaveLength(5_000);
     expect(() => oneCell(`<c r="B7" t="str"><v>${'x'.repeat(5_001)}</v></c>`)).toThrow('Cell B7 holds more text than any column takes. Shorten it.');
-    expect(() => oneCell(`<c r="B7" t="str"><v>a${'\u0301'.repeat(30)}</v></c>`)).toThrow('Cell B7 holds more text');
+    for (const between of ['', '\u00ad']) expect(() => oneCell(`<c r="B7" t="str"><v>a${`\u0301${between}`.repeat(30)}</v></c>`)).toThrow('Cell B7 holds more text');
     expect(oneCell(`<c r="A1" t="str"><v>a${'\u0301'.repeat(29)}</v></c>`)).toBeDefined();
   });
 
@@ -145,7 +184,7 @@ describe('the first sheet of a workbook', () => {
 
   it.each([
     ['Ren&#233;', 'René'], ['&#x92A;&#x94D;&#x930;&#x93F;&#x92F;&#x93E;', 'प्रिया'], ['&#2950;னந்த்', 'ஆனந்த்'], ['a &amp;lt; b', 'a &lt; b'], ['&quot;R&amp;D&quot; &lt;1&gt;', '"R&D" <1>'],
-    ['line one_x000D_\nline two', 'line one\nline two'], ['_x005F_x0041_', '_x0041_'],
+    ['line one_x000D_\nline two', 'line one\nline two'], ['_x005F_x0041_', '_x0041_'], ['_x00e9_ and _x00E9_', 'é and é'], ['EMP_X0041_A', 'EMP_X0041_A'],
   ])('reads %s once, in every kind of text', (written, text) => {
     const file = packed(rows(`<row r="1"><c r="A1" t="str"><v>${written}</v></c><c r="B1" t="inlineStr"><is><t>${written}</t></is></c><c r="C1" t="s"><v>0</v></c></row>`), { texts: `<sst><si><t xml:space="preserve">${written}</t></si></sst>` });
     expect(readFirstSheet(file)).toEqual([[{ kind: 'text', text }, { kind: 'text', text }, { kind: 'text', text }]]);
@@ -165,7 +204,7 @@ describe('the first sheet of a workbook', () => {
     ]);
   });
 
-  it.each([['7', '"EMP"000', 'EMP007'], ['7', '0000', '0007'], ['1007', '#,##0', '1,007'], ['1007', 'General', '1007'], ['1007', '0', '1007'], ['1007', '@', '1007'], ['7', '[$-4009]0', '7'], ['7', '[$-en-US]General', '7'], ['7', '[$-409]000', '007'], ['7', '[$₹-4009]0', '₹7']])('shows %s with the format %s as %s', (text, format, shown) => {
+  it.each([['7', '"EMP"000', 'EMP007'], ['7', '0000', '0007'], ['1007', '#,##0', '1,007'], ['1007', 'General', '1007'], ['1007', '0', '1007'], ['1007', '@', '1007'], ['7', '[$-4009]0', '7'], ['7', '[$-en-US]General', '7'], ['7', '[$-409]000', '007'], ['7', '[$₹-4009]0', '₹7'], ['7', `${'0'.repeat(256)}`, '7']])('shows %s with the format %s as %s', (text, format, shown) => {
     expect(shownNumber({ kind: 'number', text, format })).toBe(shown);
   });
 });

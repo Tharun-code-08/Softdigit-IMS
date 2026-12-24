@@ -73,6 +73,7 @@ describe('one row', () => {
     ['a relative without saying who', { 'Father’s or husband’s name': 'Raman K' }, ['Father or husband: BOTH_NEEDED']],
     ['a relative without a name', { 'Father or husband': 'Father' }, ['Father’s or husband’s name: BOTH_NEEDED']],
     ['another word than the template has', { Gender: 'F' }, ['Gender: UNKNOWN_WORD']],
+    ['a long text instead of a word', { Gender: 'Female '.repeat(50) }, ['Gender: UNKNOWN_WORD']],
     ['a mobile number that lost its zero', { 'Mobile number': 900000142 }, ['Mobile number: NOT_TEXT']],
     ['a mobile number with the country', { 'Mobile number': 919000000142 }, []],
     ['a landline', { 'Mobile number': '04424641234' }, ['Mobile number: BAD_MOBILE']],
