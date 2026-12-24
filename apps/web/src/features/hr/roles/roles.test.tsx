@@ -459,6 +459,18 @@ describe('what somebody may do', () => {
     expect(screen.queryByRole('button', { name: 'Set pay line' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['only where the server refuses it too', [], 'job, pay'],
+    ['not without the settings of HR', null, 'pay'],
+  ])('the note on the own record names the job: %s', async (_, settings, named) => {
+    signIn('SALES', HR_RIGHTS);
+    access = { ...doorOpen({ ...EVERYTHING, giveHr: false }), ownEmployeeId: 'e1' };
+    answers['/employees/e1'] = { ...asha, user: null };
+    if (settings) answers['/hr-settings'] = settings;
+    open('/hr/employees/e1');
+    expect(await screen.findByText(`This is your own record. Only the Owner can change your ${named}, bank details, dates, status and login.`)).toBeInTheDocument();
+  });
+
   it('the kind "HR role and salaries" is in the history of a company with an HR role, and names the person', async () => {
     answers['/hr-history'] = [
       { id: 'h1', at: '2026-12-23T08:00:00Z', action: 'HR_GIVEN', by: 'Someone', employee: null, runId: null, changes: [{ field: 'userId', from: null, to: 'Meena' }], reason: null },

@@ -214,6 +214,9 @@ describe('HR role: HR alone (e2e)', () => {
     await call(owner.token, 'post', '/hr-roles/invitations', 400, { email: newEmail() });
     await invite(400, { email: newEmail(), employeeId: randomUUID() });
     const hr = await hrAlone(own.id);
+    // So the website knows it before they press anything.
+    expect(await call(hr.token, 'get', '/auth/hr-access', 200)).toMatchObject({ applies: true, ownEmployeeId: own.id });
+    expect(await call(owner.token, 'get', '/auth/hr-access', 200)).toMatchObject({ ownEmployeeId: null });
     expect(await call(hr.token, 'patch', `/employees/${own.id}`, 403, { basicSalary: 90000 })).toMatchObject({ code: 'OWN_RECORD' });
     await call(hr.token, 'patch', `/employees/${colleague.id}`, 200, { basicSalary: 30000 });
     // Nor do they let themselves into the phone app.

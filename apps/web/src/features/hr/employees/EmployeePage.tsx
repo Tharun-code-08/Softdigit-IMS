@@ -3,6 +3,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import * as Tabs from '@radix-ui/react-tabs';
 import { formatDate } from '@/pages/accounting/format-date';
 import { useEmployee, useUpdateEmployee, type Employee } from '@/hooks/use-employees';
+import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { useStaffLogin, useStaffLoginsAvailable, useStaffPhones } from '@/hooks/use-staff-logins';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
@@ -20,7 +21,7 @@ import { AccountNumber } from './AccountNumber';
 import { CheckInCard } from './CheckInCard';
 import { PRIVATE_FIELDS, wasShown } from './employee-form';
 import { EMPLOYEE_STATUS, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
-import { FROM_HR, OWN_RECORD_NOTE } from './form-link';
+import { FROM_HR, ownRecordNote } from './form-link';
 import { LoginPanel } from './LoginPanel';
 import { PayHiddenCard } from './PayHiddenCard';
 
@@ -40,6 +41,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const canChange = hasPermission(user, 'employee:write');
   const canEdit = useHrCan().changePeople && canChange;
   const isOwn = useIsOwnRecord(employee);
+  const settings = useHrSettings(isOwn);
   const isPayHidden = useIsPayHiddenFromMe(employee);
   const canSeePay = hasPermission(user, 'payroll:read') && !isPayHidden;
   // A field the server left out is not an empty one: the card would say “None”.
@@ -99,7 +101,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
             ['Linked login', employee.user ? [employee.user.name, employee.user.email && `(${employee.user.email})`].filter(Boolean).join(' ') : 'None'],
           ]} />
           {employee.notes ? <Card><CardTitle>Notes</CardTitle><p className="hr-body whitespace-pre-wrap break-words px-4 pb-4">{employee.notes}</p></Card> : null}
-          {canEdit && <div className="lg:col-span-2">{isOwn ? <Note icon="info">{OWN_RECORD_NOTE}</Note> : <ArchiveButton employee={employee} />}</div>}
+          {canEdit && <div className="lg:col-span-2">{isOwn ? <Note icon="info">{ownRecordNote(!!settings.data)}</Note> : <ArchiveButton employee={employee} />}</div>}
         </Tabs.Content>
         <Tabs.Content value="bank" className={panels}>
           {canSeeBank && (

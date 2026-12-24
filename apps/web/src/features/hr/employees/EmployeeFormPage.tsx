@@ -9,6 +9,7 @@ import {
   useUpdateEmployee,
   type Employee,
 } from '@/hooks/use-employees';
+import { useHrSettings } from '@/hooks/use-hr-settings';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
@@ -31,7 +32,7 @@ import {
 } from './employee-form';
 import { EMPLOYEE_STATUSES, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
 import { EmployeePicker } from './EmployeePicker';
-import { FROM_HR, OWN_RECORD_NOTE, PAY_HIDDEN_NOTE } from './form-link';
+import { FROM_HR, ownRecordNote, PAY_HIDDEN_NOTE } from './form-link';
 import { unfinishedInputs } from './typed-inputs';
 
 /** New employee, and at `/hr/employees/:id/edit` the same form for one who is already there. */
@@ -74,6 +75,7 @@ function Editor({ employee }: { employee: Employee | null }) {
   // Somebody may change pay without seeing it, but not where the bank fields they may see were left out.
   const canSetPay = hasPermission(user, 'payroll:manage') && !isPayHidden && (canSetBank || !hasBankRight);
   const isOwn = useIsOwnRecord(loaded);
+  const settings = useHrSettings(isOwn);
   const savedAccount = loaded?.bankAccountNumber ?? null;
   // The server's rule: not for somebody who had left before.
   const hadLeft = loaded?.status === 'EXITED' || loaded?.isActive === false;
@@ -137,7 +139,7 @@ function Editor({ employee }: { employee: Employee | null }) {
           </>
         )}
       />
-      {isOwn && <Banner tone="info" title={OWN_RECORD_NOTE} />}
+      {isOwn && <Banner tone="info" title={ownRecordNote(!!settings.data)} />}
       {isPayHidden && <Banner tone="info" icon="lock" title={PAY_HIDDEN_NOTE} />}
       {formError && <Banner tone="danger" title="The employee was not saved" message={formError} />}
       <div ref={fieldsRef} className="flex flex-col items-stretch gap-5 xl:flex-row xl:items-start">
