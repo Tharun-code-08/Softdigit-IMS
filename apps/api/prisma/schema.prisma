@@ -648,6 +648,7 @@ model Company {
   payrollRuns                 PayrollRun[]
   employeeSecrets             EmployeeSecret[]
   hrHistory                   HrHistory[]
+  hrOwnerAlerts               HrOwnerAlert[]
   hrShopRules                 HrShopRules[]
   shifts                      Shift[]
   shiftVersions               ShiftVersion[]
@@ -3964,6 +3965,10 @@ enum AlertType {
   PERIOD_LOCK_REMINDER
   // Support chat: a person from SoftDigit replied (Control Center release 9 follow-up). Never carries the reply text.
   SUPPORT_REPLY
+
+  // HR, to the Owner: somebody changed bank details or pay. Never carries an amount or a number.
+  HR_BANK_CHANGED
+  HR_PAY_CHANGED
 }
 
 model Customer {
@@ -12211,6 +12216,7 @@ model HrHistory {
   reason     String?
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  alerts     HrOwnerAlert[]
 
   @@index([companyId, createdAt])
   @@index([companyId, employeeId, createdAt])
@@ -12248,6 +12254,35 @@ model HrSettingVersion {
 
   @@id([companyId, key])
   @@map("hr_setting_versions")
+}
+
+enum HrOwnerAlertKind {
+  BANK
+  PAY
+}
+
+/// HR: what the Owner still has to be told of a line of the history, in the app and by email. Written with the line, and
+/// deleted when nobody has to be told, or after 30 days.
+model HrOwnerAlert {
+  id         String           @id @default(uuid()) @db.Uuid
+  companyId  String           @map("company_id") @db.Uuid
+  historyId  String           @map("history_id") @db.Uuid
+  kind       HrOwnerAlertKind
+  /// Who made the change worked for HR, or saw salaries by the Owner's yes, at that moment.
+  marked     Boolean
+  toldAt     DateTime?        @map("told_at") @db.Timestamptz(6)
+  mailedAt   DateTime?        @map("mailed_at") @db.Timestamptz(6)
+  mailTries  Int              @default(0) @map("mail_tries") @db.SmallInt
+  mailNextAt DateTime?        @map("mail_next_at") @db.Timestamptz(6)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  history HrHistory @relation(fields: [historyId], references: [id], onDelete: Cascade)
+
+  @@unique([historyId, kind])
+  @@index([companyId, kind, mailedAt])
+  @@index([createdAt])
+  @@map("hr_owner_alerts")
 }
 
 /// HR: what happens with a check-in outside the shop, or without a location. FLAG lets it through for HR to look at.
