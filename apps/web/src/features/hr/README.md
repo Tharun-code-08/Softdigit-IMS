@@ -17,6 +17,9 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
   until the page is reloaded. `?sample=` starts from another situation: `parts-off`, `no-employees`, `no-requests`,
   `month-locked`.
 
+- The tabs "Job history" and "Documents" of an employee: `/hr/employee-tabs`, with `?tab=Documents`. The page of one
+  employee is connected already, so they wait on an address of their own. See "The two tabs that wait".
+
 ## Connected pages
 
 Search, filters and tabs are kept in the address, so a link can open them and Back leads to the same list.
@@ -103,6 +106,13 @@ verification. It locks after 30 minutes without use. For everybody else nothing 
    that imports it would bring the made-up people into the production build.
 3. Move its route from `SampleApp.tsx` to `HrApp.tsx` with its permission, take `sample` off its line in `NAV`, and
    remove its lines from `api/hr-api.ts`.
+
+### The two tabs that wait
+
+`job/` and `documents/` already work with the planned addresses and answers of the server. `use-job.ts` and
+`use-documents.ts` name the address of each call. To connect a tab, put the API call in place of the stand-in there, move
+the file to `@/hooks`, and show the tab in `employees/EmployeePage.tsx`. When both are there, `pages/EmployeeTabsPage.tsx`
+and its line in `NAV` go.
 
 ## Good to know
 
