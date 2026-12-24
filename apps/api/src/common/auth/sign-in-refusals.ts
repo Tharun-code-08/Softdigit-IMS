@@ -27,6 +27,8 @@ export type SignInRefusal =
   | 'LOGIN_LOCKED'
   /** The second step of the sign-in has ended or was used: start the sign-in again. */
   | 'TWO_STEP_ENDED'
+  /** The code to set a new password is wrong, has ended, or was never sent: one reason for all, so nobody learns which emails have an account. */
+  | 'RESET_CODE_REFUSED'
   /** HR's code is wrong, has ended, or was never shown: one reason for all, so nobody learns which numbers have one. */
   | 'HR_CODE_REFUSED'
   /** HR's code was right, but this login does not open with one. The message says why. */

@@ -22,6 +22,7 @@ function setup({ hrIsOn = false } = {}) {
               employeeCode: 'EMP-00001',
               status: 'ACTIVE',
               isActive: true,
+              shopId: null,
               joiningDate: null as Date | null,
               exitDate: null as Date | null,
               bankAccountNumber: null,
@@ -42,11 +43,13 @@ function setup({ hrIsOn = false } = {}) {
         name: 'Asha Rao',
         employeeCode: 'EMP-00001',
         status: data.status ?? 'ACTIVE',
+        shopId: null,
         secrets: [],
       })),
     },
     department: { findFirst: jest.fn().mockResolvedValue({ id: 'd1', isActive: true }) },
     hrHistory: { create: jest.fn() },
+    hrHomeShop: { findFirst: jest.fn().mockResolvedValue({ shopId: null }), create: jest.fn(), deleteMany: jest.fn() },
     $queryRaw: jest.fn(),
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
     companyMembership: { findFirst: jest.fn().mockResolvedValue({ id: 'm1' }) },
@@ -124,13 +127,73 @@ describe('employees service', () => {
     left({ status: 'EXITED' });
     await expect(svc.update(user, 'e1', { status: 'ACTIVE', joiningDate: '2026-12-01' })).rejects.toMatchObject(refused);
     expect(prisma.employee.update).not.toHaveBeenCalled();
+    // On notice is at work too.
+    await expect(svc.update(user, 'e1', { status: 'ON_NOTICE' })).rejects.toMatchObject(refused);
     await svc.update(user, 'e1', { status: 'ACTIVE', exitDate: null });
-    await svc.update(user, 'e1', { status: 'ON_NOTICE' });
+    left({ status: 'ON_NOTICE' });
+    await svc.update(user, 'e1', { designation: 'Lead' });
     left({ status: 'EXITED', isActive: false });
     await svc.update(user, 'e1', { isActive: true }); // the record is back, the person is still marked as left
     left({});
     await svc.update(user, 'e1', { designation: 'Lead' });
     expect(prisma.employee.update).toHaveBeenCalledTimes(4);
+  });
+
+  describe('leaving without a last working day', () => {
+    // 00:30 on 25 December in India, still the 24th in Greenwich.
+    beforeEach(() => { jest.useFakeTimers({ now: new Date('2026-12-24T19:00:00Z') }); });
+    afterEach(() => { jest.useRealTimers(); });
+    const [today, yesterday] = [new Date('2026-12-25'), new Date('2026-12-24')];
+    const stored = async (over: object) => {
+      const { prisma, ...rest } = setup();
+      const record = (await prisma.employee.findUnique({ where: { id: 'e1' } }))!;
+      prisma.employee.findUnique.mockResolvedValue({ ...record, ...over });
+      const exitDate = () => prisma.employee.update.mock.calls.at(-1)![0].data.exitDate;
+      return { ...rest, prisma, exitDate };
+    };
+
+    it('writes today in the company, when somebody is set to exited or archived and when they are added so', async () => {
+      const { svc, prisma, user, exitDate } = await stored({});
+      for (const change of [{ status: 'EXITED' }, { isActive: false }, { status: 'EXITED', exitDate: null }] as const) {
+        await svc.update(user, 'e1', change);
+        expect(exitDate()).toEqual(today);
+      }
+      await svc.update(user, 'e1', { status: 'EXITED', exitDate: '2026-12-01' });
+      expect(exitDate()).toEqual(new Date('2026-12-01'));
+      await svc.update(user, 'e1', { status: 'ON_NOTICE' });
+      expect(exitDate()).toBeUndefined();
+      const added = () => prisma.employee.create.mock.calls.at(-1)![0].data as { exitDate?: Date | null };
+      await svc.create(user, { name: 'Vikram', status: 'EXITED' });
+      expect(added().exitDate).toEqual(today);
+      // Never came: gone before the joining day, so on no day at work.
+      await svc.create(user, { name: 'Vikram', isActive: false, joiningDate: '2027-01-05' });
+      expect(added().exitDate).toEqual(today);
+      await svc.create(user, { name: 'Vikram' });
+      expect(added().exitDate).toBeNull();
+    });
+
+    it('keeps a last day that is there, and does not invent one for a record from before this rule', async () => {
+      const planned = await stored({ exitDate: new Date('2026-12-31') });
+      await planned.svc.update(planned.user, 'e1', { status: 'EXITED' });
+      expect(planned.exitDate()).toBeUndefined();
+      const old = await stored({ status: 'EXITED' });
+      await old.svc.update(old.user, 'e1', { designation: 'Lead', status: 'EXITED' });
+      await old.svc.update(old.user, 'e1', { isActive: false });
+      expect(old.prisma.employee.update.mock.calls.map(([{ data }]) => data.exitDate)).toEqual([undefined, undefined]);
+    });
+
+    it('taking somebody back on the day they left asks about that day too, or they would count as gone tomorrow', async () => {
+      for (const [gone, back] of [[{ status: 'EXITED' }, { status: 'ACTIVE' }], [{ isActive: false }, { isActive: true }], [{ status: 'EXITED' }, { status: 'ON_NOTICE' }]] as const) {
+        const { svc, user, exitDate } = await stored({ ...gone, exitDate: today });
+        await expect(svc.update(user, 'e1', back)).rejects.toMatchObject({ status: 409, response: { code: 'LAST_DAY_IN_PAST', message: 'The last working day is today. Clear it or choose a later one.' } });
+        await svc.update(user, 'e1', { ...back, exitDate: null });
+        expect(exitDate()).toBeNull();
+        // Somebody who says that today is the last day means it.
+        await svc.update(user, 'e1', { ...back, exitDate: '2026-12-25' });
+        const before = await stored({ ...gone, exitDate: yesterday });
+        await expect(before.svc.update(before.user, 'e1', back)).rejects.toMatchObject({ response: { message: 'The last working day is in the past. Clear it or choose a later one.' } });
+      }
+    });
   });
 
   it('refuses a department outside the company', async () => {

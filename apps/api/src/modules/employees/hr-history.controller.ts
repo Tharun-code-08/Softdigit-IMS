@@ -16,7 +16,7 @@ export class HrHistoryController {
 
   @RequirePermission('employee:write')
   @Get()
-  @ApiOperation({ summary: 'Changes to staff, logins and pay, newest first; pay and bank data only with the right to them' })
+  @ApiOperation({ summary: 'Changes to staff, logins, pay, shops, shifts, roster and holidays, newest first; pay and bank data only with the right to them' })
   list(@CurrentUser() user: RequestUser, @Query() query: ListHrHistoryDto) {
     return this.history.list(user, query);
   }

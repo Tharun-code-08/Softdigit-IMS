@@ -7,7 +7,8 @@ export type HrAction =
   | 'PAY_SET' | 'PAY_ENDED' | 'PAY_TAKEN_OUT' | 'COMPONENT_CHANGED'
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID'
-  | LoginAction;
+  | LoginAction
+  | SetupAction;
 
 /** What happened to somebody's login for the HR phone app, and to the phones they use it on. */
 export type LoginAction =
@@ -15,10 +16,20 @@ export type LoginAction =
   | 'LOGIN_BLOCKED' | 'LOGIN_UNBLOCKED' | 'LOGIN_RESET'
   | 'PHONE_NEW' | 'PHONE_APPROVED' | 'PHONE_SIGNED_OUT';
 
+/**
+ * What was changed for shops, shifts, holidays and the roster. A line of the roster is about its employee; in the others
+ * the first change names the thing.
+ */
+export type SetupAction =
+  | 'SHOP_RULES_CHANGED'
+  | 'SHIFT_ADDED' | 'SHIFT_RENAMED' | 'SHIFT_TIMES_CHANGED' | 'SHIFT_CHANGE_TAKEN_BACK' | 'SHIFT_ARCHIVED' | 'SHIFT_RESTORED'
+  | 'HOLIDAY_ADDED' | 'HOLIDAY_CHANGED' | 'HOLIDAY_REMOVED'
+  | 'USUAL_SHIFT_SET' | 'USUAL_SHIFT_TAKEN_BACK' | 'ROSTER_DAYS_CHANGED';
+
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 
 /**
- * Keeps a change to staff or pay. In the same transaction as the change, so neither exists without the other. Salary
+ * Keeps a change to staff, pay or the HR setup. In the same transaction as the change, so neither exists without the other. Salary
  * amounts belong here and not in the audit log: this table is read only by HR code, which checks payroll:read. Bank and
  * ID numbers must be masked by the caller.
  */
@@ -28,6 +39,16 @@ export async function recordHrChange(
   entry: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string },
 ) {
   await tx.hrHistory.create({ data: { ...entry, companyId: requireCompanyId(user), actorId: user.id } });
+}
+
+/** The same for one change to many employees: a line for each of them. */
+export async function recordHrChanges(
+  tx: Prisma.TransactionClient,
+  user: RequestUser,
+  { action, reason, people }: { action: HrAction; reason?: string; people: { employeeId: string; changes: HrChange[] }[] },
+) {
+  const companyId = requireCompanyId(user);
+  await tx.hrHistory.createMany({ data: people.map((person) => ({ ...person, action, reason, companyId, actorId: user.id })) });
 }
 
 /**

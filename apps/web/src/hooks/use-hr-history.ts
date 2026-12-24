@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 
-export type HrHistoryKind = 'employee' | 'login' | 'pay' | 'run';
+export type HrHistoryKind = 'employee' | 'login' | 'pay' | 'run' | 'setup';
 
 export type HrHistoryLine = {
   id: string;

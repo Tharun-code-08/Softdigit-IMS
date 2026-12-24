@@ -51,9 +51,6 @@ export type MonthRow = { employeeId: string; shopId: string; name: string; days:
 export type MonthLock = { by: string; at: string };
 export type AttendanceMonth = { month: string; rows: MonthRow[]; lock: MonthLock | null; review: { employeeId: string; name: string; date: string }[] };
 
-export type RosterCell = { kind: 'shift' | 'holiday' | 'leave' | 'week-off'; label: string };
-export type RosterRow = { employeeId: string; shopId: string; name: string; cells: RosterCell[] };
-
 export type RequestStatus = 'waiting' | 'approved' | 'rejected' | 'cancelled';
 type RequestBase = { id: string; employeeId: string; name: string; status: RequestStatus; decidedBy: string | null; sentAt: string; comment?: string };
 export type LeaveRequest = RequestBase & { kind: 'leave'; type: string; from: string; to: string; days: number };

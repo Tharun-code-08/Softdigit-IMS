@@ -27,6 +27,19 @@ const ACTIONS: Record<string, string> = {
   RUN_APPROVED: 'Payroll run approved',
   RUN_RETURNED: 'Payroll run sent back',
   RUN_PAID: 'Payroll run paid',
+  SHOP_RULES_CHANGED: 'Check-in rules of a shop changed',
+  SHIFT_ADDED: 'Shift added',
+  SHIFT_RENAMED: 'Shift renamed',
+  SHIFT_TIMES_CHANGED: 'Times of a shift changed',
+  SHIFT_CHANGE_TAKEN_BACK: 'Coming change of a shift taken back',
+  SHIFT_ARCHIVED: 'Shift archived',
+  SHIFT_RESTORED: 'Shift restored',
+  HOLIDAY_ADDED: 'Holiday added',
+  HOLIDAY_CHANGED: 'Holiday changed',
+  HOLIDAY_REMOVED: 'Holiday removed',
+  USUAL_SHIFT_SET: 'Usual shift set',
+  USUAL_SHIFT_TAKEN_BACK: 'Coming usual shift taken back',
+  ROSTER_DAYS_CHANGED: 'Days on the roster changed',
 };
 
 const FIELDS: Record<string, string> = {
@@ -35,15 +48,25 @@ const FIELDS: Record<string, string> = {
   joiningDate: 'Joining date', exitDate: 'Last working day', status: 'Status', reportsToId: 'Reports to', shopId: 'Work location', userId: 'Linked login',
   payType: 'Pay basis', basicSalary: 'Basic pay', bankAccountName: 'Bank account holder', bankAccountNumber: 'Account number', bankIfsc: 'IFSC code',
   upiId: 'UPI id', idProofType: 'ID type', idProofNumber: 'ID number', notes: 'Notes', isActive: 'Record',
+  shop: 'Shop', latitude: 'Latitude', longitude: 'Longitude', radius: 'Radius in metres', outside: 'Outside the shop', noLocation: 'No location', attendanceFrom: 'First day of attendance',
+  shift: 'Shift', starts: 'Starts', ends: 'Ends', restFrom: 'Rest from', restTo: 'Rest to', graceMinutes: 'Grace in minutes', validFrom: 'From which day',
+  holiday: 'Holiday', date: 'Date', kind: 'Kind', allShops: 'All shops', shopIds: 'Shops', shops: 'Shops',
+  weeklyOffs: 'Weekly days off', from: 'From which day', days: 'Days', to: 'Changed to',
 };
 
 const VALUES: Record<string, Record<string, string>> = {
   isActive: { true: 'Active', false: 'Archived' },
   status: { ACTIVE: 'Active', ON_NOTICE: 'On notice', EXITED: 'Exited' },
   payType: { MONTHLY: 'Per month', HOURLY: 'Per hour' },
+  outside: { FLAG: 'Allow and flag', REFUSE: 'Refuse' },
+  noLocation: { FLAG: 'Allow and flag', REFUSE: 'Refuse' },
+  kind: { NATIONAL: 'National', FESTIVAL: 'Festival' },
+  allShops: { true: 'Yes', false: 'No' },
+  archived: { true: 'Yes', false: 'No' },
+  weeklyOffs: { none: 'None' },
   employmentType: { FULL_TIME: 'Full time', PART_TIME: 'Part time', CONTRACT: 'Contract', INTERN: 'Intern' },
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from']);
 
 /** "netTotal" to "Net total": a field of payroll that has no name of its own above. */
 const spelledOut = (key: string) => {
@@ -57,6 +80,8 @@ export const fieldText = (field: string) => FIELDS[field] ?? spelledOut(field);
 export function valueText(field: string, value: string | null): string {
   if (value === null || value === '') return 'empty';
   if (DATES.has(field) && /^\d{4}-\d{2}-\d{2}/.test(value)) return formatDate(value);
+  // One day, or two with "to" between them.
+  if (field === 'days') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));
   return VALUES[field]?.[value] ?? value;
 }
 
@@ -64,5 +89,7 @@ export function valueText(field: string, value: string | null): string {
 export function changeText({ field, from, to }: HrHistoryLine['changes'][number]): string {
   if (from === null && to === null) return fieldText(field);
   if (from === null) return `${fieldText(field)}: ${valueText(field, to)}`;
+  // A usual shift that was taken back before it started.
+  if (field === 'from' && to === null) return `It was to start on: ${valueText(field, from)}`;
   return `${fieldText(field)}: ${valueText(field, from)} → ${valueText(field, to)}`;
 }

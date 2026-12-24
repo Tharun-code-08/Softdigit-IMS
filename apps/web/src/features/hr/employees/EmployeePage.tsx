@@ -119,10 +119,14 @@ function Details({ title, rows }: { title: string; rows: Row[] }) {
   );
 }
 
-/** Archives or restores the record. A last working day in the past must be cleared before a restore. */
+/** Archives or restores the record. A last working day of today or before must be cleared before a restore. */
 function ArchiveButton({ employee }: { employee: Employee }) {
   const update = useUpdateEmployee();
   const [asking, setAsking] = useState<'archive' | 'clear-last-day' | null>(null);
+  // The server saves today only when somebody leaves with this step, not when they had left before.
+  const lastDayNote = employee.exitDate ? '' : employee.status === 'EXITED'
+    ? 'Set the last working day first, so payroll can pay the last month.'
+    : 'Today will be saved as the last working day, and pay runs until then. If it was another day, set that one first.';
 
   async function archive() {
     try {
@@ -152,12 +156,12 @@ function ArchiveButton({ employee }: { employee: Employee }) {
         : <Button look="secondary" size="small" busy={!asking && update.isPending && 'Restoring'} onClick={() => void restore()}>Restore this record</Button>}
       {asking === 'archive' && (
         <Confirm title={`Archive ${employee.name}?`} confirmLabel="Archive" busyLabel="Archiving" danger busy={update.isPending} onClose={() => setAsking(null)} onConfirm={() => void archive()}>
-          <p className="hr-body">The record moves to the archived rows and keeps its employee number. If this person is leaving, set the last working day first, so payroll can pay the last month.</p>
+          <p className="hr-body">The record moves to the archived rows and keeps its employee number. {lastDayNote}</p>
         </Confirm>
       )}
       {asking === 'clear-last-day' && (
         <Confirm title={`Clear the last working day of ${employee.name}?`} confirmLabel="Clear it and restore" busyLabel="Restoring" busy={update.isPending} onClose={() => setAsking(null)} onConfirm={() => void restore(true)}>
-          <p className="hr-body">The last working day{employee.exitDate ? ` (${formatDate(employee.exitDate)})` : ''} is in the past, so this person would get no pay. If they work here again, clear it and restore the record.</p>
+          <p className="hr-body">The last working day is {employee.exitDate ? formatDate(employee.exitDate) : 'over'}. After it this person gets no pay and is not on the roster. If they go on working here, clear it and restore the record.</p>
         </Confirm>
       )}
     </>
