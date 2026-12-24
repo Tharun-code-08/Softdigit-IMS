@@ -40,6 +40,10 @@ export const STATUS = status({
   upcoming: { label: 'Upcoming', icon: 'clock', tone: 'info' },
   ended: { label: 'Ended', icon: 'minus', tone: 'neutral' },
 
+  'ends-soon': { label: 'Ends soon', icon: 'clock', tone: 'warning' },
+  expired: { label: 'Ended', icon: 'warning', tone: 'danger' },
+  deleted: { label: 'Deleted', icon: 'minus', tone: 'neutral' },
+
   'run-draft': { label: 'Draft', icon: 'edit', tone: 'neutral' },
   'run-review': { label: 'In review', icon: 'eye', tone: 'info' },
   'run-approved': { label: 'Approved', icon: 'check', tone: 'accent' },

@@ -26,6 +26,7 @@ beforeEach(() => { latency.save = 0; });
 describe('every page opens', () => {
   it.each([
     ['/hr', 'Good morning, Suganya'],
+    ['/hr/employee-tabs', 'Priya Raman'],
     ['/hr/attendance', 'Attendance'],
     ['/hr/attendance/month', 'December 2026'],
     ['/hr/attendance/selfies', 'Selfie check'],

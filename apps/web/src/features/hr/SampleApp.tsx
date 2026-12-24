@@ -9,6 +9,7 @@ import { ApprovalsPage } from './pages/ApprovalsPage';
 import { AttendanceMonthPage } from './pages/AttendanceMonthPage';
 import { AttendancePage } from './pages/AttendancePage';
 import { DashboardPage } from './pages/DashboardPage';
+import { EmployeeTabsPage } from './pages/EmployeeTabsPage';
 import { LeaveCalendarPage } from './pages/LeaveCalendarPage';
 import { LeaveRequestsPage } from './pages/LeaveRequestsPage';
 import { LeaveTypesPage } from './pages/LeaveTypesPage';
@@ -29,6 +30,7 @@ export function SampleApp() {
     <Routes>
       <Route element={<SampleFrame />}>
         <Route index element={<DashboardPage />} />
+        <Route path="employee-tabs" element={<EmployeeTabsPage />} />
         <Route path="attendance" element={<AttendancePage />} />
         <Route path="attendance/month" element={<AttendanceMonthPage />} />
         <Route path="attendance/selfies" element={<SelfieCheckPage />} />
