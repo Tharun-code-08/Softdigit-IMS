@@ -46,6 +46,7 @@ describe('the door of the HR pages', () => {
       'HrRolesController.give',
       'HrRolesController.invite',
       'PayrollController.approve',
+      'PayrollController.exportRun',
       'PayrollController.pay',
     ]);
   });
