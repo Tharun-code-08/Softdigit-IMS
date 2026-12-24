@@ -7,7 +7,7 @@ import { EmployeesService } from './employees.service';
 // HR (employees): the staff master. Company scoped; a linked login must be a member of
 // the same company and may be linked to only one employee.
 
-function setup({ hrIsOn = false } = {}) {
+function setup({ hrIsOn = false, peopleIsOn = false } = {}) {
   let added: Record<string, unknown> | undefined;
   const prisma = {
     employee: {
@@ -47,10 +47,10 @@ function setup({ hrIsOn = false } = {}) {
         secrets: [],
       })),
     },
-    department: { findFirst: jest.fn().mockResolvedValue({ id: 'd1', isActive: true }) },
     hrHistory: { create: jest.fn() },
     hrHomeShop: { findFirst: jest.fn().mockResolvedValue({ shopId: null }), create: jest.fn(), deleteMany: jest.fn() },
-    $queryRaw: jest.fn(),
+    // No department is found by it.
+    $queryRaw: jest.fn().mockResolvedValue([]),
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
     companyMembership: { findFirst: jest.fn().mockResolvedValue({ id: 'm1' }) },
   };
@@ -58,7 +58,7 @@ function setup({ hrIsOn = false } = {}) {
   (prisma as Record<string, unknown>).$transaction = jest.fn(async (work: (tx: unknown) => Promise<unknown>) => work(prisma));
   const audit = { logTenant: jest.fn() };
   const numbers = { nextConfiguredNumber: jest.fn().mockResolvedValue('EMP-00002') };
-  const svc = new EmployeesService(prisma as never, numbers as never, audit as never, new HrOffice({ isEnabled: async () => hrIsOn } as never));
+  const svc = new EmployeesService(prisma as never, numbers as never, audit as never, new HrOffice({ isEnabled: async (_: string, feature: string) => (feature === 'hr-people' ? peopleIsOn : hrIsOn) } as never));
   // Owner of co-1: org-wide, so the shop is only for auto-numbering.
   const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: RoleName.OWNER, permissions: ['employee:write'] } as RequestUser;
   return { svc, prisma, audit, numbers, user };
@@ -197,8 +197,7 @@ describe('employees service', () => {
   });
 
   it('refuses a department outside the company', async () => {
-    const { svc, prisma, user } = setup();
-    prisma.department.findFirst.mockResolvedValue(null);
+    const { svc, user } = setup();
     await expect(svc.create(user, { name: 'Vikram', departmentId: 'd-other' })).rejects.toBeInstanceOf(
       BadRequestException,
     );
@@ -258,18 +257,22 @@ describe('employees service', () => {
     await expect(svc.update(user, 'e1', { userId: 'u-9' })).rejects.toThrow('already linked to Vikram');
   });
 
-  it('forgets the phones of a login that is taken off the employee, and of no other', async () => {
+  it('forgets the phones of a login that is taken off the employee, and of no other; signed-out ones stay known', async () => {
     const { svc, prisma, user } = setup();
     const linkedTo = async (before: string | null, after: string | null) => {
-      const staffPhone = { deleteMany: jest.fn() };
+      const staffPhone = { deleteMany: jest.fn(), updateMany: jest.fn() };
       Object.assign(prisma, { staffPhone });
       const record = await prisma.employee.findUnique({ where: { id: 'e1' } });
       prisma.employee.findUniqueOrThrow.mockResolvedValue({ ...record, userId: before });
       prisma.employee.update.mockResolvedValue({ ...record, userId: after } as never);
       await svc.update(user, 'e1', { designation: 'Cashier' });
-      return staffPhone.deleteMany.mock.calls;
+      return [staffPhone.updateMany, staffPhone.deleteMany].flatMap(({ mock }) => mock.calls);
     };
-    const forgotten = [[{ where: { companyId: 'co-1', employeeId: 'e1', userId: 'u-8' } }]];
+    const theirs = { companyId: 'co-1', employeeId: 'e1', userId: 'u-8' };
+    const forgotten = [
+      [{ where: { ...theirs, state: 'REMOVED', forgottenAt: null }, data: { forgottenAt: expect.any(Date) } }],
+      [{ where: { ...theirs, state: { not: 'REMOVED' } } }],
+    ];
     expect(await linkedTo('u-8', null)).toEqual(forgotten);
     expect(await linkedTo('u-8', 'u-9')).toEqual(forgotten);
     expect(await linkedTo('u-8', 'u-8')).toEqual([]);
@@ -293,9 +296,9 @@ describe('employees service', () => {
   describe('with an HR role in the company', () => {
     const refusal = (code: string) => expect.objectContaining({ status: 403, response: expect.objectContaining({ code }) });
     const ALL = ['employee:read', 'employee:write', 'employee:private', 'payroll:read', 'payroll:manage'];
-    const withHr = () => {
-      const made = setup({ hrIsOn: true });
-      Object.assign(made.prisma, { staffPhone: { deleteMany: jest.fn() } });
+    const withHr = (peopleIsOn = false) => {
+      const made = setup({ hrIsOn: true, peopleIsOn });
+      Object.assign(made.prisma, { staffPhone: { deleteMany: jest.fn(), updateMany: jest.fn() } });
       const hr = { ...made.user, id: 'hr-1', role: RoleName.SALES, isHr: true, permissions: ALL } as RequestUser;
       /** What the record held, and what the save makes of it. */
       const record = (before: object, after: object) => {
@@ -313,7 +316,6 @@ describe('employees service', () => {
         const other = { ...hr, role, isHr: undefined };
         await expect(svc.create(other, { name: 'Vikram' })).rejects.toEqual(refusal('PEOPLE_READ_ONLY'));
         await expect(svc.update(other, 'e1', { designation: 'Cashier' })).rejects.toEqual(refusal('PEOPLE_READ_ONLY'));
-        await expect(svc.createDepartment(other, { name: 'Sales' })).rejects.toEqual(refusal('PEOPLE_READ_ONLY'));
       }
       await expect(svc.update(hr, 'e1', { designation: 'Cashier' })).resolves.toBeTruthy();
       await expect(svc.update(user, 'e1', { designation: 'Cashier' })).resolves.toBeTruthy();
@@ -333,6 +335,21 @@ describe('employees service', () => {
       await expect(svc.update(hr, 'e1', {})).rejects.toEqual(refusal('OWN_RECORD'));
       expect(prisma.hrHistory.create).not.toHaveBeenCalled();
       await expect(svc.update({ ...user, id: 'hr-1' }, 'e1', {})).resolves.toBeTruthy();
+    });
+
+    it.each([
+      ['shop', { shopId: 's2' }], ['department', { departmentId: 'd2' }], ['designation', { designation: 'Manager' }], ['manager', { reportsToId: 'e9' }], ['employment type', { employmentType: 'PART_TIME' }],
+    ])('HR cannot change their own %s once hr-people is on', async (_what, after) => {
+      const { svc, prisma, hr, user, record } = withHr(true);
+      record({ userId: 'hr-1' }, after);
+      await expect(svc.update(hr, 'e1', {})).rejects.toEqual(refusal('OWN_RECORD'));
+      expect(prisma.hrHistory.create).not.toHaveBeenCalled();
+      await expect(svc.update({ ...user, id: 'hr-1' }, 'e1', {})).resolves.toBeTruthy();
+      record({ userId: 'u-2' }, after);
+      await expect(svc.update(hr, 'e1', {})).resolves.toBeTruthy();
+      const before = withHr();
+      before.record({ userId: 'hr-1' }, after);
+      await expect(before.svc.update(before.hr, 'e1', {})).resolves.toBeTruthy();
     });
 
     it('HR can change what does not touch pay on their own record, and everything on another one', async () => {

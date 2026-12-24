@@ -307,6 +307,73 @@ const SETTINGS: Record<string, string> = {
       expect(await stateAt((await signIn(who.userId, own)).access, own)).toBe('APPROVED');
     });
 
+    /** The company takes new phones as they come. */
+    const acceptPhones = ({ companyId, owner }: Shop) =>
+      prisma.hrCompanyRule.create({ data: { companyId, key: 'NEW_PHONE', value: 'ACCEPT', validFrom: new Date('2026-01-01'), reason: 'New phones', setById: owner.id } });
+
+    it('one that was signed out is still known after the login was taken off the employee and linked again', async () => {
+      const [shop, second] = [await company(), await company()];
+      await acceptPhones(shop);
+      const who = await worker(shop);
+      await worker(second, { userId: who.userId });
+      const [a, b] = [device(), device()];
+      const switchTo = async (now: Tokens, from: Shop, to: Shop) => tokens(await auth.switchWorkspace(now.renewal, { id: who.userId, companyId: from.companyId }, to.companyId, at(a)));
+      let earlier = await signIn(who.userId, a, 'hr-app', shop.companyId);
+      await start(earlier.access, a);
+      earlier = await switchTo(earlier, shop, second);
+      await signOut(who, (await listOf(who))[0].id);
+      for (const userId of [null, who.userId]) await asHr(shop, (hr) => employees.update(hr, who.employeeId, { userId }));
+      expect(await listOf(who)).toEqual([]);
+
+      const own = await signIn(who.userId, b, 'hr-app', shop.companyId);
+      expect(await stateAt(own.access, b)).toBe('APPROVED');
+      earlier = await switchTo(earlier, second, shop);
+      expect(await refusal(start(earlier.access, a))).toBe('401 PHONE_SIGNED_OUT');
+      expect(await stateAt((await signIn(who.userId, a, 'hr-app', shop.companyId)).access, a)).toBe('WAITING');
+      expect(await stateAt(own.access, b)).toBe('APPROVED');
+      expect(await alive(own)).toBe(true);
+    });
+
+    for (const accepts of [false, true]) it(`one that was signed out is still known after a reset and another login${accepts ? ', also when the company accepts new phones' : ''}`, async () => {
+      const shop = await company();
+      if (accepts) await acceptPhones(shop);
+      const who = await worker(shop);
+      const [a, b, c] = [device(), device(), device()];
+      await start((await signIn(who.userId, a)).access, a);
+      await signOut(who, (await listOf(who))[0].id);
+      await asHr(shop, (hr) => logins.reset(hr, who.employeeId));
+      const userId = await account(RoleName.STAFF);
+      await join(userId, shop.companyId, RoleName.STAFF);
+      await prisma.employee.update({ where: { id: who.employeeId }, data: { userId } });
+
+      const own = await signIn(userId, b);
+      expect(await stateAt(own.access, b)).toBe('APPROVED');
+      // The website shows the phones of this login only.
+      expect(await listOf(who)).toHaveLength(1);
+      expect(await stateAt((await signIn(userId, a)).access, a)).toBe('WAITING');
+      expect((await listOf(who)).map(({ state }) => state)).toEqual(['APPROVED', 'WAITING']);
+      expect(await alive(own)).toBe(true);
+      expect(await stateAt((await signIn(userId, c)).access, c)).toBe(accepts ? 'APPROVED' : 'WAITING');
+    });
+
+    it('one that was signed out can be the first phone again after a reset, with a new sign-in', async () => {
+      const shop = await company();
+      const who = await worker(shop);
+      const d = device();
+      await start((await signIn(who.userId, d)).access, d);
+      await signOut(who, (await listOf(who))[0].id);
+      await asHr(shop, (hr) => logins.reset(hr, who.employeeId));
+      const again = await account(RoleName.STAFF);
+      await join(again, shop.companyId, RoleName.STAFF);
+      await prisma.employee.update({ where: { id: who.employeeId }, data: { userId: again } });
+      const since = new Date();
+      expect(await stateAt((await signIn(again, d)).access, d)).toBe('APPROVED');
+      const [phone, ...others] = await listOf(who);
+      expect(others).toEqual([]);
+      expect(phone).toMatchObject({ state: 'APPROVED', decidedAt: null, decidedBy: null });
+      expect(phone.firstSeenAt.getTime()).toBeGreaterThanOrEqual(since.getTime());
+    });
+
     it('is seen and changed only in its own company, by the right people', async () => {
       const [a, b] = [await company(), await company()];
       const who = await worker(a);
@@ -378,6 +445,7 @@ const SETTINGS: Record<string, string> = {
         invitations: [],
         employee: { id: who.employeeId, code: expect.any(String), name: expect.any(String), designation: 'Cashier', department: `Sales ${tag}`, shop: { id: shop.shopId, name: expect.any(String) }, joiningDate: '2026-01-05', leads: 1 },
         phone: { state: 'APPROVED' },
+        hrContact: null,
         parts: { attendance: false, leave: false, permission: false, payslips: false, team: false },
       });
       expect(JSON.stringify(answer)).not.toMatch(/31313|somebody@upi|Colleague/);

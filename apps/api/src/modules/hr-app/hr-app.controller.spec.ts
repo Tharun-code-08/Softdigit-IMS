@@ -120,8 +120,9 @@ describe('the start address over HTTP', () => {
     const schemas = document.components!.schemas as Record<string, { properties: Record<string, unknown>; required?: string[] }>;
     const fields = (name: string) => Object.keys(schemas[name].properties);
     expect(document.paths['/api/v1/hr-app/start'].get!.responses['200']).toMatchObject({ content: { 'application/json': { schema: { $ref: '#/components/schemas/HrAppStartAnswerDto' } } } });
-    expect(fields('HrAppStartDto')).toEqual(['serverTime', 'app', 'person', 'company', 'companies', 'invitations', 'employee', 'phone', 'parts']);
+    expect(fields('HrAppStartDto')).toEqual(['serverTime', 'app', 'person', 'company', 'companies', 'invitations', 'employee', 'phone', 'hrContact', 'parts']);
     expect(fields('StartEmployeeDto')).toEqual(['id', 'code', 'name', 'designation', 'department', 'shop', 'joiningDate', 'leads']);
     expect(schemas.HrAppStartDto.properties.employee).toMatchObject({ nullable: true });
+    expect(fields('StartHrContactDto')).toEqual(['name']);
   });
 });

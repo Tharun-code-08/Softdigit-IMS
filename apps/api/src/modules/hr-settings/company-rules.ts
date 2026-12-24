@@ -1,0 +1,30 @@
+import { versionOn } from '../hr-setup/shift-times';
+
+/**
+ * The settings of HR that hold from a day on. No database here. Every part asks ruleOn for the value of a day, and
+ * loadCompanyRules fetches what goes in. A switch that is off changes nothing: a saved value goes on. Every date is a
+ * calendar day at UTC midnight, as `@db.Date` columns hold it.
+ */
+export type RuleValues = {
+  /** What happens with another phone of somebody who has one. FLAG: it waits, and its check-ins have a mark. ACCEPT: it is approved. Asked for the day the server first sees it. */
+  NEW_PHONE: 'FLAG' | 'ACCEPT';
+  /** The login that stands for HR; null: the Owner. Only hrContact asks for it, because the login must still fit. */
+  HR_CONTACT: string | null;
+};
+export type RuleKey = keyof RuleValues;
+
+/** `start` holds without a line. `whoMayChange` HR: with employee:write, and only the Owner and HR in a company with an HR role. */
+export const COMPANY_RULES = {
+  NEW_PHONE: { start: 'FLAG', whoMayChange: 'HR' },
+  HR_CONTACT: { start: null, whoMayChange: 'HR' },
+} as const satisfies { [K in RuleKey]: { start: RuleValues[K]; whoMayChange: 'HR' | 'OWNER' } };
+
+export const RULE_KEYS = Object.keys(COMPANY_RULES) as RuleKey[];
+
+export type RuleLine = { key: string; value: unknown; validFrom: Date };
+
+/** The value of a setting on a day. */
+export function ruleOn<K extends RuleKey>(lines: readonly RuleLine[], key: K, day: Date): RuleValues[K] {
+  const line = versionOn(lines.filter((one) => one.key === key), day);
+  return (line ? line.value : COMPANY_RULES[key].start) as RuleValues[K];
+}

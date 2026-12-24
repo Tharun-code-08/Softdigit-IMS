@@ -799,7 +799,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
       expect((await marks()).map(([, mark]) => mark)).toEqual(['', '', '', '']);
       await edit(who, { userId: null });
       await edit(who, { userId: who.userId });
-      expect(await prisma.staffPhone.count({ where: { employeeId: who.id } })).toBe(0);
+      expect(await prisma.staffPhone.count({ where: { employeeId: who.id, forgottenAt: null } })).toBe(0);
       expect((await marks()).map(([, mark]) => mark)).toEqual(['', '', '', '']);
     });
 

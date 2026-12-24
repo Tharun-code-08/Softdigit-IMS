@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import { StaffPhoneState, type Prisma } from '@prisma/client';
 
 /** One change at a time to an employee's login and phones. Null when the employee is not of this company. */
 export async function lockEmployee(tx: Pick<Prisma.TransactionClient, '$queryRaw'>, companyId: string, employeeId: string): Promise<{ name: string; userId: string | null } | null> {
@@ -7,8 +7,13 @@ export async function lockEmployee(tx: Pick<Prisma.TransactionClient, '$queryRaw
   return employee ?? null;
 }
 
-/** A login that is no longer this employee's leaves no phone behind, so the next login starts with a first phone. */
+/**
+ * For a login that is no longer this employee's: the next one starts with a first phone. A phone that was signed out stays
+ * known, but is no longer listed.
+ */
 export async function forgetPhones(tx: Pick<Prisma.TransactionClient, 'staffPhone'>, of: { companyId: string; employeeId: string; userId: string }): Promise<void> {
   const { companyId, employeeId, userId } = of;
-  await tx.staffPhone.deleteMany({ where: { companyId, employeeId, userId } });
+  const theirs = { companyId, employeeId, userId };
+  await tx.staffPhone.updateMany({ where: { ...theirs, state: StaffPhoneState.REMOVED, forgottenAt: null }, data: { forgottenAt: new Date() } });
+  await tx.staffPhone.deleteMany({ where: { ...theirs, state: { not: StaffPhoneState.REMOVED } } });
 }

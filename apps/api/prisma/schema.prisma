@@ -663,6 +663,8 @@ model Company {
   hrPunchPhotos               HrPunchPhoto[]
   hrPunchDecisions            HrPunchDecision[]
   hrConfirmedEnds             HrConfirmedEnd[]
+  hrCompanyRules              HrCompanyRule[]
+  hrSettingVersions           HrSettingVersion[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
   posProfiles                 PosProfile[]
@@ -11984,8 +11986,12 @@ model Department {
   companyId   String   @map("company_id") @db.Uuid
   name        String
   code        String?
+  /// False: in the archive. Its name stays taken.
   isActive    Boolean  @default(true) @map("is_active")
+  /// Goes up with every change; a form that was opened with an older one is refused.
+  version     Int      @default(1)
   createdById String?  @map("created_by_id") @db.Uuid
+  updatedById String?  @map("updated_by_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -12120,7 +12126,8 @@ enum StaffPhoneState {
 }
 
 /// A phone somebody used the HR app on, per employee. At most one is APPROVED, by a partial unique index in the
-/// migration. The rows go away when the login is taken off the employee, so the next login starts with a first phone.
+/// migration. When the login is taken off the employee, only signed-out phones stay, with `forgottenAt`: the next login
+/// starts with a first phone.
 model StaffPhone {
   id          String          @id @default(uuid()) @db.Uuid
   companyId   String          @map("company_id") @db.Uuid
@@ -12139,6 +12146,8 @@ model StaffPhone {
   decidedById String?         @map("decided_by_id") @db.Uuid
   /// Only a sign-in made after this brings the phone back.
   removedAt   DateTime?       @map("removed_at") @db.Timestamptz(6)
+  /// When its login was taken off the employee. It is not listed, and is no phone of the next login until it is used again.
+  forgottenAt DateTime?       @map("forgotten_at") @db.Timestamptz(6)
 
   company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee  Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -12198,6 +12207,39 @@ model HrHistory {
   @@index([companyId, createdAt])
   @@index([companyId, employeeId, createdAt])
   @@map("hr_history")
+}
+
+/// HR: a setting of the company from a day on, until the next line of the same key. Without a line the start value holds,
+/// which stands in the code. Read only through ruleOn (modules/hr-settings/company-rules.ts).
+model HrCompanyRule {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  key       String   @db.VarChar(40)
+  value     Json
+  validFrom DateTime @map("valid_from") @db.Date
+  reason    String   @db.VarChar(500)
+  /// A plain id, so the line outlives the login.
+  setById   String   @map("set_by_id") @db.Uuid
+  setAt     DateTime @default(now()) @map("set_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, key, validFrom])
+  @@map("hr_company_rules")
+}
+
+/// HR: how often a setting was changed, and the last change. Apart from the lines, because a line that is taken back goes.
+model HrSettingVersion {
+  companyId   String   @map("company_id") @db.Uuid
+  key         String   @db.VarChar(40)
+  version     Int
+  changedById String   @map("changed_by_id") @db.Uuid
+  changedAt   DateTime @map("changed_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, key])
+  @@map("hr_setting_versions")
 }
 
 /// HR: what happens with a check-in outside the shop, or without a location. FLAG lets it through for HR to look at.

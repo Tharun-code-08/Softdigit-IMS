@@ -11,6 +11,7 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StaffJoinService } from '../auth/staff-join.service';
+import { hrContact } from '../hr-settings/hr-contact';
 import { workingPeriod } from '../hr-setup/roster-day';
 import { StaffPhonesService } from '../staff-logins/staff-phones.service';
 import { deviceOf } from './hr-app-device';
@@ -44,11 +45,12 @@ export class HrAppService {
     const state = row && (await this.phones.seen({ companyId, employeeId: row.id, userId: user.id }, device));
     // Without a state the login was taken off the employee between the two reads.
     const employee = state ? row : null;
-    const [person, timeZone, invitations, leads] = await Promise.all([
+    const [person, timeZone, invitations, leads, contact] = await Promise.all([
       this.personOf(user.id),
       companyTimeZone(this.prisma, companyId),
       this.staffJoin.invitationsFor(user),
       employee ? this.leadsOf(companyId, employee.id) : 0,
+      this.contactOf(companyId),
     ]);
     const companies = person.memberships.map((m) => ({ id: m.companyId, name: m.company.companyName, active: m.companyId === companyId }));
     return {
@@ -60,6 +62,7 @@ export class HrAppService {
       invitations,
       employee: employee && employeeAnswer(employee, leads),
       phone: state ? { state } : null,
+      hrContact: contact && { name: contact.name },
       parts: { ...PARTS, attendance: employee !== null && (await this.hasAttendance(companyId, employee, timeZone)) },
     };
   }
@@ -83,6 +86,10 @@ export class HrAppService {
     if (!(await this.flags.isEnabled(companyId, 'hr-attendance'))) return false;
     if (employee.shop) return Boolean(employee.shop.hrRules?.attendanceFrom);
     return (await this.prisma.hrShopRules.count({ where: { companyId, attendanceFrom: { not: null } } })) > 0;
+  }
+
+  private async contactOf(companyId: string) {
+    return (await this.flags.isEnabled(companyId, 'hr-people')) ? hrContact(this.prisma, companyId) : null;
   }
 
   private leadsOf(companyId: string, employeeId: string) {
