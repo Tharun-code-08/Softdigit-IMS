@@ -119,7 +119,7 @@ function OutOfSight({ children }: { children: ReactNode }) {
   // The name of a person may be the title of the tab.
   useEffect(() => {
     const title = getDocumentTitlePageOverride();
-    setDocumentTitlePageOverride('HR');
+    setDocumentTitlePageOverride('Locked');
     // Somebody who left HR from here is on another page, and the old title goes with the old one.
     return () => setDocumentTitlePageOverride(document.getElementById(PAGE_ID) ? title : undefined);
   }, []);

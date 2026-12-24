@@ -247,6 +247,8 @@ api.interceptors.response.use(
         if (isWorkspaceSuspended(refreshError)) {
           leaveSuspendedWorkspace();
         } else if (isSessionRejected(refreshError)) {
+          // Signed out by the person while this was on its way: nothing has expired.
+          if (!useAuthStore.getState().user) return Promise.reject(error);
           applyAccessToken(null);
           useAuthStore.getState().clear();
           const returnTo = window.location.pathname + window.location.search;

@@ -2,6 +2,7 @@ import { noEmailAddress } from '../../common/auth/no-email';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { RoleName } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { UsersService } from './users.service';
 
 const admin: RequestUser = {
@@ -26,16 +27,20 @@ const ownerRow = {
   memberships: [{ roleId: 'role-owner', defaultShopId: 'shop-1', role: { id: 'role-owner', name: RoleName.OWNER }, defaultShop: null }],
 };
 
+const hrOffice = (isOn = false) => new HrOffice({ isEnabled: async () => isOn } as never);
+
 function build(prismaOverrides: Record<string, unknown> = {}) {
   const prisma = {
     user: { findFirst: jest.fn().mockResolvedValue(ownerRow), findUnique: jest.fn().mockResolvedValue(ownerRow), count: jest.fn().mockResolvedValue(0), update: jest.fn() },
     shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
     role: { findFirst: jest.fn(), findMany: jest.fn() },
     systemSetting: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
+    // Who the person is here, asked again before their login is touched.
+    companyMembership: { findUnique: jest.fn().mockResolvedValue({ ...ownerRow.memberships[0], status: 'ACTIVE', isHr: false, seesPay: null }) },
     ...prismaOverrides,
   } as any;
   const audit = { log: jest.fn(), logTenant: jest.fn() } as any;
-  const service = new UsersService(prisma, { get: jest.fn() } as any, audit, {} as any, {} as any, {} as any, { del: jest.fn() } as any);
+  const service = new UsersService(prisma, { get: jest.fn() } as any, audit, {} as any, {} as any, {} as any, { del: jest.fn() } as any, hrOffice());
   return { service, prisma };
 }
 
@@ -66,6 +71,9 @@ describe('UsersService owner protection', () => {
       passwordHash: true,
       refreshTokenHash: true,
       mfaSecretEncrypted: true,
+      loginProvenAt: true,
+      loginProvenFor: true,
+      mfaOwnSince: true,
     });
   });
 });
@@ -139,11 +147,11 @@ describe('UsersService logins that see salaries', () => {
   });
   /** A stop after the checks: reaching it means the change was allowed. */
   const allowed = new Error('allowed');
-  const start = (target: ReturnType<typeof row> | null, own: object | null = null) =>
+  const start = (target: ReturnType<typeof row> | null, own: object | null = null, marks: object = {}) =>
     build({
       user: { findFirst: jest.fn().mockResolvedValueOnce(target).mockResolvedValue(null), findUnique: jest.fn().mockResolvedValue(null), findUniqueOrThrow: jest.fn().mockRejectedValue(allowed), count: jest.fn().mockResolvedValue(1) },
       company: { findUnique: jest.fn().mockResolvedValue({ companyName: 'Co' }) },
-      companyMembership: { count: jest.fn().mockResolvedValue(0), findFirst: jest.fn() },
+      companyMembership: { count: jest.fn().mockResolvedValue(0), findFirst: jest.fn(), findUnique: jest.fn().mockResolvedValue(target && { ...target.memberships[0], isHr: false, seesPay: null, ...marks }) },
       role: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => [accountant, sales].find((role) => role.id === where.id)), findFirst: jest.fn(async ({ where }: { where: { name: string } }) => [accountant, sales].find((role) => role.name === where.name)) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(own && { value: own }), upsert: jest.fn() },
     }).service;
@@ -167,6 +175,14 @@ describe('UsersService logins that see salaries', () => {
   it('goes by what the role may do in this company, not by its name', async () => {
     await expect(start(row(sales), { SALES: ['payroll:read'] }).update(admin, 'staff-1', { password: 'NewPassw0rd!' } as any)).rejects.toThrow(refused);
     await expect(start(row(accountant), { ACCOUNTANT: ['accounting:read'] }).update(admin, 'staff-1', { password: 'NewPassw0rd!' } as any)).rejects.toBe(allowed);
+  });
+
+  it('goes by the marks of the person too: somebody in HR, or with the Owner’s yes or no', async () => {
+    for (const marks of [{ isHr: true }, { seesPay: true }]) {
+      await expect(start(row(sales), null, marks).update(admin, 'staff-1', { password: 'NewPassw0rd!' } as any)).rejects.toThrow(refused);
+      await expect(start(row(sales, false), null, marks).update(admin, 'staff-1', { isActive: true } as any)).rejects.toThrow(refused);
+    }
+    await expect(start(row(accountant), null, { seesPay: false }).update(admin, 'staff-1', { password: 'NewPassw0rd!' } as any)).rejects.toBe(allowed);
   });
 
   it('only the Owner adds these permissions to a role; an Admin may save a list that already has them', async () => {
@@ -214,7 +230,7 @@ describe('UsersService staff logins', () => {
     const assertUserLimit = jest.fn().mockRejectedValue(new ForbiddenException('full'));
     (service as any).subscriptions = { assertUserLimit };
     (service as any).lastUsedHere = jest.fn().mockResolvedValue(true);
-    prisma.$transaction = jest.fn((run: (tx: unknown) => unknown) => run({ ...prisma, companyMembership: { update: jest.fn() } }));
+    prisma.$transaction = jest.fn((run: (tx: unknown) => unknown) => run({ ...prisma, $queryRaw: jest.fn(), companyMembership: { update: jest.fn(), findUnique: jest.fn().mockResolvedValue({ status: 'ACTIVE', role: staffRole, isHr: false, seesPay: null }) } }));
     await expect(service.update(owner, 'u-3', { roleId: 'SALES' } as any)).rejects.toThrow('full');
     expect(assertUserLimit).toHaveBeenCalledWith('co-1', expect.anything(), RoleName.SALES);
 
@@ -234,7 +250,7 @@ describe('UsersService platform admin emails', () => {
   function buildWithAllowlist() {
     const prisma = { user: { findUnique: jest.fn() } } as any;
     const config = { get: jest.fn((key: string) => (key === 'PLATFORM_ADMIN_EMAILS' ? 'root@platform.test' : undefined)) } as any;
-    const service = new UsersService(prisma, config, { log: jest.fn() } as any, {} as any, {} as any, {} as any, { del: jest.fn() } as any);
+    const service = new UsersService(prisma, config, { log: jest.fn() } as any, {} as any, {} as any, {} as any, { del: jest.fn() } as any, hrOffice());
     return { service, prisma };
   }
 
@@ -264,7 +280,9 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
   function harness(row = staffRow(), membershipStatus = 'ACTIVE') {
     const tx = {
       user: { update: jest.fn().mockResolvedValue(row), findUniqueOrThrow: jest.fn().mockResolvedValue(row) },
-      companyMembership: { update: jest.fn(), findUniqueOrThrow: jest.fn().mockResolvedValue({ status: membershipStatus, role: { name: RoleName.SALES } }) },
+      $queryRaw: jest.fn(),
+      systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
+      companyMembership: { update: jest.fn(), findUnique: jest.fn().mockResolvedValue({ ...row.memberships[0], isHr: false, seesPay: null }), findUniqueOrThrow: jest.fn().mockResolvedValue({ status: membershipStatus, role: { name: RoleName.SALES } }) },
       session: { updateMany: jest.fn() },
       trustedMfaDevice: { updateMany: jest.fn() },
     };
@@ -272,7 +290,7 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
       trustedAppDevice: { updateMany: jest.fn() },
       user: { findFirst: jest.fn().mockResolvedValue(row), findUniqueOrThrow: jest.fn().mockResolvedValue({ isActive: row.isActive }), count: jest.fn().mockResolvedValue(1), update: jest.fn() },
       // The person's most recently used membership (pointerCompany in the fixture).
-      companyMembership: { findFirst: jest.fn().mockResolvedValue({ companyId: row.shop.companyId }) },
+      companyMembership: { findFirst: jest.fn().mockResolvedValue({ companyId: row.shop.companyId }), findUnique: tx.companyMembership.findUnique },
       role: { findFirst: jest.fn().mockResolvedValue({ id: 'role-viewer', name: RoleName.VIEWER }), findMany: jest.fn(), findUnique: jest.fn().mockResolvedValue({ id: 'role-viewer', name: RoleName.VIEWER }) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
       userChannelLink: { findMany: jest.fn().mockResolvedValue([]) },
@@ -281,14 +299,14 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
     const subscriptions = { assertUserLimit: jest.fn() };
     const audit = { log: jest.fn(), logTenant: jest.fn() } as any;
     const accountEmails = { membershipChanged: jest.fn().mockResolvedValue(undefined), createdByAdmin: jest.fn().mockResolvedValue(undefined) };
-    const service = new UsersService(prisma, { get: jest.fn() } as any, audit, {} as any, subscriptions as any, {} as any, { del: jest.fn() } as any, undefined, accountEmails as any);
+    const service = new UsersService(prisma, { get: jest.fn() } as any, audit, {} as any, subscriptions as any, {} as any, { del: jest.fn() } as any, hrOffice(), undefined, accountEmails as any);
     return { service, prisma, tx, subscriptions, audit, accountEmails };
   }
 
   it('removing ends the membership here and their sessions here, never the account', async () => {
     const { service, prisma, tx } = harness();
     await service.remove(admin, 'staff-1');
-    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { status: 'REMOVED', removedAt: expect.any(Date), isHr: false, seesPay: null } });
+    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { status: 'REMOVED', removedAt: expect.any(Date), isHr: false, seesPay: null, ownEmployeeId: null } });
     expect(tx.session.updateMany).toHaveBeenCalledWith({ where: { userId: 'staff-1', revokedAt: null, OR: [{ activeCompanyId: 'co-1' }, { activeCompanyId: null }] }, data: { revokedAt: expect.any(Date) } });
     expect(prisma.user.update).not.toHaveBeenCalled();
   });
@@ -313,7 +331,7 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
     await service.update(admin, 'staff-1', { roleId: RoleName.VIEWER } as any);
     expect(tx.user.update.mock.calls[0][0].data.roleId).toBeUndefined();
     expect(tx.user.update.mock.calls[0][0].data.shopId).toBeUndefined();
-    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { roleId: 'role-viewer', defaultShopId: undefined } });
+    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { roleId: 'role-viewer', defaultShopId: undefined, seesPay: null } });
   });
 
   it('tells the person when they are removed or their access is paused here', async () => {
@@ -346,20 +364,22 @@ describe('UsersService email and password of a shared account (multi-workspace)'
   function harness(row = memberRow(), opts: { otherCompanies?: number; accountActive?: boolean; allowlist?: string } = {}) {
     const tx = {
       user: { update: jest.fn().mockResolvedValue(row), findUniqueOrThrow: jest.fn().mockResolvedValue(row) },
-      companyMembership: { update: jest.fn(), findUniqueOrThrow: jest.fn().mockResolvedValue({ status: 'ACTIVE', role: { name: RoleName.SALES } }) },
+      $queryRaw: jest.fn(),
+      systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
+      companyMembership: { update: jest.fn(), findUnique: jest.fn().mockResolvedValue({ ...row.memberships[0], isHr: false, seesPay: null }), findUniqueOrThrow: jest.fn().mockResolvedValue({ status: 'ACTIVE', role: { name: RoleName.SALES } }) },
       session: { updateMany: jest.fn() },
       trustedMfaDevice: { updateMany: jest.fn() },
     };
     const prisma = {
       trustedAppDevice: { updateMany: jest.fn() },
       user: { findFirst: jest.fn().mockImplementation(({ where }) => (where.email ? null : row)), findUniqueOrThrow: jest.fn().mockResolvedValue({ isActive: opts.accountActive ?? true }), count: jest.fn().mockResolvedValue(1), update: jest.fn() },
-      companyMembership: { findFirst: jest.fn().mockResolvedValue({ companyId: 'co-1' }), count: jest.fn().mockResolvedValue(opts.otherCompanies ?? 0) },
+      companyMembership: { findFirst: jest.fn().mockResolvedValue({ companyId: 'co-1' }), findUnique: tx.companyMembership.findUnique, count: jest.fn().mockResolvedValue(opts.otherCompanies ?? 0) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
       userChannelLink: { findMany: jest.fn().mockResolvedValue([]) },
       $transaction: jest.fn(async (work: (t: unknown) => unknown) => work(tx)),
     } as any;
     const config = { get: jest.fn((key: string) => (key === 'PLATFORM_ADMIN_EMAILS' ? (opts.allowlist ?? '') : undefined)) };
-    const service = new UsersService(prisma, config as any, { log: jest.fn(), logTenant: jest.fn() } as any, {} as any, { assertUserLimit: jest.fn() } as any, {} as any, { del: jest.fn() } as any);
+    const service = new UsersService(prisma, config as any, { log: jest.fn(), logTenant: jest.fn() } as any, {} as any, { assertUserLimit: jest.fn() } as any, {} as any, { del: jest.fn() } as any, hrOffice());
     return { service, prisma, tx };
   }
 
@@ -380,6 +400,8 @@ describe('UsersService email and password of a shared account (multi-workspace)'
     const { service, tx } = harness(memberRow(), { otherCompanies: 0 });
     await service.update(admin, 'staff-1', { password: 'NewPassw0rd!' } as any);
     expect(tx.user.update.mock.calls[0][0].data.passwordHash).toEqual(expect.any(String));
+    // The Admin knows this password, so nothing shows any more that the login is the person's own.
+    expect(tx.user.update.mock.calls[0][0].data.loginProvenAt).toBeNull();
     expect(tx.session.updateMany).toHaveBeenCalled();
   });
 
@@ -387,7 +409,7 @@ describe('UsersService email and password of a shared account (multi-workspace)'
     const { service, prisma, tx } = harness(memberRow(), { otherCompanies: 3 });
     await service.update(admin, 'staff-1', { name: 'Renamed', email: 'Staff@Example.com' } as any);
     expect(prisma.companyMembership.count).not.toHaveBeenCalled();
-    expect(tx.user.update).toHaveBeenCalled();
+    expect(tx.user.update.mock.calls[0][0].data.loginProvenAt).toBeUndefined();
   });
 
   it('refuses to move an account onto a platform admin address', async () => {

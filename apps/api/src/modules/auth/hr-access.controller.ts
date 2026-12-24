@@ -4,6 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { IDLE_HEADER } from '../../common/auth/hr-door.guard';
 import { parseIdleMs } from '../../common/auth/session-policy';
+import { AllowHrAlone } from '../../common/decorators/allow-hr-alone.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { MfaChannelDto } from './dto/mfa-phone.dto';
@@ -17,6 +18,7 @@ import { HrAccessService } from './hr-access.service';
 export class HrAccessController {
   constructor(private readonly access: HrAccessService) {}
 
+  @AllowHrAlone()
   @Get()
   @ApiOperation({ summary: 'Whether HR is open for this sign-in, and how to open it; with X-Idle-Ms it also counts as a use' })
   status(@CurrentUser() user: RequestUser, @Req() req: Request) {
@@ -24,6 +26,7 @@ export class HrAccessController {
   }
 
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @AllowHrAlone()
   @Post('code')
   @HttpCode(200)
   @ApiOperation({ summary: 'Send a code to the mobile number of the account' })
@@ -32,6 +35,7 @@ export class HrAccessController {
   }
 
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @AllowHrAlone()
   @Post('confirm')
   @HttpCode(200)
   @ApiOperation({ summary: 'Open HR with a code from the mobile or the authenticator app (30 minutes from the last use; 5 minutes for steps that need a fresh code)' })
@@ -39,6 +43,7 @@ export class HrAccessController {
     return this.access.confirm(user, dto.code, dto.method);
   }
 
+  @AllowHrAlone()
   @Post('lock')
   @HttpCode(200)
   @ApiOperation({ summary: 'Lock HR for this sign-in now' })

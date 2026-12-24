@@ -425,7 +425,7 @@ describe('a page that is locked while somebody works on it', () => {
     // The form is there, but out of sight and out of reach.
     expect(name).not.toBeVisible();
     expect(screen.queryByRole('textbox', { name: 'Full name' })).not.toBeInTheDocument();
-    expect(getDocumentTitlePageOverride()).toBe('HR');
+    expect(getDocumentTitlePageOverride()).toBe('Locked');
     // The sign-in is renewed meanwhile, which draws the page behind the lock again.
     act(() => signIn());
     await typeCode();

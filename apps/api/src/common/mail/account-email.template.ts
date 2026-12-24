@@ -22,6 +22,7 @@ export type AccountEmail =
 /** "INVENTORY_MANAGER" → "Inventory manager". */
 export function roleLabel(role: string | null | undefined): string | null {
   if (!role) return null;
+  if (role === 'HR') return role;
   const words = role.toLowerCase().replace(/_/g, ' ').trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : null;
 }

@@ -1,5 +1,6 @@
 import { formatDate } from '@/pages/accounting/format-date';
 import type { HrHistoryLine } from '@/hooks/use-hr-history';
+import { WAYS } from '../employees/check-in-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
@@ -44,6 +45,8 @@ const ACTIONS: Record<string, string> = {
   USUAL_SHIFT_SET: 'Usual shift set',
   USUAL_SHIFT_TAKEN_BACK: 'Coming usual shift taken back',
   ROSTER_DAYS_CHANGED: 'Days on the roster changed',
+  CHECK_IN_RULE_SET: 'Way of checking in set',
+  CHECK_IN_RULE_TAKEN_BACK: 'Coming way of checking in taken back',
 };
 
 /** Who works for HR and sees salaries. Their one change names the person. */
@@ -58,19 +61,23 @@ const FIELDS: Record<string, string> = {
   shop: 'Shop', latitude: 'Latitude', longitude: 'Longitude', radius: 'Radius in metres', outside: 'Outside the shop', noLocation: 'No location', attendanceFrom: 'First day of attendance',
   shift: 'Shift', starts: 'Starts', ends: 'Ends', restFrom: 'Rest from', restTo: 'Rest to', graceMinutes: 'Grace in minutes', validFrom: 'From which day',
   holiday: 'Holiday', date: 'Date', kind: 'Kind', allShops: 'All shops', shopIds: 'Shops', shops: 'Shops',
-  weeklyOffs: 'Weekly days off', from: 'From which day', days: 'Days', to: 'Changed to',
+  weeklyOffs: 'Weekly days off', from: 'From which day', days: 'Days', to: 'Changed to', way: 'Way of checking in',
 };
 
 const VALUES: Record<string, Record<string, string>> = {
   isActive: { true: 'Active', false: 'Archived' },
   status: { ACTIVE: 'Active', ON_NOTICE: 'On notice', EXITED: 'Exited' },
   payType: { MONTHLY: 'Per month', HOURLY: 'Per hour' },
-  outside: { FLAG: 'Allow and flag', REFUSE: 'Refuse' },
+  // Of a shop, and of one person.
+  outside: { FLAG: 'Allow and flag', REFUSE: 'Refuse', true: 'Allowed', false: 'The rule of the home shop decides' },
   noLocation: { FLAG: 'Allow and flag', REFUSE: 'Refuse' },
   kind: { NATIONAL: 'National', FESTIVAL: 'Festival' },
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
+  way: { PHONE: WAYS.PHONE.title, HR_MARKS: WAYS.HR_MARKS.title, NOT_NEEDED: WAYS.NOT_NEEDED.title },
+  // The home shop is always allowed and never named.
+  shops: { none: 'No other shop' },
   employmentType: { FULL_TIME: 'Full time', PART_TIME: 'Part time', CONTRACT: 'Contract', INTERN: 'Intern' },
 };
 const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from']);
@@ -97,7 +104,7 @@ export function changeText({ field, from, to }: HrHistoryLine['changes'][number]
   if (action && RIGHTS.has(action)) return `Person: ${to ?? 'not known'}`;
   if (from === null && to === null) return fieldText(field);
   if (from === null) return `${fieldText(field)}: ${valueText(field, to)}`;
-  // A usual shift that was taken back before it started.
+  // A usual shift or a way of checking in that was taken back before it started.
   if (field === 'from' && to === null) return `It was to start on: ${valueText(field, from)}`;
   return `${fieldText(field)}: ${valueText(field, from)} → ${valueText(field, to)}`;
 }

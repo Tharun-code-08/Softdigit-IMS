@@ -193,6 +193,7 @@ describe('who works for HR and who sees salaries', () => {
     ['let somebody see what the role allows', { role: 'ACCOUNTANT', canSeeSalaries: true, salaryRule: 'NO' }, /Let them see salaries/, /What their role allows counts again: .* change it, and prepare payroll runs/],
     ['let somebody see them beside the role', { role: 'ADMIN', canSeeSalaries: true, salaryRule: 'NO' }, /Let them see salaries/, /^They can then see what everybody is paid, and every payroll run\.$/],
     ['take HR from somebody with a yes', { role: 'ADMIN', isHr: true, seesSalaries: true, salaryRule: 'YES' }, /Take the HR role away/, /They still see salaries, because you allowed it/],
+    ['take HR from somebody who has nothing else here', { role: 'STAFF', isHr: true, seesSalaries: true }, /Take the HR role away/, /They work only for HR, so their login in this company ends too\.$/],
     ['take HR from anybody else', { isHr: true, seesSalaries: true }, /Take the HR role away/, /what that role allows\.$/],
   ] as [string, Partial<HrRolePerson>, RegExp, RegExp][])('says what really happens: %s', async (_, patch, button, text) => {
     roles.people = [person(patch)];

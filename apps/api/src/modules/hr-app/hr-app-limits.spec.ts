@@ -1,0 +1,88 @@
+import { type INestApplication } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import { ThrottlerModule } from '@nestjs/throttler';
+import request = require('supertest');
+import { SecurityThrottlerGuard } from '../../common/security/security-throttler.guard';
+import { namedThrottlers } from '../../common/throttler/named-throttlers';
+import { ThrottlerRedisStorage } from '../../common/throttler/throttler-redis.storage';
+import { MyAttendanceController } from '../attendance/my-attendance.controller';
+import { PunchesController } from '../attendance/punches.controller';
+import { AuthController } from '../auth/auth.controller';
+import { HrAppController } from './hr-app.controller';
+
+/** Counts as the script in ThrottlerRedisStorage does: a counter for each key, and a block once it is above the limit. */
+function countingRedis() {
+  const [hits, blocked] = [new Map<string, number>(), new Set<string>()];
+  return {
+    clear: () => { hits.clear(); blocked.clear(); },
+    eval: async (_script: string, _keys: number, hitsKey: string, blockKey: string, ttl: string, limit: string, blockMs: string) => {
+      if (blocked.has(blockKey)) return [hits.get(hitsKey) ?? 0, 0, Number(blockMs)];
+      const count = (hits.get(hitsKey) ?? 0) + 1;
+      hits.set(hitsKey, count);
+      if (count <= Number(limit)) return [count, Number(ttl), 0];
+      blocked.add(blockKey);
+      return [count, 0, Number(blockMs)];
+    },
+  };
+}
+
+const KEY = '7c0e6d2a-1111-4222-8333-944444444444';
+const PUNCH = { key: KEY, kind: 'IN', secondsAgo: 4.2, timeSure: true, phoneTime: '2026-12-24T08:58:03.120+05:30', location: null, noLocation: 'OFF', photo: true };
+
+/** The budgets and the guard of the server, with addresses that do nothing behind them. */
+describe('how often one internet address may call the HR app', () => {
+  let app: INestApplication;
+  const redis = countingRedis();
+  const http = () => request(app.getHttpServer());
+  const calls = {
+    start: () => http().get('/hr-app/start'),
+    attendance: () => http().get('/hr/me/attendance'),
+    days: () => http().get('/hr/me/days?from=2026-12-01&to=2026-12-31'),
+    checkIn: () => http().post('/hr/me/punches').send(PUNCH),
+    photo: () => http().post(`/hr/me/punches/${KEY}/photo`).attach('photo', Buffer.from('x'), 'photo.jpg'),
+    renewal: () => http().post('/auth/mobile/refresh').send({ refreshToken: 'token' }),
+    login: () => http().post('/auth/mobile/login').send({ email: 'person@example.com', password: 'x' }),
+    me: () => http().get('/auth/me'),
+  };
+  /** Sends as many, 20 at a time. How many of them the limit refused. */
+  const refused = async (name: keyof typeof calls, times: number) => {
+    let count = 0;
+    for (let sent = 0; sent < times; sent += 20) {
+      const answers = await Promise.all(Array.from({ length: Math.min(20, times - sent) }, () => calls[name]()));
+      count += answers.filter(({ status }) => status === 429).length;
+    }
+    return count;
+  };
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      // The numbers of a server without settings of its own.
+      imports: [ThrottlerModule.forRoot({ storage: new ThrottlerRedisStorage(redis as never), throttlers: namedThrottlers({ get: () => undefined }) })],
+      controllers: [HrAppController, PunchesController, MyAttendanceController, AuthController],
+      providers: [{ provide: APP_GUARD, useClass: SecurityThrottlerGuard }],
+    })
+      .useMocker(() => new Proxy({}, { get: (_, name) => (name === 'then' ? undefined : async () => ({ accessToken: 'a', refreshCookieValue: 'r', user: {} })) }))
+      .compile();
+    app = module.createNestApplication();
+    // On one connection each time, so that all come from the same address.
+    await app.listen(0, '127.0.0.1');
+  });
+  beforeEach(() => redis.clear());
+  afterAll(() => app.close());
+
+  it('a whole shop in one minute: 100 check-ins with photos, 60 starts and 60 renewals', async () => {
+    const shop = { checkIn: 100, photo: 100, start: 60, renewal: 60, attendance: 100, days: 60 } as const;
+    for (const [name, times] of Object.entries(shop)) expect([name, await refused(name as keyof typeof shop, times)]).toEqual([name, 0]);
+  }, 60_000);
+
+  it('and still a limit on each of them, counted alone', async () => {
+    const limits = { start: 600, attendance: 600, days: 600, checkIn: 600, photo: 600, renewal: 300 } as const;
+    for (const [name, limit] of Object.entries(limits)) expect([name, await refused(name as keyof typeof limits, limit), await refused(name as keyof typeof limits, 2)]).toEqual([name, 0, 2]);
+  }, 120_000);
+
+  it('the other addresses keep theirs', async () => {
+    expect([await refused('login', 10), await refused('login', 1)]).toEqual([0, 1]);
+    expect([await refused('me', 120), await refused('me', 1)]).toEqual([0, 1]);
+  }, 60_000);
+});

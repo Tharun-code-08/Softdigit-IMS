@@ -3,6 +3,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import * as Tabs from '@radix-ui/react-tabs';
 import { formatDate } from '@/pages/accounting/format-date';
 import { useEmployee, useUpdateEmployee, type Employee } from '@/hooks/use-employees';
+import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { useStaffLogin, useStaffLoginsAvailable, useStaffPhones } from '@/hooks/use-staff-logins';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
@@ -11,10 +12,11 @@ import { useAuthStore } from '@/store/authStore';
 import { useHrCan, useIsOwnRecord } from '../door/use-hr-can';
 import { HistoryLines } from '../history/HistoryLines';
 import { rupees } from '../payroll/payroll-format';
-import { Badge, Button, ButtonLink, Card, CardTitle, Note } from '../ui/basics';
+import { Badge, Button, ButtonLink, Card, CardTitle, LoadProblem, Note } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
 import { Loaded, PageHeader } from '../ui/page';
 import { AccountNumber } from './AccountNumber';
+import { CheckInCard } from './CheckInCard';
 import { EMPLOYEE_STATUS, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
 import { FROM_HR, OWN_RECORD_NOTE } from './form-link';
 import { LoginPanel } from './LoginPanel';
@@ -44,11 +46,14 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   // While inviting is switched off, the tab still shows for a login that is open, so HR can block it or sign out a phone,
   // and when it is not known whether there is one.
   const showLogin = canChange && (canInvite || login.isError || paidLoginPhones.isError || !!paidLoginPhones.data?.length || (login.data !== undefined && !['NOT_INVITED', 'OTHER_LOGIN'].includes(login.data.state)));
+  const attendance = useHrSetupAvailable(hasPermission(user, 'employee:read'));
+  // Also while it is asked again, or the tab would go away under the button.
+  const attendanceFailed = attendance.data === undefined && attendance.errorUpdateCount > 0;
 
   const tabs = [
     { value: 'overview', label: 'Overview', show: true },
     { value: 'bank', label: canSeeBank ? 'Bank and pay' : 'Pay', show: canSeeBank || canSeePay },
-    { value: 'login', label: 'Login and phones', show: showLogin },
+    { value: 'login', label: 'Login and phones', show: showLogin || attendance.data === true || attendanceFailed },
     { value: 'history', label: 'History', show: canChange },
   ].filter((tab) => tab.show);
   const [params, setParams] = useSearchParams();
@@ -97,7 +102,11 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
           )}
           {canSeePay && <Details title="Pay" rows={[['Pay basis', PAY_TYPES.find((t) => t.value === employee.payType)?.label], ['Basic pay, for your records', employee.basicSalary ? rupees(employee.basicSalary) : undefined]]} />}
         </Tabs.Content>
-        {showLogin && <Tabs.Content value="login" className="outline-none"><LoginPanel employeeId={employee.id} name={employee.name} canInvite={canInvite} isOwn={isOwn} /></Tabs.Content>}
+        <Tabs.Content value="login" className="flex flex-col gap-5 outline-none">
+          {showLogin && <LoginPanel employeeId={employee.id} name={employee.name} canInvite={canInvite} isOwn={isOwn} />}
+          {attendance.data && <CheckInCard employeeId={employee.id} name={employee.name} canChange={canEdit && !isOwn} />}
+          {attendance.isLoadingError && <LoadProblem what="way of checking in" error={attendance.error} onRetry={() => void attendance.refetch()} />}
+        </Tabs.Content>
         {canChange && <Tabs.Content value="history" className="outline-none"><HistoryLines filters={{ employeeId: employee.id }} /></Tabs.Content>}
       </Tabs.Root>
     </>

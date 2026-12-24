@@ -193,7 +193,7 @@ export class PayrollService {
       if (dto.isActive === false && (dto.lastDay || existing.isActive)) {
         const lines = await tx.employeeSalaryStructureLine.findMany({
           where: { companyId, componentId: id, ...NOT_CORRECTED },
-          select: { employeeId: true, effectiveFrom: true, effectiveTo: true, endReason: true, employee: { select: { userId: true } } },
+          select: { employeeId: true, effectiveFrom: true, effectiveTo: true, endReason: true, employee: { select: { id: true, userId: true } } },
         });
         lines.forEach((line) => rules.assertNotOwn(line.employee));
         const staffWith = (counts: (line: (typeof lines)[number]) => boolean) => new Set(lines.filter(counts).map((line) => line.employeeId)).size;
@@ -366,7 +366,7 @@ export class PayrollService {
     const line = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const existing = await tx.employeeSalaryStructureLine.findUnique({
         where: { id: lineId },
-        select: { companyId: true, employeeId: true, componentId: true, effectiveFrom: true, effectiveTo: true, endReason: true, employee: { select: { userId: true } } },
+        select: { companyId: true, employeeId: true, componentId: true, effectiveFrom: true, effectiveTo: true, endReason: true, employee: { select: { id: true, userId: true } } },
       });
       if (!existing || existing.companyId !== companyId) throw new NotFoundException('Pay line not found');
       rules.assertNotOwn(existing.employee);
@@ -412,7 +412,7 @@ export class PayrollService {
   }
 
   private async requireEmployee(db: Tx, companyId: string, employeeId: string) {
-    const employee = await db.employee.findUnique({ where: { id: employeeId }, select: { companyId: true, payType: true, userId: true } });
+    const employee = await db.employee.findUnique({ where: { id: employeeId }, select: { id: true, companyId: true, payType: true, userId: true } });
     if (!employee || employee.companyId !== companyId) throw new NotFoundException('Employee not found');
     return employee;
   }
@@ -597,7 +597,7 @@ export class PayrollService {
     const line = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const payslip = await tx.payslip.findUnique({
         where: { id: payslipId },
-        select: { companyId: true, runId: true, employeeId: true, employee: { select: { userId: true } }, run: { select: { status: true } } },
+        select: { companyId: true, runId: true, employeeId: true, employee: { select: { id: true, userId: true } }, run: { select: { status: true } } },
       });
       if (!payslip || payslip.companyId !== companyId) throw new NotFoundException('Payslip not found');
       rules.assertNotOwn(payslip.employee);
@@ -641,7 +641,7 @@ export class PayrollService {
         where: { id: lineId },
         select: {
           name: true, type: true, amount: true, isManual: true, componentId: true, payslipId: true,
-          payslip: { select: { companyId: true, runId: true, employeeId: true, employee: { select: { userId: true } }, run: { select: { status: true } } } },
+          payslip: { select: { companyId: true, runId: true, employeeId: true, employee: { select: { id: true, userId: true } }, run: { select: { status: true } } } },
         },
       });
       if (!line || line.payslip.companyId !== companyId) throw new NotFoundException('Payslip line not found');

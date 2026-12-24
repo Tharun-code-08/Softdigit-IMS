@@ -3,9 +3,12 @@ import { AuditAction, Prisma, RoleName, StaffPhoneState, type StaffPhone } from 
 import { HR_APP_CLIENT } from '../../common/auth/app-session';
 import { endSessionsIn } from '../../common/auth/company-sessions';
 import { signInEnded } from '../../common/auth/hr-app-refusals';
+import { HrRules } from '../../common/auth/hr-office.service';
+import { assertMayTouchLogin } from '../../common/auth/pay-logins';
 import { lockEmployee } from '../../common/auth/staff-phones';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
+import { noteApprovedPhone } from '../attendance/approved-phone';
 import { AuditService } from '../audit/audit.service';
 import { recordLoginEvent } from '../employees/hr-history';
 import { companyOf } from './staff-logins.service';
@@ -71,6 +74,8 @@ export class StaffPhonesService {
     const seen = { state, userId, deviceName: device.name, appVersion: device.appVersion, lastSeenAt: now };
     if (known) await tx.staffPhone.update({ where: { id: known.id }, data: { ...seen, decidedAt: null, decidedById: null, removedAt: null } });
     else await tx.staffPhone.create({ data: { ...seen, companyId, employeeId, deviceId: device.deviceId, firstSeenAt: now } });
+    // It can have waited for approval before the login was reset.
+    if (state === StaffPhoneState.APPROVED) await noteApprovedPhone(tx, { companyId, employeeId, deviceId: device.deviceId }, now);
     await recordLoginEvent(tx, { companyId, actorId: userId, employeeId, action: 'PHONE_NEW' });
     return { state, name: employee.name, isNew: true };
   }
@@ -104,18 +109,22 @@ export class StaffPhonesService {
     }));
   }
 
-  /** The phone in use until now is signed out. Only the Owner for now: a new phone could be somebody else's. */
+  /** The phone in use until now is signed out. Not for an Admin: a new phone could be somebody else's. */
   async approve(actor: RequestUser, employeeId: string, phoneId: string) {
     const companyId = companyOf(actor);
-    if (actor.role !== RoleName.OWNER) throw new ForbiddenException('Only the Owner can approve a phone.');
+    // HR has its mark only in a company with an HR role, so the switch need not be asked.
+    if (actor.role !== RoleName.OWNER && !actor.isHr) throw new ForbiddenException('Only the Owner and HR can approve a phone.');
     return this.decide(actor, companyId, employeeId, phoneId, {
       event: 'PHONE_APPROVED',
       apply: async (tx, phone, now) => {
+        new HrRules(actor, true).assertNotOwn({ id: employeeId, userId: phone.userId });
+        await assertMayTouchLogin(tx, actor, phone.userId);
         if (phone.state === StaffPhoneState.APPROVED) throw new ConflictException('This phone is already approved.');
         if (phone.state === StaffPhoneState.REMOVED) throw new ConflictException('This phone was signed out. The person must sign in on it again first.');
         const old = await tx.staffPhone.findFirst({ where: { companyId, employeeId, state: StaffPhoneState.APPROVED } });
         if (old) await this.remove(tx, old, now, null);
         await tx.staffPhone.update({ where: { id: phone.id }, data: { state: StaffPhoneState.APPROVED, decidedAt: now, decidedById: actor.id } });
+        await noteApprovedPhone(tx, phone, now);
       },
     });
   }

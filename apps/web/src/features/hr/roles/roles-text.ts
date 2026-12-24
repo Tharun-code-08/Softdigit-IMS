@@ -32,7 +32,8 @@ export const QUESTIONS: Record<HrRoleStep, Question> = {
   },
   take: {
     title: (name) => `Take the HR role from ${name}?`,
-    text: ({ salaryRule }) => `It ends at once. They keep their other role, and what that role allows.${salaryRule === 'YES' ? ' They still see salaries, because you allowed it. You can stop that afterwards.' : ''}`,
+    // A staff login that works for HR has nothing else here.
+    text: ({ role, salaryRule }) => (role === 'STAFF' ? 'It ends at once. They work only for HR, so their login in this company ends too.' : `It ends at once. They keep their other role, and what that role allows.${salaryRule === 'YES' ? ' They still see salaries, because you allowed it. You can stop that afterwards.' : ''}`),
     confirm: 'Take the HR role away',
     done: 'HR role taken away',
     danger: true,

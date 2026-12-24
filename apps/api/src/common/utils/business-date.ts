@@ -85,16 +85,33 @@ export function fiscalYearOf(date: CalendarDate, startMonth: number = DEFAULT_FI
   return { startYear, endYear, start, end, label };
 }
 
-/** The instant a calendar day (YYYY-MM-DD) begins in a time zone. */
-export function startOfDayIn(day: string, timeZone: string = DEFAULT_TIME_ZONE): Date {
-  const utc = Date.parse(`${day}T00:00:00.000Z`);
+const clocks = new Map<string, Intl.DateTimeFormat>();
+
+function clockOf(timeZone: string): Intl.DateTimeFormat {
+  let clock = clocks.get(timeZone);
+  if (!clock) {
+    clock = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+    clocks.set(timeZone, clock);
+  }
+  return clock;
+}
+
+/**
+ * The instant at which the clocks of a time zone show `minutes` after midnight on a calendar day (YYYY-MM-DD). Not midnight
+ * plus the minutes: on the day of a clock change that can be an hour off. A time that the clocks skip is as much later.
+ */
+export function instantIn(day: string, minutes: number, timeZone: string = DEFAULT_TIME_ZONE): Date {
+  const utc = Date.parse(`${day}T00:00:00.000Z`) + minutes * 60_000;
   const offsetAt = (instant: number) => {
-    const parts = Object.fromEntries(
-      new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
-        .formatToParts(new Date(instant)).map(({ type, value }) => [type, Number(value)]),
-    );
+    const parts = Object.fromEntries(clockOf(timeZone).formatToParts(new Date(instant)).map(({ type, value }) => [type, Number(value)]));
     return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - instant;
   };
   // Twice: the first guess can lie on the other side of a clock change.
-  return new Date(utc - offsetAt(utc - offsetAt(utc)));
+  const first = utc - offsetAt(utc);
+  const second = utc - offsetAt(first);
+  const isShown = second + offsetAt(second) === utc;
+  return new Date(isShown ? second : Math.max(first, second));
 }
+
+/** The instant a calendar day (YYYY-MM-DD) begins in a time zone. */
+export const startOfDayIn = (day: string, timeZone: string = DEFAULT_TIME_ZONE): Date => instantIn(day, 0, timeZone);

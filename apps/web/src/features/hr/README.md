@@ -6,7 +6,7 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 |---|---|
 | Employees, app logins, change history, payroll | **Connected** to the API. Part of every build |
 | The lock of the HR pages, and who works for HR and sees salaries | **Connected** to the API. Part of every build, for companies with an HR role |
-| Roster, shifts, holidays, shops and check-in rules | **Connected** to the API. Part of every build, for companies with attendance switched on |
+| Roster, shifts, holidays, shops and check-in rules, and how each person checks in | **Connected** to the API. Part of every build, for companies with attendance switched on |
 | Dashboard, attendance, leave and permission, approvals, settings | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
 
 ## See it
@@ -24,7 +24,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 |---|---|---|
 | `/hr/employees` | List, search, export, inviting to the phone app | the employees module |
 | `/hr/employees/new`, `/hr/employees/:id/edit` | The employee form | `employee:write` |
-| `/hr/employees/:id` | One employee. `?tab=bank`, `login` or `history` | the employees module; each tab its own right |
+| `/hr/employees/:id` | One employee. `?tab=bank`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The card: `employee:read`, changes `employee:write`, and the switch |
 | `/hr/history` | Every change in HR | `employee:write` |
 | `/hr/payroll` | Runs | `payroll:read` |
 | `/hr/payroll/runs/2026-12` | One run: build, review, approve, send back, pay | `payroll:read`, changes `payroll:manage` |
@@ -37,14 +37,16 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/settings/roles` | Who works for HR and who sees salaries, what each person still has to do, and the roles that give rights | the Owner. In the menu for a company with an HR role, and without one while somebody still has something to take away |
 
 The switch is the `hr-attendance` feature flag, off by default. The pages ask `GET /hr-setup/available`. While it is off,
-"Shifts and roster" is not in the menu and the four addresses say so. That is the same in development: these pages need a
-sign-in and the API there too.
+"Shifts and roster" is not in the menu, the four addresses say so, and the card "How this person checks in" does not
+show. That is the same in development: these pages need a sign-in and the API there too.
 
 "Use my location" on a shop works only when the site's `Permissions-Policy` header has `geolocation=(self)`. While the
 header forbids it, the button is not shown.
 
 App logins show only for companies with the `hr-app-logins` feature flag. A login that is already open, and the phones it
 is used on, still show on the employee's page without it. A new phone waits until the Owner or HR approves it.
+While attendance is switched on, the tab "Login and phones" always shows, if only with the card "How this person checks
+in".
 
 ## The door
 
@@ -71,8 +73,12 @@ verification. It locks after 30 minutes without use. For everybody else nothing 
 
 - `HrApp.tsx` has the connected routes with their rights; `SampleApp.tsx` the made-up ones.
 - `HrLayout.tsx` is the frame: sidebar, top bar, and the menu of narrow windows. Add a page to `NAV` there.
+  The name on top, "Switch app" and the button in the top bar open the switcher of the site (`@/components/ApplicationLauncher`).
 - `employees/`, `history/`, `payroll/`, `roles/` and `roster/` are the connected pages. They use the site's hooks, such as
-  `@/hooks/use-employees`, `@/hooks/use-payroll`, `@/hooks/use-hr-setup` and `@/hooks/use-roster`.
+  `@/hooks/use-employees`, `@/hooks/use-payroll`, `@/hooks/use-hr-setup`, `@/hooks/use-roster` and
+  `@/hooks/use-check-in-rules`.
+- `employees/CheckInCard.tsx` shows how one person checks in. A person under 18 always has "HR marks the days": the server
+  decides that, and the card only says why there is no button.
 - `roster/shift-times.ts` works out the hours and the warnings of a shift while typing, by the same rule as the server's
   `modules/hr-setup/shift-times.ts`. Change both together.
 - `roster/roster-hints.ts` works out the hints for a week: no day off, and more than 48 hours of work. Only the browser has

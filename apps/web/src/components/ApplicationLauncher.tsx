@@ -8,7 +8,7 @@ import { useActiveApp } from '@/lib/apps/use-active-app';
 
 /**
  * The app launcher (apps plan S3): one tile per app this user may open (Inventory,
- * Accounting, Compliance, Reports), the current one marked. Admin is not a tile: its
+ * Accounting, Compliance, HRMS, Reports), the current one marked. Admin is not a tile: its
  * pages open from Settings. A tile opens the app's
  * home: its first page the user can open.
  */

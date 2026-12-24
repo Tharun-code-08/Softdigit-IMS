@@ -22,6 +22,9 @@ export function indianMobile(raw: string | null | undefined): string | null {
 
 export const newHrCode = () => String(randomInt(0, 1_000_000)).padStart(6, '0');
 
+/** What the QR code beside the digits holds. The start tells the phone app that a picture is one of these; it never changes. */
+export const hrCodeQrText = (code: string) => `softdigit-hr-code:${code}`;
+
 /** Keyed, so the short code cannot be read back from the table; bound to its row. */
 export function hashHrCode(secret: string, staffLoginId: string, code: string): string {
   const key = createHash('sha256').update(`staff-login-code:${secret}`).digest();

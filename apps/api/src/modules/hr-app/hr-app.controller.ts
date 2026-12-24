@@ -1,9 +1,11 @@
 import { Controller, Get, Header, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { AllowStaff } from '../../common/decorators/allow-staff.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
+import { HR_APP_LIMIT } from './hr-app-limits';
 import { HrAppStartAnswerDto, type HrAppStartDto } from './hr-app.dto';
 import { HrAppService } from './hr-app.service';
 
@@ -14,6 +16,7 @@ export class HrAppController {
   constructor(private readonly hrApp: HrAppService) {}
 
   @AllowStaff()
+  @Throttle(HR_APP_LIMIT)
   @Get('start')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'HR app: who is signed in, their companies and employee record, and how this phone stands. Notes the phone.' })

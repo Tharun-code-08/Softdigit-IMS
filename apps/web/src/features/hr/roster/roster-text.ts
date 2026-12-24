@@ -18,17 +18,26 @@ export function usualText({ shift, weeklyOffs }: UsualShift) {
   return `${shift.name}, ${offs.length ? `${offs.join(', ')} off` : 'no weekly day off'}`;
 }
 
-/** What a new usual shift from `day` does to the one of today and the coming ones. '' for `day` while it is not known. */
-export function otherUsualText({ usual, coming }: RosterRow, day: string) {
-  if (usual && day && day < usual.from) return [`From ${formatDate(usual.from)} ${usualText(usual)} stays. To replace it, choose that day.`, comingText(coming, day)].filter(Boolean).join(' ');
-  return comingText(coming, day);
+/** What a new usual shift from `day` does to the one of today and the coming ones. */
+export const otherUsualText = ({ usual, coming }: RosterRow, day: string) => otherLinesText(usual, coming, day, usualText);
+
+/** What a new line from `day` does to the line of today and the coming ones: each holds until the next. '' for `day` while it is not known. `earlier`: those before `now`. */
+export function otherLinesText<Line extends { from: string }>(now: Line | null, coming: Line[], day: string, textOf: (line: Line) => string, earlier: Line[] = []) {
+  const replaced = earlier.find((line) => line.from === day);
+  const after = [...earlier, ...(now ? [now] : [])].filter((line) => day && day < line.from);
+  return [
+    replaced && `This replaces the line of ${formatDate(day)}: ${textOf(replaced)}.`,
+    ...after.map((line) => `From ${formatDate(line.from)} ${textOf(line)} stays.`),
+    after.length > 0 && (after.length === 1 ? 'To replace it, choose that day.' : 'To replace one, choose its day.'),
+    comingText(coming, day, textOf),
+  ].filter(Boolean).join(' ');
 }
 
-function comingText(coming: UsualShift[], day: string) {
+function comingText<Line extends { from: string }>(coming: Line[], day: string, textOf: (line: Line) => string) {
   if (coming.length === 0) return '';
-  const sameDay = coming.find((usual) => usual.from === day);
-  if (sameDay) return `This replaces the change already set for ${formatDate(day)}: ${usualText(sameDay)}.`;
-  return `Already set: ${coming.map((usual) => `from ${formatDate(usual.from)} ${usualText(usual)}`).join('; ')}. That stays.`;
+  const sameDay = coming.find((line) => line.from === day);
+  if (sameDay) return `This replaces the change already set for ${formatDate(day)}: ${textOf(sameDay)}.`;
+  return `Already set: ${coming.map((line) => `from ${formatDate(line.from)} ${textOf(line)}`).join('; ')}. That stays.`;
 }
 
 const timesText = ({ starts, ends }: RosterShift) => `${starts} to ${ends}${ends < starts ? ', next day' : ''}`;

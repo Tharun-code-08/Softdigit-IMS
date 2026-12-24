@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { holdsPermission } from '../../common/auth/permission-catalog';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { startOfDayIn } from '../../common/utils/business-date';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
@@ -8,7 +9,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import type { HrAction, HrChange, LoginAction, SetupAction } from './hr-history';
+import type { HrAction, HrChange, LoginAction, RightsAction, SetupAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
@@ -25,9 +26,11 @@ const LOGIN = Object.keys({
   LOGIN_INVITED: 1, LOGIN_NUMBER_CORRECTED: 1, LOGIN_INVITATION_CANCELLED: 1, LOGIN_CODE_SHOWN: 1, LOGIN_JOINED: 1, LOGIN_CODE_USED: 1,
   LOGIN_BLOCKED: 1, LOGIN_UNBLOCKED: 1, LOGIN_RESET: 1, PHONE_NEW: 1, PHONE_APPROVED: 1, PHONE_SIGNED_OUT: 1,
 } satisfies Record<LoginAction, 1>);
+const RIGHTS = Object.keys({ HR_INVITED: 1, HR_INVITATION_CANCELLED: 1, HR_JOINED: 1, HR_GIVEN: 1, HR_TAKEN: 1, SALARIES_ALLOWED: 1, SALARIES_REFUSED: 1 } satisfies Record<RightsAction, 1>);
 const SETUP = Object.keys({
   SHOP_RULES_CHANGED: 1, SHIFT_ADDED: 1, SHIFT_RENAMED: 1, SHIFT_TIMES_CHANGED: 1, SHIFT_CHANGE_TAKEN_BACK: 1, SHIFT_ARCHIVED: 1, SHIFT_RESTORED: 1,
   HOLIDAY_ADDED: 1, HOLIDAY_CHANGED: 1, HOLIDAY_REMOVED: 1, USUAL_SHIFT_SET: 1, USUAL_SHIFT_TAKEN_BACK: 1, ROSTER_DAYS_CHANGED: 1,
+  CHECK_IN_RULE_SET: 1, CHECK_IN_RULE_TAKEN_BACK: 1,
 } satisfies Record<SetupAction, 1>);
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */
@@ -36,7 +39,7 @@ const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED', 'PHONE_NEW'] sat
 const payFields = new Set<string>(PAY_FIELDS);
 const privateFields = new Set<string>(PRIVATE_FIELDS);
 /** Fields whose value is an id, shown by name. */
-const NAMED = { departmentId: 'department', shopId: 'shop', reportsToId: 'employee', userId: 'user' } as const;
+const NAMED = { departmentId: 'department', shopId: 'shop', reportsToId: 'employee', userId: 'person' } as const;
 
 /**
  * Who changed what in HR. A line holds salaries and (masked) bank numbers beside ordinary fields, so each field is left
@@ -63,6 +66,7 @@ export class HrHistoryService {
       login: [{ action: { in: LOGIN } }],
       pay: seesPay ? [{ action: { in: PAY } }] : [],
       run: seesPay ? [{ action: { in: RUN } }] : [],
+      rights: [{ action: { in: RIGHTS } }],
       setup: [{ action: { in: SETUP } }],
     };
     const allowed = query.kind ? kinds[query.kind] : Object.values(kinds).flat();
@@ -98,7 +102,7 @@ export class HrHistoryService {
         id: row.id,
         at: row.createdAt.toISOString(),
         action: row.action,
-        by: names.user.get(row.actorId) ?? (OWN.has(row.action) && row.employeeId ? names.employee.get(row.employeeId) : undefined) ?? 'A former user',
+        by: names.user.get(row.actorId) ?? (OWN.has(row.action) && row.employeeId ? names.employee.get(row.employeeId) : undefined) ?? (row.action === 'HR_JOINED' ? names.person.get(row.actorId) : undefined) ?? 'A former user',
         employee: row.employeeId ? { id: row.employeeId, name: names.employee.get(row.employeeId) ?? 'Employee' } : null,
         runId: row.runId,
         changes: changes.map(named),
@@ -110,7 +114,7 @@ export class HrHistoryService {
 
   /** Names of everybody and everything on one page, read inside the company. */
   private async namesFor(companyId: string, lines: { row: { actorId: string; employeeId: string | null }; changes: HrChange[] }[]) {
-    const ids = { department: new Set<string>(), shop: new Set<string>(), employee: new Set<string>(), user: new Set<string>() };
+    const ids = { department: new Set<string>(), shop: new Set<string>(), employee: new Set<string>(), user: new Set<string>(), person: new Set<string>() };
     for (const { row, changes } of lines) {
       ids.user.add(row.actorId);
       if (row.employeeId) ids.employee.add(row.employeeId);
@@ -120,17 +124,20 @@ export class HrHistoryService {
       }
     }
     const within = (set: Set<string>) => ({ in: [...set] });
-    const [departments, shops, employees, users] = await Promise.all([
+    const [departments, shops, employees, users, people] = await Promise.all([
       this.prisma.department.findMany({ where: { companyId, id: within(ids.department) }, select: { id: true, name: true } }),
       this.prisma.shop.findMany({ where: { companyId, id: within(ids.shop) }, select: { id: true, shopName: true } }),
       this.prisma.employee.findMany({ where: { companyId, id: within(ids.employee) }, select: { id: true, name: true } }),
       this.prisma.user.findMany({ where: { id: within(ids.user) }, select: { id: true, name: true } }),
+      // Whose rights were changed: shown also when their login here ended. The ids come from this company's own lines.
+      TenantContext.runWithSystemAccess(() => this.prisma.user.findMany({ where: { id: within(ids.person) }, select: { id: true, name: true } })),
     ]);
     return {
       department: new Map(departments.map((d) => [d.id, d.name])),
       shop: new Map(shops.map((s) => [s.id, s.shopName])),
       employee: new Map(employees.map((e) => [e.id, e.name])),
       user: new Map(users.map((u) => [u.id, u.name])),
+      person: new Map(people.map((p) => [p.id, p.name])),
     };
   }
 }

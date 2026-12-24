@@ -59,7 +59,8 @@ export class HrShopsService {
   }
 }
 
-function rulesOf(row: HrShopRules | null): Rules {
+/** The rules of a shop, or the start values. */
+export function rulesOf(row: HrShopRules | null): Rules {
   if (!row) return START_VALUES;
   return {
     latitude: row.latitude && row.latitude.toNumber(),

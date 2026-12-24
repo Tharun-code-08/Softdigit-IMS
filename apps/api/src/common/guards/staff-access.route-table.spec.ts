@@ -1,6 +1,7 @@
 import { readdirSync, statSync } from 'fs';
 import { join } from 'path';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { ALLOW_HR_ALONE_KEY } from '../decorators/allow-hr-alone.decorator';
 import { ALLOW_STAFF_KEY } from '../decorators/allow-staff.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
@@ -24,11 +25,45 @@ const OPEN_TO_STAFF = [
   'AuthController.mfaPhoneResend',
   'AuthController.mfaPhoneStart',
   'AuthController.mfaPhoneVerify',
+  'AuthController.mfaSettingsCode',
+  'AuthController.mfaSettingsDisable',
   'AuthController.mfaSettingsEnrollStart',
   'AuthController.mfaSettingsEnrollVerify',
   'AuthController.mfaStatus',
   // The HR app's first call: the person's own name, companies, employee record and phone.
   'HrAppController.start',
+  // The HR app: the person's own check-ins and days. Every address under /hr/me: see test/hr-check-in-http.e2e-spec.ts.
+  'MyAttendanceController.now',
+  'MyAttendanceController.ofDays',
+  'PunchesController.send',
+  'PunchesController.sendPhoto',
+].sort();
+
+/**
+ * Somebody who works for HR alone reaches these beside the HR pages and the list above: what the website asks for on
+ * every page, and the person's own account.
+ */
+const OPEN_TO_HR_ALONE = [
+  'AuthController.accountSecurity',
+  'AuthController.googleLinkStart',
+  'AuthController.listSessions',
+  'AuthController.mfaSettingsRegenerateBackupCodes',
+  'AuthController.mfaSettingsRemoveMethod',
+  'AuthController.revokeSession',
+  'AuthController.updatePassword',
+  'AuthController.updateProfile',
+  'EmailChangeController.start',
+  'EmailChangeController.verify',
+  'HrAccessController.confirm',
+  'HrAccessController.lock',
+  'HrAccessController.sendCode',
+  'HrAccessController.status',
+  'MeConfigController.config',
+  'MeConfigController.setPreferences',
+  'NotificationController.getNotifications',
+  'NotificationController.getUnreadCount',
+  'NotificationController.markAllAsRead',
+  'NotificationController.markAsRead',
 ].sort();
 
 type Constructor = new (...args: never[]) => unknown;
@@ -62,6 +97,11 @@ describe('routes open to staff logins', () => {
   it('match the reviewed list exactly', () => {
     const open = routes.filter(({ handler }) => Reflect.getMetadata(ALLOW_STAFF_KEY, handler) === true).map(({ route }) => route);
     expect(open.sort()).toEqual(OPEN_TO_STAFF);
+  });
+
+  it('match the reviewed list for HR alone exactly, one by one', () => {
+    expect(routes.filter(({ handler }) => Reflect.getMetadata(ALLOW_HR_ALONE_KEY, handler) === true).map(({ route }) => route).sort()).toEqual(OPEN_TO_HR_ALONE);
+    expect(controllers.filter((cls) => Reflect.getMetadata(ALLOW_HR_ALONE_KEY, cls) !== undefined).map((cls) => cls.name)).toEqual([]);
   });
 
   it('are marked one by one, never a whole controller', () => {

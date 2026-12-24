@@ -58,6 +58,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'PayrollRun', 'Payslip', 'PayslipLine', 'EmployeeSecret', 'HrHistory',
     'HrShopRules', 'Shift', 'ShiftVersion', 'HrHoliday', 'HrHolidayShop',
     'HrUsualShift', 'HrRosterDay', 'HrHomeShop',
+    'HrPersonCheckInRule', 'HrPersonCheckInShop', 'HrPunch', 'HrPunchPoint', 'HrPunchPhoto', 'HrPunchDecision', 'HrConfirmedEnd',
   ],
   accounting: [
     // Billing documents
@@ -168,7 +169,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
  */
 export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
   inventory: [
-    'modules/barcodes', 'modules/contracts', 'modules/crm-groups', 'modules/customers', 'modules/damaged-stock',
+    'modules/attendance', 'modules/barcodes', 'modules/contracts', 'modules/crm-groups', 'modules/customers', 'modules/damaged-stock',
     'modules/dashboard', 'modules/dispatch', 'modules/employees', 'modules/goods-issues', 'modules/goods-receipts',
     'modules/hr-setup', 'modules/landed-cost', 'modules/material-requests', 'modules/party-book', 'modules/payroll', 'modules/pos',
     'modules/pricing', 'modules/products', 'modules/purchase-orders', 'modules/quotation-portal', 'modules/quotations',
@@ -188,7 +189,7 @@ export const FOLDERS: Readonly<Record<TableOwner, readonly string[]>> = {
     'modules/backup', 'modules/billing', 'modules/business-mail', 'modules/companies', 'modules/company-settings', 'modules/config-admin',
     'modules/coupons', 'modules/data-import', 'modules/device-registration', 'modules/document-email',
     'modules/document-series', 'modules/email-activity', 'modules/email-notifications', 'modules/email-preferences', 'modules/email-senders',
-    'modules/extensions', 'modules/integrations', 'modules/job-health', 'modules/mail-inbox', 'modules/me-config',
+    'modules/extensions', 'modules/hr-roles', 'modules/integrations', 'modules/job-health', 'modules/mail-inbox', 'modules/me-config',
     'modules/onboarding', 'modules/regional-settings', 'modules/secret-vault', 'modules/shops',
     'modules/staff-logins', 'modules/subscription-lifecycle', 'modules/users', 'modules/welcome', 'modules/whatsapp-business',
     'modules/whatsapp-intake',

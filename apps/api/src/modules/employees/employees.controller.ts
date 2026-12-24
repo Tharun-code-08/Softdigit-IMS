@@ -42,6 +42,13 @@ export class EmployeesController {
     return this.employees.listDepartments(user);
   }
 
+  @RequirePermission('employee:read')
+  @Get('shops')
+  @ApiOperation({ summary: 'The active shops by name, for the staff form; HR alone may not open the shop list of the company' })
+  listShops(@CurrentUser() user: RequestUser) {
+    return this.employees.listShops(user);
+  }
+
   @RequirePermission('employee:write')
   @Post('departments')
   @ApiOperation({ summary: 'Add a department' })

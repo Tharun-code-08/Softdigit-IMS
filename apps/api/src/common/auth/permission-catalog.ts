@@ -24,6 +24,8 @@ export const SYSTEM_PERMISSIONS = [
   'employee:private',
   'payroll:read',
   'payroll:manage',
+  // Photos and map points of check-ins. See OWNER_GRANTED_PERMISSIONS.
+  'attendance:private',
   'rfq:read',
   'rfq:write',
   'quote:read',
@@ -86,7 +88,7 @@ export const ADMIN_APP_PERMISSIONS = ['settings:read', 'user:manage', 'roles:man
  * What only the Owner can give to somebody. An Admin does not hold these, may not add them to a role, and may not create
  * or take over a login that has them. API keys never carry them.
  */
-export const OWNER_GRANTED_PERMISSIONS = ['employee:private', 'payroll:read', 'payroll:manage'] as const;
+export const OWNER_GRANTED_PERMISSIONS = ['employee:private', 'payroll:read', 'payroll:manage', 'attendance:private'] as const;
 
 export type SystemPermission = (typeof SYSTEM_PERMISSIONS)[number];
 

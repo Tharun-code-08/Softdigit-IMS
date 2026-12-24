@@ -32,8 +32,8 @@ export const EMAIL_CHANGE_MAX_ATTEMPTS = 5;
 export const EMAIL_CHANGE_STARTS_PER_HOUR = 5;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-type Pending = { userId: string; newEmail: string; codeHash: string; attempts: number };
-type Confirming = { userId: string; oldEmail: string; newEmail: string };
+type Pending = { userId: string; oldEmail: string; newEmail: string; codeHash: string; attempts: number };
+type Confirming = { userId: string; oldEmail: string; newEmail: string; sentAt: number };
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
@@ -81,7 +81,7 @@ export class EmailChangeService {
 
     const ticket = randomBytes(24).toString('base64url');
     const code = String(randomInt(100_000, 1_000_000));
-    const pending: Pending = { userId, newEmail, codeHash: sha256(`${ticket}:${code}`), attempts: 0 };
+    const pending: Pending = { userId, oldEmail: user.email, newEmail, codeHash: sha256(`${ticket}:${code}`), attempts: 0 };
     await this.redis.set(this.ticketKey(ticket), JSON.stringify(pending), 'EX', EMAIL_CHANGE_CODE_MINUTES * 60);
     await this.mail.sendPlatformMail({ template: 'email_change_code',
       to: user.email,
@@ -95,7 +95,8 @@ export class EmailChangeService {
     const key = this.ticketKey(String(ticket ?? ''));
     const raw = await this.redis.get(key);
     const pending = raw ? (JSON.parse(raw) as Pending) : null;
-    if (!pending || pending.userId !== userId) throw new BadRequestException('This code has expired. Start again.');
+    // One from a server that did not note the old address counts as expired.
+    if (!pending?.oldEmail || pending.userId !== userId) throw new BadRequestException('This code has expired. Start again.');
     const code = String(rawCode ?? '').trim();
     const ok = /^\d{6}$/.test(code) && safeEqual(sha256(`${ticket}:${code}`), pending.codeHash);
     if (!ok) {
@@ -112,10 +113,12 @@ export class EmailChangeService {
 
     const user = await this.system(() => this.prisma.user.findUnique({ where: { id: userId }, select: { email: true, name: true, isActive: true } }));
     if (!user?.isActive) throw new ForbiddenException('This account cannot change its email.');
+    // Only for the address the code went to.
+    if (user.email !== pending.oldEmail) throw new BadRequestException('Your sign-in email was changed in the meantime. Start again.');
     await this.assertFree(pending.newEmail);
 
     const token = randomBytes(32).toString('base64url');
-    const confirming: Confirming = { userId, oldEmail: user.email, newEmail: pending.newEmail };
+    const confirming: Confirming = { userId, oldEmail: user.email, newEmail: pending.newEmail, sentAt: Date.now() };
     await this.redis.set(this.linkKey(token), JSON.stringify(confirming), 'EX', EMAIL_CHANGE_LINK_MINUTES * 60);
     const url = `${resolvePublicWebOrigin(this.config)}/confirm-email-change?token=${encodeURIComponent(token)}`;
     await this.mail.sendPlatformMail({ template: 'email_change_link',
@@ -130,7 +133,7 @@ export class EmailChangeService {
   async confirm(token: string, ctx: LoginContext = {}): Promise<{ email: string }> {
     const raw = typeof token === 'string' && token.length <= 200 ? await this.take(this.linkKey(token)) : null;
     const pending = raw ? (JSON.parse(raw) as Confirming) : null;
-    if (!pending) throw new BadRequestException('This link has expired or was already used. Start again in Settings.');
+    if (!pending?.sentAt) throw new BadRequestException('This link has expired or was already used. Start again in Settings.');
 
     const changedAt = new Date();
     try {
@@ -138,7 +141,8 @@ export class EmailChangeService {
         this.prisma.$transaction(async (tx) => {
           // Only if nothing changed since the code was checked (another change, a deactivated account).
           const moved = await tx.user.updateMany({
-            where: { id: pending.userId, email: pending.oldEmail, isActive: true },
+            // A new password ends a change that was under way.
+            where: { id: pending.userId, email: pending.oldEmail, isActive: true, OR: [{ passwordChangedAt: null }, { passwordChangedAt: { lte: new Date(pending.sentAt) } }] },
             data: { email: pending.newEmail },
           });
           if (moved.count !== 1) throw new BadRequestException('This link no longer applies to your account. Start again in Settings.');

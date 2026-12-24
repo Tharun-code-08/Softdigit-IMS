@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQueryClient } from '@tanstack/react-query';
+import { ApplicationLauncher } from '@/components/ApplicationLauncher';
 import { ShellNotices } from '@/components/ShellNotices';
 import { SupportChat } from '@/components/support/SupportChat';
 import { Toaster } from '@/components/ui/sonner';
@@ -13,6 +14,7 @@ import { showActionError } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 import { doorCodeOf, useHrDoor } from '@/lib/hr-door';
+import { useLauncherStore } from '@/lib/apps/launcher-store';
 import { hasPermission } from '@/lib/permissions';
 import { useSupportStore } from '@/lib/support-store';
 import { activeWorkspace, switchWorkspace } from '@/lib/workspaces';
@@ -69,13 +71,14 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
   });
   return (
     <>
-      <div className="flex items-center gap-2.5 px-2 text-hr-accent">
+      <SwitchApp name="HRMS. Switch app" className="flex items-center gap-2.5 rounded-hr-control px-2 text-left text-hr-accent" onPress={onNavigate}>
         <BrandMark />
-        <span className="text-hr-ink">
+        <span className="flex-1 text-hr-ink">
           <span className="hr-sub-strong block">SoftdigitIMS</span>
-          <span className="hr-foot block text-hr-muted">HR</span>
+          <span className="hr-foot block text-hr-muted">HRMS</span>
         </span>
-      </div>
+        {user && <HrIcon name="chevron-down" size={20} className="shrink-0 text-hr-muted" />}
+      </SwitchApp>
       <nav aria-label="HR" className="flex flex-1 flex-col gap-1">
         {items.map((item) => (
           <NavLink
@@ -93,9 +96,17 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
           </NavLink>
         ))}
       </nav>
-      <Link to="/dashboard" className={cn(NAV_ITEM, 'hr-sub hover:bg-hr-subtle [&>svg]:text-hr-muted')}><HrIcon name="more" size={20} />All apps</Link>
+      <SwitchApp className={cn(NAV_ITEM, 'hr-sub hover:bg-hr-subtle [&>svg]:text-hr-muted')} onPress={onNavigate}><HrIcon name="more" size={20} />Switch app</SwitchApp>
     </>
   );
+}
+
+/** Opens the switcher of the site: Inventory, Accounting, Compliance, HRMS, Reports. The made-up pages have no sign-in and so none. */
+function SwitchApp({ name, className, onPress, children }: { name?: string; className: string; onPress?: () => void; children: ReactNode }) {
+  const user = useAuthStore((s) => s.user);
+  const setOpen = useLauncherStore((s) => s.setOpen);
+  if (!user) return <Link to="/dashboard" className={className}>{children}</Link>;
+  return <button type="button" aria-label={name} aria-haspopup="dialog" className={className} onClick={() => { onPress?.(); setOpen(true); }}>{children}</button>;
 }
 
 /** The navigation of narrow windows and phones. */
@@ -202,6 +213,7 @@ export function HrLayout({ sample, children }: { sample?: Sample; children?: Rea
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-16 shrink-0 items-center gap-2 border-b border-hr-line bg-hr-surface px-4 sm:gap-4 lg:px-8 print:hidden">
           <IconButton icon="menu" label="Open the HR menu" className="lg:hidden" onClick={() => setMenuOpen(true)} />
+          {user && <ApplicationLauncher />}
           <div className="min-w-0 flex-1">{sample ? <span className="hr-sub-strong block truncate">{company}</span> : <CompanyMenu company={company} />}</div>
           <PeopleSearch />
           {!sample && <LockButton />}
