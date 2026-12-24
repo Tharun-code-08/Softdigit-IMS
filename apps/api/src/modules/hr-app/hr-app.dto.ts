@@ -94,6 +94,20 @@ class StartPhoneDto {
   state!: StaffPhoneState;
 }
 
+export class StartNoticeDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ type: 'integer', example: 2 })
+  version!: number;
+
+  @ApiProperty({ description: 'The person has to answer this version before the next check-in' })
+  mustAnswer!: boolean;
+
+  @ApiProperty({ type: Boolean, nullable: true, description: 'Null: this version has no answer yet. False: the person does not agree' })
+  agreed!: boolean | null;
+}
+
 class StartPartsDto {
   @ApiProperty()
   attendance!: boolean;
@@ -138,6 +152,9 @@ export class HrAppStartDto {
 
   @ApiProperty({ type: StartPartsDto, description: 'Which parts the app shows' })
   parts!: StartPartsDto;
+
+  @ApiProperty({ type: StartNoticeDto, nullable: true, description: 'The privacy notice in force, without its text. Null: there is none, or it is not switched on' })
+  notice!: StartNoticeDto | null;
 }
 
 /** The answer as it is sent, inside the usual envelope. */
