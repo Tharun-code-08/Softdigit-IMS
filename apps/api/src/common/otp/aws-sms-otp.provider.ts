@@ -51,8 +51,8 @@ export class AwsSmsOtpProvider implements OtpProvider {
 
   async send(phoneE164: string, purpose: PhoneVerificationPurpose, options: { dryRun?: boolean } = {}) {
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-    // A two-step sign-in code uses the sign-in template (the same registered wording).
-    const smsPurpose = (purpose === 'MFA' ? 'SIGN_IN' : purpose) as SmsPurpose;
+    // Two-step codes, at sign-in and on the HR pages, use the sign-in template (the same registered wording).
+    const smsPurpose = (purpose === 'MFA' || purpose === 'HR_ACCESS' ? 'SIGN_IN' : purpose) as SmsPurpose;
     const template = this.config.templates[smsPurpose];
     if (!template) throw new SmsSendError(`no template for ${purpose}`);
     const { senderId, entityId } = this.config;

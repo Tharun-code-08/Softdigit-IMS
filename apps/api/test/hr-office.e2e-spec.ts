@@ -3,6 +3,7 @@ import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-f
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { authed, unwrap } from './helpers/e2e-http';
+import { openHr } from './helpers/open-hr';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Json = Record<string, any>;
@@ -24,7 +25,10 @@ describe('HR role: rules (e2e)', () => {
     if (app) await app.close();
   });
 
-  const switchHr = (on: boolean) => app.get(FeatureFlagsService, { strict: false }).setEnabled(ctx.companyId, 'hr-office', on);
+  async function switchHr(on: boolean) {
+    await app.get(FeatureFlagsService, { strict: false }).setEnabled(ctx.companyId, 'hr-office', on);
+    if (on) await openHr(prisma, ctx.user.id);
+  }
 
   async function call(method: 'get' | 'post' | 'patch', path: string, status: number, body?: Json) {
     const request = authed(app, ctx.token)[method](`/api/v1${path}`);

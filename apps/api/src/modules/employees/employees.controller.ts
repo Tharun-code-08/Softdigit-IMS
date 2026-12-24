@@ -9,12 +9,14 @@ import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { EmployeesService } from './employees.service';
 import { RevealNumberDto } from './dto/reveal-number.dto';
+import { HrPages, RequireHrCode } from '../../common/auth/hr-door.guard';
 import { RequireStepUp } from '../../common/auth/step-up';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 
 @ApiTags('employees')
 @ApiBearerAuth()
 @RequiresModule('employees')
+@HrPages()
 @Controller('employees')
 export class EmployeesController {
   constructor(private readonly employees: EmployeesService) {}
@@ -56,6 +58,7 @@ export class EmployeesController {
 
   @RequirePermission('employee:private')
   @RequireStepUp()
+  @RequireHrCode()
   @Post(':id/reveal')
   @ApiOperation({ summary: 'Show one full bank or ID number; each time is logged' })
   reveal(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: RevealNumberDto) {

@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { HrPages } from '../../common/auth/hr-door.guard';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -12,6 +13,7 @@ import { ShiftsService } from './shifts.service';
 @ApiTags('shifts')
 @ApiBearerAuth()
 @RequiresModule('employees')
+@HrPages()
 @UseGuards(HrAttendanceGuard)
 @ApiResponse({ status: 403, description: 'Attendance is not switched on for the company, or the right is missing.' })
 @Controller('shifts')

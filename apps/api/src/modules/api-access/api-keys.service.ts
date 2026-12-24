@@ -192,6 +192,9 @@ export class ApiKeysService {
         permissions: narrowPermissions(resolved.permissions, allowed),
         ...(shopPermissions ? { shopPermissions } : {}),
         apiKeyId: key.id,
+        // A key has only the rights named on it, never what its creator is.
+        isHr: undefined,
+        seesPay: undefined,
       } satisfies RequestUser;
     });
     if (!user) throw new UnauthorizedException('Invalid API key');

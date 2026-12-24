@@ -1,0 +1,52 @@
+import { readdirSync, statSync } from 'fs';
+import { join } from 'path';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { REQUIRES_MODULE_KEY } from '../config/requires-module.decorator';
+import { PERMISSIONS_ANY_KEY } from '../decorators/require-any-permission.decorator';
+import { PERMISSIONS_KEY } from '../decorators/require-permission.decorator';
+import { HR_CODE_KEY, HR_PAGES_KEY } from './hr-door.guard';
+
+type Controller = { name: string; prototype: Record<string, object> };
+
+function controllerFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return controllerFiles(path);
+    return name.endsWith('.controller.ts') ? [path] : [];
+  });
+}
+
+const controllers = controllerFiles(join(__dirname, '..', '..'))
+  .flatMap((file) => Object.values(require(file) as Record<string, unknown>))
+  .filter((value): value is Controller => typeof value === 'function' && Reflect.getMetadata(PATH_METADATA, value) !== undefined);
+const routes = controllers.flatMap((controller) =>
+  Object.getOwnPropertyNames(controller.prototype)
+    .map((name) => ({ name: `${controller.name}.${name}`, handler: controller.prototype[name] }))
+    .filter(({ handler }) => typeof handler === 'function' && Reflect.getMetadata(METHOD_METADATA, handler) !== undefined)
+    .map(({ name, handler }) => ({ name, read: (key: string) => Reflect.getMetadata(key, handler) ?? Reflect.getMetadata(key, controller) })),
+);
+
+/** A new HR address that forgets the mark would open without two-step and without the lock. */
+describe('the door of the HR pages', () => {
+  it('stands before every address of the staff module, and every address that asks for a right to staff or pay', () => {
+    const isHr = (read: (key: string) => unknown) => {
+      const asked = [read(PERMISSIONS_KEY), read(PERMISSIONS_ANY_KEY)].flat().filter((permission): permission is string => typeof permission === 'string');
+      return read(REQUIRES_MODULE_KEY) === 'employees' || asked.some((permission) => /^(employee|payroll):/.test(permission));
+    };
+    const open = routes.filter(({ read }) => isHr(read) && read(HR_PAGES_KEY) !== true).map(({ name }) => name);
+    expect(open).toEqual([]);
+    expect(routes.filter(({ read }) => read(HR_PAGES_KEY) === true).length).toBeGreaterThan(30);
+  });
+
+  it('asks for a fresh code at exactly these addresses; a bank change asks in its service', () => {
+    expect(routes.filter(({ read }) => read(HR_CODE_KEY) === true).map(({ name }) => name).sort()).toEqual([
+      'EmployeesController.reveal',
+      'PayrollController.approve',
+      'PayrollController.pay',
+    ]);
+  });
+
+  it('never stands before the addresses that open it', () => {
+    expect(routes.filter(({ name, read }) => name.startsWith('HrAccessController.') && read(HR_PAGES_KEY)).map(({ name }) => name)).toEqual([]);
+  });
+});

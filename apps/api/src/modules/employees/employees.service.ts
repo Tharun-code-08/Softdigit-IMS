@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AuditAction, EmployeeStatus, Prisma, type EmployeeSecret } from '@prisma/client';
+import { assertHrCode } from '../../common/auth/hr-door.service';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { AuditService } from '../audit/audit.service';
@@ -64,6 +65,9 @@ export const HISTORY_FIELDS = [
   'employmentType', 'joiningDate', 'exitDate', 'status', 'reportsToId', 'shopId', 'userId', 'payType', 'basicSalary',
   'bankAccountName', 'bankIfsc', 'upiId', 'idProofType', 'notes', 'isActive',
 ] as const;
+
+/** Where the salary goes: a change needs a fresh code. */
+const BANK_FIELDS = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId'] as const;
 
 /** What decides about somebody's pay, or whose record it is: nobody but the Owner changes these on their own record. */
 const OWN_RECORD_FIELDS: ReadonlySet<string> = new Set([...PAY_FIELDS, ...PRIVATE_FIELDS, 'userId', 'joiningDate', 'exitDate', 'status', 'isActive']);
@@ -234,6 +238,7 @@ export class EmployeesService {
     rules.assertMayChangePeople();
     // The same rule as for an existing record: only the Owner says whose it is.
     rules.assertNotOwn({ userId: dto.userId ?? null });
+    if (BANK_FIELDS.some((field) => dto[field])) assertHrCode(user);
     const name = dto.name.trim();
     const manualCode = dto.employeeCode?.trim();
     const joiningDate = this.toDate(dto.joiningDate);
@@ -392,6 +397,7 @@ export class EmployeesService {
       ];
       // By what really changed, because the form sends every field. Before and after: a login can be put on or taken off.
       if (changes.some(({ field }) => OWN_RECORD_FIELDS.has(field))) [current, employee].forEach((record) => rules.assertNotOwn(record));
+      if (changes.some(({ field }) => (BANK_FIELDS as readonly string[]).includes(field))) assertHrCode(user);
       await keepHomeShop(tx, employee, current.shopId, today);
       if (current.userId && current.userId !== employee.userId) await forgetPhones(tx, { companyId, employeeId: id, userId: current.userId });
       if (changes.length) await recordHrChange(tx, user, { action: 'EMPLOYEE_CHANGED', employeeId: id, changes });

@@ -80,6 +80,8 @@ import { QuotationPortalModule } from './modules/quotation-portal/quotation-port
 import { HealthModule } from './modules/health/health.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { WorkflowEngineModule } from './common/workflow-engine/workflow-engine.module';
+import { HrDoorGuard } from './common/auth/hr-door.guard';
+import { HrOfficeModule } from './common/auth/hr-office.module';
 import { DunningModule } from './modules/dunning/dunning.module';
 import { DeviceRegistrationModule } from './modules/device-registration/device-registration.module';
 import { ApprovalsModule } from './modules/approvals/approvals.module';
@@ -297,6 +299,7 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     QuotationPortalModule,
     NotificationsModule,
     WorkflowEngineModule,
+    HrOfficeModule,
     DunningModule,
     DeviceRegistrationModule,
     ApprovalsModule,
@@ -358,6 +361,8 @@ function routeOptsIntoAuthThrottle(context: ExecutionContext): boolean {
     // After support access is resolved: a workspace a platform admin suspended is closed to everyone else.
     { provide: APP_GUARD, useClass: CompanySuspensionGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
+    // The HR pages, in a company with an HR role: two-step, the 30-minute lock and the fresh code.
+    { provide: APP_GUARD, useClass: HrDoorGuard },
     // Runs after auth so req.user is known; expired plans become read-only.
     { provide: APP_GUARD, useClass: SubscriptionWriteGuard },
     // Then the plan tier: writes to plan-gated modules (registry planGate) need a plan that includes them.

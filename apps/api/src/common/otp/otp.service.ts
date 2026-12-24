@@ -17,6 +17,8 @@ export const OTP_TTL_MS = 10 * 60_000;
 export const OTP_RESEND_COOLDOWN_MS = 60_000;
 export const OTP_MAX_ATTEMPTS = 5;
 export const OTP_HOURLY_LIMIT = 5;
+/** On the HR pages a code counts for 5 minutes, so an hour of work with bank accounts needs about 12. */
+export const HR_HOURLY_LIMIT = 15;
 
 /**
  * Send limits for sign-in and add-a-number codes. They sit on whoever asks (the app's device
@@ -319,7 +321,8 @@ export class OtpService {
         this.prisma.phoneVerification.count({ where: { userId, purpose, sentAt: { gt: hourAgo } } }),
         this.prisma.phoneVerification.count({ where: { phoneE164, purpose, sentAt: { gt: hourAgo } } }),
       ]);
-      if (byUser >= OTP_HOURLY_LIMIT || byPhone >= OTP_HOURLY_LIMIT) {
+      const limit = purpose === 'HR_ACCESS' ? HR_HOURLY_LIMIT : OTP_HOURLY_LIMIT;
+      if (byUser >= limit || byPhone >= limit) {
         throw new HttpException(refusal(429, 'CODE_LIMIT', 'Too many codes requested. Try again in an hour.', { retryAfterSeconds: HOUR_MS / 1000 }), HttpStatus.TOO_MANY_REQUESTS);
       }
       await this.assertDailyCap(now);
@@ -354,7 +357,12 @@ export class OtpService {
       }
       // Count the attempt before checking, so parallel guesses cannot exceed the limit.
       const reserved = await this.prisma.phoneVerification.updateMany({ where: { id: challenge.id, attempts: { lt: OTP_MAX_ATTEMPTS }, verifiedAt: null }, data: { attempts: { increment: 1 } } });
-      if (!reserved.count) throw new BadRequestException(refusal(400, 'CODE_TRIES_USED', 'Too many attempts. Request a new code.'));
+      if (!reserved.count) {
+        // The same code sent twice at once: the other request was faster, which is no wrong try.
+        const now = await this.prisma.phoneVerification.findUnique({ where: { id: challenge.id }, select: { verifiedAt: true } });
+        if (now?.verifiedAt && opts.once) throw new BadRequestException(refusal(400, 'CODE_ENDED', 'This code was already used. Request a new one.'));
+        throw new BadRequestException(refusal(400, 'CODE_TRIES_USED', 'Too many attempts. Request a new code.'));
+      }
       if (!(await this.matches(challenge, code))) throw new BadRequestException(refusal(400, 'CODE_WRONG', 'That code is not correct.'));
       // Claimed only if still unused, so two requests with one code cannot both pass.
       const claimed = await this.prisma.phoneVerification.updateMany({ where: { id: challenge.id, verifiedAt: null }, data: { verifiedAt: new Date() } });

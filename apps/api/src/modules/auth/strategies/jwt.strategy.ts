@@ -9,7 +9,7 @@ import { resolveRequestUser } from '../../../common/auth/membership-resolver';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { accessibleShopIds } from '../../../common/utils/shop-scope';
 
-type JwtPayload = { sub: string; pwd?: string; cid?: string | null; dev?: string; iat?: number };
+type JwtPayload = { sub: string; pwd?: string; cid?: string | null; dev?: string; sid?: string; iat?: number };
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
@@ -59,6 +59,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     if (!resolved) throw new UnauthorizedException();
     // A phone-app session's token names its device: sensitive routes then need a step-up pass (A10).
     if (typeof payload.dev === 'string' && payload.dev) resolved.appDeviceId = payload.dev;
+    if (typeof payload.sid === 'string' && payload.sid) resolved.sessionId = payload.sid;
     return resolved;
   }
 }
