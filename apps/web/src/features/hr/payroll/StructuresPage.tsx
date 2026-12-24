@@ -3,12 +3,13 @@ import { useSearchParams } from 'react-router-dom';
 import { useEmployee, type EmployeeRef } from '@/hooks/use-employees';
 import { useAddStructureLine, useEmployeeStructure, useSalaryComponents, type StructureLine } from '@/hooks/use-payroll';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
-import { getApiErrorMessage } from '@/lib/api-error';
+import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { formatDate } from '@/pages/accounting/format-date';
 import { useAuthStore } from '@/store/authStore';
-import { useIsOwnRecord } from '../door/use-hr-can';
+import { useIsOwnRecord, useIsPayHiddenFromMe } from '../door/use-hr-can';
 import { EmployeePicker } from '../employees/EmployeePicker';
+import { PAY_HIDDEN_NOTE } from '../employees/form-link';
 import { FIRST_PAYROLL_YEAR, unfinishedInputs, yearProblem } from '../employees/typed-inputs';
 import { Badge, Banner, Button, Card, EmptyState, LoadProblem, Note, TextLink } from '../ui/basics';
 import { Field, SelectField, TextField } from '../ui/fields';
@@ -19,6 +20,8 @@ import { companyToday, rupees } from './payroll-format';
 import { PayrollTabs } from './PayrollTabs';
 
 const STATE = { CURRENT: 'current', UPCOMING: 'upcoming', ENDED: 'ended' } as const;
+
+const PayIsHidden = () => <EmptyState icon="lock" title="Pay is hidden" body={PAY_HIDDEN_NOTE} />;
 
 /**
  * What one employee is paid. The employee is in the address (`?employee=`), so other screens can open it directly. A run
@@ -35,6 +38,7 @@ export function StructuresPage() {
   const employee: EmployeeRef | null = record.data ?? (picked?.id === employeeId ? picked : null);
   const hourly = record.data?.payType === 'HOURLY';
   const isOwn = useIsOwnRecord(record.data);
+  const isPayHidden = useIsPayHiddenFromMe(record.data);
 
   function pick(next: EmployeeRef | null) {
     if (!next) return;
@@ -62,9 +66,15 @@ export function StructuresPage() {
           message={<>Payroll cannot calculate it yet, because hours are not recorded. To set a monthly amount, first change the pay basis on the <TextLink className="hr-foot-strong" to={`/hr/employees/${encodeURIComponent(employeeId)}`}>employee record</TextLink>.</>}
         />
       )}
-      {employeeId
-        ? <PayLines key={employeeId} employeeId={employeeId} employeeName={employee?.name ?? 'This employee'} joiningDate={joiningDate} runMonth={runMonth} hourly={hourly} isOwn={isOwn} />
-        : <EmptyState icon="people" title="Choose an employee" body="Type a name or a number to see what the person is paid." />}
+      {isPayHidden && <PayIsHidden />}
+      {/* The record says whether the pay is hidden, so the pay lines wait for it. */}
+      {!isPayHidden && (employeeId
+        ? (
+          <Loaded query={{ data: record.isError ? null : record.data, isError: false, refetch: record.refetch }}>
+            {() => <PayLines key={employeeId} employeeId={employeeId} employeeName={employee?.name ?? 'This employee'} joiningDate={joiningDate} runMonth={runMonth} hourly={hourly} isOwn={isOwn} />}
+          </Loaded>
+        )
+        : <EmptyState icon="people" title="Choose an employee" body="Type a name or a number to see what the person is paid." />)}
     </>
   );
 }
@@ -92,6 +102,8 @@ function PayLines({ employeeId, employeeName, joiningDate, runMonth, hourly, isO
   const lines = useEmployeeStructure(employeeId);
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage')) && !isOwn;
   const [ending, setEnding] = useState<StructureLine | null>(null);
+  // Hidden while the page was open: the amounts loaded before go too.
+  if (getApiErrorCode(lines.error) === 'PAY_HIDDEN') return <PayIsHidden />;
   const columns: Column<StructureLine>[] = [
     { key: 'component', header: 'Component', cell: (row) => <>{row.component.name} <span className="hr-foot text-hr-muted">{row.component.code}</span></> },
     { key: 'type', header: 'Type', width: 100, cell: (row) => <span className="text-hr-muted">{row.component.type === 'EARNING' ? 'Earning' : 'Deduction'}</span> },

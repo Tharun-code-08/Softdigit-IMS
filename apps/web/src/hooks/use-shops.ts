@@ -82,22 +82,30 @@ export function useShop(id: string) {
   });
 }
 
-export function useCreateShop() {
+/** After a change: this list, and the one of the staff form (use-employees.ts). */
+function useInvalidateShops() {
   const qc = useQueryClient();
   const tenant = currentTenantKey();
+  return () => {
+    void qc.invalidateQueries({ queryKey: shopKeys.lists(tenant) });
+    void qc.invalidateQueries({ queryKey: ['employees', 'shops'] });
+  };
+}
+
+export function useCreateShop() {
+  const invalidate = useInvalidateShops();
   return useMutation({
     mutationFn: async (payload: CreateShopPayload) => {
       const res = await api.post('/shops', payload);
       return res.data.data as Shop;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: shopKeys.lists(tenant) });
-    },
+    onSuccess: invalidate,
   });
 }
 
 export function useUpdateShop() {
   const qc = useQueryClient();
+  const invalidate = useInvalidateShops();
   const tenant = currentTenantKey();
   return useOptimisticMutation({
     mutationFn: async ({ id, ...payload }: UpdateShopPayload) => {
@@ -106,14 +114,14 @@ export function useUpdateShop() {
     },
     optimistic: ({ id, ...input }) => patchIn(shopKeys.all, id, input),
     onSuccess: (_data, variables) => {
-      qc.invalidateQueries({ queryKey: shopKeys.lists(tenant) });
+      invalidate();
       qc.invalidateQueries({ queryKey: shopKeys.detail(tenant, variables.id) });
     },
   });
 }
 
 export function useDeleteShop() {
-  const qc = useQueryClient();
+  const invalidate = useInvalidateShops();
   const tenant = currentTenantKey();
   return useOptimisticMutation({
     mutationFn: async (id: string) => {
@@ -121,8 +129,6 @@ export function useDeleteShop() {
       return res.data.data;
     },
     optimistic: (id) => removeIn(shopKeys.lists(tenant), id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: shopKeys.lists(tenant) });
-    },
+    onSuccess: invalidate,
   });
 }

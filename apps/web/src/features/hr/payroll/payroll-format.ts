@@ -59,4 +59,6 @@ export const rupees = (value: string | number | null | undefined) => (value === 
 
 /** The month of a run as its address has it: 2026-12. */
 export const monthOf = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'>) => `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}`;
+/** A month like "2026-12", as the server names the period of a run. */
+export const periodOf = (month: string) => ({ periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5, 7)) });
 export const runPath = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'>) => `/hr/payroll/runs/${monthOf(run)}`;

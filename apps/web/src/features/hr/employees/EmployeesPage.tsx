@@ -9,6 +9,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { downloadCsv, toCsv } from '@/lib/csv';
 import { checkExportAllowed } from '@/lib/export-gate';
 import { hasPermission } from '@/lib/permissions';
+import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
 import { useHrCan } from '../door/use-hr-can';
 import { Badge, Button, ButtonLink, EmptyState, LoadProblem, Tile } from '../ui/basics';
@@ -103,7 +104,8 @@ export function EmployeesPage() {
   const open = (employee: Employee) => navigate(`/hr/employees/${employee.id}`);
   function menu(employee: Employee): MenuItem[] {
     const state = logins.data.get(employee.id)?.state;
-    const mayInvite = canInvite && employee.isActive && employee.status !== 'EXITED' && (state === 'NOT_INVITED' || state === 'INVITED' || state === 'EXPIRED');
+    const isForOwner = employee.payHidden && !isOwnerUser(user);
+    const mayInvite = canInvite && !isForOwner && employee.isActive && employee.status !== 'EXITED' && (state === 'NOT_INVITED' || state === 'INVITED' || state === 'EXPIRED');
     return [
       { label: 'Open', icon: 'eye', onSelect: () => open(employee) },
       ...(canEdit ? [{ label: 'Edit', icon: 'edit' as const, onSelect: () => navigate(`/hr/employees/${employee.id}/edit`, { state: FROM_HR }) }] : []),
@@ -124,7 +126,7 @@ export function EmployeesPage() {
     { key: 'department', header: 'Department', width: 90, cell: (row) => <span className="text-hr-muted">{row.department?.name ?? 'None'}</span> },
     { key: 'designation', header: 'Designation', width: 120, cell: (row) => row.designation ?? 'None' },
     { key: 'joined', header: 'Joined', width: 90, cell: (row) => <span className="text-hr-muted">{row.joiningDate ? formatDate(row.joiningDate) : 'Not set'}</span> },
-    { key: 'status', header: 'Status', width: 100, cell: (row) => <span className="flex flex-wrap gap-1"><Badge status={EMPLOYEE_STATUS[row.status ?? 'ACTIVE']} />{!row.isActive && <Badge status="archived" />}</span> },
+    { key: 'status', header: 'Status', width: 100, cell: (row) => <span className="flex flex-wrap gap-1"><Badge status={EMPLOYEE_STATUS[row.status ?? 'ACTIVE']} />{!row.isActive && <Badge status="archived" />}{row.payHidden && <Badge status="pay-hidden" />}</span> },
     ...(canInvite ? [{ key: 'access', header: 'App access', width: 140, cell: (row: Employee) => { const login = logins.data.get(row.id); return login ? <span className="flex flex-wrap gap-1"><Badge status={APP_ACCESS[login.state]} />{login.phoneWaiting && <Badge status="new-phone" />}</span> : null; } }] : []),
     { key: 'actions', header: <span className="sr-only">Actions</span>, width: 44, cell: (row) => <RowMenu name={row.name} items={menu(row)} /> },
   ];

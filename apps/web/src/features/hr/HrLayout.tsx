@@ -18,6 +18,7 @@ import { cn } from '@/lib/cn';
 import { doorCodeOf, useHrDoor } from '@/lib/hr-door';
 import { useLauncherStore } from '@/lib/apps/launcher-store';
 import { hasPermission } from '@/lib/permissions';
+import { worksOnlyForHr } from '@/lib/roles';
 import { useSupportStore } from '@/lib/support-store';
 import { activeWorkspace, switchWorkspace } from '@/lib/workspaces';
 import { useAuthStore } from '@/store/authStore';
@@ -97,7 +98,7 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
           <span className="hr-sub-strong block">SoftdigitIMS</span>
           <span className="hr-foot block text-hr-muted">HRMS</span>
         </span>
-        {user && <HrIcon name="chevron-down" size={20} className="shrink-0 text-hr-muted" />}
+        {user && !worksOnlyForHr(user) && <HrIcon name="chevron-down" size={20} className="shrink-0 text-hr-muted" />}
       </SwitchApp>
       <nav aria-label="HR" className="flex flex-1 flex-col gap-1">
         {items.map((item) => (
@@ -117,7 +118,7 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
           </NavLink>
         ))}
       </nav>
-      <SwitchApp className={cn(NAV_ITEM, 'hr-sub hover:bg-hr-subtle [&>svg]:text-hr-muted')} onPress={onNavigate}><HrIcon name="more" size={20} />Switch app</SwitchApp>
+      {!worksOnlyForHr(user) && <SwitchApp className={cn(NAV_ITEM, 'hr-sub hover:bg-hr-subtle [&>svg]:text-hr-muted')} onPress={onNavigate}><HrIcon name="more" size={20} />Switch app</SwitchApp>}
     </>
   );
 }
@@ -127,6 +128,8 @@ function SwitchApp({ name, className, onPress, children }: { name?: string; clas
   const user = useAuthStore((s) => s.user);
   const setOpen = useLauncherStore((s) => s.setOpen);
   if (!user) return <Link to="/dashboard" className={className}>{children}</Link>;
+  // Somebody who works only for HR has no other app.
+  if (worksOnlyForHr(user)) return <Link to="/hr" className={className} onClick={onPress}>{children}</Link>;
   return <button type="button" aria-label={name} aria-haspopup="dialog" className={className} onClick={() => { onPress?.(); setOpen(true); }}>{children}</button>;
 }
 
@@ -170,6 +173,7 @@ function CompanyMenu({ company }: { company: string }) {
 function AccountMenu({ name }: { name: string }) {
   const navigate = useNavigate();
   const openSupport = useSupportStore((s) => s.setOpen);
+  const hrAlone = useAuthStore((s) => worksOnlyForHr(s.user));
   const { signOut } = useSignOut();
   return (
     <ActionMenu
@@ -177,8 +181,10 @@ function AccountMenu({ name }: { name: string }) {
       label={name}
       items={[
         { label: 'My profile', icon: 'people', onSelect: () => navigate('/settings') },
-        { label: 'Help and support', icon: 'help', onSelect: () => navigate('/help') },
-        { label: 'Support chat', icon: 'phone', onSelect: () => openSupport(true) },
+        ...(hrAlone ? [] : [
+          { label: 'Help and support', icon: 'help' as const, onSelect: () => navigate('/help') },
+          { label: 'Support chat', icon: 'phone' as const, onSelect: () => openSupport(true) },
+        ]),
         { label: 'Sign out', icon: 'logout', danger: true, onSelect: () => void signOut() },
       ]}
     />
@@ -216,6 +222,8 @@ function PeopleSearch() {
 /** The frame of every HR page. `sample` is for the made-up pages, which open without a sign-in. */
 export function HrLayout({ sample, children }: { sample?: Sample; children?: ReactNode }) {
   const user = useAuthStore((s) => s.user);
+  /** Whether this person may open more than HR and their own account. */
+  const hasOtherApps = Boolean(user) && !worksOnlyForHr(user);
   const { pathname } = useLocation();
   // Loads /me/config, so the pages follow the company's module settings.
   useMeConfigSync();
@@ -234,7 +242,7 @@ export function HrLayout({ sample, children }: { sample?: Sample; children?: Rea
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-16 shrink-0 items-center gap-2 border-b border-hr-line bg-hr-surface px-4 sm:gap-4 lg:px-8 print:hidden">
           <IconButton icon="menu" label="Open the HR menu" className="lg:hidden" onClick={() => setMenuOpen(true)} />
-          {user && <ApplicationLauncher />}
+          {hasOtherApps && <ApplicationLauncher />}
           <div className="min-w-0 flex-1">{sample ? <span className="hr-sub-strong block truncate">{company}</span> : <CompanyMenu company={company} />}</div>
           <PeopleSearch />
           {!sample && <LockButton />}
@@ -248,7 +256,7 @@ export function HrLayout({ sample, children }: { sample?: Sample; children?: Rea
         </main>
       </div>
       {menuOpen && <MenuDrawer waiting={waiting} onClose={() => setMenuOpen(false)} />}
-      {user && <SupportChat />}
+      {hasOtherApps && <SupportChat />}
       <Toaster />
     </div>
   );

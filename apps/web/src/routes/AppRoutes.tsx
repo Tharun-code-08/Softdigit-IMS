@@ -2,7 +2,7 @@ import { Suspense, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { onboardingPath } from '@/lib/onboarding-route';
-import { dashboardHomePath, isOrgAdminUser } from '@/lib/roles';
+import { dashboardHomePath, isOrgAdminUser, worksOnlyForHr } from '@/lib/roles';
 import { isMarketingOnlyHost } from '@/lib/marketing-links';
 import { PageFallback } from '@/components/shared/page-fallback';
 import { lazyPage } from '@/lib/lazy-page';
@@ -825,7 +825,7 @@ export function AppRoutes() {
           <Route path="/pricing" element={<Protected><PricingPage /></Protected>} />
           <Route path="/crm" element={<Protected><CrmPage /></Protected>} />
           <Route path="/profile" element={<Navigate to="/settings" replace />} />
-          <Route path="*" element={<NotFoundPage />} />
+          <Route path="*" element={worksOnlyForHr(user) ? <Navigate to="/hr" replace /> : <NotFoundPage />} />
         </Routes>
       </Suspense>
     </AppErrorBoundary>

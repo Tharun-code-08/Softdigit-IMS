@@ -12,7 +12,6 @@ import { EmployeesPage } from './EmployeesPage';
 // The real hooks run against a fake API, so these tests see exactly what is sent.
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('@/api/client', () => ({ api }));
-vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [{ id: 's1', shopName: 'HQ' }] }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 const rows: Employee[] = [
@@ -83,6 +82,7 @@ describe('EmployeesPage', () => {
       if (url === '/staff-logins/available') return Promise.resolve(ok({ available }));
       if (url === '/staff-logins') return Promise.resolve(ok([{ employeeId: 'e1', state: 'JOINED', phoneWaiting: true }, { employeeId: 'e2', state: 'NOT_INVITED', phoneWaiting: false }]));
       if (url === '/employees/departments') return Promise.resolve(ok([{ id: 'd1', name: 'Operations', isActive: true }]));
+      if (url === '/employees/shops') return Promise.resolve(ok([{ id: 's1', shopNumber: 'S1', shopName: 'HQ' }]));
       if (url === '/employees/e1') return detail();
       return Promise.reject(new Error(`unexpected GET ${url}`));
     });
@@ -126,6 +126,33 @@ describe('EmployeesPage', () => {
     renderPage();
     expect((await screen.findByText('New phone')).closest('td')).toHaveTextContent('Using the appNew phone');
     expect(screen.getAllByText('New phone')).toHaveLength(1);
+  });
+
+  it.each([['SALES', ['employee:read', 'employee:write', 'payroll:read'], ['Open', 'Edit']], ['OWNER', [], ['Open', 'Edit', 'Invite to the app']]] as const)('marks somebody whose pay is hidden, whom only the Owner invites: %s', async (role, permissions, entries) => {
+    signIn(role, [...permissions]);
+    available = true;
+    list = async () => ok([rows[0], { ...rows[1], payHidden: true }]);
+    renderPage();
+    await screen.findByText('Using the app');
+    expect(screen.getAllByText('Pay is hidden').map((mark) => mark.closest('tr')?.textContent)).toEqual([expect.stringContaining('Vikram Pillai')]);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for Vikram Pillai' }), { key: 'Enter' });
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(entries);
+  });
+
+  it.each([
+    ['OWN_RECORD', 'This is your own record. Only the Owner can invite you to the HR app.'],
+    ['WORKS_FOR_HR', 'This mobile number opens the login of somebody who works for HR.'],
+    ['PAY_HIDDEN', 'Only the Owner can do this: it is about the login of somebody whose pay is hidden.'],
+  ])('says in the words of the server why somebody was not invited: %s', async (reason, message) => {
+    available = true;
+    api.post.mockResolvedValue(ok({ results: [{ employeeId: 'e1', result: 'NOT_INVITED', reason, message }] }));
+    renderPage();
+    fireEvent.click(await screen.findByLabelText('Choose Asha Rao'));
+    fireEvent.click(screen.getByRole('button', { name: 'Invite 1 to the app' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Invite' }));
+    expect(await dialog.findByText('Invited: 0 people')).toBeInTheDocument();
+    expect(dialog.getByText('Asha Rao').closest('li')).toHaveTextContent(`Asha Rao: ${message}`);
   });
 
   it('names everybody it is about to invite, also those a search has hidden, and can clear the choice', async () => {

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { showActionError } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDay } from '../data/dates';
-import { OWN_RECORD_NOTE } from '../employees/form-link';
+import { ownRecordNote } from '../employees/form-link';
 import { Badge, Button, Card, CardTitle, EmptyState, Note } from '../ui/basics';
 import { RowMenu } from '../ui/dialogs';
 import { formatSize } from '../ui/FileField';
@@ -95,7 +95,7 @@ export function DocumentsTab({ employeeId, name, today, canChange }: { employeeI
             </>
           ))}
       </Loaded>
-      {!canChange && <Note icon="info">{OWN_RECORD_NOTE}</Note>}
+      {!canChange && <Note icon="info">{ownRecordNote(true)}</Note>}
       {open?.window === 'add' && <AddDocumentDialog {...{ employeeId, name }} onClose={close} />}
       {open?.window === 'change' && <ChangeDocumentDialog employeeId={employeeId} document={open.document} onClose={close} />}
       {open?.window === 'delete' && <DeleteDocumentDialog employeeId={employeeId} document={open.document} onClose={close} />}

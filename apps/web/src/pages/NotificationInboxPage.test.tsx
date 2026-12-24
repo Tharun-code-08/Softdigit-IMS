@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { FeedNotification } from '@/hooks/use-notification-feed';
+import { useAuthStore } from '@/store/authStore';
 import { NotificationInboxPage } from './NotificationInboxPage';
 
 const state = {
@@ -50,6 +51,7 @@ describe('NotificationInboxPage', () => {
     state.items = [note({}), note({ id: 'n2', title: 'PO-18 approved', type: 'PURCHASE_ORDER', isRead: true, deepLink: null })];
     state.unread = 1;
     state.hasMore = false;
+    useAuthStore.setState({ user: null });
     markRead.mockClear();
     markAll.mockClear();
   });
@@ -86,5 +88,16 @@ describe('NotificationInboxPage', () => {
     renderPage();
     expect(screen.getByText('No notifications yet')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark all read' })).toBeDisabled();
+  });
+
+  it.each([
+    ['somebody of the shop', { role: 'SALES' }, 'New alerts about your stock, orders and approvals will show up here.'],
+    ['somebody who works only for HR', { role: 'STAFF', isHr: true }, 'New messages for you will show up here.'],
+  ])('promises on the empty page only what the person can get: %s', (_, user, text) => {
+    useAuthStore.setState({ user: { id: 'u1', email: 'a@x.test', name: 'A', shopId: null, permissions: [], ...user } });
+    state.items = [];
+    state.unread = 0;
+    renderPage();
+    expect(screen.getByText(text)).toBeInTheDocument();
   });
 });

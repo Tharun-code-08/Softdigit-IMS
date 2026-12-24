@@ -28,6 +28,7 @@ import {
 import { notificationVisual, timeAgo } from '@/lib/notification-presentation';
 import { AppFooter } from '@/components/AppFooter';
 import { OrganisationIdBadge } from '@/components/OrganisationIdBadge';
+import { HrAccountLayout } from '@/components/HrAccountLayout';
 import { ShellNotices } from '@/components/ShellNotices';
 import { useSignOut } from '@/hooks/use-sign-out';
 import { resolvePageTitle } from '@/lib/page-titles';
@@ -35,7 +36,7 @@ import { PageTransition, RouteProgressBar } from '@/components/motion';
 import { WorkspaceSwitcher } from '@/components/WorkspaceSwitcher';
 import { ShopSwitcher } from '@/components/ShopSwitcher';
 import { activeWorkspace } from '@/lib/workspaces';
-import { roleDisplayLabel } from '@/lib/roles';
+import { roleDisplayLabel, worksOnlyForHr } from '@/lib/roles';
 
 /** Below this width the sidebar starts collapsed to icons, so tablets keep room for content. */
 const COMPACT_SIDEBAR_QUERY = '(max-width: 1023px)';
@@ -87,7 +88,12 @@ type AppLayoutProps = {
   active?: string;
 };
 
-export function AppLayout({ children, active }: AppLayoutProps) {
+export function AppLayout(props: AppLayoutProps) {
+  const hrAlone = useAuthStore((s) => worksOnlyForHr(s.user));
+  return hrAlone ? <HrAccountLayout>{props.children}</HrAccountLayout> : <FullLayout {...props} />;
+}
+
+function FullLayout({ children, active }: AppLayoutProps) {
   const location = useLocation();
   const nav = useNavigate();
   const { signOut, signingOut } = useSignOut();

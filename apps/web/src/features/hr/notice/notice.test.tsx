@@ -229,6 +229,15 @@ describe('who has read it', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.post).toHaveBeenLastCalledWith('/hr-notice/paper', { employeeId: 'e1', noticeId: 'n2', notice: true, bank: null, signedOn: '2026-12-23' });
   });
+
+  it('is not offered to somebody who works for HR for their own signature', async () => {
+    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true }, twoStep: null, ownEmployeeId: 'e1' } satisfies HrAccess });
+    useAuthStore.setState((now) => ({ user: { ...now.user!, role: 'STAFF' } }) as never);
+    open(PEOPLE);
+    expect(await button('Signed on paper: Deepa Venkataraman')).toBeInTheDocument();
+    expect(screen.getByText('Mohammed Irfan')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Signed on paper: Mohammed Irfan' })).not.toBeInTheDocument();
+  });
 });
 
 describe('where it shows', () => {
