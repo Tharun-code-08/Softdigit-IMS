@@ -56,6 +56,7 @@ const NAV: NavItem[] = [
   { label: 'Leave and permission', to: '/hr/leave', icon: 'sun', sample: true },
   { label: 'Approvals', to: '/hr/approvals', icon: 'check-circle', sample: true },
   { label: 'Payroll', to: '/hr/payroll', icon: 'file', needs: 'payroll:read' },
+  { label: 'Import employees', to: '/hr/employee-import', icon: 'download', sample: true },
   { label: 'Change history', to: '/hr/history', icon: 'refresh', needs: 'employee:write' },
   { label: 'Privacy notice', to: '/hr/settings/privacy-notice', icon: 'shield', needs: 'employee:write', notice: true },
   { label: 'Roles', to: '/hr/settings/roles', icon: 'lock', owner: true },

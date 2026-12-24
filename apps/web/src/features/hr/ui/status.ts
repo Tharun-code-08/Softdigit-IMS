@@ -40,6 +40,9 @@ export const STATUS = status({
   'login-paused': { label: 'Paused', icon: 'lock', tone: 'neutral' },
   exited: { label: 'Exited', icon: 'logout', tone: 'neutral' },
 
+  'import-error': { label: 'Error', icon: 'x-circle', tone: 'danger' },
+  'import-warning': { label: 'Warning', icon: 'warning', tone: 'warning' },
+
   waiting: { label: 'Waiting', icon: 'clock', tone: 'neutral' },
   approved: { label: 'Approved', icon: 'check', tone: 'success' },
   rejected: { label: 'Rejected', icon: 'close', tone: 'danger' },

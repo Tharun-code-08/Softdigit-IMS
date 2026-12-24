@@ -87,6 +87,9 @@ verification. It locks after 30 minutes without use. For everybody else nothing 
   `@/hooks/use-check-in-rules`.
 - `employees/CheckInCard.tsx` shows how one person checks in. A person under 18 always has "HR marks the days": the server
   decides that, and the card only says why there is no button.
+- `import/` adds new people from Excel, made up so far: `/hr/employee-import`. `import-stand-in.ts` really reads the file
+  and checks it, against made-up people. `use-import.ts` names the planned address of each call. Once connected, the page
+  moves to `/hr/employees/import`, with a button on the list and without its line in `NAV` and its example.
 - `roster/shift-times.ts` works out the hours and the warnings of a shift while typing, by the same rule as the server's
   `modules/hr-setup/shift-times.ts`. Change both together.
 - `roster/roster-hints.ts` works out the hints for a week: no day off, and more than 48 hours of work. Only the browser has
