@@ -295,6 +295,14 @@ export function useAddPayslipLine() {
   });
 }
 
+/** The salaries of a paid run, made by the server, which keeps in the history who exported them. */
+export function useExportRun() {
+  return useMutation({
+    // Read as text and not as a file, so a refusal comes with its code and message like any other.
+    mutationFn: async (runId: string) => String((await api.get<unknown>(`/payroll/runs/${runId}/export`)).data).replace(/^\uFEFF/, ''),
+  });
+}
+
 export function useRemovePayslipLine() {
   const invalidate = usePayrollInvalidate();
   return useMutation({

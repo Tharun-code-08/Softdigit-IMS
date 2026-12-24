@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   useApprovePayrollRun,
+  useExportRun,
   useGeneratePayroll,
   usePayrollRun,
   usePayrollRuns,
@@ -15,7 +16,7 @@ import {
 } from '@/hooks/use-payroll';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
-import { downloadCsv, toCsv } from '@/lib/csv';
+import { downloadCsv } from '@/lib/csv';
 import { checkExportAllowed } from '@/lib/export-gate';
 import { formatRegionalDate } from '@/lib/format-money';
 import { hasPermission } from '@/lib/permissions';
@@ -97,6 +98,7 @@ function Run({ run, canManage, onReload }: RunProps) {
   const [reviewing, setReviewing] = useState<{ people: NotCalculated[]; changed: boolean } | null>(null);
   /** The totals shown in the open "Approve" window. Kept as shown, so what is approved is what was read. */
   const [approving, setApproving] = useState<{ grossTotal?: string; deductionsTotal?: string; netTotal: string; employeeCount: number } | null>(null);
+  const exporting = useExportRun();
   const [checking, setChecking] = useState(false);
   const [returning, setReturning] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -120,6 +122,15 @@ function Run({ run, canManage, onReload }: RunProps) {
   if (returning && !canReturn) setReturning(false);
   if (paying && run.status !== 'APPROVED') setPaying(false);
   if (addingId && !editable) setAddingId(null);
+
+  async function onExport() {
+    if (!checkExportAllowed()) return;
+    try {
+      downloadCsv(`payroll-${monthOf(run)}.csv`, await exporting.mutateAsync(run.id));
+    } catch (err) {
+      showActionError({ message: getApiErrorMessage(err, 'Could not export the salaries') });
+    }
+  }
 
   async function onBuild() {
     setNotice('');
@@ -210,7 +221,7 @@ function Run({ run, canManage, onReload }: RunProps) {
               </Button>
             )}
             {run.status === 'APPROVED' && canManage && <Button disabled={run.netTotal === undefined} onClick={() => { setNotice(''); setPaying(true); }}>Pay the run</Button>}
-            {run.status === 'PAID' && payslips.length > 0 && <Button look="secondary" icon="download" onClick={() => exportRun(run)}>Export</Button>}
+            {run.status === 'PAID' && payslips.length > 0 && <Button look="secondary" icon="download" busy={exporting.isPending && 'Exporting'} disabled={exporting.isPending} onClick={() => void onExport()}>Export</Button>}
           </>
         )}
       />
@@ -330,17 +341,6 @@ function PayslipTable({ run, payslips, onOpen, onAdd }: { run: PayrollRun; paysl
     ...(onAdd ? [{ key: 'actions', header: <span className="sr-only">Actions</span>, width: 120, right: true, cell: (row: Payslip) => <Button look="secondary" size="small" icon="plus" aria-label={`Add a line for ${row.employee.name}`} onClick={() => onAdd(row.id)}>Add line</Button> }] : []),
   ];
   return <DataTable caption={`Payslips for ${periodLabel(run)}`} columns={columns} rows={payslips} rowKey={(row) => row.id} onOpen={(row) => onOpen(row.id)} />;
-}
-
-function exportRun(run: PayrollRun) {
-  if (!checkExportAllowed()) return;
-  downloadCsv(`payroll-${monthOf(run)}.csv`, toCsv(run.payslips ?? [], [
-    { header: 'Employee number', value: (row) => row.employee.employeeCode },
-    { header: 'Name', value: (row) => row.employee.name },
-    { header: 'Gross', value: (row) => row.gross },
-    { header: 'Deductions', value: (row) => row.deductions },
-    { header: 'Net', value: (row) => row.net },
-  ]));
 }
 
 /** What the last build did. The people not calculated are in the run's own list below it. */

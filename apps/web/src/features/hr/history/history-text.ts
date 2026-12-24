@@ -28,6 +28,7 @@ const ACTIONS: Record<string, string> = {
   RUN_APPROVED: 'Payroll run approved',
   RUN_RETURNED: 'Payroll run sent back',
   RUN_PAID: 'Payroll run paid',
+  RUN_EXPORTED: 'Salaries exported',
   SHOP_RULES_CHANGED: 'Check-in rules of a shop changed',
   SHIFT_ADDED: 'Shift added',
   SHIFT_RENAMED: 'Shift renamed',
