@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { Employee } from '@/hooks/use-employees';
 import type { StaffLogin, StaffPhone } from '@/hooks/use-staff-logins';
 import { useAuthStore } from '@/store/authStore';
-import { choose, optionsOf } from '@/test/choose';
+import { choose } from '@/test/choose';
 import { OldHrAddress } from '../OldHrAddress';
 import { EmployeeFormPage } from './EmployeeFormPage';
 import { EmployeePage } from './EmployeePage';
@@ -99,8 +99,9 @@ describe('EmployeePage', () => {
   ])('offers in the form %s', async (_, isActive, offered) => {
     departments = [{ id: 'd1', name: 'Operations', isActive }, { id: 'd2', name: 'Sales', isActive: true }, { id: 'd3', name: 'Old store', isActive: false }];
     renderAt('/hr/employees/e1/edit');
-    const field = await screen.findByRole('combobox', { name: 'Department' });
-    await waitFor(() => expect(optionsOf(field)).toEqual(offered));
+    fireEvent.keyDown(await screen.findByRole('combobox', { name: 'Department' }), { key: 'Enter' });
+    await screen.findByRole('option', { name: 'Sales' });
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(offered);
   });
 
   it('shows the details, and a login without an email by name only', async () => {
