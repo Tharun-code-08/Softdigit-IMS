@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { ConflictException, HttpStatus } from '@nestjs/common';
 import { ConfigPublishService } from '../src/common/config/config-publish.service';
 import { ConfigResolverService } from '../src/common/config/config-resolver.service';
@@ -9,8 +11,10 @@ import {
   latestVersionCacheKey,
 } from '../src/common/config/config-snapshot';
 import { MetricsService } from '../src/common/observability/metrics.service';
+import { TenantContext } from '../src/common/tenant/tenant-context';
 import { AuditService } from '../src/modules/audit/audit.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { deleteTestCompanies } from './helpers/delete-test-companies';
 
 /**
  * ConfigPublishService against a real database: publish lifecycle, concurrency,
@@ -63,7 +67,7 @@ describe('ConfigPublishService (e2e)', () => {
 
   afterAll(async () => {
     if (!enabled) return;
-    await prisma.company.deleteMany({ where: { id: { in: companies } } });
+    await deleteTestCompanies(prisma, companies);
     await prisma.$disconnect();
   });
 
@@ -130,6 +134,48 @@ describe('ConfigPublishService (e2e)', () => {
     );
     expect(await prisma.configVersion.count({ where: { companyId } })).toBe(0);
     expect(redis.del).not.toHaveBeenCalled();
+  });
+
+  it('publishes again once the migration has taken an "off" for Notifications out of the drafts', async () => {
+    if (!enabled) return;
+    const { companyId, shopId } = await createCompany();
+    await setDraft(companyId, 'notifications', { enabled: false, config: { label: 'Alerts' } });
+    await setDraft(companyId, 'notifications', { enabled: false }, shopId);
+    await setDraft(companyId, 'contracts', { enabled: false });
+    const publish = () => service.publish({ companyId, expectedBaseVersion: 0, actorId });
+    const refused = await publish().catch((e: unknown) => e);
+    expect((refused as ConfigValidationException).details).toEqual([
+      { path: 'modules.notifications.enabled', message: 'Notifications cannot be disabled' },
+      { path: `shops.${shopId}.notifications.enabled`, message: 'Notifications cannot be disabled' },
+    ]);
+
+    const sql = readFileSync(join(__dirname, '../prisma/migrations/20270721010000_notifications_always_on/migration.sql'), 'utf8');
+    // As `prisma migrate deploy` runs it: with no company, and no access but what it opens itself.
+    const migrate = async () => {
+      await TenantContext.run({ companyId: null, inRLSTx: false, systemAccess: false }, async () => {
+        await prisma.$executeRawUnsafe(`DO $run$ BEGIN EXECUTE $script$${sql}$script$; END $run$`);
+      });
+      return prisma.tenantModuleConfig.findMany({
+        where: { companyId },
+        orderBy: { createdAt: 'asc' },
+        select: { moduleKey: true, shopId: true, enabled: true, config: true, revision: true },
+      });
+    };
+    const migrated = [
+      { moduleKey: 'notifications', shopId: null, enabled: null, config: { label: 'Alerts' }, revision: 2 },
+      { moduleKey: 'notifications', shopId, enabled: null, config: {}, revision: 2 },
+      { moduleKey: 'contracts', shopId: null, enabled: false, config: {}, revision: 1 },
+    ];
+    expect(await migrate()).toEqual(migrated);
+    await publish();
+    const snapshot = await activeSnapshot(companyId);
+    expect(snapshot?.company.notifications).toEqual({ enabled: true, config: { mandatoryFields: [], hiddenFields: [], label: 'Alerts' } });
+    expect(snapshot?.company.contracts.enabled).toBe(false);
+    expect(snapshot?.shops).toEqual({});
+
+    // Run again it changes nothing, also not a switch that says "on".
+    await prisma.tenantModuleConfig.updateMany({ where: { companyId, shopId, moduleKey: 'notifications' }, data: { enabled: true } });
+    expect(await migrate()).toEqual([migrated[0], { ...migrated[1], enabled: true }, migrated[2]]);
   });
 
   it("rejects drafts that point at another company's shop", async () => {

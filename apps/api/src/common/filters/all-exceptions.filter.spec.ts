@@ -278,6 +278,16 @@ describe('AllExceptionsFilter', () => {
     expect((filter as any).logger.error).not.toHaveBeenCalled();
   });
 
+  it('maps a write conflict in a raw statement (P2010) to 409 TRANSACTION_CONFLICT without logging it', () => {
+    const driverAdapterError = Object.assign(new Error('TransactionWriteConflict'), { name: 'DriverAdapterError', cause: { kind: 'TransactionWriteConflict', originalCode: '40001' } });
+    const err = new Prisma.PrismaClientKnownRequestError('Raw query failed.', { code: 'P2010', clientVersion: 't', meta: { driverAdapterError } });
+    const { host, status, json } = fakeHost();
+    filter.catch(err, host);
+    expect(status).toHaveBeenCalledWith(409);
+    expect(json.mock.calls[0][0].error.code).toBe('TRANSACTION_CONFLICT');
+    expect((filter as any).logger.error).not.toHaveBeenCalled();
+  });
+
   it('logs HttpExceptions with a 5xx status', () => {
     const { host } = fakeHost();
     filter.catch(new ServiceUnavailableException('down'), host);

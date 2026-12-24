@@ -3,11 +3,13 @@ import type { PrismaService } from '../../prisma/prisma.service';
 
 /**
  * A write conflict or deadlock (Postgres 40001 / 40P01), safe to retry: Prisma's P2034, or the driver adapter's
- * TransactionWriteConflict, which is how a conflict found when the transaction commits reaches us.
+ * TransactionWriteConflict, which is how a conflict found when the transaction commits reaches us. The one of a raw
+ * statement comes inside P2010.
  */
 export function isWriteConflict(error: unknown): boolean {
-  if (error instanceof Prisma.PrismaClientKnownRequestError) return error.code === 'P2034';
-  const e = error as { name?: unknown; cause?: { kind?: unknown } } | null | undefined;
+  const known = error instanceof Prisma.PrismaClientKnownRequestError;
+  if (known && error.code === 'P2034') return true;
+  const e = (known ? error.meta?.driverAdapterError : error) as { name?: unknown; cause?: { kind?: unknown } } | null | undefined;
   return e?.name === 'DriverAdapterError' && e.cause?.kind === 'TransactionWriteConflict';
 }
 
