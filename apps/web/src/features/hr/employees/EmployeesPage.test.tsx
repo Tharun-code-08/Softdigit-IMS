@@ -241,7 +241,7 @@ describe('EmployeesPage', () => {
     const account = screen.getByLabelText('Account number');
     expect(account).toHaveValue('');
     expect(account).toHaveAccessibleDescription('Saved: •••• 7890. Type a new number to replace it.');
-    fireEvent.click(screen.getByRole('button', { name: 'Remove the saved number' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Remove the saved number/ }));
     // Typing a number after all wins over removing.
     fireEvent.change(account, { target: { value: '99887766' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -249,7 +249,7 @@ describe('EmployeesPage', () => {
 
     await waitFor(() => expect(screen.queryByLabelText('Designation')).not.toBeInTheDocument());
     await edit();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove the saved number' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Remove the saved number/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/employees/e1', { bankAccountNumber: null }));
   });

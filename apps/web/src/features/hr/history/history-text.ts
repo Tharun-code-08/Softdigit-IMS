@@ -1,6 +1,8 @@
 import { formatDate } from '@/pages/accounting/format-date';
 import type { HrHistoryLine } from '@/hooks/use-hr-history';
+import { DOCUMENT_KINDS } from '../documents/document-text';
 import { WAYS } from '../employees/check-in-text';
+import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
 import { NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
 
@@ -12,6 +14,9 @@ const ACTIONS: Record<string, string> = {
   LAST_DAY_SET: 'Last day entered',
   LAST_DAY_TAKEN_BACK: 'Last day taken back',
   NUMBER_SHOWN: 'Full number shown',
+  DOCUMENT_ADDED: 'Document added',
+  DOCUMENT_OPENED: 'Document opened',
+  DOCUMENT_DELETED: 'Document deleted',
   LOGIN_INVITED: 'Invited to the phone app',
   LOGIN_NUMBER_CORRECTED: 'Mobile number of the login corrected',
   LOGIN_INVITATION_CANCELLED: 'Invitation cancelled',
@@ -83,10 +88,12 @@ const RIGHTS = new Set(['HR_JOINED', 'HR_GIVEN', 'HR_TAKEN', 'SALARIES_ALLOWED',
 
 const FIELDS: Record<string, string> = {
   employeeCode: 'Employee number', name: 'Name', email: 'Email', phone: 'Phone', dateOfBirth: 'Date of birth', gender: 'Gender',
+  fatherOrHusbandName: 'Name of the father or husband', fatherOrHusband: 'Father or husband',
   address: 'Address', emergencyContact: 'Emergency contact', departmentId: 'Department', designation: 'Designation', employmentType: 'Employment type',
   joiningDate: 'Joining date', exitDate: 'Last working day', status: 'Status', reportsToId: 'Reports to', shopId: 'Work location', userId: 'Linked login',
   payType: 'Pay basis', basicSalary: 'Basic pay', bankAccountName: 'Bank account holder', bankAccountNumber: 'Account number', bankIfsc: 'IFSC code',
-  upiId: 'UPI id', idProofType: 'ID type', idProofNumber: 'ID number', notes: 'Notes', isActive: 'Record',
+  upiId: 'UPI id', panNumber: 'PAN', uanNumber: 'PF number (UAN)', esiNumber: 'ESI number', aadhaarLast4: 'Aadhaar, last four digits',
+  idProofType: 'ID type', idProofNumber: 'ID number', notes: 'Notes', isActive: 'Record',
   shop: 'Shop', latitude: 'Latitude', longitude: 'Longitude', radius: 'Radius in metres', outside: 'Outside the shop', noLocation: 'No location', attendanceFrom: 'First day of attendance',
   shift: 'Shift', starts: 'Starts', ends: 'Ends', restFrom: 'Rest from', restTo: 'Rest to', graceMinutes: 'Grace in minutes', validFrom: 'From which day',
   holiday: 'Holiday', date: 'Date', kind: 'Kind', allShops: 'All shops', shopIds: 'Shops', shops: 'Shops',
@@ -94,7 +101,7 @@ const FIELDS: Record<string, string> = {
   checkIn: 'Check-in', checkOut: 'Check-out', closedAt: 'End of the work', decision: 'Decision', firstHalf: 'First half', secondHalf: 'Second half',
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
-  legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends',
+  legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
 };
 
 const HALVES = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', UNPAID_LEAVE: 'Unpaid leave', OFF: 'Day off', HOLIDAY: 'Holiday' };
@@ -123,6 +130,8 @@ const VALUES: Record<string, Record<string, string>> = {
   legalGroup: words(LEGAL_GROUPS),
   leavingKind: words(LEAVING_KINDS),
   apprentice: { true: 'Yes', false: 'No' },
+  document: words(DOCUMENT_KINDS),
+  fatherOrHusband: words(RELATIVES),
 };
 const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */

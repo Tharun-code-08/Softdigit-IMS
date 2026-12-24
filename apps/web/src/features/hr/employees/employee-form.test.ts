@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Employee } from '@/hooks/use-employees';
-import { employeeChanges, employeeFormErrors, employeePayload, employeeSaveProblem, formFromEmployee, sameNameMessage } from './employee-form';
+import { employeeChanges, employeeFormErrors, employeePayload, employeeSaveProblem, emptyForm, formFromEmployee, newEmployee, onNewerRecord, sameNameMessage } from './employee-form';
 
 const loaded: Employee = {
   id: 'e1', employeeCode: 'EMP-00001', name: 'Asha Rao', isActive: true, status: 'ACTIVE',
@@ -28,7 +28,7 @@ describe('employeeChanges', () => {
 
 describe('pay, bank and ID fields the server left out', () => {
   const { payType: _type, basicSalary: _basic, bankIfsc: _ifsc, bankAccountNumber: _account, ...plain } = loaded;
-  const typed = { basicSalary: '1', payType: 'HOURLY', bankAccountName: 'X', bankAccountNumber: '1', bankIfsc: 'X', upiId: 'x@bank', removeBankAccount: true };
+  const typed = { basicSalary: '1', payType: 'HOURLY', bankAccountName: 'X', bankAccountNumber: '1', bankIfsc: 'X', upiId: 'x@bank', panNumber: 'ABCDE1234F', aadhaarLast4: '1234', removed: ['bankAccountNumber', 'uanNumber'] as const };
 
   it('are never sent, whatever the form holds, and the rest is', () => {
     expect(employeeChanges({ ...plain, payHidden: true }, { ...formFromEmployee(plain), ...typed, designation: 'Lead' })).toEqual({ designation: 'Lead' });
@@ -46,6 +46,41 @@ describe('pay, bank and ID fields the server left out', () => {
   it('are sent when they were only empty', () => {
     const empty = { ...plain, bankAccountName: null, bankAccountNumber: null, bankIfsc: null, upiId: null };
     expect(employeeChanges(empty, { ...formFromEmployee(empty), upiId: 'x@bank' })).toEqual({ upiId: 'x@bank' });
+  });
+});
+
+describe('the hidden numbers', () => {
+  const saved = { ...loaded, panNumber: '••••• 234F', uanNumber: '•••• 9012', esiNumber: null, aadhaarLast4: '1234', idProofType: 'Passport', idProofNumber: '•••• 4567' };
+
+  it('are never in the form, and the last four digits of Aadhaar are', () => {
+    expect(formFromEmployee(saved)).toMatchObject({ panNumber: '', uanNumber: '', idProofNumber: '', aadhaarLast4: '1234', idProofType: 'Passport' });
+    expect(employeeChanges(saved, formFromEmployee(saved))).toEqual({});
+  });
+
+  it('are sent when typed, and as null when removed', () => {
+    const form = { ...formFromEmployee(saved), panNumber: ' FGHIJ5678K ', aadhaarLast4: '', removed: ['uanNumber', 'idProofNumber'] as const };
+    expect(employeeChanges(saved, form)).toEqual({ panNumber: 'FGHIJ5678K', aadhaarLast4: null, uanNumber: null, idProofNumber: null });
+  });
+});
+
+describe('a new record', () => {
+  const form = { ...emptyForm(), name: 'Asha Rao', gender: 'Female', panNumber: 'ABCDE1234F' };
+
+  it('leaves the newer fields out for a server that does not know them, also the empty ones', () => {
+    expect(newEmployee(form, true)).toMatchObject({ gender: 'Female', panNumber: 'ABCDE1234F' });
+    const old = newEmployee(form, false);
+    expect(Object.keys(old).filter((key) => /^(gender|father|pan|uan|esi|aadhaar|idProof)/.test(key))).toEqual([]);
+    expect(old).toMatchObject({ name: 'Asha Rao' });
+  });
+});
+
+describe('a record that somebody else has changed meanwhile', () => {
+  it('keeps what was typed and takes in the rest', () => {
+    const form = { ...formFromEmployee(loaded), designation: 'Supervisor', phone: '', removed: ['bankAccountNumber'] as const };
+    const now = { ...loaded, version: 5, designation: 'Lead', email: 'asha@shop.test', phone: '97000' };
+    const next = onNewerRecord(form, loaded, now);
+    expect(next).toMatchObject({ designation: 'Supervisor', phone: '', email: 'asha@shop.test', removed: ['bankAccountNumber'] });
+    expect(employeeChanges(now, next)).toEqual({ designation: 'Supervisor', phone: null, bankAccountNumber: null });
   });
 });
 
@@ -74,6 +109,20 @@ describe('employeeFormErrors', () => {
     const form = { ...formFromEmployee(stored), phone: '97000' };
     expect(employeeFormErrors(form, employeeChanges(stored, form), true)).toEqual({});
   });
+});
+
+it("wants a father's or husband's name and whose it is together, only when one of them is sent", () => {
+  const check = (change: object, before = loaded) => {
+    const form = { ...formFromEmployee(before), ...change };
+    return employeeFormErrors(form, employeeChanges(before, form), true);
+  };
+  expect(check({ fatherOrHusbandName: 'Suresh Rao' })).toEqual({ fatherOrHusband: 'Choose whether this is the father or the husband.' });
+  expect(check({ fatherOrHusband: 'FATHER' })).toEqual({ fatherOrHusbandName: 'Type the name, or choose neither.' });
+  expect(check({ fatherOrHusbandName: 'Suresh Rao', fatherOrHusband: 'FATHER' })).toEqual({});
+  const saved: Employee = { ...loaded, fatherOrHusbandName: 'Suresh Rao', fatherOrHusband: 'FATHER' };
+  expect(check({ fatherOrHusbandName: '' }, saved)).toHaveProperty('fatherOrHusbandName');
+  expect(check({ fatherOrHusbandName: '', fatherOrHusband: '' }, saved)).toEqual({});
+  expect(check({ idProofNumber: 'K1234567' })).toEqual({ idProofType: 'Choose which ID this is.' });
 });
 
 it('puts a last working day in the past on its own field', () => {

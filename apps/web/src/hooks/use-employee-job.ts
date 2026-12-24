@@ -75,7 +75,7 @@ type WithVersion<T> = T & { version: number };
 const keyOf = (employeeId: string) => ['employees', 'job', employeeId] as const;
 
 /** Switched off for this company, or a server that does not have it yet. Locked is neither: that is thrown. */
-const isOff = (error: unknown) => getApiErrorCode(error) === 'NOT_SWITCHED_ON' || (error as { response?: { status?: number } } | null)?.response?.status === 404;
+export const isOff = (error: unknown) => getApiErrorCode(error) === 'NOT_SWITCHED_ON' || (error as { response?: { status?: number } } | null)?.response?.status === 404;
 
 /** Null while the company has no job histories. Needs `employee:write`. */
 export function useEmployeeJob(employeeId: string, enabled = true) {

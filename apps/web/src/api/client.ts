@@ -171,6 +171,15 @@ export function leaveSuspendedWorkspace(): void {
   if (typeof window !== 'undefined' && window.location.pathname !== '/login') window.location.assign(WORKSPACE_SUSPENDED_LOGIN);
 }
 
+/** The refusal of a request for a file, which the browser hands over as a file too. */
+async function readRefusal(file: Blob): Promise<unknown> {
+  try {
+    return JSON.parse(await file.text());
+  } catch {
+    return null;
+  }
+}
+
 /** True when a refresh failed because the server rejected the session. */
 export function isSessionRejected(error: unknown): boolean {
   const failure = error as { isAxiosError?: boolean; response?: { status?: number } };
@@ -191,6 +200,8 @@ api.interceptors.response.use(
       error.message = gatewayMsg;
     }
     const original = error.config as InternalAxiosRequestConfig & { __isRetry?: boolean };
+    // The door below has to read its code, and the page its sentence, also when a file was asked for.
+    if (tellsIdleTime(original?.url) && error.response?.data instanceof Blob) error.response.data = await readRefusal(error.response.data);
 
     // The API refuses everything but the onboarding routes until a user finishes
     // onboarding (about you, plan, or required two-step setup): send them there.

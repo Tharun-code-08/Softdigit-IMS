@@ -13,10 +13,22 @@ export type Employee = {
   phone?: string | null;
   dateOfBirth?: string | null;
   gender?: string | null;
+  /** The two go together. Missing from an older server, like the numbers below and the version. */
+  fatherOrHusbandName?: string | null;
+  fatherOrHusband?: 'FATHER' | 'HUSBAND' | null;
   address?: string | null;
   emergencyContact?: string | null;
+  /** Masked, like the bank account. */
+  panNumber?: string | null;
+  uanNumber?: string | null;
+  esiNumber?: string | null;
+  /** Never more than these four digits, so they are shown as they are. */
+  aadhaarLast4?: string | null;
+  /** Another ID, such as a passport. */
   idProofType?: string | null;
   idProofNumber?: string | null;
+  /** The other ID is a whole Aadhaar number from before they were refused. */
+  hasFullAadhaar?: boolean;
   departmentId?: string | null;
   department?: { id: string; name: string } | null;
   designation?: string | null;
@@ -41,9 +53,15 @@ export type Employee = {
   upiId?: string | null;
   notes?: string | null;
   isActive: boolean;
+  /** Goes up with every change of the record. A form sends the one it was opened with. */
+  version?: number;
   /** Only the Owner sees the pay, bank details and ID numbers, and changes the number and the login. Missing for people who see no pay. */
   payHidden?: boolean;
 };
+
+/** The numbers that are saved encrypted and shown masked. */
+export const HIDDEN_NUMBERS = ['bankAccountNumber', 'panNumber', 'uanNumber', 'esiNumber', 'idProofNumber'] as const satisfies readonly (keyof Employee)[];
+export type HiddenNumberField = (typeof HIDDEN_NUMBERS)[number];
 
 /** What a picker or a link needs to name an employee. */
 export type EmployeeRef = Pick<Employee, 'id' | 'name' | 'employeeCode'>;
@@ -218,6 +236,10 @@ export type EmployeePayload = Partial<Employee> & {
 
 interface EmployeeMutation { id?: string }
 
+/** A typed number stays out of the query cache. The page shows it masked as soon as the server has answered. */
+const withoutNumbers = (payload: EmployeePayload): EmployeePayload =>
+  Object.fromEntries(Object.entries(payload).filter(([field]) => !(HIDDEN_NUMBERS as readonly string[]).includes(field)));
+
 function useInvalidate() {
   const qc = useQueryClient();
   return () => {
@@ -253,7 +275,7 @@ export function useUpdateEmployee() {
       const res = await api.patch(`/employees/${id}`, payload);
       return res.data.data as SavedEmployee;
     },
-    optimistic: ({ id, payload }) => (id ? patchIn(keys.all, id, payload) : []),
+    optimistic: ({ id, payload }) => (id ? patchIn(keys.all, id, withoutNumbers(payload)) : []),
     onSuccess: invalidate,
   });
 }
@@ -276,9 +298,15 @@ export function useSetPayHidden(employeeId: string) {
 }
 
 /** One full number, on request only: the server logs each time. It is never kept in the query cache. */
-export async function revealEmployeeNumber(id: string, field: 'bankAccountNumber' | 'idProofNumber'): Promise<string> {
+export async function revealEmployeeNumber(id: string, field: HiddenNumberField): Promise<string> {
   const res = await api.post(`/employees/${id}/reveal`, { field });
   return (apiData(res) as { value: string }).value;
+}
+
+/** Of a whole Aadhaar number that was saved as another ID, keeps only the last four digits. It cannot be undone. */
+export function useKeepLastFour(employeeId: string) {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: async () => { await api.post(`/employees/${employeeId}/aadhaar/keep-last-four`); }, onSettled: invalidate });
 }
 
 /** Adds a department, or changes the one with this id. The version is the one the page has seen. */

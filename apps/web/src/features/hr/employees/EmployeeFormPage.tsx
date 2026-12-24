@@ -9,6 +9,7 @@ import {
   useEmployeeShops,
   useUpdateEmployee,
   type Employee,
+  type HiddenNumberField,
 } from '@/hooks/use-employees';
 import { useBankYesNeeded, useNoticePerson } from '@/hooks/use-hr-notice';
 import { useHrSettings } from '@/hooks/use-hr-settings';
@@ -17,7 +18,7 @@ import { showActionSuccess } from '@/lib/action-feedback';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { useIsOwnRecord, useIsPayHiddenFromMe } from '../door/use-hr-can';
-import { under18Text } from '../job/job-text';
+import { changedMeanwhile, under18Text } from '../job/job-text';
 import { companyToday } from '../payroll/payroll-format';
 import { Banner, Button, Card, LoadProblem, Note, TextLink } from '../ui/basics';
 import { Field, SelectField, TextArea, TextField, type Option } from '../ui/fields';
@@ -27,17 +28,19 @@ import {
   emptyForm,
   employeeChanges,
   employeeFormErrors,
-  employeePayload,
   employeeSaveProblem,
   formFromEmployee,
+  newEmployee,
+  onNewerRecord,
   PRIVATE_FIELDS,
   sameNameMessage,
   wasShown,
   type EmployeeForm,
 } from './employee-form';
-import { EMPLOYEE_STATUSES, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
+import { EMPLOYEE_STATUSES, EMPLOYMENT_TYPES, GENDERS, OTHER_IDS, PAY_TYPES, RELATIVES } from './employee-status';
 import { EmployeePicker } from './EmployeePicker';
 import { FROM_HR, jobTabPath, ownRecordNote, PAY_HIDDEN_NOTE } from './form-link';
+import { NumberField } from './NumberField';
 import { FIRST_EMPLOYEE_YEAR, unfinishedInputs, yearProblem } from './typed-inputs';
 
 /** New employee, and at `/hr/employees/:id/edit` the same form for one who is already there. */
@@ -56,10 +59,12 @@ function EditEmployee({ id }: { id: string }) {
   const job = useEmployeeJob(id);
   // Only the first answer is waited for: when it failed and is asked again, somebody is typing in the form already.
   const isAsked = job.isPending && job.errorUpdateCount === 0;
-  return <Loaded query={{ ...query, data: isAsked ? undefined : query.data }}>{(employee) => <Editor employee={employee} hasJobTab={!!job.data} />}</Loaded>;
+  return <Loaded query={{ ...query, data: isAsked ? undefined : query.data }}>{(employee) => <Editor employee={employee} hasJobTab={!!job.data} onRead={query.refetch} />}</Loaded>;
 }
 
 const NONE = 'none';
+const NOT_ENTERED: Option = { value: NONE, label: 'Not entered' };
+const asOptions = (words: string[]): Option[] => words.map((word) => ({ value: word, label: word }));
 
 /** Keeps the record's own choice in the list when it has since been switched off, so the field never looks empty. */
 function withCurrent(options: Option[], current: Option | null): Option[] {
@@ -70,16 +75,18 @@ function withCurrent(options: Option[], current: Option | null): Option[] {
  * An edit sends only what was changed. Pay and bank show only to those who may change them. `hasJobTab`: the job, the
  * joining day and the last day are changed on the tab Job history, where each change gets its day and its reason.
  */
-function Editor({ employee, hasJobTab = false }: { employee: Employee | null; hasJobTab?: boolean }) {
+function Editor({ employee, hasJobTab = false, onRead }: { employee: Employee | null; hasJobTab?: boolean; onRead?: () => Promise<{ data?: Employee; error?: unknown }> }) {
   const navigate = useNavigate();
   const { state } = useLocation();
   // The record the form started from. It stays the same while someone types, so the comparison stays right.
-  const [loaded] = useState(employee);
+  const [loaded, setLoaded] = useState(employee);
   // Nor do its fields come and go.
   const [jobElsewhere] = useState(hasJobTab);
   const [form, setForm] = useState<EmployeeForm>(() => (employee ? formFromEmployee(employee) : emptyForm()));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
+  /** Who has changed the record since the form was opened. */
+  const [changed, setChanged] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const createEmployee = useCreateEmployee();
   const updateEmployee = useUpdateEmployee();
@@ -94,12 +101,13 @@ function Editor({ employee, hasJobTab = false }: { employee: Employee | null; ha
   const isOwn = useIsOwnRecord(loaded);
   // These are there in a company with job histories.
   const settings = useHrSettings();
+  // A server from before the newer fields has no version of the record.
+  const hasNewerFields = !!settings.data && (!loaded || loaded.version !== undefined);
   // With the privacy notice on, an account is written down only after the person's yes. The server checks it too.
   const asksForYes = useBankYesNeeded(canSetBank).data === true;
   const notice = useNoticePerson(loaded?.id ?? '', asksForYes && loaded !== null);
   const needsBankYes = asksForYes && (!loaded || (notice.data !== undefined && notice.data.bank !== 'YES'));
   const hasBankData = Boolean(loaded && (loaded.bankAccountNumber || loaded.bankAccountName || loaded.bankIfsc || loaded.upiId));
-  const savedAccount = loaded?.bankAccountNumber ?? null;
   // The server's rule: not for somebody who had left before.
   const hadLeft = loaded?.status === 'EXITED' || loaded?.isActive === false;
   const todayIsSaved = form.status === 'EXITED' && !form.exitDate && !hadLeft;
@@ -116,7 +124,17 @@ function Editor({ employee, hasJobTab = false }: { employee: Employee | null; ha
   type TextKey = { [K in keyof EmployeeForm]: EmployeeForm[K] extends string ? K : never }[keyof EmployeeForm];
   const field = (key: TextKey, error: string = key) => ({ value: form[key], onChange: (value: string) => set(key, value), error: errors[error] });
   /** A dropdown whose first entry clears the field. */
-  const optional = (key: 'departmentId' | 'shopId') => ({ value: form[key] || NONE, onChange: (value: string) => set(key, value === NONE ? '' : value), error: errors[key] });
+  const optional = (key: 'departmentId' | 'shopId' | 'gender' | 'fatherOrHusband' | 'idProofType') => ({ value: form[key] || NONE, onChange: (value: string) => set(key, value === NONE ? '' : value), error: errors[key] });
+
+  const isRemoved = (key: HiddenNumberField) => form.removed.includes(key);
+  /** The form with a saved number removed, or kept again. */
+  const toggled = (key: HiddenNumberField) => ({ ...form, [key]: '', removed: isRemoved(key) ? form.removed.filter((other) => other !== key) : [...form.removed, key] });
+  const number = (key: HiddenNumberField) => ({
+    saved: loaded?.[key], isRemoved: isRemoved(key), value: form[key], error: errors[key],
+    // A new number takes the place of the saved one.
+    onChange: (value: string) => setForm({ ...form, [key]: value, removed: form.removed.filter((other) => other !== key) }),
+    onToggle: () => setForm(toggled(key)),
+  });
 
   /** Back to the page that opened the form, with its search and filters. An address opened by itself has nothing to go back to. */
   const leave = () => ((state as typeof FROM_HR | null)?.fromHr ? navigate(-1) : navigate(loaded ? `/hr/employees/${loaded.id}` : '/hr/employees'));
@@ -124,11 +142,31 @@ function Editor({ employee, hasJobTab = false }: { employee: Employee | null; ha
   function toggleBankData() {
     if (!loaded) return;
     const { bankAccountName, bankIfsc, upiId } = formFromEmployee(loaded);
-    setForm({ ...form, bankAccountNumber: '', removeBankAccount: !form.removeBankAccount, ...(form.removeBankAccount ? { bankAccountName, bankIfsc, upiId } : { bankAccountName: '', bankIfsc: '', upiId: '' }) });
+    setForm({ ...toggled('bankAccountNumber'), ...(isRemoved('bankAccountNumber') ? { bankAccountName, bankIfsc, upiId } : { bankAccountName: '', bankIfsc: '', upiId: '' }) });
+  }
+
+  /** What the ID was goes with its number. */
+  function toggleOtherId() {
+    setForm({ ...toggled('idProofNumber'), idProofType: isRemoved('idProofNumber') ? (loaded?.idProofType ?? '') : '' });
+  }
+
+  /** Takes in the record as it is now. What was typed stays. */
+  async function readAgain() {
+    if (!loaded || !onRead) return;
+    setSaving(true);
+    const { data, error } = await onRead();
+    setSaving(false);
+    setChanged(null);
+    setErrors({});
+    // The next save is refused again, so this one can be asked for again.
+    if (error || !data) return setFormError(employeeSaveProblem(error).message);
+    setFormError('');
+    setForm(onNewerRecord(form, loaded, data));
+    setLoaded(data);
   }
 
   async function save() {
-    const payload = loaded ? employeeChanges(loaded, form) : employeePayload(form);
+    const payload = loaded ? employeeChanges(loaded, form) : newEmployee(form, hasNewerFields);
     const found = { ...employeeFormErrors(form, payload, Boolean(loaded)), ...unfinishedInputs(fieldsRef.current) };
     setErrors(found);
     const [firstField, firstError] = Object.entries(found)[0] ?? [];
@@ -143,7 +181,7 @@ function Editor({ employee, hasJobTab = false }: { employee: Employee | null; ha
     setSaving(true);
     try {
       const saved = loaded
-        ? await updateEmployee.mutateAsync({ id: loaded.id, payload })
+        ? await updateEmployee.mutateAsync({ id: loaded.id, payload: loaded.version === undefined ? payload : { ...payload, version: loaded.version } })
         : await createEmployee.mutateAsync(payload);
       showActionSuccess({ message: loaded ? 'Employee updated' : 'Employee added' });
       const sameName = sameNameMessage(saved);
@@ -154,6 +192,7 @@ function Editor({ employee, hasJobTab = false }: { employee: Employee | null; ha
       const problem = employeeSaveProblem(err);
       setErrors(problem.fieldErrors);
       setFormError(problem.message);
+      setChanged(changedMeanwhile(err));
     } finally {
       setSaving(false);
     }
@@ -177,7 +216,9 @@ function Editor({ employee, hasJobTab = false }: { employee: Employee | null; ha
       />
       {isOwn && <Banner tone="info" title={ownRecordNote(!!settings.data)} />}
       {isPayHidden && <Banner tone="info" icon="lock" title={PAY_HIDDEN_NOTE} />}
-      {formError && <Banner tone="danger" title="The employee was not saved" message={formError} />}
+      {changed
+        ? <Banner tone="danger" title={changed} message="Nothing was saved. Reload to see it. What you typed stays." action={<Button look="secondary" size="small" busy={saving && 'Loading'} onClick={() => void readAgain()}>Reload</Button>} />
+        : formError && <Banner tone="danger" title="The employee was not saved" message={formError} />}
       <div ref={fieldsRef} className="flex flex-col items-stretch gap-5 xl:flex-row xl:items-start">
         <div className="flex min-w-0 flex-[1.52] flex-col gap-5">
           <Card className={two}>
@@ -187,6 +228,13 @@ function Editor({ employee, hasJobTab = false }: { employee: Employee | null; ha
             <TextField label="Email" type="email" placeholder="Enter email" autoComplete="off" {...field('email')} />
             <TextField label="Phone" type="tel" placeholder="+91 90000 00000" autoComplete="off" helper={isPayHidden ? 'Only the Owner can change this number.' : 'The phone app opens with this number.'} readOnly={isPayHidden} {...field('phone')} />
             <TextField label="Date of birth" name="dateOfBirth" type="date" helper={under18} {...field('dateOfBirth')} />
+            {hasNewerFields && (
+              <>
+                <SelectField label="Gender" options={withCurrent([NOT_ENTERED, ...asOptions(GENDERS)], loaded?.gender ? { value: loaded.gender, label: loaded.gender } : null)} {...optional('gender')} />
+                <TextField label="Father's or husband's name" placeholder="Full name" autoComplete="off" maxLength={150} helper="For payslips and registers." {...field('fatherOrHusbandName')} />
+                <SelectField label="Father or husband" options={[NOT_ENTERED, ...RELATIVES]} {...optional('fatherOrHusband')} />
+              </>
+            )}
             <TextField label="Emergency contact" placeholder="Name and phone" autoComplete="off" {...field('emergencyContact')} />
             <TextArea label="Address" placeholder="Enter address" className={wide} {...field('address')} />
           </Card>
@@ -203,31 +251,28 @@ function Editor({ employee, hasJobTab = false }: { employee: Employee | null; ha
               <Note icon="lock">{loaded
                 ? 'This person has not said yes to the bank text of the privacy notice. They answer in the phone app, or you record "Signed on paper" under Login and phones. Then the account can be entered here.'
                 : 'Save the employee first. They say yes to the bank text of the privacy notice, in the phone app or on paper, and then the account can be entered.'}</Note>
-              {hasBankData && <p className="hr-sub">{form.removeBankAccount ? 'The saved bank details are removed when you save.' : 'Bank details from before are saved and stay in use.'}</p>}
-              {hasBankData && <Button look="tertiary" size="small" onClick={toggleBankData}>{form.removeBankAccount ? 'Keep the bank details' : 'Remove the bank details'}</Button>}
+              {hasBankData && <p className="hr-sub">{isRemoved('bankAccountNumber') ? 'The saved bank details are removed when you save.' : 'Bank details from before are saved and stay in use.'}</p>}
+              {hasBankData && <Button look="tertiary" size="small" onClick={toggleBankData}>{isRemoved('bankAccountNumber') ? 'Keep the bank details' : 'Remove the bank details'}</Button>}
             </Card>
           )}
           {canSetBank && !needsBankYes && (
             <Card className={two}>
               <h2 className={`hr-headline ${wide}`}>Bank</h2>
               <TextField label="Bank account holder" placeholder="Name on the account" autoComplete="off" {...field('bankAccountName')} />
-              <div className="flex min-w-0 flex-col items-start gap-1">
-                <TextField
-                  label="Account number"
-                  inputMode="numeric"
-                  placeholder="Enter account number"
-                  autoComplete="off"
-                  className="w-full"
-                  helper={savedAccount ? (form.removeBankAccount ? 'The saved number is removed when you save.' : `Saved: ${savedAccount}. Type a new number to replace it.`) : undefined}
-                  {...field('bankAccountNumber')}
-                  onChange={(bankAccountNumber) => setForm({ ...form, bankAccountNumber, removeBankAccount: false })}
-                />
-                {savedAccount && !form.bankAccountNumber && (
-                  <Button look="tertiary" size="small" onClick={() => set('removeBankAccount', !form.removeBankAccount)}>{form.removeBankAccount ? 'Keep the saved number' : 'Remove the saved number'}</Button>
-                )}
-              </div>
+              <NumberField label="Account number" inputMode="numeric" placeholder="Enter account number" {...number('bankAccountNumber')} />
               <TextField label="IFSC code" placeholder="HDFC0000123" autoComplete="off" {...field('bankIfsc')} onChange={(value) => set('bankIfsc', value.toUpperCase())} />
               <TextField label="UPI id" placeholder="name@bank" autoComplete="off" {...field('upiId')} />
+            </Card>
+          )}
+          {canSetBank && hasNewerFields && (
+            <Card className={two}>
+              <h2 className={`hr-headline ${wide}`}>ID numbers</h2>
+              <NumberField label="PAN" placeholder="ABCDE1234F" {...number('panNumber')} />
+              <NumberField label="PF number (UAN)" inputMode="numeric" placeholder="12 digits" {...number('uanNumber')} />
+              <NumberField label="ESI number" inputMode="numeric" placeholder="10 digits" {...number('esiNumber')} />
+              <TextField label="Aadhaar, last four digits" inputMode="numeric" maxLength={4} placeholder="1234" autoComplete="off" helper="Never the whole number." {...field('aadhaarLast4')} />
+              <SelectField label="Another ID" options={withCurrent([{ value: NONE, label: 'None' }, ...asOptions(OTHER_IDS)], loaded?.idProofType ? { value: loaded.idProofType, label: loaded.idProofType } : null)} {...optional('idProofType')} />
+              <NumberField label="ID number" placeholder="Number of the other ID" {...number('idProofNumber')} onToggle={toggleOtherId} />
             </Card>
           )}
         </div>
