@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import type { EmployeeJob } from '@/hooks/use-employee-job';
 import type { Employee } from '@/hooks/use-employees';
 import type { StaffLogin, StaffPhone } from '@/hooks/use-staff-logins';
 import { useAuthStore } from '@/store/authStore';
@@ -29,7 +30,14 @@ const invited: StaffLogin = {
 const phone: StaffPhone = { id: 'p1', name: 'Galaxy A12', state: 'APPROVED', firstSeenAt: '2026-06-01T06:00:00Z', lastSeenAt: '2026-12-20T06:00:00Z', decidedAt: null, decidedBy: null };
 const newPhone: StaffPhone = { ...phone, id: 'p2', name: 'Pixel 9', state: 'WAITING', firstSeenAt: '2026-12-22T06:00:00Z', lastSeenAt: '2026-12-23T06:00:00Z' };
 
+const jobLine: EmployeeJob['lines'][number] = {
+  shop: { id: 's1', name: 'HQ' }, department: { id: 'd1', name: 'Operations' }, designation: 'Store supervisor', manager: null, employmentType: 'FULL_TIME', legalGroup: null, apprentice: false,
+  from: null, state: 'CURRENT', changed: [], reason: null, by: null, at: null,
+};
+const itsJob: EmployeeJob = { version: 1, joiningDay: '2026-01-05', lines: [jobLine], lastDay: null, leads: [], canChange: true };
+
 let detail: () => Promise<unknown>;
+let job: () => Promise<unknown>;
 let login: StaffLogin;
 let loginAnswer: () => Promise<unknown>;
 let phones: () => Promise<unknown>;
@@ -70,6 +78,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   signIn('OWNER');
   detail = async () => ok(asha);
+  job = async () => { throw refusal(403, { code: 'NOT_SWITCHED_ON', message: 'x' }); };
   login = invited;
   loginAnswer = async () => ok(login);
   phones = async () => ok([]);
@@ -78,6 +87,7 @@ beforeEach(() => {
   history = [];
   api.get.mockImplementation((url: string) => {
     if (url === '/employees/e1') return detail();
+    if (url === '/employees/e1/job') return job();
     if (url === '/employees/departments') return Promise.resolve(ok([{ id: 'd1', name: 'Operations', isActive: true }]));
     if (url === '/hr-setup/available') return attendance();
     if (url === '/staff-logins/available') return Promise.resolve(ok({ available }));
@@ -139,6 +149,7 @@ describe('EmployeePage', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     for (const label of ['Date of birth', 'Gender', 'Address']) expect(screen.queryByText(label)).not.toBeInTheDocument();
     expect(api.get).not.toHaveBeenCalledWith('/staff-logins/e1');
+    expect(api.get).not.toHaveBeenCalledWith('/employees/e1/job');
   });
 
   it('reads the record again for every edit, not from the cache', async () => {
@@ -195,6 +206,55 @@ describe('EmployeePage', () => {
     expect(dialog.getByText('The last working day is 28 Feb 2026. After it this person gets no pay and is not on the roster. If they go on working here, clear it and restore the record.')).toBeInTheDocument();
     fireEvent.click(dialog.getByRole('button', { name: 'Clear it and restore' }));
     await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/employees/e1', { isActive: true, exitDate: null }));
+  });
+});
+
+describe('Job history', () => {
+  const JOB_FIELDS = ['Department', 'Designation', 'Employment type', 'Work location', 'Reports to', 'Status', 'Joining date', 'Last working day'];
+  const tabs = () => screen.getAllByRole('tab').map((tab) => tab.textContent);
+
+  it('has its own tab where the company has job histories', async () => {
+    job = async () => ok(itsJob);
+    renderAt();
+    await openTab('Job history');
+    expect(await screen.findByText('Since joining, Mon 5 Jan 2026')).toBeInTheDocument();
+    expect(screen.getByTestId('address')).toHaveTextContent('/hr/employees/e1?tab=job');
+    expect(tabs().slice(0, 2)).toEqual(['Overview', 'Job history']);
+  });
+
+  it.each([['is switched off', refusal(403, { code: 'NOT_SWITCHED_ON' })], ['is not there yet', refusal(404, { message: 'Cannot GET' })]])('has no tab while it %s', async (_, answer) => {
+    job = async () => { throw answer; };
+    renderAt('/hr/employees/e1?tab=job');
+    expect(await screen.findByText('Prefers evening shifts.')).toBeInTheDocument();
+    await waitFor(() => expect(tabs()).toContain('Login and phones'));
+    expect(tabs()).not.toContain('Job history');
+  });
+
+  it('shows the tab with the reason when it did not load, and tries again', async () => {
+    job = async () => { throw refusal(500, { message: 'Server trouble' }); };
+    renderAt('/hr/employees/e1?tab=job');
+    expect(await screen.findByText('Server trouble')).toBeInTheDocument();
+    job = async () => ok(itsJob);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Since joining, Mon 5 Jan 2026')).toBeInTheDocument();
+  });
+
+  it('takes the job out of the form, which leads to the tab in its place', async () => {
+    job = async () => ok(itsJob);
+    renderAt('/hr/employees/e1/edit');
+    fireEvent.change(await screen.findByLabelText('Notes'), { target: { value: 'Prefers mornings.' } });
+    for (const label of JOB_FIELDS) expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Job history' })).toHaveAttribute('href', '/hr/employees/e1?tab=job');
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { notes: 'Prefers mornings.' }));
+  });
+
+  it.each([['switched off', refusal(403, { code: 'NOT_SWITCHED_ON' })], ['not known', refusal(500, { message: 'Server trouble' })]])('leaves the job in the form when it is %s', async (_, answer) => {
+    job = async () => { throw answer; };
+    renderAt('/hr/employees/e1/edit');
+    await screen.findByLabelText('Notes');
+    for (const label of JOB_FIELDS) expect(screen.getByLabelText(label)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Job history' })).not.toBeInTheDocument();
   });
 });
 
@@ -450,6 +510,21 @@ describe('History of one employee', () => {
     history = ['PHONE_NEW', 'PHONE_APPROVED', 'PHONE_SIGNED_OUT'].map((action) => ({ ...line, id: action, action }));
     renderAt('/hr/employees/e1?tab=history');
     for (const words of ['New phone used', 'Phone approved', 'Phone signed out']) expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
+  it('names the steps of a job, and what they changed', async () => {
+    const line = { at: '2026-12-23T06:00:00Z', by: 'Meena', employee: { id: 'e1', name: 'Asha Rao' }, runId: null, reason: null };
+    history = [
+      { ...line, id: 'h1', action: 'JOB_CHANGED', changes: [{ field: 'legalGroup', from: null, to: 'TRAVELLING' }, { field: 'apprentice', from: 'true', to: 'false' }, { field: 'from', from: null, to: '2027-02-01' }] },
+      { ...line, id: 'h2', action: 'JOB_CHANGE_TAKEN_BACK', changes: [{ field: 'departmentId', from: 'Accounts', to: 'Sales' }, { field: 'from', from: '2027-03-01', to: null }] },
+      { ...line, id: 'h3', action: 'LAST_DAY_SET', changes: [{ field: 'leavingKind', from: null, to: 'CONTRACT_ENDED' }] },
+      ...['LAST_DAY_TAKEN_BACK', 'LOGIN_CLOSED', 'LOGIN_OPENED_AGAIN'].map((action) => ({ ...line, id: action, action, changes: [] })),
+    ];
+    renderAt('/hr/employees/e1?tab=history');
+    for (const words of [
+      'Job changed', 'Legal group: Mainly travelling', 'Apprentice: Yes → No', 'From which day: 1 Feb 2027', 'Coming job change taken back', 'Department: Accounts → Sales', 'It was to start on: 1 Mar 2027',
+      'Last day entered', 'How the job ends: Contract ended', 'Last day taken back', 'Login closed after the last day', 'Login open again',
+    ]) expect(await screen.findByText(words)).toBeInTheDocument();
   });
 
   it('asks for this person only, and writes changes in words', async () => {

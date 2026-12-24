@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import * as Tabs from '@radix-ui/react-tabs';
 import { formatDate } from '@/pages/accounting/format-date';
+import { useEmployeeJob } from '@/hooks/use-employee-job';
 import { useEmployee, useUpdateEmployee, type Employee } from '@/hooks/use-employees';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { useStaffLogin, useStaffLoginsAvailable, useStaffPhones } from '@/hooks/use-staff-logins';
@@ -11,6 +12,7 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { useHrCan, useIsOwnRecord } from '../door/use-hr-can';
 import { HistoryLines } from '../history/HistoryLines';
+import { JobHistoryTab } from '../job/JobHistoryTab';
 import { rupees } from '../payroll/payroll-format';
 import { Badge, Button, ButtonLink, Card, CardTitle, LoadProblem, Note } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
@@ -21,7 +23,7 @@ import { EMPLOYEE_STATUS, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status'
 import { FROM_HR, OWN_RECORD_NOTE } from './form-link';
 import { LoginPanel } from './LoginPanel';
 
-/** One employee: details, bank, the phone app login and what was changed. Each tab has its own address. */
+/** One employee: details, job history, bank, the phone app login and what was changed. Each tab has its own address. */
 export function EmployeePage() {
   const { id = '' } = useParams();
   const employee = useEmployee(id);
@@ -49,9 +51,12 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const attendance = useHrSetupAvailable(hasPermission(user, 'employee:read'));
   // Also while it is asked again, or the tab would go away under the button.
   const attendanceFailed = attendance.data === undefined && attendance.errorUpdateCount > 0;
+  const job = useEmployeeJob(employee.id, canChange);
+  const jobFailed = job.data === undefined && job.errorUpdateCount > 0;
 
   const tabs = [
     { value: 'overview', label: 'Overview', show: true },
+    { value: 'job', label: 'Job history', show: canChange && (!!job.data || jobFailed) },
     { value: 'bank', label: canSeeBank ? 'Bank and pay' : 'Pay', show: canSeeBank || canSeePay },
     { value: 'login', label: 'Login and phones', show: showLogin || attendance.data === true || attendanceFailed },
     { value: 'history', label: 'History', show: canChange },
@@ -93,6 +98,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
           {employee.notes ? <Card><CardTitle>Notes</CardTitle><p className="hr-body whitespace-pre-wrap break-words px-4 pb-4">{employee.notes}</p></Card> : null}
           {canEdit && <div className="lg:col-span-2">{isOwn ? <Note icon="info">{OWN_RECORD_NOTE}</Note> : <ArchiveButton employee={employee} />}</div>}
         </Tabs.Content>
+        <Tabs.Content value="job" className="outline-none"><JobHistoryTab employee={employee} isOwn={isOwn} /></Tabs.Content>
         <Tabs.Content value="bank" className={panels}>
           {canSeeBank && (
             <Details title="Bank" rows={[

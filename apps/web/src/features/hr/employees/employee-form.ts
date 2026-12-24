@@ -164,6 +164,13 @@ export function employeeFormErrors(form: EmployeeForm, payload: EmployeePayload,
   return errors;
 }
 
+/** The field that the server names in its refusal, as the form calls it. */
+function refusedField(err: unknown): string | null {
+  const field = (err as { response?: { data?: { error?: { details?: { field?: unknown } } } } } | null)?.response?.data?.error?.details?.field;
+  if (field === 'managerId') return 'reportsToId';
+  return typeof field === 'string' && (field in emptyForm() || field === 'reportsToId') ? field : null;
+}
+
 /** A refused save, as errors by field and one message for the banner. */
 export function employeeSaveProblem(err: unknown): { fieldErrors: Record<string, string>; message: string } {
   const duplicate = getDuplicateRecordDetails(err);
@@ -175,6 +182,11 @@ export function employeeSaveProblem(err: unknown): { fieldErrors: Record<string,
   if (getApiErrorCode(err) === 'LAST_DAY_IN_PAST') {
     const message = getApiErrorMessage(err, 'The last working day is in the past. Clear it or choose a later one.');
     return { fieldErrors: { exitDate: message }, message };
+  }
+  const refused = refusedField(err);
+  if (refused) {
+    const message = getApiErrorMessage(err, 'Could not save the employee');
+    return { fieldErrors: { [refused]: message }, message };
   }
   // Such as "exitDate must not be before the joining date".
   const raw = getApiErrorMessage(err, '');

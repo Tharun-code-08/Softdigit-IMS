@@ -65,6 +65,15 @@ it('puts a refused date on its own field, under the name the form uses', () => {
   expect(employeeSaveProblem(err)).toEqual({ fieldErrors: { exitDate: message }, message });
 });
 
+it('puts a refusal on the field that the server names', () => {
+  const problem = (field: string) => employeeSaveProblem({ response: { status: 400, data: { error: { code: 'UNDER_14', message: 'The server says why.', details: { field } } } } });
+  expect(problem('joiningDate')).toEqual({ fieldErrors: { joiningDate: 'The server says why.' }, message: 'The server says why.' });
+  expect(problem('departmentId').fieldErrors).toEqual({ departmentId: 'The server says why.' });
+  // The job calls the manager by another name than the form.
+  expect(problem('managerId').fieldErrors).toEqual({ reportsToId: 'The server says why.' });
+  expect(problem('somethingElse').fieldErrors).not.toHaveProperty('somethingElse');
+});
+
 it('puts a duplicate on the employee number, not on the name', () => {
   const err = { response: { status: 409, data: { error: { code: 'DUPLICATE_RECORD', message: 'x', details: { recordId: 'e2', recordCode: 'EMP-2', recordName: 'Vikram', entity: 'Employee' } } } } };
   expect(employeeSaveProblem(err).fieldErrors).toEqual({ employeeCode: 'This employee number is already used by Vikram. Type another one.' });

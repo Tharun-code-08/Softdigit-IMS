@@ -1,10 +1,15 @@
 import { formatDate } from '@/pages/accounting/format-date';
 import type { HrHistoryLine } from '@/hooks/use-hr-history';
 import { WAYS } from '../employees/check-in-text';
+import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
   EMPLOYEE_CHANGED: 'Details changed',
+  JOB_CHANGED: 'Job changed',
+  JOB_CHANGE_TAKEN_BACK: 'Coming job change taken back',
+  LAST_DAY_SET: 'Last day entered',
+  LAST_DAY_TAKEN_BACK: 'Last day taken back',
   NUMBER_SHOWN: 'Full number shown',
   LOGIN_INVITED: 'Invited to the phone app',
   LOGIN_NUMBER_CORRECTED: 'Mobile number of the login corrected',
@@ -15,6 +20,8 @@ const ACTIONS: Record<string, string> = {
   LOGIN_BLOCKED: 'Login blocked',
   LOGIN_UNBLOCKED: 'Login unblocked',
   LOGIN_RESET: 'Login reset',
+  LOGIN_CLOSED: 'Login closed after the last day',
+  LOGIN_OPENED_AGAIN: 'Login open again',
   PHONE_NEW: 'New phone used',
   PHONE_APPROVED: 'Phone approved',
   PHONE_SIGNED_OUT: 'Phone signed out',
@@ -69,7 +76,10 @@ const FIELDS: Record<string, string> = {
   holiday: 'Holiday', date: 'Date', kind: 'Kind', allShops: 'All shops', shopIds: 'Shops', shops: 'Shops',
   weeklyOffs: 'Weekly days off', from: 'From which day', days: 'Days', to: 'Changed to', way: 'Way of checking in',
   version: 'Version', signedOn: 'Signed on',
+  legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends',
 };
+
+const words = (list: { value: string; label: string }[]) => Object.fromEntries(list.map(({ value, label }) => [value, label]));
 
 const VALUES: Record<string, Record<string, string>> = {
   isActive: { true: 'Active', false: 'Archived' },
@@ -86,6 +96,9 @@ const VALUES: Record<string, Record<string, string>> = {
   // The home shop is always allowed and never named.
   shops: { none: 'No other shop' },
   employmentType: { FULL_TIME: 'Full time', PART_TIME: 'Part time', CONTRACT: 'Contract', INTERN: 'Intern' },
+  legalGroup: words(LEGAL_GROUPS),
+  leavingKind: words(LEAVING_KINDS),
+  apprentice: { true: 'Yes', false: 'No' },
 };
 const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn']);
 
