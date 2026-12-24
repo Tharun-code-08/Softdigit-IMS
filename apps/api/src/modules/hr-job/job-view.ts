@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { staffLoginSendsUntil } from '../../common/auth/leaver-logins';
+import { hrLoginState, staffLoginSendsUntil } from '../../common/auth/leaver-logins';
 import { businessDate } from '../../common/utils/business-date';
 import { dayBefore, formatDay } from '../payroll/pay-lines';
 import type { JobDto, JobLineDto } from './job.dto';
@@ -19,10 +19,11 @@ export async function jobView(db: Db, state: JobState, clock: Clock, canChange: 
   const { person, lines, lastDay } = state;
   const { id: employeeId, companyId, userId } = person;
   const today = businessDate(clock.now, clock.timeZone);
-  const [names, leads, sendsUntil] = await Promise.all([
+  const [names, leads, sendsUntil, hrLogin] = await Promise.all([
     namesOf(db, companyId, state),
     db.employee.findMany({ where: { companyId, reportsToId: employeeId, isActive: true, status: { not: 'EXITED' } }, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true } }),
     staffLoginSendsUntil(db, { companyId, employeeId, userId }),
+    hrLoginState(db, { companyId, employeeId, userId }),
   ]);
   return {
     version: person.jobVersion,
@@ -34,6 +35,7 @@ export async function jobView(db: Db, state: JobState, clock: Clock, canChange: 
       loginClosedAt: lastDay.loginClosedAt?.toISOString() ?? null,
     },
     leads,
+    hrLogin,
     canChange,
   };
 }

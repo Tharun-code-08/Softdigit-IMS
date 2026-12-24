@@ -58,7 +58,7 @@ describe('the record of the person', () => {
     expect(personDay({ ...PRIYA, joiningDate: joins }, TODAY)).toEqual(joins);
     expect(personDay({ ...PRIYA, exitDate: left, status: 'EXITED' }, TODAY)).toEqual(left);
     expect(personDay({ ...PRIYA, exitDate: left, isActive: false }, TODAY)).toEqual(left);
-    expect(personDay({ ...PRIYA, exitDate: left, status: 'ON_NOTICE' }, TODAY)).toEqual(left);
+    expect(personDay({ ...PRIYA, exitDate: left, status: 'ON_NOTICE' }, TODAY)).toEqual(TODAY);
     expect(personDay({ ...PRIYA, exitDate: TODAY, status: 'ON_NOTICE' }, TODAY)).toEqual(TODAY);
     expect(personDay({ ...PRIYA, exitDate: left }, TODAY)).toEqual(TODAY);
     expect(personDay({ ...PRIYA, isActive: false }, TODAY)).toEqual(TODAY);
@@ -84,6 +84,15 @@ describe('the employee form', () => {
   it('keeps a change of somebody whose last day was over before the status said so', () => {
     const kumar = edit(edit(start({ exitDate: day('2026-11-30'), status: 'ON_NOTICE' }), { departmentId: 'accounts' }), { status: 'EXITED' });
     expect([days(kumar.lines), kumar.person.departmentId]).toEqual([['2026-11-30'], 'accounts']);
+  });
+
+  it('leaves today’s job to somebody who is put on notice with an old last day', () => {
+    const worksOn = change(start({ exitDate: day('2026-11-30') }), '2026-12-10', { shopId: 'second' });
+    const kumar = edit(later(worksOn), { status: 'ON_NOTICE' });
+    expect([days(kumar.lines), kumar.person.shopId]).toEqual([['2026-12-10'], 'second']);
+    // A change that would start before that one could not reach the record.
+    const moved = edit(kumar, { departmentId: 'accounts', shopId: 'third' });
+    expect([days(moved.lines), moved.person.departmentId, moved.person.shopId]).toEqual([['2026-12-10', '2026-12-24'], 'accounts', 'third']);
   });
 
   it('lets a line whose day has come win over the old value the form sends, but not over a new one', () => {

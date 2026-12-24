@@ -128,7 +128,7 @@ function JobNow({ job: { lines, joiningDay, lastDay }, today, hasLeft }: { job: 
 }
 
 /** `isActive`: works here and is not on notice. Everybody else can come back, also without a last day. */
-function FirstAndLastDay({ job: { lastDay, joiningDay, canChange }, isActive, onOpen }: { job: EmployeeJob; isActive: boolean; onOpen: (opened: JobWindow) => void }) {
+function FirstAndLastDay({ job: { lastDay, joiningDay, hrLogin, canChange }, isActive, onOpen }: { job: EmployeeJob; isActive: boolean; onOpen: (opened: JobWindow) => void }) {
   const small = (label: string, spoken: string, opened: JobWindow) => (
     <Button look="tertiary" size="small" aria-label={spoken} onClick={(event) => { if (opened !== 'joining-day') focusCard(event.currentTarget); onOpen(opened); }}>{label}</Button>
   );
@@ -149,7 +149,7 @@ function FirstAndLastDay({ job: { lastDay, joiningDay, canChange }, isActive, on
           <Fact label="How the job ends">{labelOf(LEAVING_KINDS, lastDay.kind)}</Fact>
           {lastDay.reason && <Fact label="Reason">{lastDay.reason}</Fact>}
           {(lastDay.loginClosedAt || lastDay.loginSendsUntil) && (
-            <Fact label="Login of the phone app">{lastDay.loginClosedAt ? `Closed on ${formatDay(dayOf(lastDay.loginClosedAt))}` : `Closes after ${formatDay(lastDay.loginSendsUntil!)}`}</Fact>
+            <Fact label={hrLogin ? 'Login' : 'Login of the phone app'}>{lastDay.loginClosedAt ? `Closed on ${formatDay(dayOf(lastDay.loginClosedAt))}` : `Closes after ${formatDay(lastDay.loginSendsUntil!)}`}</Fact>
           )}
           {lastDay.by && <p className="hr-foot border-t border-hr-pressed px-4 py-3 text-hr-muted">{enteredBy(lastDay.by, lastDay.at)}</p>}
         </>

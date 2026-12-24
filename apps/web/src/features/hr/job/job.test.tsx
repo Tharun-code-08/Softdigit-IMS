@@ -26,13 +26,15 @@ const leaving: LastDay = { day: '2026-12-31', kind: 'RESIGNED', reason: 'Moves t
 let job: EmployeeJob;
 let login: StaffLoginState;
 let runs: unknown[];
+let client: QueryClient;
 const ok = (data: unknown, meta: unknown = {}) => ({ data: { success: true, data, meta } });
 const refusal = (status: number, error: object) => ({ response: { status, data: { success: false, error } } });
 
 const person = { id: 'e1', name: 'Priya Raman', status: 'ACTIVE', isActive: true } as const;
 function open(more: Partial<React.ComponentProps<typeof JobHistoryTab>> = {}) {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter><JobHistoryTab employee={person} isOwn={false} {...more} /></MemoryRouter>
     </QueryClientProvider>,
   );
@@ -44,7 +46,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime('2026-12-24T06:00:00.000Z');
   signIn('OWNER');
-  job = { version: 7, joiningDay: '2025-09-01', lines: [coming, current, first], lastDay: null, leads: [], canChange: true };
+  job = { version: 7, joiningDay: '2025-09-01', lines: [coming, current, first], lastDay: null, leads: [], hrLogin: null, canChange: true };
   login = 'NOT_INVITED';
   runs = [];
   api.get.mockImplementation(async (url: string, options?: { params: { search?: string } }) => {
@@ -111,6 +113,10 @@ describe('the tab', () => {
     job = { ...job, lastDay: { ...leaving, loginSendsUntil: null, loginClosedAt: '2027-01-02T18:40:00.000Z' } };
     open();
     await waitFor(() => expect(screen.getAllByText(label)[1].nextSibling).toHaveTextContent('Closed on Sun 3 Jan 2027'));
+    // One that works only for HR is not the phone app's.
+    job = { ...job, hrLogin: 'CLOSED' };
+    open();
+    expect((await screen.findByText('Login')).nextSibling).toHaveTextContent('Closed on Sun 3 Jan 2027');
   });
 });
 
@@ -127,6 +133,7 @@ describe('a change of the job', () => {
 
   it('sends only what changed, with the version, and shows the answer', async () => {
     open();
+    client.setQueryData(['attendance', 'day', '2026-12-23', ''], []);
     await press('Change the job');
     const box = await dialog();
     expect(box.getByLabelText('From which day')).toHaveValue('2026-12-24');
@@ -137,6 +144,8 @@ describe('a change of the job', () => {
     await closed();
     expect(api.post.mock.calls).toEqual([['/employees/e1/job', { from: '2026-12-24', designation: 'Senior cashier', reason: 'Runs the evening counter', version: 7 }]]);
     expect(await screen.findByText('Reason: Runs the evening counter')).toBeInTheDocument();
+    // The shop, the joining day and the last day decide who stands on a page of attendance.
+    expect(client.getQueryState(['attendance', 'day', '2026-12-23', ''])?.isInvalidated).toBe(true);
   });
 
   it('can change every field, and offers no department from the archive', async () => {

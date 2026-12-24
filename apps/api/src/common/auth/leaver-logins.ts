@@ -64,8 +64,8 @@ type Settled = { closed: boolean; opened: boolean; cancelled: boolean; hrInvitat
 export async function settleStaffLogins(tx: Prisma.TransactionClient, db: MembershipDb, leaver: Leaver, { ends, endsOf, now, actor }: Settling): Promise<Settled> {
   const { companyId, employeeId } = leaver;
   const done: Settled = { closed: false, opened: false, cancelled: false, hrInvitations: [] };
-  const logins = await tx.companyMembership.findMany({ where: loginsOf(leaver), select: { ...LOGIN, id: true, userId: true, ownEmployeeId: true } });
-  for (const { id, userId, ownEmployeeId, ...login } of logins) {
+  const logins = await tx.companyMembership.findMany({ where: loginsOf(leaver), select: { ...LOGIN, id: true, userId: true, roleId: true, ownEmployeeId: true } });
+  for (const { id, userId, roleId, ownEmployeeId, ...login } of logins) {
     const other = await endsOf(ownEmployeeId && ownEmployeeId !== employeeId ? { id: ownEmployeeId } : { userId, id: { not: employeeId } });
     const next = nextLogin(login, other === undefined ? ends : later(ends, other), now);
     if (!next) continue;
@@ -74,8 +74,8 @@ export async function settleStaffLogins(tx: Prisma.TransactionClient, db: Member
     const givesBack = opens || (isPast(login.workEndedAt, now) && !isPast(next.workEndedAt, now));
     if (givesBack && actor) await assertMayTouchLogin(tx, actor, userId);
     const isLastUsed = closes && (await TenantContext.runWithSystemAccess(() => lastUsedCompanyId(db, userId))) === companyId;
-    // By the status that was read: HR may have blocked the login a moment ago.
-    const { count } = await tx.companyMembership.updateMany({ where: { id, status: login.status }, data: next });
+    // By the status and the role that were read: a moment ago HR may have blocked the login, or the Owner made it a paid one.
+    const { count } = await tx.companyMembership.updateMany({ where: { id, roleId, status: login.status }, data: next });
     if (!count) continue;
     if (closes) await endSessionsIn(tx, userId, companyId, isLastUsed);
     done.closed ||= closes;
@@ -98,6 +98,13 @@ export async function settleStaffLogins(tx: Prisma.TransactionClient, db: Member
 export async function staffLoginSendsUntil(db: Pick<Prisma.TransactionClient, 'companyMembership'>, leaver: Leaver): Promise<Date | null> {
   const last = await db.companyMembership.findFirst({ where: { ...loginsOf(leaver), status: ACTIVE }, orderBy: { sendsUntil: { sort: 'desc', nulls: 'first' } }, select: { sendsUntil: true } });
   return last?.sendsUntil ?? null;
+}
+
+/** Whether a login that works for HR alone is open, or was closed with the last day. Null without one, and when HR has blocked it. */
+export async function hrLoginState(db: Pick<Prisma.TransactionClient, 'companyMembership'>, leaver: Leaver): Promise<'OPEN' | 'CLOSED' | null> {
+  const logins = await db.companyMembership.findMany({ where: { ...loginsOf(leaver), isHr: true }, select: { status: true, workEndedAt: true } });
+  if (logins.some(({ status }) => status === ACTIVE)) return 'OPEN';
+  return logins.some(({ workEndedAt }) => workEndedAt) ? 'CLOSED' : null;
 }
 
 /** Of all these people of a company, the ones who need settleStaffLogins. */

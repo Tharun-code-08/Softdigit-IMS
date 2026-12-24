@@ -119,7 +119,7 @@ describe('the addresses of the job history over HTTP', () => {
     const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
     const schemas = document.components!.schemas as Record<string, { properties: Record<string, object>; required?: string[] }>;
     const fields = (name: string) => Object.keys(schemas[name].properties).sort();
-    expect(fields('JobDto')).toEqual(['canChange', 'joiningDay', 'lastDay', 'leads', 'lines', 'version']);
+    expect(fields('JobDto')).toEqual(['canChange', 'hrLogin', 'joiningDay', 'lastDay', 'leads', 'lines', 'version']);
     expect(fields('JobLineDto')).toEqual(['apprentice', 'at', 'by', 'changed', 'department', 'designation', 'employmentType', 'from', 'legalGroup', 'manager', 'reason', 'shop', 'state']);
     expect(fields('JobLastDayDto')).toEqual(['at', 'by', 'day', 'kind', 'loginClosedAt', 'loginSendsUntil', 'reason']);
     expect(schemas.ChangeJobDto.required).toEqual(['from', 'reason']);

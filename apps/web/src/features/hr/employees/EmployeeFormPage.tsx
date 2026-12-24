@@ -106,7 +106,8 @@ function Editor({ employee, hasJobTab = false }: { employee: Employee | null; ha
   const fieldsRef = useRef<HTMLDivElement>(null);
   const attendance = useHrSetupAvailable(true);
   // Only where it makes a difference. While a year is typed, the browser gives days such as in the year 2.
-  const startsOn = form.joiningDate || companyToday();
+  const today = companyToday();
+  const startsOn = form.joiningDate > today ? form.joiningDate : today;
   const under18 = (attendance.data || settings.data) && !yearProblem(startsOn, FIRST_EMPLOYEE_YEAR) && !yearProblem(form.dateOfBirth, FIRST_EMPLOYEE_YEAR)
     ? under18Text(form.dateOfBirth, startsOn, attendance.data === true)
     : null;

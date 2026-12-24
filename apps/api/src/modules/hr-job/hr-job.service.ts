@@ -20,7 +20,7 @@ import {
   afterJobChange, afterLastDay, beforeJoining, changeHasStarted, dayTooEarly, dayTooLate, managerLoopByLastDay, managerNotHere, noChangeThen, noEmployee, noLastDay,
   noSuchManager, noSuchShop, ownManager, reasonMissing, under14, workedAfter, workedBefore,
 } from './job-refusals';
-import { enteredBy, settled, upToDate, withLastDay, type By, type JobState } from './job-state';
+import { caughtUp, enteredBy, settled, upToDate, withLastDay, type By, type JobState } from './job-state';
 import { assertNoNewCircle, loadState, lockManagers, lockPerson, PERSON, saveState, type Who } from './job-store';
 import { jobView } from './job-view';
 import { settleLogin } from './leaver-login';
@@ -177,12 +177,15 @@ export class HrJobService {
       const today = businessDate(now, timeZone);
       const by = { id: user.id, now };
       const stored = await loadState(tx, person);
-      const changed = await work({ tx, user, who, state: upToDate(stored, today, now), by, today, timeZone });
+      const start = upToDate(stored, today, now);
+      const changed = await work({ tx, user, who, state: start, by, today, timeZone });
       if (!changed) return null;
       const next = settled({ ...changed.state, person: { ...changed.state.person, jobVersion: person.jobVersion + 1 } }, today);
       // Nobody who works here has a department from the archive.
       if (!workingPeriod(person, today, null) && workingPeriod(next.person, today, null)) await assertDepartmentOpen(tx, companyId, next.person.departmentId, 'Their department is in the archive. Take it out of the archive first.');
       await saveState(tx, stored, next, by, changed.reason);
+      // What a last day has cut that an older server saved.
+      for (const changes of dropped(caughtUp(stored, today, now).lines, start)) await recordHrChange(tx, user, { action: 'JOB_CHANGE_TAKEN_BACK', employeeId, changes });
       for (const entry of changed.history) await recordHrChange(tx, user, { ...entry, employeeId });
       await settleLogin(tx, this.prisma, next, { now, timeZone }, user);
       return changed;

@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import type { EmployeeJob, JobLine, LastDay } from '@/hooks/use-employee-job';
 import type { PayrollRun } from '@/hooks/use-payroll';
+import type { StaffLoginState } from '@/hooks/use-staff-logins';
 import { archiveEffects, changedMeanwhile, dayOf, firstOpenDay, isOpenDay, joiningDayEffects, lastDayEffects, lastDayTakenBackEffects, personsDay, under18Text } from './job-text';
 
 const today = '2026-12-24';
@@ -8,7 +9,7 @@ const name = 'Priya Raman';
 const line = (from: string | null, state: JobLine['state']): JobLine => ({
   from, state, changed: from ? ['designation'] : [], shop: null, department: null, designation: 'Cashier', manager: null, employmentType: 'FULL_TIME', legalGroup: null, apprentice: false, reason: null, by: null, at: null,
 });
-const job = (more: Partial<EmployeeJob> = {}): EmployeeJob => ({ version: 1, joiningDay: '2025-09-01', lines: [line('2027-02-01', 'COMING'), line('2026-04-01', 'CURRENT'), line(null, 'PAST')], lastDay: null, leads: [], canChange: true, ...more });
+const job = (more: Partial<EmployeeJob> = {}): EmployeeJob => ({ version: 1, joiningDay: '2025-09-01', lines: [line('2027-02-01', 'COMING'), line('2026-04-01', 'CURRENT'), line(null, 'PAST')], lastDay: null, leads: [], hrLogin: null, canChange: true, ...more });
 const left = (day: string, more: Partial<LastDay> = {}): LastDay => ({ day, kind: 'RESIGNED', reason: null, by: 'Meena', at: '2026-12-01T06:00:00.000Z', loginSendsUntil: null, loginClosedAt: null, ...more });
 const run = (month: string, status: PayrollRun['status'] = 'PAID') => ({ id: month, periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5)), status }) as PayrollRun;
 
@@ -69,6 +70,28 @@ describe('what a last day brings', () => {
     });
   });
 
+  describe('a login that works only for HR', () => {
+    const forHr = (hrLogin: EmployeeJob['hrLogin'] = 'OPEN', lastDay: LastDay | null = null) => ({ ...known, job: job({ lines: [line(null, 'CURRENT')], hrLogin, lastDay }) });
+    const texts = (day: string, more: Partial<Parameters<typeof lastDayEffects>[1]> = {}) => lastDayEffects(day, { ...forHr(), ...more }).filter((text) => /HR pages|login/.test(text));
+    const closed = forHr('CLOSED', left('2026-12-10', { loginClosedAt: '2026-12-13T00:10:00.000Z' }));
+
+    it('closes with the last day, whatever the state of the phone app says', () => {
+      expect(texts('2026-12-31')).toEqual(['The HR pages close on Fri 1 Jan 2027 for Priya Raman.']);
+      expect(texts('2026-12-20')).toEqual(['The HR pages close at once for Priya Raman.']);
+      expect(texts('2026-12-31', { login: 'OTHER_LOGIN' })).toEqual(['The HR pages close on Fri 1 Jan 2027 for Priya Raman.']);
+      expect(archiveEffects(forHr())).toEqual(['The HR pages close on Fri 25 Dec 2026 for Priya Raman.']);
+    });
+    it('that was closed opens again with a later last day, or without one', () => {
+      const opens = 'The HR pages open again for Priya Raman.';
+      expect(texts('2026-12-31', closed)).toEqual([opens, 'The HR pages close on Fri 1 Jan 2027 for Priya Raman.']);
+      expect([texts('2026-12-10', closed), texts('2026-12-20', closed)]).toEqual([[], []]);
+      expect(lastDayTakenBackEffects(closed).slice(0, 2)).toEqual(['Priya Raman goes on working here.', opens]);
+      // Left without a last day.
+      expect(lastDayTakenBackEffects(forHr('CLOSED'))).toEqual(['Priya Raman goes on working here.', opens]);
+      expect(lastDayTakenBackEffects(forHr())).toEqual(['Priya Raman goes on working here.']);
+    });
+  });
+
   describe('months that are paid', () => {
     const runs = [run('2026-12', 'DRAFT'), run('2026-11'), run('2026-10'), run('2026-09')];
     const paid = (texts: string[]) => texts.filter((text) => text.includes('paid'));
@@ -109,7 +132,11 @@ describe('what taking back a last day brings', () => {
     const opens = (login: typeof known.login | 'BLOCKED' | undefined) => lastDayTakenBackEffects({ ...known, job: closed, login }).some((text) => text.includes('opens again'));
     expect([opens('BLOCKED'), opens(undefined), opens('NOT_INVITED')]).toEqual([true, true, false]);
   });
-  it('is only that somebody works on, for one who has no last day', () => expect(lastDayTakenBackEffects(known)).toEqual(['Priya Raman goes on working here.']));
+  it('is only that somebody works on, for one who has no last day', () => {
+    const effects = (login: StaffLoginState) => lastDayTakenBackEffects({ ...known, login });
+    expect([effects('NOT_INVITED'), effects('JOINED')]).toEqual([['Priya Raman goes on working here.'], ['Priya Raman goes on working here.']]);
+    expect(effects('BLOCKED')).toEqual(['Priya Raman goes on working here.', 'If the login of the phone app was closed because this person had left, it opens again.']);
+  });
 });
 
 describe('what goes with a record that is archived', () => {
@@ -123,6 +150,15 @@ describe('what goes with a record that is archived', () => {
   });
   it('at once after an old last day', () => {
     expect(archiveEffects({ ...known, login: 'JOINED', job: job({ lines, lastDay: left('2026-11-30') }) })).toEqual(['The job change from Mon 1 Feb 2027 is taken back.', 'The login of the phone app is closed.']);
+    expect(archiveEffects({ ...known, login: 'INVITED', job: job({ lines: [line(null, 'CURRENT')], lastDay: left('2026-11-30') }) })).toEqual(['The invitation to the phone app is cancelled.']);
+  });
+  it('two days after the entry of a last day that was entered late', () => {
+    const effects = (login: StaffLoginState, more: Partial<LastDay> = {}) =>
+      archiveEffects({ ...known, login, job: job({ lines: [line(null, 'CURRENT')], lastDay: left('2026-12-19', { at: '2026-12-23T06:00:00.000Z', ...more }) }) });
+    expect(effects('JOINED')).toEqual(['Payslips and requests in the phone app close at once.', 'Check-ins that wait on the phone are taken until the end of Fri 25 Dec 2026. Then the login is closed.']);
+    expect(effects('INVITED')).toEqual(['The invitation to the phone app is cancelled after Fri 25 Dec 2026.']);
+    // The server took it over by itself.
+    expect(effects('JOINED', { by: null })).toEqual(['The login of the phone app is closed.']);
   });
 });
 

@@ -53,6 +53,8 @@ export type EmployeeJob = {
   lastDay: LastDay | null;
   /** People who work here and report to this person today. */
   leads: JobRef[];
+  /** A login of this person that works only for HR: open, or closed with the last day. The state of the phone app's login does not tell it. */
+  hrLogin: 'OPEN' | 'CLOSED' | null;
   /** False without the right, and on one's own record. */
   canChange: boolean;
 };
@@ -99,9 +101,9 @@ function useJobMutation<Input>(employeeId: string, path: string) {
     mutationFn: async (input: Input) => apiData(await api.post(`/employees/${employeeId}/${path}`, input)) as EmployeeJob,
     onSuccess: (job) => {
       qc.setQueryData(keyOf(employeeId), job);
-      // The record, the lists, payroll, the roster, the login and the way of checking in all follow the job. The manager of
-      // one person is the team of another.
-      for (const root of ['employees', 'payroll', 'roster', 'check-in-rules', 'staff-logins', 'hr-history']) void qc.invalidateQueries({ queryKey: [root] });
+      // The record, the lists, payroll, the roster, attendance, the login and the way of checking in all follow the job. The
+      // manager of one person is the team of another.
+      for (const root of ['employees', 'payroll', 'roster', 'attendance', 'check-in-rules', 'staff-logins', 'hr-history']) void qc.invalidateQueries({ queryKey: [root] });
     },
     // It may have been refused because the page is out of date.
     onError: () => void qc.invalidateQueries({ queryKey: keyOf(employeeId) }),

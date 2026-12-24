@@ -33,7 +33,7 @@ const jobLine: EmployeeJob['lines'][number] = {
   shop: { id: 's1', name: 'HQ' }, department: { id: 'd1', name: 'Operations' }, designation: 'Store supervisor', manager: null, employmentType: 'FULL_TIME', legalGroup: null, apprentice: false,
   from: null, state: 'CURRENT', changed: [], reason: null, by: null, at: null,
 };
-const itsJob: EmployeeJob = { version: 1, joiningDay: '2026-01-05', lines: [jobLine], lastDay: null, leads: [], canChange: true };
+const itsJob: EmployeeJob = { version: 1, joiningDay: '2026-01-05', lines: [jobLine], lastDay: null, leads: [], hrLogin: null, canChange: true };
 
 const lastDay: NonNullable<EmployeeJob['lastDay']> = { day: '2026-02-28', kind: 'RESIGNED', reason: null, by: 'A', at: '2026-02-20T06:00:00.000Z', loginSendsUntil: null, loginClosedAt: null };
 
@@ -57,7 +57,6 @@ function Address() {
   return <output data-testid="address">{pathname + search}</output>;
 }
 
-let client: QueryClient;
 function renderAt(path = '/hr/employees/e1') {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
   render(
@@ -357,14 +356,26 @@ describe('Job history', () => {
     expect(screen.getByLabelText('Notes')).toHaveValue('Prefers mornings.');
   });
 
-  it('warns in the form of somebody who is under 18 on the joining day', async () => {
-    attendance = async () => ok({ available: true });
-    renderAt('/hr/employees/e1/edit');
-    const birth = await screen.findByLabelText('Date of birth');
-    fireEvent.change(birth, { target: { value: '2008-01-06' } });
-    await waitFor(() => expect(birth).toHaveAccessibleDescription('This person is under 18 on Mon 5 Jan 2026. HR always marks their days until the 18th birthday.'));
-    fireEvent.change(birth, { target: { value: '2008-01-05' } });
-    expect(birth).not.toHaveAccessibleDescription();
+  it('warns in the form of somebody who is under 18 on the joining day, or today when that is later', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-02T06:00:00.000Z') });
+    try {
+      attendance = async () => ok({ available: true });
+      renderAt('/hr/employees/e1/edit');
+      const birth = await screen.findByLabelText('Date of birth');
+      const type = (value: string) => fireEvent.change(birth, { target: { value } });
+      type('2008-01-06');
+      await waitFor(() => expect(birth).toHaveAccessibleDescription('This person is under 18 on Mon 5 Jan 2026. HR always marks their days until the 18th birthday.'));
+      type('2008-01-05');
+      expect(birth).not.toHaveAccessibleDescription();
+      // Joined at 17, and is of age by now.
+      vi.setSystemTime('2026-01-06T06:00:00.000Z');
+      type('2008-01-06');
+      expect(birth).not.toHaveAccessibleDescription();
+      type('2008-01-07');
+      expect(birth).toHaveAccessibleDescription('This person is under 18 on Tue 6 Jan 2026. HR always marks their days until the 18th birthday.');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not warn where the company has neither part', async () => {
