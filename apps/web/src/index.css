@@ -9,6 +9,9 @@
 @import 'tailwindcss/utilities.css' layer(utilities);
 @import './features/hr/theme.css';
 
+/* A word in a test, such as an id "p-9", is no class of a page. */
+@source not './**/*.test.{ts,tsx}';
+
 @plugin 'tailwindcss-animate';
 
 @custom-variant dark (&:is(.dark *));
