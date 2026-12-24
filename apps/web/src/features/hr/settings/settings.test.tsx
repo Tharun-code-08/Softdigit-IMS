@@ -1,0 +1,259 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { toast } from 'sonner';
+import type { HrSetting } from '@/hooks/use-hr-settings';
+import { useAuthStore } from '@/store/authStore';
+import { choose, optionsOf } from '@/test/choose';
+import { changeText } from '../history/history-text';
+import { HrApp } from '../HrApp';
+import { companyToday } from '../payroll/payroll-format';
+
+// The real hooks run against a fake API, so these tests see exactly what is sent.
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn(), defaults: { headers: { common: {} } } }));
+vi.mock('@/api/client', () => ({ api }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }, Toaster: () => null }));
+
+const FLAG = 'Flag its check-ins until HR approves the phone';
+const ACCEPT = 'Approve it at once and sign the old phone out';
+const start = { id: null, from: null, by: null, reason: null };
+const phone = (patch: Partial<HrSetting> = {}): HrSetting => ({ key: 'NEW_PHONE', version: 0, now: { ...start, value: 'FLAG', text: FLAG }, coming: [], earlier: [], whoMayChange: 'HR', problem: null, ...patch });
+const contact = (patch: Partial<HrSetting> = {}): HrSetting => ({ ...phone(), key: 'HR_CONTACT', now: { ...start, value: null, text: 'The Owner' }, ...patch });
+const comingLine = { id: 'l2', value: 'ACCEPT', text: ACCEPT, from: '2027-01-15', by: 'Meena', reason: 'New phones for all' };
+
+const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
+const refusal = (status: number, code: string, message: string, details?: object) => ({ response: { status, data: { success: false, error: { code, message, details } } } });
+let access: { applies: boolean; can: object };
+let answers: Record<string, () => unknown>;
+
+const signIn = (role: string, permissions = ['employee:read', 'employee:write']) =>
+  useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions } } as never);
+
+function open(path = '/hr/settings/company') {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[path]}><Routes><Route path="/hr/*" element={<HrApp />} /></Routes></MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+const window_ = async () => within(await screen.findByRole('dialog'));
+const settingsAre = (...list: HrSetting[]) => { answers['/hr-settings'] = () => list; };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  signIn('OWNER');
+  access = { applies: true, can: { changePeople: true, showCode: true, approvePhone: true, giveHr: true } };
+  answers = {
+    '/hr-settings': () => [phone(), contact()],
+    '/hr-settings/contacts': () => [{ userId: 'u1', name: 'Asha Rao', role: 'OWNER' }, { userId: 'u2', name: 'Meena', role: 'HR' }],
+    '/hr-setup/available': () => ({ available: true }),
+    '/employees/departments': () => [
+      { id: 'd1', name: 'Sales', code: 'SAL', isActive: true, version: 3, people: 4 },
+      { id: 'd2', name: 'Old store', code: null, isActive: false, version: 1, people: 0 },
+    ],
+  };
+  api.get.mockImplementation(async (url: string) => {
+    if (url === '/auth/hr-access') return ok({ ...access, state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null });
+    if (url in answers) return ok(answers[url]());
+    throw new Error(`no answer for ${url}`);
+  });
+  for (const call of [api.post, api.patch, api.delete]) call.mockResolvedValue(ok({}));
+});
+
+describe('the settings of the company', () => {
+  it('shows each value, since when, what is coming and what was before', async () => {
+    settingsAre(
+      phone({ now: { id: 'l1', value: 'FLAG', text: FLAG, from: '2026-12-01', by: 'Asha Rao', reason: 'Two phones were lost' }, coming: [comingLine], earlier: [{ ...comingLine, id: 'l0', from: '2026-11-01', reason: 'Opening week' }] }),
+      contact(),
+    );
+    open('/hr/settings');
+    expect(await screen.findByRole('heading', { name: 'Company settings' })).toBeInTheDocument();
+    expect(screen.getByText(FLAG)).toBeInTheDocument();
+    expect(screen.getByText(/^Since 1 Dec(ember)? 2026, set by Asha Rao$/)).toBeInTheDocument();
+    expect(screen.getByText('Reason: Two phones were lost')).toBeInTheDocument();
+    expect(screen.getByText('Reason: New phones for all')).toBeInTheDocument();
+    expect(screen.getByText('The Owner')).toBeInTheDocument();
+    expect(screen.queryByText(/Opening week/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show earlier values' }));
+    expect(screen.getByText(/Opening week/)).toBeInTheDocument();
+  });
+
+  it('changes what happens with a new phone, with a reason and the version it has seen', async () => {
+    settingsAre(phone({ version: 4 }), contact());
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change what happens' }));
+    const dialog = await window_();
+    expect(dialog.getByRole('radio', { name: /Accept it at once/ })).toBeChecked();
+    expect(dialog.getByText(/signs the old phone out, and nobody checks it/)).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Write why.')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+
+    fireEvent.change(dialog.getByLabelText('From'), { target: { value: '2027-01-15' } });
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: '  New phones for all ' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/NEW_PHONE', { value: 'ACCEPT', from: '2027-01-15', reason: 'New phones for all', version: 4 }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(toast.success).toHaveBeenCalled();
+  });
+
+  it('says it at the day when the server refuses the day', async () => {
+    api.post.mockRejectedValue(refusal(400, 'BAD_REQUEST', 'Choose a day from today on.', { field: 'from' }));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change what happens' }));
+    const dialog = await window_();
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Why not' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(dialog.getByLabelText('From')).toHaveAccessibleDescription(/Choose a day from today on/));
+  });
+
+  it('saves nothing over somebody else’s change', async () => {
+    api.post.mockRejectedValue(refusal(409, 'CHANGED_MEANWHILE', 'Meena changed this after you opened the page. Reload it.', { by: 'Meena', at: '2026-12-24T05:12:00Z' }));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change what happens' }));
+    const dialog = await window_();
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Why not' } });
+    const before = api.get.mock.calls.filter(([url]) => url === '/hr-settings').length;
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText(/Meena changed this/)).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await waitFor(() => expect(api.get.mock.calls.filter(([url]) => url === '/hr-settings').length).toBeGreaterThan(before));
+  });
+
+  it('names the person who stands for HR, from today', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change the person' }));
+    const dialog = await window_();
+    const field = await dialog.findByRole('combobox', { name: /Who stands for HR/ });
+    expect(optionsOf(field)).toEqual(['Nobody named: the Owner', 'Asha Rao, Owner', 'Meena, works for HR']);
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'She runs HR' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Choose somebody else.')).toBeInTheDocument();
+    choose(field, 'Meena, works for HR');
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/HR_CONTACT', { value: 'u2', from: companyToday(), reason: 'She runs HR', version: 0 }));
+  });
+
+  it('says when the named person no longer works for HR, and can go back to the Owner', async () => {
+    settingsAre(phone(), contact({ version: 2, problem: 'CONTACT_NOT_VALID', now: { id: 'c1', value: 'u9', text: 'Ravi', from: '2026-12-01', by: 'Asha Rao', reason: 'He ran HR' } }));
+    open();
+    expect(await screen.findByText('Ravi no longer works for HR')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the person' }));
+    const dialog = await window_();
+    choose(await dialog.findByRole('combobox', { name: /Who stands for HR/ }), 'Nobody named: the Owner');
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'He left HR' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/HR_CONTACT', expect.objectContaining({ value: null, version: 2 })));
+  });
+
+  it('takes a coming change back after a question', async () => {
+    settingsAre(phone({ version: 5, coming: [comingLine] }), contact());
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: /^Take back the change from 15 Jan/ }));
+    const dialog = await window_();
+    expect(api.delete).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: 'Take back' }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/hr-settings/NEW_PHONE/l2', { params: { version: 5 } }));
+  });
+
+  it('lets an Admin look, but not change, where the company has an HR role', async () => {
+    signIn('ADMIN');
+    access = { applies: false, can: { changePeople: false } };
+    settingsAre(phone({ coming: [comingLine] }), contact());
+    open();
+    expect(await screen.findByText(FLAG)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Change|Take/ })).not.toBeInTheDocument());
+  });
+
+  it('leaves out a setting that this page does not know', async () => {
+    settingsAre(phone(), { ...phone(), key: 'PAY_DAY' as never, now: { ...start, value: 7, text: 'The 7th' } });
+    open();
+    expect(await screen.findByText(FLAG)).toBeInTheDocument();
+    expect(screen.queryByText('The 7th')).not.toBeInTheDocument();
+  });
+});
+
+describe('the menu', () => {
+  it('has one entry marked, also on the page of the roles', async () => {
+    answers['/hr-roles'] = () => ({ available: true, people: [], roles: [] });
+    open('/hr/settings/roles');
+    const menu = within((await screen.findAllByRole('navigation', { name: 'HR' }))[0]);
+    expect(await menu.findByRole('link', { name: 'Settings' })).not.toHaveAttribute('aria-current', 'page');
+    expect(menu.getByRole('link', { name: 'Roles' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('has no settings while they are switched off, and the page says so', async () => {
+    answers['/hr-settings'] = () => { throw refusal(403, 'NOT_SWITCHED_ON', 'Not yet'); };
+    open('/hr/settings/departments');
+    expect(await screen.findByText('Settings are not switched on')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument();
+  });
+});
+
+describe('departments', () => {
+  const openMenu = async (name: string) => { const button = await screen.findByRole('button', { name: `Actions for ${name}` }); button.focus(); fireEvent.keyDown(button, { key: 'Enter' }); };
+
+  it('lists them with who works there, the archive only on request', async () => {
+    open('/hr/settings/departments');
+    const row = within((await screen.findByText('Sales')).closest('tr')!);
+    expect(row.getByText('SAL')).toBeInTheDocument();
+    expect(row.getByText('4')).toBeInTheDocument();
+    expect(screen.queryByText('Old store')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived departments' }));
+    expect(await screen.findByText('Old store')).toBeInTheDocument();
+  });
+
+  it('adds one, and says it at the name when that is taken', async () => {
+    api.post.mockRejectedValueOnce(refusal(409, 'DUPLICATE_RECORD', 'A department named "Sales" already exists.'));
+    open('/hr/settings/departments');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add department' }));
+    const dialog = await window_();
+    const name = dialog.getByLabelText('Name');
+    const add = dialog.getByRole('button', { name: 'Add department' });
+    fireEvent.click(add);
+    expect(name).toHaveAccessibleDescription('Give the department a name.');
+    fireEvent.change(name, { target: { value: 'Sales' } });
+    fireEvent.click(add);
+    await waitFor(() => expect(name).toHaveAccessibleDescription('A department named "Sales" already exists.'));
+    fireEvent.change(name, { target: { value: ' Tailoring ' } });
+    fireEvent.click(add);
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/employees/departments', { name: 'Tailoring', code: undefined }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('changes the name and takes the code away', async () => {
+    open('/hr/settings/departments');
+    await openMenu('Sales');
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    const dialog = await window_();
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'Shop floor' } });
+    fireEvent.change(dialog.getByLabelText('Short code'), { target: { value: '' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/departments/d1', { name: 'Shop floor', code: null, version: 3 }));
+  });
+
+  it('says why one in use cannot go to the archive', async () => {
+    api.patch.mockRejectedValue(refusal(409, 'DEPARTMENT_IN_USE', '4 people have this department today or later.', { field: 'archived', people: 4 }));
+    open('/hr/settings/departments');
+    await openMenu('Sales');
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/departments/d1', { archived: true, version: 3 }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('4 people have this department today or later.', expect.anything()));
+  });
+
+  it('shows no buttons to somebody who may only look', async () => {
+    signIn('ADMIN');
+    access = { applies: false, can: { changePeople: false } };
+    open('/hr/settings/departments');
+    expect(await screen.findByText('Sales')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Add department|Actions for/ })).not.toBeInTheDocument());
+  });
+});
+
+it('the change history says it in words', () => {
+  expect(changeText({ field: 'setting', from: null, to: 'NEW_PHONE' }, 'SETTING_SET')).toBe('Setting: New phone');
+  expect(changeText({ field: 'value', from: 'FLAG', to: 'ACCEPT' }, 'SETTING_SET')).toBe('Value: HR checks it first → Accept it at once');
+  expect(changeText({ field: 'userId', from: null, to: 'Meena' }, 'SETTING_SET')).toBe('Contact person: The Owner → Meena');
+  expect(changeText({ field: 'archived', from: 'false', to: 'true' }, 'DEPARTMENT_CHANGED')).toBe('Archived: No → Yes');
+});

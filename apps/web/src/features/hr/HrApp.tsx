@@ -18,6 +18,9 @@ import { RosterPage } from './roster/RosterPage';
 import { ShiftsPage } from './roster/ShiftsPage';
 import { ShopRulesPage } from './roster/ShopRulesPage';
 import { RolesPage } from './roles/RolesPage';
+import { CompanyPage } from './settings/CompanyPage';
+import { DepartmentsPage } from './settings/DepartmentsPage';
+import { SettingsSwitch } from './settings/SettingsSwitch';
 import { ButtonLink, EmptyState } from './ui/basics';
 import './hr.css';
 
@@ -37,6 +40,11 @@ export function HrApp() {
         <Route path="employees/:id/edit" element={allowed('employee:write', <PeopleForm />)} />
         <Route path="history" element={allowed('employee:write', <HistoryPage />)} />
         <Route path="settings/roles" element={<RolesPage />} />
+        <Route path="settings" element={allowed('employee:write', <SettingsSwitch />)}>
+          <Route index element={<Navigate to="/hr/settings/company" replace />} />
+          <Route path="company" element={<CompanyPage />} />
+          <Route path="departments" element={<DepartmentsPage />} />
+        </Route>
         <Route path="payroll" element={allowed('payroll:read', <RunsPage />)} />
         <Route path="payroll/runs/:month" element={allowed('payroll:read', <RunPage />)} />
         <Route path="payroll/structures" element={allowed('payroll:read', <StructuresPage />)} />

@@ -14,7 +14,6 @@ import { LeaveRequestsPage } from './pages/LeaveRequestsPage';
 import { LeaveTypesPage } from './pages/LeaveTypesPage';
 import { PermissionPage } from './pages/PermissionPage';
 import { SelfieCheckPage } from './pages/SelfieCheckPage';
-import { SettingsPage } from './pages/SettingsPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import { Loaded } from './ui/page';
 import { useParam } from './ui/use-param';
@@ -36,7 +35,6 @@ export function SampleApp() {
         <Route path="leave/types" element={<LeaveTypesPage />} />
         <Route path="leave/permission" element={<PermissionPage />} />
         <Route path="approvals" element={<ApprovalsPage />} />
-        <Route path="settings" element={<SettingsPage />} />
         <Route
           path="*"
           element={<EmptyState icon="search" title="This page does not exist" body="The link may be old or mistyped." action={<ButtonLink to="/hr">Open the dashboard</ButtonLink>} />}

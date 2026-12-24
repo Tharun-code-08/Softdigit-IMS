@@ -122,6 +122,8 @@ const ROUTE_TITLES: Record<string, RouteTitleMeta> = {
   '/hr/payroll': { page: 'Payroll', module: 'HR' },
   '/hr/history': { page: 'Change history', module: 'HR' },
   '/hr/roster': { page: 'Roster', module: 'HR' },
+  '/hr/settings/company': { page: 'Company settings', module: 'HR' },
+  '/hr/settings/departments': { page: 'Departments', module: 'HR' },
   '/hr/settings/roles': { page: 'Roles', module: 'HR' },
   '/hr/roster/shifts': { page: 'Shifts', module: 'HR' },
   '/hr/roster/holidays': { page: 'Holidays', module: 'HR' },

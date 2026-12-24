@@ -1,0 +1,84 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
+
+/** The value of a setting from a day on. `text` is the value in words, made by the server. */
+export type HrSettingLine = {
+  /** Null: the start value, which holds until somebody sets another one. */
+  id: string | null;
+  value: unknown;
+  text: string;
+  from: string | null;
+  by: string | null;
+  reason: string | null;
+};
+export type HrSettingKey = 'NEW_PHONE' | 'HR_CONTACT';
+export type HrSetting = {
+  key: HrSettingKey;
+  /** Goes up with every change. Sent back, it tells the server which one this page has seen. */
+  version: number;
+  now: HrSettingLine;
+  /** Soonest first. */
+  coming: HrSettingLine[];
+  /** Newest first. */
+  earlier: HrSettingLine[];
+  whoMayChange: 'HR' | 'OWNER';
+  /** The named person no longer works for HR, so the Owner stands for them. */
+  problem: 'CONTACT_NOT_VALID' | null;
+};
+/** Somebody who can stand for HR. */
+export type HrContact = { userId: string; name: string; role: 'OWNER' | 'HR' };
+
+const KEY = ['hr-settings'] as const;
+type Refusal = { response?: { data?: { error?: { code?: unknown } } } } | null;
+export const refusalCode = (error: unknown) => (error as Refusal)?.response?.data?.error?.code;
+
+/** The settings of HR; null while SoftDigit has not switched them on for the company. */
+export function useHrSettings(enabled = true) {
+  const query = useQuery({
+    queryKey: [...KEY, 'list'],
+    queryFn: async () => {
+      try {
+        return apiData(await api.get('/hr-settings')) as HrSetting[];
+      } catch (error: unknown) {
+        if (refusalCode(error) === 'NOT_SWITCHED_ON') return null;
+        throw error;
+      }
+    },
+    enabled,
+    staleTime: 60_000,
+  });
+  // A failed refresh keeps the page, with the window that is open on it.
+  return { ...query, isError: query.isLoadingError };
+}
+
+export function useHrContacts() {
+  return useQuery({ queryKey: [...KEY, 'contacts'], queryFn: async () => apiData(await api.get('/hr-settings/contacts')) as HrContact[] });
+}
+
+/** Also after a refusal: somebody else may have changed it. */
+function useReload() {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: KEY });
+    void qc.invalidateQueries({ queryKey: ['hr-history'] });
+  };
+}
+
+export function useSetHrSetting() {
+  return useMutation({
+    mutationFn: async ({ key, ...change }: { key: HrSettingKey; value: string | null; from: string; reason: string; version: number }) => {
+      await api.post(`/hr-settings/${key}`, change);
+    },
+    onSettled: useReload(),
+  });
+}
+
+export function useTakeBackHrSetting() {
+  return useMutation({
+    mutationFn: async ({ key, id, version }: { key: HrSettingKey; id: string; version: number }) => {
+      await api.delete(`/hr-settings/${key}/${id}`, { params: { version } });
+    },
+    onSettled: useReload(),
+  });
+}

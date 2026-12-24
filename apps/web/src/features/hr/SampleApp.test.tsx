@@ -34,7 +34,6 @@ describe('every page opens', () => {
     ['/hr/leave/types', 'Leave types'],
     ['/hr/leave/permission', 'Permission'],
     ['/hr/approvals', 'Approvals'],
-    ['/hr/settings', 'HR parts'],
   ])('%s', async (path, name) => {
     open(path);
     expect(await title(name)).toBeInTheDocument();
