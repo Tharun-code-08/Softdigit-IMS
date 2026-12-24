@@ -157,7 +157,7 @@ export class PayrollController {
     return this.payroll.approve(user, id, dto);
   }
 
-  // The service decides by status: in review it takes employee:write, once approved accounting:approve.
+  // The service decides by status: with an HR role, only the Owner sends back a run that is approved.
   @RequirePermission('payroll:manage')
   @Post('runs/:id/return')
   @ApiOperation({ summary: 'Send a run in review, or an approved unpaid one, back to draft with a reason' })

@@ -1,12 +1,13 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, RoleName } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { EmployeesService } from './employees.service';
 
 // HR (employees): the staff master. Company scoped; a linked login must be a member of
 // the same company and may be linked to only one employee.
 
-function setup() {
+function setup({ hrIsOn = false } = {}) {
   let added: Record<string, unknown> | undefined;
   const prisma = {
     employee: {
@@ -54,7 +55,7 @@ function setup() {
   (prisma as Record<string, unknown>).$transaction = jest.fn(async (work: (tx: unknown) => Promise<unknown>) => work(prisma));
   const audit = { logTenant: jest.fn() };
   const numbers = { nextConfiguredNumber: jest.fn().mockResolvedValue('EMP-00002') };
-  const svc = new EmployeesService(prisma as never, numbers as never, audit as never);
+  const svc = new EmployeesService(prisma as never, numbers as never, audit as never, new HrOffice({ isEnabled: async () => hrIsOn } as never));
   // Owner of co-1: org-wide, so the shop is only for auto-numbering.
   const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: RoleName.OWNER, permissions: ['employee:write'] } as RequestUser;
   return { svc, prisma, audit, numbers, user };
@@ -224,6 +225,67 @@ describe('employees service', () => {
       user,
       expect.objectContaining({ entityType: 'EMPLOYEE_STATUS', newValues: { status: 'EXITED', name: 'Asha Rao' } }),
     );
+  });
+
+  describe('with an HR role in the company', () => {
+    const refusal = (code: string) => expect.objectContaining({ status: 403, response: expect.objectContaining({ code }) });
+    const ALL = ['employee:read', 'employee:write', 'employee:private', 'payroll:read', 'payroll:manage'];
+    const withHr = () => {
+      const made = setup({ hrIsOn: true });
+      Object.assign(made.prisma, { staffPhone: { deleteMany: jest.fn() } });
+      const hr = { ...made.user, id: 'hr-1', role: RoleName.SALES, isHr: true, permissions: ALL } as RequestUser;
+      /** What the record held, and what the save makes of it. */
+      const record = (before: object, after: object) => {
+        const base = { id: 'e1', companyId: 'co-1', name: 'Asha Rao', employeeCode: 'EMP-00001', status: 'ACTIVE', isActive: true, joiningDate: null, exitDate: null, bankAccountNumber: null, idProofNumber: null, secrets: [], userId: null };
+        made.prisma.employee.findUnique.mockResolvedValue({ ...base, ...before } as never);
+        made.prisma.employee.update.mockResolvedValue({ ...base, ...before, ...after } as never);
+      };
+      return { ...made, hr, record };
+    };
+
+    it('only the Owner and HR change people, also when another role has the right', async () => {
+      const { svc, user, hr, record } = withHr();
+      record({}, { designation: 'Cashier' });
+      for (const role of [RoleName.ADMIN, RoleName.SALES]) {
+        const other = { ...hr, role, isHr: undefined };
+        await expect(svc.create(other, { name: 'Vikram' })).rejects.toEqual(refusal('PEOPLE_READ_ONLY'));
+        await expect(svc.update(other, 'e1', { designation: 'Cashier' })).rejects.toEqual(refusal('PEOPLE_READ_ONLY'));
+        await expect(svc.createDepartment(other, { name: 'Sales' })).rejects.toEqual(refusal('PEOPLE_READ_ONLY'));
+      }
+      await expect(svc.update(hr, 'e1', { designation: 'Cashier' })).resolves.toBeTruthy();
+      await expect(svc.update(user, 'e1', { designation: 'Cashier' })).resolves.toBeTruthy();
+    });
+
+    it.each([
+      ['pay', { basicSalary: null }, { basicSalary: '90000' }],
+      ['bank', { upiId: null }, { upiId: 'hr@upi' }],
+      ['joining day', {}, { joiningDate: new Date('2027-01-01') }],
+      ['last day', {}, { exitDate: new Date('2027-02-01') }],
+      ['status', {}, { status: 'EXITED' }],
+      ['active', {}, { isActive: false }],
+      ['login', {}, { userId: null }],
+    ])('HR cannot change their own %s, and nothing is kept in the history', async (_what, before, after) => {
+      const { svc, prisma, hr, user, record } = withHr();
+      record({ userId: 'hr-1', ...before }, after);
+      await expect(svc.update(hr, 'e1', {})).rejects.toEqual(refusal('OWN_RECORD'));
+      expect(prisma.hrHistory.create).not.toHaveBeenCalled();
+      await expect(svc.update({ ...user, id: 'hr-1' }, 'e1', {})).resolves.toBeTruthy();
+    });
+
+    it('HR can change what does not touch pay on their own record, and everything on another one', async () => {
+      const { svc, hr, record } = withHr();
+      record({ userId: 'hr-1' }, { address: '12 Lake Road' });
+      await expect(svc.update(hr, 'e1', {})).resolves.toBeTruthy();
+      record({ userId: 'u-2' }, { basicSalary: '90000' });
+      await expect(svc.update(hr, 'e1', {})).resolves.toBeTruthy();
+    });
+
+    it('HR cannot make a record their own, neither an existing one nor a new one', async () => {
+      const { svc, hr, record } = withHr();
+      record({}, { userId: 'hr-1' });
+      await expect(svc.update(hr, 'e1', {})).rejects.toEqual(refusal('OWN_RECORD'));
+      await expect(svc.create(hr, { name: 'Me', userId: 'hr-1' })).rejects.toEqual(refusal('OWN_RECORD'));
+    });
   });
 
   it('refuses a manager from another company', async () => {

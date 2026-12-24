@@ -11634,6 +11634,10 @@ model CompanyMembership {
   removedAt     DateTime?        @map("removed_at") @db.Timestamptz(6)
   /// When the person last opened this company; their next sign-in opens the most recent.
   lastUsedAt    DateTime?        @map("last_used_at") @db.Timestamptz(6)
+  /// Works for HR beside the role. Given by the Owner; cleared when the person leaves.
+  isHr          Boolean          @default(false) @map("is_hr")
+  /// The Owner's yes or no to seeing salaries. Empty: what the role says.
+  seesPay       Boolean?         @map("sees_pay")
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
   user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)

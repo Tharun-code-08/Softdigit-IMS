@@ -37,6 +37,8 @@ export const WORKFLOW_FEATURES = [
   'new-pricing',
   // Inviting staff to the HR phone app (HR, Login and phones). Platform-only; off until the app can sign people in.
   'hr-app-logins',
+  // The HR role: who may change staff and pay, and what only the Owner does. Platform-only; off until all its parts are there.
+  'hr-office',
 ] as const;
 
 export type WorkflowFeature = (typeof WORKFLOW_FEATURES)[number];
@@ -60,6 +62,7 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   'new-pricing': false,
   // Off: nobody can be invited yet. Logins that exist can still be blocked, unblocked and reset.
   'hr-app-logins': false,
+  'hr-office': false,
 };
 
 /**
@@ -103,6 +106,7 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
   'support-chat': { description: 'The in-app support chat (bot first, then the SoftDigit team).', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-05', reviewBy: '2027-03-05' },
   'new-pricing': { description: 'The 2027 pricing rules: GST on top, upgrade credit, downgrade at renewal, one promotion per order.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-09', reviewBy: '2027-03-09' },
   'hr-app-logins': { description: 'Inviting staff to the HR phone app.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-23', reviewBy: '2027-03-23' },
+  'hr-office': { description: 'The HR role, with its own rules for staff and pay.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
 };
 
 /** SystemSetting holding flags switched off for every tenant (the emergency off switch). */

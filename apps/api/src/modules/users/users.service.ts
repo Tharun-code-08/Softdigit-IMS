@@ -1,4 +1,5 @@
 import { AuditAction, ChannelLinkStatus, ChatChannel, MembershipStatus, type Role, RoleName, type Shop } from '@prisma/client';
+import { NO_HR_MARKS } from '../../common/auth/hr-marks';
 import {
   BadRequestException,
   ConflictException,
@@ -774,7 +775,7 @@ export class UsersService {
     await this.prisma.$transaction(async (tx) => {
       await tx.companyMembership.update({
         where: { userId_companyId: { userId: id, companyId } },
-        data: { status: MembershipStatus.REMOVED, removedAt: new Date() },
+        data: { status: MembershipStatus.REMOVED, removedAt: new Date(), ...NO_HR_MARKS },
       });
       await endSessionsIn(tx, id, companyId, lastUsedHere);
     });

@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AuditAction, EmployeeStatus, Prisma, type EmployeeSecret } from '@prisma/client';
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { AuditService } from '../audit/audit.service';
 import { throwDuplicateRecordConflict } from '../../common/errors/duplicate-conflict';
@@ -62,6 +63,9 @@ export const HISTORY_FIELDS = [
   'bankAccountName', 'bankIfsc', 'upiId', 'idProofType', 'notes', 'isActive',
 ] as const;
 
+/** What decides about somebody's pay, or whose record it is: nobody but the Owner changes these on their own record. */
+const OWN_RECORD_FIELDS: ReadonlySet<string> = new Set([...PAY_FIELDS, ...PRIVATE_FIELDS, 'userId', 'joiningDate', 'exitDate', 'status', 'isActive']);
+
 const secretsSelect = { select: { kind: true, hint: true } } as const;
 const savedInclude = {
   department: { select: { id: true, name: true } },
@@ -100,6 +104,7 @@ export class EmployeesService {
     private readonly prisma: PrismaService,
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
+    private readonly hrOffice: HrOffice,
   ) {}
 
   async list(
@@ -223,6 +228,10 @@ export class EmployeesService {
   async create(user: RequestUser, dto: CreateEmployeeDto) {
     const companyId = requireCompanyId(user);
     this.assertMaySend(user, dto, true);
+    const rules = await this.hrOffice.rulesFor(user);
+    rules.assertMayChangePeople();
+    // The same rule as for an existing record: only the Owner says whose it is.
+    rules.assertNotOwn({ userId: dto.userId ?? null });
     const name = dto.name.trim();
     const manualCode = dto.employeeCode?.trim();
     const joiningDate = this.toDate(dto.joiningDate);
@@ -298,6 +307,8 @@ export class EmployeesService {
   async update(user: RequestUser, id: string, dto: UpdateEmployeeDto) {
     const companyId = requireCompanyId(user);
     this.assertMaySend(user, dto, false);
+    const rules = await this.hrOffice.rulesFor(user);
+    rules.assertMayChangePeople();
     const existing = await this.load(user, id);
     if (dto.shopId) await verifyShopInTenant(this.prisma, user, dto.shopId);
     await this.verifyDepartmentInTenant(companyId, dto.departmentId);
@@ -365,12 +376,14 @@ export class EmployeesService {
       },
       include: savedInclude,
       });
-      if (current.userId && current.userId !== employee.userId) await forgetPhones(tx, { companyId, employeeId: id, userId: current.userId });
       const before = { bankAccountNumber: maskedNumber(current, 'bankAccountNumber'), idProofNumber: maskedNumber(current, 'idProofNumber') };
       const changes = [
         ...changedFields(current, employee, HISTORY_FIELDS),
         ...(Object.keys(numbers) as SecretField[]).map((field) => ({ field, from: before[field], to: numbers[field] })),
       ];
+      // By what really changed, because the form sends every field. Before and after: a login can be put on or taken off.
+      if (changes.some(({ field }) => OWN_RECORD_FIELDS.has(field))) [current, employee].forEach((record) => rules.assertNotOwn(record));
+      if (current.userId && current.userId !== employee.userId) await forgetPhones(tx, { companyId, employeeId: id, userId: current.userId });
       if (changes.length) await recordHrChange(tx, user, { action: 'EMPLOYEE_CHANGED', employeeId: id, changes });
       return { employee, changes };
     }).catch(async (error: unknown) => {
@@ -415,6 +428,7 @@ export class EmployeesService {
   /** Adds a department; names stay unique per company, and one may be renamed any time. */
   async createDepartment(user: RequestUser, dto: { name: string; code?: string }) {
     const companyId = requireCompanyId(user);
+    (await this.hrOffice.rulesFor(user)).assertMayChangePeople();
     const name = dto.name?.trim();
     if (!name) throw new BadRequestException('A department needs a name');
     const existing = await this.prisma.department.findFirst({

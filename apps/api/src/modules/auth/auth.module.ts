@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
+import { HrOfficeModule } from '@/common/auth/hr-office.module';
 import { BillingModule } from '../billing/billing.module';
 import { SubscriptionLifecycleModule } from '../subscription-lifecycle/subscription-lifecycle.module';
 import { CacheModule } from '@/common/cache/cache.module';
@@ -35,7 +36,7 @@ import { PhoneShareService } from './phone-share.service';
 import { PlatformPhoneRequestsController } from './platform-phone-requests.controller';
 
 @Module({
-  imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule, PlatformNotificationsModule],
+  imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule, PlatformNotificationsModule, HrOfficeModule],
   controllers: [AuthController, GoogleOnboardingController, PhoneNumberController, StepUpController, EmailChangeController, PlatformPhoneRequestsController],
   providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, StaffJoinService, DeviceTrustService, MobileSignupService, StepUpService, PlatformStepUpService, SecurityAlertsService, AccountEmailsService, EmailChangeService, PlatformAuditService, PhoneShareService, PlatformAdminGuard],
   exports: [AuthService, InviteService, MfaService, PasswordResetService, SecurityAlertsService, AccountEmailsService, PlatformStepUpService, StaffJoinService],
