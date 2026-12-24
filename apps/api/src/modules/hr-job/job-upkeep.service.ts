@@ -5,9 +5,10 @@ import { runJobAsCompany } from '../../common/tenant/job-tenant';
 import { businessDate } from '../../common/utils/business-date';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
-import { changedFields, recordHrChange } from '../employees/hr-history';
+import { changedFields, recordHrChange, type HrChange } from '../employees/hr-history';
 import { inWords } from '../hr-setup/refusals';
-import { settled, statusByClock, upToDate, type JobState } from './job-state';
+import { dropped } from './job-history';
+import { caughtUp, settled, statusByClock, upToDate, type JobState } from './job-state';
 import { isStored, loadState, loadStates, lockPerson, saveState, type Who } from './job-store';
 import { loginEnds, settleLogin, standsFor, type Clock } from './leaver-login';
 
@@ -74,8 +75,14 @@ export class JobUpkeepService {
       const next = byClock(stored, clock, isOn);
       await saveState(tx, stored, next, { id: null, now: clock.now });
       const changes = changedFields(person, next.person, ['status']);
-      const actorId = changes.length ? await standsFor(tx, next) : null;
-      if (actorId) await recordHrChange(tx, { id: actorId, companyId: who.companyId }, { action: 'EMPLOYEE_CHANGED', employeeId: who.employeeId, changes, reason: `By the system: last day ${next.person.status === 'EXITED' ? 'was' : 'is'} ${inWords(next.person.exitDate!)}` });
+      const gone = dropped(caughtUp(stored, businessDate(clock.now, clock.timeZone), clock.now).lines, next);
+      const actorId = changes.length || gone.length ? await standsFor(tx, next) : null;
+      if (actorId) {
+        const record = (action: 'EMPLOYEE_CHANGED' | 'JOB_CHANGE_TAKEN_BACK', what: HrChange[]) =>
+          recordHrChange(tx, { id: actorId, companyId: who.companyId }, { action, employeeId: who.employeeId, changes: what, reason: `By the system: last day ${next.person.status === 'EXITED' ? 'was' : 'is'} ${inWords(next.person.exitDate!)}` });
+        if (changes.length) await record('EMPLOYEE_CHANGED', changes);
+        for (const change of gone) await record('JOB_CHANGE_TAKEN_BACK', change);
+      }
       if (isOn) await settleLogin(tx, this.prisma, next, clock);
     });
   }

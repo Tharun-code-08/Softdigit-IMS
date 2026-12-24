@@ -3,7 +3,7 @@ import { firstOwnerId, settleStaffLogins, type LoginEnds } from '../../common/au
 import type { RequestUser } from '../../common/types/request-user';
 import { businessDate, startOfDayIn } from '../../common/utils/business-date';
 import type { PrismaService } from '../../prisma/prisma.service';
-import { recordLoginEvent } from '../employees/hr-history';
+import { recordHrChange, recordLoginEvent } from '../employees/hr-history';
 import { hasLeft } from '../employees/leaving';
 import { inWords } from '../hr-setup/refusals';
 import { formatDay } from '../payroll/pay-lines';
@@ -27,6 +27,14 @@ export function loginEnds({ status, isActive, exitDate }: Pick<Person, 'status' 
   return { workEndedAt: startOfDayAfter(exitDate, 1), sendsUntil: startOfDayAfter(entered > exitDate ? entered : exitDate, DAYS_TO_SEND + 1) };
 }
 
+/** The same for an employee as they are stored; undefined when there is none. */
+export async function endsOf(db: Pick<Prisma.TransactionClient, 'employee' | 'hrLastDay'>, who: Prisma.EmployeeWhereInput & { companyId: string }, clock: Clock): Promise<LoginEnds | null | undefined> {
+  const person = await db.employee.findFirst({ where: who, select: { id: true, status: true, isActive: true, exitDate: true } });
+  if (!person) return undefined;
+  const lastDay = await db.hrLastDay.findFirst({ where: { companyId: who.companyId, employeeId: person.id, takenBackAt: null }, select: { enteredById: true, enteredAt: true } });
+  return loginEnds(person, lastDay, clock);
+}
+
 /** Whose name stands in the history for what the server does by itself: whoever entered the last day, or the Owner. */
 export const standsFor = async (tx: Prisma.TransactionClient, { person, lastDay }: JobState): Promise<string | null> => lastDay?.enteredById ?? firstOwnerId(tx, person.companyId);
 
@@ -34,13 +42,17 @@ export const standsFor = async (tx: Prisma.TransactionClient, { person, lastDay 
 export async function settleLogin(tx: Prisma.TransactionClient, db: PrismaService, state: JobState, clock: Clock, user?: RequestUser): Promise<void> {
   const { person, lastDay } = state;
   const { id: employeeId, companyId, userId, exitDate } = person;
-  const { closed, opened, cancelled } = await settleStaffLogins(tx, db, { companyId, employeeId, userId }, loginEnds(person, lastDay, clock), clock.now, user);
-  if (!closed && !opened && !cancelled) return;
+  const { closed, opened, cancelled, hrInvitations } = await settleStaffLogins(tx, db, { companyId, employeeId, userId }, {
+    ends: loginEnds(person, lastDay, clock), endsOf: (other) => endsOf(tx, { ...other, companyId }, clock), now: clock.now, actor: user,
+  });
+  if (!closed && !opened && !cancelled && !hrInvitations.length) return;
   if (closed || opened) await tx.hrLastDay.updateMany({ where: { companyId, employeeId, takenBackAt: null }, data: { loginClosedAt: closed ? clock.now : null } });
   const actorId = (opened && user?.id) || (await standsFor(tx, state));
   if (!actorId) return;
   const event = { companyId, actorId, employeeId };
+  const why = exitDate ? `last day was ${inWords(exitDate)}` : 'this person has left';
   if (cancelled) await recordLoginEvent(tx, { ...event, action: 'LOGIN_INVITATION_CANCELLED' });
-  if (closed) await recordLoginEvent(tx, { ...event, action: 'LOGIN_CLOSED', reason: exitDate ? `Closed by the system: last day was ${inWords(exitDate)}` : 'Closed by the system: this person has left' });
+  for (const email of hrInvitations) await recordHrChange(tx, { id: actorId, companyId }, { action: 'HR_INVITATION_CANCELLED', employeeId, changes: [{ field: 'email', to: email }], reason: `By the system: ${why}` });
+  if (closed) await recordLoginEvent(tx, { ...event, action: 'LOGIN_CLOSED', reason: `Closed by the system: ${why}` });
   if (opened) await recordLoginEvent(tx, { ...event, action: 'LOGIN_OPENED_AGAIN' });
 }

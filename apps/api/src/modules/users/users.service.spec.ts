@@ -315,7 +315,7 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
   it('deactivating suspends the membership here and leaves the account enabled', async () => {
     const { service, tx } = harness();
     await service.update(admin, 'staff-1', { isActive: false } as any);
-    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { status: 'SUSPENDED' } });
+    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { status: 'SUSPENDED', workEndedAt: null, sendsUntil: null } });
     expect(tx.user.update.mock.calls[0][0].data.isActive).toBeUndefined();
     expect(tx.session.updateMany).toHaveBeenCalled();
   });
@@ -332,7 +332,7 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
     await service.update(admin, 'staff-1', { roleId: RoleName.VIEWER } as any);
     expect(tx.user.update.mock.calls[0][0].data.roleId).toBeUndefined();
     expect(tx.user.update.mock.calls[0][0].data.shopId).toBeUndefined();
-    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { roleId: 'role-viewer', defaultShopId: undefined, seesPay: null } });
+    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { roleId: 'role-viewer', defaultShopId: undefined, seesPay: null, workEndedAt: null, sendsUntil: null } });
   });
 
   it('tells the person when they are removed or their access is paused here', async () => {

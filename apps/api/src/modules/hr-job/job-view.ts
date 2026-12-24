@@ -1,11 +1,11 @@
 import type { Prisma } from '@prisma/client';
-import { hasOpenStaffLogin } from '../../common/auth/leaver-logins';
+import { staffLoginSendsUntil } from '../../common/auth/leaver-logins';
 import { businessDate } from '../../common/utils/business-date';
 import { dayBefore, formatDay } from '../payroll/pay-lines';
 import type { JobDto, JobLineDto } from './job.dto';
 import { changeDays, factsOn, type JobFacts, type JobField, type Lines } from './job-lines';
 import { personDay, type JobState } from './job-state';
-import { loginEnds, type Clock } from './leaver-login';
+import type { Clock } from './leaver-login';
 
 type Db = Pick<Prisma.TransactionClient, 'shop' | 'department' | 'employee' | 'user' | 'companyMembership'>;
 
@@ -19,19 +19,18 @@ export async function jobView(db: Db, state: JobState, clock: Clock, canChange: 
   const { person, lines, lastDay } = state;
   const { id: employeeId, companyId, userId } = person;
   const today = businessDate(clock.now, clock.timeZone);
-  const [names, leads, hasLogin] = await Promise.all([
+  const [names, leads, sendsUntil] = await Promise.all([
     namesOf(db, companyId, state),
     db.employee.findMany({ where: { companyId, reportsToId: employeeId, isActive: true, status: { not: 'EXITED' } }, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true } }),
-    hasOpenStaffLogin(db, { companyId, employeeId, userId }),
+    staffLoginSendsUntil(db, { companyId, employeeId, userId }),
   ]);
-  const ends = hasLogin ? loginEnds(person, lastDay, clock) : null;
   return {
     version: person.jobVersion,
     joiningDay: person.joiningDate && formatDay(person.joiningDate),
     lines: linesOf(lines, personDay(person, today), names),
     lastDay: lastDay && {
       day: formatDay(lastDay.day), kind: lastDay.kind, reason: lastDay.reason, by: names.user(lastDay.enteredById), at: lastDay.enteredAt.toISOString(),
-      loginSendsUntil: ends && formatDay(dayBefore(businessDate(ends.sendsUntil, clock.timeZone))),
+      loginSendsUntil: sendsUntil && formatDay(dayBefore(businessDate(sendsUntil, clock.timeZone))),
       loginClosedAt: lastDay.loginClosedAt?.toISOString() ?? null,
     },
     leads,

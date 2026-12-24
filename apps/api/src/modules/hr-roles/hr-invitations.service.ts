@@ -8,9 +8,11 @@ import { buildUserInviteAcceptUrl } from '../../common/mail/portal-url';
 import { userInviteHtml, userInviteSubject, userInviteText } from '../../common/mail/user-invite.template';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
+import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordHrChange, type RightsAction } from '../employees/hr-history';
+import { endsOf } from '../hr-job/leaver-login';
 import { assertNotPlatformAdminEmail } from '../platform/platform-admin.util';
 import type { HrInvitationDto } from './hr-invitation.dto';
 import { companyOfOwner, hrNotAvailable } from './hr-roles.service';
@@ -46,7 +48,7 @@ export class HrInvitationsService {
     if (!(await this.office.isOnIn(companyId))) throw hrNotAvailable();
     assertNotPlatformAdminEmail(email, this.config);
     await this.assertNotHereYet(companyId, email);
-    if (employeeId && !(await this.prisma.employee.count({ where: { id: employeeId, companyId } }))) throw new BadRequestException('This staff record is not of your company.');
+    if (employeeId) await this.assertWorksHere(companyId, employeeId);
     const [shop, company, inviter, role] = await Promise.all([
       this.homeShop(companyId, shopId, actor.shopId),
       this.prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { companyName: true } }),
@@ -95,6 +97,16 @@ export class HrInvitationsService {
       await this.record(actor, companyId, id, 'HR_INVITATION_CANCELLED');
     });
     return { ok: true as const };
+  }
+
+  /** Somebody who has left could not accept: with their last day the access to HR ends. */
+  private async assertWorksHere(companyId: string, employeeId: string) {
+    const now = new Date();
+    const ends = await endsOf(this.prisma, { id: employeeId, companyId }, { now, timeZone: await companyTimeZone(this.prisma, companyId) });
+    if (ends === undefined) throw new BadRequestException('This staff record is not of your company.');
+    if (ends && ends.workEndedAt <= now && (await this.office.hasPeoplePartsIn(companyId))) {
+      throw new BadRequestException({ code: 'HAS_LEFT', message: 'This person has left. Choose the staff record of somebody who works here, or none.' });
+    }
   }
 
   /** Somebody who has a login here gets the HR role beside it. Says nothing about logins of other companies. */

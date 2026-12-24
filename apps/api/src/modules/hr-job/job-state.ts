@@ -21,11 +21,11 @@ export const ON_THE_OLD_FORM = 'Entered on the old form';
 export const enteredBy = ({ id, now }: By, reason: string | null = null): EnteredBy => (id ? { reason, enteredById: id, enteredAt: now } : NOBODY);
 
 /**
- * The day whose lines the record shows: today, the joining day before that, and the last day of somebody who has left.
- * Somebody who is active with an old last day still works here.
+ * The day whose lines the record shows: today, the joining day before that, and the last day of somebody who has left, or
+ * who is still on notice after it. Somebody who is active with an old last day still works here.
  */
 export function personDay(person: Pick<Person, 'joiningDate' | 'exitDate' | 'status' | 'isActive'>, today: Date): Date {
-  if (hasLeft(person) && person.exitDate) return person.exitDate;
+  if (person.exitDate && (hasLeft(person) || (person.status === 'ON_NOTICE' && person.exitDate < today))) return person.exitDate;
   return person.joiningDate && person.joiningDate > today ? person.joiningDate : today;
 }
 
@@ -58,7 +58,10 @@ export const begun = (person: Person, by: By): JobState => followed({ person, li
  * none has, the record counts: an older server changed it without a line, so the lines get that change from the person's
  * day on, without a name.
  */
-export function upToDate({ person, lines: stored, lastDay }: JobState, today: Date, now: Date): JobState {
+export const upToDate = (stored: JobState, today: Date, now: Date): JobState => settled(caughtUp(stored, today, now), today);
+
+/** The same before the last day cuts the lines. What goes with it is told in the history. */
+export function caughtUp({ person, lines: stored, lastDay }: JobState, today: Date, now: Date): JobState {
   const first = firstLines(person);
   const whole = <T extends JobLine | ShopLine>(lines: T[], start: T[]): T[] => (lines.some(({ validFrom }) => !validFrom) ? lines : [...start, ...lines]);
   const lines = { jobs: whole(stored.jobs, first.jobs), shops: whole(stored.shops, first.shops) };
@@ -68,7 +71,7 @@ export function upToDate({ person, lines: stored, lastDay }: JobState, today: Da
     ...(versionOn(lines.jobs, day)!.applied && { departmentId, designation, reportsToId, employmentType }),
     ...(versionOn(lines.shops, day)!.applied && { shopId }),
   };
-  return settled(followed({ person, lines: withChange(lines, day, newIn(lines, day, inRecord), NOBODY), lastDay }, { id: null, now }), today);
+  return followed({ person, lines: withChange(lines, day, newIn(lines, day, inRecord), NOBODY), lastDay }, { id: null, now });
 }
 
 /**
@@ -96,9 +99,12 @@ export function withLastDay({ person, lines, lastDay: old }: JobState, entry: Om
   }, today);
 }
 
-/** The two steps that the server takes by itself. Never for somebody who is active with an old last day: whether they left, only HR knows. */
+/**
+ * The two steps that the server takes by itself. Nobody is put on notice in the archive. Never for somebody who is active
+ * with an old last day: whether they left, only HR knows.
+ */
 export function statusByClock({ status, isActive, exitDate }: Pick<Person, 'status' | 'isActive' | 'exitDate'>, today: Date): EmployeeStatus {
-  if (!isActive || !exitDate) return status;
-  if (status === 'ACTIVE' && exitDate >= today) return 'ON_NOTICE';
+  if (!exitDate) return status;
+  if (isActive && status === 'ACTIVE' && exitDate >= today) return 'ON_NOTICE';
   return status === 'ON_NOTICE' && exitDate < today ? 'EXITED' : status;
 }

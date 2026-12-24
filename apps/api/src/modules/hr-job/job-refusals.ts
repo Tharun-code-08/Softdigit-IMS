@@ -25,7 +25,9 @@ export const changeHasStarted = () => new ConflictException({ code: 'CHANGE_HAS_
 export const noLastDay = () => new ConflictException({ code: 'NO_LAST_DAY', message: 'There is no last day to take back. It may have been taken back already.' });
 
 /** `names`: each reports to the next, and the last one to the first. */
-export function managerLoop(names: string[]) {
-  const links = names.slice(1).map((name, index) => `${name} reports to ${names[index + 2] ?? names[0]}`);
-  return wrong('MANAGER_LOOP', 'managerId', `${links.join(', ')}. ${names.length === 2 ? 'Two people cannot report to each other.' : 'People cannot report to each other in a circle.'}`);
-}
+const links = (names: string[]) => names.slice(1).map((name, index) => `${name} reports to ${names[index + 2] ?? names[0]}`).join(', ');
+const noCircle = (names: string[]) => (names.length === 2 ? 'Two people cannot report to each other.' : 'People cannot report to each other in a circle.');
+export const managerLoop = (names: string[]) => wrong('MANAGER_LOOP', 'managerId', `${links(names)}. ${noCircle(names)}`);
+/** The same when a last day takes back the change that kept them apart. */
+export const managerLoopByLastDay = (field: string) => (names: string[]) =>
+  wrong('MANAGER_LOOP', field, `Changes of ${names[0]} after this last day are taken back with it. Then ${links(names)}. ${noCircle(names)} Choose another manager for ${names.at(-1)} first.`);

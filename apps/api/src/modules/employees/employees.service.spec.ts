@@ -55,6 +55,7 @@ function setup({ hrIsOn = false, peopleIsOn = false } = {}) {
     hrLastDay: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn(), updateMany: jest.fn() },
     // No department is found by it.
     $queryRaw: jest.fn().mockResolvedValue([]),
+    $executeRaw: jest.fn(),
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
     companyMembership: { findFirst: jest.fn().mockResolvedValue({ id: 'm1' }), findMany: jest.fn().mockResolvedValue([]) },
     staffLogin: { updateMany: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },

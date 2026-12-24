@@ -9,7 +9,6 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { assertDepartmentOpen } from '../employees/departments.service';
 import { changedFields, JOB_ACTIONS, recordHrChange, type HrChange, type JobAction } from '../employees/hr-history';
-import { hasLeft } from '../employees/leaving';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
 import { firstOpenDay } from '../hr-setup/refusals';
 import { workingPeriod } from '../hr-setup/roster-day';
@@ -18,7 +17,7 @@ import type { ChangeJobDto, ChangeJoiningDayDto, JobDto, SetLastDayDto, TakeBack
 import { dropped, entered, takenBack } from './job-history';
 import { changeDays, isSame, moved, newIn, RECORD_FIELDS, withChange, withoutDay, type JobChange } from './job-lines';
 import {
-  afterJobChange, afterLastDay, beforeJoining, changeHasStarted, dayTooEarly, dayTooLate, managerNotHere, noChangeThen, noEmployee, noLastDay,
+  afterJobChange, afterLastDay, beforeJoining, changeHasStarted, dayTooEarly, dayTooLate, managerLoopByLastDay, managerNotHere, noChangeThen, noEmployee, noLastDay,
   noSuchManager, noSuchShop, ownManager, reasonMissing, under14, workedAfter, workedBefore,
 } from './job-refusals';
 import { enteredBy, settled, upToDate, withLastDay, type By, type JobState } from './job-state';
@@ -107,12 +106,13 @@ export class HrJobService {
       assertNotTooLate('day', joins, today);
       if (person.exitDate && joins > person.exitDate) throw afterLastDay('day', person.exitDate);
       if (isUnder14(person.dateOfBirth, joins)) throw under14('day');
-      const changedBefore = changeDays(lines).find((first) => first < joins && !isSame(first, person.joiningDate));
-      if (changedBefore) throw afterJobChange(changedBefore);
+      const { joiningDate: old } = person;
+      const changedBetween = old && changeDays(lines).find((first) => first > old && first < joins);
+      if (changedBetween) throw afterJobChange(changedBetween);
       const worked = await workedFirstBefore(tx, who, joins, timeZone);
       if (worked) throw workedBefore('day', person.name, worked);
       return {
-        state: { ...state, person: { ...person, joiningDate: joins }, lines: moved(lines, person.joiningDate, joins, today) },
+        state: { ...state, person: { ...person, joiningDate: joins }, lines: moved(lines, old, joins, today) },
         history: [{ action: 'JOB_CHANGED', changes: changedFields(person, { joiningDate: joins }, ['joiningDate']), reason }],
       };
     });
@@ -135,25 +135,27 @@ export class HrJobService {
       const next = withLastDay(state, { day: last, kind, reason, enteredById: by.id, enteredAt: by.now }, today);
       const { status, isActive } = next.person;
       if (!isOther && reason === old.reason && status === person.status && isActive === person.isActive) return null;
+      await assertNoNewCircle(tx, person, lines, next.lines, dayAfter(last), managerLoopByLastDay('day'));
       const changes = [
         ...changedFields<{ exitDate: Date | null; leavingKind: string }>({ exitDate: person.exitDate, leavingKind: old?.kind }, { exitDate: last, leavingKind: kind }, ['exitDate', 'leavingKind']),
-        ...changedFields(person, next.person, ['status']),
+        ...changedFields(person, next.person, ['status', 'isActive']),
       ];
       return {
         state: next, reason: reason ?? undefined,
         history: [{ action: 'LAST_DAY_SET', changes, reason: reason ?? undefined }, ...dropped(lines, next).map((gone) => ({ action: 'JOB_CHANGE_TAKEN_BACK' as const, changes: gone }))],
       };
-    });
+    }, true);
   }
 
   takeBackLastDay(user: RequestUser, employeeId: string, { reason, version }: TakeBackLastDayDto): Promise<JobDto> {
     return this.write(user, employeeId, version, async ({ state, today }) => {
       const { person, lastDay: old } = state;
-      if (!old && !hasLeft(person)) throw noLastDay();
+      // Somebody on notice or exited without a day, as the old form saves them, goes on working here too.
+      if (!old && person.status === 'ACTIVE' && person.isActive) throw noLastDay();
       const next = withLastDay(state, null, today);
       const changes = [
         ...changedFields<{ exitDate: Date | null; leavingKind: string }>({ exitDate: person.exitDate, leavingKind: old?.kind }, {}, ['exitDate', 'leavingKind']),
-        ...changedFields(person, next.person, ['status']),
+        ...changedFields(person, next.person, ['status', 'isActive']),
       ];
       return { state: next, reason, history: [{ action: 'LAST_DAY_TAKEN_BACK', changes, reason }] };
     });

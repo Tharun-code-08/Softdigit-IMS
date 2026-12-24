@@ -1,9 +1,6 @@
--- HR: the job of each employee by date, their last day, and until when the login of a leaver works. Idempotent.
+-- HR: the job of each employee by date, and their last day. Changes to employees wait while it runs. Idempotent.
 --
--- Rollback: DROP TABLE hr_job_lines, hr_last_days; DROP TYPE "HrLegalGroup", "HrLeavingKind";
---   ALTER TABLE hr_home_shops DROP COLUMN applied, DROP COLUMN reason, DROP COLUMN entered_by_id, DROP COLUMN entered_at;
---   ALTER TABLE employees DROP COLUMN job_version;
---   ALTER TABLE company_memberships DROP COLUMN work_ended_at, DROP COLUMN sends_until;
+-- Rollback: DROP TABLE hr_job_lines, hr_last_days; DROP TYPE "HrLegalGroup", "HrLeavingKind"; and hr_job_columns.
 -- An older server deletes coming moves to another shop when it saves a person. The history still names them.
 
 DO $$ BEGIN CREATE TYPE "HrLegalGroup" AS ENUM ('MANAGER', 'SUPERVISOR', 'WORKER', 'TRAVELLING'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
@@ -61,15 +58,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS "hr_job_lines_one_first_key" ON "hr_job_lines"
 CREATE INDEX IF NOT EXISTS "hr_last_days_company_id_idx" ON "hr_last_days"("company_id");
 CREATE INDEX IF NOT EXISTS "hr_last_days_employee_id_idx" ON "hr_last_days"("employee_id");
 CREATE UNIQUE INDEX IF NOT EXISTS "hr_last_days_one_open_key" ON "hr_last_days"("employee_id") WHERE "taken_back_at" IS NULL;
-
--- applied: the line has reached the employee's record. An older server writes only lines that have.
-ALTER TABLE "hr_home_shops" ADD COLUMN IF NOT EXISTS "applied" BOOLEAN NOT NULL DEFAULT true;
-ALTER TABLE "hr_home_shops" ADD COLUMN IF NOT EXISTS "reason" VARCHAR(500);
-ALTER TABLE "hr_home_shops" ADD COLUMN IF NOT EXISTS "entered_by_id" UUID;
-ALTER TABLE "hr_home_shops" ADD COLUMN IF NOT EXISTS "entered_at" TIMESTAMPTZ(6);
-ALTER TABLE "employees" ADD COLUMN IF NOT EXISTS "job_version" INTEGER NOT NULL DEFAULT 1;
-ALTER TABLE "company_memberships" ADD COLUMN IF NOT EXISTS "work_ended_at" TIMESTAMPTZ(6);
-ALTER TABLE "company_memberships" ADD COLUMN IF NOT EXISTS "sends_until" TIMESTAMPTZ(6);
 
 -- Tenant isolation (fail closed, company scoped), as for hr_home_shops.
 DO $$

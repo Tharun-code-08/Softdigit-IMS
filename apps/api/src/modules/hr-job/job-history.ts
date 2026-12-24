@@ -9,10 +9,11 @@ const between = (before: JobFacts, after: JobFacts) => changedFields(before, aft
 export const entered = (before: Lines, after: Lines, from: Date): HrChange[] => [...between(factsOn(before, from), factsOn(after, from)), { field: 'from', from: null, to: formatDay(from) }];
 export const takenBack = (before: Lines, after: Lines, from: Date): HrChange[] => [...between(factsOn(before, from), factsOn(after, from)), { field: 'from', from: formatDay(from), to: null }];
 
-/** The changes that would have started after the last day and are gone, one by one. */
+/** The changes that would have started after the last day and are gone, one by one. One that changed nothing is not missed. */
 export function dropped(before: Lines, { person: { exitDate }, lines }: JobState): HrChange[][] {
   const left = new Set(changeDays(lines).map(Number));
-  return changeDays(before)
-    .filter((day) => exitDate && day > exitDate && !left.has(day.getTime()))
-    .map((day) => [...between(factsOn(before, day), factsOn(before, dayBefore(day))), { field: 'from', from: formatDay(day), to: null }]);
+  return changeDays(before).filter((day) => exitDate && day > exitDate && !left.has(day.getTime())).flatMap((day) => {
+    const lost = between(factsOn(before, day), factsOn(before, dayBefore(day)));
+    return lost.length ? [[...lost, { field: 'from', from: formatDay(day), to: null }]] : [];
+  });
 }

@@ -711,13 +711,14 @@ export class UsersService {
             where: membershipKey,
             data: {
               roleId: resolvedRoleId, defaultShopId: dto.shopId === undefined ? undefined : dto.shopId,
-              // The Owner's yes or no to salaries was for the old role. HR stays beside any role that can have it.
-              ...(changesRole ? { seesPay: null, ...(newRole && NOT_FOR_HR.has(newRole) ? { isHr: false } : {}) } : {}),
+              // The Owner's yes or no to salaries was for the old role, and only a staff login ends by itself. HR stays beside any role that can have it.
+              ...(changesRole ? { seesPay: null, workEndedAt: null, sendsUntil: null, ...(newRole && NOT_FOR_HR.has(newRole) ? { isHr: false } : {}) } : {}),
             },
           });
         }
         if (dto.isActive === false) {
-          await tx.companyMembership.update({ where: membershipKey, data: { status: MembershipStatus.SUSPENDED } });
+          // Paused by somebody and not by a last day, so taking that day back does not open it.
+          await tx.companyMembership.update({ where: membershipKey, data: { status: MembershipStatus.SUSPENDED, workEndedAt: null, sendsUntil: null } });
           await endSessionsIn(tx, id, actor.companyId, lastUsedHere);
         } else if (dto.isActive === true) {
           const current = await tx.companyMembership.findUniqueOrThrow({ where: membershipKey, select: { status: true, role: { select: { name: true } } } });

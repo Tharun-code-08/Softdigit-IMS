@@ -367,7 +367,8 @@ export class EmployeesService {
 
     const needsBankYes = BANK_FIELDS.some((field) => dto[field]) && (await this.bankYes.isNeeded(companyId));
     const { employee, changes } = await this.prisma.$transaction(async (tx) => {
-      if (hasPeopleParts && dto.reportsToId) await lockManagers(tx, companyId);
+      // Also without another manager: a last day can take back a coming one.
+      if (hasPeopleParts) await lockManagers(tx, companyId);
       // One edit at a time, and none while the start-up job moves this person's numbers. The record is read again under
       // the lock, or the history could name this person for a change somebody else made a moment ago.
       await tx.$queryRaw`SELECT id FROM employees WHERE id = ${id}::uuid FOR UPDATE`;

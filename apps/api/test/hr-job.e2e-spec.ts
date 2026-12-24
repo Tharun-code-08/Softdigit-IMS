@@ -18,6 +18,7 @@ import { payMonth } from '../src/modules/payroll/month-pay';
 import { parseDay } from '../src/modules/payroll/pay-lines';
 import { selectRunStaff } from '../src/modules/payroll/run-staff';
 import { StaffLoginsService } from '../src/modules/staff-logins/staff-logins.service';
+import { UsersService } from '../src/modules/users/users.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 
@@ -36,6 +37,7 @@ const OPEN = ['ACTIVE', null, null];
   let departments: DepartmentsService;
   let history: HrHistoryService;
   let logins: StaffLoginsService;
+  let people: UsersService;
   let roles: Record<string, string>;
   /** Companies with the switch hr-people, and with hr-office. */
   const withParts = new Set<string>();
@@ -151,6 +153,7 @@ const OPEN = ['ACTIVE', null, null];
     departments = new DepartmentsService(prisma, audit, office);
     history = new HrHistoryService(prisma);
     logins = new StaffLoginsService(prisma, {} as never, { assertUserLimit: async () => undefined } as never, audit, {} as never, { isEnabled: async () => true } as never, office);
+    people = new UsersService(prisma, { get: () => undefined } as never, audit, {} as never, {} as never, {} as never, {} as never, office);
   });
   beforeEach(() => { at(NOON); });
   afterEach(() => { jest.useRealTimers(); });
@@ -372,6 +375,29 @@ const OPEN = ['ACTIVE', null, null];
       expect(await refusal(takeBack(of, id, '2027-01-15'))).toBe('done');
     });
 
+    it('a circle from before does not let another one in', async () => {
+      const of = await company();
+      const { id, ravi } = await priya(of);
+      const meena = await hire(of, 'Meena', { reportsToId: id });
+      await prisma.employee.update({ where: { id: ravi }, data: { reportsToId: id } });
+      await hourly();
+      expect(await message(change(of, id, { from: '2027-01-15', managerId: meena }))).toBe('Meena reports to Priya. Two people cannot report to each other.');
+    });
+
+    it('a last day does not take back the change that keeps two managers apart', async () => {
+      const of = await company();
+      const { id, ravi } = await priya(of);
+      await change(of, id, { from: '2027-02-01', managerId: null });
+      await change(of, ravi, { from: '2027-02-01', managerId: id });
+      expect(await message(leaves(of, id, '2027-01-31'))).toBe('Changes of Priya after this last day are taken back with it. Then Ravi reports to Priya. Two people cannot report to each other. Choose another manager for Ravi first.');
+      expect(await refusal(leaves(of, id, '2027-01-31'))).toBe('400 MANAGER_LOOP day');
+      expect(await refusal(edit(of, id, { exitDate: '2027-01-31' }))).toBe('400 MANAGER_LOOP exitDate');
+      expect(await statusOf(id)).toBe('ACTIVE -');
+      expect(await refusal(leaves(of, id, '2027-02-01'))).toBe('done');
+      await takeBack(of, ravi, '2027-02-01');
+      expect(await refusal(leaves(of, id, '2027-01-31', { reason: 'One day earlier' }))).toBe('done');
+    });
+
     it('two changes at the same moment make no circle', async () => {
       const of = await company();
       const [a, b] = [await hire(of, 'Asha'), await hire(of, 'Bala')];
@@ -466,6 +492,21 @@ const OPEN = ['ACTIVE', null, null];
       expect(await record(kumar)).toBe('Main shop, Accounts, -, -');
     });
 
+    it('of somebody whose last day was over before the status said so, it is that day; nothing is lost with the status', async () => {
+      for (const isSwitchedOnLater of [false, true]) {
+        const of = await company({ isOn: false });
+        const kumar = await hire(of, 'Kumar', { status: 'ON_NOTICE', exitDate: '2026-11-30' });
+        await edit(of, kumar, { shopId: of.second, departmentId: of.accounts });
+        expect(await record(kumar)).toBe('Shop 2, Accounts, -, -');
+        if (isSwitchedOnLater) {
+          withParts.add(of.companyId);
+          await hourly();
+        } else await edit(of, kumar, { status: 'EXITED' });
+        expect([await statusOf(kumar), await record(kumar)]).toEqual(['EXITED 2026-11-30', 'Shop 2, Accounts, -, -']);
+        expect((await story(of, kumar)).filter((line) => line.startsWith('JOB_CHANGE_TAKEN_BACK'))).toEqual([]);
+      }
+    });
+
     it('saves on the old form go into the history as before, with whoever saved them on the line', async () => {
       const of = await company({ isOn: false });
       const { id } = await priya(of);
@@ -538,6 +579,58 @@ const OPEN = ['ACTIVE', null, null];
       expect([await statusOf(id), job.lastDay, job.lines.length]).toEqual(['ACTIVE -', null, 2]);
       expect((await story(of, id)).at(-1)).toBe('LAST_DAY_TAKEN_BACK: exitDate 2027-01-31 > -, leavingKind RESIGNED > -, status ON_NOTICE > ACTIVE (Stays after all)');
       expect(await refusal(stays(of, id))).toBe('409 NO_LAST_DAY');
+    });
+
+    it('names a change that it takes back only when that changed something', async () => {
+      const of = await company();
+      const { id } = await priya(of);
+      await change(of, id, { from: '2027-02-01', departmentId: of.accounts });
+      await change(of, id, { from: '2027-01-15', departmentId: of.accounts });
+      await leaves(of, id, '2027-01-31');
+      expect(await tableOf(of, id)).toHaveLength(2);
+      expect((await story(of, id)).filter((line) => line.startsWith('JOB_CHANGE_TAKEN_BACK'))).toEqual([]);
+    });
+
+    it('that an older server saved takes back later changes too, and the history says so', async () => {
+      const of = await company();
+      const { id } = await priya(of);
+      await change(of, id, { from: '2027-02-01', departmentId: of.accounts });
+      await prisma.employee.update({ where: { id }, data: { exitDate: parseDay('2027-01-31') } });
+      await hourly();
+      // Of one moment: in any order.
+      const told = await story(of, id);
+      expect(told.filter((line) => line.includes('By the system')).sort()).toEqual([
+        'EMPLOYEE_CHANGED: status ACTIVE > ON_NOTICE (By the system: last day is 31 January 2027)',
+        'JOB_CHANGE_TAKEN_BACK: departmentId Accounts > Sales, from 2027-02-01 > - (By the system: last day is 31 January 2027)',
+      ]);
+      expect(await tableOf(of, id)).toEqual(['any day CURRENT: Main shop, Sales, Cashier, Ravi']);
+      await hourly();
+      expect(await story(of, id)).toHaveLength(told.length);
+    });
+
+    it('is taken back with the archive, and also from somebody who has none and does not work here by the status', async () => {
+      const of = await company();
+      const asha = await hire(of, 'Asha');
+      await edit(of, asha, { isActive: false });
+      await stays(of, asha);
+      expect(await statusOf(asha)).toBe('ACTIVE -');
+      expect((await story(of, asha)).at(-1)).toBe('LAST_DAY_TAKEN_BACK: exitDate 2026-12-24 > -, leavingKind OTHER > -, isActive false > true (Stays after all)');
+
+      const bala = await hire(of, 'Bala', { status: 'ON_NOTICE' });
+      await stays(of, bala);
+      expect(await statusOf(bala)).toBe('ACTIVE -');
+      expect(await refusal(stays(of, bala))).toBe('409 NO_LAST_DAY');
+
+      // On notice, in the archive, and the day over: exited, and back again with the page of the job.
+      const kumar = await hire(of, 'Kumar', { status: 'ON_NOTICE', exitDate: '2026-12-31' });
+      await edit(of, kumar, { isActive: false });
+      at('2027-01-02T12:00:00+05:30');
+      await hourly();
+      expect(await statusOf(kumar)).toBe('EXITED 2026-12-31 archived');
+      await edit(of, kumar, { isActive: true, exitDate: null });
+      expect(await statusOf(kumar)).toBe('EXITED -');
+      await stays(of, kumar);
+      expect(await statusOf(kumar)).toBe('ACTIVE -');
     });
 
     it('nobody comes back to a department in the archive', async () => {
@@ -653,6 +746,55 @@ const OPEN = ['ACTIVE', null, null];
       expect(await loginOf(bala)).toEqual(['ACTIVE', '2027-02-01T00:00', '2027-02-03T00:00']);
     });
 
+    it('belongs to two records of somebody who came back: it ends with the later one', async () => {
+      const of = await company();
+      const old = await hire(of, 'Kumar', { exitDate: '2026-06-30', status: 'EXITED' });
+      const now = await worker(of, 'Kumar');
+      await prisma.companyMembership.updateMany({ where: { userId: now.userId }, data: { isHr: true, ownEmployeeId: old } });
+      for (let i = 0; i < 3; i++) await hourly();
+      expect([await loginOf(now), await isSignedIn(now)]).toEqual([OPEN, true]);
+      // A correction of the old record neither.
+      await leaves(of, old, '2026-06-30', { kind: 'RETIRED', reason: 'Was 60' });
+      expect(await loginOf(now)).toEqual(OPEN);
+      expect((await jobOf(of, old)).lastDay).toMatchObject({ loginSendsUntil: null, loginClosedAt: null });
+      await leaves(of, now.id, '2026-12-31');
+      expect(await loginOf(now)).toEqual(['ACTIVE', '2027-01-01T00:00', '2027-01-03T00:00']);
+      at('2027-01-03T00:35:00+05:30');
+      for (let i = 0; i < 2; i++) await hourly();
+      expect((await loginOf(now))[0]).toBe(CLOSED);
+      for (const id of [old, now.id]) expect((await story(of, id)).filter((line) => line.startsWith('LOGIN_'))).toEqual(id === old ? [] : ['LOGIN_CLOSED:  (Closed by the system: last day was 31 December 2026)']);
+      await stays(of, old);
+      expect((await loginOf(now))[0]).toBe('ACTIVE');
+    });
+
+    it('of somebody who works for HR alone comes back only with the Owner, also while the phone may still send', async () => {
+      const of = await company();
+      withHrRole.add(of.companyId);
+      const [meena, latha] = [await worker(of, 'Meena'), await worker(of, 'Latha')];
+      for (const { id, userId } of [meena, latha]) await prisma.companyMembership.updateMany({ where: { userId }, data: { isHr: true, ownEmployeeId: id } });
+      const hr: Company = { ...of, owner: { ...of.owner, id: latha.userId, role: RoleName.STAFF, isHr: true, ownEmployeeId: latha.id, accessibleShopIds: [of.main, of.second] } };
+      await leaves(of, meena.id, '2026-12-24');
+      const ended = ['ACTIVE', '2026-12-25T00:00', '2026-12-27T00:00'];
+      expect(await loginOf(meena)).toEqual(ended);
+      at('2026-12-26T12:00:00+05:30');
+      expect(await refusal(stays(hr, meena.id))).toBe('403 OWNER_ONLY');
+      expect([await loginOf(meena), await statusOf(meena.id)]).toEqual([ended, 'ON_NOTICE 2026-12-24']);
+      expect(await refusal(stays(of, meena.id))).toBe('done');
+      expect(await loginOf(meena)).toEqual(OPEN);
+    });
+
+    it('stays paused when somebody paused it on the Users page after the last day', async () => {
+      const of = await company();
+      const anand = await worker(of, 'Anand');
+      await prisma.companyMembership.updateMany({ where: { userId: anand.userId }, data: { defaultShopId: of.main } });
+      await leaves(of, anand.id, '2026-12-31');
+      await as(of, (owner) => people.update(owner, anand.userId, { isActive: false }));
+      expect(await loginOf(anand)).toEqual([CLOSED, null, null]);
+      await hourly();
+      await stays(of, anand.id);
+      expect(await loginOf(anand)).toEqual([CLOSED, null, null]);
+    });
+
     it('one that HR has blocked stays blocked, before the last day and after it was taken back', async () => {
       const of = await company();
       const anand = await worker(of, 'Anand');
@@ -679,6 +821,22 @@ const OPEN = ['ACTIVE', null, null];
       expect([await loginOf(paid), await isSignedIn(paid)]).toEqual([OPEN, true]);
       expect(await prisma.staffLogin.count({ where: { employeeId: invited } })).toBe(0);
       expect(await story(of, invited)).toContain('LOGIN_INVITATION_CANCELLED: ');
+    });
+
+    it('an invitation to work for HR alone is cancelled when the last day is over', async () => {
+      const of = await company();
+      const [meena, latha] = [await hire(of, 'Meena'), await hire(of, 'Latha')];
+      const invite = (employeeId: string | null, email: string) => prisma.userInvitation.create({ data: { email, roleId: roles[RoleName.STAFF], shopId: of.main, isHr: true, employeeId, tokenHash: randomUUID(), invitedById: of.owner.id, expiresAt: new Date('2027-01-31') } });
+      const [hers, other, unnamed] = [await invite(meena, 'meena@e2e.local'), await invite(latha, 'latha@e2e.local'), await invite(null, 'nobody@e2e.local')];
+      const isOpen = async ({ id }: { id: string }) => (await prisma.userInvitation.findUniqueOrThrow({ where: { id } })).consumedAt === null;
+      await leaves(of, meena, '2026-12-24');
+      at('2026-12-24T23:35:00+05:30');
+      await hourly();
+      expect(await isOpen(hers)).toBe(true);
+      at('2026-12-25T00:35:00+05:30');
+      for (let i = 0; i < 2; i++) await hourly();
+      expect(await Promise.all([hers, other, unnamed].map(isOpen))).toEqual([false, true, true]);
+      expect((await story(of, meena)).filter((line) => line.startsWith('HR_'))).toEqual(['HR_INVITATION_CANCELLED: email - > meena@e2e.local (By the system: last day was 24 December 2026)']);
     });
 
     it('the one of somebody who works for HR alone closes too', async () => {
@@ -729,6 +887,49 @@ const OPEN = ['ACTIVE', null, null];
       expect(await refusal(joins(of, id, '2027-12-25'))).toBe('400 DAY_TOO_LATE day');
       await leaves(of, id, '2027-06-30');
       expect(await refusal(joins(of, id, '2027-07-01'))).toBe('400 AFTER_LAST_DAY day');
+    });
+
+    it('meets only changes between the old day and the new one', async () => {
+      const of = await company();
+      const asha = await hire(of, 'Asha');
+      await change(of, asha, { from: '2026-12-24', designation: 'Lead' });
+      expect(await refusal(joins(of, asha, '2027-01-02'))).toBe('done');
+      expect(await tableOf(of, asha)).toEqual(['any day PAST: Main shop, -, -, -', '2026-12-24 CURRENT: Main shop, -, Lead, - [designation]']);
+
+      // A home shop from before the first day, as the roster kept it.
+      const arun = await hire(of, 'Arun', { joiningDate: '2027-01-15' });
+      await prisma.hrHomeShop.create({ data: { companyId: of.companyId, employeeId: arun, shopId: of.second, validFrom: parseDay('2026-11-12'), applied: true } });
+      await prisma.employee.update({ where: { id: arun }, data: { shopId: of.second } });
+      for (const day of ['2027-01-20', '2027-01-10']) expect(await refusal(joins(of, arun, day))).toBe('done');
+      expect(await tableOf(of, arun)).toEqual(['any day PAST: Main shop, -, -, -', '2026-11-12 CURRENT: Shop 2, -, -, - [shop]']);
+    });
+
+    it('saved wrong on the old form can be put right again, and loses no change', async () => {
+      const of = await company({ isOn: false });
+      const arun = await hire(of, 'Arun', { joiningDate: '2027-01-15' });
+      await change(of, arun, { from: '2027-01-15', departmentId: of.sales });
+      await change(of, arun, { from: '2027-01-20', designation: 'Lead' });
+      const before = await tableOf(of, arun);
+      for (const wrong of ['2027-01-20', '2027-01-25', '2027-01-18']) {
+        await edit(of, arun, { joiningDate: wrong });
+        await edit(of, arun, { joiningDate: '2027-01-15' });
+        expect(await tableOf(of, arun)).toEqual(before);
+      }
+    });
+
+    it('that moves with a last day in one save takes its change along, and none is said to be gone', async () => {
+      const of = await company();
+      const arun = await hire(of, 'Arun', { joiningDate: '2027-01-15' });
+      await change(of, arun, { from: '2027-01-15', departmentId: of.sales });
+      await edit(of, arun, { joiningDate: '2026-12-28', exitDate: '2027-01-10' });
+      expect(await tableOf(of, arun)).toEqual(['any day PAST: Main shop, -, -, -', '2026-12-28 CURRENT: Main shop, Sales, -, - [department]']);
+      expect((await story(of, arun)).filter((line) => line.startsWith('JOB_CHANGE_TAKEN_BACK'))).toEqual([]);
+
+      // Somebody from before the job lines, with a shop from today on.
+      const { id } = await prisma.employee.create({ data: { companyId: of.companyId, employeeCode: 'OLD', name: 'Old', shopId: of.second } });
+      await prisma.hrHomeShop.createMany({ data: [{ validFrom: null, shopId: of.main }, { validFrom: parseDay('2026-12-24'), shopId: of.second }].map((line) => ({ ...line, companyId: of.companyId, employeeId: id, applied: true })) });
+      expect(await refusal(edit(of, id, { status: 'EXITED', exitDate: '2026-12-10' }))).toBe('done');
+      expect(await record(id)).toBe('Main shop, -, -, -');
     });
 
     it('is not after a change of the job or a check-in that counts', async () => {

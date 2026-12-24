@@ -4,8 +4,9 @@ import { businessDate } from '../../common/utils/business-date';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { recordHrChange } from '../employees/hr-history';
 import { dropped } from './job-history';
-import { isSame, RECORD_FIELDS } from './job-lines';
-import { begun, edited, personDay, type Person } from './job-state';
+import { isSame, moved, RECORD_FIELDS } from './job-lines';
+import { managerLoop, managerLoopByLastDay } from './job-refusals';
+import { begun, caughtUp, edited, personDay, type Person } from './job-state';
 import { assertNoNewCircle, loadState, saveState } from './job-store';
 import { settleLogin, type Clock } from './leaver-login';
 
@@ -25,9 +26,15 @@ export async function followForm(tx: Prisma.TransactionClient, db: PrismaService
   const by = { id: user.id, now: clock.now };
   const stored = await loadState(tx, before);
   const next = edited(stored, after, today, by);
-  if (isStrict && after.reportsToId && !isSame(before.reportsToId, after.reportsToId)) await assertNoNewCircle(tx, before, stored.lines, next.lines, personDay(before, today));
+  // A line that moved along with the joining day is not gone.
+  const gone = dropped(moved(caughtUp(stored, today, clock.now).lines, before.joiningDate, after.joiningDate, today), next);
+  const hasNewManager = after.reportsToId !== null && !isSame(before.reportsToId, after.reportsToId);
+  if (isStrict && (hasNewManager || gone.length)) {
+    const [day] = [before, next.person].map((person) => personDay(person, today)).sort((a, b) => Number(a) - Number(b));
+    await assertNoNewCircle(tx, before, stored.lines, next.lines, day, hasNewManager ? managerLoop : managerLoopByLastDay('exitDate'));
+  }
   await saveState(tx, { ...stored, person: after }, next, by);
-  for (const changes of dropped(stored.lines, next)) await recordHrChange(tx, user, { action: 'JOB_CHANGE_TAKEN_BACK', employeeId: before.id, changes });
+  for (const changes of gone) await recordHrChange(tx, user, { action: 'JOB_CHANGE_TAKEN_BACK', employeeId: before.id, changes });
   if (isStrict) await settleLogin(tx, db, next, clock, user);
   return RECORD_FIELDS.some((field) => !isSame(next.person[field], after[field]));
 }

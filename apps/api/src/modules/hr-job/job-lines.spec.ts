@@ -52,7 +52,13 @@ describe('another joining day', () => {
 
   it('takes the change of the old day along, later and earlier', () => {
     expect(joins('2027-01-15', '2027-01-10')).toEqual(['first: sales Cashier main', '2027-01-10: accounts Cashier main', '2027-01-20: accounts Senior cashier second']);
-    expect(joins('2027-01-15', '2027-01-25')).toEqual(['first: sales Cashier main', '2027-01-25: accounts Senior cashier second']);
+    expect(joins('2027-01-15', '2027-01-18')).toEqual(['first: sales Cashier main', '2027-01-18: accounts Cashier main', '2027-01-20: accounts Senior cashier second']);
+  });
+
+  it('leaves everything where it would meet or pass another change, so a wrong day can be put right', () => {
+    for (const to of ['2027-01-20', '2027-01-25']) expect(joins('2027-01-15', to)).toEqual(short(arun));
+    const there = moved(arun, parseDay('2027-01-15'), parseDay('2027-01-18'), TODAY);
+    expect(short(moved(there, parseDay('2027-01-18'), parseDay('2027-01-15'), TODAY))).toEqual(short(arun));
   });
 
   it('starts today when a coming day is cleared, and leaves the rest', () => {
@@ -72,6 +78,11 @@ describe('circles of managers', () => {
     expect(newCircle(new Map([['ravi', [from(null, 'priya')]]]), 'priya', [from(null, null)], [from(null, null), from('2026-12-24', 'ravi')], TODAY)).toEqual(['priya', 'ravi']);
     expect(circle([from(null, null), from('2026-12-24', 'ravi')])).toEqual(['priya', 'ravi', 'meena']);
     expect(circle([from(null, null), from('2026-12-24', 'ravi'), from('2027-02-01', null)])).toBeNull();
+  });
+
+  it('finds another circle than the one that was there', () => {
+    const both = new Map([['ravi', [from(null, 'priya')]], ['meena', [from(null, 'priya')]]]);
+    expect(newCircle(both, 'priya', [from(null, 'ravi')], [from(null, 'ravi'), from('2027-01-15', 'meena')], TODAY)).toEqual(['priya', 'meena']);
   });
 
   it('leaves one that was there before, and does not run round one of other people', () => {
