@@ -80,8 +80,15 @@ export class TenantUsageService implements OnModuleInit {
     }, { timeout: 30000 });
   }
 
+  /**
+   * Asks for a new count of the company. Every write comes by here, often inside its own transaction, so a row that
+   * already asks stays as it is: a new version of it each time made writes of the same moment refuse each other. Only a
+   * count that is running has to hear of it again. PostgreSQL locks the row either way, and a count skips locked rows,
+   * so it still waits for a write that has not ended.
+   */
   markSnapshotDirty(companyId: string, db: Prisma.TransactionClient = this.prisma) {
-    return db.tenantUsageSnapshot.upsert({ where: { companyId }, create: { companyId }, update: { dirty: true, generation: { increment: 1 } } });
+    return db.$executeRaw(Prisma.sql`INSERT INTO tenant_usage_snapshots AS s(company_id,updated_at) VALUES (${companyId}::uuid,now())
+      ON CONFLICT(company_id) DO UPDATE SET dirty=true,generation=s.generation+1,updated_at=now() WHERE NOT s.dirty OR s.claim_id IS NOT NULL`);
   }
 
   /** Exactly-once aggregation: event claim, increments and processed marker share a transaction. */

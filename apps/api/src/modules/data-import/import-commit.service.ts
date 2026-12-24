@@ -3,6 +3,7 @@ import { AuditAction, CostingMethod, ImportDomain, ImportJob, ImportStatus, Open
 import { randomUUID } from 'node:crypto';
 import { countActiveSkus, limitsFor, loadLimitOverride } from '../../common/plans/plan-override';
 import { TenantContext } from '../../common/tenant/tenant-context';
+import { isWriteConflict } from '../../common/utils/serializable-tx';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SubscriptionService } from '../billing/subscription.service';
@@ -35,7 +36,8 @@ const asDate = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 
 /** Transient database failures that a retry of the whole commit may get past. */
 export function isTransient(err: unknown): boolean {
-  if (err instanceof Prisma.PrismaClientKnownRequestError) return ['P1001', 'P1002', 'P1008', 'P1017', 'P2024', 'P2028', 'P2034'].includes(err.code);
+  if (isWriteConflict(err)) return true;
+  if (err instanceof Prisma.PrismaClientKnownRequestError) return ['P1001', 'P1002', 'P1008', 'P1017', 'P2024', 'P2028'].includes(err.code);
   if (err instanceof Prisma.PrismaClientInitializationError || err instanceof Prisma.PrismaClientRustPanicError) return true;
   const message = err instanceof Error ? err.message : String(err);
   return /ECONNRESET|ECONNREFUSED|Connection terminated|could not serialize|deadlock detected|Transaction already closed|timeout/i.test(message);

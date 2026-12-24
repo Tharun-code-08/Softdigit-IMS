@@ -174,7 +174,7 @@ describe('durable ingestion and aggregation transaction boundaries', () => {
     const row = { id: 'event', category: 'workflow', metric: 'executions', quantity: 1n, durationMs: 0, dimensions: {} };
     const createMany = jest.fn().mockResolvedValue({ count: 0 }).mockResolvedValueOnce({ count: 1 }); const findUniqueOrThrow = jest.fn().mockResolvedValue(row);
     const dirty = jest.fn();
-    const tx = { $queryRaw: jest.fn(), tenantUsageReceipt: { findUnique: jest.fn().mockResolvedValue(null) }, tenantUsageEvent: { createMany, findUniqueOrThrow }, tenantUsageSnapshot: { upsert: dirty } };
+    const tx = { $queryRaw: jest.fn(), tenantUsageReceipt: { findUnique: jest.fn().mockResolvedValue(null) }, tenantUsageEvent: { createMany, findUniqueOrThrow }, $executeRaw: dirty };
     const service = new TenantUsageService({ $transaction: (work: (db: typeof tx) => unknown) => work(tx) } as never, new ConfigService(), {} as never);
     const value = { companyId, eventKey: 'workflow-operation', category: 'workflow', metric: 'executions', dimensions: {} } as const;
     expect(await service.record(value)).toBe('event'); expect(await service.record(value)).toBe('event');
