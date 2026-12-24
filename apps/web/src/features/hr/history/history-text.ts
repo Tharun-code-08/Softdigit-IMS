@@ -43,6 +43,12 @@ const ACTIONS: Record<string, string> = {
   ROSTER_DAYS_CHANGED: 'Days on the roster changed',
   CHECK_IN_RULE_SET: 'Way of checking in set',
   CHECK_IN_RULE_TAKEN_BACK: 'Coming way of checking in taken back',
+  CHECK_INS_ACCEPTED: 'Check-in or check-out accepted',
+  CHECK_INS_REJECTED: 'Check-in or check-out rejected',
+  DAY_ENDS_CONFIRMED: 'Automatic end of the day confirmed',
+  DAYS_CORRECTED: 'Attendance corrected',
+  CORRECTION_UNDONE: 'Correction of attendance undone',
+  CORRECTION_KEPT: 'Correction of attendance kept',
 };
 
 const FIELDS: Record<string, string> = {
@@ -55,7 +61,10 @@ const FIELDS: Record<string, string> = {
   shift: 'Shift', starts: 'Starts', ends: 'Ends', restFrom: 'Rest from', restTo: 'Rest to', graceMinutes: 'Grace in minutes', validFrom: 'From which day',
   holiday: 'Holiday', date: 'Date', kind: 'Kind', allShops: 'All shops', shopIds: 'Shops', shops: 'Shops',
   weeklyOffs: 'Weekly days off', from: 'From which day', days: 'Days', to: 'Changed to', way: 'Way of checking in',
+  checkIn: 'Check-in', checkOut: 'Check-out', closedAt: 'End of the work', decision: 'Decision', firstHalf: 'First half', secondHalf: 'Second half',
 };
+
+const HALVES = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', UNPAID_LEAVE: 'Unpaid leave', OFF: 'Day off', HOLIDAY: 'Holiday' };
 
 const VALUES: Record<string, Record<string, string>> = {
   isActive: { true: 'Active', false: 'Archived' },
@@ -71,9 +80,14 @@ const VALUES: Record<string, Record<string, string>> = {
   way: { PHONE: WAYS.PHONE.title, HR_MARKS: WAYS.HR_MARKS.title, NOT_NEEDED: WAYS.NOT_NEEDED.title },
   // The home shop is always allowed and never named.
   shops: { none: 'No other shop' },
+  decision: { COUNTED: 'Counted', TO_CHECK: 'To look at', REFUSED: 'Refused', ACCEPTED: 'Accepted', REJECTED: 'Rejected' },
+  firstHalf: HALVES,
+  secondHalf: HALVES,
   employmentType: { FULL_TIME: 'Full time', PART_TIME: 'Part time', CONTRACT: 'Contract', INTERN: 'Intern' },
 };
 const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from']);
+/** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
+const TIMES = new Set(['checkIn', 'checkOut', 'closedAt']);
 
 /** "netTotal" to "Net total": a field of payroll that has no name of its own above. */
 const spelledOut = (key: string) => {
@@ -87,6 +101,7 @@ export const fieldText = (field: string) => FIELDS[field] ?? spelledOut(field);
 export function valueText(field: string, value: string | null): string {
   if (value === null || value === '') return 'empty';
   if (DATES.has(field) && /^\d{4}-\d{2}-\d{2}/.test(value)) return formatDate(value);
+  if (TIMES.has(field)) return `${formatDate(value)}, ${value.slice(11)}`;
   // One day, or two with "to" between them.
   if (field === 'days') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));
   return VALUES[field]?.[value] ?? value;

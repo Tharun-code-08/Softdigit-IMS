@@ -96,21 +96,46 @@ function clockOf(timeZone: string): Intl.DateTimeFormat {
   return clock;
 }
 
+/** How far the clocks of a time zone are ahead of UTC at an instant, in milliseconds. */
+function offsetAt(instant: number, timeZone: string): number {
+  const parts = Object.fromEntries(clockOf(timeZone).formatToParts(new Date(instant)).map(({ type, value }) => [type, Number(value)]));
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - instant;
+}
+
+/** What the clocks show, as if it were a time in UTC. */
+const shownTime = (day: string, minutes: number) => Date.parse(`${day}T00:00:00.000Z`) + minutes * 60_000;
+
+/** Asking the clocks is slow, and the days of a whole company ask for the same few times again and again. */
+const foundInstants = new Map<string, number>();
+const MOST_FOUND = 20_000;
+
 /**
  * The instant at which the clocks of a time zone show `minutes` after midnight on a calendar day (YYYY-MM-DD). Not midnight
  * plus the minutes: on the day of a clock change that can be an hour off. A time that the clocks skip is as much later.
  */
 export function instantIn(day: string, minutes: number, timeZone: string = DEFAULT_TIME_ZONE): Date {
-  const utc = Date.parse(`${day}T00:00:00.000Z`) + minutes * 60_000;
-  const offsetAt = (instant: number) => {
-    const parts = Object.fromEntries(clockOf(timeZone).formatToParts(new Date(instant)).map(({ type, value }) => [type, Number(value)]));
-    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - instant;
-  };
+  const asked = `${timeZone} ${day} ${minutes}`;
+  const found = foundInstants.get(asked) ?? findInstant(day, minutes, timeZone);
+  if (foundInstants.size >= MOST_FOUND) foundInstants.clear();
+  foundInstants.set(asked, found);
+  return new Date(found);
+}
+
+function findInstant(day: string, minutes: number, timeZone: string): number {
+  const utc = shownTime(day, minutes);
   // Twice: the first guess can lie on the other side of a clock change.
-  const first = utc - offsetAt(utc);
-  const second = utc - offsetAt(first);
-  const isShown = second + offsetAt(second) === utc;
-  return new Date(isShown ? second : Math.max(first, second));
+  const first = utc - offsetAt(utc, timeZone);
+  const second = utc - offsetAt(first, timeZone);
+  const isShown = second + offsetAt(second, timeZone) === utc;
+  return isShown ? second : Math.max(first, second);
+}
+
+/** Every such instant, the earliest first: two for a time that the clocks show twice because they are set back. */
+export function instantsIn(day: string, minutes: number, timeZone: string = DEFAULT_TIME_ZONE): Date[] {
+  const utc = shownTime(day, minutes);
+  // As the clocks stand the day before and the day after.
+  const shown = [-1, 1].map((side) => utc - offsetAt(utc + side * 24 * 3600_000, timeZone)).filter((instant) => instant + offsetAt(instant, timeZone) === utc);
+  return shown.length ? [...new Set(shown)].sort((a, b) => a - b).map((instant) => new Date(instant)) : [instantIn(day, minutes, timeZone)];
 }
 
 /** The instant a calendar day (YYYY-MM-DD) begins in a time zone. */

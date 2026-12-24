@@ -6,7 +6,7 @@ import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-fl
 
 const READS = new Set(['GET', 'HEAD']);
 
-/** Closes the addresses of the HR setup, the roster and the check-in rules while attendance is off, and changes to everybody but a signed-in person. */
+/** Closes the addresses of the HR setup, the roster, the check-in rules and attendance while attendance is off, and changes to everybody but a signed-in person. */
 @Injectable()
 export class HrAttendanceGuard implements CanActivate {
   constructor(private readonly flags: FeatureFlagsService) {}

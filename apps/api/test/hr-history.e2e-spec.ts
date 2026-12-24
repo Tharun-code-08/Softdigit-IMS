@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { BillingCycle, Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { HrOffice } from '../src/common/auth/hr-office.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
 import { HrHistoryService } from '../src/modules/employees/hr-history.service';
@@ -15,6 +16,8 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   let shop: { companyId: string; shopId: string; userId: string; employeeId: string };
   let other: typeof shop;
   let seq = 0;
+  /** Companies with the switch hr-office. */
+  const withHrRole = new Set<string>();
   jest.setTimeout(60_000);
 
   async function company(): Promise<typeof shop> {
@@ -30,15 +33,15 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
   const line = (of: typeof shop, action: string, changes: object[], at: string, employeeId: string | null = of.employeeId) =>
     prisma.hrHistory.create({ data: { companyId: of.companyId, actorId: of.userId, employeeId, action, changes: changes as Prisma.InputJsonValue, createdAt: new Date(at) } });
 
-  const read = (permissions: string[], query: ListHrHistoryDto = {}, of = shop) =>
+  const read = (permissions: string[], query: ListHrHistoryDto = {}, of = shop, more: Partial<RequestUser> = {}) =>
     TenantContext.run({ companyId: of.companyId, inRLSTx: false, systemAccess: false }, async () =>
-      await history.list({ id: of.userId, role: RoleName.ADMIN, companyId: of.companyId, permissions } as unknown as RequestUser, query));
+      await history.list({ id: of.userId, role: RoleName.ADMIN, companyId: of.companyId, permissions, ...more } as unknown as RequestUser, query));
   const ALL = ['employee:write', 'payroll:read', 'employee:private'];
 
   beforeAll(async () => {
     prisma = new PrismaService();
     await prisma.$connect();
-    history = new HrHistoryService(prisma);
+    history = new HrHistoryService(prisma, new HrOffice({ isEnabled: async (companyId: string) => withHrRole.has(companyId) } as never));
     shop = await company();
     other = await company();
     await line(shop, 'EMPLOYEE_CHANGED', [{ field: 'name', from: 'A', to: 'B' }, { field: 'basicSalary', from: '20000', to: '25000' }, { field: 'bankAccountNumber', from: null, to: '****4521' }], '2026-12-01T05:00:00Z');
@@ -104,6 +107,20 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await prisma.hrHistory.create({ data: { companyId: other.companyId, actorId: randomUUID(), employeeId: other.employeeId, action: 'LOGIN_BLOCKED', changes: [], createdAt: new Date('2026-12-02T05:00:00Z') } });
     expect((await read(ALL, { kind: 'login' }, other)).data.map((d) => d.by)).toEqual(['A former user', 'Person 2']);
     await prisma.hrHistory.deleteMany({ where: { companyId: other.companyId, action: { startsWith: 'LOGIN' } } });
+  });
+
+  it('attendance is there for everybody who may change people, and with an HR role only for the Owner and HR', async () => {
+    const { id: employeeId } = await prisma.employee.create({ data: { companyId: other.companyId, employeeCode: 'H-A', name: 'Person A', shopId: other.shopId } });
+    const actions = ['CHECK_INS_ACCEPTED', 'CHECK_INS_REJECTED', 'DAY_ENDS_CONFIRMED', 'DAYS_CORRECTED', 'CORRECTION_UNDONE', 'CORRECTION_KEPT'];
+    for (const action of [...actions, 'CHECK_IN_RULE_SET']) await line(other, action, [], '2026-12-10T05:00:00Z', employeeId);
+    const seen = async (more?: Partial<RequestUser>) => (await read(['employee:write'], { kind: 'setup', employeeId }, other, more)).data.map(({ action }) => action).sort();
+
+    expect(await seen()).toEqual([...actions, 'CHECK_IN_RULE_SET'].sort());
+    withHrRole.add(other.companyId);
+    expect(await seen()).toEqual(['CHECK_IN_RULE_SET']);
+    for (const more of [{ role: RoleName.OWNER }, { isHr: true }]) expect(await seen(more)).toHaveLength(7);
+    withHrRole.delete(other.companyId);
+    await prisma.hrHistory.deleteMany({ where: { employeeId } });
   });
 
   it("never shows another company's lines", async () => {

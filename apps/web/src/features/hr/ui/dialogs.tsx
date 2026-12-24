@@ -48,7 +48,7 @@ function Panel({ title, subtitle, onClose, busy, onlyButtonsClose, footer, onSub
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-hr-scrim/40 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+        <Dialog.Overlay className="fixed inset-0 z-[60] bg-hr-scrim/40 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <Dialog.Content
           onCloseAutoFocus={(event) => { event.preventDefault(); if (opener instanceof HTMLElement) opener.focus(); }}
           onEscapeKeyDown={(event) => { if (onlyButtonsClose) event.preventDefault(); }}
@@ -74,8 +74,8 @@ export function Modal({ wide, plain, ...props }: PanelProps & { wide?: boolean; 
   );
 }
 
-export function Drawer(props: PanelProps) {
-  return <Panel {...props} drawer className="inset-y-0 right-0 w-[520px] max-w-full border-l border-hr-line data-[state=open]:slide-in-from-right-8" body="flex flex-col gap-4 p-6" />;
+export function Drawer({ wide, ...props }: PanelProps & { wide?: boolean }) {
+  return <Panel {...props} drawer className={cn('inset-y-0 right-0 max-w-full border-l border-hr-line data-[state=open]:slide-in-from-right-8', wide ? 'w-[620px]' : 'w-[520px]')} body="flex flex-col gap-4 p-6" />;
 }
 
 export function CancelButton({ busy, onClick, children = 'Cancel' }: { busy?: boolean; onClick: () => void; children?: ReactNode }) {

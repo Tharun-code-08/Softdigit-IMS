@@ -265,12 +265,13 @@ export function Switch({ label, checked, onChange, disabled }: { label: string; 
   );
 }
 
-export type ChipOption<T extends string> = { value: T; label: string; count: number };
+/** Without `count` while the number is not known. */
+export type ChipOption<T extends string> = { value: T; label: string; count?: number };
 
 /** One filter at a time. Pressing a chip never hides which one is on: it carries a check as well as the colour. */
 export function FilterChips<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (value: T) => void; options: readonly ChipOption<T>[] }) {
   return (
-    <div role="group" aria-label={label} className="flex items-center gap-2">
+    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-2">
       {options.map((option) => {
         const on = option.value === value;
         return (
@@ -286,7 +287,7 @@ export function FilterChips<T extends string>({ label, value, onChange, options 
           >
             {on && <HrIcon name="check" size={16} />}
             {option.label}
-            <span className={cn('hr-caption-strong inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5', on ? 'bg-white text-hr-accent' : 'bg-hr-subtle text-hr-muted')}>{option.count}</span>
+            {option.count !== undefined && <span className={cn('hr-caption-strong inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5', on ? 'bg-white text-hr-accent' : 'bg-hr-subtle text-hr-muted')}>{option.count}</span>}
           </button>
         );
       })}

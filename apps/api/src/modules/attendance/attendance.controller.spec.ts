@@ -7,10 +7,14 @@ import type { AddressInfo } from 'node:net';
 import request = require('supertest');
 import { AllExceptionsFilter } from '../../common/filters/all-exceptions.filter';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
+import { AttendanceChangesService } from './attendance-changes.service';
+import { AttendanceController } from './attendance.controller';
+import { AttendanceService } from './attendance.service';
 import { CheckInRulesController } from './check-in-rules.controller';
 import { CheckInRulesService } from './check-in-rules.service';
 import { MyAttendanceController } from './my-attendance.controller';
 import { MyAttendanceService } from './my-attendance.service';
+import { OpenPunchService } from './open-punch.service';
 import { PunchPhotosService } from './punch-photos.service';
 import { PunchesController } from './punches.controller';
 import { PunchesService } from './punches.service';
@@ -43,13 +47,14 @@ describe('the addresses of attendance over HTTP', () => {
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      controllers: [CheckInRulesController, PunchesController, MyAttendanceController],
+      controllers: [AttendanceController, CheckInRulesController, PunchesController, MyAttendanceController],
       providers: [
         { provide: FeatureFlagsService, useValue: { isEnabled } },
         { provide: CheckInRulesService, useValue: rules },
         { provide: PunchesService, useValue: punches },
         { provide: PunchPhotosService, useValue: photos },
         { provide: MyAttendanceService, useValue: attendance },
+        ...[AttendanceService, AttendanceChangesService, OpenPunchService].map((provide) => ({ provide, useValue: {} })),
         { provide: APP_GUARD, useClass: SignInGuard },
       ],
     }).compile();
@@ -282,11 +287,17 @@ describe('the addresses of attendance over HTTP', () => {
     };
     const answers = Object.values(document.paths).flatMap((path) => Object.values(path as Record<string, { responses: Record<string, { content?: Record<string, { schema: Schema }> }>; requestBody?: { content: Record<string, { schema: Schema }> } }>))
       .flatMap(({ responses, requestBody }) => [responses[200] ?? responses[201], requestBody].flatMap((one) => (one ? [fields(Object.values(one.content!)[0].schema)] : [])));
-    expect(answers).toHaveLength(10);
+    expect(answers).toHaveLength(25);
     expect(answers).toEqual(expect.arrayContaining([['photo'], ['success', 'data.photo']]));
     expect(answers.find((one) => one.includes('data.canCheckInOutside'))).toEqual(expect.arrayContaining(['data.serverTime', 'data.way', 'data.shops.radius', 'data.days.punches.marks']));
     const punch = answers.find((one) => one.includes('data.punch.id'))!;
     expect(punch).toEqual(expect.arrayContaining(['data.punch.marks', 'data.punch.shop.name', 'data.day.shift.restFrom', 'data.day.closedAt', 'data.day.punches.distance']));
     expect(answers.find((one) => one.includes('location.mock'))).toHaveLength(12);
+    expect(answers.find((one) => one.includes('data.mayOpenPhotos'))).toEqual(expect.arrayContaining(['data.shop.name', 'data.day.punches.decision.by', 'data.day.corrected.times.checkIn', 'data.day.endOpen', 'data.waiting', 'data.canChange', 'data.seen']));
+    // Who decided, and whether the end is settled, is only for HR.
+    expect(punch.some((field) => /decision|endOpen/.test(field))).toBe(false);
+    expect(answers.find((one) => one.includes('data.results.problem'))).toEqual(expect.arrayContaining(['data.done', 'data.results.before.closedAt', 'data.results.after.waiting', 'data.results.seen']));
+    expect(answers.find((one) => one.includes('data.absent'))).toEqual(expect.arrayContaining(['data.days.corrected', 'meta.nextCursor']));
+    expect(answers).toEqual(expect.arrayContaining([['seen'], ['days.employeeId', 'days.date', 'days.seen', 'change.kind', 'change.checkIn', 'change.checkOut', 'change.first', 'change.second', 'reason', 'preview']]));
   });
 });

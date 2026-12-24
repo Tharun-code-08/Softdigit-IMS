@@ -26,9 +26,6 @@ beforeEach(() => { latency.save = 0; });
 describe('every page opens', () => {
   it.each([
     ['/hr', 'Good morning, Suganya'],
-    ['/hr/attendance', 'Attendance'],
-    ['/hr/attendance/month', 'December 2026'],
-    ['/hr/attendance/selfies', 'Selfie check'],
     ['/hr/leave', 'Leave requests'],
     ['/hr/leave/calendar', 'Leave calendar'],
     ['/hr/leave/types', 'Leave types'],
@@ -69,17 +66,5 @@ describe('approvals', () => {
     await user.type(reason, 'Two people are already away');
     await user.click(reject);
     expect(await screen.findByText('Rejected')).toBeInTheDocument();
-  });
-});
-
-describe('attendance', () => {
-  it('entering by hand marks a check-out before the check-in', async () => {
-    const user = open('/hr/attendance?hand=EMP-00012');
-    const dialog = within(await screen.findByRole('dialog'));
-    const out = dialog.getByLabelText('Check-out time');
-    await user.clear(out);
-    await user.type(out, '08:30');
-    await user.click(dialog.getByLabelText('Reason'));
-    expect(await dialog.findByText('Choose a time after 09:00.')).toBeInTheDocument();
   });
 });

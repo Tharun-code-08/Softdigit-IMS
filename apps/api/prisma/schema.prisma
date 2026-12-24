@@ -663,6 +663,7 @@ model Company {
   hrPunchPhotos               HrPunchPhoto[]
   hrPunchDecisions            HrPunchDecision[]
   hrConfirmedEnds             HrConfirmedEnd[]
+  hrDayCorrections            HrDayCorrection[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
   posProfiles                 PosProfile[]
@@ -1786,6 +1787,8 @@ model User {
   staffPhonesDecided       StaffPhone[]                @relation("StaffPhoneDecider")
   hrPunchDecisions         HrPunchDecision[]
   hrConfirmedEnds          HrConfirmedEnd[]
+  hrDayCorrections         HrDayCorrection[]           @relation("HrDayCorrector")
+  hrDayCorrectionsUndone   HrDayCorrection[]           @relation("HrDayCorrectionUndoer")
   apiKeysCreated           ApiKey[]               @relation("ApiKeyCreator")
   apiKeysRevoked           ApiKey[]               @relation("ApiKeyRevoker")
   webhookEndpointsCreated  WebhookEndpoint[]
@@ -12044,6 +12047,7 @@ model Employee {
   checkInRules  HrPersonCheckInRule[]
   punches       HrPunch[]
   confirmedEnds HrConfirmedEnd[]
+  corrections   HrDayCorrection[]
 
   @@unique([companyId, employeeCode])
   @@unique([companyId, userId])
@@ -12559,6 +12563,51 @@ model HrConfirmedEnd {
   @@index([companyId])
   @@index([confirmedById])
   @@map("hr_confirmed_ends")
+}
+
+enum HrCorrectionKind {
+  TIMES
+  RESULT
+}
+
+/// Leave comes with the leave part: it takes from a balance.
+enum HrHandResult {
+  PRESENT
+  ABSENT
+  UNPAID_LEAVE
+}
+
+/// HR: what HR corrected on the day of a person, beside the check-ins. Of each kind the newest one that is not undone counts.
+model HrDayCorrection {
+  id            String           @id @default(uuid()) @db.Uuid
+  companyId     String           @map("company_id") @db.Uuid
+  employeeId    String           @map("employee_id") @db.Uuid
+  date          DateTime         @db.Date
+  kind          HrCorrectionKind
+  /// For TIMES at least one of the two.
+  checkIn       DateTime?        @map("check_in") @db.Timestamptz(6)
+  checkOut      DateTime?        @map("check_out") @db.Timestamptz(6)
+  /// Both for RESULT: the halves of the day.
+  first         HrHandResult?
+  second        HrHandResult?
+  reason        String           @db.VarChar(500)
+  /// Kind of the day, shift with its times, and holiday, as they were then: Basis in attendance/corrections.ts.
+  basis         Json
+  correctedAt   DateTime         @map("corrected_at") @db.Timestamptz(6)
+  correctedById String?          @map("corrected_by_id") @db.Uuid
+  undoneAt      DateTime?        @map("undone_at") @db.Timestamptz(6)
+  undoneById    String?          @map("undone_by_id") @db.Uuid
+
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  correctedBy User?    @relation("HrDayCorrector", fields: [correctedById], references: [id], onDelete: SetNull)
+  undoneBy    User?    @relation("HrDayCorrectionUndoer", fields: [undoneById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, date])
+  @@index([companyId])
+  @@index([correctedById])
+  @@index([undoneById])
+  @@map("hr_day_corrections")
 }
 
 /// Payroll: whether a component adds to the pay or takes from it.

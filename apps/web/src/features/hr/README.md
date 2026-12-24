@@ -6,7 +6,8 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 |---|---|
 | Employees, app logins, change history, payroll | **Connected** to the API. Part of every build |
 | Roster, shifts, holidays, shops and check-in rules, and how each person checks in | **Connected** to the API. Part of every build, for companies with attendance switched on |
-| Dashboard, attendance, leave and permission, approvals, settings | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
+| Attendance: the day, the month, corrections, selfies | **Connected** to the API. Part of every build, for companies with attendance switched on |
+| Dashboard, leave and permission, approvals, settings | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
 
 ## See it
 
@@ -33,10 +34,13 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/roster/shifts` | Shifts, and new times from a day on. `?archived=yes` shows the archived ones too | the same |
 | `/hr/roster/holidays?year=2026` | Holidays of last year, this year or next year | the same |
 | `/hr/roster/shops` | Where each shop is, its check-in rules and its first day of attendance | the same |
+| `/hr/attendance?date=2026-12-23&shop=none` | Who is in on one day. `show` is a group (`in`, `late`, `out`, `later`, `off`, `look`), `q` a name, `open` the id of an employee whose day is open, `hand` opens "Enter by hand" (`choose`, or an id) | `employee:write`, and the switch |
+| `/hr/attendance/month?month=2026-12&shop=` | Every day of a month for everybody. `open` and `day` open one day. "Change many days" from last month on | the same |
+| `/hr/attendance/selfies?date=` | Check-ins with a photo | the same, and `attendance:private` |
 
 The switch is the `hr-attendance` feature flag, off by default. The pages ask `GET /hr-setup/available`. While it is off,
-"Shifts and roster" is not in the menu, the four addresses say so, and the card "How this person checks in" does not
-show. That is the same in development: these pages need a sign-in and the API there too.
+"Attendance" and "Shifts and roster" are not in the menu, their addresses say so, and the card "How this person checks in"
+does not show. That is the same in development: these pages need a sign-in and the API there too.
 
 "Use my location" on a shop works only when the site's `Permissions-Policy` header has `geolocation=(self)`. While the
 header forbids it, the button is not shown.
@@ -49,15 +53,21 @@ is switched on, the tab "Login and phones" always shows, if only with the card "
 
 - `HrApp.tsx` has the connected routes with their rights; `SampleApp.tsx` the made-up ones.
 - `HrLayout.tsx` is the frame: sidebar, top bar, and the menu of narrow windows. Add a page to `NAV` there.
-- `employees/`, `history/`, `payroll/` and `roster/` are the connected pages. They use the site's hooks, such as
-  `@/hooks/use-employees`, `@/hooks/use-payroll`, `@/hooks/use-hr-setup`, `@/hooks/use-roster` and
-  `@/hooks/use-check-in-rules`.
+- `attendance/`, `employees/`, `history/`, `payroll/` and `roster/` are the connected pages. They use the site's hooks,
+  such as `@/hooks/use-employees`, `@/hooks/use-payroll`, `@/hooks/use-hr-setup`, `@/hooks/use-roster`,
+  `@/hooks/use-check-in-rules` and `@/hooks/use-attendance`.
 - `employees/CheckInCard.tsx` shows how one person checks in. A person under 18 always has "HR marks the days": the server
   decides that, and the card only says why there is no button.
 - `roster/shift-times.ts` works out the hours and the warnings of a shift while typing, by the same rule as the server's
   `modules/hr-setup/shift-times.ts`. Change both together.
 - `roster/roster-hints.ts` works out the hints for a week: no day off, and more than 48 hours of work. Only the browser has
   them, and they never stop a save.
+- `attendance/day-text.ts` has every word for a day: its result, its groups, and why it waits for HR. The server works the
+  day out and never sends a sentence for it. A new state or mark there needs its word here and in `ui/status.ts`.
+- `attendance/clock.ts` shows instants by the clocks of the company, with the date when it is another day than the one shown.
+- `attendance/CorrectDialog.tsx` is the one window for times and results by hand, for one day or many. It saves only after
+  the server has said what each day would be, and sends back `seen` of that answer: when a day has changed since then, the
+  server does not save it, and HR looks again.
 - `ui/` has the design's parts: buttons, fields, tables, dialogs, badges, icons.
 - `theme.css` has the colours and corners as Tailwind tokens (`bg-hr-accent`). `hr.css` has the text styles
   (`hr-title-1`) and loads only with the HR pages: the site's main stylesheet has a size limit.
@@ -76,6 +86,11 @@ The Roles page still shows what the roles start with. It has to read the company
 
 ## Good to know
 
+- An answer about days or check-ins has a line for each. 200 does not mean that it was done: look at `ok`.
+- The photo of a check-in is asked for only when somebody presses "View", because the server records each time. It lives in
+  `attendance/ViewPhoto.tsx` alone: never in the query cache, not even as a mutation, and never in the browser's storage.
+- Saving something the result of a day is made of (shift, holiday, roster, way of checking in, staff record) has to read
+  `['attendance']` again.
 - In the light theme only, as designed. On narrow windows tables scroll inside their card.
 - The design uses Inter. The module asks for it and falls back to the site's font; no font files are added.
 - Paying a run records a reference and a date. It does not move money.

@@ -9,6 +9,7 @@ import { shopOn } from '../hr-setup/roster-day';
 import { dayAfter, formatDay } from '../payroll/pay-lines';
 import { loadPerson, loadPunches, loadWay, type PersonFacts } from './attendance.loader';
 import { allowedShopIds, checkInRuleOn } from './check-in-rule';
+import { momentAfter } from './day-changes';
 import { attendanceDays } from './day-result';
 import { MeService, type Headers, type Me } from './me.service';
 import { judgeArrival, readPhoneTime, tapTime, type Arrival, type PunchFacts } from './punch';
@@ -53,7 +54,7 @@ export class PunchesService {
 
     const around = await this.around(who, time);
     await this.assertOpen(who, around, body.kind, time, receivedAt);
-    const stored = await this.store(who, body, around.person, { time, receivedAt });
+    const stored = await this.store(who, body, around, { time, arrived: receivedAt });
     return this.answer(who, stored, around, receivedAt);
   }
 
@@ -81,7 +82,7 @@ export class PunchesService {
   }
 
   /** One check-in of a person at a time, so that one key gives one check-in and nobody gets past the most of a day. */
-  private store(who: Me, body: PunchBodyDto, person: PersonFacts, { time, receivedAt }: { time: Date; receivedAt: Date }): Promise<Stored> {
+  private store(who: Me, body: PunchBodyDto, { from, to, person }: Around, { time, arrived }: { time: Date; arrived: Date }): Promise<Stored> {
     const { companyId, employeeId, userId, deviceId, timeZone } = who;
     return this.prisma.$transaction(async (tx) => {
       if ((await lockEmployee(tx, companyId, employeeId))?.userId !== userId) throw notAnEmployee();
@@ -89,6 +90,8 @@ export class PunchesService {
       const known = await this.known(tx, who, body);
       if (known) return known;
 
+      // What HR changed while this one waited for the lock was changed without it, so it has to look newer than that.
+      const receivedAt = momentAfter(await loadPunches(tx, who, from, to, timeZone), arrived);
       const today = businessDate(receivedAt, timeZone);
       const [first, next] = [today, dayAfter(today)].map((day) => startOfDayIn(formatDay(day), timeZone));
       if ((await tx.hrPunch.count({ where: { companyId, employeeId, receivedAt: { gte: first, lt: next } } })) >= MOST_A_DAY) throw tooMany();
@@ -112,9 +115,9 @@ export class PunchesService {
 
   /** The check-in with the day it belongs to, as they are now. */
   private async answer(who: Me, { id }: Stored, { from, to, days }: Around, now: Date): Promise<PunchAnswerDto> {
-    const { punches, confirmed } = await loadPunches(this.prisma, who, from, to, who.timeZone);
-    const { date } = dayOf(id, days, punches, who.timeZone);
-    const [day] = attendanceDays({ days, punches, confirmed }, { from: date, to: date, now, timeZone: who.timeZone, forHr: false });
+    const came = await loadPunches(this.prisma, who, from, to, who.timeZone);
+    const { date } = dayOf(id, days, came.punches, who.timeZone);
+    const [day] = attendanceDays({ days, ...came }, { from: date, to: date, now, timeZone: who.timeZone, forHr: false });
     return { punch: day.punches.find((punch) => punch.id === id)!, day };
   }
 }
@@ -127,7 +130,7 @@ function dayOf(id: string, days: WorkDay[], punches: PunchFacts[], timeZone: str
 
 /** A check-in that is not stored yet, to find its day. */
 const arriving = (id: string, kind: 'IN' | 'OUT', time: Date, receivedAt: Date): PunchFacts =>
-  ({ id, kind, time, receivedAt, refused: false, marks: [], phoneApproved: false, photo: 'NONE', decision: null, place: 'UNKNOWN', shop: null, distance: null });
+  ({ id, kind, time, receivedAt, refused: false, marks: [], phoneApproved: false, photo: 'NONE', decision: null, earlier: [], place: 'UNKNOWN', shop: null, distance: null });
 
 /** What judges a check-in: the rule, the age and the home shop of the calendar day of the tap. */
 function arrivalOf(body: PunchBodyDto, { person, rules, dateOfBirth, shops }: PersonFacts, day: Date, newPhone: boolean): Arrival {

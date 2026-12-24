@@ -8,7 +8,8 @@ export type HrAction =
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID'
   | LoginAction
-  | SetupAction;
+  | SetupAction
+  | AttendanceAction;
 
 /** What happened to somebody's login for the HR phone app, and to the phones they use it on. */
 export type LoginAction =
@@ -26,6 +27,12 @@ export type SetupAction =
   | 'HOLIDAY_ADDED' | 'HOLIDAY_CHANGED' | 'HOLIDAY_REMOVED'
   | 'USUAL_SHIFT_SET' | 'USUAL_SHIFT_TAKEN_BACK' | 'ROSTER_DAYS_CHANGED'
   | 'CHECK_IN_RULE_SET' | 'CHECK_IN_RULE_TAKEN_BACK';
+
+/**
+ * What HR changed about the days of an employee. The changes of each day come after its date. Times are those of the clocks of
+ * the company, as in "2026-12-24 08:58".
+ */
+export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DAY_ENDS_CONFIRMED' | 'DAYS_CORRECTED' | 'CORRECTION_UNDONE' | 'CORRECTION_KEPT';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 

@@ -192,7 +192,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
     shifts = new ShiftsService(prisma, audit);
     roster = new RosterService(prisma, audit);
     employees = new EmployeesService(prisma, {} as never, audit, office);
-    history = new HrHistoryService(prisma);
+    history = new HrHistoryService(prisma, office);
   });
   beforeEach(() => {
     at(MORNING);
@@ -408,7 +408,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
         date: '2026-12-24', state: 'WORKING', first: null, second: null, kind: 'SHIFT', holiday: null, way: 'PHONE', shop: { id: own.main, name: 'Main' },
         shift: { id: own.day, name: 'Day', starts: '09:00', ends: '18:00', restFrom: '13:00', restTo: '14:00' },
         checkIn: TAPPED, checkOut: null, checkOutUntil: '2026-12-24T16:30:00.000Z', closedAt: null, waitingForHr: false,
-        workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, extraMinutes: 0, punches: [punch],
+        workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, extraMinutes: 0, punches: [punch], corrected: null,
       });
       const { point, ...row } = await rowOf(punch.id);
       const receivedAt = new Date(MORNING);

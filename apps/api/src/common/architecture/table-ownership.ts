@@ -58,7 +58,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'PayrollRun', 'Payslip', 'PayslipLine', 'EmployeeSecret', 'HrHistory',
     'HrShopRules', 'Shift', 'ShiftVersion', 'HrHoliday', 'HrHolidayShop',
     'HrUsualShift', 'HrRosterDay', 'HrHomeShop',
-    'HrPersonCheckInRule', 'HrPersonCheckInShop', 'HrPunch', 'HrPunchPoint', 'HrPunchPhoto', 'HrPunchDecision', 'HrConfirmedEnd',
+    'HrPersonCheckInRule', 'HrPersonCheckInShop', 'HrPunch', 'HrPunchPoint', 'HrPunchPhoto', 'HrPunchDecision', 'HrConfirmedEnd', 'HrDayCorrection',
   ],
   accounting: [
     // Billing documents

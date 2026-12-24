@@ -1,4 +1,4 @@
-import { businessDate, calendarDateIn, fiscalYearOf, instantIn, isValidTimeZone, startOfDayIn, toDateOnly } from './business-date';
+import { businessDate, calendarDateIn, fiscalYearOf, instantIn, instantsIn, isValidTimeZone, startOfDayIn, toDateOnly } from './business-date';
 
 describe('business-date', () => {
   // 02:00 IST on 1 April 2027 is 20:30 UTC on 31 March 2027.
@@ -61,6 +61,17 @@ describe('business-date', () => {
     const berlin = (day: string, hour: number) => instantIn(day, hour * 60, 'Europe/Berlin').toISOString().slice(5, 16);
     expect([0, 1, 3, 6].map((hour) => berlin('2026-03-29', hour))).toEqual(['03-28T23:00', '03-29T00:00', '03-29T01:00', '03-29T04:00']);
     expect([0, 1, 3, 6].map((hour) => berlin('2026-10-25', hour))).toEqual(['10-24T22:00', '10-24T23:00', '10-25T02:00', '10-25T05:00']);
+  });
+
+  it('finds both instants of a time that the clocks show twice, and one of every other time', () => {
+    const found = (day: string, minutes: number, zone: string) => instantsIn(day, minutes, zone).map((instant) => instant.toISOString().slice(5, 16));
+    expect(found('2026-10-25', 150, 'Europe/Berlin')).toEqual(['10-25T00:30', '10-25T01:30']);
+    expect(found('2026-11-01', 90, 'America/New_York')).toEqual(['11-01T05:30', '11-01T06:30']);
+    expect(found('2026-10-25', 60, 'Europe/Berlin')).toEqual(['10-24T23:00']);
+    expect(found('2026-10-25', 180, 'Europe/Berlin')).toEqual(['10-25T02:00']);
+    // Skipped: as much later.
+    expect(found('2026-03-29', 150, 'Europe/Berlin')).toEqual(['03-29T01:30']);
+    expect(found('2026-12-24', 570, 'Asia/Kolkata')).toEqual(['12-24T04:00']);
   });
 
   it('moves a time that the clocks skip forward, east and west of Greenwich', () => {

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import type { RequestUser } from '../../common/types/request-user';
 import { startOfDayIn } from '../../common/utils/business-date';
@@ -8,7 +9,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import type { HrAction, HrChange, LoginAction, SetupAction } from './hr-history';
+import type { AttendanceAction, HrAction, HrChange, LoginAction, SetupAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
@@ -30,6 +31,9 @@ const SETUP = Object.keys({
   HOLIDAY_ADDED: 1, HOLIDAY_CHANGED: 1, HOLIDAY_REMOVED: 1, USUAL_SHIFT_SET: 1, USUAL_SHIFT_TAKEN_BACK: 1, ROSTER_DAYS_CHANGED: 1,
   CHECK_IN_RULE_SET: 1, CHECK_IN_RULE_TAKEN_BACK: 1,
 } satisfies Record<SetupAction, 1>);
+const ATTENDANCE = Object.keys({
+  CHECK_INS_ACCEPTED: 1, CHECK_INS_REJECTED: 1, DAY_ENDS_CONFIRMED: 1, DAYS_CORRECTED: 1, CORRECTION_UNDONE: 1, CORRECTION_KEPT: 1,
+} satisfies Record<AttendanceAction, 1>);
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */
 const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED', 'PHONE_NEW'] satisfies LoginAction[]);
@@ -46,13 +50,18 @@ const NAMED = { departmentId: 'department', shopId: 'shop', reportsToId: 'employ
  */
 @Injectable()
 export class HrHistoryService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly hrOffice: HrOffice,
+  ) {}
 
   async list(user: RequestUser, query: ListHrHistoryDto) {
     const companyId = requireCompanyId(user);
     const take = clampTake(query.take);
     const seesPay = holdsPermission(user.permissions ?? [], 'payroll:read');
     const seesPrivate = holdsPermission(user.permissions ?? [], 'employee:private');
+    // As on the attendance pages.
+    const seesAttendance = (await this.hrOffice.rulesFor(user)).mayChangePeople;
     const fields = new Set([...HISTORY_FIELDS, ...PRIVATE_FIELDS].filter((field) => (seesPay || !payFields.has(field)) && (seesPrivate || !privateFields.has(field))));
 
     const kinds: Record<HrHistoryKind, Prisma.HrHistoryWhereInput[]> = {
@@ -64,7 +73,7 @@ export class HrHistoryService {
       login: [{ action: { in: LOGIN } }],
       pay: seesPay ? [{ action: { in: PAY } }] : [],
       run: seesPay ? [{ action: { in: RUN } }] : [],
-      setup: [{ action: { in: SETUP } }],
+      setup: [{ action: { in: seesAttendance ? [...SETUP, ...ATTENDANCE] : SETUP } }],
     };
     const allowed = query.kind ? kinds[query.kind] : Object.values(kinds).flat();
     if (!allowed.length) return { data: [], meta: { nextCursor: null, limit: take, hasMore: false } };

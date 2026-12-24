@@ -2,6 +2,9 @@ import type { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { lazyPage } from '@/lib/lazy-page';
 import { PermissionOnly, Protected } from '@/routes/guards';
+import { AttendanceMonthPage } from './attendance/AttendanceMonthPage';
+import { AttendancePage } from './attendance/AttendancePage';
+import { SelfieCheckPage } from './attendance/SelfieCheckPage';
 import { EmployeeFormPage } from './employees/EmployeeFormPage';
 import { EmployeePage } from './employees/EmployeePage';
 import { EmployeesPage } from './employees/EmployeesPage';
@@ -38,6 +41,11 @@ export function HrApp() {
         <Route path="payroll/runs/:month" element={allowed('payroll:read', <RunPage />)} />
         <Route path="payroll/structures" element={allowed('payroll:read', <StructuresPage />)} />
         <Route path="payroll/components" element={allowed('payroll:read', <ComponentsPage />)} />
+        <Route element={allowed('employee:write', <AttendanceSwitch title="Attendance" tabs={null} />)}>
+          <Route path="attendance" element={<AttendancePage />} />
+          <Route path="attendance/month" element={<AttendanceMonthPage />} />
+          <Route path="attendance/selfies" element={allowed('attendance:private', <SelfieCheckPage />)} />
+        </Route>
         <Route element={allowed('employee:read', <AttendanceSwitch />)}>
           <Route path="roster" element={<RosterPage />} />
           <Route path="roster/shifts" element={<ShiftsPage />} />

@@ -6,15 +6,12 @@ import { resetSample, SAMPLES, type SampleName } from './api/sample-server';
 import { HrLayout } from './HrLayout';
 import { MeContext } from './me';
 import { ApprovalsPage } from './pages/ApprovalsPage';
-import { AttendanceMonthPage } from './pages/AttendanceMonthPage';
-import { AttendancePage } from './pages/AttendancePage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LeaveCalendarPage } from './pages/LeaveCalendarPage';
 import { LeaveRequestsPage } from './pages/LeaveRequestsPage';
 import { LeaveTypesPage } from './pages/LeaveTypesPage';
 import { PermissionPage } from './pages/PermissionPage';
 import { RolesPage } from './pages/RolesPage';
-import { SelfieCheckPage } from './pages/SelfieCheckPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import { Loaded } from './ui/page';
@@ -29,9 +26,6 @@ export function SampleApp() {
     <Routes>
       <Route element={<SampleFrame />}>
         <Route index element={<DashboardPage />} />
-        <Route path="attendance" element={<AttendancePage />} />
-        <Route path="attendance/month" element={<AttendanceMonthPage />} />
-        <Route path="attendance/selfies" element={<SelfieCheckPage />} />
         <Route path="leave" element={<LeaveRequestsPage />} />
         <Route path="leave/calendar" element={<LeaveCalendarPage />} />
         <Route path="leave/types" element={<LeaveTypesPage />} />

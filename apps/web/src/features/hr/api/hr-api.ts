@@ -2,9 +2,8 @@ import * as server from './sample-server';
 
 /*
   The one door between the made-up pages and their stand-in for a server. Employees, logins, history, payroll,
-  roster, shifts, holidays and shops are connected and do not come through here: they use the site's own hooks
-  (`@/hooks/use-employees` and its neighbours). The shifts, holidays and shops below are made up, for the attendance and
-  leave pages.
+  attendance, roster, shifts, holidays and shops are connected and do not come through here: they use the site's own
+  hooks (`@/hooks/use-employees` and its neighbours). The people and holidays below are made up, for the leave calendar.
   When a part here gets its server, write such a hook for it, move its page from `SampleApp` to `HrApp`, and take
   its lines out of this file.
 */
@@ -22,16 +21,8 @@ export const hrApi = {
   me: read(server.me),
   dashboard: read(server.dashboard),
 
-  employees: read(server.listEmployees),
-
-  attendance: read(server.attendanceOn),
   attendanceMonth: read(server.attendanceMonth),
-  enterByHand: save(server.enterByHand),
-  lockMonth: save(server.lockMonth),
-
-  shifts: read(server.listShifts),
   holidays: read(server.listHolidays),
-  shops: read(server.listShops),
 
   requests: read(server.listRequests),
   requestFacts: read(server.requestFacts),

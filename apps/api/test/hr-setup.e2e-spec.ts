@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { type HttpException } from '@nestjs/common';
 import { BillingCycle, HrHolidayKind, Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { HrOffice } from '../src/common/auth/hr-office.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
 import { AuditService } from '../src/modules/audit/audit.service';
@@ -83,7 +84,7 @@ const LATE = { starts: '10:00', ends: '19:00', restFrom: '14:00', restTo: '15:00
     shops = new HrShopsService(prisma, audit);
     shifts = new ShiftsService(prisma, audit);
     holidays = new HrHolidaysService(prisma, audit);
-    history = new HrHistoryService(prisma);
+    history = new HrHistoryService(prisma, new HrOffice({ isEnabled: async () => false } as never));
   });
   beforeEach(() => { at(NOON); });
   afterEach(() => { jest.useRealTimers(); });

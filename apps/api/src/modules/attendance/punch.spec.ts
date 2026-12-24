@@ -261,12 +261,19 @@ describe('the state and the marks of a check-in', () => {
 
   it('shows the words of HR only when rejected', () => {
     expect(show(checkIn('24 08:58', rejected('24 10:00', 'You were on leave'))).reason).toBe('You were on leave');
-    expect(show(checkIn('24 08:58', { decision: { state: 'ACCEPTED', at: NOW, reason: 'Fine' } })).reason).toBeNull();
+    expect(show(checkIn('24 08:58', { decision: { state: 'ACCEPTED', at: NOW, reason: 'Fine', by: null } })).reason).toBeNull();
   });
 
   it('shows the distance only when refused, or to HR', () => {
     expect(show(checkIn('24 08:58', { marks: ['OUTSIDE'] })).distance).toBeNull();
     expect(show(checkIn('24 08:58', { refused: true })).distance).toBe(12);
     expect(show(checkIn('24 08:58'), { forHr: true }).distance).toBe(12);
+  });
+
+  it('tells only HR who decided, when and why', () => {
+    const decision = { state: 'ACCEPTED' as const, at: NOW, reason: 'Was outside with a customer', by: 'HR person' };
+    expect(show(checkIn('24 08:58', { decision }), { forHr: true }).decision).toEqual({ by: 'HR person', at: NOW.toISOString(), reason: 'Was outside with a customer' });
+    expect(show(checkIn('24 08:58'), { forHr: true }).decision).toBeNull();
+    expect(show(checkIn('24 08:58', { decision }))).not.toHaveProperty('decision');
   });
 });

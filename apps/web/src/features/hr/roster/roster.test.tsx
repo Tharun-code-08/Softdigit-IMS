@@ -560,7 +560,7 @@ describe('the change history', () => {
       'Check-in rules of a shop changed', 'Shop: Main shop', 'Outside the shop: Allow and flag → Refuse', 'First day of attendance: 1 Jan 2027',
       'Times of a shift changed', 'Shift: General', 'Grace in minutes: 0 → 10', 'Shift archived', 'Archived: No → Yes', 'Holiday removed', 'Holiday: Pongal', 'Kind: Festival → empty', 'Reason: We worked',
     ]) expect(await screen.findByText(text)).toBeInTheDocument();
-    choose(screen.getByRole('combobox', { name: /Kind of change/ }), 'Shops, shifts, roster and holidays');
+    choose(screen.getByRole('combobox', { name: /Kind of change/ }), 'Shops, shifts, roster, holidays and attendance');
     await waitFor(() => expect(api.get).toHaveBeenCalledWith('/hr-history', { params: expect.objectContaining({ kind: 'setup' }) }));
   });
 });

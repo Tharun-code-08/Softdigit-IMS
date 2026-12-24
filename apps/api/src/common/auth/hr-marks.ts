@@ -6,7 +6,7 @@ export const NO_HR_MARKS = { isHr: false, seesPay: null } as const;
 export type HrMarks = { isHr?: boolean | null; seesPay?: boolean | null };
 
 /** What working for HR gives beside the role. */
-export const HR_PERMISSIONS = ['employee:read', 'employee:write', 'employee:private', 'payroll:read', 'payroll:manage'] as const;
+export const HR_PERMISSIONS = ['employee:read', 'employee:write', 'employee:private', 'payroll:read', 'payroll:manage', 'attendance:private'] as const;
 const PAY_PERMISSIONS: ReadonlySet<string> = new Set(['payroll:read', 'payroll:manage']);
 
 /** The rights of a role in a company, with the marks of one person there. HR comes last: it always has its rights. */

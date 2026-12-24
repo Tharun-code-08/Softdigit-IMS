@@ -11,7 +11,7 @@ const KINDS: { value: HrHistoryKind; label: string; pay?: boolean }[] = [
   { value: 'login', label: 'App logins' },
   { value: 'pay', label: 'Pay', pay: true },
   { value: 'run', label: 'Payroll runs', pay: true },
-  { value: 'setup', label: 'Shops, shifts, roster and holidays' },
+  { value: 'setup', label: 'Shops, shifts, roster, holidays and attendance' },
 ];
 
 /** Every change in HR, by kind and day. The filters are in the address, so a view can be shared. */
@@ -33,7 +33,7 @@ export function HistoryPage() {
 
   return (
     <>
-      <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Change history' }]} title="Change history" subtitle="Who changed what in staff, app logins, pay, shops, shifts, roster and holidays." />
+      <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Change history' }]} title="Change history" subtitle="Who changed what in staff, app logins, pay, shops, shifts, roster, holidays and attendance." />
       <div className="flex flex-wrap items-end gap-3">
         <SelectField label="Kind of change" value={kind ?? 'all'} onChange={(value) => set('kind', value === 'all' ? '' : value)} options={[{ value: 'all', label: 'All changes' }, ...kinds]} className="w-[240px]" />
         <TextField label="From" type="date" max={to || undefined} value={from} onChange={(value) => set('from', value)} className="w-[190px]" />

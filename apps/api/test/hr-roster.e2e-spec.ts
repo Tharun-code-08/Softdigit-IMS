@@ -101,7 +101,7 @@ const WEEK = { from: '2026-12-21', to: '2026-12-27' };
     holidays = new HrHolidaysService(prisma, audit);
     // Everybody here gets their number by hand.
     employees = new EmployeesService(prisma, {} as never, audit, new HrOffice({ isEnabled: async () => false } as never));
-    history = new HrHistoryService(prisma);
+    history = new HrHistoryService(prisma, new HrOffice({ isEnabled: async () => false } as never));
   });
   beforeEach(() => { at(NOON); });
   afterEach(() => { jest.useRealTimers(); });
