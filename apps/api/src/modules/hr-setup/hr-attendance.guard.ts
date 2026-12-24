@@ -6,7 +6,7 @@ import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-fl
 
 const READS = new Set(['GET', 'HEAD']);
 
-/** Closes the addresses of the HR setup and the roster while attendance is off, and changes to everybody but a signed-in person. */
+/** Closes the addresses of the HR setup, the roster and the check-in rules while attendance is off, and changes to everybody but a signed-in person. */
 @Injectable()
 export class HrAttendanceGuard implements CanActivate {
   constructor(private readonly flags: FeatureFlagsService) {}
@@ -14,7 +14,7 @@ export class HrAttendanceGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const { user, method } = context.switchToHttp().getRequest<{ user: RequestUser; method: string }>();
     if (!READS.has(method) && (user.apiKeyId || user.supportSessionId)) {
-      throw new ForbiddenException('Shops, shifts, roster and holidays can be changed only by a signed-in person of the company.');
+      throw new ForbiddenException('The HR setup can be changed only by a signed-in person of the company.');
     }
     const companyId = requireCompanyId(user);
     // Guards run before the tenant of the request is set, and without one the company's own switch is not found.

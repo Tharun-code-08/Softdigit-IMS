@@ -7,9 +7,9 @@ import { companyToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordHrChange, recordHrChanges, type HrChange } from '../employees/hr-history';
-import { daysInclusive, formatDay, parseDay } from '../payroll/pay-lines';
+import { formatDay, parseDay } from '../payroll/pay-lines';
 import { lockHrSetup } from './hr-setup-changes';
-import { assertOpenDay, refused, taken } from './refusals';
+import { assertOpenDay, period, refused, taken } from './refusals';
 import { rosterDays, shiftOn, shopOn, workingPeriod, type UsualLine } from './roster-day';
 import { NO_SHOP, type ChangeRosterDaysDto, type GiveUsualShiftDto, type ListRosterDto, type RosterRowDto, type RosterSavedDto, type RosterUsualShiftDto } from './roster.dto';
 import { loadRoster, workingDays } from './roster.loader';
@@ -261,13 +261,6 @@ function usualChanges(before: Usual | undefined, after: Usual | undefined): HrCh
 }
 
 const inDays = (first: Date, last: Date) => (first.getTime() === last.getTime() ? formatDay(first) : `${formatDay(first)} to ${formatDay(last)}`);
-
-function period({ from, to }: { from: string; to: string }, most: number): [Date, Date] {
-  if (to < from) throw refused('to', 'The last day cannot be before the first one.');
-  const [first, last] = [parseDay(from), parseDay(to)];
-  if (daysInclusive(first, last) > most) throw refused('to', `Choose at most ${most} days.`);
-  return [first, last];
-}
 
 /** What a past day was can count for attendance and pay already, so somebody must be able to read why it changed. */
 function assertReason({ from, reason }: { from: string; reason?: string }, today: Date) {

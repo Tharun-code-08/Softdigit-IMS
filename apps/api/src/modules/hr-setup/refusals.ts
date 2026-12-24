@@ -1,15 +1,25 @@
 import { BadRequestException, ConflictException, ValidationPipe, type Type } from '@nestjs/common';
-import { formatDay } from '../payroll/pay-lines';
+import { daysInclusive, formatDay, parseDay } from '../payroll/pay-lines';
 
 /** The page puts the sentence beside the field, so a refusal names it as the body does. */
 export const refused = (field: string, message: string) => new BadRequestException({ message, details: { field } });
 export const taken = (field: string, message: string) => new ConflictException({ message, details: { field } });
 
-/** From the first day of last month, which is still open for pay, to one year ahead. */
+/** The first day of last month, which is still open for pay. */
+export const firstOpenDay = (today: Date) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
+
+/** To one year ahead. */
 export function assertOpenDay(field: string, day: string, today: Date) {
-  const [year, month] = [today.getUTCFullYear(), today.getUTCMonth()];
-  const [first, last] = [new Date(Date.UTC(year, month - 1, 1)), new Date(Date.UTC(year + 1, month, today.getUTCDate()))];
+  const [first, last] = [firstOpenDay(today), new Date(Date.UTC(today.getUTCFullYear() + 1, today.getUTCMonth(), today.getUTCDate()))];
   if (day < formatDay(first) || day > formatDay(last)) throw refused(field, `Choose a day from ${inWords(first)} to ${inWords(last)}.`);
+}
+
+/** The first and the last day of a period somebody asked for. */
+export function period({ from, to }: { from: string; to: string }, most: number): [Date, Date] {
+  if (to < from) throw refused('to', 'The last day cannot be before the first one.');
+  const [first, last] = [parseDay(from), parseDay(to)];
+  if (daysInclusive(first, last) > most) throw refused('to', `Choose at most ${most} days.`);
+  return [first, last];
 }
 
 /** 1 November 2026 */

@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { cn } from '@/lib/cn';
@@ -27,6 +27,25 @@ function focusedNow() {
   return menu ? document.getElementById(menu.getAttribute('aria-labelledby') ?? '') : document.activeElement;
 }
 
+/**
+ * After a save that was refused, the first field with a problem gets the focus: in a long window its message can lie
+ * outside the part on screen. A message without a field is only brought into view.
+ */
+function useShowProblem(busy: boolean | undefined) {
+  const form = useRef<HTMLFormElement>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!asked.current || busy) return;
+    const field = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    const problem = field ?? form.current?.querySelector<HTMLElement>('[role="alert"]');
+    if (!problem) return;
+    asked.current = false;
+    field?.focus({ preventScroll: true });
+    problem.scrollIntoView?.({ block: 'center' });
+  });
+  return { form, ask: () => { asked.current = true; }, forget: () => { asked.current = false; } };
+}
+
 function Panel({ title, subtitle, onClose, busy, onlyButtonsClose, footer, onSubmit, children, className, body, drawer, plain }: FrameProps) {
   /** What had the focus before. It gets it back, so the keyboard goes on from there. */
   const [opener] = useState(focusedNow);
@@ -44,7 +63,13 @@ function Panel({ title, subtitle, onClose, busy, onlyButtonsClose, footer, onSub
     </>
   );
   const layout = cn('flex min-h-0 flex-col', drawer ? 'h-full' : 'max-h-[calc(100dvh-48px)]');
-  const submit = (event: FormEvent) => { event.preventDefault(); if (!busy) onSubmit?.(); };
+  const { form, ask, forget } = useShowProblem(busy);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    ask();
+    onSubmit?.();
+  };
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <Dialog.Portal>
@@ -55,7 +80,7 @@ function Panel({ title, subtitle, onClose, busy, onlyButtonsClose, footer, onSub
           onInteractOutside={(event) => { if (onlyButtonsClose) event.preventDefault(); }}
           className={cn('hr-root fixed z-[60] bg-hr-surface outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0', className)}
         >
-          {onSubmit ? <form noValidate onSubmit={submit} className={layout}>{inner}</form> : <div className={layout}>{inner}</div>}
+          {onSubmit ? <form ref={form} noValidate onSubmit={submit} onChange={forget} className={layout}>{inner}</form> : <div className={layout}>{inner}</div>}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

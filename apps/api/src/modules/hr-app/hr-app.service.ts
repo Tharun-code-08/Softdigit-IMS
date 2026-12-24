@@ -1,22 +1,25 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EmployeeStatus, MembershipStatus, Prisma } from '@prisma/client';
-import { HR_APP_CLIENT, readNativeClient } from '../../common/auth/app-session';
-import { hrAppMinVersion, readAppVersion } from '../../common/auth/app-version';
+import { hrAppMinVersion } from '../../common/auth/app-version';
 import { maskPhone } from '../../common/otp/phone';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
+import { businessDate } from '../../common/utils/business-date';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
+import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StaffJoinService } from '../auth/staff-join.service';
-import { StaffPhonesService, type PhoneDevice } from '../staff-logins/staff-phones.service';
+import { workingPeriod } from '../hr-setup/roster-day';
+import { StaffPhonesService } from '../staff-logins/staff-phones.service';
+import { deviceOf } from './hr-app-device';
 import type { HrAppStartDto } from './hr-app.dto';
 
 const EMPLOYEE = {
-  id: true, employeeCode: true, name: true, designation: true, joiningDate: true,
+  id: true, employeeCode: true, name: true, designation: true, joiningDate: true, exitDate: true, status: true, isActive: true,
   department: { select: { name: true } },
-  shop: { select: { id: true, shopName: true } },
+  shop: { select: { id: true, shopName: true, hrRules: { select: { attendanceFrom: true } } } },
 } satisfies Prisma.EmployeeSelect;
 type EmployeeRow = Prisma.EmployeeGetPayload<{ select: typeof EMPLOYEE }>;
 
@@ -30,6 +33,7 @@ export class HrAppService {
     private readonly config: ConfigService,
     private readonly staffJoin: StaffJoinService,
     private readonly phones: StaffPhonesService,
+    private readonly flags: FeatureFlagsService,
   ) {}
 
   async start(user: RequestUser, headers: Record<string, string | string[] | undefined>): Promise<HrAppStartDto> {
@@ -56,7 +60,7 @@ export class HrAppService {
       invitations,
       employee: employee && employeeAnswer(employee, leads),
       phone: state ? { state } : null,
-      parts: { ...PARTS },
+      parts: { ...PARTS, attendance: employee !== null && (await this.hasAttendance(companyId, employee, timeZone)) },
     };
   }
 
@@ -73,16 +77,17 @@ export class HrAppService {
     );
   }
 
+  /** Works here today or later, in a shop whose first day of attendance is set. Without a shop any shop of the company counts, as for a check-in. */
+  private async hasAttendance(companyId: string, employee: EmployeeRow, timeZone: string): Promise<boolean> {
+    if (!workingPeriod(employee, businessDate(new Date(), timeZone), null)) return false;
+    if (!(await this.flags.isEnabled(companyId, 'hr-attendance'))) return false;
+    if (employee.shop) return Boolean(employee.shop.hrRules?.attendanceFrom);
+    return (await this.prisma.hrShopRules.count({ where: { companyId, attendanceFrom: { not: null } } })) > 0;
+  }
+
   private leadsOf(companyId: string, employeeId: string) {
     return this.prisma.employee.count({ where: { companyId, reportsToId: employeeId, isActive: true, status: { not: EmployeeStatus.EXITED } } });
   }
-}
-
-/** The phone the access token was given to. A token used with other headers, or from the website, is not the HR app. */
-function deviceOf(user: RequestUser, headers: Record<string, string | string[] | undefined>): PhoneDevice {
-  const app = readNativeClient(headers);
-  if (app.client !== HR_APP_CLIENT || !app.deviceId || app.deviceId !== user.appDeviceId) throw new BadRequestException('This works in the HR app.');
-  return { deviceId: app.deviceId, name: app.deviceName, appVersion: readAppVersion(headers) };
 }
 
 /** "+91 ••••• •4321" */
