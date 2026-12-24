@@ -1,7 +1,8 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@/prisma/prisma.service';
 import { UpdateNotificationPreferenceDto } from '../dto';
-import { NotificationPreference } from '@prisma/client';
+import { MembershipStatus, NotificationPreference, RoleName } from '@prisma/client';
+import { TenantContext } from '../../../common/tenant/tenant-context';
 
 @Injectable()
 export class NotificationPreferenceService {
@@ -56,6 +57,36 @@ export class NotificationPreferenceService {
     }
 
     return preferences;
+  }
+
+  /**
+   * A person has one set of settings for all their companies. Somebody else may change it only as an Owner of every
+   * company this person owns, also while their login there is paused.
+   */
+  async assertMayChange(userId: string, callerId: string): Promise<void> {
+    if (userId === callerId) return;
+    const role = { name: RoleName.OWNER };
+    // With system access: row security shows only the company the caller works in.
+    const ownedWithoutCaller = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.companyMembership.count({
+        where: {
+          userId,
+          role,
+          status: { not: MembershipStatus.REMOVED },
+          company: { memberships: { none: { userId: callerId, role, status: MembershipStatus.ACTIVE } } },
+        },
+      }),
+    );
+    if (ownedWithoutCaller > 0) throw new ForbiddenException('Only this person can change their notification settings');
+  }
+
+  /** Somebody's own settings, from whichever of their companies: row security shows them in one of these only. */
+  getOwnPreferences(userId: string, companyId: string): Promise<NotificationPreference> {
+    return TenantContext.runWithSystemAccess(() => this.getOrCreatePreferences(userId, companyId));
+  }
+
+  updateOwnPreferences(userId: string, companyId: string, dto: UpdateNotificationPreferenceDto): Promise<NotificationPreference> {
+    return TenantContext.runWithSystemAccess(() => this.updatePreferences(userId, companyId, dto));
   }
 
   /**

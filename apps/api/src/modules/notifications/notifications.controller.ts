@@ -10,6 +10,7 @@ import {
   Param,
   Query,
   UseGuards,
+  ForbiddenException,
   HttpCode,
   HttpStatus,
   Logger,
@@ -59,15 +60,24 @@ export class NotificationController {
     @CurrentUser() user: RequestUser,
   ): Promise<NotificationResponseDto> {
     this.logger.debug(`Creating notification for user ${user.id}`);
-    const companyId = requireCompanyId(user);
-    await this.notificationService.assertUserInCompany(dto.userId, companyId);
+    const companyId = await this.adminTarget(user, dto.userId);
     return this.notificationService.create(dto, user.id, companyId);
   }
 
-  /** Admin preference routes act on the named user, who must be in the caller's company. */
+  /** Whom an administrator may act on: somebody in their company, and an Owner only as an Owner. */
   private async adminTarget(user: RequestUser, userId: string): Promise<string> {
     const companyId = requireCompanyId(user);
-    await this.notificationService.assertUserInCompany(userId, companyId);
+    const role = await this.notificationService.roleIn(userId, companyId);
+    if (role === RoleName.OWNER && user.role !== RoleName.OWNER) {
+      throw new ForbiddenException('Only an Owner can manage the notifications of an Owner');
+    }
+    return companyId;
+  }
+
+  /** Whose settings an administrator may change. They count in every company that person belongs to. */
+  private async settingsTarget(user: RequestUser, userId: string): Promise<string> {
+    const companyId = await this.adminTarget(user, userId);
+    await this.preferenceService.assertMayChange(userId, user.id);
     return companyId;
   }
 
@@ -188,7 +198,7 @@ export class NotificationController {
   async getMyPreferences(
     @CurrentUser() user: any,
   ): Promise<NotificationPreferenceResponseDto> {
-    return this.preferenceService.getOrCreatePreferences(user.id, user.companyId!);
+    return this.preferenceService.getOwnPreferences(user.id, user.companyId!);
   }
 
   @Get('preferences/:userId')
@@ -212,7 +222,7 @@ export class NotificationController {
     @Body() dto: UpdateNotificationPreferenceDto,
     @CurrentUser() user: any,
   ): Promise<NotificationPreferenceResponseDto> {
-    return this.preferenceService.updatePreferences(user.id, user.companyId!, dto);
+    return this.preferenceService.updateOwnPreferences(user.id, user.companyId!, dto);
   }
 
   @Put('preferences/:userId')
@@ -225,7 +235,7 @@ export class NotificationController {
     @Body() dto: UpdateNotificationPreferenceDto,
     @CurrentUser() user: RequestUser,
   ): Promise<NotificationPreferenceResponseDto> {
-    const companyId = await this.adminTarget(user, userId);
+    const companyId = await this.settingsTarget(user, userId);
     return this.preferenceService.updatePreferences(userId, companyId, dto);
   }
 
@@ -238,7 +248,7 @@ export class NotificationController {
     @Param('userId') userId: string,
     @CurrentUser() user: RequestUser,
   ): Promise<NotificationPreferenceResponseDto> {
-    const companyId = await this.adminTarget(user, userId);
+    const companyId = await this.settingsTarget(user, userId);
     return this.preferenceService.resetToDefaults(userId, companyId);
   }
 
@@ -252,7 +262,7 @@ export class NotificationController {
     @Body() body: { enable: boolean },
     @CurrentUser() user: RequestUser,
   ): Promise<NotificationPreferenceResponseDto> {
-    const companyId = await this.adminTarget(user, userId);
+    const companyId = await this.settingsTarget(user, userId);
     return this.preferenceService.bulkToggle(userId, companyId, body.enable);
   }
 }
