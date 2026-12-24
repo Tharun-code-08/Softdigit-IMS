@@ -178,6 +178,16 @@ describe('ConfigResolverService', () => {
     expect(resolved.modules['purchase-orders'].config.mandatoryFields).toEqual(['remarks']);
   });
 
+  it('has Notifications on, whatever a stored version says for the company or for a shop', async () => {
+    const v1 = JSON.parse(JSON.stringify(snapshotFrom([], 1))) as PublishedSnapshot;
+    v1.company.notifications.enabled = false;
+    v1.shops[SHOP] = { notifications: { enabled: false, config: {} } };
+    const { resolver } = setup({ [COMPANY]: [v1] });
+    for (const shopId of [null, SHOP]) {
+      expect((await inTenant(() => resolver.resolve({ shopId }))).modules.notifications.enabled).toBe(true);
+    }
+  });
+
   it('ignores a corrupt Redis snapshot and reloads it from Postgres', async () => {
     const { resolver, store, prisma } = setup({ [COMPANY]: [snapshotFrom([], 1)] });
     store.set(latestVersionCacheKey(COMPANY), '1');
