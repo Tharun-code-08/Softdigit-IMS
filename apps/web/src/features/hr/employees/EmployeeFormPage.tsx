@@ -150,6 +150,13 @@ function Editor({ employee, hasJobTab = false, onRead }: { employee: Employee | 
     setForm({ ...toggled('idProofNumber'), idProofType: isRemoved('idProofNumber') ? (loaded?.idProofType ?? '') : '' });
   }
 
+  /** Without another ID there is no number of it either. Choosing one again keeps the saved number. */
+  function chooseOtherId(value: string) {
+    const idProofType = value === NONE ? '' : value;
+    const turns = !!loaded?.idProofNumber && isRemoved('idProofNumber') !== !idProofType;
+    setForm({ ...(turns ? toggled('idProofNumber') : form), idProofType });
+  }
+
   /** Takes in the record as it is now. What was typed stays. */
   async function readAgain() {
     if (!loaded || !onRead) return;
@@ -161,7 +168,7 @@ function Editor({ employee, hasJobTab = false, onRead }: { employee: Employee | 
     // The next save is refused again, so this one can be asked for again.
     if (error || !data) return setFormError(employeeSaveProblem(error).message);
     setFormError('');
-    setForm(onNewerRecord(form, loaded, data));
+    setForm((now) => onNewerRecord(now, loaded, data));
     setLoaded(data);
   }
 
@@ -264,14 +271,14 @@ function Editor({ employee, hasJobTab = false, onRead }: { employee: Employee | 
               <TextField label="UPI id" placeholder="name@bank" autoComplete="off" {...field('upiId')} />
             </Card>
           )}
-          {canSetBank && hasNewerFields && (
+          {canSetBank && hasNewerFields && !isOwn && (
             <Card className={two}>
               <h2 className={`hr-headline ${wide}`}>ID numbers</h2>
               <NumberField label="PAN" placeholder="ABCDE1234F" {...number('panNumber')} />
               <NumberField label="PF number (UAN)" inputMode="numeric" placeholder="12 digits" {...number('uanNumber')} />
               <NumberField label="ESI number" inputMode="numeric" placeholder="10 digits" {...number('esiNumber')} />
-              <TextField label="Aadhaar, last four digits" inputMode="numeric" maxLength={4} placeholder="1234" autoComplete="off" helper="Never the whole number." {...field('aadhaarLast4')} />
-              <SelectField label="Another ID" options={withCurrent([{ value: NONE, label: 'None' }, ...asOptions(OTHER_IDS)], loaded?.idProofType ? { value: loaded.idProofType, label: loaded.idProofType } : null)} {...optional('idProofType')} />
+              <TextField label="Aadhaar, last four digits" inputMode="numeric" placeholder="1234" autoComplete="off" helper="Never the whole number." {...field('aadhaarLast4')} />
+              <SelectField label="Another ID" options={withCurrent([{ value: NONE, label: 'None' }, ...asOptions(OTHER_IDS)], loaded?.idProofType ? { value: loaded.idProofType, label: loaded.idProofType } : null)} {...optional('idProofType')} onChange={chooseOtherId} />
               <NumberField label="ID number" placeholder="Number of the other ID" {...number('idProofNumber')} onToggle={toggleOtherId} />
             </Card>
           )}

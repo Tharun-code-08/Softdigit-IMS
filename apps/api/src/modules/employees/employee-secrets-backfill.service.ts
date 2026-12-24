@@ -1,4 +1,4 @@
-import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -6,14 +6,16 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { keyringFromEnv } from '../secret-vault/vault-crypto';
 import { isPan, openEmployeeSecret, PLAIN_FIELDS, saveSecret, SECRET_FIELDS, type PlainField } from './employee-secrets';
 
+const HOUR_MS = 3_600_000;
+
 /**
- * Moves bank and ID numbers saved before employee_secrets existed out of the plain columns, and a PAN that was saved as
- * another ID into its own field. A migration cannot do it: it has no access to the vault key. Runs at every start and
- * finds nothing once all are moved.
+ * Moves bank and ID numbers saved before employee_secrets existed out of the plain columns at every start, and every hour
+ * a PAN that was saved as another ID into its own field. A migration cannot do it: it has no access to the vault key.
  */
 @Injectable()
-export class EmployeeSecretsBackfillService implements OnApplicationBootstrap {
+export class EmployeeSecretsBackfillService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(EmployeeSecretsBackfillService.name);
+  private timer?: NodeJS.Timeout;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -24,9 +26,18 @@ export class EmployeeSecretsBackfillService implements OnApplicationBootstrap {
     if (process.env.NODE_ENV === 'test') return;
     // Every company's rows: system access is explicit.
     void TenantContext.runWithSystemAccess(() => this.moveAll())
-      .catch((error: Error) => this.logger.error(`Bank and ID numbers of staff are still stored unencrypted: ${error.message}`))
-      .then(() => TenantContext.runWithSystemAccess(() => this.movePans()))
-      .catch((error: Error) => this.logger.error(`PANs of staff are still stored as another ID: ${error.message}`));
+      .catch((error: Error) => this.logger.error(`Bank and ID numbers of staff are still stored unencrypted: ${error.message}`));
+    // Not at the start: a release that fails its first check goes back to a server that may not know the new field. And so
+    // it also happens soon after hr-people is switched on.
+    this.timer = setInterval(() => {
+      void TenantContext.runWithSystemAccess(() => this.movePans())
+        .catch((error: Error) => this.logger.error(`PANs of staff are still stored as another ID: ${error.message}`));
+    }, HOUR_MS);
+    this.timer.unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.timer);
   }
 
   async moveAll(): Promise<number> {
@@ -91,7 +102,7 @@ export class EmployeeSecretsBackfillService implements OnApplicationBootstrap {
       const owner = { companyId: row.companyId, employeeId: id };
       await saveSecret(tx, owner, 'PAN', number.toUpperCase());
       await saveSecret(tx, owner, 'ID_PROOF', null);
-      await tx.employee.update({ where: { id }, data: { idProofType: null }, select: { id: true } });
+      await tx.employee.update({ where: { id }, data: { idProofType: null, recordVersion: { increment: 1 } }, select: { id: true } });
       return true;
     });
   }

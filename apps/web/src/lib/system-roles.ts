@@ -534,7 +534,7 @@ export const PERMISSION_OPTIONS = [
  * (B1.4). The role editor shows the name and keeps the string beside it.
  */
 export const PERMISSION_TITLES: Record<string, string> = {
-  'employee:private': 'See and change bank details and ID numbers of staff (only the Owner can give this)',
+  'employee:private': 'See and change bank details, ID numbers and documents of staff (only the Owner can give this)',
   'payroll:read': 'See salaries, payslips and payroll runs (only the Owner can give this)',
   'payroll:manage': 'Change salaries; build, approve and pay payroll runs (only the Owner can give this)',
   'attendance:private': 'See the photos and map points of check-ins (only the Owner can give this)',

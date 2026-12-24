@@ -66,13 +66,13 @@ export function AddDocumentDialog({ employeeId, name, onClose }: { employeeId: s
       onSubmit={() => void submit()}
       footer={<><CancelButton busy={add.isPending} onClick={onClose} /><Button type="submit" busy={add.isPending && 'Adding'}>Add document</Button></>}
     >
-      <FileField label="File" helper="PDF, JPEG or PNG, up to 5 MB." accept={ACCEPTED_FILES} file={file} onChange={change(setFile)} error={problem.fields.file} />
+      <FileField label="File" helper="PDF, JPEG or PNG, up to 5 MB." accept={ACCEPTED_FILES} file={file} onChange={change((next: File | null) => { setFile(next); setCovered(false); })} error={problem.fields.file} />
       <SelectField label="What it is" placeholder="Choose one" value={kind} onChange={(value) => change(setKind)(value as DocumentKind)} options={DOCUMENT_KINDS} error={problem.fields.kind} />
       {kind === 'ID_PROOF' && <Checkbox showLabel label={AADHAAR} checked={covered} onChange={change(setCovered)} />}
       {kind === 'ID_PROOF' && <Note icon="info">Take another ID than Aadhaar if the person has one.</Note>}
       <TextField label="Title, if you want to add one" placeholder="Driving licence" maxLength={100} value={title} onChange={change(setTitle)} error={problem.fields.title} />
       <EndDate endsOn={endsOn} onChange={change(setEndsOn)} error={problem.fields.endsOn} />
-      <Note icon="info">Do not add medical papers. The Owner and HR can open these files, nobody else.</Note>
+      <Note icon="info">Do not add medical papers. These files are for the Owner, HR and whoever the Owner lets see bank and ID numbers.</Note>
       {problem.window && <Banner tone="danger" title={problem.window} />}
     </Modal>
   );
@@ -91,8 +91,10 @@ function useDocumentWindow(employeeId: string, openedWith: EmployeeDocument, fie
 export function ChangeDocumentDialog({ employeeId, document: openedWith, onClose }: { employeeId: string; document: EmployeeDocument; onClose: () => void }) {
   const save = useChangeDocument(employeeId);
   const { document, errors, show, clear, refused, banner } = useDocumentWindow(employeeId, openedWith, ['title', 'endsOn']);
-  const [title, setTitle] = useState(openedWith.title ?? '');
-  const [endsOn, setEndsOn] = useState(openedWith.endsOn);
+  // Only what was typed: after Reload the rest is as somebody else has made it.
+  const [typed, setTyped] = useState<{ title?: string; endsOn?: string | null }>({});
+  const { title, endsOn } = { title: document.title ?? '', endsOn: document.endsOn, ...typed };
+  const type = (more: typeof typed) => { setTyped({ ...typed, ...more }); clear(); };
 
   async function submit() {
     if (endsOn === '') return show({ fields: { endsOn: 'Choose the end date.' }, window: '' });
@@ -114,8 +116,8 @@ export function ChangeDocumentDialog({ employeeId, document: openedWith, onClose
       onSubmit={() => void submit()}
       footer={<><CancelButton busy={save.isPending} onClick={onClose} /><Button type="submit" busy={save.isPending && 'Saving'}>Save</Button></>}
     >
-      <TextField label="Title" maxLength={100} value={title} onChange={(value) => { setTitle(value); clear(); }} error={errors.title} />
-      <EndDate endsOn={endsOn} onChange={(value) => { setEndsOn(value); clear(); }} error={errors.endsOn} />
+      <TextField label="Title" maxLength={100} value={title} onChange={(value) => type({ title: value })} error={errors.title} />
+      <EndDate endsOn={endsOn} onChange={(value) => type({ endsOn: value })} error={errors.endsOn} />
       {banner}
     </Modal>
   );

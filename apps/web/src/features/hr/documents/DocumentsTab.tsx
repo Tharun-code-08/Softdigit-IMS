@@ -32,7 +32,7 @@ type Props = {
   hasLeft: boolean;
 };
 
-/** The tab "Documents" of one employee. Only the Owner and HR ever see it, and of somebody whose pay is hidden only the Owner. */
+/** The tab "Documents" of one employee, for whoever may see ID numbers. Of somebody whose pay is hidden only the Owner sees it. */
 export function DocumentsTab({ employeeId, name, isOwn, canChange, hasLeft }: Props) {
   const documents = useEmployeeDocuments(employeeId);
   const openDocument = useOpenDocument(employeeId);
@@ -43,10 +43,12 @@ export function DocumentsTab({ employeeId, name, isOwn, canChange, hasLeft }: Pr
   const close = () => setOpen(null);
 
   async function show(entry: EmployeeDocument) {
+    if (opening) return;
     setOpening(entry.id);
     try {
       const file = await openDocument(entry.id);
-      if (entry.type === 'PDF') saveFile(file, `${documentName(entry)}.pdf`);
+      // Without the title: the name can stand in the list of downloads of a computer that others use.
+      if (entry.type === 'PDF') saveFile(file, `${kindText(entry.kind)}.pdf`);
       else setOpen({ window: 'picture', title: documentName(entry), picture: file });
     } catch (err: unknown) {
       showActionError({ message: getApiErrorMessage(err, 'Could not open the document') });
@@ -80,7 +82,8 @@ export function DocumentsTab({ employeeId, name, isOwn, canChange, hasLeft }: Pr
       key: 'actions', header: <span className="sr-only">Actions</span>, width: 140, right: true,
       cell: (row) => (row.deleted ? <Badge status="deleted" /> : (
         <span className="inline-flex items-center">
-          <Button look="tertiary" size="small" disabled={opening !== null} aria-label={`${row.type === 'PDF' ? 'Save' : 'Open'} ${documentName(row)}`} onClick={() => void show(row)}>{row.type === 'PDF' ? 'Save' : 'Open'}</Button>
+          {/* The pressed one stays usable, or the browser takes the keyboard off it and closing the picture leads nowhere. */}
+          <Button look="tertiary" size="small" disabled={opening !== null && opening !== row.id} aria-label={`${row.type === 'PDF' ? 'Save' : 'Open'} ${documentName(row)}`} onClick={() => void show(row)}>{row.type === 'PDF' ? 'Save' : 'Open'}</Button>
           {mayChange && <RowMenu
             name={documentName(row)}
             items={[
@@ -105,7 +108,7 @@ export function DocumentsTab({ employeeId, name, isOwn, canChange, hasLeft }: Pr
               <Card><CardTitle action={addButton}>Documents</CardTitle></Card>
               <DataTable caption={`Documents of ${name}`} columns={columns} rows={inOrder(rows, hasLeft)} rowKey={(row) => row.id} />
               {hasLeft && mayChange && <Note icon="info">{name} has left, so the oldest documents come first. Nothing is deleted by itself: delete what is not needed any more.</Note>}
-              <Note icon="shield">Only the Owner and HR see this list. Opening a file is recorded in the change history.</Note>
+              <Note icon="shield">Only the Owner, HR and whoever the Owner lets see bank and ID numbers have this list. Opening a file is recorded in the change history.</Note>
             </>
           ))}
       </Loaded>

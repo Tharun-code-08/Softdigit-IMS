@@ -496,6 +496,27 @@ describe('Documents and ID numbers', () => {
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { uanNumber: '100200300400', gender: 'Other', idProofNumber: null, idProofType: null, version: 7 }));
   });
 
+  it('removes the number of another ID with its kind, and keeps it when one is chosen again', async () => {
+    renderAt('/hr/employees/e1/edit');
+    choose(await screen.findByLabelText('Another ID'), 'None');
+    expect(screen.getByLabelText('ID number')).toHaveAccessibleDescription(/removed when you save/);
+    choose(screen.getByLabelText('Another ID'), 'Voter ID');
+    expect(screen.getByLabelText('ID number')).toHaveAccessibleDescription(/^Saved: •••• 4567/);
+    choose(screen.getByLabelText('Another ID'), 'None');
+    save();
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { idProofNumber: null, idProofType: null, version: 7 }));
+  });
+
+  it('never cuts a whole Aadhaar number to its first four digits, and does not send it', async () => {
+    renderAt('/hr/employees/e1/edit');
+    const digits = await screen.findByLabelText('Aadhaar, last four digits');
+    expect(digits).not.toHaveAttribute('maxlength');
+    fireEvent.change(digits, { target: { value: '234112349012' } });
+    save();
+    await waitFor(() => expect(digits).toHaveAccessibleDescription(/Type only the last four digits/));
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+
   it("puts the server's sentence about a number at its field", async () => {
     api.patch.mockRejectedValue(refusal(400, { code: 'BAD_REQUEST', message: 'A PAN has 5 letters, 4 digits and 1 letter.', details: { field: 'panNumber' } }));
     renderAt('/hr/employees/e1/edit');
@@ -521,6 +542,22 @@ describe('Documents and ID numbers', () => {
     expect(screen.getByLabelText('ESI number')).toHaveValue('1234567890');
     save();
     await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/employees/e1', { esiNumber: '1234567890', version: 8 }));
+  });
+
+  it('keeps what is typed while the record is read again', async () => {
+    api.patch.mockRejectedValueOnce(refusal(409, { code: 'CHANGED_MEANWHILE', message: 'x', details: { by: 'Meena', at: '2026-12-02T05:35:00.000Z' } }));
+    renderAt('/hr/employees/e1/edit');
+    fireEvent.change(await screen.findByLabelText('ESI number'), { target: { value: '1234567890' } });
+    save();
+    let answer = (_: unknown) => {};
+    detail = () => new Promise((resolve) => { answer = resolve; }) as never;
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Loading/ })).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('PF number (UAN)'), { target: { value: '100200300400' } });
+    answer(ok({ ...asha, ...numbers, version: 8, email: 'new@shop.test' }));
+    await waitFor(() => expect(screen.getByLabelText('Email')).toHaveValue('new@shop.test'));
+    expect(screen.getByLabelText('PF number (UAN)')).toHaveValue('100200300400');
+    expect(screen.getByLabelText('ESI number')).toHaveValue('1234567890');
   });
 
   it('keeps a typed number out of what the pages have loaded', async () => {

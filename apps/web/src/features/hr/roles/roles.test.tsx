@@ -475,7 +475,18 @@ describe('what somebody may do', () => {
     answers['/employees/e1'] = { ...asha, user: null };
     if (settings) answers['/hr-settings'] = settings;
     open('/hr/employees/e1');
-    expect(await screen.findByText(`This is your own record. Only the Owner can change your ${named}, bank details, dates, status and login.`)).toBeInTheDocument();
+    expect(await screen.findByText(`This is your own record. Only the Owner can change your ${named}, bank details, ID numbers, dates, status and login.`)).toBeInTheDocument();
+  });
+
+  it('the form of the own record has no field for the ID numbers, which the server refuses', async () => {
+    signIn('SALES', HR_RIGHTS);
+    access = { ...doorOpen({ ...EVERYTHING, giveHr: false }), ownEmployeeId: 'e1' };
+    answers['/employees/e1'] = { ...asha, user: null, version: 1, panNumber: null };
+    answers['/hr-settings'] = [];
+    open('/hr/employees/e1/edit');
+    expect(await screen.findByLabelText('Emergency contact')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Gender')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'ID numbers' })).not.toBeInTheDocument();
   });
 
   it('the kind "HR role and salaries" is in the history of a company with an HR role, and names the person', async () => {

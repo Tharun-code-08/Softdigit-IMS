@@ -227,6 +227,8 @@ export function employeeFormErrors(form: EmployeeForm, payload: EmployeePayload,
     if (!relative && form.fatherOrHusband) errors.fatherOrHusbandName = 'Type the name, or choose neither.';
   }
   if (payload.idProofNumber && !form.idProofType) errors.idProofType = 'Choose which ID this is.';
+  // Before a whole number is sent anywhere.
+  if (payload.aadhaarLast4 && !/^\d{4}$/.test(payload.aadhaarLast4)) errors.aadhaarLast4 = 'Type only the last four digits.';
   return errors;
 }
 

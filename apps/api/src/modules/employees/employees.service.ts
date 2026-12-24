@@ -466,7 +466,7 @@ export class EmployeesService {
       const changes: HrChange[] = [
         ...changedFields(current, employee, HISTORY_FIELDS),
         // The end of a number says nothing about the rest; the four digits of Aadhaar are all there is.
-        ...secretFields.filter((field) => field in numbers && !(field === 'aadhaarLast4' && before[field] === numbers[field])).map((field) => ({ field, from: before[field], to: numbers[field] })),
+        ...secretFields.filter((field) => field in numbers && !((field === 'aadhaarLast4' || before[field] === null) && before[field] === numbers[field])).map((field) => ({ field, from: before[field], to: numbers[field] })),
       ];
       if (changes.some(({ field }) => field === 'fatherOrHusbandName' || field === 'fatherOrHusband')) assertWholeRelative(employee);
       const ofAge = changes.find(({ field }) => field === 'dateOfBirth' || field === 'joiningDate');
@@ -539,9 +539,9 @@ export class EmployeesService {
     return tx.employee.update({ where: { id }, data: { recordVersion: { increment: 1 } }, select: { recordVersion: true } });
   }
 
-  /** Who changed the person last on the form, and when. */
+  /** Who changed the person last on the form, and when. What the clock changed has a reason. */
   private async lastChange(tx: Prisma.TransactionClient, companyId: string, employeeId: string) {
-    const last = await tx.hrHistory.findFirst({ where: { companyId, employeeId, action: 'EMPLOYEE_CHANGED' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { actorId: true, createdAt: true } });
+    const last = await tx.hrHistory.findFirst({ where: { companyId, employeeId, action: 'EMPLOYEE_CHANGED', reason: null }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { actorId: true, createdAt: true } });
     return { changedById: last?.actorId ?? null, changedAt: last?.createdAt ?? new Date() };
   }
 

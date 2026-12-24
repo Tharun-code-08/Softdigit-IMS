@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import type { EmployeeDocument } from '@/hooks/use-employee-documents';
@@ -139,6 +139,20 @@ describe('adding', () => {
     expect(third).not.toBe(first);
   });
 
+  it('asks again whether the Aadhaar number is covered when another file is chosen', async () => {
+    const user = open();
+    await user.click(await button('Add document'));
+    const box = await dialog();
+    await user.upload(box.getByLabelText('File'), pdf());
+    await user.click(box.getByRole('combobox', { name: 'What it is' }));
+    await user.click(await screen.findByRole('option', { name: 'ID proof' }));
+    await user.click(box.getByRole('checkbox', { name: /first eight digits/ }));
+    await user.upload(box.getByLabelText('File'), pdf('other.pdf'));
+    await user.click(box.getByRole('button', { name: 'Add document' }));
+    expect(await box.findByText('Tick that the Aadhaar number is covered.')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
   it('says in plain words that the storage of the company is full', async () => {
     api.post.mockRejectedValue(refusal(429, { code: 'TENANT_QUOTA_EXCEEDED', message: 'Storage quota exceeded' }));
     const user = open();
@@ -164,6 +178,20 @@ describe('opening', () => {
     await user.click(await button('Save Appointment letter'));
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    click.mockRestore();
+  });
+
+  it('names a saved PDF by its kind only, and leads the keyboard back to the button after a picture', async () => {
+    const names: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+    list = [paper('d5', { title: 'PAN ABCDE1234F' }), training];
+    api.post.mockResolvedValue({ data: new Blob(['x']) });
+    const user = open();
+    await user.click(await button('Save PAN ABCDE1234F'));
+    await waitFor(() => expect(names).toEqual(['Contract.pdf']));
+    await user.click(await button('Open Retail training'));
+    await user.click((await dialog()).getAllByRole('button', { name: 'Close' })[0]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Open Retail training' })).toHaveFocus());
     click.mockRestore();
   });
 
@@ -202,6 +230,23 @@ describe('changing and deleting', () => {
     expect(box.getByLabelText('Title')).toHaveValue('Course 2026');
     await user.click(box.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith(`${LIST}/d1`, { version: 4, title: 'Course 2026', endsOn: null }));
+  });
+
+  it('takes in what somebody else changed where nothing was typed', async () => {
+    api.patch.mockImplementationOnce(async () => {
+      list = [{ ...training, title: 'Retail course', version: 4 }, licence];
+      throw refusal(409, { code: 'CHANGED_MEANWHILE', message: 'x', details: { by: 'Meena', at: '2026-03-02T05:35:00.000Z' } });
+    });
+    api.patch.mockResolvedValue(ok(training));
+    const user = open();
+    const box = await fromMenu(user, 'Retail training', 'Change title and end date');
+    await user.click(box.getByRole('checkbox', { name: 'It has an end date' }));
+    fireEvent.change(box.getByLabelText('End date'), { target: { value: '2027-06-30' } });
+    await user.click(box.getByRole('button', { name: 'Save' }));
+    await user.click(await box.findByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(box.getByLabelText('Title')).toHaveValue('Retail course'));
+    await user.click(box.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith(`${LIST}/d1`, { version: 4, title: 'Retail course', endsOn: '2027-06-30' }));
   });
 
   it('deleting needs a reason', async () => {

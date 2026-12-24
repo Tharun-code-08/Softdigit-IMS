@@ -203,7 +203,7 @@ describe('HR: the rest of the record of a person (e2e)', () => {
     });
   });
 
-  it('a PAN that was saved as another ID goes into its own field at the start of the server, and nothing else does', async () => {
+  it('a PAN that was saved as another ID goes into its own field by itself, and nothing else does', async () => {
     if (!E2E_DB_ENABLED) return;
     const people: Record<string, Json> = {};
     await flag('hr-people', false);
@@ -219,9 +219,11 @@ describe('HR: the rest of the record of a person (e2e)', () => {
     await Promise.all([job.movePans(), job.movePans()]);
     await job.movePans();
     for (const name of ['a', 'b']) {
-      expect(await read(people[name])).toMatchObject({ panNumber: '•••• 234F', idProofType: null, idProofNumber: null, version: 1 });
+      expect(await read(people[name])).toMatchObject({ panNumber: '•••• 234F', idProofType: null, idProofNumber: null, version: 2 });
       expect(await asOwner('post', `/employees/${people[name].id}/reveal`, 201, { field: 'panNumber' })).toEqual({ value: PAN });
     }
+    // Typed before the move, for the number as it was.
+    expect(await change(people.a, 409, { version: 1, idProofNumber: 'PQRSX9876Z' })).toMatchObject({ code: 'CHANGED_MEANWHILE' });
     expect(await read(people.c)).toMatchObject({ panNumber: null, idProofType: 'PAN', idProofNumber: '•••• 4567' });
     expect(await read(people.d)).toMatchObject({ panNumber: null, idProofType: 'Passport', idProofNumber: '•••• 234F' });
     expect(await read(people.e)).toMatchObject({ panNumber: '•••• 876Z', idProofType: 'Pan', idProofNumber: '•••• 234F' });
@@ -270,9 +272,13 @@ describe('HR: the rest of the record of a person (e2e)', () => {
     expect(await read(person)).toMatchObject({ version: 1 });
     expect(await change(person, 200, { version: 1, notes: 'One' }, hr.token)).toMatchObject({ version: 2 });
     expect(await change(person, 409, { version: 1, notes: 'Two' })).toMatchObject({ code: 'CHANGED_MEANWHILE', details: { by: 'The ADMIN', at: expect.any(String) } });
-    // The same again, and one that leaves every field as it is.
+    // The same again, and numbers taken away where there is none.
     expect(await change(person, 200, { version: 2, notes: 'One' })).toMatchObject({ version: 2, notes: 'One' });
+    expect(await change(person, 200, { version: 2, panNumber: '', uanNumber: null, esiNumber: null, idProofNumber: null, bankAccountNumber: null, aadhaarLast4: null })).toMatchObject({ version: 2 });
     expect(await historyOf(person)).toHaveLength(2);
+    // What the clock changed later is not what stands in the way.
+    await prisma.hrHistory.create({ data: { companyId: owner.companyId, employeeId: person.id, actorId: owner.user.id, action: 'EMPLOYEE_CHANGED', changes: [{ field: 'status', from: 'ACTIVE', to: 'EXITED' }], reason: 'By the system: last day was 1 July 2027', createdAt: new Date(Date.now() + 60_000) } });
+    expect(await change(person, 409, { version: 1, notes: 'Two' })).toMatchObject({ details: { by: 'The ADMIN' } });
     // An older form sends no version.
     expect(await change(person, 200, { notes: 'Three' })).toMatchObject({ version: 3 });
     for (const version of [0, 1.5, 'x']) await change(person, 400, { version, notes: 'x' });

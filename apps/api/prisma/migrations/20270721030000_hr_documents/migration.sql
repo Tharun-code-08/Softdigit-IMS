@@ -1,13 +1,10 @@
--- HR: documents of staff, the father's or husband's name, and a version of each record. Idempotent.
+-- HR: documents of staff. Idempotent.
 --
 -- Rollback: delete the files whose storage_key stands in hr_document_files, then
---   DROP TABLE hr_document_files, hr_documents; DROP TYPE "HrDocumentKind", "HrDocumentType";
---   ALTER TABLE employees DROP COLUMN father_or_husband_name, DROP COLUMN father_or_husband, DROP COLUMN record_version;
---   DROP TYPE "HrFatherOrHusband".
+--   DROP TABLE hr_document_files, hr_documents; DROP TYPE "HrDocumentKind", "HrDocumentType".
 
 DO $$ BEGIN CREATE TYPE "HrDocumentKind" AS ENUM ('ID_PROOF', 'ADDRESS_PROOF', 'BANK_PROOF', 'APPOINTMENT_LETTER', 'CONTRACT', 'CERTIFICATE', 'NOTICE_SIGNED', 'BANK_YES_SIGNED', 'OTHER'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE "HrDocumentType" AS ENUM ('PDF', 'JPEG', 'PNG'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN CREATE TYPE "HrFatherOrHusband" AS ENUM ('FATHER', 'HUSBAND'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- One that was deleted stays, without its title.
 CREATE TABLE IF NOT EXISTS "hr_documents" (
@@ -59,10 +56,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS "hr_document_files_document_id_key" ON "hr_doc
 CREATE INDEX IF NOT EXISTS "hr_document_files_company_id_idx" ON "hr_document_files"("company_id");
 -- For the daily deletion, which goes over all companies.
 CREATE INDEX IF NOT EXISTS "hr_document_files_goes_at_idx" ON "hr_document_files"("goes_at");
-
-ALTER TABLE "employees" ADD COLUMN IF NOT EXISTS "father_or_husband_name" VARCHAR(150);
-ALTER TABLE "employees" ADD COLUMN IF NOT EXISTS "father_or_husband" "HrFatherOrHusband";
-ALTER TABLE "employees" ADD COLUMN IF NOT EXISTS "record_version" INTEGER NOT NULL DEFAULT 1;
 
 -- Tenant isolation (fail closed, company scoped), as for hr_job_lines.
 DO $$
