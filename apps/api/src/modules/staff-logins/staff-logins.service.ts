@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditAction, EmployeeStatus, MembershipStatus, Prisma, RoleName, StaffPhoneState } from '@prisma/client';
+import * as QRCode from 'qrcode';
 import { NO_HR_MARKS } from '../../common/auth/hr-marks';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { lastUsedCompanyId } from '../../common/auth/company-members';
@@ -8,7 +9,7 @@ import { endSessionsIn } from '../../common/auth/company-sessions';
 import { NO_EMAIL } from '../../common/auth/no-email';
 import { assertMayTouchLogin } from '../../common/auth/pay-logins';
 import { lockEmployee } from '../../common/auth/staff-phones';
-import { HR_CODE_TTL_MS, INVITATION_TTL_MS, NO_HR_CODE, hashHrCode, indianMobile, newHrCode } from '../../common/auth/staff-login';
+import { HR_CODE_TTL_MS, INVITATION_TTL_MS, NO_HR_CODE, hashHrCode, hrCodeQrText, indianMobile, newHrCode } from '../../common/auth/staff-login';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
@@ -327,8 +328,10 @@ export class StaffLoginsService {
         data: { codeHash: hashHrCode(this.config.getOrThrow<string>('JWT_SECRET'), login.id, code), codeExpiresAt: expiresAt, codeAttempts: 0 },
       });
     });
+    // The phone app scans it in place of typing. Without the picture the digits still work.
+    const qrCodeDataUrl = await QRCode.toDataURL(hrCodeQrText(code), { width: 320, margin: 2 }).catch(() => null);
     // The seconds as well: the clock of the computer that shows the code may be wrong.
-    return { code, phone: login.phoneE164, expiresAt: expiresAt.toISOString(), validForSeconds: HR_CODE_TTL_MS / 1000 };
+    return { code, phone: login.phoneE164, expiresAt: expiresAt.toISOString(), validForSeconds: HR_CODE_TTL_MS / 1000, qrCodeDataUrl };
   }
 
   /** Signs the person out of this company on every phone and keeps them out. */
