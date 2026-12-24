@@ -9,7 +9,7 @@ import { changedFields, recordHrChange } from '../employees/hr-history';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { about, lockHrSetup } from './hr-setup-changes';
 import type { HrShopDto, SaveHrShopDto } from './hr-shops.dto';
-import { refused } from './refusals';
+import { assertOpenDay, refused } from './refusals';
 
 type Rules = Pick<SaveHrShopDto, 'latitude' | 'longitude' | 'radius' | 'outside' | 'noLocation' | 'attendanceFrom'>;
 
@@ -43,7 +43,7 @@ export class HrShopsService {
       const shop = await tx.shop.findFirst({ where: { id: shopId, companyId, isActive: true }, select: SHOP });
       if (!shop) throw new NotFoundException('Shop not found.');
       const before = rulesOf(shop.hrRules);
-      if (dto.attendanceFrom !== before.attendanceFrom) assertFirstDay(dto.attendanceFrom, await companyToday(tx, companyId));
+      if (dto.attendanceFrom !== null && dto.attendanceFrom !== before.attendanceFrom) assertOpenDay('attendanceFrom', dto.attendanceFrom, await companyToday(tx, companyId));
       const changes = changedFields<Rules>(before, dto, RULES);
       if (changes.length) {
         const { latitude, longitude, radius, outside, noLocation } = dto;
@@ -79,14 +79,3 @@ function assertLocation({ latitude, longitude }: SaveHrShopDto) {
     if (value !== null && Number(value.toFixed(7)) !== value) throw refused(field, `The ${field} can have at most 7 decimals.`);
   }
 }
-
-/** From the first day of last month, which is still open for pay, to one year ahead. */
-function assertFirstDay(day: string | null, today: Date) {
-  if (day === null) return;
-  const [year, month] = [today.getUTCFullYear(), today.getUTCMonth()];
-  const [first, last] = [new Date(Date.UTC(year, month - 1, 1)), new Date(Date.UTC(year + 1, month, today.getUTCDate()))];
-  if (day < formatDay(first) || day > formatDay(last)) throw refused('attendanceFrom', `Choose a day from ${inWords(first)} to ${inWords(last)}.`);
-}
-
-/** 1 November 2026 */
-const inWords = (day: Date) => day.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });

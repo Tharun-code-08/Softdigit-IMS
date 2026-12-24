@@ -1,7 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsDateString, IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min } from 'class-validator';
 
-/** What a line is about: the person's record, their login, their pay, a payroll run, or shops, shifts and holidays. */
+/** What a line is about: the person's record, their login, their pay, a payroll run, or shops, shifts, roster and holidays. */
 export const HR_HISTORY_KINDS = ['employee', 'login', 'pay', 'run', 'setup'] as const;
 export type HrHistoryKind = (typeof HR_HISTORY_KINDS)[number];
 

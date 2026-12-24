@@ -386,6 +386,8 @@ describe('HR and payroll (e2e)', () => {
         await hire(),
         await hire({ status: 'EXITED' }),
       ];
+      // As a release before let people save it: exited, without a last working day.
+      await prisma.employee.update({ where: { id: left.id }, data: { exitDate: null } });
       for (const person of [full, joiner, raised, leaver, hourly, left]) await setPay(person.id, basic.id, 18_000, '2026-01-01');
       await setPay(raised.id, basic.id, 21_000, '2026-11-16');
       await setPay(full.id, pf.id, 600, '2026-01-01');

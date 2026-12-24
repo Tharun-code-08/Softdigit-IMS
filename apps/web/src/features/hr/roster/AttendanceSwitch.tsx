@@ -17,7 +17,7 @@ export function AttendanceSwitch() {
           <EmptyState
             icon="clock"
             title="Attendance is not switched on"
-            body="Shifts, holidays and check-in rules can be used once attendance is switched on for your company."
+            body="The roster, shifts, holidays and check-in rules can be used once attendance is switched on for your company."
             action={<ButtonLink to="/hr/employees">Open employees</ButtonLink>}
           />
         )}

@@ -78,13 +78,14 @@ export function useHolidays(year: number) {
   return useQuery({ queryKey: keys.holidays(year), queryFn: async () => apiData(await api.get('/hr-holidays', { params: { year } })) as HolidayYear });
 }
 
-/** Saves, then reads the lists and the history again. */
+/** Saves, then reads the lists, the roster made of them, and the history again. */
 function useSetupMutation<Input, Result>(mutationFn: (input: Input) => Promise<Result>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.all });
+      void qc.invalidateQueries({ queryKey: ['roster'] });
       void qc.invalidateQueries({ queryKey: ['hr-history'] });
     },
   });

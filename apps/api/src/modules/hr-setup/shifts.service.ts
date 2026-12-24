@@ -9,6 +9,7 @@ import { changedFields, recordHrChange, type HrChange, type SetupAction } from '
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { about, lockHrSetup } from './hr-setup-changes';
 import { refused, taken } from './refusals';
+import { peopleWithShift } from './roster.loader';
 import { newestFirst, shiftHours, toMinutes, toTime, versionOn, wrongTime, type ShiftTimes } from './shift-times';
 import type { ChangeShiftDto, NewShiftDto, NewShiftVersionDto, ShiftDto } from './shifts.dto';
 
@@ -48,11 +49,12 @@ export class ShiftsService {
   }
 
   async update(user: RequestUser, id: string, dto: ChangeShiftDto): Promise<ShiftDto> {
-    return this.change(user, async (tx, companyId) => {
+    return this.change(user, async (tx, companyId, today) => {
       const shift = await this.get(tx, companyId, id);
       const { name = shift.name, archived = shift.archived } = dto;
       const [renamed, moved] = [name !== shift.name, archived !== shift.archived];
       if (!archived && (renamed || moved)) await this.assertNameFree(tx, companyId, name, renamed ? 'name' : 'archived', id);
+      if (moved && archived) await this.assertNobodyHas(tx, companyId, id, today);
       if (renamed || moved) await tx.shift.update({ where: { id }, data: { name, archived } });
       return {
         id,
@@ -117,6 +119,12 @@ export class ShiftsService {
     const shift = await tx.shift.findFirst({ where: { id, companyId }, include: { versions: true } });
     if (!shift) throw new NotFoundException('Shift not found.');
     return shift;
+  }
+
+  /** The roster gives a shift under the same lock, so nobody gets it while it goes into the archive. */
+  private async assertNobodyHas(tx: Tx, companyId: string, id: string, today: Date) {
+    const people = await peopleWithShift(tx, companyId, id, today);
+    if (people) throw taken('archived', `${people === 1 ? '1 person has' : `${people} people have`} this shift today or later. Give them another shift first.`);
   }
 
   /** Compared as the unique index does. Not Prisma's insensitive mode, where _ and % stand for other letters. */

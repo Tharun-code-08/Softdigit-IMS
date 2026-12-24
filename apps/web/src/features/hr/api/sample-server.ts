@@ -2,7 +2,7 @@ import { addDays, addMonths, eachDay, formatLength, formatMonth, formatRange, is
 import * as sample from '../data/sample';
 import type {
   AttendanceMonth, AttendanceRow, Dashboard, Employee, EmployeeForm, Fact, Holiday, HrPart, HrRequest, LeaveType, LineKind, Me, MonthLock,
-  PartId, PayComponent, PayLine, Payslip, PayslipLine, PayrollRun, PermissionPolicy, RequestFacts, RequestStatus, RosterCell, RosterRow, Shift, Shop,
+  PartId, PayComponent, PayLine, Payslip, PayslipLine, PayrollRun, PermissionPolicy, RequestFacts, RequestStatus, Shift, Shop,
 } from '../data/types';
 
 /*
@@ -24,7 +24,6 @@ export const SAMPLES = [
 export type SampleName = (typeof SAMPLES)[number];
 
 type StoredRun = Omit<PayrollRun, 'totals'>;
-type Assignment = { employeeIds: string[]; shiftId: string; from: string; to: string; weekOff: string };
 type ByHand = { status: 'present' | 'late'; in: string; out: string; by: string; reason: string };
 
 const ME = 'Suganya Natarajan';
@@ -40,7 +39,6 @@ function createStore(name: SampleName) {
     holidays: sample.holidays(),
     punches: sample.todayPunches(),
     byHand: new Map<string, ByHand>(),
-    assignments: [] as Assignment[],
     locks: new Map<string, MonthLock>(name === 'month-locked' ? [[LAST_MONTH, { by: ME, at: '2026-12-02T11:20' }]] : []),
     requests: sample.requests().filter((request) => name !== 'no-requests' || request.status !== 'waiting'),
     leaveTypes: sample.leaveTypes(),
@@ -120,10 +118,7 @@ export function inviteToApp({ employeeId, phone }: { employeeId: string; phone: 
 const shiftById = (id: string) => db.shifts.find((shift) => shift.id === id);
 const FALLBACK_SHIFT: Shift = { id: '', name: 'No shift', starts: '00:00', ends: '00:00' };
 
-function assignmentFor(employeeId: string, date: string) {
-  return [...db.assignments].reverse().find((item) => item.employeeIds.includes(employeeId) && item.from <= date && date <= item.to);
-}
-const shiftOn = (employee: Employee, date: string) => shiftById(assignmentFor(employee.id, date)?.shiftId ?? employee.shiftId) ?? FALLBACK_SHIFT;
+const shiftOf = (employee: Employee) => shiftById(employee.shiftId) ?? FALLBACK_SHIFT;
 const approvedLeaveOn = (employeeId: string, date: string) =>
   db.requests.some((request) => request.kind === 'leave' && request.status === 'approved' && request.employeeId === employeeId && request.from <= date && date <= request.to);
 const holidayDates = () => new Set(db.holidays.map((holiday) => holiday.date));
@@ -134,7 +129,7 @@ export function attendanceOn(date: string): AttendanceRow[] {
   const order = db.punches.map((punch) => punch.employeeId);
   const place = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
   return onRoster().sort((a, b) => place(a.id) - place(b.id)).flatMap((employee): AttendanceRow[] => {
-    const shift = shiftOn(employee, date);
+    const shift = shiftOf(employee);
     const base = { employeeId: employee.id, shopId: employee.shopId, name: employee.name, designation: employee.designation, shift, out: null, flag: null, evidence: null, byHand: null };
     const hand = db.byHand.get(`${employee.id} ${date}`);
     const punch = date === sample.TODAY ? db.punches.find((item) => item.employeeId === employee.id) : undefined;
@@ -171,7 +166,7 @@ const lockOf = (month: string): MonthLock | null =>
   db.locks.get(month) ?? (month < LAST_MONTH ? { by: ME, at: `${addMonths(month, 1)}-02T11:20` } : null);
 
 export function enterByHand({ employeeId, date, from, to, reason }: { employeeId: string; date: string; from: string; to: string; reason: string }) {
-  const shift = shiftOn(person(employeeId), date);
+  const shift = shiftOf(person(employeeId));
   if (lockOf(date.slice(0, 7))) throw new HrError(`${formatMonth(date.slice(0, 7))} is locked. Attendance can no longer be entered by hand.`);
   if (date > sample.TODAY) throw new HrError('Choose today or an earlier day.', 'date');
   if (!isTime(from)) throw new HrError('Enter a time like 09:00.', 'from');
@@ -186,26 +181,7 @@ export function lockMonth(month: string) {
   db.locks.set(month, { by: ME, at: sample.NOW });
 }
 
-/* ---------- roster, shifts, holidays, shops ---------- */
-
-function rosterCell(employee: Employee, date: string): RosterCell {
-  const holiday = db.holidays.find((item) => item.date === date);
-  if (holiday) return { kind: 'holiday', label: holiday.name };
-  if (weekdayOf(date) === Number(assignmentFor(employee.id, date)?.weekOff ?? 0)) return { kind: 'week-off', label: 'Week off' };
-  if (approvedLeaveOn(employee.id, date)) return { kind: 'leave', label: 'Leave' };
-  return { kind: 'shift', label: shiftOn(employee, date).name };
-}
-export function roster(monday: string): RosterRow[] {
-  const days = eachDay(monday, addDays(monday, 6));
-  return onRoster().sort((a, b) => order(a.id) - order(b.id)).map((employee) => ({ employeeId: employee.id, shopId: employee.shopId, name: employee.name, cells: days.map((day) => rosterCell(employee, day)) }));
-}
-export function assignShifts(input: Assignment) {
-  if (!input.employeeIds.length) throw new HrError('Choose at least one person.', 'people');
-  if (!shiftById(input.shiftId)) throw new HrError('Choose a shift.', 'shift');
-  if (!input.from) throw new HrError('Choose the first day.', 'from');
-  if (!input.to || input.to < input.from) throw new HrError('Choose a day on or after the first day.', 'to');
-  db.assignments.push(input);
-}
+/* ---------- shifts, holidays, shops ---------- */
 
 export const listShifts = (): Shift[] => db.shifts;
 export const listHolidays = (): Holiday[] => [...db.holidays].sort((a, b) => a.date.localeCompare(b.date));

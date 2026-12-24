@@ -16,11 +16,15 @@ export type LoginAction =
   | 'LOGIN_BLOCKED' | 'LOGIN_UNBLOCKED' | 'LOGIN_RESET'
   | 'PHONE_NEW' | 'PHONE_APPROVED' | 'PHONE_SIGNED_OUT';
 
-/** What was changed for shops, shifts and holidays. The first change of a line names the thing. */
+/**
+ * What was changed for shops, shifts, holidays and the roster. A line of the roster is about its employee; in the others
+ * the first change names the thing.
+ */
 export type SetupAction =
   | 'SHOP_RULES_CHANGED'
   | 'SHIFT_ADDED' | 'SHIFT_RENAMED' | 'SHIFT_TIMES_CHANGED' | 'SHIFT_CHANGE_TAKEN_BACK' | 'SHIFT_ARCHIVED' | 'SHIFT_RESTORED'
-  | 'HOLIDAY_ADDED' | 'HOLIDAY_CHANGED' | 'HOLIDAY_REMOVED';
+  | 'HOLIDAY_ADDED' | 'HOLIDAY_CHANGED' | 'HOLIDAY_REMOVED'
+  | 'USUAL_SHIFT_SET' | 'USUAL_SHIFT_TAKEN_BACK' | 'ROSTER_DAYS_CHANGED';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 
@@ -35,6 +39,16 @@ export async function recordHrChange(
   entry: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string },
 ) {
   await tx.hrHistory.create({ data: { ...entry, companyId: requireCompanyId(user), actorId: user.id } });
+}
+
+/** The same for one change to many employees: a line for each of them. */
+export async function recordHrChanges(
+  tx: Prisma.TransactionClient,
+  user: RequestUser,
+  { action, reason, people }: { action: HrAction; reason?: string; people: { employeeId: string; changes: HrChange[] }[] },
+) {
+  const companyId = requireCompanyId(user);
+  await tx.hrHistory.createMany({ data: people.map((person) => ({ ...person, action, reason, companyId, actorId: user.id })) });
 }
 
 /**

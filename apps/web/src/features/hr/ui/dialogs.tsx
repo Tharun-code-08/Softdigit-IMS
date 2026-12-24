@@ -1,4 +1,4 @@
-import type { FormEvent, ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { cn } from '@/lib/cn';
@@ -21,7 +21,15 @@ type PanelProps = {
 
 type FrameProps = PanelProps & { className: string; body: string; drawer?: boolean; plain?: boolean };
 
+/** What has the focus. An entry of a menu is gone when the window closes, so for it the button of its menu. */
+function focusedNow() {
+  const menu = document.activeElement?.closest('[role="menu"]');
+  return menu ? document.getElementById(menu.getAttribute('aria-labelledby') ?? '') : document.activeElement;
+}
+
 function Panel({ title, subtitle, onClose, busy, onlyButtonsClose, footer, onSubmit, children, className, body, drawer, plain }: FrameProps) {
+  /** What had the focus before. It gets it back, so the keyboard goes on from there. */
+  const [opener] = useState(focusedNow);
   const inner = (
     <>
       <div className={cn('flex items-start justify-between gap-4', plain ? 'absolute right-4 top-4' : 'border-b border-hr-line px-6 py-5')}>
@@ -42,6 +50,7 @@ function Panel({ title, subtitle, onClose, busy, onlyButtonsClose, footer, onSub
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-hr-scrim/40 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <Dialog.Content
+          onCloseAutoFocus={(event) => { event.preventDefault(); if (opener instanceof HTMLElement) opener.focus(); }}
           onEscapeKeyDown={(event) => { if (onlyButtonsClose) event.preventDefault(); }}
           onInteractOutside={(event) => { if (onlyButtonsClose) event.preventDefault(); }}
           className={cn('hr-root fixed z-[60] bg-hr-surface outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0', className)}
