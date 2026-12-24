@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { OnboardingStage, Prisma, RoleName, SignupIntentStatus, SignupPurpose, type SignupIntent } from '@prisma/client';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import * as bcrypt from 'bcrypt';
+import { HR_APP_CLIENT } from '../../common/auth/app-session';
+import { refusal } from '../../common/auth/sign-in-refusals';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { toBillingCycle, toSubscriptionPlan } from '../../common/plans/plan-config';
@@ -28,9 +30,19 @@ const APP_CODE_MS = 120_000;
 export const HANDOFF_MS = 120_000;
 const APP_INTENT_MS = 30 * 60_000;
 export const APP_RETURN_URL = 'retailims://auth/google';
+/** The HR app's addresses. Its test builds have their own, so that a phone with several of them opens the right one. */
+const HR_APP_RETURN_URLS = ['softdigit-hr://auth/google', 'softdigit-hr-staging://auth/google', 'softdigit-hr-dev://auth/google'];
 /** Expo Go's address for the same screen, e.g. exp://192.168.1.5:8081/--/auth/google (never in production). */
 const EXPO_GO_RETURN_URL = /^exp:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9._~-]+)*\/--\/auth\/google$/;
 const APP_EXPIRED = 'This Google sign-in has expired. Go back and tap Continue with Google again.';
+
+/** The attempt cannot go on, whatever the person enters now. The website reads the message, a phone app the code. */
+const googleEnded = {
+  badRequest: (message: string) => new BadRequestException(refusal(400, 'GOOGLE_ENDED', message)),
+  unauthorized: (message: string) => new UnauthorizedException(refusal(401, 'GOOGLE_ENDED', message)),
+  forbidden: (message: string) => new ForbiddenException(refusal(403, 'GOOGLE_ENDED', message)),
+  conflict: (message: string) => new ConflictException(refusal(409, 'GOOGLE_ENDED', message)),
+};
 
 /** PKCE S256: base64url(SHA-256(verifier)) compared in constant time. */
 function matchesChallenge(verifier: string, challenge: string) {
@@ -38,6 +50,9 @@ function matchesChallenge(verifier: string, challenge: string) {
   const expected = Buffer.from(challenge);
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
+
+/** The app that an address goes back to, for the page in the browser tab. */
+export const appNameOf = (returnUrl: string) => (HR_APP_RETURN_URLS.includes(returnUrl) ? 'HR app' : 'SoftdigitIMS app');
 
 /** What the phone app does after it exchanged the code. */
 export type AppGoogleNext = 'finish' | 'link' | 'signup-offer';
@@ -125,14 +140,14 @@ export class GoogleOnboardingService {
   }
 
   async intent(session: string | undefined) {
-    if (!session) throw new UnauthorizedException('Your Google sign-in has ended. Start again.');
+    if (!session) throw googleEnded.unauthorized('Your Google sign-in has ended. Start again.');
     const intent = await this.prisma.signupIntent.findUnique({ where: { sessionHash: hashOAuthValue(session) } });
-    if (!intent) throw new UnauthorizedException('Invalid Google sign-in session.');
+    if (!intent) throw googleEnded.unauthorized('Invalid Google sign-in session.');
     if (intent.expiresAt.getTime() <= Date.now()) {
       await this.prisma.signupIntent.update({ where: { id: intent.id }, data: { status: 'EXPIRED', pkceVerifier: null } });
-      throw new UnauthorizedException('Your Google sign-in expired. Start again.');
+      throw googleEnded.unauthorized('Your Google sign-in expired. Start again.');
     }
-    if (terminal.has(intent.status)) throw new BadRequestException('This Google sign-in was cancelled or failed. Start again.');
+    if (terminal.has(intent.status)) throw googleEnded.badRequest('This Google sign-in was cancelled or failed. Start again.');
     return intent;
   }
 
@@ -287,14 +302,16 @@ export class GoogleOnboardingService {
     try { this.google.settings(); return true; } catch { return false; }
   }
 
-  appReturnUrlAllowed(url: string): boolean {
+  /** Each app gets the code only at its own address. */
+  appReturnUrlAllowed(url: string, client?: string | null): boolean {
+    if (client === HR_APP_CLIENT) return HR_APP_RETURN_URLS.includes(url);
     if (url === APP_RETURN_URL) return true;
     return this.config.get<string>('NODE_ENV') !== 'production' && EXPO_GO_RETURN_URL.test(url);
   }
 
-  async startApp(dto: MobileGoogleStartDto, deviceId: string) {
+  async startApp(dto: MobileGoogleStartDto, deviceId: string, client?: string | null) {
     const cfg = this.google.settings();
-    if (!this.appReturnUrlAllowed(dto.returnUrl)) throw new BadRequestException('This app address is not allowed.');
+    if (!this.appReturnUrlAllowed(dto.returnUrl, client)) throw new BadRequestException('This app address is not allowed.');
     const purpose = dto.purpose === 'signup' ? SignupPurpose.SIGNUP : dto.purpose === 'invite' ? SignupPurpose.INVITE : SignupPurpose.LOGIN;
     if (purpose === SignupPurpose.SIGNUP && !this.signupsEnabled()) throw tagFlowError(new ForbiddenException('New signups are disabled.'), 'signup-disabled');
     // An invitation (mobile A9): checked now, accepted after Google with the website's rules.
@@ -370,11 +387,11 @@ export class GoogleOnboardingService {
     if (!intent || !intent.appCodeExpiresAt || intent.appCodeExpiresAt.getTime() <= Date.now()
       || intent.appDeviceId !== deviceId || !intent.appCodeChallenge || !matchesChallenge(verifier, intent.appCodeChallenge)) {
       this.logger.warn(JSON.stringify({ event: 'GOOGLE_APP_EXCHANGE_REJECTED', intentId: intent?.id ?? null }));
-      throw new BadRequestException(APP_EXPIRED);
+      throw googleEnded.badRequest(APP_EXPIRED);
     }
     const ticket = randomToken();
     const claimed = await this.prisma.signupIntent.updateMany({ where: { id: intent.id, appCodeHash: hashOAuthValue(code) }, data: { appCodeHash: null, sessionHash: hashOAuthValue(ticket) } });
-    if (!claimed.count) throw new BadRequestException(APP_EXPIRED);
+    if (!claimed.count) throw googleEnded.badRequest(APP_EXPIRED);
     const current = await this.intent(ticket);
     let next: AppGoogleNext;
     if (current.userId && current.status === 'ACCOUNT_CREATED') next = 'finish';
@@ -389,7 +406,7 @@ export class GoogleOnboardingService {
   /** A ticket is good only on the phone that started the attempt. */
   private async appIntent(ticket: string, deviceId: string | null | undefined) {
     const intent = await this.intent(ticket);
-    if (!intent.appDeviceId || intent.appDeviceId !== deviceId) throw new UnauthorizedException(APP_EXPIRED);
+    if (!intent.appDeviceId || intent.appDeviceId !== deviceId) throw googleEnded.unauthorized(APP_EXPIRED);
     return intent;
   }
 
@@ -435,14 +452,14 @@ export class GoogleOnboardingService {
   /** Same email, no Google link: prove ownership with the existing password, then link. */
   async link(session: string | undefined, password: string, ctx: LoginContext) {
     const intent = await this.intent(session);
-    if (intent.status !== 'GOOGLE_AUTHENTICATED' || intent.userId || !intent.verifiedEmail || !intent.googleSubject || intent.purpose === SignupPurpose.LINK) throw new BadRequestException('Account linking is unavailable.');
+    if (intent.status !== 'GOOGLE_AUTHENTICATED' || intent.userId || !intent.verifiedEmail || !intent.googleSubject || intent.purpose === SignupPurpose.LINK) throw googleEnded.badRequest('Account linking is unavailable.');
     const reserved = await this.prisma.signupIntent.updateMany({ where: { id: intent.id, linkAttempts: { lt: 5 } }, data: { linkAttempts: { increment: 1 } } });
-    if (!reserved.count) throw new ForbiddenException('Too many attempts. Start again or use account recovery.');
+    if (!reserved.count) throw googleEnded.forbidden('Too many attempts. Start again or use account recovery.');
     const user = await this.auth.validateCredentials({ email: intent.verifiedEmail, password }, ctx);
     // Serialize linking and recheck the intent so concurrent attempts cannot replace an identity.
     await this.prisma.$transaction(async tx => {
       const claimed = await tx.signupIntent.updateMany({ where: { id: intent.id, userId: null, status: 'GOOGLE_AUTHENTICATED' }, data: { userId: user.id, status: 'ACCOUNT_CREATED' } });
-      if (!claimed.count) throw new ConflictException('Account linking already processed.');
+      if (!claimed.count) throw googleEnded.conflict('Account linking already processed.');
       await tx.oAuthAccount.create({ data: { provider: 'google', providerSubject: intent.googleSubject!, verifiedEmail: intent.verifiedEmail!, userId: user.id } });
     });
     void this.securityAlerts?.notify(user.id, 'google_linked', { ip: ctx.ip, userAgent: ctx.userAgent, deviceName: ctx.deviceName, deviceKey: ctx.deviceId ?? ctx.userAgent }, { newEmail: intent.verifiedEmail ?? undefined });
@@ -473,10 +490,10 @@ export class GoogleOnboardingService {
    */
   async finish(session: string | undefined, ctx: LoginContext) {
     const intent = await this.intent(session);
-    if (!intent.userId || intent.status !== 'ACCOUNT_CREATED' || intent.purpose === SignupPurpose.LINK) throw new BadRequestException('Finish Google sign-in first.');
+    if (!intent.userId || intent.status !== 'ACCOUNT_CREATED' || intent.purpose === SignupPurpose.LINK) throw googleEnded.badRequest('Finish Google sign-in first.');
     // Claim before issuing a session: concurrent/replayed completion cannot issue twice.
     const claimed = await this.prisma.signupIntent.updateMany({ where: { id: intent.id, sessionHash: intent.sessionHash }, data: { sessionHash: hashOAuthValue(randomToken()) } });
-    if (!claimed.count) throw new ConflictException('Sign-in already processed. Sign in to continue.');
+    if (!claimed.count) throw googleEnded.conflict('Sign-in already processed. Sign in to continue.');
     return this.signIn(intent.userId, ctx);
   }
 
