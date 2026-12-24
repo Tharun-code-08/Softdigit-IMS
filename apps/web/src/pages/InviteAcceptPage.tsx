@@ -195,7 +195,7 @@ export function InviteAcceptPage() {
                 <div className="rounded-md bg-muted p-3 text-sm text-foreground">
                   <p className="font-medium">{preview.companyName ?? 'SoftdigitIMS'}</p>
                   <p className="mt-1">Role: {preview.roleName}</p>
-                  {preview.shopName && <p>Shop: {preview.shopName}</p>}
+                  {preview.shopName && !forHr && <p>Shop: {preview.shopName}</p>}
                   <p>Email: {preview.email}</p>
                   {preview.inviterName && <p>Invited by: {preview.inviterName}</p>}
                 </div>

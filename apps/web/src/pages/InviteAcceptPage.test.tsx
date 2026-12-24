@@ -205,6 +205,17 @@ describe('Accept an invitation', () => {
     });
   });
 
+  it('names the shop, but not for HR, who works for all of them', async () => {
+    vi.mocked(portalGet).mockResolvedValue({ ...invitation('SALES'), shopName: 'Anna Nagar' });
+    setup();
+    expect(await screen.findByText('Shop: Anna Nagar')).toBeInTheDocument();
+    cleanup();
+    vi.mocked(portalGet).mockResolvedValue({ ...invitation('HR'), shopName: 'Anna Nagar' });
+    setup();
+    expect(await screen.findByText('Role: HR')).toBeInTheDocument();
+    expect(screen.queryByText(/^Shop:/)).not.toBeInTheDocument();
+  });
+
   it('on an Android phone: an invitation to HR stays on the website', async () => {
     const agent = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile');
     vi.mocked(portalGet).mockResolvedValue(invitation('HR'));
