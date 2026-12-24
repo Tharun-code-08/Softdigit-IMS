@@ -28,15 +28,17 @@ import { DocumentNumberService } from '../stock/document-number.service';
 import { assertDepartmentOpen } from './departments.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
-import { hintOf, maskNumber, openEmployeeSecret, saveSecret, SECRET_FIELDS, typedNumber, type SecretField } from './employee-secrets';
+import { hintOf, isFullAadhaar, isPlainField, numberLabel, openEmployeeSecret, saveSecret, SECRET_FIELDS, secretFields, shownNumber, typedNumber, type PlainField, type SecretField } from './employee-secrets';
 import { realEmail } from '../../common/auth/no-email';
 import { forgetPhones } from '../../common/auth/staff-phones';
 import { followForm, startJob } from '../hr-job/employee-form';
-import { under14 } from '../hr-job/job-refusals';
+import { noEmployee, under14 } from '../hr-job/job-refusals';
 import { lockManagers, PERSON } from '../hr-job/job-store';
 import { isUnder14 } from '../hr-job/under-14';
-import { changedFields, recordHrChange } from './hr-history';
+import { assertUnchanged } from '../hr-setup/changed-meanwhile';
+import { changedFields, recordHrChange, type HrChange } from './hr-history';
 import { hasLeft, leavesWithoutDay } from './leaving';
+import { assertGender, assertNoFullAadhaar, assertNoNewerField, assertWholeRelative } from './person-fields';
 
 type EmployeeDuplicateRow = {
   id: string;
@@ -67,12 +69,11 @@ const listSelect = {
 /** Shown with payroll:read, changed with payroll:manage. */
 export const PAY_FIELDS = ['payType', 'basicSalary'] as const;
 /** Shown and changed with employee:private. */
-export const PRIVATE_FIELDS = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId', 'idProofType', 'idProofNumber'] as const;
-const SECRET_LABELS: Record<SecretField, string> = { bankAccountNumber: 'Account number', idProofNumber: 'ID number' };
+export const PRIVATE_FIELDS = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId', 'panNumber', 'uanNumber', 'esiNumber', 'aadhaarLast4', 'idProofType', 'idProofNumber'] as const;
 
 /** What the history keeps of an employee, besides the masked numbers. */
 export const HISTORY_FIELDS = [
-  'employeeCode', 'name', 'email', 'phone', 'dateOfBirth', 'gender', 'address', 'emergencyContact', 'departmentId', 'designation',
+  'employeeCode', 'name', 'email', 'phone', 'dateOfBirth', 'gender', 'fatherOrHusbandName', 'fatherOrHusband', 'address', 'emergencyContact', 'departmentId', 'designation',
   'employmentType', 'joiningDate', 'exitDate', 'status', 'reportsToId', 'shopId', 'userId', 'payType', 'basicSalary',
   'bankAccountName', 'bankIfsc', 'upiId', 'idProofType', 'notes', 'isActive',
 ] as const;
@@ -92,27 +93,32 @@ const savedInclude = {
   secrets: secretsSelect,
 } as const;
 
-type StoredEmployee = { bankAccountNumber: string | null; idProofNumber: string | null; payHiddenAt: Date | null; jobVersion: number; secrets: Pick<EmployeeSecret, 'kind' | 'hint'>[] };
+type Numbers = Record<SecretField, string | null>;
+type PlainNumbers = Pick<Numbers, PlainField>;
+type StoredEmployee = PlainNumbers & { payHiddenAt: Date | null; jobVersion: number; recordVersion: number; secrets: Pick<EmployeeSecret, 'kind' | 'hint'>[] };
 
 /**
- * The masked number of a field. A plain one, which only the release before encryption writes, is newer than a sealed one:
- * every save here empties the plain column. The start-up job moves it.
+ * A plain number, which only the release before encryption writes. It is newer than a sealed one: every save here empties
+ * the plain column. The start-up job moves it.
  */
-function maskedNumber(employee: StoredEmployee, field: SecretField): string | null {
-  const hint = employee[field] ? hintOf(employee[field]) : (employee.secrets.find((secret) => secret.kind === SECRET_FIELDS[field])?.hint ?? null);
-  return hint === null ? null : maskNumber(hint);
+const plainNumber = (employee: PlainNumbers, field: SecretField): string | null => (isPlainField(field) ? employee[field] : null);
+
+/** The numbers of an employee as an answer shows them. */
+function shownNumbers(employee: StoredEmployee): Numbers {
+  return Object.fromEntries(secretFields.map((field) => {
+    const plain = plainNumber(employee, field);
+    const hint = plain ? hintOf(plain) : (employee.secrets.find(({ kind }) => kind === SECRET_FIELDS[field])?.hint ?? null);
+    return [field, hint === null ? null : shownNumber(field, hint)];
+  })) as Numbers;
 }
 
 const may = (user: RequestUser, permission: string) => holdsPermission(user.permissions ?? [], permission);
 
 /** An employee as this person may see them: numbers masked, pay and private fields left out without the right. */
 function present<T extends StoredEmployee & object>(user: RequestUser, employee: T) {
-  // The version is of the job history, which gives it with its own answer.
-  const { secrets: _secrets, payHiddenAt, jobVersion: _jobVersion, ...shown } = {
-    ...employee,
-    bankAccountNumber: maskedNumber(employee, 'bankAccountNumber'),
-    idProofNumber: maskedNumber(employee, 'idProofNumber'),
-  };
+  // The version of the job is given by the job history.
+  const { secrets: _secrets, payHiddenAt, jobVersion: _jobVersion, recordVersion: version, ...stored } = employee;
+  const shown = { ...stored, ...shownNumbers(employee), version };
   const isHidden = isPayHiddenFrom(user, employee);
   const hidden = [...(may(user, 'payroll:read') && !isHidden ? [] : PAY_FIELDS), ...(may(user, 'employee:private') && !isHidden ? [] : PRIVATE_FIELDS)];
   for (const field of hidden) delete (shown as Record<string, unknown>)[field];
@@ -189,9 +195,28 @@ export class EmployeesService {
   }
 
   async get(user: RequestUser, id: string) {
-    const employee = present(user, await this.load(user, id));
+    const stored = await this.load(user, id);
+    const employee = present(user, stored);
+    // Shown beside the ID number, to the same people.
+    const seesNumber = 'idProofNumber' in employee && employee.idProofNumber;
     // A login of the phone app has no email; its placeholder is nothing to show.
-    return { ...employee, user: employee.user && { ...employee.user, email: realEmail(employee.user.email) } };
+    return { ...employee, ...(seesNumber && { hasFullAadhaar: await this.hasFullAadhaar(stored) }), user: employee.user && { ...employee.user, email: realEmail(employee.user.email) } };
+  }
+
+  /** Whether the other ID is a whole Aadhaar number from before they were refused. */
+  private async hasFullAadhaar(employee: PlainNumbers & { id: string }): Promise<boolean> {
+    try {
+      const number = await this.wholeNumber(this.prisma, employee, 'idProofNumber');
+      return !!number && isFullAadhaar(number);
+    } catch {
+      // Without the key the person is still shown; nobody can see or shorten the number then.
+      return false;
+    }
+  }
+
+  private async wholeNumber(db: Prisma.TransactionClient, employee: PlainNumbers & { id: string }, field: SecretField): Promise<string | null> {
+    const row = await db.employeeSecret.findUnique({ where: { employeeId_kind: { employeeId: employee.id, kind: SECRET_FIELDS[field] } } });
+    return plainNumber(employee, field) ?? (row && openEmployeeSecret(row));
   }
 
   private async load(user: RequestUser, id: string) {
@@ -216,10 +241,8 @@ export class EmployeesService {
     const companyId = requireCompanyId(user);
     const employee = await this.load(user, id);
     assertPayShown(user, employee);
-    const kind = SECRET_FIELDS[field];
-    const row = await this.prisma.employeeSecret.findUnique({ where: { employeeId_kind: { employeeId: id, kind } } });
-    const value = employee[field] ?? (row && openEmployeeSecret(row));
-    if (!value) throw new NotFoundException(`No ${SECRET_LABELS[field].toLowerCase()} is saved for this employee`);
+    const value = await this.wholeNumber(this.prisma, employee, field);
+    if (!value) throw new NotFoundException(`No ${numberLabel(field)} is saved for this employee`);
     await this.prisma.$transaction((tx) => recordHrChange(tx, user, { action: 'NUMBER_SHOWN', employeeId: id, changes: [{ field }] }));
     await this.audit.logRequired({
       companyId, userId: user.id, action: AuditAction.SECRET_ACCESSED, entityType: 'EMPLOYEE', entityId: id, newValues: { shown: field },
@@ -239,15 +262,22 @@ export class EmployeesService {
     }
   }
 
-  /** Saves the numbers that were sent, and returns them masked for the history. */
-  private async saveNumbers(tx: Prisma.TransactionClient, companyId: string, employeeId: string, dto: UpdateEmployeeDto) {
-    const saved: Partial<Record<SecretField, string | null>> = {};
-    for (const field of Object.keys(SECRET_FIELDS) as SecretField[]) {
+  /** Saves the numbers that were sent, and returns them as they are shown, for the history. */
+  private async saveNumbers(tx: Prisma.TransactionClient, companyId: string, employeeId: string, dto: Partial<Numbers>) {
+    const saved: Partial<Numbers> = {};
+    for (const field of secretFields) {
       if (dto[field] === undefined) continue;
-      const hint = await saveSecret(tx, { companyId, employeeId }, SECRET_FIELDS[field], typedNumber(SECRET_LABELS[field], dto[field] ?? null));
-      saved[field] = hint === null ? null : maskNumber(hint);
+      const hint = await saveSecret(tx, { companyId, employeeId }, SECRET_FIELDS[field], typedNumber(field, dto[field]));
+      saved[field] = hint === null ? null : shownNumber(field, hint);
     }
     return saved;
+  }
+
+  /** What only the newer parts of HR save, and what they refuse. `before`: the person as they are stored. */
+  private assertNewerRules(hasPeopleParts: boolean, dto: UpdateEmployeeDto, before: { gender: string | null } | null) {
+    if (!hasPeopleParts) return assertNoNewerField(dto);
+    assertGender(dto.gender, before?.gender ?? null);
+    assertNoFullAadhaar(dto.idProofNumber);
   }
 
   async create(user: RequestUser, dto: CreateEmployeeDto) {
@@ -270,7 +300,11 @@ export class EmployeesService {
     const writeToday = leavesWithoutDay(null, { status: dto.status ?? 'ACTIVE', isActive: dto.isActive ?? true, exitDate });
     if ((dto.isActive ?? true) && (dto.status ?? 'ACTIVE') === 'ACTIVE') await this.assertNotLeftYet(companyId, exitDate);
     this.assertLeavesAfterJoining(joiningDate, exitDate);
-    if (await this.hrOffice.hasPeoplePartsIn(companyId)) this.assertOldEnough({ dateOfBirth: this.toDate(dto.dateOfBirth), joiningDate }, await companyToday(this.prisma, companyId));
+    const hasPeopleParts = await this.hrOffice.hasPeoplePartsIn(companyId);
+    this.assertNewerRules(hasPeopleParts, dto, null);
+    const relative = { fatherOrHusbandName: dto.fatherOrHusbandName?.trim() || null, fatherOrHusband: dto.fatherOrHusband ?? null };
+    assertWholeRelative(relative);
+    if (hasPeopleParts) this.assertOldEnough({ dateOfBirth: this.toDate(dto.dateOfBirth), joiningDate }, await companyToday(this.prisma, companyId));
     if (dto.shopId) await verifyShopInTenant(this.prisma, user, dto.shopId);
     const reportsToId = await this.verifyReportsTo(companyId, dto.reportsToId ?? undefined);
     const userId = await this.verifyLinkedUser(companyId, dto.userId ?? undefined, null);
@@ -294,6 +328,7 @@ export class EmployeesService {
             phone: dto.phone ?? null,
             dateOfBirth: this.toDate(dto.dateOfBirth),
             gender: dto.gender ?? null,
+            ...relative,
             address: dto.address ?? null,
             emergencyContact: dto.emergencyContact ?? null,
             idProofType: dto.idProofType ?? null,
@@ -325,7 +360,7 @@ export class EmployeesService {
         const stored = await tx.employee.findUniqueOrThrow({ where: { id: added.id }, include: savedInclude });
         const changes = [
           ...changedFields({}, stored, HISTORY_FIELDS),
-          ...changedFields<typeof numbers>({}, numbers, ['bankAccountNumber', 'idProofNumber']),
+          ...changedFields<Partial<Numbers>>({}, numbers, secretFields),
         ];
         await recordHrChange(tx, user, { action: 'EMPLOYEE_ADDED', employeeId: added.id, changes });
         return stored;
@@ -372,9 +407,11 @@ export class EmployeesService {
       // the lock, or the history could name this person for a change somebody else made a moment ago.
       await tx.$queryRaw`SELECT id FROM employees WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.employee.findUniqueOrThrow({ where: { id }, include: { secrets: secretsSelect } });
+      if (hasPeopleParts && dto.version !== undefined && dto.version !== current.recordVersion) await assertUnchanged(tx, dto.version, { version: current.recordVersion, ...(await this.lastChange(tx, companyId, id)) });
       const isHidden = isPayHiddenFrom(user, current);
       // By what is sent, not by what differs: otherwise the answer would say whether a guess is right.
       if (isHidden && [...PAY_FIELDS, ...PRIVATE_FIELDS].some((field) => dto[field] !== undefined)) throw new PayHidden();
+      this.assertNewerRules(hasPeopleParts, dto, current);
       // The form sends every field, and somebody who left keeps a department that is in the archive now.
       if (dto.departmentId !== current.departmentId) await assertDepartmentOpen(tx, companyId, dto.departmentId);
       const clock = { now: new Date(), timeZone: await companyTimeZone(tx, companyId) };
@@ -392,6 +429,8 @@ export class EmployeesService {
         phone: dto.phone,
         dateOfBirth: dto.dateOfBirth === undefined ? undefined : this.toDate(dto.dateOfBirth),
         gender: dto.gender,
+        fatherOrHusbandName: dto.fatherOrHusbandName === undefined ? undefined : dto.fatherOrHusbandName?.trim() || null,
+        fatherOrHusband: dto.fatherOrHusband,
         address: dto.address,
         emergencyContact: dto.emergencyContact,
         idProofType: dto.idProofType,
@@ -425,11 +464,13 @@ export class EmployeesService {
       });
       // Nobody who works here has one from the archive.
       if (hasPeopleParts && !workingPeriod(current, today, null) && workingPeriod(employee, today, null)) await assertDepartmentOpen(tx, companyId, employee.departmentId);
-      const before = { bankAccountNumber: maskedNumber(current, 'bankAccountNumber'), idProofNumber: maskedNumber(current, 'idProofNumber') };
-      const changes = [
+      const before = shownNumbers(current);
+      const changes: HrChange[] = [
         ...changedFields(current, employee, HISTORY_FIELDS),
-        ...(Object.keys(numbers) as SecretField[]).map((field) => ({ field, from: before[field], to: numbers[field] })),
+        // The end of a number says nothing about the rest; the four digits of Aadhaar are all there is.
+        ...secretFields.filter((field) => field in numbers && !(field === 'aadhaarLast4' && before[field] === numbers[field])).map((field) => ({ field, from: before[field], to: numbers[field] })),
       ];
+      if (changes.some(({ field }) => field === 'fatherOrHusbandName' || field === 'fatherOrHusband')) assertWholeRelative(employee);
       const ofAge = changes.find(({ field }) => field === 'dateOfBirth' || field === 'joiningDate');
       if (hasPeopleParts && ofAge) this.assertOldEnough(employee, today, ofAge.field);
       // By what really changed, because the form sends every field. Before and after: a login can be put on or taken off.
@@ -446,9 +487,9 @@ export class EmployeesService {
       if (current.payHiddenAt && employee.userId && employee.userId !== current.userId) await endCodeSignIns(tx, companyId, id, employee.userId);
       const wroteAgain = await followForm(tx, this.prisma, { before: current, after: employee, clock, user, isStrict: hasPeopleParts });
       if (current.userId && current.userId !== employee.userId) await forgetPhones(tx, { companyId, employeeId: id, userId: current.userId });
-      if (changes.length) await recordHrChange(tx, user, { action: 'EMPLOYEE_CHANGED', employeeId: id, changes });
+      const { recordVersion } = changes.length ? await this.keepChange(tx, user, id, changes) : employee;
       // A change that was entered for today may just have reached the record.
-      return { employee: wroteAgain ? await tx.employee.findUniqueOrThrow({ where: { id }, include: savedInclude }) : employee, changes };
+      return { employee: { ...(wroteAgain ? await tx.employee.findUniqueOrThrow({ where: { id }, include: savedInclude }) : employee), recordVersion }, changes };
     }).catch(async (error: unknown) => {
       await this.explainTakenValue(error, user, companyId, { employeeCode, userId }, id);
       throw error;
@@ -466,6 +507,44 @@ export class EmployeesService {
     }
     if (changes.length) await this.auditEmployee(user, AuditAction.UPDATE, id, changes.map(({ field }) => field));
     return { ...present(user, employee), sameNameAs: await this.sameNameAs(companyId, employee) };
+  }
+
+  /**
+   * Keeps the last four digits of a whole Aadhaar number that was saved as another ID, and nothing else of it. For one
+   * person each time, when HR says so: the register may need the number, so the server never does it by itself.
+   */
+  async keepLastFour(user: RequestUser, id: string) {
+    const companyId = requireCompanyId(user);
+    const rules = await this.hrOffice.rulesFor(user);
+    rules.assertMayChangePeople();
+    const isShorter = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM employees WHERE id = ${id}::uuid AND company_id = ${companyId}::uuid FOR UPDATE`;
+      const current = await tx.employee.findFirst({ where: { id, companyId }, include: { secrets: secretsSelect } });
+      if (!current) throw noEmployee();
+      assertPayShown(user, current);
+      rules.assertNotOwn(current);
+      const number = await this.wholeNumber(tx, current, 'idProofNumber');
+      // Pressed twice, or changed by somebody else meanwhile: there is nothing left to shorten.
+      if (!number || !isFullAadhaar(number)) return false;
+      const before = shownNumbers(current);
+      const saved = await this.saveNumbers(tx, companyId, id, { idProofNumber: null, aadhaarLast4: number.replace(/\D/g, '').slice(-4) });
+      await tx.employee.update({ where: { id }, data: { idProofNumber: null, idProofType: null, updatedById: user.id } });
+      await this.keepChange(tx, user, id, changedFields({ ...before, idProofType: current.idProofType }, { ...before, ...saved, idProofType: null }, ['aadhaarLast4', 'idProofType', 'idProofNumber']));
+      return true;
+    });
+    if (isShorter) await this.auditEmployee(user, AuditAction.UPDATE, id, ['aadhaarLast4', 'idProofType', 'idProofNumber']);
+    return this.get(user, id);
+  }
+
+  private async keepChange(tx: Prisma.TransactionClient, user: RequestUser, id: string, changes: HrChange[]) {
+    await recordHrChange(tx, user, { action: 'EMPLOYEE_CHANGED', employeeId: id, changes });
+    return tx.employee.update({ where: { id }, data: { recordVersion: { increment: 1 } }, select: { recordVersion: true } });
+  }
+
+  /** Who changed the person last on the form, and when. */
+  private async lastChange(tx: Prisma.TransactionClient, companyId: string, employeeId: string) {
+    const last = await tx.hrHistory.findFirst({ where: { companyId, employeeId, action: 'EMPLOYEE_CHANGED' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { actorId: true, createdAt: true } });
+    return { changedById: last?.actorId ?? null, changedAt: last?.createdAt ?? new Date() };
   }
 
   /** The general log says that something changed and which fields. The values are in the HR history only. */

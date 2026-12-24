@@ -26,6 +26,8 @@ export const envValidationSchema = Joi.object({
   HR_APP_MIN_VERSION: Joi.string().trim().pattern(/^\d{1,6}\.\d{1,6}\.\d{1,6}$/).empty('').optional(),
   // Until the day before this one a bank account of staff is saved only after their yes (modules/hr-notice/bank-yes.service.ts).
   HR_BANK_YES_UNTIL: Joi.string().trim().pattern(/^\d{4}-\d{2}-\d{2}$/).empty('').default('2027-05-13'),
+  // From this day on the file of a deleted document of staff goes only one year after it was added (modules/hr-documents/hr-documents.service.ts).
+  HR_KEEP_ONE_YEAR_FROM: Joi.string().trim().pattern(/^\d{4}-\d{2}-\d{2}$/).empty('').default('2027-05-13'),
   REFRESH_COOKIE_NAME: Joi.string().default('session_id'),
   AUTH_COOKIE_SAME_SITE: Joi.string().valid('lax', 'strict', 'none').optional(),
 

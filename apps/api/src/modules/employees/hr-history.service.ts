@@ -9,7 +9,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import { JOB_ACTIONS, type HrAction, type HrChange, type LoginAction, type NoticeAction, type RightsAction, type SetupAction } from './hr-history';
+import { DOCUMENT_ACTIONS, JOB_ACTIONS, type HrAction, type HrChange, type LoginAction, type NoticeAction, type RightsAction, type SetupAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
@@ -73,7 +73,7 @@ export class HrHistoryService {
         { action: { in: [...JOB_ACTIONS] } },
         { action: { in: RECORD }, AND: [notHidden, { OR: showsOne(fields) }] },
         ...(hidden.ids.length ? [{ action: { in: RECORD }, employeeId: { in: hidden.ids }, OR: showsOne(plainFields) }] : []),
-        ...(seesPrivate ? [{ action: 'NUMBER_SHOWN', ...notHidden }] : []),
+        ...(seesPrivate ? [{ action: { in: ['NUMBER_SHOWN', ...DOCUMENT_ACTIONS] }, ...notHidden }] : []),
         { action: { in: NOTICE } },
       ],
       login: [{ action: { in: LOGIN } }],

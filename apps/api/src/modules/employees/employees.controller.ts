@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -91,6 +91,18 @@ export class EmployeesController {
   @ApiOperation({ summary: 'Show one full bank or ID number; each time is logged' })
   reveal(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: RevealNumberDto) {
     return this.employees.reveal(user, id, dto.field);
+  }
+
+  @RequirePermission('employee:write', 'employee:private')
+  @UseGuards(HrPeopleGuard)
+  @Post(':id/aadhaar/keep-last-four')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Of a whole Aadhaar number that was saved as another ID, keep only the last four digits; it cannot be undone' })
+  @ApiResponse({ status: 200, description: 'The employee, as from GET. Also when no whole number is saved any more.' })
+  @ApiResponse({ status: 403, description: 'NOT_SWITCHED_ON. PEOPLE_READ_ONLY. OWN_RECORD. PAY_HIDDEN: only the Owner sees the numbers of this person. Or the right is missing.' })
+  @ApiResponse({ status: 404, description: 'NOT_FOUND: no employee of the company.' })
+  keepLastFour(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.employees.keepLastFour(user, id);
   }
 
   @RequirePermission('employee:write')

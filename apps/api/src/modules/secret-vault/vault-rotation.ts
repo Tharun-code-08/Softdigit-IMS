@@ -1,10 +1,11 @@
 import { AuditAction, type PrismaClient } from '@prisma/client';
 import { rewrapPhotoKeys } from '../attendance/punch-photo-rotation';
 import { rewrapEmployeeSecrets } from '../employees/employee-secrets-rotation';
+import { rewrapDocumentKeys } from '../hr-documents/document-file-rotation';
 import { rewrapSecret, VaultUnavailableError, type Keyring } from './vault-crypto';
 
 /** What the rotation reads and writes: the CLI passes a bare PrismaClient, the service its PrismaService. */
-export type RotationDb = Pick<PrismaClient, 'tenantSecret' | 'auditLog'> & Partial<Pick<PrismaClient, 'webhookEndpoint' | 'employeeSecret' | 'hrPunchPhoto'>>;
+export type RotationDb = Pick<PrismaClient, 'tenantSecret' | 'auditLog'> & Partial<Pick<PrismaClient, 'webhookEndpoint' | 'employeeSecret' | 'hrPunchPhoto' | 'hrDocumentFile'>>;
 
 export interface RewrapResult {
   /** Secrets now sealed under the active key. */
@@ -91,6 +92,12 @@ export async function rewrapStaleSecrets(db: RotationDb, keyring: Keyring, compa
     changedMeanwhile += photos.changedMeanwhile;
     failed.push(...photos.failed);
   }
+  if (db.hrDocumentFile) {
+    const documents = await rewrapDocumentKeys(db as RotationDb & Pick<PrismaClient, 'hrDocumentFile'>, keyring, companyId);
+    rewrapped += documents.rewrapped;
+    changedMeanwhile += documents.changedMeanwhile;
+    failed.push(...documents.failed);
+  }
   return { rewrapped, changedMeanwhile, failed };
 }
 
@@ -137,8 +144,8 @@ async function rewrapWebhookSecrets(db: Pick<PrismaClient, 'webhookEndpoint' | '
   return { rewrapped, changedMeanwhile, failed };
 }
 
-/** How many secrets each master key holds (vault secrets, webhook signing secrets, bank and ID numbers of staff, keys of check-in photos): an old key can be removed once it holds none. */
-export async function secretsByKey(db: Pick<PrismaClient, 'tenantSecret'> & Partial<Pick<PrismaClient, 'webhookEndpoint' | 'employeeSecret' | 'hrPunchPhoto'>>): Promise<Record<string, number>> {
+/** How many secrets each master key holds (vault secrets, webhook signing secrets, bank and ID numbers of staff, keys of check-in photos and of documents of staff): an old key can be removed once it holds none. */
+export async function secretsByKey(db: Pick<PrismaClient, 'tenantSecret'> & Partial<Pick<PrismaClient, 'webhookEndpoint' | 'employeeSecret' | 'hrPunchPhoto' | 'hrDocumentFile'>>): Promise<Record<string, number>> {
   const groups = await db.tenantSecret.groupBy({ by: ['kekId'], _count: { _all: true }, orderBy: { kekId: 'asc' } });
   const counts: Record<string, number> = Object.fromEntries(groups.map((g) => [g.kekId, g._count._all]));
   if (db.webhookEndpoint) {
@@ -152,6 +159,10 @@ export async function secretsByKey(db: Pick<PrismaClient, 'tenantSecret'> & Part
   if (db.hrPunchPhoto) {
     const photos = await db.hrPunchPhoto.groupBy({ by: ['kekId'], _count: { _all: true }, orderBy: { kekId: 'asc' } });
     for (const g of photos) counts[g.kekId] = (counts[g.kekId] ?? 0) + g._count._all;
+  }
+  if (db.hrDocumentFile) {
+    const documents = await db.hrDocumentFile.groupBy({ by: ['kekId'], _count: { _all: true }, orderBy: { kekId: 'asc' } });
+    for (const g of documents) counts[g.kekId] = (counts[g.kekId] ?? 0) + g._count._all;
   }
   return counts;
 }

@@ -1,9 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsIn } from 'class-validator';
-import { SECRET_FIELDS, type SecretField } from '../employee-secrets';
+import { secretFields, type SecretField } from '../employee-secrets';
+
+/** The four digits of Aadhaar are shown already. */
+const HIDDEN_FIELDS = secretFields.filter((field) => field !== 'aadhaarLast4');
 
 export class RevealNumberDto {
-  @ApiProperty({ enum: Object.keys(SECRET_FIELDS) })
-  @IsIn(Object.keys(SECRET_FIELDS))
+  @ApiProperty({ enum: HIDDEN_FIELDS })
+  @IsIn(HIDDEN_FIELDS)
   field!: SecretField;
 }

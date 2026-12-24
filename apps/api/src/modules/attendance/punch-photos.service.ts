@@ -1,7 +1,9 @@
-import { ConflictException, HttpException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { HttpException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import type { HrPunch, HrPunchPhoto } from '@prisma/client';
 import { isUUID } from 'class-validator';
 import { randomUUID } from 'node:crypto';
+import { inDrawingTurn, onStoreOf, removeFile } from '../../common/private-files/file-turns';
+import { Turns } from '../../common/private-files/turns';
 import { StorageService } from '../../common/storage/storage.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { businessDate } from '../../common/utils/business-date';
@@ -12,21 +14,16 @@ import { MeService, type Headers, type Me } from './me.service';
 import { drawAgain, keptSince, sealPhoto } from './punch-photo';
 import { badPhoto, punchNotFound } from './punch-refusals';
 import type { PhotoSentDto } from './punches.dto';
-import { Turns, within } from './turns';
 
 const HERE: PhotoSentDto = { photo: 'HERE' };
 /** The server does not keep it. */
 const NONE: PhotoSentDto = { photo: 'NONE' };
-/** One picture can need most of the memory of the server, so all companies draw one after the other. */
-const DRAWING = 'drawing';
-/** For one file. The phone gives up after a minute, and the photos of the whole company wait. */
-const STORE_ANSWERS_WITHIN = 30_000;
 
 /** Takes and deletes the photos of check-ins. They lie encrypted in the store of the server; no address shows them yet. */
 @Injectable()
 export class PunchPhotosService {
   private readonly logger = new Logger(PunchPhotosService.name);
-  /** By the check-in, DRAWING, and the company for work on its files. */
+  /** By the check-in. */
   private readonly turns = new Turns();
 
   constructor(
@@ -62,7 +59,7 @@ export class PunchPhotosService {
       await this.prisma.hrPunch.updateMany({ where: { id: punchId, photo: 'WAITING' }, data: { photo: 'NOT_KEPT' } });
       return NONE;
     }
-    const drawn = await this.turns.take(DRAWING, () => drawAgain(photo));
+    const drawn = await inDrawingTurn(() => drawAgain(photo));
     // Whatever the store says, also about the space of the company: the phone keeps the photo and tries again.
     await this.keep(punch, drawn).catch((error: unknown) => { throw this.notStored(error); });
     return HERE;
@@ -89,7 +86,7 @@ export class PunchPhotosService {
     const row = await this.prisma.hrPunchPhoto.create({
       data: { id, companyId, punchId, receivedAt, createdAt: new Date(), storageKey: `tenant-${companyId}/hr-punch-photos/${id}`, sizeBytes: photo.length, ...key },
     });
-    await this.onStore(companyId, () => this.storage.writeBuffer(row.storageKey, file, { companyId, contentType: 'application/octet-stream' }));
+    await onStoreOf(companyId, () => this.storage.writeBuffer(row.storageKey, file, { companyId, contentType: 'application/octet-stream' }));
     const isFirst = await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.hrPunch.updateMany({ where: { id: punchId, photo: 'WAITING' }, data: { photo: 'HERE' } });
       if (count) await tx.hrPunchPhoto.update({ where: { id }, data: { kept: true } });
@@ -101,27 +98,10 @@ export class PunchPhotosService {
 
   /** The file first, so a photo only counts as gone when it is. Safe to do twice, also at the same moment. */
   async remove({ id, companyId, punchId, storageKey, kept }: Pick<HrPunchPhoto, 'id' | 'companyId' | 'punchId' | 'storageKey' | 'kept'>): Promise<void> {
-    await this.onStore(companyId, () => this.removeFile(storageKey));
+    await removeFile(this.storage, companyId, storageKey);
     await this.prisma.$transaction(async (tx) => {
       if (kept) await tx.hrPunch.updateMany({ where: { id: punchId, photo: 'HERE' }, data: { photo: 'NOT_KEPT' } });
       await tx.hrPunchPhoto.deleteMany({ where: { id } });
     });
-  }
-
-  /**
-   * One file of a company after the other. The store books each one on the space of the company, and that gives up when many
-   * come at the same moment, as when a shop opens. A file that comes too late has its row, so the daily job finds it.
-   */
-  private onStore<T>(companyId: string, work: () => Promise<T>): Promise<T> {
-    return this.turns.take(companyId, () => within(STORE_ANSWERS_WITHIN, work()));
-  }
-
-  private async removeFile(storageKey: string): Promise<void> {
-    try {
-      await this.storage.deleteObject(storageKey);
-    } catch (error) {
-      // The accounting of the store refuses while it does not know how a write ended. Then there may be no file at all.
-      if (!(error instanceof ConflictException) || (await this.storage.exists(storageKey))) throw error;
-    }
   }
 }

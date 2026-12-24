@@ -658,6 +658,8 @@ model Company {
   hrHomeShops                 HrHomeShop[]
   hrJobLines                  HrJobLine[]
   hrLastDays                  HrLastDay[]
+  hrDocuments                 HrDocument[]
+  hrDocumentFiles             HrDocumentFile[]
   hrPersonCheckInRules        HrPersonCheckInRule[]
   hrPersonCheckInShops        HrPersonCheckInShop[]
   hrPunches                   HrPunch[]
@@ -12027,6 +12029,9 @@ model Employee {
   phone            String?
   dateOfBirth      DateTime?      @map("date_of_birth") @db.Date
   gender           String?
+  /// For registers and payslips; the name and which of the two, or neither.
+  fatherOrHusbandName String?     @map("father_or_husband_name") @db.VarChar(150)
+  fatherOrHusband  HrFatherOrHusband? @map("father_or_husband")
   address          String?
   emergencyContact String?        @map("emergency_contact")
   /// The identity document type ("PAN", "AADHAAR", "PASSPORT", ...). Its number is sealed in EmployeeSecret; the column
@@ -12059,6 +12064,8 @@ model Employee {
   payHiddenAt      DateTime?      @map("pay_hidden_at") @db.Timestamptz(6)
   /// Goes up with every change of the job, the joining day or the last day.
   jobVersion       Int            @default(1) @map("job_version")
+  /// Goes up with every change on the form of the person.
+  recordVersion    Int            @default(1) @map("record_version")
   isActive         Boolean        @default(true) @map("is_active")
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -12088,6 +12095,7 @@ model Employee {
   leadsInLines  HrJobLine[]   @relation("ManagerInJobLine")
   /// exitDate is a copy of the open one.
   lastDays      HrLastDay[]
+  documents     HrDocument[]
   hrInvitations UserInvitation[]
   hrMemberships CompanyMembership[]
   checkInRules  HrPersonCheckInRule[]
@@ -12183,10 +12191,19 @@ model StaffPhone {
   @@map("staff_phones")
 }
 
+enum HrFatherOrHusband {
+  FATHER
+  HUSBAND
+}
+
 /// HR (employees): which number of a person is sealed.
 enum EmployeeSecretKind {
   BANK_ACCOUNT
   ID_PROOF
+  PAN
+  UAN
+  ESI_NUMBER
+  AADHAAR_LAST4
 }
 
 /// HR (employees): a bank account or ID number, sealed with the vault key (modules/secret-vault/vault-crypto.ts).
@@ -12195,7 +12212,7 @@ model EmployeeSecret {
   companyId  String             @map("company_id") @db.Uuid
   employeeId String             @map("employee_id") @db.Uuid
   kind       EmployeeSecretKind
-  /// The last characters, which is all that is normally shown.
+  /// The last characters, which is all that is normally shown. Of AADHAAR_LAST4 it is the whole number.
   hint       String             @db.VarChar(4)
   kekId      String             @map("kek_id") @db.VarChar(32)
   wrappedKey String             @map("wrapped_key")
@@ -12506,6 +12523,85 @@ model HrLastDay {
   @@index([companyId])
   @@index([employeeId])
   @@map("hr_last_days")
+}
+
+/// HR: what a document of a person is. There is none for medical papers.
+enum HrDocumentKind {
+  ID_PROOF
+  ADDRESS_PROOF
+  BANK_PROOF
+  APPOINTMENT_LETTER
+  CONTRACT
+  CERTIFICATE
+  NOTICE_SIGNED
+  BANK_YES_SIGNED
+  OTHER
+}
+
+enum HrDocumentType {
+  PDF
+  JPEG
+  PNG
+}
+
+/// HR: a document of a person. One that was deleted stays, without its title and later without its file.
+model HrDocument {
+  id             String         @id @default(uuid()) @db.Uuid
+  companyId      String         @map("company_id") @db.Uuid
+  employeeId     String         @map("employee_id") @db.Uuid
+  /// Made once by the page for each document, so one that is sent twice is kept once.
+  key            String         @db.Uuid
+  kind           HrDocumentKind
+  /// Emptied with the deletion: it can hold a name or a number.
+  title          String?        @db.VarChar(100)
+  endsOn         DateTime?      @map("ends_on") @db.Date
+  type           HrDocumentType
+  /// Of the file, not encrypted.
+  sizeBytes      Int            @map("size_bytes")
+  /// Whoever added it ticked then that an Aadhaar number on it is covered.
+  aadhaarCovered Boolean        @map("aadhaar_covered")
+  addedById      String?        @map("added_by_id") @db.Uuid
+  addedAt        DateTime       @map("added_at") @db.Timestamptz(6)
+  /// Goes up with every change, and with the deletion.
+  version        Int            @default(1)
+  /// The last change of the title or the end date.
+  changedById    String?        @map("changed_by_id") @db.Uuid
+  changedAt      DateTime?      @map("changed_at") @db.Timestamptz(6)
+  deletedById    String?        @map("deleted_by_id") @db.Uuid
+  deletedAt      DateTime?      @map("deleted_at") @db.Timestamptz(6)
+  deleteReason   String?        @map("delete_reason") @db.VarChar(500)
+
+  company  Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  file     HrDocumentFile?
+
+  @@unique([employeeId, key])
+  @@index([companyId, endsOn])
+  @@map("hr_documents")
+}
+
+/// HR: the file of a document, encrypted with a key of its own. The row is written before the file and goes after it, so no
+/// file is ever without one.
+model HrDocumentFile {
+  id         String    @id @db.Uuid
+  companyId  String    @map("company_id") @db.Uuid
+  /// Empty: of an upload that has not ended, or that was not needed any more.
+  documentId String?   @unique @map("document_id") @db.Uuid
+  createdAt  DateTime  @map("created_at") @db.Timestamptz(6)
+  /// From when on it is really deleted. Empty while its document is there.
+  goesAt     DateTime? @map("goes_at") @db.Timestamptz(6)
+  storageKey String    @map("storage_key")
+  /// The key of the file, sealed with the vault: see secret-vault/vault-crypto.ts.
+  kekId      String    @map("kek_id") @db.VarChar(32)
+  wrappedKey String    @map("wrapped_key")
+  ciphertext String
+
+  document HrDocument? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([goesAt])
+  @@map("hr_document_files")
 }
 
 /// HR: HR_MARKS: HR enters the days. NOT_NEEDED: present on every working day.
