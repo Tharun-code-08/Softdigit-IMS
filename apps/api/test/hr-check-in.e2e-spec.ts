@@ -281,6 +281,8 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
 
       expect(await change(admin)).toBe('403 PEOPLE_READ_ONLY');
       expect(await change(own)).toBe('403 OWN_RECORD');
+      // Their login for HR alone, while the staff record has the one for the app.
+      expect(await change({ ...staffOfHr, ownEmployeeId: who.id })).toBe('403 OWN_RECORD');
       expect((await rulesOf(who)).coming).toEqual([]);
       expect(await change(staffOfHr)).toBe('done');
       const [{ id }] = (await rulesOf(who)).coming;
