@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { HrOfficeModule } from '../../common/auth/hr-office.module';
 import { StockModule } from '../stock/stock.module';
 import { EmployeeSecretsBackfillService } from './employee-secrets-backfill.service';
 import { EmployeesController } from './employees.controller';
@@ -8,7 +9,7 @@ import { HrHistoryController } from './hr-history.controller';
 import { HrHistoryService } from './hr-history.service';
 
 @Module({
-  imports: [StockModule],
+  imports: [HrOfficeModule, StockModule],
   controllers: [EmployeesController, HrHistoryController],
   providers: [EmployeesService, HrHistoryService, EmployeeSecretsBackfillService, HomeShopRepairService],
   exports: [EmployeesService],

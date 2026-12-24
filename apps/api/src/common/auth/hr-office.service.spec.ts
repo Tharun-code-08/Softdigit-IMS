@@ -1,0 +1,48 @@
+import { RoleName } from '@prisma/client';
+import type { RequestUser } from '../types/request-user';
+import { HrOffice } from './hr-office.service';
+
+const person = (role: RoleName, more: Partial<RequestUser> = {}) => ({ id: 'me', companyId: 'co-1', role, permissions: [], ...more }) as unknown as RequestUser;
+const rulesFor = (user: RequestUser, isOn: boolean) => {
+  const flags = { isEnabled: jest.fn().mockResolvedValue(isOn) };
+  return new HrOffice(flags as never).rulesFor(user);
+};
+const refusal = (code: string) => expect.objectContaining({ status: 403, response: expect.objectContaining({ code }) });
+const MINE = { userId: 'me' };
+const OTHERS = { userId: 'somebody' };
+
+describe('HrOffice', () => {
+  it.each([RoleName.ADMIN, RoleName.ACCOUNTANT, RoleName.SALES])('refuses nothing to %s while the company has no HR role', async (role) => {
+    const rules = await rulesFor(person(role), false);
+    expect(() => rules.assertMayChangePeople()).not.toThrow();
+    expect(() => rules.assertNotOwn(MINE)).not.toThrow();
+    expect(() => rules.assertOwnerStep('x')).not.toThrow();
+  });
+
+  it('lets the Owner do everything', async () => {
+    const rules = await rulesFor(person(RoleName.OWNER), true);
+    expect(() => rules.assertMayChangePeople()).not.toThrow();
+    expect(() => rules.assertNotOwn(MINE)).not.toThrow();
+    expect(() => rules.assertOwnerStep('x')).not.toThrow();
+  });
+
+  it('lets HR change people, but not their own record, and not what is the Owner’s', async () => {
+    const rules = await rulesFor(person(RoleName.SALES, { isHr: true }), true);
+    expect(() => rules.assertMayChangePeople()).not.toThrow();
+    expect(() => rules.assertNotOwn(OTHERS)).not.toThrow();
+    expect(() => rules.assertNotOwn({ userId: null })).not.toThrow();
+    expect(() => rules.assertNotOwn(MINE)).toThrow(refusal('OWN_RECORD'));
+    expect(() => rules.assertOwnerStep('x')).toThrow(refusal('OWNER_ONLY'));
+  });
+
+  it.each([RoleName.ADMIN, RoleName.SALES, RoleName.INVENTORY_MANAGER])('lets %s change nobody, whatever rights the role was given', async (role) => {
+    const rules = await rulesFor(person(role, { permissions: ['employee:write'] }), true);
+    expect(() => rules.assertMayChangePeople()).toThrow(refusal('PEOPLE_READ_ONLY'));
+  });
+
+  it('keeps its rules for somebody who works for HR when the company is switched off', async () => {
+    const rules = await rulesFor(person(RoleName.SALES, { isHr: true }), false);
+    expect(() => rules.assertNotOwn(MINE)).toThrow(refusal('OWN_RECORD'));
+    expect(() => rules.assertOwnerStep('x')).toThrow(refusal('OWNER_ONLY'));
+  });
+});

@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, RoleName } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { parseDay } from './pay-lines';
 import { PayrollService } from './payroll.service';
 
@@ -33,8 +34,8 @@ const builtPayslip = {
  * The transaction client and the base client are two different objects, as in production. The base client has only
  * what is read outside a transaction, so a write or a total made through it fails the test.
  */
-function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manage'] } = {}) {
-  const run = { id: 'run-9', companyId: 'co-1', periodYear: 2027, periodMonth: 5, status, netTotal: D('6400') };
+function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manage'], hrIsOn = false } = {}) {
+  const run = { id: 'run-9', companyId: 'co-1', periodYear: 2027, periodMonth: 5, status, netTotal: D('6400'), reviewedAt: new Date('2027-06-01T05:00:00.123Z') };
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(1),
     hrHistory: { create: jest.fn() },
@@ -89,7 +90,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
     payrollRun: { findUnique: jest.fn() },
   };
   const audit = { logTenant: jest.fn(), logRequired: jest.fn() };
-  const svc = new PayrollService(prisma as never, audit as never);
+  const svc = new PayrollService(prisma as never, audit as never, new HrOffice({ isEnabled: async () => hrIsOn } as never));
   const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: RoleName.OWNER, permissions } as RequestUser;
   return { svc, prisma, tx, audit, user, run };
 }
@@ -292,5 +293,78 @@ describe('setting pay', () => {
     tx.employeeSalaryStructureLine.findUniqueOrThrow.mockResolvedValue({ ...payLine('e1', 'c1', '120'), id: 'l1', component: { code: 'HRA' } });
     await svc.addStructureLine(user, 'e1', { componentId: 'c1', amount: 120 });
     expect(tx.employeeSalaryStructureLine.create.mock.calls[0][0].data).toMatchObject({ payType: 'HOURLY', createdAt: new Date(later.getTime() + 1) });
+  });
+});
+
+describe('payroll with an HR role in the company', () => {
+  const refusal = (expected: string) => expect.objectContaining({ status: 403, response: expect.objectContaining({ code: expected }) });
+  const shown = { expectedNetTotal: '6400', reviewedAt: '2027-06-01T05:00:00.123Z' };
+  const withHr = (over: Parameters<typeof setup>[0] = {}) => {
+    const made = setup({ hrIsOn: true, ...over });
+    return { ...made, hr: { ...made.user, id: 'hr-1', role: RoleName.SALES, isHr: true } as RequestUser };
+  };
+
+  it('only the Owner approves, and sends back a run that is approved', async () => {
+    const { svc, user, hr, run } = withHr({ status: 'REVIEW' });
+    await expect(svc.approve(hr, 'run-9', shown)).rejects.toEqual(refusal('OWNER_ONLY'));
+    await svc.approve(user, 'run-9', shown);
+    expect(run.status).toBe('APPROVED');
+    await expect(svc.returnToDraft(hr, 'run-9', { reason: 'wrong' })).rejects.toEqual(refusal('OWNER_ONLY'));
+    expect(run.status).toBe('APPROVED');
+    await svc.returnToDraft(user, 'run-9', { reason: 'wrong' });
+    expect(run.status).toBe('DRAFT');
+  });
+
+  it('HR sends back a run in review', async () => {
+    const { svc, hr, run } = withHr({ status: 'REVIEW' });
+    await svc.returnToDraft(hr, 'run-9', { reason: 'wrong' });
+    expect(run.status).toBe('DRAFT');
+  });
+
+  it('refuses to approve a run that went back and came again with the same total, or without saying which one was shown', async () => {
+    const { svc, user, run } = withHr({ status: 'REVIEW' });
+    await expect(svc.approve(user, 'run-9', { ...shown, reviewedAt: '2027-06-01T04:00:00.000Z' })).rejects.toEqual(code('RUN_TOTAL_CHANGED'));
+    await expect(svc.approve(user, 'run-9', { expectedNetTotal: '6400' })).rejects.toEqual(code('RUN_TOTAL_CHANGED'));
+    expect(run.status).toBe('REVIEW');
+  });
+
+  it('checks which run was shown for every company, when the page says it', async () => {
+    const { svc, user } = setup({ status: 'REVIEW' });
+    await expect(svc.approve(user, 'run-9', { ...shown, reviewedAt: '2027-06-01T04:00:00.000Z' })).rejects.toEqual(code('RUN_TOTAL_CHANGED'));
+    await expect(svc.approve(user, 'run-9', { expectedNetTotal: '6400' })).resolves.toBeTruthy();
+  });
+
+  it('HR changes no pay of their own, by any way in', async () => {
+    const { svc, tx, user, hr } = withHr();
+    const own = { userId: 'hr-1' };
+    tx.employee.findUnique.mockResolvedValue({ companyId: 'co-1', payType: 'MONTHLY', ...own });
+    await expect(svc.addStructureLine(hr, 'e1', { componentId: 'c1', amount: 9000 })).rejects.toEqual(refusal('OWN_RECORD'));
+    tx.employeeSalaryStructureLine.findUnique.mockResolvedValue({ companyId: 'co-1', employeeId: 'e1', componentId: 'c1', effectiveFrom: parseDay('2027-01-01'), effectiveTo: null, endReason: null, employee: own });
+    await expect(svc.removeStructureLine(hr, 'l1', '2027-05-31')).rejects.toEqual(refusal('OWN_RECORD'));
+    tx.payslip.findUnique.mockResolvedValue({ companyId: 'co-1', runId: 'run-9', employeeId: 'e1', employee: own, run: { status: 'DRAFT' } } as never);
+    await expect(svc.addPayslipLine(hr, 'p1', { name: 'Bonus', type: 'EARNING', amount: 5 } as never)).rejects.toEqual(refusal('OWN_RECORD'));
+    tx.payslipLine.findUnique.mockResolvedValue({ name: 'Loan', type: 'DEDUCTION', amount: D('5'), isManual: true, componentId: null, payslipId: 'p1', payslip: { companyId: 'co-1', runId: 'run-9', employeeId: 'e1', employee: own, run: { status: 'DRAFT' } } });
+    await expect(svc.removePayslipLine(hr, 'line-1')).rejects.toEqual(refusal('OWN_RECORD'));
+    tx.employeeSalaryStructureLine.findMany.mockResolvedValue([{ ...payLine('e1', 'c1', '7000'), employee: own }] as never);
+    await expect(svc.updateComponent(hr, 'c1', { isActive: false, lastDay: '2027-05-31' })).rejects.toEqual(refusal('OWN_RECORD'));
+    expect(tx.hrHistory.create).not.toHaveBeenCalled();
+    expect(tx.employeeSalaryStructureLine.create).not.toHaveBeenCalled();
+    expect(tx.payslipLine.create).not.toHaveBeenCalled();
+    expect(tx.payslipLine.delete).not.toHaveBeenCalled();
+    await expect(svc.addPayslipLine({ ...user, id: 'hr-1' }, 'p1', { name: 'Bonus', type: 'EARNING', amount: 5 } as never)).resolves.toBeTruthy();
+  });
+
+  it.each([
+    ['DRAFT', ['generate', 'review'], ['generate', 'review']],
+    ['REVIEW', ['approve', 'return'], ['return']],
+    ['APPROVED', ['return', 'pay'], ['pay']],
+    ['PAID', [], []],
+  ])('says what the Owner and HR may do with a run that is %s', async (status, owner, byHr) => {
+    const { svc, prisma, tx, user, hr, run } = withHr({ status });
+    prisma.payrollRun.findUnique.mockResolvedValue({ ...run, payslips: [], notCalculated: null });
+    Object.assign(prisma, { employee: tx.employee, employeeSalaryStructureLine: tx.employeeSalaryStructureLine });
+    expect((await svc.getRun(user, 'run-9')).actions).toEqual(owner);
+    expect((await svc.getRun(hr, 'run-9')).actions).toEqual(byHr);
+    expect((await svc.getRun({ ...hr, permissions: ['payroll:read'] }, 'run-9')).actions).toEqual([]);
   });
 });

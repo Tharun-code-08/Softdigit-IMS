@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { type HttpException } from '@nestjs/common';
 import { BillingCycle, HrHolidayKind, Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { HrOffice } from '../src/common/auth/hr-office.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
 import { AuditService } from '../src/modules/audit/audit.service';
@@ -99,7 +100,7 @@ const WEEK = { from: '2026-12-21', to: '2026-12-27' };
     shifts = new ShiftsService(prisma, audit);
     holidays = new HrHolidaysService(prisma, audit);
     // Everybody here gets their number by hand.
-    employees = new EmployeesService(prisma, {} as never, audit);
+    employees = new EmployeesService(prisma, {} as never, audit, new HrOffice({ isEnabled: async () => false } as never));
     history = new HrHistoryService(prisma);
   });
   beforeEach(() => { at(NOON); });

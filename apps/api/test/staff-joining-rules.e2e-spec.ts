@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import type { ConfigService } from '@nestjs/config';
 import { BillingCycle, EmployeeStatus, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { HrOffice } from '../src/common/auth/hr-office.service';
 import { endHrCodeSessions } from '../src/common/auth/company-sessions';
 import { hasRealEmail } from '../src/common/auth/no-email';
 import type { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
@@ -33,6 +34,8 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
   let seq = 0;
   /** The switch for inviting people (feature flag hr-app-logins). */
   let switchedOn = true;
+  /** The switch for the HR role (hr-office). */
+  let hrIsOn = false;
   jest.setTimeout(60_000);
 
   const number = () => `9${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`;
@@ -80,8 +83,9 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
     roles = Object.fromEntries((await prisma.role.findMany()).map((r) => [r.name, r.id]));
     const audit = new AuditService(prisma);
     const subscriptions = new SubscriptionService(prisma);
-    join = new StaffJoinService(prisma, config, subscriptions, audit);
-    logins = new StaffLoginsService(prisma, config, subscriptions, audit, join, { isEnabled: async () => switchedOn } as unknown as FeatureFlagsService);
+    const hrOffice = new HrOffice({ isEnabled: async () => hrIsOn } as unknown as FeatureFlagsService);
+    join = new StaffJoinService(prisma, config, subscriptions, audit, hrOffice);
+    logins = new StaffLoginsService(prisma, config, subscriptions, audit, join, { isEnabled: async () => switchedOn } as unknown as FeatureFlagsService, hrOffice);
   });
 
   afterAll(async () => {
@@ -318,6 +322,55 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
       expect(await membership(userId, a)).toMatchObject({ status: 'ACTIVE' });
     });
 
+    it('with an HR role in the company, somebody who can change staff is linked only by the Owner’s invitation', async () => {
+      hrIsOn = true;
+      try {
+        const shop = await company();
+        const phone = number();
+        const admin = await person(RoleName.ADMIN, shop.shopId, phone);
+        const id = await employee(shop, phone);
+        const asAdmin = { ...shop, owner: { ...shop.owner, id: admin, role: RoleName.ADMIN } };
+        await invite(asAdmin, id);
+        const own = await session(admin, 'phone');
+        const open = await prisma.staffLogin.findUniqueOrThrow({ where: { employeeId: id } });
+        await expect(join.accept({ id: admin }, open.id, own.id, {})).rejects.toMatchObject({ response: { code: 'OWN_RECORD' } });
+        expect((await prisma.employee.findUniqueOrThrow({ where: { id } })).userId).toBeNull();
+        expect(await prisma.staffLogin.findUniqueOrThrow({ where: { employeeId: id } })).toMatchObject({ joinedAt: null });
+
+        // A plain seller is linked by whoever invites them, and the Admin by the Owner.
+        const sellersPhone = number();
+        const seller = await person(RoleName.SALES, shop.shopId, sellersPhone);
+        const sellersRecord = await employee(shop, sellersPhone);
+        await invite(asAdmin, sellersRecord);
+        const sellers = await prisma.staffLogin.findUniqueOrThrow({ where: { employeeId: sellersRecord } });
+        expect(await join.accept({ id: seller }, sellers.id, (await session(seller, 'phone')).id, {})).toBe(shop.companyId);
+        await invite(shop, id);
+        expect(await join.accept({ id: admin }, open.id, own.id, {})).toBe(shop.companyId);
+        expect((await prisma.employee.findUniqueOrThrow({ where: { id } })).userId).toBe(admin);
+      } finally {
+        hrIsOn = false;
+      }
+    });
+
+    it('with an HR role in the company, only the Owner and HR reset a login', async () => {
+      const shop = await company();
+      const phone = number();
+      const id = await employee(shop, phone);
+      await invite(shop, id);
+      const userId = await sms(phone);
+      const asAdmin = { ...shop, owner: { ...shop.owner, role: RoleName.ADMIN } };
+      hrIsOn = true;
+      try {
+        await expect(asHr(asAdmin, (hr) => logins.reset(hr, id))).rejects.toMatchObject({ response: { code: 'PEOPLE_READ_ONLY' } });
+        expect(await membership(userId, shop)).toMatchObject({ status: 'ACTIVE' });
+        await asHr(asAdmin, (hr) => logins.block(hr, id));
+      } finally {
+        hrIsOn = false;
+      }
+      await asHr(asAdmin, (hr) => logins.reset(hr, id));
+      expect(await membership(userId, shop)).toMatchObject({ status: 'REMOVED' });
+    });
+
     it('joins at once when the person has no company', async () => {
       const shop = await company();
       const phone = number();
@@ -407,11 +460,13 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
     const id = await employee(shop, phone);
     await invite(shop, id);
     const userId = await sms(phone);
-    await prisma.companyMembership.update({ where: { userId_companyId: { userId, companyId: shop.companyId } }, data: { status: 'REMOVED' } });
+    await prisma.companyMembership.update({ where: { userId_companyId: { userId, companyId: shop.companyId } }, data: { status: 'REMOVED', isHr: true, seesPay: true } });
     expect((await stateOf(shop, id))?.state).toBe('NOT_INVITED');
     expect(await invite(shop, id)).toMatchObject({ result: 'INVITED' });
     expect(await join.joinWithoutCompany(userId, {})).toBe(shop.companyId);
     expect((await stateOf(shop, id))?.state).toBe('JOINED');
+    // What the Owner gave them belonged to their time here before.
+    expect(await membership(userId, shop)).toMatchObject({ status: 'ACTIVE', isHr: false, seesPay: null });
   });
 
   it('HR resets a login the wrong person got, and the right person gets a clean one', async () => {

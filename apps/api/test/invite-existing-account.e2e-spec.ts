@@ -134,5 +134,11 @@ describe('Invitations for existing accounts (e2e)', () => {
     expect(inA).toMatchObject({ status: 'ACTIVE', role: { name: RoleName.ADMIN } });
     // The same invitation cannot be used twice.
     expect((await join(await signIn(personEmail), token)).status).toBe(400);
+
+    // Somebody who left and comes back starts without what the Owner gave them before.
+    const inB = { userId_companyId: { userId: person.id, companyId: b.companyId } };
+    await prisma.companyMembership.update({ where: inB, data: { status: 'REMOVED', isHr: true, seesPay: true } });
+    expect((await join(await signIn(personEmail), await invitation(personEmail, RoleName.SALES))).status).toBe(201);
+    expect(await prisma.companyMembership.findUniqueOrThrow({ where: inB })).toMatchObject({ status: 'ACTIVE', isHr: false, seesPay: null });
   });
 });
