@@ -98,7 +98,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
     const office = new HrOffice({ isEnabled: async (companyId: string, feature: string) => feature === 'hr-people' && !switchedOff.has(companyId) } as never);
     settings = new HrSettingsService(prisma, audit, office);
     departments = new DepartmentsService(prisma, audit, office);
-    employees = new EmployeesService(prisma, {} as never, audit, office);
+    employees = new EmployeesService(prisma, {} as never, audit, office, { isNeeded: async () => false } as never);
     phones = new StaffPhonesService(prisma, audit);
     history = new HrHistoryService(prisma);
   });
