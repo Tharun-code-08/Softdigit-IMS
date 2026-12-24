@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { EmailSenderStatus, EmailSenderType } from '@prisma/client';
 import { encryptSecret, getSmtpCredentialsKey } from '../../common/crypto/secret-cipher';
 import { EmailSenderService } from './email-sender.service';
@@ -194,6 +194,38 @@ describe('EmailSenderService with an own verified domain (mail plan 3.2)', () =>
       status: EmailSenderStatus.VERIFIED,
       NOT: { smtpHost: null, domain: { is: { sesIdentity: { not: null } } } },
     });
+  });
+});
+
+describe('EmailSenderService.testSenderSmtp (a person tries the mail server they set up)', () => {
+  const smtp = { host: '8.8.8.8', port: 587, secure: false, user: 'sales@acme.in', password: 'pw' };
+  const build = (sendViaSmtp: jest.Mock) => {
+    const row = { id: 's1', email: 'sales@acme.in', displayName: 'Acme', status: EmailSenderStatus.VERIFIED };
+    const identities = { findFirst: jest.fn().mockResolvedValue(row), update: jest.fn() };
+    return { identities, test: () => new EmailSenderService({ emailSenderIdentity: identities } as any, { sendViaSmtp } as any, {} as any).testSenderSmtp({ companyId: 'c1' } as any, 's1', smtp) };
+  };
+
+  it('saves the settings once the test email went out', async () => {
+    const { identities, test } = build(jest.fn().mockResolvedValue({}));
+    await expect(test()).resolves.toMatchObject({ ok: true, to: 'sales@acme.in' });
+    expect(identities.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ smtpHost: '8.8.8.8', smtpLastVerifiedAt: expect.any(Date) }) }));
+  });
+
+  it('says in one short line what the server said when it refuses, and saves nothing', async () => {
+    const refused = Object.assign(new Error(`Invalid login: 535-Authentication failed\n535 ${'See the manual. '.repeat(99)}`), { code: 'EAUTH' });
+    const { identities, test } = build(jest.fn().mockRejectedValue(refused));
+    await expect(test()).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/^The test email could not be sent: Invalid login: 535-Authentication failed 535 See the manual\..{200,300}$/) });
+    expect(identities.update).not.toHaveBeenCalled();
+  });
+
+  it('says that the server took too long when the whole send did', async () => {
+    const ended = Object.assign(new Error('Message sending aborted'), { code: 'EABORT' });
+    await expect(build(jest.fn().mockRejectedValue(ended)).test()).rejects.toMatchObject({ status: 400, message: '8.8.8.8 answered, but then took too long. Try again later.' });
+  });
+
+  it('passes on an answer that is already meant for the person', async () => {
+    const answer = new ServiceUnavailableException('The SMTP host could not be looked up. Check its name, or try again in a few minutes.');
+    await expect(build(jest.fn().mockRejectedValue(answer)).test()).rejects.toBe(answer);
   });
 });
 

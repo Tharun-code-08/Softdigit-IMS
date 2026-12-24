@@ -2,6 +2,7 @@ import { createHash, randomInt } from 'crypto';
 import { promises as dns } from 'dns';
 import {
   BadRequestException,
+  HttpException,
   Inject,
   Injectable,
   Logger,
@@ -55,6 +56,15 @@ import type {
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { memberOf } from '../../common/auth/company-members';
 import { senderTestEmail } from '../../common/mail/transactional-email.templates';
+
+/** What a person is told when the test of their mail server fails: that it did not answer, that it is slow, or what it said. */
+function smtpTestFailure(error: unknown, host: string): HttpException {
+  if (error instanceof HttpException) return error;
+  const { code, timeoutType, message } = error as Error & { code?: string; timeoutType?: string };
+  if (code === 'EABORT' || timeoutType === 'SOCKET_TIMEOUT') return new BadRequestException(`${host} answered, but then took too long. Try again later.`);
+  if (code === 'ETIMEDOUT') return new BadRequestException(`${host} did not answer in time. Check the host and the port (usually 587).`);
+  return new BadRequestException(`The test email could not be sent: ${message.replace(/\s+/g, ' ').slice(0, 300)}`);
+}
 
 @Injectable()
 export class EmailSenderService implements OnApplicationBootstrap {
@@ -738,12 +748,16 @@ export class EmailSenderService implements OnApplicationBootstrap {
     }
     await assertPublicSmtpTarget(smtp.host, smtp.port);
 
-    await this.mail.sendViaSmtp(smtp, {
-      to: sender.email,
-      ...senderTestEmail({ senderEmail: sender.email, sentAt: new Date().toISOString(), companyName: sender.displayName }),
-      fromName: sender.displayName,
-      fromEmail: sender.email,
-    });
+    try {
+      await this.mail.sendViaSmtp(smtp, {
+        to: sender.email,
+        ...senderTestEmail({ senderEmail: sender.email, sentAt: new Date().toISOString(), companyName: sender.displayName }),
+        fromName: sender.displayName,
+        fromEmail: sender.email,
+      });
+    } catch (err) {
+      throw smtpTestFailure(err, smtp.host);
+    }
 
     const now = new Date();
     if (dto) {

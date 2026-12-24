@@ -1,7 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { promises as dns } from 'dns';
 import * as nodemailer from 'nodemailer';
 import * as egress from '../net/safe-egress';
+import { describeMailFailure } from './mail-failure';
 import { MailService } from './mail.service';
 
 jest.mock('nodemailer');
@@ -14,7 +16,7 @@ jest.mock('nodemailer');
 describe('MailService tenant SMTP transport', () => {
   const smtp = { host: 'smtp.example.com', port: 25, secure: false, user: 'u@example.com', password: 'pw' };
   const service = new MailService({ get: () => undefined } as unknown as ConfigService);
-  const transport = { verify: jest.fn().mockResolvedValue(true), sendMail: jest.fn() };
+  const transport = { sendMail: jest.fn() };
 
   beforeEach(() => {
     jest.restoreAllMocks();
@@ -33,6 +35,15 @@ describe('MailService tenant SMTP transport', () => {
     jest.spyOn(egress, 'resolvePublic').mockRejectedValue(new egress.EgressBlockedError('SMTP host smtp.example.com resolves to a non-public address'));
     await expect((service as any).getSenderTransport('sender-2', smtp)).rejects.toBeInstanceOf(BadRequestException);
     expect(nodemailer.createTransport).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['EAI_AGAIN', { code: 'TRANSIENT', retry: true }],
+    ['ENOTFOUND', { code: 'NO_SENDER', retry: false }],
+  ])('a look-up that ends with %s is told from an address that is not public', async (code, failure) => {
+    jest.spyOn(dns, 'lookup').mockRejectedValueOnce(Object.assign(new Error(`getaddrinfo ${code} smtp.example.com`), { code }));
+    const error = await (service as any).getSenderTransport('sender-4', smtp).catch((err: unknown) => err);
+    expect(describeMailFailure(error)).toEqual({ ...failure, message: expect.stringMatching(/could not be (looked up|resolved)/) });
   });
 
   it('builds a new transport when the name starts resolving elsewhere', async () => {
