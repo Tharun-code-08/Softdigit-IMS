@@ -5,6 +5,7 @@ import { requireCompanyId } from '../../common/utils/shop-scope';
 export type HrAction =
   | 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED' | 'NUMBER_SHOWN'
   | 'PAY_SET' | 'PAY_ENDED' | 'PAY_TAKEN_OUT' | 'COMPONENT_CHANGED'
+  | 'PAY_HIDDEN' | 'PAY_SHOWN'
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID'
   | LoginAction

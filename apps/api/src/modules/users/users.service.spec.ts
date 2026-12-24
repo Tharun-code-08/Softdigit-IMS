@@ -281,6 +281,7 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
     const tx = {
       user: { update: jest.fn().mockResolvedValue(row), findUniqueOrThrow: jest.fn().mockResolvedValue(row) },
       $queryRaw: jest.fn(),
+      employee: { count: jest.fn().mockResolvedValue(0) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
       companyMembership: { update: jest.fn(), findUnique: jest.fn().mockResolvedValue({ ...row.memberships[0], isHr: false, seesPay: null }), findUniqueOrThrow: jest.fn().mockResolvedValue({ status: membershipStatus, role: { name: RoleName.SALES } }) },
       session: { updateMany: jest.fn() },
@@ -365,6 +366,7 @@ describe('UsersService email and password of a shared account (multi-workspace)'
     const tx = {
       user: { update: jest.fn().mockResolvedValue(row), findUniqueOrThrow: jest.fn().mockResolvedValue(row) },
       $queryRaw: jest.fn(),
+      employee: { count: jest.fn().mockResolvedValue(0) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
       companyMembership: { update: jest.fn(), findUnique: jest.fn().mockResolvedValue({ ...row.memberships[0], isHr: false, seesPay: null }), findUniqueOrThrow: jest.fn().mockResolvedValue({ status: 'ACTIVE', role: { name: RoleName.SALES } }) },
       session: { updateMany: jest.fn() },

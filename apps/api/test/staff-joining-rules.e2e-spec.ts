@@ -187,6 +187,7 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
       await invite(shop, id);
       const shown = await code(shop, id);
       expect(shown.code).toMatch(/^\d{6}$/);
+      expect(shown.qrCodeDataUrl).toMatch(/^data:image\/png;base64,/);
       expect(JSON.stringify(await prisma.auditLog.findMany({ where: { companyId: shop.companyId } }))).not.toContain(shown.code);
 
       // One reason for a wrong code, a used code and a number without a code, so nobody learns which numbers have one.

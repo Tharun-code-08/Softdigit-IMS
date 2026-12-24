@@ -19,7 +19,7 @@ function setup(opts: { user?: Record<string, unknown> | null; knows?: boolean; c
   const mfa = { createLoginChallenge: jest.fn().mockResolvedValue({ mfaRequired: true }) };
   const devices = { isTrusted: jest.fn().mockResolvedValue(opts.trusted ?? false) };
   const mail = { isConfigured: () => true, sendPlatformMail: jest.fn().mockResolvedValue({}) };
-  const staffJoin = { knowsNumber: jest.fn().mockResolvedValue(opts.knows ?? false), openWithProvenNumber: jest.fn().mockResolvedValue('u1'), openWithHrCode: jest.fn().mockResolvedValue({ userId: 'u1', companyId: 'c1' }) };
+  const staffJoin = { knowsNumber: jest.fn().mockResolvedValue(opts.knows ?? false), openWithProvenNumber: jest.fn().mockResolvedValue('u1'), endIfHiddenMeanwhile: jest.fn(), openWithHrCode: jest.fn().mockResolvedValue({ userId: 'u1', companyId: 'c1' }) };
   const service = new PhoneSignInService(prisma as never, otp as never, auth as never, mfa as never, devices as never, mail as never, staffJoin as never);
   return { service, prisma, otp, auth, mfa, mail, staffJoin };
 }

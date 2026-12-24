@@ -12043,6 +12043,8 @@ model Employee {
   bankIfsc         String?        @map("bank_ifsc")
   upiId            String?        @map("upi_id")
   notes            String?
+  /// Since when only the Owner sees this person's pay and bank details; empty for everybody else.
+  payHiddenAt      DateTime?      @map("pay_hidden_at") @db.Timestamptz(6)
   isActive         Boolean        @default(true) @map("is_active")
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)

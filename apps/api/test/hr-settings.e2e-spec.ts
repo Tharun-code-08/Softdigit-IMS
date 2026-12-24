@@ -399,6 +399,17 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       expect([(await phoneOf(who, first.deviceId)).state, await signedIn(who, first.deviceId)]).toEqual(['APPROVED', true]);
     });
 
+    it('of somebody whose pay is hidden always waits, and is accepted again once the pay is shown', async () => {
+      const of = await company();
+      await set(of, 'NEW_PHONE');
+      const who = await worker(of);
+      await use(who);
+      await prisma.employee.update({ where: { id: who.id }, data: { payHiddenAt: new Date() } });
+      expect((await use(who)).state).toBe('WAITING');
+      await prisma.employee.update({ where: { id: who.id }, data: { payHiddenAt: null } });
+      expect((await use(who)).state).toBe('APPROVED');
+    });
+
     it('that was signed out before waits when it comes back, and the phone in use goes on', async () => {
       const of = await company();
       await set(of, 'NEW_PHONE');

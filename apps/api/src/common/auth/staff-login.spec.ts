@@ -1,4 +1,4 @@
-import { hashHrCode, indianMobile, newHrCode, sameHash, worksWithNumber } from './staff-login';
+import { hashHrCode, hrCodeQrText, indianMobile, newHrCode, sameHash, worksWithNumber } from './staff-login';
 
 describe('staff login rules', () => {
   it('reads an Indian mobile number however it was typed', () => {
@@ -13,6 +13,10 @@ describe('staff login rules', () => {
       expect(sameHash(hash, other)).toBe(false);
     }
     expect(newHrCode()).toMatch(/^\d{6}$/);
+  });
+
+  it('names the code in the QR code as the phone app expects it', () => {
+    expect(hrCodeQrText('042917')).toBe('softdigit-hr-code:042917');
   });
 
   it('an employee who left, or has another number now, does not work with the invitation', () => {
