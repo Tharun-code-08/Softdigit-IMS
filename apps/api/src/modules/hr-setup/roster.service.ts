@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
+import { HrOffice, hrRefusal, type HrRules } from '../../common/auth/hr-office.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -31,6 +32,7 @@ export class RosterService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly hrOffice: HrOffice,
   ) {}
 
   async list(user: RequestUser, query: ListRosterDto) {
@@ -152,7 +154,9 @@ export class RosterService {
     work: (tx: Tx, companyId: string, today: Date) => Promise<{ saved: RosterSavedDto; people: { employeeId: string; changes: HrChange[] }[] }>,
   ): Promise<RosterSavedDto> {
     const reason = dto.reason || undefined;
+    const office = await this.hrOffice.rulesFor(user);
     const { saved, people } = await this.locked(user, async (tx, companyId, today) => {
+      if (parseDay(dto.from) <= today) await this.assertNotOwn(tx, office, companyId, dto.employeeIds);
       const done = await work(tx, companyId, today);
       await recordHrChanges(tx, user, { action, reason, people: done.people });
       return done;
@@ -162,6 +166,12 @@ export class RosterService {
       await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'ROSTER', newValues: { event: action, ...change, employeeIds: people.map(({ employeeId }) => employeeId) }, reason });
     }
     return saved;
+  }
+
+  /** The days up to today decide what counts as absent, so nobody but the Owner plans them for themselves. */
+  private async assertNotOwn(tx: Tx, office: HrRules, companyId: string, ids: string[]): Promise<void> {
+    const people = await tx.employee.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, userId: true } });
+    if (people.some((person) => office.isOwn(person))) throw hrRefusal('OWN_RECORD', 'You can plan your own days only from tomorrow on. The days up to today are for the Owner.', 'employeeIds');
   }
 
   /** One change at a time, and none while a shift is archived: nobody may get a shift that is on its way into the archive. */

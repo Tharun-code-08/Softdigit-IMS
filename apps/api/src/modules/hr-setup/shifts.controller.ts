@@ -15,7 +15,7 @@ import { ShiftsService } from './shifts.service';
 @RequiresModule('employees')
 @HrPages()
 @UseGuards(HrAttendanceGuard)
-@ApiResponse({ status: 403, description: 'Attendance is not switched on for the company, or the right is missing.' })
+@ApiResponse({ status: 403, description: 'Attendance is not switched on for the company, or the right is missing. PEOPLE_READ_ONLY: with an HR role in the company only the Owner and HR change something.' })
 @Controller('shifts')
 export class ShiftsController {
   constructor(private readonly shifts: ShiftsService) {}

@@ -25,7 +25,8 @@ export const alreadyMember = () => new ConflictException({ message: 'This person
 /** Their role is changed on the Users page, which keeps the HR role; an ordinary invitation would end it. */
 export const worksForHr = () => new ConflictException({ message: 'This person already works for HR in the company. The Owner can change their role in the list of users.', code: 'ALREADY_MEMBER' });
 
-export const hrRefusal = (code: HrRefusal, message: string) => new ForbiddenException({ message, code });
+/** `field`: the page puts the sentence beside it. */
+export const hrRefusal = (code: HrRefusal, message: string, field?: string) => new ForbiddenException({ message, code, ...(field && { details: { field } }) });
 
 /** The person whose rights are asked for: the signed-in one, or somebody about to join. */
 type Person = Pick<RequestUser, 'id' | 'companyId' | 'role' | 'isHr' | 'seesPay' | 'ownEmployeeId'>;
@@ -54,9 +55,9 @@ export class HrRules {
     return !this.isOn || this.isOwner || !!this.user.isHr;
   }
 
-  assertMayChangePeople(): void {
+  assertMayChangePeople(message = 'Only the Owner and HR can change staff records.'): void {
     if (!this.mayChangePeople) {
-      throw hrRefusal('PEOPLE_READ_ONLY', 'Only the Owner and HR can change staff records.');
+      throw hrRefusal('PEOPLE_READ_ONLY', message);
     }
   }
 

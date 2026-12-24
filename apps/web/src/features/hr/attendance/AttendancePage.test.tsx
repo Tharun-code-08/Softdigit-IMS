@@ -370,6 +370,15 @@ describe('the panel of a day', () => {
     expect(afterRest.getByText('4 h up to the last check-out')).toBeInTheDocument();
   });
 
+  it('says "Not yet" in the list too after a result by hand, while a check-out can still come', async () => {
+    const result = { id: 'c1', reason: 'Went to the bank', by: 'Meena', at: at('11:00'), first: 'PRESENT', second: 'PRESENT' } as const;
+    const byHand = { checkOut: null, workedMinutes: 0, extraMinutes: 0, punches: [punch()], corrected: { times: null, result, lookAgain: null } };
+    answers['/attendance'] = () => [row(asha, day({ ...byHand, checkOutUntil: at('22:00') })), row(ravi, day({ ...byHand, checkOutUntil: at('11:15') }))];
+    open();
+    expect(within(await screen.findByRole('row', { name: /Asha Rao/ })).getByText('Not yet')).toBeInTheDocument();
+    expect(within(screen.getByRole('row', { name: /Ravi/ })).queryByText('Not yet')).not.toBeInTheDocument();
+  });
+
   it('says so too when HR has set the result while they are at work, but not once no check-out can come any more', async () => {
     const result = { id: 'c1', reason: 'Went to the bank', by: 'Meena', at: at('11:00'), first: 'PRESENT', second: 'PRESENT' } as const;
     const byHand = { checkOut: null, workedMinutes: 0, extraMinutes: 0, punches: [punch()], corrected: { times: null, result, lookAgain: null } };

@@ -15,7 +15,7 @@ import { RosterService } from './roster.service';
 @RequiresModule('employees')
 @HrPages()
 @UseGuards(HrAttendanceGuard)
-@ApiResponse({ status: 403, description: 'Attendance is not switched on for the company, or the right is missing.' })
+@ApiResponse({ status: 403, description: 'Attendance is not switched on for the company, or the right is missing. PEOPLE_READ_ONLY: with an HR role in the company only the Owner and HR change something. OWN_RECORD: the own days up to today are for the Owner, details.field is employeeIds.' })
 @Controller('roster')
 export class RosterController {
   constructor(private readonly roster: RosterService) {}

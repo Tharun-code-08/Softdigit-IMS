@@ -203,7 +203,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
     history = new HrHistoryService(prisma, office);
     shops = new HrShopsService(prisma, audit);
     shifts = new ShiftsService(prisma, audit);
-    roster = new RosterService(prisma, audit);
+    roster = new RosterService(prisma, audit, office);
     employees = new EmployeesService(prisma, {} as never, audit, office, { isNeeded: async () => false } as never);
   });
   beforeEach(() => {
