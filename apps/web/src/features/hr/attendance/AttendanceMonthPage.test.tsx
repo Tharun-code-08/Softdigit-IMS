@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { MonthRow } from '@/hooks/use-attendance';
 import { useAuthStore } from '@/store/authStore';
@@ -34,7 +34,8 @@ const ashaRow = monthRow(asha, '2026-12', {
 });
 const raviRow = monthRow(ravi, '2026-12');
 
-const Address = () => { const { pathname, search } = useLocation(); return <output data-testid="address">{pathname + search}</output>; };
+let navigate: NavigateFunction;
+const Address = () => { const { pathname, search } = useLocation(); navigate = useNavigate(); return <output data-testid="address">{pathname + search}</output>; };
 const address = () => screen.getByTestId('address');
 let client: QueryClient;
 function open(path = '/hr/attendance/month') {
@@ -197,6 +198,38 @@ describe('change many days', () => {
       fireEvent.click(await cell(name));
     }
     expect(status()).toHaveTextContent('3 days chosen');
+  });
+
+  it('leaves out a holiday also for somebody who has a shift on it', async () => {
+    pages = () => ({ rows: [monthRow(ravi, '2026-12', { 6: { holiday: 'Festival' } })], nextCursor: null });
+    open();
+    await change();
+    await cell(/^Ravi, Sun 6 Dec/);
+    expect(screen.queryByRole('button', { name: 'Choose Sun 6 Dec 2026 for everybody shown' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose all working days of Ravi' }));
+    expect(status()).toHaveTextContent('22 days chosen');
+    fireEvent.click(await cell(/^Ravi, Sun 6 Dec/));
+    expect(status()).toHaveTextContent('23 days chosen');
+  });
+
+  it('keeps a choice to its month when Back of the browser shows another one', async () => {
+    pages = (params) => ({ rows: [monthRow(ravi, String(params?.month))], nextCursor: null });
+    open();
+    await cell(/^Ravi, Wed 2 Dec/);
+    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
+    await cell(/^Ravi, Mon 2 Nov/);
+    await change();
+    fireEvent.click(await cell(/^Ravi, Mon 2 Nov/));
+    fireEvent.click(screen.getByRole('button', { name: 'Change them' }));
+    await dialog('Change many days');
+    act(() => navigate(-1));
+    await cell(/^Ravi, Wed 2 Dec/);
+    expect(status()).toBeUndefined();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // A new choice starts empty, without the window of the old one.
+    await change();
+    expect(status()).toHaveTextContent('Choose days');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('shows what changes, asks for a reason, saves, and names what was not done', async () => {

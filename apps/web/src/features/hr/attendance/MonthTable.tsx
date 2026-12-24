@@ -32,8 +32,11 @@ type MonthTableProps = { month: string; today: string; rows: MonthRow[]; onOpen:
 export function MonthTable({ month, today, rows, onOpen, choosing }: MonthTableProps) {
   const dates = rows[0]?.days.map((day) => day.date) ?? [];
   const daysOf = (row: MonthRow, days = row.days) => days.filter((day) => !isEmpty(day)).map((day): ChosenDay => ({ employeeId: row.employeeId, name: row.name, date: day.date }));
-  /** In a whole row or date: "Present" on a day off or a holiday means extra work, so HR chooses these days one by one. */
-  const withoutFree = (days: MonthDay[]) => days.filter(({ kind }) => kind !== 'OFF' && kind !== 'HOLIDAY');
+  /**
+   * In a whole row or date: "Present" on a day off or a holiday means extra work, so HR chooses these days one by one.
+   * A holiday stays one for somebody who has a shift on it.
+   */
+  const withoutFree = (days: MonthDay[]) => days.filter(({ kind, holiday }) => kind !== 'OFF' && kind !== 'HOLIDAY' && !holiday);
   /** Chooses all of them, or none when all are chosen already. */
   function toggle(days: ChosenDay[], button: Element) {
     // Pressing a button sends no change event, and the choice has to outlast the lock of the HR pages.

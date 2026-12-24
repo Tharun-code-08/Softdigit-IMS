@@ -33,6 +33,9 @@ const exportColumns = (month: string): CsvColumn<MonthRow>[] => [
   { header: 'Waiting for HR', value: (row) => row.waiting },
 ];
 
+/** The chosen days belong to the month and shop on the page, also when Back of the browser shows others. */
+type Choice = { place: string; days: ReadonlyMap<string, ChosenDay>; changing?: true };
+
 export function AttendanceMonthPage() {
   const today = companyToday();
   const thisMonth = today.slice(0, 7);
@@ -40,9 +43,11 @@ export function AttendanceMonthPage() {
   const month = monthIn(params.get('month') ?? '', today);
   const [shop, setShop] = useParam('shop', ALL_SHOPS);
   const [open, day] = [params.get('open'), params.get('day')];
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const place = `${month} ${shop}`;
   /** Null while days are opened, not chosen. */
-  const [chosen, setChosen] = useState<ReadonlyMap<string, ChosenDay> | null>(null);
-  const [changing, setChanging] = useState(false);
+  const chosen = choice?.place === place ? choice.days : null;
+  const setChosen = (days: Choice['days'] | null) => setChoice(days && { place, days });
   const shops = useHrShops();
   const asked = { month, shopId: shopIdOf(shop) };
   const attendance = useAttendanceMonth(asked);
@@ -93,7 +98,7 @@ export function AttendanceMonthPage() {
       {chosen && (
         <div className="flex flex-wrap items-center gap-3 rounded-hr-control bg-hr-accent-subtle px-4 py-2.5">
           <span role="status" className="hr-sub-strong min-w-0 flex-1 text-hr-accent">{chosen.size > 0 ? `${daysText(chosen.size)} chosen` : 'Choose days, a date for everybody, or all working days of a person. Days off and holidays only one by one.'}</span>
-          <Button size="small" icon="edit" disabled={chosen.size === 0} onClick={() => setChanging(true)}>Change them</Button>
+          <Button size="small" icon="edit" disabled={chosen.size === 0} onClick={() => setChoice({ place, days: chosen, changing: true })}>Change them</Button>
           <Button look="secondary" size="small" disabled={chosen.size === 0} onClick={() => setChosen(NONE_CHOSEN)}>Clear</Button>
           <Button look="tertiary" size="small" onClick={() => setChosen(null)}>Stop choosing</Button>
         </div>
@@ -118,13 +123,13 @@ export function AttendanceMonthPage() {
         ))}
       </Loaded>
       {open && day && <DayDrawer key={`${open} ${day}`} employeeId={open} date={dayIn(day, today)} onClose={() => openDay(null)} />}
-      {changing && chosen && (
+      {chosen && choice?.changing && (
         <CorrectDialog
           title="Change many days"
           about={`${daysText(chosen.size)} of ${people(new Set([...chosen.values()].map((one) => one.employeeId)).size)}`}
           days={[...chosen.values()].map(({ employeeId, date }) => ({ employeeId, date }))}
-          onClose={() => setChanging(false)}
-          onSaved={(done) => setChosen((now) => new Map([...(now ?? [])].filter(([key]) => !done.some((day) => keyOf(day) === key))))}
+          onClose={() => setChoice((now) => now && { ...now, changing: undefined })}
+          onSaved={(done) => setChoice((now) => now && { ...now, days: new Map([...now.days].filter(([key]) => !done.some((day) => keyOf(day) === key))) })}
         />
       )}
     </>

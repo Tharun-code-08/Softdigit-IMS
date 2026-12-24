@@ -370,6 +370,16 @@ describe('the panel of a day', () => {
     expect(afterRest.getByText('4 h up to the last check-out')).toBeInTheDocument();
   });
 
+  it('says so too when HR has set the result while they are at work, but not once no check-out can come any more', async () => {
+    const result = { id: 'c1', reason: 'Went to the bank', by: 'Meena', at: at('11:00'), first: 'PRESENT', second: 'PRESENT' } as const;
+    const byHand = { checkOut: null, workedMinutes: 0, extraMinutes: 0, punches: [punch()], corrected: { times: null, result, lookAgain: null } };
+    const panel = await openPanel(day({ ...byHand, checkOutUntil: at('22:00') }));
+    expect(panel.getByText('Counted after the check-out')).toBeInTheDocument();
+    cleanup();
+    const over = await openPanel(day({ ...byHand, checkOutUntil: at('11:15') }));
+    expect(over.queryByText('Counted after the check-out')).not.toBeInTheDocument();
+  });
+
   it('names the check-out the phone was refused with beside the automatic time', async () => {
     const out = punch({ id: 'p2', kind: 'OUT', time: at('18:40'), receivedAt: at('18:40'), state: 'REFUSED' });
     const panel = await openPanel(closed({ punches: [punch(), out] }));

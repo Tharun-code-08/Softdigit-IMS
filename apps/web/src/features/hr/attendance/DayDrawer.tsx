@@ -163,7 +163,9 @@ function Side({ title, children }: { title: string; children: ReactNode }) {
   return <section aria-label={title} className="min-w-0"><h3 className="hr-headline">{title}</h3><div className="mt-2">{children}</div></section>;
 }
 
-const isGoingOn = ({ state }: Day) => state === 'WORKING' || state === 'NOT_CHECKED_OUT';
+/** Also when HR has set the result while somebody is at work: a check-out can still come. */
+const isGoingOn = ({ state, checkIn, checkOut, checkOutUntil, closedAt }: Day) =>
+  state === 'WORKING' || state === 'NOT_CHECKED_OUT' || Boolean(checkIn && !checkOut && !closedAt && checkOutUntil && Date.now() <= Date.parse(checkOutUntil));
 
 /** The shift with the first check-in, and the end, or now while the day is going on. */
 function TimeLine({ day }: { day: Day }) {
