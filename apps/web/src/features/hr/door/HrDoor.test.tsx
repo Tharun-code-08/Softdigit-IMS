@@ -125,6 +125,24 @@ afterEach(() => {
   delete api.defaults.headers.common.Authorization;
 });
 
+describe('the own record', () => {
+  it('is known too when the page was refused before the server said how the door stands', async () => {
+    signIn('SALES', ['employee:read', 'employee:write']);
+    door = { ...door, state: 'LOCKED', ownEmployeeId: 'e1', can: { ...door.can!, giveHr: false } };
+    const locked = door;
+    let answer = () => {};
+    const first = new Promise<void>((resolve) => { answer = resolve; });
+    // The lock asks once more for the ways to a code. That answer is still on its way when the door opens.
+    accessAnswer = () => (lines('GET /auth/hr-access').length === 1 ? first.then(() => locked) : new Promise(() => {}));
+    openPage('/hr/employees/e1');
+    await lockScreen();
+    await act(async () => answer());
+    await typeCode();
+    expect(await screen.findByText(/This is your own record/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Archive this record' })).not.toBeInTheDocument();
+  });
+});
+
 describe('where the door does not apply', () => {
   it.each([
     // The company may get an HR role while the page is open, so it is asked again now and then.

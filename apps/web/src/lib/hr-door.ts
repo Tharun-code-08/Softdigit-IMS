@@ -131,9 +131,9 @@ export function setDoor(change: Partial<HrAccess>, isOwnCode = false) {
   settle(({ needsCode }) => !needsCode || !access.applies, 'giveUp', new Error('This is not done yet. Do it again.'));
 }
 
-/** An answer that is too old to say how the door stands still knows the person's ways to a code, and their rights. */
-export const describeDoor = ({ can, twoStep }: Partial<HrAccess>) =>
-  useHrDoor.setState(({ access }) => ({ access: access && { ...access, can, twoStep: twoStep ?? access.twoStep } }));
+/** An answer that is too old to say how the door stands still knows the person: their ways to a code, their rights and their own record. */
+export const describeDoor = ({ can, twoStep, ownEmployeeId }: Partial<HrAccess>) =>
+  useHrDoor.setState(({ access }) => ({ access: access && { ...access, can, ownEmployeeId, twoStep: twoStep ?? access.twoStep } }));
 
 /** Nobody will type a code for these: the steps end, and the page says so. */
 export const giveUpCodeSteps = () => settle(({ needsCode }) => needsCode, 'giveUp');

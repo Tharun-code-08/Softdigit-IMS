@@ -32,11 +32,18 @@ export function useIsPayHiddenFromMe(employee: { payHidden?: boolean } | null | 
   return !isOwner && employee?.payHidden === true;
 }
 
-/** Whether a record is the signed-in person's own, which only the Owner may change where it touches pay. */
-export function useIsOwnRecord(employee: { id?: string; userId?: string | null; user?: { id: string } | null } | null | undefined): boolean {
+type OwnedRecord = { id?: string; userId?: string | null; user?: { id: string } | null } | null | undefined;
+
+/** For the rows of a list: tells a record that is the signed-in person's own, which only the Owner may change where it touches pay. */
+export function useOwnRecord(): (employee: OwnedRecord) => boolean {
   const user = useAuthStore((s) => s.user);
   const ownId = useHrDoor((s) => s.access?.ownEmployeeId);
   const hasHrRole = useHasHrRole();
-  if (!hasHrRole || !user || user.role === 'OWNER' || !employee) return false;
-  return (employee.user?.id ?? employee.userId) === user.id || (!!ownId && employee.id === ownId);
+  return (employee) => {
+    if (!hasHrRole || !user || user.role === 'OWNER' || !employee) return false;
+    return (employee.user?.id ?? employee.userId) === user.id || (!!ownId && employee.id === ownId);
+  };
 }
+
+/** The same for one record. */
+export const useIsOwnRecord = (employee: OwnedRecord): boolean => useOwnRecord()(employee);

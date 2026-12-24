@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { PayrollRun, SalaryComponent, StructureLine } from '@/hooks/use-payroll';
+import { useHrDoor } from '@/lib/hr-door';
 import { useAuthStore } from '@/store/authStore';
 import { choose } from '@/test/choose';
 import { toast } from 'sonner';
@@ -452,6 +453,23 @@ describe('payroll runs', () => {
     fireEvent.click(detail.getByRole('button', { name: 'Remove Advance recovery from Asha Rao' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove line' }));
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/payroll/payslips/lines/l2'));
+  });
+});
+
+describe('the own payslip of somebody who works for HR', () => {
+  afterEach(() => useHrDoor.setState({ access: null }));
+
+  it('has no way to type a line or take one out, and says why', async () => {
+    signIn('STAFF', ['payroll:read', 'payroll:manage']);
+    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true }, twoStep: null, ownEmployeeId: 'e1' } });
+    const own = draftRun.payslips![0];
+    run = { ...draftRun, payslips: [own, { ...own, id: 'ps-2', employeeId: 'e2', employee: { id: 'e2', name: 'Ravi Iyer', employeeCode: 'EMP-00002' } }] };
+    const detail = await openRun();
+    expect(detail.getByRole('button', { name: 'Add a line for Ravi Iyer' })).toBeInTheDocument();
+    expect(detail.queryByRole('button', { name: 'Add a line for Asha Rao' })).not.toBeInTheDocument();
+    fireEvent.click(detail.getByRole('button', { name: 'Asha Rao' }));
+    expect(detail.getByText('This is your own payslip. Only the Owner can add a line or take one out.')).toBeInTheDocument();
+    expect(detail.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
   });
 });
 
