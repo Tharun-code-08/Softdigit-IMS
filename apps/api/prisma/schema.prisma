@@ -656,6 +656,13 @@ model Company {
   hrUsualShifts               HrUsualShift[]
   hrRosterDays                HrRosterDay[]
   hrHomeShops                 HrHomeShop[]
+  hrPersonCheckInRules        HrPersonCheckInRule[]
+  hrPersonCheckInShops        HrPersonCheckInShop[]
+  hrPunches                   HrPunch[]
+  hrPunchPoints               HrPunchPoint[]
+  hrPunchPhotos               HrPunchPhoto[]
+  hrPunchDecisions            HrPunchDecision[]
+  hrConfirmedEnds             HrConfirmedEnd[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
   posProfiles                 PosProfile[]
@@ -1153,6 +1160,8 @@ model Shop {
   hrRules    HrShopRules?
   hrHolidays HrHolidayShop[]
   hrHomeOf   HrHomeShop[]
+  hrAlsoFor  HrPersonCheckInShop[]
+  hrPunches  HrPunch[]
 
   @@index([gstRegistrationId])
   @@index([companyId, shopName])
@@ -1789,6 +1798,8 @@ model User {
   staffLogins              StaffLogin[]
   staffPhones              StaffPhone[]                @relation("StaffPhoneUser")
   staffPhonesDecided       StaffPhone[]                @relation("StaffPhoneDecider")
+  hrPunchDecisions         HrPunchDecision[]
+  hrConfirmedEnds          HrConfirmedEnd[]
   apiKeysCreated           ApiKey[]               @relation("ApiKeyCreator")
   apiKeysRevoked           ApiKey[]               @relation("ApiKeyRevoker")
   webhookEndpointsCreated  WebhookEndpoint[]
@@ -12052,6 +12063,9 @@ model Employee {
   homeShops     HrHomeShop[]
   hrInvitations UserInvitation[]
   hrMemberships CompanyMembership[]
+  checkInRules  HrPersonCheckInRule[]
+  punches       HrPunch[]
+  confirmedEnds HrConfirmedEnd[]
 
   @@unique([companyId, employeeCode])
   @@unique([companyId, userId])
@@ -12346,6 +12360,227 @@ model HrHomeShop {
   @@index([companyId])
   @@index([shopId])
   @@map("hr_home_shops")
+}
+
+/// HR: HR_MARKS: HR enters the days. NOT_NEEDED: present on every working day.
+enum HrCheckInWay {
+  PHONE
+  HR_MARKS
+  NOT_NEEDED
+}
+
+/// HR: how a person checks in, from a day on until the next line. Without a line: by phone, at the home shop.
+model HrPersonCheckInRule {
+  id         String       @id @default(uuid()) @db.Uuid
+  companyId  String       @map("company_id") @db.Uuid
+  employeeId String       @map("employee_id") @db.Uuid
+  validFrom  DateTime     @map("valid_from") @db.Date
+  way        HrCheckInWay
+  /// Also outside the shop.
+  outside    Boolean
+  reason     String       @db.VarChar(500)
+
+  company  Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee              @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  /// Allowed besides the home shop.
+  shops    HrPersonCheckInShop[]
+
+  @@unique([employeeId, validFrom])
+  @@index([companyId])
+  @@map("hr_check_in_rules")
+}
+
+model HrPersonCheckInShop {
+  ruleId    String @map("rule_id") @db.Uuid
+  shopId    String @map("shop_id") @db.Uuid
+  companyId String @map("company_id") @db.Uuid
+
+  rule    HrPersonCheckInRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  shop    Shop                @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  company Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([ruleId, shopId])
+  @@index([shopId])
+  @@index([companyId])
+  @@map("hr_check_in_rule_shops")
+}
+
+enum HrPunchKind {
+  IN
+  OUT
+}
+
+/// HR: why the phone had no location.
+enum HrNoLocation {
+  DENIED
+  OFF
+  TIMEOUT
+}
+
+/// HR: what HR has to look at, decided when a check-in arrives. The other marks are worked out when somebody reads.
+enum HrPunchMark {
+  OUTSIDE
+  NO_LOCATION
+  POOR_LOCATION
+  FAKE_LOCATION
+  TIME_NOT_SURE
+  NEW_PHONE
+  NOT_BY_PHONE
+}
+
+enum HrPunchPlace {
+  AT_SHOP
+  OUTSIDE
+  UNKNOWN
+}
+
+/// HR: NONE: no photo was announced. NOT_KEPT: the server does not keep it, or no longer.
+enum HrPunchPhotoState {
+  NONE
+  WAITING
+  HERE
+  NOT_KEPT
+}
+
+/// HR: a check-in or a check-out, kept as it came. The day it belongs to and its state are worked out by
+/// modules/attendance when somebody asks.
+model HrPunch {
+  id              String            @id @default(uuid()) @db.Uuid
+  companyId       String            @map("company_id") @db.Uuid
+  employeeId      String            @map("employee_id") @db.Uuid
+  /// Made by the app, once per tap.
+  key             String            @db.Uuid
+  kind            HrPunchKind
+  /// As sent. Nonsense is possible while timeSure is false.
+  secondsAgo      Float             @map("seconds_ago")
+  timeSure        Boolean           @map("time_sure")
+  /// As sent, with its offset: 2026-12-24T08:58:03.120+05:30
+  phoneTime       String            @map("phone_time") @db.VarChar(40)
+  noLocation      HrNoLocation?     @map("no_location")
+  deviceId        String            @map("device_id") @db.VarChar(128)
+  /// When the tap was.
+  time            DateTime          @db.Timestamptz(6)
+  receivedAt      DateTime          @map("received_at") @db.Timestamptz(6)
+  /// Refused when it arrived. HR may accept it later.
+  refused         Boolean
+  marks           HrPunchMark[]
+  place           HrPunchPlace
+  /// The shop they were at, else the nearest one.
+  shopId          String?           @map("shop_id") @db.Uuid
+  /// Metres to that shop.
+  distance        Int?
+  photo           HrPunchPhotoState
+  /// With the mark NEW_PHONE: when that phone was approved.
+  phoneApprovedAt DateTime?         @map("phone_approved_at") @db.Timestamptz(6)
+
+  company   Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee  Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  shop      Shop?             @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  point     HrPunchPoint?
+  photos    HrPunchPhoto[]
+  decisions HrPunchDecision[]
+
+  @@unique([employeeId, key])
+  @@index([employeeId, time])
+  @@index([employeeId, receivedAt])
+  @@index([companyId, time])
+  @@index([shopId])
+  @@map("hr_punches")
+}
+
+/// HR: where a check-in was. Deleted 6 months after it arrived; "at the shop" or "outside" stays on the check-in.
+model HrPunchPoint {
+  punchId    String   @id @map("punch_id") @db.Uuid
+  companyId  String   @map("company_id") @db.Uuid
+  /// Of the check-in.
+  receivedAt DateTime @map("received_at") @db.Timestamptz(6)
+  latitude   Float
+  longitude  Float
+  /// Metres.
+  accuracy   Float
+  /// How old the reading was at the tap.
+  ageSeconds Float    @map("age_seconds")
+  /// The phone said that an app made the location up.
+  mock       Boolean
+
+  punch   HrPunch @relation(fields: [punchId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([receivedAt])
+  @@index([companyId])
+  @@map("hr_punch_points")
+}
+
+/// HR: the file with the photo of a check-in, encrypted with a key of its own. Deleted 6 months after the check-in arrived.
+/// The row is written before the file, so no file is ever without one.
+model HrPunchPhoto {
+  id         String   @id @db.Uuid
+  companyId  String   @map("company_id") @db.Uuid
+  punchId    String   @map("punch_id") @db.Uuid
+  /// Of the check-in.
+  receivedAt DateTime @map("received_at") @db.Timestamptz(6)
+  createdAt  DateTime @map("created_at") @db.Timestamptz(6)
+  /// This is the photo of the check-in. False: an upload that has not ended, or was not needed any more.
+  kept       Boolean  @default(false)
+  storageKey String   @map("storage_key")
+  /// Of the photo, not encrypted.
+  sizeBytes  Int      @map("size_bytes")
+  /// The key of the file, sealed with the vault: see secret-vault/vault-crypto.ts.
+  kekId      String   @map("kek_id") @db.VarChar(32)
+  wrappedKey String   @map("wrapped_key")
+  ciphertext String
+
+  punch   HrPunch @relation(fields: [punchId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([punchId])
+  @@index([receivedAt])
+  @@index([companyId])
+  @@map("hr_punch_photos")
+}
+
+enum HrPunchVerdict {
+  ACCEPTED
+  REJECTED
+}
+
+/// HR: what HR said about a check-in. The newest one counts.
+model HrPunchDecision {
+  id          String         @id @default(uuid()) @db.Uuid
+  companyId   String         @map("company_id") @db.Uuid
+  punchId     String         @map("punch_id") @db.Uuid
+  verdict     HrPunchVerdict
+  reason      String?        @db.VarChar(500)
+  decidedAt   DateTime       @map("decided_at") @db.Timestamptz(6)
+  decidedById String?        @map("decided_by_id") @db.Uuid
+
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  punch     HrPunch @relation(fields: [punchId], references: [id], onDelete: Cascade)
+  decidedBy User?   @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([punchId, decidedAt])
+  @@index([companyId])
+  @@index([decidedById])
+  @@map("hr_punch_decisions")
+}
+
+/// HR: the automatic end of a day without a check-out that HR confirmed. It counts only while the automatic end is the same.
+model HrConfirmedEnd {
+  employeeId    String   @map("employee_id") @db.Uuid
+  date          DateTime @db.Date
+  companyId     String   @map("company_id") @db.Uuid
+  time          DateTime @db.Timestamptz(6)
+  confirmedAt   DateTime @map("confirmed_at") @db.Timestamptz(6)
+  confirmedById String?  @map("confirmed_by_id") @db.Uuid
+
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  confirmedBy User?    @relation(fields: [confirmedById], references: [id], onDelete: SetNull)
+
+  @@id([employeeId, date])
+  @@index([companyId])
+  @@index([confirmedById])
+  @@map("hr_confirmed_ends")
 }
 
 /// Payroll: whether a component adds to the pay or takes from it.

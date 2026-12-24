@@ -651,7 +651,8 @@ export class AuthController {
 
   @Public()
   @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
-  @Throttle({ auth: { ttl: 60_000, limit: 30 } })
+  // A whole shop renews at one address when it opens. Both, because the limit for every route is lower.
+  @Throttle({ auth: { ttl: 60_000, limit: 300 }, global: { ttl: 60_000, limit: 300 } })
   @Post('mobile/refresh')
   @ApiOperation({
     summary: 'Mobile: rotate refresh token and return new access token',

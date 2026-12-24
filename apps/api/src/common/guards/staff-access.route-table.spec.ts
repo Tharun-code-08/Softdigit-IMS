@@ -32,6 +32,11 @@ const OPEN_TO_STAFF = [
   'AuthController.mfaStatus',
   // The HR app's first call: the person's own name, companies, employee record and phone.
   'HrAppController.start',
+  // The HR app: the person's own check-ins and days. Every address under /hr/me: see test/hr-check-in-http.e2e-spec.ts.
+  'MyAttendanceController.now',
+  'MyAttendanceController.ofDays',
+  'PunchesController.send',
+  'PunchesController.sendPhoto',
 ].sort();
 
 /**

@@ -326,6 +326,8 @@ const ITEMS_ADDED_SINCE_BASELINE: { field: string; items: readonly unknown[] }[]
       'employee:read', 'employee:write',
       // Salaries, payroll, bank and ID numbers of staff: granted to OWNER (and salaries to ACCOUNTANT).
       'employee:private', 'payroll:read', 'payroll:manage',
+      // Photos and map points of check-ins: granted to OWNER only.
+      'attendance:private',
     ],
   },
 ];

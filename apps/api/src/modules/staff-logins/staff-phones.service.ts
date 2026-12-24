@@ -8,6 +8,7 @@ import { assertMayTouchLogin } from '../../common/auth/pay-logins';
 import { lockEmployee } from '../../common/auth/staff-phones';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
+import { noteApprovedPhone } from '../attendance/approved-phone';
 import { AuditService } from '../audit/audit.service';
 import { recordLoginEvent } from '../employees/hr-history';
 import { companyOf } from './staff-logins.service';
@@ -73,6 +74,8 @@ export class StaffPhonesService {
     const seen = { state, userId, deviceName: device.name, appVersion: device.appVersion, lastSeenAt: now };
     if (known) await tx.staffPhone.update({ where: { id: known.id }, data: { ...seen, decidedAt: null, decidedById: null, removedAt: null } });
     else await tx.staffPhone.create({ data: { ...seen, companyId, employeeId, deviceId: device.deviceId, firstSeenAt: now } });
+    // It can have waited for approval before the login was reset.
+    if (state === StaffPhoneState.APPROVED) await noteApprovedPhone(tx, { companyId, employeeId, deviceId: device.deviceId }, now);
     await recordLoginEvent(tx, { companyId, actorId: userId, employeeId, action: 'PHONE_NEW' });
     return { state, name: employee.name, isNew: true };
   }
@@ -121,6 +124,7 @@ export class StaffPhonesService {
         const old = await tx.staffPhone.findFirst({ where: { companyId, employeeId, state: StaffPhoneState.APPROVED } });
         if (old) await this.remove(tx, old, now, null);
         await tx.staffPhone.update({ where: { id: phone.id }, data: { state: StaffPhoneState.APPROVED, decidedAt: now, decidedById: actor.id } });
+        await noteApprovedPhone(tx, phone, now);
       },
     });
   }
