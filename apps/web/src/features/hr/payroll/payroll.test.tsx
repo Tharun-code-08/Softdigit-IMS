@@ -605,6 +605,39 @@ describe('pay structures', () => {
 });
 
 describe('salary components', () => {
+  it('renames one: only the name is sent, and an empty name is not', async () => {
+    renderPage('/hr/payroll/components');
+    fireEvent.click(await screen.findByRole('button', { name: 'Rename Basic pay' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const name = dialog.getByLabelText('Name');
+    expect(name).toHaveValue('Basic pay');
+    fireEvent.change(name, { target: { value: '  ' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(name).toHaveAccessibleDescription('Type a name');
+    expect(api.patch).not.toHaveBeenCalled();
+    fireEvent.change(name, { target: { value: ' Basic wage ' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.patch.mock.calls).toEqual([['/payroll/components/c1', { name: 'Basic wage' }]]);
+  });
+
+  it('keeps the window open and says why when the server refuses the new name', async () => {
+    renderPage('/hr/payroll/components');
+    api.patch.mockRejectedValueOnce(refusal(403, { message: 'Only the Owner may do this' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Rename Provident fund' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'PF' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Only the Owner may do this')).toBeInTheDocument();
+  });
+
+  it('offers no change to somebody who may only read payroll', async () => {
+    signIn('ACCOUNTANT', ['payroll:read']);
+    renderPage('/hr/payroll/components');
+    expect(await screen.findByText('Basic pay')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Rename/ })).not.toBeInTheDocument();
+  });
+
   it('asks for the last day when people still have the component, and sends it', async () => {
     renderPage('/hr/payroll/components');
     api.patch.mockRejectedValueOnce(refusal(409, { code: 'COMPONENT_IN_USE', message: 'x', details: { employeeCount: 12 } }));
