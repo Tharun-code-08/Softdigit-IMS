@@ -45,6 +45,7 @@ const NAV: NavItem[] = [
   { label: 'Payroll', to: '/hr/payroll', icon: 'file', needs: 'payroll:read' },
   { label: 'Change history', to: '/hr/history', icon: 'refresh', needs: 'employee:write' },
   { label: 'Settings', to: '/hr/settings', icon: 'settings', sample: true },
+  { label: 'Setup list', to: '/hr/setup', icon: 'check', sample: true },
 ];
 const NAV_ITEM = 'flex h-10 items-center gap-3 rounded-hr-control px-3 transition-colors';
 

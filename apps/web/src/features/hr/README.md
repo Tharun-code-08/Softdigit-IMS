@@ -62,6 +62,9 @@ is switched on, the tab "Login and phones" always shows, if only with the card "
 - `theme.css` has the colours and corners as Tailwind tokens (`bg-hr-accent`). `hr.css` has the text styles
   (`hr-title-1`) and loads only with the HR pages: the site's main stylesheet has a size limit.
 - `pages/`, `api/` and `data/` belong to the made-up pages (`data/dates.ts` is shared).
+- `setup/` is the Setup list, `/hr/setup`: what is entered, and what is still missing. Made up so far. Nothing is ticked on
+  it: the server works it out when somebody asks, and sends the sentence and the page of each line. `use-setup-list.ts`
+  names the planned address.
 
 ## Connect the next part
 

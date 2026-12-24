@@ -16,6 +16,7 @@ import { PermissionPage } from './pages/PermissionPage';
 import { RolesPage } from './pages/RolesPage';
 import { SelfieCheckPage } from './pages/SelfieCheckPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { SetupListPage } from './setup/SetupListPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import { Loaded } from './ui/page';
 import { useParam } from './ui/use-param';
@@ -37,6 +38,7 @@ export function SampleApp() {
         <Route path="leave/types" element={<LeaveTypesPage />} />
         <Route path="leave/permission" element={<PermissionPage />} />
         <Route path="approvals" element={<ApprovalsPage />} />
+        <Route path="setup" element={<SetupListPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="settings/roles" element={<RolesPage />} />
         <Route

@@ -36,6 +36,10 @@ export const STATUS = status({
   rejected: { label: 'Rejected', icon: 'close', tone: 'danger' },
   cancelled: { label: 'Cancelled', icon: 'minus', tone: 'neutral' },
 
+  'setup-done': { label: 'Done', icon: 'check', tone: 'success' },
+  'setup-missing': { label: 'Missing', icon: 'x-circle', tone: 'danger' },
+  'setup-look': { label: 'Worth a look', icon: 'eye', tone: 'warning' },
+
   current: { label: 'Current', icon: 'check', tone: 'success' },
   upcoming: { label: 'Upcoming', icon: 'clock', tone: 'info' },
   ended: { label: 'Ended', icon: 'minus', tone: 'neutral' },
