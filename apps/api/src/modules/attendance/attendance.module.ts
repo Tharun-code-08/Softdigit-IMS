@@ -1,5 +1,6 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { HrOfficeModule } from '../../common/auth/hr-office.module';
 import { StorageModule } from '../../common/storage/storage.module';
 import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engine.module';
 import { StaffLoginsModule } from '../staff-logins/staff-logins.module';
@@ -16,7 +17,7 @@ import { PunchesService } from './punches.service';
 
 /** How each person checks in, and their check-ins from the HR app with photos, and what the app shows about their days. */
 @Module({
-  imports: [WorkflowEngineModule, StaffLoginsModule, StorageModule, BullModule.registerQueue({ name: PUNCH_CLEANUP_QUEUE })],
+  imports: [WorkflowEngineModule, HrOfficeModule, StaffLoginsModule, StorageModule, BullModule.registerQueue({ name: PUNCH_CLEANUP_QUEUE })],
   controllers: [CheckInRulesController, PunchesController, MyAttendanceController],
   providers: [CheckInRulesService, MeService, PunchesService, PunchPhotosService, MyAttendanceService, PunchCleanupService, PunchCleanupScheduler, PunchCleanupProcessor],
 })

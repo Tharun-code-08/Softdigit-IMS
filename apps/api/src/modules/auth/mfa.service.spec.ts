@@ -38,7 +38,7 @@ function makePrisma() {
       update: jest.fn(),
       findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: 'DONE', securityReturnStage: null }),
     },
-    authChallenge: { update: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    authChallenge: { update: jest.fn(), create: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     userBackupCode: {
       deleteMany: jest.fn(),
       createMany: jest.fn(),

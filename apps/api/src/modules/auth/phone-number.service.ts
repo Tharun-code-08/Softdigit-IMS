@@ -84,10 +84,12 @@ export class PhoneNumberService {
     try {
       before = await TenantContext.runWithSystemAccess(() =>
         this.prisma.$transaction(async (tx) => {
-          const me = await tx.user.findUniqueOrThrow({ where: { id: actor.id }, select: { phoneE164: true } });
+          const me = await tx.user.findUniqueOrThrow({ where: { id: actor.id }, select: { phoneE164: true, mfaEnabled: true, mfaMethod: true } });
           if (!me.phoneE164) throw new ConflictException('Your account has no mobile number yet. Add one instead.');
           if (me.phoneE164 === phone) throw new ConflictException('This is already your number.');
-          await tx.user.update({ where: { id: actor.id }, data: { phoneE164: phone, phoneShared, phoneVerifiedAt: now } });
+          // Two-step codes go to the new number from now on, so it counts as set up anew, like a change in the settings.
+          const twoStep = me.mfaEnabled && me.mfaMethod === MfaMethod.SMS ? { mfaEnrolledAt: now } : {};
+          await tx.user.update({ where: { id: actor.id }, data: { phoneE164: phone, phoneShared, phoneVerifiedAt: now, ...twoStep } });
           return me.phoneE164;
         }),
       );

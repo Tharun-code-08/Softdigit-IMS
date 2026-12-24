@@ -16,6 +16,7 @@ import { ApproveRunDto } from './dto/approve-run.dto';
 import { RemoveStructureLineQuery } from './dto/remove-structure-line.query';
 import { ReturnRunDto } from './dto/return-run.dto';
 import { ReviewRunDto } from './dto/review-run.dto';
+import { HrPages, RequireHrCode } from '../../common/auth/hr-door.guard';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 
 /**
@@ -33,6 +34,7 @@ class ListRunsQuery {
 @ApiTags('payroll')
 @ApiBearerAuth()
 @RequiresModule('employees')
+@HrPages()
 @Controller('payroll')
 export class PayrollController {
   constructor(private readonly payroll: PayrollService) {}
@@ -151,13 +153,14 @@ export class PayrollController {
   }
 
   @RequirePermission('payroll:manage')
+  @RequireHrCode()
   @Post('runs/:id/approve')
   @ApiOperation({ summary: 'Sign a reviewed run off, naming the net total that was shown' })
   approve(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: ApproveRunDto) {
     return this.payroll.approve(user, id, dto);
   }
 
-  // The service decides by status: in review it takes employee:write, once approved accounting:approve.
+  // The service decides by status: with an HR role, only the Owner sends back a run that is approved.
   @RequirePermission('payroll:manage')
   @Post('runs/:id/return')
   @ApiOperation({ summary: 'Send a run in review, or an approved unpaid one, back to draft with a reason' })
@@ -166,6 +169,7 @@ export class PayrollController {
   }
 
   @RequirePermission('payroll:manage')
+  @RequireHrCode()
   @Post('runs/:id/pay')
   @ApiOperation({ summary: 'Mark an approved run paid, naming the net total that was shown, the bank reference and the date of the payout' })
   pay(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: PayRunDto) {

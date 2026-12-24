@@ -6,6 +6,7 @@ import { ConflictException, type HttpException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { BillingCycle, Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import sharp from 'sharp';
+import { HrOffice } from '../src/common/auth/hr-office.service';
 import { TenantStorageService } from '../src/common/observability/tenant-storage.service';
 import { TenantUsageService } from '../src/common/observability/tenant-usage.service';
 import { LocalStorageProvider } from '../src/common/storage/local-storage.provider';
@@ -72,6 +73,8 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
   let history: HrHistoryService;
   let roles: Record<string, string>;
   const switchedOff = new Set<string>();
+  /** Companies with the switch hr-office. */
+  const withHrRole = new Set<string>();
   const uploads = mkdtempSync(join(tmpdir(), 'hr-photos-'));
   const vaultKey = (byte: number) => `hc${byte}:${Buffer.alloc(32, byte).toString('base64')}`;
   const savedKeys = { keys: process.env.SECRET_VAULT_KEYS, active: process.env.SECRET_VAULT_ACTIVE_KEY };
@@ -183,11 +186,12 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
     photos = new PunchPhotosService(prisma, me, storage);
     attendance = new MyAttendanceService(prisma, flags, me);
     cleanup = new PunchCleanupService(prisma, photos);
-    rules = new CheckInRulesService(prisma, audit);
+    const office = new HrOffice({ isEnabled: async (companyId: string) => withHrRole.has(companyId) } as unknown as FeatureFlagsService);
+    rules = new CheckInRulesService(prisma, audit, office);
     shops = new HrShopsService(prisma, audit);
     shifts = new ShiftsService(prisma, audit);
     roster = new RosterService(prisma, audit);
-    employees = new EmployeesService(prisma, {} as never, audit);
+    employees = new EmployeesService(prisma, {} as never, audit, office);
     history = new HrHistoryService(prisma);
   });
   beforeEach(() => {
@@ -268,6 +272,22 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
   });
 
   describe('how a person checks in', () => {
+    it('with an HR role: only the Owner and HR change it, and only the Owner for themselves', async () => {
+      const of = await company();
+      const who = await worker(of);
+      withHrRole.add(of.companyId);
+      const change = (by: Partial<RequestUser>) => refusal(as(of, (hr) => rules.set({ ...hr, ...by }, who.id, { way: 'NOT_NEEDED', shopIds: [], outside: false, from: '2026-12-25', reason: 'Field staff' })));
+      const [admin, staffOfHr, own] = [{ role: RoleName.ADMIN }, { role: RoleName.ADMIN, isHr: true }, { role: RoleName.ADMIN, isHr: true, id: who.userId }];
+
+      expect(await change(admin)).toBe('403 PEOPLE_READ_ONLY');
+      expect(await change(own)).toBe('403 OWN_RECORD');
+      expect((await rulesOf(who)).coming).toEqual([]);
+      expect(await change(staffOfHr)).toBe('done');
+      const [{ id }] = (await rulesOf(who)).coming;
+      expect(await refusal(as(of, (hr) => rules.takeBack({ ...hr, ...own }, who.id, id)))).toBe('403 OWN_RECORD');
+      expect(await change({ id: who.userId })).toBe('done');
+    });
+
     it('shows the rule of today, the coming ones and the home shop', async () => {
       const own = await company();
       const who = await worker(own);

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
+import { HrOfficeModule } from '@/common/auth/hr-office.module';
 import { BillingModule } from '../billing/billing.module';
 import { SubscriptionLifecycleModule } from '../subscription-lifecycle/subscription-lifecycle.module';
 import { CacheModule } from '@/common/cache/cache.module';
@@ -16,6 +17,8 @@ import { GoogleOnboardingService } from './google-onboarding.service';
 import { GoogleOnboardingController } from './google-onboarding.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { OtpModule } from '@/common/otp/otp.module';
+import { HrAccessController } from './hr-access.controller';
+import { HrAccessService } from './hr-access.service';
 import { StepUpController } from './step-up.controller';
 import { StepUpService } from './step-up.service';
 import { PlatformStepUpService } from './platform-step-up.service';
@@ -35,9 +38,9 @@ import { PhoneShareService } from './phone-share.service';
 import { PlatformPhoneRequestsController } from './platform-phone-requests.controller';
 
 @Module({
-  imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule, PlatformNotificationsModule],
-  controllers: [AuthController, GoogleOnboardingController, PhoneNumberController, StepUpController, EmailChangeController, PlatformPhoneRequestsController],
-  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, StaffJoinService, DeviceTrustService, MobileSignupService, StepUpService, PlatformStepUpService, SecurityAlertsService, AccountEmailsService, EmailChangeService, PlatformAuditService, PhoneShareService, PlatformAdminGuard],
+  imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule, PlatformNotificationsModule, HrOfficeModule],
+  controllers: [AuthController, GoogleOnboardingController, PhoneNumberController, StepUpController, HrAccessController, EmailChangeController, PlatformPhoneRequestsController],
+  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, StaffJoinService, DeviceTrustService, MobileSignupService, StepUpService, HrAccessService, PlatformStepUpService, SecurityAlertsService, AccountEmailsService, EmailChangeService, PlatformAuditService, PhoneShareService, PlatformAdminGuard],
   exports: [AuthService, InviteService, MfaService, PasswordResetService, SecurityAlertsService, AccountEmailsService, PlatformStepUpService, StaffJoinService],
 })
 export class AuthModule {}

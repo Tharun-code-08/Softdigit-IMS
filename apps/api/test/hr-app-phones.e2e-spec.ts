@@ -12,6 +12,7 @@ import { AuthService, type LoginContext } from '../src/modules/auth/auth.service
 import { StaffJoinService } from '../src/modules/auth/staff-join.service';
 import { JwtStrategy } from '../src/modules/auth/strategies/jwt.strategy';
 import { SubscriptionService } from '../src/modules/billing/subscription.service';
+import { HrOffice } from '../src/common/auth/hr-office.service';
 import { EmployeesService } from '../src/modules/employees/employees.service';
 import { HrHistoryService } from '../src/modules/employees/hr-history.service';
 import { HrAppService } from '../src/modules/hr-app/hr-app.service';
@@ -129,15 +130,15 @@ const SETTINGS: Record<string, string> = {
     roles = Object.fromEntries((await prisma.role.findMany()).map((r) => [r.name, r.id]));
     const audit = new AuditService(prisma);
     const subscriptions = new SubscriptionService(prisma);
-    const staffJoin = new StaffJoinService(prisma, config, subscriptions, audit);
+    const staffJoin = new StaffJoinService(prisma, config, subscriptions, audit, new HrOffice({ isEnabled: async () => false } as never));
     auth = new AuthService(prisma, jwt, config, {} as never, audit, undefined, undefined, undefined, staffJoin);
     const unused = {} as never;
     authApi = new AuthController(auth, unused, unused, unused, config, unused, unused, unused, unused, unused, unused);
     strategy = new JwtStrategy(prisma, config);
-    logins = new StaffLoginsService(prisma, config, subscriptions, audit, staffJoin, { isEnabled: async () => true } as unknown as FeatureFlagsService);
+    logins = new StaffLoginsService(prisma, config, subscriptions, audit, staffJoin, { isEnabled: async () => true } as unknown as FeatureFlagsService, new HrOffice({ isEnabled: async () => false } as never));
     phones = new StaffPhonesService(prisma, audit);
     hrApp = new HrAppService(prisma, config, staffJoin, phones, { isEnabled: async (companyId: string) => switchedOn.has(companyId) } as unknown as FeatureFlagsService);
-    employees = new EmployeesService(prisma, {} as never, audit);
+    employees = new EmployeesService(prisma, {} as never, audit, new HrOffice({ isEnabled: async () => false } as never));
   });
 
   afterAll(async () => {

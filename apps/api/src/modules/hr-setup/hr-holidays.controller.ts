@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { HrPages } from '../../common/auth/hr-door.guard';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -12,6 +13,7 @@ import { NamedFields, type Checked } from './refusals';
 @ApiTags('hr-holidays')
 @ApiBearerAuth()
 @RequiresModule('employees')
+@HrPages()
 @UseGuards(HrAttendanceGuard)
 @ApiResponse({ status: 403, description: 'Attendance is not switched on for the company, or the right is missing.' })
 @Controller('hr-holidays')

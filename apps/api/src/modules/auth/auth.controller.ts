@@ -37,6 +37,7 @@ import type { LoginContext } from './auth.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { InviteTokenDto } from './dto/invite-token.dto';
 import { InviteAcceptDto, MobileInviteAcceptDto, MobileInviteJoinDto } from './dto/invite-accept.dto';
+import { CompleteAppPasswordResetDto } from './dto/complete-app-password-reset.dto';
 import { RequestPasswordResetDto } from './dto/request-password-reset.dto';
 import { PasswordResetLinkTokenDto } from './dto/password-reset-link-token.dto';
 import { CompletePasswordResetLinkDto } from './dto/complete-password-reset-link.dto';
@@ -609,6 +610,21 @@ export class AuthController {
   }
 
   @Public()
+  @SystemAccess('Sets a new password with the emailed code before any tenant context exists')
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @Post('mobile/password-reset/complete')
+  @ApiOperation({ summary: 'Phone app: set a new password with the code from password-reset/request (method otp), and sign in; returns tokens or the two-step challenge' })
+  @ApiResponse({ status: 400, description: 'RESET_CODE_REFUSED: the code is wrong, has ended, or was never sent.' })
+  async mobilePasswordResetComplete(@Req() req: Request, @Body() dto: CompleteAppPasswordResetDto) {
+    const ctx = this.phoneAppCtx(req, 'This works in the SoftdigitIMS phone apps.');
+    const result = await this.passwordReset.completeOtpInApp(dto, ctx);
+    // The new password works at once, also after too many wrong old ones.
+    await this.loginLockout.recordSuccessfulAttempt(dto.email);
+    if ('mfaRequired' in result) return result;
+    return this.signedIn(result, ctx, req as never);
+  }
+
+  @Public()
   @SystemAccess('Signs users in and up: finds the user, invitation, sign-up or session by email or token before any tenant context exists')
   // A whole shop renews at one address when it opens. Both, because the limit for every route is lower.
   @Throttle({ auth: { ttl: 60_000, limit: 300 }, global: { ttl: 60_000, limit: 300 } })
@@ -898,6 +914,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @RequireStepUp()
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
   @Post('mfa/settings/backup-codes/regenerate')
   @ApiOperation({ summary: 'Regenerate current user backup codes after TOTP confirmation' })
   async mfaSettingsRegenerateBackupCodes(
@@ -926,6 +943,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @RequireStepUp()
+  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
   @Post('mfa/settings/disable')
   @ApiOperation({ summary: 'Disable MFA for the current user after TOTP confirmation' })
   async mfaSettingsDisable(

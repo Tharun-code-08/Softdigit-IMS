@@ -1,8 +1,12 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditAction, MembershipStatus, OnboardingStage, Prisma, RoleName } from '@prisma/client';
+import { NO_HR_MARKS, withHrMarks } from '../../common/auth/hr-marks';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
+import { HrOffice } from '../../common/auth/hr-office.service';
+import { holdsPermission } from '../../common/auth/permission-catalog';
+import { resolveRolePermissions } from '../../common/auth/role-permissions';
 import { HR_APP_CLIENT } from '../../common/auth/app-session';
 import { markLastUsed } from '../../common/auth/company-members';
 import { NO_EMAIL, hasRealEmail, noEmailAddress } from '../../common/auth/no-email';
@@ -54,6 +58,7 @@ export class StaffJoinService {
     private readonly config: ConfigService,
     private readonly subscriptions: SubscriptionService,
     private readonly audit: AuditService,
+    private readonly hrOffice: HrOffice,
   ) {}
 
   /** Whether a number that no account holds opens something in the HR app: an invitation, or a login joined with HR's code. */
@@ -244,13 +249,15 @@ export class StaffJoinService {
 
   /** Turns an invitation into a login: a new account without an email, or a membership for an account that exists. */
   private async join(row: StaffLoginRow, existingUserId: string | null, by: JoinedBy, ctx: LoginContext, session?: { id: string; deviceId: string | null }): Promise<string> {
+    if (existingUserId) await this.assertMayBeLinked(row, existingUserId);
     const passwordHash = existingUserId ? null : await bcrypt.hash(randomBytes(32).toString('base64url'), 10);
     let userId: string;
     try {
       userId = await this.prisma.$transaction(async (tx) => {
         // Claim it first: two sign-ins at the same moment cannot both join.
         const claimed = await tx.staffLogin.updateMany({
-          where: { id: row.id, phoneE164: row.phoneE164, joinedAt: null, expiresAt: { gt: new Date() } },
+          // The same invitation that was checked above, not a newer one from somebody else.
+          where: { id: row.id, phoneE164: row.phoneE164, invitedById: row.invitedById, joinedAt: null, expiresAt: { gt: new Date() } },
           data: { joinedAt: new Date(), joinedBy: by, ...NO_HR_CODE },
         });
         const now = claimed.count ? await tx.staffLogin.findUnique({ where: { id: row.id }, include: WITH_PEOPLE }) : null;
@@ -287,6 +294,22 @@ export class StaffJoinService {
     return userId;
   }
 
+  /**
+   * Somebody who can change staff or pay is linked to a staff record only by the Owner's
+   * invitation.
+   */
+  private async assertMayBeLinked(row: StaffLoginRow, userId: string) {
+    const { companyId, invitedById } = row;
+    const placeOf = (id: string) => this.prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: id, companyId } }, include: { role: true } });
+    const place = await placeOf(userId);
+    if (place?.status !== MembershipStatus.ACTIVE) return;
+    const rights = withHrMarks(await resolveRolePermissions(this.prisma, companyId, place.role), place);
+    if (!['employee:write', 'payroll:manage'].some((right) => holdsPermission(rights, right))) return;
+    const inviter = invitedById ? await placeOf(invitedById) : null;
+    if (inviter?.status === MembershipStatus.ACTIVE && inviter.role.name === RoleName.OWNER) return;
+    (await this.hrOffice.rulesFor({ id: userId, companyId, role: place.role.name, isHr: place.isHr, seesPay: place.seesPay ?? undefined })).assertNotOwn({ userId });
+  }
+
   /** A person who already works here keeps their role; a blocked one stays out. */
   private async addMembership(tx: Prisma.TransactionClient, m: { userId: string; companyId: string; roleId: string; shopId: string | null; invitedById: string | null }) {
     const key = { userId_companyId: { userId: m.userId, companyId: m.companyId } };
@@ -297,7 +320,7 @@ export class StaffJoinService {
       await tx.companyMembership.upsert({
         where: key,
         create: { userId: m.userId, companyId: m.companyId, ...place },
-        update: { ...place, status: MembershipStatus.ACTIVE, removedAt: null, joinedAt: new Date() },
+        update: { ...place, status: MembershipStatus.ACTIVE, removedAt: null, joinedAt: new Date(), ...NO_HR_MARKS },
       });
     }
     await markLastUsed(tx, m.userId, m.companyId);

@@ -27,7 +27,7 @@ function setup(user: Partial<User> = {}) {
   const me: User = { id: 'u1', email: 'owner@example.com', isActive: true, mfaEnabled: false, mfaMethod: null, mfaEnrolledAt: null, mfaSecretEncrypted: null, phoneE164: null, phoneVerifiedAt: null, ...user };
   const tx = {
     user: { update: jest.fn(), findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: 'SECURITY', securityReturnStage: 'SETUP' }) },
-    authChallenge: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn() },
+    authChallenge: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn(), create: jest.fn() },
     userBackupCode: { deleteMany: jest.fn(), createMany: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     trustedMfaDevice: { updateMany: jest.fn() },
     phoneShareRequest: { deleteMany: jest.fn(), create: jest.fn().mockResolvedValue({ id: 'ps1' }) },
@@ -203,7 +203,7 @@ describe('Two-step by mobile code', () => {
       const { challengeToken } = await svc.createLoginChallenge('u1', 'owner@example.com');
       await svc.verifyLogin({ challengeToken, code: '123456' });
       expect(otp.verifyVerification).toHaveBeenCalledWith('u1', PHONE, 'MFA', '123456', { once: true });
-      expect(auth.issueSessionForUser).toHaveBeenCalledWith('u1', {});
+      expect(auth.issueSessionForUser).toHaveBeenCalledWith('u1', { secondStepTyped: true });
     });
 
     describe('says why, for the apps to choose their own words', () => {

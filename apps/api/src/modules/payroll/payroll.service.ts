@@ -3,6 +3,8 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { AuditAction, PayrollRunStatus, Prisma } from '@prisma/client';
 import { AuditService, type AuditLogParams } from '../audit/audit.service';
 import { throwDuplicateRecordConflict } from '../../common/errors/duplicate-conflict';
+import { HrOffice, type HrRules } from '../../common/auth/hr-office.service';
+import { holdsPermission } from '../../common/auth/permission-catalog';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -77,6 +79,23 @@ function assertRunIs(run: { status: PayrollRunStatus }, needed: PayrollRunStatus
   }
 }
 
+export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay';
+
+/** What this person may do with a run now, so that the website offers nothing that would be refused. */
+function runActions(user: RequestUser, rules: HrRules, status: PayrollRunStatus): RunAction[] {
+  if (!holdsPermission(user.permissions ?? [], 'payroll:manage')) return [];
+  switch (status) {
+    case 'DRAFT':
+      return ['generate', 'review'];
+    case 'REVIEW':
+      return rules.mayDoOwnerSteps ? ['approve', 'return'] : ['return'];
+    case 'APPROVED':
+      return rules.mayDoOwnerSteps ? ['return', 'pay'] : ['pay'];
+    case 'PAID':
+      return [];
+  }
+}
+
 type PayslipLines = { componentId: string | null; name: string; type: string; amount: Prisma.Decimal }[];
 
 /** Whether the stored payslips are what building them now would give, typed lines aside. */
@@ -113,6 +132,7 @@ export class PayrollService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly hrOffice: HrOffice,
   ) {}
 
   // ── Components ────────────────────────────────────────────────────────────────
@@ -167,13 +187,15 @@ export class PayrollService {
       throw new BadRequestException('A last day is only used when you switch a component off');
     }
     const timeZone = await companyTimeZone(this.prisma, companyId);
+    const rules = await this.hrOffice.rulesFor(user);
     const { existing, updated } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const existing = await this.getComponent(tx, companyId, id);
       if (dto.isActive === false && (dto.lastDay || existing.isActive)) {
         const lines = await tx.employeeSalaryStructureLine.findMany({
           where: { companyId, componentId: id, ...NOT_CORRECTED },
-          select: { employeeId: true, effectiveFrom: true, effectiveTo: true, endReason: true },
+          select: { employeeId: true, effectiveFrom: true, effectiveTo: true, endReason: true, employee: { select: { userId: true } } },
         });
+        lines.forEach((line) => rules.assertNotOwn(line.employee));
         const staffWith = (counts: (line: (typeof lines)[number]) => boolean) => new Set(lines.filter(counts).map((line) => line.employeeId)).size;
         if (dto.lastDay) {
           const lastDay = parseDay(dto.lastDay);
@@ -279,9 +301,12 @@ export class PayrollService {
     const timeZone = await companyTimeZone(this.prisma, companyId);
     const today = businessDate(new Date(), timeZone);
     const effectiveFrom = dto.effectiveFrom ? parseDay(dto.effectiveFrom) : today;
+    const rules = await this.hrOffice.rulesFor(user);
 
     const line = await runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const { payType } = await this.requireEmployee(tx, companyId, employeeId);
+      const employee = await this.requireEmployee(tx, companyId, employeeId);
+      rules.assertNotOwn(employee);
+      const { payType } = employee;
       const component = await this.getComponent(tx, companyId, dto.componentId);
       if (!component.isActive) throw new BadRequestException(`"${component.name}" is switched off; switch it on first`);
       if (!(component.type === 'EARNING' ? dto.amount >= 0 : dto.amount > 0)) {
@@ -337,12 +362,14 @@ export class PayrollService {
    */
   async removeStructureLine(user: RequestUser, lineId: string, lastDay: string) {
     const companyId = requireCompanyId(user);
+    const rules = await this.hrOffice.rulesFor(user);
     const line = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const existing = await tx.employeeSalaryStructureLine.findUnique({
         where: { id: lineId },
-        select: { companyId: true, employeeId: true, componentId: true, effectiveFrom: true, effectiveTo: true, endReason: true },
+        select: { companyId: true, employeeId: true, componentId: true, effectiveFrom: true, effectiveTo: true, endReason: true, employee: { select: { userId: true } } },
       });
       if (!existing || existing.companyId !== companyId) throw new NotFoundException('Pay line not found');
+      rules.assertNotOwn(existing.employee);
       if (existing.endReason === 'CORRECTED') throw new BadRequestException('That pay line was already taken out as a mistake');
       const day = parseDay(lastDay);
       if (existing.effectiveTo && day > existing.effectiveTo) {
@@ -385,7 +412,7 @@ export class PayrollService {
   }
 
   private async requireEmployee(db: Tx, companyId: string, employeeId: string) {
-    const employee = await db.employee.findUnique({ where: { id: employeeId }, select: { companyId: true, payType: true } });
+    const employee = await db.employee.findUnique({ where: { id: employeeId }, select: { companyId: true, payType: true, userId: true } });
     if (!employee || employee.companyId !== companyId) throw new NotFoundException('Employee not found');
     return employee;
   }
@@ -450,6 +477,7 @@ export class PayrollService {
     if (!run || run.companyId !== companyId) throw new NotFoundException('Payroll run not found');
     const shown = {
       ...run,
+      actions: runActions(user, await this.hrOffice.rulesFor(user), run.status),
       payslips: run.payslips.map((payslip) => ({
         ...payslip,
         lines: payslip.lines.map((line) => ({ ...line, isManual: !isCalculated(line) })),
@@ -565,12 +593,14 @@ export class PayrollService {
     if (dto.amount <= 0) throw new BadRequestException('The line amount must be positive');
     const typedName = dto.name?.trim();
     if (!dto.componentId && !typedName) throw new BadRequestException('Choose a pay component or type a name for the line');
+    const rules = await this.hrOffice.rulesFor(user);
     const line = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const payslip = await tx.payslip.findUnique({
         where: { id: payslipId },
-        select: { companyId: true, runId: true, employeeId: true, run: { select: { status: true } } },
+        select: { companyId: true, runId: true, employeeId: true, employee: { select: { userId: true } }, run: { select: { status: true } } },
       });
       if (!payslip || payslip.companyId !== companyId) throw new NotFoundException('Payslip not found');
+      rules.assertNotOwn(payslip.employee);
       assertRunIs(payslip.run, 'DRAFT', 'Payslips can be changed');
       const component = dto.componentId ? await this.getComponent(tx, companyId, dto.componentId) : null;
       if (component && !component.isActive) {
@@ -605,15 +635,17 @@ export class PayrollService {
   /** Removes a line typed by hand. Calculated lines follow the employee's pay, so they change there. */
   async removePayslipLine(user: RequestUser, lineId: string) {
     const companyId = requireCompanyId(user);
+    const rules = await this.hrOffice.rulesFor(user);
     const removed = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const line = await tx.payslipLine.findUnique({
         where: { id: lineId },
         select: {
           name: true, type: true, amount: true, isManual: true, componentId: true, payslipId: true,
-          payslip: { select: { companyId: true, runId: true, employeeId: true, run: { select: { status: true } } } },
+          payslip: { select: { companyId: true, runId: true, employeeId: true, employee: { select: { userId: true } }, run: { select: { status: true } } } },
         },
       });
       if (!line || line.payslip.companyId !== companyId) throw new NotFoundException('Payslip line not found');
+      rules.assertNotOwn(line.payslip.employee);
       assertRunIs(line.payslip.run, 'DRAFT', 'Payslips can be changed');
       if (isCalculated(line)) {
         throw new BadRequestException("This line comes from the employee's pay. Change the pay, then build the payslips again.");
@@ -683,10 +715,21 @@ export class PayrollService {
   /** REVIEW → APPROVED: an approver signs off the total they were shown. */
   async approve(user: RequestUser, runId: string, dto: ApproveRunDto) {
     const companyId = requireCompanyId(user);
+    const rules = await this.hrOffice.rulesFor(user);
+    rules.assertOwnerStep('Only the Owner can approve a payroll run.');
     const { run, updated } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const run = await this.requireRun(tx, companyId, runId);
       assertRunIs(run, 'REVIEW', 'A run can be approved');
+      // One person prepares and another approves: the total can be the same while the split between people is not.
+      const isShown = dto.reviewedAt ? Date.parse(dto.reviewedAt) === run.reviewedAt?.getTime() : !rules.isOn;
       const { netTotal } = await this.addUpRun(tx, runId);
+      if (netTotal.eq(run.netTotal) && !isShown) {
+        throw new ConflictException({
+          message: 'This run was sent for review again since you opened it. Open it again and check it.',
+          code: 'RUN_TOTAL_CHANGED',
+          details: { netTotal: netTotal.toFixed(2) },
+        });
+      }
       if (!netTotal.eq(run.netTotal) || !netTotal.eq(dto.expectedNetTotal)) {
         throw new ConflictException({
           message: netTotal.eq(run.netTotal)
@@ -716,10 +759,12 @@ export class PayrollService {
   /** REVIEW or APPROVED → DRAFT, with a reason. A paid run never goes back. */
   async returnToDraft(user: RequestUser, runId: string, dto: ReturnRunDto) {
     const companyId = requireCompanyId(user);
+    const rules = await this.hrOffice.rulesFor(user);
     const { run, updated } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const run = await this.requireRun(tx, companyId, runId);
       if (run.status === 'PAID') throw runStatusConflict('This run is paid, so it can no longer go back to draft.', run.status);
       if (run.status === 'DRAFT') throw runStatusConflict('This run is already a draft.', run.status);
+      if (run.status === 'APPROVED') rules.assertOwnerStep('Only the Owner can send back a run that is approved.');
       await this.moveRun(tx, companyId, runId, run.status, {
         status: 'DRAFT',
         reviewedById: null,

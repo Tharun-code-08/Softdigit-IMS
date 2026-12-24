@@ -42,6 +42,8 @@ export class SupportSessionGuard implements CanActivate {
       accessibleShopIds: grant.shopIds,
       permissions: grant.permissions,
       role: RoleName.VIEWER,
+      isHr: undefined,
+      seesPay: undefined,
       supportSessionId: sessionId,
       supportOperatorId: request.user.id,
     };

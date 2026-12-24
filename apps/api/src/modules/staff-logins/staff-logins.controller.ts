@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { HrPages } from '../../common/auth/hr-door.guard';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -11,6 +12,7 @@ import { StaffPhonesService } from './staff-phones.service';
 @ApiTags('staff-logins')
 @ApiBearerAuth()
 @RequiresModule('employees')
+@HrPages()
 @RequirePermission('employee:write')
 @Controller('staff-logins')
 export class StaffLoginsController {

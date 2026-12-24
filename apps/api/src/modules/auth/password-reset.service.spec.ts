@@ -2,6 +2,12 @@ import { BadRequestException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { PasswordResetService } from './password-reset.service';
 
+// The real one, watched: a test counts how often a code is compared.
+jest.mock('bcrypt', () => {
+  const real = jest.requireActual<typeof import('bcrypt')>('bcrypt');
+  return { ...real, compare: jest.fn(real.compare) };
+});
+
 function makeService() {
   const tx = {
     passwordResetRequest: {
@@ -166,6 +172,27 @@ describe('PasswordResetService', () => {
     expect(mail.sendPasswordResetOtp).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['ten in ten minutes', 600_000, 10],
+    ['fifty in a day', 86_400_000, 50],
+  ])('sends one connection no more than %s, and says nothing about it', async (_name, windowMs, limit) => {
+    const { service, tx, mail } = makeService();
+    tx.passwordResetRequest.findFirst.mockResolvedValue(null);
+    tx.user.findUnique.mockResolvedValue({ id: 'user-1', email: 'user@example.com', name: 'Alex', isActive: true });
+    tx.passwordResetRequest.create.mockResolvedValue({ id: 'reset-1' });
+    let sent = limit - 1;
+    tx.passwordResetRequest.count.mockImplementation(async ({ where }: { where: { requestedIp?: string; createdAt: { gt: Date } } }) => {
+      const window = Date.now() - where.createdAt.gt.getTime();
+      return where.requestedIp === '203.0.113.7' && Math.abs(window - windowMs) < 5_000 ? sent : 0;
+    });
+
+    const known = await service.requestReset({ email: 'user@example.com', method: 'otp' }, { ip: '203.0.113.7' });
+    expect(mail.sendPasswordResetOtp).toHaveBeenCalledTimes(1);
+    sent = limit;
+    expect(await service.requestReset({ email: 'user@example.com', method: 'otp' }, { ip: '203.0.113.7' })).toEqual(known);
+    expect(mail.sendPasswordResetOtp).toHaveBeenCalledTimes(1);
+  });
+
   it('an account with an authenticator gets the login challenge after a reset, not a session', async () => {
     const { service, tx, auth, mfa } = makeService();
     tx.passwordResetRequest.findFirst.mockResolvedValue({
@@ -307,6 +334,71 @@ describe('PasswordResetService', () => {
       userAgent: 'Jest',
     });
     expect((result as { accessToken: string }).accessToken).toBe('access');
+  });
+
+  describe('from the phone app', () => {
+    const open = async (extra: Record<string, unknown> = {}) => ({
+      id: 'otp-app',
+      userId: 'user-1',
+      email: 'user@example.com',
+      otpHash: await bcrypt.hash('654321', 10),
+      attemptCount: 0,
+      consumedAt: null,
+      expiresAt: new Date(Date.now() + 5 * 60_000),
+      user: { id: 'user-1', email: 'user@example.com', isActive: true, mfaEnabled: false },
+      ...extra,
+    });
+    const dto = (otp: string) => ({ email: 'User@Example.com ', otp, newPassword: 'NewSecure123!' });
+    const reason = (error: unknown) => (error as BadRequestException).getResponse();
+
+    it('is its own step, beside that of the website', async () => {
+      const { service, tx, config, auth } = makeService();
+      config.get.mockImplementation((key: string, fallback?: unknown) => (key === 'TURNSTILE_SECRET_KEY' ? 'secret' : key === 'BCRYPT_ROUNDS' ? 10 : fallback));
+      tx.passwordResetRequest.findFirst.mockResolvedValue(await open());
+      tx.user.findUnique.mockResolvedValue({ id: 'user-1', email: 'user@example.com', isActive: true });
+      tx.passwordResetRequest.updateMany.mockResolvedValue({ count: 1 });
+      auth.issueSessionForUser.mockResolvedValue({ accessToken: 'access' });
+
+      await expect(service.completeOtp(dto('654321'), {})).rejects.toThrow('Captcha verification failed');
+      expect(tx.user.update).not.toHaveBeenCalled();
+
+      await expect(service.completeOtpInApp(dto('654321'), { client: 'hr-app' })).resolves.toEqual({ accessToken: 'access' });
+      expect(tx.user.update).toHaveBeenCalledTimes(1);
+      expect(auth.issueSessionForUser).toHaveBeenCalledWith('user-1', { client: 'hr-app' });
+    });
+
+    it('gives one reason for a wrong, ended, used-up and unknown code', async () => {
+      const cases: Array<[string, Record<string, unknown> | null, number]> = [
+        ['wrong', await open(), 1],
+        ['too old', await open({ expiresAt: new Date(Date.now() - 1000) }), 1],
+        ['no tries left', await open({ attemptCount: 5 }), 1],
+        ['the last try went to somebody else', await open({ attemptCount: 4 }), 0],
+        ['closed account', await open({ user: { id: 'user-1', isActive: false } }), 1],
+        ['nobody asked, or no such email', null, 1],
+      ];
+      const compare = jest.mocked(bcrypt.compare);
+      const answers: unknown[] = [];
+      for (const [name, found, count] of cases) {
+        const { service, tx } = makeService();
+        tx.passwordResetRequest.findFirst.mockResolvedValue(found);
+        tx.passwordResetRequest.updateMany.mockResolvedValue({ count });
+        compare.mockClear();
+        const error = await service.completeOtpInApp(dto('111111'), {}).then(() => null, (e: unknown) => e);
+        expect(error).toBeInstanceOf(BadRequestException);
+        answers.push(reason(error));
+        // The same work each time, so the time it takes says nothing either.
+        expect([name, compare.mock.calls.length]).toEqual([name, 1]);
+        expect(tx.user.update).not.toHaveBeenCalled();
+      }
+      expect(answers[0]).toMatchObject({ statusCode: 400, code: 'RESET_CODE_REFUSED' });
+      expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+    });
+
+    it('keeps a fault of the server a fault, not a refused code', async () => {
+      const { service, tx } = makeService();
+      tx.passwordResetRequest.findFirst.mockRejectedValue(new Error('no database'));
+      await expect(service.completeOtpInApp(dto('111111'), {})).rejects.toThrow('no database');
+    });
   });
 
   it('treats a magic link as single-use', async () => {

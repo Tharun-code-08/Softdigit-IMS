@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { HrPages } from '../../common/auth/hr-door.guard';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -12,8 +13,9 @@ import { CheckInRulesService } from './check-in-rules.service';
 @ApiTags('check-in-rules')
 @ApiBearerAuth()
 @RequiresModule('employees')
+@HrPages()
 @UseGuards(HrAttendanceGuard)
-@ApiResponse({ status: 403, description: 'Attendance is not switched on for the company, or the right is missing.' })
+@ApiResponse({ status: 403, description: "Attendance is not switched on for the company, or the right is missing. With an HR role also: only the Owner and HR change this, and only the Owner for themselves." })
 @ApiResponse({ status: 404, description: 'No such employee, or no such rule of them, in the company.' })
 @Controller('check-in-rules/:employeeId')
 export class CheckInRulesController {

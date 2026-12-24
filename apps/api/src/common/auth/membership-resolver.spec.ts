@@ -1,3 +1,4 @@
+import { HR_PERMISSIONS } from './hr-marks';
 import { resolveRequestUser } from './membership-resolver';
 
 const owner = { id: 'r-owner', name: 'OWNER', permissions: ['*'] };
@@ -96,6 +97,15 @@ describe('request user from the active membership', () => {
     expect(resolved?.permissions).toEqual(['sales:read', 'sales:write']);
     // a-2: what both roles allow; the home shop keeps the company role (no entry).
     expect(resolved?.shopPermissions).toEqual({ 'a-2': ['sales:read'] });
+  });
+
+  it('counts the marks of the HR role for the person, also in a shop where their role is narrowed', async () => {
+    const viewer = { id: 'r-viewer', name: 'VIEWER', permissions: ['sales:read'] };
+    const db = setup({ status: 'ACTIVE', defaultShopId: 'a-hq', isHr: true, seesPay: null, role: { id: 'r-sales', name: 'SALES', permissions: ['sales:read', 'sales:write'] } } as never);
+    db.userShopAccess.findMany.mockResolvedValue([{ shopId: 'a-2', role: viewer }]);
+    const resolved = await resolveRequestUser(db as never, user, 'A');
+    expect(resolved).toMatchObject({ isHr: true, permissions: ['sales:read', 'sales:write', ...HR_PERMISSIONS], shopPermissions: { 'a-2': ['sales:read', ...HR_PERMISSIONS] } });
+    expect(resolved).not.toHaveProperty('seesPay');
   });
 
   it('leaves shopPermissions out when no granted shop has a role', async () => {

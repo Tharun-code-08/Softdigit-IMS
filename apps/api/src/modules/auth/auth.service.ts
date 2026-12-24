@@ -42,6 +42,7 @@ import { TenantContext } from '../../common/tenant/tenant-context';
 import { realEmail } from '../../common/auth/no-email';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StaffJoinService } from './staff-join.service';
+import { withHrMarks } from '../../common/auth/hr-marks';
 import { resolveRolePermissions } from '../../common/auth/role-permissions';
 import { AvatarStorageService } from '../../common/upload/avatar-storage.service';
 import { AuditService } from '../audit/audit.service';
@@ -64,8 +65,8 @@ const LOST_ANSWER_MS = 72 * 3600_000;
 /** HR app: how often a renewal starts again because another one of the same sign-in was faster. */
 const RENEWAL_TRIES = 5;
 /** `cid` = the session's active company: the request resolves role and shop from that membership. */
-/** `dev`: the phone app's device id, only on tokens of phone-app sessions (step-up, mobile A10). */
-type AccessPayload = { sub: string; email: string; role: string; pwd?: string; cid?: string; dev?: string };
+/** `dev`: the phone app's device id, only on tokens of phone-app sessions (step-up, mobile A10). `sid`: the sign-in it belongs to. */
+type AccessPayload = { sub: string; email: string; role: string; sid: string; pwd?: string; cid?: string; dev?: string };
 type SessionUserRecord = {
   id: string;
   name: string;
@@ -105,6 +106,8 @@ export type LoginContext = {
   capabilities?: ClientCapability[];
   /** The phone app cannot lock itself: the workspace idle timeout applies to its session. */
   appLockOff?: boolean;
+  /** A second step was typed just now, not skipped by a remembered browser: the HR pages open with this sign-in. */
+  secondStepTyped?: boolean;
 };
 
 
@@ -210,7 +213,7 @@ export class AuthService {
       shop = membership.defaultShop;
       shopId = membership.defaultShopId;
     }
-    const permissions = await resolveRolePermissions(this.prisma, companyId, role);
+    const permissions = withHrMarks(await resolveRolePermissions(this.prisma, companyId, role), membership);
     const allowlist = parsePlatformAdminEmailsFromConfig(this.config);
     const shops = companyId ? await TenantContext.runWithSystemAccess(() => this.accessibleShops(user.id, companyId, role.name, shopId)) : [];
     return {
@@ -224,6 +227,7 @@ export class AuthService {
       shops,
       companyId,
       permissions,
+      ...(membership?.isHr ? { isHr: true } : {}),
       isPlatformAdmin: isPlatformAdminEmail(user.email, allowlist),
       avatarUrl: user.avatarUrl,
       onboardingStage: user.onboardingStage ?? OnboardingStage.DONE,
@@ -350,6 +354,7 @@ export class AuthService {
 
   private async signAccessToken(args: {
     userId: string;
+    sessionId: string;
     email: string;
     roleName: string;
     passwordChangedAt?: Date | null;
@@ -361,6 +366,7 @@ export class AuthService {
       sub: args.userId,
       email: args.email,
       role: args.roleName,
+      sid: args.sessionId,
     };
     if (args.companyId) payload.cid = args.companyId;
     if (args.deviceId) payload.dev = args.deviceId;
@@ -375,7 +381,7 @@ export class AuthService {
    * embedded in the JWT so we can find the matching session in O(1) and
    * compare-and-swap on it during rotation.
    */
-  private async issueSession(userId: string, ctx: LoginContext, activeCompanyId: string | null = null, roleName: string | null = null) {
+  private async issueSession(id: string, userId: string, ctx: LoginContext, activeCompanyId: string | null = null, roleName: string | null = null) {
     const refreshId = randomUUID();
     const refreshHash = await bcrypt.hash(refreshId, this.bcryptRounds());
     const now = new Date();
@@ -391,6 +397,7 @@ export class AuthService {
     }
     const session = await this.prisma.session.create({
       data: {
+        id,
         userId,
         refreshHash,
         ip: ctx.ip ?? null,
@@ -403,6 +410,7 @@ export class AuthService {
         activeCompanyId,
         client: app?.client ?? null,
         deviceId: app?.deviceId ?? null,
+        ...(ctx.secondStepTyped ? { hrUsedAt: now } : {}),
       },
     });
     await this.enforceSessionLimit(userId, session.id, activeCompanyId);
@@ -725,6 +733,7 @@ export class AuthService {
       const sessionUser = await this.toSessionUser(user as SessionUserRecord, activeCompanyId);
       const accessToken = await this.signAccessToken({
         userId: user.id,
+        sessionId: session.id,
         email: user.email,
         roleName: sessionUser.role,
         passwordChangedAt: user.passwordChangedAt,
@@ -1291,8 +1300,10 @@ export class AuthService {
     await this.applySecurityPolicy({ ...user, role: await this.roleForPolicy(user, companyId) }, ctx.method, user);
 
     const sessionUser = await this.toSessionUser(user as SessionUserRecord, companyId);
+    const sessionId = randomUUID();
     const accessToken = await this.signAccessToken({
       userId: user.id,
+      sessionId,
       email: user.email,
       roleName: sessionUser.role,
       passwordChangedAt: user.passwordChangedAt,
@@ -1307,7 +1318,7 @@ export class AuthService {
     // Create session and log LOGIN in same transaction
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const session = await this.issueSession(user.id, ctx, companyId, sessionUser.role);
+      const session = await this.issueSession(sessionId, user.id, ctx, companyId, sessionUser.role);
 
       await tx.user.update({
         where: { id: user.id },

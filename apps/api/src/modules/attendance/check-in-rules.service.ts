@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { lockEmployee } from '../../common/auth/staff-phones';
 import type { RequestUser } from '../../common/types/request-user';
@@ -31,6 +32,7 @@ export class CheckInRulesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly hrOffice: HrOffice,
   ) {}
 
   async of(user: RequestUser, employeeId: string): Promise<PersonCheckInRulesDto> {
@@ -105,10 +107,15 @@ export class CheckInRulesService {
   }
 
   /** One change at a time for a person, and none while one of their check-ins is judged. */
-  private locked<T>(user: RequestUser, employeeId: string, work: (tx: Tx, who: Who, today: Date) => Promise<T>): Promise<T> {
+  private async locked<T>(user: RequestUser, employeeId: string, work: (tx: Tx, who: Who, today: Date) => Promise<T>): Promise<T> {
     const companyId = requireCompanyId(user);
+    const office = await this.hrOffice.rulesFor(user);
+    office.assertMayChangePeople();
     return this.prisma.$transaction(async (tx) => {
-      if (!(await lockEmployee(tx, companyId, employeeId))) throw noEmployee();
+      const employee = await lockEmployee(tx, companyId, employeeId);
+      if (!employee) throw noEmployee();
+      // "No check-in needed" makes every day a paid one, so nobody sets it for themselves.
+      office.assertNotOwn(employee);
       return work(tx, { companyId, employeeId }, await companyToday(tx, companyId));
     });
   }

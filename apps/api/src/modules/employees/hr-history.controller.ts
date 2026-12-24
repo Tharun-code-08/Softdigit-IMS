@@ -1,5 +1,6 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { HrPages } from '../../common/auth/hr-door.guard';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -10,6 +11,7 @@ import { HrHistoryService } from './hr-history.service';
 @ApiTags('hr-history')
 @ApiBearerAuth()
 @RequiresModule('employees')
+@HrPages()
 @Controller('hr-history')
 export class HrHistoryController {
   constructor(private readonly history: HrHistoryService) {}

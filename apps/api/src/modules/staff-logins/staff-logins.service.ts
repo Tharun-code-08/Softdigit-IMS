@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditAction, EmployeeStatus, MembershipStatus, Prisma, RoleName, StaffPhoneState } from '@prisma/client';
+import { NO_HR_MARKS } from '../../common/auth/hr-marks';
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { lastUsedCompanyId } from '../../common/auth/company-members';
 import { endSessionsIn } from '../../common/auth/company-sessions';
 import { NO_EMAIL } from '../../common/auth/no-email';
@@ -78,6 +80,7 @@ export class StaffLoginsService {
     private readonly audit: AuditService,
     private readonly staffJoin: StaffJoinService,
     private readonly flags: FeatureFlagsService,
+    private readonly hrOffice: HrOffice,
   ) {}
 
   /** Whether this company can invite people yet. Off until the phone app can sign them in. */
@@ -241,7 +244,7 @@ export class StaffLoginsService {
     if (!elsewhere) await tx.user.updateMany({ where: { id: userId, ...NO_EMAIL }, data: { phoneE164: null, phoneVerifiedAt: null, phoneShared: false } });
     const removed = await tx.companyMembership.updateMany({
       where: { companyId, userId, status: { not: MembershipStatus.REMOVED }, role: { name: RoleName.STAFF } },
-      data: { status: MembershipStatus.REMOVED, removedAt: new Date() },
+      data: { status: MembershipStatus.REMOVED, removedAt: new Date(), ...NO_HR_MARKS },
     });
     // The person's sessions in other companies go on; this company's end, and ones without a company too.
     if (removed.count) await endSessionsIn(tx, userId, companyId, true);
@@ -253,6 +256,8 @@ export class StaffLoginsService {
    * got, for example after a mistyped number. Nothing of the employee is lost: their records hang on the employee.
    */
   async reset(actor: RequestUser, employeeId: string) {
+    // It takes the login off the staff record, which the employee form refuses too.
+    (await this.hrOffice.rulesFor(actor)).assertMayChangePeople();
     const { companyId, employee, login } = await this.find(actor, employeeId);
     const userId = this.joinedUser(login);
     await this.prisma.$transaction(async (tx) => {

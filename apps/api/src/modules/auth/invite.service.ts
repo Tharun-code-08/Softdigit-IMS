@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
 import { MembershipStatus, OnboardingStage, Prisma, RoleName } from '@prisma/client';
+import { NO_HR_MARKS } from '../../common/auth/hr-marks';
 import { markLastUsed } from '../../common/auth/company-members';
 import { endHrCodeSessions } from '../../common/auth/company-sessions';
 import { TenantContext } from '../../common/tenant/tenant-context';
@@ -220,7 +221,7 @@ export class InviteService {
       await tx.companyMembership.upsert({
         where: { userId_companyId: { userId, companyId } },
         create: { userId, companyId, roleId: invite.roleId, defaultShopId: invite.shopId, invitedById: invite.invitedById },
-        update: { status: MembershipStatus.ACTIVE, removedAt: null, roleId: invite.roleId, defaultShopId: invite.shopId, invitedById: invite.invitedById, joinedAt: new Date() },
+        update: { status: MembershipStatus.ACTIVE, removedAt: null, roleId: invite.roleId, defaultShopId: invite.shopId, invitedById: invite.invitedById, joinedAt: new Date(), ...NO_HR_MARKS },
       });
     }
     if (changed) await endHrCodeSessions(tx, userId);
