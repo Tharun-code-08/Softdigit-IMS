@@ -442,7 +442,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Phone app: start Continue with Google; returns the single-use link the secure browser tab opens (2 minutes)' })
   async mobileGoogleStart(@Req() req: Request, @Body() dto: MobileGoogleStartDto) {
     const ctx = this.googleAppCtx(req);
-    return this.googleOnboarding.startApp(dto, ctx.deviceId!);
+    return this.googleOnboarding.startApp(dto, ctx.deviceId!, ctx.client);
   }
 
   @Public()
