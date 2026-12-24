@@ -19,6 +19,7 @@ import { noSuchEmployee, nothingSigned, noticeNotFound, signedTooEarly, signedTo
 import { answerTo, bankAnswer, isPublished, noticeInForce, type PublishedNotice } from './notice-state';
 
 type Tx = Prisma.TransactionClient;
+type Person = { id: string; name: string };
 type PersonRow = { id: string; name: string; shop: string | null; answer: NoticeAnswer | null; version: number | null; day: Date | null; how: HrNoticeWay | null; bank: BankAnswer | null; hasAccount: boolean; payHiddenAt: Date | null };
 
 /** The conditions of each answer. NO_BANK_YES is somebody who was never asked or never answered. */
@@ -53,6 +54,16 @@ export class NoticePeopleService {
       ORDER BY e.name, e.id LIMIT ${limit + 1}`);
     const { items, meta } = buildMeta(rows, limit);
     return { data: items.map((row) => shown(user, row)), meta };
+  }
+
+  /** The version in force, and the working people whose answer is still open. Nobody is asked before there is one. */
+  async stillOpen(user: RequestUser): Promise<{ notice: PublishedNotice | null; unread: Person[]; withoutYes: Person[] }> {
+    const companyId = requireCompanyId(user);
+    const notice = await noticeInForce(this.prisma, companyId, await companyToday(this.prisma, companyId));
+    if (!notice) return { notice, unread: [], withoutYes: [] };
+    const people = (await this.rows(companyId, notice, Prisma.sql`e.is_active AND e.status <> 'EXITED' ORDER BY e.name, e.id`)).map((row) => shown(user, row));
+    const those = (isOpen: (person: NoticePersonDto) => boolean) => people.filter(isOpen).map(({ employeeId, name }) => ({ id: employeeId, name }));
+    return { notice, unread: those(({ answer }) => answer === null), withoutYes: those(({ hasAccount, bank }) => hasAccount && bank !== 'YES') };
   }
 
   /** The line of one employee, also of somebody who has left. */

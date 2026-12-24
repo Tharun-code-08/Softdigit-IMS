@@ -41,6 +41,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/attendance?date=2026-12-23&shop=none` | Who is in on one day. `show` is a group (`in`, `late`, `out`, `later`, `off`, `look`), `q` a name, `open` the id of an employee whose day is open, `hand` opens "Enter by hand" (`choose`, or an id) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
 | `/hr/attendance/month?month=2026-12&shop=` | Every day of a month for everybody. `open` and `day` open one day. "Change many days" from last month on | the same |
 | `/hr/attendance/selfies?date=` | Check-ins with a photo | the same, and `attendance:private` |
+| `/hr/setup` | What is entered and what is still missing, with the page of each line | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/settings/company` | What happens with a new phone, and who stands for HR: today, coming and earlier values. `/hr/settings` leads here | `employee:write`, and the switch `hr-people` |
 | `/hr/settings/departments` | Departments: add, rename, archive. `?archived=yes` shows the archived ones too | the same |
 | `/hr/settings/privacy-notice` | The privacy notice: draft and versions. `?view=Who+has+read+it` shows the answers, with `show` and `search`, and records signatures on paper | `employee:write`, changes for the Owner and HR, and its own switch |
@@ -154,9 +155,9 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   (`hr-title-1`) and the frames of the fields (`hr-field`), and loads only with the HR pages: the site's main stylesheet
   has a size limit. Anything long that only HR uses belongs there too.
 - `pages/`, `api/` and `data/` belong to the made-up pages (`data/dates.ts` is shared).
-- `setup/` is the Setup list, `/hr/setup`: what is entered, and what is still missing. Made up so far. Nothing is ticked on
-  it: the server works it out when somebody asks, and sends the sentence and the page of each line. `use-setup-list.ts`
-  names the planned address.
+- `setup/` is the Setup list, `/hr/setup`: what is entered, and what is still missing. Nothing is ticked on it: the server
+  works it out each time somebody opens it, and sends the sentence and the page of each line. `setup/setup-text.ts` has the
+  title of each line; one it does not know shows with the sentence of the server.
 
 ## Connect the next part
 

@@ -11,6 +11,6 @@ import { StaffPhonesService } from './staff-phones.service';
   imports: [AuthModule, BillingModule, HrOfficeModule, WorkflowEngineModule],
   controllers: [StaffLoginsController],
   providers: [StaffLoginsService, StaffPhonesService],
-  exports: [StaffPhonesService],
+  exports: [StaffLoginsService, StaffPhonesService],
 })
 export class StaffLoginsModule {}

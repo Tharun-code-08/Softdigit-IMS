@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Badge, Banner, Card, CardTitle, EmptyState } from '../ui/basics';
+import { useSetupList, type SetupLine } from '@/hooks/use-setup-list';
+import { Badge, Banner, ButtonLink, Card, CardTitle, EmptyState } from '../ui/basics';
 import { HrIcon } from '../ui/icons';
 import { Loaded, PageHeader, Segmented } from '../ui/page';
 import { GROUPS, STATE, summaryOf, titleOf } from './setup-text';
-import type { SetupLine } from './setup-types';
-import { useSetupList } from './use-setup-list';
 
 const SHOWN = ['All', 'Still open'] as const;
 
@@ -15,7 +14,11 @@ export function SetupListPage() {
   return (
     <>
       <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Setup list' }]} title="Setup list" subtitle="What is entered, and what is still missing. Each line opens the page where you enter it." />
-      <Loaded query={list}>{(lines) => <SetupGroups lines={lines} />}</Loaded>
+      <Loaded query={list}>
+        {(lines) => (lines
+          ? <SetupGroups lines={lines} />
+          : <EmptyState icon="check" title="The setup list is not switched on" body="Once it is switched on for your company, you see here what is entered and what is still missing." action={<ButtonLink to="/hr/employees">Open employees</ButtonLink>} />)}
+      </Loaded>
     </>
   );
 }

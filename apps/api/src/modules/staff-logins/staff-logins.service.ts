@@ -22,14 +22,15 @@ import { StaffJoinService } from '../auth/staff-join.service';
 import { SubscriptionService } from '../billing/subscription.service';
 import { recordLoginEvent, type LoginAction } from '../employees/hr-history';
 import { unlinkLogin } from '../employees/link-login';
+import { numberProblem, numbersUsedTwice, type NumberProblem } from './phone-numbers';
 import type { ListStaffLoginsDto } from './staff-logins.dto';
 
 /** OTHER_LOGIN: the employee uses a paid login of the company. */
 export type StaffLoginState = 'NOT_INVITED' | 'INVITED' | 'EXPIRED' | 'JOINED' | 'BLOCKED' | 'OTHER_LOGIN';
-export type StaffLoginProblem = 'NUMBER_MISSING' | 'NUMBER_WRONG' | 'NUMBER_USED_TWICE' | 'BIRTH_DATE_MISSING';
+export type StaffLoginProblem = NumberProblem | 'BIRTH_DATE_MISSING';
 /** Somebody uses the HR app with it; the website shows the phones of these logins. */
 const HAS_LOGIN: ReadonlySet<StaffLoginState> = new Set(['JOINED', 'BLOCKED', 'OTHER_LOGIN']);
-type NotInvited = Exclude<StaffLoginProblem, 'BIRTH_DATE_MISSING'> | 'NOT_FOUND' | 'LEFT' | 'NUMBER_IN_USE' | 'JOINED' | 'BLOCKED' | 'OTHER_LOGIN' | 'OWNER_ONLY' | 'OWN_RECORD' | 'WORKS_FOR_HR' | 'PAY_HIDDEN' | 'FAILED';
+type NotInvited = NumberProblem | 'NOT_FOUND' | 'LEFT' | 'NUMBER_IN_USE' | 'JOINED' | 'BLOCKED' | 'OTHER_LOGIN' | 'OWNER_ONLY' | 'OWN_RECORD' | 'WORKS_FOR_HR' | 'PAY_HIDDEN' | 'FAILED';
 
 const REASONS: Record<NotInvited, string> = {
   NOT_FOUND: 'Employee not found.',
@@ -134,8 +135,8 @@ export class StaffLoginsService {
       data: items.map((employee) => {
         const login = employee.staffLogin;
         const state = stateOf(employee, memberships);
-        const numberProblem = this.numberProblem(employee.phone, shared);
-        const problems: StaffLoginProblem[] = [...(numberProblem ? [numberProblem] : []), ...(employee.dateOfBirth ? [] : ['BIRTH_DATE_MISSING' as const])];
+        const phoneProblem = numberProblem(employee.phone, shared);
+        const problems: StaffLoginProblem[] = [...(phoneProblem ? [phoneProblem] : []), ...(employee.dateOfBirth ? [] : ['BIRTH_DATE_MISSING' as const])];
         return {
           employeeId: employee.id, employeeCode: employee.employeeCode, name: employee.name, phone: employee.phone, shop: employee.shop,
           state, problems, working: isWorking(employee),
@@ -152,6 +153,13 @@ export class StaffLoginsService {
       }),
       meta,
     };
+  }
+
+  /** How the login of each of these people stands. For counting only: `list` also says what is wrong. */
+  async statesOf(companyId: string, employeeIds: string[]): Promise<Map<string, StaffLoginState>> {
+    const employees = await this.prisma.employee.findMany({ where: { companyId, id: { in: employeeIds } }, select: EMPLOYEE_FIELDS });
+    const memberships = await this.membershipsOf(companyId, employees);
+    return new Map(employees.map((employee) => [employee.id, stateOf(employee, memberships)]));
   }
 
   async one(actor: RequestUser, employeeId: string) {
@@ -200,7 +208,7 @@ export class StaffLoginsService {
     if (isPayHiddenFrom(actor, employee)) return 'PAY_HIDDEN';
     const state = stateOf(employee, memberships);
     if (state === 'BLOCKED' || state === 'OTHER_LOGIN') return state;
-    const problem = this.numberProblem(employee.phone, shared);
+    const problem = numberProblem(employee.phone, shared);
     const phoneE164 = indianMobile(employee.phone);
     const login = employee.staffLogin;
     // Joined with HR's code and a wrong number: nobody proved it, so HR may correct it. A proven one is the person's own.
@@ -417,25 +425,10 @@ export class StaffLoginsService {
     return new Map(rows.map(({ userId, ...membership }) => [userId, membership]));
   }
 
-  /** Numbers that more than one working employee has, however they were typed. */
+  /** Numbers that more than one working employee has. */
   private async sharedNumbers(companyId: string): Promise<Set<string>> {
     const people = await this.prisma.employee.findMany({ where: { companyId, ...WORKING, phone: { not: null } }, select: { phone: true } });
-    const seen = new Set<string>();
-    const twice = new Set<string>();
-    for (const { phone } of people) {
-      const number = indianMobile(phone);
-      if (!number) continue;
-      if (seen.has(number)) twice.add(number);
-      seen.add(number);
-    }
-    return twice;
-  }
-
-  private numberProblem(phone: string | null, shared: Set<string>): Exclude<StaffLoginProblem, 'BIRTH_DATE_MISSING'> | null {
-    if (!phone?.trim()) return 'NUMBER_MISSING';
-    const number = indianMobile(phone);
-    if (!number) return 'NUMBER_WRONG';
-    return shared.has(number) ? 'NUMBER_USED_TWICE' : null;
+    return numbersUsedTwice(people.map(({ phone }) => phone));
   }
 
   /** What HR sees on the employee's History tab, in the same transaction as the change. */
