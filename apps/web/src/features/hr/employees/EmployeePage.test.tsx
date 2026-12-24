@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { Employee } from '@/hooks/use-employees';
 import type { StaffLogin, StaffPhone } from '@/hooks/use-staff-logins';
 import { useAuthStore } from '@/store/authStore';
-import { choose } from '@/test/choose';
+import { choose, optionsOf } from '@/test/choose';
 import { OldHrAddress } from '../OldHrAddress';
 import { EmployeeFormPage } from './EmployeeFormPage';
 import { EmployeePage } from './EmployeePage';
@@ -61,6 +61,7 @@ function renderAt(path = '/hr/employees/e1') {
   );
 }
 
+let departments: object[];
 const signIn = (role: string, permissions: string[] = []) =>
   useAuthStore.setState({ user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'A', role, permissions } } as never);
 const openTab = async (name: string) => fireEvent.mouseDown(await screen.findByRole('tab', { name }), { button: 0 });
@@ -76,9 +77,10 @@ beforeEach(() => {
   available = true;
   attendance = async () => ok({ available: false });
   history = [];
+  departments = [{ id: 'd1', name: 'Operations', isActive: true }];
   api.get.mockImplementation((url: string) => {
     if (url === '/employees/e1') return detail();
-    if (url === '/employees/departments') return Promise.resolve(ok([{ id: 'd1', name: 'Operations', isActive: true }]));
+    if (url === '/employees/departments') return Promise.resolve(ok(departments));
     if (url === '/hr-setup/available') return attendance();
     if (url === '/staff-logins/available') return Promise.resolve(ok({ available }));
     if (url === '/staff-logins/e1') return loginAnswer();
@@ -91,6 +93,16 @@ beforeEach(() => {
 });
 
 describe('EmployeePage', () => {
+  it.each([
+    ['their own archived department', false, ['No department', 'Sales', 'Operations']],
+    ['no archived one', true, ['No department', 'Operations', 'Sales']],
+  ])('offers in the form %s', async (_, isActive, offered) => {
+    departments = [{ id: 'd1', name: 'Operations', isActive }, { id: 'd2', name: 'Sales', isActive: true }, { id: 'd3', name: 'Old store', isActive: false }];
+    renderAt('/hr/employees/e1/edit');
+    const field = await screen.findByRole('combobox', { name: 'Department' });
+    await waitFor(() => expect(optionsOf(field)).toEqual(offered));
+  });
+
   it('shows the details, and a login without an email by name only', async () => {
     renderAt();
     expect(await screen.findByText('Prefers evening shifts.')).toBeInTheDocument();
