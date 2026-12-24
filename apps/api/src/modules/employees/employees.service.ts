@@ -27,7 +27,9 @@ import { workingPeriod } from '../hr-setup/roster-day';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { assertDepartmentOpen } from './departments.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
+import type { EmployeesExportedDto } from './dto/employees-exported.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
+import { nextEmployeeCodes } from './employee-number';
 import { hintOf, isFullAadhaar, isPlainField, numberLabel, openEmployeeSecret, saveSecret, SECRET_FIELDS, secretFields, shownNumber, typedNumber, type PlainField, type SecretField } from './employee-secrets';
 import { realEmail } from '../../common/auth/no-email';
 import { forgetPhones } from '../../common/auth/staff-phones';
@@ -189,6 +191,11 @@ export class EmployeesService {
       this.prisma.employee.count({ where: { ...working, status: EmployeeStatus.ON_NOTICE } }),
     ]);
     return { working: total, onNotice };
+  }
+
+  /** Without this line there is no file: it fails when the line cannot be kept. */
+  async exported(user: RequestUser, { people, filters }: EmployeesExportedDto): Promise<void> {
+    await this.audit.logRequired({ companyId: requireCompanyId(user), userId: user.id, action: AuditAction.EXPORT_REPORT, entityType: 'EMPLOYEE', newValues: { people, filters: { ...filters } } });
   }
 
   async get(user: RequestUser, id: string) {
@@ -652,15 +659,9 @@ export class EmployeesService {
 
   /** The next free EMP number: counts per organisation, so two locations never clash, and skips numbers typed by hand. */
   private async nextEmployeeCode(tx: Prisma.TransactionClient, user: RequestUser, companyId: string) {
-    const shopId = user.shopId;
-    if (!shopId) {
-      throw new BadRequestException(
-        'Set an employee number yourself, or open the page from a plant, so it can be numbered automatically.',
-      );
-    }
     const isTaken = async (employeeCode: string) =>
       (await tx.employee.findFirst({ where: { companyId, employeeCode }, select: { id: true } })) !== null;
-    return this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'EMP', date: new Date(), isTaken });
+    return (await nextEmployeeCodes(tx, this.numbers, { user, companyId, count: 1, isTaken }))[0];
   }
 
   /** Undefined (not sent) and null (clear) come back as they are: turning one into the other would lose the manager. */

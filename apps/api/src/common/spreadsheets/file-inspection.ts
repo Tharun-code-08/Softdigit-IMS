@@ -157,7 +157,8 @@ export function readZipDirectory(buffer: Buffer): ZipEntry[] {
   return entries;
 }
 
-export function assertSafeXlsx(buffer: Buffer) {
+/** `mostBytes`: what the workbook may take unpacked. */
+export function assertSafeXlsx(buffer: Buffer, mostBytes = MAX_INFLATED_BYTES) {
   const entries = readZipDirectory(buffer);
   const names = entries.map((e) => e.name.toLowerCase());
   if (!names.includes('[content_types].xml') || !names.some((n) => n.startsWith('xl/'))) {
@@ -172,7 +173,7 @@ export function assertSafeXlsx(buffer: Buffer) {
   if (names.some((n) => n.includes('..') || n.startsWith('/'))) {
     throw new FileRejectedError('MALICIOUS_FILE', 'The workbook contains unsafe paths and was refused.');
   }
-  const budget = Math.min(MAX_INFLATED_BYTES, buffer.length * MAX_INFLATION_RATIO);
+  const budget = Math.min(mostBytes, buffer.length * MAX_INFLATION_RATIO);
   const inflated = entries.reduce((sum, e) => sum + e.uncompressedSize, 0);
   if (inflated > budget) throw zipBomb();
   assertRealInflatedSize(buffer, entries, budget);
@@ -320,4 +321,46 @@ export function detectHeaderRow(rows: string[][]): number {
     }
   }
   return best + 1; // 1-based row number in the sheet
+}
+
+/** What a cell holds. `kind` is what Excel took it for: a number typed as a number is not the same as its digits typed as text. */
+export type SheetCell = { kind: 'text' | 'number' | 'day' | 'broken'; text: string };
+
+/** Everything that is no letter, sign or space, but line breaks and what joins letters in Indian scripts. */
+const INVISIBLE = /[^\P{C}\n\u200c\u200d]/gu;
+const EXCEL_ROWS = 1_048_576;
+
+function cellOf(cell: XLSX.CellObject, date1904: boolean): SheetCell | undefined {
+  // A formula that was never worked out has no value: it must not look like an empty cell.
+  if (cell.t === 'e' || (cell.t === 'z' && cell.f)) return { kind: 'broken', text: '' };
+  if (cell.t === 'z' || cell.v === undefined || cell.v === null) return undefined;
+  if (cell.t === 'n') {
+    const value = Number(cell.v);
+    if (!XLSX.SSF.is_date(String(cell.z ?? ''))) return { kind: 'number', text: String(value) };
+    const day = XLSX.SSF.parse_date_code(value, { date1904 });
+    return day ? { kind: 'day', text: [String(day.y).padStart(4, '0'), String(day.m).padStart(2, '0'), String(day.d).padStart(2, '0')].join('-') } : { kind: 'broken', text: '' };
+  }
+  const text = (cell.t === 'b' ? String(cell.v).toUpperCase() : String(cell.v)).normalize('NFC').replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(INVISIBLE, '').trim();
+  return text ? { kind: 'text', text } : undefined;
+}
+
+/**
+ * The first sheet of an .xlsx that assertSafeXlsx let through, by row and column. Empty cells are missing. Nothing is cut
+ * off or left out: a cell that cannot be read as a value is `broken`.
+ */
+export function readFirstSheet(buffer: Buffer): (SheetCell | undefined)[][] {
+  let workbook: XLSX.WorkBook;
+  try {
+    workbook = XLSX.read(buffer, { type: 'buffer', dense: true, sheets: 0, cellNF: true, sheetStubs: true, cellFormula: true, cellHTML: false, cellStyles: false, cellText: false, cellDates: false, bookVBA: false });
+  } catch {
+    throw new FileRejectedError('CORRUPT_FILE', 'The workbook could not be read. Open it in Excel and save it again as .xlsx.');
+  }
+  const date1904 = !!workbook.Workbook?.WBProps?.date1904;
+  const sheet = workbook.Sheets[workbook.SheetNames[0]] as { '!data'?: (XLSX.CellObject | undefined)[][] } | undefined;
+  const rows = sheet?.['!data'] ?? [];
+  // One cell can stand far outside the table, and every step after this goes over all of it.
+  if (rows.length > EXCEL_ROWS || rows.some((row) => row && row.length > MAX_COLUMNS)) {
+    throw new FileRejectedError('TOO_WIDE', `The first sheet has cells to the right of column ${XLSX.utils.encode_col(MAX_COLUMNS - 1)}. Delete these columns.`);
+  }
+  return Array.from(rows, (row) => (row ?? []).map((cell) => cell && cellOf(cell, date1904)));
 }

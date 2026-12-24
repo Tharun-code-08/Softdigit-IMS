@@ -30,7 +30,6 @@ describe('every page opens', () => {
     ['/hr/leave/calendar', 'Leave calendar'],
     ['/hr/leave/types', 'Leave types'],
     ['/hr/leave/permission', 'Permission'],
-    ['/hr/employee-import', 'Import employees'],
     ['/hr/approvals', 'Approvals'],
     ['/hr/setup', 'Setup list'],
   ])('%s', async (path, name) => {

@@ -9,6 +9,7 @@ import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
+import { LINE_FIELDS } from '../hr-job/job-lines';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
 import { DOCUMENT_ACTIONS, JOB_ACTIONS, type AttendanceAction, type HrAction, type HrChange, type LoginAction, type NoticeAction, type RightsAction, type SetupAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
@@ -74,7 +75,7 @@ export class HrHistoryService {
     const seesPrivate = holdsPermission(user.permissions ?? [], 'employee:private');
     // As on the attendance pages.
     const seesAttendance = (await this.hrOffice.rulesFor(user)).mayChangePeople;
-    const fields = new Set([...HISTORY_FIELDS, ...PRIVATE_FIELDS].filter((field) => (seesPay || !payFields.has(field)) && (seesPrivate || !privateFields.has(field))));
+    const fields = new Set([...HISTORY_FIELDS, ...LINE_FIELDS, ...PRIVATE_FIELDS].filter((field) => (seesPay || !payFields.has(field)) && (seesPrivate || !privateFields.has(field))));
 
     const hidden = await this.hiddenPay(user, companyId);
     const plainFields = new Set([...fields].filter((field) => !payFields.has(field) && !privateFields.has(field)));

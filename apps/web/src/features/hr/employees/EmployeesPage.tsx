@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { formatDate } from '@/pages/accounting/format-date';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
-import { fetchAllEmployees, useEmployeeDepartments, useEmployees, useEmployeeSummary, type Employee } from '@/hooks/use-employees';
+import { fetchAllEmployees, tellExported, useEmployeeDepartments, useEmployees, useEmployeeSummary, type Employee } from '@/hooks/use-employees';
+import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useStaffLoginsAvailable, useStaffLoginsOf } from '@/hooks/use-staff-logins';
 import { showActionError } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -31,6 +32,7 @@ export function EmployeesPage() {
   const user = useAuthStore((s) => s.user);
   const canChange = hasPermission(user, 'employee:write');
   const canEdit = useHrCan().changePeople && canChange;
+  const canImport = !!useHrSettings(canEdit).data;
   const canInvite = useStaffLoginsAvailable(canChange) === true;
   // Search and filters are in the address, so Back from an employee leads to the same list.
   const [params, setParams] = useSearchParams();
@@ -79,12 +81,13 @@ export function EmployeesPage() {
     });
   }
 
-  /** Everybody the search and filters find, not only the rows loaded so far. */
+  /** Everybody the search and filters find, not only the rows loaded so far. The server keeps first that somebody takes them. */
   async function exportList() {
     if (!checkExportAllowed()) return;
     setExporting(true);
     try {
       const everybody = await fetchAllEmployees(filters);
+      await tellExported(everybody.length, filters);
       downloadCsv('employees.csv', toCsv(everybody, [
         { header: 'Employee number', value: (e) => e.employeeCode },
         { header: 'Name', value: (e) => e.name },
@@ -150,6 +153,7 @@ export function EmployeesPage() {
                 {chosen.size ? `Invite ${chosen.size} to the app` : 'Invite to the app'}
               </Button>
             )}
+            {canImport && <ButtonLink look="secondary" icon="file" to="/hr/employees/import">Import</ButtonLink>}
             {canEdit && <ButtonLink icon="plus" to="/hr/employees/new" state={FROM_HR}>Add employee</ButtonLink>}
           </>
         )}

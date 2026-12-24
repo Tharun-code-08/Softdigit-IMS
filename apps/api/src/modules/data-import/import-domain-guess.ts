@@ -1,6 +1,6 @@
 import { ImportDomain } from '@prisma/client';
 import { suggestMapping } from './column-mapping';
-import { detectHeaderRow, type ParsedSheet } from './file-inspection';
+import { detectHeaderRow, type ParsedSheet } from '../../common/spreadsheets/file-inspection';
 import { IMPORT_DOMAINS } from './import-domains';
 
 /** How well one sheet's headers fit one import type. */

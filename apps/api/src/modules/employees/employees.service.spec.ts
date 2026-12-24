@@ -63,7 +63,7 @@ function setup({ hrIsOn = false, peopleIsOn = false } = {}) {
   // runSerializableTxWithRetry runs `work` inside $transaction; hand it the same mock object.
   (prisma as Record<string, unknown>).$transaction = jest.fn(async (work: (tx: unknown) => Promise<unknown>) => work(prisma));
   const audit = { logTenant: jest.fn() };
-  const numbers = { nextConfiguredNumber: jest.fn().mockResolvedValue('EMP-00002') };
+  const numbers = { nextConfiguredNumbers: jest.fn().mockResolvedValue(['EMP-00002']) };
   const svc = new EmployeesService(prisma as never, numbers as never, audit as never, new HrOffice({ isEnabled: async (_: string, feature: string) => (feature === 'hr-people' ? peopleIsOn : hrIsOn) } as never), { isNeeded: async () => false } as never);
   // Owner of co-1: org-wide, so the shop is only for auto-numbering.
   const user = { id: 'u1', companyId: 'co-1', shopId: 's1', role: RoleName.OWNER, permissions: ['employee:write'] } as RequestUser;
@@ -77,7 +77,7 @@ describe('employees service', () => {
     const { svc, numbers, user } = setup();
     const created = await svc.create(user, { name: 'Vikram' });
     expect(created.employeeCode).toBe('EMP-00002');
-    expect(numbers.nextConfiguredNumber).toHaveBeenCalledWith(
+    expect(numbers.nextConfiguredNumbers).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ docType: 'EMP' }),
     );
@@ -89,10 +89,10 @@ describe('employees service', () => {
       where.employeeCode === 'EMP-00002' ? { id: 'e7' } : null,
     );
     let last = 0;
-    numbers.nextConfiguredNumber.mockImplementation(async (_tx: unknown, { isTaken }: { isTaken: (number: string) => Promise<boolean> }) => {
+    numbers.nextConfiguredNumbers.mockImplementation(async (_tx: unknown, { isTaken }: { isTaken: (number: string) => Promise<boolean> }) => {
       do last += 1;
       while (await isTaken(`EMP-0000${last}`));
-      return `EMP-0000${last}`;
+      return [`EMP-0000${last}`];
     });
     // The first attempt loses against another save: its number and the counter are gone with it.
     prisma.employee.create.mockImplementationOnce(async () => {

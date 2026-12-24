@@ -1,24 +1,20 @@
 import { useRef, useState } from 'react';
+import { checkedAgain, fetchImportTemplate, useCheckImport, useSaveImport, type CheckedImport, type ImportProblem, type SavedImport } from '@/hooks/use-employee-import';
 import { showActionError } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { people } from '../pages/shared';
 import { Badge, Banner, Button, ButtonLink, Card, Note, Tile } from '../ui/basics';
 import { Confirm, Success } from '../ui/dialogs';
 import { FileField } from '../ui/FileField';
 import { PageHeader, Segmented } from '../ui/page';
 import { DataTable, Pagination, usePages, type Column } from '../ui/table';
 import { FILE_KIND, importFileProblem, MOST_PEOPLE } from './import-columns';
-import type { Checked, ImportProblem, Saved } from './import-types';
-import { downloadTemplate, useCheckImport, useSaveImport } from './use-import';
 
 const CRUMBS = [{ label: 'HR', to: '/hr' }, { label: 'Employees', to: '/hr/employees' }, { label: 'Import' }];
-type Result = { checked: Checked; key: string };
+type Result = { checked: CheckedImport; key: string };
+const people = (count: number) => (count === 1 ? 'person' : 'people');
 
-/** The new result that comes with the refusal, when something changed between the check and the save. */
-const newResult = (err: unknown) => (err as { response?: { data?: { error?: { details?: { checked?: Checked } } } } }).response?.data?.error?.details?.checked;
-
-/** Adding new people from Excel: template, upload, problems row by row, save. `example` is a file to try the page with. */
-export function ImportPage({ example }: { example?: () => Promise<File> }) {
+/** Adding new people from Excel: template, upload, problems row by row, save. */
+export function ImportPage() {
   const check = useCheckImport();
   const save = useSaveImport();
   const [file, setFile] = useState<File | null>(null);
@@ -26,7 +22,7 @@ export function ImportPage({ example }: { example?: () => Promise<File> }) {
   const [result, setResult] = useState<Result | null>(null);
   const [changed, setChanged] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [saved, setSaved] = useState<Saved | null>(null);
+  const [saved, setSaved] = useState<SavedImport | null>(null);
 
   /** A check can still run when another file is chosen: only the answer for the newest one counts. */
   const newest = useRef<File | null>(null);
@@ -49,7 +45,7 @@ export function ImportPage({ example }: { example?: () => Promise<File> }) {
   async function template() {
     try {
       const link = document.createElement('a');
-      link.href = URL.createObjectURL(await downloadTemplate());
+      link.href = URL.createObjectURL(await fetchImportTemplate());
       link.download = `new-employees${FILE_KIND}`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 0);
@@ -63,7 +59,7 @@ export function ImportPage({ example }: { example?: () => Promise<File> }) {
     try {
       setSaved(await save.mutateAsync({ file, checked: result.checked.checked, key: result.key }));
     } catch (err: unknown) {
-      const now = newResult(err);
+      const now = checkedAgain(err);
       if (now) { setResult({ checked: now, key: crypto.randomUUID() }); setChanged(true); }
       else showActionError({ message: getApiErrorMessage(err, 'Nobody was saved. Try again.') });
     } finally {
@@ -102,7 +98,6 @@ export function ImportPage({ example }: { example?: () => Promise<File> }) {
         <Card className="flex flex-col gap-3 p-5">
           <h2 className="hr-headline">2. Choose the file</h2>
           <FileField label="Excel file" helper="Only .xlsx, up to 2 MB. It is checked at once, and nothing is saved yet." accept={FILE_KIND} file={file} onChange={(chosen) => void choose(chosen)} error={problem} />
-          {example && <Button look="tertiary" size="small" className="-ml-3.5 self-start" onClick={() => void example().then(choose)}>Try it with an example</Button>}
         </Card>
       </div>
       {check.isPending && <p role="status" className="hr-sub text-hr-muted">Checking every row…</p>}
@@ -138,7 +133,7 @@ type Line = ImportProblem & { id: string; row: number; name: string | null };
 const KINDS = ['All', 'Only errors'] as const;
 
 /** One line for each problem, in the order of the file. */
-function Problems({ checked }: { checked: Checked }) {
+function Problems({ checked }: { checked: CheckedImport }) {
   const [shown, setShown] = useState<(typeof KINDS)[number]>('All');
   const lines = checked.rows.flatMap((row) => row.problems.map((problem, index): Line => ({ ...problem, id: `${row.row}-${index}`, row: row.row, name: row.name })));
   const columns: Column<Line>[] = [

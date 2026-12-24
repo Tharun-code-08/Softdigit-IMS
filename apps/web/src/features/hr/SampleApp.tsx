@@ -4,8 +4,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useHr } from './api/hooks';
 import { resetSample, SAMPLES, type SampleName } from './api/sample-server';
 import { HrLayout } from './HrLayout';
-import { exampleFile } from './import/import-stand-in';
-import { ImportPage } from './import/ImportPage';
 import { MeContext } from './me';
 import { ApprovalsPage } from './pages/ApprovalsPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -31,7 +29,6 @@ export function SampleApp() {
         <Route path="leave/calendar" element={<LeaveCalendarPage />} />
         <Route path="leave/types" element={<LeaveTypesPage />} />
         <Route path="leave/permission" element={<PermissionPage />} />
-        <Route path="employee-import" element={<ImportPage example={exampleFile} />} />
         <Route path="approvals" element={<ApprovalsPage />} />
         <Route path="setup" element={<SetupListPage />} />
         <Route
