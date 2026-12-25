@@ -49,9 +49,10 @@ export type HrHome = {
   /** Null when nothing is missing. */
   setup: { missing: number } | null;
   people: { working: number; onNotice: number; joined: number; leaving: number };
-  phoneApp: { joined: number; invited: number; expired: number; notInvited: number; blocked: number; phonesWaiting: number } | null;
+  /** With attendance, the phones that wait and those who do not agree are null: they stand in Approvals, and nothing is counted twice. */
+  phoneApp: { joined: number; invited: number; expired: number; notInvited: number; blocked: number; phonesWaiting: number | null } | null;
   documents: { over: number; soon: number; people: NameList } | null;
-  notice: { unread: number; notAgreed: NameList; accountAfterNo: NameList } | null;
+  notice: { unread: number; notAgreed: NameList | null; accountAfterNo: NameList } | null;
   notReady: { withoutAccount: NameList; withoutPay: NameList } | null;
 };
 /** Why somebody has no Home: the company does not have it, or it is not for them. */
@@ -69,7 +70,7 @@ export type HrToday = {
 };
 
 /** Never an old number: asked again each time the page is opened or comes to the front, and every minute there. */
-const FRESH = { staleTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: 'always', refetchInterval: 60_000 } as const;
+export const FRESH = { staleTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: 'always', refetchInterval: 60_000 } as const;
 
 export function useHrHome(enabled = true) {
   const query = useQuery({

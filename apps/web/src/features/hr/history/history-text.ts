@@ -4,7 +4,7 @@ import { DOCUMENT_KINDS } from '../documents/document-text';
 import { WAYS } from '../employees/check-in-text';
 import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
-import { NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
+import { FORGOTTEN_CHOICES, NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
@@ -122,8 +122,8 @@ const VALUES: Record<string, Record<string, string>> = {
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
-  setting: { NEW_PHONE: SETTINGS.NEW_PHONE.title, HR_CONTACT: SETTINGS.HR_CONTACT.title },
-  value: Object.fromEntries(NEW_PHONE_CHOICES.map(({ value, title }) => [value, title])),
+  setting: Object.fromEntries(Object.entries(SETTINGS).map(([key, { title }]) => [key, title])),
+  value: Object.fromEntries([...NEW_PHONE_CHOICES, ...FORGOTTEN_CHOICES].map(({ value, title }) => [value, title])),
   way: { PHONE: WAYS.PHONE.title, HR_MARKS: WAYS.HR_MARKS.title, NOT_NEEDED: WAYS.NOT_NEEDED.title },
   // The home shop is always allowed and never named.
   shops: { none: 'No other shop' },

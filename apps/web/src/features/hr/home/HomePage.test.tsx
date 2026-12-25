@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+import type { ApprovalCounts } from '@/hooks/use-hr-approvals';
 import type { HrHome, HrToday, NameList, OwnerHome, TodayCounts } from '@/hooks/use-hr-home';
 import { useAuthStore } from '@/store/authStore';
 import { HomePage } from './HomePage';
@@ -24,6 +25,11 @@ const owner = (patch: Partial<OwnerHome> = {}): OwnerHome => ({
 const counts = (patch: Partial<TodayCounts> = {}): TodayCounts => ({ in: 27, late: 4, notIn: 3, onLeave: null, startsLater: 6, off: 5, noShift: 1, hrMarks: 2, ...patch });
 const today = (patch: Partial<HrToday> = {}): HrToday => ({ date: '2026-12-24', at: '2026-12-24T05:12:00Z', counts: counts(), notStarted: 7, shops: [], ...patch });
 
+const waiting = (kinds: Partial<ApprovalCounts['kinds']> = {}, forOwner = 0): ApprovalCounts => {
+  const all = { CORRECTION: 0, CHECK_IN: 0, CHECK_OUT: 0, DAY: 0, NEW_PHONE: 0, NOTICE: 0, ...kinds };
+  return { total: Object.values(all).reduce((sum, one) => sum + one, 0), kinds: all, forOwner };
+};
+
 let answers: Record<string, () => unknown>;
 const asked = (url: string) => api.get.mock.calls.filter(([one]) => one === url).length;
 
@@ -40,7 +46,7 @@ const texts = (all: HTMLElement[]) => all.map((one) => one.textContent);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  answers = { '/hr-home': () => home() };
+  answers = { '/hr-home': () => home(), '/hr-approvals/counts': () => waiting() };
   api.get.mockImplementation(async (url: string) => ({ data: { success: true, data: await answers[url](), meta: {} } }));
 });
 afterEach(() => vi.useRealTimers());
@@ -82,16 +88,20 @@ describe('Home', () => {
     expect(screen.getByRole('link', { name: 'Hari' })).toHaveAttribute('href', '/hr/payroll/structures?employee=hari');
   });
 
-  it('speaks of checking in by phone only where attendance is on', async () => {
-    const notice = { unread: 0, notAgreed: names('Deepa'), accountAfterNo: nobody };
-    answers['/hr-home'] = () => home({ notice });
+  it('has what stands in Approvals only there: the phones that wait, and those who do not agree', async () => {
+    const [phoneApp, notice] = [{ joined: 40, invited: 6, expired: 0, notInvited: 5, blocked: 0 }, { unread: 0, accountAfterNo: nobody }];
+    answers['/hr-home'] = () => home({ phoneApp: { ...phoneApp, phonesWaiting: 2 }, notice: { ...notice, notAgreed: names('Deepa') } });
     const { unmount } = open();
     expect(await screen.findByText('Do not agree: 1')).toBeInTheDocument();
+    expect(screen.getByText('New phones that wait')).toBeInTheDocument();
+    expect(asked('/hr-approvals/counts')).toBe(0);
     unmount();
-    answers['/hr-home'] = () => home({ notice, attendance: true });
+    answers['/hr-home'] = () => home({ attendance: true, phoneApp: { ...phoneApp, phonesWaiting: null }, notice: { ...notice, notAgreed: null } });
     answers['/hr-home/today'] = () => today();
     open();
-    expect(await screen.findByText('Do not agree, and check in by phone: 1')).toBeInTheDocument();
+    await card('To do');
+    expect(texts((await card('Phone app')).getAllByRole('listitem'))).toEqual(['Have joined40', 'Invited6', 'Not invited5', 'Blocked0']);
+    expect(texts((await card('Privacy notice')).getAllByRole('listitem'))).toEqual(['Have not read it yet0']);
   });
 
   it('says it in words when nothing is wrong', async () => {
@@ -103,6 +113,63 @@ describe('Home', () => {
       'Nobody is new or has left, and no bank account and no salary was changed.', 'Nobody but an Owner changed settings, check-in rules, shifts or holidays.',
     ]) expect(screen.getByText(text)).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Late' })).not.toBeInTheDocument();
+  });
+});
+
+describe('to do', () => {
+  beforeEach(() => {
+    answers['/hr-home'] = () => home({ attendance: true });
+    answers['/hr-home/today'] = () => today();
+  });
+
+  it('has the numbers of Approvals, each with its lines behind it', async () => {
+    answers['/hr-approvals/counts'] = () => waiting({ CORRECTION: 3, CHECK_IN: 5, CHECK_OUT: 2, DAY: 4, NEW_PHONE: 1, NOTICE: 1 });
+    open();
+    const block = await card('To do');
+    expect(texts(block.getAllByRole('listitem'))).toEqual([
+      'Requests waiting for you3', 'Check-ins to look at5', 'Days not complete6', 'Check-outs: 2Days: 4', 'New phones1', 'Do not agree to the privacy notice, and check in by phone1',
+    ]);
+    expect(block.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['', '?kind=CORRECTION', '?kind=CHECK_IN', '?kind=CHECK_OUT', '?kind=DAY', '?kind=NEW_PHONE', '?kind=NOTICE'].map((end) => `/hr/approvals${end}`));
+  });
+
+  it('says it in words when nothing waits, and tells HR what waits for the Owner', async () => {
+    const { unmount } = open();
+    expect((await card('To do')).getByText('Nothing about attendance waits for HR.')).toBeInTheDocument();
+    unmount();
+    answers['/hr-approvals/counts'] = () => waiting({ CORRECTION: 2 }, 1);
+    open();
+    const block = await card('To do');
+    expect(block.getByText(/waits for the Owner\./)).toHaveTextContent('1 of these waits for the Owner.');
+    expect(block.getByRole('link', { name: '1 of these' })).toHaveAttribute('href', '/hr/approvals?for=owner');
+  });
+
+  it('gives the Owner what only they can decide under "Needs you"', async () => {
+    answers['/hr-home'] = () => home({ attendance: true, owner: owner() });
+    answers['/hr-approvals/counts'] = () => waiting({ DAY: 4 }, 3);
+    const { unmount } = open();
+    await card('To do');
+    const needsYou = await card('Needs you');
+    expect(needsYou.getByRole('link')).toHaveTextContent('Approvals for you alone: 3');
+    expect(needsYou.getByRole('link')).toHaveAttribute('href', '/hr/approvals?for=owner');
+    expect(needsYou.queryByText('Nothing waits for you.')).not.toBeInTheDocument();
+    expect((await card('To do')).queryByText(/for the Owner/)).not.toBeInTheDocument();
+    unmount();
+    answers['/hr-approvals/counts'] = () => waiting({ DAY: 4 });
+    open();
+    expect(await screen.findByText('Nothing waits for you.')).toBeInTheDocument();
+  });
+
+  it('that does not load says so, and no block claims that nothing waits', async () => {
+    let isDown = true;
+    answers['/hr-home'] = () => home({ attendance: true, owner: owner() });
+    answers['/hr-approvals/counts'] = () => { if (isDown) throw new Error('down'); return waiting(); };
+    open();
+    expect(await screen.findByText('The list of what is to do did not load')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing waits for you.')).not.toBeInTheDocument();
+    isDown = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Nothing about attendance waits for HR.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing waits for you.')).toBeInTheDocument();
   });
 });
 

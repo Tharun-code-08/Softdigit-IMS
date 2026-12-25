@@ -7,7 +7,7 @@ import type { Approval } from '@/hooks/use-hr-approvals';
 import { useAuthStore } from '@/store/authStore';
 import { choose } from '@/test/choose';
 import { asha, at, closed, day, line, monthDay, personDay, punch, results } from '../attendance/attendance-fixtures';
-import { askedFor, checkIn, checkOut, correction, decided, newPhone, openDay } from './approval-fixtures';
+import { askedFor, checkIn, checkOut, correction, decided, newPhone, notice, openDay } from './approval-fixtures';
 import { ApprovalsPage } from './ApprovalsPage';
 
 // The real hooks run against a fake API, so these tests see exactly what is sent.
@@ -26,7 +26,7 @@ let client: QueryClient;
 let answers: Record<string, (params: Params) => unknown>;
 const ok = (data: unknown, meta = {}) => ({ data: { success: true, data, meta } });
 const refuse = (status: number, message: string, field?: string) => ({ response: { status, data: { success: false, error: { message, ...(field && { details: { field } }) } } } });
-const KINDS = { CORRECTION: 1, CHECK_IN: 1, CHECK_OUT: 1, DAY: 1, NEW_PHONE: 1 };
+const KINDS = { CORRECTION: 1, CHECK_IN: 1, CHECK_OUT: 1, DAY: 1, NEW_PHONE: 1, NOTICE: 0 };
 
 const Address = () => { const { pathname, search } = useLocation(); return <output data-testid="address">{pathname + search}</output>; };
 const address = () => screen.getByTestId('address').textContent;
@@ -61,7 +61,7 @@ beforeEach(() => {
   show(openDay(), correction(), checkOut(), newPhone(), checkIn());
   answers = {
     '/hr-shops': () => [{ id: 's1', name: 'Main shop' }, { id: 's2', name: 'Town shop' }],
-    '/hr-approvals/counts': () => ({ total: 5, kinds: KINDS }),
+    '/hr-approvals/counts': () => ({ total: 5, kinds: KINDS, forOwner: 0 }),
     '/attendance/people/e1/2026-12-21': () => personDay(closed({ date: '2026-12-21' }), { request: askedFor() }),
   };
   api.get.mockImplementation(async (url: string, config?: { params?: Params }) => {
@@ -93,12 +93,32 @@ describe('what waits', () => {
     open();
     await screen.findByText('5 waiting');
     const chips = within(screen.getByRole('group', { name: 'Kind' })).getAllByRole('button').map((chip) => chip.textContent);
-    expect(chips).toEqual(['All5', 'Corrections1', 'Check-ins1', 'Check-outs1', 'Days1', 'New phones1']);
+    expect(chips).toEqual(['All5', 'Corrections1', 'Check-ins1', 'Check-outs1', 'Days1', 'New phones1', 'Privacy notice0']);
     await press(/^Check-outs/);
     choose(await screen.findByRole('combobox', { name: 'Shop' }), 'Town shop');
     expect(address()).toBe('/hr/approvals?kind=CHECK_OUT&shop=s2');
     await waitFor(() => expect(reads(LIST).at(-1)).toMatchObject({ kind: 'CHECK_OUT', shopId: 's2' }));
     expect(reads('/hr-approvals/counts').at(-1)).toEqual({ shopId: 's2' });
+  });
+
+  it('shows only what waits for the Owner alone when Home leads here, until everything is asked for', async () => {
+    show(correction({ onlyOwner: true }));
+    answers['/hr-approvals/counts'] = ({ forOwner }) => (forOwner ? { total: 1, kinds: { ...KINDS, CHECK_IN: 0, CHECK_OUT: 0, DAY: 0, NEW_PHONE: 0 }, forOwner: 1 } : { total: 5, kinds: KINDS, forOwner: 1 });
+    open('/hr/approvals?for=owner');
+    expect(await screen.findByText('Only what waits for the Owner alone.')).toBeInTheDocument();
+    expect(await button('All1')).toBeInTheDocument();
+    expect(reads(LIST)).toEqual([expect.objectContaining({ tab: 'WAITING', forOwner: true })]);
+    await press('Show everything');
+    expect(address()).toBe('/hr/approvals');
+    expect(await button('All5')).toBeInTheDocument();
+    await waitFor(() => expect(reads(LIST).at(-1)).not.toHaveProperty('forOwner'));
+    cleanup();
+    // What was decided is not divided like this.
+    show();
+    open('/hr/approvals?for=owner&tab=decided&kind=NOTICE');
+    expect(await screen.findByRole('group', { name: 'Kind' })).not.toHaveTextContent('Privacy notice');
+    expect(screen.queryByText('Only what waits for the Owner alone.')).not.toBeInTheDocument();
+    await waitFor(() => expect(reads(LIST).at(-1)).toEqual({ tab: 'DECIDED', kind: undefined, shopId: undefined, take: 60, cursor: undefined }));
   });
 
   it('says when nothing waits, and when nothing of one kind does', async () => {
@@ -143,7 +163,7 @@ describe('what waits', () => {
     expect(screen.queryByText('Asks for: out 19:05')).not.toBeInTheDocument();
   });
 
-  const waiting = (total: number) => { answers['/hr-approvals/counts'] = () => ({ total, kinds: { ...KINDS, CORRECTION: total } }); };
+  const waiting = (total: number) => { answers['/hr-approvals/counts'] = () => ({ total, kinds: { ...KINDS, CORRECTION: total }, forOwner: 0 }); };
   const count = () => client.refetchQueries({ queryKey: ['attendance', 'approvals', 'counts'] });
 
   it('reads the list again when the numbers have changed since', async () => {
@@ -240,6 +260,15 @@ describe('what waits', () => {
     open();
     await press('Asha Rao');
     expect(address()).toBe('/hr/employees/e1?tab=login');
+  });
+
+  it('leads from somebody who does not agree to the privacy notice to how they check in', async () => {
+    show(notice());
+    open('/hr/approvals?kind=NOTICE');
+    expect(await screen.findByText('Does not agree to the privacy notice')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    await press('Choose another way: Ravi');
+    expect(address()).toBe('/hr/employees/e2?tab=login');
   });
 });
 
