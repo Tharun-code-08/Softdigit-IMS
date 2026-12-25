@@ -10,7 +10,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { todayDateString, unwrap } from './helpers/e2e-http';
 import { openHr } from './helpers/open-hr';
-import { PAY_SWITCHES, payReady } from './helpers/pay-ready';
+import { decideCovers, PAY_SWITCHES, payReady } from './helpers/pay-ready';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Json = Record<string, any>;
@@ -165,7 +165,7 @@ describe('Bank accounts of employees over HTTP (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     await enter(asha);
     const { id: componentId } = await prisma.salaryComponent.create({ data: { companyId: owner.companyId, code: 'BASIC', name: 'Basic pay', kind: 'BASIC', wageGroup: 'FULL' } });
-    await call(hr.token, 'post', `/payroll/employees/${asha.id}/structure`, 201, { componentId, amount: 18_000 });
+    await call(hr.token, 'post', `/payroll/employees/${asha.id}/structure`, 201, { componentId, amount: 18_000, reason: 'New contract' });
     const sees = await login(RoleName.ADMIN, { seesPay: true });
     const actions = async (token: string) => ((await call(token, 'get', '/hr-history?take=100', 200)) as Json[]).map(({ action }) => action).filter((action) => ['BANK_ACCOUNT_SET', 'PAY_SET'].includes(action)).sort();
     expect(await actions(hr.token)).toEqual(['BANK_ACCOUNT_SET', 'PAY_SET']);
@@ -207,9 +207,10 @@ describe('Bank accounts of employees over HTTP (e2e)', () => {
   it('the start of the new payroll takes over what an older server wrote', async () => {
     if (!E2E_DB_ENABLED) return;
     const { basic } = await payReady(prisma, flags, { ...owner, userId: owner.user.id });
-    await call(hr.token, 'post', `/payroll/employees/${asha.id}/structure`, 201, { componentId: basic.id, amount: 18_000, effectiveFrom: '2026-01-01' });
+    await call(hr.token, 'post', `/payroll/employees/${asha.id}/structure`, 201, { componentId: basic.id, amount: 18_000, effectiveFrom: '2026-01-01', reason: 'New contract' });
     await saveSecret(prisma, { companyId: owner.companyId, employeeId: asha.id }, 'BANK_ACCOUNT', C);
     const firstMonth = formatDay(new Date(Date.UTC(Number(day(0).slice(0, 4)), Number(day(0).slice(5, 7)), 1))).slice(0, 7);
+    await decideCovers(prisma, { companyId: owner.companyId, userId: owner.user.id }, firstMonth);
     await asOwner('post', '/payroll/start', 200, { firstMonth, endOldDeductions: false, deleteDrafts: false, version: 1 });
     const { lines } = await get(asha);
     expect(shown({ lines })).toEqual([`CURRENT ${day(0)} •••• 6666`, `PAST ${day(0)} •••• 2222`]);
