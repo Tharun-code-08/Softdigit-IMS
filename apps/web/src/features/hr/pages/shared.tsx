@@ -3,9 +3,8 @@ import { TextField } from '../ui/fields';
 import { TabLinks } from '../ui/page';
 
 export const LEAVE_TABS = [
-  { label: 'Requests', to: '/hr/leave' },
+  { label: 'Requests', to: '/hr/leave/requests' },
   { label: 'Calendar', to: '/hr/leave/calendar' },
-  { label: 'Leave types', to: '/hr/leave/types' },
   { label: 'Permission', to: '/hr/leave/permission' },
 ];
 

@@ -13,6 +13,10 @@ import { EmployeesPage } from './employees/EmployeesPage';
 import { HistoryPage } from './history/HistoryPage';
 import { HrLayout } from './HrLayout';
 import { ImportPage } from './import/ImportPage';
+import { BalancesPage } from './leave/BalancesPage';
+import { LeaveStarted, LeaveSwitch } from './leave/LeaveSwitch';
+import { LeaveTypesPage } from './leave/LeaveTypesPage';
+import { OpeningImportPage } from './leave/OpeningImportPage';
 import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
 import { ComponentsPage } from './payroll/ComponentsPage';
 import { RunPage } from './payroll/RunPage';
@@ -26,6 +30,7 @@ import { ShopRulesPage } from './roster/ShopRulesPage';
 import { RolesPage } from './roles/RolesPage';
 import { CompanyPage } from './settings/CompanyPage';
 import { DepartmentsPage } from './settings/DepartmentsPage';
+import { LeaveSettingsPage } from './settings/LeaveSettingsPage';
 import { SettingsSwitch } from './settings/SettingsSwitch';
 import { SetupListPage } from './setup/SetupListPage';
 import { ButtonLink, EmptyState } from './ui/basics';
@@ -55,6 +60,7 @@ export function HrApp() {
           <Route index element={<Navigate to="/hr/settings/company" replace />} />
           <Route path="company" element={<CompanyPage />} />
           <Route path="departments" element={<DepartmentsPage />} />
+          <Route path="leave" element={<LeaveSettingsPage />} />
         </Route>
         <Route path="payroll" element={allowed('payroll:read', <RunsPage />)} />
         <Route path="payroll/runs/:month" element={allowed('payroll:read', <RunPage />)} />
@@ -70,6 +76,14 @@ export function HrApp() {
           <Route path="roster/shifts" element={<ShiftsPage />} />
           <Route path="roster/holidays" element={<HolidaysPage />} />
           <Route path="roster/shops" element={<ShopRulesPage />} />
+        </Route>
+        <Route element={allowed('employee:write', <Leave />)}>
+          <Route path="leave" element={<Navigate to="/hr/leave/balances" replace />} />
+          <Route path="leave/types" element={<LeaveTypesPage />} />
+          <Route element={<LeaveStarted />}>
+            <Route path="leave/balances" element={<BalancesPage />} />
+            <Route path="leave/balances/import" element={<OpeningImportPage />} />
+          </Route>
         </Route>
         {!SampleApp && (
           <>
@@ -113,6 +127,11 @@ function Attendance() {
 function SetupList() {
   if (useHrCan().changePeople) return <SetupListPage />;
   return <ForHr title="The setup list is for the Owner and HR" body="They see there what is still missing before each part can start." />;
+}
+
+function Leave() {
+  if (useHrCan().changePeople) return <LeaveSwitch />;
+  return <ForHr title="Leave is for the Owner and HR" body="Ask the Owner or HR when you need to know something about it." />;
 }
 
 function ForHr({ title, body }: { title: string; body: string }) {

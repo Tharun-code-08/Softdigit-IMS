@@ -59,8 +59,6 @@ export type Fact = { label: string; value: string };
 /** What the approver sees before deciding. */
 export type RequestFacts = { request: HrRequest; effect: Fact[]; context: Fact[] };
 
-export type OverLimit = 'unpaid' | 'refuse' | 'none';
-export type LeaveType = { id: string; name: string; days: number | null; whenOver: OverLimit; people: number };
 export type PermissionPolicy = { hoursPerMonth: string; whenOver: 'leave' | 'refuse' };
 
 export type LineKind = 'earning' | 'deduction';

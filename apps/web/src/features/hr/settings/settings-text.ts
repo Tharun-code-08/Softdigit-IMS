@@ -1,12 +1,15 @@
 import type { HrContact, HrSettingKey, HrSettingLine } from '@/hooks/use-hr-settings';
 import type { Choice } from '../ui/fields';
-import { formatDate } from '../data/dates';
+import { addMonths, formatDate, monthName } from '../data/dates';
 
 export type NewPhone = 'FLAG' | 'ACCEPT';
 
-export const SETTINGS: Record<HrSettingKey, { title: string; about: string; button: string }> = {
-  NEW_PHONE: { title: 'New phone', about: 'What happens when somebody signs in to the phone app on another phone.', button: 'Change what happens' },
-  HR_CONTACT: { title: 'HR contact person', about: 'Gets the notices for HR, and is named in the phone app.', button: 'Change the person' },
+/** `group`: the page of the settings on which it stands. */
+export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE'; title: string; about: string; button: string }> = {
+  NEW_PHONE: { group: 'COMPANY', title: 'New phone', about: 'What happens when somebody signs in to the phone app on another phone.', button: 'Change what happens' },
+  HR_CONTACT: { group: 'COMPANY', title: 'HR contact person', about: 'Gets the notices for HR, and is named in the phone app.', button: 'Change the person' },
+  LEAVE_YEAR_START: { group: 'LEAVE', title: 'Start of the leave year', about: 'The days of a year are given for twelve months from this day on.', button: 'Choose the month' },
+  LEAVE_FROM: { group: 'LEAVE', title: 'First day of leave', about: 'From this day on leave is kept here. What people have left from before goes into the opening balance.', button: 'Choose the first day' },
 };
 
 export const NEW_PHONE_CHOICES: Choice<NewPhone>[] = [
@@ -22,6 +25,10 @@ export const contactOptions = (contacts: HrContact[]) => [
   { value: THE_OWNER, label: 'Nobody named: the Owner' },
   ...contacts.map(({ userId, name, role }) => ({ value: userId, label: `${name}, ${role === 'OWNER' ? 'Owner' : 'works for HR'}` })),
 ];
+
+export const LEAVE_YEAR_STARTS = Array.from({ length: 12 }, (_, at) => ({ value: String(at + 1), label: `1 ${monthName(at + 1)}` }));
+/** The first of each month from last month to one year ahead: who starts with 1 January can still say so on 2 January. */
+export const leaveFirstDays = (today: string) => Array.from({ length: 14 }, (_, at) => `${addMonths(today.slice(0, 7), at - 1)}-01`).map((day) => ({ value: day, label: formatDate(day) }));
 
 /** Since when a value holds, and who set it. */
 export const sinceText = ({ from, by }: HrSettingLine) => (from ? `Since ${formatDate(from)}, set by ${by}` : 'Nobody has changed this yet.');

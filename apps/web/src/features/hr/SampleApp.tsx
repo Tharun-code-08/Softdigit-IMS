@@ -9,7 +9,6 @@ import { ApprovalsPage } from './pages/ApprovalsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LeaveCalendarPage } from './pages/LeaveCalendarPage';
 import { LeaveRequestsPage } from './pages/LeaveRequestsPage';
-import { LeaveTypesPage } from './pages/LeaveTypesPage';
 import { PermissionPage } from './pages/PermissionPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import { Loaded } from './ui/page';
@@ -24,9 +23,8 @@ export function SampleApp() {
     <Routes>
       <Route element={<SampleFrame />}>
         <Route index element={<DashboardPage />} />
-        <Route path="leave" element={<LeaveRequestsPage />} />
+        <Route path="leave/requests" element={<LeaveRequestsPage />} />
         <Route path="leave/calendar" element={<LeaveCalendarPage />} />
-        <Route path="leave/types" element={<LeaveTypesPage />} />
         <Route path="leave/permission" element={<PermissionPage />} />
         <Route path="approvals" element={<ApprovalsPage />} />
         <Route

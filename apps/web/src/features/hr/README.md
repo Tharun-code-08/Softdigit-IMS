@@ -11,7 +11,8 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | The privacy notice, and who has read it | **Connected** to the API. Part of every build, for companies with the notice switched on |
 | Roster, shifts, holidays, shops and check-in rules, and how each person checks in | **Connected** to the API. Part of every build, for companies with attendance switched on |
 | Attendance: the day, the month, corrections, selfies | **Connected** to the API. Part of every build, for companies with attendance switched on |
-| Dashboard, leave and permission, approvals | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
+| Leave types, balances and opening balances | **Connected** to the API. Part of every build, for companies with leave switched on |
+| Dashboard, leave requests with their calendar, permission, approvals | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
 
 ## See it
 
@@ -41,10 +42,14 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/attendance?date=2026-12-23&shop=none` | Who is in on one day. `show` is a group (`in`, `late`, `out`, `later`, `off`, `look`), `q` a name, `open` the id of an employee whose day is open, `hand` opens "Enter by hand" (`choose`, or an id) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
 | `/hr/attendance/month?month=2026-12&shop=` | Every day of a month for everybody. `open` and `day` open one day. "Change many days" from last month on | the same |
 | `/hr/attendance/selfies?date=` | Check-ins with a photo | the same, and `attendance:private` |
+| `/hr/leave/balances?search=&shop=none` | What everybody has left, one column for each leave type. `open` is the id of an employee whose lines are open, `year` their leave year. `/hr/leave` leads here | `employee:write`, and the switch `hr-leave`. In a company with an HR role only the Owner and HR |
+| `/hr/leave/balances/import` | Opening balances from an Excel file: template, check, save | the same |
+| `/hr/leave/types` | Leave types and their rules from a day on. `?archived=yes` shows the archived ones too | the same |
 | `/hr/employees/import` | New people from an Excel file: template, check, save | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/setup` | What is entered and what is still missing, with the page of each line. `?show=Still+open` leaves out what is done | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/settings/company` | What happens with a new phone, and who stands for HR: today, coming and earlier values. `/hr/settings` leads here | `employee:write`, and the switch `hr-people` |
 | `/hr/settings/departments` | Departments: add, rename, archive. `?archived=yes` shows the archived ones too | the same |
+| `/hr/settings/leave` | The first day of leave and the month with which the leave year starts. Both close with the first balance | the same, and the switch `hr-leave` |
 | `/hr/settings/privacy-notice` | The privacy notice: draft and versions. `?view=Who+has+read+it` shows the answers, with `show` and `search`, and records signatures on paper | `employee:write`, changes for the Owner and HR, and its own switch |
 | `/hr/settings/roles` | Who works for HR and who sees salaries, what each person still has to do, the invitations to work for HR, and the roles that give rights | the Owner. In the menu for a company with an HR role, and without one while somebody still has something to take away |
 
@@ -54,6 +59,10 @@ does not show. That is the same in development: these pages need a sign-in and t
 
 "Use my location" on a shop works only when the site's `Permissions-Policy` header has `geolocation=(self)`. While the
 header forbids it, the button is not shown.
+
+Leave has its own switch, the `hr-leave` feature flag, off by default. It needs `hr-attendance` and `hr-people`. The pages ask
+`GET /hr-leave/available`, which also has the first day of leave. While it says no, or the server does not know the address
+yet, "Leave" is not in the menu, and the settings and the change history have nothing about it.
 
 The privacy notice has its own switch, the `hr-notice` feature flag, also off by default. The page asks
 `GET /hr-notice/available`. While that says no, or the server does not know the address yet, the page is not in the menu.
@@ -136,8 +145,13 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   is saved: the desktop app has no new tabs.
 - `employees/NumberField.tsx` and `employees/HiddenNumber.tsx` are for the numbers that are saved encrypted. The page has
   only the masked number, so the form sends a new one, `null` to remove the saved one, or nothing.
+- `leave/` has the leave types, the balances and the opening balances, with `@/hooks/use-leave`. The server works out every balance.
+  `leave/leave-form.ts` says which fields a kind of leave has, and sends for the others what the kind fixes: change it
+  together with the server's `modules/hr-leave/leave-rules.ts`. An opening balance goes back with the number the window
+  showed, so nobody writes over what somebody else has entered.
 - `import/` adds new people from Excel. The server reads and checks the file, and says every problem of every row. Nothing is
   kept between the check and the save, so the file is sent twice; the key that goes with it adds nobody twice.
+  `import/use-file-import.ts` has these steps and `import/Problems.tsx` the table of problems, for the opening balances too.
 - `roster/shift-times.ts` works out the hours and the warnings of a shift while typing, by the same rule as the server's
   `modules/hr-setup/shift-times.ts`. Change both together.
 - `roster/roster-hints.ts` works out the hints for a week: no day off, and more than 48 hours of work. Only the browser has

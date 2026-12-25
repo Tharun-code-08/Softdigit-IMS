@@ -30,8 +30,6 @@ export const hrApi = {
   requests: read(server.listRequests),
   requestFacts: read(server.requestFacts),
   decideRequest: save(server.decideRequest),
-  leaveTypes: read(server.listLeaveTypes),
-  saveLeaveType: save(server.saveLeaveType),
   permissionPolicy: read(server.permissionPolicy),
   savePermissionPolicy: save(server.savePermissionPolicy),
 

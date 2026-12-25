@@ -64,6 +64,15 @@ describe('the setup list', () => {
     expect(screen.getByText('2 things are missing')).toBeInTheDocument();
   });
 
+  it('has a group for leave where leave is switched on', async () => {
+    const text = 'Leave has no first day yet.';
+    answers['/hr-setup-list'] = () => [...people, line('openingBalances', { group: 'LEAVE', state: 'MISSING', text, to: '/hr/settings/leave' })];
+    open();
+    const leave = within(await screen.findByRole('region', { name: 'Leave' }));
+    expect(leave.getByRole('link', { name: /^Opening balances of leave/ })).toHaveAttribute('href', '/hr/settings/leave');
+    expect(leave.getByText(text)).toBeInTheDocument();
+  });
+
   it('has nothing to tick or switch', async () => {
     open();
     await screen.findByText('2 things are missing');

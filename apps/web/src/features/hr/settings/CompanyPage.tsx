@@ -6,18 +6,33 @@ import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
 import { formatDate } from '../data/dates';
 import { useHrCan, useNeedsRolesPage } from '../door/use-hr-can';
-import { Banner, Button, ButtonLink, Card, CardTitle } from '../ui/basics';
+import { Banner, Button, ButtonLink, Card, CardTitle, Note } from '../ui/basics';
 import { Loaded, PageHeader } from '../ui/page';
-import { ContactDialog, NewPhoneDialog, TakeBackSettingDialog, type SettingDialogProps } from './SettingDialogs';
+import { ContactDialog, LeaveFromDialog, LeaveYearStartDialog, NewPhoneDialog, TakeBackSettingDialog, type SettingDialogProps } from './SettingDialogs';
 import { SETTINGS, sinceText } from './settings-text';
 import { SettingsTabs } from './SettingsTabs';
 
 type Open = { setting: HrSetting; takingBack?: HrSettingLine };
 /** The window in which each setting is changed. */
-const DIALOGS: Record<HrSettingKey, ComponentType<SettingDialogProps>> = { NEW_PHONE: NewPhoneDialog, HR_CONTACT: ContactDialog };
+const DIALOGS: Record<HrSettingKey, ComponentType<SettingDialogProps>> = {
+  NEW_PHONE: NewPhoneDialog, HR_CONTACT: ContactDialog,
+  LEAVE_YEAR_START: LeaveYearStartDialog, LEAVE_FROM: LeaveFromDialog,
+};
 
-/** The rules of the company for HR: each with its value, since when, what is coming and what was before. */
+/** The rules of the company for HR. */
 export function CompanyPage() {
+  return (
+    <>
+      <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Settings' }, { label: 'Company' }]} title="Company settings" subtitle="The rules of HR for the whole company. Each change needs a reason, and stands in the change history." />
+      <SettingsTabs />
+      <SettingCards group="COMPANY" />
+      <Elsewhere />
+    </>
+  );
+}
+
+/** The settings of one page: each with its value, since when, what is coming and what was before. */
+export function SettingCards({ group }: { group: (typeof SETTINGS)[HrSettingKey]['group'] }) {
   const settings = useHrSettings();
   const isOwner = isOwnerUser(useAuthStore((s) => s.user));
   const { changePeople } = useHrCan();
@@ -26,21 +41,18 @@ export function CompanyPage() {
   const ChangeDialog = open && DIALOGS[open.setting.key];
   return (
     <>
-      <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Settings' }, { label: 'Company' }]} title="Company settings" subtitle="The rules of HR for the whole company. Each change needs a reason, and stands in the change history." />
-      <SettingsTabs />
       <Loaded query={settings}>
         {/* A newer server can send a setting that this page does not know yet. */}
-        {(list) => (list ?? []).filter(({ key }) => key in SETTINGS).map((setting) => (
+        {(list) => (list ?? []).filter(({ key }) => SETTINGS[key]?.group === group).map((setting) => (
           <SettingCard
             key={setting.key}
             setting={setting}
-            mayChange={changePeople && (setting.whoMayChange === 'HR' || isOwner)}
+            mayChange={changePeople && setting.whoMayChange !== 'NOBODY' && (setting.whoMayChange === 'HR' || isOwner)}
             onChange={() => setOpen({ setting })}
             onTakeBack={(takingBack) => setOpen({ setting, takingBack })}
           />
         ))}
       </Loaded>
-      <Elsewhere />
       {open?.takingBack && <TakeBackSettingDialog setting={open.setting} line={open.takingBack} onClose={close} />}
       {open && !open.takingBack && ChangeDialog && <ChangeDialog setting={open.setting} onClose={close} />}
     </>
@@ -61,6 +73,7 @@ function SettingCard({ setting, mayChange, onChange, onTakeBack }: { setting: Hr
           <p className="hr-foot mt-1 text-hr-muted">{sinceText(now)}</p>
           {now.reason && <p className="mt-1 wrap-anywhere">Reason: {now.reason}</p>}
         </div>
+        {setting.whoMayChange === 'NOBODY' && <Note icon="lock">There are balances already, so this stays.</Note>}
         {problem === 'CONTACT_NOT_VALID' && <Banner tone="warning" title={`${now.text} no longer works for HR`} message="The Owner gets the notices until you name somebody else." />}
         {coming.map((line) => (
           <div key={line.id} className="flex flex-wrap items-start justify-between gap-4">

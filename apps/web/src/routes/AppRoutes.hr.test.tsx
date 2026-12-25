@@ -141,7 +141,15 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(menu()).not.toContain('Setup list');
   });
 
-  it.each(['/hr/leave', '/hr/approvals'])('has no %s', async (path) => {
+  it('has leave in the menu once it is switched on, and leads to the balances', async () => {
+    Object.assign(answers, { '/hr-leave/available': { available: true, from: '2026-01-01', yearStart: 1 }, '/hr-leave/types': [], '/hr-leave/balances': [], '/hr-shops': [] });
+    await openHr('/hr/leave', { role: 'OWNER' });
+    expect(await heading('Leave balances')).toBeInTheDocument();
+    expect(screen.getByTestId('address')).toHaveTextContent(/^\/hr\/leave\/balances$/);
+    expect(menu()).toEqual(['Employees', 'Leave', 'Payroll', 'Change history']);
+  });
+
+  it.each(['/hr/leave/requests', '/hr/leave/calendar', '/hr/approvals'])('has no %s', async (path) => {
     await openHr(path, { role: 'OWNER' });
     expect(await screen.findByText('This page does not exist', undefined, { timeout: 30_000 })).toBeInTheDocument();
     expect(screen.queryByText('Priya Raman')).not.toBeInTheDocument();
@@ -175,6 +183,14 @@ describe('in development', { timeout: 60_000 }, () => {
   it.each(['/hr/roster', '/hr/attendance'])('has the connected %s too: it needs a sign-in and the switch', async (path) => {
     await openHr(path, null);
     await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent('/login'), { timeout: 30_000 });
+  });
+
+  it('marks only the made-up entry on the made-up pages of leave', async () => {
+    answers['/hr-leave/available'] = { available: true, from: '2026-01-01', yearStart: 1 };
+    await openHr('/hr/leave/requests', { role: 'OWNER' });
+    expect(await heading('Leave requests')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Leave' })).not.toHaveAttribute('aria-current', 'page');
+    expect(screen.getAllByRole('link', { name: 'Leave and permission', current: 'page' }).length).toBeGreaterThan(0);
   });
 
   it('shows the roster in the menu by the same rule as a production build', async () => {

@@ -12,7 +12,9 @@ export type HrSettingLine = {
   by: string | null;
   reason: string | null;
 };
-export type HrSettingKey = 'NEW_PHONE' | 'HR_CONTACT';
+export type HrSettingKey =
+  | 'NEW_PHONE' | 'HR_CONTACT'
+  | 'LEAVE_YEAR_START' | 'LEAVE_FROM';
 export type HrSetting = {
   key: HrSettingKey;
   /** Goes up with every change. Sent back, it tells the server which one this page has seen. */
@@ -22,7 +24,8 @@ export type HrSetting = {
   coming: HrSettingLine[];
   /** Newest first. */
   earlier: HrSettingLine[];
-  whoMayChange: 'HR' | 'OWNER';
+  /** NOBODY: something hangs on it, so it cannot change any more. */
+  whoMayChange: 'HR' | 'OWNER' | 'NOBODY';
   /** The named person no longer works for HR, so the Owner stands for them. */
   problem: 'CONTACT_NOT_VALID' | null;
 };
@@ -62,12 +65,13 @@ function useReload() {
   return () => {
     void qc.invalidateQueries({ queryKey: KEY });
     void qc.invalidateQueries({ queryKey: ['hr-history'] });
+    void qc.invalidateQueries({ queryKey: ['hr-leave'] });
   };
 }
 
 export function useSetHrSetting() {
   return useMutation({
-    mutationFn: async ({ key, ...change }: { key: HrSettingKey; value: string | null; from: string; reason: string; version: number }) => {
+    mutationFn: async ({ key, ...change }: { key: HrSettingKey; value: string | number | null; from: string; reason: string; version: number }) => {
       await api.post(`/hr-settings/${key}`, change);
     },
     onSettled: useReload(),
