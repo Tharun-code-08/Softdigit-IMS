@@ -1083,8 +1083,8 @@ const OPEN = ['ACTIVE', null, null];
 
     it('has people whose pay is hidden: there is no pay in it', async () => {
       const of = await company();
-      const asha = await hire(of, 'Asha', { joiningDate: '2026-12-02', basicSalary: 18000 });
-      await prisma.employee.update({ where: { id: asha }, data: { payHiddenAt: new Date() } });
+      const asha = await hire(of, 'Asha', { joiningDate: '2026-12-02' });
+      await prisma.employee.update({ where: { id: asha }, data: { basicSalary: 18000, payHiddenAt: new Date() } });
       const hr: Company = { ...of, owner: { ...of.owner, id: await account('Meena', RoleName.STAFF, of.companyId), role: RoleName.STAFF, isHr: true } };
       const { data } = await report(hr);
       expect(data.map(({ name }) => name)).toEqual(['Asha']);
