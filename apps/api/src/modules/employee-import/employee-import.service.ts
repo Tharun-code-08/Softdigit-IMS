@@ -3,8 +3,8 @@ import { Injectable } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
-import { assertSafeXlsx, detectKind, extensionOf, FileRejectedError, sha256 } from '../../common/spreadsheets/file-inspection';
-import { readFirstSheet } from '../../common/spreadsheets/first-sheet';
+import { sha256 } from '../../common/spreadsheets/file-inspection';
+import { checkAgain, hasErrors, keyUsed, noFile, same, sheetOf, type Sheet, type Upload } from '../../common/spreadsheets/list-file';
 import type { RequestUser } from '../../common/types/request-user';
 import { isWriteConflict } from '../../common/utils/serializable-tx';
 import { accessibleShopIds, isShopScopedRole, requireCompanyId } from '../../common/utils/shop-scope';
@@ -20,18 +20,13 @@ import { lockManagers } from '../hr-job/job-store';
 import { about, lockHrSetup } from '../hr-setup/hr-setup-changes';
 import { DocumentNumberService } from '../stock/document-number.service';
 import type { SavedImportDto, SaveImportDto } from './employee-import.dto';
-import { checkFile, type CheckedFile, type Company, type NewPerson, type Sheet } from './import-check';
-import { same } from './import-columns';
-import { badFile, checkAgain, hasErrors, keyUsed, noFile } from './import-refusals';
+import { checkFile, type CheckedFile, type Company, type NewPerson } from './import-check';
 import { importTemplate } from './import-template';
 
 type Tx = Prisma.TransactionClient;
-type Upload = Pick<Express.Multer.File, 'buffer' | 'originalname'>;
 /** Who imports, and what they may do. */
 type Who = { user: RequestUser; companyId: string; mayPrivate: boolean };
 
-/** What the file may take unpacked. 500 people need less than one of these. */
-const MOST_UNPACKED_BYTES = 20 * 1024 * 1024;
 const FROM_A_FILE = 'From an Excel file';
 const HISTORY = [...new Set([...HISTORY_FIELDS, ...LINE_FIELDS])];
 /** 500 people take a few seconds. */
@@ -138,21 +133,6 @@ export class EmployeeImportService {
     const companyId = requireCompanyId(user);
     (await this.hrOffice.rulesFor(user)).assertMayChangePeople();
     return { user, companyId, mayPrivate: holdsPermission(user.permissions ?? [], 'employee:private') };
-  }
-}
-
-/** The first sheet. Every cell counts, or the file is refused. */
-function sheetOf(file: Upload | undefined): { sheet: Sheet; checksum: string } {
-  if (!file || extensionOf(file.originalname) !== 'xlsx') throw noFile();
-  const { buffer, originalname } = file;
-  try {
-    // What a browser calls the file depends on the programs of the computer: its name and its content are enough.
-    detectKind(originalname, '', buffer);
-    assertSafeXlsx(buffer, MOST_UNPACKED_BYTES);
-    return { sheet: readFirstSheet(buffer), checksum: sha256(buffer) };
-  } catch (error) {
-    if (error instanceof FileRejectedError) throw badFile(error.message);
-    throw error;
   }
 }
 

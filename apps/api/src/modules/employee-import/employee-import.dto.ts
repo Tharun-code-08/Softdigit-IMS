@@ -26,7 +26,7 @@ class ImportProblemDto {
   kind!: 'ERROR' | 'WARNING';
 }
 
-class ImportRowDto {
+export class ImportRowDto {
   @ApiProperty({ type: 'integer', description: 'As Excel counts it. 1 is the header', example: 7 })
   row!: number;
 
