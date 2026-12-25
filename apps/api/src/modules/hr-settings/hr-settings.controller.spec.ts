@@ -189,6 +189,44 @@ describe('who may change the HR settings and the departments', () => {
     }
   });
 
+  describe('where the days of a month come from for the pay', () => {
+    const TYPED = { value: 'TYPED', from: '2026-10-01', reason: 'No attendance yet' };
+    const answers = (permissions: string[], key: string, partIsOn = true) => {
+      const { settings } = services(true, partIsOn);
+      // The Owner, so that nothing but the right decides.
+      const user = actor({ role: RoleName.OWNER, permissions });
+      return Promise.all([settings.set(user, key, key === 'DAYS_FROM' ? TYPED : SET), settings.takeBack(user, key, ID)].map(outcome));
+    };
+
+    it('is changed with the right to change pay, and the settings about people with the right to change them', async () => {
+      expect(await answers(['payroll:manage'], 'DAYS_FROM')).toEqual(['allowed', 'allowed']);
+      for (const permissions of [['payroll:read'], ['employee:write']]) expect(await answers(permissions, 'DAYS_FROM')).toEqual(['Missing permission', 'Missing permission']);
+      expect(await answers(['payroll:manage'], 'NEW_PHONE')).toEqual(['Missing permission', 'Missing permission']);
+    });
+
+    it('is not there for a company without the new payroll', async () => {
+      expect(await answers(['payroll:manage'], 'DAYS_FROM', false)).toEqual(['SETTING_UNKNOWN', 'SETTING_UNKNOWN']);
+    });
+
+    it('is listed for whoever sees pay, and the others for whoever changes people; nobody gets an empty list', async () => {
+      const listed = async (permissions: string[], partIsOn = true) => {
+        const { settings } = services(true, partIsOn);
+        jest.spyOn(settings as unknown as { show: (companyId: string, keys: string[]) => Promise<unknown> }, 'show').mockImplementation(async (_, keys) => keys);
+        return settings.list(actor({ permissions })).catch((error: { message: string; status: number }) => `${error.status} ${error.message}`);
+      };
+      const ABOUT_PEOPLE = ['NEW_PHONE', 'HR_CONTACT', 'FORGOTTEN_CHECK_OUT', 'CORRECTION_DAYS'];
+      expect(await listed(['payroll:read'])).toEqual(['DAYS_FROM']);
+      expect(await listed(['employee:write'])).toEqual(ABOUT_PEOPLE);
+      expect(await listed(['employee:write', 'payroll:read'])).toEqual([...ABOUT_PEOPLE, 'DAYS_FROM']);
+      expect(await listed(['employee:write', 'payroll:read'], false)).toEqual(['NEW_PHONE', 'HR_CONTACT']);
+      expect(await listed(['payroll:read'], false)).toBe('403 Missing permission');
+    });
+
+    it.each([undefined, null, 'ATTENDANCE', 'typed', 1, {}, ['TYPED']])('cannot be %j', async (value) => {
+      await expect(services(true).settings.set(actor({ role: RoleName.OWNER, permissions: ['payroll:manage'] }), 'DAYS_FROM', { ...TYPED, value })).rejects.toMatchObject({ status: 400, response: { details: { field: 'value' } } });
+    });
+  });
+
   it('an unknown setting is not found, also by a name every object has', async () => {
     const { settings } = services(false);
     for (const key of ['LEAVE_DAYS', 'new_phone', 'constructor']) {
