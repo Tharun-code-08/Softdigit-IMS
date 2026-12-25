@@ -4,7 +4,7 @@ import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { businessDate } from '../../common/utils/business-date';
 import { PrismaService } from '../../prisma/prisma.service';
-import { BANK_FIELDS, type HrAction, type HrChange } from '../employees/hr-history';
+import { ACCOUNT_ACTIONS, BANK_FIELDS, type HrAction, type HrChange } from '../employees/hr-history';
 import { formatDay } from '../payroll/pay-lines';
 import { PayrollService } from '../payroll/payroll.service';
 import { lastApproval, leftBy, listOf, LONGEST, newestRun, runsIn, sameNumbers } from './home-facts';
@@ -16,7 +16,7 @@ type Asked = { companyId: string; now: Date; timeZone: string; /** The hidden on
 const anyOf = (changes: HrChange[]): Prisma.HrHistoryWhereInput => ({ OR: changes.map((change) => ({ changes: { array_contains: [change] } })) });
 const fields = (...names: string[]) => anyOf(names.map((field) => ({ field })));
 /** The same changes as ownerAlertKinds in hr-history.ts, but those of somebody new are only "new". */
-const BANK = { action: 'EMPLOYEE_CHANGED', ...fields(...BANK_FIELDS) } satisfies Prisma.HrHistoryWhereInput;
+const BANK = { action: { in: ['EMPLOYEE_CHANGED', ...ACCOUNT_ACTIONS] satisfies HrAction[] }, ...fields(...BANK_FIELDS) } satisfies Prisma.HrHistoryWhereInput;
 const PAY = { OR: [{ action: { in: ['PAY_SET', 'PAY_ENDED', 'PAY_TAKEN_OUT'] satisfies HrAction[] } }, { action: 'EMPLOYEE_CHANGED', ...fields('basicSalary', 'payType') }] } satisfies Prisma.HrHistoryWhereInput;
 const LEFT = { action: { not: 'EMPLOYEE_ADDED' satisfies HrAction }, ...anyOf([{ field: 'status', to: 'EXITED' }, { field: 'isActive', to: 'false' }]) } satisfies Prisma.HrHistoryWhereInput;
 const SET_UP: HrAction[] = [
