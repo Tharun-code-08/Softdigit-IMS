@@ -9,7 +9,7 @@ import { Banner, Button } from '../ui/basics';
 import { CancelButton, Confirm, Modal } from '../ui/dialogs';
 import { ChoiceCards, SelectField, TextArea, TextField, type Option } from '../ui/fields';
 import { Loaded } from '../ui/page';
-import { ACCEPT_WARNING, contactOptions, LEAVE_YEAR_STARTS, leaveFirstDays, NEW_PHONE_CHOICES, SETTINGS, THE_OWNER, type NewPhone } from './settings-text';
+import { ACCEPT_WARNING, contactOptions, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, NEW_PHONE_CHOICES, SETTINGS, THE_OWNER, type ForgottenCheckOut, type NewPhone } from './settings-text';
 
 export type SettingDialogProps = { setting: HrSetting; onClose: () => void };
 
@@ -55,18 +55,55 @@ function SettingWindow({ setting, form, isReady = true, onClose, onSubmit, child
   );
 }
 
+/** The day from which a value holds, and what is wrong with it. */
+function useFrom() {
+  const [from, setFrom] = useState(companyToday);
+  const box = useRef<HTMLDivElement>(null);
+  return { from, setFrom, box, wrong: () => ({ ...(!from && { from: 'Choose a day.' }), ...unfinishedInputs(box.current) }) };
+}
+
+function FromField({ day: { from, setFrom, box }, helper, error }: { day: ReturnType<typeof useFrom>; helper: string; error?: string }) {
+  return <div ref={box}><TextField label="From" name="from" type="date" helper={helper} value={from} onChange={setFrom} error={error} /></div>;
+}
+
 export function NewPhoneDialog({ setting, onClose }: SettingDialogProps) {
   const form = useSettingForm(setting, onClose);
   // Whoever opens this window mostly wants the other one.
   const [value, setValue] = useState<NewPhone>(setting.now.value === 'FLAG' ? 'ACCEPT' : 'FLAG');
-  const [from, setFrom] = useState(companyToday);
-  const dayBox = useRef<HTMLDivElement>(null);
-  const submit = () => form.submit({ value, from }, { ...(!from && { from: 'Choose a day.' }), ...unfinishedInputs(dayBox.current) }, ['from']);
+  const day = useFrom();
   return (
-    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void submit()}>
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: day.from }, day.wrong(), ['from'])}>
       <ChoiceCards legend="When somebody signs in on another phone" quietLegend value={value} onChange={setValue} choices={NEW_PHONE_CHOICES} />
       {value === 'ACCEPT' && <Banner tone="warning" title={ACCEPT_WARNING} />}
-      <div ref={dayBox}><TextField label="From" name="from" type="date" helper="Today, or a later day. Phones that wait by then go on waiting." value={from} onChange={setFrom} error={form.problem.fields.from} /></div>
+      <FromField day={day} helper="Today, or a later day. Phones that wait by then go on waiting." error={form.problem.fields.from} />
+    </SettingWindow>
+  );
+}
+
+export function ForgottenDialog({ setting, onClose }: SettingDialogProps) {
+  const form = useSettingForm(setting, onClose);
+  const [value, setValue] = useState<ForgottenCheckOut>(setting.now.value === 'CLOSE' ? 'LEAVE_OPEN' : 'CLOSE');
+  const day = useFrom();
+  return (
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: day.from }, day.wrong(), ['from'])}>
+      <ChoiceCards legend="When the check-out is still missing 4 hours after the end of the shift" quietLegend value={value} onChange={setValue} choices={FORGOTTEN_CHOICES} />
+      <FromField day={day} helper="Today, or a later day. A shift that begins before this day still ends by the rule of its own day." error={form.problem.fields.from} />
+    </SettingWindow>
+  );
+}
+
+const MOST_DAYS = 31;
+
+export function CorrectionDaysDialog({ setting, onClose }: SettingDialogProps) {
+  const form = useSettingForm(setting, onClose);
+  const [typed, setTyped] = useState(String(setting.now.value ?? ''));
+  const day = useFrom();
+  const value = /^\d{1,2}$/.test(typed.trim()) ? Number(typed) : 0;
+  const wrong: Record<string, string> = value < 1 || value > MOST_DAYS ? { value: `Enter a whole number from 1 to ${MOST_DAYS}.` } : {};
+  return (
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: day.from }, { ...wrong, ...day.wrong() }, ['value', 'from'])}>
+      <TextField label="Days back" inputMode="numeric" autoComplete="off" helper={`From 1 to ${MOST_DAYS}. With 7, a request on the 24th can be about the 17th or later.`} value={typed} onChange={setTyped} error={form.problem.fields.value} />
+      <FromField day={day} helper="Today, or a later day. It counts for requests that are sent from this day on." error={form.problem.fields.from} />
     </SettingWindow>
   );
 }

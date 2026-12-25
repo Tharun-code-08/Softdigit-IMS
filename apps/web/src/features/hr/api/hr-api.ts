@@ -20,7 +20,6 @@ const save = <A extends unknown[], R>(fn: (...args: A) => R) => async (...args: 
 
 export const hrApi = {
   me: read(server.me),
-  dashboard: read(server.dashboard),
 
   employees: read(server.listEmployees),
 

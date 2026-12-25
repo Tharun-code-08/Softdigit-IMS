@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useAttendanceDay, type DayRow } from '@/hooks/use-attendance';
+import { useAttendanceDay, type PlacedRow } from '@/hooks/use-attendance';
 import { useHrShops } from '@/hooks/use-hr-setup';
 import type { CsvColumn } from '@/lib/csv';
 import { hasPermission } from '@/lib/permissions';
@@ -10,7 +10,6 @@ import { companyToday } from '../payroll/payroll-format';
 import { Button, EmptyState, LoadProblem, TextLink, Tile } from '../ui/basics';
 import { ActionMenu, RowMenu } from '../ui/dialogs';
 import { DateField, FilterChips, TextField } from '../ui/fields';
-import type { HrIconName } from '../ui/icons';
 import { Loaded, PageHeader, Stepped } from '../ui/page';
 import { STATUS } from '../ui/status';
 import { DataTable, Pagination, PersonCell, usePages, type Column } from '../ui/table';
@@ -24,19 +23,18 @@ import { NotUpToDate } from './NotUpToDate';
 import { ALL_SHOPS, ShopField, shopIdOf } from './ShopField';
 import { useAttendanceExport } from './use-export';
 
-const ICON: Record<Group, HrIconName> = { in: 'check-circle', late: 'clock', out: 'close', later: 'more', off: 'sun', look: 'warning' };
 /** In place of a person: they are chosen in the window. */
 const CHOOSE = 'choose';
 
 const people = (count: number) => (count === 1 ? 'person' : 'people');
-const inText = ({ day }: DayRow) => (day.checkIn ? timeOn(day.date, day.checkIn) : 'None');
-function outText({ day }: DayRow) {
+const inText = ({ day }: PlacedRow) => (day.checkIn ? timeOn(day.date, day.checkIn) : 'None');
+function outText({ day }: PlacedRow) {
   const end = endOf(day);
   if (end) return timeOn(day.date, end);
   return isGoingOn(day) ? 'Not yet' : 'None';
 }
 
-const EXPORT: CsvColumn<DayRow>[] = [
+const EXPORT: CsvColumn<PlacedRow>[] = [
   { header: 'Employee number', value: (row) => row.employeeCode },
   { header: 'Name', value: (row) => row.name },
   { header: 'Shop', value: (row) => row.shop?.name },
@@ -75,6 +73,7 @@ export function AttendancePage() {
   const shown = rows.filter((row) => (!group || inGroup(row, group)) && row.name.toLowerCase().includes(search.trim().toLowerCase()));
   const chosen = rows.filter((row) => selected.has(row.employeeId));
   const countOf = (value: Group) => rows.filter((row) => inGroup(row, value)).length;
+  const groups = GROUPS.filter(({ value, onlyWithPeople }) => !onlyWithPeople || value === group || countOf(value) > 0);
   const month = `/hr/attendance/month?month=${date.slice(0, 7)}${shop === ALL_SHOPS ? '' : `&shop=${shop}`}`;
 
   function goTo(day: string) {
@@ -100,10 +99,10 @@ export function AttendancePage() {
     next.set('show', value);
     return `/hr/attendance?${next.toString()}`;
   }
-  const save = (list: DayRow[]) => void file.save({ name: `attendance-${date}`, from: date, to: date, shopId: shopIdOf(shop), rows: () => list, columns: EXPORT });
+  const save = (list: PlacedRow[]) => void file.save({ name: `attendance-${date}`, from: date, to: date, shopId: shopIdOf(shop), rows: () => list, columns: EXPORT });
   const toggle = (key: string) => setHidden((now) => { const next = new Set(now); if (!next.delete(key)) next.add(key); return next; });
 
-  const columns: Column<DayRow>[] = [
+  const columns: Column<PlacedRow>[] = [
     { key: 'name', header: 'Name', sortBy: (row) => row.name, cell: (row) => <PersonCell name={row.name} sub={row.designation ?? row.employeeCode} onOpen={() => setOpen(row.employeeId)} /> },
     { key: 'shift', header: 'Shift', width: 170, cell: (row) => <span className="text-hr-muted">{shiftText(row.day)}</span> },
     { key: 'in', header: 'In', width: 90, cell: inText },
@@ -150,9 +149,9 @@ export function AttendancePage() {
       {shops.isLoadingError && <LoadProblem what="list of shops" error={shops.error} onRetry={() => void shops.refetch()} />}
       {!group && !search && rows.length > 0 && (
         <div className="flex flex-wrap gap-4">
-          {GROUPS.map(({ value, label }) => {
+          {groups.map(({ value, label, icon }) => {
             const count = countOf(value);
-            return <Tile key={value} title={label} value={count} caption={value === 'in' ? `of ${rows.length}` : people(count)} icon={ICON[value]} to={groupPath(value)} />;
+            return <Tile key={value} title={label} value={count} caption={value === 'in' ? `of ${rows.length}` : people(count)} icon={icon} to={groupPath(value)} />;
           })}
         </div>
       )}
@@ -162,7 +161,7 @@ export function AttendancePage() {
           label="Show"
           value={group ?? 'all'}
           onChange={(value) => setShow(value === 'all' ? null : value)}
-          options={[{ value: 'all', label: 'All', count: attendance.data?.length }, ...GROUPS.map(({ value, label }) => ({ value, label, count: attendance.data && countOf(value) }))]}
+          options={[{ value: 'all', label: 'All', count: attendance.data?.length }, ...groups.map(({ value, label }) => ({ value, label, count: attendance.data && countOf(value) }))]}
         />
         <span className="flex gap-3 sm:ml-auto">
           <ActionMenu

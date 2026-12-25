@@ -11,6 +11,10 @@ export type RuleValues = {
   NEW_PHONE: 'FLAG' | 'ACCEPT';
   /** The login that stands for HR; null: the Owner. Only hrContact asks for it, because the login must still fit. */
   HR_CONTACT: string | null;
+  /** The end of a day with a shift, once the last time for the check-out is over. CLOSE: the end of the shift, until HR says more. LEAVE_OPEN: none, and the day waits for HR. Asked for the day of the shift. */
+  FORGOTTEN_CHECK_OUT: 'CLOSE' | 'LEAVE_OPEN';
+  /** How many days before today a person can ask HR to correct, 1 to 31. Asked for the day on which the server has the request. */
+  CORRECTION_DAYS: number;
   /** The month with which the leave year starts, 1 to 12. */
   LEAVE_YEAR_START: number;
   /** The first day on which leave is kept here, the first of a month such as 2027-01-01; null: not set, and no leave yet. */
@@ -33,6 +37,8 @@ type Rule<V> = {
 export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
   NEW_PHONE: { start: 'FLAG', whoMayChange: 'HR', starts: 'DAY' },
   HR_CONTACT: { start: null, whoMayChange: 'HR', starts: 'NOW' },
+  FORGOTTEN_CHECK_OUT: { start: 'CLOSE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-attendance' },
+  CORRECTION_DAYS: { start: 7, whoMayChange: 'HR', starts: 'DAY', feature: 'hr-attendance' },
   LEAVE_YEAR_START: { start: 1, whoMayChange: 'HR', starts: 'NOW', feature: 'hr-leave' },
   LEAVE_FROM: { start: null, whoMayChange: 'HR', starts: 'NOW', feature: 'hr-leave' },
 };

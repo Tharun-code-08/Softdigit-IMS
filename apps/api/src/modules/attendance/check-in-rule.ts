@@ -19,6 +19,10 @@ export function checkInRuleOn(lines: readonly (FromDay & CheckInRule)[], dateOfB
   return { way: isUnder18(dateOfBirth, day) ? 'HR_MARKS' : way, shopIds, outside };
 }
 
+/** Somebody who does not agree to the privacy notice cannot check in by phone. HR has acted once another way holds, or is entered for a later day. */
+export const waitsForAnotherWay = (lines: readonly (FromDay & CheckInRule)[], dateOfBirth: Date | null, today: Date): boolean =>
+  checkInRuleOn(lines, dateOfBirth, today).way === 'PHONE' && !lines.some(({ validFrom, way }) => validFrom !== null && validFrom > today && way !== 'PHONE');
+
 /** The shops where the person may check in: always the home shop, which comes first, and the others of the rule. */
 export const allowedShopIds = (homeShopId: string | null, { shopIds }: Pick<CheckInRule, 'shopIds'>): string[] =>
   [...new Set(homeShopId === null ? shopIds : [homeShopId, ...shopIds])];

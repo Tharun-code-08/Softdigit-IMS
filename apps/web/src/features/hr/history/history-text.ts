@@ -5,7 +5,7 @@ import { WAYS } from '../employees/check-in-text';
 import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
 import { CREDITS, forWhomText, JOINING, LEAVE_KINDS } from '../leave/leave-text';
-import { LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
+import { FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
@@ -73,6 +73,8 @@ const ACTIONS: Record<string, string> = {
   DAYS_CORRECTED: 'Attendance corrected',
   CORRECTION_UNDONE: 'Correction of attendance undone',
   CORRECTION_KEPT: 'Correction of attendance kept',
+  REQUEST_APPROVED: 'Correction request approved',
+  REQUEST_REJECTED: 'Correction request rejected',
   SETTING_SET: 'Setting changed',
   SETTING_TAKEN_BACK: 'Coming setting taken back',
   DEPARTMENT_ADDED: 'Department added',
@@ -105,6 +107,8 @@ const FIELDS: Record<string, string> = {
   holiday: 'Holiday', date: 'Date', kind: 'Kind', allShops: 'All shops', shopIds: 'Shops', shops: 'Shops',
   weeklyOffs: 'Weekly days off', from: 'From which day', days: 'Days', to: 'Changed to', way: 'Way of checking in',
   checkIn: 'Check-in', checkOut: 'Check-out', closedAt: 'End of the work', decision: 'Decision', firstHalf: 'First half', secondHalf: 'Second half',
+  askedCheckIn: 'Check-in asked for', askedCheckOut: 'Check-out asked for', comment: 'Answer',
+  newPhone: 'New phone',
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
@@ -128,7 +132,7 @@ const VALUES: Record<string, Record<string, string>> = {
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
   setting: Object.fromEntries(Object.entries(SETTINGS).map(([key, { title }]) => [key, title])),
-  value: Object.fromEntries(NEW_PHONE_CHOICES.map(({ value, title }) => [value, title])),
+  value: Object.fromEntries([...NEW_PHONE_CHOICES, ...FORGOTTEN_CHOICES].map(({ value, title }) => [value, title])),
   way: { PHONE: WAYS.PHONE.title, HR_MARKS: WAYS.HR_MARKS.title, NOT_NEEDED: WAYS.NOT_NEEDED.title },
   // The home shop is always allowed and never named.
   shops: { none: 'No other shop' },
@@ -151,7 +155,7 @@ const VALUES: Record<string, Record<string, string>> = {
 };
 const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
-const TIMES = new Set(['checkIn', 'checkOut', 'closedAt']);
+const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);
 
 /** "netTotal" to "Net total": a field of payroll that has no name of its own above. */
 const spelledOut = (key: string) => {

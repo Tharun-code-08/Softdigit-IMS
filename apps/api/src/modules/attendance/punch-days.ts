@@ -1,5 +1,6 @@
 import { businessDate, instantIn } from '../../common/utils/business-date';
 import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
+import { ruleOn, type RuleLine, type RuleValues } from '../hr-settings/company-rules';
 import { rosterDays, shopOn, type RosterDay, type RosterHoliday, type RosterPerson, type RosterShift } from '../hr-setup/roster-day';
 import { toMinutes, toTime, versionOn, type FromDay, type ShiftTimes } from '../hr-setup/shift-times';
 import { checkInRuleOn, type CheckInRule, type CheckInWay } from './check-in-rule';
@@ -22,6 +23,8 @@ export type WorkDay = Pick<RosterDay, 'date' | 'kind' | 'holiday'> & {
   /** Attendance has begun in that shop. */
   attendance: boolean;
   way: CheckInWay;
+  /** What happens when nobody checks out. */
+  forgotten: RuleValues['FORGOTTEN_CHECK_OUT'];
 };
 
 export type AttendanceShop = ShopName & { attendanceFrom: Date | null };
@@ -34,9 +37,11 @@ export type WorkDayFacts = {
   shops: AttendanceShop[];
   rules: (FromDay & CheckInRule)[];
   dateOfBirth: Date | null;
+  /** The settings of HR for the company. */
+  settings: RuleLine[];
 };
 
-export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth }: WorkDayFacts, from: Date, to: Date): WorkDay[] {
+export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth, settings }: WorkDayFacts, from: Date, to: Date): WorkDay[] {
   return rosterDays(person, holidays, from, to).map(({ date, kind, holiday, shift }) => {
     const day = parseDay(date);
     const shopId = shopOn(person, day);
@@ -47,6 +52,7 @@ export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth }
       shop: shop ? { id: shop.id, name: shop.name } : null,
       attendance: hasBegun(shopId === null ? shops : shop ? [shop] : [], day),
       way: checkInRuleOn(rules, dateOfBirth, day).way,
+      forgotten: ruleOn(settings, 'FORGOTTEN_CHECK_OUT', day),
     };
   });
 }
@@ -60,9 +66,23 @@ const hasBegun = (shops: AttendanceShop[], day: Date): boolean => shops.some(({ 
 export type Span = { from: number; to: number };
 export type ShiftSpan = Span & { rest: Span | null };
 
+/** The days of a whole company have few shifts, and each day is asked for several times. */
+const foundSpans = new Map<string, Readonly<ShiftSpan>>();
+const MOST_SPANS = 20_000;
+
 /** The shift of a day as instants. Its times are what the clocks show, so on the day of a clock change it is longer or shorter. */
-export function shiftSpan({ date, shift }: { date: string; shift: Omit<WorkShift, 'graceMinutes'> | null }, timeZone: string): ShiftSpan | null {
+export function shiftSpan({ date, shift }: { date: string; shift: Omit<WorkShift, 'graceMinutes'> | null }, timeZone: string): Readonly<ShiftSpan> | null {
   if (!shift) return null;
+  const asked = `${timeZone} ${date} ${shift.starts} ${shift.ends} ${shift.restFrom} ${shift.restTo}`;
+  const known = foundSpans.get(asked);
+  if (known) return known;
+  const span = findSpan(date, shift, timeZone);
+  if (foundSpans.size >= MOST_SPANS) foundSpans.clear();
+  foundSpans.set(asked, span);
+  return span;
+}
+
+function findSpan(date: string, shift: Omit<WorkShift, 'graceMinutes'>, timeZone: string): ShiftSpan {
   const starts = toMinutes(shift.starts);
   const nextDay = formatDay(dayAfter(parseDay(date)));
   const at = (time: string) => instantIn(toMinutes(time) < starts ? nextDay : date, toMinutes(time), timeZone).getTime();
@@ -93,15 +113,20 @@ type CheckedIn = { date: string; time: number; until: number; open: boolean };
  * days that are asked for. One that does not count is put where it would be if it did, and changes nothing for the others.
  */
 export function punchesByDay(days: WorkDay[], punches: PunchFacts[], timeZone: string): Map<string, PlacedPunch[]> {
-  const shifts = new Map(days.flatMap((day) => {
-    const span = shiftSpan(day, timeZone);
-    return span ? [[day.date, span] as const] : [];
-  }));
+  const shifts = days.flatMap(({ date, shift }) => {
+    const span = shiftSpan({ date, shift }, timeZone);
+    return span ? [{ date, span }] : [];
+  });
+  const spanOf = new Map(shifts.map(({ date, span }) => [date, span]));
+  /** The shift that starts nearest to the time, among those whose window holds it. This runs for each check-in: no lists are made here. */
   const windowOrDay = (time: number): string => {
-    const nearest = [...shifts]
-      .filter(([, shift]) => time >= shift.from - WINDOW && time <= shift.to + WINDOW)
-      .sort(([, a], [, b]) => Math.abs(time - a.from) - Math.abs(time - b.from) || a.from - b.from)[0];
-    return nearest?.[0] ?? formatDay(businessDate(new Date(time), timeZone));
+    let nearest: { date: string; from: number } | null = null;
+    for (const { date, span: { from, to } } of shifts) {
+      if (time < from - WINDOW || time > to + WINDOW) continue;
+      const closer = nearest === null ? -1 : Math.abs(time - from) - Math.abs(time - nearest.from) || from - nearest.from;
+      if (closer < 0) nearest = { date, from };
+    }
+    return nearest?.date ?? formatDay(businessDate(new Date(time), timeZone));
   };
 
   const placed = new Map<string, PlacedPunch[]>();
@@ -111,9 +136,11 @@ export function punchesByDay(days: WorkDay[], punches: PunchFacts[], timeZone: s
     // A second check-out stays with the first one while it is in time: it says nothing about the next day.
     const before: CheckedIn | null = punch.kind === 'OUT' && last && (time <= last.until || (last.open && time - last.time <= DAY)) ? last : null;
     const date: string = before ? before.date : windowOrDay(time);
-    placed.set(date, [...(placed.get(date) ?? []), { ...punch, afterTime: before !== null && time > before.until }]);
+    const placedPunch = { ...punch, afterTime: before !== null && time > before.until };
+    const ofDay = placed.get(date);
+    if (ofDay) ofDay.push(placedPunch); else placed.set(date, [placedPunch]);
     if (!counts(punch)) continue;
-    if (punch.kind === 'IN') last = { date, time, until: lastCheckOut(shifts.get(date) ?? null, time)!, open: true };
+    if (punch.kind === 'IN') last = { date, time, until: lastCheckOut(spanOf.get(date) ?? null, time)!, open: true };
     else if (before) before.open = false;
   }
   return placed;

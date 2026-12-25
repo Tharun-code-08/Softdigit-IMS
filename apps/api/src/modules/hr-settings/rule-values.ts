@@ -31,6 +31,11 @@ const NEW_PHONE: Record<RuleValues['NEW_PHONE'], string> = {
   ACCEPT: 'Approve it at once and sign the old phone out',
 };
 
+const FORGOTTEN_CHECK_OUT: Record<RuleValues['FORGOTTEN_CHECK_OUT'], string> = {
+  CLOSE: 'The day ends with the shift, and HR confirms the time',
+  LEAVE_OPEN: 'The day stays open until HR enters the time',
+};
+
 /** What each setting takes, and how its value reads. */
 export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
   NEW_PHONE: {
@@ -51,6 +56,22 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
       return contact.userId;
     },
     text: (value, names) => (value === null ? 'The Owner' : (names.get(value) ?? NO_LONGER_HERE)),
+  },
+  FORGOTTEN_CHECK_OUT: {
+    field: 'value',
+    check: (value) => {
+      if (value !== 'CLOSE' && value !== 'LEAVE_OPEN') throw refused('value', 'Choose CLOSE or LEAVE_OPEN.');
+      return value;
+    },
+    text: (value) => FORGOTTEN_CHECK_OUT[value],
+  },
+  CORRECTION_DAYS: {
+    field: 'value',
+    check: (value) => {
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 31) throw refused('value', 'Enter a whole number from 1 to 31.');
+      return value;
+    },
+    text: (value) => (value === 1 ? '1 day back' : `${value} days back`),
   },
   LEAVE_YEAR_START: {
     field: 'leaveYearStart',

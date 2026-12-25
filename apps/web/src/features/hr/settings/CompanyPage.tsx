@@ -8,7 +8,7 @@ import { formatDate } from '../data/dates';
 import { useHrCan, useNeedsRolesPage } from '../door/use-hr-can';
 import { Banner, Button, ButtonLink, Card, CardTitle, Note } from '../ui/basics';
 import { Loaded, PageHeader } from '../ui/page';
-import { ContactDialog, LeaveFromDialog, LeaveYearStartDialog, NewPhoneDialog, TakeBackSettingDialog, type SettingDialogProps } from './SettingDialogs';
+import { ContactDialog, CorrectionDaysDialog, ForgottenDialog, LeaveFromDialog, LeaveYearStartDialog, NewPhoneDialog, TakeBackSettingDialog, type SettingDialogProps } from './SettingDialogs';
 import { SETTINGS, sinceText } from './settings-text';
 import { SettingsTabs } from './SettingsTabs';
 
@@ -16,6 +16,7 @@ type Open = { setting: HrSetting; takingBack?: HrSettingLine };
 /** The window in which each setting is changed. */
 const DIALOGS: Record<HrSettingKey, ComponentType<SettingDialogProps>> = {
   NEW_PHONE: NewPhoneDialog, HR_CONTACT: ContactDialog,
+  FORGOTTEN_CHECK_OUT: ForgottenDialog, CORRECTION_DAYS: CorrectionDaysDialog,
   LEAVE_YEAR_START: LeaveYearStartDialog, LEAVE_FROM: LeaveFromDialog,
 };
 

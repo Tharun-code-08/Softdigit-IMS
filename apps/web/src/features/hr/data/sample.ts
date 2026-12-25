@@ -194,9 +194,3 @@ export const structures = (): Record<string, PayLine[]> =>
 
 /** Income tax typed in by hand, as in the drawn December run. */
 export const HAND_TAX: Record<string, number> = { 'EMP-00011': 1200, 'EMP-00002': 2960, 'EMP-00005': 720 };
-
-export const ON_TIME = {
-  '1W': [['Thu', 12], ['Fri', 11], ['Sat', 13], ['Sun', 0], ['Mon', 12], ['Tue', 10]],
-  '1M': [['30 Nov', 11], ['7 Dec', 12], ['14 Dec', 12]],
-  '3M': [['October', 12], ['November', 11]],
-} as const;

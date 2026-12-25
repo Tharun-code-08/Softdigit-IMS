@@ -13,7 +13,7 @@ export type HrSettingLine = {
   reason: string | null;
 };
 export type HrSettingKey =
-  | 'NEW_PHONE' | 'HR_CONTACT'
+  | 'NEW_PHONE' | 'HR_CONTACT' | 'FORGOTTEN_CHECK_OUT' | 'CORRECTION_DAYS'
   | 'LEAVE_YEAR_START' | 'LEAVE_FROM';
 export type HrSetting = {
   key: HrSettingKey;

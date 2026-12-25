@@ -25,6 +25,15 @@ export const givesPay = (roleName: RoleName, rights: string[]) =>
   roleName === RoleName.OWNER || OWNER_GRANTED_PERMISSIONS.some((permission) => holdsPermission(rights, permission));
 export const seesPayIn = (place: Pick<Place, 'role' | 'rights'>) => givesPay(place.role.name, place.rights);
 
+/** Which of these logins see salaries here. A paused login still counts, as in assertMayTouchLogin. */
+export async function payLoginsAmong(db: Db, companyId: string, userIds: string[]): Promise<Set<string>> {
+  const memberships = await db.companyMembership.findMany({ where: { companyId, userId: { in: userIds }, status: { not: MembershipStatus.REMOVED } }, include: { role: true } });
+  // Many people and few roles: the rights of each role are read once.
+  const roles = new Map(memberships.map(({ role }) => [role.id, role]));
+  const rights = new Map(await Promise.all([...roles].map(async ([id, role]) => [id, await resolveRolePermissions(db, companyId, role)] as const)));
+  return new Set(memberships.flatMap((membership) => (givesPay(membership.role.name, withHrMarks(rights.get(membership.role.id)!, membership)) ? [membership.userId] : [])));
+}
+
 export const payLoginRefusal = () => hrRefusal('OWNER_ONLY', 'This login can see salaries. Only the organisation owner can change it.');
 
 export async function assertMayTouchLogin(db: Db, actor: { role: RoleName; companyId: string | null }, userId: string | null | undefined): Promise<void> {

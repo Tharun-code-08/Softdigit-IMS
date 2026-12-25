@@ -176,7 +176,9 @@ export class StaffPhonesService {
       const phone = await tx.staffPhone.findFirst({ where: { id: phoneId, companyId, employeeId } });
       if (!phone) throw new NotFoundException(NOT_FOUND.phone);
       await apply(tx, phone, new Date(), employee);
-      await recordLoginEvent(tx, { companyId, actorId: actor.id, employeeId, action: event });
+      // By the field a phone that waited for approval can be told from the one in use.
+      const field = phone.state === StaffPhoneState.WAITING ? 'newPhone' : 'phone';
+      await recordLoginEvent(tx, { companyId, actorId: actor.id, employeeId, action: event, changes: [{ field, from: null, to: phone.deviceName }] });
       return { employee, phone };
     });
     await this.audit.logTenant(actor, auditLine(event, employeeId, done.employee.name, done.phone.deviceName));

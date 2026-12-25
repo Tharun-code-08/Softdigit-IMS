@@ -1,8 +1,8 @@
 import { addDays, addMonths, eachDay, formatLength, formatMonth, formatRange, minutesOf, weekdayOf } from '../data/dates';
 import * as sample from '../data/sample';
 import type {
-  AttendanceMonth, AttendanceRow, Dashboard, Employee, EmployeeForm, Fact, Holiday, HrPart, HrRequest, LineKind, Me, MonthLock,
-  PartId, PayComponent, PayLine, Payslip, PayslipLine, PayrollRun, PermissionPolicy, RequestFacts, RequestStatus, Shift,
+  AttendanceMonth, Employee, EmployeeForm, Fact, Holiday, HrPart, HrRequest, LineKind, Me, MonthLock,
+  PartId, PayComponent, PayLine, Payslip, PayslipLine, PayrollRun, PermissionPolicy, RequestFacts, RequestStatus,
 } from '../data/types';
 
 /*
@@ -18,7 +18,7 @@ export class HrError extends Error {
 }
 
 export const SAMPLES = [
-  'default', 'parts-off', 'no-employees', 'no-requests', 'month-locked',
+  'default', 'no-employees', 'no-requests', 'month-locked',
   'no-runs', 'payroll-built', 'payroll-review', 'payroll-no-approval', 'payroll-approved', 'payroll-paid',
 ] as const;
 export type SampleName = (typeof SAMPLES)[number];
@@ -43,9 +43,8 @@ function createStore(name: SampleName) {
     components: sample.components(),
     structures: sample.structures(),
     runs: [] as StoredRun[],
-    parts: { attendance: name !== 'parts-off', leave: name !== 'parts-off', statutory: false } as Record<PartId, boolean>,
+    parts: { attendance: true, leave: true, statutory: false } as Record<PartId, boolean>,
   };
-  if (name === 'parts-off') store.employees = store.employees.map((employee) => ({ ...employee, access: 'not-invited' as const }));
   return store;
 }
 
@@ -87,7 +86,7 @@ const person = (id: string) => {
 };
 const onRoster = () => db.employees.filter((employee) => employee.status !== 'archived');
 
-export const me = (): Me => ({ name: ME, firstName: 'Suganya', company: sample.COMPANY, canApprovePayroll: db.canApprovePayroll, today: sample.TODAY, now: sample.NOW });
+export const me = (): Me => ({ name: ME, company: sample.COMPANY, canApprovePayroll: db.canApprovePayroll, today: sample.TODAY });
 export const listEmployees = (): Employee[] => db.employees;
 export const nextEmployeeId = () => `EMP-${String(Math.max(0, ...db.employees.map((employee) => Number(employee.id.slice(4)))) + 1).padStart(5, '0')}`;
 
@@ -113,31 +112,9 @@ export function inviteToApp({ employeeId, phone }: { employeeId: string; phone: 
 /* ---------- attendance ---------- */
 
 const shiftById = (id: string) => db.shifts.find((shift) => shift.id === id);
-const FALLBACK_SHIFT: Shift = { id: '', name: 'No shift', starts: '00:00', ends: '00:00' };
-
-const shiftOf = (employee: Employee) => shiftById(employee.shiftId) ?? FALLBACK_SHIFT;
 const approvedLeaveOn = (employeeId: string, date: string) =>
   db.requests.some((request) => request.kind === 'leave' && request.status === 'approved' && request.employeeId === employeeId && request.from <= date && date <= request.to);
 const holidayDates = () => new Set(db.holidays.map((holiday) => holiday.date));
-
-export function attendanceOn(date: string): AttendanceRow[] {
-  const month = date.slice(0, 7);
-  const holidays = holidayDates();
-  const order = db.punches.map((punch) => punch.employeeId);
-  const place = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
-  return onRoster().sort((a, b) => place(a.id) - place(b.id)).flatMap((employee): AttendanceRow[] => {
-    const shift = shiftOf(employee);
-    const base = { employeeId: employee.id, shopId: employee.shopId, name: employee.name, designation: employee.designation, shift, out: null, flag: null };
-    const punch = date === sample.TODAY ? db.punches.find((item) => item.employeeId === employee.id) : undefined;
-    if (punch) return [{ ...base, ...punch }];
-    if (approvedLeaveOn(employee.id, date)) return [{ ...base, status: 'leave', in: null }];
-    if (date >= sample.TODAY) return [];
-    const code = sample.monthCodes(month, employee.id, holidays, undefined)[Number(date.slice(8)) - 1];
-    if (code === 'W' || code === 'H' || code === '.') return [];
-    if (code === 'A' || code === 'V') return [{ ...base, status: code === 'A' ? 'absent' : 'leave', in: null }];
-    return [{ ...base, status: code === 'L' ? 'late' : 'present', in: code === 'L' ? '09:12' : '08:54', out: '18:04', flag: code === 'R' ? 'outside' : null }];
-  });
-}
 
 export function attendanceMonth(month: string): AttendanceMonth {
   const holidays = holidayDates();
@@ -333,7 +310,7 @@ export function removePayLine({ employeeId, code }: { employeeId: string; code: 
   db.structures[employeeId] = payStructure(employeeId).filter((line) => line.code !== code);
 }
 
-/* ---------- parts and dashboard ---------- */
+/* ---------- parts ---------- */
 
 export function listParts(): HrPart[] {
   const located = db.shops.filter((shop) => shop.latitude && shop.longitude && shop.radius > 0).length;
@@ -362,37 +339,6 @@ export function setPart({ id, on }: { id: PartId; on: boolean }) {
   const part = listParts().find((item) => item.id === id)!;
   if (on && part.checks.some((check) => !check.ok)) throw new HrError(`${part.name} is not ready yet.`);
   db.parts[id] = on;
-}
-
-export function dashboard(): Dashboard {
-  const today = attendanceOn(sample.TODAY);
-  const roster = onRoster();
-  const present = today.filter((row) => row.status === 'present').length;
-  const waiting = db.requests.filter((request) => request.status === 'waiting');
-  const month = attendanceMonth(LAST_MONTH);
-  const run = db.runs.find((item) => item.month === THIS_MONTH);
-  const access = { using: 0, invited: 0, 'not-invited': 0 };
-  roster.forEach((employee) => { access[employee.access] += 1; });
-  const bars = (list: readonly (readonly [string, number])[], label: string) => [...list.map(([name, value]) => ({ label: name, value })), { label, value: present, now: true }];
-  return {
-    today: sample.TODAY,
-    shop: db.shops[0].name,
-    attendanceOn: db.parts.attendance && db.parts.leave,
-    roster: roster.length,
-    present,
-    waiting: waiting.length,
-    oldestWaiting: waiting.length ? waiting.map((request) => request.sentAt).sort()[0] : null,
-    onNotice: roster.filter((employee) => employee.status === 'notice').length,
-    flagged: today.filter((row) => row.flag).length,
-    unlockedMonth: month.lock ? null : { month: month.month, review: month.review.length },
-    payroll: { month: THIS_MONTH, state: !run ? 'No run yet' : !run.payslips.length ? 'No payslips yet' : { draft: 'Draft', review: 'Waiting for approval', approved: 'Approved, not paid yet', paid: 'Paid' }[run.status] },
-    away: [
-      ...roster.filter((employee) => approvedLeaveOn(employee.id, sample.TODAY)).map((employee) => ({ employeeId: employee.id, name: employee.name, text: 'On leave, all day' })),
-      ...db.requests.flatMap((request) => (request.kind === 'permission' && request.status === 'approved' && request.date === sample.TODAY ? [{ employeeId: request.employeeId, name: request.name, text: `Permission, ${request.from} to ${request.to}` }] : [])),
-    ],
-    access,
-    onTime: { '1W': bars(sample.ON_TIME['1W'], 'Today'), '1M': bars(sample.ON_TIME['1M'], 'This week'), '3M': bars(sample.ON_TIME['3M'], 'This month') },
-  };
 }
 
 resetSample();

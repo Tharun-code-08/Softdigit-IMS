@@ -14,8 +14,6 @@ export function SearchBox({ value, onChange, placeholder, className }: { value: 
   return <TextField type="search" label={placeholder} hideLabel leading="search" placeholder={placeholder} value={value} onChange={onChange} className={className} />;
 }
 
-export const people = (count: number) => (count === 1 ? 'person' : 'people');
-
 /** Any part of the name, in any case. */
 export const matches = (text: string, search: string) => text.toLowerCase().includes(search.trim().toLowerCase());
 
