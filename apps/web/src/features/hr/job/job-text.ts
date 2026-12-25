@@ -55,7 +55,7 @@ export const firstOpenDay = (today: string) => `${addMonths(today.slice(0, 7), -
 export const isOpenDay = (day: string, today: string) => day >= firstOpenDay(today) && day <= `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
 
 /** "October 2026", "October 2026 and November 2026" */
-const inOneLine = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
+export const inOneLine = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);
 
 /**
  * What is said about pay when the days from `first` to `last` count differently from now on. Null: there is no first or no last
