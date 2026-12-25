@@ -44,6 +44,8 @@ type NavItem = {
   sample?: true;
   /** Needs attendance switched on for the company. */
   attendance?: true;
+  /** Stands in for the entry of the same name that needs attendance. */
+  withoutAttendance?: true;
   /** For the Owner and HR alone, where there is an HR role. */
   hr?: true;
   /** Needs the privacy notice switched on for the company. */
@@ -66,6 +68,7 @@ const NAV: NavItem[] = [
   { label: 'Approvals', to: APPROVALS, icon: 'check-circle', needs: 'employee:write', attendance: true, hr: true },
   { label: 'Payroll', to: '/hr/payroll', icon: 'file', needs: 'payroll:read' },
   { label: 'Reports', to: '/hr/reports', icon: 'chart', needs: 'employee:write', attendance: true, hr: true },
+  { label: 'Reports', to: '/hr/reports/joiners-and-leavers', icon: 'chart', needs: 'employee:write', withoutAttendance: true, settings: true, hr: true },
   { label: 'Change history', to: '/hr/history', icon: 'refresh', needs: 'employee:write' },
   { label: 'Privacy notice', to: '/hr/settings/privacy-notice', icon: 'shield', needs: 'employee:write', notice: true },
   { label: 'Roles', to: '/hr/settings/roles', icon: 'lock', owner: true },
@@ -93,7 +96,7 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const items = NAV.filter((item) => {
     if (item.sample) return import.meta.env.DEV;
     if (item.owner) return needsRolesPage;
-    return (!item.hr || changePeople) && (!item.attendance || attendanceOn) && (!item.notice || noticeOn) && (!item.settings || settingsOn) && (!item.needs || hasPermission(user, item.needs));
+    return (!item.hr || changePeople) && (!item.attendance || attendanceOn) && (!item.withoutAttendance || (attendance.data === false && !attendanceOn)) && (!item.notice || noticeOn) && (!item.settings || settingsOn) && (!item.needs || hasPermission(user, item.needs));
   });
   return (
     <>

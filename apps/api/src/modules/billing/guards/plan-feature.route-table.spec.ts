@@ -53,6 +53,7 @@ const EXPLICIT: Record<string, PlanFeatureRequirement> = {
   'GstRegistersController.purchasesCsv': { feature: 'report_export', reads: true },
   'GstRegistersController.salesCsv': { feature: 'report_export', reads: true },
   'Gstr2bController.csv': { feature: 'report_export', reads: true },
+  'JoinersLeaversController.file': { feature: 'report_export', reads: false },
   'LedgerHealthController.csv': { feature: 'report_export', reads: true },
   'PaymentOrdersController.csv': { feature: 'report_export', reads: true },
   'PayrollController.exportRun': { feature: 'report_export', reads: true },

@@ -4,6 +4,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import type { PrismaService } from '../../prisma/prisma.service';
+import { period, refused } from '../hr-setup/refusals';
 import { shopOn } from '../hr-setup/roster-day';
 import { NO_SHOP } from '../hr-setup/roster.dto';
 import { workingDays } from '../hr-setup/roster.loader';
@@ -51,3 +52,25 @@ export function personOf({ id, name, employeeCode, designation }: Listed, { pers
   const shop = shops.find((one) => one.id === shopOn(person, day));
   return { employeeId: id, name, employeeCode, designation, shop: shop ? { id: shop.id, name: shop.name } : null };
 }
+
+/** A quarter of a year. */
+const MAX_REPORT_DAYS = 92;
+
+/** The first and the last day of a report. The days after today are left out. */
+export function reportDays(asked: { from: string; to: string }, today: Date): [Date, Date] {
+  const [first, last] = period(asked, MAX_REPORT_DAYS);
+  if (first > today) throw refused('from', 'Choose a day up to today.');
+  return [first, last < today ? last : today];
+}
+
+/** The shop a report is about; null for all shops. */
+export async function shopName(db: Pick<Prisma.TransactionClient, 'shop'>, companyId: string, shopId: string | undefined): Promise<string | null> {
+  if (!shopId) return null;
+  if (shopId === NO_SHOP) return 'No shop';
+  const shop = await db.shop.findFirst({ where: { companyId, id: shopId }, select: { shopName: true } });
+  if (!shop) throw refused('shopId', 'Choose a shop from the list, or "none".');
+  return shop.shopName;
+}
+
+export const companyName = async (db: Pick<Prisma.TransactionClient, 'company'>, companyId: string): Promise<string> =>
+  (await db.company.findUniqueOrThrow({ where: { id: companyId }, select: { companyName: true } })).companyName;
