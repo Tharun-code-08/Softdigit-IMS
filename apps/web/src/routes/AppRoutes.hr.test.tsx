@@ -26,8 +26,14 @@ async function openHr(path: string, user: { role: string; permissions?: string[]
 const heading = (name: string | RegExp) => screen.findByRole('heading', { level: 1, name }, { timeout: 30_000 });
 
 let answers: Record<string, unknown>;
+/** The code of a 403, by address. */
+let refusals: Record<string, string>;
 const NAVIGATION = 'nav[aria-label="HR"]';
 const menu = () => screen.getAllByRole('link').filter((link) => link.closest(NAVIGATION)).map((link) => link.textContent);
+const HOME = {
+  date: '2026-12-24', at: '2026-12-24T03:30:00Z', owner: null, attendance: false, setup: null, people: { working: 1, onNotice: 0, joined: 0, leaving: 0 },
+  phoneApp: null, documents: null, notice: null, notReady: null,
+};
 const START = {
   '/hr-setup/available': { available: false },
   '/employees': [{ id: 'e1', employeeCode: 'EMP-1', name: 'Kumar', isActive: true }],
@@ -36,7 +42,9 @@ const START = {
 beforeEach(() => {
   vi.clearAllMocks();
   answers = { ...START };
+  refusals = { '/hr-home': 'NOT_SWITCHED_ON' };
   api.get.mockImplementation(async (url: string) => {
+    if (url in refusals) throw { response: { status: 403, data: { success: false, error: { code: refusals[url], message: 'No' } } } };
     if (!(url in answers)) throw new Error(`no answer for ${url}`);
     return { data: { success: true, data: answers[url], meta: {} } };
   });
@@ -53,6 +61,36 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(screen.getByText('Rao Stores')).toBeInTheDocument();
     await waitFor(() => expect(api.get).toHaveBeenCalledWith('/hr-setup/available'));
     expect(menu()).toEqual(['Employees', 'Payroll', 'Change history']);
+  });
+
+  it('opens on Home once it is switched on, for the people who may change staff', async () => {
+    refusals = {};
+    Object.assign(answers, { '/hr-home': HOME, '/hr-settings': [] });
+    await openHr('/hr', { role: 'OWNER' });
+    expect(await heading('Good morning, Asha')).toBeInTheDocument();
+    expect(screen.getByTestId('address')).toHaveTextContent(/^\/hr$/);
+    await waitFor(() => expect(menu()).toEqual(['Home', 'Employees', 'Payroll', 'Change history', 'Settings', 'Setup list']));
+    expect(screen.getByRole('link', { name: 'Home', current: 'page' })).toHaveAttribute('href', '/hr');
+  });
+
+  it.each([
+    ['PEOPLE_READ_ONLY', ['employee:read', 'payroll:read'], '/hr/payroll'],
+    ['PEOPLE_READ_ONLY', ['employee:read'], '/hr/employees'],
+    // Switched off, it is as it was before there was a Home.
+    ['NOT_SWITCHED_ON', ['employee:read', 'payroll:read'], '/hr/employees'],
+  ])('leads whoever is refused with %s and has %s to %s', async (code, permissions, path) => {
+    refusals = { '/hr-home': code };
+    answers['/payroll/runs'] = [];
+    await openHr('/hr', { role: 'INVENTORY_MANAGER', permissions });
+    await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent(path), { timeout: 30_000 });
+    expect(menu()).not.toContain('Home');
+  });
+
+  it('does not ask for Home when somebody may not see staff', async () => {
+    answers['/payroll/runs'] = [];
+    await openHr('/hr', { role: 'INVENTORY_MANAGER', permissions: ['payroll:read'] });
+    await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent('/hr/payroll'), { timeout: 30_000 });
+    expect(api.get).not.toHaveBeenCalledWith('/hr-home');
   });
 
   it('has the roster in the menu once attendance is switched on', async () => {
@@ -126,7 +164,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     await openHr('/hr/settings', { role: 'OWNER' });
     expect(await heading('Company settings')).toBeInTheDocument();
     expect(screen.getByTestId('address')).toHaveTextContent(/^\/hr\/settings\/company$/);
-    expect(menu()).toEqual(['Employees', 'Payroll', 'Change history', 'Settings', 'Setup list']);
+    expect(menu()).toEqual(['Home', 'Employees', 'Payroll', 'Change history', 'Settings', 'Setup list']);
   });
 
   it.each(['/hr/settings', '/hr/settings/departments'])('says at %s that the settings are not switched on', async (path) => {
@@ -172,7 +210,7 @@ describe('in development', { timeout: 60_000 }, () => {
     expect((await screen.findAllByText('Priya Raman')).length).toBeGreaterThan(0);
   });
 
-  it.each(['/hr/roster', '/hr/attendance'])('has the connected %s too: it needs a sign-in and the switch', async (path) => {
+  it.each(['/hr', '/hr/roster', '/hr/attendance'])('has the connected %s too: it needs a sign-in and the switch', async (path) => {
     await openHr(path, null);
     await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent('/login'), { timeout: 30_000 });
   });

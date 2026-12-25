@@ -56,7 +56,7 @@ type NavItem = {
 };
 
 const NAV: NavItem[] = [
-  { label: 'Dashboard', to: '/hr', icon: 'home', sample: true },
+  { label: 'Home', to: '/hr', icon: 'home', needs: 'employee:write', settings: true, hr: true },
   { label: 'Employees', to: '/hr/employees', icon: 'people' },
   { label: 'Attendance', to: '/hr/attendance', icon: 'clock', needs: 'employee:write', attendance: true, hr: true },
   { label: 'Shifts and roster', to: '/hr/roster', icon: 'calendar', needs: 'employee:read', attendance: true },

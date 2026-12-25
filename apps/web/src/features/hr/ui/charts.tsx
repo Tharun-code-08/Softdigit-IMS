@@ -1,35 +1,6 @@
 import { cn } from '@/lib/cn';
 import { HrIcon } from './icons';
 
-export type Bar = { label: string; value: number; now?: boolean };
-
-const PLOT = 96;
-
-export function BarChart({ bars, max, maxLabel }: { bars: Bar[]; max: number; maxLabel: string }) {
-  return (
-    <figure className="mt-3">
-      <figcaption className="sr-only">{bars.map((bar) => `${bar.label}: ${bar.value}`).join(', ')}</figcaption>
-      <div aria-hidden="true">
-        <div className="flex items-center gap-2">
-          <span className="hr-caption text-hr-muted">{maxLabel}</span>
-          <span className="flex-1 border-t border-dashed border-hr-line-strong" />
-        </div>
-        <div className="flex h-[126px] items-end gap-2 border-b border-hr-pressed pb-2">
-          {bars.map((bar) => (
-            <div key={bar.label} className="group flex flex-1 flex-col items-center gap-1" title={`${bar.label}: ${bar.value} of ${max}`}>
-              <span className={cn('hr-caption-strong', !bar.now && 'opacity-0 group-hover:opacity-100')}>{bar.value}</span>
-              <span className={cn('w-5 rounded-t', bar.value ? 'bg-hr-accent' : 'bg-hr-pressed')} style={{ height: Math.max(2, (bar.value / max) * PLOT) }} />
-            </div>
-          ))}
-        </div>
-        <div className="mt-2 flex gap-2">
-          {bars.map((bar) => <span key={bar.label} className={cn('flex-1 text-center', bar.now ? 'hr-caption-strong' : 'hr-caption text-hr-muted')}>{bar.label}</span>)}
-        </div>
-      </div>
-    </figure>
-  );
-}
-
 /** A time on the line: its minutes from the start of the day, more than 24 hours on the next one, and its words. */
 type LinePoint = { at: number; text: string };
 

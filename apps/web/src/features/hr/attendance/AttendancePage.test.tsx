@@ -80,8 +80,8 @@ beforeEach(() => {
     '/hr-shops': () => [{ id: 's1', name: 'Main shop' }, { id: 's2', name: 'Town shop' }],
     '/attendance': () => [
       row(asha, working({ checkIn: at('09:22'), lateMinutes: 22, waitingForHr: true, punches: [punch({ state: 'TO_CHECK', marks: ['OUTSIDE'], place: 'OUTSIDE', distance: 1204 })] })),
-      row(meena, day({ state: 'STARTS_LATER', shift: night, ...empty })),
-      row(ravi, notIn),
+      row(meena, day({ state: 'STARTS_LATER', shift: night, ...empty }), 'STARTS_LATER'),
+      row(ravi, notIn, 'NOT_IN'),
     ],
     [PANEL]: () => personDay(day()),
     '/employees': () => [{ id: 'e3', name: 'Meena', employeeCode: 'EMP-3', isActive: true }],
@@ -113,6 +113,7 @@ describe('the day', () => {
     await findRow(/Asha Rao/);
     const chips = within(screen.getByRole('group', { name: 'Show' })).getAllByRole('button').map((chip) => chip.textContent);
     expect(chips).toEqual(['All3', 'In1', 'Late1', 'Not in1', 'Starts later1', 'Off0', 'To look at1']);
+    expect(screen.queryByRole('link', { name: /^No shift/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: /^Not in/ }));
     expect(address()).toHaveTextContent('/hr/attendance?show=out');
     expect(await findRow(/Ravi/)).toBeTruthy();
@@ -148,7 +149,7 @@ describe('the day', () => {
     answers['/attendance'] = () => { throw refuse(403, 'Only the Owner and HR can change staff records.'); };
     open();
     expect(await screen.findByText('Only the Owner and HR can change staff records.')).toBeInTheDocument();
-    answers['/attendance'] = () => [row(ravi, notIn)];
+    answers['/attendance'] = () => [row(ravi, notIn, 'NOT_IN')];
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await findRow(/Ravi/)).toBeTruthy();
   });
@@ -174,7 +175,7 @@ describe('the day', () => {
     await client.invalidateQueries({ queryKey: ['attendance'] });
     // On the page and in the panel over it.
     expect(await screen.findAllByText('Not up to date since 11:30')).toHaveLength(2);
-    answers['/attendance'] = () => [row(ravi, notIn)];
+    answers['/attendance'] = () => [row(ravi, notIn, 'NOT_IN')];
     answers[PANEL] = () => personDay(day());
     for (const again of screen.getAllByRole('button', { name: 'Try again', hidden: true })) fireEvent.click(again);
     await waitFor(() => expect(screen.queryByText(/^Not up to date/)).not.toBeInTheDocument());
