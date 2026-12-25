@@ -1,26 +1,18 @@
 import { createHash } from 'node:crypto';
 import type { Employee, EmploymentType, HrFatherOrHusband, HrLegalGroup } from '@prisma/client';
 import { indianMobile } from '../../common/auth/staff-login';
-import type { SheetCell } from '../../common/spreadsheets/first-sheet';
+import { checkedRows, codeUpTo, filledRows, linesUpTo, readHeader, Row, same, textUpTo, type CellReader, type CheckedRow, type Sheet } from '../../common/spreadsheets/list-file';
 import type { SecretField } from '../employees/employee-secrets';
 import { isUnder14 } from '../hr-job/under-14';
 import { inWords } from '../hr-setup/refusals';
 import { workingPeriod, type Employment } from '../hr-setup/roster-day';
-import { CellProblem, codeUpTo, dayOf, digits, emailOf, inYears, linesUpTo, mobileOf, oneOf, panOf, textUpTo, type CellReader } from './import-cells';
-import {
-  APPRENTICE, COLUMNS, EMPLOYMENT_TYPES, GENDER_WORDS, LEGAL_GROUPS, MOST_PEOPLE, PRIVATE_COLUMNS, RELATIVES, same, type ColumnName, type PrivateColumn,
-} from './import-columns';
-import { nobodyInFile, tooManyPeople } from './import-refusals';
+import { dayOf, digits, emailOf, inYears, mobileOf, oneOf, panOf } from './import-cells';
+import { APPRENTICE, COLUMNS, EMPLOYMENT_TYPES, GENDER_WORDS, LEGAL_GROUPS, PRIVATE_COLUMNS, RELATIVES, type ColumnName, type PrivateColumn } from './import-columns';
 
 /**
  * Checks a file with new employees against the company. No database here: the cells and what the company has go in, every
  * problem of every row comes out, and beside it the people as they would be saved.
  */
-export type Sheet = readonly (readonly (SheetCell | undefined)[])[];
-
-export type Problem = { column: string | null; code: string; text: string; kind: 'ERROR' | 'WARNING' };
-/** `row` as Excel counts it. */
-export type CheckedRow = { row: number; name: string | null; employeeCode: string | null; problems: Problem[] };
 export type CheckedFile = { checked: string; people: number; errors: number; warnings: number; newDepartments: string[]; rows: CheckedRow[] };
 
 type KnownPerson = Employment & Pick<Employee, 'id' | 'employeeCode' | 'name' | 'phone'>;
@@ -72,47 +64,16 @@ const PRIVATE_READERS: Record<PrivateColumn, CellReader<string>> = {
 };
 const MOST = { code: 30, name: 150, address: 500, emergencyContact: 200, department: 100, designation: 100 } as const;
 
-/** One row of the file, with what is wrong in it. */
-class Row {
-  readonly problems: Problem[] = [];
+class PersonRow extends Row<ColumnName> {
   person!: NewPerson;
   managerText: string | null = null;
-
-  constructor(readonly number: number, private readonly cells: readonly (SheetCell | undefined)[], private readonly columnOf: ReadonlyMap<ColumnName, number>) {}
-
-  private cell(column: ColumnName): SheetCell | undefined {
-    const at = this.columnOf.get(column);
-    return at === undefined ? undefined : this.cells[at];
-  }
-  /** The text as it stands, for the answer. */
-  shown = (column: ColumnName, most: number): string | null => this.cell(column)?.text.slice(0, most) || null;
-  isEmpty = (column: ColumnName): boolean => !this.cell(column);
-  error = (column: ColumnName, code: string, text: string) => void this.problems.push({ column, code, text, kind: 'ERROR' });
-  warn = (column: ColumnName, code: string, text: string) => void this.problems.push({ column, code, text, kind: 'WARNING' });
-
-  /** Null for an empty cell, and for a wrong one after its problem is noted. */
-  read<T>(column: ColumnName, reader: CellReader<T>): T | null {
-    const cell = this.cell(column);
-    if (!cell) return null;
-    try {
-      if (cell.kind === 'broken') throw new CellProblem('BAD_CELL', 'This cell has an error in it. Type the value itself.');
-      if (cell.kind === 'merged') throw new CellProblem('MERGED', 'This cell is merged with others. Unmerge it, and fill in every row.');
-      return reader(cell);
-    } catch (error) {
-      if (!(error instanceof CellProblem)) throw error;
-      this.error(column, error.code, error.message);
-      return null;
-    }
-  }
 }
 
 /** Throws only what concerns the file as a whole. `checksum`: of the file. */
 export function checkFile(sheet: Sheet, checksum: string, company: Company): { result: CheckedFile; people: NewPerson[] } {
-  const { columnOf, problems: headProblems } = readHeader(sheet);
-  const columns = [...columnOf.values()];
-  const filled = sheet.flatMap((cells, index) => (index > 0 && columns.some((column) => hasValue(cells[column])) ? [new Row(index + 1, cells, columnOf)] : []));
-  if (filled.length > MOST_PEOPLE) throw tooManyPeople(filled.length);
-  if (!filled.length && !headProblems.length) throw nobodyInFile();
+  const header = readHeader(sheet, COLUMNS.map(({ name }) => name), REQUIRED);
+  const { columnOf, problems: headProblems } = header;
+  const filled = filledRows(sheet, header).map(({ number, cells }) => new PersonRow(number, cells, columnOf));
 
   const known = new Known(company);
   for (const row of filled) checkRow(row, columnOf, known);
@@ -120,43 +81,16 @@ export function checkFile(sheet: Sheet, checksum: string, company: Company): { r
   findManagers(filled, known);
   if (company.wasSaved) headProblems.push({ column: null, code: 'SAME_FILE', text: 'This file was saved before.', kind: 'WARNING' });
 
-  const rows: CheckedRow[] = [
-    ...(headProblems.length ? [{ row: 1, name: null, employeeCode: null, problems: headProblems }] : []),
-    ...filled.map((row) => ({ row: row.number, name: row.shown('Full name', MOST.name), employeeCode: row.shown('Employee number', MOST.code), problems: row.problems })),
-  ];
-  const count = (kind: Problem['kind']) => rows.reduce((sum, { problems }) => sum + problems.filter((problem) => problem.kind === kind).length, 0);
+  const { errors, warnings, rows } = checkedRows(
+    headProblems, filled.map((row) => ({ row: row.number, name: row.shown('Full name', MOST.name), employeeCode: row.shown('Employee number', MOST.code), problems: row.problems })),
+  );
   const people = filled.map(({ person }) => person);
   const newDepartments = [...new Map(people.flatMap(({ department }) => (department && !department.id ? [[same(department.name), department.name] as const] : [])).reverse()).values()].reverse();
-  const result = { people: filled.length, errors: count('ERROR'), warnings: count('WARNING'), newDepartments, rows };
+  const result = { people: filled.length, errors, warnings, newDepartments, rows };
   // Also names what the words of the file stand for here: "Ravi" can be somebody else tomorrow.
   const checked = createHash('sha256').update(JSON.stringify([checksum, people, result])).digest('hex');
   return { result: { checked, ...result }, people };
 }
-
-/** A row or a column with nothing but the rest of merged cells has nothing of its own. */
-const hasValue = (cell: SheetCell | undefined) => !!cell && cell.kind !== 'merged';
-
-function readHeader(sheet: Sheet): { columnOf: Map<ColumnName, number>; problems: Problem[] } {
-  const columnOf = new Map<ColumnName, number>();
-  const problems: Problem[] = [];
-  const error = (column: string, code: string, text: string) => void problems.push({ column, code, text, kind: 'ERROR' });
-  const used = new Set<number>();
-  for (const cells of sheet) cells.forEach((cell, at) => { if (hasValue(cell)) used.add(at); });
-  for (const at of [...used].sort((a, b) => a - b)) {
-    const header = sheet[0][at]?.text.slice(0, 100) ?? '';
-    const found = COLUMNS.find(({ name }) => same(name) === same(header).replace(/'/g, '’'));
-    if (found && columnOf.has(found.name)) error(header, 'COLUMN_TWICE', 'This column is there twice. Delete one.');
-    else if (found) columnOf.set(found.name, at);
-    else if (header) error(header, 'UNKNOWN_COLUMN', 'This column is not in the template. Delete it, or use the name of the template.');
-    // Nothing is left out without a word.
-    else error(`Column ${letterOf(at)}`, 'NO_HEADER', 'The first row has no name for this column. Type the name from the template, or delete the column.');
-  }
-  for (const name of REQUIRED) if (!columnOf.has(name)) error(name, 'COLUMN_MISSING', 'This column is needed. Take it from the template.');
-  return { columnOf, problems };
-}
-
-/** A, B … Z, AA */
-const letterOf = (at: number): string => (at < 26 ? '' : letterOf(Math.floor(at / 26) - 1)) + String.fromCharCode(65 + (at % 26));
 
 /** What the company has, by what the file can say. */
 class Known {
@@ -217,7 +151,7 @@ const NOBODY: NewPerson = {
   numbers: {}, joiningDate: null, shopId: null, department: null, designation: null, manager: null, employmentType: 'FULL_TIME', legalGroup: null, apprentice: false,
 };
 
-function checkRow(row: Row, columnOf: ReadonlyMap<ColumnName, number>, known: Known): void {
+function checkRow(row: PersonRow, columnOf: ReadonlyMap<ColumnName, number>, known: Known): void {
   const { error, warn } = row;
   const { today } = known;
   row.person = NOBODY;
@@ -274,7 +208,7 @@ function checkRow(row: Row, columnOf: ReadonlyMap<ColumnName, number>, known: Kn
   };
 }
 
-function shopOf(row: Row, known: Known): string | null {
+function shopOf(row: PersonRow, known: Known): string | null {
   const name = row.read('Shop', textUpTo(MOST.name));
   if (row.isEmpty('Shop')) row.warn('Shop', 'NO_SHOP', 'No shop. You can choose it later.');
   if (!name) return null;
@@ -285,7 +219,7 @@ function shopOf(row: Row, known: Known): string | null {
   return shop?.id ?? null;
 }
 
-function departmentOf(row: Row, known: Known): NewPerson['department'] {
+function departmentOf(row: PersonRow, known: Known): NewPerson['department'] {
   const name = row.read('Department', textUpTo(MOST.department));
   if (!name) return null;
   const department = known.department(name);
@@ -293,7 +227,7 @@ function departmentOf(row: Row, known: Known): NewPerson['department'] {
   return department ? { id: department.id, name: department.name } : { id: null, name };
 }
 
-function findTwins(rows: Row[], known: Known): void {
+function findTwins(rows: PersonRow[], known: Known): void {
   for (const twins of byKey(rows, ({ person }) => person.employeeCode).values()) {
     if (twins.length > 1) for (const row of twins) row.error('Employee number', 'NUMBER_TWICE', 'This number is in the file twice.');
   }
@@ -308,7 +242,7 @@ function findTwins(rows: Row[], known: Known): void {
 }
 
 /** A manager can also stand further down in the file. */
-function findManagers(rows: Row[], known: Known): void {
+function findManagers(rows: PersonRow[], known: Known): void {
   const all = [
     ...known.working.map(({ id, employeeCode, name }) => ({ code: employeeCode, name, who: { id } as Manager })),
     ...rows.map(({ person }, place) => ({ code: person.employeeCode, name: person.name, who: { place } as Manager })),

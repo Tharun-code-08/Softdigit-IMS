@@ -17,7 +17,8 @@ export type HrAction =
   | RightsAction
   | NoticeAction
   | SetupAction
-  | AttendanceAction;
+  | AttendanceAction
+  | LeaveAction;
 
 /** What was entered for the new payroll, a pay part that was added there, and the start and its end. Only whoever sees pay reads these. */
 export type PaySetupAction =
@@ -66,6 +67,9 @@ export type SetupAction =
  */
 export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DAY_ENDS_CONFIRMED' | 'DAYS_CORRECTED' | 'CORRECTION_UNDONE' | 'CORRECTION_KEPT'
   | 'DAY_KEPT' | 'REQUEST_APPROVED' | 'REQUEST_REJECTED';
+
+/** What HR changed about leave. In a line about a leave type the first change names it; the others are about the days of an employee. */
+export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 

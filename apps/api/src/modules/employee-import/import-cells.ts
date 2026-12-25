@@ -1,32 +1,7 @@
 import { isEmail } from 'class-validator';
-import { shownNumber, type SheetCell } from '../../common/spreadsheets/first-sheet';
+import type { SheetCell } from '../../common/spreadsheets/first-sheet';
+import { CellProblem, same, type CellReader } from '../../common/spreadsheets/list-file';
 import { isPan } from '../employees/employee-secrets';
-import { same } from './import-columns';
-
-/** What each kind of cell means. A cell that cannot be used as it stands says why, and what to do. */
-export class CellProblem extends Error {
-  constructor(readonly code: string, message: string) {
-    super(message);
-  }
-}
-
-export type CellReader<T> = (cell: SheetCell) => T;
-
-/** Text of one line. A date here is a number that Excel took for one, such as 12-24. */
-export const textUpTo = (most: number): CellReader<string> => (cell) => linesUpTo(most)({ ...cell, text: cell.text.replace(/\s+/g, ' ') });
-/** The same with line breaks, for an address. */
-export const linesUpTo = (most: number): CellReader<string> => ({ kind, text }) => {
-  if (kind === 'day') throw new CellProblem('NOT_TEXT', 'Excel made a date of this. Type it as text.');
-  if (text.length > most) throw new CellProblem('TOO_LONG', `Use at most ${most} characters.`);
-  return text;
-};
-
-/** An employee number. A number in Excel can look like more than it holds, and people type what they see. */
-export const codeUpTo = (most: number): CellReader<string> => (cell) => {
-  const shown = shownNumber(cell);
-  if (shown !== cell.text) throw new CellProblem('NOT_TEXT', `Excel shows ${shown.slice(0, most)} here, but the cell holds ${cell.text}. Type it as text.`);
-  return textUpTo(most)(cell);
-};
 
 const LONGEST_WORD = 100;
 /** One of the words of the template, whatever its capital letters. */

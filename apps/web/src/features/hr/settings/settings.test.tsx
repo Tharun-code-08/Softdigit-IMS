@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import type { HrSetting } from '@/hooks/use-hr-settings';
 import { useAuthStore } from '@/store/authStore';
 import { choose, optionsOf } from '@/test/choose';
+import { addMonths } from '../data/dates';
 import { changeText } from '../history/history-text';
 import { HrApp } from '../HrApp';
 import { companyToday } from '../payroll/payroll-format';
@@ -205,6 +206,77 @@ describe('the settings of the company', () => {
     open();
     expect(await screen.findByText(FLAG)).toBeInTheDocument();
     expect(screen.queryByText('The 7th')).not.toBeInTheDocument();
+  });
+});
+
+describe('the settings of leave', () => {
+  const yearStart = (patch: Partial<HrSetting> = {}): HrSetting => ({ ...phone(), key: 'LEAVE_YEAR_START', now: { ...start, value: 1, text: '1 January' }, ...patch });
+  const firstDay = (patch: Partial<HrSetting> = {}): HrSetting => ({ ...phone(), key: 'LEAVE_FROM', now: { ...start, value: null, text: 'Not set' }, ...patch });
+  const SET = { ...start, id: 'f1', value: '2027-01-01', text: '1 January 2027', from: '2026-12-24', by: 'Meena', reason: 'Agreed' };
+
+  it('stand on a tab of their own, and not on the page of the company', async () => {
+    settingsAre(phone(), contact(), yearStart(), firstDay());
+    open();
+    expect(await screen.findByRole('heading', { name: 'New phone' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'First day of leave' })).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Leave' }));
+    expect(await screen.findByRole('heading', { name: 'First day of leave' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Start of the leave year' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'New phone' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the leave types' })).toHaveAttribute('href', '/hr/leave/types');
+  });
+
+  it('set the first day to the first of a month, after a warning', async () => {
+    settingsAre(yearStart(), firstDay({ version: 2 }));
+    open('/hr/settings/leave');
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose the first day' }));
+    const dialog = await window_();
+    expect(dialog.getByText('This can no longer change once there is a balance')).toBeInTheDocument();
+    const field = dialog.getByRole('combobox', { name: /First day of leave/ });
+    const days = optionsOf(field);
+    expect(days).toHaveLength(14);
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'New year' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Choose one.')).toBeInTheDocument();
+    choose(field, days[2]);
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    const today = companyToday();
+    const nextMonth = `${addMonths(today.slice(0, 7), 1)}-01`;
+    const askedForLeave = () => api.get.mock.calls.filter(([url]) => url === '/hr-leave/available').length;
+    const before = askedForLeave();
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/LEAVE_FROM', { value: nextMonth, from: today, reason: 'New year', version: 2 }));
+    // The pages of leave open with the new day.
+    await waitFor(() => expect(askedForLeave()).toBeGreaterThan(before));
+  });
+
+  it('do not ask somebody who may only look to set the first day', async () => {
+    signIn('ADMIN');
+    access = { applies: false, can: { changePeople: false } };
+    settingsAre(yearStart(), firstDay());
+    open('/hr/settings/leave');
+    expect(await screen.findByRole('heading', { name: 'First day of leave' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Open the leave types' })).not.toBeInTheDocument());
+  });
+
+  it('send the month of the leave year as a number, and say a refusal at the field', async () => {
+    api.post.mockRejectedValue(refusal(409, 'CREDIT_WITH_THE_YEAR', 'This does not fit the leave type "Casual leave".', { field: 'value' }));
+    settingsAre(yearStart(), firstDay({ now: SET }));
+    open('/hr/settings/leave');
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose the month' }));
+    const dialog = await window_();
+    const field = dialog.getByRole('combobox', { name: /The leave year starts on/ });
+    choose(field, '1 April');
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Like the accounts' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/LEAVE_YEAR_START', { value: 4, from: companyToday(), reason: 'Like the accounts', version: 0 }));
+    await waitFor(() => expect(field).toHaveAccessibleDescription('This does not fit the leave type "Casual leave".'));
+  });
+
+  it('cannot change once there is a balance, not even for the Owner', async () => {
+    settingsAre(yearStart({ whoMayChange: 'NOBODY' }), firstDay({ whoMayChange: 'NOBODY', now: SET }));
+    open('/hr/settings/leave');
+    expect(await screen.findAllByText('There are balances already, so this stays.')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /Choose the/ })).not.toBeInTheDocument();
   });
 });
 

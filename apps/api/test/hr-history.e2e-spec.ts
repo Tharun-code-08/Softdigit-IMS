@@ -124,6 +124,21 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     await prisma.hrHistory.deleteMany({ where: { employeeId } });
   });
 
+  it('leave is a kind of its own, for the same people as attendance', async () => {
+    const actions = ['LEAVE_TYPE_ADDED', 'LEAVE_TYPE_CHANGED', 'LEAVE_TYPE_ARCHIVED', 'LEAVE_OPENING_SET', 'LEAVE_DAYS_ADJUSTED'];
+    for (const action of actions) await line(other, action, [], '2026-12-11T05:00:00Z', null);
+    const seen = async (query: ListHrHistoryDto, more?: Partial<RequestUser>) => (await read(['employee:write'], query, other, more)).data.map(({ action }) => action).filter((action) => action.startsWith('LEAVE')).sort();
+
+    expect(await seen({ kind: 'leave' })).toEqual([...actions].sort());
+    expect(await seen({})).toHaveLength(5);
+    expect(await seen({ kind: 'setup' })).toEqual([]);
+    withHrRole.add(other.companyId);
+    for (const query of [{ kind: 'leave' }, {}] as const) expect(await seen(query)).toEqual([]);
+    for (const more of [{ role: RoleName.OWNER }, { isHr: true }]) expect(await seen({ kind: 'leave' }, more)).toHaveLength(5);
+    withHrRole.delete(other.companyId);
+    await prisma.hrHistory.deleteMany({ where: { companyId: other.companyId, action: { startsWith: 'LEAVE' } } });
+  });
+
   it("never shows another company's lines", async () => {
     expect((await read(ALL, {}, other)).data.map((d) => d.action)).toEqual(['EMPLOYEE_ADDED']);
   });

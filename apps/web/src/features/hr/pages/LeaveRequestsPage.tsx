@@ -49,7 +49,7 @@ export function LeaveRequestsPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Leave and permission', to: '/hr/leave' }, { label: 'Leave requests' }]}
+        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Leave and permission', to: '/hr/leave/requests' }, { label: 'Leave requests' }]}
         title="Leave requests"
         subtitle="Days are counted by the server from the roster, week offs and holidays."
         actions={(
@@ -79,7 +79,7 @@ export function LeaveRequestsPage() {
       <Loaded query={requests}>
         {() => (rows.length
           ? <DataTable caption="Leave requests" columns={columns} rows={pager.rows} sorting={pager.sorting} rowKey={(row) => row.id}><Pagination pager={pager} /></DataTable>
-          : <EmptyState icon="sun" title="No leave requests here" body="Choose another group, or clear the search." action={<Button look="secondary" size="small" onClick={() => navigate('/hr/leave')}>Show all</Button>} />)}
+          : <EmptyState icon="sun" title="No leave requests here" body="Choose another group, or clear the search." action={<Button look="secondary" size="small" onClick={() => navigate('/hr/leave/requests')}>Show all</Button>} />)}
       </Loaded>
       {approve && <DecideDialog id={approve} decision="approved" onClose={() => setApprove(null)} />}
       {reject && <DecideDialog id={reject} decision="rejected" onClose={() => setReject(null)} />}

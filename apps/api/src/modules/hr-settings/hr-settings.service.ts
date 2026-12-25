@@ -10,7 +10,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordHrChange, type HrChange, type SetupAction } from '../employees/hr-history';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
-import { about, lockHrSetup } from '../hr-setup/hr-setup-changes';
+import { about, BEHIND_AN_IMPORT, lockHrSetup } from '../hr-setup/hr-setup-changes';
 import { assertOpenDay, refused } from '../hr-setup/refusals';
 import { newestFirst, versionOn } from '../hr-setup/shift-times';
 import { formatDay, parseDay } from '../payroll/pay-lines';
@@ -115,13 +115,16 @@ export class HrSettingsService {
     const changes = await this.prisma.$transaction(async (tx) => {
       await lockHrSetup(tx, companyId, `setting:${key}`);
       await assertUnchanged(tx, version, await tx.hrSettingVersion.findUnique({ where: { companyId_key: { companyId, key } } }));
-      const changes = await work(tx, await companyToday(tx, companyId));
+      const today = await companyToday(tx, companyId);
+      const changes = await work(tx, today);
       if (!changes.length) return changes;
+      // Looked at with the new value in place. A refusal takes it back.
+      await RULE_FORMS[key].assertMayChange?.(tx, companyId, today);
       const change = { changedById: user.id, changedAt: new Date() };
       await tx.hrSettingVersion.upsert({ where: { companyId_key: { companyId, key } }, create: { ...change, companyId, key, version: 1 }, update: { ...change, version: { increment: 1 } } });
       await recordHrChange(tx, user, { action, changes: [about('setting', key), ...changes], reason });
       return changes;
-    });
+    }, BEHIND_AN_IMPORT);
     // Without the reason, which stands in the history.
     if (changes.length) await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'HR_SETTING', entityId: companyId, newValues: { event: action, setting: key, changes } });
     return (await this.show(companyId, [key]))[0];
@@ -130,13 +133,14 @@ export class HrSettingsService {
   private async show(companyId: string, keys: RuleKey[]): Promise<HrSettingDto[]> {
     // Before the lines: when somebody changes one between the two reads, the page has an old number and must reload.
     const versions = await this.prisma.hrSettingVersion.findMany({ where: { companyId } });
-    const [lines, today, possible] = await Promise.all([
+    const [lines, today, possible, closed] = await Promise.all([
       this.prisma.hrCompanyRule.findMany({ where: { companyId, key: { in: keys } } }),
       companyToday(this.prisma, companyId),
       possibleContacts(this.prisma, companyId),
+      Promise.all(keys.map((key) => RULE_FORMS[key].isClosed?.(this.prisma, companyId))),
     ]);
     const names = await this.namesOf(lines.flatMap(({ key, value, setById }) => (key === 'HR_CONTACT' && typeof value === 'string' ? [setById, value] : [setById])));
-    return keys.map((key) => {
+    return keys.map((key, place) => {
       const own = newestFirst(lines.filter((line) => line.key === key));
       const now = versionOn(own, today);
       const value = ruleOn(own, key, today);
@@ -147,7 +151,7 @@ export class HrSettingsService {
         now: now ? shown(now) : { id: null, value, text: inWords(key, value, names), from: null, by: null, reason: null },
         coming: own.filter(({ validFrom }) => validFrom > today).reverse().map(shown),
         earlier: own.filter(({ validFrom }) => now && validFrom < now.validFrom).slice(0, EARLIER).map(shown),
-        whoMayChange: COMPANY_RULES[key].whoMayChange,
+        whoMayChange: closed[place] ? 'NOBODY' : COMPANY_RULES[key].whoMayChange,
         problem: key === 'HR_CONTACT' && value !== null && !possible.some(({ userId }) => userId === value) ? 'CONTACT_NOT_VALID' : null,
       };
     });
@@ -170,8 +174,8 @@ function assertFirstOfMonth(from: string, today: Date) {
   if (!from.endsWith('-01')) throw refused('from', 'Choose the first day of a month.');
 }
 
-/** Also when both are the same: a line that is replaced or taken back stands only in the history. That shows the login behind "userId" by name. */
-const valueChange = (key: RuleKey, from: Value, to: Value): HrChange => ({ field: key === 'HR_CONTACT' ? 'userId' : 'value', from: written(from), to: written(to) });
+/** Also when both are the same: a line that is replaced or taken back stands only in the history. */
+const valueChange = (key: RuleKey, from: Value, to: Value): HrChange => ({ field: RULE_FORMS[key].field, from: written(from), to: written(to) });
 const written = (value: Value) => (value === null ? null : String(value));
 
 const inWords = <K extends RuleKey>(key: K, value: RuleValues[K], names: Names): string => RULE_FORMS[key].text(value, names);

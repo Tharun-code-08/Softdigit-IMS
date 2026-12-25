@@ -8,6 +8,7 @@ const EMPLOYEES = '/hr/employees';
 const SETTINGS = '/hr/settings/company';
 const NOTICE = '/hr/settings/privacy-notice';
 const ROSTER = '/hr/roster';
+const BALANCES = '/hr/leave/balances';
 
 /** "Asha Rao", "Asha Rao and Bala Kumar", "Asha Rao, Bala Kumar and 3 more" */
 export function names(all: readonly Named[]): string {
@@ -172,6 +173,16 @@ export function attendanceLines(attendance: Attendance): SetupLineDto[] {
     holidays: holidays(attendance),
     firstDay: firstDay(attendance),
   });
+}
+
+/** `without`: who has no opening balance; null: leave has no first day yet. */
+export function leaveLines(without: Named[] | null): SetupLineDto[] {
+  const openingBalances = (): Finding => {
+    if (!without) return { state: 'MISSING', count: 0, text: 'Leave has no first day yet.', to: '/hr/settings/leave' };
+    if (!without.length) return done('Everybody has one.', BALANCES);
+    return { state: 'MISSING', count: without.length, text: `${who(without, 'has', 'have')} no opening balance.`, to: without.length === 1 ? `${BALANCES}?open=${without[0].id}` : `${BALANCES}/import` };
+  };
+  return lines('LEAVE', { openingBalances: openingBalances() });
 }
 
 /** In their order; one that cannot be answered is left out, never shown as done. */

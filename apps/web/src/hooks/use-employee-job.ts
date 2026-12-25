@@ -101,9 +101,9 @@ function useJobMutation<Input>(employeeId: string, path: string) {
     mutationFn: async (input: Input) => apiData(await api.post(`/employees/${employeeId}/${path}`, input)) as EmployeeJob,
     onSuccess: (job) => {
       qc.setQueryData(keyOf(employeeId), job);
-      // The record, the lists, payroll, the roster, attendance, the login and the way of checking in all follow the job. The
+      // The record, the lists, payroll, the roster, attendance, leave, the login and the way of checking in all follow the job. The
       // manager of one person is the team of another.
-      for (const root of ['employees', 'payroll', 'roster', 'attendance', 'check-in-rules', 'staff-logins', 'hr-history']) void qc.invalidateQueries({ queryKey: [root] });
+      for (const root of ['employees', 'payroll', 'roster', 'attendance', 'hr-leave', 'check-in-rules', 'staff-logins', 'hr-history']) void qc.invalidateQueries({ queryKey: [root] });
     },
     // It may have been refused because the page is out of date.
     onError: () => void qc.invalidateQueries({ queryKey: keyOf(employeeId) }),

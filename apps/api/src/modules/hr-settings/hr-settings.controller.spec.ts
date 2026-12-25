@@ -181,7 +181,7 @@ describe('who may change the HR settings and the departments', () => {
         expect(await outcome(settings.set(owner, 'NEW_PHONE', SET))).toBe(expected);
         expect(await outcome(settings.takeBack(owner, 'NEW_PHONE', ID))).toBe(expected);
         const show = jest.spyOn(settings as unknown as { show: (companyId: string, keys: string[]) => Promise<unknown> }, 'show').mockImplementation(async (_, keys) => keys);
-        expect(await settings.list(owner)).toEqual(partIsOn ? ['NEW_PHONE', 'HR_CONTACT', 'FORGOTTEN_CHECK_OUT', 'CORRECTION_DAYS'] : ['HR_CONTACT']);
+        expect(await settings.list(owner)).toEqual(partIsOn ? ['NEW_PHONE', 'HR_CONTACT', 'FORGOTTEN_CHECK_OUT', 'CORRECTION_DAYS', 'LEAVE_YEAR_START', 'LEAVE_FROM'] : ['HR_CONTACT']);
         show.mockRestore();
       }
     } finally {
@@ -214,7 +214,7 @@ describe('who may change the HR settings and the departments', () => {
         jest.spyOn(settings as unknown as { show: (companyId: string, keys: string[]) => Promise<unknown> }, 'show').mockImplementation(async (_, keys) => keys);
         return settings.list(actor({ permissions })).catch((error: { message: string; status: number }) => `${error.status} ${error.message}`);
       };
-      const ABOUT_PEOPLE = ['NEW_PHONE', 'HR_CONTACT', 'FORGOTTEN_CHECK_OUT', 'CORRECTION_DAYS'];
+      const ABOUT_PEOPLE = ['NEW_PHONE', 'HR_CONTACT', 'FORGOTTEN_CHECK_OUT', 'CORRECTION_DAYS', 'LEAVE_YEAR_START', 'LEAVE_FROM'];
       expect(await listed(['payroll:read'])).toEqual(['DAYS_FROM']);
       expect(await listed(['employee:write'])).toEqual(ABOUT_PEOPLE);
       expect(await listed(['employee:write', 'payroll:read'])).toEqual([...ABOUT_PEOPLE, 'DAYS_FROM']);
