@@ -205,8 +205,8 @@ describe('the days of a person', () => {
 
   it('have the shift with rest and grace of the version that holds, the shop and the way', () => {
     expect(days({}, '2026-12-25', '2026-12-26')).toEqual([
-      { date: '2026-12-25', kind: 'SHIFT', holiday: null, shift: { id: 'morning', name: 'Morning', starts: '09:00', ends: '18:00', restFrom: '13:00', restTo: '14:00', graceMinutes: 10 }, shop: MAIN, attendance: true, way: 'PHONE', forgotten: 'CLOSE' },
-      { date: '2026-12-26', kind: 'SHIFT', holiday: null, shift: { id: 'morning', name: 'Morning', starts: '22:00', ends: '06:00', restFrom: null, restTo: null, graceMinutes: 0 }, shop: MAIN, attendance: true, way: 'PHONE', forgotten: 'CLOSE' },
+      { date: '2026-12-25', kind: 'SHIFT', holiday: null, shift: { id: 'morning', name: 'Morning', starts: '09:00', ends: '18:00', restFrom: '13:00', restTo: '14:00', graceMinutes: 10 }, shop: MAIN, attendance: true, way: 'PHONE', forgotten: 'CLOSE', leave: null },
+      { date: '2026-12-26', kind: 'SHIFT', holiday: null, shift: { id: 'morning', name: 'Morning', starts: '22:00', ends: '06:00', restFrom: null, restTo: null, graceMinutes: 0 }, shop: MAIN, attendance: true, way: 'PHONE', forgotten: 'CLOSE', leave: null },
     ]);
   });
 
