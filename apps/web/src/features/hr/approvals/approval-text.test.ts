@@ -72,6 +72,10 @@ describe('what was decided', () => {
     expect(decidedDetails(decided({ kind: 'NEW_PHONE', date: null, request: null, phoneName: null }))).toEqual(['The name of the phone is not known']);
   });
 
+  it('names only the half that HR set beside half a day of leave', () => {
+    expect(decidedDetails(decided({ kind: 'DAY', request: null, result: { first: null, second: 'PRESENT' }, comment: null }))).toEqual(['Result set to: Second half present']);
+  });
+
   it('has the words of the person where HR kept the times they had asked for', () => {
     const times = { checkIn: at('08:58', '2026-12-21'), checkOut: at('19:05', '2026-12-21') };
     expect(decidedDetails(decided({ kind: 'DAY', decision: 'CORRECTED', times }))).toEqual(['Times kept: in 08:58, out 19:05', 'Asked for: out 19:05', '“My phone was empty”']);

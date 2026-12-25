@@ -76,7 +76,7 @@ function Panel({ person, types, onYear }: Pick<Props, 'types' | 'onYear'> & { pe
         </ul>
       )}
       {others.map(({ typeId, text }) => <Banner key={`${typeId} ${text}`} tone="warning" title={`${types.find(({ id }) => id === typeId)?.name ?? 'Leave'}: to put right by hand`} message={text} />)}
-      {!person.canChange && <Note icon="lock">{activeSupportSessionId() ? 'You can look at these days, but not change them.' : 'This is your own record. Only the Owner can change your leave.'}</Note>}
+      {!person.canChange && <Note icon="lock">{activeSupportSessionId() ? 'You can look at these days, but not change them.' : 'This is your own record. Only the Owner can change your balance.'}</Note>}
       <SelectField label="Leave year" value={String(person.year.year)} onChange={(year) => onYear(Number(year))} options={person.years.map((year) => ({ value: String(year), label: yearText(year, yearStart) }))} />
       {person.lines.length
         ? <DataTable caption="Lines of the leave year" columns={LINES} rows={person.lines} rowKey={(line) => line.id ?? `${line.kind} ${line.type.id} ${line.day}`} />
@@ -86,12 +86,13 @@ function Panel({ person, types, onYear }: Pick<Props, 'types' | 'onYear'> & { pe
   );
 }
 
-function BalanceOf({ balance: { name, left, fromLastYear, creditedThisYear }, late }: { balance: LeaveBalance; late: number }) {
+export function BalanceOf({ balance: { name, left, fromLastYear, creditedThisYear, comingLeave }, late }: { balance: LeaveBalance; late: number }) {
   return (
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0">
         <p className="hr-body-medium break-words">{name}</p>
         <p className="hr-foot text-hr-muted">{fromLastYear !== null && `${fromLastYear} from last year, `}{creditedThisYear} added this year</p>
+        {!!comingLeave && <p className="hr-foot text-hr-muted">{daysText(comingLeave)} of coming leave {comingLeave === 1 ? 'is' : 'are'} taken off already</p>}
         {late > 0 && <p className="hr-foot text-hr-warning">{daysText(late)} should have been given by now</p>}
       </div>
       <p className="hr-body-medium shrink-0">{daysText(left!)} left</p>
@@ -103,7 +104,7 @@ function BalanceOf({ balance: { name, left, fromLastYear, creditedThisYear }, la
 function About({ line }: { line: LeaveLine }) {
   return (
     <>
-      <span className="block">{lineText(line)}</span>
+      <span className="block">{line.requestId ? <TextLink to={`/hr/leave/requests?open=${line.requestId}`}>{lineText(line)}</TextLink> : lineText(line)}</span>
       {line.kind === 'CARRIED_OVER' && !line.id && <span className="hr-foot block text-hr-muted">Not confirmed yet</span>}
       {line.reason && <span className="hr-foot block wrap-anywhere">{line.reason}</span>}
       {line.giveBy && <span className="hr-foot block text-hr-muted">To be given by {formatDate(line.giveBy)}</span>}

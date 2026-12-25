@@ -87,6 +87,7 @@ beforeEach(() => {
     '/hr-shops': () => [{ id: 's1', name: 'T. Nagar' }],
     '/hr-history': () => [],
     '/hr-leave/types': () => [EARNED, CASUAL, UNPAID],
+    '/hr-leave/requests': () => [],
     '/hr-leave/balances': () => [row('e1', 'Asha Rao'), row('e2', 'Bala Kumar')],
     '/hr-leave/balances/e1': () => person(),
   };
@@ -122,7 +123,7 @@ describe.each([
     expect(leaveCalls()).toEqual([]);
   });
 
-  it.each(['/hr/leave', '/hr/leave/balances', '/hr/leave/balances/import', '/hr/leave/types'])('%s says that it is not switched on', async (path) => {
+  it.each(['/hr/leave', '/hr/leave/requests', '/hr/leave/calendar', '/hr/leave/away', '/hr/leave/balances', '/hr/leave/balances/import', '/hr/leave/types'])('%s says that it is not switched on', async (path) => {
     open(path);
     expect(await screen.findByText('Leave is not switched on')).toBeInTheDocument();
     expect(leaveCalls()).toEqual([]);
@@ -135,16 +136,16 @@ describe.each([
 });
 
 describe('who sees leave', () => {
-  it('stands in the menu, leads to the balances, and is a kind of its own in the history', async () => {
+  it('stands in the menu, leads to the leave that is recorded, and is a kind of its own in the history', async () => {
     open('/hr/leave');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Leave balances' })).toBeInTheDocument();
-    expect(address()).toBe('/hr/leave/balances');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Leave requests' })).toBeInTheDocument();
+    expect(address()).toBe('/hr/leave/requests');
     const menu = await menuLinks();
     expect(menu.getByRole('link', { name: 'Leave' })).toHaveAttribute('aria-current', 'page');
     fireEvent.click(menu.getByRole('link', { name: 'Change history' }));
     choose(await screen.findByRole('combobox', { name: /Kind of change/ }), 'Leave');
     await waitFor(() => expect(asked('/hr-history').at(-1)).toMatchObject({ kind: 'leave' }));
-    expect(await screen.findByText('Changes to leave types, opening balances and days by hand are listed here as they happen.')).toBeInTheDocument();
+    expect(await screen.findByText('Changes to leave, leave types, opening balances and days by hand are listed here as they happen.')).toBeInTheDocument();
   });
 
   it('is only for the Owner and HR where there is an HR role', async () => {
@@ -487,6 +488,18 @@ describe('one person', () => {
     await waitFor(() => expect(address()).toBe('/hr/leave/balances'));
   });
 
+  it('says how much leave lies ahead, and leads from a line to its leave', async () => {
+    answers['/hr-leave/balances'] = () => [row('e1', 'Asha Rao', { balances: [balance(CASUAL, { left: 9, comingLeave: 3 })] })];
+    answers['/hr-leave/balances/e1'] = () => person({ balances: [balance(CASUAL, { left: 9, comingLeave: 3 })], lines: [line({ kind: 'TAKEN', days: -1, after: 9, requestId: 'r7' }), line({ id: 'l2' })] });
+    open('/hr/leave/balances');
+    expect(await screen.findByText('3 days coming')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Asha Rao' }));
+    const drawer = await window_('Asha Rao');
+    expect(await drawer.findByText('3 days of coming leave are taken off already')).toBeInTheDocument();
+    expect(drawer.getByRole('link', { name: 'Taken' })).toHaveAttribute('href', '/hr/leave/requests?open=r7');
+    expect(drawer.queryByRole('link', { name: 'Given' })).not.toBeInTheDocument();
+  });
+
   it('shows another leave year, which stands in the address', async () => {
     answers['/hr-leave/balances/e1'] = ({ year }) => person(year === YEAR - 1 ? { year: { year: YEAR - 1, from: STARTED, to: `${YEAR - 1}-12-31` }, lines: [] } : {});
     const drawer = await openPerson();
@@ -528,7 +541,7 @@ describe('one person', () => {
   it('has no buttons on the own record, and one sentence why', async () => {
     answers['/hr-leave/balances/e1'] = () => person({ canChange: false });
     const drawer = await openPerson();
-    expect(drawer.getByText('This is your own record. Only the Owner can change your leave.')).toBeInTheDocument();
+    expect(drawer.getByText('This is your own record. Only the Owner can change your balance.')).toBeInTheDocument();
     expect(drawer.queryByRole('button', { name: /Opening balance|Add or take/ })).not.toBeInTheDocument();
   });
 
@@ -720,6 +733,9 @@ it('the change history says it in words', () => {
   expect(words('validFrom', '2027-04-01', null)).toBe('It was to start on: 1 Apr 2027');
   expect(words('leaveDays', '7', '8.5', 'LEAVE_OPENING_SET')).toBe('Days of leave: 7 → 8.5');
   expect(words('giveBy', null, '2027-01-31', 'LEAVE_DAYS_ADJUSTED')).toBe('To be given by: 31 Jan 2027');
+  expect([words('firstDay', null, '2027-01-04', 'LEAVE_RECORDED'), words('lastDay', '2027-01-06', '2027-01-05', 'LEAVE_CHANGED')]).toEqual(['First day: 4 Jan 2027', 'Last day: 6 Jan 2027 → 5 Jan 2027']);
+  expect([words('leavePart', null, 'FIRST', 'LEAVE_RECORDED'), words('unpaidDays', '1', '0.5', 'LEAVE_COUNTED_AGAIN')]).toEqual(['Part of the day: The first half', 'Unpaid days: 1 → 0.5']);
+  expect(words('takenOut', null, '2027-01-04, 2027-01-05', 'LEAVE_CHANGED')).toBe('Days taken out: 4 Jan 2027, 5 Jan 2027');
   expect(words('setting', null, 'LEAVE_FROM', 'SETTING_SET')).toBe('Setting: First day of leave');
   expect(words('leaveFrom', null, '2027-01-01', 'SETTING_SET')).toBe('First day of leave: 1 Jan 2027');
   expect(words('leaveYearStart', '1', '4', 'SETTING_SET')).toBe('The leave year starts on: 1 January → 1 April');

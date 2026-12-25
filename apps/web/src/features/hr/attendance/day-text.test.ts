@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Day, DayPlace, HalfResult } from '@/hooks/use-attendance';
-import { asha, at, closed, day, empty, night, punch, row } from './attendance-fixtures';
-import { dayText, flagsOf, GROUPS, inGroup, placeText, REASON, reasonsOf, resultText, shiftText } from './day-text';
+import { asha, at, closed, day, empty, night, onLeave, punch, row } from './attendance-fixtures';
+import { canKeepLeave, dayText, flagsOf, GROUPS, handText, inGroup, placeText, REASON, reasonsOf, resultText, shiftText } from './day-text';
 
 const PLAIN = { waiting: false, corrected: false };
 const halves = (first: HalfResult | null, second = first): Partial<Day> => ({ first, second });
@@ -28,8 +28,20 @@ describe('the word for a day', () => {
     [{ state: 'COMING', ...empty }, 'Still to come'],
     [{ state: 'NO_ATTENDANCE', ...empty }, 'No attendance'],
     [{ state: 'NO_ATTENDANCE', kind: 'NOT_WORKING', shift: null, ...empty }, 'Does not work here'],
+    [halves('LEAVE', 'UNPAID_LEAVE'), 'First half on leave, second half unpaid leave'],
+    [{ kind: 'NO_SHIFT', shift: null, ...halves('LEAVE', null) }, 'First half on leave, second half no shift'],
+    // A day to come and one before attendance have no result, and still the leave.
+    [{ state: 'COMING', ...empty, leave: { first: onLeave(), second: onLeave() } }, 'On leave'],
+    [{ state: 'COMING', ...empty, leave: { first: null, second: onLeave({ paid: false }) } }, 'First half still to come, second half unpaid leave'],
+    [{ state: 'NO_ATTENDANCE', ...empty, first: 'LEAVE', leave: { first: onLeave(), second: null } }, 'First half on leave, second half no attendance'],
+    // They can still come in the other half.
+    [{ state: 'NOT_IN', ...empty, leave: { first: onLeave(), second: null } }, 'Not in'],
   ])('%o is "%s"', (patch, text) => {
     expect(resultText(day(patch))).toBe(text);
+  });
+
+  it('has only the halves that HR set', () => {
+    expect([handText({ first: 'PRESENT', second: 'PRESENT' }), handText({ first: 'PRESENT', second: null }), handText({ first: null, second: 'ABSENT' })]).toEqual(['Present', 'First half present', 'Second half absent']);
   });
 
   it('is never "Absent" while the day is open', () => {
@@ -129,6 +141,10 @@ describe('why a day waits', () => {
     ['a shift on a holiday, from a server that cannot keep the day', { ...holiday(), ...empty, kept: undefined }, ['TO_BE_MARKED']],
     ['nobody came, on a holiday with a shift', { ...empty, ...halves('ABSENT'), holiday: 'Pongal' }, ['ABSENT_HOLIDAY']],
     ['times typed after a result that takes the pay', { ...halves('ABSENT'), ...correctedBy({ lookAgain: 'TIMES_AFTER_RESULT', result: { ...told, first: 'ABSENT', second: 'ABSENT' } }) }, ['TIMES_AFTER_RESULT']],
+    ['work on a whole day of leave', { ...halves('LEAVE'), leave: { first: onLeave(), second: onLeave() }, cameOnLeave: true, kept: null }, ['CAME_ON_LEAVE']],
+    ['work on leave until the shift closed the day', closed({ second: 'LEAVE', leave: { first: null, second: onLeave() }, cameOnLeave: true, kept: null }), ['CLOSED', 'CAME_ON_LEAVE']],
+    ['a half that was missed beside a half on leave', { first: 'LEAVE', second: 'ABSENT', leave: { first: onLeave(), second: null }, cameOnLeave: false }, ['HALF_ABSENT']],
+    ['a half on leave without a shift', { kind: 'NO_SHIFT', shift: null, ...halves('LEAVE', null), leave: { first: onLeave(), second: null } }, ['NO_SHIFT']],
     ['two check-ins in a row', { punches: [punch(), punch({ id: 'p3', time: at('09:10') }), punch({ id: 'p2', kind: 'OUT' })] }, ['NOT_SURE']],
     ['a result by hand that leaves the end open', { endOpen: true, checkOut: null, punches: [punch({ state: 'TO_CHECK' })], ...correctedBy({ result: { ...told, first: 'PRESENT', second: 'PRESENT' } }) }, ['NOT_COMPLETE']],
     ['a shift changed after a correction', correctedBy({ lookAgain: 'DAY_CHANGED', result: { ...told, first: 'ABSENT', second: 'ABSENT' } }), ['DAY_CHANGED']],
@@ -155,6 +171,12 @@ describe('why a day waits', () => {
     expect(reasonsOf(day({ state: 'NO_ATTENDANCE', ...empty, punches: [punch({ state: 'REFUSED' })] }))).toEqual([]);
     expect(reasonsOf(day())).toEqual([]);
   });
+});
+
+it('leave can be kept once it is settled when the work ended, and only one time', () => {
+  const came = (patch: Partial<Day> = {}) => canKeepLeave(day({ cameOnLeave: true, kept: null, ...patch }));
+  expect(came()).toBe(true);
+  expect([came({ endOpen: true }), came({ kept: { reason: 'Agreed', by: 'Meena', at: at('19:00') } }), came({ cameOnLeave: undefined }), came({ kept: undefined })]).toEqual([false, false, false, false]);
 });
 
 describe('the place', () => {

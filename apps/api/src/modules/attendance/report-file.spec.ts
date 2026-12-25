@@ -45,6 +45,7 @@ describe('the table', () => {
 
 it('a day without a result has the word of its state', () => {
   const open = (state: ReportDay['state']) => resultText({ state, first: null, second: null });
+  expect(resultText({ state: 'DONE', first: 'LEAVE', second: null })).toBe('First half on leave, second half no shift');
   expect([open('WORKING'), open('NOT_COMPLETE'), open('TO_BE_MARKED'), open('DONE')]).toEqual(['In', 'Not complete', 'To be marked by HR', 'No shift']);
 });
 
