@@ -1,5 +1,5 @@
 import type { HrAccountWay, HrPayChange, PayLineUnit, PayType, Prisma } from '@prisma/client';
-import type { HrOffice } from '../../../common/auth/hr-office.service';
+import { type HrOffice, hrRefusal } from '../../../common/auth/hr-office.service';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { companyToday } from '../../../common/utils/tenant-today';
@@ -27,14 +27,16 @@ export async function waitsForOwner(db: PrismaService, office: HrOffice, user: R
   return (await office.has(companyId, 'hr-payroll')) ? 'WAITS' : 'OWNER_ONLY';
 }
 
+export const onlyOwnerNow = () => hrRefusal('OWNER_ONLY', 'The new payroll is switched off at the moment. Until then only the Owner can change this.');
+
 /** `day`: the first one, and for PAY_END the last one. `changes`: as the history would say it if it counted at once. */
 export type NewPayChange = { employeeId: string; day: Date; reason: string | null; changes: HrChange[] } & (
   | { kind: 'PAY_SET'; componentId: string; unit: PayLineUnit; amount: Prisma.Decimal; payType: PayType }
   | { kind: 'PAY_END'; componentId: string; lineId: string }
   | { kind: HrAccountWay; facts: AccountFacts }
 );
-/** One change waits for each part of a person, and one for each way to be paid. */
-type Of = { employeeId: string } & ({ componentId: string } | { way: HrAccountWay });
+/** One change waits for each part of a person, and one for each way to be paid. Without a person: a part of everybody. */
+type Of = { employeeId: string; way: HrAccountWay } | { employeeId?: string; componentId: string };
 
 /** Stores a change that waits, in place of the one that waits for the same part or way. The same one again writes nothing. */
 export async function askOwner(tx: Tx, user: RequestUser, { employeeId, day, reason, changes, ...change }: NewPayChange): Promise<void> {
@@ -58,13 +60,13 @@ export async function endWaiting(tx: Tx, of: Of, by: RequestUser): Promise<void>
   await tx.hrPayChange.updateMany({ where: waiting(requireCompanyId(by), of), data: { state: 'REPLACED', decidedById: by.id, decidedAt: new Date(), ...NO_NUMBERS } });
 }
 
-const waiting = (companyId: string, { employeeId, ...of }: Of) => ({ companyId, employeeId, state: 'WAITING', ...('way' in of ? { kind: of.way } : of) }) satisfies Prisma.HrPayChangeWhereInput;
+const waiting = (companyId: string, of: Of) => ({ companyId, employeeId: of.employeeId, state: 'WAITING', ...('way' in of ? { kind: of.way } : { componentId: of.componentId }) }) satisfies Prisma.HrPayChangeWhereInput;
 
 const NO_ACCOUNT: AccountFacts = { holder: null, ifsc: null, upiId: null, sealed: null };
 /** Account numbers and UPI IDs are kept only while a change waits. */
-const NO_NUMBERS = { hint: null, kekId: null, wrappedKey: null, ciphertext: null, upiId: null };
+export const NO_NUMBERS = { hint: null, kekId: null, wrappedKey: null, ciphertext: null, upiId: null };
 
-const factsOf = ({ holder, ifsc, upiId, hint, kekId, wrappedKey, ciphertext }: HrPayChange): AccountFacts =>
+export const factsOf = ({ holder, ifsc, upiId, hint, kekId, wrappedKey, ciphertext }: HrPayChange): AccountFacts =>
   ({ holder, ifsc, upiId, sealed: ciphertext === null ? null : ({ hint, kekId, wrappedKey, ciphertext } as Sealed) });
 
 /** Everything but the account, to compare two. */

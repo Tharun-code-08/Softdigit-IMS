@@ -28,10 +28,12 @@ export type TotalsCompany = {
   people: readonly TotalsPerson[];
   /** The records of the person who sends the file. None for the Owner, who may enter their own. */
   own: readonly string[];
+  /** Whether this person may hear who is free from professional tax. Nobody else is warned about the tax of anybody, or a warning that is not there would say it. */
+  tellsTaxFree: boolean;
 };
 type CheckedTotals = { checked: string; people: number; changed: number; errors: number; warnings: number; rows: CheckedRow[] };
 
-const FIELDS = ['pay', 'payWithoutBonus', 'incomeTax', 'ptFirstHalf', 'ptSecondHalf', 'lastYearPay'] as const satisfies readonly TotalsField[];
+export const TOTALS_FIELDS = ['pay', 'payWithoutBonus', 'incomeTax', 'ptFirstHalf', 'ptSecondHalf', 'lastYearPay'] as const satisfies readonly TotalsField[];
 const TAX_FIELDS = ['ptFirstHalf', 'ptSecondHalf'] as const;
 const isTax = (field: TotalsField) => field === 'ptFirstHalf' || field === 'ptSecondHalf';
 const ZERO = new Prisma.Decimal(0);
@@ -56,7 +58,7 @@ export const taxOf: CellReader<Prisma.Decimal> = (cell) => (same(cell.text) === 
 /** Totals that cannot be, for the file and for one person typed in. */
 export function wrongTotals(totals: Totals): Wrong[] {
   const wrong = (field: TotalsField, code: Wrong['code']): Wrong => ({ field, code, text: WRONG[code] });
-  return FIELDS.flatMap((field) => {
+  return TOTALS_FIELDS.flatMap((field) => {
     const amount = totals[field];
     if (!amount) return [];
     // More does not fit into the column.
@@ -66,13 +68,13 @@ export function wrongTotals(totals: Totals): Wrong[] {
 }
 
 /** Why nobody asks for the totals of a person; null: they work here in the first month, and did before. */
-function whyNot({ name, joiningDate, notPaidFrom, ...person }: TotalsPerson, firstMonth: Date): string | null {
+export function whyNoTotals({ name, joiningDate, notPaidFrom, ...person }: TotalsPerson, firstMonth: Date): string | null {
   const month = monthInWords(firstMonth);
   if (joiningDate && joiningDate >= firstMonth) return `${name} did not work here before ${inWords(firstMonth)}.`;
   if (!workingPeriod({ ...person, joiningDate }, firstMonth, dayBefore(monthsLater(firstMonth, 1)))) return `${name} does not work here in ${month}.`;
   return notPaidFrom && notPaidFrom <= firstMonth ? `${name} is not paid through payroll in ${month}.` : null;
 }
-export const belongsInTotals = (person: TotalsPerson, firstMonth: Date): boolean => whyNot(person, firstMonth) === null;
+export const belongsInTotals = (person: TotalsPerson, firstMonth: Date): boolean => whyNoTotals(person, firstMonth) === null;
 
 /** Throws only what concerns the file as a whole. `checksum`: of the file. */
 export function checkTotals(sheet: Sheet, checksum: string, company: TotalsCompany): { result: CheckedTotals; people: { employeeId: string; totals: Totals }[] } {
@@ -81,7 +83,7 @@ export function checkTotals(sheet: Sheet, checksum: string, company: TotalsCompa
   const header = readHeader(sheet, columns.map(({ name }) => name), [NUMBER_COLUMN]);
   const rows = filledRows(sheet, header).map(({ number, cells }) => new Row(number, cells, header.columnOf));
   const found = peopleIn(rows, header, company.people, (person) => {
-    const why = whyNot(person, firstMonth);
+    const why = whyNoTotals(person, firstMonth);
     if (why) return { code: 'NOT_HERE_THEN', text: `${why} Delete the row.` };
     if (own.includes(person.id)) return { code: 'OWN_RECORD', text: 'The Owner enters this. Delete the row.' };
     return person.isHidden ? { code: 'PAY_HIDDEN', text: 'The Owner enters this. Delete the row.' } : null;
@@ -101,13 +103,13 @@ export function checkTotals(sheet: Sheet, checksum: string, company: TotalsCompa
   return { result: { checked, ...result }, people: people.map(({ person, totals }) => ({ employeeId: person.id, totals })) };
 }
 
-const inWriting = (totals: Totals) => FIELDS.map((field) => totals[field]?.toFixed(2) ?? null);
+const inWriting = (totals: Totals) => TOTALS_FIELDS.map((field) => totals[field]?.toFixed(2) ?? null);
 
 /**
  * The totals of one row. An empty cell leaves what is saved for the same first month, so a file can hold a single column. Null
  * when they cannot be saved: then the row says why.
  */
-function totalsOf(row: Row<string>, person: TotalsPerson, columnOf: ReadonlyMap<TotalsField, string>, { firstMonth, law }: TotalsCompany): Totals | null {
+function totalsOf(row: Row<string>, person: TotalsPerson, columnOf: ReadonlyMap<TotalsField, string>, { firstMonth, law, tellsTaxFree }: TotalsCompany): Totals | null {
   const saved = person.saved?.firstMonth.getTime() === firstMonth.getTime() ? person.saved : null;
   const errorsBefore = row.problems.filter(({ kind }) => kind === 'ERROR').length;
   const read = (field: TotalsField, whenEmpty: () => Prisma.Decimal | null): Prisma.Decimal | null => {
@@ -125,14 +127,14 @@ function totalsOf(row: Row<string>, person: TotalsPerson, columnOf: ReadonlyMap<
   // Only once every cell is an amount: otherwise it would be compared with something that nobody typed.
   if (!hasErrors()) for (const { field, code, text } of wrongTotals(totals)) row.error(columnOf.get(field)!, code, text);
   if (hasErrors()) return null;
-  warnAbout(row, person, totals, columnOf, { firstMonth, law });
+  warnAbout(row, person, totals, columnOf, { firstMonth, law, tellsTaxFree });
   return totals;
 }
 
-function warnAbout(row: Row<string>, { joiningDate, taxFree }: TotalsPerson, totals: Totals, columnOf: ReadonlyMap<TotalsField, string>, { firstMonth, law }: Pick<TotalsCompany, 'firstMonth' | 'law'>): void {
+function warnAbout(row: Row<string>, { joiningDate, taxFree }: TotalsPerson, totals: Totals, columnOf: ReadonlyMap<TotalsField, string>, { firstMonth, law, tellsTaxFree }: Pick<TotalsCompany, 'firstMonth' | 'law' | 'tellsTaxFree'>): void {
   const taxColumns = TAX_FIELDS.flatMap((field) => { const column = columnOf.get(field); return column ? [{ field, column }] : []; });
   const halves = halvesInWords(firstMonth);
-  if (!taxFree) {
+  if (tellsTaxFree && !taxFree) {
     for (const { field, column } of taxColumns) if (!totals[field]) row.warn(column, 'TAX_NOT_SAID', `Nobody has said what was taken for ${halves[field]}. Type it, or: Not taken yet.`);
   }
   const taken = TAX_FIELDS.reduce((sum, field) => sum.plus(totals[field] ?? 0), ZERO);

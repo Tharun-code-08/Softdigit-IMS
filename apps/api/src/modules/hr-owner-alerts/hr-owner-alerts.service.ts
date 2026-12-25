@@ -16,7 +16,8 @@ import { describeInApp, describeInMail, type OwnerAlert } from './owner-alert-te
 import { DAY, isDue, lastEvening, MINUTE } from './owner-alert-times';
 
 type Db = Pick<Prisma.TransactionClient, 'hrOwnerAlert' | 'hrHistory' | 'employee' | 'user'>;
-type Alert = OwnerAlert & { id: string; marked: boolean; mailTries: number };
+/** `knownTo`: who made the change, and the Owner who said yes to it. Nobody is told of their own. */
+type Alert = OwnerAlert & { id: string; marked: boolean; mailTries: number; knownTo: string[] };
 
 const ROWS_AT_ONCE = 5_000;
 /** What is emailed at once is not emailed once for every person: what comes in these minutes goes out together. */
@@ -106,7 +107,7 @@ export class HrOwnerAlertsService {
         ORDER BY created_at LIMIT ${ROWS_AT_ONCE} FOR UPDATE SKIP LOCKED`;
       const [alerts, owners] = [await this.read(tx, companyId, waiting), await this.ownersOf(tx, companyId)];
       // Not without an HR role, and nobody is told of their own change. With no Owner who can sign in it waits for one.
-      const counts = ({ kind, marked, actor }: Alert) => (isOn || marked) && (kind !== HrOwnerAlertKind.STAFF || tellsOfStaff) && (!owners.length || owners.some(({ id }) => id !== actor.id));
+      const counts = ({ kind, marked, knownTo }: Alert) => (isOn || marked) && (kind !== HrOwnerAlertKind.STAFF || tellsOfStaff) && (!owners.length || owners.some(({ id }) => !knownTo.includes(id)));
       await tx.hrOwnerAlert.deleteMany({ where: { id: idsOf(alerts.filter((alert) => !counts(alert))) } });
       if (!owners.length) return [];
       const due = byActorAndKind(alerts.filter(counts)).filter((group) => isDue(group, now, evening));
@@ -115,7 +116,7 @@ export class HrOwnerAlertsService {
       const notifications = due.flatMap((group) => {
         const { title, message, link } = describeInApp(group, timeZone);
         return owners
-          .filter(({ id }) => id !== group[0].actor.id)
+          .filter(({ id }) => !group[0].knownTo.includes(id))
           .map(({ id: userId }) => ({
             userId, companyId, title, message, ...NOTIFICATION[group[0].kind], module: NotificationModule.SYSTEM,
             deepLink: link, actionUrl: link, expiresAt: new Date(now.getTime() + SHOWN_IN_APP),
@@ -163,7 +164,7 @@ export class HrOwnerAlertsService {
     const readers = owners.filter(({ email }) => hasRealEmail(email));
     const reached = new Set<string>();
     for (const { id: ownerId, email: to } of readers) {
-      const theirs = alerts.filter(({ actor }) => actor.id !== ownerId);
+      const theirs = alerts.filter(({ knownTo }) => !knownTo.includes(ownerId));
       if (!theirs.length) continue;
       const email = renderNoticeEmail(describeInMail(theirs, { companyName, timeZone, origin: resolvePublicWebOrigin(this.config) }));
       try {
@@ -175,7 +176,7 @@ export class HrOwnerAlertsService {
       }
     }
     // Done when one Owner has it: another try would send it to them twice. Also when there is nobody to write to.
-    const isDone = ({ id, actor }: Alert) => reached.has(id) || readers.every((owner) => owner.id === actor.id);
+    const isDone = ({ id, knownTo }: Alert) => reached.has(id) || readers.every((owner) => knownTo.includes(owner.id));
     await this.prisma.hrOwnerAlert.updateMany({ where: { id: idsOf(alerts.filter(isDone)) }, data: { mailedAt: now } });
     const lost = alerts.filter((alert) => !isDone(alert) && alert.mailTries >= MAIL_TRIES).length;
     if (lost) this.logger.error(`No email reached an Owner of company ${companyId} about ${lost} change(s) to staff, pay or bank details, and it is not tried again. They are in the app.`);
@@ -224,6 +225,7 @@ export class HrOwnerAlertsService {
       actor: actorOf.get(actorId) ?? { id: actorId, name: 'A former user', email: '' },
       employee: employeeId ? nameOf(employeeId, at) : null,
       component: (changes as HrChange[]).find(({ field }) => field === 'component')?.to ?? null,
+      knownTo: [actorId, ...(changes as HrChange[]).flatMap(({ field, to }) => (field === 'confirmedBy' && to ? [to] : []))],
       asks: (ASKS_OWNER as readonly string[]).includes(action),
       steps: kind === HrOwnerAlertKind.STAFF ? staffSteps({ action, changes: changes as HrChange[] }) : [],
     }));
@@ -233,7 +235,7 @@ export class HrOwnerAlertsService {
 function byActorAndKind(alerts: Alert[]): Alert[][] {
   const groups = new Map<string, Alert[]>();
   for (const alert of alerts) {
-    const key = `${alert.kind} ${alert.actor.id} ${alert.asks}`;
+    const key = `${alert.kind} ${alert.knownTo.join(' ')} ${alert.asks}`;
     groups.set(key, [...(groups.get(key) ?? []), alert]);
   }
   return [...groups.values()];

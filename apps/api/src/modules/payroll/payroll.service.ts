@@ -4,7 +4,7 @@ import { AuditAction, PayrollRunStatus, PayType, Prisma, RoleName, type SalaryPa
 import { AuditService, type AuditLogParams } from '../audit/audit.service';
 import { throwDuplicateRecordConflict } from '../../common/errors/duplicate-conflict';
 import { assertPayShown, isPayHiddenFrom, PayHidden } from '../../common/auth/hidden-pay';
-import { HrOffice, type HrRules } from '../../common/auth/hr-office.service';
+import { HrOffice, hrRefusal, type HrRules } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -26,8 +26,9 @@ import type { PayslipLineDto } from './dto/payslip-line.dto';
 import type { ReturnRunDto } from './dto/return-run.dto';
 import type { ReviewRunDto } from './dto/review-run.dto';
 import { payMonth, type PayMonth } from './month-pay';
-import { checkPay, checkPayEnd, getComponent, requireEmployee, type SentPay, WHOSE, writePay, writePayEnd } from './pay-line-changes';
-import { endComponent } from './pay-line-writes';
+import { assertKindFits, checkPay, checkPayEnd, getComponent, requireEmployee, type SentPay, WHOSE, writePay, writePayEnd } from './pay-line-changes';
+import { endComponent, endedChanges, paySetChanges } from './pay-line-writes';
+import { askOwner, endWaiting, onlyOwnerNow, waitsForOwner } from './changes/pay-changes';
 import { formatDay, NOT_CORRECTED, parseDay, payLineState, type PayLineSpan } from './pay-lines';
 import { monthInWords } from './pay-months';
 import { assertSimpleMonth, assertSimpleRun, RUN_OF_A_MONTH } from './run-method';
@@ -88,6 +89,9 @@ function withState<T extends PayLineSpan>(line: T, today: Date) {
   const { endReason: _endReason, ...shown } = line;
   return { ...shown, state: payLineState(line, today) };
 }
+
+/** Nothing can wait for many people at once. */
+const onlyOwnerEndsForAll = () => hrRefusal('OWNER_ONLY', 'Every change of pay waits for the Owner here, so only the Owner can end a part for everybody.');
 
 const STATUS_WORDS: Record<PayrollRunStatus, string> = {
   DRAFT: 'a draft',
@@ -245,6 +249,7 @@ export class PayrollService {
     await this.hasNewPayroll(companyId, dto.kind, dto.wageGroup, dto.calc, dto.percentOfId);
     const timeZone = await companyTimeZone(this.prisma, companyId);
     const rules = await this.hrOffice.rulesFor(user);
+    const waits = await waitsForOwner(this.prisma, this.hrOffice, user);
     const { existing, updated } = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const existing = await getComponent(tx, companyId, id);
       const settings = partSettings(existing, dto);
@@ -276,7 +281,9 @@ export class PayrollService {
               details: { employeeCount },
             });
           }
+          if (waits !== 'COUNTS') throw onlyOwnerEndsForAll();
           await endComponent(tx, companyId, id, lastDay);
+          await endWaiting(tx, { componentId: id }, user);
         } else {
           const today = businessDate(new Date(), timeZone);
           const employeeCount = staffWith((line) => payLineState(line, today) !== null);
@@ -293,7 +300,11 @@ export class PayrollService {
       }
       if (settings.kind === 'OLD_STATUTORY' && existing.kind !== 'OLD_STATUTORY') {
         const firstMonth = await firstPayMonth(tx, companyId);
-        if (firstMonth) await endOldPart(tx, user, rules, existing, firstMonth);
+        if (firstMonth) {
+          if (waits !== 'COUNTS') throw onlyOwnerEndsForAll();
+          await endOldPart(tx, user, rules, existing, firstMonth);
+          await endWaiting(tx, { componentId: id }, user);
+        }
       }
       const updated = await tx.salaryComponent.update({
         where: { id },
@@ -367,13 +378,25 @@ export class PayrollService {
     const effectiveFrom = dto.effectiveFrom ? parseDay(dto.effectiveFrom) : today;
     const rules = await this.hrOffice.rulesFor(user);
     const hasNewPayroll = await this.hasNewPayroll(companyId, dto.unit, dto.reason);
-    const changer = { user, rules, hasNewPayroll };
+    const waits = await waitsForOwner(this.prisma, this.hrOffice, user);
+    const changer = { user, actor: user, rules, hasNewPayroll };
     const sent = { employeeId, componentId: dto.componentId, unit: dto.unit ?? 'AMOUNT', amount: new Prisma.Decimal(dto.amount), effectiveFrom, reason: dto.reason } satisfies SentPay;
 
     const line = await runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const id = await writePay(tx, changer, sent, await checkPay(tx, changer, sent), timeZone);
+      const checked = await checkPay(tx, changer, sent);
+      if (waits === 'OWNER_ONLY') throw onlyOwnerNow();
+      if (waits === 'WAITS') {
+        const { component, payType, lastDay } = checked;
+        const changes = paySetChanges(component, { ...sent, payType, lastDay });
+        assertKindFits(component, checked.firstMonth, lastDay);
+        await askOwner(tx, user, { kind: 'PAY_SET', employeeId, componentId: component.id, unit: sent.unit, amount: sent.amount, payType, day: effectiveFrom, reason: dto.reason ?? null, changes });
+        return null;
+      }
+      const id = await writePay(tx, changer, sent, checked, timeZone);
+      await endWaiting(tx, { employeeId, componentId: sent.componentId }, user);
       return tx.employeeSalaryStructureLine.findUniqueOrThrow({ where: { id }, select: structureLineSelect });
     });
+    if (!line) return { waits: true };
 
     // Amounts stay out of the audit log: people without access to pay can read it.
     await this.auditStrict(user, {
@@ -393,10 +416,19 @@ export class PayrollService {
     const companyId = requireCompanyId(user);
     const rules = await this.hrOffice.rulesFor(user);
     const hasNewPayroll = await this.hasNewPayroll(companyId, reason);
-    const changer = { user, rules, hasNewPayroll };
+    const waits = await waitsForOwner(this.prisma, this.hrOffice, user);
+    const changer = { user, actor: user, rules, hasNewPayroll };
     const sent = { lineId, lastDay: parseDay(lastDay), reason };
     const line = await runSerializableTxWithRetry(this.prisma, async (tx) => {
-      await writePayEnd(tx, changer, sent, await checkPayEnd(tx, changer, sent));
+      const ending = await checkPayEnd(tx, changer, sent);
+      const { employeeId, componentId } = ending;
+      if (waits === 'OWNER_ONLY') throw onlyOwnerNow();
+      if (waits === 'WAITS') {
+        await askOwner(tx, user, { kind: 'PAY_END', employeeId, componentId, lineId, day: sent.lastDay, reason: reason ?? null, changes: endedChanges(ending, sent.lastDay).changes });
+        return null;
+      }
+      await writePayEnd(tx, changer, sent, ending);
+      await endWaiting(tx, { employeeId, componentId }, user);
       return tx.employeeSalaryStructureLine.findUniqueOrThrow({
         where: { id: lineId },
         select: {
@@ -405,6 +437,7 @@ export class PayrollService {
         },
       });
     });
+    if (!line) return { waits: true };
     const { component, ...removed } = line;
     await this.auditStrict(user, {
       action: AuditAction.UPDATE,

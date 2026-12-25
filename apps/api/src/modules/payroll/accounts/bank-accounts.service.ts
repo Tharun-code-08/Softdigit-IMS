@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, HrAccountWay } from '@prisma/client';
 import { assertPayShown } from '../../../common/auth/hidden-pay';
-import { HrOffice } from '../../../common/auth/hr-office.service';
+import { HrOffice, hrRefusal } from '../../../common/auth/hr-office.service';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
@@ -16,6 +16,8 @@ import type { Who } from '../../hr-job/job-store';
 import { BankYes } from '../../hr-notice/bank-yes.service';
 import { assertOpenDay, refused } from '../../hr-setup/refusals';
 import { newestFirst } from '../../hr-setup/shift-times';
+import { askOwner, endWaiting, onlyOwnerNow, waitsForOwner } from '../changes/pay-changes';
+import { changesOf } from '../changes/pay-changes.view';
 import { formatDay, parseDay } from '../pay-lines';
 import { type AccountDone, type AccountLines, type AccountStep, changeAccounts } from './account-changes';
 import { SAY, type BankAccountsDto, type NewBankAccountDto } from './bank-accounts.dto';
@@ -62,6 +64,8 @@ export class BankAccountsService {
       canChange: rules.mayChangePeople && !rules.isOwn(person) && holdsPermission(user.permissions ?? [], 'employee:write') && !user.apiKeyId && !user.supportSessionId,
       yes: !isNeeded ? 'NOT_NEEDED' : (await this.bankYes.isGiven(this.prisma, companyId, employeeId)) ? 'GIVEN' : 'MISSING',
       lines: await this.shown(lines, today),
+      waits: (await waitsForOwner(this.prisma, this.hrOffice, user)) === 'WAITS',
+      changes: await changesOf(this.prisma, companyId, employeeId, ['BANK', 'UPI']),
     };
   }
 
@@ -69,6 +73,7 @@ export class BankAccountsService {
     assertWhole(dto);
     const { way, from } = dto;
     const needsYes = !!(dto.account || dto.upi) && (await this.bankYes.isNeeded(requireCompanyId(user)));
+    const waits = await waitsForOwner(this.prisma, this.hrOffice, user);
     return this.write(user, employeeId, dto.version, async ({ tx, who, lines, today, by }) => {
       assertOpenDay('from', from, today, today);
       const day = parseDay(from);
@@ -76,12 +81,21 @@ export class BankAccountsService {
       const changes = accountChanges(accountOn(lines, way, day), facts, opener(who));
       if (!changes.length) return null;
       if (needsYes) await this.bankYes.assertGiven(tx, who.companyId, employeeId);
+      if (waits === 'OWNER_ONLY') throw onlyOwnerNow();
+      const said = [...changes, { field: 'from', from: null, to: from }];
+      if (waits === 'WAITS') {
+        await askOwner(tx, user, { kind: way, employeeId, facts, day, reason: null, changes: said });
+        return null;
+      }
       await enterAccount(tx, who, { way, from: day, facts }, today, by);
-      return { action: 'BANK_ACCOUNT_SET', changes: [...changes, { field: 'from', from: null, to: from }] };
+      await endWaiting(tx, { employeeId, way }, user);
+      return { action: 'BANK_ACCOUNT_SET', changes: said };
     });
   }
 
-  takeBack(user: RequestUser, employeeId: string, lineId: string, version: number): Promise<BankAccountsDto> {
+  /** Does not wait: another account can be entered in its place, and that one does. */
+  async takeBack(user: RequestUser, employeeId: string, lineId: string, version: number): Promise<BankAccountsDto> {
+    if ((await waitsForOwner(this.prisma, this.hrOffice, user)) !== 'COUNTS') throw hrRefusal('OWNER_ONLY', 'Every change of an account waits for the Owner here, so only the Owner can take one back. You can enter another one.');
     return this.write(user, employeeId, version, async ({ tx, who, lines, today }) => {
       const line = lines.find(({ id }) => id === lineId);
       if (!line) throw new NotFoundException({ code: 'ACCOUNT_NOT_FOUND', message: 'This account was not found. It may have been taken back already.' });

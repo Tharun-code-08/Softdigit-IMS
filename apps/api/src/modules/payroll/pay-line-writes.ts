@@ -3,7 +3,7 @@ import type { PayLineUnit, PayType, Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { businessDate } from '../../common/utils/business-date';
 import { requireCompanyId } from '../../common/utils/shop-scope';
-import { recordHrChange, recordHrChanges, type HrChange } from '../employees/hr-history';
+import { recordHrChange, recordHrChanges, type HrActor, type HrChange } from '../employees/hr-history';
 import type { Named } from '../hr-setup-list/setup-facts';
 import { formatDay, paidDays, replayPayLines, type PayLineEnd } from './pay-lines';
 import { groupBy } from './run-staff';
@@ -26,13 +26,16 @@ export const paySetChanges = ({ code, percentOf }: PayPart, { unit, amount, payT
   ...(lastDay ? [{ field: 'effectiveTo', to: formatDay(lastDay) }] : []),
 ];
 
+/** After a change that waited: the Owner who said yes. */
+const confirmedBy = (ownerId: string | undefined): HrChange[] => (ownerId ? [{ field: 'confirmedBy', to: ownerId }] : []);
+
 /**
  * Stores what was typed for one person and one part as the last entry, works out what it does to the other lines, and writes
  * the history. Answers the id of the new line.
  */
-export async function enterPayLine(tx: Tx, user: RequestUser, employeeId: string, part: PayPart & { id: string }, entry: PayEntry & { reason?: string }, timeZone: string): Promise<string> {
-  const { unit, amount, payType, effectiveFrom, lastDay, reason } = entry;
-  const pay = { companyId: requireCompanyId(user), employeeId, componentId: part.id };
+export async function enterPayLine(tx: Tx, user: HrActor, employeeId: string, part: PayPart & { id: string }, entry: PayEntry & { reason?: string; confirmedById?: string }, timeZone: string): Promise<string> {
+  const { unit, amount, payType, effectiveFrom, lastDay, reason, confirmedById } = entry;
+  const pay = { companyId: requireCompanyId(user as RequestUser), employeeId, componentId: part.id };
   const { _max } = await tx.employeeSalaryStructureLine.aggregate({ where: pay, _max: { createdAt: true } });
   // The order of the entries decides the result, so a new one is always the last, whatever the server's clock says.
   const createdAt = new Date(Math.max(Date.now(), (_max.createdAt?.getTime() ?? 0) + 1));
@@ -46,6 +49,7 @@ export async function enterPayLine(tx: Tx, user: RequestUser, employeeId: string
       reason,
       createdAt,
       createdById: user.id,
+      confirmedById,
       typedOn: businessDate(createdAt, timeZone),
       endedOn: lastDay,
       endedAt: lastDay && createdAt,
@@ -56,7 +60,7 @@ export async function enterPayLine(tx: Tx, user: RequestUser, employeeId: string
     select: { id: true },
   });
   await replayLines(tx, pay);
-  await recordHrChange(tx, user, { action: 'PAY_SET', employeeId, changes: paySetChanges(part, entry), reason });
+  await recordHrChange(tx, user, { action: 'PAY_SET', employeeId, changes: [...paySetChanges(part, entry), ...confirmedBy(confirmedById)], reason });
   return id;
 }
 
@@ -102,6 +106,8 @@ export async function replayLines(tx: Tx, pay: { companyId: string; componentId:
   await save(changes.filter(({ end }) => end.endReason !== 'CORRECTED'));
 }
 
+export const partNotSet = ({ id, name }: Named) => new ConflictException({ message: `${name} has no kind yet. Set it under Pay parts first.`, code: 'PART_NOT_SET', details: { part: { id, name } } });
+
 /**
  * After a replay: the new payroll has to know what it pays, so no line of a part without a kind counts from the first month
  * on. Only while it is switched on: nobody can set a kind without it.
@@ -110,25 +116,29 @@ export async function assertKindIsSet(tx: Tx, companyId: string, employeeId: str
   if (!firstMonth || kind) return;
   const lines = await tx.employeeSalaryStructureLine.findMany({ where: { companyId, employeeId, componentId: id }, select: { effectiveFrom: true, effectiveTo: true, endReason: true } });
   if (!lines.some((line) => paidDays(line, { from: firstMonth, to: null }))) return;
-  throw new ConflictException({ message: `${name} has no kind yet. Set it under Pay parts first.`, code: 'PART_NOT_SET', details: { part: { id, name } } });
+  throw partNotSet({ id, name });
 }
 
 type EndedPay = { employeeId: string; component: PayPart; unit: PayLineUnit; amount: Prisma.Decimal; effectiveFrom: Date; effectiveTo: Date | null };
 
-/** The lines of the history for pay that gets a last day, given as it was before. With a day before its first one it was taken out. */
-export async function recordPayEnded(tx: Tx, user: RequestUser, lines: EndedPay[], lastDay: Date, reason?: string): Promise<void> {
-  const write = (action: 'PAY_ENDED' | 'PAY_TAKEN_OUT', some: EndedPay[]) => some.length && recordHrChanges(tx, user, {
-    action, reason,
-    people: some.map(({ employeeId, component, unit, amount, effectiveFrom, effectiveTo }) => ({
-      employeeId,
-      changes: [
-        { field: 'component', to: component.code },
-        ...(unit === 'PERCENT' ? [{ field: 'percent', from: amount.toString() }, { field: 'percentOf', from: component.percentOf?.code }] : [{ field: 'amount', from: amount.toFixed(2) }]),
-        { field: 'effectiveFrom', from: formatDay(effectiveFrom) },
-        ...(action === 'PAY_ENDED' ? [{ field: 'effectiveTo', from: effectiveTo && formatDay(effectiveTo), to: formatDay(lastDay) }] : []),
-      ],
-    })),
-  });
-  await write('PAY_ENDED', lines.filter(({ effectiveFrom }) => effectiveFrom <= lastDay));
-  await write('PAY_TAKEN_OUT', lines.filter(({ effectiveFrom }) => effectiveFrom > lastDay));
+/** What the history says about pay that gets a last day, given as it was before. With a day before its first one it was taken out. */
+export function endedChanges({ component, unit, amount, effectiveFrom, effectiveTo }: Omit<EndedPay, 'employeeId'>, lastDay: Date): { action: 'PAY_ENDED' | 'PAY_TAKEN_OUT'; changes: HrChange[] } {
+  const isEnded = effectiveFrom <= lastDay;
+  return {
+    action: isEnded ? 'PAY_ENDED' : 'PAY_TAKEN_OUT',
+    changes: [
+      { field: 'component', to: component.code },
+      ...(unit === 'PERCENT' ? [{ field: 'percent', from: amount.toString() }, { field: 'percentOf', from: component.percentOf?.code }] : [{ field: 'amount', from: amount.toFixed(2) }]),
+      { field: 'effectiveFrom', from: formatDay(effectiveFrom) },
+      ...(isEnded ? [{ field: 'effectiveTo', from: effectiveTo && formatDay(effectiveTo), to: formatDay(lastDay) }] : []),
+    ],
+  };
+}
+
+export async function recordPayEnded(tx: Tx, user: HrActor, lines: EndedPay[], lastDay: Date, reason?: string, confirmedById?: string): Promise<void> {
+  const ended = lines.map((line) => ({ employeeId: line.employeeId, ...endedChanges(line, lastDay) }));
+  for (const action of ['PAY_ENDED', 'PAY_TAKEN_OUT'] as const) {
+    const people = ended.filter((one) => one.action === action).map(({ employeeId, changes }) => ({ employeeId, changes: [...changes, ...confirmedBy(confirmedById)] }));
+    if (people.length) await recordHrChanges(tx, user, { action, reason, people });
+  }
 }

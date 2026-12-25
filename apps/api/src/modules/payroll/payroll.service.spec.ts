@@ -42,6 +42,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
     $executeRaw: jest.fn().mockResolvedValue(1),
     hrHistory: { create: jest.fn() },
     hrPayroll: { findUnique: jest.fn().mockResolvedValue(null) },
+    hrPayChange: { updateMany: jest.fn() },
     salaryComponent: {
       findUnique: jest.fn().mockResolvedValue({ id: 'c1', companyId: 'co-1', code: 'HRA', name: 'House allowance', type: 'EARNING', isActive: true }),
       update: jest.fn(async ({ data }) => ({ id: 'c1', name: 'House allowance', ...data })),
@@ -95,6 +96,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
     $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
     payrollRun: { findUnique: jest.fn() },
+    hrCompanyRule: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const audit = { logTenant: jest.fn(), logRequired: jest.fn() };
   const svc = new PayrollService(prisma as never, audit as never, new HrOffice({ isEnabled: async () => hrIsOn } as never));

@@ -4,8 +4,9 @@ import { assertPayShown } from '../../common/auth/hidden-pay';
 import type { HrRules } from '../../common/auth/hr-office.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
+import type { HrActor } from '../employees/hr-history';
 import { refused } from '../hr-setup/refusals';
-import { assertKindIsSet, enterPayLine, recordPayEnded, replayLines } from './pay-line-writes';
+import { assertKindIsSet, enterPayLine, partNotSet, recordPayEnded, replayLines } from './pay-line-writes';
 import { formatDay } from './pay-lines';
 import { lastDayOfOldPart, noteEndedLine } from './setup/old-deductions';
 import { assertUnit, PERCENTAGES } from './setup/percent-parts';
@@ -17,6 +18,8 @@ export const WHOSE = { id: true, userId: true, payHiddenAt: true } satisfies Pri
 
 /** Who changes pay, with what holds for them. `hasNewPayroll`: whether it is switched on. */
 export type PayChanger = { user: RequestUser; rules: HrRules; hasNewPayroll: boolean };
+/** Who makes the change, for the line and the history. `confirmedById`: the Owner, when it waited for one. */
+type PayWriter = Pick<PayChanger, 'hasNewPayroll'> & { actor: HrActor; confirmedById?: string };
 /** Pay for a person from a day on, as somebody typed it. */
 export type SentPay = { employeeId: string; componentId: string; unit: PayLineUnit; amount: Prisma.Decimal; effectiveFrom: Date; reason?: string };
 type CheckedPay = { component: SalaryComponent & { percentOf: SalaryComponent | null }; payType: PayType; lastDay: Date | null; firstMonth: Date | null };
@@ -66,10 +69,15 @@ export async function checkPay(tx: Tx, { user, rules, hasNewPayroll }: PayChange
   return { component, payType, lastDay: lastDayOfOldPart(component, effectiveFrom, firstMonth), firstMonth };
 }
 
+/** As assertKindIsSet, for pay that is not written yet because it waits. */
+export function assertKindFits({ id, name, kind }: CheckedPay['component'], firstMonth: Date | null, lastDay: Date | null): void {
+  if (firstMonth && !kind && !(lastDay && lastDay < firstMonth)) throw partNotSet({ id, name });
+}
+
 /** Stores pay that was checked, and answers the id of its line. */
-export async function writePay(tx: Tx, { user, hasNewPayroll }: PayChanger, { employeeId, unit, amount, effectiveFrom, reason }: SentPay, { component, payType, lastDay, firstMonth }: CheckedPay, timeZone: string): Promise<string> {
-  const companyId = requireCompanyId(user);
-  const id = await enterPayLine(tx, user, employeeId, component, { unit, amount, payType, effectiveFrom, lastDay, reason }, timeZone);
+export async function writePay(tx: Tx, { actor, hasNewPayroll, confirmedById }: PayWriter, { employeeId, unit, amount, effectiveFrom, reason }: SentPay, { component, payType, lastDay, firstMonth }: CheckedPay, timeZone: string): Promise<string> {
+  const companyId = component.companyId;
+  const id = await enterPayLine(tx, actor, employeeId, component, { unit, amount, payType, effectiveFrom, lastDay, reason, confirmedById }, timeZone);
   if (hasNewPayroll) await assertKindIsSet(tx, companyId, employeeId, component, firstMonth);
   if (lastDay) await noteEndedLine(tx, companyId, id);
   return id;
@@ -101,7 +109,7 @@ export async function checkPayEnd(tx: Tx, { user, rules, hasNewPayroll }: PayCha
 }
 
 /** Ends a line that was checked. */
-export async function writePayEnd(tx: Tx, { user, hasNewPayroll }: PayChanger, { lineId, lastDay, reason }: SentEnd, line: EndingLine): Promise<void> {
+export async function writePayEnd(tx: Tx, { actor, hasNewPayroll, confirmedById }: PayWriter, { lineId, lastDay, reason }: SentEnd, line: EndingLine): Promise<void> {
   const { companyId, employeeId, componentId } = line;
   const now = new Date();
   await tx.employeeSalaryStructureLine.update({
@@ -110,5 +118,5 @@ export async function writePayEnd(tx: Tx, { user, hasNewPayroll }: PayChanger, {
   });
   await replayLines(tx, { companyId, employeeId, componentId });
   if (hasNewPayroll) await assertKindIsSet(tx, companyId, employeeId, line.component, await firstPayMonth(tx, companyId));
-  await recordPayEnded(tx, user, [line], lastDay, reason);
+  await recordPayEnded(tx, actor, [line], lastDay, reason, confirmedById);
 }

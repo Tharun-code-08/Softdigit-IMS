@@ -15,11 +15,12 @@ import { payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
 import { checkedPayMonth, monthInWords, monthText, setupMonth } from '../pay-months';
 import { PayrollService } from '../payroll.service';
+import { loadWithoutTotals } from '../opening/totals.loader';
 import { loadUndecided } from '../statutory/cover-facts';
 import { changeSetup, type SetupWork } from './change-setup';
 import { bringBack, endOldDeductions, linesToBringBack } from './old-deductions';
 import type { PaySetupDto, SavePaySetupDto, StartPayrollDto } from './pay-setup.dto';
-import { loadSetupFacts, loadStartFacts, runsFrom } from './setup.loader';
+import { loadSetupFacts, loadStartFacts, runsFrom, tellsEverybody } from './setup.loader';
 import { PERCENTAGES } from './percent-parts';
 import { distinct, missingFor, registrationWarnings, startProblems, type StartCode } from './start-check';
 
@@ -49,6 +50,8 @@ export class PaySetupService {
     const firstMonth = payroll?.firstMonth ?? null;
     const about = asked && !firstMonth ? asked : setupMonth(firstMonth, today);
     const undecided = isOwnerOrHr(user) ? (await loadUndecided(this.prisma, companyId, about)).filter((person) => !isPayHiddenFrom(user, person)) : [];
+    // A later month than the first one has payslips of the new payroll before it, so nobody needs totals for it.
+    const withoutTotals = firstMonth && about > firstMonth ? [] : (await loadWithoutTotals(this.prisma, companyId, about)).filter((person) => !isPayHiddenFrom(user, person));
     return {
       version: payroll?.version ?? 0,
       firstMonth: firstMonth && monthText(firstMonth),
@@ -61,8 +64,8 @@ export class PaySetupService {
       esiCode: payroll?.esiCode ?? null,
       esiSince: payroll?.esiSince ? formatDay(payroll.esiSince) : null,
       endedPeople: await this.endedPeople(user, payroll),
-      missing: missingFor({ ...facts, undecided }, about),
-      tellsCovers: await this.tellsCovers(user, companyId),
+      missing: missingFor({ ...facts, undecided, withoutTotals }, about),
+      tellsCovers: await tellsEverybody(this.prisma, user, companyId),
       warnings: registrationWarnings(facts, today),
     };
   }
@@ -133,12 +136,6 @@ export class PaySetupService {
       if (withDeductions) await bringBack(tx, user, payroll, firstMonth);
       return { action: 'PAYROLL_START_TAKEN_BACK', changes: [{ field: 'firstMonth', from: monthText(firstMonth) }], row: { firstMonth: null, endedLines: [] } };
     });
-  }
-
-  /** By who asks and whether some pay is hidden, and never by whether somebody is undecided. */
-  private async tellsCovers(user: RequestUser, companyId: string): Promise<boolean> {
-    if (user.role === RoleName.OWNER) return true;
-    return isOwnerOrHr(user) && !(await this.prisma.employee.count({ where: { companyId, payHiddenAt: { not: null } } }));
   }
 
   /** For the Owner alone. Whoever has left by the first month is not counted, because nothing is taken from them. */

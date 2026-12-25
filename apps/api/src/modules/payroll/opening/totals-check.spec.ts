@@ -20,7 +20,7 @@ const works = (id: string, employeeCode: string, name: string, more: Partial<Tot
 });
 const asha = works('asha', 'EMP-00012', 'Asha Rao');
 const COMPANY: TotalsCompany = {
-  firstMonth: JANUARY, law: PAY_LAW, own: ['hr'],
+  firstMonth: JANUARY, law: PAY_LAW, own: ['hr'], tellsTaxFree: true,
   people: [
     asha, works('hr', 'EMP-00001', 'Meena Iyer'), works('hidden', 'EMP-00002', 'Ravi Shah', { isHidden: true }), works('joins', 'EMP-00020', 'Bala Kumar', { joiningDate: parseDay('2027-01-01') }),
     works('left', 'EMP-00005', 'Joseph Paul', { exitDate: parseDay('2026-12-31'), status: 'EXITED' }), works('partner', 'EMP-00006', 'Chitra Devi', { notPaidFrom: JANUARY }),
@@ -71,6 +71,11 @@ describe('a file with opening totals', () => {
     const checked = check([row({ [SECOND]: '' }), row({ [NUMBER]: 'EMP-00030', Name: '', [FIRST]: '', [SECOND]: '' })]);
     expect(problemsOf(checked)).toEqual([`2 ${SECOND}: TAX_NOT_SAID (warning): Nobody has said what was taken for October 2026 to March 2027. Type it, or: Not taken yet.`]);
     expect(amounts(checked).map((of) => of.slice(4, 6))).toEqual([['690.00', null], [null, null]]);
+  });
+
+  it('nobody but the Owner and HR is warned about a half-year of anybody, or a warning that is not there would say who is free', () => {
+    const rows = [row({ [SECOND]: '' }), row({ [NUMBER]: 'EMP-00030', Name: '', [SECOND]: '' })];
+    expect(problemsOf(check(rows, { tellsTaxFree: false }))).toEqual([]);
   });
 
   it('warns of more professional tax than a year has', () => {

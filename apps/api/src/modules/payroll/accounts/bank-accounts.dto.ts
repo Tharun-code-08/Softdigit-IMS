@@ -4,6 +4,7 @@ import { Transform } from 'class-transformer';
 import { IsEnum, IsInt, IsNotEmpty, IsString, Matches, MaxLength, Min, ValidateIf } from 'class-validator';
 import { IsCalendarDay } from '../../../common/dto/is-calendar-day.decorator';
 import { ANY_NUMBER, anyNumberText } from '../../employees/employee-secrets';
+import { PayChangeDto } from '../changes/pay-changes.dto';
 import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
 
 /** What is said beside each field when it is empty or wrong. */
@@ -107,6 +108,12 @@ export class BankAccountsDto {
 
   @ApiProperty({ type: [BankAccountLineDto], description: 'Newest first' })
   lines!: BankAccountLineDto[];
+
+  @ApiProperty({ description: 'Whether a change by this person would wait for the Owner' })
+  waits!: boolean;
+
+  @ApiProperty({ type: [PayChangeDto], description: 'What waits for the Owner, and what the Owner refused in the last 30 days, newest first' })
+  changes!: PayChangeDto[];
 }
 
 export class BankAccountsAnswerDto extends HrSetupAnswer {

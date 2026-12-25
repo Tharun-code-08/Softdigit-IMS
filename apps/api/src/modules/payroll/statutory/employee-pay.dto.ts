@@ -5,6 +5,7 @@ import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { IsCalendarDay } from '../../../common/dto/is-calendar-day.decorator';
 import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
+import { PayChangeDto } from '../changes/pay-changes.dto';
 import type { DecisionState } from './pay-view';
 
 const VERSION = { message: 'Reload the page and try again.' };
@@ -100,6 +101,11 @@ export class SetFactsDto extends WithVersion {
   @ApiProperty({ type: String, nullable: true, maxLength: 500, description: 'Needed with notPaidFrom, and kept only with it' })
   @ReasonOrNull()
   notPaidReason!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 500, description: 'Why the person is free from professional tax; null: they are not. Left out, it stays as it is' })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @ReasonOrNull()
+  ptFreeReason?: string | null;
 }
 
 class ShownPfDto {
@@ -319,6 +325,9 @@ class PersonFactsDto {
 
   @ApiProperty({ type: String, nullable: true })
   notPaidReason!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'Why the person is free from professional tax; null: they are not' })
+  ptFreeReason!: string | null;
 }
 
 const NOT_REGISTERED = 'Null: the company is not registered for it';
@@ -358,6 +367,12 @@ export class EmployeePayDto {
 
   @ApiProperty({ type: PersonFactsDto, nullable: true, description: 'Only for the Owner and HR' })
   facts!: PersonFactsDto | null;
+
+  @ApiProperty({ description: 'Whether a change of pay by this person would wait for the Owner' })
+  waits!: boolean;
+
+  @ApiProperty({ type: [PayChangeDto], description: 'What waits for the Owner, and what the Owner refused in the last 30 days, newest first' })
+  changes!: PayChangeDto[];
 }
 
 export class EmployeePayAnswerDto extends HrSetupAnswer {

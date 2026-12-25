@@ -11,6 +11,7 @@ export type HrAction =
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED' | 'RUN_DELETED'
   | PaySetupAction
   | PayRequestAction
+  | 'PAY_OPENING_SET'
   | CoverAction
   | FactsAction
   | JobAction
