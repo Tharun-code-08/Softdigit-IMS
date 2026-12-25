@@ -45,6 +45,8 @@ export const WORKFLOW_FEATURES = [
   'hr-people',
   // The privacy notice for staff, and the yes for their bank account. Platform-only, off by default.
   'hr-notice',
+  // What HR, the Owner and staff are told of: who joins and leaves, what waits, and the notices in the HR app. Platform-only, off by default.
+  'hr-messages',
 ] as const;
 
 export type WorkflowFeature = (typeof WORKFLOW_FEATURES)[number];
@@ -74,6 +76,8 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   // Off: nothing can be changed there, and no login closes by itself. Settings that were saved go on, and the job lines are kept all the same.
   'hr-people': false,
   'hr-notice': false,
+  // Off: nobody is told, and the app has no list of notices. The notices about pay and bank details do not depend on it.
+  'hr-messages': false,
 };
 
 /**
@@ -121,6 +125,7 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
   'hr-attendance': { description: 'Attendance in HR: shops and check-in rules, shifts, roster, holidays and check-ins.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
   'hr-people': { description: 'HR settings with start dates, the contact person for HR, changing departments, and the job history with the last day and the login of a leaver.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
   'hr-notice': { description: 'The privacy notice for staff with its versions, who has read it, and the yes for the bank account.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
+  'hr-messages': { description: 'What HR, the Owner and staff are told of: who joins or leaves, what waits in Approvals, and the notices in the HR app.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-25', reviewBy: '2027-03-25' },
 };
 
 /**
