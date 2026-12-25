@@ -18,7 +18,7 @@ function waits(work: Record<string, WorkDay>, punches: PunchFacts[], { confirmed
   const days = DATES.map((date) => work[date] ?? off(date));
   const lines = new Map<string, Correction[]>();
   for (const [date, line] of corrections) lines.set(date, [...(lines.get(date) ?? []), { basis: basisOf(days.find((one) => one.date === date)!), ...line } as Correction]);
-  const all = attendanceDays({ days, punches, confirmed, corrections: lines }, { from: clock.firstDay, to: clock.today, now: clock.now, timeZone: INDIA, forHr: true });
+  const all = attendanceDays({ days, punches, confirmed, corrections: lines, kept: new Map() }, { from: clock.firstDay, to: clock.today, now: clock.now, timeZone: INDIA, forHr: true });
   const found = waitingDays(all, requests, clock);
   // Every day that HR's pages mark as waiting stands in the list, and no other.
   const asked = requests.map(({ date }) => date.toISOString().slice(0, 10));
@@ -41,6 +41,12 @@ describe('what waits for HR about the days of a person', () => {
   it('a day without a check-out that the company leaves open: not complete, since the last time for the check-out', () => {
     expect(short(waits({ 24: workDay('24', GENERAL, { forgotten: 'LEAVE_OPEN' }) }, [checkIn('24 08:55')]))).toEqual([['DAY', '24', at('24 22:00')]]);
     expect(short(waits(works('24'), [checkIn('24 08:55')]))).toEqual([['CHECK_OUT', '24', at('24 22:00')]]);
+  });
+
+  it('a day with one missed half, since the last check-out came; a shift on a holiday that HR marks, since the shift began', () => {
+    expect(short(waits(works('24'), [checkIn('24 08:55'), checkOut('24 13:30', { receivedAt: at('24 13:40') })]))).toEqual([['DAY', '24', at('24 13:40')]]);
+    expect(short(waits({ 24: workDay('24', GENERAL, { holiday: 'Pongal', way: 'NOT_NEEDED' }) }, []))).toEqual([['DAY', '24', at('24 09:00')]]);
+    expect(waits({ 24: workDay('24', GENERAL, { holiday: 'Pongal' }) }, [])).toEqual([]);
   });
 
   it('a request, since it was asked, also about a day that waits for nothing else', () => {

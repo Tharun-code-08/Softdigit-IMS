@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional, IntersectionType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested,
+  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { IsCalendarDay } from '../../common/dto/is-calendar-day.decorator';
 import { HrSetupAnswer, TidyText } from '../hr-setup/hr-setup.dto';
@@ -171,6 +171,22 @@ export class KeepDto {
   seen?: string;
 }
 
+export class KeepDayDto {
+  @ApiProperty({ minLength: 1, maxLength: 500 })
+  @TidyText()
+  @MaxLength(500, REASON)
+  @MinLength(1, { message: 'Write why.' })
+  // The lowest one is checked first, and answers when there is nothing.
+  @IsString({ message: 'Write why.' })
+  reason!: string;
+
+  @ApiProperty({ maxLength: 100, description: '`seen` of the day as HR looked at it. When the day has changed since then, nothing is saved' })
+  @IsString(SEEN)
+  @MinLength(1, SEEN)
+  @MaxLength(100, SEEN)
+  seen!: string;
+}
+
 export class DayToCorrectDto extends IntersectionType(AttendanceDayOfDto, KeepDto) {}
 
 export class CorrectDaysDto {
@@ -258,12 +274,26 @@ export class HrPunchDto extends PunchDto implements Punch {
   decision!: PunchDecisionDto | null;
 }
 
+class KeptDto {
+  @ApiProperty({ example: 'Nobody worked' })
+  reason!: string;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The name of the person who kept it' })
+  by!: string | null;
+
+  @ApiProperty({ format: 'date-time' })
+  at!: string;
+}
+
 export class HrDayDto extends AttendanceDayDto {
   @ApiProperty({ type: [HrPunchDto], description: 'What the phone sent, by the time of the tap' })
   declare punches: HrPunchDto[];
 
   @ApiProperty({ description: 'When the work ended is not settled: HR confirms the automatic time, chooses between two, or types one' })
   endOpen!: boolean;
+
+  @ApiProperty({ type: KeptDto, nullable: true, description: 'HR looked at the day and left it as it is; null when nobody did, or once something about the day has changed' })
+  kept!: KeptDto | null;
 }
 
 export class DayRowDto extends PersonDto {

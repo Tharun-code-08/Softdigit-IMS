@@ -129,6 +129,20 @@ const SOURCES: Source[] = [
     },
   },
   {
+    // Days left as they are. The page is cut by time, kind and id, so two sources can have the same kind.
+    kind: 'DAY',
+    load: async (prisma, { companyId, who, at, sameMoment, take }) => {
+      const rows = await prisma.hrDayKept.findMany({
+        where: { companyId, employeeId: who, OR: [{ keptAt: at }, ...(sameMoment ? [{ keptAt: sameMoment.at, id: { lt: sameMoment.id } }] : [])] },
+        orderBy: [{ keptAt: 'desc' }, { id: 'desc' }], take, include: { keptBy: { select: { name: true } } },
+      });
+      return rows.map((row) => ({
+        ...NOTHING, id: row.id, employeeId: row.employeeId, kind: 'DAY', date: formatDay(row.date), at: row.keptAt.toISOString(), by: row.keptBy?.name ?? null,
+        decision: 'KEPT', comment: row.reason,
+      }));
+    },
+  },
+  {
     // From the history: the phone itself keeps only its last state, and forgets who approved it once another one is in use.
     kind: 'NEW_PHONE',
     load: async (prisma, { companyId, who, at, sameMoment, take }) => {

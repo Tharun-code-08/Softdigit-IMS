@@ -11,7 +11,7 @@ const person = (name: string, more: Partial<PersonRow> = {}): PersonRow => ({
 const facts = (...people: PersonRow[]) => peopleFacts(people, TODAY);
 const list = (people: PersonRow[], more: Partial<People> = {}) => {
   const lines = peopleLines({
-    facts: facts(...people), numbers: { wrong: [], twice: [], missing: [] }, managersNotJoined: null, contact: { isNamed: true, name: 'Meena' }, notice: null, wholeAadhaar: { people: [], ofEverybody: true }, leaversWithLogin: [], ...more,
+    facts: facts(...people), numbers: { wrong: [], twice: [], missing: [] }, managersNotJoined: null, contact: { name: 'Meena', former: null }, notice: null, wholeAadhaar: { people: [], ofEverybody: true }, leaversWithLogin: [], ...more,
   });
   return Object.fromEntries(lines.map(({ key, state, count, text, to }) => [key, [state, count, text, to]]));
 };
@@ -47,12 +47,12 @@ describe('who the setup list looks at', () => {
 
   it('managers: gone, missing and in a circle', () => {
     const gone = facts(person('Asha', { reportsToId: 'bala' }), person('Bala', { status: 'EXITED', exitDate: day('2026-12-01') }), person('Chitra', { reportsToId: 'asha' }));
-    expect(gone).toMatchObject({ managersLeft: { managers: [bala], people: [asha] }, circle: null, withoutManager: [], managers: [asha] });
+    expect(gone).toMatchObject({ managersLeft: { managers: [bala], people: [asha] }, circles: [], withoutManager: [], managers: [asha] });
     // Somebody outside the circle who reports into it is not a part of it.
-    expect(facts(person('Asha', { reportsToId: 'bala' }), person('Bala', { reportsToId: 'chitra' }), person('Chitra', { reportsToId: 'bala' })).circle).toEqual([bala, chitra]);
-    expect(facts(person('Asha', { reportsToId: 'asha' })).circle).toEqual([asha]);
+    expect(facts(person('Asha', { reportsToId: 'bala' }), person('Bala', { reportsToId: 'chitra' }), person('Chitra', { reportsToId: 'bala' })).circles).toEqual([[bala, chitra]]);
+    expect(facts(person('Asha', { reportsToId: 'asha' }), person('Bala', { reportsToId: 'chitra' }), person('Chitra', { reportsToId: 'bala' })).circles).toEqual([[asha], [bala, chitra]]);
     const chain = Array.from({ length: 2000 }, (_, at) => person(`P${at}`, { reportsToId: at ? `p${at - 1}` : null }));
-    expect(facts(...chain)).toMatchObject({ circle: null, withoutManager: [{ id: 'p0' }] });
+    expect(facts(...chain)).toMatchObject({ circles: [], withoutManager: [{ id: 'p0' }] });
   });
 });
 
@@ -91,12 +91,15 @@ describe('the lines about people', () => {
     const left = person('Bala', { status: 'EXITED', exitDate: day('2026-12-01') });
     expect(list([person('Asha', { reportsToId: 'bala' }), left]).managers).toEqual(['MISSING', 1, 'Bala does not work here any more and still leads 1 person.', '/hr/employees/asha?tab=job']);
     expect(list([person('Asha', { reportsToId: 'bala' }), person('Bala', { reportsToId: 'asha' })]).managers).toEqual(['MISSING', 2, 'Asha and Bala report to each other in a circle.', '/hr/employees']);
+    expect(list([person('Asha', { reportsToId: 'bala' }), person('Bala', { reportsToId: 'asha' }), person('Chitra', { reportsToId: 'devi' }), person('Devi', { reportsToId: 'chitra' })]).managers)
+      .toEqual(['MISSING', 4, 'Asha and Bala report to each other in a circle. Chitra and Devi report to each other in a circle.', '/hr/employees']);
+    expect(list([person('Asha', { reportsToId: 'asha' })]).managers).toEqual(['MISSING', 1, 'Asha is entered as their own manager.', '/hr/employees/asha?tab=job']);
   });
 
   it('the person who stands for HR', () => {
     expect(list([]).contactPerson).toEqual(['DONE', 0, 'Meena stands for HR.', '/hr/settings/company']);
-    expect(list([], { contact: { isNamed: false, name: null } }).contactPerson).toEqual(['MISSING', 1, 'Nobody is named. Until you name somebody, it is the Owner.', '/hr/settings/company']);
-    expect(list([], { contact: { isNamed: true, name: null } }).contactPerson).toMatchObject(['MISSING', 1, expect.stringMatching(/^The person who was named no longer works for HR\./), '/hr/settings/company']);
+    expect(list([], { contact: { name: null, former: null } }).contactPerson).toEqual(['MISSING', 1, 'Nobody is named. Until you name somebody, it is the Owner.', '/hr/settings/company']);
+    expect(list([], { contact: { name: null, former: 'Ravi' } }).contactPerson).toEqual(['MISSING', 1, 'Ravi no longer works for HR. Until you name somebody, it is the Owner.', '/hr/settings/company']);
   });
 
   it('the privacy notice only where it is switched on', () => {

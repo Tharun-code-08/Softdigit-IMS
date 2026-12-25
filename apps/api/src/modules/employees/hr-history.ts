@@ -65,7 +65,7 @@ export type SetupAction =
  * the company, as in "2026-12-24 08:58".
  */
 export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DAY_ENDS_CONFIRMED' | 'DAYS_CORRECTED' | 'CORRECTION_UNDONE' | 'CORRECTION_KEPT'
-  | 'REQUEST_APPROVED' | 'REQUEST_REJECTED';
+  | 'DAY_KEPT' | 'REQUEST_APPROVED' | 'REQUEST_REJECTED';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 
