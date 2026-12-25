@@ -17,8 +17,9 @@ import { Loaded } from '../ui/page';
 import { minutesInto, stampText, timeOn } from './clock';
 import { CorrectDialog } from './CorrectDialog';
 import { FlagBadges, ResultBadges } from './DayBadges';
-import { endOf, isGoingOn, lengthText, punchName, REASON, reasonsOf, resultText, shiftText } from './day-text';
+import { canKeepDay, endOf, isGoingOn, lengthText, punchName, REASON, reasonsOf, resultText, shiftText } from './day-text';
 import { DecideDialog } from './DecideDialog';
+import { KeepDayDialog } from './KeepDayDialog';
 import { NotUpToDate } from './NotUpToDate';
 import { PunchItem } from './PunchItem';
 
@@ -26,7 +27,7 @@ type Verdict = 'ACCEPTED' | 'REJECTED';
 type Told = NonNullable<Corrected['times'] | Corrected['result']>;
 /** The window over the panel. */
 type Asking =
-  | { what: 'TIMES' | 'RESULT' }
+  | { what: 'TIMES' | 'RESULT' | 'KEEP' }
   | { what: 'DECIDE'; punch: Punch; verdict: Verdict }
   | { what: 'REQUEST'; line: Approval; yes: boolean }
   | { what: 'UNDO'; correction: Told; text: string };
@@ -69,13 +70,14 @@ export function DayDrawer({ employeeId, date, onClose }: { employeeId: string; d
   );
 }
 
-function Window({ asking, person: { employeeId, name, day }, onClose }: { asking: Asking; person: PersonDay; onClose: () => void }) {
+function Window({ asking, person: { employeeId, name, day, seen }, onClose }: { asking: Asking; person: PersonDay; onClose: () => void }) {
   const about = `${name}, ${formatDay(day.date)}`;
   if (asking.what === 'DECIDE') {
     const { punch, verdict } = asking;
     return <DecideDialog punch={punch} verdict={verdict} about={`${about}, ${punch.kind === 'IN' ? 'in' : 'out'} ${timeOn(day.date, punch.time)}`} onClose={onClose} />;
   }
   if (asking.what === 'REQUEST') return <AnswerDialog kind="CORRECTION" yes={asking.yes} lines={[asking.line]} onClose={onClose} />;
+  if (asking.what === 'KEEP') return <KeepDayDialog day={{ employeeId, date: day.date }} seen={seen} about={about} onClose={onClose} />;
   if (asking.what === 'UNDO') return <UndoDialog correction={asking.correction} text={asking.text} about={about} onClose={onClose} />;
   return <CorrectDialog title={asking.what === 'TIMES' ? 'Enter attendance by hand' : 'Change the result'} about={about} days={[{ employeeId, date: day.date }]} kind={asking.what} onClose={onClose} />;
 }
@@ -121,6 +123,7 @@ function Panel({ person, onAsk }: { person: PersonDay; onAsk: (asking: Asking) =
           <p className="hr-foot min-w-0 flex-1 text-hr-muted">Or change the day again, or undo the {isOldResult ? 'result' : 'correction'}.</p>
         </div>
       )}
+      {canChange && canKeepDay(day) && !request && <Button size="small" className="self-start" disabled={busy} onClick={() => onAsk({ what: 'KEEP' })}>Keep the day</Button>}
       {request && <AskedFor request={request} date={day.date} onAnswer={canChange ? (yes) => onAsk({ what: 'REQUEST', line: asLine(person, request), yes }) : undefined} />}
       <TimeLine day={day} />
       {(day.closedAt || reasons.includes('END')) && (
@@ -236,14 +239,21 @@ function End({ person: { day, request, forgottenThisMonth, canChange }, busy, on
   );
 }
 
-function Corrections({ day: { date, corrected }, onUndo }: { day: Day; onUndo?: (correction: Told, text: string) => void }) {
-  if (!corrected?.times && !corrected?.result) return <p className="hr-sub text-hr-muted">Nothing.</p>;
-  const { times, result } = corrected;
+function Corrections({ day: { date, corrected, kept }, onUndo }: { day: Day; onUndo?: (correction: Told, text: string) => void }) {
+  if (!corrected?.times && !corrected?.result && !kept) return <p className="hr-sub text-hr-muted">Nothing.</p>;
+  const { times, result } = corrected ?? {};
   const typed = times && [times.checkIn && `Check-in set to ${timeOn(date, times.checkIn)}`, times.checkOut && `Check-out set to ${timeOn(date, times.checkOut)}`].filter(Boolean).join('. ');
   return (
     <ul>
       {times && typed && <CorrectionItem date={date} correction={times} text={typed} onUndo={onUndo} />}
       {result && <CorrectionItem date={date} correction={result} text={`Result set to: ${resultText({ state: 'DONE', first: result.first, second: result.second, kind: 'SHIFT', holiday: null })}`} onUndo={onUndo} />}
+      {kept && (
+        <li className="flex flex-col items-start gap-2 border-t border-hr-pressed py-3 first:border-t-0">
+          <p className="hr-body-medium">Kept as it is</p>
+          <p className="hr-foot wrap-anywhere">“{kept.reason}”</p>
+          <p className="hr-foot text-hr-muted">{whoAndWhen(kept, 'A former user')}</p>
+        </li>
+      )}
     </ul>
   );
 }

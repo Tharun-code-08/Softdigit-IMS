@@ -35,7 +35,8 @@ function about(state: SetupState, people: readonly Named[], place: string, text:
 }
 
 export type Numbers = { wrong: Named[]; twice: Named[]; missing: Named[] };
-export type Contact = { isNamed: boolean; name: string | null };
+/** `former`: who is named, but cannot stand for HR any more. */
+export type Contact = { name: string | null; former: string | null };
 export type Notice = { isInForce: boolean; needsTamil: boolean; unread: Named[]; withoutYes: Named[] };
 /** Whose full number is still saved. `ofEverybody`: nobody's numbers are hidden from the reader. */
 export type WholeAadhaar = { people: Named[]; ofEverybody: boolean };
@@ -73,12 +74,12 @@ function mobileNumbers({ numbers: { wrong, twice, missing } }: People): Finding 
   return about(wrong.length || twice.length ? 'MISSING' : 'LOOK', people, FORM, text, 'Everybody has one.');
 }
 
-function managers({ facts: { managersLeft, circle, withoutManager } }: People): Finding {
-  if (managersLeft.managers.length || circle) {
-    const people = [...new Map([...managersLeft.people, ...(circle ?? [])].map((person) => [person.id, person])).values()];
+function managers({ facts: { managersLeft, circles, withoutManager } }: People): Finding {
+  if (managersLeft.managers.length || circles.length) {
+    const people = [...new Map([...managersLeft.people, ...circles.flat()].map((person) => [person.id, person])).values()];
     const text = [
       managersLeft.managers.length && `${who(managersLeft.managers, 'does', 'do')} not work here any more and still ${managersLeft.managers.length === 1 ? 'leads' : 'lead'} ${counted(managersLeft.people.length, 'person', 'people')}.`,
-      circle && `${names(circle)} report to each other in a circle.`,
+      ...circles.map((circle) => (circle.length === 1 ? `${names(circle)} is entered as their own manager.` : `${names(circle)} report to each other in a circle.`)),
     ].filter(Boolean).join(' ');
     return { state: 'MISSING', count: people.length, text, to: at(people, JOB) };
   }
@@ -87,10 +88,10 @@ function managers({ facts: { managersLeft, circle, withoutManager } }: People): 
 
 const managersInApp = (people: readonly Named[]): Finding => about('LOOK', people, '?tab=login', `${who(people, 'has', 'have')} not joined yet.`, 'Every manager has joined.');
 
-function contactPerson({ isNamed, name }: Contact): Finding {
+function contactPerson({ name, former }: Contact): Finding {
   if (name) return done(`${name} stands for HR.`, SETTINGS);
   const until = 'Until you name somebody, it is the Owner.';
-  return { state: 'MISSING', count: 1, text: isNamed ? `The person who was named no longer works for HR. ${until}` : `Nobody is named. ${until}`, to: SETTINGS };
+  return { state: 'MISSING', count: 1, text: former ? `${former} no longer works for HR. ${until}` : `Nobody is named. ${until}`, to: SETTINGS };
 }
 
 function privacyNotice({ isInForce, needsTamil, unread, withoutYes }: Notice): Finding {

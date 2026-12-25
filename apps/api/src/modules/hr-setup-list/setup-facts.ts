@@ -37,7 +37,7 @@ export function peopleFacts(everybody: readonly PersonRow[], today: Date) {
     withoutBirthDate: without((person) => !person.dateOfBirth),
     withoutFacts: { people: named(factsMissing.map(({ person }) => person)), facts: REGISTER_FACTS.filter((fact) => factsMissing.some(({ facts }) => facts.includes(fact))) },
     managersLeft: { managers: named([...new Set(unmanaged.map(managerOf))].filter((manager) => manager !== undefined)), people: named(unmanaged) },
-    circle: circleOf(working, byId),
+    circles: circlesOf(working, byId),
     withoutManager: without((person) => !person.reportsToId),
     managers: named([...new Set(working.map(managerOf))].filter((manager) => manager !== undefined && works(manager)) as PersonRow[]),
     withoutUsualShift: without((person) => !person.usualShifts.length),
@@ -58,18 +58,19 @@ function missingFacts(person: PersonRow, today: Date): RegisterFact[] {
   return REGISTER_FACTS.filter((fact) => !has[fact]);
 }
 
-/** Everybody in the first circle of managers, in its order; null when each chain has an end. */
-function circleOf(working: PersonRow[], byId: Map<string, PersonRow>): Named[] | null {
-  const ends = new Set<string>();
+/** Every circle of managers, each with its people in their order. */
+function circlesOf(working: PersonRow[], byId: Map<string, PersonRow>): Named[][] {
+  const seen = new Set<string>();
+  const circles: Named[][] = [];
   for (const { id } of [...working].sort(byName)) {
     const chain: string[] = [];
     let next: string | null | undefined = id;
-    while (next && !ends.has(next) && !chain.includes(next)) {
+    while (next && !seen.has(next) && !chain.includes(next)) {
       chain.push(next);
       next = byId.get(next)?.reportsToId;
     }
-    if (next && !ends.has(next)) return chain.slice(chain.indexOf(next)).map((member) => ({ id: member, name: byId.get(member)!.name }));
-    chain.forEach((member) => ends.add(member));
+    if (next && !seen.has(next)) circles.push(chain.slice(chain.indexOf(next)).map((member) => ({ id: member, name: byId.get(member)!.name })));
+    chain.forEach((member) => seen.add(member));
   }
-  return null;
+  return circles;
 }

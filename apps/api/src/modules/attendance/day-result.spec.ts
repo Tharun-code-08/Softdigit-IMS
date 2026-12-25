@@ -1,7 +1,7 @@
 import type { RosterPerson } from '../hr-setup/roster-day';
 import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
-import { accepted, at, checkIn, checkOut, confirmedAt, dayOf, GENERAL, INDIA, MAIN, NIGHT, rejected, SECOND, shift, workDay } from './attendance.testing';
-import { attendanceDays, type Day } from './day-result';
+import { accepted, at, checkIn, checkOut, confirmedAt, dayOf, GENERAL, INDIA, keptAt, MAIN, NIGHT, rejected, SECOND, shift, typed, byHand, workDay } from './attendance.testing';
+import { attendanceDays, HALVES_WAIT_FROM, type Day } from './day-result';
 import type { PunchFacts } from './punch';
 import { workDays, type WorkDay } from './punch-days';
 
@@ -151,8 +151,12 @@ describe('the table of the states', () => {
       expect(short(day(NIGHT, [], '26 00:00'))).toBe('DONE ABSENT ABSENT waits');
     });
 
-    it('the same on a holiday: somebody was given this shift', () => {
-      expect(day(GENERAL, [], '26 00:00', { day: { holiday: 'Pongal' } })).toMatchObject({ state: 'DONE', first: 'ABSENT', holiday: 'Pongal', kind: 'SHIFT', waitingForHr: true });
+    it.each([
+      ['24 08:59', 'STARTS_LATER'], ['24 09:00', 'NOT_IN'], ['25 23:59:59.999', 'NOT_IN'], ['26 00:00', 'FREE HOLIDAY HOLIDAY'],
+    ])('on a holiday on which somebody was given this shift, at %s: %s', (now, expected) => {
+      const result = day(GENERAL, [], now, { day: { holiday: 'Pongal' } });
+      expect(short(result)).toBe(expected);
+      expect(result).toMatchObject({ holiday: 'Pongal', kind: 'SHIFT' });
     });
 
     it('a refused or a rejected check-in is nobody', () => {
@@ -190,7 +194,7 @@ describe('the table of the states', () => {
       expect(short(day(GENERAL, lunch, '24 17:59:59.999'))).toBe('WORKING');
       expect(minutes(day(GENERAL, lunch, '24 13:30'))).toEqual({ worked: 240, late: 0, early: 0, extra: 0 });
       expect(clock(day(GENERAL, lunch, '24 13:30').checkOut)).toBe('24 13:05');
-      expect(short(day(GENERAL, lunch, '24 18:00'))).toBe('DONE PRESENT ABSENT');
+      expect(short(day(GENERAL, lunch, '24 18:00'))).toBe('DONE PRESENT ABSENT waits');
       expect(minutes(day(GENERAL, lunch, '24 18:00'))).toEqual({ worked: 240, late: 0, early: 240, extra: 0 });
     });
 
@@ -347,29 +351,29 @@ describe('the two halves', () => {
   };
 
   it('meet where the rest ends', () => {
-    expect(halves(GENERAL, IN, checkOut('24 14:00'))).toBe('PRESENT ABSENT');
+    expect(halves(GENERAL, IN, checkOut('24 14:00'))).toBe('PRESENT ABSENT waits');
     expect(halves(GENERAL, IN, checkOut('24 14:01'))).toBe('PRESENT PRESENT');
-    expect(halves(GENERAL, checkIn('24 14:00'), OUT)).toBe('ABSENT PRESENT');
+    expect(halves(GENERAL, checkIn('24 14:00'), OUT)).toBe('ABSENT PRESENT waits');
     // The rest is no work.
-    expect(halves(GENERAL, checkIn('24 13:00'), OUT)).toBe('ABSENT PRESENT');
+    expect(halves(GENERAL, checkIn('24 13:00'), OUT)).toBe('ABSENT PRESENT waits');
     expect(halves(GENERAL, checkIn('24 12:59'), OUT)).toBe('PRESENT PRESENT');
   });
 
   it('meet where the rest ends, also when that is not near the middle', () => {
     const early = shift('09:00', '18:00', '11:00', '12:00');
-    expect(halves(early, IN, checkOut('24 12:00'))).toBe('PRESENT ABSENT');
+    expect(halves(early, IN, checkOut('24 12:00'))).toBe('PRESENT ABSENT waits');
     expect(halves(early, IN, checkOut('24 12:01'))).toBe('PRESENT PRESENT');
-    expect(halves(early, checkIn('24 12:00'), OUT)).toBe('ABSENT PRESENT');
+    expect(halves(early, checkIn('24 12:00'), OUT)).toBe('ABSENT PRESENT waits');
   });
 
   it('meet in the middle of a shift without rest', () => {
     const plain = shift('09:00', '18:00');
-    expect(halves(plain, IN, checkOut('24 13:30'))).toBe('PRESENT ABSENT');
+    expect(halves(plain, IN, checkOut('24 13:30'))).toBe('PRESENT ABSENT waits');
     expect(halves(plain, IN, checkOut('24 13:31'))).toBe('PRESENT PRESENT');
     expect(halves(plain, checkIn('24 13:29'), OUT)).toBe('PRESENT PRESENT');
-    expect(halves(plain, checkIn('24 13:30'), OUT)).toBe('ABSENT PRESENT');
-    expect(halves(NIGHT, checkIn('24 22:00'), checkOut('25 02:00'))).toBe('PRESENT ABSENT');
-    expect(halves(NIGHT, checkIn('25 02:00'), checkOut('25 06:00'))).toBe('ABSENT PRESENT');
+    expect(halves(plain, checkIn('24 13:30'), OUT)).toBe('ABSENT PRESENT waits');
+    expect(halves(NIGHT, checkIn('24 22:00'), checkOut('25 02:00'))).toBe('PRESENT ABSENT waits');
+    expect(halves(NIGHT, checkIn('25 02:00'), checkOut('25 06:00'))).toBe('ABSENT PRESENT waits');
   });
 
   it('one minute is enough: what was missed shows as minutes, not as a lost half', () => {
@@ -386,15 +390,15 @@ describe('the two halves', () => {
     }
     expect(halves(last, IN, checkOut('24 17:00'))).toBe('PRESENT PRESENT');
     // They meet in the middle of the time without the rest.
-    expect(halves(last, IN, checkOut('24 13:00'))).toBe('PRESENT ABSENT');
+    expect(halves(last, IN, checkOut('24 13:00'))).toBe('PRESENT ABSENT waits');
     expect(halves(last, IN, checkOut('24 13:01'))).toBe('PRESENT PRESENT');
     expect(halves(first, checkIn('24 13:59'), OUT)).toBe('PRESENT PRESENT');
-    expect(halves(first, checkIn('24 14:00'), OUT)).toBe('ABSENT PRESENT');
+    expect(halves(first, checkIn('24 14:00'), OUT)).toBe('ABSENT PRESENT waits');
   });
 
   it('work outside the shift is in neither: it hides no half that was missed', () => {
-    expect(halves(GENERAL, IN, checkOut('24 13:00'), checkIn('24 18:30'), checkOut('24 19:00'))).toBe('PRESENT ABSENT');
-    expect(halves(GENERAL, checkIn('24 07:00'), checkOut('24 08:00'), checkIn('24 14:00'), OUT)).toBe('ABSENT PRESENT');
+    expect(halves(GENERAL, IN, checkOut('24 13:00'), checkIn('24 18:30'), checkOut('24 19:00'))).toBe('PRESENT ABSENT waits');
+    expect(halves(GENERAL, checkIn('24 07:00'), checkOut('24 08:00'), checkIn('24 14:00'), OUT)).toBe('ABSENT PRESENT waits');
     for (const [from, to] of [['07:00', '08:00'], ['19:00', '20:00']]) expect(halves(GENERAL, checkIn(`24 ${from}`), checkOut(`24 ${to}`))).toBe('ABSENT ABSENT waits');
   });
 
@@ -656,7 +660,8 @@ describe('a forgotten check-out', () => {
       expect(day(GENERAL, [IN, checkOut('24 13:00', { receivedAt: at('25 10:30') }), back], '25 12:00', { confirmed })).toMatchObject(without);
       expect(day(GENERAL, punches, '25 14:00', { confirmed: confirmedAt('24 18:00', '25 13:00') })).toMatchObject({ ...CLOSED, checkOut: at('24 13:00').toISOString(), waitingForHr: false });
       const chosen = [IN, checkOut('24 13:00', accepted('25 13:00')), back];
-      expect(day(GENERAL, chosen, '25 14:00', { confirmed })).toMatchObject({ closedAt: null, waitingForHr: false, first: 'PRESENT', second: 'ABSENT', workedMinutes: 240 });
+      // The end is settled. What is left is the half that was missed.
+      expect(day(GENERAL, chosen, '25 14:00', { confirmed, forHr: true })).toMatchObject({ closedAt: null, endOpen: false, waitingForHr: true, first: 'PRESENT', second: 'ABSENT', workedMinutes: 240 });
     });
 
     it('HR rejects a check-in that came only after that: the confirmed time was not for it, and stays', () => {
@@ -693,6 +698,104 @@ describe('a forgotten check-out', () => {
   });
 });
 
+describe('one half that was missed', () => {
+  const lunch = [IN, checkOut('24 14:00')];
+
+  it('waits until HR has set a result, also after HR typed the times', () => {
+    expect(short(day(GENERAL, lunch, '24 18:00'))).toBe('DONE PRESENT ABSENT waits');
+    expect(short(day(GENERAL, lunch, '25 12:00', { corrections: [byHand('PRESENT', 'ABSENT')] }))).toBe('DONE PRESENT ABSENT');
+    expect(short(day(GENERAL, [], '25 12:00', { corrections: [typed('24 14:00', '24 18:00')] }))).toBe('DONE ABSENT PRESENT waits');
+  });
+
+  it('waits from the first day that could still be changed when this came', () => {
+    const before = formatDay(new Date(parseDay(HALVES_WAIT_FROM).getTime() - 24 * 3600_000));
+    const on = (date: string, way: WorkDay['way'] = 'PHONE', punches: PunchFacts[] = [], holiday: string | null = null) =>
+      short(dayOf(date, [workDay(date, GENERAL, { way, holiday })], punches, '2027-01-05 12:00'));
+    const half = (date: string) => on(date, 'PHONE', [checkIn(at(`${date} 09:00`)), checkOut(at(`${date} 14:00`))]);
+    expect([half(before), half(HALVES_WAIT_FROM)]).toEqual(['DONE PRESENT ABSENT', 'DONE PRESENT ABSENT waits']);
+    // A whole day waited before too.
+    expect([on(before), on(HALVES_WAIT_FROM)]).toEqual(['DONE ABSENT ABSENT waits', 'DONE ABSENT ABSENT waits']);
+    expect([before, HALVES_WAIT_FROM].map((date) => on(date, 'NOT_NEEDED', [], 'Pongal'))).toEqual(['DONE PRESENT PRESENT', 'TO_BE_MARKED HOLIDAY HOLIDAY waits']);
+    expect([before, HALVES_WAIT_FROM].map((date) => on(date, 'HR_MARKS', [], 'Pongal'))).toEqual(['TO_BE_MARKED HOLIDAY HOLIDAY waits', 'TO_BE_MARKED HOLIDAY HOLIDAY waits']);
+    expect([before, HALVES_WAIT_FROM].map((date) => on(date, 'PHONE', [], 'Pongal'))).toEqual(['FREE HOLIDAY HOLIDAY', 'FREE HOLIDAY HOLIDAY']);
+  });
+});
+
+describe('a shift on a holiday stays a holiday', () => {
+  const holiday = { holiday: 'Pongal' };
+
+  it.each<[string, PunchFacts[], number, boolean]>([
+    ['half the day', [IN, checkOut('24 14:00')], 240, false],
+    ['the whole day', [IN, OUT], 480, false],
+    ['only outside the shift', [checkIn('24 19:00'), checkOut('24 20:00')], 60, false],
+    ['without a check-out: closed with the end of the shift, until HR confirms', [IN], 480, true],
+  ])('somebody worked %s', (_, punches, worked, waits) => {
+    const result = day(GENERAL, punches, '24 22:01', { day: holiday });
+    expect(short(result)).toBe(`DONE HOLIDAY HOLIDAY${waits ? ' waits' : ''}`);
+    expect(result.workedMinutes).toBe(worked);
+  });
+
+  it.each(['HR_MARKS', 'NOT_NEEDED'] as const)('%s: HR says whether they worked, once the shift has begun', (way) => {
+    const on = (now: string, more: Parameters<typeof day>[3] = {}) => day(GENERAL, [], now, { ...more, day: { ...holiday, way } });
+    expect(short(on('23 12:00'))).toBe('COMING');
+    expect(short(on('24 08:59'))).toBe('TO_BE_MARKED HOLIDAY HOLIDAY');
+    expect(short(on('24 09:00'))).toBe('TO_BE_MARKED HOLIDAY HOLIDAY waits');
+    expect(short(on('26 12:00', { kept: [keptAt()] }))).toBe('FREE HOLIDAY HOLIDAY');
+    const worked = on('26 12:00', { corrections: [typed('24 09:00', '24 18:00')] });
+    expect(short(worked)).toBe('DONE HOLIDAY HOLIDAY');
+    expect(worked.workedMinutes).toBe(480);
+  });
+
+  it('a night shift waits from its begin on, also after midnight, and can be kept', () => {
+    const on = (now: string, more: Parameters<typeof day>[3] = {}) => day(NIGHT, [], now, { ...more, day: { ...holiday, way: 'HR_MARKS' } });
+    expect(short(on('24 21:59'))).toBe('TO_BE_MARKED HOLIDAY HOLIDAY');
+    expect(short(on('24 22:00'))).toBe('TO_BE_MARKED HOLIDAY HOLIDAY waits');
+    expect(short(on('25 03:00'))).toBe('TO_BE_MARKED HOLIDAY HOLIDAY waits');
+    expect(short(on('26 12:00', { kept: [keptAt()] }))).toBe('FREE HOLIDAY HOLIDAY');
+  });
+});
+
+describe('a day that HR kept as it is', () => {
+  const marked = { holiday: 'Pongal', way: 'HR_MARKS' as const };
+  const kept = (punches: PunchFacts[] = [], more: Parameters<typeof day>[3] = {}, now = '27 12:00') => day(GENERAL, punches, now, { forHr: true, kept: [keptAt()], ...more, day: { ...marked, ...more.day } });
+  const WAITS = 'TO_BE_MARKED HOLIDAY HOLIDAY waits';
+
+  it('says why, who and when, and only to HR', () => {
+    expect(kept().kept).toEqual({ reason: 'Nobody worked', by: 'HR person', at: at('25 10:00').toISOString() });
+    expect(kept([], { forHr: false })).not.toHaveProperty('kept');
+    expect(kept([], { kept: [] }).kept).toBeNull();
+    // The newest one, in whatever order they are read.
+    const lines = [keptAt('26 10:00', { reason: 'Again' }), keptAt()];
+    for (const both of [lines, [...lines].reverse()]) expect(kept([], { kept: both }).kept).toMatchObject({ reason: 'Again' });
+  });
+
+  it('stays while only time passes, and with what was there before', () => {
+    expect(short(kept([], {}, '2027-01-20 12:00'))).toBe('FREE HOLIDAY HOLIDAY');
+    const old = checkIn('24 09:00', { refused: true });
+    expect(kept([old]).kept).not.toBeNull();
+    expect(kept([{ ...old, ...rejected('26 09:00') }]).kept).not.toBeNull();
+    expect(kept([], { corrections: [typed('24 09:00', '24 18:00', '25 09:00', { undoneAt: at('25 09:30') })] }).kept).not.toBeNull();
+  });
+
+  it.each<[string, () => Day]>([
+    ['a check-in arrives', () => kept([checkIn('24 09:00', { receivedAt: at('25 10:00:00.001') })])],
+    ['HR accepts one that was refused', () => kept([checkIn('24 09:00', { refused: true, ...accepted('26 09:00') })])],
+    ['HR types times', () => kept([], { corrections: [typed('24 09:00', '24 18:00', '26 09:00')] })],
+    ['HR undoes times typed after it', () => kept([], { corrections: [typed('24 09:00', '24 18:00', '26 09:00', { undoneAt: at('26 09:30') })] })],
+    ['HR undoes times typed before it', () => kept([], { corrections: [typed('24 09:00', '24 18:00', '25 09:00', { undoneAt: at('26 09:30') })] })],
+    ['the shift is another one', () => kept([], { kept: [keptAt('25 10:00', { basis: { kind: 'SHIFT', holiday: 'Pongal', shift: { id: 'x', starts: '10:00', ends: '18:00', restFrom: null, restTo: null } } })] })],
+    ['it was no holiday then', () => kept([], { kept: [keptAt('25 10:00', { basis: { kind: 'SHIFT', holiday: null, shift: { id: GENERAL.id, starts: '09:00', ends: '18:00', restFrom: '13:00', restTo: '14:00' } } })] })],
+  ])('counts no longer once %s', (_, make) => {
+    expect(make().kept).toBeNull();
+  });
+
+  it('then waits again, until HR settles it', () => {
+    expect(short(kept([checkIn('24 09:00', { receivedAt: at('26 08:00') })]))).toBe(WAITS);
+    expect(short(kept([], { corrections: [typed('24 09:00', '24 18:00', '26 09:00', { undoneAt: at('26 09:30') })] }))).toBe(WAITS);
+    expect(short(kept([], { corrections: [byHand('PRESENT', 'PRESENT', '26 09:00')] }))).toBe('DONE PRESENT PRESENT');
+  });
+});
+
 describe('the shop of the day', () => {
   const shopOf = (...punches: PunchFacts[]) => day(GENERAL, punches, '24 19:00').shop;
 
@@ -722,7 +825,7 @@ it('two shops with different first days, and a move between them', () => {
   };
   const shops = [{ ...MAIN, attendanceFrom: parseDay('2026-12-22') }, { ...SECOND, attendanceFrom: parseDay('2026-12-25') }];
   const days = workDays({ person, holidays: [], shifts: [MORNING], shops, rules: [], dateOfBirth: null, settings: [] }, parseDay('2026-12-19'), parseDay('2026-12-29'));
-  const results = attendanceDays({ days, punches: [], confirmed: new Map(), corrections: new Map() }, { from: '2026-12-21', to: '2026-12-27', now: at('31 12:00'), timeZone: INDIA, forHr: false });
+  const results = attendanceDays({ days, punches: [], confirmed: new Map(), corrections: new Map(), kept: new Map() }, { from: '2026-12-21', to: '2026-12-27', now: at('31 12:00'), timeZone: INDIA, forHr: false });
   expect(results.map((one) => `${one.date.slice(8)} ${short(one)}`)).toEqual([
     '21 NO_ATTENDANCE', '22 DONE ABSENT ABSENT waits', '23 NO_ATTENDANCE', '24 NO_ATTENDANCE', '25 DONE ABSENT ABSENT waits', '26 DONE ABSENT ABSENT waits', '27 NO_ATTENDANCE',
   ]);
@@ -741,7 +844,7 @@ describe('for many days and check-ins at random', () => {
   const dates = Array.from({ length: 24 }, (_, index) => formatDay(new Date(Date.UTC(2026, 11, 1 + index))));
   const start = Date.parse('2026-12-01T00:00:00Z');
   const ask = (days: WorkDay[], punches: PunchFacts[], from: string, to: string) =>
-    attendanceDays({ days, punches, confirmed: new Map(), corrections: new Map() }, { from, to, now: at('2027-01-05 12:00'), timeZone: INDIA, forHr: true });
+    attendanceDays({ days, punches, confirmed: new Map(), corrections: new Map(), kept: new Map() }, { from, to, now: at('2027-01-05 12:00'), timeZone: INDIA, forHr: true });
 
   it.each(Array.from({ length: 40 }, (_, run) => run))('run %i: the order of arrival and the range asked for change no day', () => {
     const days = dates.map((date) => workDay(date, KINDS[random(KINDS.length)]));

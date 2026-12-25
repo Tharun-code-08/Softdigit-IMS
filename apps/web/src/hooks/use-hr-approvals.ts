@@ -35,7 +35,7 @@ export type Decided = Person & {
   id: string;
   kind: ApprovalKind;
   date: string | null;
-  decision: 'APPROVED' | 'REJECTED' | 'ACCEPTED' | 'CONFIRMED' | 'CORRECTED' | 'SIGNED_OUT';
+  decision: 'APPROVED' | 'REJECTED' | 'ACCEPTED' | 'CONFIRMED' | 'CORRECTED' | 'KEPT' | 'SIGNED_OUT';
   at: string;
   by: string | null;
   comment: string | null;

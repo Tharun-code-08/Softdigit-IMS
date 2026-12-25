@@ -17,7 +17,7 @@ const COMMENT = { message: 'The comment can have at most 500 letters.' };
 const CURSOR = /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{3}Z\|[A-Z_]{3,10}\|[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}(:20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$/;
 export const TABS = ['WAITING', 'DECIDED'] as const;
 type Tab = (typeof TABS)[number];
-export const DECISIONS = ['APPROVED', 'REJECTED', 'ACCEPTED', 'CONFIRMED', 'CORRECTED', 'SIGNED_OUT'] as const;
+export const DECISIONS = ['APPROVED', 'REJECTED', 'ACCEPTED', 'CONFIRMED', 'CORRECTED', 'KEPT', 'SIGNED_OUT'] as const;
 export type Decision = (typeof DECISIONS)[number];
 
 export class CountApprovalsDto {
@@ -166,7 +166,7 @@ export class DecidedDto extends PersonDto {
   @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Null for a phone', example: '2026-12-24' })
   date!: string | null;
 
-  @ApiProperty({ enum: DECISIONS, description: 'CORRECTION: APPROVED, REJECTED. CHECK_IN: ACCEPTED, REJECTED. CHECK_OUT: CONFIRMED. DAY: CORRECTED. NEW_PHONE: APPROVED, SIGNED_OUT' })
+  @ApiProperty({ enum: DECISIONS, description: 'CORRECTION: APPROVED, REJECTED. CHECK_IN: ACCEPTED, REJECTED. CHECK_OUT: CONFIRMED. DAY: CORRECTED, KEPT. NEW_PHONE: APPROVED, SIGNED_OUT' })
   decision!: Decision;
 
   @ApiProperty({ format: 'date-time' })

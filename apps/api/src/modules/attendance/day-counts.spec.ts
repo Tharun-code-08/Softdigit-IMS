@@ -26,7 +26,7 @@ describe('the month page', () => {
       day(GENERAL, []), day(GENERAL, [checkIn('24 09:10'), OUT]), day(GENERAL, [checkIn('24 14:30'), OUT]), day('OFF', []),
       day(GENERAL, [], { corrections: [byHand('UNPAID_LEAVE')] }), day(GENERAL, [IN]), day(GENERAL, [], { now: '24 12:00' }),
     ];
-    expect(countDays(days.map(monthDay))).toEqual({ waiting: 2, late: 2, absent: 1.5 });
+    expect(countDays(days.map(monthDay))).toEqual({ waiting: 3, late: 2, absent: 1.5 });
     expect(countDays([])).toEqual({ waiting: 0, late: 0, absent: 0 });
   });
 });
@@ -108,7 +108,7 @@ describe('a forgotten check-out', () => {
     const days = ['20', '21', '22', '23', '24', '25'].map((date) => workDay(date, date === '22' ? 'OFF' : GENERAL));
     const punches = ['20', '21', '22', '23', '24', '25'].map((date) => checkIn(`${date} 09:00`));
     const asked = { now: at('25 12:00'), timeZone: INDIA };
-    const month = attendanceDays({ days, punches: [...punches, checkOut('21 18:00')], confirmed: new Map(), corrections: new Map() }, { from: '2026-12-20', to: '2026-12-25', forHr: true, ...asked });
+    const month = attendanceDays({ days, punches: [...punches, checkOut('21 18:00')], confirmed: new Map(), corrections: new Map(), kept: new Map() }, { from: '2026-12-20', to: '2026-12-25', forHr: true, ...asked });
     expect(month.filter((one) => forgotCheckOut(one, asked)).map(({ date }) => date.slice(8))).toEqual(['20', '23', '24']);
     // The 22nd is not complete.
     expect(month.filter(isWaiting).map(({ date }) => date.slice(8))).toEqual(['20', '22', '23', '24']);

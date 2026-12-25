@@ -24,6 +24,8 @@ type Line = {
   undoneAt: Date | null;
   basis: Basis;
 };
+/** HR has looked at the day and leaves it as it is. */
+export type Kept = Pick<Line, 'reason' | 'by' | 'at' | 'basis'>;
 /** At least one of the two times. */
 export type TimesCorrection = Line & {
   kind: 'TIMES';
@@ -99,9 +101,20 @@ export const neverCut = ({ kind, holiday }: Pick<WorkDay, 'kind' | 'holiday'>): 
 export const handedHalf = (half: HandResult, day: Pick<WorkDay, 'kind' | 'holiday'>): HalfResult => (half === 'PRESENT' ? half : (neverCut(day) ?? half));
 
 /** Why HR has to look at a corrected day again. Every correction, also "Keep it", settles what was there before it. */
-export function lookAgainAt({ at, basis }: Correction, day: WorkDay, punches: PlacedPunch[]): LookAgain | null {
+export function lookAgainAt({ at, basis }: Pick<Line, 'at' | 'basis'>, day: WorkDay, punches: PlacedPunch[]): LookAgain | null {
   if (punches.some((punch) => punch.receivedAt > at || madeToCountAfter(punch, at))) return 'NEW_CHECK_IN';
   return isSame(basis, basisOf(day)) ? null : 'DAY_CHANGED';
+}
+
+/**
+ * The newest one while the day is the same. Null once something came in, the roster says something else, or a correction was
+ * made or undone after it.
+ */
+export function keptOf(lines: readonly Kept[], day: WorkDay, punches: PlacedPunch[], corrections: Correction[]): Kept | null {
+  if (!lines.length) return null;
+  const newest = lines.reduce((latest, line) => (line.at > latest.at ? line : latest));
+  const isOver = corrections.some(({ at, undoneAt }) => at > newest.at || (undoneAt !== null && undoneAt > newest.at));
+  return isOver || lookAgainAt(newest, day, punches) ? null : newest;
 }
 
 const isSame = (a: Basis, b: Basis): boolean => a.kind === b.kind && a.holiday === b.holiday && SHIFT_BASIS.every((field) => a.shift?.[field] === b.shift?.[field]);
