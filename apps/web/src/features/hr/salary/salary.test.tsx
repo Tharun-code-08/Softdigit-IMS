@@ -89,7 +89,7 @@ beforeEach(() => {
   pay = {
     version: 3, canChange: true, payType: 'MONTHLY', firstMonth: '2027-01', lines: [basicLine, rentLine],
     wholeMonth: { day: '2026-12-25', pay: '22000.00', wages: '14000.00' }, withoutKind: [],
-    pf: { covers: [], open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: '₹14,000 a month count, at most ₹25,000.' } },
+    pf: { covers: [], open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: '₹14,000 a month counts, at most ₹25,000.' } },
     esi: { covers: [esiDecision()], open: null },
     facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null },
   };
@@ -423,7 +423,7 @@ describe('PF and ESI of a person', () => {
     open();
     const pf = await card('PF');
     expect(pf.getByText('From January 2027: in PF and in the pension scheme')).toBeInTheDocument();
-    expect(pf.getByText('₹14,000 a month count, at most ₹25,000.')).toBeInTheDocument();
+    expect(pf.getByText('₹14,000 a month counts, at most ₹25,000.')).toBeInTheDocument();
     api.post.mockImplementation(async () => { pay = { ...pay, version: 4, pf: { covers: [pfDecision()], open: null } }; return ok({ saved: 1, left: [] }); });
     press(pf, 'Accept');
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/covers/accept', { people: [{ employeeId: 'e1', version: 3, pf: { month: '2027-01', cover: 'PF_AND_PENSION' }, esi: null }] }));
@@ -477,7 +477,7 @@ describe('PF and ESI of a person', () => {
     open();
     press(await card('PF'), 'Choose something else');
     const dialog = await window_();
-    expect(dialog.getByText('₹14,000 a month count, at most ₹25,000.')).toBeInTheDocument();
+    expect(dialog.getByText('₹14,000 a month counts, at most ₹25,000.')).toBeInTheDocument();
     expect(dialog.getByRole('radio', { name: 'In PF and in the pension scheme' })).toBeChecked();
     fireEvent.click(dialog.getByRole('radio', { name: 'In PF, without pension' }));
     choose(dialog.getByLabelText('What PF is paid on'), 'Both sides on full pay');
@@ -496,7 +496,7 @@ describe('PF and ESI of a person', () => {
   });
 
   it('a question without a proposal has nothing to accept and nothing chosen', async () => {
-    Object.assign(pay, { wholeMonth: { day: '2026-12-25', pay: '30000.00', wages: '30000.00' }, pf: { covers: [], open: { month: '2027-01', cover: null, until: null, why: '₹30,000 a month count, more than ₹25,000. Say whether this person was.' } } });
+    Object.assign(pay, { wholeMonth: { day: '2026-12-25', pay: '30000.00', wages: '30000.00' }, pf: { covers: [], open: { month: '2027-01', cover: null, until: null, why: '₹30,000 a month counts, more than ₹25,000. Say whether this person was.' } } });
     open();
     const pf = await card('PF');
     expect(pf.getByText('From January 2027: please decide')).toBeInTheDocument();

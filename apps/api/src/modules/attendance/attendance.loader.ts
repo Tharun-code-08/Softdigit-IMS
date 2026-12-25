@@ -4,13 +4,13 @@ import { rulesOf } from '../hr-setup/hr-shops.service';
 import { loadRoster } from '../hr-setup/roster.loader';
 import { dayAfter, formatDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
-import type { Basis, Correction } from './corrections';
+import { withRequests, type Basis, type Correction } from './corrections';
 import type { AttendanceFacts } from './day-result';
 import type { Arrival, PunchFacts, ShopPlace } from './punch';
 import type { AttendanceShop, WorkDayFacts } from './punch-days';
 
 /** Each function here takes a fixed number of queries, however many people and days. Nobody of another company is in an answer. */
-export type AttendanceDb = Parameters<typeof loadRoster>[0] & Pick<Prisma.TransactionClient, 'shop' | 'hrPersonCheckInRule' | 'hrPunch' | 'hrConfirmedEnd' | 'hrDayCorrection'>;
+export type AttendanceDb = Parameters<typeof loadRoster>[0] & Pick<Prisma.TransactionClient, '$queryRaw' | 'shop' | 'hrPersonCheckInRule' | 'hrPunchDecision' | 'hrConfirmedEnd' | 'hrDayCorrection'>;
 type Who = { companyId: string; employeeId: string };
 
 /** With where the shop is and how strict it is. */
@@ -64,19 +64,25 @@ export const loadWay = async (db: Pick<AttendanceDb, 'employee' | 'hrPersonCheck
 export async function loadAllPunches(db: AttendanceDb, companyId: string, employeeIds: string[], from: Date, to: Date, timeZone: string): Promise<Map<string, Came>> {
   const theirs = { companyId, employeeId: { in: employeeIds } };
   const onDays = { ...theirs, date: { gte: from, lte: to } };
-  const [punches, confirmed, corrections] = await Promise.all([
-    db.hrPunch.findMany({
-      where: { ...theirs, time: { gte: startOfDayIn(formatDay(from), timeZone), lt: startOfDayIn(formatDay(dayAfter(to)), timeZone) } },
-      select: PUNCH,
+  const [first, until] = [startOfDayIn(formatDay(from), timeZone), startOfDayIn(formatDay(dayAfter(to)), timeZone)];
+  const [punches, decisions, shops, confirmed, corrections] = await Promise.all([
+    readPunches(db, companyId, employeeIds, first, until),
+    // The last word of HR first.
+    db.hrPunchDecision.findMany({
+      where: { companyId, punch: { employeeId: theirs.employeeId, time: { gte: first, lt: until } } }, orderBy: [{ decidedAt: 'desc' }, { id: 'desc' }],
+      select: { punchId: true, verdict: true, decidedAt: true, reason: true, decidedBy: { select: { name: true } } },
     }),
+    db.shop.findMany({ where: { companyId }, select: { id: true, shopName: true } }),
     db.hrConfirmedEnd.findMany({ where: onDays, select: { employeeId: true, date: true, time: true, confirmedAt: true } }),
-    db.hrDayCorrection.findMany({ where: onDays, include: { correctedBy: { select: { name: true } } } }),
+    db.hrDayCorrection.findMany({ where: onDays, include: WITH_ORIGIN }),
   ]);
-  const [punchesOf, confirmedOf, correctionsOf] = [groupBy(punches, (row) => row.employeeId), groupBy(confirmed, (row) => row.employeeId), groupBy(corrections, (row) => row.employeeId)];
+  const [confirmedOf, correctionsOf, decisionsOf] = [groupBy(confirmed, (row) => row.employeeId), groupBy(corrections, (row) => row.employeeId), groupBy(decisions, (row) => row.punchId)];
+  const punchesOf = new Map(punches.map((row) => [row.employeeId, row.punches]));
+  const shopOf = new Map(shops.map(({ id, shopName }) => [id, { id, name: shopName }]));
   return new Map(employeeIds.map((id) => [id, {
-    punches: (punchesOf.get(id) ?? []).map(punchFacts),
+    punches: (punchesOf.get(id) ?? []).map((punch) => punchFacts(punch, shopOf, decisionsOf)),
     confirmed: new Map((confirmedOf.get(id) ?? []).map(({ date, time, confirmedAt }) => [formatDay(date), { time, at: confirmedAt }])),
-    corrections: new Map([...groupBy(correctionsOf.get(id) ?? [], ({ date }) => formatDay(date))].map(([date, rows]) => [date, rows.map(correctionFacts)])),
+    corrections: new Map([...groupBy(correctionsOf.get(id) ?? [], ({ date }) => formatDay(date))].map(([date, rows]) => [date, withRequests(rows.map(correctionFacts))])),
   }]));
 }
 
@@ -84,25 +90,42 @@ export async function loadAllPunches(db: AttendanceDb, companyId: string, employ
 export const loadPunches = async (db: AttendanceDb, { companyId, employeeId }: Who, from: Date, to: Date, timeZone: string): Promise<Came> =>
   (await loadAllPunches(db, companyId, [employeeId], from, to, timeZone)).get(employeeId)!;
 
-const PUNCH = {
-  id: true, employeeId: true, kind: true, time: true, receivedAt: true, refused: true, marks: true, phoneApprovedAt: true, photo: true, place: true, distance: true,
-  shop: { select: { id: true, shopName: true } },
-  // The last word of HR first.
-  decisions: { orderBy: [{ decidedAt: 'desc' }, { id: 'desc' }], select: { verdict: true, decidedAt: true, reason: true, decidedBy: { select: { name: true } } } },
-} satisfies Prisma.HrPunchSelect;
+/** In the order of readPunches. Times as milliseconds. */
+type PunchRow = [
+  id: string, kind: PunchFacts['kind'], time: number, receivedAt: number, refused: boolean, marks: PunchFacts['marks'], phoneApproved: boolean,
+  photo: PunchFacts['photo'], place: PunchFacts['place'], distance: number | null, shopId: string | null,
+];
 
-function punchFacts({ shop, phoneApprovedAt, employeeId: _employeeId, decisions: [decision, ...earlier], ...punch }: Prisma.HrPunchGetPayload<{ select: typeof PUNCH }>): PunchFacts {
+/** All check-ins of a person in one piece: the pages about a whole company read tens of thousands, and a row for each takes seconds. */
+const readPunches = (db: Pick<AttendanceDb, '$queryRaw'>, companyId: string, employeeIds: string[], from: Date, until: Date) => db.$queryRaw<{ employeeId: string; punches: PunchRow[] }[]>`
+  SELECT p.employee_id AS "employeeId", json_agg(json_build_array(
+    p.id, p.kind, floor(extract(epoch FROM p.time) * 1000)::bigint, floor(extract(epoch FROM p.received_at) * 1000)::bigint, p.refused, p.marks, p.phone_approved_at IS NOT NULL,
+    p.photo, p.place, p.distance, p.shop_id
+  )) AS punches
+  FROM hr_punches p
+  WHERE p.company_id = ${companyId}::uuid AND p.employee_id = ANY(${employeeIds}::uuid[]) AND p.time >= ${from} AND p.time < ${until}
+  GROUP BY p.employee_id`;
+
+type DecisionRow = Prisma.HrPunchDecisionGetPayload<{ select: { verdict: true; decidedAt: true; reason: true; decidedBy: { select: { name: true } } } }>;
+
+function punchFacts([id, kind, time, receivedAt, refused, marks, phoneApproved, photo, place, distance, shopId]: PunchRow, shopOf: Map<string, PunchFacts['shop']>, decisionsOf: Map<string, DecisionRow[]>): PunchFacts {
+  const [decision, ...earlier] = decisionsOf.get(id) ?? [];
   return {
-    ...punch,
-    shop: shop && { id: shop.id, name: shop.shopName },
-    phoneApproved: phoneApprovedAt !== null,
+    id, kind, refused, marks, phoneApproved, photo, place, distance,
+    time: new Date(time),
+    receivedAt: new Date(receivedAt),
+    shop: (shopId !== null && shopOf.get(shopId)) || null,
     decision: decision ? { state: decision.verdict, at: decision.decidedAt, reason: decision.reason, by: decision.decidedBy?.name ?? null } : null,
     earlier: earlier.map(({ verdict, decidedAt }) => ({ state: verdict, at: decidedAt })),
   };
 }
 
+/** Who corrected, and what the person had asked for when a request led to it. */
+const WITH_ORIGIN = { correctedBy: { select: { name: true } }, request: { select: { checkIn: true, checkOut: true, comment: true } } } satisfies Prisma.HrDayCorrectionInclude;
+
 /** The table makes sure that each kind has its own content. */
-function correctionFacts({ id, kind, checkIn, checkOut, first, second, reason, basis, correctedAt, correctedBy, undoneAt }: Prisma.HrDayCorrectionGetPayload<{ include: { correctedBy: { select: { name: true } } } }>): Correction {
+function correctionFacts({ id, kind, checkIn, checkOut, first, second, reason, basis, correctedAt, correctedBy, undoneAt, request }: Prisma.HrDayCorrectionGetPayload<{ include: typeof WITH_ORIGIN }>): Correction {
   const line = { id, reason, by: correctedBy?.name ?? null, at: correctedAt, undoneAt, basis: basis as Basis };
-  return kind === 'TIMES' ? { ...line, kind, checkIn, checkOut } : { ...line, kind, first: first!, second: second! };
+  if (kind !== 'TIMES') return { ...line, kind, first: first!, second: second! };
+  return { ...line, kind, checkIn, checkOut, request: request && { ...request, by: line.by, at: line.at, kept: false } };
 }

@@ -26,6 +26,12 @@
   .hr-caption { font-size: 12px; line-height: 16px; font-weight: 400; letter-spacing: 0; }
   .hr-caption-strong { font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0; }
 
+  /* Cards of different heights below each other, in two columns on a wide window. They read down the first column, then the second. */
+  .hr-columns { column-gap: 20px; }
+  .hr-columns > * { break-inside: avoid; }
+  .hr-columns > :not(:last-child) { margin-bottom: 20px; }
+  @media (min-width: 80rem) { .hr-columns { columns: 2; } }
+
   /* The confirmation: the arc closes, the check draws, then a ring expands and fades. */
   .hr-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: hr-draw 360ms cubic-bezier(0.2, 0, 0, 1) forwards; }
   .hr-ring { transform-origin: center; animation: hr-ring 600ms 420ms ease-out both; }

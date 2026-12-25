@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { toast } from 'sonner';
 import type { HrSetting } from '@/hooks/use-hr-settings';
 import type { LocalBodies, LocalBody, PaySetup } from '@/hooks/use-pay-setup';
-import type { SalaryComponent } from '@/hooks/use-payroll';
+import type { SalaryComponent, StructureLine } from '@/hooks/use-payroll';
 import { useAuthStore } from '@/store/authStore';
 import { choose, optionsOf } from '@/test/choose';
 import { actionText, changeText } from '../../history/history-text';
@@ -41,9 +42,9 @@ const signIn = (role: string, permissions: string[] = []) =>
   useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions } } as never);
 
 const Address = () => { const { pathname, search } = useLocation(); return <output data-testid="address">{pathname + search}</output>; };
-function open(path: string) {
+function open(path: string, staleTime = 0) {
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } })}>
       <MemoryRouter initialEntries={[path]}><Routes><Route path="/hr/*" element={<HrApp />} /></Routes><Address /></MemoryRouter>
     </QueryClientProvider>,
   );
@@ -51,6 +52,15 @@ function open(path: string) {
 const window_ = async () => within(await screen.findByRole('dialog'));
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const tabs = () => within(screen.getByRole('navigation', { name: 'Payroll' })).getAllByRole('link').map((link) => link.textContent);
+async function openMenu(name: string, item: string) {
+  const button = screen.getByRole('button', { name: `Actions for ${name}` });
+  button.focus();
+  fireEvent.keyDown(button, { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+  return window_();
+}
+/** What a table needs before it scrolls. At a screen of 1366 there are some 1,037 pixels. */
+const widthOf = (name: string) => parseInt(screen.getByRole('table', { name }).style.minWidth, 10);
 /** The pay parts can load after the form, so this waits for the entry in the open list. */
 async function chooseComponent(name: RegExp) {
   fireEvent.keyDown(await screen.findByLabelText('Component'), { key: 'Enter' });
@@ -68,7 +78,7 @@ beforeEach(() => {
   };
   bodies = {
     version: 4, upTo: [21000, 30000, 45000, 60000, 75000], halfYears: ['2027-04-01', '2026-10-01'],
-    places: [chennai], shops: [{ id: 's1', name: 'T. Nagar', people: 12, state: 'TN', localBodyId: 'p1' }, { id: 's2', name: 'Velachery', people: 3, state: null, localBodyId: null }],
+    places: [chennai], shops: [{ id: 's1', name: 'T. Nagar', people: 12, isActive: true, state: 'TN', localBodyId: 'p1' }, { id: 's2', name: 'Velachery', people: 3, isActive: true, state: null, localBodyId: null }],
   };
   answers = {
     '/payroll/local-bodies': () => bodies,
@@ -147,7 +157,28 @@ describe('pay parts', () => {
     expect(cells('House rent')).toEqual(['House rent', 'Only what is above half of all pay']);
     expect(cells('Fuel bills')).toEqual(['Refund of bills', 'Never']);
     expect(cells('Union fee')).toEqual(['Union fee', '—']);
-    expect(cells('Special pay')).toEqual(['Not set', '—']);
+    expect(cells('Special pay')).toEqual(['Set the kind', '—']);
+    expect(widthOf('Pay components')).toBeLessThanOrEqual(1030);
+  });
+
+  it('have a menu for everything that is changed, and a button while there is no kind', async () => {
+    await openParts(part('hra', 'House rent', { kind: 'HOUSE_RENT', wageGroup: 'FULL' }), part('old', 'Old bonus', { isActive: false }));
+    expect(screen.queryByRole('button', { name: 'Set the kind of House rent' })).not.toBeInTheDocument();
+    const dialog = await openMenu('House rent', 'Change the kind');
+    expect(dialog.getByLabelText('Kind')).toHaveTextContent('House rent');
+    expect(dialog.getByLabelText('Counts for PF and ESI')).toHaveTextContent('In full');
+    choose(dialog.getByLabelText('Counts for PF and ESI'), 'Only what is above half of all pay');
+    api.patch.mockRejectedValueOnce(refusal(400, 'BAD_REQUEST', 'This kind cannot count for PF and ESI in that way.', { field: 'wageGroup' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(dialog.getByLabelText('Counts for PF and ESI')).toHaveAccessibleDescription('This kind cannot count for PF and ESI in that way.'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click((await openMenu('House rent', 'Rename')).getByRole('button', { name: 'Cancel' }));
+
+    const press_ = async (name: string, item: string) => { fireEvent.keyDown(screen.getByRole('button', { name: `Actions for ${name}` }), { key: 'Enter' }); fireEvent.click(await screen.findByRole('menuitem', { name: item })); };
+    await press_('House rent', 'Archive');
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/payroll/components/hra', { isActive: false }));
+    await press_('Old bonus', 'Restore');
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/payroll/components/old', { isActive: true }));
   });
 
   it('get a kind, and with it how it counts first', async () => {
@@ -183,8 +214,11 @@ describe('pay parts', () => {
     const second = await window_();
     expect(second.getByLabelText('Kind')).toHaveTextContent('Old PF, ESI, tax or advance');
     api.patch.mockRejectedValueOnce(refusal(409, 'OLD_PART', 'Somebody still has "Provident fund" from January 2027 on.'));
+    const before = asked('/payroll/components');
     fireEvent.click(second.getByRole('button', { name: 'Save' }));
     expect(await second.findByText(/^Somebody still has/)).toBeInTheDocument();
+    // Somebody else may have changed it.
+    await waitFor(() => expect(asked('/payroll/components')).toBeGreaterThan(before));
     expect(api.patch).toHaveBeenCalledWith('/payroll/components/pf', { kind: 'OLD_STATUTORY' });
   });
 
@@ -208,8 +242,7 @@ describe('pay parts', () => {
     const travel = part('travel', 'Travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE', calc: 'PERCENT', percentOfId: 'basic' });
     await openParts(basic, travel, part('rent', 'House rent', { kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE', calc: 'FIXED' }), part('old', 'Old pay', { calc: 'FIXED', isActive: false }), part('union', 'Union fee', { type: 'DEDUCTION', kind: 'UNION' }));
     expect(screen.getByRole('cell', { name: 'A percentage of Basic pay' }).closest('tr')).toHaveTextContent('Travel');
-    press('Change the kind of House rent');
-    const dialog = await window_();
+    const dialog = await openMenu('House rent', 'Change the kind');
     choose(dialog.getByLabelText('Typed as'), 'A percentage of another part');
     fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
     expect(dialog.getByLabelText('Percentage of')).toHaveAccessibleDescription('Choose the other part.');
@@ -223,22 +256,19 @@ describe('pay parts', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
 
     // Another change of a percentage leaves it as it is.
-    press('Change the kind of Travel');
-    const second = await window_();
+    const second = await openMenu('Travel', 'Change the kind');
     expect(second.getByLabelText('Percentage of')).toHaveTextContent('Basic pay');
     fireEvent.click(second.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/payroll/components/travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    press('Change the kind of Travel');
-    const third = await window_();
+    const third = await openMenu('Travel', 'Change the kind');
     choose(third.getByLabelText('Typed as'), 'An amount');
     fireEvent.click(third.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/payroll/components/travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE', calc: 'FIXED' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    press('Change the kind of Union fee');
-    expect((await window_()).queryByLabelText('Typed as')).not.toBeInTheDocument();
+    expect((await openMenu('Union fee', 'Change the kind')).queryByLabelText('Typed as')).not.toBeInTheDocument();
   });
 
   it('are added as a percentage, with a refusal at its field', async () => {
@@ -262,7 +292,41 @@ describe('pay parts', () => {
     signIn('ACCOUNTANT', ['payroll:read']);
     await openParts(part('extra', 'Special pay'));
     expect(screen.getByText('Not set')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /kind|Rename|Archive|Add/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /kind|Actions|Add/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('pay structures', () => {
+  const line: StructureLine = {
+    id: 'l1', employeeId: 'e1', componentId: 'pf', amount: '1800', effectiveFrom: '2026-12-01T00:00:00.000Z', effectiveTo: '2026-12-31T00:00:00.000Z', payType: 'MONTHLY', state: 'CURRENT',
+    component: { id: 'pf', code: 'PF', name: 'Provident fund', type: 'DEDUCTION', isStatutory: true },
+  };
+  async function set(component: RegExp, amount: string) {
+    await chooseComponent(component);
+    fireEvent.change(screen.getByLabelText('Amount per month'), { target: { value: amount } });
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } });
+    press('Set pay line');
+  }
+
+  it('say nothing of a next amount when an old deduction ends and nobody can tell why', async () => {
+    answers['/payroll/setup'] = () => { throw PAYROLL_OFF; };
+    answers['/employees/e1'] = () => ({ id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', isActive: true, payType: 'MONTHLY', joiningDate: null });
+    answers['/payroll/components'] = () => [part('pf', 'Provident fund', { type: 'DEDUCTION', kind: 'OLD_STATUTORY' })];
+    api.post.mockResolvedValue(ok(line));
+    open('/hr/payroll/structures?employee=e1');
+    await set(/Provident fund/, '1800');
+    await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('Provident fund set from 1 Dec 2026 to 31 Dec 2026', expect.anything()));
+  });
+
+  it('say how an amount counts when that is not what the form asked for', async () => {
+    answers['/payroll/setup'] = () => { throw PAYROLL_OFF; };
+    api.post.mockResolvedValue(ok({ ...line, effectiveTo: null }));
+    open('/hr/payroll/structures?employee=e1');
+    await chooseComponent(/Provident fund/);
+    fireEvent.change(screen.getByLabelText('Amount per hour'), { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } });
+    press('Set pay line');
+    await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('Provident fund set per month from 1 Dec 2026', expect.anything()));
   });
 });
 
@@ -274,23 +338,18 @@ describe('Pay setup', () => {
   };
   const send = (dialog: Awaited<ReturnType<typeof window_>>, name: string) => fireEvent.click(dialog.getByRole('button', { name }));
   const isClosed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  const openMenu = async (name: string, item: string) => {
-    const button = screen.getByRole('button', { name: `Actions for ${name}` });
-    button.focus();
-    fireEvent.keyDown(button, { key: 'Enter' });
-    fireEvent.click(await screen.findByRole('menuitem', { name: item }));
-    return window_();
-  };
   const row = (name: string) => within(screen.getAllByRole('row').find((one) => one.querySelector('td')?.textContent?.startsWith(name))!);
 
   it('shows everything and no button to somebody who only reads', async () => {
     signIn('ACCOUNTANT', READER);
+    bodies.places.push(place('p2', 'Madurai'));
     Object.assign(setup, { pfRegistered: true, pfCode: 'TNMAS0012345000', pfSince: '2024-04-01', esiRegistered: false, defaultShopId: 's1', warnings: ['9 people work here.'] });
     await openSetup();
     expect(screen.getByText('Registered since 1 Apr 2024, code TNMAS0012345000')).toBeInTheDocument();
     expect(screen.getByText('Not registered')).toBeInTheDocument();
     expect(screen.getByText('9 people work here.')).toBeInTheDocument();
     expect(screen.getByText('Basic pay and Provident fund have no kind yet.')).toBeInTheDocument();
+    expect(row('Madurai').getByText('Not confirmed yet')).toBeInTheDocument();
     expect(await screen.findByText('Nobody has chosen yet')).toBeInTheDocument();
     expect(row('Chennai').getAllByRole('cell').slice(1).map(({ textContent }) => textContent)).toEqual(['1 Oct 2026', '₹0', '₹180', '₹425', '₹930', '₹1,025', '₹1,200', 'Notice of the corporation, 5 Oct 2026. Confirmed by Meena Iyer.']);
     expect(row('Velachery').getAllByText('Not set')).toHaveLength(2);
@@ -340,7 +399,8 @@ describe('Pay setup', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Start the new payroll' }));
       const dialog = await window_();
       expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
-      api.post.mockRejectedValueOnce(notReady(...open_));
+      // Somebody saves something meanwhile. The window goes on with the version it was opened with.
+      api.post.mockImplementationOnce(async () => { setup.version = 5; throw notReady(...open_); });
       send(dialog, 'Start');
       expect(await dialog.findByText('The new payroll cannot start in January 2027 yet.')).toBeInTheDocument();
       expect(dialog.getByRole('link', { name: 'HRA has no kind yet.' })).toHaveAttribute('href', '/hr/payroll/components');
@@ -435,6 +495,33 @@ describe('Pay setup', () => {
     await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/payroll/setup', expect.objectContaining({ version: 5 })));
   });
 
+  it('keeps the page and the open window when loading again fails', async () => {
+    await openSetup();
+    press('Change PF, ESI and default shop');
+    const dialog = await window_();
+    const fails = () => { throw refusal(500, 'INTERNAL', 'Server trouble'); };
+    api.patch.mockImplementationOnce(async () => { Object.assign(answers, { '/payroll/setup': fails, '/payroll/local-bodies': fails }); throw refusal(500, 'INTERNAL', 'Not saved'); });
+    send(dialog, 'Save');
+    expect(await dialog.findByText('Not saved')).toBeInTheDocument();
+    expect(screen.queryByText('This did not load')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'PF, ESI and default shop' })).toBeInTheDocument();
+  });
+
+  it('reads the change history again after a change', async () => {
+    answers['/hr-history'] = () => [];
+    open('/hr/history', 60_000);
+    await screen.findByText('No changes found');
+    const go = (name: string) => fireEvent.click(screen.getAllByRole('link', { name })[0]);
+    go('Payroll');
+    fireEvent.click(await screen.findByRole('link', { name: 'Pay setup' }));
+    await screen.findByRole('table', { name: 'The place of each shop' });
+    send(await openMenu('Chennai', 'Remove'), 'Remove');
+    await isClosed();
+    expect(asked('/hr-history')).toBe(1);
+    go('Change history');
+    await waitFor(() => expect(asked('/hr-history')).toBe(2));
+  });
+
   it('closes a window only once the next one would have the new version', async () => {
     await openSetup();
     press('Add a place');
@@ -484,13 +571,45 @@ describe('Pay setup', () => {
       expect(api.patch).toHaveBeenCalledWith('/payroll/setup', { defaultShopId: 's1', pfRegistered: false, pfCode: null, pfSince: null, esiRegistered: false, esiCode: null, esiSince: null, version: 4 });
     });
 
-    it('suggests the shop of a company that has only one', async () => {
-      bodies.shops = [bodies.shops[0]];
+    it('offers the active shops and the one that is chosen now, and suggests the only one', async () => {
+      bodies.shops = [bodies.shops[0], { ...bodies.shops[1], isActive: false }];
       const dialog = await change();
       expect(dialog.getByLabelText('Default shop')).toHaveTextContent('T. Nagar');
+      expect(optionsOf(dialog.getByLabelText('Default shop'))).toEqual(['T. Nagar']);
+      api.patch.mockImplementationOnce(async () => { setup.version = 5; throw refusal(400, 'BAD_REQUEST', 'Choose a shop that is in use.', { field: 'defaultShopId' }); });
       send(dialog, 'Save');
-      await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/payroll/setup', expect.objectContaining({ defaultShopId: 's1' })));
+      await waitFor(() => expect(dialog.getByLabelText('Default shop')).toHaveAccessibleDescription('Choose a shop that is in use.'));
+      send(dialog, 'Save');
+      // Still the version that the window was opened with.
+      await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(2));
+      expect(api.patch).toHaveBeenLastCalledWith('/payroll/setup', expect.objectContaining({ defaultShopId: 's1', version: 4 }));
     });
+
+    it('goes on offering a shop that was switched off while it is the default one', async () => {
+      setup.defaultShopId = 's2';
+      bodies.shops[1].isActive = false;
+      expect(optionsOf((await change()).getByLabelText('Default shop'))).toEqual(['T. Nagar', 'Velachery']);
+    });
+
+    it('takes no half-typed day and no year with two digits, for ESI as for PF', async () => {
+      const dialog = await change();
+      for (const what of ['PF', 'ESI']) {
+        choose(dialog.getByLabelText(`Registered for ${what}`), 'Yes');
+        fireEvent.change(dialog.getByLabelText(`${what} code`), { target: { value: 'X1' } });
+      }
+      Object.defineProperty(dialog.getByLabelText('Registered for PF since'), 'validity', { configurable: true, value: { badInput: true } });
+      fireEvent.change(dialog.getByLabelText('Registered for ESI since'), { target: { value: '0024-04-01' } });
+      send(dialog, 'Save');
+      expect(dialog.getByLabelText('Registered for PF since')).toHaveAccessibleDescription('Finish the date or clear it');
+      expect(dialog.getByLabelText('Registered for ESI since')).toHaveAccessibleDescription('Type the year with four digits, 1900 or later');
+      expect(api.patch).not.toHaveBeenCalled();
+    });
+  });
+
+  it('says when every active pay part has a kind', async () => {
+    answers['/payroll/components'] = () => [part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL' }), part('old', 'Old bonus', { isActive: false })];
+    await openSetup();
+    expect(await screen.findByText('Every active pay part has a kind.')).toBeInTheDocument();
   });
 
   describe('where the days come from', () => {
@@ -527,11 +646,13 @@ describe('Pay setup', () => {
     it('starts with the amounts of the law, for the half-year of the month on the page', async () => {
       bodies.places = [place('p2', 'Madurai')];
       await openSetup();
-      expect(row('Madurai').getByText('Not confirmed yet')).toBeInTheDocument();
-      const dialog = await openMenu('Madurai', 'Confirm the amounts');
+      expect(widthOf('Professional tax of each place')).toBeLessThanOrEqual(1030);
+      press('Confirm the amounts of Madurai');
+      const dialog = await window_();
       expect(amounts(dialog)).toEqual(TOWN.map(String));
       expect(dialog.getByLabelText('From')).toHaveTextContent('1 Oct 2026');
       expect(dialog.getByText(/^These are start values/)).toBeInTheDocument();
+      expect(screen.getAllByText(/goes by half of their pay in the tax year before, April to March/)).toHaveLength(2);
       expect(dialog.getByLabelText('₹21,001 to ₹30,000')).toHaveValue(135);
       expect(dialog.getByLabelText('Above ₹75,000')).toHaveValue(1250);
       send(dialog, 'Confirm');
@@ -562,7 +683,8 @@ describe('Pay setup', () => {
     it('starts empty where the sources differ, and takes no empty box for 0', async () => {
       bodies.places = [place('p3', 'Coimbatore', null)];
       await openSetup();
-      const dialog = await openMenu('Coimbatore', 'Confirm the amounts');
+      press('Confirm the amounts of Coimbatore');
+      const dialog = await window_();
       expect(amounts(dialog)).toEqual(['', '', '', '', '', '']);
       expect(dialog.getByText(/^There are no start values for this place, because the sources differ/)).toBeInTheDocument();
       ['0', '135', '100', '', '10.5', '1300'].forEach((value, band) => fireEvent.change(dialog.getAllByRole('spinbutton')[band], { target: { value } }));
@@ -636,9 +758,13 @@ describe('Pay setup', () => {
       send(dialog, 'Add');
       expect(dialog.getByLabelText('Name')).toHaveAccessibleDescription('Enter the name.');
       fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'madurai' } });
-      api.post.mockRejectedValueOnce(refusal(409, 'NAME_TAKEN', '"Madurai" is in the list already.', { field: 'name' }));
+      api.post.mockImplementationOnce(async () => { bodies = { ...bodies, version: 5 }; throw refusal(409, 'NAME_TAKEN', '"Madurai" is in the list already.', { field: 'name' }); });
       send(dialog, 'Add');
       await waitFor(() => expect(dialog.getByLabelText('Name')).toHaveAccessibleDescription('"Madurai" is in the list already.'));
+      // Still the version that the window was opened with.
+      fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'Salem' } });
+      send(dialog, 'Add');
+      await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/payroll/local-bodies', { kind: 'TOWN', name: 'Salem', version: 4 }));
     });
 
     it('needs no name for Chennai', async () => {

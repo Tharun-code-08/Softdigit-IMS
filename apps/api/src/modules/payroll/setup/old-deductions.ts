@@ -18,7 +18,7 @@ import { distinct, isInUse } from './start-check';
 type Tx = Prisma.TransactionClient;
 
 /** A pay line that the start of the new payroll has ended or taken out. `to`: the last day that somebody had typed for it before. `at`: when it was done. */
-export type EndedLine = { lineId: string; to: string | null; at: string };
+type EndedLine = { lineId: string; to: string | null; at: string };
 
 /** Whether a line is still as the start left it: nobody has ended it or taken it out since. */
 const isAsLeft = ({ endedAt, voidedAt }: Pick<PayLineEntry, 'endedAt' | 'voidedAt'>, { at }: EndedLine): boolean => (voidedAt ?? endedAt)?.toISOString() === at;

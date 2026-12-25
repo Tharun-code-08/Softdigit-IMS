@@ -68,7 +68,7 @@ function PartsCard() {
           {(all) => {
             const open = all.filter(({ isActive, kind }) => isActive && !kind).map(({ name }) => name);
             if (open.length) return <p className="break-words font-semibold">{inOneLine(open)} {open.length === 1 ? 'has' : 'have'} no kind yet.</p>;
-            return <p>{all.length ? 'Every pay part in use has a kind.' : 'There are no pay parts yet.'}</p>;
+            return <p>{all.length ? 'Every active pay part has a kind.' : 'There are no pay parts yet.'}</p>;
           }}
         </Loaded>
       </div>

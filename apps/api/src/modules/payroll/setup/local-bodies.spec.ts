@@ -1,6 +1,6 @@
 import { PAY_LAW } from '../../hr-settings/law-rows.testing';
 import { formatDay, parseDay } from '../pay-lines';
-import { assertAmounts, halfYears, professionalTax, startAmounts } from './local-bodies';
+import { assertAmounts, bodyOf, halfYears, professionalTax, startAmounts } from './local-bodies';
 
 const today = parseDay('2026-12-24');
 const TOWN = [0, 135, 315, 690, 1025, 1250];
@@ -19,6 +19,13 @@ describe('professional tax of a place', () => {
     const chennai = { kind: 'CHENNAI', name: 'Chennai' } as const;
     expect(startAmounts(PAY_LAW, chennai, parseDay('2024-10-01'))).not.toBeNull();
     expect([professionalTax(PAY_LAW, 'CHENNAI', parseDay('2024-09-30')), startAmounts(PAY_LAW, chennai, parseDay('2024-09-30'))]).toEqual([null, null]);
+  });
+
+  it('is Chennai by its kind or by its name, whatever is sent with it', () => {
+    const chennai = { kind: 'CHENNAI', name: 'Chennai' };
+    for (const name of ['Chennai', ' CHENNAI ', 'chennai']) expect(bodyOf({ kind: 'TOWN', name })).toEqual(chennai);
+    expect(bodyOf({ kind: 'CHENNAI', name: '' })).toEqual(chennai);
+    expect(bodyOf({ kind: 'TOWN', name: 'Chennai Road' })).toEqual({ kind: 'TOWN', name: 'Chennai Road' });
   });
 
   it('a town whose amounts are not certain starts without any, however its name is written', () => {

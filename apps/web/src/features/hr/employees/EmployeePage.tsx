@@ -47,7 +47,7 @@ export function EmployeePage() {
 
 const day = (value?: string | null) => (value ? formatDate(value) : undefined);
 
-const TAB = 'hr-sub flex outline-offset-[-3px] h-11 w-[190px] shrink-0 items-center justify-center whitespace-nowrap border-b border-hr-line text-hr-muted hover:text-hr-ink data-[state=active]:border-b-2 data-[state=active]:border-hr-accent data-[state=active]:font-semibold data-[state=active]:text-hr-ink';
+const TAB = 'hr-sub flex outline-offset-[-3px] h-11 min-w-[130px] max-w-[190px] flex-1 items-center justify-center whitespace-nowrap border-b border-hr-line text-hr-muted hover:text-hr-ink data-[state=active]:border-b-2 data-[state=active]:border-hr-accent data-[state=active]:font-semibold data-[state=active]:text-hr-ink';
 
 function EmployeeDetails({ employee }: { employee: Employee }) {
   const user = useAuthStore((s) => s.user);

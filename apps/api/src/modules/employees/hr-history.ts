@@ -68,7 +68,8 @@ export type SetupAction =
  * What HR changed about the days of an employee. The changes of each day come after its date. Times are those of the clocks of
  * the company, as in "2026-12-24 08:58".
  */
-export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DAY_ENDS_CONFIRMED' | 'DAYS_CORRECTED' | 'CORRECTION_UNDONE' | 'CORRECTION_KEPT';
+export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DAY_ENDS_CONFIRMED' | 'DAYS_CORRECTED' | 'CORRECTION_UNDONE' | 'CORRECTION_KEPT'
+  | 'REQUEST_APPROVED' | 'REQUEST_REJECTED';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 
@@ -128,7 +129,8 @@ export async function recordHrChanges(
 
 /**
  * The same for an employee's login. The person may do it alone, before they work in any company, so it takes ids and not
- * a request user. PHONE_APPROVED names the setting when that approved the phone and nobody pressed Approve.
+ * a request user. PHONE_APPROVED names the setting when that approved the phone and nobody pressed Approve. What the Owner
+ * or HR did with a phone names the phone: `newPhone` when it waited for approval, else `phone`.
  */
 export async function recordLoginEvent(tx: Pick<Prisma.TransactionClient, 'hrHistory'>, entry: { companyId: string; actorId: string; employeeId: string; action: LoginAction; changes?: HrChange[]; reason?: string }) {
   await tx.hrHistory.create({ data: { changes: [], ...entry } });

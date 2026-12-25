@@ -47,9 +47,9 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
   const call = (method: 'get' | 'post' | 'put' | 'delete' | 'patch', path: string, body?: object, token = owner) =>
     request(app.getHttpServer())[method](`/api/v1/${path}`).set({ Authorization: `Bearer ${token}` }).send(body);
   const punch = (more: object = {}) => ({ key: randomUUID(), kind: 'IN', secondsAgo: 2.5, timeSure: true, phoneTime: '2026-12-24T08:58:03.120+05:30', location: LOCATION, noLocation: null, photo: true, ...more });
-  const sendPhoto = (id: string, token = staff, headers: object = HR_APP) =>
+  const sendPhoto = (id: string, token = staff, headers: Record<string, string> = HR_APP) =>
     request(app.getHttpServer()).post(`/api/v1/hr/me/punches/${id}/photo`).set({ Authorization: `Bearer ${token}`, ...headers }).attach('photo', jpeg, { filename: 'photo.jpg', contentType: 'image/jpeg' });
-  const send = (body: object, token = staff, headers: object = HR_APP) => call('post', 'hr/me/punches', body, token).set(headers);
+  const send = (body: object, token = staff, headers: Record<string, string> = HR_APP) => call('post', 'hr/me/punches', body, token).set(headers);
   const refusal = async (sent: request.Test) => {
     const { status, body } = await sent;
     return `${status} ${body.error?.code}`;
@@ -178,17 +178,24 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-notice', true);
     await call('put', 'hr-notice/draft', { text: 'What we keep', textTamil: null, bankText: 'To pay you', bankTextTamil: null, contactName: 'Meena', contactReach: '+91 90000 00161' }).expect(200);
     const { id: noticeId } = data<{ id: string }>(await call('post', 'hr-notice/publish', { from: day(0) }).expect(201));
-    type By = { token: string; headers: object };
+    // Their own request to correct a day; asked for once, taken back again and again.
+    const asked = { key: randomUUID(), date: day(-1), checkIn: '09:00', checkOut: '18:00', reason: 'The phone was empty' };
+    const { id: request0 } = data<{ id: string }>(await call('post', 'hr/me/corrections', asked, staff).set(HR_APP).expect(201));
+    type By = { token: string; headers: Record<string, string> };
     const calls: Record<string, (by: By) => request.Test> = {
       'GET hr/me/attendance': (by) => call('get', 'hr/me/attendance', undefined, by.token).set(by.headers),
+      'GET hr/me/corrections': (by) => call('get', 'hr/me/corrections', undefined, by.token).set(by.headers),
       'GET hr/me/days': (by) => call('get', `hr/me/days?from=${day(-3)}&to=${day(1)}`, undefined, by.token).set(by.headers),
       'GET hr/me/notice': (by) => call('get', 'hr/me/notice', undefined, by.token).set(by.headers),
+      'POST hr/me/corrections': (by) => call('post', 'hr/me/corrections', asked, by.token).set(by.headers),
+      'POST hr/me/corrections/:id/cancel': (by) => call('post', `hr/me/corrections/${request0}/cancel`, undefined, by.token).set(by.headers),
       'POST hr/me/notice/answers': (by) => call('post', 'hr/me/notice/answers', { key: randomUUID(), noticeId, language: 'EN', answer: 'READ' }, by.token).set(by.headers),
       'POST hr/me/punches': (by) => send(punch(), by.token, by.headers),
       'POST hr/me/punches/:id/photo': (by) => sendPhoto(mine, by.token, by.headers),
     };
     /** What somebody else hears who names a record of this person. The others name none. */
-    const NOT_THEIRS: Record<string, string> = { 'POST hr/me/punches/:id/photo': '404 PUNCH_NOT_FOUND' };
+    const NOT_THEIRS: Record<string, string> = { 'POST hr/me/punches/:id/photo': '404 PUNCH_NOT_FOUND', 'POST hr/me/corrections/:id/cancel': '404 REQUEST_NOT_FOUND' };
+    const MAKES_ONE = ['POST hr/me/punches', 'POST hr/me/corrections'];
 
     const routes = [...app.get(ModulesContainer).values()].flatMap((module) => [...module.controllers.values()]).flatMap(({ metatype }) => {
       const type = metatype as { prototype: Record<string, object> } & object;
@@ -225,12 +232,13 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     for (const [route, sent] of Object.entries(calls)) {
       const res = await sent(colleague);
       if (NOT_THEIRS[route]) expect([route, `${res.status} ${res.body.error?.code}`]).toEqual([route, NOT_THEIRS[route]]);
-      else expect([route, res.status]).toEqual([route, route === 'POST hr/me/punches' ? 201 : 200]);
-      for (const id of [employeeId, staffId, ...known]) expect(res.text).not.toContain(id);
+      else expect([route, res.status]).toEqual([route, MAKES_ONE.includes(route) ? 201 : 200]);
+      for (const id of [employeeId, staffId, request0, ...known]) expect(res.text).not.toContain(id);
     }
     expect(await prisma.hrPunch.count({ where: { employeeId: theirEmployee } })).toBe(1);
     expect(await prisma.hrPunch.count({ where: { employeeId } })).toBe(known.length);
-    expect(await ask({ token: staff, headers: HR_APP })).toEqual({ ...all('200 undefined'), 'POST hr/me/punches': '201 undefined' });
+    expect(await ask({ token: staff, headers: HR_APP })).toEqual({ ...all('200 undefined'), ...Object.fromEntries(MAKES_ONE.map((route) => [route, '201 undefined'])) });
+    expect(await prisma.hrCorrectionRequest.findMany({ where: { companyId }, select: { employeeId: true, status: true }, orderBy: { status: 'asc' } })).toEqual([{ employeeId: theirEmployee, status: 'WAITING' }, { employeeId, status: 'CANCELLED' }]);
   });
 
   it('the migration gives the right to see photos and map points to the Owner alone', async () => {
@@ -310,5 +318,22 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     await call('post', `attendance/corrections/${corrected.result.id}/keep`, { seen: 5 }).expect(400);
     expect(data(await asOwner(200, 'delete', `attendance/corrections/${corrected.result.id}`))).toEqual({ ok: true });
     expect(data(await asOwner(201, 'post', 'attendance/exported', { from: day(-3), to: day(0), people: all.length }))).toEqual({ ok: true });
+
+    // What waits for HR, and a request of the person from the app to the answer they read.
+    const ask = { key: randomUUID(), date: day(-1), checkIn: '09:10', checkOut: '18:05', reason: 'I was at the fair' };
+    const { id: requestId } = data<{ id: string }>(await call('post', 'hr/me/corrections', ask, staff).set(HR_APP).expect(201));
+    const counted = data<{ total: number; kinds: Record<string, number> }>(await asOwner(200, 'get', 'hr-approvals/counts'));
+    const list = await asOwner(200, 'get', 'hr-approvals?take=100');
+    expect(list.body).toMatchObject({ success: true, data: expect.arrayContaining([expect.objectContaining({ ...person, id: requestId, kind: 'CORRECTION', date: day(-1), onlyOwner: false })]), meta: { nextCursor: null, limit: 100, hasMore: false } });
+    expect(counted.total).toBe((list.body as { data: unknown[] }).data.length);
+    expect(data<{ request: object }>(await call('get', ofPerson).expect(200)).request).toMatchObject({ id: requestId, reason: ask.reason });
+    expect(data(await asOwner(201, 'post', 'hr-approvals/corrections/decide', { ids: [requestId], decision: 'APPROVED', comment: 'Thank you' }))).toMatchObject({ done: 1, results: [{ ...yesterday, ok: true, after: { corrected: true } }] });
+    expect(data<object[]>(await asOwner(200, 'get', 'hr-approvals?tab=DECIDED&kind=CORRECTION'))[0]).toMatchObject({ ...person, id: requestId, decision: 'APPROVED', comment: 'Thank you' });
+    expect(data<object[]>(await call('get', 'hr/me/corrections', undefined, staff).set(HR_APP).expect(200))[0]).toMatchObject({ id: requestId, status: 'APPROVED', steps: [{ kind: 'SENT' }, { kind: 'APPROVED', as: 'OWNER', comment: 'Thank you' }] });
+    // The other switches of HR do not open it.
+    await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-attendance', false);
+    for (const path of ['hr-approvals', 'hr-approvals/counts']) await call('get', path).expect(403);
+    await call('post', 'hr-approvals/corrections/decide', { ids: [requestId], decision: 'APPROVED' }).expect(403);
+    await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-attendance', true);
   });
 });

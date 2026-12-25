@@ -155,14 +155,14 @@ describe('what stops the start', () => {
     const open = (text: string) => [['PART_NOT_SET', text, '/hr/payroll/components']];
     expect(problems({ lines: [line('Asha', rent)] })).toEqual(open('HRA has no kind yet.'));
     expect(problems({ lines: [line('Asha', special), line('Asha', rent), line('Bala', rent)] })).toEqual(open('HRA and Special pay have no kind yet.'));
-    // Paid on the first day or later, to somebody who has not left by then.
+    // Paid on the first day or later.
     expect(problems({ lines: [line('Asha', rent, until('2027-01-01'))] })).toEqual(open('HRA has no kind yet.'));
     expect(problems({ lines: [line('Asha', rent, { effectiveFrom: parseDay('2027-06-01') })] })).toEqual(open('HRA has no kind yet.'));
     expect(problems({ lines: [line('Asha', rent, until('2026-12-31'))] })).toEqual([]);
     expect(problems({ lines: [line('Asha', rent, { endReason: 'CORRECTED' })] })).toEqual([]);
     const lastDay = (day: string) => ({ person: { id: 'asha', name: 'Asha', exitDate: parseDay(day) } });
-    expect(problems({ lines: [line('Asha', rent, lastDay('2026-12-31'))] })).toEqual([]);
-    expect(problems({ lines: [line('Asha', rent, lastDay('2027-01-01'))] })).toEqual(open('HRA has no kind yet.'));
+    // Somebody who has left too: the pay counts again when the last day is taken back.
+    for (const day of ['2026-12-31', '2027-01-01']) expect(problems({ lines: [line('Asha', rent, lastDay(day))] })).toEqual(open('HRA has no kind yet.'));
   });
 
   it('a typed PF, ESI, tax or advance deduction, by the number of people', () => {
@@ -174,9 +174,13 @@ describe('what stops the start', () => {
 
   it('any other deduction that is typed per hour, for each person once', () => {
     const hourly = { payType: 'HOURLY' } as const;
-    const open = (name: string) => ['HOURLY_DEDUCTION', `Union fee of ${name} is typed per hour. A deduction is always per month now.`, `/hr/payroll/structures?employee=${idOf(name)}`];
+    const open = (name: string, month = 'January 2027') => ['HOURLY_DEDUCTION', `Union fee of ${name} is still per hour in ${month}. Set it per month from 1 ${month} on.`, `/hr/payroll/structures?employee=${idOf(name)}`];
     const raised = [line('Asha', union, { ...hourly, ...until('2027-01-31') }), line('Asha', union, { ...hourly, effectiveFrom: parseDay('2027-02-01') })];
     expect(problems({ lines: [line('Bala', union, hourly), ...raised, line('Chitra', union), line('Asha', basic, hourly)] })).toEqual([open('Asha'), open('Bala')]);
+    // One that is only planned, from its own first day.
+    expect(problems({ lines: [line('Asha', union, { ...hourly, effectiveFrom: parseDay('2027-06-01') })] })).toEqual([open('Asha', 'June 2027')]);
+    const gone = { person: { id: 'asha', name: 'Asha', exitDate: parseDay('2026-12-31') } };
+    expect(problems({ lines: [line('Asha', union, { ...hourly, ...gone }), line('Asha', pf, gone)] })).toEqual([]);
     // One that ends with the start, and one whose kind nobody knows yet.
     expect(problems({ lines: [line('Asha', pf, hourly)] }).map(([code]) => code)).toEqual(['OLD_DEDUCTIONS']);
     expect(problems({ lines: [line('Asha', deduction('Fee', null), hourly)] }).map(([code]) => code)).toEqual(['PART_NOT_SET']);

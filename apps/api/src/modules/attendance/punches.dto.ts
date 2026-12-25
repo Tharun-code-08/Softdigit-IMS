@@ -6,7 +6,8 @@ import { HrSetupAnswer } from '../hr-setup/hr-setup.dto';
 import { ROSTER_DAY_KINDS, type RosterDayKind } from '../hr-setup/roster-day';
 import { CHECK_IN_WAYS, type CheckInWay } from './check-in-rule';
 import { HAND_RESULTS, type HandResult, type LookAgain } from './corrections';
-import type { Corrected, Day, DayState, HalfResult } from './day-result';
+import type { Answered, Corrected, Day, DayState, HalfResult } from './day-result';
+import { AskedTimesDto } from './my-corrections.dto';
 import { readPhoneTime, STORED_MARKS, type Place, type Punch, type PunchMark, type PunchState } from './punch';
 import { badCheckIn } from './punch-refusals';
 
@@ -192,12 +193,32 @@ class CorrectionDto {
   at!: string;
 }
 
+class AnsweredDto implements Answered {
+  @ApiProperty({ type: AskedTimesDto })
+  asked!: AskedTimesDto;
+
+  @ApiProperty({ type: String, nullable: true, description: 'Who said yes; null for somebody who is gone' })
+  by!: string | null;
+
+  @ApiProperty({ format: 'date-time' })
+  at!: string;
+
+  @ApiProperty({ type: String, nullable: true, description: 'What they wrote with the yes' })
+  comment!: string | null;
+
+  @ApiProperty({ description: 'HR kept the correction after the day had changed. Then `by` and `at` of the correction say who did, and when' })
+  kept!: boolean;
+}
+
 export class CorrectedTimesDto extends CorrectionDto implements NonNullable<Corrected['times']> {
   @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Null: not typed' })
   checkIn!: string | null;
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Null: not typed' })
   checkOut!: string | null;
+
+  @ApiProperty({ type: AnsweredDto, nullable: true, description: 'Not null when a request of the person led to it: then `reason` is what they wrote. A time they did not ask for stayed from before' })
+  request!: AnsweredDto | null;
 }
 
 export class CorrectedResultDto extends CorrectionDto implements NonNullable<Corrected['result']> {
@@ -209,7 +230,7 @@ export class CorrectedResultDto extends CorrectionDto implements NonNullable<Cor
 }
 
 export class CorrectedDto implements Corrected {
-  @ApiProperty({ type: CorrectedTimesDto, nullable: true, description: 'The times HR typed' })
+  @ApiProperty({ type: CorrectedTimesDto, nullable: true, description: 'The times that count in place of those from the phone: HR entered them, or the person asked for them and HR approved' })
   times!: CorrectedTimesDto | null;
 
   @ApiProperty({ type: CorrectedResultDto, nullable: true, description: 'The result HR set by hand' })

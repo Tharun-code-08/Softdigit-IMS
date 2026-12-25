@@ -1,12 +1,11 @@
 -- HR: what a company enters for the new payroll: its first month, the registration for PF and ESI, the places that take
--- professional tax, and what each pay part is. A run says how it was made, and a payslip which month it is for. Runs and
--- payslips that are there stay as they were. Idempotent.
+-- professional tax, and what each pay part is. A run says how it was made; those that are there stay as they were. The month
+-- of a payslip comes in 20270724001000_hr_payslip_months. Idempotent.
 --
 -- Rollback: once a company has a first month, no server goes back below this one. Before going back no row of hr_payroll may
 -- have a first_month: the Owner takes the start back, then the switch hr-payroll goes off, then comes the older server. It
--- runs on this schema, because the defaults and the trigger fill what it does not know. To undo the schema as well:
---   DROP TRIGGER trg_payslips_months ON payslips; DROP FUNCTION payslip_months_from_run();
---   ALTER TABLE payslips DROP COLUMN for_year, DROP COLUMN for_month;
+-- runs on this schema, because the defaults and the trigger fill what it does not know. To undo the schema as well, first undo
+-- 20270724001000_hr_payslip_months as its note says, then:
 --   ALTER TABLE payroll_runs DROP COLUMN method, DROP COLUMN type, DROP COLUMN owner_only, DROP COLUMN rules,
 --     DROP COLUMN wage_method, DROP COLUMN pf_admin, DROP COLUMN entry_no;
 --   CREATE UNIQUE INDEX payroll_runs_company_id_period_year_period_month_key ON payroll_runs(company_id, period_year, period_month);
@@ -36,29 +35,6 @@ ALTER TABLE "payroll_runs" ADD CONSTRAINT "payroll_runs_simple_check" CHECK (
 -- One monthly run for each month, and beside it one of the Owner. Leaver and extra runs have no such limit.
 CREATE UNIQUE INDEX IF NOT EXISTS "payroll_runs_one_monthly_key" ON "payroll_runs"("company_id", "period_year", "period_month", "owner_only") WHERE "type" = 'MONTHLY';
 DROP INDEX IF EXISTS "payroll_runs_company_id_period_year_period_month_key";
-
--- A payslip that exists belongs to the month of its run. Payslips have forced row-level security: reach those of every company for this change only.
-ALTER TABLE "payslips" ADD COLUMN IF NOT EXISTS "for_year" INTEGER;
-ALTER TABLE "payslips" ADD COLUMN IF NOT EXISTS "for_month" INTEGER;
-SELECT set_config('app.allow_unscoped_access', 'true', false);
-UPDATE "payslips" p SET "for_year" = r."period_year", "for_month" = r."period_month"
-FROM "payroll_runs" r
-WHERE r."id" = p."run_id" AND (p."for_year" IS NULL OR p."for_month" IS NULL);
-SELECT set_config('app.allow_unscoped_access', '', false);
-ALTER TABLE "payslips" ALTER COLUMN "for_year" SET NOT NULL;
-ALTER TABLE "payslips" ALTER COLUMN "for_month" SET NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS "payslips_run_id_employee_id_for_year_for_month_key" ON "payslips"("run_id", "employee_id", "for_year", "for_month");
-
--- A server from before these columns leaves the months of a payslip empty: they are those of its run.
-CREATE OR REPLACE FUNCTION payslip_months_from_run() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-  IF NEW.for_year IS NULL OR NEW.for_month IS NULL THEN
-    SELECT r.period_year, r.period_month INTO NEW.for_year, NEW.for_month FROM payroll_runs r WHERE r.id = NEW.run_id;
-  END IF;
-  RETURN NEW;
-END $$;
-DROP TRIGGER IF EXISTS trg_payslips_months ON "payslips";
-CREATE TRIGGER trg_payslips_months BEFORE INSERT ON "payslips" FOR EACH ROW EXECUTE FUNCTION payslip_months_from_run();
 
 -- What a pay part is, and how an earning counts for PF and ESI. Parts that exist keep both empty, because only HR knows what they are.
 ALTER TABLE "salary_components" ADD COLUMN IF NOT EXISTS "kind" "SalaryPartKind";

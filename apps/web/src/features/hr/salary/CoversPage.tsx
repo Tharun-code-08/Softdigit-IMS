@@ -92,7 +92,7 @@ function PeopleTable({ covers: { people }, asked }: { covers: Covers; asked: str
         </>
       ),
     },
-    { key: 'pay', header: 'A full month', width: 150, cell: ({ pay, wages }) => (pay === null ? '—' : <>{rupees(pay)}{wages !== null && <span className="hr-foot block text-hr-muted">{rupees(wages)} count</span>}</>) },
+    { key: 'pay', header: 'A full month', width: 150, cell: ({ pay, wages }) => (pay === null ? '—' : <>{rupees(pay)}{wages !== null && <span className="hr-foot block text-hr-muted">{rupees(wages)} counts</span>}</>) },
     ...(people.some(({ pf }) => pf) ? [{ key: 'pf', header: 'PF', cell: (person: CoverPerson) => person.pf && cell(person, person.pf.now && pfText({ cover: person.pf.now }), person.pf.open, person.pf.open ? openText(person.pf.open, pfText) : '') }] : []),
     ...(people.some(({ esi }) => esi) ? [{ key: 'esi', header: 'ESI', cell: (person: CoverPerson) => person.esi && cell(person, person.esi.now && esiText({ cover: person.esi.now, until: person.esi.until }), person.esi.open, person.esi.open ? openText(person.esi.open, esiText) : '') }] : []),
   ];

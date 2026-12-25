@@ -51,14 +51,14 @@ describe('what the server proposes for PF', () => {
   const were = 'Whoever was in PF before, here or elsewhere, stays in. Say whether this person was.';
 
   it.each<[string, PricedEntry[], string, string]>([
-    ['₹18,000', [basic(18_000)], 'PF_AND_PENSION', '₹18,000 a month count, at most ₹25,000.'],
-    ['₹25,000', [basic(25_000)], 'PF_AND_PENSION', '₹25,000 a month count, at most ₹25,000.'],
-    ['₹120 an hour', [entry('basic', 120, '2025-01-01', HOURLY)], 'PF_AND_PENSION', '₹24,960 a month count, at most ₹25,000.'],
-    ['₹25,000 and as much in allowances', [basic(25_000), entry('rent', 25_000, '2025-01-01')], 'PF_AND_PENSION', '₹25,000 a month count, at most ₹25,000.'],
-    ['₹10,001 and ₹12,000 in allowances', [basic(10_001), entry('rent', 12_000, '2025-01-01')], 'PF_AND_PENSION', '₹11,000.50 a month count, at most ₹25,000.'],
-    ['₹25,000.01', [entry('basic', '25000.01', '2025-01-01')], 'ASK', `₹25,000.01 a month count, more than ₹25,000. ${were}`],
-    ['₹121 an hour', [entry('basic', 121, '2025-01-01', HOURLY)], 'ASK', `₹25,168 a month count, more than ₹25,000. ${were}`],
-    ['₹20,000 and ₹40,000 in allowances', [basic(20_000), entry('rent', 40_000, '2025-01-01')], 'ASK', `₹30,000 a month count, more than ₹25,000. ${were}`],
+    ['₹18,000', [basic(18_000)], 'PF_AND_PENSION', '₹18,000 a month counts, at most ₹25,000.'],
+    ['₹25,000', [basic(25_000)], 'PF_AND_PENSION', '₹25,000 a month counts, at most ₹25,000.'],
+    ['₹120 an hour', [entry('basic', 120, '2025-01-01', HOURLY)], 'PF_AND_PENSION', '₹24,960 a month counts, at most ₹25,000.'],
+    ['₹25,000 and as much in allowances', [basic(25_000), entry('rent', 25_000, '2025-01-01')], 'PF_AND_PENSION', '₹25,000 a month counts, at most ₹25,000.'],
+    ['₹10,001 and ₹12,000 in allowances', [basic(10_001), entry('rent', 12_000, '2025-01-01')], 'PF_AND_PENSION', '₹11,000.50 a month counts, at most ₹25,000.'],
+    ['₹25,000.01', [entry('basic', '25000.01', '2025-01-01')], 'ASK', `₹25,000.01 a month counts, more than ₹25,000. ${were}`],
+    ['₹121 an hour', [entry('basic', 121, '2025-01-01', HOURLY)], 'ASK', `₹25,168 a month counts, more than ₹25,000. ${were}`],
+    ['₹20,000 and ₹40,000 in allowances', [basic(20_000), entry('rent', 40_000, '2025-01-01')], 'ASK', `₹30,000 a month counts, more than ₹25,000. ${were}`],
   ])('for somebody new with %s', (_, entries, cover, why) => {
     const proposal = of('2027-01', person(entries))!;
     expect([inShort(proposal), proposal.why]).toEqual([cover, why]);
@@ -66,10 +66,10 @@ describe('what the server proposes for PF', () => {
 
   it('whoever was never in and earns more stays out, until the pay is at most the ceiling on one day of a month', () => {
     const never = { pf: [pf('2027-01', 'OUT', { proposed: null })] };
-    expect(of('2027-02', person([basic(28_000), basic(30_000, '2027-02-01')], never))).toEqual({ cover: 'OUT', until: null, why: '₹30,000 a month count, more than ₹25,000, and this person was never in PF.' });
+    expect(of('2027-02', person([basic(28_000), basic(30_000, '2027-02-01')], never))).toEqual({ cover: 'OUT', until: null, why: '₹30,000 a month counts, more than ₹25,000, and this person was never in PF.' });
     const lowered = (from: string) => person([basic(28_000), basic(24_000, from)], never);
     for (const from of ['2027-02-01', '2027-02-16', '2027-02-28']) expect(sayYes('pf', lowered(from), '2027-01')).toEqual(['2027-02 PF_AND_PENSION']);
-    expect(of('2027-02', lowered('2027-02-16'))!.why).toBe('₹24,000 a month count, at most ₹25,000.');
+    expect(of('2027-02', lowered('2027-02-16'))!.why).toBe('₹24,000 a month counts, at most ₹25,000.');
   });
 
   it('whoever is in stays in as before, with any pay', () => {
@@ -112,7 +112,7 @@ describe('what the server proposes for PF', () => {
 
   it('says that the date of birth is missing, where pension counts', () => {
     const why = (...decided: PfLine[]) => of('2027-02', person([basic(18_000)], { dateOfBirth: null, pf: decided }))!.why;
-    expect(why()).toBe('₹18,000 a month count, at most ₹25,000. No date of birth is saved. Pension ends at 58.');
+    expect(why()).toBe('₹18,000 a month counts, at most ₹25,000. No date of birth is saved. Pension ends at 58.');
     expect(why(pf('2027-01', 'PF_AND_PENSION'))).toBe('Is in PF, and stays in. No date of birth is saved. Pension ends at 58.');
     expect(why(pf('2027-01', 'PF_ONLY'))).toBe('Is in PF, and stays in.');
   });
@@ -124,22 +124,22 @@ describe('what the server proposes for ESI', () => {
     return [inShort(proposal), why];
   };
   const [UNTIL_MARCH, UNTIL_SEPTEMBER] = ['UNTIL_PERIOD_END 2027-03-31', 'UNTIL_PERIOD_END 2027-09-30'];
-  const above = '₹23,000 a month count, more than ₹21,000.';
+  const above = '₹23,000 a month counts, more than ₹21,000.';
   const wereInOctober = `${above} Whoever was in ESI on 1 October 2026 stays in until 31 March 2027. Say whether this person was.`;
   const joinedInJanuary = { joiningDate: parseDay('2027-01-18') };
   /** With it ₹6,000 more count. */
   const travelUntil = (lastDay: string) => entry('travel', 30_000, '2025-01-01', { ends: [lastDay, lastDay] });
 
   it.each<[string, CoverPerson, string, string]>([
-    ['₹18,000', person([basic(18_000)]), 'IN', '₹18,000 a month count, at most ₹21,000.'],
-    ['₹21,000', person([basic(21_000)]), 'IN', '₹21,000 a month count, at most ₹21,000.'],
-    ['₹90 an hour', person([entry('basic', 90, '2025-01-01', HOURLY)]), 'IN', '₹18,720 a month count, at most ₹21,000.'],
-    ['₹20,000 and as much in allowances', person([basic(20_000), entry('rent', 20_000, '2025-01-01')]), 'IN', '₹20,000 a month count, at most ₹21,000.'],
-    ['₹23,000 and a disability', person([basic(23_000)], { disabilityFrom: parseDay('2026-06-01') }), 'IN', '₹23,000 a month count, at most ₹25,000, the limit with a disability.'],
+    ['₹18,000', person([basic(18_000)]), 'IN', '₹18,000 a month counts, at most ₹21,000.'],
+    ['₹21,000', person([basic(21_000)]), 'IN', '₹21,000 a month counts, at most ₹21,000.'],
+    ['₹90 an hour', person([entry('basic', 90, '2025-01-01', HOURLY)]), 'IN', '₹18,720 a month counts, at most ₹21,000.'],
+    ['₹20,000 and as much in allowances', person([basic(20_000), entry('rent', 20_000, '2025-01-01')]), 'IN', '₹20,000 a month counts, at most ₹21,000.'],
+    ['₹23,000 and a disability', person([basic(23_000)], { disabilityFrom: parseDay('2026-06-01') }), 'IN', '₹23,000 a month counts, at most ₹25,000, the limit with a disability.'],
     ['₹23,000 from the joining day on', person([basic(23_000, '2027-01-18')], joinedInJanuary), 'OUT', above],
     [
       '₹26,000 from the joining day on, and a disability', person([basic(26_000, '2027-01-18')], { ...joinedInJanuary, disabilityFrom: parseDay('2027-01-18') }),
-      'OUT', '₹26,000 a month count, more than ₹25,000, the limit with a disability.',
+      'OUT', '₹26,000 a month counts, more than ₹25,000, the limit with a disability.',
     ],
     ['a raise above the limit in this half-year', person([basic(19_500), basic(23_000, '2026-12-01')]), UNTIL_MARCH, `${above} Whoever was in ESI in this half-year stays in until 31 March 2027.`],
     ['₹23,000 for years', person([basic(23_000)]), 'ASK', wereInOctober],
@@ -156,7 +156,7 @@ describe('what the server proposes for ESI', () => {
   it('knows no limit of before 21 November 2026', () => {
     const [low, high] = [person([basic(18_000)]), person([basic(23_000)])];
     expect(of('2026-10', low)).toEqual(['ASK', 'The ESI limit of before 21 November 2026 is not in our table. Say yourself whether this person is in ESI.']);
-    expect(of('2026-11', low)).toEqual(['IN', '₹18,000 a month count, at most ₹21,000.']);
+    expect(of('2026-11', low)).toEqual(['IN', '₹18,000 a month counts, at most ₹21,000.']);
     expect(of('2026-11', high)[0]).toBe('ASK');
     // The next half-year begins after that day.
     expect(of('2027-04', high)).toEqual(['OUT', above]);
@@ -379,8 +379,8 @@ describe('when HR is asked', () => {
     const who = person([basic(18_000)]);
     const month = monthStart('2027-01');
     expect(openCovers(who, company, month, month)).toEqual({
-      pf: { month, cover: 'PF_AND_PENSION', until: null, why: '₹18,000 a month count, at most ₹25,000.' },
-      esi: { month, cover: 'IN', until: null, why: '₹18,000 a month count, at most ₹21,000.' },
+      pf: { month, cover: 'PF_AND_PENSION', until: null, why: '₹18,000 a month counts, at most ₹25,000.' },
+      esi: { month, cover: 'IN', until: null, why: '₹18,000 a month counts, at most ₹21,000.' },
     });
     expect(openFor({ ...who, pf: [pf('2027-01', 'PF_AND_PENSION')] }, '2027-01')).toEqual({ pf: null, esi: '2027-01 IN' });
     const joinsLater = person([basic(18_000, '2027-03-10')], { joiningDate: parseDay('2027-03-10') });
@@ -483,11 +483,11 @@ describe('what HR may choose', () => {
       expect(choose(usual, 'IN')).toEqual({ cover: 'IN', until: null, proposed: 'IN' });
       expect(() => choose(usual, 'OUT')).toThrow(reasonNeeded);
       expect(choose(usual, 'OUT', 'Insured elsewhere')).toEqual({ cover: 'OUT', until: null, proposed: 'IN' });
-      expect(() => choose(usual, 'UNTIL_PERIOD_END', 'x')).toThrow(refusal('cover', '₹18,000 a month count, at most ₹21,000. Choose in ESI, or not in ESI.'));
+      expect(() => choose(usual, 'UNTIL_PERIOD_END', 'x')).toThrow(refusal('cover', '₹18,000 a month counts, at most ₹21,000. Choose in ESI, or not in ESI.'));
 
       expect(choose(raised, 'UNTIL_PERIOD_END')).toEqual({ cover: 'UNTIL_PERIOD_END', until: parseDay('2027-03-31'), proposed: 'UNTIL_PERIOD_END' });
       expect(choose(raised, 'OUT', 'x')).toEqual({ cover: 'OUT', until: null, proposed: 'UNTIL_PERIOD_END' });
-      expect(() => choose(raised, 'IN', 'x')).toThrow(refusal('cover', '₹23,000 a month count, more than ₹21,000. Choose until the end of the half-year, or not in ESI.'));
+      expect(() => choose(raised, 'IN', 'x')).toThrow(refusal('cover', '₹23,000 a month counts, more than ₹21,000. Choose until the end of the half-year, or not in ESI.'));
     });
 
     it('anything without a reason when the server can only ask', () => {

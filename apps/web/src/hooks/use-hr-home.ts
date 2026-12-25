@@ -1,0 +1,109 @@
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
+import { isOff } from './use-employee-job';
+import { refusalCode } from './use-hr-settings';
+
+/** Days are YYYY-MM-DD and months YYYY-MM in the company's time zone. Moments are instants. */
+
+export type Named = { id: string; name: string };
+/** `people` are at most 20 of the `count`. */
+export type NameList = { count: number; people: Named[] };
+export type RunSince = { month: string; since: string | null };
+export type HomeRun = {
+  month: string;
+  status: 'DRAFT' | 'REVIEW' | 'APPROVED' | 'PAID';
+  /** Null while the payslips are not made. */
+  people: number | null;
+  net: string | null;
+  /** How much more than in the run before it; below zero is less. */
+  before: { month: string; people: number; net: string } | null;
+};
+export type HrChanged = { id: string; action: string; thing: string | null; by: string; at: string };
+export type OwnerHome = {
+  needsYou: RunSince[];
+  run: HomeRun | null;
+  late: RunSince[];
+  /** The last approval of a payroll run, where `look` and `hrChanged` begin. `month` is null when there was none: 30 days ago. */
+  since: { at: string; day: string; month: string | null };
+  look: {
+    added: NameList;
+    left: NameList;
+    bank: NameList;
+    pay: NameList;
+    /** Salary components that somebody ended for everybody. */
+    endedParts: { count: number; parts: { part: string; lastDay: string }[] };
+    /** People who have the same mobile number, as it is now. */
+    sameNumber: { count: number; numbers: NameList[] };
+  };
+  hrChanged: { count: number; lines: HrChanged[] };
+  leaverLogins: { text: string; to: string } | null;
+};
+/** A block that is null cannot be shown: it is switched off, or not for this person. */
+export type HrHome = {
+  date: string;
+  at: string;
+  owner: OwnerHome | null;
+  /** Attendance is switched on, so `useHrToday` has an answer. */
+  attendance: boolean;
+  /** Null when nothing is missing. */
+  setup: { missing: number } | null;
+  people: { working: number; onNotice: number; joined: number; leaving: number };
+  phoneApp: { joined: number; invited: number; expired: number; notInvited: number; blocked: number; phonesWaiting: number } | null;
+  documents: { over: number; soon: number; people: NameList } | null;
+  notice: { unread: number; notAgreed: NameList; accountAfterNo: NameList } | null;
+  notReady: { withoutAccount: NameList; withoutPay: NameList } | null;
+};
+/** Why somebody has no Home: the company does not have it, or it is not for them. */
+export type NoHome = 'OFF' | 'READ_ONLY';
+
+export type TodayCounts = { in: number; /** Part of `in`. */ late: number; notIn: number; onLeave: number | null; startsLater: number; off: number; noShift: number; hrMarks: number };
+export type HrToday = {
+  date: string;
+  at: string;
+  counts: TodayCounts;
+  /** They work where attendance has not started, and are in no number. */
+  notStarted: number;
+  /** Without a shop: the people who have none. */
+  shops: (TodayCounts & { shop: Named | null })[];
+};
+
+/** Never an old number: asked again each time the page is opened or comes to the front, and every minute there. */
+const FRESH = { staleTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: 'always', refetchInterval: 60_000 } as const;
+
+export function useHrHome(enabled = true) {
+  const query = useQuery({
+    queryKey: ['hr-home'],
+    queryFn: async (): Promise<HrHome | NoHome> => {
+      try {
+        return apiData(await api.get('/hr-home')) as HrHome;
+      } catch (error) {
+        if (isOff(error)) return 'OFF';
+        if (refusalCode(error) === 'PEOPLE_READ_ONLY') return 'READ_ONLY';
+        throw error;
+      }
+    },
+    enabled,
+    ...FRESH,
+  });
+  // A failed refresh keeps what is shown.
+  return { ...query, isError: query.isLoadingError };
+}
+
+/** How many people are in, for everybody and by shop. Null when Home was switched off meanwhile. */
+export function useHrToday(enabled = true) {
+  const query = useQuery({
+    queryKey: ['hr-home', 'today'],
+    queryFn: async () => {
+      try {
+        return apiData(await api.get('/hr-home/today')) as HrToday;
+      } catch (error) {
+        if (isOff(error)) return null;
+        throw error;
+      }
+    },
+    enabled,
+    ...FRESH,
+  });
+  return { ...query, isError: query.isLoadingError };
+}

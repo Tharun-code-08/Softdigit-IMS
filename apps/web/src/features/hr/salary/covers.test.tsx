@@ -17,7 +17,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: v
 const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
 const refusal = (status: number, code: string, message: string) => ({ response: { status, data: { success: false, error: { code, message } } } });
 
-const LOW = '₹14,000 a month count, at most ₹25,000.';
+const LOW = '₹14,000 a month counts, at most ₹25,000.';
 const person = (id: string, name: string, more: Partial<CoverPerson> = {}): CoverPerson => ({
   employee: { id, name, employeeCode: `EMP-${id}` }, version: 0, mayDecide: true, pay: '22000.00', wages: '14000.00',
   pf: { now: null, open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: LOW } },
@@ -26,8 +26,8 @@ const person = (id: string, name: string, more: Partial<CoverPerson> = {}): Cove
 const asha = person('e1', 'Asha Rao', { version: 2 });
 const ravi = person('e2', 'Ravi Iyer', {
   pay: '40000.00', wages: '30000.00',
-  pf: { now: null, open: { month: '2027-01', cover: null, until: null, why: '₹30,000 a month count, more than ₹25,000. Say whether this person was.' } },
-  esi: { now: null, until: null, open: { month: '2027-02', cover: 'OUT', until: null, why: '₹30,000 a month count, more than ₹21,000.' } },
+  pf: { now: null, open: { month: '2027-01', cover: null, until: null, why: '₹30,000 a month counts, more than ₹25,000. Say whether this person was.' } },
+  esi: { now: null, until: null, open: { month: '2027-02', cover: 'OUT', until: null, why: '₹30,000 a month counts, more than ₹21,000.' } },
 });
 const zubin = person('e3', 'Zubin Mehta', { pf: { now: 'PF_ONLY', open: null }, esi: { now: 'UNTIL_PERIOD_END', until: '2027-03-31', open: null } });
 
@@ -74,7 +74,7 @@ afterEach(() => { vi.useRealTimers(); useHrDoor.setState({ access: null } as nev
 it('shows what is proposed and why, and leads to the person where nothing can be proposed', async () => {
   open();
   expect(await cells('Asha Rao')).toEqual([
-    'ARAsha RaoEMP-e1', '₹22,000₹14,000 count',
+    'ARAsha RaoEMP-e1', '₹22,000₹14,000 counts',
     `Not decided yetFrom January 2027: in PF and in the pension scheme${LOW}`, `Not decided yetFrom January 2027: in ESI${LOW}`,
   ]);
   const second = await row('Ravi Iyer');
@@ -83,7 +83,7 @@ it('shows what is proposed and why, and leads to the person where nothing can be
   expect(second.getByRole('link', { name: 'Decide about Ravi Iyer' })).toHaveAttribute('href', '/hr/employees/e2?tab=salary');
   expect(screen.queryByText('Zubin Mehta')).not.toBeInTheDocument();
   press('Everybody');
-  expect(await cells('Zubin Mehta')).toEqual(['ZMZubin MehtaEMP-e3', '₹22,000₹14,000 count', 'In PF, without pension', 'In ESI until 31 Mar 2027, then out']);
+  expect(await cells('Zubin Mehta')).toEqual(['ZMZubin MehtaEMP-e3', '₹22,000₹14,000 counts', 'In PF, without pension', 'In ESI until 31 Mar 2027, then out']);
   expect(screen.getByRole('button', { name: 'Everybody' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByTestId('address')).toHaveTextContent('/hr/payroll/covers');
 });

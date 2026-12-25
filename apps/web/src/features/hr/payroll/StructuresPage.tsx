@@ -143,9 +143,12 @@ function SetLineCard({ employeeId, lines, joiningDate, runMonth, hourly }: Omit<
     if (!component || Object.keys(next).length > 0) return;
     try {
       const saved = await addLine.mutateAsync({ componentId: draft.componentId, amount, effectiveFrom });
-      // It ends by itself when a planned amount follows.
-      const until = saved?.effectiveTo ? ` to ${formatDate(saved.effectiveTo)}, when the next amount follows` : '';
-      showActionSuccess({ message: `${component.name} set from ${formatDate(effectiveFrom)}${until}` });
+      // This form is only there without the new payroll. When a company has started it all the same, an old deduction ends with the
+      // older payroll, and a server that has it switched on again takes a deduction per month.
+      const until = saved?.effectiveTo ? ` to ${formatDate(saved.effectiveTo)}${component.kind === 'OLD_STATUTORY' ? '' : ', when the next amount follows'}` : '';
+      const isOther = saved?.payType && saved.payType !== (hourly ? 'HOURLY' : 'MONTHLY');
+      const how = isOther ? (saved.payType === 'HOURLY' ? ' per hour' : ' per month') : '';
+      showActionSuccess({ message: `${component.name} set${how} from ${formatDate(effectiveFrom)}${until}` });
       setDraft(BLANK);
     } catch (err: unknown) {
       showActionError({ message: getApiErrorMessage(err, 'Could not set the pay line') });

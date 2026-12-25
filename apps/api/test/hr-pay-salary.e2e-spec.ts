@@ -462,8 +462,8 @@ import { decideCovers, payReady } from './helpers/pay-ready';
           version: 0, canChange: true, payType: 'MONTHLY', firstMonth: null, withoutKind: [], facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null },
           lines: [expect.objectContaining({ unit: 'AMOUNT', amount: '18000', percentOf: null, inRupees: null, reason: 'As agreed', by: 'Meena', state: 'CURRENT' })],
           wholeMonth: { day: '2026-12-28', pay: '18000.00', wages: '18000.00' },
-          pf: { covers: [], open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: '₹18,000 a month count, at most ₹25,000.' } },
-          esi: { covers: [], open: { month: '2027-01', cover: 'IN', until: null, why: '₹18,000 a month count, at most ₹21,000.' } },
+          pf: { covers: [], open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: '₹18,000 a month counts, at most ₹25,000.' } },
+          esi: { covers: [], open: { month: '2027-01', cover: 'IN', until: null, why: '₹18,000 a month counts, at most ₹21,000.' } },
         });
         expect((await payPage(own, own.owner, own.employeeId, '2027-04')).pf?.open).toMatchObject({ month: '2027-04' });
         for (const month of ['2026-09', '2028-01']) expect(await refusal(payPage(own, own.owner, own.employeeId, month))).toBe('400 month');
@@ -547,7 +547,7 @@ import { decideCovers, payReady } from './helpers/pay-ready';
         const own = await payCompany();
         await setPay(own, own.basic, 23_000, '2026-01-01');
         expect((await payPage(own)).esi?.open).toMatchObject({ cover: null });
-        expect((await setFacts(own, { disabilityFrom: '2026-12-01' })).esi?.open).toMatchObject({ cover: 'IN', why: '₹23,000 a month count, at most ₹25,000, the limit with a disability.' });
+        expect((await setFacts(own, { disabilityFrom: '2026-12-01' })).esi?.open).toMatchObject({ cover: 'IN', why: '₹23,000 a month counts, at most ₹25,000, the limit with a disability.' });
         const partner = { disabilityFrom: '2026-12-01', notPaidFrom: '2026-11', notPaidReason: 'Partner' };
         expect(await refusal(setFacts(own, { ...partner, notPaidReason: null, version: 1 }))).toBe('400 notPaidReason');
         for (const notPaidFrom of ['2026-09', '2028-01', '2027-13']) expect(await refusal(setFacts(own, { ...partner, notPaidFrom, version: 1 }))).toBe('400 notPaidFrom');

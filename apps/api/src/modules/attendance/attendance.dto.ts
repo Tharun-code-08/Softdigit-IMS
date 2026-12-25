@@ -10,8 +10,10 @@ import { NO_SHOP } from '../hr-setup/roster.dto';
 import { HAND_RESULTS, type HandResult } from './corrections';
 import type { MonthDay } from './day-counts';
 import type { DayState, HalfResult } from './day-result';
+import { AskedCorrectionDto } from './my-corrections.dto';
 import type { Punch } from './punch';
 import { AttendanceDayDto, AttendanceShopDto, DAY_STATES, HALVES, PunchDto } from './punches.dto';
+import { DAY_PLACES, type DayPlace } from './today';
 
 /** What HR sees of attendance and changes about it. Every refusal is a sentence that the page can show. */
 const DAY = { message: 'Use a day like 2027-01-15.' };
@@ -99,6 +101,11 @@ export class DecidePunchesDto {
   @IsString(REASON)
   @MaxLength(500, REASON)
   reason?: string;
+
+  @ApiPropertyOptional({ default: false, description: 'The caller has seen that nobody has decided about them yet: one with a decision by now is refused. Leave it out to change a decision' })
+  @IsOptional()
+  @IsBoolean({ message: 'Send undecided as true or false.' })
+  undecided?: boolean;
 }
 
 export class AttendanceDayOfDto {
@@ -267,7 +274,15 @@ export class DayRowDto extends PersonDto {
   waiting!: boolean;
 }
 
+export class PlacedRowDto extends DayRowDto {
+  @ApiProperty({ enum: DAY_PLACES, nullable: true, description: 'The one place in which this day is counted, here and on Home; null while there is no attendance yet' })
+  place!: DayPlace | null;
+}
+
 export class PersonDayDto extends DayRowDto {
+  @ApiProperty({ type: AskedCorrectionDto, nullable: true, description: 'The request of the person about this day that nobody has decided yet' })
+  request!: AskedCorrectionDto | null;
+
   @ApiProperty({ type: 'integer', description: 'Forgotten check-outs in the month of the day' })
   forgottenThisMonth!: number;
 
@@ -407,8 +422,8 @@ class DoneDto {
 
 /** The answers as they are sent, inside the usual envelope. */
 export class AttendanceAnswerDto extends HrSetupAnswer {
-  @ApiProperty({ type: [DayRowDto], description: 'By name' })
-  data!: DayRowDto[];
+  @ApiProperty({ type: [PlacedRowDto], description: 'By name' })
+  data!: PlacedRowDto[];
 }
 
 export class AttendanceMonthAnswerDto extends HrSetupAnswer {

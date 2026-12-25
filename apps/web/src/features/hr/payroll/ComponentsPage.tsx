@@ -7,6 +7,7 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { saveProblem } from '../roster/save-problem';
 import { Badge, Button, Card, EmptyState } from '../ui/basics';
+import { RowMenu } from '../ui/dialogs';
 import { Checkbox, SelectField, TextField } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, type Column } from '../ui/table';
@@ -44,24 +45,43 @@ export function ComponentsPage() {
     }
   }
 
+  function kindCell(row: SalaryComponent) {
+    if (row.kind) return kindOf(row.kind)?.label ?? row.kind;
+    return canManage ? <Button look="secondary" size="small" aria-label={`Set the kind of ${row.name}`} onClick={() => setSettingKind(row)}>Set the kind</Button> : 'Not set';
+  }
+  // With kinds together at most 1,030 pixels, so that the menu is not out of sight on a laptop.
   const columns: Column<SalaryComponent>[] = [
-    { key: 'code', header: 'Code', width: 130, cell: (row) => row.code },
+    { key: 'code', header: 'Code', width: hasKinds ? 100 : 130, cell: (row) => row.code },
     { key: 'name', header: 'Name', cell: (row) => row.name },
-    { key: 'type', header: 'Type', width: 130, cell: (row) => <span className="text-hr-muted">{row.type === 'EARNING' ? 'Earning' : 'Deduction'}</span> },
+    { key: 'type', header: 'Type', width: hasKinds ? 84 : 130, cell: (row) => <span className="text-hr-muted">{row.type === 'EARNING' ? 'Earning' : 'Deduction'}</span> },
     ...(hasKinds ? [
-      { key: 'kind', header: 'Kind', width: 150, cell: (row: SalaryComponent) => kindOf(row.kind)?.label ?? 'Not set' },
-      { key: 'counts', header: 'Counts for PF and ESI', width: 150, cell: (row: SalaryComponent) => (row.wageGroup ? WAGE_GROUPS[row.wageGroup] : '—') },
-      { key: 'calc', header: 'Typed as', width: 150, cell: (row: SalaryComponent) => (row.calc === 'PERCENT' ? `A percentage of ${components.data?.find(({ id }) => id === row.percentOfId)?.name ?? 'another part'}` : PART_CALCS.FIXED) },
+      { key: 'kind', header: 'Kind', width: 140, cell: kindCell },
+      { key: 'counts', header: 'Counts for PF and ESI', width: 134, cell: (row: SalaryComponent) => (row.wageGroup ? WAGE_GROUPS[row.wageGroup] : '—') },
+      { key: 'calc', header: 'Typed as', width: 130, cell: (row: SalaryComponent) => (row.calc === 'PERCENT' ? `A percentage of ${components.data?.find(({ id }) => id === row.percentOfId)?.name ?? 'another part'}` : PART_CALCS.FIXED) },
     ] : [{ key: 'statutory', header: 'Statutory', width: 110, cell: (row: SalaryComponent) => (row.isStatutory ? 'Yes' : 'No') }]),
-    { key: 'status', header: 'Status', width: 130, cell: (row) => <Badge status={row.isActive ? 'active' : 'archived'} /> },
-    ...(canManage ? [{
-      key: 'actions', header: <span className="sr-only">Actions</span>, width: hasKinds ? 330 : 190, right: true,
+    { key: 'status', header: 'Status', width: hasKinds ? 96 : 130, cell: (row) => <Badge status={row.isActive ? 'active' : 'archived'} /> },
+    ...(canManage && hasKinds ? [{
+      key: 'actions', header: <span className="sr-only">Actions</span>, width: 44,
+      cell: (row: SalaryComponent) => (
+        <RowMenu
+          name={row.name}
+          items={[
+            // Without a kind the button for it stands in the row.
+            ...(row.kind ? [{ label: 'Change the kind', icon: 'edit' as const, onSelect: () => setSettingKind(row) }] : []),
+            { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(row) },
+            row.isActive
+              ? { label: 'Archive', icon: 'minus', danger: true, onSelect: () => void toggle(row) }
+              : { label: 'Restore', icon: 'refresh', onSelect: () => void toggle(row) },
+          ]}
+        />
+      ),
+    }] : []),
+    ...(canManage && !hasKinds ? [{
+      key: 'actions', header: <span className="sr-only">Actions</span>, width: 190, right: true,
       cell: (row: SalaryComponent) => {
         const label = row.isActive ? 'Archive' : 'Restore';
-        const kindLabel = row.kind ? 'Change the kind' : 'Set the kind';
         return (
           <span className="inline-flex">
-            {hasKinds && <Button look="tertiary" size="small" disabled={update.isPending} aria-label={`${kindLabel} of ${row.name}`} onClick={() => setSettingKind(row)}>{kindLabel}</Button>}
             <Button look="tertiary" size="small" disabled={update.isPending} aria-label={`Rename ${row.name}`} onClick={() => setRenaming(row)}>Rename</Button>
             <Button look="tertiary" size="small" disabled={update.isPending} aria-label={`${label} ${row.name}`} onClick={() => void toggle(row)}>{label}</Button>
           </span>

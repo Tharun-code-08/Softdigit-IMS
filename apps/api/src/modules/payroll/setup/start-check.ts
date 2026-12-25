@@ -113,7 +113,8 @@ export const isInUse = (line: PayLineSpan, { exitDate }: Pick<Employment, 'exitD
 function lineProblems(lines: StartFacts['lines'], firstDay: Date): OpenPoint<StartCode>[] {
   const problems: OpenPoint<StartCode>[] = [];
   const inUse = lines.filter((line) => isInUse(line, line.person, firstDay));
-  const withoutKind = distinct(inUse.map(({ part }) => part).filter(({ kind }) => !kind));
+  // Also of somebody who has left: the line counts again when the last day is taken back.
+  const withoutKind = distinct(lines.filter((line) => !line.part.kind && paidDays(line, { from: firstDay, to: null })).map(({ part }) => part));
   if (withoutKind.length) problems.push({ code: 'PART_NOT_SET', text: `${who(withoutKind, 'has', 'have')} no kind yet.`, link: '/hr/payroll/components' });
 
   const withOldPart = distinct(inUse.filter(({ part }) => part.kind === 'OLD_STATUTORY').map(({ person }) => person));
@@ -122,9 +123,13 @@ function lineProblems(lines: StartFacts['lines'], firstDay: Date): OpenPoint<Sta
     problems.push({ code: 'OLD_DEDUCTIONS', text: `${people} a typed PF, ESI, tax or advance deduction from ${inWords(firstDay)} on. It would be taken twice.`, link: null });
   }
 
-  const hourly = inUse.filter(({ part, payType }) => payType === 'HOURLY' && part.type === 'DEDUCTION' && part.kind && part.kind !== 'OLD_STATUTORY');
-  for (const { part, person } of distinct(hourly.map(({ part, person }) => ({ id: `${person.id} ${part.id}`, name: person.name, part, person })))) {
-    problems.push({ code: 'HOURLY_DEDUCTION', text: `${part.name} of ${person.name} is typed per hour. A deduction is always per month now.`, link: `/hr/payroll/structures?employee=${person.id}` });
+  const hourly = inUse
+    .filter(({ part, payType }) => payType === 'HOURLY' && part.type === 'DEDUCTION' && part.kind && part.kind !== 'OLD_STATUTORY')
+    .map((line) => ({ id: `${line.person.id} ${line.part.id}`, name: line.person.name, part: line.part, person: line.person, from: paidDays(line, { from: firstDay, to: null })!.from }))
+    // `distinct` keeps the last one: the earliest line.
+    .sort((a, b) => b.from.getTime() - a.from.getTime());
+  for (const { part, person, from } of distinct(hourly)) {
+    problems.push({ code: 'HOURLY_DEDUCTION', text: `${part.name} of ${person.name} is still per hour in ${monthInWords(from)}. Set it per month from ${inWords(from)} on.`, link: `/hr/payroll/structures?employee=${person.id}` });
   }
   return problems;
 }

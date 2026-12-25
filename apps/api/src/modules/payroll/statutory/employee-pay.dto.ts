@@ -271,7 +271,7 @@ class OpenDto {
   @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Exactly with UNTIL_PERIOD_END' })
   until!: string | null;
 
-  @ApiProperty({ example: '₹18,000 a month count, at most ₹25,000.' })
+  @ApiProperty({ example: '₹18,000 a month counts, at most ₹25,000.' })
   why!: string;
 }
 
