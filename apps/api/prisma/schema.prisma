@@ -679,6 +679,7 @@ model Company {
   hrPersonStatutory           HrPersonStatutory[]
   hrPfCovers                  HrPfCover[]
   hrEsiCovers                 HrEsiCover[]
+  hrPayInputs                 HrPayInput[]
   hrNotices                   HrNotice[]
   hrNoticeAnswers             HrNoticeAnswer[]
   partyAddresses              PartyAddress[]
@@ -12103,6 +12104,7 @@ model Employee {
   statutory     HrPersonStatutory?
   pfCovers      HrPfCover[]
   esiCovers     HrEsiCover[]
+  payInputs     HrPayInput[]
   /// Their invitation to the HR app, and the login it became.
   staffLogin    StaffLogin?
   /// The phones they used the HR app on.
@@ -13251,6 +13253,8 @@ model SalaryComponent {
   calc      SalaryPartCalc     @default(FIXED)
   /// The earning it is a percentage of; that one is always FIXED (assertPercentage in modules/payroll/setup/percent-parts.ts).
   percentOfId String?          @map("percent_of_id") @db.Uuid
+  /// Whether unpaid days make it less. False only for an earning with a kind, by a check in the migration.
+  reducedForUnpaid Boolean     @default(true) @map("reduced_for_unpaid")
   isActive  Boolean            @default(true) @map("is_active")
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -13260,6 +13264,7 @@ model SalaryComponent {
   percentages SalaryComponent[] @relation("PercentOfPart")
   structureLines EmployeeSalaryStructureLine[]
   payslipLines PayslipLine[]
+  payInputs HrPayInput[]
 
   @@unique([companyId, code])
   @@index([companyId, isActive])
@@ -13419,6 +13424,81 @@ model HrEsiCover {
   @@map("hr_esi_covers")
 }
 
+/// HR: what can be typed for a person and a month. The last five are numbers of days or hours, the others amounts.
+enum HrPayInputKind {
+  EARNING
+  DEDUCTION
+  ARREARS_BY_HAND
+  UNPAID_DAYS
+  HOURS
+  EXTRA_HOURS
+  HOLIDAYS_WORKED
+  FREE_DAYS
+}
+
+/// HR: something typed for one person and one month of the new payroll. It counts until it is taken out, and is never written
+/// over. Of each number at most one counts, by partial index hr_pay_inputs_one_number_key (Prisma cannot express it).
+model HrPayInput {
+  id           String         @id @default(uuid()) @db.Uuid
+  companyId    String         @map("company_id") @db.Uuid
+  employeeId   String         @map("employee_id") @db.Uuid
+  /// The first of the month, by a check in the migration.
+  month        DateTime       @db.Date
+  kind         HrPayInputKind
+  /// Only with EARNING and DEDUCTION, by a check in the migration.
+  componentId  String?        @map("component_id") @db.Uuid
+  /// Either an amount or a number, by the kind, by a check in the migration.
+  amount       Decimal?       @db.Decimal(14, 2)
+  number       Decimal?       @db.Decimal(5, 2)
+  reason       String         @db.VarChar(500)
+  /// Made once by the page: the same request adds one row.
+  key          String         @db.Uuid
+  /// Plain ids, so the row outlives the logins.
+  enteredById  String         @map("entered_by_id") @db.Uuid
+  enteredAt    DateTime       @map("entered_at") @db.Timestamptz(6)
+  takenOutById String?        @map("taken_out_by_id") @db.Uuid
+  takenOutAt   DateTime?      @map("taken_out_at") @db.Timestamptz(6)
+
+  company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee     Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  component    SalaryComponent? @relation(fields: [componentId], references: [id], onDelete: NoAction)
+  payslipLines PayslipLine[]
+
+  @@unique([companyId, key])
+  @@index([companyId, month])
+  @@index([componentId])
+  @@map("hr_pay_inputs")
+}
+
+/// Payroll: what a line of a payslip of the new payroll is: a part by its kind, or something that is no part.
+enum PayslipLineKind {
+  BASIC
+  DEARNESS
+  HOUSE_RENT
+  TRAVEL
+  COMMISSION
+  BONUS
+  SPECIAL
+  OTHER
+  BILL_REFUND
+  DAMAGE
+  HOUSING
+  AMENITY
+  WELFARE_LOAN
+  COOPERATIVE
+  UNION
+  EXTRA_TIME
+  HOLIDAY_WORK
+  ARREARS_BY_HAND
+}
+
+/// Payroll: where such a line comes from: the pay of the person, something typed for the month, or a rule.
+enum PayslipLineSource {
+  PAY
+  INPUT
+  RULE
+}
+
 /// Payroll: a month's run for the company, from draft to paid. A month has one MONTHLY run that is not the Owner's and one
 /// that is, by partial index payroll_runs_one_monthly_key (Prisma cannot express it). A SIMPLE run has the start values of
 /// type, ownerOnly, rules, wageMethod, pfAdmin and entryNo, by a check in the migration.
@@ -13486,6 +13566,8 @@ model Payslip {
   gross        Decimal      @default(0) @db.Decimal(14, 2)
   deductions   Decimal      @default(0) @db.Decimal(14, 2)
   net          Decimal      @default(0) @db.Decimal(14, 2)
+  /// What it was calculated from (calcHash in modules/payroll/month/month-lines.ts). Empty in a SIMPLE run.
+  calcHash     String?      @map("calc_hash") @db.Char(64)
   lines        PayslipLine[]
   run          PayrollRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
   employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
@@ -13506,12 +13588,20 @@ model PayslipLine {
   amount      Decimal            @db.Decimal(14, 2)
   /// Typed by a person: Generate replaces only the lines it calculated itself.
   isManual    Boolean            @default(false) @map("is_manual")
+  /// These four are empty in a SIMPLE run. Kind and source go together, and inputId only with INPUT, by checks in the migration.
+  kind        PayslipLineKind?
+  source      PayslipLineSource?
+  inputId     String?            @map("input_id") @db.Uuid
+  /// The numbers behind the amount (LineDetail in modules/payroll/month/month-lines.ts).
+  detail      Json?
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   payslip     Payslip            @relation(fields: [payslipId], references: [id], onDelete: Cascade)
   component   SalaryComponent?   @relation(fields: [componentId], references: [id], onDelete: SetNull)
+  input       HrPayInput?        @relation(fields: [inputId], references: [id], onDelete: NoAction)
 
   @@index([payslipId])
   @@index([payslipId, type])
+  @@index([inputId])
 
   @@map("payslip_lines")
 }
