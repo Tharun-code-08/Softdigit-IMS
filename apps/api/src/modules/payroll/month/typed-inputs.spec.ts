@@ -57,7 +57,7 @@ it('nothing typed is 0, but for the hours', () => {
 describe('the month of an input', () => {
   const asked = (month: string, firstMonth: string | null = '2027-01') => {
     try {
-      return inputMonth(month, firstMonth && monthStart(firstMonth), parseDay('2026-12-25'));
+      return inputMonth(month, firstMonth === null ? null : monthStart(firstMonth), parseDay('2026-12-25'));
     } catch (error) {
       return (error as { getResponse(): object }).getResponse();
     }
