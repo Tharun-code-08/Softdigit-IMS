@@ -16,5 +16,6 @@ import { ShiftsService } from './shifts.service';
   imports: [WorkflowEngineModule, HrOfficeModule],
   controllers: [HrSetupController, HrShopsController, ShiftsController, HrHolidaysController, RosterController],
   providers: [HrShopsService, ShiftsService, HrHolidaysService, RosterService],
+  exports: [HrShopsService, HrHolidaysService],
 })
 export class HrSetupModule {}

@@ -1,5 +1,5 @@
+import type { SetupGroup, SetupLine, SetupState } from '@/hooks/use-setup-list';
 import type { StatusName } from '../ui/status';
-import type { SetupGroup, SetupLine, SetupState } from './setup-types';
 
 const TITLES: Record<string, string> = {
   employees: 'Employees',

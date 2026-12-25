@@ -27,6 +27,7 @@ import { RolesPage } from './roles/RolesPage';
 import { CompanyPage } from './settings/CompanyPage';
 import { DepartmentsPage } from './settings/DepartmentsPage';
 import { SettingsSwitch } from './settings/SettingsSwitch';
+import { SetupListPage } from './setup/SetupListPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import { Loaded } from './ui/page';
 import './hr.css';
@@ -47,6 +48,7 @@ export function HrApp() {
         <Route path="employees/:id" element={<EmployeePage />} />
         <Route path="employees/:id/edit" element={allowed('employee:write', <PeopleForm />)} />
         <Route path="history" element={allowed('employee:write', <HistoryPage />)} />
+        <Route path="setup" element={allowed('employee:write', <SetupList />)} />
         <Route path="settings/privacy-notice" element={allowed('employee:write', <PrivacyNoticePage />)} />
         <Route path="settings/roles" element={<RolesPage />} />
         <Route path="settings" element={allowed('employee:write', <SettingsSwitch />)}>
@@ -105,6 +107,12 @@ function ImportSwitch() {
 function Attendance() {
   if (useHrCan().changePeople) return <AttendanceSwitch title="Attendance" tabs={null} />;
   return <ForHr title="Attendance is for the Owner and HR" body="Ask the Owner or HR when you need to know something about it." />;
+}
+
+/** It names people whose records are not complete. */
+function SetupList() {
+  if (useHrCan().changePeople) return <SetupListPage />;
+  return <ForHr title="The setup list is for the Owner and HR" body="They see there what is still missing before each part can start." />;
 }
 
 function ForHr({ title, body }: { title: string; body: string }) {

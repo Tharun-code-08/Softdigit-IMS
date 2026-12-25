@@ -15,6 +15,6 @@ import { NoticePeopleService } from './notice-people.service';
   imports: [WorkflowEngineModule, HrOfficeModule, StaffLoginsModule],
   controllers: [HrNoticeController, MyNoticeController],
   providers: [BankYes, HrNoticeService, NoticePeopleService, MyNoticeService, MeService],
-  exports: [MyNoticeService],
+  exports: [MyNoticeService, NoticePeopleService],
 })
 export class HrNoticeModule {}

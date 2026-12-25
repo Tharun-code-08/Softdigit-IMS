@@ -49,7 +49,7 @@ type NavItem = {
   notice?: true;
   /** For the Owner, where there is an HR role to give or to take away. */
   owner?: true;
-  /** Needs the settings switched on for the company. */
+  /** Needs what the settings need: the switch `hr-people`. */
   settings?: true;
   /** Pages below this one that have entries of their own. */
   except?: string[];
@@ -67,7 +67,7 @@ const NAV: NavItem[] = [
   { label: 'Privacy notice', to: '/hr/settings/privacy-notice', icon: 'shield', needs: 'employee:write', notice: true },
   { label: 'Roles', to: '/hr/settings/roles', icon: 'lock', owner: true },
   { label: 'Settings', to: '/hr/settings', icon: 'settings', needs: 'employee:write', settings: true, except: ['/hr/settings/privacy-notice', '/hr/settings/roles'] },
-  { label: 'Setup list', to: '/hr/setup', icon: 'check', sample: true },
+  { label: 'Setup list', to: '/hr/setup', icon: 'check', needs: 'employee:write', settings: true, hr: true },
 ];
 const NAV_ITEM = 'flex h-10 items-center gap-3 rounded-hr-control px-3 transition-colors';
 
