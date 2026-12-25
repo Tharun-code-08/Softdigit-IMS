@@ -3,6 +3,7 @@ import { MembershipStatus, RoleName } from '@prisma/client';
 import { isPayHiddenFrom } from '../../common/auth/hidden-pay';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { companyToday } from '../../common/utils/tenant-today';
@@ -14,6 +15,7 @@ import { NoticePeopleService } from '../hr-notice/notice-people.service';
 import { ruleOn } from '../hr-settings/company-rules';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { possibleContacts } from '../hr-settings/hr-contact';
+import { NO_LONGER_HERE } from '../hr-settings/rule-values';
 import { HrHolidaysService } from '../hr-setup/hr-holidays.service';
 import { HrShopsService } from '../hr-setup/hr-shops.service';
 import { numberProblem, numbersUsedTwice } from '../staff-logins/phone-numbers';
@@ -81,7 +83,12 @@ export class SetupListService {
   private async contact(companyId: string, today: Date): Promise<Contact> {
     const [rules, possible] = await Promise.all([loadCompanyRules(this.prisma, companyId), possibleContacts(this.prisma, companyId)]);
     const named = ruleOn(rules, 'HR_CONTACT', today);
-    return { isNamed: named !== null, name: possible.find(({ userId }) => userId === named)?.name ?? null };
+    if (named === null) return { name: null, former: null };
+    const contact = possible.find(({ userId }) => userId === named);
+    if (contact) return { name: contact.name, former: null };
+    // Their login here can have ended. The id comes from this company's own setting.
+    const former = await TenantContext.runWithSystemAccess(() => this.prisma.user.findUnique({ where: { id: named }, select: { name: true } }));
+    return { name: null, former: former?.name ?? NO_LONGER_HERE };
   }
 
   private async notice(user: RequestUser, today: Date): Promise<Notice> {
