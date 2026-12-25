@@ -1,5 +1,6 @@
-import type { Day, DayRow, HalfResult, MonthDay, Punch, PunchMark } from '@/hooks/use-attendance';
+import type { Day, DayPlace, DayRow, HalfResult, MonthDay, PlacedRow, Punch, PunchMark } from '@/hooks/use-attendance';
 import { formatLength } from '../data/dates';
+import type { HrIconName } from '../ui/icons';
 import { STATUS, type StatusName } from '../ui/status';
 import { timeOn } from './clock';
 
@@ -73,29 +74,28 @@ export function flagsOf({ day, waiting }: Pick<DayRow, 'day' | 'waiting'>): Stat
   return [...new Set<StatusName>([...(waiting ? ['for-hr' as const] : []), ...marks, ...(day.closedAt ? ['closed' as const] : []), ...(day.corrected ? ['corrected' as const] : [])])];
 }
 
-export type Group = 'in' | 'late' | 'out' | 'later' | 'off' | 'look';
-export const GROUPS: { value: Group; label: string }[] = [
-  { value: 'in', label: 'In' }, { value: 'late', label: 'Late' }, { value: 'out', label: 'Not in' },
-  { value: 'later', label: 'Starts later' }, { value: 'off', label: 'Off' }, { value: 'look', label: 'To look at' },
+export type Group = 'in' | 'late' | 'out' | 'leave' | 'later' | 'off' | 'no-shift' | 'hr-marks' | 'look';
+/** `onlyWithPeople`: shows only while somebody is in it. */
+export const GROUPS: { value: Group; label: string; icon: HrIconName; onlyWithPeople?: true }[] = [
+  { value: 'in', label: 'In', icon: 'check-circle' },
+  { value: 'late', label: 'Late', icon: 'clock' },
+  { value: 'out', label: 'Not in', icon: 'close' },
+  { value: 'leave', label: 'On leave', icon: 'sun', onlyWithPeople: true },
+  { value: 'later', label: 'Starts later', icon: 'more' },
+  { value: 'off', label: 'Off', icon: 'minus' },
+  { value: 'no-shift', label: 'No shift', icon: 'calendar', onlyWithPeople: true },
+  { value: 'hr-marks', label: 'HR marks', icon: 'edit', onlyWithPeople: true },
+  { value: 'look', label: 'To look at', icon: 'warning' },
 ];
+const PLACE: Record<Exclude<Group, 'late' | 'look'>, DayPlace> = {
+  in: 'IN', out: 'NOT_IN', leave: 'ON_LEAVE', later: 'STARTS_LATER', off: 'OFF', 'no-shift': 'NO_SHIFT', 'hr-marks': 'HR_MARKS',
+};
 
-/** Late people are in, and who waits for HR also stands in the group of the day. */
-export function inGroup({ day, waiting }: Pick<DayRow, 'day' | 'waiting'>, group: Group): boolean {
+/** The server says where somebody stands. Late people are in, and who waits for HR also stands in the group of the day. */
+export function inGroup({ day, waiting, place }: Pick<PlacedRow, 'day' | 'waiting' | 'place'>, group: Group): boolean {
   if (group === 'look') return waiting;
-  if (group === 'late') return placeOf(day) === 'in' && day.lateMinutes > 0;
-  return placeOf(day) === group;
-}
-
-/** Null for a day that is in no group, such as one without a shift on which nobody came. */
-function placeOf({ state, first, second, checkIn, checkOut, waitingForHr, corrected }: Day): 'in' | 'out' | 'later' | 'off' | null {
-  const halves = [first, second];
-  if (halves.includes('PRESENT')) return 'in';
-  // They worked outside the shift, unless HR has said that the day is absent.
-  if ((checkIn || checkOut) && !corrected?.result) return 'in';
-  if (halves.some((half) => half === 'ABSENT' || half === 'UNPAID_LEAVE') || state === 'NOT_IN') return 'out';
-  if (checkIn || checkOut) return 'in';
-  if (state === 'STARTS_LATER' || (state === 'TO_BE_MARKED' && !waitingForHr)) return 'later';
-  return halves.some(Boolean) ? 'off' : null;
+  if (group === 'late') return place === 'IN' && day.lateMinutes > 0;
+  return place === PLACE[group];
 }
 
 export type Reason =

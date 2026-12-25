@@ -80,6 +80,10 @@ export type Day = {
 export type Person = { employeeId: string; name: string; employeeCode: string; designation: string | null; shop: Shop | null };
 /** `waiting`: the day waits for HR, or has a refused check-in HR has not decided about. */
 export type DayRow = Person & { day: Day; waiting: boolean };
+/** Where somebody stands on a day, each day in one place. Home counts these. */
+export type DayPlace = 'IN' | 'ON_LEAVE' | 'OFF' | 'NOT_IN' | 'STARTS_LATER' | 'NO_SHIFT' | 'HR_MARKS';
+/** `place` is null while attendance has not started for them. */
+export type PlacedRow = DayRow & { place: DayPlace | null };
 export type MonthDay =
   & Pick<Day, 'date' | 'state' | 'first' | 'second' | 'kind' | 'holiday' | 'checkIn' | 'checkOut' | 'closedAt' | 'lateMinutes' | 'workedMinutes'>
   & { waiting: boolean; corrected: boolean };
@@ -121,7 +125,7 @@ const ALL = ['attendance'] as const;
 export function useAttendanceDay({ date, shopId, live = false }: { date: string; shopId?: string; live?: boolean }) {
   return useQuery({
     queryKey: [...ALL, 'day', date, shopId ?? ''],
-    queryFn: async () => apiData(await api.get('/attendance', { params: { date, shopId } })) as DayRow[],
+    queryFn: async () => apiData(await api.get('/attendance', { params: { date, shopId } })) as PlacedRow[],
     refetchInterval: live && 60_000,
   });
 }

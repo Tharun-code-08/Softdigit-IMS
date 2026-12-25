@@ -12,6 +12,7 @@ import { EmployeeFormPage } from './employees/EmployeeFormPage';
 import { EmployeePage } from './employees/EmployeePage';
 import { EmployeesPage } from './employees/EmployeesPage';
 import { HistoryPage } from './history/HistoryPage';
+import { HomePage } from './home/HomePage';
 import { HrLayout } from './HrLayout';
 import { ImportPage } from './import/ImportPage';
 import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
@@ -43,6 +44,7 @@ export function HrApp() {
   return (
     <Routes>
       <Route element={<Protected><HrLayout /></Protected>}>
+        <Route index element={<HomePage />} />
         <Route path="employees" element={<EmployeesPage />} />
         <Route path="employees/new" element={allowed('employee:write', <PeopleForm />)} />
         <Route path="employees/import" element={allowed('employee:write', <Import />)} />
@@ -75,12 +77,7 @@ export function HrApp() {
           <Route path="roster/holidays" element={<HolidaysPage />} />
           <Route path="roster/shops" element={<ShopRulesPage />} />
         </Route>
-        {!SampleApp && (
-          <>
-            <Route index element={<Navigate to="/hr/employees" replace />} />
-            <Route path="*" element={<PageNotFound to="/hr/employees" label="Open employees" />} />
-          </>
-        )}
+        {!SampleApp && <Route path="*" element={<PageNotFound to="/hr/employees" label="Open employees" />} />}
       </Route>
       {SampleApp && <Route path="*" element={<SampleApp />} />}
     </Routes>

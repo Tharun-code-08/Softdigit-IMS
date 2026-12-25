@@ -31,17 +31,6 @@ export type Shop = { id: string; name: string; latitude: string; longitude: stri
 
 export type AttendanceStatus = 'present' | 'late' | 'absent' | 'leave';
 export type AttendanceFlag = 'outside' | 'sent-late' | 'no-location';
-export type AttendanceRow = {
-  employeeId: string;
-  shopId: string;
-  name: string;
-  designation: string;
-  shift: Shift;
-  status: AttendanceStatus;
-  in: string | null;
-  out: string | null;
-  flag: AttendanceFlag | null;
-};
 /** P present, L late, A absent, V leave, H holiday, W week off, R needs review, a dot for a day that has not come. */
 export type DayCode = 'P' | 'L' | 'A' | 'V' | 'H' | 'W' | 'R' | '.';
 export type MonthRow = { employeeId: string; shopId: string; name: string; days: DayCode[] };
@@ -84,22 +73,5 @@ export type PayrollRun = {
 export type PartId = 'attendance' | 'leave' | 'statutory';
 export type HrPart = { id: PartId; name: string; about: string; on: boolean; checks: { ok: boolean; text: string }[] };
 
-export type Dashboard = {
-  today: string;
-  shop: string;
-  attendanceOn: boolean;
-  roster: number;
-  present: number;
-  waiting: number;
-  oldestWaiting: string | null;
-  onNotice: number;
-  flagged: number;
-  unlockedMonth: { month: string; review: number } | null;
-  payroll: { month: string; state: string };
-  away: { employeeId: string; name: string; text: string }[];
-  access: Record<AppAccess, number>;
-  onTime: Record<'1W' | '1M' | '3M', { label: string; value: number; now?: boolean }[]>;
-};
-
-/** `today` and `now` are the server’s, in the company’s time zone; pages never read the browser’s clock. */
-export type Me = { name: string; firstName: string; company: string; canApprovePayroll: boolean; today: string; now: string };
+/** `today` is the server’s, in the company’s time zone; pages never read the browser’s clock. */
+export type Me = { name: string; company: string; canApprovePayroll: boolean; today: string };

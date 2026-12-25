@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HttpException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { BillingCycle, type Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import sharp from 'sharp';
 import { HrOffice } from '../src/common/auth/hr-office.service';
@@ -36,6 +35,7 @@ import { RosterService } from '../src/modules/hr-setup/roster.service';
 import { ShiftsService } from '../src/modules/hr-setup/shifts.service';
 import { StaffPhonesService } from '../src/modules/staff-logins/staff-phones.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { countQueries } from './helpers/count-queries';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 
 const MAIN = { latitude: 13.0827, longitude: 80.2707 };
@@ -76,8 +76,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
   const companies: string[] = [];
   const users: string[] = [];
   let seq = 0;
-  /** How many reads went to the database, counted below Prisma. */
-  let queries = 0;
+  let queries: ReturnType<typeof countQueries>;
   jest.setTimeout(180_000);
 
   type Company = { hr: RequestUser; companyId: string; main: string; second: string; day: string; night: string };
@@ -166,24 +165,8 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
     return [error.getStatus(), code ?? details?.field].filter(Boolean).join(' ');
   });
 
-  /** Every read runs in a transaction, which first says whose rows it may see. */
-  function countQueries() {
-    const { connect } = PrismaPg.prototype;
-    jest.spyOn(PrismaPg.prototype, 'connect').mockImplementation(async function connectCounted(this: PrismaPg) {
-      const database = await connect.call(this);
-      const start = database.startTransaction.bind(database);
-      database.startTransaction = async (level) => {
-        const tx = await start(level);
-        const read = tx.queryRaw.bind(tx);
-        tx.queryRaw = (sql) => { queries += 1; return read(sql); };
-        return tx;
-      };
-      return database;
-    });
-  }
-
   beforeAll(async () => {
-    countQueries();
+    queries = countQueries();
     prisma = new PrismaService();
     await prisma.$connect();
     await prisma.role.createMany({ data: [{ name: RoleName.STAFF, permissions: [] }], skipDuplicates: true });
@@ -388,9 +371,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
         (hr: RequestUser) => attendance.ofMonth(hr, { month: '2026-12' }),
         (hr: RequestUser) => changes.correct(hr, { days, change: PRESENT, preview: true }),
       ]) {
-        queries = 0;
-        await as<unknown>(of, call);
-        counts.push(queries);
+        counts.push(await queries.of(() => as<unknown>(of, call)));
       }
       return counts;
     };

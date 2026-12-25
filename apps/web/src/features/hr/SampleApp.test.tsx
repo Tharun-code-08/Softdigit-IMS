@@ -24,7 +24,6 @@ beforeEach(() => { latency.save = 0; });
 
 describe('every page opens', () => {
   it.each([
-    ['/hr', 'Good morning, Suganya'],
     ['/hr/leave', 'Leave requests'],
     ['/hr/leave/calendar', 'Leave calendar'],
     ['/hr/leave/types', 'Leave types'],
@@ -34,9 +33,9 @@ describe('every page opens', () => {
     expect(await title(name)).toBeInTheDocument();
   });
 
-  it('an address that is not a page leads back to the dashboard', async () => {
+  it('an address that is not a page leads back to one that is', async () => {
     open('/hr/nowhere');
-    expect(await screen.findByRole('link', { name: 'Open the dashboard' })).toHaveAttribute('href', '/hr');
+    expect(await screen.findByRole('link', { name: 'Open the leave requests' })).toHaveAttribute('href', '/hr/leave');
   });
 });
 

@@ -30,13 +30,17 @@ const settle = () => act(async () => { await new Promise((resolve) => setTimeout
 
 /** What the server answers to somebody who works only for HR, beside the HR addresses. Everything else is refused. */
 const OPEN = ['/auth/me', '/auth/hr-access', '/auth/account-security', '/auth/mfa/status', '/me/config', '/notifications', '/notifications/unread/count'];
-const HR_ADDRESS = /^\/(attendance|employees|staff-logins|hr-setup|payroll|hr-approvals|hr-history|hr-notice|hr-roles|hr-settings|roster|shifts|hr-shops|hr-holidays|check-in-rules)(\/|$)/;
+const HR_ADDRESS = /^\/(attendance|employees|staff-logins|hr-setup|payroll|hr-approvals|hr-history|hr-home|hr-notice|hr-roles|hr-settings|roster|shifts|hr-shops|hr-holidays|check-in-rules)(\/|$)/;
 const asked = () => [...new Set(api.get.mock.calls.map(([url]) => String(url)))];
 const refused = () => asked().filter((url) => !OPEN.includes(url) && !HR_ADDRESS.test(url));
+
+/** Null while it is switched off. */
+let home: Record<string, unknown> | null;
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('DEV', false);
+  home = null;
   const access = { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true, showCode: true, approvePhone: true, giveHr: false }, twoStep: null };
   const answers: Record<string, unknown> = {
     '/auth/hr-access': access,
@@ -52,6 +56,8 @@ beforeEach(() => {
     '/notifications/unread/count': { count: 0 },
   };
   api.get.mockImplementation(async (url: string) => {
+    if (url === '/hr-home' && !home) throw { response: { status: 403, data: { success: false, error: { code: 'NOT_SWITCHED_ON', message: 'Not yet' } } } };
+    if (url === '/hr-home') return { data: { success: true, data: home, meta: {} } };
     if (!(url in answers)) throw new Error(`no answer for ${url}`);
     return { data: { success: true, data: answers[url], meta: {} } };
   });
@@ -63,6 +69,16 @@ describe('somebody who works only for HR', { timeout: 60_000 }, () => {
     await openAt(path, HR_ALONE);
     expect(await heading('Employees')).toBeInTheDocument();
     expect(address()).toBe('/hr/employees');
+    await settle();
+    expect(refused()).toEqual([]);
+  });
+
+  it('lands on Home once it is switched on', async () => {
+    const people = { working: 1, onNotice: 0, joined: 0, leaving: 0 };
+    home = { date: '2026-12-24', at: '2026-12-24T03:30:00Z', owner: null, attendance: false, setup: null, people, phoneApp: null, documents: null, notice: null, notReady: null };
+    await openAt('/', HR_ALONE);
+    expect(await heading('Good morning, Asha')).toBeInTheDocument();
+    expect(address()).toBe('/hr');
     await settle();
     expect(refused()).toEqual([]);
   });

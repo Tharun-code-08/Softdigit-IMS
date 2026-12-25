@@ -13,6 +13,7 @@ import type { DayState, HalfResult } from './day-result';
 import { AskedCorrectionDto } from './my-corrections.dto';
 import type { Punch } from './punch';
 import { AttendanceDayDto, AttendanceShopDto, DAY_STATES, HALVES, PunchDto } from './punches.dto';
+import { DAY_PLACES, type DayPlace } from './today';
 
 /** What HR sees of attendance and changes about it. Every refusal is a sentence that the page can show. */
 const DAY = { message: 'Use a day like 2027-01-15.' };
@@ -273,6 +274,11 @@ export class DayRowDto extends PersonDto {
   waiting!: boolean;
 }
 
+export class PlacedRowDto extends DayRowDto {
+  @ApiProperty({ enum: DAY_PLACES, nullable: true, description: 'The one place in which this day is counted, here and on Home; null while there is no attendance yet' })
+  place!: DayPlace | null;
+}
+
 export class PersonDayDto extends DayRowDto {
   @ApiProperty({ type: AskedCorrectionDto, nullable: true, description: 'The request of the person about this day that nobody has decided yet' })
   request!: AskedCorrectionDto | null;
@@ -416,8 +422,8 @@ class DoneDto {
 
 /** The answers as they are sent, inside the usual envelope. */
 export class AttendanceAnswerDto extends HrSetupAnswer {
-  @ApiProperty({ type: [DayRowDto], description: 'By name' })
-  data!: DayRowDto[];
+  @ApiProperty({ type: [PlacedRowDto], description: 'By name' })
+  data!: PlacedRowDto[];
 }
 
 export class AttendanceMonthAnswerDto extends HrSetupAnswer {

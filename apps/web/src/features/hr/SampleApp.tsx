@@ -5,7 +5,6 @@ import { useHr } from './api/hooks';
 import { resetSample, SAMPLES, type SampleName } from './api/sample-server';
 import { HrLayout } from './HrLayout';
 import { MeContext } from './me';
-import { DashboardPage } from './pages/DashboardPage';
 import { LeaveCalendarPage } from './pages/LeaveCalendarPage';
 import { LeaveRequestsPage } from './pages/LeaveRequestsPage';
 import { LeaveTypesPage } from './pages/LeaveTypesPage';
@@ -22,14 +21,13 @@ export function SampleApp() {
   return (
     <Routes>
       <Route element={<SampleFrame />}>
-        <Route index element={<DashboardPage />} />
         <Route path="leave" element={<LeaveRequestsPage />} />
         <Route path="leave/calendar" element={<LeaveCalendarPage />} />
         <Route path="leave/types" element={<LeaveTypesPage />} />
         <Route path="leave/permission" element={<PermissionPage />} />
         <Route
           path="*"
-          element={<EmptyState icon="search" title="This page does not exist" body="The link may be old or mistyped." action={<ButtonLink to="/hr">Open the dashboard</ButtonLink>} />}
+          element={<EmptyState icon="search" title="This page does not exist" body="The link may be old or mistyped." action={<ButtonLink to="/hr/leave">Open the leave requests</ButtonLink>} />}
         />
       </Route>
     </Routes>

@@ -19,6 +19,7 @@ import type { Day } from './day-result';
 import type { AskedCorrectionDto } from './my-corrections.dto';
 import { listPeople, openForHr, personOf, type Listed } from './people';
 import { loadDays, monthOf } from './person-days';
+import { placeOf, type PlacedRow } from './today';
 
 const MONTH_PAGE = 60;
 /** A list of decisions or old requests can reach further back than the days on the pages. */
@@ -38,7 +39,7 @@ export class AttendanceService {
   ) {}
 
   /** Everybody at once and not in pages, so that the page can count. */
-  async ofDay(user: RequestUser, { date, shopId }: ListAttendanceDto): Promise<DayRow[]> {
+  async ofDay(user: RequestUser, { date, shopId }: ListAttendanceDto): Promise<PlacedRow[]> {
     const { companyId, now, timeZone } = await this.open(user);
     const day = parseDay(date);
     const people = await listPeople(this.prisma, companyId, { from: day, to: day, shopId, shopDay: day });
@@ -46,7 +47,9 @@ export class AttendanceService {
     // Somebody can be deleted since the people were read.
     return people.flatMap((listed) => {
       const theirs = daysOf.get(listed.id);
-      return theirs ? [dayRow(listed, theirs.person, theirs.days[0])] : [];
+      if (!theirs) return [];
+      const [ofDay] = theirs.days;
+      return [{ ...dayRow(listed, theirs.person, ofDay), place: placeOf(ofDay) }];
     });
   }
 
