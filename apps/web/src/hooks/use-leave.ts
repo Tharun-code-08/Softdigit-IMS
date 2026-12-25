@@ -165,7 +165,7 @@ export const useTakeBackLeaveRules = () =>
   useLeaveMutation(async ({ id, versionId, version }: Opened & { versionId: string }) => apiData(await api.delete(`${PATH}/types/${id}/versions/${versionId}`, { params: { version } })) as LeaveType);
 
 /** A plus gives days, a minus takes them away. The answer has the leave year of the day. */
-export type LeaveDays = { typeId: string; days: number; day: string; giveBy?: string; reason: string };
+type LeaveDays = { typeId: string; days: number; day: string; giveBy?: string; reason: string };
 export const useAddLeaveDays = (employeeId: string) =>
   useLeaveMutation(async (line: LeaveDays & { key: string }) => apiData(await api.post(`${PATH}/balances/${employeeId}/lines`, line)) as PersonLeave);
 

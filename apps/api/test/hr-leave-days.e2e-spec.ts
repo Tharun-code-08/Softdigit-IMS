@@ -181,7 +181,7 @@ const OWED = { ...BY_HAND, kind: 'DAY_OFF_OWED', name: 'Day off owed', shortName
       expect(await historyOf(of)).toEqual([{
         action: 'LEAVE_TYPE_ADDED', who: null, reason: null,
         changes: [
-          'leaveType: null > Marriage leave', 'kind: null > OTHER', 'shortName: null > Marriage', 'credit: null > YEARLY', 'daysAYear: null > 2.5', 'afterMonths: null > 6', 'joining: null > MONTHS_LEFT',
+          'leaveType: null > Marriage leave', 'leaveKind: null > OTHER', 'shortName: null > Marriage', 'credit: null > YEARLY', 'daysAYear: null > 2.5', 'afterMonths: null > 6', 'joining: null > MONTHS_LEFT',
           'carryOver: null > NO_LIMIT', 'halfDays: null > true', 'forWhom: null > INTERN, PART_TIME', 'onlyHr: null > false', 'validFrom: null > 2027-01-01',
         ],
       }]);
@@ -409,6 +409,78 @@ const OWED = { ...BY_HAND, kind: 'DAY_OFF_OWED', name: 'Day off owed', shortName
     });
   });
 
+  describe('a type that goes into the archive', () => {
+    it('leaves everybody what is due by then, and nothing of it comes twice', async () => {
+      const of = await company({ from: '2026-12-01' });
+      const [asha, nila] = [await hire(of, 'Asha'), await hire(of, 'Nila', { joiningDate: null })];
+      on('2027-01-02');
+      const { id } = await add(of, { ...MONTHLY, validFrom: '2027-01-02' });
+      await hourly();
+      on('2027-04-02');
+      const marriage = async () => [(await left(of, asha)).Marriage, (await left(of, nila)).Marriage];
+      expect(await ledger(asha, id)).toEqual(['MONTH:2027-01 2027-01-02 1']);
+      expect(await marriage()).toEqual([4, 4]);
+      // The job runs at the same moment.
+      await Promise.all([update(of, id, { archived: true }), hourly()]);
+      expect(await marriage()).toEqual([4, 4]);
+      await update(of, id, { archived: false });
+      expect(await marriage()).toEqual([4, 4]);
+      await hourly();
+      expect(await marriage()).toEqual([4, 4]);
+      expect(await ledger(asha, id)).toEqual(['MONTH:2027-01 2027-01-02 1', 'MONTH:2027-02 2027-02-01 1', 'MONTH:2027-03 2027-03-01 1', 'MONTH:2027-04 2027-04-01 1']);
+    });
+
+    it('needs no first day of leave', async () => {
+      const of = await company({ from: null });
+      await hire(of, 'Asha');
+      const { id } = await add(of);
+      expect(await update(of, id, { archived: true })).toMatchObject({ archived: true });
+    });
+  });
+
+  describe('somebody without a joining day', () => {
+    /** In the second leave year. */
+    const added = async () => {
+      const of = await company();
+      on('2028-02-10');
+      const { id: nila } = await as(of, () => employees.create(of.owner, { name: 'Nila', employeeCode: `E${++seq}` } as never));
+      const [{ id: earned }, { id: casual }, { id: sick }] = [await typeOf(of, 'EARNED'), await typeOf(of, 'CASUAL'), await typeOf(of, 'SICK')];
+      return { of, nila, earned, casual, sick };
+    };
+    const typeDay = (of: Company, id: string, day: string) => as(of, () => jobs.changeJoiningDay(of.owner, id, { day, reason: 'It was missing' }));
+
+    it('sees the days as if nobody waits, but gets no line until the day is typed', async () => {
+      const { of, nila, earned, casual, sick } = await added();
+      await hourly();
+      expect(await ledger(nila)).toEqual([]);
+      expect(await leaveOf(of, nila)).toMatchObject({ noJoiningDay: true, misplaced: [] });
+      expect(await left(of, nila)).toMatchObject({ Earned: 24, Casual: 12, Sick: 12 });
+
+      await typeDay(of, nila, '2028-01-15');
+      expect(await Promise.all([earned, casual, sick].map((type) => ledger(nila, type)))).toEqual([[], ['YEAR:2028 2028-01-15 12'], ['YEAR:2028 2028-01-15 12']]);
+      expect(await leaveOf(of, nila)).toMatchObject({ noJoiningDay: false, misplaced: [] });
+      expect(await left(of, nila)).toMatchObject({ Earned: 0, Casual: 12, Sick: 12 });
+    });
+
+    it('loses nothing when the day lies years back', async () => {
+      const { of, nila, earned } = await added();
+      const before = await left(of, nila);
+      await typeDay(of, nila, '2020-01-01');
+      expect(await ledger(nila, earned)).toEqual(['YEAR:2027 2027-01-01 12', 'YEAR:2028 2028-01-01 12']);
+      expect(await left(of, nila)).toEqual(before);
+    });
+
+    it('keeps the days that were used: of that type alone they are written down', async () => {
+      const { of, nila, earned, casual, sick } = await added();
+      await give(of, nila, { typeId: casual, days: -2 });
+      expect(await Promise.all([earned, casual, sick].map(async (type) => (await ledger(nila, type)).length))).toEqual([0, 3, 0]);
+      await setOpening(of, nila, [[sick, 5], [earned, 5]]);
+      await setOpening(of, nila, [[sick, 3, 5], [earned, 6, 5]]);
+      expect((await ledger(nila, sick)).filter((line) => line.startsWith('YEAR'))).toHaveLength(2);
+      expect((await ledger(nila, earned)).filter((line) => line.startsWith('YEAR'))).toEqual([]);
+    });
+  });
+
   describe('the list of balances', () => {
     it('has who works here today or later, by name, by shop and by what is searched, in pages', async () => {
       const of = await company();
@@ -478,7 +550,7 @@ const OWED = { ...BY_HAND, kind: 'DAY_OFF_OWED', name: 'Day off owed', shortName
       expect(now.opening!.days).toEqual([{ typeId: earned, days: 20 }, { typeId: casual, days: 3 }, { typeId: (await typeOf(of, 'SICK')).id, days: null }]);
       const shown = ({ lines }: typeof now, type: string) => lines.filter((line) => line.type.id === type).map(({ day, days, kind, by, after, id }) => [day, kind, days, after, by, id !== null]);
       expect(shown(now, casual)).toEqual([['2027-01-01', 'CREDIT', 12, 12, null, true], ['2027-01-04', 'ADJUSTED', -1.5, 10.5, 'The Owner', true]]);
-      expect(shown(now, earned)).toEqual([['2027-01-01', 'CARRIED_OVER', 20, 20, null, false], ['2027-01-01', 'CREDIT', 12, 32, null, true]]);
+      expect(shown(now, earned)).toEqual([['2027-01-01', 'CARRIED_OVER', 20, 20, null, false], ['2027-01-01', 'CREDIT', 12, 32, null, false]]);
       const before = await leaveOf(of, asha, 2026);
       expect(shown(before, casual)).toEqual([['2026-12-01', 'OPENING', 3, 3, 'Meena of HR', true]]);
       for (const year of [2025, 2028]) expect(await refusal(leaveOf(of, asha, year))).toBe('400 year');

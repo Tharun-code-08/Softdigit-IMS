@@ -108,7 +108,7 @@ const FIELDS: Record<string, string> = {
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
-  leaveType: 'Leave type', shortName: 'Short name', credit: 'How the days are given', daysAYear: 'Days a year', afterMonths: 'Waiting time in months', joining: 'Who joins during the year gets',
+  leaveType: 'Leave type', leaveKind: 'Kind', shortName: 'Short name', credit: 'How the days are given', daysAYear: 'Days a year', afterMonths: 'Waiting time in months', joining: 'Who joins during the year gets',
   carryOver: 'Carried over, at most', halfDays: 'Half days', forWhom: 'For whom', onlyHr: 'Only HR records it', leaveDays: 'Days of leave', day: 'Day', giveBy: 'To be given by',
   leaveYearStart: 'The leave year starts on', leaveFrom: 'First day of leave',
 };
@@ -123,8 +123,7 @@ const VALUES: Record<string, Record<string, string>> = {
   // Of a shop, and of one person.
   outside: { FLAG: 'Allow and flag', REFUSE: 'Refuse', true: 'Allowed', false: 'The rule of the home shop decides' },
   noLocation: { FLAG: 'Allow and flag', REFUSE: 'Refuse' },
-  // Of a holiday, and of a leave type.
-  kind: { NATIONAL: 'National', FESTIVAL: 'Festival', ...words(LEAVE_KINDS) },
+  kind: { NATIONAL: 'National', FESTIVAL: 'Festival' },
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
@@ -142,6 +141,7 @@ const VALUES: Record<string, Record<string, string>> = {
   apprentice: { true: 'Yes', false: 'No' },
   document: words(DOCUMENT_KINDS),
   fatherOrHusband: words(RELATIVES),
+  leaveKind: words(LEAVE_KINDS),
   credit: words(CREDITS),
   joining: words(JOINING),
   carryOver: { NO_LIMIT: 'No limit' },

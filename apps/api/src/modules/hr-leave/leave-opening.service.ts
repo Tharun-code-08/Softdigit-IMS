@@ -153,8 +153,10 @@ async function writeOpening(tx: Tx, user: RequestUser, facts: LeaveFacts, rows: 
     return numbers.length ? [{ person, numbers }] : [];
   });
   // A lower number can rest on days that are due and not written yet. From now on nothing takes them back.
-  const lowered = changed.filter(({ numbers }) => numbers.some(({ from, to }) => from !== null && to < from));
-  await writeDueCredits(tx, companyId, { ...facts, people: lowered.map(({ person }) => person) }, now);
+  for (const type of facts.types) {
+    const lowered = changed.filter(({ numbers }) => numbers.some(({ typeId, from, to }) => typeId === type.id && from !== null && to < from));
+    await writeDueCredits(tx, companyId, { ...facts, types: [type], people: lowered.map(({ person }) => person) }, now);
+  }
   const line = { companyId, day: facts.start.from, enteredById: user.id, enteredAt: now };
   await tx.hrLeaveLine.createMany({
     data: changed.flatMap(({ person, numbers }) => numbers.map(({ typeId, from, to }) => ({

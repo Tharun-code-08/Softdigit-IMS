@@ -45,7 +45,7 @@ export function OpeningImportPage() {
       <div ref={start} className="grid gap-5 lg:grid-cols-2">
         <Card className="flex flex-col items-start gap-3 p-5">
           <h2 className="hr-headline">1. Fill in the template</h2>
-          <p className="hr-sub text-hr-muted">It has a row for each person who works here on the first day, up to {MOST_PEOPLE}, and a column for each leave type. An empty cell is 0. Your own row is missing unless you are the Owner.</p>
+          <p className="hr-sub text-hr-muted">It has a row for each person who works here on the first day, and a column for each leave type. An empty cell is 0. Your own row is missing unless you are the Owner. One file can hold at most {MOST_PEOPLE} people.</p>
           <Button look="secondary" size="small" icon="download" className="mt-auto" onClick={() => void template()}>Download the template</Button>
         </Card>
         <Card className="flex flex-col gap-3 p-5">

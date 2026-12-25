@@ -98,9 +98,11 @@ export function TakeBackRulesDialog({ type, rules, onClose }: { type: LeaveType;
   const takeBack = useTakeBackLeaveRules();
   const [{ id, version }] = useState(type);
   const { submit, refusal } = useConfirmed(() => takeBack.mutateAsync({ id, versionId: rules.id, version }), 'Change taken back', onClose);
+  // Newest first. Behind the first rules of a type nothing holds, so it starts with those after them.
+  const [next] = type.versions.at(-1)?.id === rules.id ? type.versions.slice(-2) : [];
   return (
     <Confirm title="Take back this change?" subtitle={type.name} confirmLabel="Take back" busyLabel="Taking back" cancelLabel="Go back" danger busy={takeBack.isPending} onClose={onClose} onConfirm={submit}>
-      <p className="hr-body">New rules were to start on {formatDate(rules.validFrom!)}. Without them it keeps the rules it has before that day.</p>
+      <p className="hr-body">New rules were to start on {formatDate(rules.validFrom!)}. {next ? `Without them the type starts on ${formatDate(next.validFrom!)}.` : 'Without them it keeps the rules it has before that day.'}</p>
       {refusal}
     </Confirm>
   );

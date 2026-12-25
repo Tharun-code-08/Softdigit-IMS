@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { BalanceRow, LeaveBalance, LeaveLine, LeaveType, LeaveVersion, PersonLeave } from '@/hooks/use-leave';
+import { clearActiveSupportSessionId, setActiveSupportSessionId } from '@/lib/support-session';
 import { useAuthStore } from '@/store/authStore';
 import { choose, optionsOf } from '@/test/choose';
 import { changeText } from '../history/history-text';
@@ -77,6 +78,7 @@ const menuLinks = async () => within((await screen.findAllByRole('navigation', {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearActiveSupportSessionId();
   signIn();
   access = { applies: true, can: { changePeople: true } };
   answers = {
@@ -142,6 +144,7 @@ describe('who sees leave', () => {
     fireEvent.click(menu.getByRole('link', { name: 'Change history' }));
     choose(await screen.findByRole('combobox', { name: /Kind of change/ }), 'Leave');
     await waitFor(() => expect(asked('/hr-history').at(-1)).toMatchObject({ kind: 'leave' }));
+    expect(await screen.findByText('Changes to leave types, opening balances and days by hand are listed here as they happen.')).toBeInTheDocument();
   });
 
   it('is only for the Owner and HR where there is an HR role', async () => {
@@ -195,6 +198,36 @@ describe('the leave types', () => {
     expect(marriage.getByText(`From 1 Jan ${YEAR + 2}: 5 days a year`)).toBeInTheDocument();
   });
 
+  const LATER = `${YEAR + 1}-11-01`;
+  const startsLater = () => [type('new', { kind: 'OTHER', name: 'Marriage leave', least: null, versions: [rules({ id: 'v2', state: 'COMING', validFrom: LATER, days: 5 }), rules({ state: 'COMING', validFrom: AHEAD, days: 3 })] })];
+
+  it('lets a type start earlier with the same rules', async () => {
+    answers['/hr-leave/types'] = startsLater;
+    open('/hr/leave/types');
+    await openMenu('Marriage leave');
+    pick('Change the rules');
+    const drawer = await window_('Change the rules of Marriage leave');
+    type_(drawer.getByLabelText('From which day'), AHEAD);
+    press(drawer, 'Save the new rules');
+    expect(await drawer.findByText('Change at least one rule.')).toBeInTheDocument();
+    type_(drawer.getByLabelText('From which day'), TODAY);
+    press(drawer, 'Save the new rules');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-leave/types/new/versions', expect.objectContaining({ validFrom: TODAY, days: 3 })));
+  });
+
+  it('says when a type starts without the rules that are taken back', async () => {
+    answers['/hr-leave/types'] = startsLater;
+    open('/hr/leave/types');
+    await openMenu('Marriage leave');
+    pick(`Take back the change from 1 Jan ${YEAR + 1}`);
+    const first = await window_('Take back this change?');
+    expect(first.getByText(`New rules were to start on 1 Jan ${YEAR + 1}. Without them the type starts on 1 Nov ${YEAR + 1}.`)).toBeInTheDocument();
+    press(first, 'Go back');
+    await openMenu('Marriage leave');
+    pick(`Take back the change from 1 Nov ${YEAR + 1}`);
+    expect((await window_('Take back this change?')).getByText(/Without them it keeps the rules it has before that day/)).toBeInTheDocument();
+  });
+
   it('does not offer to take back the only rules of a type', async () => {
     answers['/hr-leave/types'] = () => [type('new', { kind: 'OTHER', name: 'Marriage leave', least: null, versions: [rules({ state: 'COMING', validFrom: AHEAD, days: 3 })] })];
     open('/hr/leave/types');
@@ -214,6 +247,7 @@ describe('the leave types', () => {
     expect(drawer.getByLabelText('Days a year')).toHaveAccessibleDescription(/Type how many days a year/);
     expect(api.post).not.toHaveBeenCalled();
 
+    expect(drawer.getByLabelText('First day')).toHaveAccessibleDescription('The share for the months that are left counts from this day. The waiting time counts from the joining day.');
     type_(drawer.getByLabelText('Name'), ' Marriage leave ');
     type_(drawer.getByLabelText('Short name'), 'Marriage');
     type_(drawer.getByLabelText('Days a year'), '3');
@@ -307,6 +341,8 @@ describe('the leave types', () => {
     await openMenu('Casual leave');
     pick('Change the rules');
     const casual = await window_('Change the rules of Casual leave');
+    // Leave starts later, and so do new rules.
+    expect(casual.getByLabelText('From which day')).toHaveValue(AHEAD);
     choose(casual.getByRole('combobox', { name: /How the days are given/ }), 'Monthly');
     expect(casual.getByText('By the month these days can come later than the law gives them.')).toBeInTheDocument();
     press(casual, 'Cancel');
@@ -390,9 +426,10 @@ describe('the balances', () => {
   it('says from which day the numbers are while leave has not started', async () => {
     leaveIs(AHEAD);
     open('/hr/leave/balances?open=e1');
-    expect((await screen.findAllByText(`Leave starts on 1 Jan ${YEAR + 1}. The numbers are those of that day.`)).length).toBeGreaterThan(0);
     const drawer = await window_('Asha Rao');
     expect(await drawer.findByRole('button', { name: 'Opening balance' })).toBeInTheDocument();
+    // On the page and in the panel.
+    expect(await screen.findAllByText(`Leave starts on 1 Jan ${YEAR + 1}. The numbers are those of that day.`)).toHaveLength(2);
     expect(drawer.queryByRole('button', { name: 'Add or take days' })).not.toBeInTheDocument();
   });
 
@@ -401,7 +438,12 @@ describe('the balances', () => {
     open('/hr/leave/balances?shop=none&search=a');
     expect(await screen.findByText('Asha Rao')).toBeInTheDocument();
     expect(asked('/hr-leave/balances')[0]).toMatchObject({ shopId: 'none', search: 'a' });
+    const answer = answers['/hr-leave/balances'];
+    answers['/hr-leave/balances'] = refused(500, 'INTERNAL', 'Not now.');
     fireEvent.click(screen.getByRole('button', { name: 'Show more people' }));
+    expect(await screen.findByText('The rest of the list did not load')).toBeInTheDocument();
+    answers['/hr-leave/balances'] = answer;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Chitra')).toBeInTheDocument();
     expect(asked('/hr-leave/balances').at(-1)).toMatchObject({ cursor: 'c1' });
     expect(screen.queryByRole('button', { name: 'Show more people' })).not.toBeInTheDocument();
@@ -426,14 +468,15 @@ describe('one person', () => {
         line({ id: 'l2', kind: 'ADJUSTED', day: `${YEAR}-02-03`, days: -0.5, after: 13.5, reason: 'Counted twice', by: 'Meena', at: `${YEAR}-02-03T05:12:00Z` }),
       ],
     });
-    open('/hr/leave/balances');
+    // The year of somebody who was open before.
+    open(`/hr/leave/balances?year=${YEAR - 1}`);
     fireEvent.click(await screen.findByRole('button', { name: 'Asha Rao' }));
     expect(address()).toBe('/hr/leave/balances?open=e1');
     const drawer = await window_('Asha Rao');
     const left = within(await drawer.findByRole('list', { name: 'What is left' }));
     expect(left.getAllByRole('listitem')).toHaveLength(1);
     expect(left.getByText('13.5 days left')).toBeInTheDocument();
-    expect(left.getByText('2 from last year, 11.5 given this year')).toBeInTheDocument();
+    expect(left.getByText('2 from last year, 11.5 added this year')).toBeInTheDocument();
     const lines = within(drawer.getByRole('table', { name: 'Lines of the leave year' })).getAllByRole('row').slice(1).map((one) => one.textContent);
     expect(lines).toEqual([
       `1 Jan ${YEAR}CasualFrom last yearNot confirmed yet+22`,
@@ -448,6 +491,8 @@ describe('one person', () => {
     answers['/hr-leave/balances/e1'] = ({ year }) => person(year === YEAR - 1 ? { year: { year: YEAR - 1, from: STARTED, to: `${YEAR - 1}-12-31` }, lines: [] } : {});
     const drawer = await openPerson();
     choose(drawer.getByRole('combobox', { name: /Leave year/ }), String(YEAR - 1));
+    // The old lines stay until the others are there.
+    expect(drawer.getByRole('table', { name: 'Lines of the leave year' })).toBeInTheDocument();
     expect(await drawer.findByText('Nothing in this leave year.')).toBeInTheDocument();
     expect(address()).toBe(`/hr/leave/balances?open=e1&year=${YEAR - 1}`);
   });
@@ -483,8 +528,24 @@ describe('one person', () => {
   it('has no buttons on the own record, and one sentence why', async () => {
     answers['/hr-leave/balances/e1'] = () => person({ canChange: false });
     const drawer = await openPerson();
-    expect(drawer.getByText(/Only the Owner changes something on their own record/)).toBeInTheDocument();
+    expect(drawer.getByText('This is your own record. Only the Owner can change your leave.')).toBeInTheDocument();
     expect(drawer.queryByRole('button', { name: /Opening balance|Add or take/ })).not.toBeInTheDocument();
+  });
+
+  it('is only to look at during support access, and is not called their own record', async () => {
+    setActiveSupportSessionId('s1');
+    answers['/hr-leave/balances/e1'] = () => person({ canChange: false });
+    const drawer = await openPerson();
+    expect(drawer.getByText('You can look at these days, but not change them.')).toBeInTheDocument();
+    expect(drawer.queryByText(/own record/)).not.toBeInTheDocument();
+  });
+
+  it('says so when somebody has no days, such as before they join', async () => {
+    answers['/hr-leave/balances/e1'] = () => person({ balances: [], lines: [], opening: null });
+    open('/hr/leave/balances?open=e1');
+    const drawer = await window_('Asha Rao');
+    expect(await drawer.findByText('This person has no days of leave here.')).toBeInTheDocument();
+    expect(drawer.queryByRole('list', { name: 'What is left' })).not.toBeInTheDocument();
   });
 
   it('has no opening balance for somebody who did not work here on the first day', async () => {
@@ -522,12 +583,14 @@ describe('one person', () => {
     expect(third.days).toBe(-4.5);
     expect(third.key).not.toBe(first.key);
     expect(screen.queryByRole('dialog', { name: 'Add or take days' })).not.toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith('4.5 days taken away', expect.anything());
   });
 
   it('asks for a day until which a day off that is owed must be given, and only then sends one', async () => {
     answers['/hr-leave/types'] = () => [OWED, type('old', { kind: 'OTHER', name: 'Old leave', archived: true })];
-    answers['/hr-leave/balances/e1'] = () => person({ balances: [balance(OWED), balance(type('old'))] });
+    answers['/hr-leave/balances/e1'] = () => person({ balances: [balance(OWED), balance(type('old'))], lateDays: 1 });
     const drawer = await openPerson();
+    expect(drawer.getByText('1 day should have been given by now')).toBeInTheDocument();
     press(drawer, 'Add or take days');
     const dialog = await window_('Add or take days');
     type_(dialog.getByLabelText('Day'), '2026-11-15');
@@ -582,13 +645,16 @@ describe('one person', () => {
     await waitFor(() => expect(api.put).toHaveBeenLastCalledWith('/hr-leave/opening/e1', { days: [{ typeId: 'earned', was: 7, days: 8 }, { typeId: 'casual', was: 2, days: 2 }] }));
   });
 
-  it('asks for the two settings again after a balance was entered, because it closes them', async () => {
+  it('asks for the two settings again after a balance was entered, because it closes them, and for the history', async () => {
+    const readAgain = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
     api.put.mockResolvedValue(ok(person()));
     const drawer = await openPerson();
     press(drawer, 'Opening balance');
     const before = asked('/hr-settings').length;
     press(await window_('Opening balance'), 'Save');
     await waitFor(() => expect(asked('/hr-settings').length).toBeGreaterThan(before));
+    expect(readAgain).toHaveBeenCalledWith({ queryKey: ['hr-history'] });
+    readAgain.mockRestore();
   });
 });
 
@@ -606,6 +672,7 @@ describe('the opening balances from Excel', () => {
   it('says what the numbers are, and saves after a question', async () => {
     open('/hr/leave/balances/import');
     expect(await screen.findByText(`What each person has left at the start of 1 Jan ${YEAR - 1}, before the days given on that day. Without the days of ${YEAR - 1}.`)).toBeInTheDocument();
+    expect(screen.getByText(/It has a row for each person who works here on the first day, .* One file can hold at most 500 people\./)).toBeInTheDocument();
     await choose_();
     fireEvent.click(await screen.findByRole('button', { name: 'Save all' }));
     const question = await window_('Save the opening balances of 14 people?');
@@ -646,7 +713,7 @@ describe('the opening balances from Excel', () => {
 
 it('the change history says it in words', () => {
   const words = (field: string, from: string | null, to: string | null, action = 'LEAVE_TYPE_CHANGED') => changeText({ field, from, to }, action);
-  expect(words('kind', null, 'DAY_OFF_OWED')).toBe('Kind: Day off that is owed');
+  expect(words('leaveKind', null, 'DAY_OFF_OWED')).toBe('Kind: Day off that is owed');
   expect(words('credit', 'YEARLY', 'MONTHLY')).toBe('How the days are given: Yearly → Monthly');
   expect(words('carryOver', '45', 'NO_LIMIT')).toBe('Carried over, at most: 45 → No limit');
   expect(words('forWhom', 'EVERYBODY', 'CONTRACT, INTERN')).toBe('For whom: Everybody → Contract, Intern');

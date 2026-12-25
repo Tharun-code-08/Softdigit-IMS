@@ -52,7 +52,7 @@ export function AddLeaveTypeDrawer({ types, from, onClose }: { types: LeaveType[
     >
       <SelectField label="Kind" helper="It cannot change later." value={kind} onChange={(next) => { setKind(next as LeaveKind); setProblem(NO_PROBLEM); }} options={kinds} error={problem.fields.kind} />
       <NameFields name={name} shortName={shortName} errors={problem.fields} onChange={(names) => { setNames((now) => ({ ...now, ...names })); setProblem(NO_PROBLEM); }} />
-      <DateField label="First day" helper="Who is here already is treated like somebody who joins on this day." value={validFrom} onChange={(day) => { setValidFrom(day); setProblem(NO_PROBLEM); }} error={problem.fields.validFrom} />
+      <DateField label="First day" helper="The share for the months that are left counts from this day. The waiting time counts from the joining day." value={validFrom} onChange={(day) => { setValidFrom(day); setProblem(NO_PROBLEM); }} error={problem.fields.validFrom} />
       <RulesFields kind={kind} least={null} form={form} errors={problem.fields} onChange={(patch) => { setForm((now) => ({ ...now, ...patch })); setProblem(NO_PROBLEM); }} />
       {problem.window && <Banner tone="danger" title={problem.window} />}
     </Drawer>
@@ -78,7 +78,9 @@ export function ChangeRulesDrawer({ type: openedWith, from, onClose }: { type: L
 
   async function submit() {
     const { rules, wrong } = rulesOf(kind, form);
-    const isSame = JSON.stringify(rules) === JSON.stringify(rulesOf(kind, formOf(before)).rules);
+    // From a day before its first rules the type starts earlier, also with the same rules.
+    const hasStarted = type.versions.some(({ validFrom: first }) => !first || first <= validFrom);
+    const isSame = hasStarted && JSON.stringify(rules) === JSON.stringify(rulesOf(kind, formOf(before)).rules);
     show({ fields: wrong, window: isSame ? 'Change at least one rule.' : '' });
     if (isSame || Object.keys(wrong).length > 0) return;
     try {

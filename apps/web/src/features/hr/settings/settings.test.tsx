@@ -208,7 +208,20 @@ describe('the settings of leave', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
     const today = companyToday();
     const nextMonth = `${addMonths(today.slice(0, 7), 1)}-01`;
+    const askedForLeave = () => api.get.mock.calls.filter(([url]) => url === '/hr-leave/available').length;
+    const before = askedForLeave();
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/LEAVE_FROM', { value: nextMonth, from: today, reason: 'New year', version: 2 }));
+    // The pages of leave open with the new day.
+    await waitFor(() => expect(askedForLeave()).toBeGreaterThan(before));
+  });
+
+  it('do not ask somebody who may only look to set the first day', async () => {
+    signIn('ADMIN');
+    access = { applies: false, can: { changePeople: false } };
+    settingsAre(yearStart(), firstDay());
+    open('/hr/settings/leave');
+    expect(await screen.findByRole('heading', { name: 'First day of leave' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Open the leave types' })).not.toBeInTheDocument());
   });
 
   it('send the month of the leave year as a number, and say a refusal at the field', async () => {

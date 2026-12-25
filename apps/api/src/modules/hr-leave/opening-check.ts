@@ -15,7 +15,7 @@ import { hasBalance, inDays, leastOf, type LeaveStart, type TypeFacts } from './
  * Checks a file with what each person has left when leave starts here. No database here: the cells and what the company has
  * go in, every problem of every row comes out, and beside it the numbers as they would be saved.
  */
-export type CheckedOpening = { checked: string; people: number; errors: number; warnings: number; rows: CheckedRow[] };
+type CheckedOpening = { checked: string; people: number; errors: number; warnings: number; rows: CheckedRow[] };
 
 export type OpeningPerson = LeavePerson & Pick<Employee, 'id' | 'employeeCode' | 'name'>;
 export type OpeningCompany = {

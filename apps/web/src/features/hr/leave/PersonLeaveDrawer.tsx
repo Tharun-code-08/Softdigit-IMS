@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { usePersonLeave, type LeaveBalance, type LeaveLine, type LeaveType, type PersonLeave } from '@/hooks/use-leave';
+import { activeSupportSessionId } from '@/lib/support-session';
 import { NotUpToDate } from '../attendance/NotUpToDate';
 import { stampText } from '../attendance/clock';
 import { formatDate } from '../data/dates';
@@ -64,16 +65,18 @@ function Panel({ person, types, onYear }: Pick<Props, 'types' | 'onYear'> & { pe
     <>
       {companyToday() < from && <Banner tone="info" title={beforeStartText(from)} />}
       {person.noJoiningDay && <Banner tone="warning" title="The joining day is missing" message="The waiting time counts as over." />}
-      <ul aria-label="What is left" className="rounded-hr-control border border-hr-line">
-        {counted.map((balance) => (
-          <li key={balance.typeId} className="flex flex-col gap-3 border-t border-hr-pressed px-4 py-3 first:border-t-0">
-            <BalanceOf balance={balance} late={balance.kind === 'DAY_OFF_OWED' ? person.lateDays : 0} />
-            {wrongOf(balance.typeId).map(({ text }) => <Banner key={text} tone="warning" title="To put right by hand" message={text} />)}
-          </li>
-        ))}
-      </ul>
+      {counted.length === 0 ? <p className="hr-sub text-hr-muted">This person has no days of leave here.</p> : (
+        <ul aria-label="What is left" className="rounded-hr-control border border-hr-line">
+          {counted.map((balance) => (
+            <li key={balance.typeId} className="flex flex-col gap-3 border-t border-hr-pressed px-4 py-3 first:border-t-0">
+              <BalanceOf balance={balance} late={balance.kind === 'DAY_OFF_OWED' ? person.lateDays : 0} />
+              {wrongOf(balance.typeId).map(({ text }) => <Banner key={text} tone="warning" title="To put right by hand" message={text} />)}
+            </li>
+          ))}
+        </ul>
+      )}
       {others.map(({ typeId, text }) => <Banner key={`${typeId} ${text}`} tone="warning" title={`${types.find(({ id }) => id === typeId)?.name ?? 'Leave'}: to put right by hand`} message={text} />)}
-      {!person.canChange && <Note icon="lock">You cannot change these days. Only the Owner changes something on their own record.</Note>}
+      {!person.canChange && <Note icon="lock">{activeSupportSessionId() ? 'You can look at these days, but not change them.' : 'This is your own record. Only the Owner can change your leave.'}</Note>}
       <SelectField label="Leave year" value={String(person.year.year)} onChange={(year) => onYear(Number(year))} options={person.years.map((year) => ({ value: String(year), label: yearText(year, yearStart) }))} />
       {person.lines.length
         ? <DataTable caption="Lines of the leave year" columns={LINES} rows={person.lines} rowKey={(line) => line.id ?? `${line.kind} ${line.type.id} ${line.day}`} />
@@ -88,7 +91,7 @@ function BalanceOf({ balance: { name, left, fromLastYear, creditedThisYear }, la
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0">
         <p className="hr-body-medium break-words">{name}</p>
-        <p className="hr-foot text-hr-muted">{fromLastYear !== null && `${fromLastYear} from last year, `}{creditedThisYear} given this year</p>
+        <p className="hr-foot text-hr-muted">{fromLastYear !== null && `${fromLastYear} from last year, `}{creditedThisYear} added this year</p>
         {late > 0 && <p className="hr-foot text-hr-warning">{daysText(late)} should have been given by now</p>}
       </div>
       <p className="hr-body-medium shrink-0">{daysText(left!)} left</p>

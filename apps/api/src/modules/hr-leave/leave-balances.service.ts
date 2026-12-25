@@ -98,7 +98,7 @@ export class LeaveBalancesService {
       if (line.days < 0) {
         assertEnough(person, type, start, line);
         // The days it takes can be due and not written yet. From now on nothing takes them back.
-        await writeDueCredits(tx, companyId, { ...facts, people: [person] }, now);
+        await writeDueCredits(tx, companyId, { ...facts, types: [type], people: [person] }, now);
       }
       await this.write(tx, user, { companyId, employeeId, name: type.name, line, now });
       return { start, added: true };

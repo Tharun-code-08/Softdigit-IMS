@@ -14,6 +14,7 @@ import { assertOpenDay, firstOpenDay, refused } from '../hr-setup/refusals';
 import { newestFirst, versionOn } from '../hr-setup/shift-times';
 import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
 import { isFor, type Worker } from './credits';
+import { writeDueCreditsOf } from './leave-credits';
 import { kindInUse, nameTaken, noSuchRules, noSuchType, onlyRules, rulesHaveStarted, rulesRefused, sentBefore, typeArchived, typeStays, yearIsGiven } from './leave-refusals';
 import { isLaterThanLaw, leastOf, wrongRules, wrongSwitch, type LeaveRules } from './leave-rules';
 import type { ChangeLeaveTypeDto, LeaveTypeDto, NewLeaveTypeDto, SetRulesDto } from './leave-types.dto';
@@ -60,13 +61,13 @@ export class LeaveTypesService {
       const type = await tx.hrLeaveType.create({
         data: { companyId, key, kind, name, shortName, changedById: user.id, changedAt: new Date(), versions: { create: { ...version, companyId } } }, select: { id: true, name: true },
       });
-      const changes = [...changedFields({}, { kind, shortName }, ['kind', 'shortName']), ...rulesChanged(null, version), { field: 'validFrom', from: null, to: validFrom }];
+      const changes = [...changedFields({}, { leaveKind: kind, shortName }, ['leaveKind', 'shortName']), ...rulesChanged(null, version), { field: 'validFrom', from: null, to: validFrom }];
       return { type, lines: [{ action: 'LEAVE_TYPE_ADDED', changes }] };
     });
   }
 
   update(user: RequestUser, id: string, { version, ...dto }: ChangeLeaveTypeDto): Promise<LeaveTypeDto> {
-    return this.changeOne(user, id, version, async (type, { tx, today, types }) => {
+    return this.changeOne(user, id, version, async (type, { tx, companyId, today, types }) => {
       const { name = type.name, shortName = type.shortName, archived = type.archived } = dto;
       const names = changedFields(type, { name, shortName }, ['name', 'shortName']);
       if (!names.length && archived === type.archived) return [];
@@ -78,6 +79,7 @@ export class LeaveTypesService {
         if (isRestored && hasKind(others, type.kind)) throw kindInUse('archived');
         assertNamesFree(others, { name, shortName }, { name: name === type.name ? 'archived' : 'name', shortName: shortName === type.shortName ? 'archived' : 'shortName' });
       }
+      if (isArchived) await writeDueCreditsOf(tx, companyId, type, today);
       await tx.hrLeaveType.update({ where: { id }, data: { name, shortName, archived, ...(isRestored && { restoredOn: today }) } });
       const changed = [...names, ...(isRestored ? [{ field: 'archived', from: 'true', to: 'false' }] : [])];
       return [
