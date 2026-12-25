@@ -149,11 +149,11 @@ class DecidedTimesDto {
 }
 
 class DecidedResultDto {
-  @ApiProperty({ enum: HAND_RESULTS })
-  first!: HandResult;
+  @ApiProperty({ type: String, enum: HAND_RESULTS, nullable: true, description: 'Null for the half that was leave' })
+  first!: HandResult | null;
 
-  @ApiProperty({ enum: HAND_RESULTS })
-  second!: HandResult;
+  @ApiProperty({ type: String, enum: HAND_RESULTS, nullable: true, description: 'Null for the half that was leave' })
+  second!: HandResult | null;
 }
 
 export class DecidedDto extends PersonDto {

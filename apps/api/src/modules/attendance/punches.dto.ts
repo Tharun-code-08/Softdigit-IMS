@@ -7,6 +7,7 @@ import { ROSTER_DAY_KINDS, type RosterDayKind } from '../hr-setup/roster-day';
 import { CHECK_IN_WAYS, type CheckInWay } from './check-in-rule';
 import { HAND_RESULTS, type HandResult, type LookAgain } from './corrections';
 import type { Answered, Corrected, Day, DayState, HalfResult } from './day-result';
+import type { DayLeave, LeaveHalves } from './punch-days';
 import { AskedTimesDto } from './my-corrections.dto';
 import { readPhoneTime, STORED_MARKS, type Place, type Punch, type PunchMark, type PunchState } from './punch';
 import { badCheckIn } from './punch-refusals';
@@ -222,11 +223,11 @@ export class CorrectedTimesDto extends CorrectionDto implements NonNullable<Corr
 }
 
 export class CorrectedResultDto extends CorrectionDto implements NonNullable<Corrected['result']> {
-  @ApiProperty({ enum: HAND_RESULTS })
-  first!: HandResult;
+  @ApiProperty({ type: String, enum: HAND_RESULTS, nullable: true, description: 'Null for the half that was leave' })
+  first!: HandResult | null;
 
-  @ApiProperty({ enum: HAND_RESULTS })
-  second!: HandResult;
+  @ApiProperty({ type: String, enum: HAND_RESULTS, nullable: true, description: 'Null for the half that was leave' })
+  second!: HandResult | null;
 }
 
 export class CorrectedDto implements Corrected {
@@ -236,8 +237,38 @@ export class CorrectedDto implements Corrected {
   @ApiProperty({ type: CorrectedResultDto, nullable: true, description: 'The result HR set by hand' })
   result!: CorrectedResultDto | null;
 
-  @ApiProperty({ type: String, enum: LOOK_AGAIN, nullable: true, description: 'Why HR has to look at the day again: something came in or was accepted after the correction, the shift, day off or holiday is another one, or times that show work were typed after a result that takes the pay' })
+  @ApiProperty({ type: String, enum: LOOK_AGAIN, nullable: true, description: 'Why HR has to look at the day again: something came in or was accepted after the correction, the shift, day off, holiday or leave is another one, or times that show work were typed after a result that takes the pay' })
   lookAgain!: LookAgain | null;
+}
+
+class DayLeaveTypeDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'Casual leave' })
+  name!: string;
+
+  @ApiProperty({ example: 'CL' })
+  shortName!: string;
+}
+
+export class DayLeaveDto implements DayLeave {
+  @ApiProperty({ format: 'uuid' })
+  requestId!: string;
+
+  @ApiProperty({ type: DayLeaveTypeDto })
+  type!: DayLeaveTypeDto;
+
+  @ApiProperty()
+  paid!: boolean;
+}
+
+export class LeaveHalvesDto implements LeaveHalves {
+  @ApiProperty({ type: DayLeaveDto, nullable: true, description: 'Null: the first half is no leave' })
+  first!: DayLeaveDto | null;
+
+  @ApiProperty({ type: DayLeaveDto, nullable: true, description: 'Null: the second half is no leave' })
+  second!: DayLeaveDto | null;
 }
 
 export class AttendanceDayDto implements Day {
@@ -267,6 +298,15 @@ export class AttendanceDayDto implements Day {
 
   @ApiProperty({ enum: CHECK_IN_WAYS })
   way!: CheckInWay;
+
+  @ApiProperty({ type: LeaveHalvesDto, nullable: true, description: 'The approved leave, also of a day to come. Null without any' })
+  leave!: LeaveHalvesDto | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'When the work starts: the shift without the half on leave. Null without a shift, and when the whole day is leave' })
+  workFrom!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'When the work ends' })
+  workTo!: string | null;
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'The first check-in that counts' })
   checkIn!: string | null;

@@ -36,7 +36,7 @@ export async function loadPeople(db: AttendanceDb, companyId: string, employeeId
     select: { id: true, versions: { select: { validFrom: true, starts: true, ends: true, restFrom: true, restTo: true, graceMinutes: true } } },
   });
   const shops = shopRows.map(({ id, shopName, hrRules }) => ({ ...rulesOf(hrRules), id, name: shopName, attendanceFrom: hrRules?.attendanceFrom ?? null }));
-  return new Map([...people].map(([id, person]) => [id, { person, holidays, shifts, shops, settings, ...(ways.get(id) ?? { rules: [], dateOfBirth: null }) }]));
+  return new Map([...people].map(([id, person]) => [id, { person, holidays, shifts, shops, settings, leave: new Map(), ...(ways.get(id) ?? { rules: [], dateOfBirth: null }) }]));
 }
 
 /** The same for one person; null when the company has no such employee. */
@@ -131,6 +131,6 @@ const WITH_ORIGIN = { correctedBy: { select: { name: true } }, request: { select
 /** The table makes sure that each kind has its own content. */
 function correctionFacts({ id, kind, checkIn, checkOut, first, second, reason, basis, correctedAt, correctedBy, undoneAt, request }: Prisma.HrDayCorrectionGetPayload<{ include: typeof WITH_ORIGIN }>): Correction {
   const line = { id, reason, by: correctedBy?.name ?? null, at: correctedAt, undoneAt, basis: basis as Basis };
-  if (kind !== 'TIMES') return { ...line, kind, first: first!, second: second! };
+  if (kind !== 'TIMES') return { ...line, kind, first, second };
   return { ...line, kind, checkIn, checkOut, request: request && { ...request, by: line.by, at: line.at, kept: false } };
 }

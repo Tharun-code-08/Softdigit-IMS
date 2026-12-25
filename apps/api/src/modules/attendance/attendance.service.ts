@@ -14,7 +14,7 @@ import type { ExportedDto, ListAttendanceDto, ListAttendanceMonthDto, PersonDto 
 import type { PersonFacts } from './attendance.loader';
 import { askedOf } from './correction-requests';
 import { seenOf } from './day-changes';
-import { countDays, forgotCheckOut, isWaiting, monthDay, type MonthDay } from './day-counts';
+import { countDays, forgotCheckOut, isWaiting, monthDay, type DayNumbers, type MonthDay } from './day-counts';
 import type { Day } from './day-result';
 import type { AskedCorrectionDto } from './my-corrections.dto';
 import { listPeople, openForHr, personOf, type Listed } from './people';
@@ -26,7 +26,7 @@ const MONTH_PAGE = 60;
 const MAX_EXPORTED_DAYS = 400;
 
 export type DayRow = PersonDto & { day: Day; waiting: boolean };
-export type MonthRow = PersonDto & { waiting: number; late: number; absent: number; days: MonthDay[] };
+export type MonthRow = PersonDto & DayNumbers & { days: MonthDay[] };
 export type PersonDay = DayRow & { request: AskedCorrectionDto | null; forgottenThisMonth: number; canChange: boolean; mayOpenPhotos: boolean; seen: string };
 
 /** What HR sees of everybody's attendance. */

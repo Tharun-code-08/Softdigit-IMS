@@ -11,7 +11,7 @@ import { NOT_AN_OPEN_DAY, typedInstants, whyNoCorrection, whyNoResult, type Type
 
 /** `firstDay`: the first one that can still be changed. */
 export type Clock = { now: Date; timeZone: string; firstDay: string; today: string };
-export type Change = ({ kind: 'TIMES' } & TypedTimes) | { kind: 'RESULT'; first: HandResult; second: HandResult };
+export type Change = ({ kind: 'TIMES' } & TypedTimes) | { kind: 'RESULT'; first: HandResult | null; second: HandResult | null };
 /** What became of one day or one check-in; without `problem` it is done. */
 export type Answer = { date: string; problem?: string; before?: Day; after?: Day; /** Only in a preview: see seenOf. */ seen?: string };
 
@@ -80,11 +80,14 @@ export const basisOn = ({ days }: Pick<AttendanceFacts, 'days'>, date: string) =
 const NOTHING_TO_KEEP = 'There is nothing to keep on this day. Load the page again.';
 
 /**
- * Why a day cannot be kept as it is; null when it can: a shift on a holiday, and nothing says whether they worked. A check-in
- * that counts says that they did, and a time HR typed has to be completed or undone first.
+ * Why a day cannot be kept as it is; null when it can. Either they worked on leave, and when the work ended is settled. Or a
+ * shift on a holiday, and nothing says whether they worked: a check-in that counts says that they did, and a time HR typed has
+ * to be completed or undone first.
  */
-export const whyNotKept = ({ state, holiday, waitingForHr, punches, corrected }: Day): string | null =>
-  (state === 'TO_BE_MARKED' && holiday !== null && waitingForHr && !punches.some(isCounted) && !corrected?.times ? null : NOTHING_TO_KEEP);
+export function whyNotKept({ state, holiday, waitingForHr, punches, corrected, cameOnLeave, endOpen, kept }: Day): string | null {
+  if (cameOnLeave) return waitingForHr && !endOpen && !kept ? null : NOTHING_TO_KEEP;
+  return state === 'TO_BE_MARKED' && holiday !== null && waitingForHr && !punches.some(isCounted) && !corrected?.times ? null : NOTHING_TO_KEEP;
+}
 
 /** Why the automatic end of a day cannot be confirmed; null when it can. `days`: from the first one of its month. `alone`: no other day is confirmed with it. */
 export function whyNotConfirmed(day: Day, days: Day[], { seen, alone }: { seen: Date; alone: boolean }, clock: Clock): string | null {
@@ -109,16 +112,17 @@ export function forgottenUntil(day: Day, days: Day[], clock: Clock): number {
 
 type Shown = Pick<Day, 'checkIn' | 'checkOut' | 'first' | 'second'>;
 const ENDS = ['checkIn', 'checkOut'] as const;
+const HALVES = [['firstHalf', 'first'], ['secondHalf', 'second']] as const;
 
 /** A correction in the history. `before`: the day without it, null when only the correction itself is said. */
 export function correctionChanges(line: Correction, before: Shown | null, timeZone: string): HrChange[] {
-  if (line.kind === 'RESULT') return [changed('firstHalf', before?.first, line.first), changed('secondHalf', before?.second, line.second)];
+  if (line.kind === 'RESULT') return HALVES.flatMap(([field, half]) => (line[half] ? [changed(field, before?.[half], line[half])] : []));
   return ENDS.flatMap((end) => (line[end] ? [changed(end, clockTime(before?.[end], timeZone), clockTime(line[end], timeZone))] : []));
 }
 
 /** The same for one that is undone: back to what the day is without it. */
 export function undoneChanges(line: Correction, after: Shown, timeZone: string): HrChange[] {
-  if (line.kind === 'RESULT') return [changed('firstHalf', line.first, after.first), changed('secondHalf', line.second, after.second)];
+  if (line.kind === 'RESULT') return HALVES.flatMap(([field, half]) => (line[half] ? [changed(field, line[half], after[half])] : []));
   return ENDS.flatMap((end) => (line[end] ? [changed(end, clockTime(line[end], timeZone), clockTime(after[end], timeZone))] : []));
 }
 

@@ -1,4 +1,4 @@
-import { byHand, checkIn, checkOut, dayOf, GENERAL, MAIN, SECOND, typed, workDay } from './attendance.testing';
+import { byHand, checkIn, checkOut, dayOf, GENERAL, MAIN, SECOND, typed, workDay, onLeave } from './attendance.testing';
 import type { Day } from './day-result';
 import type { PunchFacts } from './punch';
 import type { WorkDay } from './punch-days';
@@ -49,10 +49,9 @@ describe('where everybody stands on a day', () => {
   });
 
   it('leave in both halves only', () => {
-    const done = { ...day('24 19:00', GENERAL, [IN, OUT]), checkIn: null, checkOut: null };
-    expect(placeOf({ ...done, first: 'LEAVE', second: 'LEAVE' })).toBe('ON_LEAVE');
-    expect(placeOf({ ...done, first: 'LEAVE', second: 'PRESENT' })).toBe('IN');
-    expect(placeOf({ ...done, first: 'LEAVE', second: 'ABSENT' })).toBe('NOT_IN');
+    expect(placeOf(day('24 19:00', GENERAL, [], { day: onLeave('whole') }))).toBe('ON_LEAVE');
+    expect(placeOf(day('24 19:00', GENERAL, [checkIn('24 14:00'), OUT], { day: onLeave('first') }))).toBe('IN');
+    expect(placeOf(day('24 19:00', GENERAL, [], { day: onLeave('first') }))).toBe('NOT_IN');
   });
 
   it('has a day of every state here', () => {

@@ -62,7 +62,7 @@ export class AttendanceController {
   }
 
   @Post('people/:employeeId/:date/keep')
-  @ApiOperation({ summary: 'Leave a day as it is: nobody worked on a holiday although there was a shift. Until something about the day changes' })
+  @ApiOperation({ summary: 'Leave a day as it is: nobody worked on a holiday although there was a shift, or somebody worked on leave and the leave stays. Until something about the day changes' })
   @ApiParam({ name: 'employeeId', type: String, format: 'uuid' })
   @ApiParam({ name: 'date', type: String, format: 'date', example: '2026-12-24' })
   @ApiBody({ type: KeepDayDto })

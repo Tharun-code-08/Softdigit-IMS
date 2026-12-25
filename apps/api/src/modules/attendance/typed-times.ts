@@ -23,8 +23,11 @@ export function whyNoCorrection({ date, kind, state }: Pick<Day, 'date' | 'kind'
   return state === 'NO_ATTENDANCE' ? 'Attendance has not started on this day. Check the first day of attendance of the shop.' : null;
 }
 
-/** Why this result cannot be set by hand; null when it can. */
-export function whyNoResult(day: Pick<Day, 'kind' | 'holiday'>, halves: { first: HandResult; second: HandResult }): string | null {
+/** Why this result cannot be set by hand; null when it can. A half on leave is left out, and only that one. */
+export function whyNoResult(day: Pick<Day, 'kind' | 'holiday' | 'leave'>, halves: { first: HandResult | null; second: HandResult | null }): string | null {
+  const both = ['first', 'second'] as const;
+  if (both.some((half) => day.leave?.[half] && halves[half])) return 'This is leave. Take the leave back first.';
+  if (both.some((half) => !day.leave?.[half] && !halves[half])) return 'Choose a result for both halves of this day.';
   const free = neverCut(day);
   if (!free || (halves.first === 'PRESENT' && halves.second === 'PRESENT')) return null;
   return `This is a ${free === 'OFF' ? 'day off' : 'holiday'}, which is never cut from pay. Choose "Present" for both halves, or change the day in the roster.`;

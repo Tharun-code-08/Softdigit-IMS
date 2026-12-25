@@ -1,6 +1,6 @@
 import type { HalfResult } from './day-result';
 import { madeToCountAfter, wholeMinute } from './punch';
-import type { PlacedPunch, WorkDay, WorkShift } from './punch-days';
+import type { LeaveHalves, PlacedPunch, WorkDay, WorkShift } from './punch-days';
 
 /** What HR corrected on a day, beside its check-ins, which stay as they came. No database here. */
 
@@ -9,7 +9,8 @@ export const HAND_RESULTS = ['PRESENT', 'ABSENT', 'UNPAID_LEAVE'] as const satis
 export type HandResult = (typeof HAND_RESULTS)[number];
 
 /** What the day was when HR corrected it. */
-export type Basis = Pick<WorkDay, 'kind' | 'holiday'> & { shift: Pick<WorkShift, (typeof SHIFT_BASIS)[number]> | null };
+export type Basis = Pick<WorkDay, 'kind' | 'holiday'> & { shift: Pick<WorkShift, (typeof SHIFT_BASIS)[number]> | null; /** Which halves are leave. Left out when none is. */ leave?: LeavePart };
+export type LeavePart = 'WHOLE' | 'FIRST' | 'SECOND';
 const SHIFT_BASIS = ['id', 'starts', 'ends', 'restFrom', 'restTo'] as const;
 
 /** What the person asked for, null for a time they did not ask for, and the yes of HR to it. */
@@ -34,17 +35,21 @@ export type TimesCorrection = Line & {
   /** The request that led to it: then the reason is what the person wrote. `kept`: HR kept the correction later. */
   request?: (Origin & { kept: boolean }) | null;
 };
-export type ResultCorrection = Line & { kind: 'RESULT'; first: HandResult; second: HandResult };
+/** Null for the half that was leave: HR sets only the other one. */
+export type ResultCorrection = Line & { kind: 'RESULT'; first: HandResult | null; second: HandResult | null };
 export type Correction = TimesCorrection | ResultCorrection;
 
 /** NEW_CHECK_IN: it came after the correction, or HR made it count then. TIMES_AFTER_RESULT: times that show work stand beside an older result that takes its pay. */
 export type LookAgain = 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT';
 
-export function basisOf({ kind, holiday, shift }: Pick<WorkDay, 'kind' | 'holiday' | 'shift'>): Basis {
-  if (!shift) return { kind, holiday, shift: null };
+export function basisOf({ kind, holiday, shift, leave }: Pick<WorkDay, 'kind' | 'holiday' | 'shift' | 'leave'>): Basis {
+  const onLeave = leave && { leave: partOf(leave) };
+  if (!shift) return { kind, holiday, shift: null, ...onLeave };
   const { id, starts, ends, restFrom, restTo } = shift;
-  return { kind, holiday, shift: { id, starts, ends, restFrom, restTo } };
+  return { kind, holiday, shift: { id, starts, ends, restFrom, restTo }, ...onLeave };
 }
+
+const partOf = ({ first, second }: LeaveHalves): LeavePart => (first && second ? 'WHOLE' : first ? 'FIRST' : 'SECOND');
 
 type Typed = Pick<TimesCorrection, 'at' | 'reason' | 'checkIn' | 'checkOut'>;
 
@@ -107,14 +112,14 @@ export function lookAgainAt({ at, basis }: Pick<Line, 'at' | 'basis'>, day: Work
 }
 
 /**
- * The newest one while the day is the same. Null once something came in, the roster says something else, or a correction was
- * made or undone after it.
+ * The newest one while the day is the same. Null once something came in, the roster or the leave says something else, or a
+ * correction was made or undone after it. On a day of leave only typed times count for that: a result is about the other half.
  */
 export function keptOf(lines: readonly Kept[], day: WorkDay, punches: PlacedPunch[], corrections: Correction[]): Kept | null {
   if (!lines.length) return null;
   const newest = lines.reduce((latest, line) => (line.at > latest.at ? line : latest));
-  const isOver = corrections.some(({ at, undoneAt }) => at > newest.at || (undoneAt !== null && undoneAt > newest.at));
+  const isOver = corrections.some(({ kind, at, undoneAt }) => (kind === 'TIMES' || !day.leave) && (at > newest.at || (undoneAt !== null && undoneAt > newest.at)));
   return isOver || lookAgainAt(newest, day, punches) ? null : newest;
 }
 
-const isSame = (a: Basis, b: Basis): boolean => a.kind === b.kind && a.holiday === b.holiday && SHIFT_BASIS.every((field) => a.shift?.[field] === b.shift?.[field]);
+const isSame = (a: Basis, b: Basis): boolean => a.kind === b.kind && a.holiday === b.holiday && a.leave === b.leave && SHIFT_BASIS.every((field) => a.shift?.[field] === b.shift?.[field]);

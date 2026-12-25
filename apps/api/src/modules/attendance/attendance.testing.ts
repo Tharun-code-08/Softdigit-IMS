@@ -2,7 +2,7 @@ import { instantIn } from '../../common/utils/business-date';
 import { basisOf, type Correction, type HandResult, type Kept, type ResultCorrection, type TimesCorrection } from './corrections';
 import { attendanceDays, type Asked, type ConfirmedEnd, type Day } from './day-result';
 import type { PunchFacts } from './punch';
-import type { WorkDay, WorkShift } from './punch-days';
+import type { DayLeave, LeaveHalves, WorkDay, WorkShift } from './punch-days';
 
 /** Short ways to write days and check-ins for the tests of attendance. 24 December 2026 is a Thursday. */
 export const MAIN = { id: 'main', name: 'Main shop' };
@@ -27,8 +27,12 @@ export const NIGHT = shift('22:00', '06:00');
 /** A day with a shift, or of a kind without one. */
 export const workDay = (day: string, what: WorkShift | 'OFF' | 'HOLIDAY' | 'NO_SHIFT' | 'NOT_WORKING', more: Partial<WorkDay> = {}): WorkDay => ({
   date: fullDay(day), kind: typeof what === 'string' ? what : 'SHIFT', holiday: what === 'HOLIDAY' ? 'Pongal' : null,
-  shift: typeof what === 'string' ? null : what, shop: MAIN, attendance: true, way: 'PHONE', forgotten: 'CLOSE', ...more,
+  shift: typeof what === 'string' ? null : what, shop: MAIN, attendance: true, way: 'PHONE', forgotten: 'CLOSE', leave: null, ...more,
 });
+
+/** Casual leave of one request. */
+export const LEAVE: DayLeave = { requestId: 'leave-1', type: { id: 'casual', name: 'Casual leave', shortName: 'CL' }, paid: true };
+export const onLeave = (half: 'first' | 'second' | 'whole', leave: DayLeave = LEAVE): { leave: LeaveHalves } => ({ leave: { first: half === 'second' ? null : leave, second: half === 'first' ? null : leave } });
 
 /** By default sent five seconds after the tap, at the main shop, with its photo. */
 const punch = (kind: 'IN' | 'OUT') => (time: string | Date, more: Partial<PunchFacts> = {}): PunchFacts => {
@@ -54,7 +58,7 @@ export const typed = (from: string | Date | null, to: string | Date | null, when
   const instant = (time: string | Date | null) => (typeof time === 'string' ? at(time) : time);
   return { ...line(when, more), kind: 'TIMES', checkIn: instant(from), checkOut: instant(to) };
 };
-export const byHand = (first: HandResult, second = first, when = '25 10:00', more: More = {}): Given => ({ ...line(when, more), kind: 'RESULT', first, second });
+export const byHand = (first: HandResult | null, second = first, when = '25 10:00', more: More = {}): Given => ({ ...line(when, more), kind: 'RESULT', first, second });
 
 /** HR kept the day, on 25 December at 10:00 when nothing else is said. Without `basis`: as dayOf gets the day. */
 type GivenKept = Omit<Kept, 'basis'> & Partial<Pick<Kept, 'basis'>>;

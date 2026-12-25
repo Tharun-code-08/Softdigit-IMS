@@ -10,7 +10,7 @@ export type Report = (typeof REPORTS)[number];
 /** Days with a result count each half as 0.5, so that these and `open` add up to the days with attendance. */
 export type PersonTotals = {
   present: number; absent: number; leave: number; unpaidLeave: number; off: number; holiday: number;
-  /** Days that have come and have no result yet. */
+  /** Days that have come and have no result yet, 0.5 for one half. */
   open: number;
   late: number; lateMinutes: number; workedMinutes: number;
   /** Days with the mark "Closed automatically". */
@@ -28,11 +28,11 @@ const isPast = ({ state }: Pick<Day, 'state'>) => state !== 'NO_ATTENDANCE' && s
 export function totalsOf(all: readonly Day[]): PersonTotals | null {
   const days = all.filter(isPast);
   if (!days.length) return null;
-  const halves = (result: HalfResult) => days.flatMap(({ first, second }) => [first, second]).filter((half) => half === result).length / 2;
+  const halves = (result: HalfResult | null) => days.flatMap(({ first, second }) => [first, second]).filter((half) => half === result).length / 2;
   const sum = (minutes: 'lateMinutes' | 'workedMinutes') => days.reduce((all, day) => all + day[minutes], 0);
   return {
     present: halves('PRESENT'), absent: halves('ABSENT'), leave: halves('LEAVE'), unpaidLeave: halves('UNPAID_LEAVE'), off: halves('OFF'), holiday: halves('HOLIDAY'),
-    open: days.filter(({ first }) => first === null).length,
+    open: halves(null),
     late: days.filter(({ lateMinutes }) => lateMinutes > 0).length, lateMinutes: sum('lateMinutes'), workedMinutes: sum('workedMinutes'),
     closed: days.filter(({ closedAt }) => closedAt !== null).length, waiting: days.filter(isWaiting).length,
   };

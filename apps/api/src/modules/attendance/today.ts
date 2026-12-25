@@ -8,10 +8,12 @@ export type DayPlace = (typeof DAY_PLACES)[number];
 export type PlacedRow = DayRow & { place: DayPlace | null };
 
 /** Every day stands in one place. Null while there is no attendance yet: those people are counted on their own. */
-export function placeOf({ state, first, second, checkIn, checkOut, corrected }: Pick<Day, 'state' | 'first' | 'second' | 'checkIn' | 'checkOut' | 'corrected'>): DayPlace | null {
+export function placeOf({ state, first, second, checkIn, checkOut, corrected, leave }: Pick<Day, 'state' | 'first' | 'second' | 'checkIn' | 'checkOut' | 'corrected' | 'leave'>): DayPlace | null {
   const halves = [first, second];
   const both = (...wanted: typeof halves) => halves.every((half) => wanted.includes(half));
   const came = checkIn !== null || checkOut !== null;
+  // Also on a day to come. HR can have said by hand that they were there.
+  if (state !== 'NO_ATTENDANCE' && leave?.first && leave.second && !came && !halves.includes('PRESENT')) return 'ON_LEAVE';
   switch (state) {
     case 'NO_ATTENDANCE':
       return null;
@@ -36,7 +38,6 @@ export function placeOf({ state, first, second, checkIn, checkOut, corrected }: 
       // Work on a day off or outside the shift, unless HR has said that the day is absent.
       const isCutByHand = corrected?.result && halves.some((half) => half === 'ABSENT' || half === 'UNPAID_LEAVE');
       if (came && !isCutByHand) return 'IN';
-      if (both('LEAVE')) return 'ON_LEAVE';
       return both('OFF', 'HOLIDAY') ? 'OFF' : 'NOT_IN';
     }
   }
