@@ -104,6 +104,19 @@ describe('The month of the new payroll over HTTP (e2e)', () => {
     await call(admin, 'get', `${INPUTS}?month=${month}`, 403);
   });
 
+  it('the usage of the organisation counts the requests and does not say what was typed or taken out', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { id } = await call(hr, 'post', INPUTS, 201, days('1'));
+    await call(hr, 'delete', `${INPUTS}/${id}`, 200);
+    const events = () => prisma.tenantUsageEvent.findMany({ where: { companyId: owner.companyId, dimensions: { path: ['endpoint'], string_starts_with: 'PayInputsController' } }, select: { dimensions: true } });
+    // The outcome of a request is written after its answer.
+    for (let tries = 0; tries < 50 && (await events()).length < 4; tries++) await new Promise((done) => setTimeout(done, 100));
+    const written = await events();
+    expect(written).toHaveLength(4);
+    for (const { dimensions } of written) expect(dimensions).not.toHaveProperty('method');
+    expect(new Set(written.map(({ dimensions }) => (dimensions as Json).endpoint))).toEqual(new Set(['PayInputsController']));
+  });
+
   it('is closed while the new payroll is switched off, and to another company', async () => {
     if (!E2E_DB_ENABLED) return;
     const typed = await call(hr, 'post', INPUTS, 201, days('1'));
