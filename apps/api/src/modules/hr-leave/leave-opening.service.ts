@@ -14,7 +14,6 @@ import { loadLawValues } from '../hr-settings/law-values';
 import { changedMeanwhile } from '../hr-setup/changed-meanwhile';
 import { about, BEHIND_AN_IMPORT, PATIENT } from '../hr-setup/hr-setup-changes';
 import { refused } from '../hr-setup/refusals';
-import { workingPeriod } from '../hr-setup/roster-day';
 import { formatDay } from '../payroll/pay-lines';
 import { isOpening, openingOf, sumOf } from './balance';
 import type { PersonLeaveDto } from './leave-balances.dto';
@@ -23,7 +22,7 @@ import { writeDueCredits } from './leave-credits';
 import type { CheckedOpeningDto, SavedOpeningDto, SetOpeningDto } from './leave-opening.dto';
 import { notHereThen, openingTooLow, ownRecord, typeNotForThem } from './leave-refusals';
 import { leaveFactsOf, loadLeavePeople, lockLeave, readLeaveFacts, type LeaveFacts, type LeaveStaff } from './leave.loader';
-import { checkOpening, hasOpening, isDaysOfOpening, openingTypes, WRONG_DAYS, wrongOpening } from './opening-check';
+import { checkOpening, hasAnyOpening, hasOpening, isDaysOfOpening, isHereAtStart, openingTypes, WRONG_DAYS, wrongOpening } from './opening-check';
 import { openingTemplate } from './opening-template';
 
 type Tx = Prisma.TransactionClient;
@@ -44,7 +43,7 @@ export class LeaveOpeningService {
     const companyId = requireCompanyId(user);
     const { start, types } = await leaveFactsOf(this.prisma, companyId);
     const people = (await loadLeavePeople(this.prisma, companyId))
-      .filter((person) => workingPeriod(person, start.from, start.from) && !isOwnRecord(user, person))
+      .filter((person) => isHereAtStart(person, start) && !isOwnRecord(user, person))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     return { day: formatDay(start.from), file: openingTemplate({ start, types: openingTypes(types, start), people }) };
   }
@@ -92,8 +91,8 @@ export class LeaveOpeningService {
       const [person] = await loadLeavePeople(tx, companyId, [employeeId]);
       if (!person) throw noEmployee();
       if (isOwnRecord(user, person)) throw ownRecord();
-      if (!workingPeriod(person, start.from, start.from)) throw notHereThen(person.name, start.from);
       const types = openingTypes(facts.types, start);
+      if (!hasAnyOpening(person, types, start)) throw notHereThen(person.name, start.from);
       const days = new Map<string, number>();
       for (const { typeId, days: number, was } of sent) {
         const type = types.find(({ id }) => id === typeId);

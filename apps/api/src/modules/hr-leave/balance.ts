@@ -173,13 +173,16 @@ function staysAboveZero(person: LeavePerson, type: TypeFacts, start: LeaveStart,
   return (change) => lowestFrom([...entries, change], type, start, day, lastDay) >= 0;
 }
 
-/** The lowest that the opening balance can become, so that no balance falls below zero. */
-export function smallestOpening(person: LeavePerson, type: TypeFacts, start: LeaveStart): number {
-  const now = openingOf(person.lines, type.id);
-  if (!now) return 0;
+/** Whether no balance falls below zero with this number as the opening balance. */
+export function openingFits(person: LeavePerson, type: TypeFacts, start: LeaveStart): (days: number) => boolean {
+  const now = openingOf(person.lines, type.id) ?? 0;
   const fits = staysAboveZero(person, type, start, start.from);
-  return smallestThatFits(now, (days) => fits({ day: start.from, days: days - now }));
+  return (days) => fits({ day: start.from, days: days - now });
 }
+
+/** The lowest that the opening balance can become, so that no balance falls below zero. It tries many numbers, so ask it only for a sentence. */
+export const smallestOpening = (person: LeavePerson, type: TypeFacts, start: LeaveStart): number =>
+  smallestThatFits(openingOf(person.lines, type.id) ?? 0, openingFits(person, type, start));
 
 /** No line holds more. */
 const MOST_IN_A_LINE = 365;

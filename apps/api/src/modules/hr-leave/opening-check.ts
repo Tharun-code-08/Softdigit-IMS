@@ -7,7 +7,7 @@ import { workingPeriod } from '../hr-setup/roster-day';
 import { versionOn } from '../hr-setup/shift-times';
 import { formatDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
-import { isInHundredths, openingOf, smallestOpening } from './balance';
+import { isInHundredths, openingFits, openingOf, smallestOpening } from './balance';
 import { isFor, type LeavePerson } from './credits';
 import { hasBalance, inDays, leastOf, type LeaveStart, type TypeFacts } from './leave-rules';
 
@@ -36,16 +36,23 @@ const LONGEST = { number: 30, name: 150 };
 export const openingTypes = (types: readonly TypeFacts[], { from }: LeaveStart): TypeFacts[] =>
   types.filter(({ kind, archived, restoredOn, versions }) => hasBalance(kind) && !archived && !(restoredOn && restoredOn > from) && !!versionOn(versions, from));
 
-/** A type that is no longer for somebody can keep what was saved for it, or lose it. */
-export const hasOpening = (person: LeavePerson, type: TypeFacts, { from }: LeaveStart): boolean => isFor(person, type, from) || openingOf(person.lines, type.id) !== null;
+/** Whether somebody works here on the first day of leave. */
+export const isHereAtStart = (person: LeavePerson, { from }: LeaveStart): boolean => workingPeriod(person, from, from) !== null;
+
+/** What was saved can stay or go, also when the type is no longer for the person, or they turn out to have joined later. */
+export const hasOpening = (person: LeavePerson, type: TypeFacts, start: LeaveStart): boolean =>
+  (isHereAtStart(person, start) && isFor(person, type, start.from)) || openingOf(person.lines, type.id) !== null;
+
+/** Whether there is an opening balance to enter or to take back. */
+export const hasAnyOpening = (person: LeavePerson, types: readonly TypeFacts[], start: LeaveStart): boolean =>
+  isHereAtStart(person, start) || types.some((type) => hasOpening(person, type, start));
 
 /** Why somebody cannot have this number as their opening balance; null: they can. */
 export function wrongOpening(person: LeavePerson, type: TypeFacts, start: LeaveStart, days: number): { code: 'NOT_FOR_THEM' } | { code: 'TOO_LOW'; least: number } | null {
   const saved = openingOf(person.lines, type.id) ?? 0;
-  if (days > saved && !isFor(person, type, start.from)) return { code: 'NOT_FOR_THEM' };
+  if (days > saved && !(isHereAtStart(person, start) && isFor(person, type, start.from))) return { code: 'NOT_FOR_THEM' };
   // Only a lower number can bring a balance below zero.
-  const least = days < saved ? smallestOpening(person, type, start) : 0;
-  return days < least ? { code: 'TOO_LOW', least } : null;
+  return days >= saved || openingFits(person, type, start)(days) ? null : { code: 'TOO_LOW', least: smallestOpening(person, type, start) };
 }
 
 export const WRONG_DAYS = 'Type a number from 0 to 365 with at most two decimals.';
@@ -69,7 +76,7 @@ export function checkOpening(sheet: Sheet, checksum: string, company: OpeningCom
   const byNumber = groupBy(company.people, ({ employeeCode }) => same(employeeCode));
   // Without the column of the numbers nobody can be found, and the header says so.
   const found = (header.columnOf.has(NUMBER) ? rows : []).flatMap((row) => {
-    const person = personOf(row, byNumber, company);
+    const person = personOf(row, byNumber, company, types);
     return person ? [{ row, person }] : [];
   });
   for (const twins of groupBy(found, ({ person }) => person.id).values()) {
@@ -89,7 +96,7 @@ export function checkOpening(sheet: Sheet, checksum: string, company: OpeningCom
 }
 
 /** Whose numbers a row has. Null when nobody's can be taken from it: then the row says why. */
-function personOf(row: Row<string>, byNumber: ReadonlyMap<string, OpeningPerson[]>, { start, own }: OpeningCompany): OpeningPerson | null {
+function personOf(row: Row<string>, byNumber: ReadonlyMap<string, OpeningPerson[]>, { start, own }: OpeningCompany, types: readonly TypeFacts[]): OpeningPerson | null {
   const refuse = (code: string, text: string) => { row.error(NUMBER, code, text); return null; };
   if (row.isEmpty(NUMBER)) return refuse('NEEDED', 'Type the employee number.');
   const code = row.read(NUMBER, codeUpTo(LONGEST.number));
@@ -98,7 +105,7 @@ function personOf(row: Row<string>, byNumber: ReadonlyMap<string, OpeningPerson[
   // Two numbers can differ in their capital letters only: then it must be typed exactly.
   const person = alike.find(({ employeeCode }) => employeeCode === code) ?? (alike.length === 1 ? alike[0] : null);
   if (!person) return refuse('NUMBER_UNKNOWN', 'Nobody here has this number.');
-  if (!workingPeriod(person, start.from, start.from)) return refuse('NOT_HERE_THEN', `${person.name} does not work here on ${inWords(start.from)}. Delete the row.`);
+  if (!hasAnyOpening(person, types, start)) return refuse('NOT_HERE_THEN', `${person.name} does not work here on ${inWords(start.from)}. Delete the row.`);
   if (own.includes(person.id)) return refuse('OWN_RECORD', 'This is your own record. The Owner enters it. Delete the row.');
   const name = row.shown(NAME, LONGEST.name);
   if (name && same(name) !== same(person.name)) row.warn(NAME, 'OTHER_NAME', `${person.employeeCode} is ${person.name} here.`);

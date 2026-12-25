@@ -642,6 +642,19 @@ const OWED = { ...BY_HAND, kind: 'DAY_OFF_OWED', name: 'Day off owed', shortName
       expect(await refusal(setOpening(of, asha, [[interns, 0, 5]]))).toBe('done');
     });
 
+    it('can go when the joining day turns out to lie after the first day of leave, and the page says so', async () => {
+      const of = await company();
+      const { id: earned } = await typeOf(of, 'EARNED');
+      const asha = await hire(of, 'Asha', { joiningDate: parseDay('2026-12-01') });
+      await setOpening(of, asha, [[earned, 30]]);
+      await as(of, () => jobs.changeJoiningDay(of.owner, asha, { day: '2027-01-15', reason: 'Typed wrongly' }));
+      const says = { typeId: earned, text: 'Asha did not work here on 1 January 2027, so the opening balance of 30 days does not fit any more. Set it to 0.' };
+      expect(await leaveOf(of, asha)).toMatchObject({ opening: { day: '2027-01-01', days: [{ typeId: earned, days: 30 }] }, misplaced: [says] });
+      expect(await refusedWith(setOpening(of, asha, [[earned, 31, 30]]))).toMatchObject({ code: 'TYPE_NOT_POSSIBLE', details: { typeId: earned } });
+      expect((await setOpening(of, asha, [[earned, 0, 30]])).misplaced).toEqual([]);
+      expect(await left(of, asha)).toMatchObject({ Earned: 0 });
+    });
+
     it('that is lowered rests on no day that can still go away', async () => {
       const of = await company();
       const asha = await hire(of, 'Asha', { joiningDate: parseDay('2025-01-01') });

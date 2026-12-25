@@ -108,12 +108,18 @@ describe('a second file', () => {
     expect([textOf(third('', used)), textOf(third(2, used))]).toEqual([['At least 2 days. Otherwise a balance falls below zero.'], []]);
   });
 
-  it('is checked at once also after two years, when the numbers stay or go up', () => {
+  it('takes back the days of somebody who joined after the first day, by a corrected joining day', () => {
+    const later = (typed: Typed, saved = 5) => check([['EMP-00012', '', typed, '', '']], { people: [{ ...works('asha', 'EMP-00012', 'Asha Rao', { joined: '2027-01-15' }), lines: [line('2027-01-01', 'OPENING', saved, { typeId: 'earned', key: 'OPENING' })] }] });
+    for (const days of [0, 5]) expect([codesOf(later(days)), numbers(later(days))]).toEqual([[], [['asha', { earned: days }]]]);
+    expect(codesOf(later(6))).toEqual(['2 Earned leave: NOT_FOR_THEM']);
+  });
+
+  it('is checked at once also after two years, whether the numbers stay, go up or go down', () => {
     const days = Array.from({ length: 24 }, (_, month) => line(formatDay(new Date(Date.UTC(2027, month, 8))), 'TAKEN', -1));
     const lines = ['earned', 'casual'].flatMap((typeId) => [line('2027-01-01', 'OPENING', 20, { typeId, key: 'OPENING' }), ...days.map((one) => ({ ...one, typeId }))]);
     const people = Array.from({ length: 500 }, (_, i) => ({ ...asha, id: `${i}`, employeeCode: `E${i}`, lines }));
     const began = performance.now();
-    const { result } = check(people.map(({ employeeCode }, i) => [employeeCode, '', 20 + (i % 2), 20, '']), { people });
+    const { result } = check(people.map(({ employeeCode }, i) => [employeeCode, '', 19 + (i % 3), 19, '']), { people });
     expect([result.people, result.errors]).toEqual([500, 0]);
     // A rough limit. Everybody waits for it, and with the smallest number of each cell it takes seconds.
     expect(performance.now() - began).toBeLessThan(1000);
