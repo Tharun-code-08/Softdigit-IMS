@@ -1,6 +1,6 @@
 import { RoleName } from '@prisma/client';
 import { noEmailAddress } from './no-email';
-import { assertMayTouchLogin, isOwnSignIn, loginProblem } from './pay-logins';
+import { assertMayTouchLogin, isOwnSignIn, loginProblem, payLoginsAmong } from './pay-logins';
 
 const PROVEN = new Date('2027-01-05T10:00:00Z');
 const login = (more: object = {}) => ({ email: 'priya@example.com', mfaEnabled: true, mfaOwnSince: PROVEN, loginProvenAt: PROVEN, loginProvenFor: 'priya@example.com', ...more });
@@ -44,6 +44,26 @@ describe('a sign-in with the own password', () => {
 
   it('needs to know which sign-in it is', async () => {
     expect(await isOwn({}, null)).toBe(false);
+  });
+});
+
+describe('which logins see salaries', () => {
+  it('says it of many at once, as it is said of each when somebody wants to change it, and reads each role once', async () => {
+    const role = (name: RoleName, permissions: string[] = []) => ({ id: name, name, permissions });
+    const memberships = [
+      { userId: 'owner', role: role(RoleName.OWNER) }, { userId: 'staff', role: role(RoleName.STAFF) }, { userId: 'staff2', role: role(RoleName.STAFF) }, { userId: 'hr', role: role(RoleName.STAFF), isHr: true },
+      { userId: 'allowed', role: role(RoleName.SALES), seesPay: true }, { userId: 'books', role: role(RoleName.ACCOUNTANT, ['payroll:read']) }, { userId: 'paused', role: role(RoleName.ACCOUNTANT, ['payroll:read']), status: 'SUSPENDED' },
+    ].map((one) => ({ status: 'ACTIVE', isHr: false, seesPay: null, ...one }));
+    const findMany = jest.fn(async () => memberships);
+    const findUnique = jest.fn(async () => null);
+    const db = { companyMembership: { findMany, findUnique: async ({ where }: { where: { userId_companyId: { userId: string } } }) => memberships.find(({ userId }) => userId === where.userId_companyId.userId) }, systemSetting: { findUnique } } as never;
+    const ids = memberships.map(({ userId }) => userId);
+    const found = await payLoginsAmong(db, 'co-1', ids);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { companyId: 'co-1', userId: { in: ids }, status: { not: 'REMOVED' } } }));
+    expect(findUnique.mock.calls.length).toBeLessThanOrEqual(4);
+    const refused = await Promise.all(ids.map((id) => assertMayTouchLogin(db, { role: RoleName.ADMIN, companyId: 'co-1' }, id).then(() => [], () => [id])));
+    expect([...found].sort()).toEqual(refused.flat().sort());
+    expect([found.has('owner'), found.has('hr'), found.has('allowed'), found.has('staff')]).toEqual([true, true, true, false]);
   });
 });
 

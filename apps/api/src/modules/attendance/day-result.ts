@@ -49,8 +49,11 @@ export type Day = {
 };
 
 type Told<T extends Correction> = Pick<T, 'id' | 'reason' | 'by'> & { at: string };
+/** The request behind the times, and who said yes to it. `kept`: HR kept the correction later, and `by` and `at` beside it say who and when. */
+export type Answered = { asked: { checkIn: string | null; checkOut: string | null }; by: string | null; at: string; comment: string | null; kept: boolean };
 export type Corrected = {
-  times: (Told<TimesCorrection> & { checkIn: string | null; checkOut: string | null }) | null;
+  /** `request`: the person asked for it, and the reason is theirs. A time they did not ask for stayed from before. */
+  times: (Told<TimesCorrection> & { checkIn: string | null; checkOut: string | null; request: Answered | null }) | null;
   result: (Told<ResultCorrection> & Pick<ResultCorrection, 'first' | 'second'>) | null;
   /** Why HR has to look at the corrected day again. */
   lookAgain: LookAgain | null;
@@ -108,7 +111,10 @@ function takesPay(byHand: Outcome, { first, second, workedMinutes }: Pick<Day, '
   return workedMinutes > 0 && (cut.every(Boolean) || [first, second].some((half, index) => cut[index] && half !== 'ABSENT'));
 }
 
-const tellTimes = ({ id, checkIn, checkOut, reason, by, at }: TimesCorrection) => ({ id, checkIn: isoOf(checkIn), checkOut: isoOf(checkOut), reason, by, at: at.toISOString() });
+const tellTimes = ({ id, checkIn, checkOut, reason, by, at, request }: TimesCorrection) => ({
+  id, checkIn: isoOf(checkIn), checkOut: isoOf(checkOut), reason, by, at: at.toISOString(),
+  request: request ? { asked: { checkIn: isoOf(request.checkIn), checkOut: isoOf(request.checkOut) }, by: request.by, at: request.at.toISOString(), comment: request.comment, kept: request.kept } : null,
+});
 const tellResult = ({ id, first, second, reason, by, at }: ResultCorrection) => ({ id, first, second, reason, by, at: at.toISOString() });
 
 /** `endOpen`: when the work ended is not settled, so a result by hand does not settle the day either. */

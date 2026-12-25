@@ -21,7 +21,15 @@ export type Column<T> = {
 type Sort = { key: string; order: SortOrder };
 export type Sorting = { sort: Sort; onSort: (sort: Sort) => void };
 
-type Selection = { keys: ReadonlySet<string>; onChange: (keys: Set<string>) => void; labelOf: (key: string) => string };
+type Selection = {
+  keys: ReadonlySet<string>;
+  onChange: (keys: Set<string>) => void;
+  labelOf: (key: string) => string;
+  /** Left out: every row has a check box. */
+  canSelect?: (key: string) => boolean;
+  /** For the check box in the heading. */
+  allLabel?: string;
+};
 
 type DataTableProps<T> = {
   caption: string;
@@ -57,7 +65,8 @@ export function DataTable<T>({ caption, columns, rows, rowKey, sorting, selectio
   const own = useSorting();
   const { sort, onSort } = sorting ?? own;
   const shown = sorting ? rows : sortRows(rows, columns, sort);
-  const keys = shown.map(rowKey);
+  const canSelect = selection?.canSelect ?? (() => true);
+  const keys = shown.map(rowKey).filter(canSelect);
   const picked = selection ? keys.filter((key) => selection.keys.has(key)).length : 0;
   /** People chosen on other pages stay chosen. */
   const pick = (some: string[], on: boolean) => {
@@ -85,11 +94,13 @@ export function DataTable<T>({ caption, columns, rows, rowKey, sorting, selectio
             <tr className="bg-hr-subtle">
               {selection && (
                 <th scope="col" className={CELL}>
-                  <Checkbox
-                    label="Select everyone on this page"
-                    checked={picked === 0 ? false : picked === keys.length ? true : 'some'}
-                    onChange={(on) => pick(keys, on)}
-                  />
+                  {keys.length > 0 && (
+                    <Checkbox
+                      label={selection.allLabel ?? 'Select everyone on this page'}
+                      checked={picked === 0 ? false : picked === keys.length ? true : 'some'}
+                      onChange={(on) => pick(keys, on)}
+                    />
+                  )}
                 </th>
               )}
               {columns.map((column) => {
@@ -131,7 +142,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, sorting, selectio
                 >
                   {selection && (
                     <td className={CELL}>
-                      <Checkbox label={`Select ${selection.labelOf(key)}`} checked={selection.keys.has(key)} onChange={(on) => pick([key], on)} />
+                      {canSelect(key) && <Checkbox label={`Select ${selection.labelOf(key)}`} checked={selection.keys.has(key)} onChange={(on) => pick([key], on)} />}
                     </td>
                   )}
                   {columns.map((column) => (

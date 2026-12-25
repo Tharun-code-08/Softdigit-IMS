@@ -1,0 +1,117 @@
+import type { AskedCorrection, Day } from '@/hooks/use-attendance';
+import type { Approval, ApprovalKind, Decided } from '@/hooks/use-hr-approvals';
+import { stampText, timeOn } from '../attendance/clock';
+import { MARK, placeText, punchName, REASON, reasonsOf, resultText, shiftText } from '../attendance/day-text';
+import { formatDay, monthName } from '../data/dates';
+import { STATUS, type StatusName } from '../ui/status';
+
+/** Every word for what waits for HR and for what HR decided. */
+
+export const KIND: Record<ApprovalKind, { many: string; one: string }> = {
+  CORRECTION: { many: 'Corrections', one: 'Correction' },
+  CHECK_IN: { many: 'Check-ins', one: 'Check-in' },
+  CHECK_OUT: { many: 'Check-outs', one: 'Check-out' },
+  DAY: { many: 'Days', one: 'Day' },
+  NEW_PHONE: { many: 'New phones', one: 'New phone' },
+};
+
+export const DECISION: Record<Decided['decision'], StatusName> = {
+  APPROVED: 'approved', REJECTED: 'rejected', ACCEPTED: 'accepted', CONFIRMED: 'confirmed', CORRECTED: 'corrected', SIGNED_OUT: 'phone-signed-out',
+};
+
+const first = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const timesText = (date: string, { checkIn, checkOut }: { checkIn: string | null; checkOut: string | null }) =>
+  [checkIn && `in ${timeOn(date, checkIn)}`, checkOut && `out ${timeOn(date, checkOut)}`].filter(Boolean).join(', ');
+
+/** "in 09:00, out 19:05". A time that is not asked for stays as it is. */
+export const askedText = (date: string, { asked }: Pick<AskedCorrection, 'asked'>) => timesText(date, asked);
+
+/** "in 09:02, closed automatically at 18:00", "no check-in, no check-out" */
+export function recordedText(date: string, { checkIn, checkOut, closedAt }: AskedCorrection['recorded']): string {
+  return [
+    checkIn ? `in ${timeOn(date, checkIn)}` : 'no check-in',
+    checkOut && `out ${timeOn(date, checkOut)}`,
+    closedAt && `closed automatically at ${timeOn(date, closedAt)}`,
+    !checkOut && !closedAt && 'no check-out',
+  ].filter(Boolean).join(', ');
+}
+
+/** What counts now, when that is no longer what the person saw: the phone sent something later, the day was closed, or HR changed it. */
+function nowText(date: string, recorded: AskedCorrection['recorded'], day: Day): string | null {
+  const { corrected } = day;
+  if (!corrected && (['checkIn', 'checkOut', 'closedAt'] as const).every((key) => day[key] === recorded[key])) return null;
+  const byHand = corrected?.result ? `. HR has set the result: ${handText(corrected.result)}` : corrected ? ', corrected by HR' : '';
+  return `Now: ${recordedText(date, day)}${byHand}`;
+}
+
+const handText = ({ first: morning, second }: NonNullable<Decided['result']>) => resultText({ state: 'DONE', first: morning, second, kind: 'SHIFT', holiday: null });
+
+/** 1st, 2nd, 3rd, 4th, 11th */
+export function countText(count: number): string {
+  const end = count % 100 > 10 && count % 100 < 14 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[count % 10] ?? 'th';
+  return `${count}${end}`;
+}
+
+/** The check-in or check-out that a line is about. */
+export const punchOf = ({ day, punchId }: Pick<Approval, 'day' | 'punchId'>) => day?.punches.find(({ id }) => id === punchId);
+
+const phoneName = (phone: { name: string | null }) => phone.name || 'Phone without a name';
+
+/** What HR has to know to decide, in up to five short lines. */
+export function detailsOf(line: Approval): string[] {
+  const { kind, date, day, request, phone, alone, forgotten } = line;
+  if (phone) {
+    return [`New: ${phoneName(phone)}, first used ${stampText(phone.firstSeenAt)}`, phone.old ? `Old: ${phoneName(phone.old)}` : 'No other phone in use'];
+  }
+  if (!date) return [];
+  if (request) {
+    const now = day && nowText(date, request.recorded, day);
+    return [
+      `Asks for: ${askedText(date, request)}`,
+      `${now ? 'Recorded when they asked' : 'Recorded'}: ${recordedText(date, request.recorded)}`,
+      ...(now ? [now] : []),
+      ...(day ? [`Shift: ${shiftText(day)}`] : ['This day is too old to change, so the request can only be rejected.']),
+      `“${request.reason}”`,
+    ];
+  }
+  if (!day) return [];
+  if (kind === 'CHECK_IN') {
+    const punch = punchOf(line);
+    if (!punch) return [];
+    return [
+      `${first(punchName(punch))} ${timeOn(date, punch.time)}. ${placeText(punch)}`,
+      punch.marks.map((mark) => STATUS[MARK[mark]].label).join(', '),
+      punch.state === 'REFUSED' ? 'Refused at the phone. It counts only if you accept it.' : '',
+    ].filter(Boolean);
+  }
+  if (kind === 'CHECK_OUT' && day.closedAt) {
+    return [
+      `Closed automatically at ${timeOn(date, day.closedAt)}`,
+      day.checkOut ? `A check-out came at ${timeOn(date, day.checkOut)}. Choose one of the two times.` : '',
+      forgotten > 0 ? `${countText(forgotten)} forgotten check-out in ${monthName(Number(date.slice(5, 7)))}${alone === 'FORGOTTEN_OFTEN' ? ', so decide it by itself' : ''}` : '',
+    ].filter(Boolean);
+  }
+  const [reason] = reasonsOf(day);
+  // A day without a shift, a day off and a holiday have the same words for both.
+  return [[...new Set([resultText(day), shiftText(day)])].join('. '), ...(reason ? [REASON[reason]] : [])];
+}
+
+/** What was decided, in up to three short lines. */
+export function decidedDetails({ kind, date, request, punch, times, result, phoneName: name, comment }: Decided): string[] {
+  const said = comment ? [kind === 'CORRECTION' ? `Answer: “${comment}”` : `“${comment}”`] : [];
+  if (kind === 'NEW_PHONE') return [name ?? 'The name of the phone is not known', ...said];
+  if (!date) return said;
+  if (request) return [...(times ? [`Times kept: ${timesText(date, times)}`] : []), `Asked for: ${askedText(date, request)}`, `“${request.reason}”`, ...said];
+  if (punch) return [`${first(punchName(punch))} ${timeOn(date, punch.time)}`, ...said];
+  if (kind === 'CHECK_OUT' && times?.checkOut) return [`End of the work: ${timeOn(date, times.checkOut)}`, ...said];
+  if (times) return [`Times entered: ${timesText(date, times)}`, ...said];
+  if (result) return [`Result set to: ${handText(result)}`, ...said];
+  return said;
+}
+
+/** For labels: "Asha Rao, Tue 22 Dec 2026", and only the name for a phone. A day can have many check-ins, so one has its time: "…, check-in at 08:55". */
+export function lineName(line: Approval): string {
+  const { name, date, kind } = line;
+  const punch = kind === 'CHECK_IN' && punchOf(line);
+  return [name, date && formatDay(date), date && punch && `${punchName(punch)} at ${timeOn(date, punch.time)}`].filter(Boolean).join(', ');
+}

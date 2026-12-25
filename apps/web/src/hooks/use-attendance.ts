@@ -38,7 +38,12 @@ export type Punch = {
 type Told = { id: string; reason: string; by: string | null; at: string };
 /** The corrections of HR that count. A time that is null was not typed. */
 export type Corrected = {
-  times: (Told & { checkIn: string | null; checkOut: string | null }) | null;
+  times: (Told & {
+    checkIn: string | null;
+    checkOut: string | null;
+    /** Not null when a request of the person led to it: the reason is theirs. `by`, `at` and `comment`: the yes of HR. `kept`: HR kept the correction later, as `by` and `at` beside it say. */
+    request: (Pick<AskedCorrection, 'asked'> & { by: string | null; at: string; comment: string | null; kept: boolean }) | null;
+  }) | null;
   result: (Told & { first: HandResult; second: HandResult }) | null;
   /** Why HR has to look at the corrected day again. */
   lookAgain: 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT' | null;
@@ -80,11 +85,20 @@ export type MonthDay =
   & { waiting: boolean; corrected: boolean };
 /** `absent` counts each half as 0.5. */
 export type MonthRow = Person & { waiting: number; late: number; absent: number; days: MonthDay[] };
+/** What a person asked for in the phone app, which waits for HR. A time that is null in `asked` stays as it is. */
+export type AskedCorrection = {
+  id: string;
+  asked: { checkIn: string | null; checkOut: string | null };
+  /** What counted when they asked. */
+  recorded: { checkIn: string | null; checkOut: string | null; closedAt: string | null };
+  reason: string;
+  askedAt: string;
+};
 /**
  * `canChange` is false for the own record and for a day that is too old. `seen` goes back with a change: when the day is
  * another one by then, the server does not save it.
  */
-export type PersonDay = DayRow & { forgottenThisMonth: number; canChange: boolean; mayOpenPhotos: boolean; seen: string };
+export type PersonDay = DayRow & { request: AskedCorrection | null; forgottenThisMonth: number; canChange: boolean; mayOpenPhotos: boolean; seen: string };
 
 export type DayRef = { employeeId: string; date: string };
 export type Change =
@@ -94,7 +108,8 @@ export type Change =
 export type ResultLine = DayRef & { name: string; ok: boolean; problem: string | null; before: MonthDay | null; after: MonthDay | null; seen?: string };
 export type Results = { done: number; results: ResultLine[] };
 
-export type DecideInput = { ids: string[]; verdict: 'ACCEPTED' | 'REJECTED'; reason?: string };
+/** `undecided`: nobody had decided about them on screen. One that has a decision by now is then refused, not decided again. */
+export type DecideInput = { ids: string[]; verdict: 'ACCEPTED' | 'REJECTED'; undecided: boolean; reason?: string };
 /** `time` is the automatic time HR saw. */
 export type ConfirmInput = { days: (DayRef & { time: string })[] };
 /** The reason is needed to save, not for a preview. `seen` is that of the preview. */

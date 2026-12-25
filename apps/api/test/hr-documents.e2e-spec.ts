@@ -485,10 +485,13 @@ const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Roo
   });
 
   describe('who may what', () => {
-    const everything = (user: RequestUser, employeeId: string, id: string) => [list(user, employeeId), open(user, employeeId, id), add(user, employeeId), change(user, employeeId, id, { title: 'New' }), remove(user, employeeId, id)];
+    // Started one after the other: a document that is removed first can no longer be changed.
+    const everything = (user: RequestUser, employeeId: string, id: string) => [
+      () => list(user, employeeId), () => open(user, employeeId, id), () => add(user, employeeId), () => change(user, employeeId, id, { title: 'New' }), () => remove(user, employeeId, id),
+    ];
     const answers = async (user: RequestUser, employeeId: string, id: string) => {
       const said: string[] = [];
-      for (const work of everything(user, employeeId, id)) said.push(await refusal(work));
+      for (const work of everything(user, employeeId, id)) said.push(await refusal(work()));
       return said;
     };
 

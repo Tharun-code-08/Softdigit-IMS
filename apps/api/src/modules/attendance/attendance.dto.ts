@@ -10,6 +10,7 @@ import { NO_SHOP } from '../hr-setup/roster.dto';
 import { HAND_RESULTS, type HandResult } from './corrections';
 import type { MonthDay } from './day-counts';
 import type { DayState, HalfResult } from './day-result';
+import { AskedCorrectionDto } from './my-corrections.dto';
 import type { Punch } from './punch';
 import { AttendanceDayDto, AttendanceShopDto, DAY_STATES, HALVES, PunchDto } from './punches.dto';
 
@@ -99,6 +100,11 @@ export class DecidePunchesDto {
   @IsString(REASON)
   @MaxLength(500, REASON)
   reason?: string;
+
+  @ApiPropertyOptional({ default: false, description: 'The caller has seen that nobody has decided about them yet: one with a decision by now is refused. Leave it out to change a decision' })
+  @IsOptional()
+  @IsBoolean({ message: 'Send undecided as true or false.' })
+  undecided?: boolean;
 }
 
 export class AttendanceDayOfDto {
@@ -268,6 +274,9 @@ export class DayRowDto extends PersonDto {
 }
 
 export class PersonDayDto extends DayRowDto {
+  @ApiProperty({ type: AskedCorrectionDto, nullable: true, description: 'The request of the person about this day that nobody has decided yet' })
+  request!: AskedCorrectionDto | null;
+
   @ApiProperty({ type: 'integer', description: 'Forgotten check-outs in the month of the day' })
   forgottenThisMonth!: number;
 
