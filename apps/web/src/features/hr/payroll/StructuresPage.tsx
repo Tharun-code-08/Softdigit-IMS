@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useEmployee, type EmployeeRef } from '@/hooks/use-employees';
+import { usePaySetup } from '@/hooks/use-pay-setup';
 import { useAddStructureLine, useEmployeeStructure, useSalaryComponents, type StructureLine } from '@/hooks/use-payroll';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
@@ -16,7 +17,7 @@ import { Field, SelectField, TextField } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, type Column } from '../ui/table';
 import { EndPayLineDialog } from './EndPayLineDialog';
-import { companyToday, rupees } from './payroll-format';
+import { companyToday, dayBefore, rupees } from './payroll-format';
 import { PayrollTabs } from './PayrollTabs';
 
 const STATE = { CURRENT: 'current', UPCOMING: 'upcoming', ENDED: 'ended' } as const;
@@ -37,6 +38,7 @@ export function StructuresPage() {
   const joiningDate = record.data ? (record.data.joiningDate?.slice(0, 10) ?? null) : record.isError ? null : undefined;
   const employee: EmployeeRef | null = record.data ?? (picked?.id === employeeId ? picked : null);
   const hourly = record.data?.payType === 'HOURLY';
+  const hasNewPayroll = !!usePaySetup().data;
   const isOwn = useIsOwnRecord(record.data);
   const isPayHidden = useIsPayHiddenFromMe(record.data);
 
@@ -62,7 +64,7 @@ export function StructuresPage() {
       {hourly && (
         <Banner
           tone="warning"
-          title="Paid per hour now, so an amount set here is per hour"
+          title={`Paid per hour now, so an ${hasNewPayroll ? 'earning' : 'amount'} set here is per hour`}
           message={<>Payroll cannot calculate it yet, because hours are not recorded. To set a monthly amount, first change the pay basis on the <TextLink className="hr-foot-strong" to={`/hr/employees/${encodeURIComponent(employeeId)}`}>employee record</TextLink>.</>}
         />
       )}
@@ -135,15 +137,25 @@ const BLANK: { componentId: string; amount: string; effectiveFrom: string | null
 
 function SetLineCard({ employeeId, lines, joiningDate, runMonth, hourly }: Omit<PayLinesProps, 'employeeName' | 'isOwn'> & { lines: StructureLine[] | undefined }) {
   const components = useSalaryComponents();
+  const setup = usePaySetup().data;
   const addLine = useAddStructureLine(employeeId);
   const [draft, setDraft] = useState(BLANK);
   const [errors, setErrors] = useState<{ componentId?: string; amount?: string; effectiveFrom?: string }>({});
   const fields = useRef<HTMLDivElement>(null);
   const effectiveFrom = draft.effectiveFrom ?? suggestedFrom(draft.componentId, lines, joiningDate, runMonth);
   const set = (patch: Partial<typeof draft>) => setDraft((now) => ({ ...now, ...patch }));
+  const component = components.data?.find((c) => c.id === draft.componentId);
+  // The new payroll takes every deduction per month.
+  const isPerHour = hourly && !(setup && component?.type === 'DEDUCTION');
+
+  /** Why a line that was just set has a last day already. */
+  function endOf({ effectiveTo }: StructureLine): string {
+    if (!effectiveTo) return '';
+    const isLastBefore = component?.kind === 'OLD_STATUTORY' && setup?.firstMonth && effectiveTo.slice(0, 10) === dayBefore(`${setup.firstMonth}-01`);
+    return ` to ${formatDate(effectiveTo)}, ${isLastBefore ? 'the last day before the new payroll' : 'when the next amount follows'}`;
+  }
 
   async function add() {
-    const component = components.data?.find((c) => c.id === draft.componentId);
     const amount = draft.amount.trim() === '' ? NaN : Number(draft.amount);
     const next: typeof errors = {};
     if (!component) next.componentId = 'Pick a component';
@@ -156,9 +168,7 @@ function SetLineCard({ employeeId, lines, joiningDate, runMonth, hourly }: Omit<
     if (!component || Object.keys(next).length > 0) return;
     try {
       const saved = await addLine.mutateAsync({ componentId: draft.componentId, amount, effectiveFrom });
-      // It ends by itself when a planned amount follows.
-      const until = saved?.effectiveTo ? ` to ${formatDate(saved.effectiveTo)}, when the next amount follows` : '';
-      showActionSuccess({ message: `${component.name} set from ${formatDate(effectiveFrom)}${until}` });
+      showActionSuccess({ message: `${component.name} set from ${formatDate(effectiveFrom)}${saved ? endOf(saved) : ''}` });
       setDraft(BLANK);
     } catch (err: unknown) {
       showActionError({ message: getApiErrorMessage(err, 'Could not set the pay line') });
@@ -179,7 +189,7 @@ function SetLineCard({ employeeId, lines, joiningDate, runMonth, hourly }: Omit<
             className="min-w-[220px] flex-1"
             error={errors.componentId}
           />
-          <TextField label={hourly ? 'Amount per hour' : 'Amount per month'} name="amount" type="number" min="0" step="0.01" placeholder="0" value={draft.amount} onChange={(amount) => set({ amount })} className="w-[180px]" error={errors.amount} />
+          <TextField label={isPerHour ? 'Amount per hour' : 'Amount per month'} name="amount" type="number" min="0" step="0.01" placeholder="0" value={draft.amount} onChange={(amount) => set({ amount })} className="w-[180px]" error={errors.amount} />
           <TextField label="From" name="effectiveFrom" type="date" required value={effectiveFrom} onChange={(from) => set({ effectiveFrom: from })} className="w-[220px]" error={errors.effectiveFrom} />
           <Button type="submit" className="sm:mt-[25px]" busy={addLine.isPending && 'Saving'}>Set pay line</Button>
         </div>

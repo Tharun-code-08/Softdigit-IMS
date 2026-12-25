@@ -1,10 +1,14 @@
 import { formatDate } from '@/pages/accounting/format-date';
+import { GST_STATES } from '@/lib/gst-states';
 import type { HrHistoryLine } from '@/hooks/use-hr-history';
+import { formatMonth } from '../data/dates';
 import { DOCUMENT_KINDS } from '../documents/document-text';
 import { WAYS } from '../employees/check-in-text';
 import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
-import { NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
+import { PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
+import { PLACE_KINDS } from '../payroll/setup/setup-text';
+import { DAYS_FROM_TYPED, NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
@@ -37,6 +41,14 @@ const ACTIONS: Record<string, string> = {
   PAY_HIDDEN: 'Pay hidden: only the Owner sees it',
   PAY_SHOWN: 'Pay shown again',
   COMPONENT_CHANGED: 'Salary component changed',
+  PAY_PART_ADDED: 'Pay part added',
+  PAY_SETUP_CHANGED: 'Pay setup changed',
+  PAY_PLACE_ADDED: 'Place for professional tax added',
+  PAY_PLACE_REMOVED: 'Place for professional tax removed',
+  PAY_PLACE_CONFIRMED: 'Professional tax of a place confirmed',
+  PAY_SHOP_PLACE_SET: 'Place of a shop set',
+  PAYROLL_STARTED: 'New payroll started',
+  PAYROLL_START_TAKEN_BACK: 'Start of the new payroll taken back',
   PAYSLIP_LINE_ADDED: 'Line added to a payslip',
   PAYSLIP_LINE_REMOVED: 'Line removed from a payslip',
   RUN_REVIEW: 'Payroll run sent for review',
@@ -44,6 +56,7 @@ const ACTIONS: Record<string, string> = {
   RUN_RETURNED: 'Payroll run sent back',
   RUN_PAID: 'Payroll run paid',
   RUN_EXPORTED: 'Salaries exported',
+  RUN_DELETED: 'Draft of a payroll run deleted',
   HR_INVITED: 'Invited to work for HR',
   HR_INVITATION_CANCELLED: 'Invitation to work for HR cancelled',
   HR_JOINED: 'Joined to work for HR',
@@ -102,10 +115,16 @@ const FIELDS: Record<string, string> = {
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
+  pfRegistered: 'Registered for PF', pfCode: 'PF code', pfSince: 'Registered for PF since', defaultShop: 'Default shop',
+  esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
+  place: 'Place', state: 'State', amounts: 'Amounts', checkedAgainst: 'Checked against', documentDate: 'Date of that document',
+  firstMonth: 'First month', type: 'Type', wageGroup: 'Counts for PF and ESI',
 };
 
 const HALVES = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', UNPAID_LEAVE: 'Unpaid leave', OFF: 'Day off', HOLIDAY: 'Holiday' };
-const words = (list: { value: string; label: string }[]) => Object.fromEntries(list.map(({ value, label }) => [value, label]));
+const YES_OR_NO = { true: 'Yes', false: 'No' };
+const words = (list: readonly { value: string; label: string }[]) => Object.fromEntries(list.map(({ value, label }) => [value, label]));
+const titles = (list: { value: string; title: string }[]) => Object.fromEntries(list.map(({ value, title }) => [value, title]));
 
 const VALUES: Record<string, Record<string, string>> = {
   isActive: { true: 'Active', false: 'Archived' },
@@ -114,12 +133,18 @@ const VALUES: Record<string, Record<string, string>> = {
   // Of a shop, and of one person.
   outside: { FLAG: 'Allow and flag', REFUSE: 'Refuse', true: 'Allowed', false: 'The rule of the home shop decides' },
   noLocation: { FLAG: 'Allow and flag', REFUSE: 'Refuse' },
-  kind: { NATIONAL: 'National', FESTIVAL: 'Festival' },
+  // Of a holiday, a pay part, and a place for professional tax.
+  kind: { NATIONAL: 'National', FESTIVAL: 'Festival', ...words(PART_KINDS), ...titles(PLACE_KINDS) },
+  type: { EARNING: 'Earning', DEDUCTION: 'Deduction' },
+  wageGroup: WAGE_GROUPS,
+  state: Object.fromEntries(GST_STATES.map(({ abbr, name }) => [abbr, name])),
+  pfRegistered: YES_OR_NO,
+  esiRegistered: YES_OR_NO,
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
   setting: Object.fromEntries(Object.entries(SETTINGS).map(([key, { title }]) => [key, title])),
-  value: Object.fromEntries(NEW_PHONE_CHOICES.map(({ value, title }) => [value, title])),
+  value: { ...titles(NEW_PHONE_CHOICES), TYPED: DAYS_FROM_TYPED },
   way: { PHONE: WAYS.PHONE.title, HR_MARKS: WAYS.HR_MARKS.title, NOT_NEEDED: WAYS.NOT_NEEDED.title },
   // The home shop is always allowed and never named.
   shops: { none: 'No other shop' },
@@ -133,7 +158,7 @@ const VALUES: Record<string, Record<string, string>> = {
   document: words(DOCUMENT_KINDS),
   fatherOrHusband: words(RELATIVES),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'pfSince', 'esiSince', 'documentDate']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt']);
 
@@ -149,6 +174,7 @@ export const fieldText = (field: string) => FIELDS[field] ?? spelledOut(field);
 export function valueText(field: string, value: string | null): string {
   if (value === null || value === '') return 'empty';
   if (DATES.has(field) && /^\d{4}-\d{2}-\d{2}/.test(value)) return formatDate(value);
+  if (field === 'firstMonth') return formatMonth(value);
   if (TIMES.has(field)) return `${formatDate(value)}, ${value.slice(11)}`;
   // One day, or two with "to" between them.
   if (field === 'days') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));
@@ -162,7 +188,8 @@ export function changeText({ field, from, to }: HrHistoryLine['changes'][number]
     const [label, before, after] = field === 'userId'
       // Nobody named stands for the Owner.
       ? ['Contact person', from ?? 'The Owner', to ?? 'The Owner']
-      : ['Value', valueText(field, from), valueText(field, to)];
+      // Only where the days come from has no value at the start.
+      : ['Value', from ? valueText(field, from) : 'Nobody has chosen yet', to ? valueText(field, to) : 'Nobody has chosen yet'];
     // Only the first day or the reason changed.
     return before === after ? `${label}: ${after}` : `${label}: ${before} → ${after}`;
   }

@@ -3,6 +3,13 @@ import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { addIn, draftRow, useOptimisticMutation } from '@/lib/optimistic';
 
+/** What a pay part is, for the new payroll. */
+export type SalaryPartKind =
+  | 'BASIC' | 'DEARNESS' | 'HOUSE_RENT' | 'TRAVEL' | 'COMMISSION' | 'BONUS' | 'SPECIAL' | 'OTHER' | 'BILL_REFUND'
+  | 'DAMAGE' | 'HOUSING' | 'AMENITY' | 'WELFARE_LOAN' | 'COOPERATIVE' | 'UNION' | 'OLD_STATUTORY';
+/** How an earning counts for PF and ESI. */
+export type SalaryWageGroup = 'FULL' | 'ALLOWANCE' | 'NEVER';
+
 export type SalaryComponent = {
   id: string;
   code: string;
@@ -10,6 +17,9 @@ export type SalaryComponent = {
   type: 'EARNING' | 'DEDUCTION';
   isStatutory: boolean;
   isActive: boolean;
+  /** Null: nobody has set it yet. An older server leaves both out. */
+  kind?: SalaryPartKind | null;
+  wageGroup?: SalaryWageGroup | null;
 };
 
 export type StructureLine = {
@@ -136,7 +146,7 @@ export function useSalaryComponents() {
 export function useCreateSalaryComponent() {
   const invalidate = usePayrollInvalidate();
   return useOptimisticMutation({
-    mutationFn: async (payload: { code: string; name: string; type?: SalaryComponent['type']; isStatutory?: boolean }) => {
+    mutationFn: async (payload: { code: string; name: string; type?: SalaryComponent['type']; isStatutory?: boolean; kind?: SalaryPartKind }) => {
       const res = await api.post('/payroll/components', payload);
       return apiData(res) as SalaryComponent;
     },
@@ -148,11 +158,11 @@ export function useCreateSalaryComponent() {
 export function useUpdateSalaryComponent() {
   const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async ({ id, payload }: { id: string; payload: { name?: string; isStatutory?: boolean; isActive?: boolean; lastDay?: string; confirmLaterLines?: true } }) => {
+    mutationFn: async ({ id, payload }: { id: string; payload: { name?: string; kind?: SalaryPartKind; wageGroup?: SalaryWageGroup; isStatutory?: boolean; isActive?: boolean; lastDay?: string; confirmLaterLines?: true } }) => {
       const res = await api.patch(`/payroll/components/${id}`, payload);
       return apiData(res) as SalaryComponent;
     },
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 
