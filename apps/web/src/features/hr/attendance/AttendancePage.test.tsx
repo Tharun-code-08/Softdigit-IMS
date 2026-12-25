@@ -278,6 +278,50 @@ describe('the panel of a day', () => {
     expect(panel.getByRole('link', { name: 'Change history' })).toHaveAttribute('href', '/hr/employees/e1?tab=history');
   });
 
+  describe('a shift on a holiday, and nobody says whether they worked', () => {
+    const marked = (patch: Partial<Day> = {}) => day({ ...empty, state: 'TO_BE_MARKED', first: 'HOLIDAY', second: 'HOLIDAY', holiday: 'Pongal', way: 'HR_MARKS', waitingForHr: true, kept: null, ...patch });
+    const KEEP = { name: 'Keep the day' };
+    const asked = { id: 'r1', asked: { checkIn: at('09:00'), checkOut: null }, recorded: { checkIn: null, checkOut: null, closedAt: null }, reason: 'The phone was empty', askedAt: at('18:30') };
+
+    it('is kept as a holiday with a reason', async () => {
+      const panel = await openPanel(marked());
+      expect(panel.getByText(/^They had a shift on a holiday/)).toBeInTheDocument();
+      press(panel, KEEP.name);
+      const window = await dialog('Keep this day as a holiday?');
+      press(window, KEEP.name);
+      expect(await window.findByText('Write why.')).toBeInTheDocument();
+      expect(api.post).not.toHaveBeenCalled();
+      type(window.getByLabelText(/^Reason/), '  Nobody worked ');
+      api.post.mockRejectedValueOnce(refuse(400, 'The reason can have at most 500 letters.', 'reason')).mockRejectedValueOnce(refuse(409, 'This day has changed since you looked. Look at it again.'));
+      press(window, KEEP.name);
+      await waitFor(() => expect(window.getByLabelText(/^Reason/)).toHaveAccessibleDescription(/at most 500 letters/));
+      press(window, KEEP.name);
+      expect(await window.findByText('This day has changed since you looked. Look at it again.')).toBeInTheDocument();
+      api.post.mockResolvedValue(ok({ ok: true }));
+      press(window, KEEP.name);
+      await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
+      expect(api.post).toHaveBeenLastCalledWith('/attendance/people/e1/2026-12-23/keep', { reason: 'Nobody worked', seen: 'as-seen' });
+    });
+
+    it('shows what HR said once it is kept, and offers it no more', async () => {
+      const panel = await openPanel(marked({ state: 'FREE', waitingForHr: false, kept: { reason: 'Shop was closed', by: 'Meena', at: at('10:00', '2026-12-24') } }));
+      const hr = within(panel.getByRole('region', { name: 'Changed by HR' }));
+      for (const text of ['Kept as it is', '“Shop was closed”', 'Meena, 24 Dec 2026, 10:00']) expect(hr.getByText(text)).toBeInTheDocument();
+      expect(panel.queryByRole('button', KEEP)).not.toBeInTheDocument();
+    });
+
+    it.each<[string, Partial<Day>, boolean, PersonDay['request']?]>([
+      ['for somebody who cannot change the day', {}, false],
+      ['with a check-in that counts', { punches: [punch({ marks: ['NOT_BY_PHONE'], state: 'TO_CHECK' })] }, true],
+      ['while the server cannot do it yet', { kept: undefined }, true],
+      ['before the shift', { waitingForHr: false }, true],
+      ['before the request of the person is decided', {}, true, asked],
+    ])('has no button %s', async (_, patch, canChange, request) => {
+      const panel = await openPanel(marked(patch), { canChange, ...(request && { request }) });
+      expect(panel.queryByRole('button', KEEP)).not.toBeInTheDocument();
+    });
+  });
+
   it('says which times the person asked for, who said yes to them, and who kept them later', async () => {
     const request = { asked: { checkIn: null, checkOut: at('19:05') }, by: 'Meena', at: at('09:12', '2026-12-24'), comment: 'Seen on the camera', kept: false };
     // The check-in is from HR: the person did not ask for it.
@@ -727,12 +771,13 @@ describe('the change history', () => {
       entry('DAYS_CORRECTED', [{ field: 'checkOut', from: '2026-12-23 18:00', to: '2026-12-24 00:10' }]),
       entry('CORRECTION_UNDONE', [{ field: 'firstHalf', from: 'UNPAID_LEAVE', to: 'ABSENT' }]),
       entry('CORRECTION_KEPT', [{ field: 'secondHalf', from: null, to: 'PRESENT' }]),
+      entry('DAY_KEPT', []),
     ];
     open('/hr/history');
     for (const text of [
       'Check-in or check-out accepted', 'Check-in: 23 Dec 2026, 08:58', 'Decision: Refused → Accepted', 'Reason: Was there', 'Check-in or check-out rejected',
       'Automatic end of the day confirmed', 'End of the work: 23 Dec 2026, 18:00', 'Attendance corrected', 'Check-out: 23 Dec 2026, 18:00 → 24 Dec 2026, 00:10',
-      'Correction of attendance undone', 'First half: Unpaid leave → Absent', 'Correction of attendance kept', 'Second half: Present',
+      'Correction of attendance undone', 'First half: Unpaid leave → Absent', 'Correction of attendance kept', 'Second half: Present', 'Day kept as it is',
     ]) expect(await screen.findByText((_text, node) => node?.textContent === text || (node?.tagName === 'P' && node.textContent === `${text} · Asha Rao`))).toBeInTheDocument();
   });
 });

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { HrSetting, HrSettingLine } from '@/hooks/use-hr-settings';
 import { formatDate } from '../data/dates';
-import { Banner, Button, Card, CardTitle } from '../ui/basics';
+import { Banner, Button, Card, CardTitle, Note } from '../ui/basics';
 import { SETTINGS, sinceText } from './settings-text';
 
 type SettingCardProps = {
@@ -27,6 +27,7 @@ export function SettingCard({ setting, mayChange, onChange, onTakeBack }: Settin
           <p className="hr-foot mt-1 text-hr-muted">{sinceText(now)}</p>
           {now.reason && <p className="mt-1 wrap-anywhere">Reason: {now.reason}</p>}
         </div>
+        {setting.whoMayChange === 'NOBODY' && <Note icon="lock">There are balances already, so this stays.</Note>}
         {problem === 'CONTACT_NOT_VALID' && <Banner tone="warning" title={`${now.text} no longer works for HR`} message="The Owner gets the notices until you name somebody else." />}
         {coming.map((line) => (
           <div key={line.id} className="flex flex-wrap items-start justify-between gap-4">

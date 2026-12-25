@@ -38,6 +38,8 @@ const DAYS: [string, Day, DayPlace | null][] = [
   ['no shift', day('24 12:00', 'NO_SHIFT', []), 'NO_SHIFT'],
   ['HR marks it, before the shift', day('24 08:00', GENERAL, [], { day: HR_MARKS }), 'HR_MARKS'],
   ['HR marks it', day('24 12:00', GENERAL, [], { day: HR_MARKS }), 'HR_MARKS'],
+  ['a shift on a holiday, and nobody came', day('26 00:00', GENERAL, [], { day: { holiday: 'Pongal' } }), 'OFF'],
+  ['a shift on a holiday, and nobody has to check in', day('24 12:00', GENERAL, [], { day: { ...NOT_NEEDED, holiday: 'Pongal' } }), 'HR_MARKS'],
   ['attendance has not started', day('24 12:00', GENERAL, [IN], { day: { attendance: false } }), null],
 ];
 
@@ -68,7 +70,7 @@ describe('the numbers of today', () => {
     expect(onLeave).toBeNull();
     expect(Object.values(others).reduce((sum, count) => sum + count, 0) + notStarted).toBe(DAYS.length);
     expect(late).toBeLessThanOrEqual(counts.in);
-    expect(counts).toEqual({ in: 14, late: 2, notIn: 4, onLeave: null, startsLater: 2, off: 2, noShift: 1, hrMarks: 2 });
+    expect(counts).toEqual({ in: 14, late: 2, notIn: 4, onLeave: null, startsLater: 2, off: 3, noShift: 1, hrMarks: 3 });
     expect(shops).toEqual([{ shop: MAIN, ...counts }]);
   });
 

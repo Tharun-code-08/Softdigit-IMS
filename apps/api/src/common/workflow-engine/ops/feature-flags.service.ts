@@ -45,8 +45,12 @@ export const WORKFLOW_FEATURES = [
   'hr-people',
   // The privacy notice for staff, and the yes for their bank account. Platform-only, off by default.
   'hr-notice',
+  // Leave: the types with their rules, and what each person has left. Platform-only, off by default.
+  'hr-leave',
   // The new payroll, which works out PF, ESI and taxes from a month on that the Owner chooses. Platform-only; off until all its parts are there.
   'hr-payroll',
+  // What HR, the Owner and staff are told of: who joins and leaves, what waits, and the notices in the HR app. Platform-only, off by default.
+  'hr-messages',
 ] as const;
 
 export type WorkflowFeature = (typeof WORKFLOW_FEATURES)[number];
@@ -76,8 +80,11 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   // Off: nothing can be changed there, and no login closes by itself. Settings that were saved go on, and the job lines are kept all the same.
   'hr-people': false,
   'hr-notice': false,
+  'hr-leave': false,
   // Off: payroll is as it was before. A company that has started the new one makes no runs from its first month on.
   'hr-payroll': false,
+  // Off: nobody is told, and the app has no list of notices. The notices about pay and bank details do not depend on it.
+  'hr-messages': false,
 };
 
 /**
@@ -125,7 +132,9 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
   'hr-attendance': { description: 'Attendance in HR: shops and check-in rules, shifts, roster, holidays and check-ins.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
   'hr-people': { description: 'HR settings with start dates, the contact person for HR, changing departments, and the job history with the last day and the login of a leaver.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
   'hr-notice': { description: 'The privacy notice for staff with its versions, who has read it, and the yes for the bank account.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
+  'hr-leave': { description: 'Leave in HR: leave types with their rules by date, opening balances, and what each person has left.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-25', reviewBy: '2027-03-25' },
   'hr-payroll': { description: 'The new payroll with PF, ESI and taxes, from a month on that the Owner chooses.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-25', reviewBy: '2027-03-25' },
+  'hr-messages': { description: 'What HR, the Owner and staff are told of: who joins or leaves, what waits in Approvals, and the notices in the HR app.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-25', reviewBy: '2027-03-25' },
 };
 
 /**
@@ -134,6 +143,7 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
  * them: list and companyFilter say how its own switch stands.
  */
 export const FEATURE_NEEDS: Partial<Record<WorkflowFeature, readonly WorkflowFeature[]>> = {
+  'hr-leave': ['hr-attendance', 'hr-people'],
   'hr-payroll': ['hr-office', 'hr-people'],
 };
 

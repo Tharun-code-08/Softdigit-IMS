@@ -12,10 +12,12 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | The privacy notice, and who has read it | **Connected** to the API. Part of every build, for companies with the notice switched on |
 | Roster, shifts, holidays, shops and check-in rules, and how each person checks in | **Connected** to the API. Part of every build, for companies with attendance switched on |
 | Attendance: the day, the month, corrections, selfies | **Connected** to the API. Part of every build, for companies with attendance switched on |
+| Leave types, balances and opening balances | **Connected** to the API. Part of every build, for companies with leave switched on |
 | Home | **Connected** to the API. Part of every build, for companies with it switched on |
 | Approvals: what waits for HR about attendance and phones, and what HR decided | **Connected** to the API. Part of every build, for companies with attendance switched on |
+| Messages: the list behind the bell, and emails to HR and the Owner | **Connected** to the API. Part of every build, for companies with it switched on |
 | Reports: attendance, late, absent, as Excel, CSV or PDF too | **Connected** to the API. Part of every build, for companies with attendance switched on |
-| Leave and permission | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
+| Leave requests with their calendar, permission | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
 
 ## See it
 
@@ -48,22 +50,31 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/attendance?date=2026-12-23&shop=none` | Who is in on one day. `show` is a group (`in`, `late`, `out`, `leave`, `later`, `off`, `no-shift`, `hr-marks`, `look`), `q` a name, `open` the id of an employee whose day is open, `hand` opens "Enter by hand" (`choose`, or an id) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
 | `/hr/attendance/month?month=2026-12&shop=` | Every day of a month for everybody. `open` and `day` open one day. "Change many days" from last month on | the same |
 | `/hr/attendance/selfies?date=` | Check-ins with a photo | the same, and `attendance:private` |
+| `/hr/leave/balances?search=&shop=none` | What everybody has left, one column for each leave type. `open` is the id of an employee whose lines are open, `year` their leave year. `/hr/leave` leads here | `employee:write`, and the switch `hr-leave`. In a company with an HR role only the Owner and HR |
+| `/hr/leave/balances/import` | Opening balances from an Excel file: template, check, save | the same |
+| `/hr/leave/types` | Leave types and their rules from a day on. `?archived=yes` shows the archived ones too | the same |
 | `/hr/approvals?tab=decided&kind=CORRECTION&shop=none` | What waits, the longest first, and what was decided in the last 30 days. `kind` is `CORRECTION`, `CHECK_IN`, `CHECK_OUT`, `DAY`, `NEW_PHONE` or `NOTICE` (only what waits), `for=owner` leaves what the Owner alone can decide, `open` a person and a day (`id:2026-12-23`) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
 | `/hr/reports?from=2026-12-01&to=2026-12-25&shop=none&search=` | How many days everybody was present, absent, late or off, for at most 92 days. Without a period: this month up to today | the same |
 | `/hr/reports/late`, `/hr/reports/absent` | Every late or absent day. `open` is a person and a day (`id:2026-12-23`), the rest as above | the same |
+| `/hr/reports/joiners-and-leavers` | Who joined and who left, with the job of that day. The period, the shop and the search as above. No pay is in it, so it also has people whose pay is hidden. Unlike the reports above, its file needs a fresh code, and each one stands in the change history | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/employees/import` | New people from an Excel file: template, check, save | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/setup` | What is entered and what is still missing, with the page of each line. `?show=Still+open` leaves out what is done | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/settings/company` | What happens with a new phone and after a forgotten check-out, how many days back somebody can ask for a correction, and who stands for HR: today, coming and earlier values. `/hr/settings` leads here | `employee:write`, and the switch `hr-people` |
 | `/hr/settings/departments` | Departments: add, rename, archive. `?archived=yes` shows the archived ones too | the same |
+| `/hr/settings/leave` | The first day of leave and the month with which the leave year starts. Both close with the first balance | the same, and the switch `hr-leave` |
 | `/hr/settings/privacy-notice` | The privacy notice: draft and versions. `?view=Who+has+read+it` shows the answers, with `show` and `search`, and records signatures on paper | `employee:write`, changes for the Owner and HR, and its own switch |
 | `/hr/settings/roles` | Who works for HR and who sees salaries, what each person still has to do, the invitations to work for HR, and the roles that give rights | the Owner. In the menu for a company with an HR role, and without one while somebody still has something to take away |
 
 The switch is the `hr-attendance` feature flag, off by default. The pages ask `GET /hr-setup/available`. While it is off,
-"Attendance", "Shifts and roster", "Approvals" and "Reports" are not in the menu, their addresses say so, and the card "How this person checks in"
-does not show. That is the same in development: these pages need a sign-in and the API there too.
+"Attendance", "Shifts and roster" and "Approvals" are not in the menu, their addresses say so, and the card "How this person checks in"
+does not show. "Reports" then has only joiners and leavers, when `hr-people` is on. That is the same in development: these pages need a sign-in and the API there too.
 
 "Use my location" on a shop works only when the site's `Permissions-Policy` header has `geolocation=(self)`. While the
 header forbids it, the button is not shown.
+
+Leave has its own switch, the `hr-leave` feature flag, off by default. It needs `hr-attendance` and `hr-people`. The pages ask
+`GET /hr-leave/available`, which also has the first day of leave. While it says no, or the server does not know the address
+yet, "Leave" is not in the menu, and the settings and the change history have nothing about it.
 
 The privacy notice has its own switch, the `hr-notice` feature flag, also off by default. The page asks
 `GET /hr-notice/available`. While that says no, or the server does not know the address yet, the page is not in the menu.
@@ -82,6 +93,19 @@ or a server that does not know the address, means that it is off. While it is of
 without it. With it on, what somebody is paid is set on the tab "Salary" of the employee, because every change needs a
 reason, and the page "Pay structures" and the field "Basic pay" of the form go. Every new page and field for it asks
 `usePaySetup` first.
+
+Messages have their own switch, the `hr-messages` feature flag, off by default. With it on, and only then:
+
+- HR and the Owner see behind the bell what waits in Approvals, in one line that leads there. Each person has at most one
+  unread line of it, and it goes away when nothing waits any more. While something waits, one email a day goes out at 9:00.
+  What only the Owner can decide goes to the Owner alone, and a new request of that kind is sent to them at once.
+- The Owner is told who was added, who leaves or stays and whose joining day changed, when somebody else entered it. The
+  email about it comes in the evening. What the Owner is told of pay and bank details does not need this switch.
+- The HR app has a list of what concerns the person: `GET /hr/me/notices`. It is worked out from the history, the requests
+  and the days each time. Only what somebody has opened is stored.
+
+What waits needs attendance switched on too. The HR app does not get messages on a locked phone yet: that needs a Firebase
+project for the app first.
 
 App logins show only for companies with the `hr-app-logins` feature flag. A login that is already open, and the phones it
 is used on, still show on the employee's page without it. A new phone waits until the Owner or HR approves it, unless the company accepts new phones at once (`/hr/settings/company`).
@@ -157,14 +181,20 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   is saved: the desktop app has no new tabs.
 - `employees/NumberField.tsx` and `employees/HiddenNumber.tsx` are for the numbers that are saved encrypted. The page has
   only the masked number, so the form sends a new one, `null` to remove the saved one, or nothing.
+- `leave/` has the leave types, the balances and the opening balances, with `@/hooks/use-leave`. The server works out every balance.
+  `leave/leave-form.ts` says which fields a kind of leave has, and sends for the others what the kind fixes: change it
+  together with the server's `modules/hr-leave/leave-rules.ts`. An opening balance goes back with the number the window
+  showed, so nobody writes over what somebody else has entered.
 - `import/` adds new people from Excel. The server reads and checks the file, and says every problem of every row. Nothing is
   kept between the check and the save, so the file is sent twice; the key that goes with it adds nobody twice.
+  `import/use-file-import.ts` has these steps and `import/Problems.tsx` the table of problems, for the opening balances too.
 - `roster/shift-times.ts` works out the hours and the warnings of a shift while typing, by the same rule as the server's
   `modules/hr-setup/shift-times.ts`. Change both together.
 - `roster/roster-hints.ts` works out the hints for a week: no day off, and more than 48 hours of work. Only the browser has
   them, and they never stop a save.
 - `attendance/day-text.ts` has every word for a day: its result, its groups, and why it waits for HR. The server works the
   day out and never sends a sentence for it. A new state or mark there needs its word here and in `ui/status.ts`.
+  A day that HR left as it is has `kept` with the reason: a shift on a holiday on which nobody worked.
   Which group somebody is in is `place`, from the server too, so that this page and Home count the same.
 - `attendance/clock.ts` shows instants by the clocks of the company, with the date when it is another day than the one shown.
 - `attendance/CorrectDialog.tsx` is the one window for times and results by hand, for one day or many. It saves only after

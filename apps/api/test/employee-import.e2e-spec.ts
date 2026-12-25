@@ -131,7 +131,7 @@ describe('Import of employees (e2e)', () => {
     expect(added).toMatchObject({ reason: 'From an Excel file' });
     expect(Object.fromEntries(added.changes.map(({ field, to }: Json) => [field, to]))).toMatchObject({ name: 'Bala Kumar', departmentId: 'Packing', reportsToId: 'Chitra Devi', panNumber: '•••• 234F', legalGroup: 'WORKER', apprentice: 'true' });
     expect(await prisma.hrHistory.findMany({ where: { companyId: owner.companyId, action: 'DEPARTMENT_ADDED' }, select: { changes: true, reason: true } })).toEqual([{ changes: [{ field: 'department', from: null, to: 'Packing' }], reason: 'From an Excel file' }]);
-    expect(await prisma.hrOwnerAlert.count({ where: { companyId: owner.companyId } })).toBe(0);
+    expect(await prisma.hrOwnerAlert.findMany({ where: { companyId: owner.companyId }, select: { kind: true } })).toEqual([{ kind: 'STAFF' }, { kind: 'STAFF' }]);
     // Numbers only: no names in what is kept of the file, or in the general audit log.
     const [audit] = await prisma.auditLog.findMany({ where: { companyId: owner.companyId, entityType: 'EMPLOYEE_IMPORT' } });
     expect(audit.newValues).toEqual({ people: 2, departments: 1 });

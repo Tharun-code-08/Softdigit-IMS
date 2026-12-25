@@ -30,7 +30,7 @@ const settle = () => act(async () => { await new Promise((resolve) => setTimeout
 
 /** What the server answers to somebody who works only for HR, beside the HR addresses. Everything else is refused. */
 const OPEN = ['/auth/me', '/auth/hr-access', '/auth/account-security', '/auth/mfa/status', '/me/config', '/notifications', '/notifications/unread/count'];
-const HR_ADDRESS = /^\/(attendance|employees|staff-logins|hr-setup|payroll|hr-approvals|hr-history|hr-home|hr-notice|hr-roles|hr-settings|roster|shifts|hr-shops|hr-holidays|check-in-rules)(\/|$)/;
+const HR_ADDRESS = /^\/(attendance|employees|staff-logins|hr-setup|payroll|hr-approvals|hr-history|hr-home|hr-leave|hr-notice|hr-roles|hr-settings|roster|shifts|hr-shops|hr-holidays|check-in-rules)(\/|$)/;
 const asked = () => [...new Set(api.get.mock.calls.map(([url]) => String(url)))];
 const refused = () => asked().filter((url) => !OPEN.includes(url) && !HR_ADDRESS.test(url));
 

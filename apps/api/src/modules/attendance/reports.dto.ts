@@ -1,11 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { IsCalendarDay } from '../../common/dto/is-calendar-day.decorator';
+import { FORMATS, type Format } from '../../common/spreadsheets/table-file';
 import { HrSetupAnswer } from '../hr-setup/hr-setup.dto';
 import { NO_SHOP } from '../hr-setup/roster.dto';
 import { MonthDayDto, PersonDto } from './attendance.dto';
 import { DayShiftDto } from './punches.dto';
-import { FORMATS, type Format } from './report-file';
 import { REPORTS, type DayLine, type PersonLine, type Report, type ReportDay } from './report-lines';
 
 const DAY = { message: 'Use a day like 2027-01-15.' };

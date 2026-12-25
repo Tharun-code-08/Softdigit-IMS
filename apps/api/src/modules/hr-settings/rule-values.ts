@@ -1,6 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { isCalendarDate } from '../../common/config/custom-fields';
+import { companyToday } from '../../common/utils/tenant-today';
 import type { PrismaService } from '../../prisma/prisma.service';
-import { refused } from '../hr-setup/refusals';
+import { assertStartMayChange, hasLeaveLines } from '../hr-leave/leave.loader';
+import { firstOpenDay, inWords, refused } from '../hr-setup/refusals';
+import { formatDay, parseDay } from '../payroll/pay-lines';
 import type { RuleKey, RuleValues } from './company-rules';
 import { possibleContacts } from './hr-contact';
 
@@ -9,10 +14,16 @@ export type Names = Map<string, string>;
 export const NO_LONGER_HERE = 'A former user';
 
 type Form<V> = {
+  /** How the history calls the value. */
+  field: string;
   /** The value that is kept, or a refusal that names the field. */
   check: (value: unknown, at: { prisma: PrismaService; companyId: string }) => V | Promise<V>;
   /** The value in words. */
   text: (value: V, names: Names) => string;
+  /** Only of a setting that can close: whether it cannot change any more. */
+  isClosed?: (db: Prisma.TransactionClient, companyId: string) => Promise<boolean>;
+  /** Refuses a change of a closed one, or one that does not fit the rest. In the transaction of the change, once it is written. */
+  assertMayChange?: (tx: Prisma.TransactionClient, companyId: string, today: Date) => Promise<void>;
 };
 
 const NEW_PHONE: Record<RuleValues['NEW_PHONE'], string> = {
@@ -28,6 +39,7 @@ const FORGOTTEN_CHECK_OUT: Record<RuleValues['FORGOTTEN_CHECK_OUT'], string> = {
 /** What each setting takes, and how its value reads. */
 export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
   NEW_PHONE: {
+    field: 'value',
     check: (value) => {
       if (value !== 'FLAG' && value !== 'ACCEPT') throw refused('value', 'Choose FLAG or ACCEPT.');
       return value;
@@ -35,6 +47,8 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
     text: (value) => NEW_PHONE[value],
   },
   HR_CONTACT: {
+    // The history shows the login behind it by name.
+    field: 'userId',
     check: async (value, { prisma, companyId }) => {
       if (value === null) return null;
       const contact = (await possibleContacts(prisma, companyId)).find(({ userId }) => userId === value);
@@ -44,6 +58,7 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
     text: (value, names) => (value === null ? 'The Owner' : (names.get(value) ?? NO_LONGER_HERE)),
   },
   FORGOTTEN_CHECK_OUT: {
+    field: 'value',
     check: (value) => {
       if (value !== 'CLOSE' && value !== 'LEAVE_OPEN') throw refused('value', 'Choose CLOSE or LEAVE_OPEN.');
       return value;
@@ -51,13 +66,38 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
     text: (value) => FORGOTTEN_CHECK_OUT[value],
   },
   CORRECTION_DAYS: {
+    field: 'value',
     check: (value) => {
       if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 31) throw refused('value', 'Enter a whole number from 1 to 31.');
       return value;
     },
     text: (value) => (value === 1 ? '1 day back' : `${value} days back`),
   },
+  LEAVE_YEAR_START: {
+    field: 'leaveYearStart',
+    check: (value) => {
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 12) throw refused('value', 'Choose a month.');
+      return value;
+    },
+    text: (month) => new Date(Date.UTC(2000, month - 1, 1)).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', timeZone: 'UTC' }),
+    isClosed: hasLeaveLines,
+    assertMayChange: assertStartMayChange,
+  },
+  LEAVE_FROM: {
+    field: 'leaveFrom',
+    check: async (value, { prisma, companyId }) => {
+      const today = await companyToday(prisma, companyId);
+      const [first, last] = [firstOpenDay(today), new Date(Date.UTC(today.getUTCFullYear() + 1, today.getUTCMonth(), 1))];
+      const isOpen = typeof value === 'string' && isCalendarDate(value) && value.endsWith('-01') && value >= formatDay(first) && value <= formatDay(last);
+      if (!isOpen) throw refused('value', `Choose the first day of a month, from ${inWords(first)} to ${inWords(last)}.`);
+      return value;
+    },
+    text: (value) => (value === null ? 'Not set' : inWords(parseDay(value))),
+    isClosed: hasLeaveLines,
+    assertMayChange: assertStartMayChange,
+  },
   DAYS_FROM: {
+    field: 'value',
     check: (value) => {
       if (value !== 'TYPED') throw refused('value', 'Choose TYPED.');
       return value;

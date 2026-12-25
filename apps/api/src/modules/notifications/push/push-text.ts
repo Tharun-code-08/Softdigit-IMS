@@ -49,6 +49,8 @@ const BY_TYPE: Partial<Record<AlertType, string>> = {
   SUPPORT_REPLY: 'SoftDigit support replied',
   HR_BANK_CHANGED: 'Bank details of staff were changed',
   HR_PAY_CHANGED: 'Pay of staff was changed',
+  HR_STAFF_CHANGED: 'Somebody joins, leaves or comes back',
+  HR_WAITING: 'Something waits for you in HR',
 };
 
 /**

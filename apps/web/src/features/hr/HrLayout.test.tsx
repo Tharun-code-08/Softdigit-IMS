@@ -16,14 +16,16 @@ vi.mock('@/hooks/use-me-config', () => ({ useMeConfigSync: () => {}, useMeConfig
 
 const Address = () => <output data-testid="address">{useLocation().pathname}</output>;
 function open() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/hr/employees']}>
         <Address />
         <Routes><Route path="/hr/*" element={<HrLayout><p>The page</p></HrLayout>} /><Route path="*" element={null} /></Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 beforeEach(() => {
@@ -51,6 +53,24 @@ describe('switching the app from HR', () => {
     fireEvent.click(menu.getByRole('button', { name: 'Switch app' }));
     expect(await screen.findByTestId('app-launcher')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'HR menu' })).not.toBeInTheDocument();
+  });
+});
+
+describe('“Reports” without attendance', () => {
+  it('leads to joiners and leavers, and stays one entry when HR locks', async () => {
+    let isLocked = false;
+    api.get.mockImplementation(async (url: string) => {
+      if (url === '/hr-setup/available' && isLocked) throw { response: { status: 403, data: { success: false, error: { code: 'HR_LOCKED', message: 'Locked' } } } };
+      if (url === '/hr-setup/available') return { data: { success: true, data: { available: false }, meta: {} } };
+      if (url === '/hr-settings') return { data: { success: true, data: [], meta: {} } };
+      throw new Error(`no answer for ${url}`);
+    });
+    const client = open();
+    const addresses = () => screen.queryAllByRole('link', { name: 'Reports' }).map((link) => link.getAttribute('href'));
+    await waitFor(() => expect(addresses()).toEqual(['/hr/reports/joiners-and-leavers']));
+    isLocked = true;
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(addresses()).toEqual(['/hr/reports']));
   });
 });
 

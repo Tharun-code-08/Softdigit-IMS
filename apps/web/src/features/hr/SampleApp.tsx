@@ -7,7 +7,6 @@ import { HrLayout } from './HrLayout';
 import { MeContext } from './me';
 import { LeaveCalendarPage } from './pages/LeaveCalendarPage';
 import { LeaveRequestsPage } from './pages/LeaveRequestsPage';
-import { LeaveTypesPage } from './pages/LeaveTypesPage';
 import { PermissionPage } from './pages/PermissionPage';
 import { ButtonLink, EmptyState } from './ui/basics';
 import { Loaded } from './ui/page';
@@ -21,13 +20,12 @@ export function SampleApp() {
   return (
     <Routes>
       <Route element={<SampleFrame />}>
-        <Route path="leave" element={<LeaveRequestsPage />} />
+        <Route path="leave/requests" element={<LeaveRequestsPage />} />
         <Route path="leave/calendar" element={<LeaveCalendarPage />} />
-        <Route path="leave/types" element={<LeaveTypesPage />} />
         <Route path="leave/permission" element={<PermissionPage />} />
         <Route
           path="*"
-          element={<EmptyState icon="search" title="This page does not exist" body="The link may be old or mistyped." action={<ButtonLink to="/hr/leave">Open the leave requests</ButtonLink>} />}
+          element={<EmptyState icon="search" title="This page does not exist" body="The link may be old or mistyped." action={<ButtonLink to="/hr/leave/requests">Open the leave requests</ButtonLink>} />}
         />
       </Route>
     </Routes>

@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ValidationPipe, type Type, type
 import { daysInclusive, formatDay, parseDay } from '../payroll/pay-lines';
 
 /** The page puts the sentence beside the field, so a refusal names it as the body does. */
-export const refused = (field: string, message: string) => new BadRequestException({ message, details: { field } });
+export const refused = (field: string, message: string, more: object = {}) => new BadRequestException({ message, details: { field, ...more } });
 export const taken = (field: string, message: string) => new ConflictException({ message, details: { field } });
 
 /** The first day of last month, which is still open for pay. */

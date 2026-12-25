@@ -136,6 +136,9 @@ class StartPartsDto {
 
   @ApiProperty()
   team!: boolean;
+
+  @ApiProperty({ description: 'The list of notices, GET /hr/me/notices' })
+  messages!: boolean;
 }
 
 export class HrAppStartDto {

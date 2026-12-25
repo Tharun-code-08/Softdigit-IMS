@@ -40,6 +40,10 @@ type OwnedRecord = { id: string | null; userId: string | null };
  */
 export const isOwnerOrHr = ({ role, isHr }: Pick<RequestUser, 'role' | 'isHr'>): boolean => role === RoleName.OWNER || !!isHr;
 
+/** Whether a record is somebody's own. The Owner's never counts as such: nobody else could change it. */
+export const isOwnRecord = (user: Pick<Person, 'id' | 'role' | 'ownEmployeeId'>, { id, userId }: OwnedRecord): boolean =>
+  user.role !== RoleName.OWNER && (userId === user.id || (!!id && id === user.ownEmployeeId));
+
 /** Who may do what in HR, for one person and one request. Nothing is refused here while the company has no HR role. */
 export class HrRules {
   constructor(
@@ -69,7 +73,7 @@ export class HrRules {
 
   /** Whether this is the person's own record, which only the Owner may change where it touches pay or the job. */
   isOwn(employee: OwnedRecord): boolean {
-    return this.isOn && !this.isOwner && (employee.userId === this.user.id || (!!employee.id && employee.id === this.user.ownEmployeeId));
+    return this.isOn && isOwnRecord(this.user, employee);
   }
 
   /** `withJob` where the job is refused too: a company with hr-people. */
