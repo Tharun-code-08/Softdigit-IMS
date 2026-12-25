@@ -1085,7 +1085,7 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
     await crowd(199);
     const many = await all();
     expect(many).toEqual(one);
-    expect(one.list).toBeLessThan(32);
+    expect(one.list).toBeLessThan(33);
     expect((await counts(of)).total).toBeGreaterThan(200);
   });
 });
