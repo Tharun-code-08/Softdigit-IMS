@@ -170,11 +170,32 @@ describe('the card', () => {
 
   it.each<[string, AccountLine[]]>([['no line', []], ['a line that says so', [line({ ...none, from: '2026-12-20', by: 'Meena Iyer' })]]])('says that nothing is saved with %s', async (_, lines) => {
     accounts.lines = lines;
+    record = { ...plain, ...bank, bankAccountNumber: null };
     const card = await openCard();
     expect(card.getByText('No account is saved. This person can be paid by cheque or cash.')).toBeInTheDocument();
     expect(card.getAllByText('None today.')).toHaveLength(2);
     expect(card.queryAllByText(/^Since 20 Dec 2026\. Entered by Meena Iyer/)).toHaveLength(lines.length);
     expect(buttons(card)).toEqual(['Enter an account', 'Enter a UPI ID']);
+  });
+
+  it.each<[string, AccountLine[]]>([['nothing else', []], ['a UPI ID', [upi]]])('says that an older number is not in the list yet, beside %s', async (_, lines) => {
+    accounts.lines = lines;
+    const card = await openCard();
+    expect(card.getByText('An older number is not in the list yet. Reload the page a little later.')).toBeInTheDocument();
+    expect(card.queryByText(/No account is saved/)).not.toBeInTheDocument();
+    expect(card.queryAllByText('None today.')).toHaveLength(lines.length ? 0 : 1);
+  });
+
+  it('says that nothing is saved when an account ends today and the record still has it', async () => {
+    accounts.lines = [line({ ...none, id: 'l2', from: '2026-12-25', by: 'Meena Iyer', at: '2026-12-20T06:00:00.000Z' }), line({ state: 'PAST' })];
+    const card = await openCard();
+    expect(card.getByText(/^No account is saved/)).toBeInTheDocument();
+    expect(card.queryByText(/An older number/)).not.toBeInTheDocument();
+  });
+
+  it('names the end of an account when that is taken back', async () => {
+    accounts.lines = [{ ...coming, ...none }, line()];
+    expect(buttons(await openCard())).toContain('Take it back: No account from 1 Feb 2027');
   });
 
   it('shows an account of which only a part is there', async () => {
@@ -239,6 +260,47 @@ describe('the full number', () => {
     await waitFor(() => expect(askedFor(ADDRESS)).toBeGreaterThan(before));
   });
 
+  it('is not shown beside the old account when another one that ends alike was entered elsewhere', async () => {
+    const card = await openCard();
+    api.post.mockImplementationOnce(async () => {
+      accounts = { ...accounts, version: 8, lines: [line({ id: 'l9', from: '2026-12-25', by: 'Meena Iyer', at: '2026-12-25T05:59:00.000Z' }), line({ state: 'PAST' })] };
+      return ok({ value: '500099992222' });
+    });
+    press(card, 'Show full number');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('The account has just changed. Look at it again first.', expect.anything()));
+    expect(await card.findByText('Since 25 Dec 2026. Entered by Meena Iyer on 25 Dec 2026.')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('500099992222');
+  });
+
+  it('is not shown when the accounts do not load again', async () => {
+    api.post.mockResolvedValueOnce(ok({ value: '500011112222' }));
+    const card = await openCard();
+    answers[ADDRESS] = () => { throw refusal(500, 'INTERNAL', 'Server trouble'); };
+    press(card, 'Show full number');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Server trouble', expect.anything()));
+    expect(document.body).not.toHaveTextContent('500011112222');
+  });
+
+  it('is offered once the record that was loaded before is loaded again', async () => {
+    record = { ...plain, ...bank, version: 7 };
+    answers[ADDRESS] = () => {
+      record = { ...plain, bankAccountName: 'Asha Raman', bankAccountNumber: '•••• 4444', bankIfsc: 'ICIC0000456', upiId: null, version: 8 };
+      return { ...accounts, version: 8, lines: [{ ...coming, state: 'CURRENT', from: '2026-12-25' }, line({ state: 'PAST' })] };
+    };
+    const card = await openCard();
+    expect(await card.findByRole('button', { name: 'Show full number' })).toBeInTheDocument();
+    expect(askedFor('/employees/e1')).toBe(2);
+  });
+
+  it('loads the record again only once while the two go on being different', async () => {
+    record = { ...plain, ...bank, version: 6 };
+    await openCard();
+    await waitFor(() => expect(askedFor('/employees/e1')).toBe(2));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(askedFor('/employees/e1')).toBe(2);
+    expect(askedFor(ADDRESS)).toBe(1);
+  });
+
   describe('belongs to a line', () => {
     const today = '2026-12-25';
     const before = line({ state: 'PAST' });
@@ -255,6 +317,9 @@ describe('the full number', () => {
       ['that was entered from today', { ...started, at: '2026-12-25T06:00:00.000Z' }, [{ ...started, at: '2026-12-25T06:00:00.000Z' }, before], bank, true],
       ['not on a page from yesterday, when the next one ends alike', before, [before, { ...started, state: 'COMING' }], bank, false],
       ['before another one that ends alike has started', before, [before, { ...started, state: 'COMING', from: '2027-02-01' }], bank, true],
+      ['on its first day, when the one before has another IFSC code', started, [started, { ...before, ifsc: 'ICIC0000456' }], bank, true],
+      ['on its first day, when the one before has another name', started, [started, { ...before, holder: 'A. Rao' }], bank, true],
+      ['not on a page from yesterday, also when the next one has another IFSC code', before, [before, { ...started, state: 'COMING', ifsc: 'ICIC0000456' }], bank, false],
     ])('%s', (_, shown, lines, saved, expected) => {
       expect(isInRecord(shown, lines.map((other) => (other.id === shown.id ? shown : other)), saved, today)).toBe(expected);
     });
@@ -369,6 +434,53 @@ describe('entering an account', () => {
     expect(dialog.getByLabelText('From')).toHaveAccessibleDescription('This takes the place of what is entered for that day.');
   });
 
+  it.each<[string, string, AccountLine[], string]>([
+    ['the account before, and what comes after', '2027-01-10', [coming, line()], 'Today, or a later day within a year. The account before stays in use until then. What starts on 1 Feb 2027 stays.'],
+    ['no account before when the newest line before says that there is none', '2027-03-01', [{ ...coming, ...none }, line()], 'Today, or a later day within a year.'],
+    ['the account before when it follows a time without one', '2027-03-01', [coming, line({ ...none, from: '2026-12-20' })], 'Today, or a later day within a year. The account before stays in use until then.'],
+    ['the nearest of those that come after', '2027-01-10', [{ ...coming, id: 'l3', from: '2027-04-01' }, coming], 'Today, or a later day within a year. What starts on 1 Feb 2027 stays.'],
+    ['what comes after the one that is replaced', '2027-02-01', [{ ...coming, id: 'l3', from: '2027-04-01' }, coming, line()], 'This takes the place of what is entered for that day. What starts on 1 Apr 2027 stays.'],
+  ])('names under the day %s', async (_, from, lines, help) => {
+    accounts.lines = lines;
+    const dialog = await enter();
+    type(dialog, 'From', from);
+    expect(dialog.getByLabelText('From')).toHaveAccessibleDescription(help);
+  });
+
+  it.each([
+    ['holder', 'Account holder', 'The name can have at most 150 letters.'], ['account', 'Account number', 'Account number: type the full number.'],
+    ['ifsc', 'IFSC code', 'An IFSC code has 11 characters, such as HDFC0000123.'], ['upi', 'UPI ID', 'A UPI ID looks like name@bank.'],
+  ])('shows a refusal of "%s" at its field', async (field, label, message) => {
+    api.post.mockRejectedValueOnce(refusal(400, 'BAD_REQUEST', message, { field }));
+    const dialog = await enter(field === 'upi' ? 'Enter a UPI ID' : 'Enter an account');
+    if (field === 'upi') type(dialog, 'UPI ID', 'asha');
+    else fill(dialog);
+    press(dialog, 'Save');
+    await waitFor(() => expect(dialog.getByLabelText(label)).toHaveAccessibleDescription(message));
+    expect(dialog.getAllByText(message)).toHaveLength(1);
+  });
+
+  it('loads what hangs on it again, and waits for the record before it closes', async () => {
+    record = { ...plain, ...bank, version: 7 };
+    const dialog = await enter();
+    for (const root of ['hr-history', 'hr-notice', 'hr-home']) client.setQueryData([root, 'seen before'], 'old');
+    const isOld = (root: string) => client.getQueryState([root, 'seen before'])?.isInvalidated;
+    let answer: () => void = () => undefined;
+    answers['/employees/e1'] = () => new Promise((resolve) => { answer = () => resolve({ ...record, version: 8 }); });
+    const before = askedFor('/employees/e1');
+    fill(dialog);
+    press(dialog, 'Save');
+    await waitFor(() => expect(askedFor('/employees/e1')).toBe(before + 1));
+    await waitFor(() => expect(client.isFetching()).toBe(1));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(['hr-history', 'hr-notice', 'hr-home'].map(isOld)).toEqual([true, true, true]);
+    answer();
+    await isClosed();
+    expect(askedFor('/employees/e1')).toBe(before + 1);
+  });
+
   it('works with the keyboard alone, and gives it back to the card', async () => {
     const card = await openCard();
     const user = userEvent.setup({ delay: null });
@@ -430,6 +542,15 @@ describe('taking back', () => {
     expect(api.delete.mock.calls).toEqual([[`${ADDRESS}/l2`, { params: { version: 7 } }]]);
     expect(screen.queryByText(/4444/)).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Bank' })).toHaveFocus();
+  });
+
+  it('goes on with the version it was opened with when the accounts load again behind it', async () => {
+    const dialog = await takeBack();
+    accounts = { ...accounts, version: 9, lines: [coming, upi, line()] };
+    void client.invalidateQueries({ queryKey: ['payroll'] });
+    await screen.findByText('asha@bank');
+    press(dialog, 'Take it back');
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith(`${ADDRESS}/l2`, { params: { version: 7 } }));
   });
 
   it('says why not, also when the line is gone behind the window', async () => {

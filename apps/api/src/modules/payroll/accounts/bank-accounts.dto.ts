@@ -96,7 +96,7 @@ class BankAccountLineDto {
 }
 
 export class BankAccountsDto {
-  @ApiProperty({ type: 'integer', description: 'The version of the employee. A change sends the one that was opened' })
+  @ApiProperty({ type: 'integer', description: 'The version of the employee, with the accounts that are shown as CURRENT. A change sends the one that was opened' })
   version!: number;
 
   @ApiProperty({ description: 'False without the right to change it, and for the own record' })
