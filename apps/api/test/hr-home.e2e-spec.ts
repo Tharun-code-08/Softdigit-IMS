@@ -333,7 +333,8 @@ describe('Home of HR (e2e)', () => {
       await known('Farid', { shopId: other.id });
       await known('Gone', { status: 'EXITED', isActive: false });
       await prisma.hrHomeShop.createMany({ data: [asha, bala, chitra, deepa].map(({ id }) => ({ companyId, employeeId: id, shopId: owner.shopId })) });
-      await usual([asha, bala], shiftId);
+      // Off tomorrow: from 20:00 on, a check-in would count for the shift that begins at midnight.
+      await usual([asha, bala], shiftId, [new Date(day(1)).getUTCDay()]);
       await usual([chitra], shiftId, [new Date(day()).getUTCDay()]);
       const justNow = new Date(Date.now() - 1000);
       await prisma.hrPunch.create({ data: { companyId, employeeId: asha.id, key: randomUUID(), kind: 'IN', secondsAgo: 0, timeSure: true, phoneTime: justNow.toISOString(), deviceId: 'one', time: justNow, receivedAt: justNow, refused: false, marks: [], place: 'AT_SHOP', shopId: owner.shopId, distance: 0, photo: 'NONE' } });
