@@ -1,0 +1,153 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { AlertType, type HrWaitingMessage, NotificationModule, NotificationPriority, RoleName, SubscriptionStatus } from '@prisma/client';
+import { memberOf } from '../../common/auth/company-members';
+import { HrRules } from '../../common/auth/hr-office.service';
+import { hasRealEmail } from '../../common/auth/no-email';
+import { renderNoticeEmail } from '../../common/mail/design/notice';
+import { MailService } from '../../common/mail/mail.service';
+import { resolvePublicWebOrigin } from '../../common/mail/portal-url';
+import { TenantContext } from '../../common/tenant/tenant-context';
+import { companyTimeZone } from '../../common/utils/tenant-today';
+import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
+import { PrismaService } from '../../prisma/prisma.service';
+import { ApprovalsService } from '../attendance/approvals.service';
+import type { ApprovalKind } from '../attendance/waiting';
+import { hrLogins } from '../hr-settings/hr-contact';
+import { countKinds, waitingInApp, waitingMail } from './waiting-text';
+import { isMailDue, LOOK_EVERY, OPENED_KEPT } from './waiting-times';
+
+type Line = { kind: ApprovalKind; since: Date };
+type Reader = { id: string; email: string; forOwner: boolean; lines: Line[] };
+
+const SHOWN_IN_APP = 30 * 24 * 60 * 60_000;
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Tells HR and the Owner what waits in Approvals: behind the bell when something new waits, and by email once a day. Each of
+ * them hears only of what they may decide. Nothing is queued: every look starts from the list itself, so what was decided
+ * meanwhile is not told.
+ */
+@Injectable()
+export class HrWaitingService {
+  private readonly logger = new Logger(HrWaitingService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly flags: FeatureFlagsService,
+    private readonly approvals: ApprovalsService,
+    private readonly mailer: MailService,
+    private readonly config: ConfigService,
+  ) {}
+
+  /** For every company with the switch on; called with system access, which finds them. */
+  async run(now = new Date()): Promise<void> {
+    await this.prisma.hrOpenedNotice.deleteMany({ where: { openedAt: { lt: new Date(now.getTime() - OPENED_KEPT) } } });
+    // On an ended plan nobody can decide, so nobody is asked to.
+    const companies = await this.prisma.company.findMany({
+      where: { id: await this.flags.companyFilter('hr-messages'), isActive: true, subscriptionStatus: SubscriptionStatus.ACTIVE },
+      orderBy: { id: 'asc' }, select: { id: true, companyName: true },
+    });
+    for (const { id: companyId, companyName } of companies) {
+      try {
+        await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, () => this.look(companyId, companyName, now));
+      } catch (error) {
+        this.logger.error(`Company ${companyId} was not told what waits in HR. It is tried again: ${reasonOf(error)}`);
+      }
+    }
+  }
+
+  private async look(companyId: string, companyName: string, now: Date): Promise<void> {
+    if (!(await this.flags.isEnabled(companyId, 'hr-attendance'))) return;
+    const before = await this.prisma.hrWaitingMessage.findMany({ where: { companyId } });
+    if (!(await this.isTimeToLook(companyId, before, now))) return;
+    const [timeZone, found] = await Promise.all([companyTimeZone(this.prisma, companyId), this.readers(companyId)]);
+    const readers = await this.claim(companyId, found, before, now);
+    if (!readers.length) return;
+
+    const waiting = await this.approvals.waitingIn(companyId, { now, timeZone });
+    const hasHr = found.some(({ rules }) => !rules.isOwner);
+    for (const { id, email, rules, last } of readers) {
+      const forOwner = rules.isOwner && hasHr;
+      const lines = waiting.filter((line) => (rules.isOwner ? !forOwner || line.forOwner : !line.leftToOwner(rules)));
+      const reader: Reader = { id, email, forOwner, lines };
+      const isNew = await this.tellInApp(companyId, reader, last?.toldUntil ?? null, now);
+      // Somebody in HR asks about their own day: only the Owner can answer, and may seldom look here.
+      const asksNow = forOwner && isNew.some(({ kind }) => kind === 'CORRECTION');
+      if (lines.length && (asksNow || isMailDue(last?.mailedAt ?? null, now, timeZone))) await this.mail(companyId, companyName, reader, asksNow, now);
+    }
+  }
+
+  /** A request is told within a minute. What else comes up is found by the clock, and working out the days costs more. */
+  private async isTimeToLook(companyId: string, before: HrWaitingMessage[], now: Date): Promise<boolean> {
+    if (!before.length) return true;
+    const last = new Date(Math.max(...before.map(({ lookedAt }) => lookedAt.getTime())));
+    if (now.getTime() - last.getTime() >= LOOK_EVERY) return true;
+    return (await this.prisma.hrCorrectionRequest.count({ where: { companyId, status: 'WAITING', askedAt: { gt: last } } })) > 0;
+  }
+
+  private async readers(companyId: string): Promise<{ id: string; email: string; rules: HrRules }[]> {
+    const [owners, hr] = await Promise.all([
+      this.prisma.user.findMany({ where: { isActive: true, deletedAt: null, ...memberOf(companyId, { roles: [RoleName.OWNER] }) }, select: { id: true, email: true } }),
+      hrLogins(this.prisma, companyId),
+    ]);
+    const emails = new Map((await this.prisma.user.findMany({ where: { id: { in: hr.map(({ id }) => id) }, deletedAt: null }, select: { id: true, email: true } })).map(({ id, email }) => [id, email]));
+    return [
+      ...owners.map(({ id, email }) => ({ id, email, rules: new HrRules({ id, companyId, role: RoleName.OWNER }, true) })),
+      ...hr.flatMap((login) => (emails.has(login.id) ? [{ id: login.id, email: emails.get(login.id)!, rules: new HrRules(login, true) }] : [])),
+    ];
+  }
+
+  /** Whom this run tells. Another server that looks at the same moment finds the time of the last look changed, and leaves them out. */
+  private async claim<T extends { id: string }>(companyId: string, readers: T[], before: HrWaitingMessage[], now: Date): Promise<(T & { last: HrWaitingMessage | null })[]> {
+    const claimed: (T & { last: HrWaitingMessage | null })[] = [];
+    for (const reader of readers) {
+      const last = before.find(({ userId }) => userId === reader.id) ?? null;
+      const { count } = last
+        ? await this.prisma.hrWaitingMessage.updateMany({ where: { companyId, userId: reader.id, lookedAt: last.lookedAt }, data: { lookedAt: now } })
+        : await this.prisma.hrWaitingMessage.createMany({ data: [{ companyId, userId: reader.id, lookedAt: now }], skipDuplicates: true });
+      if (count) claimed.push({ ...reader, last });
+    }
+    return claimed;
+  }
+
+  /** One unread notice for each person, with everything that waits for them. Answers what is new since the last one. */
+  private async tellInApp(companyId: string, { id: userId, forOwner, lines }: Reader, toldUntil: Date | null, now: Date): Promise<Line[]> {
+    const isNew = lines.filter(({ since }) => !toldUntil || since > toldUntil);
+    const unread = { companyId, userId, type: AlertType.HR_WAITING, isRead: false };
+    if (!lines.length) {
+      await this.prisma.notification.deleteMany({ where: unread });
+      return [];
+    }
+    const { title, message, link } = waitingInApp(countKinds(lines), { forOwner });
+    if (!isNew.length) {
+      // Some of it was decided: the notice that is still unread says what is left.
+      await this.prisma.notification.updateMany({ where: { ...unread, message: { not: message } }, data: { title, message, deepLink: link, actionUrl: link } });
+      return [];
+    }
+    const newest = new Date(Math.max(...isNew.map(({ since }) => since.getTime())));
+    await this.prisma.$transaction([
+      this.prisma.notification.deleteMany({ where: unread }),
+      this.prisma.notification.create({
+        data: {
+          userId, companyId, title, message, type: AlertType.HR_WAITING, priority: NotificationPriority.NORMAL, module: NotificationModule.SYSTEM,
+          deepLink: link, actionUrl: link, expiresAt: new Date(now.getTime() + SHOWN_IN_APP),
+        },
+      }),
+      this.prisma.hrWaitingMessage.updateMany({ where: { companyId, userId }, data: { toldUntil: newest } }),
+    ]);
+    return isNew;
+  }
+
+  /** One that fails is tried again at the next look, until it is too late for today. */
+  private async mail(companyId: string, companyName: string, { id: userId, email: to, forOwner, lines }: Reader, asksNow: boolean, now: Date): Promise<void> {
+    if (!this.mailer.isConfigured() || !hasRealEmail(to)) return;
+    const email = renderNoticeEmail(waitingMail(countKinds(lines), { companyName, origin: resolvePublicWebOrigin(this.config), forOwner, asksNow }));
+    try {
+      await this.mailer.sendPlatformMail({ template: 'hr_waiting', sensitive: true, to, ...email, companyId });
+      await this.prisma.hrWaitingMessage.updateMany({ where: { companyId, userId }, data: { mailedAt: now } });
+    } catch (error) {
+      this.logger.warn(`An email about what waits in HR of company ${companyId} was not sent: ${reasonOf(error)}`);
+    }
+  }
+}

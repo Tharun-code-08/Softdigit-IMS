@@ -32,6 +32,7 @@ export const MAIL_BODY_POLICY = {
   security_alert: 'never',
   whatsapp_link_notice: 'never',
   hr_owner_alert: 'never', // who changed the pay or bank details of whom
+  hr_waiting: 'never', // what waits for HR and the Owner
   backup_delivery: 'never',
   email_preview: 'never',
   // Platform mail: notices, receipts, lifecycle and alerts.

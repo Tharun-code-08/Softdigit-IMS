@@ -31,5 +31,6 @@ import { AttendanceReportsService } from './reports.service';
   imports: [WorkflowEngineModule, HrOfficeModule, HrNoticeModule, StaffLoginsModule, StorageModule, BullModule.registerQueue({ name: PUNCH_CLEANUP_QUEUE })],
   controllers: [AttendanceController, AttendanceReportsController, ApprovalsController, CheckInRulesController, PunchesController, MyAttendanceController, MyCorrectionsController],
   providers: [AttendanceService, AttendanceReportsService, AttendanceChangesService, OpenPunchService, CheckInRulesService, MeService, PunchesService, PunchPhotosService, MyAttendanceService, MyCorrectionsService, ApprovalsService, PunchCleanupService, PunchCleanupScheduler, PunchCleanupProcessor],
+  exports: [ApprovalsService, MeService, MyAttendanceService],
 })
 export class AttendanceModule {}

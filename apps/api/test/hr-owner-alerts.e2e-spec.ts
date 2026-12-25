@@ -23,7 +23,7 @@ type Login = { id: string; email: string; token: string };
 const ACCOUNT = '500011112222';
 const SALARY = 73_911;
 
-/** The Owner is told of every change to pay and bank details by somebody else, over HTTP on a real database. */
+/** The Owner is told of every change to staff, pay and bank details by somebody else, over HTTP on a real database. */
 describe('HR role: notices to the Owner (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
@@ -122,7 +122,7 @@ describe('HR role: notices to the Owner (e2e)', () => {
   const runAt = (at: Date, service = alerts) => JobUsageContext.run({ run: async () => { throw new Error('Active subscription required'); } }, () => service.run(at));
   const run = (time: string, date?: string) => runAt(day(time, date));
 
-  const KINDS = { in: ['HR_BANK_CHANGED' as const, 'HR_PAY_CHANGED' as const] };
+  const KINDS = { in: ['HR_BANK_CHANGED' as const, 'HR_PAY_CHANGED' as const, 'HR_STAFF_CHANGED' as const] };
   const told = (userId = owner.user.id) => prisma.notification.findMany({ where: { userId, companyId: owner.companyId, type: KINDS }, orderBy: { createdAt: 'asc' } });
   const messages = async () => (await told()).map(({ message }) => message).sort();
   const open = () => prisma.hrOwnerAlert.findMany({ where: { companyId: owner.companyId }, orderBy: { createdAt: 'asc' } });
@@ -204,11 +204,43 @@ describe('HR role: notices to the Owner (e2e)', () => {
     expect(mails).toHaveLength(2);
   });
 
+  it('tells who was added and who leaves, once HR has finished, and by email in the evening', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const flags = app.get(FeatureFlagsService, { strict: false });
+    await flags.setEnabled(owner.companyId, 'hr-messages', true);
+    const asha = await call(hr.token, 'post', '/employees', 201, { name: 'Asha Devi', employeeCode: 'OA-NEW', joiningDate: '2026-12-01' });
+    await call(hr.token, 'patch', `/employees/${ravi.id}`, 200, { exitDate: '2026-12-31', status: 'ON_NOTICE' });
+    // Not of their own, and not of a name.
+    await call(owner.token, 'post', '/employees', 201, { name: 'By the Owner', employeeCode: 'OA-OWN' });
+    await call(hr.token, 'patch', `/employees/${ravi.id}`, 200, { name: 'Ravi K' });
+    await madeAt('11:00');
+    await run('11:05');
+    expect(await told()).toEqual([]);
+    await run('11:10');
+    const [notice, ...more] = await told();
+    expect(more).toEqual([]);
+    expect(notice).toMatchObject({ type: 'HR_STAFF_CHANGED', priority: 'NORMAL', title: 'Staff changed', deepLink: '/hr/history?from=2026-12-24&to=2026-12-24' });
+    expect(notice.message).toBe(`${meena()} added "Asha Devi, OA-NEW". ${meena()} entered the last day of "Ravi K, ${ravi.employeeCode}" (before: "Ravi Kumar").`);
+    expect(mails).toEqual([]);
+    await run('18:00');
+    expect(mails.map(({ subject }) => subject)).toEqual(['Staff were added, or leave or come back – "Example Traders"']);
+    expect(mails[0].text).toContain(`"Asha Devi, ${asha.employeeCode}": added by ${meena()}, 24 Dec 2026, 11:00 am IST`);
+    expect(read(mails[0].text)).not.toMatch(/31|notice period/i);
+
+    // Without the switch nothing of it is kept.
+    await flags.setEnabled(owner.companyId, 'hr-messages', false);
+    await call(hr.token, 'post', '/employees', 201, { name: 'Bala', employeeCode: 'OA-OFF' });
+    await madeAt('18:30');
+    await run('19:00');
+    expect([(await told()).length, await prisma.hrOwnerAlert.count({ where: { companyId: owner.companyId, toldAt: null } })]).toEqual([1, 0]);
+  });
+
   it('tells of both kinds when one save changes both, and says who is new', async () => {
     if (!E2E_DB_ENABLED) return;
     // The usual way: first the person, then the pay and the account.
     const anil = await call(hr.token, 'post', '/employees', 201, { name: 'Anil' });
-    expect(await open()).toEqual([]);
+    // Nothing of pay or the account yet. That somebody was added goes with a switch of its own, which is off here.
+    expect((await open()).map(({ kind }) => kind)).toEqual(['STAFF']);
     await pay(anil);
     await bank(anil);
     await madeAt('10:59');

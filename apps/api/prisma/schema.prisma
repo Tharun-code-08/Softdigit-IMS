@@ -649,6 +649,8 @@ model Company {
   employeeSecrets             EmployeeSecret[]
   hrHistory                   HrHistory[]
   hrOwnerAlerts               HrOwnerAlert[]
+  hrWaitingMessages           HrWaitingMessage[]
+  hrOpenedNotices             HrOpenedNotice[]
   hrShopRules                 HrShopRules[]
   shifts                      Shift[]
   shiftVersions               ShiftVersion[]
@@ -1815,6 +1817,7 @@ model User {
   hrDayCorrections         HrDayCorrection[]           @relation("HrDayCorrector")
   hrDayCorrectionsUndone   HrDayCorrection[]           @relation("HrDayCorrectionUndoer")
   hrCorrectionRequests     HrCorrectionRequest[]
+  hrWaitingMessages        HrWaitingMessage[]
   hrNoticesPublished       HrNotice[]                  @relation("HrNoticePublisher")
   hrNoticesEdited          HrNotice[]                  @relation("HrNoticeEditor")
   hrNoticeAnswers          HrNoticeAnswer[]
@@ -3979,6 +3982,10 @@ enum AlertType {
   // HR, to the Owner: somebody changed bank details or pay. Never carries an amount or a number.
   HR_BANK_CHANGED
   HR_PAY_CHANGED
+  // The same for who works here: somebody was added, leaves, stays or comes back, or starts on another day.
+  HR_STAFF_CHANGED
+  // HR, to who decides: what waits in Approvals. Counts only, never a name.
+  HR_WAITING
 }
 
 model Customer {
@@ -12114,6 +12121,7 @@ model Employee {
   confirmedEnds HrConfirmedEnd[]
   corrections   HrDayCorrection[]
   correctionRequests HrCorrectionRequest[]
+  openedNotices      HrOpenedNotice[]
   noticeAnswers HrNoticeAnswer[]
 
   @@unique([companyId, employeeCode])
@@ -12314,6 +12322,8 @@ model HrLawValue {
 enum HrOwnerAlertKind {
   BANK
   PAY
+  /// Who works here, and from when to when.
+  STAFF
 }
 
 /// HR: what the Owner still has to be told of a line of the history, in the app and by email. Written with the line, and
@@ -12338,6 +12348,41 @@ model HrOwnerAlert {
   @@index([companyId, kind, mailedAt])
   @@index([createdAt])
   @@map("hr_owner_alerts")
+}
+
+/// HR: how far somebody who decides in HR has been told of what waits, in the app and by email.
+model HrWaitingMessage {
+  companyId String    @map("company_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  /// The last time the list was looked through for this person.
+  lookedAt  DateTime  @map("looked_at") @db.Timestamptz(6)
+  /// What has waited since this time or longer was told. Null: nothing has waited yet.
+  toldUntil DateTime? @map("told_until") @db.Timestamptz(6)
+  mailedAt  DateTime? @map("mailed_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, userId])
+  @@index([userId])
+  @@map("hr_waiting_messages")
+}
+
+/// HR: a notice that a person has opened in the HR app. The notices themselves are not stored: they are worked out from the
+/// history, the requests and the days. The rows go when the app does not show the notice any more.
+model HrOpenedNotice {
+  companyId  String   @map("company_id") @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  noticeId   String   @map("notice_id") @db.VarChar(80)
+  openedAt   DateTime @default(now()) @map("opened_at") @db.Timestamptz(6)
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@id([employeeId, noticeId])
+  @@index([companyId])
+  @@index([openedAt])
+  @@map("hr_opened_notices")
 }
 
 /// HR: what happens with a check-in outside the shop, or without a location. FLAG lets it through for HR to look at.

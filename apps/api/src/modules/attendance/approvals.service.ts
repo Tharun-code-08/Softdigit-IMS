@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { HrCorrectionRequest } from '@prisma/client';
+import { RoleName, type HrCorrectionRequest } from '@prisma/client';
 import { HrOffice, HrRules } from '../../common/auth/hr-office.service';
 import { payLoginsAmong } from '../../common/auth/pay-logins';
 import type { RequestUser } from '../../common/types/request-user';
@@ -31,10 +31,10 @@ const PEOPLE_AT_ONCE = 500;
 export type Approval = Omit<ApprovalDto, 'day'> & { day: Day | null };
 export type ApprovalsPage<T> = { data: T[]; meta: { nextCursor: string | null; limit: number; hasMore: boolean } };
 type Asked = Clock & { companyId: string; office: HrRules; todayDate: Date };
-/** `forOwner`: nobody in HR can decide about it. */
-type Waiting = { line: Approval; forOwner: boolean };
 /** Whether somebody with these rules has to leave the line to the Owner. */
 type LeftToOwner = (rules: HrRules) => boolean;
+/** `forOwner`: nobody in HR can decide about it. */
+type Waiting = { line: Approval; forOwner: boolean; leftToOwner: LeftToOwner };
 type Phone = { employeeId: string; line: Omit<Approval, keyof PersonDto | 'onlyOwner'>; leftToOwner: LeftToOwner };
 
 const OF_NO_DAY = { date: null, alone: null, forgotten: 0, day: null, punchId: null, request: null, phone: null };
@@ -67,10 +67,18 @@ export class ApprovalsService {
     return pageOf(from < 0 ? [] : lines.slice(from, from + take + 1), take, ({ since }) => since);
   }
 
+  /**
+   * Everything that waits in a company, for the messages to those who decide. Nobody asks here, so nothing is refused: the caller
+   * tells each person only of what they may decide, which is what `leftToOwner` does not leave to the Owner.
+   */
+  async waitingIn(companyId: string, { now, timeZone }: Pick<Clock, 'now' | 'timeZone'>): Promise<{ kind: ApprovalKind; since: Date; forOwner: boolean; leftToOwner: LeftToOwner }[]> {
+    const office = new HrRules({ id: '', companyId, role: RoleName.OWNER }, true);
+    const waiting = await this.waiting(askedAt({ companyId, office, now, timeZone }), {});
+    return waiting.map(({ line: { kind, since }, forOwner, leftToOwner }) => ({ kind, since: new Date(since), forOwner, leftToOwner }));
+  }
+
   private async open(user: RequestUser): Promise<Asked> {
-    const { companyId, office, now, timeZone } = await openForHr(this.prisma, this.hrOffice, user);
-    const todayDate = businessDate(now, timeZone);
-    return { companyId, office, now, timeZone, todayDate, today: formatDay(todayDate), firstDay: formatDay(firstOpenDay(todayDate)) };
+    return askedAt(await openForHr(this.prisma, this.hrOffice, user));
   }
 
   /** Who waits longest comes first. The days go from the first one that can be changed to today. */
@@ -102,7 +110,7 @@ export class ApprovalsService {
         if (!theirs) continue;
         const person = personOf(listed, theirs.person, shopDay);
         const add = (line: Phone['line'], leftToOwner: LeftToOwner) =>
-          lines.push({ line: { ...person, ...line, onlyOwner: leftToOwner(office) }, forOwner: deciders.length > 0 && deciders.every(leftToOwner) });
+          lines.push({ line: { ...person, ...line, onlyOwner: leftToOwner(office) }, forOwner: deciders.length > 0 && deciders.every(leftToOwner), leftToOwner });
         const isOwn: LeftToOwner = (rules) => rules.isOwn(listed);
         for (const day of waitingDays(theirs.days, requestsOf.get(listed.id) ?? [], asked)) add(lineOf(listed.id, day), isOwn);
         for (const { line, leftToOwner } of phonesOf.get(listed.id) ?? []) add(line, leftToOwner);
@@ -134,6 +142,11 @@ export class ApprovalsService {
       leftToOwner: (rules) => !rules.isOwner && (!rules.mayLetIn || rules.isOwn({ id: employeeId, userId }) || employee.payHiddenAt !== null || seesPay.has(userId)),
     }));
   }
+}
+
+function askedAt(open: Pick<Asked, 'companyId' | 'office' | 'now' | 'timeZone'>): Asked {
+  const todayDate = businessDate(open.now, open.timeZone);
+  return { ...open, todayDate, today: formatDay(todayDate), firstDay: formatDay(firstOpenDay(todayDate)) };
 }
 
 const periodOf = ({ todayDate }: Pick<Asked, 'todayDate'>): [Date, Date] => [firstOpenDay(todayDate), todayDate];
