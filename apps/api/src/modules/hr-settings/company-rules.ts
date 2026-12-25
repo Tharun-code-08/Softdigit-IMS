@@ -1,3 +1,4 @@
+import type { WorkflowFeature } from '../../common/workflow-engine/ops/feature-flags.service';
 import { versionOn } from '../hr-setup/shift-times';
 
 /**
@@ -13,11 +14,22 @@ export type RuleValues = {
 };
 export type RuleKey = keyof RuleValues;
 
-/** `start` holds without a line. `whoMayChange` HR: with employee:write, and only the Owner and HR in a company with an HR role. */
-export const COMPANY_RULES = {
-  NEW_PHONE: { start: 'FLAG', whoMayChange: 'HR' },
-  HR_CONTACT: { start: null, whoMayChange: 'HR' },
-} as const satisfies { [K in RuleKey]: { start: RuleValues[K]; whoMayChange: 'HR' | 'OWNER' } };
+/** What a setting takes and how it reads stands in rule-values.ts. */
+type Rule<V> = {
+  /** Holds without a line. */
+  start: V;
+  /** HR: with employee:write, and only the Owner and HR in a company with an HR role. OWNER: nobody but the Owner. */
+  whoMayChange: 'HR' | 'OWNER';
+  /** NOW: a change always holds from today. DAY: from today or a later day. */
+  starts: 'NOW' | 'DAY';
+  /** The switch the setting came with. For a company without it there is no such setting. */
+  feature?: WorkflowFeature;
+};
+
+export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
+  NEW_PHONE: { start: 'FLAG', whoMayChange: 'HR', starts: 'DAY' },
+  HR_CONTACT: { start: null, whoMayChange: 'HR', starts: 'NOW' },
+};
 
 export const RULE_KEYS = Object.keys(COMPANY_RULES) as RuleKey[];
 
