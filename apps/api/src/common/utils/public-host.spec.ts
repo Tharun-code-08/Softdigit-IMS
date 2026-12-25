@@ -1,3 +1,5 @@
+import { promises as dns } from 'dns';
+import { describeMailFailure } from '../mail/mail-failure';
 import { assertPublicSmtpTarget, isPrivateAddress } from './public-host';
 
 describe('isPrivateAddress', () => {
@@ -10,6 +12,8 @@ describe('isPrivateAddress', () => {
 });
 
 describe('assertPublicSmtpTarget', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   it('rejects non-mail ports', async () => {
     await expect(assertPublicSmtpTarget('8.8.8.8', 6379)).rejects.toThrow('SMTP port');
   });
@@ -20,5 +24,16 @@ describe('assertPublicSmtpTarget', () => {
 
   it('accepts a public address on a mail port', async () => {
     await expect(assertPublicSmtpTarget('8.8.8.8', 587)).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['ENOTFOUND', 400, false],
+    ['EAI_AGAIN', 503, true],
+    ['EMFILE', 503, true],
+  ])('a look-up that ends with %s is a %i, which may pass: %s', async (code, status, retry) => {
+    jest.spyOn(dns, 'lookup').mockRejectedValueOnce(Object.assign(new Error(`getaddrinfo ${code} smtp.acme.test`), { code }));
+    const error = await assertPublicSmtpTarget('smtp.acme.test', 587).catch((err: unknown) => err);
+    expect(error).toMatchObject({ status });
+    expect(describeMailFailure(error).retry).toBe(retry);
   });
 });

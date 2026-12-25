@@ -60,8 +60,8 @@ export type HrChange = { field: string; from?: string | null; to?: string | null
 /** Where the salary goes: a change needs a fresh code, and the Owner is told of it. */
 export const BANK_FIELDS = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId'] as const;
 
-/** The actions that can change what somebody is paid, or where it goes. */
-type PayingAction = 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED' | 'PAY_SET' | 'PAY_ENDED' | 'PAY_TAKEN_OUT' | 'COMPONENT_CHANGED';
+/** The actions that change what somebody is paid, or where it goes. A new person can come without either. */
+type PayingAction = 'EMPLOYEE_CHANGED' | 'PAY_SET' | 'PAY_ENDED' | 'PAY_TAKEN_OUT' | 'COMPONENT_CHANGED';
 
 /**
  * What the Owner is told of a line: other bank details, or other pay. What is typed into the payslips of one month is not
@@ -96,13 +96,14 @@ export async function recordHrChange(
   await tx.hrHistory.create({ data: { ...entry, companyId, actorId: user.id, ...(alerts.length ? { alerts: { create: alerts } } : {}) } });
 }
 
-/** The same for one change to many employees: a line for each of them. Not for pay or bank details, which the Owner is told of. */
+/** The same for one change to many employees: a line for each of them. Not for pay or bank details, which the Owner is told of one by one. */
 export async function recordHrChanges(
   tx: Prisma.TransactionClient,
   user: RequestUser,
   { action, reason, people }: { action: Exclude<HrAction, PayingAction>; reason?: string; people: { employeeId: string; changes: HrChange[] }[] },
 ) {
   const companyId = requireCompanyId(user);
+  if (people.some(({ changes }) => ownerAlertKinds({ action, changes }).length)) throw new Error('The Owner has to be told of these changes: use recordHrChange.');
   await tx.hrHistory.createMany({ data: people.map((person) => ({ ...person, action, reason, companyId, actorId: user.id })) });
 }
 

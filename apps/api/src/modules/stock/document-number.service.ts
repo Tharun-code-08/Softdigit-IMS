@@ -3,6 +3,22 @@ import { DocumentSeriesRestart, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DocumentSeriesService } from '../document-series/document-series.service';
 
+type NumbersWithConfig = {
+  shopId: string;
+  companyId: string;
+  docType: string;
+  prefix: string;
+  date: Date;
+  config: {
+    startingNumber: number;
+    padWidth: number;
+    restartPeriod: DocumentSeriesRestart;
+    shopScoped: boolean;
+  };
+  isTaken?: (number: string) => Promise<boolean>;
+  count: number;
+};
+
 @Injectable()
 export class DocumentNumberService {
   constructor(
@@ -100,6 +116,14 @@ export class DocumentNumberService {
     tx: Prisma.TransactionClient,
     params: { shopId: string; docType: string; date: Date; isTaken?: (number: string) => Promise<boolean> },
   ) {
+    return (await this.nextConfiguredNumbers(tx, { ...params, count: 1 }))[0];
+  }
+
+  /** The next `count` numbers, for many records in one save. */
+  async nextConfiguredNumbers(
+    tx: Prisma.TransactionClient,
+    params: { shopId: string; docType: string; date: Date; count: number; isTaken?: (number: string) => Promise<boolean> },
+  ) {
     const shop = await tx.shop.findUnique({
       where: { id: params.shopId },
       select: { shopNumber: true, companyId: true },
@@ -120,7 +144,7 @@ export class DocumentNumberService {
       ? this.shopScopedPrefix(shop.shopNumber, config.prefix)
       : this.series.sanitizePrefix(config.prefix);
 
-    return this.nextNumberWithConfig(tx, {
+    return this.nextNumbersWithConfig(tx, {
       shopId: params.shopId,
       companyId: shop.companyId,
       docType: params.docType,
@@ -128,26 +152,15 @@ export class DocumentNumberService {
       date: params.date,
       config,
       isTaken: params.isTaken,
+      count: params.count,
     });
   }
 
-  private async nextNumberWithConfig(
-    tx: Prisma.TransactionClient,
-    params: {
-      shopId: string;
-      companyId: string;
-      docType: string;
-      prefix: string;
-      date: Date;
-      config: {
-        startingNumber: number;
-        padWidth: number;
-        restartPeriod: DocumentSeriesRestart;
-        shopScoped: boolean;
-      };
-      isTaken?: (number: string) => Promise<boolean>;
-    },
-  ) {
+  private async nextNumberWithConfig(tx: Prisma.TransactionClient, params: Omit<NumbersWithConfig, 'count'>) {
+    return (await this.nextNumbersWithConfig(tx, { ...params, count: 1 }))[0];
+  }
+
+  private async nextNumbersWithConfig(tx: Prisma.TransactionClient, params: NumbersWithConfig) {
     // Monthly, yearly and fiscal-year buckets follow the tenant's calendar.
     const calendar =
       params.config.restartPeriod === DocumentSeriesRestart.NONE
@@ -187,8 +200,12 @@ export class DocumentNumberService {
         ? `${params.prefix}-${padded}`
         : `${params.prefix}-${bucket}-${padded}`;
     };
-    let nextSeq = Math.max((existing?.lastSeq ?? floor - 1) + 1, floor);
-    while (params.isTaken && (await params.isTaken(format(nextSeq)))) nextSeq += 1;
+    let lastSeq = Math.max(existing?.lastSeq ?? floor - 1, floor - 1);
+    const numbers: string[] = [];
+    while (numbers.length < params.count) {
+      lastSeq += 1;
+      if (!params.isTaken || !(await params.isTaken(format(lastSeq)))) numbers.push(format(lastSeq));
+    }
 
     await tx.documentSequence.upsert({
       where: {
@@ -202,11 +219,11 @@ export class DocumentNumberService {
         docType: params.docType,
         shopId: params.shopId,
         yearMonth: bucket,
-        lastSeq: nextSeq,
+        lastSeq,
       },
-      update: { lastSeq: nextSeq },
+      update: { lastSeq },
     });
 
-    return format(nextSeq);
+    return numbers;
   }
 }

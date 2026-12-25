@@ -4,6 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
+import { EmployeesExportedDto } from './dto/employees-exported.dto';
 import { ListEmployeesDto } from './dto/list-employees.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { CreateDepartmentDto } from './dto/create-department.dto';
@@ -75,6 +76,17 @@ export class EmployeesController {
   @ApiResponse({ status: 409, description: 'NAME_TAKEN. DEPARTMENT_IN_USE: details.people have it today or later. CHANGED_MEANWHILE: details.by and details.at say who changed it and when.' })
   changeDepartment(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body(new NamedFields(ChangeDepartmentDto)) dto: Checked<ChangeDepartmentDto>) {
     return this.departments.change(user, id, dto);
+  }
+
+  @RequirePermission('employee:read')
+  @UseGuards(HrPeopleGuard)
+  @Post('exported')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Keeps in the audit log that somebody takes the list with them. The page asks before it makes the file' })
+  @ApiResponse({ status: 204, description: 'It is kept.' })
+  @ApiResponse({ status: 403, description: 'NOT_SWITCHED_ON, or the right is missing.' })
+  async exported(@CurrentUser() user: RequestUser, @Body() dto: EmployeesExportedDto): Promise<void> {
+    await this.employees.exported(user, dto);
   }
 
   @RequirePermission('employee:read')

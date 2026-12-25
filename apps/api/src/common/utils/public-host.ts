@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, HttpException, ServiceUnavailableException } from '@nestjs/common';
 import { promises as dns } from 'dns';
 import { isIP } from 'net';
 import { isBlockedAddress } from '../net/safe-egress';
@@ -38,6 +38,16 @@ export function isPrivateAddress(ip: string): boolean {
 }
 
 /**
+ * The answer for an SMTP host whose look-up failed. A host that does not exist is a 400, which is final for an email. Any
+ * other failure, such as name servers that do not answer, says nothing about the host: that is a 503, which may pass.
+ */
+export function unresolvedSmtpHost(error: unknown): HttpException {
+  return (error as NodeJS.ErrnoException | undefined)?.code === 'ENOTFOUND'
+    ? new BadRequestException('SMTP host could not be resolved')
+    : new ServiceUnavailableException('The SMTP host could not be looked up. Check its name, or try again in a few minutes.');
+}
+
+/**
  * Rejects SMTP targets that would make the API server connect to its own
  * network (SSRF): non-mail ports and hosts resolving to private addresses.
  */
@@ -48,8 +58,8 @@ export async function assertPublicSmtpTarget(host: string, port: number): Promis
   let addresses: string[];
   try {
     addresses = isIP(host) ? [host] : (await dns.lookup(host, { all: true })).map((r) => r.address);
-  } catch {
-    throw new BadRequestException('SMTP host could not be resolved');
+  } catch (err) {
+    throw unresolvedSmtpHost(err);
   }
   // Also the wider egress blocklist (documentation, benchmarking and other reserved ranges).
   if (addresses.length === 0 || addresses.some((a) => isPrivateAddress(a) || isBlockedAddress(a))) {

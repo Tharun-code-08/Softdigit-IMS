@@ -30,6 +30,21 @@ export type SenderSmtpConfig = {
   password: string;
 };
 
+/**
+ * How long a send waits for a workspace's own mail server, in milliseconds: to set up the session (connect, greeting and
+ * TLS), and then for every answer. Both are twice what the platform's provider gets, because that server may be slower: it
+ * may look up who is calling before it greets, and scan a message before it says that it took it. A send that waits longer
+ * fails like any other failed send. A file leaves as one large write, which has to be out within one to two times the
+ * `socketTimeout`: 1 Mbit/s is enough for 10 MB.
+ */
+export const SENDER_SMTP_WAITS = { connectionTimeout: 30_000, socketTimeout: 120_000 };
+
+/**
+ * The most time a whole send over a workspace's own mail server takes, however that server answers. It has to end well
+ * before another worker may take the email (CLAIM_TTL_MS).
+ */
+export const SENDER_SMTP_SEND_MS = 5 * 60_000;
+
 export const GMAIL_SMTP_PRESET: Omit<SenderSmtpConfig, 'user' | 'password'> = {
   host: 'smtp.gmail.com',
   port: 587,

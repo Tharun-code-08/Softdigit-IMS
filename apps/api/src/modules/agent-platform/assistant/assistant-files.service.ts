@@ -4,7 +4,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 import type { RequestUser } from '@/common/types/request-user';
 import { DataImportService } from '@/modules/data-import/data-import.service';
 import { validateMapping, type ColumnMapping } from '@/modules/data-import/column-mapping';
-import { detectKind, FileRejectedError, parseSpreadsheet } from '@/modules/data-import/file-inspection';
+import { detectKind, FileRejectedError, parseSpreadsheet } from '@/common/spreadsheets/file-inspection';
 import { domainHint, guessImportDomain, type DomainFit } from '@/modules/data-import/import-domain-guess';
 import { IMPORT_DOMAIN_LIST, IMPORT_DOMAINS } from '@/modules/data-import/import-domains';
 import { CANCELLABLE_STATUSES, COMPLETED_STATUSES } from '@/modules/data-import/import-state';

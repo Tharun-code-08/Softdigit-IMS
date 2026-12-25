@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { patchIn, useOptimisticMutation } from '@/lib/optimistic';
+import { refusalCode } from './use-hr-settings';
 
 /** An employee of the company: HR master data, not a login (a login may be linked). */
 export type Employee = {
@@ -118,6 +119,16 @@ export async function fetchAllEmployees(filters: EmployeeFilters): Promise<Emplo
     cursor = (res.data.meta as { nextCursor?: string | null } | undefined)?.nextCursor ?? undefined;
   } while (cursor);
   return everybody;
+}
+
+/** Keeps in the audit log that somebody takes the list with them. Of a search only that there was one. */
+export async function tellExported(people: number, { search, departmentId, status, state }: EmployeeFilters): Promise<void> {
+  try {
+    await api.post('/employees/exported', { people, filters: { departmentId, status, state, searched: !!search } });
+  } catch (error: unknown) {
+    // A company without it exports as before, and so does a page that is newer than the server.
+    if (refusalCode(error) !== 'NOT_SWITCHED_ON' && refusalCode(error) !== 'NOT_FOUND') throw error;
+  }
 }
 
 export function useEmployees(filters: EmployeeFilters = {}) {

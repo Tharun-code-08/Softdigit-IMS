@@ -83,6 +83,12 @@ export function typedNumber(field: SecretField, value: string | null): string | 
   return typed;
 }
 
+/** A number as it is stored: sealed, with the digits a page may show. */
+export function sealedNumber(owner: { companyId: string; employeeId: string }, kind: EmployeeSecretKind, value: string) {
+  const sealed = withKeys(() => sealSecret(keyringFromEnv(), owner.companyId, secretName(owner.employeeId, kind), value));
+  return { ...owner, kind, hint: kind === 'AADHAAR_LAST4' ? value : hintOf(value), ...sealed };
+}
+
 export async function saveSecret(
   tx: Tx,
   owner: { companyId: string; employeeId: string },
@@ -94,10 +100,9 @@ export async function saveSecret(
     await tx.employeeSecret.deleteMany({ where: { employeeId: owner.employeeId, kind } });
     return null;
   }
-  const sealed = withKeys(() => sealSecret(keyringFromEnv(), owner.companyId, secretName(owner.employeeId, kind), value));
-  const hint = kind === 'AADHAAR_LAST4' ? value : hintOf(value);
-  await tx.employeeSecret.upsert({ where: key, create: { ...owner, kind, hint, ...sealed }, update: { hint, ...sealed } });
-  return hint;
+  const row = sealedNumber(owner, kind, value);
+  await tx.employeeSecret.upsert({ where: key, create: row, update: row });
+  return row.hint;
 }
 
 export const openEmployeeSecret = (row: SealedSecret & { companyId: string; employeeId: string; kind: EmployeeSecretKind }) =>

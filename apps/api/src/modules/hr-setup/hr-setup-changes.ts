@@ -6,5 +6,8 @@ export async function lockHrSetup(tx: Pick<Prisma.TransactionClient, '$executeRa
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`hr-setup:${subject}:${companyId}`}, 0))`;
 }
 
+/** For a change that waits for the same lock as the import of many people, which holds it for a few seconds. */
+export const BEHIND_AN_IMPORT = { timeout: 20_000 };
+
 /** The first entry of every history line: which shop, shift, holiday, setting or department it is about. */
 export const about = (field: 'shop' | 'shift' | 'holiday' | 'setting' | 'department', name: string): HrChange => ({ field, from: null, to: name });

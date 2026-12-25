@@ -1,117 +1,252 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
-import * as excel from 'xlsx';
-import { latency } from '../api/hr-api';
-import * as server from './import-stand-in';
-import { ImportPage } from './ImportPage';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { toast } from 'sonner';
+import type { CheckedImport, ImportRow } from '@/hooks/use-employee-import';
+import { useAuthStore } from '@/store/authStore';
+import { HrApp } from '../HrApp';
 
-type Cell = string | number | excel.CellObject;
-function xlsx(headers: string[], ...rows: Cell[][]): File {
-  const book = excel.utils.book_new();
-  excel.utils.book_append_sheet(book, excel.utils.aoa_to_sheet([headers, ...rows]), 'Employees');
-  return new File([excel.write(book, { type: 'array', bookType: 'xlsx' })], 'people.xlsx');
+// The real hooks run against a fake API, so these tests see exactly what is sent.
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn(), defaults: { headers: { common: {} } } }));
+vi.mock('@/api/client', () => ({ api }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }, Toaster: () => null }));
+
+const row = (number: number, name: string | null, ...problems: ImportRow['problems']): ImportRow => ({ row: number, name, employeeCode: null, problems });
+const checked = (patch: Partial<CheckedImport> = {}): CheckedImport => ({ checked: 'c1', people: 1, errors: 0, warnings: 0, newDepartments: [], rows: [row(2, 'Asha Rao')], ...patch });
+const WITH_ERRORS = checked({
+  people: 50, errors: 2, warnings: 1,
+  rows: [
+    row(3, 'Asha Rao', { column: 'Mobile number', code: 'MOBILE_TWICE', text: 'Row 41 has the same number.', kind: 'WARNING' }),
+    row(7, 'Bala Kumar', { column: 'Joining day', code: 'BAD_DATE', text: 'Type a date as day/month/year, such as 24/12/2026.', kind: 'ERROR' }),
+    row(12, null, { column: 'Manager', code: 'MANAGER_UNCLEAR', text: 'Two people are called Ravi. Type the employee number.', kind: 'ERROR' }),
+  ],
+});
+const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
+const refusal = (status: number, code: string, message: string, details?: object) => ({ response: { status, data: { success: false, error: { code, message, details } } } });
+let access: { changePeople: boolean };
+let settings: () => unknown;
+let staffLogins: boolean;
+let answers: { check: () => unknown; save: () => unknown };
+
+const signIn = (permissions = ['employee:read', 'employee:write']) =>
+  useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role: 'OWNER', permissions } } as never);
+function open(path = '/hr/employees/import', client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}><Routes><Route path="/hr/*" element={<HrApp />} /></Routes></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return userEvent.setup({ applyAccept: false });
 }
-const BASE = ['Full name', 'Joining day', 'Manager', 'Shop', 'Mobile number', 'Date of birth'];
-const person = (name: string, joining: Cell = '01/12/2026', manager = 'EMP-00002', mobile: Cell = '9840012345') => [name, joining, manager, 'Anna Nagar shop', mobile, '01/05/1995'];
-const problems = async (file: File) => (await server.checkImport(file)).rows.flatMap((row) => row.problems.map((problem) => `${row.row} ${problem.column}: ${problem.code}`));
+const excel = (name = 'people.xlsx') => new File(['x'], name);
+const choose = async (user: ReturnType<typeof userEvent.setup>, file = excel()) => user.upload(await screen.findByLabelText('Excel file'), file);
+/** The window that asked gives the focus back a moment after it closed. */
+const aMoment = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** The fields of each call to an address. */
+const sent = (address: string) => api.post.mock.calls.filter(([url]) => url === `/employee-import/${address}`).map(([, form]) => Object.fromEntries((form as FormData).entries()));
 
-function open(example?: () => Promise<File>) {
-  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ImportPage example={example} /></MemoryRouter></QueryClientProvider>);
-  return userEvent.setup();
-}
+beforeEach(() => {
+  vi.clearAllMocks();
+  signIn();
+  access = { changePeople: true };
+  settings = () => [];
+  staffLogins = false;
+  answers = { check: () => checked(), save: () => ({ people: 1, departments: 0, firstCode: 'EMP-00015', lastCode: 'EMP-00015' }) };
+  api.get.mockImplementation(async (url: string) => {
+    if (url === '/auth/hr-access') return ok({ applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, can: { ...access, showCode: true, approvePhone: true, giveHr: false } });
+    if (url === '/hr-settings') return ok(settings());
+    if (url === '/staff-logins/available') return ok({ available: staffLogins });
+    if (url === '/employees') return ok([]);
+    throw refusal(404, 'NOT_FOUND', 'No answer here.');
+  });
+  api.post.mockImplementation(async (url: string) => ok(url.endsWith('/check') ? await answers.check() : await answers.save()));
+});
 
-beforeEach(() => { latency.save = 0; server.resetImport(); });
+afterEach(() => onlineManager.setOnline(true));
 
 describe('the check', () => {
-  it('finds every problem of the example at once, and the new department', async () => {
-    const checked = await server.checkImport(await server.exampleFile());
-    expect(checked).toMatchObject({ people: 50, errors: 3, warnings: 2, newDepartments: ['Packing'] });
-    const found = checked.rows.flatMap((row) => row.problems.map((problem) => [row.row, problem.column, problem.code]));
-    expect(found).toEqual([
-      [3, 'Mobile number', 'MOBILE_TWICE'], [7, 'Joining day', 'BAD_DATE'], [12, 'Manager', 'MANAGER_UNCLEAR'], [30, 'Mobile number', 'NOT_TEXT'], [41, 'Mobile number', 'MOBILE_TWICE'],
-    ]);
+  it('shows each problem with its row, and offers no save while there is an error', async () => {
+    answers.check = () => WITH_ERRORS;
+    const user = open();
+    await choose(user);
+    expect(await screen.findByText('Nobody can be saved yet: 2 errors')).toBeInTheDocument();
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(3);
+    expect(within(rows[1]).getByText('7')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Type a date as day/month/year, such as 24/12/2026.')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('No name')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save all' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Only errors' }));
+    expect(screen.getAllByRole('row')).toHaveLength(3);
   });
 
-  it('reads the day before the month, as text and as a date cell', async () => {
-    const date: excel.CellObject = { t: 'n', v: 46367, z: 'dd/mm/yyyy' };
-    expect(await problems(xlsx(BASE, person('A One', '05/12/2026', undefined, '9840012341'), person('A Two', '2026-12-05', undefined, '9840012342'), person('A Three', date, undefined, '9840012343')))).toEqual([]);
-    expect(await problems(xlsx(BASE, person('A One', '12/13/2026')))).toEqual(['2 Joining day: BAD_DATE']);
-    expect(await problems(xlsx(BASE, person('A One', 46367)))).toEqual(['2 Joining day: BAD_DATE']);
+  it('shows 25 problems at once, with the pages under the table', async () => {
+    const rows = Array.from({ length: 30 }, (_, at) => row(at + 2, `Person ${at}`, { column: 'Shop', code: 'NO_SHOP', text: 'No shop.', kind: 'WARNING' }));
+    answers.check = () => checked({ people: 30, warnings: 30, rows });
+    const user = open();
+    await choose(user);
+    const table = await screen.findByRole('table', { name: 'Problems in the file' });
+    expect(within(table).getAllByRole('row')).toHaveLength(26);
+    const next = screen.getByRole('button', { name: /next page/i });
+    expect(table).not.toContainElement(next);
+    await user.click(next);
+    expect(within(table).getAllByRole('row')).toHaveLength(6);
   });
 
-  it('refuses unknown columns, a missing column and the row of the template', async () => {
-    expect(await problems(xlsx([...BASE, 'Basic pay'], [...person('A One'), '14000']))).toEqual(['1 Basic pay: UNKNOWN_COLUMN']);
-    expect(await problems(xlsx(['Full name'], ['A One']))).toContain('1 Joining day: COLUMN_MISSING');
-    const template = new File([await server.importTemplate()], 'template.xlsx');
-    expect(await problems(template)).toContain('2 Employee number: EXAMPLE_ROW');
+  it('refuses another kind of file at once, without sending it', async () => {
+    const user = open();
+    await choose(user, excel('people.csv'));
+    expect(await screen.findByText('Choose an Excel file that ends in .xlsx.')).toBeInTheDocument();
+    expect(sent('check')).toHaveLength(0);
   });
 
-  it('never takes a whole Aadhaar number', async () => {
-    const headers = [...BASE, 'Aadhaar last four digits'];
-    expect(await problems(xlsx(headers, [...person('A One'), '123412341234']))).toEqual(['2 Aadhaar last four digits: BAD_NUMBER']);
-    expect(await problems(xlsx(headers, [...person('A One'), 123412341234]))).toEqual(['2 Aadhaar last four digits: BAD_NUMBER']);
+  it('says why a file cannot be read', async () => {
+    answers.check = () => { throw refusal(400, 'BAD_FILE', 'The workbook contains macros.', { fields: { file: ['The workbook contains macros.'] } }); };
+    const user = open();
+    await choose(user);
+    expect(await screen.findByText('The workbook contains macros.')).toBeInTheDocument();
   });
 
-  it('finds a manager further down, and people who report to each other', async () => {
-    expect(await problems(xlsx(BASE, person('A One', undefined, 'B Two', '9840012341'), person('B Two', undefined, 'EMP-00002', '9840012342')))).toEqual([]);
-    expect(await problems(xlsx(BASE, person('A One', undefined, 'B Two', '9840012341'), person('B Two', undefined, 'A One', '9840012342')))).toEqual(['2 Manager: MANAGER_LOOP', '3 Manager: MANAGER_LOOP']);
-    expect(await problems(xlsx(BASE, person('A One', undefined, 'Nobody')))).toEqual(['2 Manager: MANAGER_UNKNOWN']);
+  it('forgets the check of a file when another one was chosen meanwhile', async () => {
+    let finish = (_: unknown) => {};
+    answers.check = () => new Promise((resolve) => { finish = resolve; });
+    const user = open();
+    await choose(user);
+    await waitFor(() => expect(sent('check')).toHaveLength(1));
+    expect(screen.getByText('Checking every row…')).toBeInTheDocument();
+    await choose(user, excel('people.csv'));
+    expect(await screen.findByText('Choose an Excel file that ends in .xlsx.')).toBeInTheDocument();
+    expect(screen.queryByText('Checking every row…')).not.toBeInTheDocument();
+    finish(checked());
+    await aMoment();
+    expect(screen.queryByRole('button', { name: 'Save all' })).not.toBeInTheDocument();
   });
 });
 
 describe('the save', () => {
-  it('adds everybody once, also when it is pressed twice, and asks to check again when something changed', async () => {
-    const file = xlsx(BASE, person('A One', undefined, undefined, '9840012341'), person('A Two', undefined, undefined, '9840012342'));
-    const { checked } = await server.checkImport(file);
-    const saved = await server.saveImport({ file, checked, key: 'one' });
-    expect(saved).toEqual({ people: 2, departments: 0, firstCode: 'EMP-00015', lastCode: 'EMP-00016' });
-    expect(await server.saveImport({ file, checked, key: 'one' })).toEqual(saved);
-    await expect(server.saveImport({ file, checked, key: 'two' })).rejects.toMatchObject({ response: { data: { error: { code: 'CHECK_AGAIN' } } } });
-  });
-});
+  async function saveIt(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: 'Save all' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Add them' }));
+  }
 
-describe('the page', () => {
-  it('shows each problem with its row, and offers no save while there is an error', async () => {
-    const user = open(server.exampleFile);
-    await user.click(screen.getByRole('button', { name: 'Try it with an example' }));
-    expect(await screen.findByText('Nobody can be saved yet: 3 errors')).toBeInTheDocument();
-    const rows = screen.getAllByRole('row').slice(1);
-    expect(rows).toHaveLength(5);
-    expect(within(rows[1]).getByText('7')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('Type a date as day/month/year, such as 24/12/2026.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Save all' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Only errors' }));
-    expect(screen.getAllByRole('row')).toHaveLength(4);
-  });
-
-  it('saves after a question with the numbers', async () => {
+  it('asks first, sends the file again with the check, and says which numbers were given', async () => {
+    answers.check = () => checked({ newDepartments: ['Packing'] });
     const user = open();
-    await user.upload(screen.getByLabelText('Excel file'), xlsx([...BASE, 'Department'], [...person('A One'), 'Packing']));
+    await choose(user);
     await user.click(await screen.findByRole('button', { name: 'Save all' }));
     const box = within(await screen.findByRole('dialog', { name: 'Add 1 person?' }));
     expect(box.getByText(/The department Packing is added too/)).toBeInTheDocument();
     await user.click(box.getByRole('button', { name: 'Add them' }));
     expect(await screen.findByText('1 person added')).toBeInTheDocument();
+    expect(sent('save')).toEqual([{ file: expect.any(File), checked: 'c1', key: expect.stringMatching(/^[0-9a-f-]{36}$/) }]);
+    expect(screen.getByText('Employee number EMP-00015.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open the list' })).toHaveAttribute('href', '/hr/employees');
   });
 
-  it('forgets the check of a file when another one was chosen meanwhile', async () => {
-    latency.save = 60;
-    open();
-    const user = userEvent.setup({ applyAccept: false });
-    await user.upload(screen.getByLabelText('Excel file'), xlsx(BASE, person('A One')));
-    await user.upload(screen.getByLabelText('Excel file'), new File(['a,b'], 'people.csv', { type: 'text/csv' }));
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(screen.getByText('Choose an Excel file that ends in .xlsx.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Save all' })).not.toBeInTheDocument();
+  it('says which numbers the first and the last row have, and invites only where people can be invited', async () => {
+    staffLogins = true;
+    answers.save = () => ({ people: 3, departments: 1, firstCode: 'EMP-00015', lastCode: 'KK-2' });
+    const user = open();
+    await choose(user);
+    await saveIt(user);
+    expect(await screen.findByText('The first row has the number EMP-00015, the last one KK-2. New departments: 1. Choose them in the list to invite them to the phone app.')).toBeInTheDocument();
   });
 
-  it('refuses another kind of file at once', async () => {
+  it('leads the focus to the result, and from there to the next file', async () => {
+    const user = open();
+    await choose(user);
+    await saveIt(user);
+    const result = await screen.findByLabelText('Result');
+    await aMoment();
+    expect(result).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Import another file' }));
+    expect(screen.getByLabelText('Excel file')).toHaveFocus();
+  });
+
+  it('asks for the file again when it was changed after the check', async () => {
+    answers.save = () => { throw new Error('Network Error'); };
+    const file = Object.assign(excel(), { arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')) });
+    const user = open();
+    await choose(user, file);
+    await saveIt(user);
+    expect(await screen.findByText('The file was changed after the check. Choose it again.')).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Save all' })).not.toBeInTheDocument();
+    await aMoment();
+    expect(screen.getByLabelText('Excel file')).toHaveFocus();
+  });
+
+  it('says at once that there is no connection, and sends nothing later', async () => {
+    const user = open();
+    await choose(user);
+    await screen.findByRole('button', { name: 'Save all' });
+    answers.save = () => { throw new Error('Network Error'); };
+    onlineManager.setOnline(false);
+    await saveIt(user);
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await aMoment();
+    expect(screen.getByRole('button', { name: 'Save all' })).toHaveFocus();
+    onlineManager.setOnline(true);
+    await aMoment();
+    expect(sent('save')).toHaveLength(1);
+  });
+
+  it('keeps the key when the answer did not come, so nobody is added twice', async () => {
+    answers.save = () => { throw new Error('Network Error'); };
+    const user = open();
+    await choose(user);
+    await saveIt(user);
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await saveIt(user);
+    await waitFor(() => expect(sent('save')).toHaveLength(2));
+    const [first, second] = sent('save');
+    expect(second.key).toBe(first.key);
+  });
+
+  it('shows the new result when something changed since the check', async () => {
+    answers.save = () => { throw refusal(409, 'CHECK_AGAIN', 'Something changed.', { checked: { ...WITH_ERRORS, checked: 'c2' } }); };
+    const user = open();
+    await choose(user);
+    await saveIt(user);
+    expect(await screen.findByText('Something changed here since the check')).toBeInTheDocument();
+    expect(screen.getByText('Nobody can be saved yet: 2 errors')).toBeInTheDocument();
+    await aMoment();
+    expect(screen.getByLabelText('Excel file')).toHaveFocus();
+  });
+});
+
+describe('who can import', () => {
+  it('has a button on the list, and it opens the page', async () => {
+    const user = open('/hr/employees');
+    await user.click((await screen.findAllByRole('link', { name: 'Import' }))[0]);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Import employees' })).toBeInTheDocument();
+  });
+
+  it('has neither the button nor the page while it is not switched on', async () => {
+    settings = () => { throw refusal(403, 'NOT_SWITCHED_ON', 'Not switched on.'); };
     open();
-    await userEvent.setup({ applyAccept: false }).upload(screen.getByLabelText('Excel file'), new File(['a,b'], 'people.csv', { type: 'text/csv' }));
-    await waitFor(() => expect(screen.getByText('Choose an Excel file that ends in .xlsx.')).toBeInTheDocument());
+    expect(await screen.findByText('The import is not switched on')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Open employees' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Employees' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Import' })).not.toBeInTheDocument();
+  });
+
+  it('has no button for somebody who may not change people any more', async () => {
+    access = { changePeople: false };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['hr-settings', 'list'], []);
+    open('/hr/employees', client);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Employees' })).toBeInTheDocument();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/employees', expect.anything()));
+    expect(screen.queryByRole('link', { name: 'Import' })).not.toBeInTheDocument();
+  });
+
+  it('is for the Owner and HR', async () => {
+    access = { changePeople: false };
+    open();
+    expect(await screen.findByText('You can look, but not change')).toBeInTheDocument();
   });
 });

@@ -661,6 +661,7 @@ model Company {
   hrLastDays                  HrLastDay[]
   hrDocuments                 HrDocument[]
   hrDocumentFiles             HrDocumentFile[]
+  hrEmployeeImports           HrEmployeeImport[]
   hrPersonCheckInRules        HrPersonCheckInRule[]
   hrPersonCheckInShops        HrPersonCheckInShop[]
   hrPunches                   HrPunch[]
@@ -12641,6 +12642,28 @@ model HrDocumentFile {
   @@index([companyId])
   @@index([goesAt])
   @@map("hr_document_files")
+}
+
+/// HR: a file with new employees that was saved. Numbers only: no names, no rows and no file name.
+model HrEmployeeImport {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  /// Made once by the page for each file, so one that is sent twice is saved once.
+  key         String   @db.Uuid
+  /// SHA-256 of the file: the same file again is a warning.
+  checksum    String   @db.Char(64)
+  people      Int
+  departments Int
+  firstCode   String   @map("first_code")
+  lastCode    String   @map("last_code")
+  savedById   String?  @map("saved_by_id") @db.Uuid
+  savedAt     DateTime @map("saved_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, key])
+  @@index([companyId, checksum])
+  @@map("hr_employee_imports")
 }
 
 /// HR: HR_MARKS: HR enters the days. NOT_NEEDED: present on every working day.

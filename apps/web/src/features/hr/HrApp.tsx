@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { useHrSettings } from '@/hooks/use-hr-settings';
 import { lazyPage } from '@/lib/lazy-page';
 import { PermissionOnly, Protected } from '@/routes/guards';
 import { AttendanceMonthPage } from './attendance/AttendanceMonthPage';
@@ -11,6 +12,7 @@ import { EmployeePage } from './employees/EmployeePage';
 import { EmployeesPage } from './employees/EmployeesPage';
 import { HistoryPage } from './history/HistoryPage';
 import { HrLayout } from './HrLayout';
+import { ImportPage } from './import/ImportPage';
 import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
 import { ComponentsPage } from './payroll/ComponentsPage';
 import { RunPage } from './payroll/RunPage';
@@ -27,6 +29,7 @@ import { DepartmentsPage } from './settings/DepartmentsPage';
 import { SettingsSwitch } from './settings/SettingsSwitch';
 import { SetupListPage } from './setup/SetupListPage';
 import { ButtonLink, EmptyState } from './ui/basics';
+import { Loaded } from './ui/page';
 import './hr.css';
 
 /** The designed pages that have no server yet. They run on made-up people, so a production build leaves them out. */
@@ -41,6 +44,7 @@ export function HrApp() {
       <Route element={<Protected><HrLayout /></Protected>}>
         <Route path="employees" element={<EmployeesPage />} />
         <Route path="employees/new" element={allowed('employee:write', <PeopleForm />)} />
+        <Route path="employees/import" element={allowed('employee:write', <Import />)} />
         <Route path="employees/:id" element={<EmployeePage />} />
         <Route path="employees/:id/edit" element={allowed('employee:write', <PeopleForm />)} />
         <Route path="history" element={allowed('employee:write', <HistoryPage />)} />
@@ -80,9 +84,23 @@ export function HrApp() {
 }
 
 /** In a company with an HR role an Admin may look at people, but not change them. */
-function PeopleForm() {
-  if (useHrCan().changePeople) return <EmployeeFormPage />;
+const PeopleForm = () => <ForPeople><EmployeeFormPage /></ForPeople>;
+const Import = () => <ForPeople><ImportSwitch /></ForPeople>;
+
+function ForPeople({ children }: { children: ReactNode }) {
+  if (useHrCan().changePeople) return children;
   return <ForHr title="You can look, but not change" body="Only the Owner and HR can change staff records." />;
+}
+
+/** The import has the switch of the settings, `hr-people`. */
+function ImportSwitch() {
+  return (
+    <Loaded query={useHrSettings()}>
+      {(settings) => (settings
+        ? <ImportPage />
+        : <EmptyState icon="people" title="The import is not switched on" body="Once it is switched on for your company, you can add many people at once from an Excel file." action={<ButtonLink to="/hr/employees">Open employees</ButtonLink>} />)}
+    </Loaded>
+  );
 }
 
 /** Nor does the server show them attendance. */

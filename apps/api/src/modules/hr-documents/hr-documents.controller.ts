@@ -7,9 +7,10 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
+import { oneFileUpload } from '../../common/upload/one-file-upload';
 import { HrPeopleGuard } from '../hr-setup/hr-people.guard';
 import { NamedFields, type Checked } from '../hr-setup/refusals';
-import { DocumentUploadInterceptor } from './document-upload.interceptor';
+import { fileTooLarge, MAX_DOCUMENT_BYTES } from './document-file';
 import { AddDocumentDto, ChangeDocumentDto, DeleteDocumentDto, DocumentAnswerDto, DocumentsAnswerDto, type DocumentDto } from './documents.dto';
 import { HrDocumentsService } from './hr-documents.service';
 
@@ -39,7 +40,7 @@ export class HrDocumentsController {
   @RequirePermission('employee:private', 'employee:write')
   @Post()
   @HttpCode(200)
-  @UseInterceptors(DocumentUploadInterceptor)
+  @UseInterceptors(oneFileUpload('file', MAX_DOCUMENT_BYTES, fileTooLarge))
   @ApiOperation({ summary: 'Add a document: one PDF, JPEG or PNG of at most 5 MB. A picture is drawn again without what the camera wrote beside it' })
   @ApiConsumes('multipart/form-data')
   @ApiExtraModels(AddDocumentDto)
