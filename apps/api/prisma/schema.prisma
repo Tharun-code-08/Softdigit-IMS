@@ -672,6 +672,9 @@ model Company {
   hrDayCorrections            HrDayCorrection[]
   hrCompanyRules              HrCompanyRule[]
   hrSettingVersions           HrSettingVersion[]
+  hrPayroll                   HrPayroll?
+  hrLocalBodies               HrLocalBody[]
+  hrLocalBodyRates            HrLocalBodyRate[]
   hrNotices                   HrNotice[]
   hrNoticeAnswers             HrNoticeAnswer[]
   partyAddresses              PartyAddress[]
@@ -1173,6 +1176,8 @@ model Shop {
   hrHomeOf   HrHomeShop[]
   hrAlsoFor  HrPersonCheckInShop[]
   hrPunches  HrPunch[]
+  /// Where it is the default shop.
+  hrPayrolls HrPayroll[]
 
   @@index([gstRegistrationId])
   @@index([companyId, shopName])
@@ -12343,7 +12348,8 @@ enum HrCheckInRule {
   REFUSE
 }
 
-/// HR: where a shop is and how strict its check-in is. A shop without a row has the start values.
+/// HR: where a shop is, how strict its check-in is, and which place gets the professional tax. A shop without a row has the
+/// start values.
 model HrShopRules {
   shopId         String        @id @map("shop_id") @db.Uuid
   companyId      String        @map("company_id") @db.Uuid
@@ -12356,12 +12362,63 @@ model HrShopRules {
   noLocation     HrCheckInRule @default(FLAG) @map("no_location")
   /// Empty: no attendance in this shop.
   attendanceFrom DateTime?     @map("attendance_from") @db.Date
+  /// Two letters, such as TN. Empty: nobody has said it, and the shop counts as one in Tamil Nadu.
+  state          String?       @db.VarChar(2)
+  /// Only together with a state, by a check in the migration.
+  localBodyId    String?       @map("local_body_id") @db.Uuid
 
-  shop    Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop      Shop         @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  company   Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  localBody HrLocalBody? @relation(fields: [localBodyId], references: [id], onDelete: SetNull)
 
   @@index([companyId])
+  @@index([localBodyId])
   @@map("hr_shop_rules")
+}
+
+enum HrLocalBodyKind {
+  TOWN
+  CHENNAI
+  VILLAGE
+}
+
+/// HR: a place that takes professional tax. Its shops are in HrShopRules.
+model HrLocalBody {
+  id        String          @id @default(uuid()) @db.Uuid
+  companyId String          @map("company_id") @db.Uuid
+  name      String          @db.VarChar(100)
+  kind      HrLocalBodyKind
+
+  company Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  rates   HrLocalBodyRate[]
+  shops   HrShopRules[]
+
+  @@unique([companyId, name])
+  @@map("hr_local_bodies")
+}
+
+/// HR: the professional tax of a place from a half-year on, until the next line. Only what HR has confirmed.
+model HrLocalBodyRate {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  localBodyId   String   @map("local_body_id") @db.Uuid
+  /// 1 April or 1 October, by a check in the migration.
+  validFrom     DateTime @map("valid_from") @db.Date
+  /// Rupees for the half-year, one for each band of income: always six, by a check in the migration.
+  amounts       Int[]
+  /// What the amounts were compared with, and its date.
+  document      String   @db.VarChar(200)
+  documentDate  DateTime @map("document_date") @db.Date
+  /// A plain id, so the line outlives the login.
+  confirmedById String   @map("confirmed_by_id") @db.Uuid
+  confirmedAt   DateTime @map("confirmed_at") @db.Timestamptz(6)
+
+  company   Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  localBody HrLocalBody @relation(fields: [localBodyId], references: [id], onDelete: Cascade)
+
+  @@unique([localBodyId, validFrom])
+  @@index([companyId])
+  @@map("hr_local_body_rates")
 }
 
 /// HR: a shift, such as "Morning". Among the shifts in use a name exists once, by a partial unique index in the migration.
@@ -13035,12 +13092,84 @@ enum SalaryComponentType {
   DEDUCTION
 }
 
+/// Payroll: what a pay part is. The kinds of an earning come first, then those of a deduction (PART_KINDS in
+/// modules/payroll/setup/pay-parts.ts).
+enum SalaryPartKind {
+  BASIC
+  DEARNESS
+  HOUSE_RENT
+  TRAVEL
+  COMMISSION
+  BONUS
+  SPECIAL
+  OTHER
+  BILL_REFUND
+  DAMAGE
+  HOUSING
+  AMENITY
+  WELFARE_LOAN
+  COOPERATIVE
+  UNION
+  /// A typed PF, ESI, tax, welfare fund or advance deduction. The new payroll takes these by itself.
+  OLD_STATUTORY
+}
+
+/// Payroll: how an earning counts for PF and ESI: in full, only what is above half of all pay, or never.
+enum SalaryWageGroup {
+  FULL
+  ALLOWANCE
+  NEVER
+}
+
 /// Payroll: where a run is in its month. PAID is final; approving locks the payslips.
 enum PayrollRunStatus {
   DRAFT
   REVIEW
   APPROVED
   PAID
+}
+
+/// Payroll: how a run was made. SIMPLE: from the pay parts alone. FULL: by the new payroll, with PF, ESI and taxes.
+enum PayrollMethod {
+  SIMPLE
+  FULL
+}
+
+/// Payroll: whom a run is for: everybody for a month, one person who leaves, or some people beside the month.
+enum PayrollRunType {
+  MONTHLY
+  LEAVER
+  EXTRA
+}
+
+/// Payroll: how a company uses the new payroll, and what it has entered for it. Without a row it has entered nothing yet.
+model HrPayroll {
+  companyId     String    @id @map("company_id") @db.Uuid
+  /// The first day of the month from which the new payroll makes the runs; from October 2026 on, by a check in the migration.
+  /// Empty: it was not started.
+  firstMonth    DateTime? @map("first_month") @db.Date
+  /// The pay lines that the start has ended (EndedLine in modules/payroll/setup/old-deductions.ts).
+  endedLines    Json      @default("[]") @map("ended_lines")
+  /// For people without a shop.
+  defaultShopId String?   @map("default_shop_id") @db.Uuid
+  /// Empty: nobody has said it yet. The code and its first day are there exactly when it is true, by checks in the migration.
+  pfRegistered  Boolean?  @map("pf_registered")
+  pfCode        String?   @map("pf_code") @db.VarChar(30)
+  pfSince       DateTime? @map("pf_since") @db.Date
+  esiRegistered Boolean?  @map("esi_registered")
+  esiCode       String?   @map("esi_code") @db.VarChar(30)
+  esiSince      DateTime? @map("esi_since") @db.Date
+  /// Goes up with every change of the setup, its places and shops included; a page that was opened with an older one is refused.
+  version       Int
+  /// A plain id, so the row outlives the login.
+  changedById   String    @map("changed_by_id") @db.Uuid
+  changedAt     DateTime  @map("changed_at") @db.Timestamptz(6)
+
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  defaultShop Shop?   @relation(fields: [defaultShopId], references: [id], onDelete: SetNull)
+
+  @@index([defaultShopId])
+  @@map("hr_payroll")
 }
 
 /// Payroll: the company's catalogue of earnings and deductions payslips are built from.
@@ -13053,6 +13182,9 @@ model SalaryComponent {
   type      SalaryComponentType @default(EARNING)
   /// True for PF, ESI, TDS, professional tax â€” shown separately so what is owed can be tracked.
   isStatutory Boolean          @default(false) @map("is_statutory")
+  /// Empty until HR has said it. It fits the type, and an earning with a kind has a group too, by checks in the migration.
+  kind      SalaryPartKind?
+  wageGroup SalaryWageGroup?   @map("wage_group")
   isActive  Boolean            @default(true) @map("is_active")
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -13116,13 +13248,27 @@ model EmployeeSalaryStructureLine {
   @@map("employee_salary_structure_lines")
 }
 
-/// Payroll: a month's run for the company, from draft to paid.
+/// Payroll: a month's run for the company, from draft to paid. A month has one MONTHLY run that is not the Owner's and one
+/// that is, by partial index payroll_runs_one_monthly_key (Prisma cannot express it). A SIMPLE run has the start values of
+/// type, ownerOnly, rules, wageMethod, pfAdmin and entryNo, by a check in the migration.
 model PayrollRun {
   id         String          @id @default(uuid()) @db.Uuid
   companyId  String          @map("company_id") @db.Uuid
   /// 1-12, the year and month paid for, stored as plain integers so periods are unambiguous.
   periodYear  Int            @map("period_year")
   periodMonth Int            @map("period_month")
+  method     PayrollMethod   @default(SIMPLE)
+  type       PayrollRunType  @default(MONTHLY)
+  /// Holds pay that only the Owner sees.
+  ownerOnly  Boolean         @default(false) @map("owner_only")
+  /// The settings it was calculated with.
+  rules      Json?
+  /// How the wages for PF and ESI were worked out.
+  wageMethod String?         @map("wage_method") @db.VarChar(20)
+  /// The admin charge for PF that this run carries.
+  pfAdmin    Decimal         @default(0) @map("pf_admin") @db.Decimal(14, 2)
+  /// How often its entry in the books was made again.
+  entryNo    Int             @default(0) @map("entry_no")
   status     PayrollRunStatus @default(DRAFT)
   /// Totals over the payslips; recomputed whenever the run's payslips change.
   grossTotal  Decimal        @default(0) @map("gross_total") @db.Decimal(14, 2)
@@ -13152,7 +13298,6 @@ model PayrollRun {
   company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
   payslips    Payslip[]
 
-  @@unique([companyId, periodYear, periodMonth])
   @@index([companyId, status])
   @@map("payroll_runs")
 }
@@ -13163,6 +13308,9 @@ model Payslip {
   runId        String       @map("run_id") @db.Uuid
   companyId    String       @map("company_id") @db.Uuid
   employeeId   String       @map("employee_id") @db.Uuid
+  /// The month it is for. A server that does not know these columns leaves them empty, and a trigger fills in that of the run.
+  forYear      Int          @map("for_year")
+  forMonth     Int          @map("for_month")
   /// The sums of its lines, worked out again whenever they change.
   gross        Decimal      @default(0) @db.Decimal(14, 2)
   deductions   Decimal      @default(0) @db.Decimal(14, 2)
@@ -13172,6 +13320,7 @@ model Payslip {
   employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
   @@unique([runId, employeeId])
+  @@unique([runId, employeeId, forYear, forMonth])
   @@index([companyId, employeeId])
   @@map("payslips")
 }

@@ -90,7 +90,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
   const prisma = {
     $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
-    payrollRun: { findUnique: jest.fn() },
+    payrollRun: { findUnique: jest.fn(), findFirst: jest.fn() },
   };
   const audit = { logTenant: jest.fn(), logRequired: jest.fn() };
   const svc = new PayrollService(prisma as never, audit as never, new HrOffice({ isEnabled: async () => hrIsOn } as never));
@@ -103,7 +103,7 @@ const code = (expected: string) => expect.objectContaining({ status: 409, respon
 describe('payroll runs', () => {
   it('one run per month: a second one for the same period is refused', async () => {
     const { svc, prisma, user } = setup();
-    prisma.payrollRun.findUnique.mockResolvedValueOnce({ id: 'run-9' });
+    prisma.payrollRun.findFirst.mockResolvedValueOnce({ id: 'run-9' });
     await expect(svc.createRun(user, { periodYear: 2027, periodMonth: 5 })).rejects.toThrow(/already has a payroll run/);
   });
 
@@ -119,6 +119,7 @@ describe('payroll runs', () => {
       grossTotal: '7000.00', deductionsTotal: '600.00', netTotal: '6400.00', employeeCount: 1,
     });
     expect(run).toMatchObject({ employeeCount: 1 });
+    expect(tx.payslip.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ employeeId: 'e1', forYear: 2027, forMonth: 5 })] });
     expect(tx.payslipLine.deleteMany).toHaveBeenCalledWith({ where: { payslip: { runId: 'run-9' }, isManual: false, componentId: { not: null } } });
   });
 

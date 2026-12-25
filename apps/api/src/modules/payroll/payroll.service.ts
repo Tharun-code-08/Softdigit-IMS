@@ -28,6 +28,7 @@ import { payMonth } from './month-pay';
 import {
   formatDay, NOT_CORRECTED, parseDay, payLineState, replayPayLines, type PayLineEnd, type PayLineSpan,
 } from './pay-lines';
+import { RUN_OF_A_MONTH } from './run-method';
 import { groupBy, selectRunStaff, type NotCalculated, type RunStaff } from './run-staff';
 
 type Tx = Prisma.TransactionClient;
@@ -559,8 +560,8 @@ export class PayrollService {
   async createRun(user: RequestUser, dto: CreatePayrollRunDto) {
     const companyId = requireCompanyId(user);
     const { year, month } = periodOf(dto.periodYear, dto.periodMonth);
-    const existing = await this.prisma.payrollRun.findUnique({
-      where: { companyId_periodYear_periodMonth: { companyId, periodYear: year, periodMonth: month } },
+    const existing = await this.prisma.payrollRun.findFirst({
+      where: { companyId, periodYear: year, periodMonth: month, ...RUN_OF_A_MONTH },
       select: { id: true },
     });
     if (existing) {
@@ -620,7 +621,7 @@ export class PayrollService {
       const payslipIds = new Map(existing.map((payslip) => [payslip.employeeId, payslip.id]));
       const added = included
         .filter(({ employee }) => !payslipIds.has(employee.id))
-        .map(({ employee }) => ({ id: randomUUID(), runId, companyId, employeeId: employee.id }));
+        .map(({ employee }) => ({ id: randomUUID(), runId, companyId, employeeId: employee.id, forYear: run.periodYear, forMonth: run.periodMonth }));
       for (const payslip of added) payslipIds.set(payslip.employeeId, payslip.id);
       if (added.length) await tx.payslip.createMany({ data: added });
       const lines = included.flatMap(({ employee, lines }) =>
