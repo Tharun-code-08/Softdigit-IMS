@@ -10,6 +10,7 @@ import { MyAttendanceController } from '../attendance/my-attendance.controller';
 import { MyCorrectionsController } from '../attendance/my-corrections.controller';
 import { PunchesController } from '../attendance/punches.controller';
 import { AuthController } from '../auth/auth.controller';
+import { MyNoticesController } from '../hr-messages/my-notices.controller';
 import { MyNoticeController } from '../hr-notice/my-notice.controller';
 import { HrAppController } from './hr-app.controller';
 
@@ -48,6 +49,8 @@ describe('how often one internet address may call the HR app', () => {
     cancelCorrection: () => http().post(`/hr/me/corrections/${KEY}/cancel`),
     notice: () => http().get('/hr/me/notice'),
     answer: () => http().post('/hr/me/notice/answers').send({ key: KEY, noticeId: KEY, language: 'EN', answer: 'READ' }),
+    messages: () => http().get('/hr/me/notices'),
+    openMessage: () => http().post(`/hr/me/notices/${KEY}/opened`),
     renewal: () => http().post('/auth/mobile/refresh').send({ refreshToken: 'token' }),
     login: () => http().post('/auth/mobile/login').send({ email: 'person@example.com', password: 'x' }),
     me: () => http().get('/auth/me'),
@@ -66,7 +69,7 @@ describe('how often one internet address may call the HR app', () => {
     const module = await Test.createTestingModule({
       // The numbers of a server without settings of its own.
       imports: [ThrottlerModule.forRoot({ storage: new ThrottlerRedisStorage(redis as never), throttlers: namedThrottlers({ get: () => undefined }) })],
-      controllers: [HrAppController, PunchesController, MyAttendanceController, MyCorrectionsController, MyNoticeController, AuthController],
+      controllers: [HrAppController, PunchesController, MyAttendanceController, MyCorrectionsController, MyNoticeController, MyNoticesController, AuthController],
       providers: [{ provide: APP_GUARD, useClass: SecurityThrottlerGuard }],
     })
       .useMocker(() => new Proxy({}, { get: (_, name) => (name === 'then' ? undefined : async () => ({ accessToken: 'a', refreshCookieValue: 'r', user: {} })) }))
