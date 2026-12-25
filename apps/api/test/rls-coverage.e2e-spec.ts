@@ -7,6 +7,7 @@ import type { RequestUser } from '../src/common/types/request-user';
 import { EmailNotificationsService } from '../src/modules/email-notifications/email-notifications.service';
 import { AuditService } from '../src/modules/audit/audit.service';
 import { SubscriptionService } from '../src/modules/billing/subscription.service';
+import { lawOn, loadLawValues, TAMIL_NADU } from '../src/modules/hr-settings/law-values';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { seedWorkflowMasterData } from './helpers/workflow-fixture';
@@ -240,6 +241,20 @@ describe('Row-level security coverage (e2e)', () => {
     for (const write of writes) {
       await expect(asTenant(a.companyId, async () => await write())).rejects.toThrow(/row-level security/);
     }
+  });
+
+  it('lets every company read the rates of the law, and none change them', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    await asTenant(a.companyId, async () => {
+      const before = await prisma.hrLawValue.findMany({ orderBy: { id: 'asc' } });
+      expect(lawOn(await loadLawValues(prisma), 'LEAVE_EARNED', TAMIL_NADU, new Date('2026-12-25'))).toEqual({ days: 12, afterMonths: 12 });
+      const { id, state, key, value, source, checkedOn } = before[0];
+      await expect(prisma.hrLawValue.create({ data: { state, key, source, checkedOn, value: value as object, validFrom: new Date('2099-01-01') } })).rejects.toThrow(/row-level security/);
+      expect(await prisma.hrLawValue.updateMany({ where: { id }, data: { source: 'from a company' } })).toEqual({ count: 0 });
+      expect(await prisma.hrLawValue.deleteMany({ where: { id } })).toEqual({ count: 0 });
+      expect(await prisma.hrLawValue.findMany({ orderBy: { id: 'asc' } })).toEqual(before);
+    });
   });
 
   it("hides another company's documents (sales quotations) and refuses updates to them", async () => {

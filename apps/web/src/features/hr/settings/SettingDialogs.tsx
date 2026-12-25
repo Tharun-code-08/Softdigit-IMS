@@ -11,6 +11,8 @@ import { ChoiceCards, SelectField, TextArea, TextField } from '../ui/fields';
 import { Loaded } from '../ui/page';
 import { ACCEPT_WARNING, contactOptions, FORGOTTEN_CHOICES, NEW_PHONE_CHOICES, SETTINGS, THE_OWNER, type ForgottenCheckOut, type NewPhone } from './settings-text';
 
+export type SettingDialogProps = { setting: HrSetting; onClose: () => void };
+
 /** Saving one setting: what is wrong, and what is sent. The version is the one this window was opened with. */
 function useSettingForm({ key, version }: HrSetting, onClose: () => void) {
   const save = useSetHrSetting();
@@ -63,8 +65,6 @@ function useFrom() {
 function FromField({ day: { from, setFrom, box }, helper, error }: { day: ReturnType<typeof useFrom>; helper: string; error?: string }) {
   return <div ref={box}><TextField label="From" name="from" type="date" helper={helper} value={from} onChange={setFrom} error={error} /></div>;
 }
-
-type SettingDialogProps = { setting: HrSetting; onClose: () => void };
 
 export function NewPhoneDialog({ setting, onClose }: SettingDialogProps) {
   const form = useSettingForm(setting, onClose);
