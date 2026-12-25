@@ -461,7 +461,7 @@ import { decideCovers, enterTotals, payReady } from './helpers/pay-ready';
         await prisma.employee.update({ where: { id: own.employeeId }, data: { dateOfBirth: parseDay('1990-05-10') } });
         await setPay(own, own.basic, 18_000, '2026-01-01', { user: own.hr });
         expect(await payPage(own)).toEqual({
-          version: 0, canChange: true, tellsEsi: true, payType: 'MONTHLY', firstMonth: null, withoutKind: [], facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null },
+          version: 0, canChange: true, tellsEsi: true, payType: 'MONTHLY', firstMonth: null, withoutKind: [], waits: false, changes: [], facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null, ptFreeReason: null },
           lines: [expect.objectContaining({ unit: 'AMOUNT', amount: '18000', percentOf: null, inRupees: null, reason: 'As agreed', by: 'Meena', state: 'CURRENT' })],
           wholeMonth: { day: '2026-12-28', pay: '18000.00', wages: '18000.00', hours: null },
           pf: { covers: [], open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: '₹18,000 a month counts, at most ₹25,000.', asksBefore: false } },

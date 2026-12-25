@@ -771,7 +771,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
 
     it('is done once when it is asked for twice in the same moment', async () => {
       const { own } = await paid();
-      const both = await Promise.all([start(own, '2027-01', ENDED), start(own, '2027-02', ENDED)].map(refusal));
+      const both = await Promise.all([start(own, '2027-01', ENDED), start(own, '2027-01', ENDED)].map(refusal));
       expect(both.sort()).toEqual(['409 CHANGED_MEANWHILE', 'done']);
     });
 
