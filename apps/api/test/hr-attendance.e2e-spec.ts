@@ -653,7 +653,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       await correct(who, '24', { kind: 'TIMES', checkOut: '18:30' }, { reason: 'Forgot, the manager saw it' });
       const [row] = await corrections(who.id);
       expect(row).toMatchObject({ kind: 'TIMES', checkIn: null, checkOut: new Date(india('24 18:30')), correctedById: who.of.hr.id, undoneAt: null, basis: { kind: 'SHIFT', holiday: null, shift: { id: who.of.day, starts: '09:00', ends: '18:00', restFrom: '13:00', restTo: '14:00' } } });
-      const corrected = { times: { id: row.id, checkIn: null, checkOut: india('24 18:30'), reason: 'Forgot, the manager saw it', by: 'The Owner', at: india('28 12:00') }, result: null, lookAgain: null };
+      const corrected = { times: { id: row.id, checkIn: null, checkOut: india('24 18:30'), reason: 'Forgot, the manager saw it', by: 'The Owner', at: india('28 12:00'), request: null }, result: null, lookAgain: null };
       for (const day of [(await dayOf(who, '24')).day, await appDay(who, '24')]) {
         expect(day).toMatchObject({ state: 'DONE', first: 'PRESENT', second: 'PRESENT', checkIn: punch.time, checkOut: india('24 18:30'), waitingForHr: false, punches: [{ id: punch.id, time: punch.time }], corrected });
       }
@@ -863,9 +863,10 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
     expect(await as(of, (hr) => attendance.exported(hr, { ...file, shopId: 'none' }))).toEqual({ ok: true });
     expect(await as(of, (hr) => attendance.exported(hr, file))).toEqual({ ok: true });
     expect(await refusal(as(of, (hr) => attendance.exported(hr, { ...file, to: '2026-11-30' })))).toBe('400 to');
-    // The clock stands still here, so all three have the same time and come in any order.
+    expect(await as(of, (hr) => attendance.exported(hr, { ...file, from: '2026-09-01' }))).toEqual({ ok: true });
+    // The clock stands still here, so they all have the same time and come in any order.
     const logged = (await auditOf(of)).map(({ action, newValues }) => [action, newValues]);
-    expect(logged).toHaveLength(3);
-    expect(logged).toEqual(expect.arrayContaining([{ ...file, shopId: of.main }, { ...file, shopId: 'none' }, file].map((said) => ['EXPORT_REPORT', said])));
+    expect(logged).toHaveLength(4);
+    expect(logged).toEqual(expect.arrayContaining([{ ...file, shopId: of.main }, { ...file, shopId: 'none' }, file, { ...file, from: '2026-09-01' }].map((said) => ['EXPORT_REPORT', said])));
   });
 });

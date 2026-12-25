@@ -5,7 +5,6 @@ import { useHr } from './api/hooks';
 import { resetSample, SAMPLES, type SampleName } from './api/sample-server';
 import { HrLayout } from './HrLayout';
 import { MeContext } from './me';
-import { ApprovalsPage } from './pages/ApprovalsPage';
 import { LeaveCalendarPage } from './pages/LeaveCalendarPage';
 import { LeaveRequestsPage } from './pages/LeaveRequestsPage';
 import { LeaveTypesPage } from './pages/LeaveTypesPage';
@@ -26,7 +25,6 @@ export function SampleApp() {
         <Route path="leave/calendar" element={<LeaveCalendarPage />} />
         <Route path="leave/types" element={<LeaveTypesPage />} />
         <Route path="leave/permission" element={<PermissionPage />} />
-        <Route path="approvals" element={<ApprovalsPage />} />
         <Route
           path="*"
           element={<EmptyState icon="search" title="This page does not exist" body="The link may be old or mistyped." action={<ButtonLink to="/hr/leave">Open the leave requests</ButtonLink>} />}
@@ -51,10 +49,8 @@ function useSampleParam() {
 function SampleFrame() {
   useSampleParam();
   const me = useHr('me');
-  const requests = useHr('requests');
-  const waiting = requests.data?.filter((request) => request.status === 'waiting').length ?? 0;
   return (
-    <HrLayout sample={{ company: me.data?.company ?? '', name: me.data?.name ?? '', waiting }}>
+    <HrLayout sample={{ company: me.data?.company ?? '', name: me.data?.name ?? '' }}>
       <Loaded query={me}>{(user) => <MeContext.Provider value={user}><Outlet /></MeContext.Provider>}</Loaded>
     </HrLayout>
   );

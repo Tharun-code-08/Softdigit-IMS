@@ -6,6 +6,7 @@ import { ApplicationLauncher } from '@/components/ApplicationLauncher';
 import { ShellNotices } from '@/components/ShellNotices';
 import { SupportChat } from '@/components/support/SupportChat';
 import { Toaster } from '@/components/ui/sonner';
+import { useApprovalCounts } from '@/hooks/use-hr-approvals';
 import { useHrNoticeAvailable } from '@/hooks/use-hr-notice';
 import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
@@ -15,7 +16,7 @@ import { useSignOut } from '@/hooks/use-sign-out';
 import { showActionError } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
-import { doorCodeOf, useHrDoor } from '@/lib/hr-door';
+import { doorCodeOf, useHrClosed, useHrDoor } from '@/lib/hr-door';
 import { useLauncherStore } from '@/lib/apps/launcher-store';
 import { hasPermission } from '@/lib/permissions';
 import { worksOnlyForHr } from '@/lib/roles';
@@ -31,7 +32,7 @@ import { ActionMenu } from './ui/dialogs';
 import { BrandMark, HrIcon, type HrIconName } from './ui/icons';
 
 /** Who and what the made-up pages are about. The real pages take it from the session. */
-type Sample = { company: string; name: string; waiting: number };
+type Sample = { company: string; name: string };
 
 type NavItem = {
   label: string;
@@ -55,13 +56,14 @@ type NavItem = {
   except?: string[];
 };
 
+const APPROVALS = '/hr/approvals';
 const NAV: NavItem[] = [
   { label: 'Home', to: '/hr', icon: 'home', needs: 'employee:write', settings: true, hr: true },
   { label: 'Employees', to: '/hr/employees', icon: 'people' },
   { label: 'Attendance', to: '/hr/attendance', icon: 'clock', needs: 'employee:write', attendance: true, hr: true },
   { label: 'Shifts and roster', to: '/hr/roster', icon: 'calendar', needs: 'employee:read', attendance: true },
   { label: 'Leave and permission', to: '/hr/leave', icon: 'sun', sample: true },
-  { label: 'Approvals', to: '/hr/approvals', icon: 'check-circle', sample: true },
+  { label: 'Approvals', to: APPROVALS, icon: 'check-circle', needs: 'employee:write', attendance: true, hr: true },
   { label: 'Payroll', to: '/hr/payroll', icon: 'file', needs: 'payroll:read' },
   { label: 'Change history', to: '/hr/history', icon: 'refresh', needs: 'employee:write' },
   { label: 'Privacy notice', to: '/hr/settings/privacy-notice', icon: 'shield', needs: 'employee:write', notice: true },
@@ -71,7 +73,7 @@ const NAV: NavItem[] = [
 ];
 const NAV_ITEM = 'flex h-10 items-center gap-3 rounded-hr-control px-3 transition-colors';
 
-function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () => void }) {
+function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const user = useAuthStore((s) => s.user);
   const attendance = useHrSetupAvailable(hasPermission(user, 'employee:read'));
   // Locked is not switched off.
@@ -82,6 +84,10 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
   const settings = useHrSettings(hasPermission(user, 'employee:write'));
   const settingsOn = !!settings.data || doorCodeOf(settings.error) !== null;
   const { changePeople } = useHrCan();
+  // How much waits is about people, so behind the lock nothing asks for it or shows it.
+  const isClosed = useHrClosed() !== null;
+  const counts = useApprovalCounts({ enabled: !isClosed && attendance.data === true && changePeople && hasPermission(user, 'employee:write') });
+  const waiting = isClosed ? 0 : counts.data?.total ?? 0;
   const { pathname } = useLocation();
   const items = NAV.filter((item) => {
     if (item.sample) return import.meta.env.DEV;
@@ -110,7 +116,7 @@ function Navigation({ waiting, onNavigate }: { waiting: number; onNavigate?: () 
           >
             <HrIcon name={item.icon} size={20} />
             <span className="flex-1 whitespace-nowrap">{item.label}</span>
-            {item.to === '/hr/approvals' && waiting > 0 && (
+            {item.to === APPROVALS && waiting > 0 && (
               <span className="hr-caption-strong inline-flex h-5 items-center rounded-full bg-hr-accent px-[7px] text-white" aria-label={`${waiting} waiting`}>{waiting}</span>
             )}
           </NavLink>
@@ -132,7 +138,7 @@ function SwitchApp({ name, className, onPress, children }: { name?: string; clas
 }
 
 /** The navigation of narrow windows and phones. */
-function MenuDrawer({ waiting, onClose }: { waiting: number; onClose: () => void }) {
+function MenuDrawer({ onClose }: { onClose: () => void }) {
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
       <Dialog.Portal>
@@ -140,7 +146,7 @@ function MenuDrawer({ waiting, onClose }: { waiting: number; onClose: () => void
         <Dialog.Content className="hr-root fixed inset-y-0 left-0 z-[60] flex w-[280px] max-w-[85vw] flex-col gap-5 overflow-y-auto bg-hr-surface px-4 py-5 outline-none">
           <Dialog.Title className="sr-only">HR menu</Dialog.Title>
           <Dialog.Description className="sr-only">The pages of HR</Dialog.Description>
-          <Navigation waiting={waiting} onNavigate={onClose} />
+          <Navigation onNavigate={onClose} />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -227,7 +233,6 @@ export function HrLayout({ sample, children }: { sample?: Sample; children?: Rea
   useMeConfigSync();
   const unread = useUnreadNotificationCount(Boolean(user)).data ?? 0;
   const [menuOpen, setMenuOpen] = useState(false);
-  const waiting = sample?.waiting ?? 0;
   // The page scrolls inside the frame, so the browser does not go back to the top by itself.
   const page = useRef<HTMLElement>(null);
   useEffect(() => { page.current?.scrollTo?.(0, 0); }, [pathname]);
@@ -236,7 +241,7 @@ export function HrLayout({ sample, children }: { sample?: Sample; children?: Rea
   const content = children ?? <Outlet />;
   return (
     <div className="hr-root flex h-dvh bg-hr-canvas print:h-auto">
-      <aside className="hidden w-[248px] shrink-0 flex-col gap-5 overflow-y-auto border-r border-hr-line bg-hr-surface px-4 py-5 lg:flex print:hidden"><Navigation waiting={waiting} /></aside>
+      <aside className="hidden w-[248px] shrink-0 flex-col gap-5 overflow-y-auto border-r border-hr-line bg-hr-surface px-4 py-5 lg:flex print:hidden"><Navigation /></aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-16 shrink-0 items-center gap-2 border-b border-hr-line bg-hr-surface px-4 sm:gap-4 lg:px-8 print:hidden">
           <IconButton icon="menu" label="Open the HR menu" className="lg:hidden" onClick={() => setMenuOpen(true)} />
@@ -253,7 +258,7 @@ export function HrLayout({ sample, children }: { sample?: Sample; children?: Rea
           <div className="mt-2 flex flex-col gap-5">{sample ? content : <HrDoor>{content}</HrDoor>}</div>
         </main>
       </div>
-      {menuOpen && <MenuDrawer waiting={waiting} onClose={() => setMenuOpen(false)} />}
+      {menuOpen && <MenuDrawer onClose={() => setMenuOpen(false)} />}
       {hasOtherApps && <SupportChat />}
       <Toaster />
     </div>

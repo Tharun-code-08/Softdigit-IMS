@@ -19,7 +19,7 @@ export function DecideDialog({ punch, about, verdict, onClose }: { punch: Punch;
     setProblem(reason.trim() ? NO_PROBLEM : { fields: { reason: 'Write why.' }, window: '' });
     if (!reason.trim()) return;
     try {
-      const [line] = (await decide.mutateAsync({ ids: [punch.id], verdict, reason: reason.trim() })).results;
+      const [line] = (await decide.mutateAsync({ ids: [punch.id], verdict, undecided: !punch.decision, reason: reason.trim() })).results;
       if (!line?.ok) return setProblem({ fields: {}, window: line?.problem ?? 'That was not possible. Try again.' });
       showActionSuccess({ message: `The ${what} is ${accepting ? 'accepted' : 'rejected'}` });
       onClose();

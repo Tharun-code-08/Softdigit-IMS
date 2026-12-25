@@ -72,6 +72,8 @@ const ACTIONS: Record<string, string> = {
   DAYS_CORRECTED: 'Attendance corrected',
   CORRECTION_UNDONE: 'Correction of attendance undone',
   CORRECTION_KEPT: 'Correction of attendance kept',
+  REQUEST_APPROVED: 'Correction request approved',
+  REQUEST_REJECTED: 'Correction request rejected',
   SETTING_SET: 'Setting changed',
   SETTING_TAKEN_BACK: 'Coming setting taken back',
   DEPARTMENT_ADDED: 'Department added',
@@ -99,6 +101,8 @@ const FIELDS: Record<string, string> = {
   holiday: 'Holiday', date: 'Date', kind: 'Kind', allShops: 'All shops', shopIds: 'Shops', shops: 'Shops',
   weeklyOffs: 'Weekly days off', from: 'From which day', days: 'Days', to: 'Changed to', way: 'Way of checking in',
   checkIn: 'Check-in', checkOut: 'Check-out', closedAt: 'End of the work', decision: 'Decision', firstHalf: 'First half', secondHalf: 'Second half',
+  askedCheckIn: 'Check-in asked for', askedCheckOut: 'Check-out asked for', comment: 'Answer',
+  newPhone: 'New phone',
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
@@ -135,7 +139,7 @@ const VALUES: Record<string, Record<string, string>> = {
 };
 const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
-const TIMES = new Set(['checkIn', 'checkOut', 'closedAt']);
+const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);
 
 /** "netTotal" to "Net total": a field of payroll that has no name of its own above. */
 const spelledOut = (key: string) => {

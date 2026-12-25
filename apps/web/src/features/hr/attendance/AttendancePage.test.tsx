@@ -268,7 +268,7 @@ describe('the panel of a day', () => {
     const panel = await openPanel(day({
       shift: night, checkIn: at('20:58'), checkOut: at('06:05', '2026-12-24'),
       punches: [punch({ time: at('20:58'), receivedAt: at('23:10'), marks: ['SENT_LATER'], state: 'REJECTED', reason: 'Not there', decision: { ...told, reason: 'Not there' } })],
-      corrected: { times: { ...told, id: 'c1', reason: 'Forgot to check out', checkIn: null, checkOut: at('06:05', '2026-12-24') }, result: { ...told, id: 'c2', reason: 'Went home', first: 'PRESENT', second: 'ABSENT' }, lookAgain: null },
+      corrected: { times: { ...told, id: 'c1', reason: 'Forgot to check out', request: null, checkIn: null, checkOut: at('06:05', '2026-12-24') }, result: { ...told, id: 'c2', reason: 'Went home', first: 'PRESENT', second: 'ABSENT' }, lookAgain: null },
     }));
     const phone = within(panel.getByRole('region', { name: 'From the phone' }));
     for (const text of ['In 20:58', 'Rejected', 'Sent later', 'At Main shop (40 m)', 'Tapped 20:58, received 23:10', 'Rejected by Meena, 24 Dec 2026, 09:12: “Not there”']) expect(phone.getByText(text)).toBeInTheDocument();
@@ -276,6 +276,20 @@ describe('the panel of a day', () => {
     for (const text of ['Check-out set to 06:05, 24 Dec', '“Forgot to check out”', 'Result set to: First half present, second half absent', '“Went home”']) expect(hr.getByText(text)).toBeInTheDocument();
     expect(panel.getByRole('img', { name: 'Shift 21:00 to 06:00. In 20:58. Out 06:05, 24 Dec.' })).toBeInTheDocument();
     expect(panel.getByRole('link', { name: 'Change history' })).toHaveAttribute('href', '/hr/employees/e1?tab=history');
+  });
+
+  it('says which times the person asked for, who said yes to them, and who kept them later', async () => {
+    const request = { asked: { checkIn: null, checkOut: at('19:05') }, by: 'Meena', at: at('09:12', '2026-12-24'), comment: 'Seen on the camera', kept: false };
+    // The check-in is from HR: the person did not ask for it.
+    const times = { id: 'c1', by: 'Meena', at: at('09:12', '2026-12-24'), reason: 'My phone was empty', request, checkIn: at('09:30'), checkOut: at('19:05') };
+    const told = async (one: typeof times) => {
+      const panel = await openPanel(day({ checkOut: at('19:05'), corrected: { times: one, result: null, lookAgain: null } }));
+      return [...panel.getByRole('region', { name: 'Changed by HR' }).querySelectorAll('li p')].map((text) => text.textContent);
+    };
+    const yes = ['Check-in set to 09:30. Check-out set to 19:05', 'Asked for by the person: out 19:05. “My phone was empty”', 'Approved by Meena, 24 Dec 2026, 09:12', 'Answer: “Seen on the camera”'];
+    expect(await told(times)).toEqual(yes);
+    cleanup();
+    expect(await told({ ...times, by: 'Kavya', at: at('11:40', '2026-12-26'), request: { ...request, kept: true } })).toEqual([...yes, 'Kept by Kavya, 26 Dec 2026, 11:40']);
   });
 
   it('opens from the list and closes again', async () => {
@@ -292,7 +306,7 @@ describe('the panel of a day', () => {
     expect(panel.getByText('Accept or reject what is marked “To look at”.')).toBeInTheDocument();
     const invalidate = vi.spyOn(client, 'invalidateQueries');
     press(panel, 'Accept the check-in at 08:58');
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/attendance/punches/decide', { ids: ['p1'], verdict: 'ACCEPTED' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/attendance/punches/decide', { ids: ['p1'], verdict: 'ACCEPTED', undecided: true }));
     await waitFor(() => expect(reads(PANEL)).toHaveLength(2));
     expect(dayReads()).toHaveLength(2);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['hr-history'] });
@@ -314,7 +328,9 @@ describe('the panel of a day', () => {
     ['Reject', 'REFUSED', 'REJECTED', 'Reject the check-in'],
     ['Accept', 'REJECTED', 'ACCEPTED', 'Accept the check-in'],
   ] as const)('%s asks for a reason when it is %s', async (label, state, verdict, confirm) => {
-    const panel = await openPanel(working({ punches: [punch({ state })] }));
+    // Only one that HR has decided about can be decided again.
+    const decision = state === 'REJECTED' ? { by: 'Meena', at: at('10:00'), reason: 'Not there' } : null;
+    const panel = await openPanel(working({ punches: [punch({ state, decision })] }));
     press(panel, `${label} the check-in at 08:58`);
     const window = await dialog(`${label} this check-in?`);
     press(window, confirm);
@@ -322,7 +338,7 @@ describe('the panel of a day', () => {
     expect(api.post).not.toHaveBeenCalled();
     type(window.getByLabelText('Reason'), ' Seen in the shop ');
     press(window, confirm);
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/attendance/punches/decide', { ids: ['p1'], verdict, reason: 'Seen in the shop' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/attendance/punches/decide', { ids: ['p1'], verdict, undecided: !decision, reason: 'Seen in the shop' }));
     await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
   });
 
@@ -346,7 +362,7 @@ describe('the panel of a day', () => {
     expect(panel.getByText('There are two times for the end of the work. Choose one, or enter the real one.')).toBeInTheDocument();
     expect(panel.getByRole('button', { name: 'Confirm 18:00' })).toBeInTheDocument();
     press(panel, 'Take the check-out, 18:40');
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/attendance/punches/decide', { ids: ['p2'], verdict: 'ACCEPTED' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/attendance/punches/decide', { ids: ['p2'], verdict: 'ACCEPTED', undecided: true }));
   });
 
   it('says that HR confirmed the time, and then offers nothing', async () => {
@@ -404,14 +420,14 @@ describe('the panel of a day', () => {
   it('keeps the result, not the times, when times were typed after a result that takes the pay', async () => {
     api.post.mockResolvedValue(ok({ ok: true }));
     const result = { id: 'c1', reason: 'Did not come', by: null, at: at('19:00'), first: 'ABSENT' as const, second: 'ABSENT' as const };
-    const times = { id: 'c2', reason: 'Phone broken', by: null, at: at('19:30'), checkIn: at('09:00'), checkOut: at('18:00') };
+    const times = { id: 'c2', reason: 'Phone broken', by: null, request: null, at: at('19:30'), checkIn: at('09:00'), checkOut: at('18:00') };
     const panel = await openPanel(day({ first: 'ABSENT', second: 'ABSENT', waitingForHr: true, corrected: { times, result, lookAgain: 'TIMES_AFTER_RESULT' } }));
     press(panel, 'Keep the result');
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/attendance/corrections/c1/keep', { seen: 'as-seen' }));
   });
 
   it('undoes a correction after asking', async () => {
-    const times = { id: 'c1', reason: 'Forgot', by: null, at: at('19:00'), checkIn: at('09:00'), checkOut: null };
+    const times = { id: 'c1', reason: 'Forgot', by: null, request: null, at: at('19:00'), checkIn: at('09:00'), checkOut: null };
     const panel = await openPanel(day({ corrected: { times, result: null, lookAgain: null } }));
     press(panel, 'Undo: Check-in set to 09:00');
     const window = await dialog('Undo this correction?');
@@ -426,7 +442,7 @@ describe('the panel of a day', () => {
 
   it('keeps the correction that was made last when something came after it', async () => {
     api.post.mockResolvedValue(ok({ ok: true }));
-    const times = { id: 'c1', reason: 'Forgot', by: null, at: at('19:00'), checkIn: at('09:00'), checkOut: null };
+    const times = { id: 'c1', reason: 'Forgot', by: null, request: null, at: at('19:00'), checkIn: at('09:00'), checkOut: null };
     const result = { id: 'c2', reason: 'Sick', by: null, at: at('19:30'), first: 'PRESENT' as const, second: 'ABSENT' as const };
     const panel = await openPanel(day({ waitingForHr: true, corrected: { times, result, lookAgain: 'NEW_CHECK_IN' } }));
     expect(panel.getByText('After HR corrected the day, something came from the phone or was accepted.')).toBeInTheDocument();
@@ -444,6 +460,15 @@ describe('the panel of a day', () => {
     const panel = await dialog('Asha Rao');
     expect(await panel.findByText(text)).toBeInTheDocument();
     expect(panel.queryByRole('button', { name: /Accept|Reject|Confirm|Enter|Change|Undo/ })).not.toBeInTheDocument();
+  });
+
+  it('shows a request of the person, and lets only those answer it who can change the day', async () => {
+    const request = { id: 'r1', asked: { checkIn: at('09:00'), checkOut: null }, recorded: { checkIn: null, checkOut: at('18:04'), closedAt: null }, reason: 'The phone was empty', askedAt: at('18:30') };
+    const panel = await openPanel(day({ checkIn: null, waitingForHr: true }), { request, canChange: false });
+    const asked = within(panel.getByRole('region', { name: 'Asked for a correction' }));
+    expect(asked.getByText('Asks for a correction: in 09:00')).toBeInTheDocument();
+    expect(asked.getByText('Recorded when they asked: no check-in, out 18:04')).toBeInTheDocument();
+    expect(asked.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('can be loaded again when it failed', async () => {

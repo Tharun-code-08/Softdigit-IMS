@@ -1,9 +1,12 @@
 import { useState, type ReactNode } from 'react';
+import type { Approval } from '@/hooks/use-hr-approvals';
 import {
-  useConfirmEnds, useDecidePunches, useKeepCorrection, usePersonDay, useUndoCorrection, type Corrected, type Day, type PersonDay, type Punch, type Results,
+  useConfirmEnds, useDecidePunches, useKeepCorrection, usePersonDay, useUndoCorrection, type AskedCorrection, type Corrected, type Day, type PersonDay, type Punch, type Results,
 } from '@/hooks/use-attendance';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { AnswerDialog } from '../approvals/AnswerDialog';
+import { askedText, recordedText } from '../approvals/approval-text';
 import { addMonths, formatDay, formatMonth } from '../data/dates';
 import { WAYS } from '../employees/check-in-text';
 import { companyToday } from '../payroll/payroll-format';
@@ -25,6 +28,7 @@ type Told = NonNullable<Corrected['times'] | Corrected['result']>;
 type Asking =
   | { what: 'TIMES' | 'RESULT' }
   | { what: 'DECIDE'; punch: Punch; verdict: Verdict }
+  | { what: 'REQUEST'; line: Approval; yes: boolean }
   | { what: 'UNDO'; correction: Told; text: string };
 
 /** One day of one person: what the phone sent and what HR changed, side by side. It opens from the day and from the month. */
@@ -71,12 +75,13 @@ function Window({ asking, person: { employeeId, name, day }, onClose }: { asking
     const { punch, verdict } = asking;
     return <DecideDialog punch={punch} verdict={verdict} about={`${about}, ${punch.kind === 'IN' ? 'in' : 'out'} ${timeOn(day.date, punch.time)}`} onClose={onClose} />;
   }
+  if (asking.what === 'REQUEST') return <AnswerDialog kind="CORRECTION" yes={asking.yes} lines={[asking.line]} onClose={onClose} />;
   if (asking.what === 'UNDO') return <UndoDialog correction={asking.correction} text={asking.text} about={about} onClose={onClose} />;
   return <CorrectDialog title={asking.what === 'TIMES' ? 'Enter attendance by hand' : 'Change the result'} about={about} days={[{ employeeId, date: day.date }]} kind={asking.what} onClose={onClose} />;
 }
 
 function Panel({ person, onAsk }: { person: PersonDay; onAsk: (asking: Asking) => void }) {
-  const { employeeId, name, day, waiting, canChange } = person;
+  const { employeeId, name, day, waiting, canChange, request } = person;
   const decide = useDecidePunches();
   const confirm = useConfirmEnds();
   const keep = useKeepCorrection();
@@ -99,7 +104,7 @@ function Panel({ person, onAsk }: { person: PersonDay; onAsk: (asking: Asking) =
   }
   function onDecide(punch: Punch, verdict: Verdict) {
     // The others may have been refused at first, and then the server asks for a reason.
-    if (verdict === 'ACCEPTED' && (punch.state === 'TO_CHECK' || punch.state === 'COUNTED')) void run(decide.mutateAsync({ ids: [punch.id], verdict }), `The ${punchName(punch)} is accepted`);
+    if (verdict === 'ACCEPTED' && (punch.state === 'TO_CHECK' || punch.state === 'COUNTED')) void run(decide.mutateAsync({ ids: [punch.id], verdict, undecided: !punch.decision }), `The ${punchName(punch)} is accepted`);
     else onAsk({ what: 'DECIDE', punch, verdict });
   }
   const kept = toKeep(day.corrected);
@@ -116,6 +121,7 @@ function Panel({ person, onAsk }: { person: PersonDay; onAsk: (asking: Asking) =
           <p className="hr-foot min-w-0 flex-1 text-hr-muted">Or change the day again, or undo the {isOldResult ? 'result' : 'correction'}.</p>
         </div>
       )}
+      {request && <AskedFor request={request} date={day.date} onAnswer={canChange ? (yes) => onAsk({ what: 'REQUEST', line: asLine(person, request), yes }) : undefined} />}
       <TimeLine day={day} />
       {(day.closedAt || reasons.includes('END')) && (
         <End
@@ -163,6 +169,28 @@ function Side({ title, children }: { title: string; children: ReactNode }) {
   return <section aria-label={title} className="min-w-0"><h3 className="hr-headline">{title}</h3><div className="mt-2">{children}</div></section>;
 }
 
+/** The request of this day as a line of the page "Approvals". */
+const asLine = ({ day, waiting: _waiting, forgottenThisMonth: _forgotten, canChange: _canChange, mayOpenPhotos: _photos, seen: _seen, ...person }: PersonDay, request: AskedCorrection): Approval => ({
+  ...person, id: request.id, kind: 'CORRECTION', date: day.date, since: request.askedAt, onlyOwner: false, alone: null, forgotten: 0, day, punchId: null, request, phone: null,
+});
+
+function AskedFor({ request, date, onAnswer }: { request: AskedCorrection; date: string; onAnswer?: (yes: boolean) => void }) {
+  return (
+    <section aria-label="Asked for a correction" className="flex flex-col gap-3 rounded-hr-control border border-hr-line px-4 py-3">
+      <p className="hr-body-medium">Asks for a correction: {askedText(date, request)}</p>
+      <p className="hr-sub">Recorded when they asked: {recordedText(date, request.recorded)}</p>
+      <p className="hr-foot wrap-anywhere">“{request.reason}”</p>
+      <p className="hr-foot text-hr-muted">Sent {stampText(request.askedAt)}</p>
+      {onAnswer && (
+        <div className="flex flex-wrap gap-2">
+          <Button size="small" aria-label="Approve the request" onClick={() => onAnswer(true)}>Approve</Button>
+          <Button look="secondary" size="small" aria-label="Reject the request" onClick={() => onAnswer(false)}>Reject</Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** The shift with the first check-in, and the end, or now while the day is going on. */
 function TimeLine({ day }: { day: Day }) {
   const { date, shift, checkIn } = day;
@@ -184,7 +212,7 @@ function TimeLine({ day }: { day: Day }) {
 type EndProps = { person: PersonDay; busy: boolean; onConfirm: (time: string) => void; onTake: (checkOut: Punch) => void; onEnter: () => void };
 
 /** The end of the work: closed automatically, or between two times. */
-function End({ person: { day, forgottenThisMonth, canChange }, busy, onConfirm, onTake, onEnter }: EndProps) {
+function End({ person: { day, request, forgottenThisMonth, canChange }, busy, onConfirm, onTake, onEnter }: EndProps) {
   const { date, closedAt, checkOut, endOpen } = day;
   const automatic = closedAt && timeOn(date, closedAt);
   const sent = checkOut ? day.punches.find((punch) => punch.kind === 'OUT' && punch.time === checkOut) : undefined;
@@ -195,7 +223,8 @@ function End({ person: { day, forgottenThisMonth, canChange }, busy, onConfirm, 
       {sent && <p className="hr-sub">The phone sent a check-out at {timeOn(date, sent.time)}.</p>}
       {refused.map(({ id, time }) => <p key={id} className="hr-sub">A check-out at {timeOn(date, time)} was refused at the phone.</p>)}
       {closedAt && <p className="hr-foot text-hr-muted">Check-outs forgotten in {formatMonth(date.slice(0, 7))}: {forgottenThisMonth}</p>}
-      {canChange && endOpen && (
+      {canChange && endOpen && request && <p className="hr-foot">Decide the request first.</p>}
+      {canChange && endOpen && !request && (
         <div className="flex flex-wrap gap-2">
           {closedAt && <Button size="small" disabled={busy} onClick={() => onConfirm(closedAt)}>Confirm {automatic}</Button>}
           {sent && <Button look={closedAt ? 'secondary' : 'primary'} size="small" disabled={busy} onClick={() => onTake(sent)}>Take the check-out, {timeOn(date, sent.time)}</Button>}
@@ -213,18 +242,24 @@ function Corrections({ day: { date, corrected }, onUndo }: { day: Day; onUndo?: 
   const typed = times && [times.checkIn && `Check-in set to ${timeOn(date, times.checkIn)}`, times.checkOut && `Check-out set to ${timeOn(date, times.checkOut)}`].filter(Boolean).join('. ');
   return (
     <ul>
-      {times && typed && <CorrectionItem correction={times} text={typed} onUndo={onUndo} />}
-      {result && <CorrectionItem correction={result} text={`Result set to: ${resultText({ state: 'DONE', first: result.first, second: result.second, kind: 'SHIFT', holiday: null })}`} onUndo={onUndo} />}
+      {times && typed && <CorrectionItem date={date} correction={times} text={typed} onUndo={onUndo} />}
+      {result && <CorrectionItem date={date} correction={result} text={`Result set to: ${resultText({ state: 'DONE', first: result.first, second: result.second, kind: 'SHIFT', holiday: null })}`} onUndo={onUndo} />}
     </ul>
   );
 }
 
-function CorrectionItem({ correction, text, onUndo }: { correction: Told; text: string; onUndo?: (correction: Told, text: string) => void }) {
+const whoAndWhen = ({ by, at }: { by: string | null; at: string }, former = 'a former user') => `${by ?? former}, ${stampText(at)}`;
+
+function CorrectionItem({ date, correction, text, onUndo }: { date: string; correction: Told; text: string; onUndo?: (correction: Told, text: string) => void }) {
+  // Then the reason is what the person wrote, not HR.
+  const request = 'request' in correction ? correction.request : null;
   return (
     <li className="flex flex-col items-start gap-2 border-t border-hr-pressed py-3 first:border-t-0">
       <p className="hr-body-medium">{text}</p>
-      <p className="hr-foot wrap-anywhere">“{correction.reason}”</p>
-      <p className="hr-foot text-hr-muted">{correction.by ?? 'A former user'}, {stampText(correction.at)}</p>
+      <p className="hr-foot wrap-anywhere">{request && `Asked for by the person: ${askedText(date, request)}. `}“{correction.reason}”</p>
+      <p className="hr-foot text-hr-muted">{request ? `Approved by ${whoAndWhen(request)}` : whoAndWhen(correction, 'A former user')}</p>
+      {request?.comment && <p className="hr-foot wrap-anywhere">Answer: “{request.comment}”</p>}
+      {request?.kept && <p className="hr-foot text-hr-muted">Kept by {whoAndWhen(correction)}</p>}
       {onUndo && <Button look="secondary" size="small" aria-label={`Undo: ${text}`} onClick={() => onUndo(correction, text)}>Undo</Button>}
     </li>
   );

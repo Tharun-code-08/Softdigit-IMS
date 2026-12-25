@@ -1,6 +1,6 @@
 import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
 import { accepted, at, byHand, checkIn, checkOut, confirmedAt, dayOf, GENERAL, MAIN, NIGHT, rejected, SECOND, shift, typed, workDay } from './attendance.testing';
-import { basisOf, type HandResult } from './corrections';
+import { basisOf, withRequests, type Correction, type HandResult } from './corrections';
 import type { Day } from './day-result';
 import type { PunchFacts } from './punch';
 import type { WorkDay } from './punch-days';
@@ -68,6 +68,25 @@ describe('a typed check-in', () => {
     const result = day(GENERAL, [IN, checkIn('24 09:30', OUTSIDE), OUT], [typed('24 08:30', null)]);
     expect(short(result)).toBe('DONE PRESENT PRESENT');
     expect(minutes(result)).toEqual([510, 0, 0, 30]);
+  });
+});
+
+describe('times that HR kept', () => {
+  const basis = basisOf(workDay('24', GENERAL));
+  /** The same times and words each time, as "Keep it" writes them. */
+  const line = (id: string, when: string, by: string | null, undoneAt: Date | null = null) => {
+    const request = by === null ? null : { checkIn: at('24 09:00'), checkOut: null, by, at: at(when), comment: null, kept: false };
+    return { basis, ...typed('24 09:00', null, when, { id, undoneAt }), request } as Correction;
+  };
+  const cameFrom = (...lines: Correction[]) => withRequests(lines).map((one) => one.kind === 'TIMES' && one.request && [one.request.by, one.request.kept]);
+
+  it('come from the newest request before them that was not undone', () => {
+    const [meena, kavya] = [line('1', '25 10:00', 'Meena'), line('2', '25 11:00', 'Kavya')];
+    expect(cameFrom(meena, kavya, line('3', '25 12:00', null))).toEqual([['Meena', false], ['Kavya', false], ['Kavya', true]]);
+    expect(cameFrom(meena, line('2', '25 11:00', 'Kavya', at('25 11:30')), line('3', '25 12:00', null))[2]).toEqual(['Meena', true]);
+    expect(cameFrom(line('1', '25 10:00', 'Meena', at('25 11:30')), line('3', '25 12:00', null))[1]).toBeNull();
+    // Older than the request, or with other words: typed by HR.
+    expect(cameFrom(line('0', '25 09:00', null), meena, { ...line('3', '25 12:00', null), reason: 'Seen at work' })).toEqual([null, ['Meena', false], null]);
   });
 });
 
@@ -589,7 +608,7 @@ describe('which correction counts', () => {
     expect(short(result)).toBe('DONE PRESENT ABSENT');
     expect(minutes(result)).toEqual([420, 0, 60, 0]);
     expect(result.corrected).toEqual({
-      times: { id: '25 10:00', checkIn: '2026-12-24T03:30:00.000Z', checkOut: '2026-12-24T11:30:00.000Z', reason: 'Phone was empty', by: 'HR person', at: '2026-12-25T04:30:00.000Z' },
+      times: { id: '25 10:00', checkIn: '2026-12-24T03:30:00.000Z', checkOut: '2026-12-24T11:30:00.000Z', reason: 'Phone was empty', by: 'HR person', at: '2026-12-25T04:30:00.000Z', request: null },
       result: { id: 'r', first: 'PRESENT', second: 'ABSENT', reason: 'Phone was empty', by: null, at: '2026-12-25T05:30:00.000Z' },
       lookAgain: null,
     });

@@ -109,7 +109,7 @@ describe('why a day waits', () => {
     ['two check-ins in a row while they work', { state: 'WORKING', ...halves(null), checkOut: null, punches: [punch(), punch({ id: 'p3', time: at('10:00') })] }, ['NOT_SURE']],
     ['two check-outs at the end', { endOpen: true, checkOut: at('13:00'), punches: [punch(), punch({ id: 'p3', kind: 'OUT', time: at('13:00') }), punch({ id: 'p2', kind: 'OUT', time: at('18:04') })] }, ['TWO_ENDS']],
     ['two check-outs in the middle, with both times typed', {
-      ...correctedBy({ times: { ...told, checkIn: at('08:58'), checkOut: at('18:04') } }),
+      ...correctedBy({ times: { ...told, request: null, checkIn: at('08:58'), checkOut: at('18:04') } }),
       punches: [punch(), punch({ id: 'p3', kind: 'OUT', time: at('10:00') }), punch({ id: 'p4', kind: 'OUT', time: at('13:00') }), punch({ id: 'p5', time: at('14:00') })],
     }, ['MISSING_IN']],
     ['work outside the shift only', { ...halves('ABSENT'), checkIn: at('18:30'), checkOut: at('20:30'), workedMinutes: 120 }, ['OUTSIDE_SHIFT']],
@@ -124,10 +124,10 @@ describe('why a day waits', () => {
 
   it('says what is left to do about a refused check-in once HR has corrected the day', () => {
     const refused = { punches: [punch({ state: 'REFUSED' })] };
-    for (const corrected of [{ result: { ...told, first: 'PRESENT', second: 'PRESENT' } as const }, { times: { ...told, checkIn: at('09:00'), checkOut: at('18:00') } }]) {
+    for (const corrected of [{ result: { ...told, first: 'PRESENT', second: 'PRESENT' } as const }, { times: { ...told, request: null, checkIn: at('09:00'), checkOut: at('18:00') } }]) {
       expect(reasonsOf(day({ ...refused, ...correctedBy(corrected) }))).toEqual(['REFUSED_CORRECTED']);
     }
-    expect(reasonsOf(day({ ...refused, ...correctedBy({ times: { ...told, checkIn: at('09:00'), checkOut: null } }) }))).toEqual(['REFUSED']);
+    expect(reasonsOf(day({ ...refused, ...correctedBy({ times: { ...told, request: null, checkIn: at('09:00'), checkOut: null } }) }))).toEqual(['REFUSED']);
   });
 
   it('has a sentence for each that does not say what is not so', () => {

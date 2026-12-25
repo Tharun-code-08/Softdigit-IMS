@@ -19,7 +19,6 @@ function open(path: string, sample: SampleName = 'default') {
   return userEvent.setup();
 }
 const title = (name: string) => screen.findByRole('heading', { level: 1, name });
-const button = (name: string | RegExp) => screen.findByRole('button', { name });
 
 beforeEach(() => { latency.save = 0; });
 
@@ -29,7 +28,6 @@ describe('every page opens', () => {
     ['/hr/leave/calendar', 'Leave calendar'],
     ['/hr/leave/types', 'Leave types'],
     ['/hr/leave/permission', 'Permission'],
-    ['/hr/approvals', 'Approvals'],
   ])('%s', async (path, name) => {
     open(path);
     expect(await title(name)).toBeInTheDocument();
@@ -41,19 +39,9 @@ describe('every page opens', () => {
   });
 });
 
-describe('approvals', () => {
-  it('approving says so only after the server has answered, and the count drops', async () => {
-    const user = open('/hr/approvals');
-    expect(await screen.findByLabelText('4 waiting')).toBeInTheDocument();
-    await user.click(await button(/^Approve Priya/));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Approve' }));
-    expect(await screen.findByText(/Priya Raman has been told/)).toBeInTheDocument();
-    expect(await screen.findByText('3', { selector: '[aria-label="3 waiting"]' })).toBeInTheDocument();
-  });
-
+describe('leave requests', () => {
   it('rejecting needs a reason', async () => {
-    const user = open('/hr/approvals');
-    await user.click(await button(/^Reject Priya/));
+    const user = open('/hr/leave?reject=LV-2026-00318');
     const dialog = within(await screen.findByRole('dialog'));
     const reason = await dialog.findByLabelText('Reason');
     const reject = dialog.getByRole('button', { name: 'Reject request' });
@@ -62,6 +50,6 @@ describe('approvals', () => {
     expect(reject).toBeDisabled();
     await user.type(reason, 'Two people are already away');
     await user.click(reject);
-    expect(await screen.findByText('Rejected')).toBeInTheDocument();
+    expect(await within(await screen.findByRole('dialog')).findByText('Rejected')).toBeInTheDocument();
   });
 });

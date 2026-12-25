@@ -12,6 +12,9 @@ export type HandResult = (typeof HAND_RESULTS)[number];
 export type Basis = Pick<WorkDay, 'kind' | 'holiday'> & { shift: Pick<WorkShift, (typeof SHIFT_BASIS)[number]> | null };
 const SHIFT_BASIS = ['id', 'starts', 'ends', 'restFrom', 'restTo'] as const;
 
+/** What the person asked for, null for a time they did not ask for, and the yes of HR to it. */
+export type Origin = { checkIn: Date | null; checkOut: Date | null; by: string | null; at: Date; comment: string | null };
+
 type Line = {
   id: string;
   reason: string;
@@ -22,7 +25,13 @@ type Line = {
   basis: Basis;
 };
 /** At least one of the two times. */
-export type TimesCorrection = Line & { kind: 'TIMES'; checkIn: Date | null; checkOut: Date | null };
+export type TimesCorrection = Line & {
+  kind: 'TIMES';
+  checkIn: Date | null;
+  checkOut: Date | null;
+  /** The request that led to it: then the reason is what the person wrote. `kept`: HR kept the correction later. */
+  request?: (Origin & { kept: boolean }) | null;
+};
 export type ResultCorrection = Line & { kind: 'RESULT'; first: HandResult; second: HandResult };
 export type Correction = TimesCorrection | ResultCorrection;
 
@@ -33,6 +42,23 @@ export function basisOf({ kind, holiday, shift }: Pick<WorkDay, 'kind' | 'holida
   if (!shift) return { kind, holiday, shift: null };
   const { id, starts, ends, restFrom, restTo } = shift;
   return { kind, holiday, shift: { id, starts, ends, restFrom, restTo } };
+}
+
+type Typed = Pick<TimesCorrection, 'at' | 'reason' | 'checkIn' | 'checkOut'>;
+
+/** "Keep it" makes the same correction once more, for the day as it is then. */
+export function isKept(line: Typed, from: Typed): boolean {
+  return line.at >= from.at && line.reason === from.reason && line.checkIn?.getTime() === from.checkIn?.getTime() && line.checkOut?.getTime() === from.checkOut?.getTime();
+}
+
+/** One that HR kept also comes from the request. Not from one that was undone: HR can only keep what counts. `lines`: those of one day. */
+export function withRequests(lines: Correction[]): Correction[] {
+  const asked = lines.filter((line): line is TimesCorrection => line.kind === 'TIMES' && !!line.request && !line.undoneAt).sort((a, b) => b.at.getTime() - a.at.getTime());
+  return lines.map((line) => {
+    if (line.kind !== 'TIMES' || line.request) return line;
+    const origin = asked.find((one) => isKept(line, one))?.request;
+    return origin ? { ...line, request: { ...origin, kept: true } } : line;
+  });
 }
 
 /** Of each kind the newest correction that is not undone. `newest`: the newer one of the two. */

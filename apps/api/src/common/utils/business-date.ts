@@ -40,6 +40,9 @@ export function isValidTimeZone(timeZone: string | null | undefined): timeZone i
 }
 
 function formatterFor(timeZone: string): Intl.DateTimeFormat {
+  // Asking whether a zone is known is slow, and one that has a formatter is.
+  const known = formatters.get(timeZone);
+  if (known) return known;
   const zone = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
   let formatter = formatters.get(zone);
   if (!formatter) {

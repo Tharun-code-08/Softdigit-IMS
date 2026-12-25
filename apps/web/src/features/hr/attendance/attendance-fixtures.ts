@@ -23,7 +23,7 @@ export const asha: Person = { employeeId: 'e1', name: 'Asha Rao', employeeCode: 
 export const ravi: Person = { employeeId: 'e2', name: 'Ravi', employeeCode: 'EMP-2', designation: null, shop: null };
 /** `place` comes from the server, which works it out from the day. */
 export const row = (person: Person, one: Day, place: DayPlace | null = 'IN', waiting = one.waitingForHr): PlacedRow => ({ ...person, day: one, waiting, place });
-export const personDay = (one: Day, patch: Partial<PersonDay> = {}): PersonDay => ({ ...asha, day: one, waiting: one.waitingForHr, forgottenThisMonth: 0, canChange: true, mayOpenPhotos: true, seen: 'as-seen', ...patch });
+export const personDay = (one: Day, patch: Partial<PersonDay> = {}): PersonDay => ({ ...asha, day: one, waiting: one.waitingForHr, request: null, forgottenThisMonth: 0, canChange: true, mayOpenPhotos: true, seen: 'as-seen', ...patch });
 
 export const monthDay = (date: string, patch: Partial<MonthDay> = {}): MonthDay => ({
   date, state: 'DONE', first: 'PRESENT', second: 'PRESENT', kind: 'SHIFT', holiday: null, checkIn: at('08:58', date), checkOut: at('18:04', date), closedAt: null, lateMinutes: 0, workedMinutes: 486, waiting: false, corrected: false, ...patch,
