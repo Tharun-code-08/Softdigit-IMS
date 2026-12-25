@@ -64,6 +64,14 @@ describe('what the server proposes for PF', () => {
     expect([inShort(proposal), proposal.why]).toEqual([cover, why]);
   });
 
+  it('says when its question is whether somebody was in before, and only then', () => {
+    const asks = (who: CoverPerson, month = '2027-01') => { const { pf: of, esi: and } = openCovers(who, company, monthStart(month), monthStart(month)); return [of, and].map((open) => open && [open.cover, !!open.asksBefore]); };
+    expect(asks(person([basic(30_000)]))).toEqual([[null, true], [null, true]]);
+    expect(asks(person([basic(18_000)]))).toEqual([['PF_AND_PENSION', false], ['IN', false]]);
+    expect(asks(person([entry('special', 30_000, '2025-01-01')]))).toEqual([[null, false], [null, false]]);
+    expect(asks(person([basic(18_000)], { dateOfBirth: parseDay('1969-01-31') }))[0]).toEqual([null, false]);
+  });
+
   it('whoever was never in and earns more stays out, until the pay is at most the ceiling on one day of a month', () => {
     const never = { pf: [pf('2027-01', 'OUT', { proposed: null })] };
     expect(of('2027-02', person([basic(28_000), basic(30_000, '2027-02-01')], never))).toEqual({ cover: 'OUT', until: null, why: '₹30,000 a month counts, more than ₹25,000, and this person was never in PF.' });
@@ -424,7 +432,7 @@ describe('when HR is asked', () => {
 });
 
 describe('what HR may choose', () => {
-  const reasonNeeded = refusal('reason', 'Write why this is not what is proposed.');
+  const reasonNeeded = refusal('reason', 'Write why you decide this.');
   const notRegistered = (scheme: string) => expect.objectContaining({ status: 409, response: { code: 'NOT_REGISTERED', message: `The company is not registered for ${scheme}. Enter it on Pay setup first.` } });
   const usual = person([basic(18_000)]);
 
@@ -439,10 +447,11 @@ describe('what HR may choose', () => {
       }
     });
 
-    it('anything without a reason when the server can only ask', () => {
+    it('any answer without a reason when the server can only ask, but for full pay', () => {
       const asked = person([basic(30_000)]);
       for (const cover of ['PF_AND_PENSION', 'PF_ONLY', 'OUT'] as const) expect(choose(asked, { cover, ...CEILING, reason: null })).toEqual({ cover, ...CEILING, proposed: null });
-      expect(choose(asked, { cover: 'PF_ONLY', ...FULL_PAY, reason: null })).toEqual({ cover: 'PF_ONLY', ...FULL_PAY, proposed: null });
+      expect(() => choose(asked, { cover: 'PF_ONLY', ...FULL_PAY, reason: null })).toThrow(reasonNeeded);
+      expect(choose(asked, { cover: 'PF_ONLY', ...FULL_PAY, reason: 'Asked for it in writing' })).toEqual({ cover: 'PF_ONLY', ...FULL_PAY, proposed: null });
     });
 
     it('full pay, with a reason while it is new, and for the company only together with the employee', () => {

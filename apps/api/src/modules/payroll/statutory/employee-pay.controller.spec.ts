@@ -120,13 +120,13 @@ describe('the addresses of the pay of a person over HTTP', () => {
     const wrong: [(typeof BODIES)[number], object][] = [
       [BODIES[0], { month: '2027-1' }], [BODIES[0], { cover: 'IN' }], [BODIES[0], { employeeOn: null }], [BODIES[0], { employerOn: 'x' }], [BODIES[0], { reason: 5 }], [BODIES[0], { reason: 'x'.repeat(501) }],
       [BODIES[1], { month: null }], [BODIES[1], { cover: 'PF_ONLY' }], [BODIES[1], { version: '3' }], [BODIES[1], { version: -1 }],
-      [BODIES[2], { disabilityFrom: '2027-02-30' }], [BODIES[2], { notPaidFrom: '2027-01-01' }], [BODIES[2], { notPaidFrom: '' }], [BODIES[2], { notPaidReason: 'x'.repeat(501) }],
+      [BODIES[2], { disabilityFrom: '2027-02-30' }], [BODIES[2], { disabilityFrom: '0027-02-03' }], [BODIES[2], { notPaidFrom: '2027-01-01' }], [BODIES[2], { notPaidFrom: '' }], [BODIES[2], { notPaidReason: 'x'.repeat(501) }],
       [BODIES[3], { lastDay: 'March' }], [BODIES[3], { reason: null }],
       [BODIES[4], { people: [] }], [BODIES[4], { people: 'all' }], [BODIES[4], { people: Array(201).fill(PERSON) }],
     ];
     for (const [[path, body], more] of wrong) expect([more, await field(post(path, { ...body, ...more }))]).toEqual([more, Object.keys(more)[0]]);
     // Inside the list.
-    for (const [more, name] of [[{ employeeId: 'x' }, 'employeeId'], [{ version: null }, 'version'], [{ pf: { month: '2027-01' } }, 'cover'], [{ esi: { month: 'x', cover: 'IN' } }, 'month'], [{ why: 'x' }, 'why']] as const) {
+    for (const [more, name] of [[{ employeeId: 'x' }, 'employeeId'], [{ version: null }, 'version'], [{ pf: { month: '2027-01' } }, 'cover'], [{ esi: { month: 'x', cover: 'IN', until: null } }, 'month'], [{ esi: { month: '2027-01', cover: 'IN' } }, 'until'], [{ why: 'x' }, 'why']] as const) {
       expect([more, await field(post('covers/accept', { people: [{ ...PERSON, ...more }] }))]).toEqual([more, name]);
     }
     for (const query of ['month=January', 'show=all', 'page=2']) expect(await field(get(`covers?${query}`))).toBe(query.split('=')[0]);
@@ -136,7 +136,8 @@ describe('the addresses of the pay of a person over HTTP', () => {
   it('declare what they answer, field by field', () => {
     const { schemas } = SwaggerModule.createDocument(app, new DocumentBuilder().build()).components as { schemas: Record<string, { properties: Record<string, object> }> };
     const fields = (name: string) => Object.keys(schemas[name].properties).sort();
-    expect(fields('EmployeePayDto')).toEqual(['canChange', 'esi', 'facts', 'firstMonth', 'lines', 'payType', 'pf', 'version', 'wholeMonth', 'withoutKind']);
-    expect(fields('CoverPersonDto')).toEqual(['employee', 'esi', 'mayDecide', 'pay', 'pf', 'version', 'wages']);
+    expect(fields('EmployeePayDto')).toEqual(['canChange', 'esi', 'facts', 'firstMonth', 'lines', 'payType', 'pf', 'tellsEsi', 'version', 'wholeMonth', 'withoutKind']);
+    expect(fields('CoverPersonDto')).toEqual(['employee', 'esi', 'hours', 'mayDecide', 'pay', 'pf', 'version', 'wages']);
+    expect(fields('CoversDto')).toEqual(['month', 'open', 'people', 'tellsEsi']);
   });
 });

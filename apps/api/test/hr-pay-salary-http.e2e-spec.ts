@@ -104,7 +104,10 @@ describe('Salary of a person over HTTP (e2e)', () => {
     expect({ open, people }).toMatchObject({ open: 1, people: [{ employee: { id: bala.id, name: 'Bala' }, version: 0, mayDecide: true, pay: '18000.00', wages: '18000.00' }] });
     const [{ pf, esi }] = people;
     const shown = ({ month: of, cover }: Json) => ({ month: of, cover });
-    expect(await call(hr, 'post', '/covers/accept', 200, { people: [{ employeeId: bala.id, version: 0, pf: shown(pf.open), esi: shown(esi.open) }] })).toEqual({ saved: 1, left: [] });
+    const shownEsi = { ...shown(esi.open), until: esi.open.until };
+    // An older page does not send the last day that it showed.
+    expect(await call(hr, 'post', '/covers/accept', 400, { people: [{ employeeId: bala.id, version: 0, pf: null, esi: shown(esi.open) }] })).toMatchObject({ details: { field: 'until' } });
+    expect(await call(hr, 'post', '/covers/accept', 200, { people: [{ employeeId: bala.id, version: 0, pf: shown(pf.open), esi: shownEsi }] })).toEqual({ saved: 1, left: [] });
     await call(owner.token, 'post', '/start', 200, { firstMonth: month(1), endOldDeductions: true, deleteDrafts: false, version: 1 });
 
     const line = await call(hr, 'post', `/employees/${asha.id}/structure`, 201, { componentId: rent.id, amount: 40, unit: 'PERCENT', effectiveFrom: `${month(1)}-01`, reason: 'New contract' });
@@ -122,8 +125,8 @@ describe('Salary of a person over HTTP (e2e)', () => {
     const [admin, sees] = [await login(RoleName.ADMIN), await login(RoleName.ADMIN, { seesPay: true })];
     for (const token of [accountant, sees]) {
       const read = [await call(token, 'get', `/employees/${asha.id}/pay`, 200), await call(token, 'get', '/covers', 200)];
-      expect(read[0]).toMatchObject({ version: 0, canChange: false, facts: null, pf: { covers: [{ cover: 'OUT', reason: null }], open: null }, esi: { covers: [], open: null } });
-      expect(read[1]).toMatchObject({ open: 0, people: [{ version: 0, mayDecide: false, pf: { now: 'OUT', open: null }, esi: { now: null, until: null, open: null } }] });
+      expect(read[0]).toMatchObject({ version: 0, canChange: false, facts: null, pf: { covers: [{ cover: 'OUT', reason: null }], open: null }, tellsEsi: false, esi: null });
+      expect(read[1]).toMatchObject({ open: 0, tellsEsi: false, people: [{ version: 0, mayDecide: false, pf: { now: 'OUT', open: null }, esi: null }] });
       expect(JSON.stringify(read)).not.toMatch(/Health|disability":|limit|2026-12-01/);
       for (const [path, body] of changes) await call(token, 'post', path, 403, body);
     }
@@ -131,10 +134,9 @@ describe('Salary of a person over HTTP (e2e)', () => {
     for (const [path, body] of changes) await call(admin, 'post', path, 403, body);
   });
 
-  describe('two people with the same pay who are both in ESI, one with a disability and one until the end of the half-year', () => {
-    const thisMonth = () => month(0);
+  describe('two people with the same pay, one with a disability', () => {
     /** The first month after the half-year. */
-    const ahead = () => monthText(dayAfter(halfYearEnd(monthStart(thisMonth()))));
+    const ahead = () => monthText(dayAfter(halfYearEnd(monthStart(month(0)))));
     let bala: Json;
     let readers: string[];
 
@@ -142,50 +144,57 @@ describe('Salary of a person over HTTP (e2e)', () => {
       if (!E2E_DB_ENABLED) return;
       bala = await hire('Bala');
       readers = [accountant, await login(RoleName.ADMIN, { seesPay: true })];
-      await setPay(asha, 23_000);
-      await setPay(bala, 23_000);
-      await call(owner.token, 'post', `/employees/${asha.id}/statutory`, 200, FACTS);
-      for (const [person, cover, version] of [[asha, 'IN', 1], [bala, 'UNTIL_PERIOD_END', 0]] as const) {
-        await call(owner.token, 'post', `/employees/${person.id}/esi`, 200, { month: thisMonth(), cover, reason: 'Checked', version });
-        await call(owner.token, 'post', `/employees/${person.id}/pf`, 200, { ...PF(), month: thisMonth(), version: version + 1 });
-      }
+      for (const person of [asha, bala]) await setPay(person, 23_000);
+      for (const person of [asha, bala]) await call(owner.token, 'post', `/employees/${person.id}/pf`, 200, { ...PF(), month: month(0) });
     });
 
-    const history = async (token: string, person: Json): Promise<Json[]> =>
-      unwrap((await request(app.getHttpServer()).get(`/api/v1/hr-history?kind=pay&take=100&employeeId=${person.id}`).set('Authorization', `Bearer ${token}`).expect(200)).body);
-    /** Everything but who it is about, and the ids and times of the lines. */
-    const alike = (answer: unknown): unknown => JSON.parse(JSON.stringify(answer, (key, value: unknown) => (['id', 'employeeId', 'employee', 'at'].includes(key) ? undefined : value)));
-    async function expectTheSame(query: string) {
+    const read = (token: string, path: string) => request(app.getHttpServer()).get(`/api/v1${path}`).set('Authorization', `Bearer ${token}`).expect(200);
+    /** Everything but who it is about, and the ids and times. */
+    const alike = (answer: unknown): unknown =>
+      JSON.parse(JSON.stringify(answer, (key, value: unknown) => (['id', 'employeeId', 'employee', 'entityId', 'lineId', 'at', 'createdAt', 'requestId', 'metadata', 'timestamp'].includes(key) ? undefined : value)));
+    async function expectTheSame(query = '') {
+      const both = async (of: (person: Json) => Promise<unknown>) => { const [first, second] = [await of(asha), await of(bala)]; expect(alike(first)).toEqual(alike(second)); return first as Json; };
       for (const token of readers) {
-        const [first, second] = [await call(token, 'get', `/employees/${asha.id}/pay${query}`, 200), await call(token, 'get', `/employees/${bala.id}/pay${query}`, 200)];
-        expect(alike(first)).toEqual(alike(second));
-        expect(second.esi).toMatchObject({ covers: [{ month: thisMonth(), state: 'CURRENT', cover: 'IN', until: null, reason: null, by: null, at: null }], open: null });
-        expect(second.esi.covers).toHaveLength(1);
-        const { people, open } = await call(token, 'get', `/covers${query}`, 200);
+        expect(await both((person) => call(token, 'get', `/employees/${person.id}/pay${query}`, 200))).toMatchObject({ tellsEsi: false, esi: null, facts: null, version: 0 });
+        const { people, open, tellsEsi } = await call(token, 'get', `/covers${query}`, 200);
         expect(people.map(({ employee }: Json) => employee.name)).toEqual(['Asha', 'Bala']);
         expect(alike(people[0])).toEqual(alike(people[1]));
-        expect({ open, esi: people[1].esi }).toEqual({ open: 0, esi: { now: 'IN', until: null, open: null } });
+        expect({ open, tellsEsi, esi: people[0].esi }).toEqual({ open: 0, tellsEsi: false, esi: null });
         expect(await call(token, 'get', `/covers${query}${query ? '&' : '?'}show=open`, 200)).toMatchObject({ people: [], open: 0 });
-        expect((await call(token, 'get', `/setup${query}`, 200)).missing).toEqual([]);
+        expect(await call(token, 'get', `/setup${query}`, 200)).toMatchObject({ missing: [], tellsCovers: false });
+        // Whatever they send, they are refused in the same words.
+        for (const [at, [, body]] of decisions(asha).entries()) await both((person) => call(token, 'post', decisions(person)[at][0], 403, body));
+        await both((person) => call(token, 'post', '/covers/accept', 403, accept(person)));
+        // The general audit log, by person, and all of it.
+        await both(async (person) => (await read(token, `/audit/entity/EMPLOYEE_SALARY/${person.id}`)).body.data);
+        const all = JSON.stringify((await read(token, '/audit?limit=100')).body);
+        expect(all).toContain('PF_DECIDED');
+        expect(all).not.toMatch(/ESI|FACTS|PERSON_PAY|disability/i);
       }
-      const [, sees] = readers;
-      expect(alike(await history(sees, asha))).toEqual(alike(await history(sees, bala)));
+      const history = await both(async (person) => unwrap((await read(readers[1], `/hr-history?kind=pay&take=100&employeeId=${person.id}`)).body));
+      expect(JSON.stringify(history)).not.toMatch(/ESI|FACTS|esi/);
     }
 
-    it('look the same to others who see pay, also for a later month, until that day has come', async () => {
+    it('look the same to others who see pay, whatever is decided and entered, and for every month', async () => {
       if (!E2E_DB_ENABLED) return;
-      await expectTheSame('');
-      await expectTheSame(`?month=${ahead()}`);
-      // The Owner sees both as they are.
+      await expectTheSame();
+      await call(owner.token, 'post', `/employees/${asha.id}/statutory`, 200, { ...FACTS, version: 1 });
+      await expectTheSame();
+      // First only for a month ahead, and then for this one.
+      for (const [of, covers] of [[ahead(), ['IN', 'OUT']], [month(0), ['IN', 'UNTIL_PERIOD_END']]] as const) {
+        for (const [person, cover] of [[asha, covers[0]], [bala, covers[1]]] as const) {
+          const { version } = await call(owner.token, 'get', `/employees/${person.id}/pay`, 200);
+          await call(owner.token, 'post', `/employees/${person.id}/esi`, 200, { month: of, cover, reason: 'Checked', version });
+        }
+        await expectTheSame();
+        await expectTheSame(`?month=${ahead()}`);
+      }
       expect((await call(owner.token, 'get', `/covers?month=${ahead()}`, 200)).people.map(({ esi }: Json) => esi.now)).toEqual(['IN', 'OUT']);
-      await call(owner.token, 'post', `/employees/${bala.id}/esi`, 200, { month: ahead(), cover: 'OUT', reason: 'Checked', version: 2 });
-      await expectTheSame(`?month=${ahead()}`);
-    });
-
-    it('and after a start with a first month to come', async () => {
-      if (!E2E_DB_ENABLED) return;
+      // The same raise for both.
+      for (const person of [asha, bala]) await setPay(person, 24_000);
+      await expectTheSame();
       await call(owner.token, 'post', '/start', 200, { firstMonth: ahead(), endOldDeductions: true, deleteDrafts: false, version: 1 });
-      await expectTheSame('');
+      await expectTheSame();
       await expectTheSame(`?month=${ahead()}`);
     });
   });

@@ -183,6 +183,12 @@ describe('FeatureFlagsService off switch', () => {
     }
   });
 
+  it('leave is on only together with attendance and the settings of HR', async () => {
+    const isOn = (...on: string[]) => withKills({}, { overrides: Object.fromEntries(on.map((feature) => [feature, true])) }).service.isEnabled(COMPANY, 'hr-leave');
+    expect(await isOn('hr-leave', 'hr-attendance', 'hr-people')).toBe(true);
+    expect([await isOn('hr-leave', 'hr-attendance'), await isOn('hr-leave', 'hr-people'), await isOn('hr-attendance', 'hr-people')]).toEqual([false, false, false]);
+  });
+
   it('leaves other flags alone', async () => {
     const { service } = withKills({ simulation: kill });
     expect(await service.isEnabled(COMPANY, 'optimizer')).toBe((await setup().service.isEnabled(COMPANY, 'optimizer')));

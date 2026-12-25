@@ -3,7 +3,7 @@ import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { isOff } from './use-employee-job';
 
-export type SetupGroup = 'PEOPLE' | 'ATTENDANCE';
+export type SetupGroup = 'PEOPLE' | 'ATTENDANCE' | 'LEAVE';
 /** `MISSING` has to be done before the part starts. `LOOK` is worth a look and stops nothing. */
 export type SetupState = 'DONE' | 'MISSING' | 'LOOK';
 /** The server writes `text`, and knows the page where the thing is entered. */

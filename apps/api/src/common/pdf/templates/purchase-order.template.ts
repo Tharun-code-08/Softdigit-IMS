@@ -1,5 +1,4 @@
-﻿import * as Handlebars from 'handlebars';
-import { BRAND_FRAME_CSS, brandBottom, brandFrame, labelLines } from './brand-frame';
+﻿import { BRAND_FRAME_CSS, brandBottom, brandFrame, escapingHandlebars, labelLines } from './brand-frame';
 
 export type PurchaseOrderPdfLine = {
   code: string;
@@ -43,7 +42,7 @@ export type PurchaseOrderPdfViewModel = {
 };
 
 // The PO builder passes raw values: Handlebars escapes them here (default behaviour).
-const PURCHASE_ORDER_TEMPLATE = Handlebars.compile(`<!doctype html>
+const PURCHASE_ORDER_TEMPLATE = escapingHandlebars.compile(`<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />

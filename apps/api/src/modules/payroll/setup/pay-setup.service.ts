@@ -61,6 +61,7 @@ export class PaySetupService {
       esiSince: payroll?.esiSince ? formatDay(payroll.esiSince) : null,
       endedPeople: await this.endedPeople(user, payroll),
       missing: missingFor({ ...facts, undecided }, about),
+      tellsCovers: await this.tellsCovers(user, companyId),
       warnings: registrationWarnings(facts, today),
     };
   }
@@ -129,6 +130,12 @@ export class PaySetupService {
       if (withDeductions) await bringBack(tx, user, payroll, firstMonth);
       return { action: 'PAYROLL_START_TAKEN_BACK', changes: [{ field: 'firstMonth', from: monthText(firstMonth) }], row: { firstMonth: null, endedLines: [] } };
     });
+  }
+
+  /** By who asks and whether some pay is hidden, and never by whether somebody is undecided. */
+  private async tellsCovers(user: RequestUser, companyId: string): Promise<boolean> {
+    if (user.role === RoleName.OWNER) return true;
+    return isOwnerOrHr(user) && !(await this.prisma.employee.count({ where: { companyId, payHiddenAt: { not: null } } }));
   }
 
   /** For the Owner alone. Whoever has left by the first month is not counted, because nothing is taken from them. */

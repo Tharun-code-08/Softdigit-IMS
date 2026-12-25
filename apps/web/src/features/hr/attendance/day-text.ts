@@ -100,7 +100,7 @@ export function inGroup({ day, waiting, place }: Pick<PlacedRow, 'day' | 'waitin
 
 export type Reason =
   | 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT' | 'CHECK' | 'REFUSED' | 'REFUSED_CORRECTED' | 'CLOSED' | 'TWO_TIMES' | 'TWO_ENDS' | 'END'
-  | 'NO_SHIFT' | 'TO_BE_MARKED' | 'NOT_COMPLETE' | 'ABSENT' | 'ABSENT_HOLIDAY' | 'OUTSIDE_SHIFT' | 'MISSING_IN' | 'NOT_SURE';
+  | 'NO_SHIFT' | 'TO_BE_MARKED' | 'HOLIDAY_TO_MARK' | 'HOLIDAY_WORKED' | 'NOT_COMPLETE' | 'ABSENT' | 'HALF_ABSENT' | 'ABSENT_HOLIDAY' | 'OUTSIDE_SHIFT' | 'MISSING_IN' | 'NOT_SURE';
 export const REASON: Record<Reason, string> = {
   NEW_CHECK_IN: 'After HR corrected the day, something came from the phone or was accepted.',
   DAY_CHANGED: 'The shift, day off or holiday is another one than when HR corrected the day.',
@@ -114,8 +114,11 @@ export const REASON: Record<Reason, string> = {
   END: 'The end of the work is not settled. Take the check-out, or enter the real time.',
   NO_SHIFT: 'There is no shift on this day. Change the result to settle it.',
   TO_BE_MARKED: 'HR marks the days of this person. Change the result, or enter the times.',
+  HOLIDAY_TO_MARK: 'They had a shift on a holiday, and no check-in says whether they worked. Enter the times if they did. If nobody worked, keep the day: it stays a paid holiday.',
+  HOLIDAY_WORKED: 'They worked on a holiday. Enter the times to settle the day.',
   NOT_COMPLETE: 'A check-in or check-out is missing. Enter the time.',
   ABSENT: 'They did not come. Enter the times, or change the result. Choose “Absent” if it stays so.',
+  HALF_ABSENT: 'They missed half the day. Enter the times, or change the result. Choose “Absent” for that half if it stays so.',
   ABSENT_HOLIDAY: 'They did not come. This is a holiday, which is never cut from pay. Choose “Present”, or take the shift away in the roster.',
   OUTSIDE_SHIFT: 'They worked, but only outside the shift, so the day counts as absent. Change the result, or the shift in the roster.',
   MISSING_IN: 'There are two check-outs in a row, and the work before the second one does not count. Reject the wrong one, or change the result.',
@@ -135,17 +138,31 @@ export function reasonsOf(day: Day): Reason[] {
     ...refused,
     endOpen && endReason(day),
     (state === 'NO_SHIFT' || (state === 'DONE' && !day.first)) && 'NO_SHIFT',
-    state === 'TO_BE_MARKED' && 'TO_BE_MARKED',
+    state === 'TO_BE_MARKED' && markReason(day),
     state === 'NOT_COMPLETE' && !endOpen && 'NOT_COMPLETE',
     !corrected?.result && absentReason(day),
   ];
   const found = reasons.filter((reason): reason is Reason => Boolean(reason));
-  if (found.some((reason) => !refused.includes(reason))) return found;
+  // A missed half waits beside whatever else is wrong with the check-ins, unless HR typed times.
+  const mayHideMore = found.includes('HALF_ABSENT') && !corrected?.times;
+  if (found.some((reason) => !refused.includes(reason) && !(mayHideMore && reason === 'HALF_ABSENT'))) return found;
   const kinds = countedOf(day).map(({ kind }) => kind);
   if (kinds.some((kind, index) => kind === 'OUT' && kinds[index - 1] === 'OUT')) return [...found, 'MISSING_IN'];
   // Each check-in is followed by one check-out.
   const takesTurns = kinds.every((kind, index) => kind === (index % 2 ? 'OUT' : 'IN'));
+  if (takesTurns && mayHideMore) return found;
   return [...found, takesTurns && (!day.checkIn || (!checkOut && !closedAt)) ? 'NOT_COMPLETE' : 'NOT_SURE'];
+}
+
+/** A shift on a holiday, and nothing says whether they worked. */
+export const canKeepDay = (day: Day) =>
+  day.kept !== undefined && day.state === 'TO_BE_MARKED' && day.holiday !== null && day.waitingForHr && !countedOf(day).length && !day.corrected?.times;
+
+function markReason(day: Day): Reason {
+  if (canKeepDay(day)) return 'HOLIDAY_TO_MARK';
+  if (day.kept === undefined || day.holiday === null) return 'TO_BE_MARKED';
+  // Something says that they were there, and only times that HR enters settle such a day.
+  return day.checkIn && day.checkOut ? 'HOLIDAY_WORKED' : 'NOT_COMPLETE';
 }
 
 function endReason(day: Day): Reason {
@@ -155,7 +172,8 @@ function endReason(day: Day): Reason {
 }
 
 function absentReason({ state, first, second, checkIn, workedMinutes, holiday }: Day): Reason | null {
-  if (state !== 'DONE' || first !== 'ABSENT' || second !== 'ABSENT') return null;
+  if (state !== 'DONE' || (first !== 'ABSENT' && second !== 'ABSENT')) return null;
+  if (first !== second) return 'HALF_ABSENT';
   if (checkIn || workedMinutes > 0) return 'OUTSIDE_SHIFT';
   return holiday ? 'ABSENT_HOLIDAY' : 'ABSENT';
 }

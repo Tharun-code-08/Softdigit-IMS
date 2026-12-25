@@ -18,7 +18,7 @@ function waits(work: Record<string, WorkDay>, punches: PunchFacts[], { confirmed
   const days = DATES.map((date) => work[date] ?? off(date));
   const lines = new Map<string, Correction[]>();
   for (const [date, line] of corrections) lines.set(date, [...(lines.get(date) ?? []), { basis: basisOf(days.find((one) => one.date === date)!), ...line } as Correction]);
-  const all = attendanceDays({ days, punches, confirmed, corrections: lines }, { from: clock.firstDay, to: clock.today, now: clock.now, timeZone: INDIA, forHr: true });
+  const all = attendanceDays({ days, punches, confirmed, corrections: lines, kept: new Map() }, { from: clock.firstDay, to: clock.today, now: clock.now, timeZone: INDIA, forHr: true });
   const found = waitingDays(all, requests, clock);
   // Every day that HR's pages mark as waiting stands in the list, and no other.
   const asked = requests.map(({ date }) => date.toISOString().slice(0, 10));
@@ -41,6 +41,30 @@ describe('what waits for HR about the days of a person', () => {
   it('a day without a check-out that the company leaves open: not complete, since the last time for the check-out', () => {
     expect(short(waits({ 24: workDay('24', GENERAL, { forgotten: 'LEAVE_OPEN' }) }, [checkIn('24 08:55')]))).toEqual([['DAY', '24', at('24 22:00')]]);
     expect(short(waits(works('24'), [checkIn('24 08:55')]))).toEqual([['CHECK_OUT', '24', at('24 22:00')]]);
+  });
+
+  it.each<[string, string, Date]>([
+    ['since the end of the shift', '24 13:40', at('24 18:00')],
+    ['since the last check-out came, when that was later', '25 07:00', at('25 07:00')],
+  ])('a day with one missed half, %s', (_, receivedAt, since) => {
+    expect(short(waits(works('24'), [checkIn('24 08:55'), checkOut('24 13:30', { receivedAt: at(receivedAt) })]))).toEqual([['DAY', '24', since]]);
+  });
+
+  it('a day with work only outside the shift, or with a half missed by the times HR typed, not before the end of the shift', () => {
+    expect(short(waits(works('24'), [checkIn('24 06:00'), checkOut('24 08:00')]))).toEqual([['DAY', '24', at('24 18:00')]]);
+    const times = (when: string) => waits(works('24'), [], { corrections: [['2026-12-24', typed('24 09:00', '24 13:00', when)]] });
+    expect(short(times('24 15:00'))).toEqual([['DAY', '24', at('24 18:00')]]);
+    expect(short(times('25 10:00'))).toEqual([['DAY', '24', at('25 10:00')]]);
+  });
+
+  it('a missed half of a night shift, since the shift ended the next morning', () => {
+    const night = { 24: workDay('24', NIGHT) };
+    expect(short(waits(night, [checkIn('24 21:55'), checkOut('25 01:30')]))).toEqual([['DAY', '24', at('25 06:00')]]);
+  });
+
+  it('a shift on a holiday that HR marks, since the shift began', () => {
+    expect(short(waits({ 24: workDay('24', GENERAL, { holiday: 'Pongal', way: 'NOT_NEEDED' }) }, []))).toEqual([['DAY', '24', at('24 09:00')]]);
+    expect(waits({ 24: workDay('24', GENERAL, { holiday: 'Pongal' }) }, [])).toEqual([]);
   });
 
   it('a request, since it was asked, also about a day that waits for nothing else', () => {
@@ -98,8 +122,9 @@ describe('what waits for HR about the days of a person', () => {
 
   it('a day without a result: nobody came, since a late check-in can no longer arrive', () => {
     expect(short(waits(works('24'), []))).toEqual([['DAY', '24', at('26 00:00')]]);
-    // After a rejected check-in, since that was said.
-    expect(short(waits(works('24'), [checkIn('24 08:55', rejected('25 10:00'))]))).toEqual([['DAY', '24', at('25 10:00')]]);
+    // After a rejected check-in, since that was said, and not before the same time.
+    expect(short(waits(works('24'), [checkIn('24 08:55', rejected('27 10:00'))]))).toEqual([['DAY', '24', at('27 10:00')]]);
+    expect(short(waits(works('24'), [checkIn('24 08:55', rejected('24 10:00'))]))).toEqual([['DAY', '24', at('26 00:00')]]);
   });
 
   it('a day that HR marks waits since its shift started, one without a shift since its first check-in', () => {

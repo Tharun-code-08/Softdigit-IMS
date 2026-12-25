@@ -1,0 +1,166 @@
+import type { HrCorrectionRequest, HrHistory } from '@prisma/client';
+import { instantIn } from '../../common/utils/business-date';
+import type { Day } from '../attendance/day-result';
+import { addDays } from '../attendance/person-days';
+import type { HrAction, HrChange } from '../employees/hr-history';
+import { formatDay, parseDay } from '../payroll/pay-lines';
+
+/**
+ * What a person is told in the HR app. No database here. Nothing of it is stored: each notice is worked out from the HR
+ * history, the answers to requests and the days, so it can never say something else than they do. The text gives no amount
+ * and no reason; the page that a notice opens does.
+ */
+export const NOTICE_KINDS = [
+  'APPROVED', 'REJECTED', 'DAY_CHANGED', 'CHECK_IN_REJECTED', 'CHECK_IN_ACCEPTED',
+  'DAY_CLOSED', 'DAY_NOT_COMPLETE', 'MARKED_ABSENT', 'CHECKED_IN_LATE',
+  'SHIFT_CHANGED', 'CHECK_IN_RULE', 'WORK', 'LAST_DAY', 'BANK_ACCOUNT', 'NEW_NUMBER', 'SIGN_IN_CODE', 'NEW_PHONE', 'PHONE_APPROVED',
+] as const;
+export type NoticeKind = (typeof NOTICE_KINDS)[number];
+
+/** Where a notice leads. The id of a CORRECTION is that of the request; of ATTENDANCE_DAY and NEW_CORRECTION it is the day. */
+export const NOTICE_PLACES = ['CORRECTION', 'NEW_CORRECTION', 'ATTENDANCE_DAY', 'ATTENDANCE', 'PROFILE'] as const;
+type Place = (typeof NOTICE_PLACES)[number];
+
+export type Notice = { id: string; kind: NoticeKind; title: string; about: string | null; at: Date; target: { place: Place; id: string | null } };
+type Text = Omit<Notice, 'id' | 'at'>;
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ON_DAYS = { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' } as const;
+/** "Wed 9 Dec". */
+const short = (date: string) => parseDay(date).toLocaleDateString('en-GB', ON_DAYS).replace(',', '');
+const listed = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words[0]);
+
+const to = (place: Place, id: string | null = null) => ({ place, id });
+const has = (changes: HrChange[], ...fields: string[]) => changes.some(({ field, from, to: now }) => fields.includes(field) && (from || now));
+/** The day from which a change holds, when it is still to come. */
+function starts(changes: HrChange[], field: string, today: string): string | null {
+  const day = changes.find((change) => change.field === field)?.to;
+  return day && DATE.test(day) && day > today ? `From ${short(day)}` : null;
+}
+
+/** The changes to days stand one after the other in a line: a date, and then what was changed on it. */
+function daysOf(changes: HrChange[]): { date: string; changes: HrChange[] }[] {
+  const days: { date: string; changes: HrChange[] }[] = [];
+  for (const change of changes) {
+    if (change.field === 'date' && change.to) days.push({ date: change.to, changes: [] });
+    else days[days.length - 1]?.changes.push(change);
+  }
+  return days;
+}
+
+/** About one day it leads to the day, about several to the list of days. */
+function aboutDays(days: string[], kind: NoticeKind, one: string, many: string, then = ''): Text[] {
+  const dates = [...new Set(days)].sort();
+  if (!dates.length) return [];
+  if (dates.length === 1) return [{ kind, title: one, about: `${short(dates[0])}${then}`, target: to('ATTENDANCE_DAY', dates[0]) }];
+  return [{ kind, title: many, about: `${dates.length} days, ${short(dates[0])} to ${short(dates[dates.length - 1])}`, target: to('ATTENDANCE') }];
+}
+
+function decided(changes: HrChange[], verdict: 'REJECTED' | 'ACCEPTED'): Text[] {
+  const days = daysOf(changes);
+  // Yes to one that already counted changes nothing for the person.
+  const counts = days.filter((day) => verdict === 'REJECTED' || day.changes.some(({ field, from }) => field === 'decision' && from === 'REFUSED'));
+  const isOut = counts.length > 0 && counts.every((day) => !has(day.changes, 'checkIn'));
+  const what = isOut ? 'check-out' : 'check-in';
+  const said = verdict === 'REJECTED' ? 'rejected' : 'accepted';
+  return aboutDays(counts.map(({ date }) => date), verdict === 'REJECTED' ? 'CHECK_IN_REJECTED' : 'CHECK_IN_ACCEPTED', `Your ${what} was ${said}`, `Your ${what}s were ${said}`, verdict === 'REJECTED' ? '. Open the day to see why' : '');
+}
+
+const WORK = [['shopId', 'shop'], ['departmentId', 'department'], ['reportsToId', 'manager'], ['designation', 'job'], ['joiningDate', 'joining day']] as const;
+
+function work(changes: HrChange[], today: string): Text[] {
+  const words = WORK.filter(([field]) => has(changes, field)).map(([, word]) => word);
+  if (!words.length) return [];
+  return [{ kind: 'WORK', title: `Your ${listed(words)} ${words.length > 1 ? 'were' : 'was'} changed`, about: starts(changes, 'from', today), target: to('PROFILE') }];
+}
+
+function lastDay(changes: HrChange[]): Text[] {
+  const change = changes.find(({ field, from, to: day }) => field === 'exitDate' && (from || day));
+  if (!change) return [];
+  const day = change.to && DATE.test(change.to) ? change.to : null;
+  const title = !change.to ? 'Your last working day was taken back' : change.from ? 'Your last working day was changed' : 'Your last working day was entered';
+  return [{ kind: 'LAST_DAY', title, about: day && short(day), target: to('PROFILE') }];
+}
+
+function record(changes: HrChange[], today: string): Text[] {
+  return [
+    ...work(changes, today),
+    ...lastDay(changes),
+    ...(has(changes, 'bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId') ? [{ kind: 'BANK_ACCOUNT' as const, title: 'Your bank details were changed', about: 'Not right? Tell HR now', target: to('PROFILE') }] : []),
+    ...(has(changes, 'phone') ? [{ kind: 'NEW_NUMBER' as const, title: 'Your mobile number was changed', about: 'Not right? Tell HR now', target: to('PROFILE') }] : []),
+  ];
+}
+
+function rosterDays(changes: HrChange[]): string | null {
+  const [first, last] = (changes.find(({ field }) => field === 'days')?.to ?? '').split(' to ');
+  if (!DATE.test(first)) return null;
+  return last && DATE.test(last) ? `${short(first)} to ${short(last)}` : short(first);
+}
+
+const shift = (title: string, about: string | null): Text[] => [{ kind: 'SHIFT_CHANGED', title, about, target: to('ATTENDANCE') }];
+const rule = (about: string | null): Text[] => [{ kind: 'CHECK_IN_RULE', title: 'How you check in was changed', about, target: to('ATTENDANCE') }];
+
+/** What the person is told of each kind of line. The others are not for them, or stand in the app without a notice. */
+const TOLD: Partial<Record<HrAction, (changes: HrChange[], today: string) => Text[]>> = {
+  CHECK_INS_REJECTED: (changes) => decided(changes, 'REJECTED'),
+  CHECK_INS_ACCEPTED: (changes) => decided(changes, 'ACCEPTED'),
+  DAYS_CORRECTED: (changes) => aboutDays(daysOf(changes).map(({ date }) => date), 'DAY_CHANGED', 'Your day was changed', 'Your days were changed'),
+  CORRECTION_UNDONE: (changes) => aboutDays(daysOf(changes).map(({ date }) => date), 'DAY_CHANGED', 'A correction of your day was taken back', 'Corrections of your days were taken back'),
+  USUAL_SHIFT_SET: (changes, today) => shift('Your shift or weekly off was changed', starts(changes, 'from', today)),
+  USUAL_SHIFT_TAKEN_BACK: () => shift('A change of your shift was taken back', null),
+  ROSTER_DAYS_CHANGED: (changes) => shift('Your shift was changed', rosterDays(changes)),
+  SHIFT_TIMES_CHANGED: (changes, today) => shift('The times of your shift were changed', starts(changes, 'validFrom', today)),
+  SHIFT_CHANGE_TAKEN_BACK: () => shift('A change of your shift times was taken back', null),
+  CHECK_IN_RULE_SET: (changes, today) => rule(starts(changes, 'from', today)),
+  CHECK_IN_RULE_TAKEN_BACK: () => rule(null),
+  EMPLOYEE_CHANGED: record,
+  JOB_CHANGED: work,
+  JOB_CHANGE_TAKEN_BACK: () => [{ kind: 'WORK', title: 'A change of your work was taken back', about: null, target: to('PROFILE') }],
+  LAST_DAY_SET: lastDay,
+  LAST_DAY_TAKEN_BACK: lastDay,
+  LOGIN_CODE_SHOWN: () => [{ kind: 'SIGN_IN_CODE', title: 'HR made a sign-in code for you', about: 'Did you not ask for it? Tell HR now', target: to('PROFILE') }],
+  PHONE_NEW: () => [{ kind: 'NEW_PHONE', title: 'Your login was used on a new phone', about: 'Was it not you? Tell HR now', target: to('PROFILE') }],
+  PHONE_APPROVED: (changes) => (has(changes, 'setting') ? [] : [{ kind: 'PHONE_APPROVED', title: 'Your new phone was approved', about: null, target: to('PROFILE') }]),
+};
+export const TOLD_ACTIONS = Object.keys(TOLD) as HrAction[];
+/** These lines are about a shift and name no employee. */
+export const SHIFT_ACTIONS = ['SHIFT_TIMES_CHANGED', 'SHIFT_CHANGE_TAKEN_BACK'] as const satisfies readonly HrAction[];
+
+export function fromHistory({ id, action, changes, createdAt }: Pick<HrHistory, 'id' | 'action' | 'changes' | 'createdAt'>, today: string): Notice[] {
+  const texts = TOLD[action as HrAction]?.(changes as HrChange[], today) ?? [];
+  // One line can say several things, each of its own kind.
+  return texts.map((text) => ({ ...text, id: `${id}:${text.kind}`, at: createdAt }));
+}
+
+export function fromRequest({ id, status, date, decidedAt }: Pick<HrCorrectionRequest, 'id' | 'status' | 'date' | 'decidedAt'>): Notice[] {
+  if (!decidedAt || (status !== 'APPROVED' && status !== 'REJECTED')) return [];
+  const title = `Your correction was ${status === 'APPROVED' ? 'approved' : 'rejected'}`;
+  return [{ id: `${id}:${status}`, kind: status, title, about: short(formatDay(date)), at: decidedAt, target: to('CORRECTION', id) }];
+}
+
+/** Nobody is told of a day at night. */
+const MORNING = 8 * 60;
+
+/**
+ * `firstToAsk`: the first day the person can still ask about. `waiting`: the requests that wait, by their day. A day that HR
+ * has corrected is told as a change of the day and not here.
+ */
+export function fromDay(day: Day, { now, timeZone, firstToAsk, waiting }: { now: Date; timeZone: string; firstToAsk: string; waiting: ReadonlyMap<string, string> }): Notice[] {
+  const { date, state, first, second, checkIn, checkOut, closedAt, lateMinutes, corrected } = day;
+  if (corrected) return [];
+  const morningAfter = (days: number) => instantIn(formatDay(addDays(parseDay(date), days)), MORNING, timeZone);
+  const theDay = to('ATTENDANCE_DAY', date);
+  const isAsked = waiting.get(date);
+  const canAsk = date >= firstToAsk;
+  const ask = isAsked ? to('CORRECTION', isAsked) : canAsk ? to('NEW_CORRECTION', date) : theDay;
+  const notRight = canAsk && !isAsked ? `${short(date)}. Not right? Ask for a correction` : short(date);
+  const tell = (kind: NoticeKind, title: string, about: string, at: Date, target = theDay): Notice => ({ id: `${date}:${kind}`, kind, title, about, at, target });
+  const absent = state === 'DONE' ? [first, second].filter((half) => half === 'ABSENT').length : 0;
+  return [
+    ...(checkIn && lateMinutes > 0 ? [tell('CHECKED_IN_LATE', 'You checked in late', short(date), new Date(checkIn))] : []),
+    ...(closedAt && !checkOut ? [tell('DAY_CLOSED', 'Your day was closed automatically', notRight, morningAfter(1), ask)] : []),
+    ...(state === 'NOT_COMPLETE' ? [tell('DAY_NOT_COMPLETE', 'Your day is not complete', notRight, morningAfter(1), ask)] : []),
+    // Until the end of the next day a check-in can still arrive from a phone without internet.
+    ...(absent ? [tell('MARKED_ABSENT', absent === 2 ? 'You were marked absent' : 'You were marked absent for half a day', notRight, morningAfter(2), ask)] : []),
+  ].filter(({ at }) => at <= now);
+}

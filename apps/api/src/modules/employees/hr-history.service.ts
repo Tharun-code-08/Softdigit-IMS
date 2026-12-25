@@ -7,12 +7,11 @@ import type { RequestUser } from '../../common/types/request-user';
 import { startOfDayIn } from '../../common/utils/business-date';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { requireCompanyId } from '../../common/utils/shop-scope';
-import { companyTimeZone, companyToday } from '../../common/utils/tenant-today';
+import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
-import { monthsLater, monthText } from '../payroll/pay-months';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import { DOCUMENT_ACTIONS, JOB_ACTIONS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LoginAction, type NoticeAction, type RightsAction, type SetupAction } from './hr-history';
+import { DOCUMENT_ACTIONS, JOB_ACTIONS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type NoticeAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
@@ -27,6 +26,7 @@ const PAY = Object.keys({
   PAYROLL_STARTED: 1, PAYROLL_START_TAKEN_BACK: 1, PAY_PF_SET: 1, PAY_ESI_SET: 1,
 } satisfies Record<PayAction, 1>);
 const FACTS: FactsAction[] = ['PERSON_FACTS_SET'];
+const STAFF = Object.keys({ STAFF_EXPORTED: 1 } satisfies Record<StaffAction, 1>);
 const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1, RUN_EXPORTED: 1, RUN_DELETED: 1 } satisfies Record<RunAction, 1>);
 const LOGIN = Object.keys({
   LOGIN_INVITED: 1, LOGIN_NUMBER_CORRECTED: 1, LOGIN_INVITATION_CANCELLED: 1, LOGIN_CODE_SHOWN: 1, LOGIN_JOINED: 1, LOGIN_CODE_USED: 1,
@@ -41,8 +41,10 @@ const SETUP = Object.keys({
   NOTICE_PUBLISHED: 1, NOTICE_TAKEN_BACK: 1,
 } satisfies Record<SetupAction, 1>);
 const ATTENDANCE = Object.keys({
-  CHECK_INS_ACCEPTED: 1, CHECK_INS_REJECTED: 1, DAY_ENDS_CONFIRMED: 1, DAYS_CORRECTED: 1, CORRECTION_UNDONE: 1, CORRECTION_KEPT: 1, REQUEST_APPROVED: 1, REQUEST_REJECTED: 1,
+  CHECK_INS_ACCEPTED: 1, CHECK_INS_REJECTED: 1, DAY_ENDS_CONFIRMED: 1, DAYS_CORRECTED: 1, CORRECTION_UNDONE: 1, CORRECTION_KEPT: 1, DAY_KEPT: 1,
+  REQUEST_APPROVED: 1, REQUEST_REJECTED: 1,
 } satisfies Record<AttendanceAction, 1>);
+const LEAVE = Object.keys({ LEAVE_TYPE_ADDED: 1, LEAVE_TYPE_CHANGED: 1, LEAVE_TYPE_ARCHIVED: 1, LEAVE_OPENING_SET: 1, LEAVE_DAYS_ADJUSTED: 1 } satisfies Record<LeaveAction, 1>);
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */
 const OWN = new Set<string>(['LOGIN_JOINED', 'LOGIN_CODE_USED', 'PHONE_NEW'] satisfies LoginAction[]);
@@ -58,17 +60,8 @@ const isOwn = (action: string, changes: HrChange[]) => {
 const payFields = new Set<string>(PAY_FIELDS);
 const privateFields = new Set<string>(PRIVATE_FIELDS);
 
-const COVERS: readonly string[] = ['PAY_PF_SET', 'PAY_ESI_SET'] satisfies CoverAction[];
-const IN_ESI = ['IN', 'UNTIL_PERIOD_END'];
-const inOrOut = (cover: HrChange['to']) => (cover && IN_ESI.includes(cover) ? 'IN' : cover);
-/** A decision as everybody but the Owner and HR reads it: ESI is only in or out. */
-const withoutUntil = (changes: HrChange[]) => changes.filter(({ field }) => field !== 'until').map((change) => (change.field === 'esiCover' ? { ...change, from: inOrOut(change.from), to: inOrOut(change.to) } : change));
-/** Decisions about ESI that only the Owner and HR read: those after which somebody is in as before, and those for a month to come, which is 12 months ahead at most. */
-const onlyForHr = (today: Date): Prisma.HrHistoryWhereInput => {
-  const same = IN_ESI.flatMap((from) => IN_ESI.map((to) => ({ field: 'esiCover', from, to })));
-  const coming = Array.from({ length: 12 }, (_, at) => ({ field: 'month', to: monthText(monthsLater(today, at + 1)) }));
-  return { action: 'PAY_ESI_SET', OR: [...same, ...coming].map((change) => ({ changes: { array_contains: [change] } })) };
-};
+/** Decisions about ESI and the facts of a person are for the Owner and HR alone. */
+const ONLY_FOR_HR: readonly string[] = ['PAY_ESI_SET', 'PERSON_FACTS_SET'] satisfies (CoverAction | FactsAction)[];
 
 /** Fields whose value is an id, shown by name. */
 const NAMED = { departmentId: 'department', shopId: 'shop', reportsToId: 'employee', userId: 'person' } as const;
@@ -90,9 +83,9 @@ export class HrHistoryService {
     const take = clampTake(query.take);
     const seesPay = holdsPermission(user.permissions ?? [], 'payroll:read');
     const seesPrivate = holdsPermission(user.permissions ?? [], 'employee:private');
-    // As on the attendance pages.
-    const seesAttendance = (await this.hrOffice.rulesFor(user)).mayChangePeople;
-    const seesReasons = isOwnerOrHr(user);
+    // As on the pages of attendance and leave.
+    const { mayChangePeople } = await this.hrOffice.rulesFor(user);
+    const seesAll = isOwnerOrHr(user);
     const fields = new Set([...HISTORY_FIELDS, ...LINE_FIELDS, ...PRIVATE_FIELDS].filter((field) => (seesPay || !payFields.has(field)) && (seesPrivate || !privateFields.has(field))));
 
     const hidden = await this.hiddenPay(user, companyId);
@@ -104,17 +97,18 @@ export class HrHistoryService {
 
     const kinds: Record<HrHistoryKind, Prisma.HrHistoryWhereInput[]> = {
       employee: [
-        { action: { in: [...JOB_ACTIONS] } },
+        { action: { in: [...JOB_ACTIONS, ...STAFF] } },
         { action: { in: RECORD }, AND: [notHidden, { OR: showsOne(fields) }] },
         ...(hidden.ids.length ? [{ action: { in: RECORD }, employeeId: { in: hidden.ids }, OR: showsOne(plainFields) }] : []),
         ...(seesPrivate ? [{ action: { in: ['NUMBER_SHOWN', ...DOCUMENT_ACTIONS] }, ...notHidden }] : []),
         { action: { in: NOTICE } },
       ],
       login: [{ action: { in: LOGIN } }],
-      pay: seesPay ? [{ action: { in: seesReasons ? [...PAY, ...FACTS] : PAY }, ...notHidden, ...(seesReasons ? {} : { NOT: onlyForHr(await companyToday(this.prisma, companyId)) }) }] : [],
+      pay: seesPay ? [{ action: { in: [...PAY, ...FACTS].filter((action) => seesAll || !ONLY_FOR_HR.includes(action)) }, ...notHidden }] : [],
       run: seesPay ? [{ action: { in: RUN } }] : [],
       rights: [{ action: { in: RIGHTS } }],
-      setup: [{ action: { in: seesAttendance ? [...SETUP, ...ATTENDANCE] : SETUP } }],
+      setup: [{ action: { in: mayChangePeople ? [...SETUP, ...ATTENDANCE] : SETUP } }],
+      leave: mayChangePeople ? [{ action: { in: LEAVE } }] : [],
     };
     const allowed = query.kind ? kinds[query.kind] : Object.values(kinds).flat();
     if (!allowed.length) return { data: [], meta: { nextCursor: null, limit: take, hasMore: false } };
@@ -142,8 +136,8 @@ export class HrHistoryService {
         const holdsHidden = (hidden.since && row.createdAt < hidden.since) || (row.runId && withHidden.has(row.runId));
         return !(field === 'netTotal' && RUN.includes(row.action) && holdsHidden);
       };
-      if (COVERS.includes(row.action) && !seesReasons) return { row, changes: withoutUntil(changes), reason: null };
-      return { row, changes: changes.filter(mayShow), reason: row.reason };
+      // Why somebody is in PF or not is for the Owner and HR alone.
+      return { row, changes: changes.filter(mayShow), reason: row.action === 'PAY_PF_SET' && !seesAll ? null : row.reason };
     });
     const names = await this.namesFor(companyId, shown);
     const named = ({ field, from, to }: HrChange) => {

@@ -20,7 +20,7 @@ import { useParam } from '../ui/use-param';
 import { CoverCard } from './CoverCard';
 import { EsiDialog, PfDialog } from './CoverDialogs';
 import { FactsCard, FactsDialog } from './FactsCard';
-import { esiLineText, esiText, payText, pfLineText, pfText } from './salary-text';
+import { ESI_NOT_TOLD, esiLineText, esiText, payText, pfLineText, pfText } from './salary-text';
 import { SetPayDialog } from './SetPayDialog';
 
 type Open = 'pay' | 'pf' | 'esi' | 'facts' | { ending: PayLine } | null;
@@ -39,7 +39,7 @@ export function SalaryTab({ employee: { id: employeeId, name, joiningDate }, isO
   return (
     <Loaded query={query}>
       {(pay) => {
-        const { version, canChange, firstMonth, pf, esi, facts } = pay;
+        const { version, canChange, firstMonth, pf, esi, tellsEsi, facts } = pay;
         const joiningDay = joiningDate?.slice(0, 10) ?? null;
         const shared = { employeeId, name, pay, onClose: () => setOpen(null) };
         const notBefore = [firstMonth, joiningDay?.slice(0, 7)].map((month) => month ?? '');
@@ -49,8 +49,8 @@ export function SalaryTab({ employee: { id: employeeId, name, joiningDate }, isO
             {isOwn && <Note icon="info">This is your own pay. Only the Owner can change it.</Note>}
             <Pay pay={pay} name={name} employeeId={employeeId} mayChange={maySetPay} onOpen={setOpen} />
             <div className="grid items-start gap-5 lg:grid-cols-2">
-              <CoverCard scheme="PF" about={pf} mayDecide={canChange} textOf={pfText} lineText={pfLineText} accepted={(shown) => ({ employeeId, version, pf: shown, esi: null })} onDecide={() => setOpen('pf')} />
-              <CoverCard scheme="ESI" about={esi} mayDecide={canChange} textOf={esiText} lineText={(line) => esiLineText(line, companyToday())} accepted={(shown) => ({ employeeId, version, pf: null, esi: shown })} onDecide={() => setOpen('esi')} />
+              <CoverCard scheme="PF" tellsOpen={tellsEsi} about={pf} mayDecide={canChange} textOf={pfText} lineText={pfLineText} accepted={({ month, cover }) => ({ employeeId, version, pf: { month, cover }, esi: null })} onDecide={() => setOpen('pf')} />
+              <CoverCard scheme="ESI" notTold={tellsEsi ? undefined : ESI_NOT_TOLD} tellsOpen about={esi} mayDecide={canChange} textOf={esiText} lineText={(line) => esiLineText(line, companyToday())} accepted={(shown) => ({ employeeId, version, pf: null, esi: shown })} onDecide={() => setOpen('esi')} />
               {facts && <FactsCard facts={facts} onChange={canChange ? () => setOpen('facts') : undefined} />}
             </div>
             {open === 'pay' && <SetPayDialog {...shared} joiningDate={joiningDay} runMonth={runMonth} />}
@@ -103,7 +103,7 @@ function Pay({ pay: { payType, lines, wholeMonth, withoutKind }, name, employeeI
               message={<>Payroll cannot calculate it yet, because hours are not recorded. To set a monthly amount, first change the pay basis on the <TextLink className="hr-foot-strong" to={`/hr/employees/${encodeURIComponent(employeeId)}/edit`} state={FROM_HR}>employee record</TextLink>.</>}
             />
           )}
-          {wholeMonth && <p>A full month: {rupees(wholeMonth.pay)}.{wholeMonth.wages !== null && ` ${rupees(wholeMonth.wages)} of it count for PF and ESI.`}</p>}
+          {wholeMonth && <p>A full month{wholeMonth.hours !== null && ` of ${wholeMonth.hours} hours`}: {rupees(wholeMonth.pay)}.{wholeMonth.wages !== null && ` ${rupees(wholeMonth.wages)} of it count for PF and ESI.`}</p>}
           {withoutKind.length > 0 && (
             <p className="break-words">{inOneLine(withoutKind)} {withoutKind.length === 1 ? 'has' : 'have'} no kind yet, so nobody can say what counts. <TextLink to="/hr/payroll/components">Open pay parts</TextLink></p>
           )}

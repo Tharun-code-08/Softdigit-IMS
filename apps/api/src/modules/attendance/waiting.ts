@@ -73,13 +73,26 @@ function closedSince({ punches, checkOut, checkOutUntil, closedAt }: Day): Date 
 
 const latest = (times: (string | null | undefined)[]) => new Date(Math.max(...times.flatMap((time) => (time ? [Date.parse(time)] : []))));
 
+/** Never before the day can wait: whoever was told of something later in the meantime would not hear of it. */
+function waitsSince(day: Day, timeZone: string): Date {
+  return new Date(Math.max(cameUp(day, timeZone).getTime(), missedSince(day, timeZone)?.getTime() ?? 0));
+}
+
+/** When it is certain that somebody missed some of the shift. Null when nothing was missed, or when HR said so by hand. */
+function missedSince({ date, state, shift, first, second, punches, corrected }: Day, timeZone: string): Date | null {
+  if (state !== 'DONE' || !shift || corrected?.result || (first !== 'ABSENT' && second !== 'ABSENT')) return null;
+  return corrected?.times || punches.some(isCounted) ? new Date(shiftSpan({ date, shift }, timeZone)!.to) : absentSince(date, timeZone);
+}
+
+/** Until the end of the next day a check-in without internet could still arrive. */
+const absentSince = (date: string, timeZone: string) => startOfDayIn(formatDay(addDays(parseDay(date), 2)), timeZone);
+
 /** As near as the day still says it: a change of the roster leaves no time behind. */
-function waitsSince({ date, state, shift, corrected, punches, checkIn, checkOutUntil }: Day, timeZone: string): Date {
+function cameUp({ date, state, shift, corrected, punches, checkIn, checkOutUntil }: Day, timeZone: string): Date {
   if (corrected) return latest(corrected.lookAgain === 'NEW_CHECK_IN' ? punches.flatMap(({ receivedAt, decision }) => [receivedAt, decision?.at]) : [corrected.times?.at, corrected.result?.at]);
   if (state === 'NOT_COMPLETE' && checkIn && checkOutUntil) return new Date(checkOutUntil);
   if (state === 'TO_BE_MARKED') return new Date(shiftSpan({ date, shift }, timeZone)!.from);
   // Only a no starts the wait again: a check-in that was accepted leaves the day waiting as before.
   if (punches.length) return latest(punches.flatMap(({ receivedAt, state: of, decision }) => [receivedAt, of === 'REJECTED' ? decision?.at : null]));
-  // Nobody came: until the end of the next day a check-in without internet could still arrive.
-  return startOfDayIn(state === 'DONE' ? formatDay(addDays(parseDay(date), 2)) : date, timeZone);
+  return state === 'DONE' ? absentSince(date, timeZone) : startOfDayIn(date, timeZone);
 }

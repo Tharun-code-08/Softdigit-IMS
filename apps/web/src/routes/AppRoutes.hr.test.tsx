@@ -69,7 +69,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     await openHr('/hr', { role: 'OWNER' });
     expect(await heading('Good morning, Asha')).toBeInTheDocument();
     expect(screen.getByTestId('address')).toHaveTextContent(/^\/hr$/);
-    await waitFor(() => expect(menu()).toEqual(['Home', 'Employees', 'Payroll', 'Change history', 'Settings', 'Setup list']));
+    await waitFor(() => expect(menu()).toEqual(['Home', 'Employees', 'Payroll', 'Reports', 'Change history', 'Settings', 'Setup list']));
     expect(screen.getByRole('link', { name: 'Home', current: 'page' })).toHaveAttribute('href', '/hr');
   });
 
@@ -102,7 +102,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(await heading('Roster')).toBeInTheDocument();
     expect(await screen.findByText('Nobody works here in this week')).toBeInTheDocument();
     expect(screen.getByTestId('address')).toHaveTextContent(/^\/hr\/roster$/);
-    await waitFor(() => expect(menu()).toEqual(['Employees', 'Attendance', 'Shifts and roster', 'Approvals7', 'Payroll', 'Change history']));
+    await waitFor(() => expect(menu()).toEqual(['Employees', 'Attendance', 'Shifts and roster', 'Approvals7', 'Payroll', 'Reports', 'Change history']));
     expect(within(screen.getByRole('navigation', { name: 'Shifts and roster' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['Roster', 'Shifts', 'Holidays', 'Shops and check-in rules']);
     expect(screen.getAllByRole('link', { name: 'Shifts and roster', current: 'page' }).length).toBeGreaterThan(0);
   });
@@ -124,7 +124,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(menu()).toEqual(['Employees', 'Shifts and roster']);
   });
 
-  it.each([['/hr/attendance', 'Attendance is for the Owner and HR'], ['/hr/approvals', 'Approvals are for the Owner and HR']])('has no %s for an Admin of a company with an HR role, who may change nobody', async (path, says) => {
+  it.each([['/hr/attendance', 'Attendance is for the Owner and HR'], ['/hr/approvals', 'Approvals are for the Owner and HR'], ['/hr/reports/joiners-and-leavers', 'Reports are for the Owner and HR']])('has no %s for an Admin of a company with an HR role, who may change nobody', async (path, says) => {
     Object.assign(answers, {
       '/hr-setup/available': { available: true },
       '/auth/hr-access': { applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: false, showCode: false, approvePhone: false, giveHr: false }, twoStep: null },
@@ -132,7 +132,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     await openHr(path, { role: 'ADMIN' });
     expect(await screen.findByText(says, undefined, { timeout: 30_000 })).toBeInTheDocument();
     expect(menu()).toEqual(['Employees', 'Shifts and roster', 'Change history']);
-    expect(api.get.mock.calls.some(([url]) => /^\/(attendance|hr-approvals)/.test(String(url)))).toBe(false);
+    expect(api.get.mock.calls.some(([url]) => /^\/(attendance|hr-approvals|payroll)/.test(String(url)))).toBe(false);
   });
 
   it.each([['/hr/attendance', ['employee:read']], ['/hr/approvals', ['employee:read']], ['/hr/attendance/selfies', ['employee:read', 'employee:write']]])('keeps somebody without the right out of %s', async (path, permissions) => {
@@ -166,7 +166,22 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     await openHr('/hr/settings', { role: 'OWNER' });
     expect(await heading('Company settings')).toBeInTheDocument();
     expect(screen.getByTestId('address')).toHaveTextContent(/^\/hr\/settings\/company$/);
-    expect(menu()).toEqual(['Home', 'Employees', 'Payroll', 'Change history', 'Settings', 'Setup list']);
+    expect(menu()).toEqual(['Home', 'Employees', 'Payroll', 'Reports', 'Change history', 'Settings', 'Setup list']);
+  });
+
+  it('has the report of joiners and leavers without attendance too', async () => {
+    Object.assign(answers, { '/hr-settings': [], '/employees/shops': [], '/payroll/reports/joiners-and-leavers': [] });
+    await openHr('/hr/reports/joiners-and-leavers', { role: 'OWNER' });
+    expect(await heading('Joiners and leavers')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Reports', current: 'page' })).toHaveAttribute('href', '/hr/reports/joiners-and-leavers');
+  });
+
+  it('says that the report of joiners and leavers is not switched on, and asks for nothing', async () => {
+    refusals['/hr-settings'] = 'NOT_SWITCHED_ON';
+    await openHr('/hr/reports/joiners-and-leavers', { role: 'OWNER' });
+    expect(await screen.findByText('This report is not switched on', undefined, { timeout: 30_000 })).toBeInTheDocument();
+    expect(menu()).not.toContain('Reports');
+    expect(api.get.mock.calls.some(([url]) => String(url).startsWith('/payroll/reports'))).toBe(false);
   });
 
   it.each(['/hr/settings', '/hr/settings/departments'])('says at %s that the settings are not switched on', async (path) => {
@@ -181,7 +196,15 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(menu()).not.toContain('Setup list');
   });
 
-  it.each(['/hr/leave', '/hr/leave/calendar'])('has no %s', async (path) => {
+  it('has leave in the menu once it is switched on, and leads to the balances', async () => {
+    Object.assign(answers, { '/hr-leave/available': { available: true, from: '2026-01-01', yearStart: 1 }, '/hr-leave/types': [], '/hr-leave/balances': [], '/hr-shops': [] });
+    await openHr('/hr/leave', { role: 'OWNER' });
+    expect(await heading('Leave balances')).toBeInTheDocument();
+    expect(screen.getByTestId('address')).toHaveTextContent(/^\/hr\/leave\/balances$/);
+    expect(menu()).toEqual(['Employees', 'Leave', 'Payroll', 'Change history']);
+  });
+
+  it.each(['/hr/leave/requests', '/hr/leave/calendar'])('has no %s', async (path) => {
     await openHr(path, { role: 'OWNER' });
     expect(await screen.findByText('This page does not exist', undefined, { timeout: 30_000 })).toBeInTheDocument();
     expect(screen.queryByText('Priya Raman')).not.toBeInTheDocument();
@@ -199,7 +222,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(api.get.mock.calls.some(([url]) => String(url).startsWith('/payroll'))).toBe(false);
   });
 
-  it.each(['/hr/employees/new', '/hr/employees/e1/edit', '/hr/history', '/hr/settings/company'])('keeps somebody who may only look out of %s', async (path) => {
+  it.each(['/hr/employees/new', '/hr/employees/e1/edit', '/hr/history', '/hr/settings/company', '/hr/reports/joiners-and-leavers'])('keeps somebody who may only look out of %s', async (path) => {
     await openHr(path, { role: 'INVENTORY_MANAGER', permissions: ['employee:read'] });
     expect(await screen.findByText(/access|permission/i, { selector: 'h1' }, { timeout: 30_000 })).toBeInTheDocument();
   });
@@ -207,14 +230,22 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
 
 describe('in development', { timeout: 60_000 }, () => {
   it('shows the designed pages on made-up people without a sign-in', async () => {
-    await openHr('/hr/leave', null);
+    await openHr('/hr/leave/requests', null);
     expect(await heading('Leave requests')).toBeInTheDocument();
     expect((await screen.findAllByText('Priya Raman')).length).toBeGreaterThan(0);
   });
 
-  it.each(['/hr', '/hr/roster', '/hr/attendance', '/hr/approvals'])('has the connected %s too: it needs a sign-in and the switch', async (path) => {
+  it.each(['/hr', '/hr/roster', '/hr/attendance', '/hr/leave', '/hr/approvals', '/hr/reports'])('has the connected %s too: it needs a sign-in and the switch', async (path) => {
     await openHr(path, null);
     await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent('/login'), { timeout: 30_000 });
+  });
+
+  it('marks only the made-up entry on the made-up pages of leave', async () => {
+    answers['/hr-leave/available'] = { available: true, from: '2026-01-01', yearStart: 1 };
+    await openHr('/hr/leave/requests', { role: 'OWNER' });
+    expect(await heading('Leave requests')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Leave' })).not.toHaveAttribute('aria-current', 'page');
+    expect(screen.getAllByRole('link', { name: 'Leave and permission', current: 'page' }).length).toBeGreaterThan(0);
   });
 
   it('shows the roster in the menu by the same rule as a production build', async () => {
@@ -222,6 +253,7 @@ describe('in development', { timeout: 60_000 }, () => {
     expect(await screen.findByText('Attendance is not switched on', undefined, { timeout: 30_000 })).toBeInTheDocument();
     expect(menu()).toContain('Leave and permission');
     expect(menu()).not.toContain('Approvals');
+    expect(menu()).not.toContain('Reports');
     expect(menu()).not.toContain('Shifts and roster');
     expect(menu()).not.toContain('Attendance');
   });

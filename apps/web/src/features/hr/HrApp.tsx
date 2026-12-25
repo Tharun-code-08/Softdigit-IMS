@@ -15,12 +15,17 @@ import { HistoryPage } from './history/HistoryPage';
 import { HomePage } from './home/HomePage';
 import { HrLayout } from './HrLayout';
 import { ImportPage } from './import/ImportPage';
+import { BalancesPage } from './leave/BalancesPage';
+import { LeaveStarted, LeaveSwitch } from './leave/LeaveSwitch';
+import { LeaveTypesPage } from './leave/LeaveTypesPage';
+import { OpeningImportPage } from './leave/OpeningImportPage';
 import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
 import { ComponentsPage } from './payroll/ComponentsPage';
 import { RunPage } from './payroll/RunPage';
 import { RunsPage } from './payroll/RunsPage';
 import { PaySetupPage } from './payroll/setup/PaySetupPage';
 import { StructuresPage } from './payroll/StructuresPage';
+import { JoinersLeaversPage, ReportPage } from './reports/ReportPage';
 import { AttendanceSwitch } from './roster/AttendanceSwitch';
 import { HolidaysPage } from './roster/HolidaysPage';
 import { RosterPage } from './roster/RosterPage';
@@ -30,6 +35,7 @@ import { RolesPage } from './roles/RolesPage';
 import { CoversPage } from './salary/CoversPage';
 import { CompanyPage } from './settings/CompanyPage';
 import { DepartmentsPage } from './settings/DepartmentsPage';
+import { LeaveSettingsPage } from './settings/LeaveSettingsPage';
 import { SettingsSwitch } from './settings/SettingsSwitch';
 import { SetupListPage } from './setup/SetupListPage';
 import { ButtonLink, EmptyState } from './ui/basics';
@@ -60,6 +66,7 @@ export function HrApp() {
           <Route index element={<Navigate to="/hr/settings/company" replace />} />
           <Route path="company" element={<CompanyPage />} />
           <Route path="departments" element={<DepartmentsPage />} />
+          <Route path="leave" element={<LeaveSettingsPage />} />
         </Route>
         <Route path="payroll" element={allowed('payroll:read', <RunsPage />)} />
         <Route path="payroll/runs/:month" element={allowed('payroll:read', <RunPage />)} />
@@ -75,11 +82,25 @@ export function HrApp() {
         <Route element={allowed('employee:write', <Approvals />)}>
           <Route path="approvals" element={<ApprovalsPage />} />
         </Route>
+        <Route path="reports/joiners-and-leavers" element={allowed('employee:write', <JoinersLeavers />)} />
+        <Route element={allowed('employee:write', <Reports />)}>
+          <Route path="reports" element={<ReportPage report="attendance" />} />
+          <Route path="reports/late" element={<ReportPage report="late" />} />
+          <Route path="reports/absent" element={<ReportPage report="absent" />} />
+        </Route>
         <Route element={allowed('employee:read', <AttendanceSwitch />)}>
           <Route path="roster" element={<RosterPage />} />
           <Route path="roster/shifts" element={<ShiftsPage />} />
           <Route path="roster/holidays" element={<HolidaysPage />} />
           <Route path="roster/shops" element={<ShopRulesPage />} />
+        </Route>
+        <Route element={allowed('employee:write', <Leave />)}>
+          <Route path="leave" element={<Navigate to="/hr/leave/balances" replace />} />
+          <Route path="leave/types" element={<LeaveTypesPage />} />
+          <Route element={<LeaveStarted />}>
+            <Route path="leave/balances" element={<BalancesPage />} />
+            <Route path="leave/balances/import" element={<OpeningImportPage />} />
+          </Route>
         </Route>
         {!SampleApp && <Route path="*" element={<PageNotFound to="/hr/employees" label="Open employees" />} />}
       </Route>
@@ -108,6 +129,19 @@ function ImportSwitch() {
   );
 }
 
+/** The same switch: the joining day and the last day belong to the job history. */
+function JoinersLeavers() {
+  const settings = useHrSettings();
+  if (!useHrCan().changePeople) return <ReportsForHr />;
+  return (
+    <Loaded query={settings}>
+      {(list) => (list
+        ? <JoinersLeaversPage />
+        : <EmptyState icon="people" title="This report is not switched on" body="Once it is switched on for your company, you see here who joined and who left." action={<ButtonLink to="/hr/employees">Open employees</ButtonLink>} />)}
+    </Loaded>
+  );
+}
+
 /** Nor does the server show them attendance. */
 function Attendance() {
   if (useHrCan().changePeople) return <AttendanceSwitch title="Attendance" tabs={null} />;
@@ -119,10 +153,22 @@ function Approvals() {
   return <ForHr title="Approvals are for the Owner and HR" body="Ask the Owner or HR when something waits too long." />;
 }
 
+function Reports() {
+  if (useHrCan().changePeople) return <AttendanceSwitch title="Reports" tabs={null} />;
+  return <ReportsForHr />;
+}
+
+const ReportsForHr = () => <ForHr title="Reports are for the Owner and HR" body="Ask the Owner or HR when you need one." />;
+
 /** It names people whose records are not complete. */
 function SetupList() {
   if (useHrCan().changePeople) return <SetupListPage />;
   return <ForHr title="The setup list is for the Owner and HR" body="They see there what is still missing before each part can start." />;
+}
+
+function Leave() {
+  if (useHrCan().changePeople) return <LeaveSwitch />;
+  return <ForHr title="Leave is for the Owner and HR" body="Ask the Owner or HR when you need to know something about it." />;
 }
 
 function ForHr({ title, body }: { title: string; body: string }) {

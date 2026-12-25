@@ -14,9 +14,9 @@ import { firstOpenDay, refused } from '../hr-setup/refusals';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
 import type { DecideRequestsDto } from './approvals.dto';
-import type { AttendanceDayOfDto, ChangeDto, ConfirmEndsDto, CorrectDaysDto, DecidePunchesDto, KeepDto } from './attendance.dto';
+import type { AttendanceDayOfDto, ChangeDto, ConfirmEndsDto, CorrectDaysDto, DecidePunchesDto, KeepDayDto, KeepDto } from './attendance.dto';
 import { standing, type Correction } from './corrections';
-import { basisOn, CHANGED_SINCE, clockTime, correctDays, correctionChanges, isOpen, momentAfter, seenOf, undoneChanges, whyNotConfirmed, type Answer, type Change, type Clock } from './day-changes';
+import { basisOn, CHANGED_SINCE, clockTime, correctDays, correctionChanges, isOpen, momentAfter, seenOf, undoneChanges, whyNotConfirmed, whyNotKept, type Answer, type Change, type Clock } from './day-changes';
 import { monthDay, type MonthDay } from './day-counts';
 import type { Day } from './day-result';
 import { addDays, loadDays, monthOf, type PersonDays } from './person-days';
@@ -232,24 +232,51 @@ export class AttendanceChangesService {
     });
   }
 
+  /** "Keep the day": HR has looked at it and leaves it as it is. It counts until something about the day changes. */
+  async keepDay(user: RequestUser, { employeeId, date }: Item, { reason, seen }: KeepDayDto): Promise<{ ok: true }> {
+    const open = await this.open(user);
+    return this.changeDay(user, open, { employeeId, date }, () => new NotFoundException(NO_PERSON), async (locked, theirsOf) => {
+      if (!isOpen({ date }, locked)) throw new ConflictException(NOT_AN_OPEN_DAY);
+      const theirs = await theirsOf();
+      const [day] = theirs.days;
+      if (seen !== seenOf(theirs, day)) throw new ConflictException(CHANGED_SINCE);
+      const problem = whyNotKept(day);
+      if (problem) throw new ConflictException(problem);
+      const { tx, companyId, now } = locked;
+      if (await tx.hrCorrectionRequest.count({ where: { companyId, employeeId, date: parseDay(date), status: 'WAITING' } })) throw new ConflictException(REQUEST_FIRST);
+      const basis = basisOn(theirs.facts, date) as Prisma.InputJsonObject;
+      await tx.hrDayKept.create({ data: { companyId, employeeId, date: parseDay(date), reason, basis, keptAt: momentAfter(theirs.facts, now), keptById: user.id } });
+      return { action: 'DAY_KEPT', changes: [], reason };
+    });
+  }
+
   /** Works on a correction that counts: the newest one of its kind on its day. */
   private async changeStanding(user: RequestUser, id: string, work: (locked: Locked, line: Correction, day: Day, theirs: PersonDays) => Promise<Entry>): Promise<{ ok: true }> {
-    const { companyId, office } = await this.open(user);
-    const row = await this.prisma.hrDayCorrection.findFirst({ where: { id, companyId }, select: { employeeId: true, date: true } });
+    const open = await this.open(user);
+    const row = await this.prisma.hrDayCorrection.findFirst({ where: { id, companyId: open.companyId }, select: { employeeId: true, date: true } });
     if (!row) throw noCorrection();
-    const { employeeId } = row;
     const date = formatDay(row.date);
-    const { action } = await this.prisma.$transaction(async (tx) => {
-      const employee = await lockEmployee(tx, companyId, employeeId);
-      if (!employee) throw noCorrection();
-      office.assertNotOwn(employee);
-      const locked: Locked = { ...(await clockOf(tx, companyId)), tx, companyId, employeeId };
+    return this.changeDay(user, open, { employeeId: row.employeeId, date }, noCorrection, async (locked, theirsOf) => {
       if (date < locked.firstDay) throw new ConflictException(TOO_OLD);
-      const theirs = (await this.daysOf(locked, row.date, row.date))!;
+      const theirs = await theirsOf();
       const { times, result } = standing(theirs.facts.corrections.get(date) ?? []);
       const line = [times, result].find((one) => one?.id === id);
       if (!line) throw new ConflictException('This correction does not count any more. Load the page again.');
-      const entry = await work(locked, line, theirs.days[0], theirs);
+      return work(locked, line, theirs.days[0], theirs);
+    });
+  }
+
+  /** Works on one day of one person whose record is locked, and writes the history. `theirsOf` reads the day as it is then. */
+  private async changeDay(
+    user: RequestUser, { companyId, office }: { companyId: string; office: HrRules }, { employeeId, date }: Item, missing: () => Error,
+    work: (locked: Locked, theirsOf: () => Promise<PersonDays>) => Promise<Entry>,
+  ): Promise<{ ok: true }> {
+    const { action } = await this.prisma.$transaction(async (tx) => {
+      const employee = await lockEmployee(tx, companyId, employeeId);
+      if (!employee) throw missing();
+      office.assertNotOwn(employee);
+      const locked: Locked = { ...(await clockOf(tx, companyId)), tx, companyId, employeeId };
+      const entry = await work(locked, async () => (await this.daysOf(locked, parseDay(date), parseDay(date)))!);
       await recordHrChange(tx, user, { ...entry, employeeId, changes: [dated(date), ...entry.changes] });
       return entry;
     }, WAITS);

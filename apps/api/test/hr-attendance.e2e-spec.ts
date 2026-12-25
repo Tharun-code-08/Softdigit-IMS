@@ -25,6 +25,8 @@ import { OpenPunchService } from '../src/modules/attendance/open-punch.service';
 import { PunchPhotosService } from '../src/modules/attendance/punch-photos.service';
 import type { PunchAnswerDto, PunchBodyDto, PunchLocationDto } from '../src/modules/attendance/punches.dto';
 import { PunchesService } from '../src/modules/attendance/punches.service';
+import type { Report } from '../src/modules/attendance/report-lines';
+import { AttendanceReportsService } from '../src/modules/attendance/reports.service';
 import { AuditService } from '../src/modules/audit/audit.service';
 import type { CreateEmployeeDto } from '../src/modules/employees/dto/create-employee.dto';
 import { EmployeesService } from '../src/modules/employees/employees.service';
@@ -61,6 +63,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
   let mine: MyAttendanceService;
   let attendance: AttendanceService;
   let changes: AttendanceChangesService;
+  let reports: AttendanceReportsService;
   let opener: OpenPunchService;
   let history: HrHistoryService;
   let shops: HrShopsService;
@@ -158,6 +161,20 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
   const auditOf = ({ companyId }: Company, entityType = 'ATTENDANCE') => prisma.auditLog.findMany({ where: { companyId, entityType }, orderBy: { createdAt: 'asc' } });
   const corrections = (employeeId: string) => prisma.hrDayCorrection.findMany({ where: { employeeId }, orderBy: { correctedAt: 'asc' } });
 
+  /** A shift on a holiday of the company. Without `phone` HR marks the days of this person. */
+  async function onHoliday(who: Pick<Worker, 'of' | 'id'>, day: string, { phone = false } = {}): Promise<void> {
+    const { companyId } = who.of;
+    const date = new Date(`2026-12-${day}`);
+    if (!(await prisma.hrHoliday.count({ where: { companyId, date } }))) await prisma.hrHoliday.create({ data: { companyId, date, name: 'Local holiday', kind: 'FESTIVAL', allShops: true } });
+    if (!phone) await prisma.hrPersonCheckInRule.create({ data: { companyId, employeeId: who.id, validFrom: date, way: 'HR_MARKS', outside: false, reason: 'x' } });
+    await as(who.of, (hr) => roster.changeDays(hr, { employeeIds: [who.id], from: `2026-12-${day}`, to: `2026-12-${day}`, change: 'SHIFT', shiftId: who.of.day, reason: 'Needed' }));
+  }
+  /** Leaves the day as it is, as HR sees it now or saw it before. */
+  const keepDay = async (who: Pick<Worker, 'of' | 'id'>, day: string, { seen, reason = 'Nobody worked', by }: { seen?: string; reason?: string; by?: Partial<RequestUser> } = {}) => {
+    const saw = seen ?? (await dayOf(who, day)).seen;
+    return as(who.of, (hr) => changes.keepDay(hr, { employeeId: who.id, date: `2026-12-${day}` }, { reason, seen: saw }), by);
+  };
+
   /** Status with the code or the named field of a refusal, or 'done'. */
   const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: HttpException) => {
     if (!error.getStatus) throw error;
@@ -182,6 +199,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
     mine = new MyAttendanceService(prisma, on, me);
     attendance = new AttendanceService(prisma, audit, office);
     changes = new AttendanceChangesService(prisma, audit, office);
+    reports = new AttendanceReportsService(prisma, audit, office);
     opener = new OpenPunchService(prisma, audit, office, storage);
     history = new HrHistoryService(prisma, office);
     shops = new HrShopsService(prisma, audit);
@@ -223,6 +241,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
         expect(await correct({ of: a, id }, '24', ABSENT)).toEqual({ done: 0, results: [line] });
         expect(await correct({ of: a, id }, '24', ABSENT, { preview: true })).toEqual({ done: 0, results: [line] });
         expect(await confirm(a, [[{ id }, '24']])).toEqual({ done: 0, results: [line] });
+        expect(await refusal(keepDay({ of: a, id }, '24', { seen: 'x' }))).toBe('404');
       }
       for (const id of [punch.id, randomUUID()]) {
         expect(await decide(a, [id], 'REJECTED', 'Not you')).toEqual({ done: 0, results: [{ employeeId: '', name: '', date: '', ok: false, problem: 'This check-in was not found. Load the page again.', before: null, after: null }] });
@@ -257,11 +276,17 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       const wrong: Partial<Prisma.HrDayCorrectionUncheckedCreateInput>[] = [
         { kind: 'TIMES' }, { kind: 'TIMES', checkIn: new Date(), first: 'PRESENT' }, { kind: 'RESULT', first: 'PRESENT' }, { ...result, checkIn: new Date() },
       ];
+      const kept = { companyId: b.companyId, employeeId: who.id, date: new Date('2026-12-23'), reason: 'x', basis: {}, keptAt: new Date() };
+      await as(b, () => prisma.hrDayKept.create({ data: kept }));
+      expect(await as(b, () => prisma.hrDayKept.count())).toBe(1);
+      expect(await as(a, () => prisma.hrDayKept.count())).toBe(0);
+      expect(await as(a, () => prisma.hrDayKept.deleteMany())).toEqual({ count: 0 });
+      await expect(as(a, () => prisma.hrDayKept.create({ data: kept }))).rejects.toThrow(/row-level security/);
       for (const more of wrong) await expect(as(b, () => prisma.hrDayCorrection.create({ data: { ...row, ...more } as Prisma.HrDayCorrectionUncheckedCreateInput }))).rejects.toThrow(/hr_day_corrections_content_check/);
     });
 
-    it('the migration can run again on a database that has it', async () => {
-      const sql = readFileSync(join(__dirname, '../prisma/migrations/20270709000000_hr_day_corrections/migration.sql'), 'utf8');
+    it.each(['20270709000000_hr_day_corrections', '20270725000000_hr_day_kept'])('the migration %s can run again on a database that has it', async (name) => {
+      const sql = readFileSync(join(__dirname, `../prisma/migrations/${name}/migration.sql`), 'utf8');
       for (let run = 0; run < 2; run += 1) await prisma.$executeRawUnsafe(`DO $run$ BEGIN EXECUTE $script$${sql}$script$; END $run$`);
     });
   });
@@ -282,7 +307,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
         refusal(as(of, (user) => attendance.ofDay(user, { date: '2026-12-24' }), by)), refusal(as(of, (user) => attendance.ofMonth(user, { month: '2026-12' }), by)), refusal(dayOf(who, '24', by)),
         refusal(as(of, (user) => attendance.exported(user, { from: '2026-12-01', to: '2026-12-31', people: 2 }), by)), refusal(as(of, (user) => opener.open(user, punch.id), by)),
         refusal(correct(who, '24', PRESENT, { ...by, preview: true })), refusal(correct(who, '24', PRESENT, by)), refusal(decide(of, [punch.id], 'ACCEPTED', undefined, by)), refusal(confirm(of, [[who, '24']], by)),
-        refusal(as(of, (user) => changes.undo(user, correction), by)), refusal(as(of, (user) => changes.keep(user, correction), by)),
+        refusal(as(of, (user) => changes.undo(user, correction), by)), refusal(as(of, (user) => changes.keep(user, correction), by)), refusal(keepDay(who, '24', { seen: 'x', by })),
       ]);
       expect(new Set(await everything(admin))).toEqual(new Set(['403 PEOPLE_READ_ONLY']));
 
@@ -293,6 +318,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       expect(problems(await confirm(of, [[who, '24']], own))).toEqual([OWN]);
       expect(await refusal(as(of, (user) => changes.undo(user, correction), own))).toBe('403 OWN_RECORD');
       expect(await refusal(as(of, (user) => changes.keep(user, correction), own))).toBe('403 OWN_RECORD');
+      expect(await refusal(keepDay(who, '24', { seen: 'x', by: own }))).toBe('403 OWN_RECORD');
       // Somebody who works only for HR has another login, and their record is known by its id alone.
       const alone = { role: RoleName.STAFF, isHr: true, ownEmployeeId: who.id };
       expect(await dayOf(who, '24', alone)).toMatchObject({ canChange: false });
@@ -301,6 +327,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       expect(problems(await decide(of, [punch.id], 'ACCEPTED', undefined, alone))).toEqual([OWN]);
       expect(await refusal(as(of, (user) => changes.undo(user, correction), alone))).toBe('403 OWN_RECORD');
       expect(await refusal(as(of, (user) => changes.keep(user, correction), alone))).toBe('403 OWN_RECORD');
+      expect(await refusal(keepDay(who, '24', { seen: 'x', by: alone }))).toBe('403 OWN_RECORD');
       // The colleague is done all the same.
       expect(await decide(of, [punch.id, theirs.id], 'ACCEPTED', undefined, own)).toMatchObject({ done: 1, results: [{ employeeId: who.id, name: 'Asha', date: '2026-12-24', ok: false, problem: OWN }, { employeeId: colleague.id, ok: true }] });
       expect(await prisma.hrPunchDecision.count({ where: { companyId: of.companyId } })).toBe(1);
@@ -370,6 +397,8 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
         (hr: RequestUser) => attendance.ofDay(hr, { date: '2026-12-24' }),
         (hr: RequestUser) => attendance.ofMonth(hr, { month: '2026-12' }),
         (hr: RequestUser) => changes.correct(hr, { days, change: PRESENT, preview: true }),
+        (hr: RequestUser) => reports.people(hr, { from: '2026-12-01', to: '2026-12-28' }),
+        (hr: RequestUser) => reports.days(hr, 'absent', { from: '2026-12-01', to: '2026-12-28' }),
       ]) {
         counts.push(await queries.of(() => as<unknown>(of, call)));
       }
@@ -380,6 +409,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
     await counted(one);
     const few = await counted(one);
     const crowded = await crowd(of, 59);
+    await prisma.hrDayKept.createMany({ data: crowded.map((employeeId) => ({ companyId: of.companyId, employeeId, date: new Date('2026-12-22'), reason: 'x', basis: { kind: 'SHIFT', holiday: null, shift: null }, keptAt: new Date(), keptById: of.hr.id })) });
     await prisma.hrDayCorrection.createMany({ data: crowded.map((employeeId) => ({ companyId: of.companyId, employeeId, date: new Date('2026-12-23'), kind: 'RESULT' as const, first: 'PRESENT' as const, second: 'PRESENT' as const, reason: 'x', basis: { kind: 'SHIFT', holiday: null, shift: null }, correctedAt: new Date(), correctedById: of.hr.id })) });
     expect(few.every((count) => count > 5)).toBe(true);
     expect(await counted([...one, ...crowded.map((employeeId) => ({ employeeId, date: '2026-12-24' }))])).toEqual(few);
@@ -398,10 +428,10 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       await correct(who, '25', { kind: 'RESULT', first: 'UNPAID_LEAVE', second: 'ABSENT' });
       const { data: [row], meta } = await as(who.of, (hr) => attendance.ofMonth(hr, { month: '2026-12' }));
       expect(meta).toEqual({ nextCursor: null, limit: 60, hasMore: false });
-      // Absent: half the 22nd, the 23rd, half the 25th, the 26th.
-      expect(row).toMatchObject({ employeeId: who.id, name: 'Asha', shop: { name: 'Main' }, late: 2, absent: 3, waiting: 3 });
+      // Absent: half the 22nd, the 23rd, half the 25th, the 26th. The half that HR set waits for nothing.
+      expect(row).toMatchObject({ employeeId: who.id, name: 'Asha', shop: { name: 'Main' }, late: 2, absent: 3, waiting: 4 });
       expect(row.days).toHaveLength(31);
-      expect(row.days.filter(({ waiting }) => waiting).map(({ date }) => date.slice(8))).toEqual(['23', '24', '26']);
+      expect(row.days.filter(({ waiting }) => waiting).map(({ date }) => date.slice(8))).toEqual(['22', '23', '24', '26']);
       expect(row.days[0]).toEqual({ date: '2026-12-01', state: 'NO_ATTENDANCE', first: null, second: null, kind: 'NOT_WORKING', holiday: null, checkIn: null, checkOut: null, closedAt: null, lateMinutes: 0, workedMinutes: 0, waiting: false, corrected: false });
       expect(row.days[23]).toMatchObject({ checkIn: india('24 09:00'), checkOut: null, closedAt: india('24 18:00'), waiting: true, corrected: false });
       expect(row.days[24]).toMatchObject({ first: 'UNPAID_LEAVE', second: 'ABSENT', waiting: false, corrected: true });
@@ -418,6 +448,113 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       expect([...first.data, ...second.data].map(({ employeeId }) => employeeId)).toEqual(ids);
       expect(second.meta.hasMore).toBe(false);
       expect((await page(ids[0], 2)).data.map(({ employeeId }) => employeeId)).toEqual([ids[1], ids[2]]);
+    });
+  });
+
+  describe('the reports', () => {
+    const DECEMBER = { from: '2026-12-21', to: '2026-12-31' };
+    const nameAndDay = (lines: { name: string; day: { date: string } }[]) => lines.map(({ name, day }) => `${name} ${day.date.slice(8)}`);
+
+    it('count what the month page counts, for everybody who worked here in the period', async () => {
+      const of = await company();
+      const asha = await worker(of, { joiningDate: '2026-12-21', designation: 'Cashier' });
+      await worker(of, { name: 'Chitra', shopId: of.second, joiningDate: '2026-12-26' });
+      await worker(of, { name: 'Not yet here', joiningDate: '2026-12-29' });
+      await tap(asha, '21 09:10');
+      await tap(asha, '21 18:00', { kind: 'OUT' });
+      await tap(asha, '22 14:30');
+      await tap(asha, '22 18:00', { kind: 'OUT' });
+      await tap(asha, '24 09:00');
+      clock('28 12:00');
+      await correct(asha, '25', { kind: 'RESULT', first: 'UNPAID_LEAVE', second: 'ABSENT' });
+
+      const { data, meta } = await as(of, (hr) => reports.people(hr, DECEMBER));
+      // The days after today are left out, and who starts later with them.
+      expect(meta).toEqual({ to: '2026-12-28', people: 2, notStarted: 0 });
+      const { data: [month] } = await as(of, (hr) => attendance.ofMonth(hr, { month: '2026-12' }));
+      expect(data[0]).toEqual({
+        employeeId: asha.id, name: 'Asha', employeeCode: month.employeeCode, designation: 'Cashier', shop: { id: of.main, name: 'Main' },
+        present: 2.5, absent: month.absent, leave: 0, unpaidLeave: 0.5, off: 0, holiday: 0, open: 2, late: month.late, lateMinutes: 10 + 270, workedMinutes: 470 + 210 + 480, closed: 1, waiting: month.waiting,
+      });
+      expect(data[1]).toMatchObject({ name: 'Chitra', shop: { name: 'Second' }, absent: 1, open: 2 });
+
+      const late = await as(of, (hr) => reports.days(hr, 'late', DECEMBER));
+      expect(nameAndDay(late.data)).toEqual(['Asha 21', 'Asha 22']);
+      expect(late.data[0].day).toMatchObject({ lateMinutes: 10, checkIn: india('21 09:10'), shift: { name: 'Day', starts: '09:00' }, waiting: false });
+      expect(late.data[0].day).not.toHaveProperty('punches');
+      const absent = await as(of, (hr) => reports.days(hr, 'absent', DECEMBER));
+      expect(nameAndDay(absent.data)).toEqual(['Asha 22', 'Asha 23', 'Asha 25', 'Asha 26', 'Chitra 26']);
+      expect(absent.meta).toEqual(meta);
+
+      const ofShop = async (shopId: string) => nameAndDay((await as(of, (hr) => reports.days(hr, 'absent', { ...DECEMBER, shopId }))).data);
+      expect(await ofShop(of.second)).toEqual(['Chitra 26']);
+      expect(await ofShop('none')).toEqual([]);
+    });
+
+    it('say how many people are left out because attendance has not started for them', async () => {
+      const of = await company({ attendanceFrom: '2026-12-26' });
+      await worker(of);
+      const november = { from: '2026-12-01', to: '2026-12-25' };
+      expect(await as(of, (hr) => reports.people(hr, november))).toEqual({ data: [], meta: { to: '2026-12-25', people: 0, notStarted: 1 } });
+      expect(await as(of, (hr) => reports.people(hr, { ...november, to: '2026-12-26' }))).toMatchObject({ data: [{ absent: 1, open: 0 }], meta: { people: 1, notStarted: 0 } });
+    });
+
+    it('have everybody at once, by name', async () => {
+      const of = await company();
+      const ids = await crowd(of, 63);
+      const { data, meta } = await as(of, (hr) => reports.days(hr, 'absent', { from: '2026-12-24', to: '2026-12-24' }));
+      expect(data.map(({ employeeId }) => employeeId)).toEqual(ids);
+      expect(meta.people).toBe(63);
+    });
+
+    it('refuse a period that is too long, turned around or still to come, and the shop of another company', async () => {
+      const [of, other] = [await company(), await company()];
+      await worker(other);
+      const ask = (more: object) => refusal(as(of, (hr) => reports.people(hr, { ...DECEMBER, ...more })));
+      expect(await ask({ from: '2026-10-01', to: '2026-12-31' })).toBe('done');
+      expect(await ask({ from: '2026-09-30', to: '2026-12-31' })).toBe('400 to');
+      expect(await ask({ to: '2026-12-20' })).toBe('400 to');
+      expect(await ask({ from: '2026-12-29' })).toBe('400 from');
+      expect(await ask({ shopId: other.main })).toBe('400 shopId');
+      expect(await as(of, (hr) => reports.people(hr, DECEMBER))).toEqual({ data: [], meta: { to: '2026-12-28', people: 0, notStarted: 0 } });
+    });
+
+    it('with an HR role are only for the Owner and HR', async () => {
+      const of = await company();
+      withHrRole.add(of.companyId);
+      const all = async (more: Partial<RequestUser>) => [
+        await refusal(as(of, (hr) => reports.people(hr, DECEMBER), more)), await refusal(as(of, (hr) => reports.days(hr, 'late', DECEMBER), more)), await refusal(as(of, (hr) => reports.file(hr, 'late', { ...DECEMBER, format: 'csv' }), more)),
+      ];
+      expect(await all({ role: RoleName.ADMIN })).toEqual(Array(3).fill('403 PEOPLE_READ_ONLY'));
+      expect(await all({ role: RoleName.OWNER })).toEqual(Array(3).fill('done'));
+      withHrRole.delete(of.companyId);
+    });
+
+    it('a file is written down with what was in it, and one that is refused is not', async () => {
+      const of = await company();
+      await worker(of);
+      await worker(of, { name: 'Bala' });
+      const file = (report: Report, more: object = {}) => as(of, (hr) => reports.file(hr, report, { from: '2026-12-24', to: '2026-12-31', format: 'csv', ...more }));
+      const all = await file('absent');
+      expect([all.name, all.type]).toEqual(['absent-2026-12-24-to-2026-12-28.csv', 'text/csv; charset=utf-8']);
+      expect(all.content.toString('utf8').trim().split('\r\n')).toHaveLength(1 + 6);
+      const one = await file('attendance', { search: ' bala ', shopId: of.main });
+      expect(one.content.toString('utf8').trim().split('\r\n').slice(1)).toEqual([expect.stringContaining('"Bala"')]);
+      expect((await file('late', { format: 'xlsx' })).content.subarray(0, 2).toString()).toBe('PK');
+      expect(await refusal(file('late', { shopId: randomUUID() }))).toBe('400 shopId');
+      const period = { from: '2026-12-24', to: '2026-12-28' };
+      const logged = (await auditOf(of)).map(({ action, newValues }) => [action, newValues]);
+      expect(logged).toHaveLength(3);
+      expect(logged).toEqual(expect.arrayContaining([
+        { report: 'absent', format: 'csv', ...period, people: 2 }, { report: 'attendance', format: 'csv', ...period, shopId: of.main, searched: true, people: 1 }, { report: 'late', format: 'xlsx', ...period, people: 0 },
+      ].map((said) => ['EXPORT_REPORT', said])));
+    });
+
+    it('a PDF has at most 2,000 lines', async () => {
+      const of = await company();
+      await crowd(of, 41);
+      expect(await refusal(as(of, (hr) => reports.file(hr, 'absent', { from: '2026-11-01', to: '2026-12-20', format: 'pdf' })))).toBe('400 format');
+      expect(await auditOf(of)).toEqual([]);
     });
   });
 
@@ -742,6 +879,98 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       expect(await as(of, (hr) => attendance.ofPerson(hr, who.id, '2026-12-01'))).toMatchObject({ canChange: true });
       expect(await refusal(as(of, (hr) => changes.undo(hr, id)))).toBe('409');
       expect(await refusal(as(of, (hr) => changes.keep(hr, id)))).toBe('409');
+    });
+  });
+
+  describe('a shift on a holiday', () => {
+    it('stays a holiday when nobody came, and also with a check-in', async () => {
+      const who = await worker(await company());
+      for (const day of ['23', '24']) await onHoliday(who, day, { phone: true });
+      await tap(who, '24 09:00');
+      await tap(who, '24 14:00', { kind: 'OUT' });
+      clock('28 12:00');
+      expect(await dayOf(who, '23')).toMatchObject({ waiting: false, day: { state: 'FREE', first: 'HOLIDAY', second: 'HOLIDAY', kind: 'SHIFT', holiday: 'Local holiday', kept: null } });
+      expect(await dayOf(who, '24')).toMatchObject({ waiting: false, day: { state: 'DONE', first: 'HOLIDAY', second: 'HOLIDAY', workedMinutes: 240 } });
+      expect(await refusal(keepDay(who, '23'))).toBe('409');
+      // The app shows the same, without what only HR may read.
+      const shown = await appDay(who, '23');
+      expect(shown).toMatchObject({ state: 'FREE', first: 'HOLIDAY' });
+      expect(shown).not.toHaveProperty('kept');
+    });
+
+    it('waits where HR marks the days, until HR keeps the day; the history says who and why', async () => {
+      const of = await company();
+      const who = await worker(of);
+      await onHoliday(who, '24');
+      const before = await dayOf(who, '24');
+      expect(before).toMatchObject({ waiting: true, canChange: true, day: { state: 'TO_BE_MARKED', first: 'HOLIDAY', second: 'HOLIDAY', kept: null } });
+      expect(await keepDay(who, '24')).toEqual({ ok: true });
+      expect(await dayOf(who, '24')).toMatchObject({ waiting: false, day: { state: 'FREE', first: 'HOLIDAY', corrected: null, kept: { reason: 'Nobody worked', by: 'The Owner', at: india('28 12:00') } } });
+      expect(await prisma.hrDayKept.findMany({ where: { employeeId: who.id } })).toMatchObject([{ companyId: of.companyId, keptById: of.hr.id, basis: { kind: 'SHIFT', holiday: 'Local holiday', shift: { id: of.day } } }]);
+      expect((await linesOf(who)).at(-1)).toEqual({ action: 'DAY_KEPT', reason: 'Nobody worked', changes: [{ field: 'date', from: null, to: '2026-12-24' }] });
+      expect((await auditOf(of)).at(-1)!.newValues).toEqual({ event: 'DAY_KEPT', employeeIds: [who.id], days: ['2026-12-24'] });
+
+      // A second time, and with the day as it was before.
+      expect(await refusal(keepDay(who, '24'))).toBe('409');
+      expect(await refusal(keepDay(who, '24', { seen: before.seen }))).toBe('409');
+      expect(await prisma.hrDayKept.count({ where: { employeeId: who.id } })).toBe(1);
+    });
+
+    it('comes back to HR when something about the day changes, and can be kept again', async () => {
+      const of = await company();
+      const who = await worker(of);
+      await onHoliday(who, '24');
+      await keepDay(who, '24');
+      const waits = async () => (await dayOf(who, '24')).waiting;
+      const changeTo = (shiftId: string) => as(of, (hr) => roster.changeDays(hr, { employeeIds: [who.id], from: '2026-12-24', to: '2026-12-24', change: 'SHIFT', shiftId, reason: 'Another shift' }));
+      clock('28 12:10');
+      await changeTo(of.night);
+      expect(await waits()).toBe(true);
+      await keepDay(who, '24', { reason: 'Nobody worked at night' });
+      expect((await dayOf(who, '24')).day.kept).toMatchObject({ reason: 'Nobody worked at night' });
+
+      // Times typed after it count, and once they are undone HR looks again.
+      clock('28 12:20');
+      await changeTo(of.day);
+      await keepDay(who, '24');
+      clock('28 12:30');
+      expect(problems(await correct(who, '24', { kind: 'TIMES', checkIn: '09:00', checkOut: '18:00' }))).toEqual([null]);
+      expect(await dayOf(who, '24')).toMatchObject({ waiting: false, day: { state: 'DONE', first: 'HOLIDAY', workedMinutes: 480, kept: null } });
+      expect(await refusal(keepDay(who, '24'))).toBe('409');
+      clock('28 12:40');
+      await as(of, async (hr) => changes.undo(hr, (await corrections(who.id))[0].id));
+      expect(await waits()).toBe(true);
+      await keepDay(who, '24');
+      expect(await waits()).toBe(false);
+    });
+
+    it('is not kept with a day that HR did not see, too old a day, or one to come', async () => {
+      const who = await worker(await company());
+      await onHoliday(who, '24');
+      const { seen } = await dayOf(who, '24');
+      await correct(who, '24', { kind: 'TIMES', checkIn: '09:00', checkOut: '18:00' });
+      expect(await refusal(keepDay(who, '24', { seen }))).toBe('409');
+      expect(await refusal(keepDay(who, '29', { seen }))).toBe('409');
+      expect(await refusal(as(who.of, (hr) => changes.keepDay(hr, { employeeId: who.id, date: '2026-10-31' }, { reason: 'x', seen })))).toBe('409');
+      expect(await prisma.hrDayKept.count({ where: { employeeId: who.id } })).toBe(0);
+    });
+
+    it('two people at the same moment: one of them keeps it', async () => {
+      const who = await worker(await company());
+      await onHoliday(who, '24');
+      const { seen } = await dayOf(who, '24');
+      expect((await Promise.all([1, 2, 3].map(() => refusal(keepDay(who, '24', { seen }))))).sort()).toEqual(['409', '409', 'done']);
+      expect(await prisma.hrDayKept.count({ where: { employeeId: who.id } })).toBe(1);
+    });
+
+    it('a check-in that waits for the lock while HR keeps the day counts as newer', async () => {
+      const who = await worker(await company());
+      await onHoliday(who, '24');
+      const { seen } = await dayOf(who, '24');
+      // Both ask for the lock of the person at once. Whoever is second sees what the other one wrote.
+      const [kept] = await Promise.all([refusal(keepDay(who, '24', { seen })), tap(who, '24 09:00', { arrives: '28 12:00' })]);
+      expect(['done', '409']).toContain(kept);
+      expect(await dayOf(who, '24')).toMatchObject({ waiting: true, day: { kept: null } });
     });
   });
 

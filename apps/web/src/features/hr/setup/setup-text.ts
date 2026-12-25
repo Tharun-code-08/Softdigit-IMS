@@ -19,6 +19,7 @@ const TITLES: Record<string, string> = {
   usualShift: 'Usual shift',
   holidays: 'Holidays of this year',
   firstDay: 'First day of attendance',
+  openingBalances: 'Opening balances of leave',
 };
 /** A line this page does not know yet still shows: with the server's sentence as its title. */
 export const titleOf = (line: SetupLine) => TITLES[line.key] ?? line.text;
@@ -26,6 +27,7 @@ export const titleOf = (line: SetupLine) => TITLES[line.key] ?? line.text;
 export const GROUPS: { key: SetupGroup; title: string }[] = [
   { key: 'PEOPLE', title: 'People' },
   { key: 'ATTENDANCE', title: 'Attendance' },
+  { key: 'LEAVE', title: 'Leave' },
 ];
 
 export const STATE: Record<SetupState, StatusName> = { DONE: 'setup-done', MISSING: 'setup-missing', LOOK: 'setup-look' };

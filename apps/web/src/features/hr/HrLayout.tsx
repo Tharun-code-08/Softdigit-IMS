@@ -10,6 +10,7 @@ import { useApprovalCounts } from '@/hooks/use-hr-approvals';
 import { useHrNoticeAvailable } from '@/hooks/use-hr-notice';
 import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
+import { useLeaveAvailable } from '@/hooks/use-leave';
 import { useMeConfigSync } from '@/hooks/use-me-config';
 import { useUnreadNotificationCount } from '@/hooks/use-notification-feed';
 import { useSignOut } from '@/hooks/use-sign-out';
@@ -44,8 +45,12 @@ type NavItem = {
   sample?: true;
   /** Needs attendance switched on for the company. */
   attendance?: true;
+  /** Stands in for the entry of the same name that needs attendance. */
+  withoutAttendance?: true;
   /** For the Owner and HR alone, where there is an HR role. */
   hr?: true;
+  /** Needs leave switched on for the company. */
+  leave?: true;
   /** Needs the privacy notice switched on for the company. */
   notice?: true;
   /** For the Owner, where there is an HR role to give or to take away. */
@@ -62,9 +67,12 @@ const NAV: NavItem[] = [
   { label: 'Employees', to: '/hr/employees', icon: 'people' },
   { label: 'Attendance', to: '/hr/attendance', icon: 'clock', needs: 'employee:write', attendance: true, hr: true },
   { label: 'Shifts and roster', to: '/hr/roster', icon: 'calendar', needs: 'employee:read', attendance: true },
-  { label: 'Leave and permission', to: '/hr/leave', icon: 'sun', sample: true },
+  { label: 'Leave', to: '/hr/leave', icon: 'sun', needs: 'employee:write', leave: true, hr: true, except: ['/hr/leave/requests', '/hr/leave/calendar', '/hr/leave/permission'] },
+  { label: 'Leave and permission', to: '/hr/leave/requests', icon: 'sun', sample: true },
   { label: 'Approvals', to: APPROVALS, icon: 'check-circle', needs: 'employee:write', attendance: true, hr: true },
   { label: 'Payroll', to: '/hr/payroll', icon: 'file', needs: 'payroll:read' },
+  { label: 'Reports', to: '/hr/reports', icon: 'chart', needs: 'employee:write', attendance: true, hr: true },
+  { label: 'Reports', to: '/hr/reports/joiners-and-leavers', icon: 'chart', needs: 'employee:write', withoutAttendance: true, settings: true, hr: true },
   { label: 'Change history', to: '/hr/history', icon: 'refresh', needs: 'employee:write' },
   { label: 'Privacy notice', to: '/hr/settings/privacy-notice', icon: 'shield', needs: 'employee:write', notice: true },
   { label: 'Roles', to: '/hr/settings/roles', icon: 'lock', owner: true },
@@ -80,6 +88,8 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const attendanceOn = attendance.data === true || doorCodeOf(attendance.error) !== null;
   const notice = useHrNoticeAvailable(hasPermission(user, 'employee:write'));
   const noticeOn = notice.data === true || doorCodeOf(notice.error) !== null;
+  const leave = useLeaveAvailable(hasPermission(user, 'employee:write'));
+  const leaveOn = leave.data?.available === true || doorCodeOf(leave.error) !== null;
   const needsRolesPage = useNeedsRolesPage();
   const settings = useHrSettings(hasPermission(user, 'employee:write'));
   const settingsOn = !!settings.data || doorCodeOf(settings.error) !== null;
@@ -92,7 +102,7 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const items = NAV.filter((item) => {
     if (item.sample) return import.meta.env.DEV;
     if (item.owner) return needsRolesPage;
-    return (!item.hr || changePeople) && (!item.attendance || attendanceOn) && (!item.notice || noticeOn) && (!item.settings || settingsOn) && (!item.needs || hasPermission(user, item.needs));
+    return (!item.hr || changePeople) && (!item.attendance || attendanceOn) && (!item.withoutAttendance || (attendance.data === false && !attendanceOn)) && (!item.leave || leaveOn) && (!item.notice || noticeOn) && (!item.settings || settingsOn) && (!item.needs || hasPermission(user, item.needs));
   });
   return (
     <>

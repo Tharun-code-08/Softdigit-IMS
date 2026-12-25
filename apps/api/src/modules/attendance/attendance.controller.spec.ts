@@ -325,16 +325,16 @@ describe('the addresses of attendance over HTTP', () => {
     };
     const answers = Object.values(document.paths).flatMap((path) => Object.values(path as Record<string, { responses: Record<string, { content?: Record<string, { schema: Schema }> }>; requestBody?: { content: Record<string, { schema: Schema }> } }>))
       .flatMap(({ responses, requestBody }) => [responses[200] ?? responses[201], requestBody].flatMap((one) => (one ? [fields(Object.values(one.content!)[0].schema)] : [])));
-    expect(answers).toHaveLength(29);
+    expect(answers).toHaveLength(31);
     expect(answers).toEqual(expect.arrayContaining([['photo'], ['success', 'data.photo']]));
     expect(answers.find((one) => one.includes('data.canCheckInOutside'))).toEqual(expect.arrayContaining(['data.serverTime', 'data.way', 'data.shops.radius', 'data.days.punches.marks']));
     const punch = answers.find((one) => one.includes('data.punch.id'))!;
     expect(punch).toEqual(expect.arrayContaining(['data.punch.marks', 'data.punch.shop.name', 'data.day.shift.restFrom', 'data.day.closedAt', 'data.day.punches.distance']));
     expect(answers.find((one) => one.includes('location.mock'))).toHaveLength(12);
-    expect(answers.find((one) => one.includes('data.mayOpenPhotos'))).toEqual(expect.arrayContaining(['data.shop.name', 'data.day.punches.decision.by', 'data.day.corrected.times.checkIn', 'data.day.endOpen', 'data.waiting', 'data.canChange', 'data.seen', 'data.request.asked.checkIn']));
+    expect(answers.find((one) => one.includes('data.mayOpenPhotos'))).toEqual(expect.arrayContaining(['data.shop.name', 'data.day.punches.decision.by', 'data.day.corrected.times.checkIn', 'data.day.endOpen', 'data.day.kept.reason', 'data.waiting', 'data.canChange', 'data.seen', 'data.request.asked.checkIn']));
     expect(answers.find((one) => one.includes('meta.firstDay'))).toEqual(expect.arrayContaining(['data.date', 'data.asked.checkOut', 'data.recorded.closedAt', 'data.waitingFor.as', 'data.steps.comment']));
-    // Who decided, and whether the end is settled, is only for HR.
-    expect(punch.some((field) => /decision|endOpen/.test(field))).toBe(false);
+    // Who decided, whether the end is settled, and that HR kept the day is only for HR.
+    expect(punch.some((field) => /decision|endOpen|^data\.day\.kept/.test(field))).toBe(false);
     expect(answers.find((one) => one.includes('data.results.problem'))).toEqual(expect.arrayContaining(['data.done', 'data.results.before.closedAt', 'data.results.after.waiting', 'data.results.seen']));
     expect(answers.find((one) => one.includes('data.absent'))).toEqual(expect.arrayContaining(['data.days.corrected', 'meta.nextCursor']));
     expect(answers).toEqual(expect.arrayContaining([['seen'], ['days.employeeId', 'days.date', 'days.seen', 'change.kind', 'change.checkIn', 'change.checkOut', 'change.first', 'change.second', 'reason', 'preview']]));

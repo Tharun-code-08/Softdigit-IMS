@@ -34,28 +34,25 @@ export class CoversService {
     const today = await companyToday(this.prisma, companyId);
     const { company, people } = await loadCoverFacts(this.prisma, companyId);
     const { from, to } = coverSpan(monthAsked(company, month, today), today);
-    const thisMonth = monthsLater(today, 0);
-    const now = later(from, thisMonth);
+    const now = later(from, monthsLater(today, 0));
     const seesAll = isOwnerOrHr(user);
 
     const all = people.filter((person) => !isPayHiddenFrom(user, person) && workingPeriod(person, from, null)).map((person) => {
       const { wholeMonth } = fullMonth(person, company, later(from, today));
       const open = seesAll ? openCovers(person, company, from, to) : { pf: null, esi: null };
-      // Everybody else hears of ESI as it is today, whatever month the list is about.
-      const esi = esiIn(person.esi, seesAll ? now : thisMonth);
+      const esi = esiIn(person.esi, now);
       return {
         employee: { id: person.id, name: person.name, employeeCode: person.employeeCode },
         version: seesAll ? (person.statutory?.version ?? 0) : 0,
         mayDecide: mayDecide(user, rules, person),
-        pay: wholeMonth?.pay ?? null, wages: wholeMonth?.wages ?? null,
+        pay: wholeMonth?.pay ?? null, wages: wholeMonth?.wages ?? null, hours: wholeMonth?.hours ?? null,
         pf: company.pfSince && { now: pfIn(person.pf, now)?.cover ?? null, open: shownOpen(open.pf) },
-        esi: company.esiSince && {
-          now: esi?.until && !seesAll ? 'IN' : (esi?.cover ?? null), until: esi?.until && seesAll ? formatDay(esi.until) : null, open: shownOpen(open.esi),
-        },
+        // Only the Owner and HR are told about ESI, as on the page of the person.
+        esi: seesAll && company.esiSince ? { now: esi?.cover ?? null, until: esi?.until ? formatDay(esi.until) : null, open: shownOpen(open.esi) } : null,
       };
     });
     const undecided = all.filter(({ pf, esi }) => pf?.open || esi?.open);
-    return { month: monthText(from), people: show === 'open' ? undecided : all, open: undecided.length };
+    return { month: monthText(from), people: show === 'open' ? undecided : all, open: undecided.length, tellsEsi: seesAll };
   }
 
   /** One person after the other, so somebody who cannot be saved stops nobody else. */
@@ -66,9 +63,10 @@ export class CoversService {
     let saved = 0;
     for (const { employeeId, version, ...shown } of people) {
       try {
-        if (await changePerson(services, user, employeeId, version, (tx, now) => acceptProposals(tx, user, now, shown))) {
+        const written = await changePerson(services, user, employeeId, version, (tx, now) => acceptProposals(tx, user, now, shown));
+        if (written.length) {
           saved += 1;
-          await logDecided(this.audit, user, employeeId).catch((error: unknown) => this.logFailure('No audit line for a decision', employeeId, error));
+          await logDecided(this.audit, user, written).catch((error: unknown) => this.logFailure('No audit line for a decision', employeeId, error));
         }
       } catch (error) {
         if (error instanceof HttpException) left.push({ employeeId, text: error.message });

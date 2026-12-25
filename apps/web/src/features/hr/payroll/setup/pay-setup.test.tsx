@@ -74,7 +74,7 @@ beforeEach(() => {
   signIn('OWNER');
   setup = {
     version: 4, firstMonth: null, month: '2027-01', defaultShopId: null, pfRegistered: null, pfCode: null, pfSince: null, esiRegistered: null, esiCode: null, esiSince: null,
-    endedPeople: null, missing: [], warnings: [],
+    endedPeople: null, missing: [], tellsCovers: true, warnings: [],
   };
   bodies = {
     version: 4, upTo: [21000, 30000, 45000, 60000, 75000], halfYears: ['2027-04-01', '2026-10-01'],
@@ -255,6 +255,13 @@ describe('pay parts', () => {
     expect(api.patch).toHaveBeenCalledWith('/payroll/components/rent', { kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE', calc: 'PERCENT', percentOfId: 'basic' });
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
 
+    // Another part than before is sent.
+    const other = await openMenu('Travel', 'Change the kind');
+    choose(other.getByLabelText('Percentage of'), 'House rent');
+    fireEvent.click(other.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/payroll/components/travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE', calc: 'PERCENT', percentOfId: 'rent' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
     // Another change of a percentage leaves it as it is.
     const second = await openMenu('Travel', 'Change the kind');
     expect(second.getByLabelText('Percentage of')).toHaveTextContent('Basic pay');
@@ -417,6 +424,23 @@ describe('Pay setup', () => {
       send(dialog, 'Start');
       await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/payroll/start', { firstMonth: '2027-01', endOldDeductions: true, deleteDrafts: true, version: 4 }));
       await isClosed();
+    });
+
+    it.each([['before the start', null], ['after it', '2027-01']])('says neither "Done" nor "ready" to somebody who is not told who is undecided, %s', async (_, firstMonth) => {
+      signIn('STAFF', HR);
+      Object.assign(setup, { firstMonth, tellsCovers: false });
+      await openSetup();
+      expect(await screen.findByText('Nothing else is missing here. The Owner sees whether PF and ESI are decided for everybody.')).toBeInTheDocument();
+      expect(screen.queryByText('Done')).not.toBeInTheDocument();
+      expect(screen.queryByText(/are ready for/)).not.toBeInTheDocument();
+    });
+
+    it('is there for the Owner with an older server too, which does not say whom it leaves out', async () => {
+      const { tellsCovers: _tellsCovers, ...older } = setup;
+      setup = older;
+      await openSetup();
+      expect(await screen.findByRole('button', { name: 'Start the new payroll' })).toBeInTheDocument();
+      expect(screen.getByText('Done')).toBeInTheDocument();
     });
 
     it('is for the Owner alone, and HR is told so', async () => {

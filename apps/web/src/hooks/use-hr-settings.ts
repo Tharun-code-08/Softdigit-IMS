@@ -12,7 +12,9 @@ export type HrSettingLine = {
   by: string | null;
   reason: string | null;
 };
-export type HrSettingKey = 'NEW_PHONE' | 'HR_CONTACT' | 'FORGOTTEN_CHECK_OUT' | 'CORRECTION_DAYS' | 'DAYS_FROM';
+export type HrSettingKey =
+  | 'NEW_PHONE' | 'HR_CONTACT' | 'FORGOTTEN_CHECK_OUT' | 'CORRECTION_DAYS'
+  | 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'DAYS_FROM';
 export type HrSetting = {
   key: HrSettingKey;
   /** Goes up with every change. Sent back, it tells the server which one this page has seen. */
@@ -22,7 +24,8 @@ export type HrSetting = {
   coming: HrSettingLine[];
   /** Newest first. */
   earlier: HrSettingLine[];
-  whoMayChange: 'HR' | 'OWNER';
+  /** NOBODY: something hangs on it, so it cannot change any more. */
+  whoMayChange: 'HR' | 'OWNER' | 'NOBODY';
   /** The named person no longer works for HR, so the Owner stands for them. */
   problem: 'CONTACT_NOT_VALID' | null;
 };
@@ -62,6 +65,7 @@ function useReload() {
   return () => {
     void qc.invalidateQueries({ queryKey: KEY });
     void qc.invalidateQueries({ queryKey: ['hr-history'] });
+    void qc.invalidateQueries({ queryKey: ['hr-leave'] });
     // Pay setup says what is missing, and one of the settings is on that page.
     void qc.invalidateQueries({ queryKey: ['payroll', 'setup'] });
   };

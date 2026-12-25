@@ -25,7 +25,7 @@ export function LeaveCalendarPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Leave and permission', to: '/hr/leave' }, { label: 'Leave calendar' }]}
+        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Leave and permission', to: '/hr/leave/requests' }, { label: 'Leave calendar' }]}
         title="Leave calendar"
         subtitle={`${formatMonth(month)}. Approved leave only.`}
       />

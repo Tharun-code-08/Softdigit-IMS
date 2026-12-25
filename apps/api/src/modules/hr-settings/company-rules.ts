@@ -15,6 +15,10 @@ export type RuleValues = {
   FORGOTTEN_CHECK_OUT: 'CLOSE' | 'LEAVE_OPEN';
   /** How many days before today a person can ask HR to correct, 1 to 31. Asked for the day on which the server has the request. */
   CORRECTION_DAYS: number;
+  /** The month with which the leave year starts, 1 to 12. */
+  LEAVE_YEAR_START: number;
+  /** The first day on which leave is kept here, the first of a month such as 2027-01-01; null: not set, and no leave yet. */
+  LEAVE_FROM: string | null;
   /** Where the days of a month come from for the pay. TYPED: HR types them. Null: nobody has chosen yet. */
   DAYS_FROM: 'TYPED' | null;
 };
@@ -44,6 +48,8 @@ export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
   HR_CONTACT: { start: null, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW' },
   FORGOTTEN_CHECK_OUT: { start: 'CLOSE', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-attendance' },
   CORRECTION_DAYS: { start: 7, part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-attendance' },
+  LEAVE_YEAR_START: { start: 1, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW', feature: 'hr-leave' },
+  LEAVE_FROM: { start: null, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW', feature: 'hr-leave' },
   DAYS_FROM: { start: null, part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
 };
 

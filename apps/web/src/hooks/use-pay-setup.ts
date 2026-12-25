@@ -30,6 +30,8 @@ export type PaySetup = PaySetupValues & {
   /** After the start and for the Owner alone: how many people get their old deductions back when the start is taken back. */
   endedPeople: number | null;
   missing: OpenPoint[];
+  /** False: `missing` does not name everybody whose PF or ESI is not decided, so no page may say that all is done. An older server leaves it out. */
+  tellsCovers?: boolean;
   /** For a company that soon has to register for PF or ESI. */
   warnings: string[];
 };

@@ -161,9 +161,17 @@ const BOTTOM_PARTIAL = `
 /** Footer credit, under every document. */
 const CREDIT_PARTIAL = `<p class="credit">Generated with SoftdigitIMS</p>`;
 
-Handlebars.registerPartial('brandHeader', HEADER_PARTIAL);
-Handlebars.registerPartial('brandBottom', BOTTOM_PARTIAL);
-Handlebars.registerPartial('brandCredit', CREDIT_PARTIAL);
+/**
+ * For templates that leave the escaping to Handlebars. It compiles a partial once, with the options of the first
+ * template that uses it, so these templates cannot share the partials of those with `noEscape`.
+ */
+export const escapingHandlebars = Handlebars.create();
+
+for (const handlebars of [Handlebars, escapingHandlebars]) {
+  handlebars.registerPartial('brandHeader', HEADER_PARTIAL);
+  handlebars.registerPartial('brandBottom', BOTTOM_PARTIAL);
+  handlebars.registerPartial('brandCredit', CREDIT_PARTIAL);
+}
 
 export type LabelledLine = { label: string; value: string };
 

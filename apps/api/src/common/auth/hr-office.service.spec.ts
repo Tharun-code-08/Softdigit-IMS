@@ -1,6 +1,6 @@
 import { RoleName } from '@prisma/client';
 import type { RequestUser } from '../types/request-user';
-import { HrOffice, isOwnerOrHr } from './hr-office.service';
+import { HrOffice, isOwnerOrHr, isOwnRecord } from './hr-office.service';
 
 const person = (role: RoleName, more: Partial<RequestUser> = {}) => ({ id: 'me', companyId: 'co-1', role, permissions: [], ...more }) as unknown as RequestUser;
 const rulesFor = (user: RequestUser, isOn: boolean) => {
@@ -39,6 +39,11 @@ describe('HrOffice', () => {
     const rules = await rulesFor(person(RoleName.STAFF, { isHr: true, ownEmployeeId: 'e-2' }), true);
     expect(() => rules.assertNotOwn(OTHERS)).toThrow(refusal('OWN_RECORD'));
     expect(() => rules.assertNotOwn({ id: 'e-3', userId: null })).not.toThrow();
+  });
+
+  it('knows whose record it is without an HR role too, and never calls that of the Owner their own', () => {
+    expect([RoleName.ADMIN, RoleName.OWNER].map((role) => isOwnRecord(person(role), MINE))).toEqual([true, false]);
+    expect([OTHERS, { id: null, userId: null }].map((record) => isOwnRecord(person(RoleName.ADMIN), record))).toEqual([false, false]);
   });
 
   it.each([RoleName.ADMIN, RoleName.SALES, RoleName.INVENTORY_MANAGER])('lets %s change nobody, whatever rights the role was given', async (role) => {

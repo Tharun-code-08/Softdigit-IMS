@@ -649,6 +649,8 @@ model Company {
   employeeSecrets             EmployeeSecret[]
   hrHistory                   HrHistory[]
   hrOwnerAlerts               HrOwnerAlert[]
+  hrWaitingMessages           HrWaitingMessage[]
+  hrOpenedNotices             HrOpenedNotice[]
   hrShopRules                 HrShopRules[]
   shifts                      Shift[]
   shiftVersions               ShiftVersion[]
@@ -670,6 +672,7 @@ model Company {
   hrPunchDecisions            HrPunchDecision[]
   hrConfirmedEnds             HrConfirmedEnd[]
   hrDayCorrections            HrDayCorrection[]
+  hrDaysKept                  HrDayKept[]
   hrCorrectionRequests        HrCorrectionRequest[]
   hrCompanyRules              HrCompanyRule[]
   hrSettingVersions           HrSettingVersion[]
@@ -682,6 +685,10 @@ model Company {
   hrPayInputs                 HrPayInput[]
   hrNotices                   HrNotice[]
   hrNoticeAnswers             HrNoticeAnswer[]
+  hrLeaveTypes                HrLeaveType[]
+  hrLeaveTypeVersions         HrLeaveTypeVersion[]
+  hrLeaveLines                HrLeaveLine[]
+  hrLeaveImports              HrLeaveImport[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
   posProfiles                 PosProfile[]
@@ -1823,7 +1830,9 @@ model User {
   hrConfirmedEnds          HrConfirmedEnd[]
   hrDayCorrections         HrDayCorrection[]           @relation("HrDayCorrector")
   hrDayCorrectionsUndone   HrDayCorrection[]           @relation("HrDayCorrectionUndoer")
+  hrDaysKept               HrDayKept[]
   hrCorrectionRequests     HrCorrectionRequest[]
+  hrWaitingMessages        HrWaitingMessage[]
   hrNoticesPublished       HrNotice[]                  @relation("HrNoticePublisher")
   hrNoticesEdited          HrNotice[]                  @relation("HrNoticeEditor")
   hrNoticeAnswers          HrNoticeAnswer[]
@@ -3988,6 +3997,10 @@ enum AlertType {
   // HR, to the Owner: somebody changed bank details or pay. Never carries an amount or a number.
   HR_BANK_CHANGED
   HR_PAY_CHANGED
+  // The same for who works here: somebody was added, leaves, stays or comes back, or starts on another day.
+  HR_STAFF_CHANGED
+  // HR, to who decides: what waits in Approvals. Counts only, never a name.
+  HR_WAITING
 }
 
 model Customer {
@@ -12126,8 +12139,11 @@ model Employee {
   punches       HrPunch[]
   confirmedEnds HrConfirmedEnd[]
   corrections   HrDayCorrection[]
+  keptDays      HrDayKept[]
   correctionRequests HrCorrectionRequest[]
+  openedNotices      HrOpenedNotice[]
   noticeAnswers HrNoticeAnswer[]
+  leaveLines    HrLeaveLine[]
 
   @@unique([companyId, employeeCode])
   @@unique([companyId, userId])
@@ -12327,6 +12343,8 @@ model HrLawValue {
 enum HrOwnerAlertKind {
   BANK
   PAY
+  /// Who works here, and from when to when.
+  STAFF
 }
 
 /// HR: what the Owner still has to be told of a line of the history, in the app and by email. Written with the line, and
@@ -12351,6 +12369,41 @@ model HrOwnerAlert {
   @@index([companyId, kind, mailedAt])
   @@index([createdAt])
   @@map("hr_owner_alerts")
+}
+
+/// HR: how far somebody who decides in HR has been told of what waits, in the app and by email.
+model HrWaitingMessage {
+  companyId String    @map("company_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  /// The last time the list was looked through for this person.
+  lookedAt  DateTime  @map("looked_at") @db.Timestamptz(6)
+  /// What has waited since this time or longer was told. Null: nothing has waited yet.
+  toldUntil DateTime? @map("told_until") @db.Timestamptz(6)
+  mailedAt  DateTime? @map("mailed_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, userId])
+  @@index([userId])
+  @@map("hr_waiting_messages")
+}
+
+/// HR: a notice that a person has opened in the HR app. The notices themselves are not stored: they are worked out from the
+/// history, the requests and the days. The rows go when the app does not show the notice any more.
+model HrOpenedNotice {
+  companyId  String   @map("company_id") @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  noticeId   String   @map("notice_id") @db.VarChar(80)
+  openedAt   DateTime @default(now()) @map("opened_at") @db.Timestamptz(6)
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@id([employeeId, noticeId])
+  @@index([companyId])
+  @@index([openedAt])
+  @@map("hr_opened_notices")
 }
 
 /// HR: what happens with a check-in outside the shop, or without a location. FLAG lets it through for HR to look at.
@@ -13018,6 +13071,28 @@ model HrDayCorrection {
   @@map("hr_day_corrections")
 }
 
+/// A day that HR has looked at and leaves as it is. Lines are only added, and one counts only while nothing about the day changes.
+model HrDayKept {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String   @map("company_id") @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  date       DateTime @db.Date
+  reason     String   @db.VarChar(500)
+  /// What the day was then, as for a correction.
+  basis      Json
+  keptAt     DateTime @map("kept_at") @db.Timestamptz(6)
+  keptById   String?  @map("kept_by_id") @db.Uuid
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  keptBy   User?    @relation(fields: [keptById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, date])
+  @@index([companyId])
+  @@index([keptById])
+  @@map("hr_day_kept")
+}
+
 enum HrRequestStatus {
   WAITING
   APPROVED
@@ -13142,6 +13217,144 @@ model HrNoticeAnswer {
   @@index([noticeId])
   @@index([userId])
   @@map("hr_notice_answers")
+}
+
+/// HR: what a leave type is by law.
+enum HrLeaveKind {
+  EARNED
+  SICK
+  CASUAL
+  MATERNITY
+  DAY_OFF_OWED
+  UNPAID
+  OTHER
+}
+
+/// HR: how the days of a leave type are given. NONE: only by hand.
+enum HrLeaveCredit {
+  YEARLY
+  MONTHLY
+  NONE
+}
+
+/// HR: what of the yearly days somebody gets who joins during the leave year.
+enum HrLeaveJoining {
+  ALL
+  MONTHS_LEFT
+}
+
+/// HR: a leave type, such as "Casual leave". The kind never changes: what the law gives at least hangs on it. Among the
+/// types in use a name, a short name and each kind but OTHER exist once, by partial unique indexes in the migration.
+model HrLeaveType {
+  id          String      @id @default(uuid()) @db.Uuid
+  companyId   String      @map("company_id") @db.Uuid
+  /// Made once by the page, so one that is sent twice is added once. Empty for the types that are there from the start.
+  key         String?     @db.Uuid
+  kind        HrLeaveKind
+  name        String      @db.VarChar(60)
+  shortName   String      @map("short_name") @db.VarChar(20)
+  archived    Boolean     @default(false)
+  /// The day it came back from the archive. It counts from then on like a new one.
+  restoredOn  DateTime?   @map("restored_on") @db.Date
+  /// Goes up with every change of the type or its rules.
+  version     Int         @default(1)
+  changedById String?     @map("changed_by_id") @db.Uuid
+  changedAt   DateTime?   @map("changed_at") @db.Timestamptz(6)
+
+  company  Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  versions HrLeaveTypeVersion[]
+  lines    HrLeaveLine[]
+
+  @@unique([companyId, key])
+  @@map("hr_leave_types")
+}
+
+/// HR: the rules of a leave type from a day on, until the next line.
+model HrLeaveTypeVersion {
+  id          String           @id @default(uuid()) @db.Uuid
+  companyId   String           @map("company_id") @db.Uuid
+  typeId      String           @map("type_id") @db.Uuid
+  /// Empty: from any day; one per type, by a partial unique index in the migration.
+  validFrom   DateTime?        @map("valid_from") @db.Date
+  credit      HrLeaveCredit
+  /// A year, in whole or half days.
+  days        Decimal          @db.Decimal(4, 1)
+  /// The waiting time, counted from the joining day.
+  afterMonths Int              @map("after_months") @db.SmallInt
+  joining     HrLeaveJoining
+  /// So many days go into the next leave year. Empty: all of them.
+  carryOver   Int?             @map("carry_over") @db.SmallInt
+  halfDays    Boolean          @map("half_days")
+  /// Empty: everybody.
+  forWhom     EmploymentType[] @default([]) @map("for_whom")
+  onlyHr      Boolean          @map("only_hr")
+
+  company Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  type    HrLeaveType @relation(fields: [typeId], references: [id], onDelete: Cascade)
+
+  @@unique([typeId, validFrom])
+  @@index([companyId])
+  @@map("hr_leave_type_versions")
+}
+
+enum HrLeaveLineKind {
+  OPENING
+  CREDIT
+  TAKEN
+  RETURNED
+  ADJUSTED
+  CARRIED_OVER
+  LAPSED
+  PAID_OUT
+}
+
+/// HR: the ledger of leave days. Append-only by trigger. The balance is the sum of the lines and is stored nowhere.
+model HrLeaveLine {
+  id          String          @id @default(uuid()) @db.Uuid
+  companyId   String          @map("company_id") @db.Uuid
+  employeeId  String          @map("employee_id") @db.Uuid
+  typeId      String          @map("type_id") @db.Uuid
+  /// It counts from this day on.
+  day         DateTime        @db.Date
+  days        Decimal         @db.Decimal(5, 2)
+  kind        HrLeaveLineKind
+  /// What the line is, such as YEAR:2027, so nobody gets it twice.
+  key         String?         @db.VarChar(80)
+  reason      String?         @db.VarChar(500)
+  /// Of a day off that is owed: until when it must be given.
+  giveBy      DateTime?       @map("give_by") @db.Date
+  /// A plain id: a line cannot change when a login goes. Empty for the server.
+  enteredById String?         @map("entered_by_id") @db.Uuid
+  enteredAt   DateTime        @map("entered_at") @db.Timestamptz(6)
+
+  company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  type     HrLeaveType @relation(fields: [typeId], references: [id], onDelete: NoAction)
+
+  @@unique([employeeId, typeId, key])
+  @@index([companyId])
+  @@index([typeId])
+  @@map("hr_leave_lines")
+}
+
+/// HR: a file with opening balances that was saved. Numbers only: no names, no rows and no file name.
+model HrLeaveImport {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  /// Made once by the page for each file, so one that is sent twice is saved once.
+  key       String   @db.Uuid
+  /// SHA-256 of the file.
+  checksum  String   @db.Char(64)
+  people    Int
+  /// How many of them had no number before, or another one.
+  changed   Int
+  savedById String?  @map("saved_by_id") @db.Uuid
+  savedAt   DateTime @map("saved_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, key])
+  @@map("hr_leave_imports")
 }
 
 /// Payroll: whether a component adds to the pay or takes from it.

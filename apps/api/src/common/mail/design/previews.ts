@@ -74,6 +74,7 @@ import { describeSecurityAlert, type SecurityAlertExtra, type SecurityAlertKind 
 import { describeWorkspaceNotice, type WorkspaceNotice } from '../workspace-notice.template';
 import { renderLifecycleCampaign } from '../../../modules/subscription-lifecycle/lifecycle-campaign-render';
 import { LIFECYCLE_CAMPAIGN_MAP } from '../../../modules/subscription-lifecycle/lifecycle-rules.constants';
+import { waitingMail } from '../../../modules/hr-messages/waiting-text';
 import { describeInMail, type OwnerAlert } from '../../../modules/hr-owner-alerts/owner-alert-text';
 import { renderNoticeEmail } from './notice';
 import type { EmailKind } from './layout';
@@ -115,7 +116,7 @@ function workspaceNotice(id: string, label: string, notice: WorkspaceNotice): Em
   return { id, label, kind: describeWorkspaceNotice(notice, app).kind, render: () => renderNoticeEmail(describeWorkspaceNotice(notice, app)) };
 }
 
-/** Changes to pay or bank details as HrOwnerAlertsService emails them to the Owner. */
+/** Changes to staff, pay or bank details as HrOwnerAlertsService emails them to the Owner. */
 function ownerAlert(id: string, label: string, alerts: OwnerAlert[]): EmailPreview {
   return { id, label, kind: 'account', render: () => renderNoticeEmail(describeInMail(alerts, { companyName: company, timeZone: 'Asia/Kolkata', origin: app })) };
 }
@@ -831,6 +832,16 @@ export const EMAIL_PREVIEWS: EmailPreview[] = [
     { kind: 'PAY', at: new Date('2026-12-04T09:00:00Z'), actor: hrPerson, employee: { id: '2', name: 'Anitha Devi', code: 'EMP-0031', isNew: true, before: ['Anita'] }, component: null },
     { kind: 'PAY', at: new Date('2026-12-04T10:00:00Z'), actor: hrPerson, employee: null, component: 'TRAVEL' },
   ]),
+  ownerAlert('hr-staff-changed', 'Staff added or leaving (to the owner, once a day)', [
+    { kind: 'STAFF', at: new Date('2026-12-04T08:00:00Z'), actor: hrPerson, employee: ravi, component: null, steps: ['LEAVES'] },
+    { kind: 'STAFF', at: new Date('2026-12-04T09:00:00Z'), actor: hrPerson, employee: { id: '2', name: 'Anitha Devi', code: 'EMP-0031', isNew: true, before: [] }, component: null, steps: ['ADDED'] },
+  ]),
+  {
+    id: 'hr-waiting',
+    label: 'What waits in HR (once a day, to HR and the owner)',
+    kind: 'account',
+    render: () => renderNoticeEmail(waitingMail({ CORRECTION: 2, CHECK_IN: 1, CHECK_OUT: 0, DAY: 4, NEW_PHONE: 1, NOTICE: 0 }, { companyName: company, origin: app, forOwner: false, asksNow: false })),
+  },
   {
     id: 'internal-platform-alert',
     label: 'Platform alert to the SoftdigitIMS team',

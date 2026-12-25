@@ -16,7 +16,7 @@ import { FilterChips, SelectField } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, Pagination, PersonCell, usePages, type Column } from '../ui/table';
 import { useParam } from '../ui/use-param';
-import { capital, esiText, openText, pfText } from './salary-text';
+import { capital, ESI_NOT_TOLD, esiText, openText, pfText } from './salary-text';
 
 /** Who is in PF and in ESI, for the whole company, and about whom HR has to decide. */
 export function CoversPage() {
@@ -36,7 +36,8 @@ export function CoversPage() {
   );
 }
 
-function List({ setup: { firstMonth, month: suggested } }: { setup: PaySetup }) {
+function List({ setup }: { setup: PaySetup }) {
+  const { firstMonth, month: suggested } = setup;
   const { months, asked, setMonth } = useAskedMonth(firstMonth);
   const [show, setShow] = useParam('show');
   // Everybody else is told of no proposal, so for them there is nothing to filter.
@@ -48,7 +49,7 @@ function List({ setup: { firstMonth, month: suggested } }: { setup: PaySetup }) 
   const [notSaved, setNotSaved] = useState<NotSaved | null>(null);
   return (
     <section tabIndex={-1} aria-label="PF and ESI" className="flex flex-col gap-5 outline-none">
-      {!firstMonth && <SelectField label="From which month" helper={isOwnerOrHr ? 'The first month of the new payroll. You decide for it, and it holds from then on.' : 'PF is shown for this month. ESI is always shown as it is now.'} value={query.data?.month ?? (asked || suggested)} onChange={setMonth} options={months} className="w-full max-w-[420px]" />}
+      {!firstMonth && <SelectField label="From which month" helper={isOwnerOrHr ? 'The first month of the new payroll. You decide for it, and it holds from then on.' : 'PF is shown for this month.'} value={query.data?.month ?? (asked || suggested)} onChange={setMonth} options={months} className="w-full max-w-[420px]" />}
       {isOwnerOrHr && (
         <div className="flex flex-wrap items-center justify-between gap-4">
           <FilterChips label="Who is shown" value={onlyOpen ? 'open' : 'all'} onChange={(next) => setShow(next === 'open' ? next : null)} options={[{ value: 'open', label: 'To decide', count: query.data?.open }, { value: 'all', label: 'Everybody' }]} />
@@ -58,7 +59,7 @@ function List({ setup: { firstMonth, month: suggested } }: { setup: PaySetup }) 
       {notSaved && <NotSavedNote {...notSaved} />}
       <Loaded query={query}>
         {(covers) => {
-          if (covers.people.length) return <PeopleTable key={`${asked} ${onlyOpen}`} covers={covers} asked={asked} />;
+          if (covers.people.length) return <PeopleTable key={`${asked} ${onlyOpen}`} covers={covers} setup={setup} asked={asked} />;
           if (onlyOpen) return <EmptyState icon="check-circle" title="Everything is decided" body="Nobody waits for a decision about PF or ESI." />;
           return <EmptyState icon="people" title="Nobody to show" body={`Nobody works here from ${formatMonth(covers.month)} on.`} />;
         }}
@@ -68,11 +69,13 @@ function List({ setup: { firstMonth, month: suggested } }: { setup: PaySetup }) 
   );
 }
 
-function PeopleTable({ covers: { people }, asked }: { covers: Covers; asked: string }) {
+function PeopleTable({ covers: { people, tellsEsi }, setup, asked }: { covers: Covers; setup: PaySetup; asked: string }) {
   const isOwn = useOwnRecord();
+  // Proposals are told to the same people as ESI: for them there is nothing to decide without one.
+  const undecided = (open: unknown) => (tellsEsi && !open ? 'Nothing to decide' : 'Not decided yet');
   const cell = (person: CoverPerson, now: string | null, open: OpenCover<unknown> | null, title: string) => (
     <>
-      <span className="block">{now ? `${capital(now)}` : 'Not decided yet'}</span>
+      <span className="block">{now ? capital(now) : undecided(open)}</span>
       {open && (
         <span className="mt-1 block">
           <span className="block font-semibold">{title}</span>
@@ -92,9 +95,9 @@ function PeopleTable({ covers: { people }, asked }: { covers: Covers; asked: str
         </>
       ),
     },
-    { key: 'pay', header: 'A full month', width: 150, cell: ({ pay, wages }) => (pay === null ? '—' : <>{rupees(pay)}{wages !== null && <span className="hr-foot block text-hr-muted">{rupees(wages)} counts</span>}</>) },
-    ...(people.some(({ pf }) => pf) ? [{ key: 'pf', header: 'PF', cell: (person: CoverPerson) => person.pf && cell(person, person.pf.now && pfText({ cover: person.pf.now }), person.pf.open, person.pf.open ? openText(person.pf.open, pfText) : '') }] : []),
-    ...(people.some(({ esi }) => esi) ? [{ key: 'esi', header: 'ESI', cell: (person: CoverPerson) => person.esi && cell(person, person.esi.now && esiText({ cover: person.esi.now, until: person.esi.until }), person.esi.open, person.esi.open ? openText(person.esi.open, esiText) : '') }] : []),
+    { key: 'pay', header: 'A full month', width: 150, cell: ({ pay, wages, hours }) => (pay === null ? '—' : <>{rupees(pay)}{hours !== null && <span className="hr-foot block text-hr-muted">for {hours} hours</span>}{wages !== null && <span className="hr-foot block text-hr-muted">{rupees(wages)} counts</span>}</>) },
+    ...(setup.pfRegistered ? [{ key: 'pf', header: 'PF', cell: (person: CoverPerson) => person.pf && cell(person, person.pf.now && pfText({ cover: person.pf.now }), person.pf.open, person.pf.open ? openText(person.pf.open, pfText) : '') }] : []),
+    ...(setup.esiRegistered ? [{ key: 'esi', header: 'ESI', cell: (person: CoverPerson) => (!tellsEsi ? <span className="text-hr-muted">{ESI_NOT_TOLD}</span> : person.esi && cell(person, person.esi.now && esiText({ cover: person.esi.now, until: person.esi.until }), person.esi.open, person.esi.open ? openText(person.esi.open, esiText) : '')) }] : []),
   ];
   const { rows, sorting, ...pager } = usePages(people, columns, '', 25);
   return (
@@ -104,8 +107,11 @@ function PeopleTable({ covers: { people }, asked }: { covers: Covers; asked: str
   );
 }
 
-const shown = <Kind,>(open: OpenCover<Kind> | null | undefined) => (open?.cover ? { month: open.month, cover: open.cover } : null);
-const acceptedOf = ({ employee, version, pf, esi }: CoverPerson): AcceptedPerson => ({ employeeId: employee.id, version, pf: shown(pf?.open), esi: shown(esi?.open) });
+const acceptedOf = ({ employee, version, pf, esi }: CoverPerson): AcceptedPerson => ({
+  employeeId: employee.id, version,
+  pf: pf?.open?.cover ? { month: pf.open.month, cover: pf.open.cover } : null,
+  esi: esi?.open?.cover ? { month: esi.open.month, cover: esi.open.cover, until: esi.open.until } : null,
+});
 
 /** "PF: 45 in, 3 out." Nothing without a proposal. */
 function inAndOut(scheme: string, proposals: ({ cover: string } | null)[]): string {

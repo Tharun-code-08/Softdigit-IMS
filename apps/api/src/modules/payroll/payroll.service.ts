@@ -401,7 +401,7 @@ export class PayrollService {
       const percentage = component.calc !== 'PERCENT' ? null : await tx.employeeSalaryStructureLine.findFirst({
         where: { companyId, employeeId, componentId: component.id, ...PERCENTAGES }, orderBy: [{ effectiveFrom: 'asc' }, { createdAt: 'desc' }],
       });
-      assertUnit(component, component.percentOf, { unit, amount: dto.amount, effectiveFrom }, firstMonth, percentage);
+      assertUnit(component, component.percentOf, { unit, amount: dto.amount, effectiveFrom }, { firstMonth, percentage, isOn: hasNewPayroll });
       // The new payroll takes every deduction per month, however the person is paid.
       const payType = isDeduction && hasNewPayroll ? 'MONTHLY' : employee.payType;
       const lastDay = lastDayOfOldPart(component, effectiveFrom, firstMonth);

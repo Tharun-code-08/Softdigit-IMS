@@ -24,7 +24,7 @@ export function PermissionPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Leave and permission', to: '/hr/leave' }, { label: 'Permission' }]}
+        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Leave and permission', to: '/hr/leave/requests' }, { label: 'Permission' }]}
         title="Permission"
         subtitle="Short time off inside a working day."
       />

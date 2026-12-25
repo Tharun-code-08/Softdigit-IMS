@@ -17,7 +17,7 @@ import { monthsLater } from '../src/modules/payroll/pay-months';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service';
 import { CoversService } from '../src/modules/payroll/statutory/covers.service';
-import type { AcceptCoversDto, CoversDto, CoversQuery, EmployeePayDto, SetEsiDto, SetFactsDto, SetPfDto } from '../src/modules/payroll/statutory/employee-pay.dto';
+import type { AcceptCoversDto, CoversDto, CoversQuery, SetEsiDto, SetFactsDto, SetPfDto } from '../src/modules/payroll/statutory/employee-pay.dto';
 import { EmployeePayService } from '../src/modules/payroll/statutory/employee-pay.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
@@ -279,7 +279,8 @@ import { decideCovers, payReady } from './helpers/pay-ready';
     /** The proposals of a list, as its button sends them. */
     const proposed = ({ people }: CoversDto) => people.map(({ employee, version, pf, esi }) => {
       const shown = <K>(open: { month: string; cover: K | null } | null | undefined) => (open?.cover ? { month: open.month, cover: open.cover } : null);
-      return { employeeId: employee.id, version, pf: shown(pf?.open), esi: shown(esi?.open) };
+      const shownEsi = shown(esi?.open);
+      return { employeeId: employee.id, version, pf: shown(pf?.open), esi: shownEsi && { ...shownEsi, until: esi?.open?.until ?? null } };
     });
     const accept = (of: Pay, people: AcceptCoversDto['people'], user = of.owner) => as(of, () => covers.accept(user, { people }));
 
@@ -448,7 +449,7 @@ import { decideCovers, payReady } from './helpers/pay-ready';
         await flags.setEnabled(own.companyId, 'hr-payroll', false);
         expect(await as(own, () => payroll.getEmployeeStructure(own.owner, own.employeeId))).toMatchObject([{ unit: 'PERCENT', amount: new Prisma.Decimal(40), component: { percentOf: { name: 'Basic pay' } } }]);
         const amount = (effectiveFrom: string) => refusal(setPay(own, rent, 40, effectiveFrom, { reason: undefined }));
-        expect([await amount('2027-02-01'), await amount('2026-12-01')]).toEqual(['400 amount', '409 PERCENT_FOLLOWS']);
+        expect([await amount('2027-02-01'), await amount('2026-12-01')]).toEqual(['409 PAYROLL_PAUSED', '409 PERCENT_FOLLOWS']);
       });
     });
 
@@ -459,11 +460,11 @@ import { decideCovers, payReady } from './helpers/pay-ready';
         await prisma.employee.update({ where: { id: own.employeeId }, data: { dateOfBirth: parseDay('1990-05-10') } });
         await setPay(own, own.basic, 18_000, '2026-01-01', { user: own.hr });
         expect(await payPage(own)).toEqual({
-          version: 0, canChange: true, payType: 'MONTHLY', firstMonth: null, withoutKind: [], facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null },
+          version: 0, canChange: true, tellsEsi: true, payType: 'MONTHLY', firstMonth: null, withoutKind: [], facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null },
           lines: [expect.objectContaining({ unit: 'AMOUNT', amount: '18000', percentOf: null, inRupees: null, reason: 'As agreed', by: 'Meena', state: 'CURRENT' })],
-          wholeMonth: { day: '2026-12-28', pay: '18000.00', wages: '18000.00' },
-          pf: { covers: [], open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: '₹18,000 a month counts, at most ₹25,000.' } },
-          esi: { covers: [], open: { month: '2027-01', cover: 'IN', until: null, why: '₹18,000 a month counts, at most ₹21,000.' } },
+          wholeMonth: { day: '2026-12-28', pay: '18000.00', wages: '18000.00', hours: null },
+          pf: { covers: [], open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: '₹18,000 a month counts, at most ₹25,000.', asksBefore: false } },
+          esi: { covers: [], open: { month: '2027-01', cover: 'IN', until: null, why: '₹18,000 a month counts, at most ₹21,000.', asksBefore: false } },
         });
         expect((await payPage(own, own.owner, own.employeeId, '2027-04')).pf?.open).toMatchObject({ month: '2027-04' });
         for (const month of ['2026-09', '2028-01']) expect(await refusal(payPage(own, own.owner, own.employeeId, month))).toBe('400 month');
@@ -495,7 +496,7 @@ import { decideCovers, payReady } from './helpers/pay-ready';
       it('are stored for a month with what was proposed, and the second one for it takes the place of the first', async () => {
         const own = await payCompany();
         await setPay(own, own.basic, 18_000, '2026-01-01');
-        await expect(setPf(own, { cover: 'OUT' })).rejects.toMatchObject({ status: 400, response: { message: 'Write why this is not what is proposed.', details: { field: 'reason' } } });
+        await expect(setPf(own, { cover: 'OUT' })).rejects.toMatchObject({ status: 400, response: { message: 'Write why you decide this.', details: { field: 'reason' } } });
         expect(await setPf(own, { cover: 'OUT', reason: 'Apprentice' })).toMatchObject({ version: 1, pf: { covers: [{ month: '2027-01', state: 'CURRENT', cover: 'OUT', ...CEILING, reason: 'Apprentice', by: 'Suganya' }], open: null } });
         expect(await setPf(own, { version: 1, employeeOn: 'FULL_PAY', reason: 'Asked for in writing' })).toMatchObject({ version: 2, pf: { covers: [{ cover: 'PF_AND_PENSION', employeeOn: 'FULL_PAY', employerOn: 'CEILING' }] } });
         expect(await setEsi(own, { version: 2 }, own.hr)).toMatchObject({ version: 3, esi: { covers: [{ month: '2027-01', cover: 'IN', until: null, reason: null, by: 'Meena' }], open: null } });
@@ -533,7 +534,7 @@ import { decideCovers, payReady } from './helpers/pay-ready';
         await setPay(own, own.basic, 30_000, '2026-01-01');
         await prisma.employee.update({ where: { id: own.employeeId }, data: { dateOfBirth: parseDay('1969-01-14') } });
         // 58 in January: the server only asks about that month.
-        await setPf(own, { employeeOn: 'FULL_PAY', employerOn: 'FULL_PAY' });
+        await setPf(own, { employeeOn: 'FULL_PAY', employerOn: 'FULL_PAY', reason: 'Asked for in writing' });
         await setEsi(own, { cover: 'OUT', version: 1 });
         await startNow(own, '2027-01');
         at('2027-01-10');
@@ -591,9 +592,13 @@ import { decideCovers, payReady } from './helpers/pay-ready';
         await hire(own, 'Without pay');
         const openPoint = (who: string) => [{ code: 'COVERS_OPEN', text: `Nobody has decided yet about PF or ESI of ${who}.`, link: '/hr/payroll/covers?month=2027-01&show=open' }];
         const missingFor = async (user: RequestUser) => (await as(own, () => setup.get(user, '2027-01'))).missing;
+        const tellsAll = async (...users: RequestUser[]) => { const told = []; for (const user of users) told.push((await as(own, () => setup.get(user, '2027-01'))).tellsCovers); return told; };
+        const accountant = await login(own.companyId, 'Ravi', RoleName.ACCOUNTANT);
+        // HR knows that the pay of somebody is hidden, and not whether they are decided.
+        expect(await tellsAll(own.owner, own.hr, accountant)).toEqual([true, false, false]);
         expect(await missingFor(own.owner)).toEqual(openPoint('Asha and Director'));
         expect(await missingFor(own.hr)).toEqual(openPoint('Asha'));
-        expect(await missingFor(await login(own.companyId, 'Ravi', RoleName.ACCOUNTANT))).toEqual([]);
+        expect(await missingFor(accountant)).toEqual([]);
         await expect(startNow(own, '2027-01')).rejects.toMatchObject({ response: { code: 'NOT_READY', details: { open: [{ code: 'SETUP_OPEN', text: openPoint('Asha and Director')[0].text, link: openPoint('')[0].link }] } } });
 
         expect((await list(own, own.hr)).people.map(({ employee }) => employee.name)).toEqual(['Asha', 'Without pay']);
@@ -604,7 +609,11 @@ import { decideCovers, payReady } from './helpers/pay-ready';
         expect(await missingFor(own.owner)).toEqual(openPoint('Director'));
         await setPf(own, { cover: 'OUT' }, own.owner, boss);
         await setEsi(own, { cover: 'OUT', version: 1 }, own.owner, boss);
+        // The same once everybody is decided.
+        expect(await tellsAll(own.owner, own.hr, accountant)).toEqual([true, false, false]);
         expect(await startNow(own, '2027-01')).toMatchObject({ firstMonth: '2027-01', missing: [] });
+        await prisma.employee.update({ where: { id: boss }, data: { payHiddenAt: null } });
+        expect(await tellsAll(own.hr, accountant)).toEqual([true, false]);
       });
 
       it('somebody who leaves in the first month, and a raise from a first month to come, are there for that month', async () => {
@@ -648,6 +657,24 @@ import { decideCovers, payReady } from './helpers/pay-ready';
         // PF and ESI of one person are one step.
         expect(await prisma.hrPersonStatutory.findMany({ where: { companyId: own.companyId, employeeId: { in: [own.employeeId, people.devi] } } })).toMatchObject([{ version: 1 }, { version: 1 }]);
         expect((await list(own, own.owner, { show: 'open' })).people.map(({ employee }) => employee.name)).toEqual(['Bala', 'Chitra', 'Esha', 'Meena']);
+      });
+
+      it('a proposal with another last day than the shown one is not accepted', async () => {
+        const own = await payCompany();
+        await setPay(own, own.basic, 18_000, '2026-01-01');
+        await start(own, '2027-01');
+        at('2027-03-30');
+        const { id } = await setPay(own, own.basic, 23_000, '2027-03-01');
+        const shown = proposed(await list(own, own.hr, { show: 'open' }));
+        expect(shown).toMatchObject([{ esi: { month: '2027-03', cover: 'UNTIL_PERIOD_END', until: '2027-03-31' } }]);
+        // The same raise is entered again in the next half-year.
+        at('2027-04-01');
+        await endPay(own, id, '2027-02-28');
+        at('2027-04-02');
+        await setPay(own, own.basic, 23_000, '2027-03-01');
+        expect(await accept(own, shown, own.hr)).toEqual({ saved: 0, left: [{ employeeId: own.employeeId, text: 'Something else is proposed now. Load the list again.' }] });
+        expect(await accept(own, proposed(await list(own, own.hr, { show: 'open' })), own.hr)).toMatchObject({ saved: 1 });
+        expect((await payPage(own)).esi?.covers[0]).toMatchObject({ month: '2027-03', until: '2027-09-30' });
       });
 
       it('something unexpected for one person stops nobody else, and a decision that is stored counts as saved', async () => {
@@ -732,46 +759,67 @@ import { decideCovers, payReady } from './helpers/pay-ready';
     });
 
     describe('what only the Owner and HR see', () => {
-      it('others who see pay hear whether somebody is in ESI, and nothing that says why', async () => {
+      const reads = async (of: Pay, name: string, role: RoleName, marks: Partial<RequestUser> = {}) => ({ ...(await login(of.companyId, name, role)), permissions: ['employee:read', 'employee:write', 'payroll:read'], ...marks });
+      const COVERS_AND_FACTS = /PF|ESI|FACTS/;
+
+      it('others who see pay are told nothing about ESI of anybody, in no month', async () => {
         const own = await payCompany();
-        const bala = await hire(own, 'Bala');
-        const accountant = { ...(await login(own.companyId, 'Ravi', RoleName.ACCOUNTANT)), permissions: ['payroll:read'] };
-        // Both are in ESI with 23,000: one with a disability, one until the end of the half-year.
-        for (const employeeId of [own.employeeId, bala]) await setPay(own, own.basic, 18_000, '2026-01-01', { employeeId });
-        await setFacts(own, { disabilityFrom: '2026-12-01' });
-        await accept(own, proposed(await list(own)));
-        await setPay(own, own.basic, 23_000, '2027-02-01');
-        await setPay(own, own.basic, 23_000, '2027-02-01', { employeeId: bala });
-        await startNow(own, '2027-01');
-        at('2027-02-10');
-        // For the Owner there is something to decide about one of them.
-        const open = await list(own, own.owner, { show: 'open' });
-        expect(open.people).toMatchObject([{ employee: { name: 'Bala' }, esi: { now: 'IN', open: { month: '2027-02', cover: 'UNTIL_PERIOD_END', until: '2027-03-31' } } }]);
-        expect(await list(own, accountant, { show: 'open' })).toEqual({ month: '2027-01', people: [], open: 0 });
-        await accept(own, proposed(open));
-
-        const seenBy = async (user: RequestUser, employeeId: string) => {
-          const { lines: _lines, ...page } = await payPage(own, user, employeeId);
-          // Without the time of each.
-          return JSON.parse(JSON.stringify(page, (key, value: unknown) => (key === 'at' ? undefined : value))) as EmployeePayDto;
+        // Asha has a disability. Bala got a raise in December, and Chitra had the same pay all the time.
+        const [bala, chitra] = [await hire(own, 'Bala'), await hire(own, 'Chitra')];
+        const others = [await reads(own, 'Ravi', RoleName.ACCOUNTANT), await reads(own, 'Admin', RoleName.ADMIN, { seesPay: true })];
+        const seenBy = async (user: RequestUser, employeeId: string, month?: string) => {
+          const { lines: _lines, pf, ...page } = await payPage(own, user, employeeId, month);
+          return { ...page, pf: pf?.covers.map(({ month: from, state, cover, reason }) => ({ from, state, cover, reason })), open: pf?.open };
         };
-        const [asha, other] = [await seenBy(accountant, own.employeeId), await seenBy(accountant, bala)];
-        expect(asha).toEqual(other);
-        expect(asha).toMatchObject({ version: 0, canChange: false, facts: null, pf: { open: null }, esi: { covers: [{ month: '2027-01', state: 'CURRENT', cover: 'IN', until: null, reason: null }], open: null } });
-        expect(asha.esi?.covers).toHaveLength(1);
-        const { people } = await list(own, accountant);
-        expect(people.map(({ version, mayDecide, pf, esi }) => ({ version, mayDecide, pf, esi }))).toEqual(Array(2).fill({ version: 0, mayDecide: false, pf: { now: 'PF_AND_PENSION', open: null }, esi: { now: 'IN', until: null, open: null } }));
-        expect((await seenBy(own.hr, bala)).esi?.covers).toMatchObject([{ month: '2027-02', cover: 'UNTIL_PERIOD_END', until: '2027-03-31' }, { month: '2027-01', cover: 'IN' }]);
+        /** Everything that others can read about ESI is the same for everybody, whatever is decided. */
+        const expectNothing = async (...months: (string | undefined)[]) => {
+          for (const user of others) {
+            for (const month of [undefined, ...months]) {
+              const [first, ...rest] = [await seenBy(user, own.employeeId, month), await seenBy(user, bala, month), await seenBy(user, chitra, month)];
+              expect(first).toMatchObject({ version: 0, canChange: false, tellsEsi: false, esi: null, facts: null, open: null });
+              for (const other of rest) expect(other).toEqual(first);
+              const all = await list(own, user, { month });
+              expect(all).toMatchObject({ tellsEsi: false, open: 0 });
+              expect(all.people.map(({ employee: _employee, ...person }) => person)).toEqual(Array(3).fill({ version: 0, mayDecide: false, pay: '23000.00', wages: '23000.00', hours: null, pf: { now: 'PF_AND_PENSION', open: null }, esi: null }));
+              expect((await list(own, user, { month, show: 'open' })).people).toEqual([]);
+            }
+            expect(await story(own, user, /ESI|FACTS/)).toEqual([]);
+            expect(await as(own, () => setup.get(user, '2027-04'))).toMatchObject({ missing: [], tellsCovers: false });
+          }
+        };
 
-        // Once the half-year is over, everybody sees who is out.
-        at('2027-04-05');
-        expect((await seenBy(accountant, bala)).esi?.covers).toMatchObject([{ month: '2027-04', state: 'CURRENT', cover: 'OUT' }, { month: '2027-01', state: 'PAST', cover: 'IN' }]);
-        expect((await list(own, accountant)).people.map(({ esi }) => esi?.now)).toEqual(['IN', 'OUT']);
+        at('2026-11-25');
+        await setPay(own, own.basic, 18_000, '2026-01-01', { employeeId: bala });
+        for (const employeeId of [own.employeeId, chitra]) await setPay(own, own.basic, 23_000, '2026-01-01', { employeeId });
+        at('2026-12-28');
+        await setPay(own, own.basic, 23_000, '2026-12-01', { employeeId: bala });
+        // First only for a month ahead.
+        for (const employeeId of [own.employeeId, bala, chitra]) await setPf(own, { month: '2027-04' }, own.owner, employeeId);
+        await expectNothing('2027-04');
+        await setFacts(own, { disabilityFrom: '2026-12-01', version: 1 });
+        await setEsi(own, { month: '2027-04', version: 2 });
+        await setEsi(own, { month: '2027-04', cover: 'OUT', version: 1 }, own.owner, bala);
+        await expectNothing('2027-04');
+        await setEsi(own, { version: 3 });
+        await setEsi(own, { cover: 'UNTIL_PERIOD_END', version: 2 }, own.owner, bala);
+        await setEsi(own, { cover: 'OUT', version: 1 }, own.owner, chitra);
+        await expectNothing('2027-04');
+        await startNow(own, '2027-01');
+        for (const day of ['2027-01-10', '2027-03-31', '2027-04-01']) { at(day); await expectNothing(); }
+        // A disability that is entered later changes nothing for them either.
+        await setFacts(own, { disabilityFrom: '2027-04-01', version: 2 }, own.owner, chitra);
+        expect(await accept(own, proposed(await list(own, own.owner, { show: 'open' })).filter(({ employeeId }) => employeeId === chitra))).toEqual({ saved: 1, left: [] });
+        await expectNothing();
+
+        const forHr = await list(own, own.hr);
+        expect(forHr.tellsEsi).toBe(true);
+        expect(forHr.people.map(({ esi }) => esi?.now)).toEqual(['IN', 'OUT', 'IN']);
+        expect(await payPage(own, own.hr, bala)).toMatchObject({ tellsEsi: true, esi: { covers: [{ month: '2027-04', cover: 'OUT' }, { month: '2027-01', cover: 'UNTIL_PERIOD_END', until: '2027-03-31' }] } });
       });
 
-      it('in the history others read decisions without a reason, no facts, and of ESI only in and out', async () => {
+      it('in the history others read decisions about PF without a reason, and nothing about ESI or the facts', async () => {
         const own = await payCompany();
-        const admin = { ...(await login(own.companyId, 'Ravi', RoleName.ADMIN)), permissions: ['employee:read', 'employee:write', 'payroll:read'], seesPay: true };
+        const admin = await reads(own, 'Ravi', RoleName.ADMIN, { seesPay: true });
         await setPay(own, own.basic, 18_000, '2026-01-01');
         await setFacts(own, { disabilityFrom: '2026-12-01', notPaidFrom: '2027-06', notPaidReason: 'Partner' });
         await setPf(own, { cover: 'OUT', reason: 'Health', version: 1 });
@@ -779,7 +827,6 @@ import { decideCovers, payReady } from './helpers/pay-ready';
         await setPay(own, own.basic, 26_000, '2027-02-01');
         await setEsi(own, { month: '2027-02', cover: 'UNTIL_PERIOD_END', version: 3 });
         await setEsi(own, { month: '2027-03', cover: 'OUT', reason: 'Health', version: 4 });
-        const COVERS_AND_FACTS = /PF|ESI|FACTS/;
         expect(await story(own, own.hr, COVERS_AND_FACTS)).toEqual([
           'PERSON_FACTS_SET: disabilityFrom - > 2026-12-01, notPaidFrom - > 2027-06, notPaidReason - > Partner',
           'PAY_PF_SET: month - > 2027-01, pfCover - > OUT, employeeOn - > CEILING, employerOn - > CEILING (Health)',
@@ -787,29 +834,44 @@ import { decideCovers, payReady } from './helpers/pay-ready';
           'PAY_ESI_SET: month - > 2027-02, esiCover IN > UNTIL_PERIOD_END, until - > 2027-03-31',
           'PAY_ESI_SET: month - > 2027-03, esiCover UNTIL_PERIOD_END > OUT, until 2027-03-31 > - (Health)',
         ]);
-        const decided = 'PAY_PF_SET: month - > 2027-01, pfCover - > OUT, employeeOn - > CEILING, employerOn - > CEILING';
-        const [isIn, isOut] = ['PAY_ESI_SET: month - > 2027-01, esiCover - > IN', 'PAY_ESI_SET: month - > 2027-03, esiCover IN > OUT'];
-        // What is decided about ESI is there from its month on.
-        expect(await story(own, admin, COVERS_AND_FACTS)).toEqual([decided]);
-        at('2027-02-10');
-        expect(await story(own, admin, COVERS_AND_FACTS)).toEqual([decided, isIn]);
-        at('2027-03-01');
-        const forOthers = [decided, isIn, isOut];
-        expect(await story(own, admin, COVERS_AND_FACTS)).toEqual(forOthers);
-        expect(await story(own, admin, /PAY_SET/)).toHaveLength(2);
+        const forOthers = ['PAY_PF_SET: month - > 2027-01, pfCover - > OUT, employeeOn - > CEILING, employerOn - > CEILING'];
+        for (const day of ['2026-12-28', '2027-02-10', '2027-04-05']) {
+          at(day);
+          expect(await story(own, admin, COVERS_AND_FACTS)).toEqual(forOthers);
+        }
+        // Nor does a page of the list have fewer lines, or say that there is more.
+        const page = await as(own, () => history.list(admin, { kind: 'pay', take: 3 }));
+        expect({ actions: page.data.map(({ action }) => action), hasMore: page.meta.hasMore }).toEqual({ actions: ['PAY_SET', 'PAY_PF_SET', 'PAY_SET'], hasMore: false });
         // Also when the HR role is switched off again.
         await flags.setEnabled(own.companyId, 'hr-office', false);
         expect(await story(own, { ...admin, seesPay: undefined }, COVERS_AND_FACTS)).toEqual(forOthers);
       });
 
-      it('the audit log has only what was done', async () => {
-        const own = await payCompany();
-        await setPay(own, own.basic, 18_000, '2026-01-01');
-        await setFacts(own, { disabilityFrom: '2026-12-01' });
-        await accept(own, proposed(await list(own)));
-        const logged = await prisma.auditLog.findMany({ where: { companyId: own.companyId, entityType: 'EMPLOYEE_SALARY' }, orderBy: { createdAt: 'asc' } });
-        expect(logged.slice(1).map(({ newValues }) => newValues)).toEqual(Array(2).fill({ event: 'PERSON_PAY_DECIDED' }));
-        expect(JSON.stringify(logged)).not.toMatch(/agreed|disability|2026-12-01|18000|18_000/i);
+      it('the audit log is the same whether somebody has a disability or not', async () => {
+        /** A person whose pay goes above the limit, and everything that is decided about them. */
+        const logOf = async (hasDisability: boolean) => {
+          const own = await payCompany();
+          await setPay(own, own.basic, 18_000, '2026-01-01');
+          if (hasDisability) await setFacts(own, { disabilityFrom: '2026-12-01' });
+          await accept(own, proposed(await list(own)));
+          await startNow(own, '2027-01');
+          at('2027-02-10');
+          await setPay(own, own.basic, 23_000, '2027-02-01');
+          const open = proposed(await list(own, own.owner, { show: 'open' }));
+          expect(open).toHaveLength(hasDisability ? 0 : 1);
+          if (open.length) expect(await accept(own, open)).toMatchObject({ saved: 1 });
+          at('2026-12-28');
+          const rows = await prisma.auditLog.findMany({ where: { companyId: own.companyId }, orderBy: { createdAt: 'asc' } });
+          expect(JSON.stringify(rows)).not.toMatch(/agreed|disability|2026-12-01|18000|18_000|ESI|esi"/i);
+          return rows.map(({ entityType, entityId, newValues }) => {
+            const { lineId: _lineId, ...values } = newValues as Record<string, unknown>;
+            return { entityType, isAbout: entityId === own.employeeId ? 'the person' : entityId === own.companyId ? 'the company' : entityId, values };
+          });
+        };
+        const [first, second] = [await logOf(true), await logOf(false)];
+        expect(first).toEqual(second);
+        // Of a decision it says only that there was one about PF, and not about whom.
+        expect(first.filter(({ values }) => values.event === 'PF_DECIDED')).toEqual([{ entityType: 'PAY_COVERS', isAbout: 'the company', values: { event: 'PF_DECIDED' } }]);
       });
 
       it('another company reads and changes nothing of it', async () => {
@@ -820,7 +882,7 @@ import { decideCovers, payReady } from './helpers/pay-ready';
         expect(await theirs(() => pay.of(other.owner, own.employeeId))).toBe('404');
         expect(await theirs(() => pay.setPf(other.owner, own.employeeId, { month: '2027-01', cover: 'OUT', ...CEILING, reason: 'x', version: 1 }))).toBe('404');
         expect(await theirs(() => pay.setFacts(other.owner, own.employeeId, { disabilityFrom: JANUARY, notPaidFrom: null, notPaidReason: null, version: 1 }))).toBe('404');
-        expect(await accept(other, [{ employeeId: own.employeeId, version: 1, pf: null, esi: { month: '2027-01', cover: 'IN' } }])).toEqual({ saved: 0, left: [{ employeeId: own.employeeId, text: 'Employee not found' }] });
+        expect(await accept(other, [{ employeeId: own.employeeId, version: 1, pf: null, esi: { month: '2027-01', cover: 'IN', until: null } }])).toEqual({ saved: 0, left: [{ employeeId: own.employeeId, text: 'Employee not found' }] });
         expect((await list(other)).people.map(({ employee }) => employee.id)).toEqual([other.employeeId]);
         expect(await payPage(own)).toMatchObject({ version: 1, pf: { covers: [{ cover: 'PF_AND_PENSION' }] }, esi: { covers: [] } });
       });

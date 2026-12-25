@@ -9,6 +9,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { assertDepartmentOpen } from '../employees/departments.service';
 import { changedFields, JOB_ACTIONS, recordHrChange, type HrChange, type JobAction } from '../employees/hr-history';
+import { giveCreditsSoon } from '../hr-leave/leave-credits';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
 import { BEHIND_AN_IMPORT } from '../hr-setup/hr-setup-changes';
 import { firstOpenDay } from '../hr-setup/refusals';
@@ -99,9 +100,9 @@ export class HrJobService {
     }, true);
   }
 
-  changeJoiningDay(user: RequestUser, employeeId: string, { day, reason, version }: ChangeJoiningDayDto): Promise<JobDto> {
+  async changeJoiningDay(user: RequestUser, employeeId: string, { day, reason, version }: ChangeJoiningDayDto): Promise<JobDto> {
     const joins = parseDay(day);
-    return this.write(user, employeeId, version, async ({ tx, who, state, today, timeZone }) => {
+    const job = await this.write(user, employeeId, version, async ({ tx, who, state, today, timeZone }) => {
       const { person, lines } = state;
       if (isSame(joins, person.joiningDate)) return null;
       assertNotTooLate('day', joins, today);
@@ -117,6 +118,8 @@ export class HrJobService {
         history: [{ action: 'JOB_CHANGED', changes: changedFields(person, { joiningDate: joins }, ['joiningDate']), reason }],
       };
     });
+    await giveCreditsSoon(this.prisma, requireCompanyId(user), [employeeId]);
+    return job;
   }
 
   setLastDay(user: RequestUser, employeeId: string, { day, kind, reason: sent, version }: SetLastDayDto): Promise<JobDto> {
@@ -190,7 +193,7 @@ export class HrJobService {
       for (const entry of changed.history) await recordHrChange(tx, user, { ...entry, employeeId });
       await settleLogin(tx, this.prisma, next, { now, timeZone }, user);
       return changed;
-    }, touchesManagers ? BEHIND_AN_IMPORT : undefined);
+    }, BEHIND_AN_IMPORT);
     if (done) {
       // Which fields, never the values: those are in the HR history only.
       const fields = [...new Set(done.history.flatMap(({ changes }) => changes.map(({ field }) => field)))];
