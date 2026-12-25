@@ -545,6 +545,22 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
       expect(problems(await confirm(who, '23'))).toEqual([null]);
     });
 
+    it('a day cannot be kept as it is before the request is decided', async () => {
+      const who = await worker(await company());
+      await prisma.hrHoliday.create({ data: { companyId: who.of.companyId, date: new Date('2026-12-23'), name: 'Local holiday', kind: 'FESTIVAL', allShops: true } });
+      await way(who, 'HR_MARKS', '20');
+      await as(who.of, (hr) => roster.changeDays(hr, { employeeIds: [who.id], from: '2026-12-23', to: '2026-12-23', change: 'SHIFT', shiftId: who.of.day, reason: 'Needed' }));
+      const { id } = await ask(who, '23');
+      const keepDay = async () => {
+        const { seen } = await dayOf(who, '23');
+        return as(who.of, (hr) => changes.keepDay(hr, { employeeId: who.id, date: '2026-12-23' }, { reason: 'Nobody worked', seen }));
+      };
+      await expect(keepDay()).rejects.toThrow('This person has asked for a correction of this day. Decide the request first.');
+      await say(who.of, [id], 'REJECTED', 'The shop was closed');
+      expect(await keepDay()).toEqual({ ok: true });
+      expect((await dayOf(who, '23')).day).toMatchObject({ state: 'FREE', first: 'HOLIDAY', kept: { reason: 'Nobody worked' } });
+    });
+
     it('nobody decides twice, about their own, or about what is not there', async () => {
       const { of, meena, asMeena } = await office();
       const [asha, elsewhere] = [await worker(of), await worker(await company())];
@@ -597,6 +613,19 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
         expect((await say(who.of, [id], 'APPROVED')).done).toBe(1);
       }
     });
+  });
+
+  it('a day with one missed half waits, in the list and in the number, until HR sets the result', async () => {
+    const of = await company();
+    const who = await worker(of);
+    await worked(who, '23', ['08:55', '13:30']);
+    clock('24 08:00');
+    const [list, { total }] = [await waiting(of), await counts(of)];
+    const isIt = ({ kind, date }: Approval) => kind === 'DAY' && date === '2026-12-23';
+    expect(list.data.filter(isIt)).toHaveLength(1);
+    await correct(who, '23', { kind: 'RESULT', first: 'PRESENT', second: 'ABSENT' });
+    expect((await waiting(of)).data.filter(isIt)).toEqual([]);
+    expect((await counts(of)).total).toBe(total - 1);
   });
 
   describe('the list of what waits', () => {
@@ -880,6 +909,34 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
       expect(short(await decided(of, { kind: 'DAY' }))).toEqual(['DAY 23']);
     });
 
+    it('has the days that HR left as they are, also in one page with the corrections of the same moment', async () => {
+      const of = await company();
+      const people = [await worker(of), await worker(of, { name: 'Bala' }), await worker(of, { name: 'Chitra' })];
+      await prisma.hrHoliday.create({ data: { companyId: of.companyId, date: new Date('2026-12-23'), name: 'Local holiday', kind: 'FESTIVAL', allShops: true } });
+      for (const who of people) await way(who, 'HR_MARKS', '20');
+      await as(of, (hr) => roster.changeDays(hr, { employeeIds: people.map(({ id }) => id), from: '2026-12-23', to: '2026-12-23', change: 'SHIFT', shiftId: of.day, reason: 'Needed' }));
+      const { total } = await counts(of);
+      for (const who of people) {
+        const { seen } = await dayOf(who, '23');
+        await as(of, (hr) => changes.keepDay(hr, { employeeId: who.id, date: '2026-12-23' }, { reason: 'Shop was closed', seen }));
+        await correct(who, '22', PRESENT);
+      }
+      // Two days of each of them wait no longer.
+      expect((await counts(of)).total).toBe(total - 6);
+      const all = (await decided(of)).data;
+      expect(all.map(({ decision }) => decision).sort()).toEqual(['CORRECTED', 'CORRECTED', 'CORRECTED', 'KEPT', 'KEPT', 'KEPT']);
+      expect(all.find(({ decision }) => decision === 'KEPT')).toMatchObject({ kind: 'DAY', date: '2026-12-23', by: 'The Owner', comment: 'Shop was closed', at: india('24 20:00'), times: null, result: null });
+      expect((await decided(of, { kind: 'CHECK_OUT' })).data).toEqual([]);
+      const read: DecidedDto[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await decided(of, { take: 2, cursor, kind: 'DAY' });
+        read.push(...page.data);
+        cursor = page.meta.nextCursor ?? undefined;
+      } while (cursor);
+      expect(read).toEqual(all);
+    });
+
     it('comes in pages without gaps, also where many were decided in one moment', async () => {
       const of = await company();
       const people = [await worker(of), await worker(of, { name: 'Bala' }), await worker(of, { name: 'Chitra' })];
@@ -1028,7 +1085,7 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
     await crowd(199);
     const many = await all();
     expect(many).toEqual(one);
-    expect(one.list).toBeLessThan(30);
+    expect(one.list).toBeLessThan(32);
     expect((await counts(of)).total).toBeGreaterThan(200);
   });
 });

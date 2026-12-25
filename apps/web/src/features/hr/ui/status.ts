@@ -25,6 +25,7 @@ export const STATUS = status({
   'still-to-come': { label: 'Still to come', icon: 'minus', tone: 'neutral' },
   closed: { label: 'Closed automatically', icon: 'lock', tone: 'neutral' },
   corrected: { label: 'Corrected by HR', icon: 'edit', tone: 'neutral' },
+  kept: { label: 'Kept as it is', icon: 'check', tone: 'neutral' },
   'for-hr': { label: 'Waiting for HR', icon: 'eye', tone: 'warning' },
 
   counts: { label: 'Counts', icon: 'check', tone: 'success' },

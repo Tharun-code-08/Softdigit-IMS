@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
-import { ownerAlertKinds, recordHrChange, recordHrChanges, type HrAction, type HrChange } from './hr-history';
 import type { RequestUser } from '../../common/types/request-user';
+import { ownerAlertKinds, recordHrChange, recordHrChanges, staffSteps, type HrAction, type HrChange } from './hr-history';
 
 const kinds = (action: HrAction, ...changes: HrChange[]) => ownerAlertKinds({ action, changes });
 
@@ -8,7 +8,7 @@ describe('what the Owner is told of a line in the HR history', () => {
   it.each(['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId'])('tells of bank details: %s', (field) => {
     expect(kinds('EMPLOYEE_CHANGED', { field, from: 'a', to: 'b' })).toEqual(['BANK']);
     expect(kinds('EMPLOYEE_CHANGED', { field, from: 'a', to: null })).toEqual(['BANK']);
-    expect(kinds('EMPLOYEE_ADDED', { field, from: null, to: 'b' })).toEqual(['BANK']);
+    expect(kinds('EMPLOYEE_ADDED', { field, from: null, to: 'b' })).toEqual(['BANK', 'STAFF']);
   });
 
   it('tells of a new account that ends in the same digits, but not of a number that is still empty', () => {
@@ -30,8 +30,8 @@ describe('what the Owner is told of a line in the HR history', () => {
   it('tells of the pay on the staff record, and of a new person only when there is an amount', () => {
     expect(kinds('EMPLOYEE_CHANGED', { field: 'basicSalary', from: '100', to: null })).toEqual(['PAY']);
     expect(kinds('EMPLOYEE_CHANGED', { field: 'payType', from: 'MONTHLY', to: 'DAILY' })).toEqual(['PAY']);
-    expect(kinds('EMPLOYEE_ADDED', { field: 'payType', from: null, to: 'MONTHLY' })).toEqual([]);
-    expect(kinds('EMPLOYEE_ADDED', { field: 'payType', from: null, to: 'MONTHLY' }, { field: 'basicSalary', from: null, to: '100' })).toEqual(['PAY']);
+    expect(kinds('EMPLOYEE_ADDED', { field: 'payType', from: null, to: 'MONTHLY' })).toEqual(['STAFF']);
+    expect(kinds('EMPLOYEE_ADDED', { field: 'payType', from: null, to: 'MONTHLY' }, { field: 'basicSalary', from: null, to: '100' })).toEqual(['PAY', 'STAFF']);
   });
 
   it('tells of both when one save changes both', () => {
@@ -45,6 +45,21 @@ describe('what the Owner is told of a line in the HR history', () => {
     expect(kinds('COMPONENT_CHANGED', part, { field: 'lastDay', to: '2026-12-31' })).toEqual(['PAY']);
     expect(kinds('COMPONENT_CHANGED', part, { field: 'isActive', from: 'true', to: 'false' })).toEqual([]);
     expect(kinds('COMPONENT_CHANGED', part, { field: 'name', from: 'a', to: 'b' })).toEqual([]);
+  });
+
+  it('tells of who joins, leaves, stays and comes back, and of another joining day', () => {
+    const steps = (action: HrAction, ...changes: HrChange[]) => {
+      expect(kinds(action, ...changes)).toEqual(staffSteps({ action, changes }).length ? ['STAFF'] : []);
+      return staffSteps({ action, changes });
+    };
+    expect(steps('EMPLOYEE_ADDED', { field: 'joiningDate', to: '2026-12-01' })).toEqual(['ADDED']);
+    expect(steps('LAST_DAY_SET', { field: 'exitDate', from: null, to: '2026-12-31' }, { field: 'status', from: 'ACTIVE', to: 'ON_NOTICE' })).toEqual(['LEAVES']);
+    expect(steps('LAST_DAY_SET', { field: 'leavingKind', from: 'OTHER', to: 'RESIGNED' })).toEqual([]);
+    expect(steps('LAST_DAY_TAKEN_BACK', { field: 'exitDate', from: '2026-12-31', to: null }, { field: 'status', from: 'ON_NOTICE', to: 'ACTIVE' })).toEqual(['STAYS']);
+    expect(steps('LAST_DAY_TAKEN_BACK', { field: 'exitDate', from: '2026-12-01', to: null }, { field: 'status', from: 'EXITED', to: 'ACTIVE' }, { field: 'isActive', from: 'false', to: 'true' })).toEqual(['BACK']);
+    expect(steps('JOB_CHANGED', { field: 'joiningDate', from: '2026-12-01', to: '2026-12-05' })).toEqual(['JOINING_DAY']);
+    expect(steps('JOB_CHANGED', { field: 'shopId', from: 'a', to: 'b' }, { field: 'from', to: '2026-12-05' })).toEqual([]);
+    expect(steps('EMPLOYEE_CHANGED', { field: 'isActive', from: 'true', to: 'false' }, { field: 'joiningDate', from: null, to: '2026-12-05' })).toEqual(['LEAVES', 'JOINING_DAY']);
   });
 
   it('tells of nothing else', () => {
@@ -77,9 +92,28 @@ describe('recordHrChange', () => {
   it('adds nothing to any other line', async () => {
     expect(await saved({ isHr: true }, 'PAY_HIDDEN')).not.toHaveProperty('alerts');
   });
+
+  it('adds nothing when a day came that was entered before, and does not keep that word', async () => {
+    await recordHrChange(tx, { id: 'u1', companyId: 'c1' }, { action: 'EMPLOYEE_CHANGED', employeeId: 'e1', changes: [{ field: 'status', from: 'ON_NOTICE', to: 'EXITED' }], byTime: true });
+    expect(create.mock.lastCall[0].data).toEqual({ action: 'EMPLOYEE_CHANGED', employeeId: 'e1', changes: [{ field: 'status', from: 'ON_NOTICE', to: 'EXITED' }], companyId: 'c1', actorId: 'u1' });
+  });
 });
 
 describe('recordHrChanges', () => {
+  const [lines, alerts] = [jest.fn(), jest.fn()];
+  const tx = { hrHistory: { createMany: lines }, hrOwnerAlert: { createMany: alerts } } as unknown as Prisma.TransactionClient;
+  const save = (field: string) =>
+    recordHrChanges(tx, { id: 'u1', companyId: 'c1', isHr: true } as RequestUser, { action: 'EMPLOYEE_ADDED', people: ['e1', 'e2'].map((employeeId) => ({ employeeId, changes: [{ field, from: null, to: 'x' }] })) });
+
+  it('tells the Owner of each person who is added, and of bank details that came with them', async () => {
+    await save('name');
+    const kept = lines.mock.lastCall[0].data as { id: string }[];
+    expect(kept).toHaveLength(2);
+    expect(alerts.mock.lastCall[0].data).toEqual(kept.map(({ id }) => ({ companyId: 'c1', historyId: id, kind: 'STAFF', marked: true })));
+    await save('upiId');
+    expect((alerts.mock.lastCall[0].data as { kind: string }[]).map(({ kind }) => kind)).toEqual(['BANK', 'STAFF', 'BANK', 'STAFF']);
+  });
+
   it('writes a line for each person, and what the Owner has to be told of each', async () => {
     const [lines, alerts] = [jest.fn(), jest.fn()];
     const tx = { hrHistory: { createMany: lines }, hrOwnerAlert: { createMany: alerts } } as unknown as Prisma.TransactionClient;

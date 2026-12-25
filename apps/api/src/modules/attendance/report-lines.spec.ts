@@ -30,7 +30,7 @@ describe('the totals of a person', () => {
     const totals = totalsOf(days)!;
     expect(totals).toEqual({
       present: 3.5, absent: 2, leave: 0, unpaidLeave: 0.5, off: 1, holiday: 1, open: 3, late: 2, lateMinutes: 10 + 270, workedMinutes: whole.workedMinutes + late.workedMinutes + halfLate.workedMinutes + closed.workedMinutes + working.workedMinutes,
-      closed: 1, waiting: 4,
+      closed: 1, waiting: 5,
     });
     const { present, absent: missed, leave, unpaidLeave, off: free, holiday: holidays, open } = totals;
     expect(present + missed + leave + unpaidLeave + free + holidays + open).toBe(days.length);

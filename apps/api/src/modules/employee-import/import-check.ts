@@ -243,7 +243,7 @@ function checkRow(row: Row, columnOf: ReadonlyMap<ColumnName, number>, known: Kn
   if (isMissing('Joining day')) error('Joining day', 'NEEDED', 'Type the joining day.');
   if (joiningDate && joiningDate > lastJoiningDay) error('Joining day', 'TOO_LATE', `Type a day up to ${inWords(lastJoiningDay)}.`);
   if (row.isEmpty('Date of birth')) warn('Date of birth', 'NO_BIRTH_DATE', 'No date of birth. You can add it later.');
-  if (isUnder14(dateOfBirth, joiningDate ?? today)) error('Date of birth', 'TOO_YOUNG', 'This person is under 14 on the joining day.');
+  if (isUnder14(dateOfBirth, joiningDate ?? today)) error('Date of birth', 'UNDER_14', 'This person is under 14 on the joining day.');
   else if (dateOfBirth && inYears(dateOfBirth, 18) > today) warn('Date of birth', 'UNDER_18', 'This person is under 18. Other rules hold for them.');
 
   const phone = row.read('Mobile number', mobileOf);
@@ -332,7 +332,11 @@ function findManagers(rows: Row[], known: Known): void {
     let place = above(start);
     for (let steps = 0; place !== null && steps < rows.length; steps += 1) {
       if (place === start) {
-        row.error('Manager', 'MANAGER_LOOP', 'These people report to each other in a circle. Change one of them.');
+        const [name, manager] = [row.person.name, rows[above(start)!].person.name];
+        const text = above(start) === start
+          ? 'Nobody can report to themselves. Type another manager.'
+          : `${name && manager ? `${name} reports to ${manager}, and that leads back to ${name}. ` : ''}People cannot report to each other in a circle. Change one of them.`;
+        row.error('Manager', 'MANAGER_LOOP', text);
         break;
       }
       place = above(place);

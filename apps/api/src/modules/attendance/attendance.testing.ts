@@ -1,5 +1,5 @@
 import { instantIn } from '../../common/utils/business-date';
-import { basisOf, type Correction, type HandResult, type ResultCorrection, type TimesCorrection } from './corrections';
+import { basisOf, type Correction, type HandResult, type Kept, type ResultCorrection, type TimesCorrection } from './corrections';
 import { attendanceDays, type Asked, type ConfirmedEnd, type Day } from './day-result';
 import type { PunchFacts } from './punch';
 import type { WorkDay, WorkShift } from './punch-days';
@@ -56,13 +56,18 @@ export const typed = (from: string | Date | null, to: string | Date | null, when
 };
 export const byHand = (first: HandResult, second = first, when = '25 10:00', more: More = {}): Given => ({ ...line(when, more), kind: 'RESULT', first, second });
 
+/** HR kept the day, on 25 December at 10:00 when nothing else is said. Without `basis`: as dayOf gets the day. */
+type GivenKept = Omit<Kept, 'basis'> & Partial<Pick<Kept, 'basis'>>;
+export const keptAt = (when = '25 10:00', more: Partial<Kept> = {}): GivenKept => ({ reason: 'Nobody worked', by: 'HR person', at: at(when), ...more });
+
 /** One day of those given, as it is at `now`. */
-export function dayOf(day: string, days: WorkDay[], punches: PunchFacts[], now: string | Date, { confirmed, corrections = [], ...more }: Partial<Omit<Asked, 'now'>> & { confirmed?: ConfirmedEnd; corrections?: Given[] } = {}): Day {
+export function dayOf(day: string, days: WorkDay[], punches: PunchFacts[], now: string | Date, { confirmed, corrections = [], kept = [], ...more }: Partial<Omit<Asked, 'now'>> & { confirmed?: ConfirmedEnd; corrections?: Given[]; kept?: GivenKept[] } = {}): Day {
   const date = fullDay(day);
   const basis = basisOf(days.find((one) => one.date === date)!);
   const facts = {
     days, punches, confirmed: new Map(confirmed ? [[date, confirmed]] : []),
     corrections: new Map([[date, corrections.map((one): Correction => ({ basis, ...one }))]]),
+    kept: new Map([[date, kept.map((one): Kept => ({ basis, ...one }))]]),
   };
   return attendanceDays(facts, { from: date, to: date, now: typeof now === 'string' ? at(now) : now, timeZone: INDIA, forHr: false, ...more })[0];
 }

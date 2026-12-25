@@ -66,16 +66,33 @@ export type SetupAction =
  * the company, as in "2026-12-24 08:58".
  */
 export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DAY_ENDS_CONFIRMED' | 'DAYS_CORRECTED' | 'CORRECTION_UNDONE' | 'CORRECTION_KEPT'
-  | 'REQUEST_APPROVED' | 'REQUEST_REJECTED';
+  | 'DAY_KEPT' | 'REQUEST_APPROVED' | 'REQUEST_REJECTED';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 
 /** Where the salary goes: a change needs a fresh code, and the Owner is told of it. */
 export const BANK_FIELDS = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId'] as const;
 
+/** What a line says about who works here. BACK: somebody who had left. STAYS: a last day that is taken back before it came. */
+export type StaffStep = 'ADDED' | 'LEAVES' | 'STAYS' | 'BACK' | 'JOINING_DAY';
+
+/** The lines about somebody's record and job. A shift or a pay part has fields of the same names. */
+const ABOUT_WORK = new Set<string>(['EMPLOYEE_CHANGED', ...JOB_ACTIONS]);
+
+export function staffSteps({ action, changes }: { action: string; changes: HrChange[] }): StaffStep[] {
+  if (action === 'EMPLOYEE_ADDED') return ['ADDED'];
+  if (!ABOUT_WORK.has(action)) return [];
+  const change = (field: string) => changes.find((one) => one.field === field && (one.from || one.to));
+  const [lastDay, status, isActive] = [change('exitDate'), change('status'), change('isActive')];
+  const leaves = !!lastDay?.to || status?.to === 'EXITED' || isActive?.to === 'false';
+  const isBack = !leaves && (status?.from === 'EXITED' || isActive?.to === 'true');
+  const stays = !leaves && !isBack && !!lastDay;
+  return [...(leaves ? (['LEAVES'] as const) : []), ...(isBack ? (['BACK'] as const) : []), ...(stays ? (['STAYS'] as const) : []), ...(change('joiningDate') ? (['JOINING_DAY'] as const) : [])];
+}
+
 /**
- * What the Owner is told of a line: other bank details, or other pay. What is typed into the payslips of one month is not
- * here, because the Owner sees it before approving the run.
+ * What the Owner is told of a line: other bank details, other pay, or who works here and from when to when. What is typed
+ * into the payslips of one month is not here, because the Owner sees it before approving the run.
  */
 export function ownerAlertKinds({ action, changes }: { action: HrAction; changes: HrChange[] }): HrOwnerAlertKind[] {
   // Numbers are masked here, so another account can look like the one before: only "nothing, and still nothing" is no change.
@@ -88,7 +105,7 @@ export function ownerAlertKinds({ action, changes }: { action: HrAction; changes
     (action === 'EMPLOYEE_CHANGED' && has('basicSalary', 'payType')) ||
     // With a last day the part ends for everybody who has it. Without one nobody has it.
     (action === 'COMPONENT_CHANGED' && has('lastDay'));
-  return [...(isBank ? (['BANK'] as const) : []), ...(isPay ? (['PAY'] as const) : [])];
+  return [...(isBank ? (['BANK'] as const) : []), ...(isPay ? (['PAY'] as const) : []), ...(staffSteps({ action, changes }).length ? (['STAFF'] as const) : [])];
 }
 
 type Actor = Pick<RequestUser, 'id' | 'companyId' | 'isHr' | 'seesPay'>;
@@ -100,14 +117,15 @@ const alertsOf = (companyId: string, user: Actor, entry: { action: HrAction; cha
  * Keeps a change to staff, pay or the HR setup. In the same transaction as the change, so neither exists without the other. Salary
  * amounts belong here and not in the audit log: this table is read only by HR code, which checks payroll:read. Bank and
  * ID numbers must be masked by the caller. What the Owner has to be told is kept with it, for the job in hr-owner-alerts.
+ * `byTime`: nobody did it now. A day came that was entered before, and the Owner was told of it then.
  */
 export async function recordHrChange(
   tx: Prisma.TransactionClient,
   user: Actor,
-  entry: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string },
+  { byTime, ...entry }: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string; byTime?: boolean },
 ) {
   const companyId = requireCompanyId(user as RequestUser);
-  const alerts = alertsOf(companyId, user, entry);
+  const alerts = byTime ? [] : alertsOf(companyId, user, entry);
   await tx.hrHistory.create({ data: { ...entry, companyId, actorId: user.id, ...(alerts.length ? { alerts: { create: alerts } } : {}) } });
 }
 

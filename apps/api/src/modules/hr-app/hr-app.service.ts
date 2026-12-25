@@ -26,7 +26,7 @@ const EMPLOYEE = {
 type EmployeeRow = Prisma.EmployeeGetPayload<{ select: typeof EMPLOYEE }>;
 
 /** Each becomes true when the part exists and the company switched it on. */
-const PARTS = { attendance: false, leave: false, permission: false, payslips: false, team: false };
+const PARTS = { attendance: false, leave: false, permission: false, payslips: false, team: false, messages: false };
 
 @Injectable()
 export class HrAppService {
@@ -66,7 +66,11 @@ export class HrAppService {
       employee: employee && employeeAnswer(employee, leads),
       phone: state ? { state } : null,
       hrContact: contact && { name: contact.name },
-      parts: { ...PARTS, attendance: employee !== null && (await this.hasAttendance(companyId, employee, timeZone)) },
+      parts: {
+        ...PARTS,
+        attendance: employee !== null && (await this.hasAttendance(companyId, employee, timeZone)),
+        messages: employee !== null && (await this.flags.isEnabled(companyId, 'hr-messages')),
+      },
       notice: employee && (await this.notice.onStart(companyId, employee.id, timeZone)),
     };
   }

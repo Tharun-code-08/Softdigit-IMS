@@ -30,6 +30,7 @@ const DECIDE = { ids: [ID, OTHER], verdict: 'REJECTED', reason: 'Not you' };
 const CONFIRM = { days: [{ ...DAY, time: '2026-12-24T12:30:00.000Z' }] };
 const TIMES = { days: [DAY], change: { kind: 'TIMES', checkIn: '09:00', checkOut: '18:00' }, reason: 'Phone was empty', preview: false };
 const RESULT = { ...TIMES, change: { kind: 'RESULT', first: 'PRESENT', second: 'UNPAID_LEAVE' } };
+const KEEP_DAY = { reason: 'Nobody worked', seen: 'as-seen' };
 const EXPORTED = { from: '2026-12-01', to: '2026-12-31', shopId: 'none', people: 12 };
 const ids = (count: number) => Array.from({ length: count }, (_, n) => `7c0e6d2a-1111-4222-8333-${String(n).padStart(12, '0')}`);
 
@@ -37,7 +38,7 @@ describe('the attendance pages over HTTP', () => {
   let app: INestApplication;
   const isEnabled = jest.fn();
   const attendance = { ofDay: jest.fn(), ofMonth: jest.fn(), ofPerson: jest.fn(), exported: jest.fn() };
-  const changes = { decide: jest.fn(), confirm: jest.fn(), correct: jest.fn(), undo: jest.fn(), keep: jest.fn() };
+  const changes = { decide: jest.fn(), confirm: jest.fn(), correct: jest.fn(), undo: jest.fn(), keep: jest.fn(), keepDay: jest.fn() };
   const punches = { open: jest.fn() };
   const mocks = [attendance, changes, punches].flatMap((service) => Object.values(service) as jest.Mock[]);
   const call = (method: 'get' | 'post' | 'delete', path: string, body?: unknown) => request(app.getHttpServer())[method](`/api/v1/attendance${path}`).send(body as object);
@@ -51,6 +52,7 @@ describe('the attendance pages over HTTP', () => {
     ['correct', 'post', '/corrections', TIMES, 201],
     ['undo', 'delete', `/corrections/${ID}`, undefined, 200],
     ['keep', 'post', `/corrections/${ID}/keep`, undefined, 201],
+    ['keepDay', 'post', `/people/${ID}/2026-12-24/keep`, KEEP_DAY, 201],
     ['exported', 'post', '/exported', EXPORTED, 201],
   ];
   /** The status of every address, by the name of what it calls. */
@@ -146,6 +148,8 @@ describe('the attendance pages over HTTP', () => {
     expect(changes.keep).toHaveBeenLastCalledWith(caller, ID, {});
     await call('post', `/corrections/${ID}/keep`, { seen: 'as-seen' }).expect(201);
     expect(changes.keep).toHaveBeenLastCalledWith(caller, ID, { seen: 'as-seen' });
+    await call('post', `/people/${ID}/2026-12-24/keep`, { ...KEEP_DAY, reason: ' Nobody \n worked ' }).expect(201);
+    expect(changes.keepDay).toHaveBeenLastCalledWith(caller, DAY, KEEP_DAY);
     await call('post', '/exported', EXPORTED).expect(201);
     expect(attendance.exported).toHaveBeenLastCalledWith(caller, EXPORTED);
   });
@@ -166,6 +170,7 @@ describe('the attendance pages over HTTP', () => {
 
   it('names the field that is wrong, in a sentence', async () => {
     const change = (more: object) => ({ ...TIMES, change: { ...TIMES.change, ...more } });
+    const keep = `/people/${ID}/2026-12-24/keep`;
     const bad: [string, unknown, string][] = [
       ['/punches/decide', { ...DECIDE, ids: [] }, 'ids'], ['/punches/decide', { ...DECIDE, ids: ids(201) }, 'ids'], ['/punches/decide', { ...DECIDE, ids: [ID, ID] }, 'ids'], ['/punches/decide', { ...DECIDE, ids: ['x'] }, 'ids'],
       ['/punches/decide', { ...DECIDE, ids: ID }, 'ids'], ['/punches/decide', { ...DECIDE, verdict: 'MAYBE' }, 'verdict'], ['/punches/decide', { ...DECIDE, reason: 'x'.repeat(501) }, 'reason'], ['/punches/decide', { ...DECIDE, by: ID }, 'by'],
@@ -174,6 +179,9 @@ describe('the attendance pages over HTTP', () => {
       ['/ends/confirm', { days: [{ ...CONFIRM.days[0], time: '18:00' }] }, 'time'], ['/ends/confirm', { days: [{ ...DAY }] }, 'time'], ['/ends/confirm', { days: [{ ...CONFIRM.days[0], date: '2026-02-30' }] }, 'date'],
       ['/corrections', { ...TIMES, days: [DAY, { ...DAY, employeeId: 'x' }] }, 'employeeId'], ['/corrections', { ...TIMES, days: [DAY, DAY] }, 'days'], ['/corrections', { ...TIMES, days: [{ ...DAY, name: 'Asha' }] }, 'name'],
       ['/corrections', { ...TIMES, days: [{ ...DAY, seen: null }] }, 'seen'], [`/corrections/${ID}/keep`, { seen: 5 }, 'seen'],
+      [keep, { seen: 'x' }, 'reason'], [keep, { ...KEEP_DAY, reason: '  ' }, 'reason'], [keep, { ...KEEP_DAY, reason: 5 }, 'reason'], [keep, { ...KEEP_DAY, reason: 'x'.repeat(501) }, 'reason'],
+      [keep, { reason: 'x' }, 'seen'], [keep, { ...KEEP_DAY, seen: '' }, 'seen'], [keep, { ...KEEP_DAY, seen: null }, 'seen'], [keep, { ...KEEP_DAY, seen: 'x'.repeat(101) }, 'seen'],
+      ['/people/x/2026-12-24/keep', KEEP_DAY, 'employeeId'], [`/people/${ID}/today/keep`, KEEP_DAY, 'date'],
       ['/corrections', { ...TIMES, change: undefined }, 'change'], ['/corrections', { ...TIMES, change: null }, 'change'], ['/corrections', { ...TIMES, change: [] }, 'change'], ['/corrections', { ...TIMES, change: 'ABSENT' }, 'change'],
       ['/corrections', change({ kind: 'LEAVE' }), 'kind'], ['/corrections', change({ checkIn: '9:00' }), 'checkIn'], ['/corrections', change({ checkIn: '24:00' }), 'checkIn'], ['/corrections', change({ checkOut: null }), 'checkOut'], ['/corrections', change({ checkOut: '' }), 'checkOut'],
       ['/corrections', { ...RESULT, change: { ...RESULT.change, first: 'LEAVE' } }, 'first'], ['/corrections', { ...RESULT, change: { ...RESULT.change, second: 'OFF' } }, 'second'],
@@ -185,6 +193,7 @@ describe('the attendance pages over HTTP', () => {
       expect([path, JSON.stringify(body)?.slice(0, 200), status, answer.error?.details?.field]).toEqual([path, JSON.stringify(body)?.slice(0, 200), 400, field]);
       expect(answer.error.message).toMatch(/^[A-Z].*[.]$/);
     }
+    for (const reason of [undefined, '', ' ', 5]) expect((await call('post', keep, { ...KEEP_DAY, reason })).body.error.message).toBe('Write why.');
     const badQueries: [string, string][] = [
       ['', 'date'], ['?date=2026-02-30', 'date'], ['?date=0999-12-24', 'date'], ['?date=9999-12-31', 'date'], ['?date=2026-12-24&shopId=x', 'shopId'], ['?date=2026-12-24&search=a', 'search'],
       ['/month', 'month'], ['/month?month=2026-13', 'month'], ['/month?month=2026-12-01', 'month'], ['/month?month=2026-12&take=101', 'take'], ['/month?month=2026-12&take=0', 'take'], ['/month?month=2026-12&cursor=x', 'cursor'],
