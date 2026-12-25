@@ -740,7 +740,10 @@ const OWED = { ...BY_HAND, kind: 'DAY_OFF_OWED', name: 'Day off owed', shortName
       const asha = await hire(of, 'Asha', { joiningDate: parseDay('2025-01-01') });
       const { id: earned } = await typeOf(of, 'EARNED');
       await setOpening(of, asha, [[earned, 10]]);
-      await as(of, () => prisma.hrLeaveLine.create({ data: { companyId: of.companyId, employeeId: asha, typeId: earned, day: parseDay('2027-01-04'), days: -10, kind: 'TAKEN', enteredAt: new Date() } }));
+      const now = new Date();
+      const leave = { companyId: of.companyId, employeeId: asha, kind: 'LEAVE', status: 'APPROVED', key: randomUUID(), reason: 'Family', askedAt: now, decidedAt: now } as const;
+      const { id: requestId } = await as(of, () => prisma.hrRequest.create({ data: leave }));
+      await as(of, () => prisma.hrLeaveLine.create({ data: { companyId: of.companyId, employeeId: asha, typeId: earned, day: parseDay('2027-01-04'), days: -10, kind: 'TAKEN', requestId, enteredAt: now } }));
       await setOpening(of, asha, [[earned, 0, 10]]);
       await as(of, () => jobs.changeJoiningDay(of.owner, asha, { day: '2026-11-15', reason: 'Typed wrongly' }));
       expect((await left(of, asha)).Earned).toBe(2);

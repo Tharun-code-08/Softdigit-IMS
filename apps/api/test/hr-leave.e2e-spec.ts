@@ -103,7 +103,7 @@ const YEARLY = { credit: 'YEARLY', days: 12, afterMonths: 0, joining: 'ALL', car
       await line(of, { key: 'YEAR:2027' });
       await expect(line(of, { key: 'YEAR:2027' })).rejects.toMatchObject({ code: 'P2002' });
       await line(of, { key: 'YEAR:2027', typeId: sick });
-      for (const day of ['2027-02-01', '2027-02-02']) await line(of, { kind: 'TAKEN', days: -1, day: parseDay(day) });
+      for (const day of ['2027-02-01', '2027-02-02']) await line(of, { kind: 'ADJUSTED', days: -1, day: parseDay(day), reason: 'Typed twice' });
       expect(await prisma.hrLeaveLine.count({ where: { companyId: of.companyId } })).toBe(4);
     });
 
@@ -112,6 +112,8 @@ const YEARLY = { credit: 'YEARLY', days: 12, afterMonths: 0, joining: 'ALL', car
       const wrong = [['OPENING', -1], ['OPENING', 366], ['TAKEN', 1], ['RETURNED', -1], ['LAPSED', 0], ['CREDIT', 0]] as const;
       for (const [kind, days] of wrong) await expect(line(of, { kind, days })).rejects.toThrow(/hr_leave_lines_days_check/);
       await expect(line(of, { kind: 'ADJUSTED', days: 1 })).rejects.toThrow(/hr_leave_lines_reason_check/);
+      // Days that are taken belong to a leave.
+      await expect(line(of, { kind: 'TAKEN', days: -1 })).rejects.toThrow(/hr_leave_lines_request_check/);
       await line(of, { kind: 'OPENING', days: 0 });
       await line(of, { kind: 'ADJUSTED', days: -0.25, reason: 'Typed twice' });
       // Leave of the old year that is recorded late takes a day that had lapsed: one day less has lapsed then.
