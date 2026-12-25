@@ -1,29 +1,19 @@
 import { useState } from 'react';
-import { useStaffPhoneAction, useStaffPhones, type StaffPhone, type StaffPhoneAction } from '@/hooks/use-staff-logins';
-import { showActionError, showActionSuccess } from '@/lib/action-feedback';
-import { getApiErrorMessage } from '@/lib/api-error';
+import { useStaffPhones, type StaffPhone, type StaffPhoneAction } from '@/hooks/use-staff-logins';
 import { formatRegionalDateTime } from '@/lib/format-money';
 import { useHasHrRole, useHrCan } from '../door/use-hr-can';
 import { Badge, Button, Card, CardTitle, LoadProblem } from '../ui/basics';
-import { Confirm } from '../ui/dialogs';
 import { Loaded } from '../ui/page';
 import type { StatusName } from '../ui/status';
+import { called, PhoneConfirm } from './PhoneConfirm';
 
 const signedOutLast = (phones: StaffPhone[]) => [...phones.filter((p) => p.state !== 'REMOVED'), ...phones.filter((p) => p.state === 'REMOVED')];
-
-/** For the middle of a sentence. An app that does not tell its phone's name leaves it empty. */
-const called = (phone: StaffPhone) => (phone.name ? `“${phone.name}”` : 'the phone without a name');
 
 function badgeOf(phone: StaffPhone, mayApprove: boolean): StatusName {
   if (phone.state === 'APPROVED') return 'phone-in-use';
   if (phone.state === 'REMOVED') return 'phone-signed-out';
   return mayApprove ? 'phone-waiting' : 'waiting';
 }
-
-const ACTIONS: Record<StaffPhoneAction, { label: string; busy: string; done: string }> = {
-  approve: { label: 'Approve', busy: 'Approving', done: 'Phone approved' },
-  'sign-out': { label: 'Sign out', busy: 'Signing out', done: 'Phone signed out' },
-};
 
 /**
  * The phones an employee uses the HR app on. The Owner and HR approve a new one, and only the Owner with `ownerApproves`;
@@ -45,20 +35,8 @@ function PhoneList({ phones, employeeId, name, ownerApproves }: { phones: StaffP
   const mayApprove = useHrCan().approvePhone && !ownerApproves;
   const hasHrRole = useHasHrRole();
   const approvers = ownerApproves ? 'The Owner approves this phone.' : hasHrRole ? 'The Owner or HR approves a new phone.' : 'The Owner approves a new phone.';
-  const action = useStaffPhoneAction(employeeId);
   const [asking, setAsking] = useState<{ step: StaffPhoneAction; phone: StaffPhone } | null>(null);
   const oldPhone = phones.find((phone) => phone.state === 'APPROVED' && phone.id !== asking?.phone.id);
-
-  async function onConfirm() {
-    if (!asking) return;
-    try {
-      await action.mutateAsync({ phoneId: asking.phone.id, step: asking.step });
-      showActionSuccess({ message: ACTIONS[asking.step].done });
-      setAsking(null);
-    } catch (err: unknown) {
-      showActionError({ message: getApiErrorMessage(err, 'That did not go through') });
-    }
-  }
 
   if (phones.length === 0) return <p className="hr-body px-4 pb-4 text-hr-muted">No phone yet. A phone is listed here once the person has used the HR app on it.</p>;
   return (
@@ -80,26 +58,7 @@ function PhoneList({ phones, employeeId, name, ownerApproves }: { phones: StaffP
           </li>
         ))}
       </ul>
-      {asking && (
-        <Confirm
-          title={`${ACTIONS[asking.step].label} ${called(asking.phone)}?`}
-          // Two phones of one model have the same name: the day tells them apart.
-          subtitle={`${name} · first used ${formatRegionalDateTime(asking.phone.firstSeenAt)}`}
-          confirmLabel={ACTIONS[asking.step].label}
-          busyLabel={ACTIONS[asking.step].busy}
-          cancelLabel="Go back"
-          danger={asking.step === 'sign-out'}
-          busy={action.isPending}
-          onClose={() => setAsking(null)}
-          onConfirm={() => void onConfirm()}
-        >
-          <p className="hr-body">
-            {asking.step === 'approve'
-              ? `This becomes the phone of ${name}.${oldPhone ? ` The old phone, ${called(oldPhone)}, is signed out of the HR app in your company.` : ''}`
-              : 'Only this phone is signed out of the HR app in your company. Other phones and the website stay signed in. If somebody signs in on it again, it waits for approval.'}
-          </p>
-        </Confirm>
-      )}
+      {asking && <PhoneConfirm employeeId={employeeId} name={name} step={asking.step} phone={asking.phone} oldPhone={oldPhone} onClose={() => setAsking(null)} />}
     </>
   );
 }

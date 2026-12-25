@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { useLauncherStore } from '@/lib/apps/launcher-store';
+import { closeDoor } from '@/lib/hr-door';
 import { MODULE_APP } from '@/lib/module-routes';
 import { useAuthStore } from '@/store/authStore';
 import { HrLayout } from './HrLayout';
@@ -50,5 +51,41 @@ describe('switching the app from HR', () => {
     fireEvent.click(menu.getByRole('button', { name: 'Switch app' }));
     expect(await screen.findByTestId('app-launcher')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'HR menu' })).not.toBeInTheDocument();
+  });
+});
+
+describe('the number at “Approvals”', () => {
+  let total: number;
+  const asked = () => api.get.mock.calls.filter(([url]) => url === '/hr-approvals/counts').length;
+  beforeEach(() => {
+    total = 4;
+    const answers: Record<string, () => unknown> = { '/hr-setup/available': () => ({ available: true }), '/hr-approvals/counts': () => ({ total, kinds: {} }) };
+    api.get.mockImplementation(async (url: string) => {
+      if (!(url in answers)) throw new Error(`no answer for ${url}`);
+      return { data: { success: true, data: answers[url](), meta: {} } };
+    });
+  });
+
+  it('says how much waits, and is gone behind the lock', async () => {
+    open();
+    expect(await screen.findByLabelText('4 waiting')).toHaveTextContent('4');
+    act(() => closeDoor('LOCKED'));
+    expect(screen.queryByLabelText('4 waiting')).not.toBeInTheDocument();
+  });
+
+  it('is not there when nothing waits', async () => {
+    total = 0;
+    open();
+    await waitFor(() => expect(asked()).toBe(1));
+    await screen.findByRole('link', { name: 'Approvals' });
+    expect(screen.queryByLabelText(/waiting$/)).not.toBeInTheDocument();
+  });
+
+  it('is not asked for by somebody who may only look', async () => {
+    useAuthStore.setState({ user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Asha', role: 'INVENTORY_MANAGER', permissions: ['employee:read'] } } as never);
+    open();
+    expect(await screen.findByRole('link', { name: 'Shifts and roster' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Approvals/ })).not.toBeInTheDocument();
+    expect(asked()).toBe(0);
   });
 });

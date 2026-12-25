@@ -22,7 +22,7 @@ export const closed = (patch: Partial<Day> = {}): Day => day({ checkOut: null, c
 export const asha: Person = { employeeId: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', designation: 'Cashier', shop: main };
 export const ravi: Person = { employeeId: 'e2', name: 'Ravi', employeeCode: 'EMP-2', designation: null, shop: null };
 export const row = (person: Person, one: Day, waiting = one.waitingForHr): DayRow => ({ ...person, day: one, waiting });
-export const personDay = (one: Day, patch: Partial<PersonDay> = {}): PersonDay => ({ ...row(asha, one), forgottenThisMonth: 0, canChange: true, mayOpenPhotos: true, seen: 'as-seen', ...patch });
+export const personDay = (one: Day, patch: Partial<PersonDay> = {}): PersonDay => ({ ...row(asha, one), request: null, forgottenThisMonth: 0, canChange: true, mayOpenPhotos: true, seen: 'as-seen', ...patch });
 
 export const monthDay = (date: string, patch: Partial<MonthDay> = {}): MonthDay => ({
   date, state: 'DONE', first: 'PRESENT', second: 'PRESENT', kind: 'SHIFT', holiday: null, checkIn: at('08:58', date), checkOut: at('18:04', date), closedAt: null, lateMinutes: 0, workedMinutes: 486, waiting: false, corrected: false, ...patch,

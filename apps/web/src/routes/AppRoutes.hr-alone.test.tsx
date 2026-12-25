@@ -30,7 +30,7 @@ const settle = () => act(async () => { await new Promise((resolve) => setTimeout
 
 /** What the server answers to somebody who works only for HR, beside the HR addresses. Everything else is refused. */
 const OPEN = ['/auth/me', '/auth/hr-access', '/auth/account-security', '/auth/mfa/status', '/me/config', '/notifications', '/notifications/unread/count'];
-const HR_ADDRESS = /^\/(attendance|employees|staff-logins|hr-setup|payroll|hr-history|hr-notice|hr-roles|hr-settings|roster|shifts|hr-shops|hr-holidays|check-in-rules)(\/|$)/;
+const HR_ADDRESS = /^\/(attendance|employees|staff-logins|hr-setup|payroll|hr-approvals|hr-history|hr-notice|hr-roles|hr-settings|roster|shifts|hr-shops|hr-holidays|check-in-rules)(\/|$)/;
 const asked = () => [...new Set(api.get.mock.calls.map(([url]) => String(url)))];
 const refused = () => asked().filter((url) => !OPEN.includes(url) && !HR_ADDRESS.test(url));
 
@@ -48,6 +48,7 @@ beforeEach(() => {
     '/employees/summary': { working: 1, onNotice: 0 },
     '/employees/departments': [], '/employees/shops': [{ id: 's1', shopNumber: 'S1', shopName: 'Main shop' }],
     '/attendance': [], '/attendance/month': [], '/hr-shops': [],
+    '/hr-approvals': [], '/hr-approvals/counts': { total: 0, kinds: { CORRECTION: 0, CHECK_IN: 0, CHECK_OUT: 0, DAY: 0, NEW_PHONE: 0 } },
     '/notifications/unread/count': { count: 0 },
   };
   api.get.mockImplementation(async (url: string) => {
@@ -90,11 +91,11 @@ describe('somebody who works only for HR', { timeout: 60_000 }, () => {
     api.get.mockImplementation(async (url: string) => (url === '/hr-setup/available' ? { data: { success: true, data: { available: true }, meta: {} } } : others(url)));
   }
 
-  it.each([['Attendance', '/hr/attendance'], ['Selfie check', '/hr/attendance/selfies']])('opens %s', async (name, path) => {
+  it.each([['Attendance', '/hr/attendance', '/attendance'], ['Selfie check', '/hr/attendance/selfies', '/attendance'], ['Approvals', '/hr/approvals', '/hr-approvals']])('opens %s', async (name, path, lines) => {
     switchAttendanceOn();
     await openAt(path, HR_ALONE);
     // The title is there before the page has loaded, and once more with it.
-    await waitFor(() => expect(asked()).toContain('/attendance'), soon);
+    await waitFor(() => expect(asked()).toContain(lines), soon);
     await settle();
     expect(await heading(name)).toBeInTheDocument();
     expect(address()).toBe(path);
