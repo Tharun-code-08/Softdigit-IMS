@@ -1,3 +1,4 @@
+import { PAY_LAW } from './law-rows.testing';
 import { lawOn, type LawRow } from './law-values';
 
 const day = (text: string) => new Date(`${text}T00:00:00.000Z`);
@@ -15,6 +16,11 @@ describe('what the law says on a day', () => {
 
   it('takes the value of all India for a state without one of its own', () => {
     expect(lawOn(rows, 'LEAVE_WORKED', 'TN', day('2026-12-25'))).toEqual({ every: 20, everyUnder18: 15, after: 180 });
+  });
+
+  it('has the ceilings of PF and ESI from their first days on', () => {
+    expect(['2026-09-16', '2026-09-17'].map((date) => lawOn(PAY_LAW, 'PF_CEILING', 'TN', day(date)))).toEqual([null, { monthly: 25_000 }]);
+    expect(['2026-11-20', '2026-11-21'].map((date) => lawOn(PAY_LAW, 'ESI_CEILING', 'TN', day(date)))).toEqual([null, { monthly: 21_000, withDisability: 25_000 }]);
   });
 
   it('takes the value of the state before the one of all India', () => {

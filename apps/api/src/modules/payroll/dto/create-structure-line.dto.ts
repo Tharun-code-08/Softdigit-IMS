@@ -7,7 +7,7 @@ export class CreateStructureLineDto {
   @IsUUID()
   componentId!: string;
 
-  @ApiProperty({ description: 'Flat amount per month (or per hour for hourly-paid staff); 0 only for an earning' })
+  @ApiProperty({ description: 'Flat amount per month (or per hour for hourly-paid staff, but for a deduction in a company with the new payroll); 0 only for an earning' })
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   amount!: number;
