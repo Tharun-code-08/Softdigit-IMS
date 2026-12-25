@@ -12292,6 +12292,22 @@ model HrSettingVersion {
   @@map("hr_setting_versions")
 }
 
+/// HR: a rate or a limit of the law from a day on, the same for every company. Only a migration writes one. Read only
+/// through lawOn (modules/hr-settings/law-values.ts).
+model HrLawValue {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Two letters, such as TN for Tamil Nadu. Empty: all of India.
+  state     String   @db.VarChar(2)
+  key       String   @db.VarChar(40)
+  validFrom DateTime @map("valid_from") @db.Date
+  value     Json
+  source    String   @db.VarChar(200)
+  checkedOn DateTime @map("checked_on") @db.Date
+
+  @@unique([state, key, validFrom])
+  @@map("hr_law_values")
+}
+
 enum HrOwnerAlertKind {
   BANK
   PAY
