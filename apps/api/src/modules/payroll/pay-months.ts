@@ -1,0 +1,48 @@
+import type { PayrollMethod } from '@prisma/client';
+import { refused } from '../hr-setup/refusals';
+import { formatDay, parseDay } from './pay-lines';
+
+/**
+ * Months of pay. No database here. A month is the UTC midnight of its first day, as `@db.Date` columns hold it. The new
+ * payroll can begin with this one at the earliest, because September 2026 had two ceilings for PF.
+ */
+export const FIRST_PAY_MONTH = '2026-10';
+
+/** From '2027-01', and back. */
+export const monthStart = (month: string): Date => parseDay(`${month}-01`);
+export const monthText = (day: Date): string => formatDay(day).slice(0, 7);
+
+/** 'January 2027' */
+export const monthInWords = (day: Date): string => day.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** The month so many months after the one of a day. */
+export const monthsLater = (day: Date, count: number): Date => new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + count, 1));
+
+/** A month from which a company can start the new payroll: at the latest 12 months after this one. */
+export function checkedPayMonth(field: string, month: string, today: Date): Date {
+  const [first, last, chosen] = [monthStart(FIRST_PAY_MONTH), monthsLater(today, 12), monthStart(month)];
+  // This way round, because a text that is no date is neither before nor after a month. '2027' alone would be its January.
+  if (chosen >= first && chosen <= last && monthText(chosen) === month) return chosen;
+  throw refused(field, `Choose a month from ${monthInWords(first)} to ${monthInWords(last)}.`);
+}
+
+/**
+ * The month that Pay setup is about when nobody asks for another one: the first month, or this one once that has begun.
+ * While there is no start this month up to the 10th, because then people still work on its pay, and after that the next one.
+ */
+export function setupMonth(firstMonth: Date | null, today: Date): Date {
+  const thisMonth = monthsLater(today, 0);
+  if (firstMonth) return firstMonth > thisMonth ? firstMonth : thisMonth;
+  return today.getUTCDate() <= 10 ? thisMonth : monthsLater(today, 1);
+}
+
+/** The first day of the half-year for professional tax: the last 1 April or 1 October up to the day. */
+export function halfYearStart(day: Date): Date {
+  const april = new Date(Date.UTC(day.getUTCFullYear(), 3, 1));
+  if (day < april) return monthsLater(april, -6);
+  const october = monthsLater(april, 6);
+  return day < october ? april : october;
+}
+
+/** Which payroll makes the run of a month. */
+export const methodOf = (month: Date, firstMonth: Date | null): PayrollMethod => (firstMonth && month >= firstMonth ? 'FULL' : 'SIMPLE');
