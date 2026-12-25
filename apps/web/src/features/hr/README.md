@@ -55,6 +55,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/approvals?tab=decided&kind=CORRECTION&shop=none` | What waits, the longest first, and what was decided in the last 30 days. `kind` is `CORRECTION`, `CHECK_IN`, `CHECK_OUT`, `DAY`, `NEW_PHONE` or `NOTICE` (only what waits), `for=owner` leaves what the Owner alone can decide, `open` a person and a day (`id:2026-12-23`) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
 | `/hr/reports?from=2026-12-01&to=2026-12-25&shop=none&search=` | How many days everybody was present, absent, late or off, for at most 92 days. Without a period: this month up to today | the same |
 | `/hr/reports/late`, `/hr/reports/absent` | Every late or absent day. `open` is a person and a day (`id:2026-12-23`), the rest as above | the same |
+| `/hr/reports/joiners-and-leavers` | Who joined and who left, with the job of that day. The period, the shop and the search as above. No pay is in it, so it also has people whose pay is hidden. Unlike the reports above, its file needs a fresh code, and each one stands in the change history | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/employees/import` | New people from an Excel file: template, check, save | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/setup` | What is entered and what is still missing, with the page of each line. `?show=Still+open` leaves out what is done | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/settings/company` | What happens with a new phone and after a forgotten check-out, how many days back somebody can ask for a correction, and who stands for HR: today, coming and earlier values. `/hr/settings` leads here | `employee:write`, and the switch `hr-people` |
@@ -64,8 +65,8 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/settings/roles` | Who works for HR and who sees salaries, what each person still has to do, the invitations to work for HR, and the roles that give rights | the Owner. In the menu for a company with an HR role, and without one while somebody still has something to take away |
 
 The switch is the `hr-attendance` feature flag, off by default. The pages ask `GET /hr-setup/available`. While it is off,
-"Attendance", "Shifts and roster", "Approvals" and "Reports" are not in the menu, their addresses say so, and the card "How this person checks in"
-does not show. That is the same in development: these pages need a sign-in and the API there too.
+"Attendance", "Shifts and roster" and "Approvals" are not in the menu, their addresses say so, and the card "How this person checks in"
+does not show. "Reports" then has only joiners and leavers, when `hr-people` is on. That is the same in development: these pages need a sign-in and the API there too.
 
 "Use my location" on a shop works only when the site's `Permissions-Policy` header has `geolocation=(self)`. While the
 header forbids it, the button is not shown.

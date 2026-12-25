@@ -12,6 +12,7 @@ export type HrAction =
   | PaySetupAction
   | JobAction
   | DocumentAction
+  | StaffAction
   | LoginAction
   | RightsAction
   | NoticeAction
@@ -30,6 +31,9 @@ export type JobAction = (typeof JOB_ACTIONS)[number];
 
 export const DOCUMENT_ACTIONS = ['DOCUMENT_ADDED', 'DOCUMENT_OPENED', 'DOCUMENT_DELETED'] as const;
 export type DocumentAction = (typeof DOCUMENT_ACTIONS)[number];
+
+/** What was taken out about the staff of the whole company. A line is about no one employee. */
+export type StaffAction = 'STAFF_EXPORTED';
 
 /** What happened to somebody's login for the HR phone app, and to the phones they use it on. */
 export type LoginAction =

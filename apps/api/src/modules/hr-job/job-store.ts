@@ -30,7 +30,8 @@ export const loadState = async (db: Db, person: Person): Promise<JobState> => (a
 /** Of everybody in a company. */
 export const loadStates = async (db: Db, companyId: string): Promise<JobState[]> => statesOf(db, { companyId }, await db.employee.findMany({ where: { companyId }, select: PERSON }));
 
-async function statesOf(db: Db, where: { companyId: string; employeeId?: string }, people: Person[]): Promise<JobState[]> {
+/** Of these people. `where`: the same people, or all of the company. */
+export async function statesOf(db: Db, where: { companyId: string; employeeId?: string | { in: string[] } }, people: Person[]): Promise<JobState[]> {
   const [jobs, shops, lastDays] = await Promise.all([
     db.hrJobLine.findMany({ where, orderBy: OLDEST_FIRST, select: { ...OF_A_LINE, departmentId: true, designation: true, reportsToId: true, employmentType: true, legalGroup: true, apprentice: true, ownFields: true } }),
     db.hrHomeShop.findMany({ where, orderBy: OLDEST_FIRST, select: { ...OF_A_LINE, shopId: true } }),

@@ -16,6 +16,7 @@ import { HrHistoryService } from '../src/modules/employees/hr-history.service';
 import { HrJobService } from '../src/modules/hr-job/hr-job.service';
 import type { ChangeJobDto, JobDto, SetLastDayDto } from '../src/modules/hr-job/job.dto';
 import { JobUpkeepService } from '../src/modules/hr-job/job-upkeep.service';
+import { JoinersLeaversService } from '../src/modules/hr-job/joiners-leavers.service';
 import { payMonth } from '../src/modules/payroll/month-pay';
 import { parseDay } from '../src/modules/payroll/pay-lines';
 import { selectRunStaff } from '../src/modules/payroll/run-staff';
@@ -35,6 +36,7 @@ const OPEN = ['ACTIVE', null, null];
   let prisma: PrismaService;
   let jobs: HrJobService;
   let upkeep: JobUpkeepService;
+  let joinersLeavers: JoinersLeaversService;
   let employees: EmployeesService;
   let departments: DepartmentsService;
   let history: HrHistoryService;
@@ -155,6 +157,7 @@ const OPEN = ['ACTIVE', null, null];
     const office = new HrOffice({ isEnabled: async (companyId: string, feature: string) => (feature === 'hr-people' ? withParts : withHrRole).has(companyId) } as unknown as FeatureFlagsService);
     jobs = new HrJobService(prisma, audit, office);
     upkeep = new JobUpkeepService(prisma, office);
+    joinersLeavers = new JoinersLeaversService(prisma, audit, office);
     employees = new EmployeesService(prisma, {} as never, audit, office, { isNeeded: async () => false } as never);
     departments = new DepartmentsService(prisma, audit, office);
     history = new HrHistoryService(prisma, office);
@@ -1034,6 +1037,113 @@ const OPEN = ['ACTIVE', null, null];
       for (const more of [{ apiKeyId: 'key' }, { supportSessionId: 'support' }]) {
         expect((await jobOf({ ...of, owner: { ...of.owner, ...more } }, id)).canChange).toBe(false);
       }
+    });
+  });
+
+  describe('the report of joiners and leavers', () => {
+    const DECEMBER = { from: '2026-12-01', to: '2026-12-31' };
+    const report = (of: Company, more: object = {}) => as(of, (owner) => joinersLeavers.list(owner, { ...DECEMBER, ...more }));
+    /** "2026-12-02 JOINED Asha: Main shop, Sales, Cashier" */
+    const told = async (of: Company, more: object = {}) =>
+      (await report(of, more)).data.map(({ day, step, name, shop, department, designation, leaving }) => `${day} ${step} ${name}: ${[shop?.name, department?.name, designation].map((text) => text ?? '-').join(', ')}${leaving ? ` [${leaving}]` : ''}`);
+
+    it('has each person with the job of the day they joined or left, up to today', async () => {
+      const of = await company();
+      const asha = await hire(of, 'Asha', { joiningDate: '2026-12-02', departmentId: of.sales, designation: 'Cashier' });
+      await change(of, asha, { from: '2026-12-10', shopId: of.second, designation: 'Lead' });
+      const bala = await hire(of, 'Bala', { joiningDate: '2024-01-01' });
+      await leaves(of, bala, '2026-12-20', { kind: 'RETIRED' });
+      const chitra = await hire(of, 'Chitra', { joiningDate: '2026-12-02' });
+      await leaves(of, chitra, '2026-12-24');
+      await leaves(of, await hire(of, 'Leaves later', { joiningDate: '2024-01-01' }), '2026-12-28');
+      await hire(of, 'Joins later', { joiningDate: '2026-12-28' });
+      expect(await told(of)).toEqual([
+        '2026-12-02 JOINED Asha: Main shop, Sales, Cashier', '2026-12-02 JOINED Chitra: Main shop, -, -', '2026-12-20 LEFT Bala: Main shop, -, - [RETIRED]', '2026-12-24 LEFT Chitra: Main shop, -, - [RESIGNED]',
+      ]);
+      expect((await report(of)).meta).toEqual({ to: '2026-12-24', noJoiningDay: 0, noLastDay: 0 });
+      // The shop of that day, not the one of today.
+      expect([await told(of, { shopId: of.second }), await told(of, { shopId: 'none' })]).toEqual([[], []]);
+      expect(await told(of, { from: '2026-12-21' })).toEqual(['2026-12-24 LEFT Chitra: Main shop, -, - [RESIGNED]']);
+
+      await stays(of, bala);
+      expect((await told(of)).filter((text) => text.includes('Bala'))).toEqual([]);
+    });
+
+    it('has a last day from the old form, and says how many people have no day', async () => {
+      const of = await company();
+      await edit(of, await hire(of, 'Asha'), { exitDate: '2026-12-15', status: 'EXITED' });
+      await hire(of, 'Bala');
+      const gone = await hire(of, 'Gone', { joiningDate: '2024-01-01' });
+      await prisma.employee.update({ where: { id: gone }, data: { status: 'EXITED' } });
+      expect(await told(of)).toEqual(['2026-12-15 LEFT Asha: Main shop, -, - [OTHER]']);
+      // Asha stands in the table as somebody who left, but nobody can say when she joined.
+      expect((await report(of)).meta).toMatchObject({ noJoiningDay: 2, noLastDay: 1 });
+      expect((await report(of, { from: '2026-12-16' })).meta).toMatchObject({ noJoiningDay: 1, noLastDay: 1 });
+    });
+
+    it('has people whose pay is hidden: there is no pay in it', async () => {
+      const of = await company();
+      const asha = await hire(of, 'Asha', { joiningDate: '2026-12-02', basicSalary: 18000 });
+      await prisma.employee.update({ where: { id: asha }, data: { payHiddenAt: new Date() } });
+      const hr: Company = { ...of, owner: { ...of.owner, id: await account('Meena', RoleName.STAFF, of.companyId), role: RoleName.STAFF, isHr: true } };
+      const { data } = await report(hr);
+      expect(data.map(({ name }) => name)).toEqual(['Asha']);
+      expect(Object.keys(data[0]).sort()).toEqual(['day', 'department', 'designation', 'employeeCode', 'employeeId', 'employmentType', 'leaving', 'name', 'shop', 'step']);
+    });
+
+    it('nobody and no shop of another company is in it', async () => {
+      const [a, b] = [await company(), await company()];
+      await hire(a, 'Asha', { joiningDate: '2026-12-02' });
+      await leaves(b, await hire(b, 'Bala', { joiningDate: '2026-12-02' }), '2026-12-20');
+      expect([await told(a), (await told(b)).length]).toEqual([['2026-12-02 JOINED Asha: Main shop, -, -'], 2]);
+      expect(await refusal(report(a, { shopId: b.main }))).toBe('400 shopId');
+      const { content } = await as(a, (owner) => joinersLeavers.file(owner, { ...DECEMBER, format: 'csv' }));
+      expect(content.toString('utf8')).not.toContain('Bala');
+      const exportsOf = (of: Company) => prisma.auditLog.count({ where: { companyId: of.companyId, action: 'EXPORT_REPORT' } });
+      expect([await exportsOf(a), await exportsOf(b)]).toEqual([1, 0]);
+    });
+
+    it('refuses a period that is too long, turned around or still to come', async () => {
+      const of = await company();
+      expect(await refusal(report(of, { from: '2026-10-01' }))).toBe('done');
+      expect(await refusal(report(of, { from: '2026-09-30' }))).toBe('400 to');
+      expect(await refusal(report(of, { to: '2026-11-30' }))).toBe('400 to');
+      expect(await refusal(report(of, { from: '2026-12-25' }))).toBe('400 from');
+    });
+
+    it('a file is written down with what was in it, and one that is refused is not', async () => {
+      const of = await company();
+      await hire(of, 'Asha', { joiningDate: '2026-12-02' });
+      await hire(of, 'Bala', { joiningDate: '2026-12-03' });
+      const file = (more: object = {}) => as(of, (owner) => joinersLeavers.file(owner, { ...DECEMBER, format: 'csv', ...more }));
+      const { name, content } = await file({ search: ' bala ', shopId: of.main });
+      expect(name).toBe('joiners-and-leavers-2026-12-01-to-2026-12-24.csv');
+      expect(content.toString('utf8').trim().split('\r\n').slice(1)).toEqual([expect.stringContaining('"Bala","Joined","2026-12-03"')]);
+      expect((await file({ format: 'xlsx' })).content.subarray(0, 2).toString()).toBe('PK');
+      expect(await refusal(file({ shopId: randomUUID() }))).toBe('400 shopId');
+      const logged = await prisma.auditLog.findMany({ where: { companyId: of.companyId, action: 'EXPORT_REPORT' }, orderBy: { createdAt: 'asc' } });
+      const period = { report: 'joiners-and-leavers', from: '2026-12-01', to: '2026-12-24' };
+      expect(logged.map(({ entityType, newValues }) => [entityType, newValues])).toEqual(expect.arrayContaining([
+        ['EMPLOYEE', { ...period, format: 'csv', shopId: of.main, searched: true, people: 1 }], ['EMPLOYEE', { ...period, format: 'xlsx', people: 2 }],
+      ]));
+      expect(logged).toHaveLength(2);
+
+      // In the history too, for everybody who may see the staff lines, and nothing the Owner is told of.
+      const { data } = await as(of, (owner) => history.list({ ...owner, role: RoleName.ADMIN, permissions: ['employee:write'] }, { kind: 'employee' }));
+      const exported = data.filter(({ action }) => action === 'STAFF_EXPORTED');
+      expect(exported.map(({ employee, changes }) => [employee, changes])).toEqual(['2', '1'].map((count) => [null, [{ field: 'period', from: null, to: '2026-12-01 to 2026-12-24' }, { field: 'employeeCount', from: null, to: count }]]));
+      expect(await prisma.hrOwnerAlert.count({ where: { companyId: of.companyId, history: { action: 'STAFF_EXPORTED' } } })).toBe(0);
+    });
+
+    it('with an HR role is only for the Owner and HR', async () => {
+      const of = await company();
+      withHrRole.add(of.companyId);
+      const both = async (more: Partial<RequestUser>) => {
+        const who: Company = { ...of, owner: { ...of.owner, ...more } };
+        return [await refusal(report(who)), await refusal(as(who, (user) => joinersLeavers.file(user, { ...DECEMBER, format: 'csv' })))];
+      };
+      expect(await both({ role: RoleName.ADMIN })).toEqual(Array(2).fill('403 PEOPLE_READ_ONLY'));
+      expect(await both({ role: RoleName.STAFF, isHr: true })).toEqual(['done', 'done']);
     });
   });
 

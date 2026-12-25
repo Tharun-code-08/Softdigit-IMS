@@ -69,7 +69,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     await openHr('/hr', { role: 'OWNER' });
     expect(await heading('Good morning, Asha')).toBeInTheDocument();
     expect(screen.getByTestId('address')).toHaveTextContent(/^\/hr$/);
-    await waitFor(() => expect(menu()).toEqual(['Home', 'Employees', 'Payroll', 'Change history', 'Settings', 'Setup list']));
+    await waitFor(() => expect(menu()).toEqual(['Home', 'Employees', 'Payroll', 'Reports', 'Change history', 'Settings', 'Setup list']));
     expect(screen.getByRole('link', { name: 'Home', current: 'page' })).toHaveAttribute('href', '/hr');
   });
 
@@ -124,7 +124,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(menu()).toEqual(['Employees', 'Shifts and roster']);
   });
 
-  it.each([['/hr/attendance', 'Attendance is for the Owner and HR'], ['/hr/approvals', 'Approvals are for the Owner and HR']])('has no %s for an Admin of a company with an HR role, who may change nobody', async (path, says) => {
+  it.each([['/hr/attendance', 'Attendance is for the Owner and HR'], ['/hr/approvals', 'Approvals are for the Owner and HR'], ['/hr/reports/joiners-and-leavers', 'Reports are for the Owner and HR']])('has no %s for an Admin of a company with an HR role, who may change nobody', async (path, says) => {
     Object.assign(answers, {
       '/hr-setup/available': { available: true },
       '/auth/hr-access': { applies: false, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: false, showCode: false, approvePhone: false, giveHr: false }, twoStep: null },
@@ -132,7 +132,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     await openHr(path, { role: 'ADMIN' });
     expect(await screen.findByText(says, undefined, { timeout: 30_000 })).toBeInTheDocument();
     expect(menu()).toEqual(['Employees', 'Shifts and roster', 'Change history']);
-    expect(api.get.mock.calls.some(([url]) => /^\/(attendance|hr-approvals)/.test(String(url)))).toBe(false);
+    expect(api.get.mock.calls.some(([url]) => /^\/(attendance|hr-approvals|payroll)/.test(String(url)))).toBe(false);
   });
 
   it.each([['/hr/attendance', ['employee:read']], ['/hr/approvals', ['employee:read']], ['/hr/attendance/selfies', ['employee:read', 'employee:write']]])('keeps somebody without the right out of %s', async (path, permissions) => {
@@ -166,7 +166,22 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     await openHr('/hr/settings', { role: 'OWNER' });
     expect(await heading('Company settings')).toBeInTheDocument();
     expect(screen.getByTestId('address')).toHaveTextContent(/^\/hr\/settings\/company$/);
-    expect(menu()).toEqual(['Home', 'Employees', 'Payroll', 'Change history', 'Settings', 'Setup list']);
+    expect(menu()).toEqual(['Home', 'Employees', 'Payroll', 'Reports', 'Change history', 'Settings', 'Setup list']);
+  });
+
+  it('has the report of joiners and leavers without attendance too', async () => {
+    Object.assign(answers, { '/hr-settings': [], '/employees/shops': [], '/payroll/reports/joiners-and-leavers': [] });
+    await openHr('/hr/reports/joiners-and-leavers', { role: 'OWNER' });
+    expect(await heading('Joiners and leavers')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Reports', current: 'page' })).toHaveAttribute('href', '/hr/reports/joiners-and-leavers');
+  });
+
+  it('says that the report of joiners and leavers is not switched on, and asks for nothing', async () => {
+    refusals['/hr-settings'] = 'NOT_SWITCHED_ON';
+    await openHr('/hr/reports/joiners-and-leavers', { role: 'OWNER' });
+    expect(await screen.findByText('This report is not switched on', undefined, { timeout: 30_000 })).toBeInTheDocument();
+    expect(menu()).not.toContain('Reports');
+    expect(api.get.mock.calls.some(([url]) => String(url).startsWith('/payroll/reports'))).toBe(false);
   });
 
   it.each(['/hr/settings', '/hr/settings/departments'])('says at %s that the settings are not switched on', async (path) => {
@@ -207,7 +222,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(api.get.mock.calls.some(([url]) => String(url).startsWith('/payroll'))).toBe(false);
   });
 
-  it.each(['/hr/employees/new', '/hr/employees/e1/edit', '/hr/history', '/hr/settings/company'])('keeps somebody who may only look out of %s', async (path) => {
+  it.each(['/hr/employees/new', '/hr/employees/e1/edit', '/hr/history', '/hr/settings/company', '/hr/reports/joiners-and-leavers'])('keeps somebody who may only look out of %s', async (path) => {
     await openHr(path, { role: 'INVENTORY_MANAGER', permissions: ['employee:read'] });
     expect(await screen.findByText(/access|permission/i, { selector: 'h1' }, { timeout: 30_000 })).toBeInTheDocument();
   });
