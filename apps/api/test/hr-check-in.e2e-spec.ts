@@ -411,6 +411,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
         shift: { id: own.day, name: 'Day', starts: '09:00', ends: '18:00', restFrom: '13:00', restTo: '14:00' },
         checkIn: TAPPED, checkOut: null, checkOutUntil: '2026-12-24T16:30:00.000Z', closedAt: null, waitingForHr: false,
         workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, extraMinutes: 0, punches: [punch], corrected: null,
+        leave: null, workFrom: '2026-12-24T03:30:00.000Z', workTo: '2026-12-24T12:30:00.000Z',
       });
       const { point, ...row } = await rowOf(punch.id);
       const receivedAt = new Date(MORNING);

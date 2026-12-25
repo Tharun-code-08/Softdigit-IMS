@@ -51,6 +51,7 @@ function setup({ hrIsOn = false, peopleIsOn = false } = {}) {
     },
     hrHistory: { create: jest.fn() },
     hrJobLine: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn(), deleteMany: jest.fn() },
+    hrLeaveRequest: { findMany: jest.fn().mockResolvedValue([]) },
     hrHomeShop: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn(), deleteMany: jest.fn() },
     hrLastDay: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn(), updateMany: jest.fn() },
     hrCompanyRule: { findMany: jest.fn().mockResolvedValue([]) },

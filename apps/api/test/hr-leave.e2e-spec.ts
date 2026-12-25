@@ -149,14 +149,14 @@ const YEARLY = { credit: 'YEARLY', days: 12, afterMonths: 0, joining: 'ALL', car
     const set = (of: Company, key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'NEW_PHONE', value: unknown, from = TODAY) =>
       as(of, () => settings.set(of.hr, key, { value, from, reason: 'Leave starts here' }));
     const list = (of: Company) => as(of, () => settings.list(of.hr));
-    const valuesOf = async (of: Company) => (await list(of)).slice(2).map(({ now, version, whoMayChange }) => [now.value, version, whoMayChange]);
+    const valuesOf = async (of: Company) => (await list(of)).slice(2, 4).map(({ now, version, whoMayChange }) => [now.value, version, whoMayChange]);
 
     it('are there for a company with leave: the year starts in January, and leave has no first day yet', async () => {
       const of = await company();
       const start = { version: 0, coming: [], earlier: [], whoMayChange: 'HR', problem: null };
       const line = { id: null, from: null, by: null, reason: null };
       expect((await list(of)).slice(2)).toEqual([
-        { ...start, key: 'LEAVE_YEAR_START', now: { ...line, value: 1, text: '1 January' } }, { ...start, key: 'LEAVE_FROM', now: { ...line, value: null, text: 'Not set' } },
+        { ...start, key: 'LEAVE_YEAR_START', now: { ...line, value: 1, text: '1 January' } }, { ...start, key: 'LEAVE_FROM', now: { ...line, value: null, text: 'Not set' } }, { ...start, key: 'NOT_ENOUGH_LEAVE', now: { ...line, value: 'UNPAID', text: 'The missing days are unpaid' } },
       ]);
       withLeave.delete(of.companyId);
       expect((await list(of)).map(({ key }) => key)).toEqual(['NEW_PHONE', 'HR_CONTACT']);

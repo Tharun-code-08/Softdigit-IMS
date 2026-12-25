@@ -12,8 +12,12 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { HrLeaveController } from './hr-leave.controller';
 import { LeaveBalancesController } from './leave-balances.controller';
 import { LeaveBalancesService } from './leave-balances.service';
+import { LeaveCalendarService } from './leave-calendar.service';
+import { LeaveListService } from './leave-list.service';
 import { LeaveOpeningController } from './leave-opening.controller';
 import { LeaveOpeningService } from './leave-opening.service';
+import { LeaveRequestsController } from './leave-requests.controller';
+import { LeaveRequestsService } from './leave-requests.service';
 import { LeaveTypesController } from './leave-types.controller';
 import { LeaveTypesService } from './leave-types.service';
 
@@ -34,6 +38,9 @@ const RULES = { credit: 'YEARLY', days: 12, afterMonths: 0, joining: 'ALL', carr
 const TYPE = { ...RULES, key: ID, kind: 'OTHER', name: 'Marriage leave', shortName: 'Marriage' };
 const LINE = { key: ID, typeId: OTHER, days: -0.5, day: '2027-01-15', reason: 'Agreed' };
 const OPENING = { days: [{ typeId: ID, days: 7.5, was: null }, { typeId: OTHER, days: 0, was: 3.25 }] };
+const DATES = { from: '2027-01-15', to: '2027-01-18', part: 'WHOLE', reason: 'Family wedding', preview: false };
+const LEAVE = { ...DATES, key: ID, employeeIds: [ID, OTHER], typeId: OTHER };
+const CANCEL = { version: 2, reason: 'The trip is off' };
 const SAVE = { checked: 'a'.repeat(64), key: ID };
 
 /** What the addresses let through, and who may call them. What they do: test/hr-leave-days.e2e-spec.ts. */
@@ -43,7 +50,10 @@ describe('the addresses of leave over HTTP', () => {
   const types = { list: jest.fn(), add: jest.fn(), update: jest.fn(), setRules: jest.fn(), takeBack: jest.fn() };
   const balances = { list: jest.fn(), ofPerson: jest.fn(), addDays: jest.fn() };
   const opening = { template: jest.fn(), check: jest.fn(), save: jest.fn(), set: jest.fn() };
-  const mocks = [types, balances, opening].flatMap((service) => Object.values(service) as jest.Mock[]);
+  const leave = { record: jest.fn(), change: jest.fn(), takeOut: jest.fn(), cancel: jest.fn() };
+  const lists = { list: jest.fn(), one: jest.fn() };
+  const calendar = { month: jest.fn(), away: jest.fn() };
+  const mocks = [types, balances, opening, leave, lists, calendar].flatMap((service) => Object.values(service) as jest.Mock[]);
   const rules = [{ key: 'LEAVE_FROM', value: '2027-04-01', validFrom: new Date('2026-12-01') }, { key: 'LEAVE_YEAR_START', value: 4, validFrom: new Date('2026-12-01') }];
   const prisma = { hrCompanyRule: { findMany: async () => rules }, tenantRegionalSettings: { findUnique: async () => null } };
   const caller = expect.objectContaining({ id: 'u1' });
@@ -57,11 +67,14 @@ describe('the addresses of leave over HTTP', () => {
   };
   const READS: [string, () => request.Test][] = [
     ['types', () => call('get', '/types')], ['balances', () => call('get', '/balances')], ['person', () => call('get', `/balances/${ID}`)], ['template', () => call('get', '/opening/template')],
+    ['requests', () => call('get', '/requests')], ['request', () => call('get', `/requests/${ID}`)], ['month', () => call('get', '/calendar?month=2027-01')], ['away', () => call('get', '/away?date=2027-01-15')],
   ];
   const WRITES: [string, () => request.Test][] = [
     ['add', () => call('post', '/types', TYPE)], ['update', () => call('patch', `/types/${ID}`, { archived: true })], ['setRules', () => call('post', `/types/${ID}/versions`, RULES)],
     ['takeBack', () => call('delete', `/types/${ID}/versions/${OTHER}`)], ['addDays', () => call('post', `/balances/${ID}/lines`, LINE)], ['set', () => call('put', `/opening/${ID}`, OPENING)],
     ['check', () => upload('check')], ['save', () => upload('save', SAVE)],
+    ['record', () => call('post', '/requests', LEAVE)], ['change', () => call('post', `/requests/${ID}/change`, { ...DATES, version: 2 })],
+    ['takeOut', () => call('post', `/requests/${ID}/take-out`, { ...CANCEL, dates: ['2027-01-16'] })], ['cancel', () => call('post', `/requests/${ID}/cancel`, CANCEL)],
   ];
   /** The status and the code of every address. */
   const everything = async (of = [...READS, ...WRITES]) => {
@@ -78,7 +91,7 @@ describe('the addresses of leave over HTTP', () => {
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      controllers: [HrLeaveController, LeaveTypesController, LeaveBalancesController, LeaveOpeningController],
+      controllers: [HrLeaveController, LeaveTypesController, LeaveBalancesController, LeaveOpeningController, LeaveRequestsController],
       providers: [
         HrOffice,
         { provide: FeatureFlagsService, useValue: { isEnabled } },
@@ -86,6 +99,9 @@ describe('the addresses of leave over HTTP', () => {
         { provide: LeaveTypesService, useValue: types },
         { provide: LeaveBalancesService, useValue: balances },
         { provide: LeaveOpeningService, useValue: opening },
+        { provide: LeaveRequestsService, useValue: leave },
+        { provide: LeaveListService, useValue: lists },
+        { provide: LeaveCalendarService, useValue: calendar },
         { provide: APP_GUARD, useClass: SignInGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },
       ],
@@ -172,6 +188,19 @@ describe('the addresses of leave over HTTP', () => {
     expect(opening.save).toHaveBeenLastCalledWith(caller, expect.objectContaining({ originalname: 'opening.xlsx' }), SAVE);
   });
 
+  it('leave goes on tidied, and its preview needs neither a reason nor a key', async () => {
+    await call('post', '/requests', { ...LEAVE, employeeIds: [ID.toUpperCase()], typeId: OTHER.toUpperCase(), reason: ' Family   wedding ' }).expect(201);
+    expect(leave.record).toHaveBeenLastCalledWith(caller, { ...LEAVE, employeeIds: [ID] });
+    const { key: _, reason: _why, ...preview } = { ...LEAVE, preview: true };
+    await call('post', '/requests', preview).expect(201);
+    expect(leave.record).toHaveBeenLastCalledWith(caller, preview);
+    await call('post', `/requests/${ID.toUpperCase()}/change`, { ...DATES, version: 2 }).expect(201);
+    expect(leave.change).toHaveBeenLastCalledWith(caller, ID, { ...DATES, version: 2 });
+    await call('get', `/requests?status=APPROVED&typeId=${ID}&shopId=none&from=2027-01-01&search=%20as%20&take=5`).expect(200);
+    expect(lists.list).toHaveBeenLastCalledWith(caller, { status: 'APPROVED', typeId: ID, shopId: 'none', from: '2027-01-01', search: 'as', take: 5 });
+    expect((await call('get', '/away?date=2027-01-15').expect(200)).headers['cache-control']).toBe('no-store');
+  });
+
   it('the template has the first day of leave in its name, and no program keeps it', async () => {
     const { headers } = await call('get', '/opening/template').expect(200);
     expect(headers).toMatchObject({ 'content-disposition': 'attachment; filename="opening-balances-2027-04-01.xlsx"', 'cache-control': 'no-store' });
@@ -220,8 +249,25 @@ describe('the addresses of leave over HTTP', () => {
       expect(await field(upload('save', { ...SAVE, key: 'x' }))).toBe('key');
     });
 
+    it('of a leave', async () => {
+      const dates: [string, unknown][] = [['from', '2027-02-30'], ['to', null], ['part', 'HALF'], ['preview', 'true'], ['preview', null], ['reason', ' '], ['reason', 'x'.repeat(501)], ['days', 3]];
+      const wrong: [string, unknown][] = [...dates, ['key', 'x'], ['typeId', 'casual'], ['employeeIds', []], ['employeeIds', 'x'], ['employeeIds', [ID, ID.toUpperCase()]], ['employeeIds', ['x']], ['employeeIds', Array(201).fill(ID)]];
+      for (const [name, value] of wrong) expect(await field(call('post', '/requests', { ...LEAVE, [name]: value }))).toBe(name);
+      for (const name of Object.keys(LEAVE)) expect(await field(call('post', '/requests', without(LEAVE, name)))).toBe(name);
+      for (const [name, value] of [...dates, ['version', 0], ['typeId', ID]] as [string, unknown][]) expect(await field(call('post', `/requests/${ID}/change`, { ...DATES, version: 2, [name]: value }))).toBe(name);
+      for (const [name, value] of [['version', '2'], ['reason', '']]) expect(await field(call('post', `/requests/${ID}/cancel`, { ...CANCEL, [name as string]: value }))).toBe(name);
+      for (const days of [undefined, [], 'x', ['2027-02-30'], ['2027-01-16', '2027-01-16']]) expect(await field(call('post', `/requests/${ID}/take-out`, { ...CANCEL, dates: days }))).toBe('dates');
+      expect(leave.record).not.toHaveBeenCalled();
+    });
+
+    it('of the leave that is looked for', async () => {
+      for (const [name, value] of [['status', 'REJECTED'], ['typeId', 'x'], ['employeeId', 'x'], ['shopId', 'all'], ['from', 'x'], ['to', '2027-13-01'], ['take', '101'], ['cursor', 'x'], ['page', '2']]) expect(await field(call('get', `/requests?${name}=${value}`))).toBe(name);
+      for (const [name, value] of [['month', '2027-13'], ['shopId', 'all'], ['cursor', 'x']]) expect(await field(call('get', `/calendar?${new URLSearchParams({ month: '2027-01', [name]: value })}`))).toBe(name);
+      for (const [name, value] of [['date', '2027-02-30'], ['shopId', 'all']]) expect(await field(call('get', `/away?${new URLSearchParams({ date: '2027-01-15', [name]: value })}`))).toBe(name);
+    });
+
     it('and take no id that is none', async () => {
-      for (const sent of [call('patch', '/types/x', {}), call('post', '/types/x/versions', RULES), call('delete', `/types/${ID}/versions/x`), call('get', '/balances/x'), call('post', '/balances/x/lines', LINE), call('put', '/opening/x', OPENING)]) await sent.expect(400);
+      for (const sent of [call('patch', '/types/x', {}), call('post', '/types/x/versions', RULES), call('delete', `/types/${ID}/versions/x`), call('get', '/balances/x'), call('post', '/balances/x/lines', LINE), call('put', '/opening/x', OPENING), call('get', '/requests/x'), call('post', '/requests/x/cancel', CANCEL)]) await sent.expect(400);
       expect(mocks.filter((mock) => mock.mock.calls.length)).toEqual([]);
     });
   });
@@ -235,8 +281,15 @@ describe('the addresses of leave over HTTP', () => {
     const row = ['balances', 'designation', 'employeeCode', 'employeeId', 'lateDays', 'name', 'noJoiningDay', 'shop'];
     expect(fields('BalanceRowDto')).toEqual(row);
     expect(fields('PersonLeaveDto')).toEqual([...row, 'canChange', 'lines', 'misplaced', 'opening', 'year', 'years'].sort());
-    expect(fields('LeaveLineDto')).toEqual(['after', 'at', 'by', 'day', 'days', 'giveBy', 'id', 'kind', 'reason', 'type']);
+    expect(fields('LeaveLineDto')).toEqual(['after', 'at', 'by', 'day', 'days', 'giveBy', 'id', 'kind', 'reason', 'requestId', 'type']);
     expect(fields('CheckedOpeningDto')).toEqual(['checked', 'errors', 'people', 'rows', 'warnings']);
     expect(fields('SavedOpeningDto')).toEqual(['changed', 'people']);
+    const leaveRow = ['askedAt', 'by', 'days', 'designation', 'employeeCode', 'employeeId', 'from', 'id', 'name', 'part', 'reason', 'shop', 'status', 'to', 'type', 'unpaidDays'];
+    expect(fields('LeaveRowDto')).toEqual(leaveRow);
+    expect(fields('LeaveDetailDto')).toEqual([...leaveRow, 'away', 'canChange', 'firstOpenDay', 'halves', 'left', 'notCounted', 'past', 'steps', 'takenOut', 'version'].sort());
+    expect(fields('LeaveResultDto')).toEqual(['code', 'count', 'details', 'employeeId', 'name', 'ok', 'problem', 'requestId']);
+    expect(fields('LeaveCountDto')).toEqual(['balance', 'days', 'nextYear', 'notCounted', 'unpaidDays']);
+    // Never on which leave.
+    expect(fields('AwayPersonDto')).toEqual(['designation', 'employeeCode', 'employeeId', 'name', 'part', 'why']);
   });
 });

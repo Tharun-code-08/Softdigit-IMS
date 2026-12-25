@@ -123,7 +123,7 @@ describe('Leave over HTTP (e2e)', () => {
     expect(numbers(body.data[0])).toEqual({ Earned: 16, Casual: 13.5, Sick: 12, 'Days owed': 0, Unpaid: null });
 
     // The job writes down what the page shows, and changes no number.
-    await app.get(LeaveCreditsProcessor, { strict: false }).process();
+    await app.get(LeaveCreditsProcessor, { strict: false }).process({ name: 'hr-leave-credits-hourly' });
     expect((await read(`/hr-leave/balances/${asha}?year=${year}`)).lines.filter(({ kind }: Json) => kind === 'CREDIT').map(({ id, by }: Json) => [typeof id, by])).toEqual(Array(3).fill(['string', null]));
     const after = unwrap<Json>((await send('post', `/hr-leave/balances/${asha}/lines`, line(casual, { days: -0.5, reason: 'Half a day before Pongal' })).expect(201)).body)!;
     expect(numbers(after)).toMatchObject({ Casual: 13 });
@@ -135,6 +135,23 @@ describe('Leave over HTTP (e2e)', () => {
     expect(history.map(({ action, by, reason }) => [action, by, reason])).toEqual([
       ['LEAVE_OPENING_SET', expect.any(String), null], ['LEAVE_DAYS_ADJUSTED', expect.any(String), 'Half a day before Pongal'], ['LEAVE_OPENING_SET', expect.any(String), 'From an Excel file'],
     ]);
+  });
+
+  it('leave is recorded, listed, shown in the calendar, changed and cancelled', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const [{ id: casual }] = (await read<Json[]>('/hr-leave/types')).filter(({ kind }) => kind === 'CASUAL');
+    const day = new Date(Date.parse(today) + 86_400_000).toISOString().slice(0, 10);
+    const dates = { from: day, to: day, part: 'WHOLE', reason: 'Family wedding', preview: false };
+    const { done, results: [{ requestId }] } = unwrap<Json>((await send('post', '/hr-leave/requests', { ...dates, key: randomUUID(), employeeIds: [asha], typeId: casual }).expect(201)).body)!;
+    expect(done).toBe(1);
+    const { body } = await send('get', '/hr-leave/requests?status=APPROVED').expect(200);
+    expect(body).toMatchObject({ success: true, meta: { hasMore: false }, data: [{ id: requestId, name: 'Asha Rao', days: 1 }] });
+    expect((await read(`/hr-leave/calendar?month=${day.slice(0, 7)}`)).people[0]).toMatchObject({ name: 'Asha Rao', leave: [{ date: day, half: 'FIRST' }, { date: day, half: 'SECOND' }] });
+    expect((await read(`/hr-leave/away?date=${day}`)).people).toMatchObject([{ name: 'Asha Rao', why: 'LEAVE', part: 'WHOLE' }]);
+    expect(unwrap<Json>((await send('post', `/hr-leave/requests/${requestId}/change`, { ...dates, part: 'FIRST', version: 1 }).expect(201)).body)).toMatchObject({ days: 0.5 });
+    expect(await answer(send('post', `/hr-leave/requests/${requestId}/cancel`, { version: 1, reason: 'Off' }))).toBe('409 CHANGED_MEANWHILE');
+    expect(unwrap((await send('post', `/hr-leave/requests/${requestId}/cancel`, { version: 2, reason: 'Off' }).expect(201)).body)).toEqual({ ok: true });
+    expect(await read(`/hr-leave/requests/${requestId}`)).toMatchObject({ status: 'CANCELLED', canChange: false, steps: [{ kind: 'RECORDED' }, { kind: 'CHANGED' }, { kind: 'CANCELLED' }] });
   });
 
   it('is for the Owner and HR, and nobody but the Owner changes their own', async () => {
@@ -191,7 +208,7 @@ describe('Leave over HTTP (e2e)', () => {
     expect(await answer(send('get', '/hr-leave/balances'))).toBe('403 NOT_SWITCHED_ON');
     expect((await read<Json[]>('/hr-setup-list')).map(({ group }) => group)).not.toContain('LEAVE');
     // A switch closes the pages, and people get their days all the same.
-    await app.get(LeaveCreditsProcessor, { strict: false }).process();
+    await app.get(LeaveCreditsProcessor, { strict: false }).process({ name: 'hr-leave-credits-hourly' });
     expect(await prisma.hrLeaveLine.count({ where: { employeeId: devi } })).toBe(3);
     await flag('hr-attendance', true);
     expect((await read(`/hr-leave/balances/${devi}`)).lines).toHaveLength(3);

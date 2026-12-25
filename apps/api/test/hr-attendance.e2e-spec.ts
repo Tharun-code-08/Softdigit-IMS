@@ -274,7 +274,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       expect(await as(a, () => prisma.hrDayCorrection.updateMany({ data: { undoneAt: new Date() } }))).toEqual({ count: 0 });
       await expect(as(a, () => prisma.hrDayCorrection.create({ data: result }))).rejects.toThrow(/row-level security/);
       const wrong: Partial<Prisma.HrDayCorrectionUncheckedCreateInput>[] = [
-        { kind: 'TIMES' }, { kind: 'TIMES', checkIn: new Date(), first: 'PRESENT' }, { kind: 'RESULT', first: 'PRESENT' }, { ...result, checkIn: new Date() },
+        { kind: 'TIMES' }, { kind: 'TIMES', checkIn: new Date(), first: 'PRESENT' }, { kind: 'RESULT' }, { ...result, checkIn: new Date() },
       ];
       const kept = { companyId: b.companyId, employeeId: who.id, date: new Date('2026-12-23'), reason: 'x', basis: {}, keptAt: new Date() };
       await as(b, () => prisma.hrDayKept.create({ data: kept }));
@@ -432,7 +432,7 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       expect(row).toMatchObject({ employeeId: who.id, name: 'Asha', shop: { name: 'Main' }, late: 2, absent: 3, waiting: 4 });
       expect(row.days).toHaveLength(31);
       expect(row.days.filter(({ waiting }) => waiting).map(({ date }) => date.slice(8))).toEqual(['22', '23', '24', '26']);
-      expect(row.days[0]).toEqual({ date: '2026-12-01', state: 'NO_ATTENDANCE', first: null, second: null, kind: 'NOT_WORKING', holiday: null, checkIn: null, checkOut: null, closedAt: null, lateMinutes: 0, workedMinutes: 0, waiting: false, corrected: false });
+      expect(row.days[0]).toEqual({ date: '2026-12-01', state: 'NO_ATTENDANCE', first: null, second: null, kind: 'NOT_WORKING', holiday: null, leave: null, checkIn: null, checkOut: null, closedAt: null, lateMinutes: 0, workedMinutes: 0, waiting: false, corrected: false });
       expect(row.days[23]).toMatchObject({ checkIn: india('24 09:00'), checkOut: null, closedAt: india('24 18:00'), waiting: true, corrected: false });
       expect(row.days[24]).toMatchObject({ first: 'UNPAID_LEAVE', second: 'ABSENT', waiting: false, corrected: true });
       expect((await as(who.of, (hr) => attendance.ofMonth(hr, { month: '2026-11' }))).data).toEqual([]);
