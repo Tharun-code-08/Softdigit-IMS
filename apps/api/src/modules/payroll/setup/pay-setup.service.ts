@@ -49,9 +49,10 @@ export class PaySetupService {
     const { payroll } = facts;
     const firstMonth = payroll?.firstMonth ?? null;
     const about = asked && !firstMonth ? asked : setupMonth(firstMonth, today);
-    const undecided = isOwnerOrHr(user) ? (await loadUndecided(this.prisma, companyId, about)).filter((person) => !isPayHiddenFrom(user, person)) : [];
+    const forReader = <P extends { payHiddenAt: Date | null }>(people: P[]) => (isOwnerOrHr(user) ? people.filter((person) => !isPayHiddenFrom(user, person)) : []);
+    const undecided = forReader(await loadUndecided(this.prisma, companyId, about));
     // A later month than the first one has payslips of the new payroll before it, so nobody needs totals for it.
-    const withoutTotals = firstMonth && about > firstMonth ? [] : (await loadWithoutTotals(this.prisma, companyId, about)).filter((person) => !isPayHiddenFrom(user, person));
+    const withoutTotals = firstMonth && about > firstMonth ? [] : forReader(await loadWithoutTotals(this.prisma, companyId, about));
     return {
       version: payroll?.version ?? 0,
       firstMonth: firstMonth && monthText(firstMonth),

@@ -21,7 +21,7 @@ import type { AcceptCoversDto, CoversDto, CoversQuery, SetEsiDto, SetFactsDto, S
 import { EmployeePayService } from '../src/modules/payroll/statutory/employee-pay.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { decideCovers, payReady } from './helpers/pay-ready';
+import { decideCovers, enterTotals, payReady } from './helpers/pay-ready';
 
 /** Percentages in the pay, and who is in PF and ESI, on a real database (no Redis, no HTTP). */
 (process.env.DATABASE_URL ? describe : describe.skip)('Salary of a person (e2e)', () => {
@@ -250,6 +250,7 @@ import { decideCovers, payReady } from './helpers/pay-ready';
         .map(({ unit, amount, effectiveFrom, effectiveTo }) => `${amount}${unit === 'PERCENT' ? '%' : ''} from ${formatDay(effectiveFrom)}${effectiveTo ? ` to ${formatDay(effectiveTo)}` : ''}`);
     const versionOf = async (of: Pay) => (await prisma.hrPayroll.findUniqueOrThrow({ where: { companyId: of.companyId } })).version;
     const startNow = async (of: Pay, firstMonth: string) => {
+      await enterTotals(prisma, { companyId: of.companyId, userId: of.owner.id }, firstMonth);
       const version = await versionOf(of);
       return as(of, () => setup.start(of.owner, { firstMonth, endOldDeductions: true, deleteDrafts: true, version }));
     };
@@ -590,6 +591,7 @@ import { decideCovers, payReady } from './helpers/pay-ready';
         await setPay(own, own.basic, 90_000, '2026-01-01', { employeeId: boss });
         // Nobody has pay to decide about here, so he stops nothing.
         await hire(own, 'Without pay');
+        await enterTotals(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-01');
         const openPoint = (who: string) => [{ code: 'COVERS_OPEN', text: `Nobody has decided yet about PF or ESI of ${who}.`, link: '/hr/payroll/covers?month=2027-01&show=open' }];
         const missingFor = async (user: RequestUser) => (await as(own, () => setup.get(user, '2027-01'))).missing;
         const tellsAll = async (...users: RequestUser[]) => { const told = []; for (const user of users) told.push((await as(own, () => setup.get(user, '2027-01'))).tellsCovers); return told; };

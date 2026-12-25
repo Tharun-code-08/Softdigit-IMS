@@ -90,7 +90,7 @@ describe('Pay setup over HTTP (e2e)', () => {
 
     for (const feature of PAY_SWITCHES) await flags.setEnabled(owner.companyId, feature, true);
     const missing = async () => (await call(hr, 'get', `/payroll/setup?month=${month(1)}`, 200)).missing.map(({ code }: Json) => code);
-    expect(await missing()).toEqual(['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'SHOP_PLACE']);
+    expect(await missing()).toEqual(['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'SHOP_PLACE', 'OPENING_TOTALS']);
     expect(await call(hr, 'post', '/payroll/components', 201, { code: 'HRA', name: 'House rent', kind: 'HOUSE_RENT' })).toMatchObject({ kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE' });
     await call(hr, 'post', '/hr-settings/DAYS_FROM', 201, { value: 'TYPED', from: '2026-10-01', reason: 'No attendance yet' });
     const registration = { pfRegistered: true, pfCode: 'TNMAS0012345000', pfSince: '2024-04-01', esiRegistered: false, esiCode: null, esiSince: null };
@@ -102,9 +102,9 @@ describe('Pay setup over HTTP (e2e)', () => {
     });
     await call(hr, 'put', `/payroll/shops/${closed}/place`, 200, { state: 'KA', localBodyId: null, version: 2 });
     await call(hr, 'put', `/payroll/shops/${owner.shopId}/place`, 200, { state: 'TN', localBodyId: id, version: 3 });
-    expect(await missing()).toEqual(['PLACE_OPEN']);
+    expect(await missing()).toEqual(['PLACE_OPEN', 'OPENING_TOTALS']);
     await call(hr, 'post', `/payroll/local-bodies/${id}/confirm`, 200, { from: '2026-10-01', amounts: startAmounts, document: 'Notice of the corporation', documentDate: '2026-10-05', version: 4 });
-    expect(await missing()).toEqual([]);
+    expect(await missing()).toEqual(['OPENING_TOTALS']);
 
     expect(await call(hr, 'patch', '/payroll/setup', 409, { ...registration, defaultShopId: null, version: 4 })).toMatchObject({ code: 'CHANGED_MEANWHILE', details: { by: 'The SALES', at: expect.any(String) } });
     expect(await call(hr, 'patch', '/payroll/setup', 400, { ...registration, pfCode: null, defaultShopId: null, version: 5 })).toMatchObject({ details: { field: 'pfCode' } });

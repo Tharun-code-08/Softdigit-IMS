@@ -13,7 +13,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { todayDateString, unwrap } from './helpers/e2e-http';
 import { openHr } from './helpers/open-hr';
-import { PAY_SWITCHES, payReady } from './helpers/pay-ready';
+import { enterTotals, PAY_SWITCHES, payReady } from './helpers/pay-ready';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Json = Record<string, any>;
@@ -122,6 +122,7 @@ describe('Salary of a person over HTTP (e2e)', () => {
     // An older page does not send the last day that it showed.
     expect(await call(hr, 'post', '/covers/accept', 400, { people: [{ employeeId: bala.id, version: 0, pf: null, esi: shown(esi.open) }] })).toMatchObject({ details: { field: 'until' } });
     expect(await call(hr, 'post', '/covers/accept', 200, { people: [{ employeeId: bala.id, version: 0, pf: shown(pf.open), esi: shownEsi }] })).toEqual({ saved: 1, left: [] });
+    await enterTotals(prisma, { companyId: owner.companyId, userId: owner.user.id }, month(1));
     await call(owner.token, 'post', '/start', 200, { firstMonth: month(1), endOldDeductions: true, deleteDrafts: false, version: 1 });
 
     const line = await call(hr, 'post', `/employees/${asha.id}/structure`, 201, { componentId: rent.id, amount: 40, unit: 'PERCENT', effectiveFrom: `${month(1)}-01`, reason: 'New contract' });
@@ -207,6 +208,7 @@ describe('Salary of a person over HTTP (e2e)', () => {
       // The same raise for both.
       for (const person of [asha, bala]) await setPay(person, 24_000);
       await expectTheSame();
+      await enterTotals(prisma, { companyId: owner.companyId, userId: owner.user.id }, ahead());
       await call(owner.token, 'post', '/start', 200, { firstMonth: ahead(), endOldDeductions: true, deleteDrafts: false, version: 1 });
       await expectTheSame();
       await expectTheSame(`?month=${ahead()}`);
