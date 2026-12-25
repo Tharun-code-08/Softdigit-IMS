@@ -8,7 +8,7 @@ import { companyToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
-import { about, lockHrSetup } from '../hr-setup/hr-setup-changes';
+import { about, BEHIND_AN_IMPORT, lockHrSetup } from '../hr-setup/hr-setup-changes';
 import { workingDays } from '../hr-setup/roster.loader';
 import type { ChangeDepartmentDto } from './dto/change-department.dto';
 import type { CreateDepartmentDto } from './dto/create-department.dto';
@@ -62,7 +62,7 @@ export class DepartmentsService {
       const added = await tx.department.create({ data: { companyId, name, code: dto.code?.trim() || null, createdById: user.id }, select: SHOWN });
       await recordHrChange(tx, user, { action: 'DEPARTMENT_ADDED', changes: [about('department', name), ...changedFields(inHistory({ ...added, code: null }), inHistory(added), FIELDS)] });
       return added;
-    });
+    }, BEHIND_AN_IMPORT);
     await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'EMPLOYEE_DEPARTMENT', entityId: department.id, newValues: { name } });
     return { ...department, people: 0 };
   }
@@ -87,7 +87,7 @@ export class DepartmentsService {
       const department = await tx.department.update({ where: { id }, data: { ...after, version: { increment: 1 }, updatedById: user.id }, select: SHOWN });
       await recordHrChange(tx, user, { action: 'DEPARTMENT_CHANGED', changes: [about('department', name), ...changes] });
       return { department, changes };
-    });
+    }, BEHIND_AN_IMPORT);
     if (changes.length) await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'EMPLOYEE_DEPARTMENT', entityId: id, newValues: { name: department.name, changes } });
     const today = await companyToday(this.prisma, companyId);
     const { version, isActive, name, code } = department;

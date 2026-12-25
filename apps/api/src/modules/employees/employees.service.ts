@@ -27,7 +27,9 @@ import { workingPeriod } from '../hr-setup/roster-day';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { assertDepartmentOpen } from './departments.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
+import type { EmployeesExportedDto } from './dto/employees-exported.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
+import { againWhenTaken, nextEmployeeCodes } from './employee-number';
 import { hintOf, isFullAadhaar, isPlainField, numberLabel, openEmployeeSecret, saveSecret, SECRET_FIELDS, secretFields, shownNumber, typedNumber, type PlainField, type SecretField } from './employee-secrets';
 import { realEmail } from '../../common/auth/no-email';
 import { forgetPhones } from '../../common/auth/staff-phones';
@@ -36,6 +38,7 @@ import { noEmployee, under14 } from '../hr-job/job-refusals';
 import { lockManagers, PERSON } from '../hr-job/job-store';
 import { isUnder14 } from '../hr-job/under-14';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
+import { BEHIND_AN_IMPORT } from '../hr-setup/hr-setup-changes';
 import { BANK_FIELDS, changedFields, recordHrChange, type HrChange } from './hr-history';
 import { hasLeft, leavesWithoutDay } from './leaving';
 import { assertGender, assertNoFullAadhaar, assertNoNewerField, assertWholeRelative } from './person-fields';
@@ -191,6 +194,11 @@ export class EmployeesService {
     return { working: total, onNotice };
   }
 
+  /** Without this line there is no file: it fails when the line cannot be kept. */
+  async exported(user: RequestUser, { people, filters }: EmployeesExportedDto): Promise<void> {
+    await this.audit.logRequired({ companyId: requireCompanyId(user), userId: user.id, action: AuditAction.EXPORT_REPORT, entityType: 'EMPLOYEE', newValues: { people, filters: { ...filters } } });
+  }
+
   async get(user: RequestUser, id: string) {
     const stored = await this.load(user, id);
     const employee = present(user, stored);
@@ -310,7 +318,7 @@ export class EmployeesService {
 
     let attemptedCode = manualCode ?? '';
     try {
-      const created = await runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const created = await againWhenTaken(manualCode ? 1 : 3, () => runSerializableTxWithRetry(this.prisma, async (tx) => {
         await assertDepartmentOpen(tx, companyId, dto.departmentId);
         // Again on every attempt: a retry has undone the counter, so the number before is not counted any more.
         const employeeCode = manualCode || (await this.nextEmployeeCode(tx, user, companyId));
@@ -361,7 +369,7 @@ export class EmployeesService {
         ];
         await recordHrChange(tx, user, { action: 'EMPLOYEE_ADDED', employeeId: added.id, changes });
         return stored;
-      });
+      }));
       await this.auditEmployee(user, AuditAction.CREATE, created.id, []);
       return { ...present(user, created), sameNameAs: await this.sameNameAs(companyId, created) };
     } catch (error) {
@@ -488,7 +496,7 @@ export class EmployeesService {
       const { recordVersion } = changes.length ? await this.keepChange(tx, user, id, changes) : employee;
       // A change that was entered for today may just have reached the record.
       return { employee: { ...(wroteAgain ? await tx.employee.findUniqueOrThrow({ where: { id }, include: savedInclude }) : employee), recordVersion }, changes };
-    }).catch(async (error: unknown) => {
+    }, BEHIND_AN_IMPORT).catch(async (error: unknown) => {
       await this.explainTakenValue(error, user, companyId, { employeeCode, userId }, id);
       throw error;
     });
@@ -652,15 +660,9 @@ export class EmployeesService {
 
   /** The next free EMP number: counts per organisation, so two locations never clash, and skips numbers typed by hand. */
   private async nextEmployeeCode(tx: Prisma.TransactionClient, user: RequestUser, companyId: string) {
-    const shopId = user.shopId;
-    if (!shopId) {
-      throw new BadRequestException(
-        'Set an employee number yourself, or open the page from a plant, so it can be numbered automatically.',
-      );
-    }
     const isTaken = async (employeeCode: string) =>
       (await tx.employee.findFirst({ where: { companyId, employeeCode }, select: { id: true } })) !== null;
-    return this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'EMP', date: new Date(), isTaken });
+    return (await nextEmployeeCodes(tx, this.numbers, { user, companyId, count: 1, isTaken }))[0];
   }
 
   /** Undefined (not sent) and null (clear) come back as they are: turning one into the other would lose the manager. */

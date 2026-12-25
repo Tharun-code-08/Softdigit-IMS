@@ -206,6 +206,23 @@ describe('EmployeesPage', () => {
     expect(saved[0]).toContain('EMP-00001,Asha Rao,Operations,Store supervisor,2026-01-05,Active,No');
     expect(saved[0]).toContain('EMP-00002,Vikram Pillai,,,2026-03-01,On notice,No');
     expect(api.get).toHaveBeenLastCalledWith('/employees', { params: expect.objectContaining({ status: 'ON_NOTICE', state: 'active', cursor: 'e1' }) });
+    expect(api.post).toHaveBeenCalledWith('/employees/exported', { people: 2, filters: { status: 'ON_NOTICE', state: 'active', searched: false } });
+  });
+
+  it.each([
+    ['makes no file when the server could not keep that somebody takes it', 'INTERNAL', 0],
+    ['makes the file as before where the company does not have the newer parts of HR', 'NOT_SWITCHED_ON', 1],
+    ['makes the file as before while the server is older than the page', 'NOT_FOUND', 1],
+  ])('%s', async (_, code, files) => {
+    const made = vi.fn(() => 'blob:x');
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: made, revokeObjectURL: () => undefined }));
+    renderPage();
+    await screen.findByText('Asha Rao');
+    api.post.mockRejectedValue(refusal({ INTERNAL: 500, NOT_FOUND: 404 }[code] ?? 403, { code, message: 'From the server' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Export' })).toBeEnabled());
+    expect(made).toHaveBeenCalledTimes(files);
   });
 
   it('invites the chosen people and says why somebody was not invited', async () => {

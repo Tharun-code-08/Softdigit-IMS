@@ -4,7 +4,7 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { clampTake } from '../../../common/utils/pagination';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { detectHeaderRow, detectKind, FileRejectedError, type ParsedSheet, parseSpreadsheet, sanitizeFileName, sha256 } from '../../data-import/file-inspection';
+import { detectHeaderRow, detectKind, FileRejectedError, type ParsedSheet, parseSpreadsheet, sanitizeFileName, sha256 } from '../../../common/spreadsheets/file-inspection';
 import { ChartOfAccountsService } from '../chart/chart-of-accounts.service';
 import { type DateOrder, detectDateOrder, readStatementRows, STATEMENT_FIELDS, type StatementMapping, type StatementRow, statementKeys, suggestStatementMapping } from './bank-statement';
 

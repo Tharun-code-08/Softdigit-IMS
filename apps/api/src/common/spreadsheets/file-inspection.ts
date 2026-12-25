@@ -41,7 +41,7 @@ const OLE_SIGNATURE = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe
 const MAX_INFLATION_RATIO = 100;
 const MAX_INFLATED_BYTES = 200 * 1024 * 1024;
 const MAX_ZIP_ENTRIES = 2_000;
-const MAX_COLUMNS = 200;
+export const MAX_COLUMNS = 200;
 const MAX_CELL_LENGTH = 5_000;
 
 export function sha256(buffer: Buffer): string {
@@ -119,7 +119,7 @@ function startsWithAny(buffer: Buffer, signatures: Buffer[]) {
   return signatures.some((sig) => buffer.length >= sig.length && buffer.subarray(0, sig.length).equals(sig));
 }
 
-type ZipEntry = { name: string; uncompressedSize: number; localHeaderOffset: number };
+type ZipEntry = { name: string; packedSize: number; uncompressedSize: number; localHeaderOffset: number };
 
 /** Reads the zip central directory without inflating anything. */
 export function readZipDirectory(buffer: Buffer): ZipEntry[] {
@@ -145,19 +145,28 @@ export function readZipDirectory(buffer: Buffer): ZipEntry[] {
     if (p + 46 > buffer.length || buffer.readUInt32LE(p) !== 0x02014b50) {
       throw new FileRejectedError('CORRUPT_FILE', 'The workbook is damaged (bad zip directory). Open and re-save it in Excel.');
     }
+    const packedSize = buffer.readUInt32LE(p + 20);
     const uncompressedSize = buffer.readUInt32LE(p + 24);
     const nameLength = buffer.readUInt16LE(p + 28);
     const extraLength = buffer.readUInt16LE(p + 30);
     const commentLength = buffer.readUInt16LE(p + 32);
     const localHeaderOffset = buffer.readUInt32LE(p + 42);
     const name = buffer.subarray(p + 46, p + 46 + nameLength).toString('utf8');
-    entries.push({ name, uncompressedSize, localHeaderOffset });
+    entries.push({ name, packedSize, uncompressedSize, localHeaderOffset });
     p += 46 + nameLength + extraLength + commentLength;
   }
   return entries;
 }
 
-export function assertSafeXlsx(buffer: Buffer) {
+/** One part, unpacked. Only for a file that assertSafeXlsx let through. */
+export function readZipPart(buffer: Buffer, { localHeaderOffset: at, packedSize, uncompressedSize }: ZipEntry): Buffer {
+  const start = at + 30 + buffer.readUInt16LE(at + 26) + buffer.readUInt16LE(at + 28);
+  if (buffer.readUInt16LE(at + 8) === 0) return buffer.subarray(start, start + uncompressedSize);
+  return inflateRawSync(buffer.subarray(start, start + packedSize), { maxOutputLength: Math.max(uncompressedSize, 1) });
+}
+
+/** `mostBytes`: what the workbook may take unpacked. */
+export function assertSafeXlsx(buffer: Buffer, mostBytes = MAX_INFLATED_BYTES) {
   const entries = readZipDirectory(buffer);
   const names = entries.map((e) => e.name.toLowerCase());
   if (!names.includes('[content_types].xml') || !names.some((n) => n.startsWith('xl/'))) {
@@ -172,7 +181,7 @@ export function assertSafeXlsx(buffer: Buffer) {
   if (names.some((n) => n.includes('..') || n.startsWith('/'))) {
     throw new FileRejectedError('MALICIOUS_FILE', 'The workbook contains unsafe paths and was refused.');
   }
-  const budget = Math.min(MAX_INFLATED_BYTES, buffer.length * MAX_INFLATION_RATIO);
+  const budget = Math.min(mostBytes, buffer.length * MAX_INFLATION_RATIO);
   const inflated = entries.reduce((sum, e) => sum + e.uncompressedSize, 0);
   if (inflated > budget) throw zipBomb();
   assertRealInflatedSize(buffer, entries, budget);
@@ -187,8 +196,10 @@ const damagedZip = () => new FileRejectedError('CORRUPT_FILE', 'The workbook is 
  * in pure JS, so a crafted file can make it do far more work than the directory admits
  * and stall the API for everyone. So each entry is inflated here first with native zlib,
  * capped at what is left of the budget, and must come out exactly as large as declared.
+ * Together the parts cannot be larger than the file they stand in.
  */
 function assertRealInflatedSize(buffer: Buffer, entries: ZipEntry[], budget: number) {
+  if (entries.reduce((sum, { packedSize }) => sum + packedSize, 0) > buffer.length) throw damagedZip();
   let total = 0;
   for (const entry of entries) {
     const p = entry.localHeaderOffset;
@@ -202,7 +213,7 @@ function assertRealInflatedSize(buffer: Buffer, entries: ZipEntry[], budget: num
     } else if (method === 8) {
       let size: number;
       try {
-        size = inflateRawSync(buffer.subarray(dataStart), { maxOutputLength: Math.max(budget - total, 1) }).length;
+        size = inflateRawSync(buffer.subarray(dataStart, dataStart + entry.packedSize), { maxOutputLength: Math.max(budget - total, 1) }).length;
       } catch (err) {
         if ((err as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') throw zipBomb();
         throw damagedZip();

@@ -19,7 +19,7 @@ import { accessibleShopIds, isShopScopedRole, requireCompanyId } from '../../com
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { type ColumnMapping, mappingFromSuggestions, mappingToProfile, suggestMapping, validateMapping } from './column-mapping';
-import { detectHeaderRow, detectKind, FileRejectedError, parseSpreadsheet, type ParsedSheet, sanitizeFileName, sha256, extensionOf } from './file-inspection';
+import { detectHeaderRow, detectKind, FileRejectedError, parseSpreadsheet, type ParsedSheet, sanitizeFileName, sha256, extensionOf } from '../../common/spreadsheets/file-inspection';
 import type { ImportJobOptions } from './import-context.service';
 import { IMPORT_DOMAINS, domainDefinition } from './import-domains';
 import { issueReport, type ReportFormat } from './import-files';
