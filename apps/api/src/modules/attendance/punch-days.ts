@@ -1,5 +1,6 @@
 import { businessDate, instantIn } from '../../common/utils/business-date';
 import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
+import { ruleOn, type RuleLine, type RuleValues } from '../hr-settings/company-rules';
 import { rosterDays, shopOn, type RosterDay, type RosterHoliday, type RosterPerson, type RosterShift } from '../hr-setup/roster-day';
 import { toMinutes, toTime, versionOn, type FromDay, type ShiftTimes } from '../hr-setup/shift-times';
 import { checkInRuleOn, type CheckInRule, type CheckInWay } from './check-in-rule';
@@ -22,6 +23,8 @@ export type WorkDay = Pick<RosterDay, 'date' | 'kind' | 'holiday'> & {
   /** Attendance has begun in that shop. */
   attendance: boolean;
   way: CheckInWay;
+  /** What happens when nobody checks out. */
+  forgotten: RuleValues['FORGOTTEN_CHECK_OUT'];
 };
 
 export type AttendanceShop = ShopName & { attendanceFrom: Date | null };
@@ -34,9 +37,11 @@ export type WorkDayFacts = {
   shops: AttendanceShop[];
   rules: (FromDay & CheckInRule)[];
   dateOfBirth: Date | null;
+  /** The settings of HR for the company. */
+  settings: RuleLine[];
 };
 
-export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth }: WorkDayFacts, from: Date, to: Date): WorkDay[] {
+export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth, settings }: WorkDayFacts, from: Date, to: Date): WorkDay[] {
   return rosterDays(person, holidays, from, to).map(({ date, kind, holiday, shift }) => {
     const day = parseDay(date);
     const shopId = shopOn(person, day);
@@ -47,6 +52,7 @@ export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth }
       shop: shop ? { id: shop.id, name: shop.name } : null,
       attendance: hasBegun(shopId === null ? shops : shop ? [shop] : [], day),
       way: checkInRuleOn(rules, dateOfBirth, day).way,
+      forgotten: ruleOn(settings, 'FORGOTTEN_CHECK_OUT', day),
     };
   });
 }

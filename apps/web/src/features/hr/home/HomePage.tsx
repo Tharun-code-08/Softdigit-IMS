@@ -1,5 +1,6 @@
 import { Navigate } from 'react-router-dom';
-import { useHrHome, useHrToday, type HrHome } from '@/hooks/use-hr-home';
+import { useApprovalCounts } from '@/hooks/use-hr-approvals';
+import { FRESH, useHrHome, useHrToday, type HrHome } from '@/hooks/use-hr-home';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { timeOn } from '../attendance/clock';
@@ -33,6 +34,7 @@ export function HomePage() {
 
 function Home({ home, query, name }: { home: HrHome; query: ReturnType<typeof useHrHome>; name: string }) {
   const today = useHrToday(home.attendance);
+  const approvals = useApprovalCounts({ enabled: home.attendance, options: FRESH });
   return (
     <>
       <PageHeader
@@ -42,14 +44,14 @@ function Home({ home, query, name }: { home: HrHome; query: ReturnType<typeof us
         actions={<ButtonLink icon="plus" to="/hr/employees/new" state={FROM_HR}>Add employee</ButtonLink>}
       />
       <NotUpToDate query={query.isRefetchError || !home.attendance ? query : today} />
-      {home.owner && <div className="hr-columns"><OwnerBlocks owner={home.owner} /></div>}
+      {home.owner && <div className="hr-columns"><OwnerBlocks owner={home.owner} forOwner={home.attendance ? approvals.data?.forOwner : 0} /></div>}
       {home.attendance && today.isPending && <div role="status" aria-label="Loading the numbers of today" className="h-64 animate-pulse rounded-hr-card bg-hr-subtle" />}
       {home.attendance && today.data && <Today today={today.data} />}
       {home.attendance && today.isError && <LoadProblem what="numbers of today" error={today.error} onRetry={() => void today.refetch()} />}
       {home.setup && (
         <Banner tone="warning" title={missingText(home.setup.missing)} action={<TextLink to="/hr/setup?show=Still+open">Open the list</TextLink>} />
       )}
-      <div className="hr-columns"><HrBlocks home={home} /></div>
+      <div className="hr-columns"><HrBlocks home={home} approvals={approvals} /></div>
     </>
   );
 }

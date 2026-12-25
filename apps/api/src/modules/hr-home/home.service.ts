@@ -10,7 +10,7 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AttendanceService } from '../attendance/attendance.service';
-import { checkInRuleOn } from '../attendance/check-in-rule';
+import { waitsForAnotherWay } from '../attendance/check-in-rule';
 import { countToday } from '../attendance/today';
 import { NoticePeopleService } from '../hr-notice/notice-people.service';
 import { byName, type Named } from '../hr-setup-list/setup-facts';
@@ -57,11 +57,11 @@ export class HomeService {
     const working = worksOn(shown, today);
     const ids = working.map(({ id }) => id);
     const lines = await this.setupList.list(user);
-    const [attendance, phoneApp, documents, notice, notReady, owner] = await Promise.all([
-      this.flags.isEnabled(companyId, 'hr-attendance'),
-      this.phoneApp(companyId, ids),
+    const attendance = await this.flags.isEnabled(companyId, 'hr-attendance');
+    const [phoneApp, documents, notice, notReady, owner] = await Promise.all([
+      this.phoneApp(companyId, ids, attendance),
       may(user, 'employee:private') ? this.documents(companyId, working, today) : null,
-      this.notice(user, companyId, new Map(shown.map((person) => [person.id, person])), today),
+      this.notice(user, companyId, new Map(shown.map((person) => [person.id, person])), today, attendance),
       may(user, 'payroll:read') && may(user, 'employee:private') ? this.notReady(user, companyId, ids, today) : null,
       office.isOwner && may(user, 'payroll:read') && may(user, 'employee:private') ? this.ownerHome.blocks(user, { companyId, now, timeZone, everybody }) : null,
     ]);
@@ -87,17 +87,18 @@ export class HomeService {
     });
   }
 
-  private async phoneApp(companyId: string, ids: string[]): Promise<HomeDto['phoneApp']> {
+  /** `attendance`: the phones that wait stand in the list of Approvals, and nothing is counted twice. */
+  private async phoneApp(companyId: string, ids: string[], attendance: boolean): Promise<HomeDto['phoneApp']> {
     if (!(await this.flags.isEnabled(companyId, 'hr-app-logins'))) return null;
     const [states, phones] = await Promise.all([
       this.logins.statesOf(companyId, ids),
-      this.prisma.staffPhone.findMany({ where: { companyId, employeeId: { in: ids }, state: StaffPhoneState.WAITING, forgottenAt: null }, select: { employeeId: true } }),
+      attendance ? null : this.prisma.staffPhone.findMany({ where: { companyId, employeeId: { in: ids }, state: StaffPhoneState.WAITING, forgottenAt: null }, select: { employeeId: true } }),
     ]);
     const isIn = (id: string, ...wanted: StaffLoginState[]) => wanted.includes(states.get(id) ?? 'NOT_INVITED');
     const count = (...wanted: StaffLoginState[]) => ids.filter((id) => isIn(id, ...wanted)).length;
     return {
       joined: count(...HAS_LOGIN), invited: count('INVITED'), expired: count('EXPIRED'), notInvited: count('NOT_INVITED'), blocked: count('BLOCKED'),
-      phonesWaiting: phones.filter(({ employeeId }) => isIn(employeeId, ...HAS_LOGIN, 'BLOCKED')).length,
+      phonesWaiting: phones && phones.filter(({ employeeId }) => isIn(employeeId, ...HAS_LOGIN, 'BLOCKED')).length,
     };
   }
 
@@ -113,19 +114,18 @@ export class HomeService {
     return { over, soon: ending.length - over, people: listOf(people) };
   }
 
-  private async notice(user: RequestUser, companyId: string, shown: ReadonlyMap<string, { dateOfBirth: Date | null }>, today: Date): Promise<HomeDto['notice']> {
+  /** `attendance`: as for the phones, those who do not agree stand in the list of Approvals. */
+  private async notice(user: RequestUser, companyId: string, shown: ReadonlyMap<string, { dateOfBirth: Date | null }>, today: Date, attendance: boolean): Promise<HomeDto['notice']> {
     if (!(await this.flags.isEnabled(companyId, 'hr-notice'))) return null;
     const open = await this.noticePeople.stillOpen(user);
     if (!open.notice) return null;
     const those = (people: Named[]) => people.filter(({ id }) => shown.has(id));
+    const told = { unread: those(open.unread).length, accountAfterNo: listOf(those(open.accountAfterNo)) };
+    if (attendance) return { ...told, notAgreed: null };
     const notAgreed = those(open.notAgreed);
     const lines = await this.prisma.hrPersonCheckInRule.findMany({ where: { companyId, employeeId: { in: notAgreed.map(({ id }) => id) } }, select: { employeeId: true, validFrom: true, way: true, outside: true } });
-    // HR has acted once another way of checking in holds, or is entered for a later day.
-    const byPhone = ({ id }: Named) => {
-      const theirs = lines.filter(({ employeeId }) => employeeId === id).map((line) => ({ ...line, shopIds: [] }));
-      return checkInRuleOn(theirs, shown.get(id)!.dateOfBirth, today).way === 'PHONE' && !theirs.some(({ validFrom, way }) => validFrom > today && way !== 'PHONE');
-    };
-    return { unread: those(open.unread).length, notAgreed: listOf(notAgreed.filter(byPhone)), accountAfterNo: listOf(those(open.accountAfterNo)) };
+    const linesOf = (id: string) => lines.filter(({ employeeId }) => employeeId === id).map((line) => ({ ...line, shopIds: [] }));
+    return { ...told, notAgreed: listOf(notAgreed.filter(({ id }) => waitsForAnotherWay(linesOf(id), shown.get(id)!.dateOfBirth, today))) };
   }
 
   private async notReady(user: RequestUser, companyId: string, ids: string[], today: Date): Promise<HomeDto['notReady']> {

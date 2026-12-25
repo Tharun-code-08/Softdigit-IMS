@@ -1,5 +1,5 @@
 import { parseDay } from '../payroll/pay-lines';
-import { allowedShopIds, checkInRuleOn, isUnder18 } from './check-in-rule';
+import { allowedShopIds, checkInRuleOn, isUnder18, waitsForAnotherWay } from './check-in-rule';
 
 const line = (validFrom: string | null, way: 'PHONE' | 'HR_MARKS' | 'NOT_NEEDED', shopIds: string[] = [], outside = false) =>
   ({ validFrom: validFrom === null ? null : parseDay(validFrom), way, shopIds, outside });
@@ -41,6 +41,16 @@ describe('how a person checks in on a day', () => {
       expect(isUnder18(parseDay('2008-02-29'), parseDay('2026-02-28'))).toBe(true);
       expect(isUnder18(parseDay('2008-02-29'), parseDay('2026-03-01'))).toBe(false);
     });
+  });
+
+  it('somebody who does not agree waits while they check in by phone and nothing else is entered', () => {
+    const waits = (lines: ReturnType<typeof line>[], born: Date | null = ADULT) => waitsForAnotherWay(lines, born, parseDay('2026-12-24'));
+    expect(waits([])).toBe(true);
+    expect(waits([line('2026-12-01', 'HR_MARKS'), line('2026-12-20', 'PHONE'), line('2026-12-30', 'PHONE', ['second'])])).toBe(true);
+    expect(waits([line('2026-12-24', 'HR_MARKS')])).toBe(false);
+    // Entered for a later day: HR has acted.
+    expect(waits([line('2026-12-20', 'PHONE'), line('2026-12-25', 'NOT_NEEDED')])).toBe(false);
+    expect(waits([], parseDay('2010-01-01'))).toBe(false);
   });
 
   it('the home shop is always allowed, comes first and stands there once', () => {

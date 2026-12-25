@@ -82,7 +82,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
     const { id: roleId } = await prisma.role.findFirstOrThrow({ where: { name: role } });
     const { id, email } = await prisma.user.create({ data: { name, email: `ps-${tag.toLowerCase()}-u${++seq}@e2e.local`, passwordHash: 'x', roleId } });
     await prisma.companyMembership.create({ data: { userId: id, companyId, roleId, ...marks } });
-    return { id, email, role, shopId: null, companyId, permissions: ['employee:read', 'employee:write', 'payroll:read', 'payroll:manage'], ...marks };
+    return { id, email, role, shopId: null, companyId, tenantShopIds: [], permissions: ['employee:read', 'employee:write', 'payroll:read', 'payroll:manage'], ...marks };
   }
   const openShop = async (companyId: string, shopName: string) =>
     (await prisma.shop.create({ data: { companyId, shopNumber: `PS-${tag}-${++seq}`, shopName, address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `ps-${tag.toLowerCase()}-${seq}@e2e.local` } })).id;
@@ -212,7 +212,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
         const before = await stored();
         expect(before).toHaveLength(3);
         const startValues = { method: 'SIMPLE', type: 'MONTHLY', owner_only: false, rules: null, wage_method: null, pf_admin: 0, entry_no: 0 };
-        const between = before.map(({ run, payslip }) => ({ run: { ...run, ...startValues }, payslip }));
+        const between = before.map(({ run, payslip }) => ({ run: { ...run, ...startValues } as Record<string, unknown>, payslip }));
         const after = between.map(({ run, payslip }) => ({ run, payslip: { ...payslip, for_year: run.period_year, for_month: run.period_month } }));
         for (const [file, expected] of [[SETUP, between], [PAYSLIP_MONTHS, after], [SETUP, after], [PAYSLIP_MONTHS, after]] as const) {
           // As at a release, where nothing but the migration itself opens the rows.

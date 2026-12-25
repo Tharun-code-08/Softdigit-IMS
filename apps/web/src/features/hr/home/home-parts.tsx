@@ -6,7 +6,7 @@ import { Badge, TextLink } from '../ui/basics';
 import { HrIcon } from '../ui/icons';
 import type { StatusName } from '../ui/status';
 
-const LINE = 'border-t border-hr-line';
+export const LINE = 'border-t border-hr-line';
 const LINK = 'flex items-center gap-3 px-4 py-3 hover:bg-hr-subtle';
 
 /** A line of a card that leads to the page about it. */
@@ -25,6 +25,7 @@ export function LinkRow({ to, title, text, status }: { to: string; title: string
   );
 }
 
+/** A number, with the page that has those lines. */
 export function CountRow({ label, count, to }: { label: string; count: number; to?: string }) {
   const body = (
     <>

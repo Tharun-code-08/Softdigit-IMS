@@ -38,6 +38,7 @@ it('says since when it looks', () => {
 it.each([
   ['SHIFT_TIMES_CHANGED', 'Morning', 'Times of a shift changed: Morning'],
   ['SETTING_SET', 'NEW_PHONE', 'Setting changed: New phone'],
+  ['SETTING_SET', 'CORRECTION_DAYS', 'Setting changed: Days to ask for a correction'],
   ['HOLIDAY_REMOVED', null, 'Holiday removed'],
 ])('says that %s happened to %s', (action, thing, words) => {
   expect(hrChangedText({ id: 'h1', action, thing, by: 'Meera', at: '2026-12-01T05:12:00Z' })).toBe(words);
