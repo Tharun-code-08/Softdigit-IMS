@@ -124,6 +124,8 @@ describe('why a day waits', () => {
     ['a shift on a holiday, without a check-in', holiday(), ['HOLIDAY_TO_MARK']],
     ['a shift on a holiday, with one that HR rejected', holiday({ punches: [punch({ state: 'REJECTED' })] }), ['HOLIDAY_TO_MARK']],
     ['a shift on a holiday, with only one time', holiday(correctedBy({ times: { ...told, request: null, checkIn: at('09:00'), checkOut: null } })), ['NOT_COMPLETE']],
+    ['a shift on a holiday, with a check-in and a check-out that HR accepted', holiday({ checkIn: at('08:58'), checkOut: at('18:04'), punches: two({}) }), ['HOLIDAY_WORKED']],
+    ['a shift on a holiday, with a check-in that HR accepted', holiday({ checkIn: at('08:58'), punches: [punch()] }), ['NOT_COMPLETE']],
     ['a shift on a holiday, from a server that cannot keep the day', { ...holiday(), ...empty, kept: undefined }, ['TO_BE_MARKED']],
     ['nobody came, on a holiday with a shift', { ...empty, ...halves('ABSENT'), holiday: 'Pongal' }, ['ABSENT_HOLIDAY']],
     ['times typed after a result that takes the pay', { ...halves('ABSENT'), ...correctedBy({ lookAgain: 'TIMES_AFTER_RESULT', result: { ...told, first: 'ABSENT', second: 'ABSENT' } }) }, ['TIMES_AFTER_RESULT']],
