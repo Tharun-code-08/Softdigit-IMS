@@ -31,6 +31,7 @@ export const STATUS = status({
   'to-look-at': { label: 'To look at', icon: 'eye', tone: 'warning' },
   refused: { label: 'Refused', icon: 'x-circle', tone: 'danger' },
   accepted: { label: 'Accepted', icon: 'check', tone: 'success' },
+  confirmed: { label: 'Confirmed', icon: 'check', tone: 'success' },
   outside: { label: 'Outside the shop', icon: 'warning', tone: 'warning' },
   'no-location': { label: 'No location', icon: 'warning', tone: 'warning' },
   'poor-location': { label: 'Location not exact', icon: 'warning', tone: 'warning' },

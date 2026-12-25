@@ -7,6 +7,10 @@ const BANDS = 6;
 /** In months. */
 const HALF_YEAR = 6;
 
+/** A place as it is stored. Chennai is known by its kind or by its name, and has amounts of its own. */
+export const bodyOf = ({ kind, name }: { kind: HrLocalBodyKind; name: string }): { kind: HrLocalBodyKind; name: string } =>
+  (kind === 'CHENNAI' || name.trim().toLowerCase() === 'chennai' ? { kind: 'CHENNAI', name: 'Chennai' } : { kind, name });
+
 /** Professional tax goes to a town, to Chennai or to a village. No database here. This is what the law says for each on a day. */
 export const professionalTax = (law: LawRow[], kind: HrLocalBodyKind, day: Date): LawValues['PT_TOWN'] | null => lawOn(law, `PT_${kind}`, TAMIL_NADU, day);
 

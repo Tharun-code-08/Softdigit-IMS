@@ -177,15 +177,15 @@ describe('the days of a person', () => {
   const from = (day: string | null) => (day ? parseDay(day) : null);
   const facts = (more: Partial<WorkDayFacts> = {}): WorkDayFacts => ({
     person: person(), holidays: [], shifts: [MORNING], shops: [{ ...MAIN, attendanceFrom: from('2026-12-24') }, { ...SECOND, attendanceFrom: from('2026-12-26') }],
-    rules: [], dateOfBirth: null, ...more,
+    rules: [], dateOfBirth: null, settings: [], ...more,
   });
   const days = (more: Partial<WorkDayFacts>, first: string, last: string) => workDays(facts(more), parseDay(first), parseDay(last));
   const begun = (more: Partial<WorkDayFacts>) => days(more, '2026-12-22', '2026-12-28').filter(({ attendance }) => attendance).map(({ date }) => date.slice(8)).join(' ');
 
   it('have the shift with rest and grace of the version that holds, the shop and the way', () => {
     expect(days({}, '2026-12-25', '2026-12-26')).toEqual([
-      { date: '2026-12-25', kind: 'SHIFT', holiday: null, shift: { id: 'morning', name: 'Morning', starts: '09:00', ends: '18:00', restFrom: '13:00', restTo: '14:00', graceMinutes: 10 }, shop: MAIN, attendance: true, way: 'PHONE' },
-      { date: '2026-12-26', kind: 'SHIFT', holiday: null, shift: { id: 'morning', name: 'Morning', starts: '22:00', ends: '06:00', restFrom: null, restTo: null, graceMinutes: 0 }, shop: MAIN, attendance: true, way: 'PHONE' },
+      { date: '2026-12-25', kind: 'SHIFT', holiday: null, shift: { id: 'morning', name: 'Morning', starts: '09:00', ends: '18:00', restFrom: '13:00', restTo: '14:00', graceMinutes: 10 }, shop: MAIN, attendance: true, way: 'PHONE', forgotten: 'CLOSE' },
+      { date: '2026-12-26', kind: 'SHIFT', holiday: null, shift: { id: 'morning', name: 'Morning', starts: '22:00', ends: '06:00', restFrom: null, restTo: null, graceMinutes: 0 }, shop: MAIN, attendance: true, way: 'PHONE', forgotten: 'CLOSE' },
     ]);
   });
 
@@ -211,5 +211,10 @@ describe('the days of a person', () => {
     const ways = (more: Partial<WorkDayFacts>) => days(more, '2026-12-24', '2026-12-26').map(({ way }) => way);
     expect(ways({ rules: [{ validFrom: parseDay('2026-12-25'), way: 'NOT_NEEDED', shopIds: [], outside: false }] })).toEqual(['PHONE', 'NOT_NEEDED', 'NOT_NEEDED']);
     expect(ways({ dateOfBirth: parseDay('2008-12-26') })).toEqual(['HR_MARKS', 'HR_MARKS', 'PHONE']);
+  });
+
+  it('what happens without a check-out is the setting of each day', () => {
+    const settings = [{ key: 'FORGOTTEN_CHECK_OUT', value: 'LEAVE_OPEN', validFrom: parseDay('2026-12-25') }, { key: 'FORGOTTEN_CHECK_OUT', value: 'CLOSE', validFrom: parseDay('2026-12-26') }];
+    expect(days({ settings }, '2026-12-24', '2026-12-26').map(({ forgotten }) => forgotten)).toEqual(['CLOSE', 'LEAVE_OPEN', 'CLOSE']);
   });
 });

@@ -17,7 +17,7 @@ import { versionOn } from '../../hr-setup/shift-times';
 import { formatDay, parseDay } from '../pay-lines';
 import { FIRST_PAY_MONTH, monthStart, setupMonth } from '../pay-months';
 import { changeSetup, type SetupWork } from './change-setup';
-import { assertAmounts, halfYears, professionalTax, startAmounts } from './local-bodies';
+import { assertAmounts, bodyOf, halfYears, professionalTax, startAmounts } from './local-bodies';
 import type { ConfirmLocalBodyDto, LocalBodiesDto, NewLocalBodyDto, ShopPlaceDto } from './pay-setup.dto';
 import { loadSetupFacts } from './setup.loader';
 import { shopsInUse } from './start-check';
@@ -58,14 +58,14 @@ export class LocalBodiesService {
         })),
       })),
       // One that is switched off can still keep a place from being removed, or be the default shop.
-      shops: shops.filter(({ id, isActive, localBodyId }) => isActive || needed.has(id) || localBodyId || id === payroll?.defaultShopId).sort(byName).map(({ id, name, state, localBodyId }) => ({
-        id, name, people: homes.filter((home) => home === id).length, state, localBodyId,
+      shops: shops.filter(({ id, isActive, localBodyId }) => isActive || needed.has(id) || localBodyId || id === payroll?.defaultShopId).sort(byName).map(({ id, name, isActive, state, localBodyId }) => ({
+        id, name, people: homes.filter((home) => home === id).length, isActive, state, localBodyId,
       })),
     };
   }
 
-  async add(user: RequestUser, { kind, version, ...dto }: NewLocalBodyDto): Promise<LocalBodiesDto> {
-    const name = kind === 'CHENNAI' ? 'Chennai' : dto.name;
+  async add(user: RequestUser, { version, ...dto }: NewLocalBodyDto): Promise<LocalBodiesDto> {
+    const { kind, name } = bodyOf(dto);
     return this.change(user, version, async (tx, { companyId }) => {
       const others = await tx.hrLocalBody.findMany({ where: { companyId }, select: { name: true } });
       const same = others.find((other) => other.name.toLowerCase() === name.toLowerCase());

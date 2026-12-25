@@ -15,6 +15,8 @@ import { CheckInRulesController } from './check-in-rules.controller';
 import { CheckInRulesService } from './check-in-rules.service';
 import { MyAttendanceController } from './my-attendance.controller';
 import { MyAttendanceService } from './my-attendance.service';
+import { MyCorrectionsController } from './my-corrections.controller';
+import { MyCorrectionsService } from './my-corrections.service';
 import { OpenPunchService } from './open-punch.service';
 import { PunchPhotosService } from './punch-photos.service';
 import { PunchesController } from './punches.controller';
@@ -35,6 +37,7 @@ class SignInGuard {
 const LOCATION = { latitude: 13.0827, longitude: 80.2707, accuracy: 12.5, ageSeconds: 3, mock: false };
 const PUNCH = { key: ID, kind: 'IN', secondsAgo: 4.2, timeSure: true, phoneTime: '2026-12-24T08:58:03.120+05:30', location: LOCATION, noLocation: null, photo: true };
 const RULE = { way: 'PHONE', shopIds: [ID], outside: false, from: '2027-01-04', reason: 'Field staff' };
+const ASKED = { key: ID, date: '2026-12-24', checkIn: '09:02', checkOut: '19:05', reason: 'The phone was empty' };
 const without = (body: object, field: string) => Object.fromEntries(Object.entries(body).filter(([key]) => key !== field));
 
 describe('the addresses of attendance over HTTP', () => {
@@ -43,12 +46,13 @@ describe('the addresses of attendance over HTTP', () => {
   const punches = { receive: jest.fn() };
   const photos = { receive: jest.fn() };
   const attendance = { now: jest.fn(), days: jest.fn() };
+  const corrections = { list: jest.fn(), ask: jest.fn(), cancel: jest.fn() };
   const rules = { of: jest.fn(), set: jest.fn(), takeBack: jest.fn() };
   const call = (method: 'get' | 'post' | 'delete', path: string, body?: unknown) => request(app.getHttpServer())[method](`/api/v1/${path}`).send(body as object);
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      controllers: [AttendanceController, CheckInRulesController, PunchesController, MyAttendanceController],
+      controllers: [AttendanceController, CheckInRulesController, PunchesController, MyAttendanceController, MyCorrectionsController],
       providers: [
         { provide: FeatureFlagsService, useValue: { isEnabled } },
         HrOffice,
@@ -56,6 +60,7 @@ describe('the addresses of attendance over HTTP', () => {
         { provide: PunchesService, useValue: punches },
         { provide: PunchPhotosService, useValue: photos },
         { provide: MyAttendanceService, useValue: attendance },
+        { provide: MyCorrectionsService, useValue: corrections },
         ...[AttendanceService, AttendanceChangesService, OpenPunchService].map((provide) => ({ provide, useValue: {} })),
         { provide: APP_GUARD, useClass: SignInGuard },
       ],
@@ -71,7 +76,7 @@ describe('the addresses of attendance over HTTP', () => {
   beforeEach(() => {
     for (const key of Object.keys(signedIn)) delete signedIn[key];
     isEnabled.mockReset().mockResolvedValue(true);
-    for (const mock of [punches, photos, attendance, rules].flatMap((service) => Object.values(service))) mock.mockReset().mockResolvedValue({ ok: true });
+    for (const mock of [punches, photos, attendance, corrections, rules].flatMap((service) => Object.values(service))) mock.mockReset().mockResolvedValue({ ok: true });
   });
 
   afterAll(() => app.close());
@@ -230,6 +235,37 @@ describe('the addresses of attendance over HTTP', () => {
     });
   });
 
+  describe('asking for a correction', () => {
+    it('goes on as it was sent, the reason tidied, and no cache keeps an answer', async () => {
+      const caller = expect.objectContaining({ id: 'u1' });
+      // The service itself asks for the switch, after it knows who asks.
+      isEnabled.mockResolvedValue(false);
+      for (const body of [ASKED, without(ASKED, 'checkIn'), without(ASKED, 'checkOut')]) {
+        expect((await call('post', 'hr/me/corrections', { ...body, reason: '  The phone \n was empty ' }).expect(201)).headers['cache-control']).toBe('no-store');
+        expect(corrections.ask).toHaveBeenLastCalledWith(caller, expect.anything(), body);
+      }
+      expect((await call('post', `hr/me/corrections/${ID}/cancel`).expect(200)).headers['cache-control']).toBe('no-store');
+      expect(corrections.cancel).toHaveBeenLastCalledWith(caller, expect.anything(), ID);
+      corrections.list.mockResolvedValue({ data: [], meta: { firstDay: '2026-12-17' } });
+      const { body, headers } = await call('get', 'hr/me/corrections').expect(200);
+      expect([body.data, body.meta.firstDay, headers['cache-control']]).toEqual([[], '2026-12-17', 'no-store']);
+    });
+
+    it('names the field that is wrong, in a sentence', async () => {
+      const bad: [string, unknown][] = [
+        ['key', undefined], ['key', '12'], ['date', undefined], ['date', '24.12.2026'], ['date', '2026-02-30'], ['checkIn', null], ['checkIn', '9:02'], ['checkIn', '24:00'], ['checkOut', null], ['checkOut', ''], ['checkOut', 1905],
+        ['reason', undefined], ['reason', '   '], ['reason', 'x'.repeat(501)], ['reason', 5], ['employeeId', ID],
+      ];
+      for (const [field, value] of bad) {
+        const { error } = (await call('post', 'hr/me/corrections', { ...ASKED, [field]: value }).expect(400)).body;
+        expect([field, value, error.details?.field]).toEqual([field, value, field]);
+        expect(error.message).toMatch(/^[A-Z][^.]*\.$/);
+      }
+      await call('post', 'hr/me/corrections/12/cancel').expect(400);
+      expect([...corrections.ask.mock.calls, ...corrections.cancel.mock.calls]).toEqual([]);
+    });
+  });
+
   describe('the rules of a person', () => {
     it('go on as they were sent, the reason tidied', async () => {
       await call('get', `check-in-rules/${ID}`).expect(200);
@@ -289,13 +325,14 @@ describe('the addresses of attendance over HTTP', () => {
     };
     const answers = Object.values(document.paths).flatMap((path) => Object.values(path as Record<string, { responses: Record<string, { content?: Record<string, { schema: Schema }> }>; requestBody?: { content: Record<string, { schema: Schema }> } }>))
       .flatMap(({ responses, requestBody }) => [responses[200] ?? responses[201], requestBody].flatMap((one) => (one ? [fields(Object.values(one.content!)[0].schema)] : [])));
-    expect(answers).toHaveLength(25);
+    expect(answers).toHaveLength(29);
     expect(answers).toEqual(expect.arrayContaining([['photo'], ['success', 'data.photo']]));
     expect(answers.find((one) => one.includes('data.canCheckInOutside'))).toEqual(expect.arrayContaining(['data.serverTime', 'data.way', 'data.shops.radius', 'data.days.punches.marks']));
     const punch = answers.find((one) => one.includes('data.punch.id'))!;
     expect(punch).toEqual(expect.arrayContaining(['data.punch.marks', 'data.punch.shop.name', 'data.day.shift.restFrom', 'data.day.closedAt', 'data.day.punches.distance']));
     expect(answers.find((one) => one.includes('location.mock'))).toHaveLength(12);
-    expect(answers.find((one) => one.includes('data.mayOpenPhotos'))).toEqual(expect.arrayContaining(['data.shop.name', 'data.day.punches.decision.by', 'data.day.corrected.times.checkIn', 'data.day.endOpen', 'data.waiting', 'data.canChange', 'data.seen']));
+    expect(answers.find((one) => one.includes('data.mayOpenPhotos'))).toEqual(expect.arrayContaining(['data.shop.name', 'data.day.punches.decision.by', 'data.day.corrected.times.checkIn', 'data.day.endOpen', 'data.waiting', 'data.canChange', 'data.seen', 'data.request.asked.checkIn']));
+    expect(answers.find((one) => one.includes('meta.firstDay'))).toEqual(expect.arrayContaining(['data.date', 'data.asked.checkOut', 'data.recorded.closedAt', 'data.waitingFor.as', 'data.steps.comment']));
     // Who decided, and whether the end is settled, is only for HR.
     expect(punch.some((field) => /decision|endOpen/.test(field))).toBe(false);
     expect(answers.find((one) => one.includes('data.results.problem'))).toEqual(expect.arrayContaining(['data.done', 'data.results.before.closedAt', 'data.results.after.waiting', 'data.results.seen']));

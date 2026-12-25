@@ -510,6 +510,30 @@ describe('a forgotten check-out', () => {
     expect(day(long, [checkIn('24 09:00', { marks: ['OUTSIDE'] })], '25 12:00', { confirmed: confirmedAt('24 19:00', '25 10:00') })).toMatchObject({ waitingForHr: true, extraMinutes: 120 });
   });
 
+  describe('left open by the setting of HR', () => {
+    const OPEN = { day: { forgotten: 'LEAVE_OPEN' as const } };
+
+    it('goes on as before until the last time for the check-out, then it is not complete and waits for HR', () => {
+      expect(short(day(GENERAL, [IN], '24 19:00', OPEN))).toBe('NOT_CHECKED_OUT');
+      expect(day(GENERAL, [IN], '24 22:00', OPEN)).toMatchObject({ state: 'NOT_CHECKED_OUT', checkOutUntil: at('24 22:00').toISOString() });
+      expect(day(GENERAL, [IN], '24 22:01', OPEN)).toMatchObject({ state: 'NOT_COMPLETE', waitingForHr: true, closedAt: null, first: null, second: null });
+      expect(day(GENERAL, [IN, checkOut('24 21:59')], '24 22:01', OPEN)).toMatchObject({ state: 'DONE', waitingForHr: false, workedMinutes: 719 });
+    });
+
+    it('a time that HR confirmed stays', () => {
+      const result = day(GENERAL, [IN], '25 12:00', { ...OPEN, confirmed: confirmedAt('24 18:00', '25 10:00') });
+      expect(result).toMatchObject({ ...CLOSED, waitingForHr: false });
+      expect(closed(result)).toBe('24 18:00');
+    });
+
+    it('a night shift that began on the day before the setting is still closed', () => {
+      const days = [workDay('23', NIGHT), workDay('24', NIGHT, OPEN.day), workDay('25', 'OFF')];
+      const result = (date: string) => dayOf(date, days, [checkIn('23 22:00'), checkIn('24 22:00')], '25 12:00');
+      expect([result('23').state, closed(result('23'))]).toEqual(['DONE', '24 06:00']);
+      expect([short(result('24')), closed(result('24'))]).toEqual(['NOT_COMPLETE waits', null]);
+    });
+  });
+
   describe('not closed automatically: not complete after 12 hours, HR enters the time', () => {
     it.each(['OFF', 'HOLIDAY', 'NO_SHIFT'] as const)('%s', (what) => {
       expect(short(day(what, [IN], '24 21:00'))).toBe('WORKING');
@@ -697,7 +721,7 @@ it('two shops with different first days, and a move between them', () => {
     usual: [{ id: 'u', validFrom: parseDay('2026-01-01'), shift: MORNING, weeklyOffs: [] }], days: [],
   };
   const shops = [{ ...MAIN, attendanceFrom: parseDay('2026-12-22') }, { ...SECOND, attendanceFrom: parseDay('2026-12-25') }];
-  const days = workDays({ person, holidays: [], shifts: [MORNING], shops, rules: [], dateOfBirth: null }, parseDay('2026-12-19'), parseDay('2026-12-29'));
+  const days = workDays({ person, holidays: [], shifts: [MORNING], shops, rules: [], dateOfBirth: null, settings: [] }, parseDay('2026-12-19'), parseDay('2026-12-29'));
   const results = attendanceDays({ days, punches: [], confirmed: new Map(), corrections: new Map() }, { from: '2026-12-21', to: '2026-12-27', now: at('31 12:00'), timeZone: INDIA, forHr: false });
   expect(results.map((one) => `${one.date.slice(8)} ${short(one)}`)).toEqual([
     '21 NO_ATTENDANCE', '22 DONE ABSENT ABSENT waits', '23 NO_ATTENDANCE', '24 NO_ATTENDANCE', '25 DONE ABSENT ABSENT waits', '26 DONE ABSENT ABSENT waits', '27 NO_ATTENDANCE',

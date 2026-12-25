@@ -27,7 +27,7 @@ export const NIGHT = shift('22:00', '06:00');
 /** A day with a shift, or of a kind without one. */
 export const workDay = (day: string, what: WorkShift | 'OFF' | 'HOLIDAY' | 'NO_SHIFT' | 'NOT_WORKING', more: Partial<WorkDay> = {}): WorkDay => ({
   date: fullDay(day), kind: typeof what === 'string' ? what : 'SHIFT', holiday: what === 'HOLIDAY' ? 'Pongal' : null,
-  shift: typeof what === 'string' ? null : what, shop: MAIN, attendance: true, way: 'PHONE', ...more,
+  shift: typeof what === 'string' ? null : what, shop: MAIN, attendance: true, way: 'PHONE', forgotten: 'CLOSE', ...more,
 });
 
 /** By default sent five seconds after the tap, at the main shop, with its photo. */
