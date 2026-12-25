@@ -46,6 +46,7 @@ const EXPLICIT: Record<string, PlanFeatureRequirement> = {
   ExtensionsController: { feature: 'customization', reads: false },
   // Downloading reports starts at Pro.
   'AssetsController.incomeTaxDepreciationCsv': { feature: 'report_export', reads: true },
+  'AttendanceReportsController.file': { feature: 'report_export', reads: false },
   'BankReconciliationController.clearanceCsv': { feature: 'report_export', reads: true },
   'BudgetsController.varianceCsv': { feature: 'report_export', reads: true },
   'GstRegistersController.hsnCsv': { feature: 'report_export', reads: true },
