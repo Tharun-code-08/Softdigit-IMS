@@ -1,6 +1,6 @@
 import type { PayrollMethod } from '@prisma/client';
 import { refused } from '../hr-setup/refusals';
-import { formatDay, parseDay } from './pay-lines';
+import { dayBefore, formatDay, parseDay } from './pay-lines';
 
 /**
  * Months of pay. No database here. A month is the UTC midnight of its first day, as `@db.Date` columns hold it. The new
@@ -33,6 +33,9 @@ export function halfYearStart(day: Date): Date {
   const october = monthsLater(april, 6);
   return day < october ? april : october;
 }
+
+/** Its last day, 30 September or 31 March. The half-years of ESI are the same. */
+export const halfYearEnd = (day: Date): Date => dayBefore(monthsLater(halfYearStart(day), 6));
 
 /** Which payroll makes the run of a month. */
 export const methodOf = (month: Date, firstMonth: Date | null): PayrollMethod => (firstMonth && month >= firstMonth ? 'FULL' : 'SIMPLE');
