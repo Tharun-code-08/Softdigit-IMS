@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { RoleName } from '@prisma/client';
 import type { RequestUser } from '../types/request-user';
-import { FeatureFlagsService } from '../workflow-engine/ops/feature-flags.service';
+import { FeatureFlagsService, type WorkflowFeature } from '../workflow-engine/ops/feature-flags.service';
 
 /** Why HR refuses a step, as `error.code`. The website chooses its words and buttons by it. */
 export type HrRefusal =
@@ -91,7 +91,12 @@ export class HrOffice {
 
   /** Whether the company has the newer parts of HR. What they refuse on addresses from before is refused only then. */
   hasPeoplePartsIn(companyId: string): Promise<boolean> {
-    return this.flags.isEnabled(companyId, 'hr-people');
+    return this.has(companyId, 'hr-people');
+  }
+
+  /** Whether a part of HR is switched on for the company. */
+  has(companyId: string, feature: WorkflowFeature): Promise<boolean> {
+    return this.flags.isEnabled(companyId, feature);
   }
 
   /** Ask before a transaction starts: the switch is read outside it. */

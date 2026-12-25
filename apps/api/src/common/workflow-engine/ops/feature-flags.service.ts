@@ -123,6 +123,13 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
   'hr-notice': { description: 'The privacy notice for staff with its versions, who has read it, and the yes for the bank account.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
 };
 
+/**
+ * The parts that a part needs: it is off for a company while one of them is off. SoftDigit switches it on only after them,
+ * and none of them off while it is on (modules/config-admin/platform-feature-flags.service.ts). Only isEnabled asks for
+ * them: list and companyFilter say how its own switch stands.
+ */
+export const FEATURE_NEEDS: Partial<Record<WorkflowFeature, readonly WorkflowFeature[]>> = {};
+
 /** SystemSetting holding flags switched off for every tenant (the emergency off switch). */
 export const FLAG_KILLS_KEY = 'platform.feature_flag_kills';
 export type FlagKill = { at: string; byId: string; reason: string };
@@ -181,6 +188,13 @@ export class FeatureFlagsService {
   }
 
   async isEnabled(companyId: string, feature: WorkflowFeature): Promise<boolean> {
+    if (!(await this.isSwitchedOn(companyId, feature))) return false;
+    const needed = await Promise.all((FEATURE_NEEDS[feature] ?? []).map((one) => this.isEnabled(companyId, one)));
+    return needed.every(Boolean);
+  }
+
+  /** Its own switch, whatever it needs. */
+  private async isSwitchedOn(companyId: string, feature: WorkflowFeature): Promise<boolean> {
     if ((await this.killed())[feature]) return false;
     const cacheKey = this.key(companyId, feature);
     try {

@@ -11,6 +11,7 @@ import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-fl
 import { DepartmentsService } from '../employees/departments.service';
 import { EmployeesController } from '../employees/employees.controller';
 import { EmployeesService } from '../employees/employees.service';
+import { COMPANY_RULES } from './company-rules';
 import { HrSettingsController } from './hr-settings.controller';
 import { HrSettingsService } from './hr-settings.service';
 
@@ -132,8 +133,8 @@ describe('the addresses of the HR settings and of a department over HTTP', () =>
 /** Who may change what. What a change does is tested on a real database: test/hr-settings.e2e-spec.ts. */
 describe('who may change the HR settings and the departments', () => {
   const prisma = { $transaction: jest.fn().mockRejectedValue(new Error('allowed')) };
-  const services = (hrIsOn: boolean) => {
-    const office = new HrOffice({ isEnabled: async () => hrIsOn } as never);
+  const services = (hrIsOn: boolean, partIsOn = true) => {
+    const office = new HrOffice({ isEnabled: async (_: string, feature: string) => (feature === 'hr-office' ? hrIsOn : partIsOn) } as never);
     return { settings: new HrSettingsService(prisma as never, {} as never, office), departments: new DepartmentsService(prisma as never, {} as never, office) };
   };
   const actor = (more: Partial<RequestUser>) => ({ id: 'u1', companyId: 'c1', permissions: ['employee:write'], ...more }) as RequestUser;
@@ -157,6 +158,35 @@ describe('who may change the HR settings and the departments', () => {
     [true, { role: RoleName.ADMIN, seesPay: true }, 'PEOPLE_READ_ONLY'],
   ])('with an HR role in the company %s, %j: %s', async (hrIsOn, more, expected) => {
     expect(await changes(hrIsOn, more)).toEqual([expected, expected, expected, expected]);
+  });
+
+  it('a setting for the Owner alone is changed by nobody else, with an HR role in the company or without', async () => {
+    const replaced = jest.replaceProperty(COMPANY_RULES, 'NEW_PHONE', { ...COMPANY_RULES.NEW_PHONE, whoMayChange: 'OWNER' });
+    try {
+      expect((await changes(false, { role: RoleName.ADMIN })).slice(0, 2)).toEqual(['OWNER_ONLY', 'OWNER_ONLY']);
+      expect((await changes(true, { role: RoleName.ADMIN })).slice(0, 2)).toEqual(['PEOPLE_READ_ONLY', 'PEOPLE_READ_ONLY']);
+      expect((await changes(true, { role: RoleName.STAFF, isHr: true })).slice(0, 2)).toEqual(['OWNER_ONLY', 'OWNER_ONLY']);
+      for (const hrIsOn of [false, true]) expect((await changes(hrIsOn, { role: RoleName.OWNER })).slice(0, 2)).toEqual(['allowed', 'allowed']);
+    } finally {
+      replaced.restore();
+    }
+  });
+
+  it('a setting that came with a switch is not there for a company without it', async () => {
+    const replaced = jest.replaceProperty(COMPANY_RULES, 'NEW_PHONE', { ...COMPANY_RULES.NEW_PHONE, feature: 'hr-attendance' });
+    try {
+      const owner = actor({ role: RoleName.OWNER });
+      for (const [partIsOn, expected] of [[false, 'SETTING_UNKNOWN'], [true, 'allowed']] as const) {
+        const { settings } = services(false, partIsOn);
+        expect(await outcome(settings.set(owner, 'NEW_PHONE', SET))).toBe(expected);
+        expect(await outcome(settings.takeBack(owner, 'NEW_PHONE', ID))).toBe(expected);
+        const show = jest.spyOn(settings as unknown as { show: (companyId: string, keys: string[]) => Promise<unknown> }, 'show').mockImplementation(async (_, keys) => keys);
+        expect(await settings.list(owner)).toEqual(partIsOn ? ['NEW_PHONE', 'HR_CONTACT'] : ['HR_CONTACT']);
+        show.mockRestore();
+      }
+    } finally {
+      replaced.restore();
+    }
   });
 
   it('an unknown setting is not found, also by a name every object has', async () => {

@@ -4,7 +4,7 @@ import type { Redis } from 'ioredis';
 import type { PrismaService } from '@/prisma/prisma.service';
 import { WorkflowEngineController } from '../workflow-engine.controller';
 import { parseEnabled, ParseWorkflowFeaturePipe } from './feature-flag.pipe';
-import { FEATURE_FLAG_SCOPE, FeatureFlagsService, isWorkflowFeature, parseKills, WORKFLOW_FEATURES } from './feature-flags.service';
+import { FEATURE_FLAG_SCOPE, FEATURE_NEEDS, FeatureFlagsService, isWorkflowFeature, parseKills, WORKFLOW_FEATURES } from './feature-flags.service';
 
 const COMPANY = '11111111-1111-4111-8111-111111111111';
 
@@ -168,6 +168,19 @@ describe('FeatureFlagsService off switch', () => {
     expect(await service.companyFilter('simulation')).toEqual({ in: [] });
     const state = (await service.list(COMPANY)).find((f) => f.feature === 'simulation')!;
     expect(state).toMatchObject({ enabled: false, source: 'killed' });
+  });
+
+  it('a part is off while a part it needs is off, whatever its own switch says', async () => {
+    FEATURE_NEEDS['hr-notice'] = ['hr-people', 'hr-attendance'];
+    try {
+      const isOn = (kills: object, overrides: Record<string, boolean>) => withKills(kills, { overrides }).service.isEnabled(COMPANY, 'hr-notice');
+      const all = { 'hr-notice': true, 'hr-people': true, 'hr-attendance': true };
+      expect(await isOn({}, all)).toBe(true);
+      expect(await isOn({}, { ...all, 'hr-attendance': false })).toBe(false);
+      expect(await isOn({ 'hr-people': kill }, all)).toBe(false);
+    } finally {
+      delete FEATURE_NEEDS['hr-notice'];
+    }
   });
 
   it('leaves other flags alone', async () => {
