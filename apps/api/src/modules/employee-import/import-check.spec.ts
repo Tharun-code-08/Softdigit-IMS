@@ -68,7 +68,7 @@ describe('one row', () => {
     ['a day before 1900', { 'Date of birth': '01/01/0096' }, ['Date of birth: BAD_DATE']],
     ['the last day that is allowed', { 'Joining day': '24/12/2027' }, []],
     ['a day later than that', { 'Joining day': '25/12/2027' }, ['Joining day: TOO_LATE']],
-    ['somebody under 14 on the joining day', { 'Date of birth': '05/03/2010' }, ['Date of birth: TOO_YOUNG']],
+    ['somebody under 14 on the joining day', { 'Date of birth': '05/03/2010' }, ['Date of birth: UNDER_14']],
     ['somebody who was 14 then and is 16 now', { 'Date of birth': '04/03/2010' }, ['Date of birth: UNDER_18 (warning)']],
     ['a relative without saying who', { 'Father’s or husband’s name': 'Raman K' }, ['Father or husband: BOTH_NEEDED']],
     ['a relative without a name', { 'Father or husband': 'Father' }, ['Father’s or husband’s name: BOTH_NEEDED']],
@@ -163,9 +163,11 @@ describe('the rows together', () => {
     expect(codesOf(people(['Full name', 'Manager'], ['Meena Iyer', 'EMP-00002'], ['B Two', 'Meena Iyer']))).toEqual(['2 Full name: SAME_NAME (warning)', '3 Manager: MANAGER_UNCLEAR']);
   });
 
-  it('finds people who report to each other, and nobody below them', () => {
-    expect(codesOf(people(['Full name', 'Manager'], ['A One', 'B Two'], ['B Two', 'C Three'], ['C Three', 'A One'], ['D Four', 'A One'])))
-      .toEqual(['2 Manager: MANAGER_LOOP', '3 Manager: MANAGER_LOOP', '4 Manager: MANAGER_LOOP']);
+  it('finds people who report to each other, names them, and nobody below them', () => {
+    const checked = people(['Full name', 'Manager'], ['A One', 'B Two'], ['B Two', 'C Three'], ['C Three', 'A One'], ['D Four', 'A One']);
+    expect(codesOf(checked)).toEqual(['2 Manager: MANAGER_LOOP', '3 Manager: MANAGER_LOOP', '4 Manager: MANAGER_LOOP']);
+    expect(checked.result.rows[0].problems[0].text).toBe('A One reports to B Two, and that leads back to A One. People cannot report to each other in a circle. Change one of them.');
+    expect(check({ Manager: 'Priya Raman' }).result.rows[0].problems[0].text).toBe('Nobody can report to themselves. Type another manager.');
   });
 
   it('lists each new department once, as it is typed first', () => {
