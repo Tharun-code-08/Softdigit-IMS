@@ -54,11 +54,11 @@ describe('a file with opening totals', () => {
   });
 
   it.each<[Typed, string]>([
-    ['1,45,000.50', '145000.50'], ['145,000', '145000.00'], ['₹145000', '145000.00'], ['₹ 1,45,000', '145000.00'], [145000.5, '145000.50'], [145000.49999999997, '145000.50'], ['0', '0.00'], ['12', '12.00'],
+    ['1,45,000.50', '145000.50'], ['145,000', '145000.00'], ['₹145000', '145000.00'], ['₹ 1,45,000', '145000.00'], [145000.5, '145000.50'], [145000.49999999997, '145000.50'], ['0', '0.00'], ['12', '12.00'], [-0.0000000001, '0.00'], [100.0000009, '100.00'],
   ])('reads %s', (typed, amount) => expect(amounts(check([row({ [LAST]: typed })]))[0].at(-1)).toBe(amount));
 
   it.each<[string, Typed]>([
-    ['three decimals', '12.345'], ['three decimals as a number', 12.345], ['a word', 'none'], ['less than nothing', -1], ['less than nothing as text', '-1'], ['commas in the wrong place', '1,45'], ['commas in the wrong place', '14,5000'],
+    ['three decimals', '12.345'], ['three decimals as a number', 12.345], ['a millionth too much', 100.000001], ['a word', 'none'], ['less than nothing', -1], ['less than nothing as text', '-1'], ['commas in the wrong place', '1,45'], ['commas in the wrong place', '14,5000'],
     ['what Excel took for a date', { kind: 'day', text: '2026-05-01' }], ['more than fits', '1000000000000'], ['"Not taken yet" for pay', 'Not taken yet'],
   ])('refuses %s', (_what, typed) => expect(problemsOf(check([row({ [LAST]: typed })]))).toEqual([`2 ${LAST}: ${BAD}`]));
 
@@ -83,6 +83,18 @@ describe('a file with opening totals', () => {
     expect(problemsOf(checked)).toEqual([`2 ${SECOND}: TAX_OVER_LIMIT (warning): ₹2,560 together. The most for one tax year is ₹2,500.`]);
     expect(checked.result.errors).toBe(0);
     expect(problemsOf(check([row({ [FIRST]: 1250, [SECOND]: 1250 })]))).toEqual([]);
+  });
+
+  it('takes the limit of the first month', () => {
+    const law = [{ state: '', key: 'PT_LIMIT', validFrom: parseDay('1900-01-01'), value: { yearly: 2500 } }, { state: '', key: 'PT_LIMIT', validFrom: parseDay('2027-01-02'), value: { yearly: 3000 } }];
+    const cells = { [FIRST]: 1250, [SECOND]: 1310 };
+    expect(problemsOf(check([row(cells)], { law }))).toEqual([expect.stringContaining('₹2,500')]);
+    expect(problemsOf(check([row(cells)], { law: [law[0], { ...law[1], validFrom: JANUARY }] }))).toEqual([]);
+  });
+
+  it('last year is asked from whoever joined during it, and not from whoever joined after it', () => {
+    const joined = (day: string) => problemsOf(check([row({ [LAST]: '' })], with_({ joiningDate: parseDay(day) }))).length;
+    expect([joined('2025-08-01'), joined('2026-03-31'), joined('2026-04-01')]).toEqual([1, 1, 0]);
   });
 
   it('income tax that is left empty is 0; last year is not known then, with a warning for whoever was here', () => {
@@ -116,6 +128,12 @@ describe('a file with opening totals', () => {
     expect([problemsOf(checked), checked.people]).toEqual([[`2 ${NUMBER}: ${problem}`], []]);
   });
 
+  it('says of the own record and of hidden pay nothing else', () => {
+    const people = [works('hr', 'EMP-00001', 'Meena Iyer', { notPaidFrom: JANUARY }), works('hidden', 'EMP-00002', 'Ravi Shah', { isHidden: true, notPaidFrom: JANUARY })];
+    const codes = check([row({ [NUMBER]: 'EMP-00001', Name: '' }), row({ [NUMBER]: 'EMP-00002', Name: '' })], { people }).result.rows.map(({ problems }) => problems.map(({ code }) => code));
+    expect(codes).toEqual([['OWN_RECORD'], ['PAY_HIDDEN']]);
+  });
+
   it('finds a person who is there twice, and another name beside the number', () => {
     expect(problemsOf(check([row(), row()]))).toEqual([2, 3].map((at) => `${at} ${NUMBER}: NUMBER_TWICE: This number is in the file twice.`));
     expect(problemsOf(check([row({ Name: 'Usha Rao' })]))).toEqual(['2 Name: OTHER_NAME (warning): EMP-00012 is Asha Rao here.']);
@@ -137,6 +155,10 @@ describe('a file with opening totals', () => {
 
     it('a lower pay is compared with what is there', () => {
       expect(problemsOf(check([['EMP-00012', 140_000]], with_({ saved }), [NUMBER, PAY]))).toEqual([`2 ${PART}: MORE_THAN_PAY: This cannot be more than the pay.`]);
+    });
+
+    it('the same amounts for another first month are a change', () => {
+      expect(check([row()], with_({ saved: { ...saved, firstMonth: monthStart('2026-12') } })).result).toMatchObject({ people: 1, changed: 1 });
     });
 
     it('those for another first month count as none', () => {
@@ -171,9 +193,18 @@ describe('a file with opening totals', () => {
 });
 
 it('totals typed for one person follow the same rules', () => {
-  expect(wrongTotals(totals())).toEqual([]);
-  expect(wrongTotals(totals({ payWithoutBonus: '162000.01', incomeTax: '170000' })).map(({ field, code }) => [field, code])).toEqual([['payWithoutBonus', 'MORE_THAN_PAY'], ['incomeTax', 'MORE_THAN_PAY']]);
-  expect(wrongTotals(totals({ lastYearPay: '-1', ptFirstHalf: '1000000', ptSecondHalf: '0.001' })).map(({ field, code }) => [field, code])).toEqual([['ptFirstHalf', 'BAD_AMOUNT'], ['ptSecondHalf', 'BAD_AMOUNT'], ['lastYearPay', 'BAD_AMOUNT']]);
+  expect(wrongTotals(totals(), JANUARY)).toEqual([]);
+  expect(wrongTotals(totals({ payWithoutBonus: '162000.01', incomeTax: '170000' }), JANUARY).map(({ field, code }) => [field, code])).toEqual([['payWithoutBonus', 'MORE_THAN_PAY'], ['incomeTax', 'MORE_THAN_PAY']]);
+  expect(wrongTotals(totals({ lastYearPay: '-1', ptFirstHalf: '1000000', ptSecondHalf: '0.001' }), JANUARY).map(({ field, code }) => [field, code])).toEqual([['ptFirstHalf', 'BAD_AMOUNT'], ['ptSecondHalf', 'BAD_AMOUNT'], ['lastYearPay', 'BAD_AMOUNT']]);
+});
+
+it('totals typed for one person hold nothing that the first month does not ask for', () => {
+  const april = monthStart('2027-04');
+  const none = { pay: '0', payWithoutBonus: '0', incomeTax: '0', ptFirstHalf: null, ptSecondHalf: null };
+  expect(wrongTotals(totals(none), april)).toEqual([]);
+  expect(wrongTotals(totals({ ...none, ptFirstHalf: '0' }), april)).toEqual([]);
+  expect(wrongTotals(totals({ ...none, pay: '100000' }), april)).toEqual([{ field: 'pay', code: 'NOT_ASKED', text: 'With April 2027 as the first month this is not asked for. Leave it at 0.' }]);
+  expect(wrongTotals(totals({ ptSecondHalf: '1' }), monthStart('2027-10')).map(({ field, code }) => [field, code])).toEqual([['ptSecondHalf', 'NOT_ASKED']]);
 });
 
 it('totals are asked for from everybody who works here in the first month and did before', () => {

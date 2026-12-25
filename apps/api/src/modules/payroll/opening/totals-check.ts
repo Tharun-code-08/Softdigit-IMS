@@ -39,7 +39,7 @@ const isTax = (field: TotalsField) => field === 'ptFirstHalf' || field === 'ptSe
 const ZERO = new Prisma.Decimal(0);
 
 const WRONG = { BAD_AMOUNT: 'Type an amount such as 145000 or 145000.50.', MORE_THAN_PAY: 'This cannot be more than the pay.' } as const;
-type Wrong = { field: TotalsField; code: keyof typeof WRONG; text: string };
+type Wrong = { field: TotalsField; code: keyof typeof WRONG | 'NOT_ASKED'; text: string };
 
 /** The digits in groups of two or three, and at the end three, or without groups. */
 const AMOUNT = /^₹?\s*(\d+|\d{1,3}(?:,\d{2,3})*,\d{3})(\.\d+)?$/;
@@ -49,18 +49,20 @@ export const amountOf: CellReader<Prisma.Decimal> = ({ kind, text }) => {
   const typed = kind === 'number' ? text : kind === 'text' && AMOUNT.test(text) ? text.replace(/[₹,\s]/g, '') : null;
   const amount = typed === null ? null : new Prisma.Decimal(typed);
   const rounded = amount?.toDecimalPlaces(2);
-  if (!amount || !rounded || rounded.isNegative() || amount.minus(rounded).abs().gte('0.000001')) throw new CellProblem('BAD_AMOUNT', WRONG.BAD_AMOUNT);
-  return rounded;
+  if (!amount || !rounded || rounded.lt(0) || amount.minus(rounded).abs().gte('0.000001')) throw new CellProblem('BAD_AMOUNT', WRONG.BAD_AMOUNT);
+  return rounded.abs();
 };
 /** The same, or in words that nothing was taken yet. */
 export const taxOf: CellReader<Prisma.Decimal> = (cell) => (same(cell.text) === 'not taken yet' ? ZERO : amountOf(cell));
 
 /** Totals that cannot be, for the file and for one person typed in. */
-export function wrongTotals(totals: Totals): Wrong[] {
-  const wrong = (field: TotalsField, code: Wrong['code']): Wrong => ({ field, code, text: WRONG[code] });
+export function wrongTotals(totals: Totals, firstMonth: Date): Wrong[] {
+  const { fields } = totalsSpan(firstMonth);
+  const wrong = (field: TotalsField, code: keyof typeof WRONG): Wrong => ({ field, code, text: WRONG[code] });
   return TOTALS_FIELDS.flatMap((field) => {
     const amount = totals[field];
     if (!amount) return [];
+    if (!fields.includes(field)) return amount.isZero() ? [] : { field, code: 'NOT_ASKED', text: `With ${monthInWords(firstMonth)} as the first month this is not asked for. Leave it at 0.` };
     // More does not fit into the column.
     if (amount.isNegative() || amount.dp() > 2 || amount.gte(isTax(field) ? 1e6 : 1e12)) return wrong(field, 'BAD_AMOUNT');
     return (field === 'payWithoutBonus' || field === 'incomeTax') && amount.gt(totals.pay) ? wrong(field, 'MORE_THAN_PAY') : [];
@@ -83,10 +85,11 @@ export function checkTotals(sheet: Sheet, checksum: string, company: TotalsCompa
   const header = readHeader(sheet, columns.map(({ name }) => name), [NUMBER_COLUMN]);
   const rows = filledRows(sheet, header).map(({ number, cells }) => new Row(number, cells, header.columnOf));
   const found = peopleIn(rows, header, company.people, (person) => {
-    const why = whyNoTotals(person, firstMonth);
-    if (why) return { code: 'NOT_HERE_THEN', text: `${why} Delete the row.` };
+    // First, because anything else would tell something about them.
     if (own.includes(person.id)) return { code: 'OWN_RECORD', text: 'The Owner enters this. Delete the row.' };
-    return person.isHidden ? { code: 'PAY_HIDDEN', text: 'The Owner enters this. Delete the row.' } : null;
+    if (person.isHidden) return { code: 'PAY_HIDDEN', text: 'The Owner enters this. Delete the row.' };
+    const why = whyNoTotals(person, firstMonth);
+    return why ? { code: 'NOT_HERE_THEN', text: `${why} Delete the row.` } : null;
   });
   const columnOf = new Map(columns.flatMap(({ name, field }) => (field ? [[field, name] as const] : [])));
   const people = found.flatMap(({ row, person }) => {
@@ -125,7 +128,7 @@ function totalsOf(row: Row<string>, person: TotalsPerson, columnOf: ReadonlyMap<
   };
   const hasErrors = () => row.problems.filter(({ kind }) => kind === 'ERROR').length > errorsBefore;
   // Only once every cell is an amount: otherwise it would be compared with something that nobody typed.
-  if (!hasErrors()) for (const { field, code, text } of wrongTotals(totals)) row.error(columnOf.get(field)!, code, text);
+  if (!hasErrors()) for (const { field, code, text } of wrongTotals(totals, firstMonth)) row.error(columnOf.get(field)!, code, text);
   if (hasErrors()) return null;
   warnAbout(row, person, totals, columnOf, { firstMonth, law, tellsTaxFree });
   return totals;

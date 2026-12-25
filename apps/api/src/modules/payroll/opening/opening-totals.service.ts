@@ -151,11 +151,8 @@ function shown(user: RequestUser, rules: HrRules, person: TotalsStaff, firstMont
 
 /** What was typed for one person, or a refusal that names the field. */
 function totalsOf(typed: Record<keyof Totals, string | null>, firstMonth: Date): Totals {
-  const { fields } = totalsSpan(firstMonth);
   const totals = Object.fromEntries(TOTALS_FIELDS.map((field) => [field, typed[field] === null ? null : new Prisma.Decimal(typed[field])])) as Totals;
-  const extra = TOTALS_FIELDS.find((field) => !fields.includes(field) && totals[field]?.gt(0));
-  if (extra) throw refused(extra, `With ${monthInWords(firstMonth)} as the first month this is not asked for.`);
-  const [wrong] = wrongTotals(totals);
+  const [wrong] = wrongTotals(totals, firstMonth);
   if (wrong) throw refused(wrong.field, wrong.text);
   return totals;
 }
