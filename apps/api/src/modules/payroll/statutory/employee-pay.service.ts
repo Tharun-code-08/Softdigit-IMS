@@ -12,7 +12,7 @@ import { amountsOn, pricedLines } from '../pay-amounts';
 import { formatDay, parseDay } from '../pay-lines';
 import { monthsLater, monthStart, monthText } from '../pay-months';
 import { PayrollService } from '../payroll.service';
-import { changePerson, decideEsi, decidePf, mayDecide, personMonth, type PersonWork } from './change-person';
+import { changePerson, decideEsi, decidePf, logDecided, mayDecide, personMonth, type PersonWork } from './change-person';
 import { loadCoverFacts, monthAsked } from './cover-facts';
 import { coverSpan, later, openCovers } from './covers';
 import type { EmployeePayDto, SetEsiDto, SetFactsDto, SetPfDto } from './employee-pay.dto';
@@ -41,8 +41,11 @@ export class EmployeePayService {
     const today = await companyToday(this.prisma, companyId);
     const { company, people: [person] } = await loadCoverFacts(this.prisma, companyId, [employeeId]);
     const span = coverSpan(monthAsked(company, month, today), today);
-    const now = later(span.from, monthsLater(today, 0));
+    const thisMonth = monthsLater(today, 0);
+    const now = later(span.from, thisMonth);
     const seesAll = isOwnerOrHr(user);
+    // Everybody else hears of ESI as it is today, whatever month the page is about.
+    const esiMonth = seesAll ? now : thisMonth;
     const open = seesAll ? openCovers(person, company, span.from, span.to) : { pf: null, esi: null };
 
     const writers = [...person.entries.map(({ createdById }) => createdById), ...[...person.pf, ...person.esi].map(({ enteredById }) => enteredById)];
@@ -72,7 +75,7 @@ export class EmployeePayService {
         open: shownOpen(open.pf),
       },
       esi: company.esiSince && {
-        covers: decisions(seesAll ? person.esi : inOrOut(person.esi, now), now).map((one) => ({ month: monthText(one.month), state: one.state, cover: one.cover, until: one.until && formatDay(one.until), ...entered(one) })),
+        covers: decisions(seesAll ? person.esi : inOrOut(person.esi, esiMonth), esiMonth).map((one) => ({ month: monthText(one.month), state: one.state, cover: one.cover, until: one.until && formatDay(one.until), ...(seesAll ? entered(one) : { reason: null, by: null, at: null }) })),
         open: shownOpen(open.esi),
       },
       facts: seesAll ? factsOf(person.statutory) : null,
@@ -104,7 +107,7 @@ export class EmployeePayService {
   }
 
   private async change(user: RequestUser, employeeId: string, version: number, work: PersonWork): Promise<EmployeePayDto> {
-    await changePerson({ prisma: this.prisma, audit: this.audit, hrOffice: this.hrOffice }, user, employeeId, version, work);
+    if (await changePerson({ prisma: this.prisma, hrOffice: this.hrOffice }, user, employeeId, version, work)) await logDecided(this.audit, user, employeeId);
     return this.of(user, employeeId);
   }
 }

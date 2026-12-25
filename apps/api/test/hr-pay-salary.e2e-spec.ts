@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import type { HttpException } from '@nestjs/common';
+import { type HttpException, Logger } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { BillingCycle, Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import { HrOffice } from '../src/common/auth/hr-office.service';
@@ -7,6 +7,7 @@ import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { AuditService } from '../src/modules/audit/audit.service';
+import * as hrHistory from '../src/modules/employees/hr-history';
 import { HrHistoryService } from '../src/modules/employees/hr-history.service';
 import type { CreateSalaryComponentDto } from '../src/modules/payroll/dto/create-salary-component.dto';
 import type { CreateStructureLineDto } from '../src/modules/payroll/dto/create-structure-line.dto';
@@ -649,6 +650,36 @@ import { decideCovers, payReady } from './helpers/pay-ready';
         expect((await list(own, own.owner, { show: 'open' })).people.map(({ employee }) => employee.name)).toEqual(['Bala', 'Chitra', 'Esha', 'Meena']);
       });
 
+      it('something unexpected for one person stops nobody else, and a decision that is stored counts as saved', async () => {
+        const own = await payCompany();
+        const [bala, chitra] = [await hire(own, 'Bala'), await hire(own, 'Chitra')];
+        for (const employeeId of [own.employeeId, bala, chitra]) await setPay(own, own.basic, 18_000, '2026-01-01', { employeeId });
+        const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+        const { recordHrChange } = hrHistory;
+        const write = jest.spyOn(hrHistory, 'recordHrChange').mockImplementation(async (tx, user, entry) => {
+          if (entry.employeeId === bala) throw new Error('Failing row contains (18000.00)');
+          return recordHrChange(tx, user, entry);
+        });
+        const shown = proposed(await list(own));
+        expect(shown.map(({ employeeId }) => employeeId)).toEqual([own.employeeId, bala, chitra]);
+        try {
+          expect(await accept(own, shown)).toEqual({ saved: 2, left: [{ employeeId: bala, text: 'This could not be finished. Load the list again.' }] });
+          expect(logged.mock.calls).toEqual([[expect.stringContaining(bala)]]);
+          expect(JSON.stringify(logged.mock.calls)).not.toContain('18000');
+          expect((await list(own, own.owner, { show: 'open' })).people.map(({ employee }) => employee.name)).toEqual(['Bala']);
+          write.mockRestore();
+
+          const withoutLog = new CoversService(prisma, { logRequired: async () => { throw new Error('No audit log'); } } as never, new HrOffice(flags));
+          const rest = proposed(await list(own, own.owner, { show: 'open' }));
+          expect(await as(own, () => withoutLog.accept(own.owner, { people: rest }))).toEqual({ saved: 1, left: [] });
+          expect(logged).toHaveBeenCalledTimes(2);
+          expect((await list(own)).open).toBe(0);
+        } finally {
+          write.mockRestore();
+          logged.mockRestore();
+        }
+      });
+
       it('the start in the same moment as pay, a decision or a fact: each is done or refused by its rule, and what is stored fits', async () => {
         const both = async (work: (own: Pay, rent: string) => Promise<unknown>) => {
           const own = await payCompany();
@@ -756,9 +787,14 @@ import { decideCovers, payReady } from './helpers/pay-ready';
           'PAY_ESI_SET: month - > 2027-02, esiCover IN > UNTIL_PERIOD_END, until - > 2027-03-31',
           'PAY_ESI_SET: month - > 2027-03, esiCover UNTIL_PERIOD_END > OUT, until 2027-03-31 > - (Health)',
         ]);
-        const forOthers = [
-          'PAY_PF_SET: month - > 2027-01, pfCover - > OUT, employeeOn - > CEILING, employerOn - > CEILING', 'PAY_ESI_SET: month - > 2027-01, esiCover - > IN', 'PAY_ESI_SET: month - > 2027-03, esiCover IN > OUT',
-        ];
+        const decided = 'PAY_PF_SET: month - > 2027-01, pfCover - > OUT, employeeOn - > CEILING, employerOn - > CEILING';
+        const [isIn, isOut] = ['PAY_ESI_SET: month - > 2027-01, esiCover - > IN', 'PAY_ESI_SET: month - > 2027-03, esiCover IN > OUT'];
+        // What is decided about ESI is there from its month on.
+        expect(await story(own, admin, COVERS_AND_FACTS)).toEqual([decided]);
+        at('2027-02-10');
+        expect(await story(own, admin, COVERS_AND_FACTS)).toEqual([decided, isIn]);
+        at('2027-03-01');
+        const forOthers = [decided, isIn, isOut];
         expect(await story(own, admin, COVERS_AND_FACTS)).toEqual(forOthers);
         expect(await story(own, admin, /PAY_SET/)).toHaveLength(2);
         // Also when the HR role is switched off again.
@@ -772,7 +808,7 @@ import { decideCovers, payReady } from './helpers/pay-ready';
         await setFacts(own, { disabilityFrom: '2026-12-01' });
         await accept(own, proposed(await list(own)));
         const logged = await prisma.auditLog.findMany({ where: { companyId: own.companyId, entityType: 'EMPLOYEE_SALARY' }, orderBy: { createdAt: 'asc' } });
-        expect(logged.slice(1).map(({ newValues }) => newValues)).toEqual(['PERSON_FACTS_SET', 'PAY_PF_SET', 'PAY_ESI_SET'].map((event) => ({ event })));
+        expect(logged.slice(1).map(({ newValues }) => newValues)).toEqual(Array(2).fill({ event: 'PERSON_PAY_DECIDED' }));
         expect(JSON.stringify(logged)).not.toMatch(/agreed|disability|2026-12-01|18000|18_000/i);
       });
 

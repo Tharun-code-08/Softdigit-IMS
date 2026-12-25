@@ -31,7 +31,9 @@ describe('ESI as in or out', () => {
     ['is out since that day, and HR has said so too', [cover('2027-01', 'UNTIL_PERIOD_END', '2027-03-31'), cover('2027-05', 'OUT')], ['2027-01 IN', '2027-04 OUT']],
     ['came in again before it', [cover('2027-01', 'UNTIL_PERIOD_END', '2027-03-31'), cover('2027-03', 'IN')], ['2027-01 IN']],
     ['went out before it', [cover('2027-01', 'UNTIL_PERIOD_END', '2027-03-31'), cover('2027-03', 'OUT')], ['2027-01 IN', '2027-03 OUT']],
-    ['will be out', [cover('2027-01', 'IN'), cover('2027-07', 'OUT')], ['2027-01 IN', '2027-07 OUT']],
+    ['will be out', [cover('2027-01', 'IN'), cover('2027-07', 'OUT')], ['2027-01 IN']],
+    ['stays in until a day to come, and is out from then on', [cover('2027-04', 'UNTIL_PERIOD_END', '2027-09-30'), cover('2027-10', 'OUT')], ['2027-04 IN']],
+    ['is decided only for a month to come', [cover('2027-07', 'IN'), cover('2027-08', 'OUT')], ['2027-07 IN']],
   ])('somebody who %s', (_, covers, months) => expect(shown(...covers)).toEqual(months));
 });
 

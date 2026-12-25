@@ -7,9 +7,10 @@ import type { RequestUser } from '../../common/types/request-user';
 import { startOfDayIn } from '../../common/utils/business-date';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { requireCompanyId } from '../../common/utils/shop-scope';
-import { companyTimeZone } from '../../common/utils/tenant-today';
+import { companyTimeZone, companyToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
+import { monthsLater, monthText } from '../payroll/pay-months';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
 import { DOCUMENT_ACTIONS, JOB_ACTIONS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LoginAction, type NoticeAction, type RightsAction, type SetupAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
@@ -62,9 +63,11 @@ const IN_ESI = ['IN', 'UNTIL_PERIOD_END'];
 const inOrOut = (cover: HrChange['to']) => (cover && IN_ESI.includes(cover) ? 'IN' : cover);
 /** A decision as everybody but the Owner and HR reads it: ESI is only in or out. */
 const withoutUntil = (changes: HrChange[]) => changes.filter(({ field }) => field !== 'until').map((change) => (change.field === 'esiCover' ? { ...change, from: inOrOut(change.from), to: inOrOut(change.to) } : change));
-/** A decision after which somebody is in ESI as before. */
-const STAYS_IN_ESI: Prisma.HrHistoryWhereInput = {
-  action: 'PAY_ESI_SET', OR: IN_ESI.flatMap((from) => IN_ESI.map((to) => ({ changes: { array_contains: [{ field: 'esiCover', from, to }] } }))),
+/** Decisions about ESI that only the Owner and HR read: those after which somebody is in as before, and those for a month to come, which is 12 months ahead at most. */
+const onlyForHr = (today: Date): Prisma.HrHistoryWhereInput => {
+  const same = IN_ESI.flatMap((from) => IN_ESI.map((to) => ({ field: 'esiCover', from, to })));
+  const coming = Array.from({ length: 12 }, (_, at) => ({ field: 'month', to: monthText(monthsLater(today, at + 1)) }));
+  return { action: 'PAY_ESI_SET', OR: [...same, ...coming].map((change) => ({ changes: { array_contains: [change] } })) };
 };
 
 /** Fields whose value is an id, shown by name. */
@@ -108,7 +111,7 @@ export class HrHistoryService {
         { action: { in: NOTICE } },
       ],
       login: [{ action: { in: LOGIN } }],
-      pay: seesPay ? [{ action: { in: seesReasons ? [...PAY, ...FACTS] : PAY }, ...notHidden, ...(seesReasons ? {} : { NOT: STAYS_IN_ESI }) }] : [],
+      pay: seesPay ? [{ action: { in: seesReasons ? [...PAY, ...FACTS] : PAY }, ...notHidden, ...(seesReasons ? {} : { NOT: onlyForHr(await companyToday(this.prisma, companyId)) }) }] : [],
       run: seesPay ? [{ action: { in: RUN } }] : [],
       rights: [{ action: { in: RIGHTS } }],
       setup: [{ action: { in: seesAttendance ? [...SETUP, ...ATTENDANCE] : SETUP } }],

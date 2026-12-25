@@ -39,11 +39,11 @@ export function decisions<T extends { month: Date }>(covers: readonly T[], month
 }
 
 /**
- * Who is in ESI, for everybody but the Owner and HR: only the months from which on the person is in or out. The month after a
- * last day is one of them once it has come.
+ * Who is in ESI up to a month, for everybody but the Owner and HR: only the months from which on the person is in or out. Later
+ * ones are left out, but for the first decision, which holds before its month too.
  */
 export function inOrOut(covers: readonly HrEsiCover[], month: Date): HrEsiCover[] {
-  const oldestFirst = [...covers].sort((a, b) => a.month.getTime() - b.month.getTime());
+  const oldestFirst = [...covers].sort((a, b) => a.month.getTime() - b.month.getTime()).filter((cover, at) => at === 0 || cover.month <= month);
   const all = oldestFirst.flatMap((cover, at) => {
     if (!cover.until) return cover;
     const [isIn, out] = [{ ...cover, cover: 'IN' as const, until: null }, dayAfter(cover.until)];

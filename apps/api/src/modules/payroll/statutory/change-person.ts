@@ -37,12 +37,12 @@ export const mayDecide = (user: RequestUser, rules: HrRules, person: Pick<PayPer
  * written.
  */
 export async function changePerson(
-  { prisma, audit, hrOffice }: { prisma: PrismaService; audit: AuditService; hrOffice: HrOffice }, user: RequestUser, employeeId: string, version: number, work: PersonWork,
+  { prisma, hrOffice }: { prisma: PrismaService; hrOffice: HrOffice }, user: RequestUser, employeeId: string, version: number, work: PersonWork,
 ): Promise<boolean> {
   const companyId = requireCompanyId(user);
   const rules = await hrOffice.rulesFor(user);
   assertMayDecide(rules);
-  const lines = await runSerializableTxWithRetry(prisma, async (tx) => {
+  return runSerializableTxWithRetry(prisma, async (tx) => {
     const employee = await lockEmployee(tx, companyId, employeeId);
     if (!employee) throw new NotFoundException('Employee not found');
     assertPayShown(user, employee);
@@ -50,18 +50,17 @@ export async function changePerson(
     const { company, people: [person] } = await loadCoverFacts(tx, companyId, [employeeId]);
     await assertUnchanged(tx, version, person.statutory);
     const change = await work(tx, { person, company, today: await companyToday(tx, companyId) });
-    if (!change) return [];
+    if (!change) return false;
     const row = { ...change.facts, changedById: user.id, changedAt: new Date() };
     await tx.hrPersonStatutory.upsert({ where: { employeeId }, create: { ...row, employeeId, companyId, version: 1 }, update: { ...row, version: { increment: 1 } } });
     for (const line of change.lines) await recordHrChange(tx, user, { ...line, employeeId });
-    return change.lines;
+    return true;
   });
-  // The audit log gets only what was done. The rest is in the history.
-  for (const { action } of lines) {
-    await audit.logRequired({ companyId, userId: user.id, action: AuditAction.UPDATE, entityType: 'EMPLOYEE_SALARY', entityId: employeeId, newValues: { event: action } });
-  }
-  return lines.length > 0;
 }
+
+/** After a change was written. One event for all of them: what was decided or entered is only in the history. */
+export const logDecided = (audit: AuditService, user: RequestUser, employeeId: string): Promise<void> =>
+  audit.logRequired({ companyId: requireCompanyId(user), userId: user.id, action: AuditAction.UPDATE, entityType: 'EMPLOYEE_SALARY', entityId: employeeId, newValues: { event: 'PERSON_PAY_DECIDED' } });
 
 /** Not before the first month of the new payroll, and not before the person joins. */
 export const personMonth = (field: string, month: string, { person, company, today }: PersonNow): Date => checkedPayMonth(field, month, today, company.firstMonth, person.joiningDate);

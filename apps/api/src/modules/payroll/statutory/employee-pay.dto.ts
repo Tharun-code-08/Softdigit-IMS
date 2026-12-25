@@ -231,15 +231,15 @@ class DecisionDto {
 
   @ApiProperty({ type: String, nullable: true, description: 'Only for the Owner and HR' })
   reason!: string | null;
+}
 
+class PfDecisionDto extends DecisionDto {
   @ApiProperty({ example: 'Meena Iyer' })
   by!: string;
 
   @ApiProperty({ format: 'date-time' })
   at!: string;
-}
 
-class PfDecisionDto extends DecisionDto {
   @ApiProperty({ enum: HrPfCoverKind })
   cover!: HrPfCoverKind;
 
@@ -251,6 +251,12 @@ class PfDecisionDto extends DecisionDto {
 }
 
 class EsiDecisionDto extends DecisionDto {
+  @ApiProperty({ type: String, nullable: true, description: 'Only for the Owner and HR', example: 'Meena Iyer' })
+  by!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Only for the Owner and HR' })
+  at!: string | null;
+
   @ApiProperty({ enum: HrEsiCoverKind, description: 'IN or OUT for everybody but the Owner and HR' })
   cover!: HrEsiCoverKind;
 
@@ -290,7 +296,7 @@ class PersonPfDto {
 }
 
 class PersonEsiDto {
-  @ApiProperty({ type: [EsiDecisionDto], description: 'Newest first' })
+  @ApiProperty({ type: [EsiDecisionDto], description: 'Newest first. Everybody but the Owner and HR get only the changes between in and out up to this month' })
   covers!: EsiDecisionDto[];
 
   @ApiProperty({ type: OpenEsiDto, nullable: true, description: OPEN })
@@ -367,7 +373,7 @@ class CoverPfDto {
 }
 
 class CoverEsiDto {
-  @ApiProperty({ enum: HrEsiCoverKind, nullable: true, description: 'IN or OUT for everybody but the Owner and HR' })
+  @ApiProperty({ enum: HrEsiCoverKind, nullable: true, description: 'For everybody but the Owner and HR: IN or OUT as it is this month' })
   now!: HrEsiCoverKind | null;
 
   @ApiProperty({ type: String, format: 'date', nullable: true })
