@@ -38,4 +38,11 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
     },
     text: (value, names) => (value === null ? 'The Owner' : (names.get(value) ?? NO_LONGER_HERE)),
   },
+  DAYS_FROM: {
+    check: (value) => {
+      if (value !== 'TYPED') throw refused('value', 'Choose TYPED.');
+      return value;
+    },
+    text: (value) => (value === null ? 'Nobody has chosen yet' : 'HR types them'),
+  },
 };

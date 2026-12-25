@@ -7,6 +7,7 @@ import type { RequestUser } from '../src/common/types/request-user';
 import { EmailNotificationsService } from '../src/modules/email-notifications/email-notifications.service';
 import { AuditService } from '../src/modules/audit/audit.service';
 import { SubscriptionService } from '../src/modules/billing/subscription.service';
+import { lawOn, loadLawValues, TAMIL_NADU } from '../src/modules/hr-settings/law-values';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { seedWorkflowMasterData } from './helpers/workflow-fixture';
@@ -172,6 +173,7 @@ describe('Row-level security coverage (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     const a = await seedWorkflowMasterData(app);
     const b = await seedWorkflowMasterData(app);
+    const confirmed = { amounts: [0, 135, 315, 690, 1025, 1250], document: 'Notice', documentDate: new Date('2026-10-05'), confirmedAt: new Date() };
     // One row in each of the HR tables of B.
     const hr = await asTenant(b.companyId, async () => {
       const department = await prisma.department.create({ data: { companyId: b.companyId, name: 'Stores' } });
@@ -181,13 +183,16 @@ describe('Row-level security coverage (e2e)', () => {
         data: { companyId: b.companyId, employeeId: employee.id, componentId: component.id, amount: 100, payType: 'MONTHLY', typedOn: new Date('2026-01-01'), effectiveFrom: new Date('2026-01-01') },
       });
       const run = await prisma.payrollRun.create({ data: { companyId: b.companyId, periodYear: 2026, periodMonth: 1 } });
-      const payslip = await prisma.payslip.create({ data: { runId: run.id, companyId: b.companyId, employeeId: employee.id } });
+      const payslip = await prisma.payslip.create({ data: { runId: run.id, companyId: b.companyId, employeeId: employee.id, forYear: 2026, forMonth: 1 } });
       const payslipLine = await prisma.payslipLine.create({ data: { payslipId: payslip.id, name: 'Basic pay', type: 'EARNING', amount: 100 } });
       const secret = await prisma.employeeSecret.create({ data: { companyId: b.companyId, employeeId: employee.id, kind: 'BANK_ACCOUNT', hint: '1234', kekId: 'k', wrappedKey: 'x', ciphertext: 'x' } });
       const entry = await prisma.hrHistory.create({ data: { companyId: b.companyId, actorId: employee.id, employeeId: employee.id, action: 'EMPLOYEE_ADDED', changes: [] } });
       const alert = await prisma.hrOwnerAlert.create({ data: { companyId: b.companyId, historyId: entry.id, kind: 'PAY', marked: true } });
       const account = await prisma.hrBankAccount.create({ data: { companyId: b.companyId, employeeId: employee.id, way: 'UPI', upiId: 'probe@bank', applied: true, enteredAt: new Date() } });
-      return { department, employee, component, payLine, run, payslip, payslipLine, secret, entry, alert, account };
+      const payroll = await prisma.hrPayroll.create({ data: { companyId: b.companyId, version: 1, changedById: employee.id, changedAt: new Date() } });
+      const place = await prisma.hrLocalBody.create({ data: { companyId: b.companyId, name: 'Madurai', kind: 'TOWN' } });
+      const rate = await prisma.hrLocalBodyRate.create({ data: { ...confirmed, companyId: b.companyId, localBodyId: place.id, validFrom: new Date('2026-10-01'), confirmedById: employee.id } });
+      return { department, employee, component, payLine, run, payslip, payslipLine, secret, entry, alert, account, payroll, place, rate };
     });
     const visible = (companyId: string) =>
       asTenant(companyId, () =>
@@ -203,10 +208,13 @@ describe('Row-level security coverage (e2e)', () => {
           prisma.hrHistory.count({ where: { id: hr.entry.id } }),
           prisma.hrOwnerAlert.count({ where: { id: hr.alert.id } }),
           prisma.hrBankAccount.count({ where: { id: hr.account.id } }),
+          prisma.hrPayroll.count({ where: { companyId: hr.payroll.companyId } }),
+          prisma.hrLocalBody.count({ where: { id: hr.place.id } }),
+          prisma.hrLocalBodyRate.count({ where: { id: hr.rate.id } }),
         ]),
       );
-    expect(await visible(b.companyId)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
-    expect(await visible(a.companyId)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(await visible(b.companyId)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(await visible(a.companyId)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
     // A cannot change B's rows, by B's ids...
     const changed = await asTenant(a.companyId, () =>
@@ -222,9 +230,12 @@ describe('Row-level security coverage (e2e)', () => {
         prisma.hrHistory.deleteMany({ where: { id: hr.entry.id } }),
         prisma.hrOwnerAlert.deleteMany({ where: { id: hr.alert.id } }),
         prisma.hrBankAccount.updateMany({ where: { id: hr.account.id }, data: { upiId: 'from-a@bank' } }),
+        prisma.hrPayroll.updateMany({ where: { companyId: hr.payroll.companyId }, data: { firstMonth: new Date('2027-01-01') } }),
+        prisma.hrLocalBody.updateMany({ where: { id: hr.place.id }, data: { name: 'from A' } }),
+        prisma.hrLocalBodyRate.deleteMany({ where: { id: hr.rate.id } }),
       ]),
     );
-    expect(changed.map((result) => result.count)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(changed.map((result) => result.count)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
     // ...nor add rows to B. A payslip line has no company of its own: it follows its payslip.
     const companyId = b.companyId;
@@ -234,12 +245,15 @@ describe('Row-level security coverage (e2e)', () => {
       () => prisma.salaryComponent.create({ data: { companyId, code: 'x', name: 'x' } }),
       () => prisma.employeeSalaryStructureLine.create({ data: { companyId, employeeId: hr.employee.id, componentId: hr.component.id, amount: 1, payType: 'MONTHLY', typedOn: new Date('2026-02-01'), effectiveFrom: new Date('2026-02-01') } }),
       () => prisma.payrollRun.create({ data: { companyId, periodYear: 2026, periodMonth: 2 } }),
-      () => prisma.payslip.create({ data: { runId: hr.run.id, companyId, employeeId: hr.employee.id } }),
+      () => prisma.payslip.create({ data: { runId: hr.run.id, companyId, employeeId: hr.employee.id, forYear: 2026, forMonth: 2 } }),
       () => prisma.payslipLine.create({ data: { payslipId: hr.payslip.id, name: 'x', type: 'EARNING', amount: 1 } }),
       () => prisma.employeeSecret.create({ data: { companyId, employeeId: hr.employee.id, kind: 'ID_PROOF', hint: 'x', kekId: 'k', wrappedKey: 'x', ciphertext: 'x' } }),
       () => prisma.hrHistory.create({ data: { companyId, actorId: hr.employee.id, action: 'EMPLOYEE_ADDED', changes: [] } }),
       () => prisma.hrOwnerAlert.create({ data: { companyId, historyId: hr.entry.id, kind: 'BANK', marked: false } }),
       () => prisma.hrBankAccount.create({ data: { companyId, employeeId: hr.employee.id, way: 'UPI', upiId: 'from-a@bank', applied: false, enteredAt: new Date() } }),
+      () => prisma.hrPayroll.create({ data: { companyId, version: 1, changedById: hr.employee.id, changedAt: new Date() } }),
+      () => prisma.hrLocalBody.create({ data: { companyId, name: 'x', kind: 'VILLAGE' } }),
+      () => prisma.hrLocalBodyRate.create({ data: { ...confirmed, companyId, localBodyId: hr.place.id, validFrom: new Date('2027-04-01'), confirmedById: hr.employee.id } }),
     ];
     for (const write of writes) {
       await expect(asTenant(a.companyId, async () => await write())).rejects.toThrow(/row-level security/);
@@ -251,7 +265,7 @@ describe('Row-level security coverage (e2e)', () => {
     const a = await seedWorkflowMasterData(app);
     await asTenant(a.companyId, async () => {
       const before = await prisma.hrLawValue.findMany({ orderBy: { id: 'asc' } });
-      expect(before.length).toBeGreaterThan(0);
+      expect(lawOn(await loadLawValues(prisma), 'LEAVE_EARNED', TAMIL_NADU, new Date('2026-12-25'))).toEqual({ days: 12, afterMonths: 12 });
       const { id, state, key, value, source, checkedOn } = before[0];
       await expect(prisma.hrLawValue.create({ data: { state, key, source, checkedOn, value: value as object, validFrom: new Date('2099-01-01') } })).rejects.toThrow(/row-level security/);
       expect(await prisma.hrLawValue.updateMany({ where: { id }, data: { source: 'from a company' } })).toEqual({ count: 0 });

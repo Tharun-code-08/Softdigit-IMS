@@ -28,7 +28,7 @@ const rows = (content: string, after = '') => `<worksheet><sheetData>${content}<
 const only = (cell: XLSX.CellObject, workbook?: Partial<XLSX.WorkBook>) => readFirstSheet(xlsx({ A1: cell }, workbook))[0]?.[0];
 
 describe('the first sheet of a workbook', () => {
-  it.each<[string, XLSX.CellObject, { kind: string; text: string } | undefined]>([
+  it.each<[string, XLSX.CellObject, { kind: string; text: string; format?: string } | undefined]>([
     ['text', { t: 's', v: 'Priya' }, { kind: 'text', text: 'Priya' }],
     ['digits typed as text', { t: 's', v: '0142' }, { kind: 'text', text: '0142' }],
     ['a number by its value, not by its look', { t: 'n', v: 123412341234, z: '0.00E+00' }, { kind: 'number', text: '123412341234', format: '0.00E+00' }],

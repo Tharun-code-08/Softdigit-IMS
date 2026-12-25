@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
-import { ownerAlertKinds, recordHrChange, type HrAction, type HrChange } from './hr-history';
+import { ownerAlertKinds, recordHrChange, recordHrChanges, type HrAction, type HrChange } from './hr-history';
+import type { RequestUser } from '../../common/types/request-user';
 
 const kinds = (action: HrAction, ...changes: HrChange[]) => ownerAlertKinds({ action, changes });
 
@@ -68,5 +69,22 @@ describe('recordHrChange', () => {
 
   it('adds nothing to any other line', async () => {
     expect(await saved({ isHr: true }, 'PAY_HIDDEN')).not.toHaveProperty('alerts');
+  });
+});
+
+describe('recordHrChanges', () => {
+  it('writes a line for each person, and what the Owner has to be told of each', async () => {
+    const [lines, alerts] = [jest.fn(), jest.fn()];
+    const tx = { hrHistory: { createMany: lines }, hrOwnerAlert: { createMany: alerts } } as unknown as Prisma.TransactionClient;
+    const user = { id: 'u1', companyId: 'c1', isHr: true } as RequestUser;
+    const people = ['e1', 'e2'].map((employeeId) => ({ employeeId, changes: [{ field: 'component', to: 'PF' }] }));
+    await recordHrChanges(tx, user, { action: 'PAY_ENDED', reason: 'Why', people });
+    const { data } = lines.mock.lastCall[0];
+    expect(data).toEqual(people.map((person) => ({ ...person, id: expect.any(String), action: 'PAY_ENDED', reason: 'Why', companyId: 'c1', actorId: 'u1' })));
+    expect(alerts.mock.lastCall[0].data).toEqual(data.map(({ id }: { id: string }) => ({ companyId: 'c1', historyId: id, kind: 'PAY', marked: true })));
+
+    await recordHrChanges(tx, user, { action: 'ROSTER_DAYS_CHANGED', people });
+    expect(lines).toHaveBeenCalledTimes(2);
+    expect(alerts).toHaveBeenCalledTimes(1);
   });
 });
