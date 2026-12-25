@@ -125,7 +125,8 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
 
 /**
  * The parts that a part needs: it is off for a company while one of them is off. SoftDigit switches it on only after them,
- * and none of them off while it is on (modules/config-admin/platform-feature-flags.service.ts).
+ * and none of them off while it is on (modules/config-admin/platform-feature-flags.service.ts). Only isEnabled asks for
+ * them: list and companyFilter say how its own switch stands.
  */
 export const FEATURE_NEEDS: Partial<Record<WorkflowFeature, readonly WorkflowFeature[]>> = {};
 

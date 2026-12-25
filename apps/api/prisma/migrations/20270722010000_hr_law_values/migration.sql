@@ -1,7 +1,7 @@
 -- HR: rates and limits of the law, the same for every company. A new value is a new row with its first day, and only a
 -- migration writes one: the application can read them and nothing more. Idempotent.
 --
--- Rollback: DROP TABLE hr_law_values;
+-- Rollback: none needed; an older release does not read the table.
 
 CREATE TABLE IF NOT EXISTS "hr_law_values" (
     "id" UUID NOT NULL DEFAULT gen_random_uuid(),

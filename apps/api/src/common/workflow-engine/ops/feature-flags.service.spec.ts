@@ -171,12 +171,13 @@ describe('FeatureFlagsService off switch', () => {
   });
 
   it('a part is off while a part it needs is off, whatever its own switch says', async () => {
-    FEATURE_NEEDS['hr-notice'] = ['hr-people'];
+    FEATURE_NEEDS['hr-notice'] = ['hr-people', 'hr-attendance'];
     try {
       const isOn = (kills: object, overrides: Record<string, boolean>) => withKills(kills, { overrides }).service.isEnabled(COMPANY, 'hr-notice');
-      expect(await isOn({}, { 'hr-notice': true, 'hr-people': true })).toBe(true);
-      expect(await isOn({}, { 'hr-notice': true })).toBe(false);
-      expect(await isOn({ 'hr-people': kill }, { 'hr-notice': true, 'hr-people': true })).toBe(false);
+      const all = { 'hr-notice': true, 'hr-people': true, 'hr-attendance': true };
+      expect(await isOn({}, all)).toBe(true);
+      expect(await isOn({}, { ...all, 'hr-attendance': false })).toBe(false);
+      expect(await isOn({ 'hr-people': kill }, all)).toBe(false);
     } finally {
       delete FEATURE_NEEDS['hr-notice'];
     }

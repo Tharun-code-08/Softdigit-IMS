@@ -2,7 +2,12 @@ import { FEATURE_NEEDS, type WorkflowFeature } from '../../common/workflow-engin
 import type { RequestUser } from '../../common/types/request-user';
 import { PlatformFeatureFlagsService } from './platform-feature-flags.service';
 
-jest.mock('../platform/platform-once', () => ({ runOnce: async (_prisma: unknown, _args: unknown, work: () => Promise<unknown>) => ({ replayed: false, value: await work() }) }));
+/** The answers there are already, by the number of the request. */
+const mockAnswers = new Map<string, unknown>();
+jest.mock('../platform/platform-once', () => ({
+  runOnce: async (_prisma: unknown, { requestId }: { requestId: string }, work: () => Promise<unknown>) =>
+    (mockAnswers.has(requestId) ? { replayed: true, value: mockAnswers.get(requestId) } : { replayed: false, value: await work() }),
+}));
 
 const change = { reason: 'Pilot', requestId: 'r-1' };
 
@@ -18,14 +23,17 @@ describe('a part of the product that needs others', () => {
     return { flags, set };
   };
 
-  // Stands for a part like leave, which needs attendance and the settings.
+  // hr-notice stands for a part that needs two others.
   beforeEach(() => { FEATURE_NEEDS['hr-notice'] = ['hr-people', 'hr-attendance']; });
-  afterEach(() => { delete FEATURE_NEEDS['hr-notice']; });
+  afterEach(() => {
+    delete FEATURE_NEEDS['hr-notice'];
+    mockAnswers.clear();
+  });
 
   it('is switched on only after them', async () => {
     const nothing = setup();
-    expect(await nothing.set('hr-notice', true)).toBe('Switch on hr-people and hr-attendance first. hr-notice does not work without.');
-    expect(await setup('hr-people').set('hr-notice', true)).toBe('Switch on hr-attendance first. hr-notice does not work without.');
+    expect(await nothing.set('hr-notice', true)).toBe('Switch on hr-people and hr-attendance first. hr-notice does not work otherwise.');
+    expect(await setup('hr-people').set('hr-notice', true)).toBe('Switch on hr-attendance first. hr-notice does not work otherwise.');
     expect(nothing.flags.setEnabled).not.toHaveBeenCalled();
 
     const both = setup('hr-people', 'hr-attendance');
@@ -39,6 +47,18 @@ describe('a part of the product that needs others', () => {
     expect(all.flags.setEnabled).not.toHaveBeenCalled();
     expect(await all.set('hr-notice', false)).toBe('done');
     expect(await setup('hr-people', 'hr-attendance').set('hr-people', false)).toBe('done');
+  });
+
+  it('can be switched off, and what it needs switched on, while it is on alone', async () => {
+    expect(await setup('hr-notice').set('hr-notice', false)).toBe('done');
+    expect(await setup('hr-notice').set('hr-people', true)).toBe('done');
+  });
+
+  it('gives a repeated request its answer again, also when a part it needs has gone off since', async () => {
+    mockAnswers.set(change.requestId, {});
+    const { flags, set } = setup();
+    expect(await set('hr-notice', true)).toBe('done');
+    expect(flags.setEnabled).not.toHaveBeenCalled();
   });
 
   it('leaves every other switch as it is', async () => {

@@ -17,6 +17,11 @@ describe('what the law says on a day', () => {
     expect(lawOn(rows, 'LEAVE_WORKED', 'TN', day('2026-12-25'))).toEqual({ every: 20, everyUnder18: 15, after: 180 });
   });
 
+  it('takes the value of the state before the one of all India', () => {
+    const own: LawRow = { state: 'TN', key: 'LEAVE_WORKED', validFrom: day('2026-01-01'), value: { every: 15, everyUnder18: 15, after: 180 } };
+    expect(lawOn([...rows, own], 'LEAVE_WORKED', 'TN', day('2026-12-25'))).toEqual(own.value);
+  });
+
   it('says nothing before the first day, or for a state without rows', () => {
     expect(lawOn(rows, 'LEAVE_WORKED', 'TN', day('2025-11-20'))).toBeNull();
     expect(lawOn(rows, 'LEAVE_EARNED_LIMIT', 'KA', day('2026-12-25'))).toBeNull();
