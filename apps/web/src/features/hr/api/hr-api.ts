@@ -1,12 +1,10 @@
 import * as server from './sample-server';
 
 /*
-  The one door between the made-up pages and their stand-in for a server. Employees, logins, history, payroll,
-  attendance, roster, shifts, holidays and shops are connected and do not come through here: they use the site's own
-  hooks (`@/hooks/use-employees` and its neighbours). The people and holidays below are made up, for the leave calendar
-  and the pages that wait for their server.
-  When a part here gets its server, write such a hook for it, move its page from `SampleApp` to `HrApp`, and take
-  its lines out of this file.
+  The one door between the page "Permission" and its stand-in for a server. Everything else is connected and does not come
+  through here: it uses the site's own hooks (`@/hooks/use-employees` and its neighbours).
+  When permission gets its server, write such a hook for it, move its page from `SampleApp` to `HrApp`, and delete this file
+  with everything it stands on.
 */
 
 /** How long the sample server takes to save, so "Saving" can be seen. Tests set it to 0. */
@@ -20,20 +18,9 @@ const save = <A extends unknown[], R>(fn: (...args: A) => R) => async (...args: 
 
 export const hrApi = {
   me: read(server.me),
-
-  employees: read(server.listEmployees),
-
-  attendanceMonth: read(server.attendanceMonth),
-  holidays: read(server.listHolidays),
-
   requests: read(server.listRequests),
-  requestFacts: read(server.requestFacts),
-  decideRequest: save(server.decideRequest),
   permissionPolicy: read(server.permissionPolicy),
   savePermissionPolicy: save(server.savePermissionPolicy),
-
-  parts: read(server.listParts),
-  setPart: save(server.setPart),
 };
 
 export { HrError } from './sample-server';

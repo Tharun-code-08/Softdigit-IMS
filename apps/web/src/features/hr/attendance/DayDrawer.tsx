@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import type { Approval } from '@/hooks/use-hr-approvals';
+import { useLeaveAvailable } from '@/hooks/use-leave';
+import { useLeaveRequest, type LeavePart } from '@/hooks/use-leave-requests';
 import {
-  useConfirmEnds, useDecidePunches, useKeepCorrection, usePersonDay, useUndoCorrection, type AskedCorrection, type Corrected, type Day, type PersonDay, type Punch, type Results,
+  useConfirmEnds, useDecidePunches, useKeepCorrection, usePersonDay, useUndoCorrection, type AskedCorrection, type Corrected, type Day, type DayLeave, type PersonDay, type Punch, type Results,
 } from '@/hooks/use-attendance';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -9,15 +11,18 @@ import { AnswerDialog } from '../approvals/AnswerDialog';
 import { askedText, recordedText } from '../approvals/approval-text';
 import { addMonths, formatDay, formatMonth } from '../data/dates';
 import { WAYS } from '../employees/check-in-text';
+import { TakeOutDialog } from '../leave/ChangeLeaveDialogs';
+import { leaveName, withHalf } from '../leave/leave-text';
+import { RecordLeaveDialog } from '../leave/RecordLeaveDialog';
 import { companyToday } from '../payroll/payroll-format';
 import { Banner, Button, DetailList, DetailRow, Note, TextLink } from '../ui/basics';
 import { DayLine } from '../ui/charts';
-import { Confirm, Drawer } from '../ui/dialogs';
+import { Confirm, Drawer, Modal } from '../ui/dialogs';
 import { Loaded } from '../ui/page';
 import { minutesInto, stampText, timeOn } from './clock';
 import { CorrectDialog } from './CorrectDialog';
 import { FlagBadges, ResultBadges } from './DayBadges';
-import { canKeepDay, endOf, isGoingOn, lengthText, punchName, REASON, reasonsOf, resultText, shiftText } from './day-text';
+import { endOf, handText, isGoingOn, keepOf, lengthText, punchName, REASON, reasonsOf, shiftText } from './day-text';
 import { DecideDialog } from './DecideDialog';
 import { KeepDayDialog } from './KeepDayDialog';
 import { NotUpToDate } from './NotUpToDate';
@@ -27,7 +32,9 @@ type Verdict = 'ACCEPTED' | 'REJECTED';
 type Told = NonNullable<Corrected['times'] | Corrected['result']>;
 /** The window over the panel. */
 type Asking =
-  | { what: 'TIMES' | 'RESULT' | 'KEEP' }
+  | { what: 'TIMES' | 'RESULT' | 'MARK_LEAVE' }
+  | { what: 'KEEP'; kept: 'LEAVE' | 'HOLIDAY' }
+  | { what: 'TAKE_BACK'; requestId: string }
   | { what: 'DECIDE'; punch: Punch; verdict: Verdict }
   | { what: 'REQUEST'; line: Approval; yes: boolean }
   | { what: 'UNDO'; correction: Told; text: string };
@@ -39,6 +46,9 @@ export function DayDrawer({ employeeId, date, onClose }: { employeeId: string; d
   const person = query.data;
   // A result and times are for a day on which attendance has started.
   const mayCorrect = person?.canChange && person.day.state !== 'NO_ATTENDANCE';
+  const { available, from } = useLeaveAvailable(true).data ?? {};
+  const { leave = null, kind } = person?.day ?? {};
+  const mayMarkLeave = person?.canChange && available && !!from && date >= from && !leave && (kind === 'SHIFT' || kind === 'NO_SHIFT');
   return (
     <Drawer
       wide
@@ -48,9 +58,10 @@ export function DayDrawer({ employeeId, date, onClose }: { employeeId: string; d
       footer={(
         <>
           <Button look="secondary" onClick={onClose}>Close</Button>
+          {mayMarkLeave && <Button look="secondary" icon="sun" onClick={() => setAsking({ what: 'MARK_LEAVE' })}>Mark leave</Button>}
           {mayCorrect && (
             <>
-              <Button look="secondary" onClick={() => setAsking({ what: 'RESULT' })}>Change result</Button>
+              {!(leave?.first && leave.second) && <Button look="secondary" onClick={() => setAsking({ what: 'RESULT' })}>Change result</Button>}
               <Button icon="edit" onClick={() => setAsking({ what: 'TIMES' })}>Enter by hand</Button>
             </>
           )}
@@ -70,16 +81,28 @@ export function DayDrawer({ employeeId, date, onClose }: { employeeId: string; d
   );
 }
 
-function Window({ asking, person: { employeeId, name, day, seen }, onClose }: { asking: Asking; person: PersonDay; onClose: () => void }) {
+function Window({ asking, person: { employeeId, employeeCode, name, day, seen }, onClose }: { asking: Asking; person: PersonDay; onClose: () => void }) {
   const about = `${name}, ${formatDay(day.date)}`;
   if (asking.what === 'DECIDE') {
     const { punch, verdict } = asking;
     return <DecideDialog punch={punch} verdict={verdict} about={`${about}, ${punch.kind === 'IN' ? 'in' : 'out'} ${timeOn(day.date, punch.time)}`} onClose={onClose} />;
   }
   if (asking.what === 'REQUEST') return <AnswerDialog kind="CORRECTION" yes={asking.yes} lines={[asking.line]} onClose={onClose} />;
-  if (asking.what === 'KEEP') return <KeepDayDialog day={{ employeeId, date: day.date }} seen={seen} about={about} onClose={onClose} />;
+  if (asking.what === 'MARK_LEAVE') return <RecordLeaveDialog start={{ people: [{ id: employeeId, name, employeeCode }], from: day.date, part: missedPart(day) }} onClose={onClose} />;
+  if (asking.what === 'TAKE_BACK') return <TakeBackDialog requestId={asking.requestId} date={day.date} onClose={onClose} />;
+  if (asking.what === 'KEEP') return <KeepDayDialog what={asking.kept} day={{ employeeId, date: day.date }} seen={seen} about={about} onClose={onClose} />;
   if (asking.what === 'UNDO') return <UndoDialog correction={asking.correction} text={asking.text} about={about} onClose={onClose} />;
-  return <CorrectDialog title={asking.what === 'TIMES' ? 'Enter attendance by hand' : 'Change the result'} about={about} days={[{ employeeId, date: day.date }]} kind={asking.what} onClose={onClose} />;
+  return <CorrectDialog title={asking.what === 'TIMES' ? 'Enter attendance by hand' : 'Change the result'} about={about} days={[{ employeeId, date: day.date }]} kind={asking.what} leave={day.leave} onClose={onClose} />;
+}
+
+/** The one half that they missed, when they were there for the other one. */
+const missedPart = ({ first, second }: Day): LeavePart => (first !== second && first === 'ABSENT' ? 'FIRST' : first !== second && second === 'ABSENT' ? 'SECOND' : 'WHOLE');
+
+/** Takes this day out of its leave, which is read first: it can be another one by now. */
+function TakeBackDialog({ requestId, date, onClose }: { requestId: string; date: string; onClose: () => void }) {
+  const leave = useLeaveRequest(requestId);
+  if (leave.data) return <TakeOutDialog leave={leave.data} day={date} read={leave.refetch} onClose={onClose} />;
+  return <Modal title="Take the leave back?" onClose={onClose} footer={<Button look="secondary" onClick={onClose}>Close</Button>}><Loaded query={leave}>{() => null}</Loaded></Modal>;
 }
 
 function Panel({ person, onAsk }: { person: PersonDay; onAsk: (asking: Asking) => void }) {
@@ -111,6 +134,7 @@ function Panel({ person, onAsk }: { person: PersonDay; onAsk: (asking: Asking) =
   }
   const kept = toKeep(day.corrected);
   const isOldResult = day.corrected?.lookAgain === 'TIMES_AFTER_RESULT';
+  const keepWhat = keepOf(day);
 
   return (
     <>
@@ -123,7 +147,8 @@ function Panel({ person, onAsk }: { person: PersonDay; onAsk: (asking: Asking) =
           <p className="hr-foot min-w-0 flex-1 text-hr-muted">Or change the day again, or undo the {isOldResult ? 'result' : 'correction'}.</p>
         </div>
       )}
-      {canChange && canKeepDay(day) && !request && <Button size="small" className="self-start" disabled={busy} onClick={() => onAsk({ what: 'KEEP' })}>Keep the day</Button>}
+      {day.leave && <Leave day={day} onTakeBack={canChange ? (requestId) => onAsk({ what: 'TAKE_BACK', requestId }) : undefined} onKeep={canChange && keepWhat === 'LEAVE' && !request ? () => onAsk({ what: 'KEEP', kept: 'LEAVE' }) : undefined} />}
+      {canChange && keepWhat === 'HOLIDAY' && !request && <Button size="small" className="self-start" disabled={busy} onClick={() => onAsk({ what: 'KEEP', kept: 'HOLIDAY' })}>Keep the day</Button>}
       {request && <AskedFor request={request} date={day.date} onAnswer={canChange ? (yes) => onAsk({ what: 'REQUEST', line: asLine(person, request), yes }) : undefined} />}
       <TimeLine day={day} />
       {(day.closedAt || reasons.includes('END')) && (
@@ -166,6 +191,27 @@ function toKeep(corrected: Corrected | null): Told | null {
   if (corrected?.lookAgain === 'TIMES_AFTER_RESULT') return corrected.result;
   if (!corrected?.times || !corrected.result) return corrected?.times ?? corrected?.result ?? null;
   return corrected.times.at > corrected.result.at ? corrected.times : corrected.result;
+}
+
+/** The leave of the day: one for the whole day, or one for each half. */
+function Leave({ day: { leave, cameOnLeave }, onTakeBack, onKeep }: { day: Day; onTakeBack?: (requestId: string) => void; onKeep?: () => void }) {
+  const { first, second } = leave!;
+  const isOne = first && second && first.requestId === second.requestId && first.paid === second.paid;
+  const parts = (isOne ? [[first, 'WHOLE']] : [[first, 'FIRST'], [second, 'SECOND']]) as [DayLeave | null, LeavePart][];
+  // Two halves of one leave, of which one is paid, go back together.
+  const requests = [...new Set([first, second].flatMap((half) => half?.requestId ?? []))];
+  return (
+    <section aria-label="Leave" className="flex flex-col gap-3 rounded-hr-control border border-hr-line px-4 py-3">
+      {parts.map(([half, part]) => half && <p key={part} className="hr-body-medium break-words">{withHalf(leaveName(half), part)}</p>)}
+      <div className="flex flex-wrap items-center gap-3">
+        {onTakeBack && requests.map((id, index) => (
+          <Button key={id} look={cameOnLeave && index === 0 ? 'primary' : 'secondary'} size="small" onClick={() => onTakeBack(id)}>{requests.length === 1 ? 'Take the leave back' : `Take back the ${index === 0 ? 'first' : 'second'} half`}</Button>
+        ))}
+        {onKeep && <Button look="secondary" size="small" onClick={onKeep}>Keep the leave</Button>}
+        {requests.map((id, index) => <TextLink key={id} to={`/hr/leave/requests?open=${encodeURIComponent(id)}`}>{requests.length === 1 ? 'Open the leave' : `Open the leave of the ${index === 0 ? 'first' : 'second'} half`}</TextLink>)}
+      </div>
+    </section>
+  );
 }
 
 function Side({ title, children }: { title: string; children: ReactNode }) {
@@ -246,7 +292,7 @@ function Corrections({ day: { date, corrected, kept }, onUndo }: { day: Day; onU
   return (
     <ul>
       {times && typed && <CorrectionItem date={date} correction={times} text={typed} onUndo={onUndo} />}
-      {result && <CorrectionItem date={date} correction={result} text={`Result set to: ${resultText({ state: 'DONE', first: result.first, second: result.second, kind: 'SHIFT', holiday: null })}`} onUndo={onUndo} />}
+      {result && <CorrectionItem date={date} correction={result} text={`Result set to: ${handText(result)}`} onUndo={onUndo} />}
       {kept && (
         <li className="flex flex-col items-start gap-2 border-t border-hr-pressed py-3 first:border-t-0">
           <p className="hr-body-medium">Kept as it is</p>

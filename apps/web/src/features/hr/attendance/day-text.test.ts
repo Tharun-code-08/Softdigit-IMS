@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Day, DayPlace, HalfResult } from '@/hooks/use-attendance';
-import { asha, at, closed, day, empty, night, punch, row } from './attendance-fixtures';
-import { dayText, flagsOf, GROUPS, inGroup, placeText, REASON, reasonsOf, resultText, shiftText } from './day-text';
+import { asha, at, closed, day, empty, night, onLeave, punch, row } from './attendance-fixtures';
+import { dayText, flagsOf, GROUPS, handText, inGroup, keepOf, placeText, REASON, reasonsOf, resultText, shiftText } from './day-text';
 
 const PLAIN = { waiting: false, corrected: false };
 const halves = (first: HalfResult | null, second = first): Partial<Day> => ({ first, second });
+const whole = { first: onLeave(), second: onLeave() };
 const told = { id: 'c1', reason: 'Forgot', by: 'Meena', at: at('19:00') };
 const correctedBy = (patch: Partial<NonNullable<Day['corrected']>>) => ({ corrected: { times: null, result: null, lookAgain: null, ...patch } });
 
@@ -22,6 +23,11 @@ describe('the word for a day', () => {
     [{ state: 'TO_BE_MARKED', way: 'HR_MARKS', ...empty }, 'To be marked by HR'],
     [{ ...empty, ...halves('ABSENT') }, 'Absent'],
     [halves('UNPAID_LEAVE'), 'Unpaid leave'],
+    // Leave is known before the day has a result.
+    [{ state: 'COMING', ...empty, leave: whole }, 'On leave'],
+    [{ state: 'NOT_IN', ...empty, leave: { first: null, second: onLeave() } }, 'First half not in, second half on leave'],
+    [{ state: 'TO_BE_MARKED', ...empty, leave: { first: onLeave({ paid: false }), second: null } }, 'First half unpaid leave, second half to be marked by HR'],
+    [{ state: 'WORKING', ...halves(null), checkOut: null, leave: whole }, 'In'],
     [halves('PRESENT', 'ABSENT'), 'First half present, second half absent'],
     [{ state: 'FREE', kind: 'OFF', shift: null, ...empty, ...halves('OFF') }, 'Day off'],
     [{ state: 'FREE', kind: 'HOLIDAY', shift: null, holiday: 'Christmas', ...empty, ...halves('HOLIDAY') }, 'Christmas'],
@@ -57,6 +63,24 @@ describe('the word for a day', () => {
     expect(shiftText(day())).toBe('General, 09:00 to 18:00');
     expect(shiftText(day({ shift: night }))).toBe('Night, 21:00 to 06:00, next day');
   });
+});
+
+it('names a half that HR set beside one of leave', () => {
+  expect(handText({ first: 'ABSENT', second: null })).toBe('First half absent');
+  expect(handText({ first: null, second: 'PRESENT' })).toBe('Second half present');
+  expect(handText({ first: 'PRESENT', second: 'ABSENT' })).toBe('First half present, second half absent');
+});
+
+describe('what HR can keep', () => {
+  const came = (patch: Partial<Day> = {}) => day({ leave: whole, cameOnLeave: true, waitingForHr: true, ...patch });
+  it.each<[string, Day, ReturnType<typeof keepOf>]>([
+    ['leave on which they worked', came(), 'LEAVE'],
+    ['not before the end of the work is settled', came({ endOpen: true }), null],
+    ['not twice', came({ kept: { reason: 'Both count', by: 'Meena', at: at('19:00') } }), null],
+    ['not when nothing waits', came({ waitingForHr: false }), null],
+    ['a holiday with a shift', day({ ...empty, state: 'TO_BE_MARKED', holiday: 'Pongal', waitingForHr: true }), 'HOLIDAY'],
+    ['nothing on a server that cannot keep a day', came({ kept: undefined }), null],
+  ])('%s', (_name, one, kept) => { expect(keepOf(one)).toBe(kept); });
 });
 
 describe('the groups', () => {
@@ -102,6 +126,9 @@ describe('why a day waits', () => {
     ['two times', closed({ checkOut: at('18:04'), punches: two({}) }), ['TWO_TIMES']],
     ['no shift', { state: 'NO_SHIFT', ...empty }, ['NO_SHIFT']],
     ['work without a shift', { shift: null, kind: 'NO_SHIFT', ...halves(null) }, ['NO_SHIFT']],
+    ['work on a day of leave', { leave: whole, cameOnLeave: true }, ['CAME_ON_LEAVE']],
+    ['work on leave, with a check-in to look at', { leave: whole, cameOnLeave: true, punches: [punch({ state: 'TO_CHECK' })] }, ['CHECK', 'CAME_ON_LEAVE']],
+    ['half a day of leave, and no shift for the other half', { first: 'LEAVE', second: null, leave: { first: onLeave(), second: null } }, ['NO_SHIFT']],
     ['to be marked', { state: 'TO_BE_MARKED', ...empty }, ['TO_BE_MARKED']],
     ['not complete', { state: 'NOT_COMPLETE', ...halves(null), checkOut: null }, ['NOT_COMPLETE']],
     ['absent', { ...empty, ...halves('ABSENT') }, ['ABSENT']],

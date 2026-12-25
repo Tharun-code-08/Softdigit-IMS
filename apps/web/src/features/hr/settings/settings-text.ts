@@ -4,6 +4,7 @@ import { addMonths, formatDate, monthName } from '../data/dates';
 
 export type NewPhone = 'FLAG' | 'ACCEPT';
 export type ForgottenCheckOut = 'CLOSE' | 'LEAVE_OPEN';
+export type NotEnoughLeave = 'UNPAID' | 'REFUSE';
 
 /** `group`: the page of the settings on which it stands. */
 export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYROLL'; title: string; about: string; button: string }> = {
@@ -13,6 +14,7 @@ export const SETTINGS: Record<HrSettingKey, { group: 'COMPANY' | 'LEAVE' | 'PAYR
   CORRECTION_DAYS: { group: 'COMPANY', title: 'Days to ask for a correction', about: 'How many days back somebody can ask HR for a correction in the phone app. Days before last month cannot be asked about.', button: 'Change the number of days' },
   LEAVE_YEAR_START: { group: 'LEAVE', title: 'Start of the leave year', about: 'The days of a year are given for twelve months from this day on.', button: 'Choose the month' },
   LEAVE_FROM: { group: 'LEAVE', title: 'First day of leave', about: 'From this day on leave is kept here. What people have left from before goes into the opening balance.', button: 'Choose the first day' },
+  NOT_ENOUGH_LEAVE: { group: 'LEAVE', title: 'When leave is not enough', about: 'What happens when somebody has fewer days left than the leave takes.', button: 'Change what happens' },
   DAYS_FROM: { group: 'PAYROLL', title: 'Days of the month', about: 'Where the new payroll gets the unpaid days and hours of each person from.', button: 'Choose where they come from' },
 };
 
@@ -23,6 +25,10 @@ export const NEW_PHONE_CHOICES: Choice<NewPhone>[] = [
 export const FORGOTTEN_CHOICES: Choice<ForgottenCheckOut>[] = [
   { value: 'CLOSE', title: 'Close the day', body: 'It ends with the shift and gets a mark, and HR confirms the time.' },
   { value: 'LEAVE_OPEN', title: 'Leave the day open', body: 'The day is not complete, and counts neither as present nor as absent, until HR enters the time.' },
+];
+export const NOT_ENOUGH_CHOICES: Choice<NotEnoughLeave>[] = [
+  { value: 'UNPAID', title: 'The missing days are unpaid', body: 'The leave is recorded. The days that the balance cannot pay for count as unpaid leave.' },
+  { value: 'REFUSE', title: 'The leave is refused', body: 'Nothing is recorded. HR chooses fewer days, or leave without pay.' },
 ];
 /** Where the days come from, in the change history. */
 export const DAYS_FROM_TYPED = 'HR types them';

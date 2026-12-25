@@ -43,7 +43,7 @@ export type Decided = Person & {
   punch: { kind: 'IN' | 'OUT'; time: string } | null;
   /** CHECK_OUT: the confirmed time. DAY: the times HR typed. */
   times: { checkIn: string | null; checkOut: string | null } | null;
-  result: { first: HandResult; second: HandResult } | null;
+  result: { first: HandResult | null; second: HandResult | null } | null;
   phoneName: string | null;
 };
 

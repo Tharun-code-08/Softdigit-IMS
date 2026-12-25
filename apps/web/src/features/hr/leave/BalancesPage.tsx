@@ -10,7 +10,7 @@ import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, PersonCell, type Column } from '../ui/table';
 import { useParam } from '../ui/use-param';
 import { useSearchBox } from '../ui/use-search-box';
-import { beforeStartText, hasBalance } from './leave-text';
+import { beforeStartText, daysText, hasBalance } from './leave-text';
 import { useLeaveStart } from './LeaveSwitch';
 import { LeaveTabs } from './LeaveTabs';
 import { PersonLeaveDrawer } from './PersonLeaveDrawer';
@@ -105,6 +105,7 @@ function Left({ balance, late }: { balance: LeaveBalance | undefined; late: numb
     <>
       <span className="font-semibold tabular-nums">{balance.left}</span>
       {!!balance.fromLastYear && <span className="hr-foot block text-hr-muted">{balance.fromLastYear} from last year</span>}
+      {balance.comingLeave > 0 && <span className="hr-foot block text-hr-muted">{daysText(balance.comingLeave)} coming</span>}
       {late > 0 && <span className="hr-foot mt-1 block text-hr-warning">{late} late</span>}
     </>
   );

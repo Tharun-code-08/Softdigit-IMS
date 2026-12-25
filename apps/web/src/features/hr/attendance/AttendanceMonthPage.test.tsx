@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import type { MonthRow } from '@/hooks/use-attendance';
 import { useAuthStore } from '@/store/authStore';
 import { choose } from '@/test/choose';
-import { asha, at, day, line, monthDay, monthRow, personDay, ravi, results } from './attendance-fixtures';
+import { asha, at, day, line, monthDay, monthRow, onLeave, personDay, ravi, results } from './attendance-fixtures';
 import { AttendanceMonthPage } from './AttendanceMonthPage';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() }));
@@ -16,6 +16,7 @@ const csv = vi.hoisted(() => ({ files: [] as { name: string; text: string }[] })
 vi.mock('@/lib/csv', async (real) => ({ ...(await real<object>()), downloadCsv: (name: string, text: string) => csv.files.push({ name, text }) }));
 
 type Params = Record<string, unknown> | undefined;
+let leave: object;
 let pages: (params: Params) => { rows: MonthRow[]; nextCursor: string | null };
 const ok = (data: unknown, meta: unknown = {}) => ({ data: { success: true, data, meta } });
 const refuse = (status: number, message: string) => ({ response: { status, data: { success: false, error: { message } } } });
@@ -58,8 +59,10 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T06:00:00Z') });
   useAuthStore.setState({ user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'A', role: 'INVENTORY_MANAGER', permissions: ['employee:read', 'employee:write'] } } as never);
   pages = () => ({ rows: [ashaRow, raviRow], nextCursor: null });
+  leave = { available: false, from: null, yearStart: 1 };
   api.get.mockImplementation(async (url: string, config?: { params?: Params }) => {
     if (url === '/hr-shops') return ok([{ id: 's1', name: 'Main shop' }]);
+    if (url === '/hr-leave/available') return ok(leave);
     if (url === '/attendance/month') { const { rows, nextCursor } = pages(config?.params); return ok(rows, { nextCursor }); }
     if (url.startsWith('/attendance/people/')) return ok(personDay(day({ date: url.slice(-10) })));
     throw new Error(`unexpected GET ${url}`);
@@ -145,6 +148,23 @@ describe('the month', () => {
     expect(await cell(/^Asha Rao, Wed 2 Dec/)).toBeInTheDocument();
   });
 
+  it('has leave on days to come too, which cannot be chosen', async () => {
+    const whole = { first: onLeave(), second: onLeave() };
+    leave = { available: true, from: '2026-01-01', yearStart: 1 };
+    pages = () => ({ rows: [{ ...monthRow(asha, '2026-12', { 21: { ...open3, first: 'LEAVE', second: 'LEAVE', leave: whole }, 28: { leave: whole } }), leave: 1, unpaidLeave: 0.5 }], nextCursor: null });
+    open();
+    const row = within(await screen.findByRole('row', { name: /Asha Rao/ }));
+    expect(row.getByTitle('Mon 28 Dec 2026: On leave')).toBeInTheDocument();
+    expect(row.queryByRole('button', { name: /28 Dec/ })).not.toBeInTheDocument();
+    expect(row.getByRole('button', { name: /21 Dec.*On leave/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await waitFor(() => expect(csv.files).toHaveLength(1));
+    const [head, first] = csv.files[0].text.split('\r\n').map((text) => text.split(','));
+    expect(head).toEqual(expect.arrayContaining(['On leave', 'Unpaid leave']));
+    // Counted from the end: the text of a day has commas too.
+    expect(['On leave', 'Unpaid leave'].map((name) => first.at(head.indexOf(name) - head.length))).toEqual(['1', '0.5']);
+  });
+
   it('exports every page, not only the people on the screen', async () => {
     pages = (params) => (params?.cursor ? { rows: [raviRow], nextCursor: null } : { rows: [ashaRow], nextCursor: 'c1' });
     open();
@@ -177,7 +197,7 @@ describe('change many days', () => {
     expect(status()).toHaveTextContent('2 days chosen');
     // Pressed again it takes them out.
     fireEvent.click(screen.getByRole('button', { name: 'Choose Wed 2 Dec 2026 for everybody shown' }));
-    expect(status()).toHaveTextContent('Choose days, a date for everybody, or all working days of a person. Days off and holidays only one by one.');
+    expect(status()).toHaveTextContent('Choose days, a date for everybody, or all working days of a person. Days off, holidays and leave only one by one.');
     // Without the 1st, where attendance had not started, the 6th, a day off, and days to come.
     fireEvent.click(screen.getByRole('button', { name: 'Choose all working days of Asha Rao' }));
     expect(status()).toHaveTextContent('21 days chosen');

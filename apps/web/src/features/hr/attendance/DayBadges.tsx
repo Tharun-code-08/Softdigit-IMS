@@ -3,7 +3,7 @@ import { Badge } from '../ui/basics';
 import { flagsOf, lengthText, resultOf } from './day-text';
 
 /** The result of the day, with both halves when they differ, and how late. */
-export function ResultBadges({ day }: { day: Pick<MonthDay, 'state' | 'first' | 'second' | 'lateMinutes'> }) {
+export function ResultBadges({ day }: { day: Pick<MonthDay, 'state' | 'first' | 'second' | 'leave' | 'lateMinutes'> }) {
   const results = resultOf(day);
   return (
     <span className="flex flex-col items-start gap-1">

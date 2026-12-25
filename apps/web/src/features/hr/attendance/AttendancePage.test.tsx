@@ -9,7 +9,7 @@ import { useAuthStore } from '@/store/authStore';
 import { choose, optionsOf } from '@/test/choose';
 import { HistoryPage } from '../history/HistoryPage';
 import { AttendanceSwitch } from '../roster/AttendanceSwitch';
-import { asha, at, closed, day, empty, line, monthDay, night, personDay, punch, ravi, results, row } from './attendance-fixtures';
+import { asha, at, closed, day, empty, line, monthDay, night, onLeave, personDay, punch, ravi, results, row } from './attendance-fixtures';
 import { AttendancePage } from './AttendancePage';
 import { SelfieCheckPage } from './SelfieCheckPage';
 
@@ -276,6 +276,80 @@ describe('the panel of a day', () => {
     for (const text of ['Check-out set to 06:05, 24 Dec', '“Forgot to check out”', 'Result set to: First half present, second half absent', '“Went home”']) expect(hr.getByText(text)).toBeInTheDocument();
     expect(panel.getByRole('img', { name: 'Shift 21:00 to 06:00. In 20:58. Out 06:05, 24 Dec.' })).toBeInTheDocument();
     expect(panel.getByRole('link', { name: 'Change history' })).toHaveAttribute('href', '/hr/employees/e1?tab=history');
+  });
+
+  describe('leave', () => {
+    const whole = { first: onLeave(), second: onLeave() };
+    const detail = {
+      ...asha, id: 'l1', type: onLeave().type, from: '2026-12-22', to: '2026-12-24', part: 'WHOLE', days: 3, unpaidDays: 0, status: 'APPROVED', reason: 'Trip', askedAt: at('10:00'), by: 'Meena',
+      version: 2, canChange: true, firstOpenDay: '2026-01-01', halves: ['2026-12-22', '2026-12-23', '2026-12-24'].flatMap((date) => [{ date, half: 'FIRST', paid: true }, { date, half: 'SECOND', paid: true }]), takenOut: [], notCounted: [], left: 1, steps: [], away: [], past: [],
+    };
+    const on = () => {
+      answers['/hr-leave/available'] = () => ({ available: true, from: '2026-01-01', yearStart: 1 });
+      answers['/hr-leave/types'] = () => [];
+      answers['/hr-leave/requests/l1'] = () => detail;
+    };
+
+    it('is kept, or this day alone is taken back, when they worked', async () => {
+      on();
+      const panel = await openPanel(day({ leave: whole, cameOnLeave: true, waitingForHr: true }));
+      expect(panel.getByText('They worked on a day of leave. Take the leave back, or keep it.')).toBeInTheDocument();
+      const box = within(panel.getByRole('region', { name: 'Leave' }));
+      expect(box.getByText('Casual leave')).toBeInTheDocument();
+      expect(box.getByRole('link', { name: 'Open the leave' })).toHaveAttribute('href', '/hr/leave/requests?open=l1');
+      expect(panel.queryByRole('button', { name: 'Change result' })).not.toBeInTheDocument();
+      expect(panel.queryByRole('button', { name: 'Mark leave' })).not.toBeInTheDocument();
+      api.post.mockResolvedValue(ok({ ok: true }));
+
+      press(box, 'Keep the leave');
+      const keep = await dialog('Keep the leave?');
+      type(keep.getByLabelText(/^Reason/), 'Only an hour');
+      press(keep, 'Keep the leave');
+      await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/attendance/people/e1/2026-12-23/keep', { reason: 'Only an hour', seen: 'as-seen' }));
+      await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
+
+      press(box, 'Take the leave back');
+      await dialog('Take the leave back?');
+      // The window comes again once the leave is read.
+      type(await screen.findByLabelText(/^Reason/), 'She worked');
+      press(await dialog('Take the leave back?'), 'Take the leave back');
+      await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/hr-leave/requests/l1/take-out', { version: 2, dates: ['2026-12-23'], reason: 'She worked' }));
+    });
+
+    it('names each half, and leaves only the other one to be set', async () => {
+      on();
+      const panel = await openPanel(day({ leave: { first: onLeave({ paid: false }), second: null }, first: 'UNPAID_LEAVE', second: 'ABSENT', waitingForHr: true }));
+      expect(panel.getByText('Casual leave, unpaid, first half')).toBeInTheDocument();
+      press(panel, 'Change result');
+      const window = await dialog(/result/i);
+      expect(window.queryByRole('combobox', { name: /First half/ })).not.toBeInTheDocument();
+      choose(window.getByRole('combobox', { name: /Second half/ }), 'Present');
+      type(window.getByLabelText(/^Reason/), 'She came');
+      api.post.mockResolvedValue(ok(results(line())));
+      fireEvent.submit(window.getByLabelText(/^Reason/).closest('form')!);
+      await waitFor(() => expect(api.post).toHaveBeenCalled());
+      expect(api.post.mock.calls[0][1]).toMatchObject({ change: { kind: 'RESULT', second: 'PRESENT' } });
+      expect((api.post.mock.calls[0][1] as { change: object }).change).not.toHaveProperty('first');
+    });
+
+    it('is marked for the half that was missed', async () => {
+      on();
+      const panel = await openPanel(day({ second: 'ABSENT', waitingForHr: true }));
+      fireEvent.click(await panel.findByRole('button', { name: 'Mark leave' }));
+      const window = await dialog('Record leave');
+      expect(window.getByRole('button', { name: /^Take out Asha Rao/ })).toBeInTheDocument();
+      expect(window.getByLabelText('First day')).toHaveValue('2026-12-23');
+    });
+
+    it('is not offered on a day off, or while leave is switched off', async () => {
+      on();
+      const panel = await openPanel(day({ state: 'FREE', kind: 'OFF', shift: null, ...empty, first: 'OFF', second: 'OFF' }));
+      await waitFor(() => expect(reads('/hr-leave/available')).toHaveLength(1));
+      expect(panel.queryByRole('button', { name: 'Mark leave' })).not.toBeInTheDocument();
+      cleanup();
+      answers['/hr-leave/available'] = () => ({ available: false, from: null, yearStart: 1 });
+      expect((await openPanel(day())).queryByRole('button', { name: 'Mark leave' })).not.toBeInTheDocument();
+    });
   });
 
   describe('a shift on a holiday, and nobody says whether they worked', () => {

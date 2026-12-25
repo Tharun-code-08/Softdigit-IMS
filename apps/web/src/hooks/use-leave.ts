@@ -55,6 +55,8 @@ export type LeaveBalance = {
   /** Null: days of this kind are not counted. */
   left: number | null;
   creditedThisYear: number;
+  /** Leave after today, in this leave year or a later one. */
+  comingLeave: number;
   /** Null in the first leave year. */
   fromLastYear: number | null;
 };
@@ -63,6 +65,8 @@ export type LeaveLine = {
   /** Null: counted, and not written down yet. */
   id: string | null;
   type: { id: string; name: string; shortName: string };
+  /** The leave that took these days, or gave them back. */
+  requestId: string | null;
   day: string;
   days: number;
   kind: 'OPENING' | 'CREDIT' | 'TAKEN' | 'RETURNED' | 'ADJUSTED' | 'CARRIED_OVER' | 'LAPSED' | 'PAID_OUT';
@@ -90,6 +94,8 @@ export type PersonLeave = BalanceRow & {
 };
 
 const ALL = ['hr-leave'] as const;
+/** What every reading of leave is kept under. */
+export const LEAVE = ALL;
 const PATH = '/hr-leave';
 
 /** Whether leave is switched on for this company, and its first day; an older server does not know the address, and then it is off. */
@@ -140,15 +146,20 @@ export function usePersonLeave(employeeId: string, year?: number) {
   return { ...query, isError: query.isLoadingError };
 }
 
-/** Reads again after a refusal too: it often means that somebody else changed something. The first balance closes two settings. */
-function useLeaveMutation<Input, Result>(mutationFn: (input: Input) => Promise<Result>) {
+/**
+ * Reads again after a refusal too: it often means that somebody else changed something. The first balance closes two settings,
+ * and leave stands on the days of attendance, which then wait for HR or no longer do.
+ */
+export function useLeaveMutation<Input, Result>(mutationFn: (input: Input) => Promise<Result>, changes: (input: Input) => boolean = () => true) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn,
-    onSettled: () => { for (const root of RELOADED) void qc.invalidateQueries({ queryKey: [root] }); },
+    onSettled: (_answer, _error, input) => {
+      if (changes(input)) for (const root of RELOADED) void qc.invalidateQueries({ queryKey: [root] });
+    },
   });
 }
-const RELOADED = [...ALL, 'hr-history', 'hr-settings'];
+const RELOADED = [...ALL, 'attendance', 'hr-approvals', 'hr-history', 'hr-settings'];
 
 /** `key`: made once for each type that is added, so sending it twice adds it once. */
 export const useAddLeaveType = () =>

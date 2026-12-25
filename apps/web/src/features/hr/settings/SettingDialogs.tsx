@@ -10,7 +10,7 @@ import { Banner, Button } from '../ui/basics';
 import { CancelButton, Confirm, Modal } from '../ui/dialogs';
 import { ChoiceCards, SelectField, TextArea, TextField, type Option } from '../ui/fields';
 import { Loaded } from '../ui/page';
-import { ACCEPT_WARNING, contactOptions, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, NEW_PHONE_CHOICES, SETTINGS, THE_OWNER, type ForgottenCheckOut, type NewPhone } from './settings-text';
+import { ACCEPT_WARNING, contactOptions, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS, THE_OWNER, type ForgottenCheckOut, type NewPhone, type NotEnoughLeave } from './settings-text';
 
 export type SettingDialogProps = { setting: HrSetting; onClose: () => void };
 
@@ -89,6 +89,18 @@ export function ForgottenDialog({ setting, onClose }: SettingDialogProps) {
     <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: day.from }, day.wrong(), ['from'])}>
       <ChoiceCards legend="When the check-out is still missing 4 hours after the end of the shift" quietLegend value={value} onChange={setValue} choices={FORGOTTEN_CHOICES} />
       <FromField day={day} helper="Today, or a later day. A shift that begins before this day still ends by the rule of its own day." error={form.problem.fields.from} />
+    </SettingWindow>
+  );
+}
+
+export function NotEnoughLeaveDialog({ setting, onClose }: SettingDialogProps) {
+  const form = useSettingForm(setting, onClose);
+  const [value, setValue] = useState<NotEnoughLeave>(setting.now.value === 'REFUSE' ? 'UNPAID' : 'REFUSE');
+  const day = useFrom();
+  return (
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value, from: day.from }, day.wrong(), ['from'])}>
+      <ChoiceCards legend="When somebody has fewer days left than the leave takes" quietLegend value={value} onChange={setValue} choices={NOT_ENOUGH_CHOICES} />
+      <FromField day={day} helper="Today, or a later day. Leave that is recorded by then stays as it is." error={form.problem.fields.from} />
     </SettingWindow>
   );
 }

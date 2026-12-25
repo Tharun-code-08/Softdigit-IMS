@@ -73,6 +73,8 @@ function useRosterMutation<Input, Result>(mutationFn: (input: Input) => Promise<
       void qc.invalidateQueries({ queryKey: ['roster'] });
       // The result of a day is worked out from its shift.
       void qc.invalidateQueries({ queryKey: ['attendance'] });
+      // A day off takes no leave.
+      void qc.invalidateQueries({ queryKey: ['hr-leave'] });
       void qc.invalidateQueries({ queryKey: ['hr-history'] });
     },
   });

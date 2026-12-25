@@ -31,12 +31,12 @@ const CASUAL = type('casual');
 const OWED = type('owed', { kind: 'DAY_OFF_OWED', name: 'Day off that is owed', shortName: 'Owed', least: null, versions: [rules({ credit: 'NONE', days: 0, carryOver: null })] });
 const UNPAID = type('unpaid', { kind: 'UNPAID', name: 'Leave without pay', shortName: 'Unpaid', least: null, versions: [rules({ credit: 'NONE', days: 0 })] });
 
-const balance = ({ id, name, shortName, kind }: LeaveType, patch: Partial<LeaveBalance> = {}): LeaveBalance => ({ typeId: id, name, shortName, kind, left: 12, creditedThisYear: 12, fromLastYear: null, ...patch });
+const balance = ({ id, name, shortName, kind }: LeaveType, patch: Partial<LeaveBalance> = {}): LeaveBalance => ({ typeId: id, name, shortName, kind, left: 12, creditedThisYear: 12, comingLeave: 0, fromLastYear: null, ...patch });
 const row = (id: string, name: string, patch: Partial<BalanceRow> = {}): BalanceRow => ({
   employeeId: id, name, employeeCode: `EMP-${id}`, designation: 'Cashier', shop: { id: 's1', name: 'T. Nagar' }, balances: [balance(EARNED), balance(CASUAL)], noJoiningDay: false, lateDays: 0, ...patch,
 });
 const line = (patch: Partial<LeaveLine> = {}): LeaveLine => ({
-  id: 'l1', type: { id: 'casual', name: 'Casual leave', shortName: 'Casual' }, day: `${YEAR}-01-01`, days: 12, kind: 'CREDIT', reason: null, giveBy: null, by: null, at: null, after: 12, ...patch,
+  id: 'l1', type: { id: 'casual', name: 'Casual leave', shortName: 'Casual' }, requestId: null, day: `${YEAR}-01-01`, days: 12, kind: 'CREDIT', reason: null, giveBy: null, by: null, at: null, after: 12, ...patch,
 });
 const person = (patch: Partial<PersonLeave> = {}): PersonLeave => ({
   ...row('e1', 'Asha Rao'), canChange: true, years: [YEAR, YEAR - 1], year: { year: YEAR, from: `${YEAR}-01-01`, to: `${YEAR}-12-31` },
@@ -86,6 +86,7 @@ beforeEach(() => {
     '/hr-settings': () => [setting('NEW_PHONE'), setting('HR_CONTACT')],
     '/hr-shops': () => [{ id: 's1', name: 'T. Nagar' }],
     '/hr-history': () => [],
+    '/hr-leave/requests': () => [],
     '/hr-leave/types': () => [EARNED, CASUAL, UNPAID],
     '/hr-leave/balances': () => [row('e1', 'Asha Rao'), row('e2', 'Bala Kumar')],
     '/hr-leave/balances/e1': () => person(),
@@ -122,7 +123,7 @@ describe.each([
     expect(leaveCalls()).toEqual([]);
   });
 
-  it.each(['/hr/leave', '/hr/leave/balances', '/hr/leave/balances/import', '/hr/leave/types'])('%s says that it is not switched on', async (path) => {
+  it.each(['/hr/leave', '/hr/leave/requests', '/hr/leave/calendar', '/hr/leave/away', '/hr/leave/balances', '/hr/leave/balances/import', '/hr/leave/types'])('%s says that it is not switched on', async (path) => {
     open(path);
     expect(await screen.findByText('Leave is not switched on')).toBeInTheDocument();
     expect(leaveCalls()).toEqual([]);
@@ -135,16 +136,16 @@ describe.each([
 });
 
 describe('who sees leave', () => {
-  it('stands in the menu, leads to the balances, and is a kind of its own in the history', async () => {
+  it('stands in the menu, leads to the requests, and is a kind of its own in the history', async () => {
     open('/hr/leave');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Leave balances' })).toBeInTheDocument();
-    expect(address()).toBe('/hr/leave/balances');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Leave requests' })).toBeInTheDocument();
+    expect(address()).toBe('/hr/leave/requests');
     const menu = await menuLinks();
     expect(menu.getByRole('link', { name: 'Leave' })).toHaveAttribute('aria-current', 'page');
     fireEvent.click(menu.getByRole('link', { name: 'Change history' }));
     choose(await screen.findByRole('combobox', { name: /Kind of change/ }), 'Leave');
     await waitFor(() => expect(asked('/hr-history').at(-1)).toMatchObject({ kind: 'leave' }));
-    expect(await screen.findByText('Changes to leave types, opening balances and days by hand are listed here as they happen.')).toBeInTheDocument();
+    expect(await screen.findByText('Changes to leave, leave types, opening balances and days by hand are listed here as they happen.')).toBeInTheDocument();
   });
 
   it('is only for the Owner and HR where there is an HR role', async () => {

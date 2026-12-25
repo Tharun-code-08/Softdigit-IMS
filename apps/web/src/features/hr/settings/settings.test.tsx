@@ -275,8 +275,22 @@ describe('the settings of leave', () => {
   it('cannot change once there is a balance, not even for the Owner', async () => {
     settingsAre(yearStart({ whoMayChange: 'NOBODY' }), firstDay({ whoMayChange: 'NOBODY', now: SET }));
     open('/hr/settings/leave');
-    expect(await screen.findAllByText('There are balances already, so this stays.')).toHaveLength(2);
+    expect(await screen.findAllByText('There are balances or leave already, so this stays.')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /Choose the/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('leave that is not enough', () => {
+  it('is unpaid or refused from a day on, with a reason', async () => {
+    settingsAre({ ...phone(), key: 'NOT_ENOUGH_LEAVE', now: { ...start, value: 'UNPAID', text: 'The missing days are unpaid' } });
+    open('/hr/settings/leave');
+    expect(await screen.findByRole('heading', { name: 'When leave is not enough' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change what happens' }));
+    const window = within(await screen.findByRole('dialog'));
+    expect(window.getByRole('radio', { name: /The leave is refused/ })).toBeChecked();
+    fireEvent.change(window.getByLabelText(/^Reason/), { target: { value: 'As agreed' } });
+    fireEvent.submit(window.getByLabelText(/^Reason/).closest('form')!);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/NOT_ENOUGH_LEAVE', { value: 'REFUSE', from: companyToday(), reason: 'As agreed', version: 0 }));
   });
 });
 

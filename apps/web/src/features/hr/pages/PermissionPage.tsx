@@ -6,7 +6,6 @@ import { Badge, Button, Card, EmptyState } from '../ui/basics';
 import { ChoiceCards, TextField } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, Pagination, PersonCell, usePages, type Column } from '../ui/table';
-import { LeaveTabs } from './shared';
 
 const COLUMNS: Column<PermissionRequest>[] = [
   { key: 'name', header: 'Employee', sortBy: (row) => row.name, cell: (row) => <PersonCell name={row.name} /> },
@@ -19,16 +18,15 @@ const COLUMNS: Column<PermissionRequest>[] = [
 export function PermissionPage() {
   const policy = useHr('permissionPolicy');
   const requests = useHr('requests');
-  const rows = (requests.data ?? []).filter((request): request is PermissionRequest => request.kind === 'permission');
+  const rows = requests.data ?? [];
   const pager = usePages(rows, COLUMNS);
   return (
     <>
       <PageHeader
-        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Leave and permission', to: '/hr/leave/requests' }, { label: 'Permission' }]}
+        crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Permission' }]}
         title="Permission"
         subtitle="Short time off inside a working day."
       />
-      <LeaveTabs />
       <div className="flex items-start gap-5">
         <Loaded query={policy}>{(data) => <PolicyCard policy={data} />}</Loaded>
         <div className="min-w-0 flex-1">

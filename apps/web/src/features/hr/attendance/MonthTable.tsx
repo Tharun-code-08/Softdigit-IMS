@@ -19,7 +19,9 @@ const marksOf = (day: MonthDay): StatusName[] => {
   const results = resultOf(day);
   return day.lateMinutes > 0 && results.length === 1 && results[0] === 'present' ? ['late'] : results;
 };
+/** Attendance says nothing about the day: it is still to come, or before the first one. Leave can stand on it all the same. */
 const isEmpty = ({ state }: MonthDay) => state === 'NO_ATTENDANCE' || state === 'COMING';
+const hasMark = (day: MonthDay) => !isEmpty(day) || !!day.leave;
 
 export type ChosenDay = { employeeId: string; name: string; date: string };
 export const keyOf = ({ employeeId, date }: Pick<ChosenDay, 'employeeId' | 'date'>) => `${employeeId} ${date}`;
@@ -34,9 +36,9 @@ export function MonthTable({ month, today, rows, onOpen, choosing }: MonthTableP
   const daysOf = (row: MonthRow, days = row.days) => days.filter((day) => !isEmpty(day)).map((day): ChosenDay => ({ employeeId: row.employeeId, name: row.name, date: day.date }));
   /**
    * In a whole row or date: "Present" on a day off or a holiday means extra work, so HR chooses these days one by one.
-   * A holiday stays one for somebody who has a shift on it.
+   * A holiday stays one for somebody who has a shift on it, and leave is changed in the leave.
    */
-  const withoutFree = (days: MonthDay[]) => days.filter(({ kind, holiday }) => kind !== 'OFF' && kind !== 'HOLIDAY' && !holiday);
+  const withoutFree = (days: MonthDay[]) => days.filter(({ kind, holiday, leave }) => kind !== 'OFF' && kind !== 'HOLIDAY' && !holiday && !leave);
   /** Chooses all of them, or none when all are chosen already. */
   function toggle(days: ChosenDay[], button: Element) {
     // Pressing a button sends no change event, and the choice has to outlast the lock of the HR pages.
@@ -102,8 +104,10 @@ export function MonthTable({ month, today, rows, onOpen, choosing }: MonthTableP
 /** `chosen` is undefined while days are opened, not chosen. */
 function Cell({ name, day, chosen, onPress }: { name: string; day: MonthDay; chosen?: boolean; onPress: (button: Element) => void }) {
   const text = `${formatDay(day.date)}: ${monthDayText(day)}`;
-  if (isEmpty(day)) return <span title={text} className="text-hr-muted"><span aria-hidden="true">{day.state === 'COMING' ? '' : '–'}</span><span className="sr-only">{monthDayText(day)}</span></span>;
+  if (!hasMark(day)) return <span title={text} className="text-hr-muted"><span aria-hidden="true">{day.state === 'COMING' ? '' : '–'}</span><span className="sr-only">{monthDayText(day)}</span></span>;
   const marks = marksOf(day);
+  const icons = marks.map((mark, index) => <HrIcon key={index} name={STATUS[mark].icon} size={marks.length > 1 ? 12 : 14} className={chosen ? 'text-white' : INK[STATUS[mark].tone]} />);
+  if (isEmpty(day)) return <span title={text} className="inline-flex size-6 items-center justify-center">{icons}<span className="sr-only">{monthDayText(day)}</span></span>;
   return (
     <button
       type="button"
@@ -113,14 +117,14 @@ function Cell({ name, day, chosen, onPress }: { name: string; day: MonthDay; cho
       onClick={(event) => onPress(event.currentTarget)}
       className={cn('inline-flex size-6 items-center justify-center rounded-md', chosen ? 'bg-hr-accent' : day.waiting ? 'bg-hr-warning-bg hover:bg-hr-pressed' : 'hover:bg-hr-subtle')}
     >
-      {marks.map((mark, index) => <HrIcon key={index} name={STATUS[mark].icon} size={marks.length > 1 ? 12 : 14} className={chosen ? 'text-white' : INK[STATUS[mark].tone]} />)}
+      {icons}
     </button>
   );
 }
 
 /** The marks that stand in these rows, in the order of the first one. */
 export function MonthLegend({ rows }: { rows: MonthRow[] }) {
-  const marks = [...new Set(rows.flatMap((row) => row.days.filter((day) => !isEmpty(day)).flatMap(marksOf)))];
+  const marks = [...new Set(rows.flatMap((row) => row.days.filter(hasMark).flatMap(marksOf)))];
   return (
     <ul aria-label="Marks" className="hr-foot flex flex-wrap gap-4 text-hr-muted">
       {marks.map((mark) => <li key={mark} className="flex items-center gap-1.5"><HrIcon name={STATUS[mark].icon} size={14} className={INK[STATUS[mark].tone]} />{STATUS[mark].label}</li>)}

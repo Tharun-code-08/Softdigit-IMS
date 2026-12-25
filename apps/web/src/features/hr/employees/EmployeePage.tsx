@@ -8,6 +8,7 @@ import { useEmployee, useUpdateEmployee, type Employee } from '@/hooks/use-emplo
 import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { useHrNoticeAvailable } from '@/hooks/use-hr-notice';
+import { useLeaveAvailable } from '@/hooks/use-leave';
 import { useStaffLogin, useStaffLoginsAvailable, useStaffPhones, type StaffLoginState } from '@/hooks/use-staff-logins';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
@@ -21,6 +22,7 @@ import { archiveEffects } from '../job/job-text';
 import { WhatHappens } from '../job/job-window';
 import { JobHistoryTab } from '../job/JobHistoryTab';
 import { TakeBackLastDayDialog } from '../job/LastDayDialogs';
+import { LeaveTab } from '../leave/LeaveTab';
 import { companyToday, rupees } from '../payroll/payroll-format';
 import { Badge, Button, ButtonLink, Card, CardTitle, LoadProblem, Note } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
@@ -69,6 +71,8 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const showLogin = canChange && (canInvite || login.isError || paidLoginPhones.isError || !!paidLoginPhones.data?.length || (login.data !== undefined && !['NOT_INVITED', 'OTHER_LOGIN'].includes(login.data.state)));
   const attendance = useHrSetupAvailable(hasPermission(user, 'employee:read'));
   const hasNotice = useHrNoticeAvailable(canChange).data === true;
+  // Null before leave has a first day.
+  const leaveFrom = useLeaveAvailable(canEdit).data?.from ?? null;
   // Also while it is asked again, or the tab would go away under the button.
   const attendanceFailed = attendance.data === undefined && attendance.errorUpdateCount > 0;
   const job = useEmployeeJob(employee.id, canChange);
@@ -85,6 +89,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
     { value: 'job', label: 'Job history', show: canChange && (!!job.data || jobFailed) },
     { value: 'bank', label: canSeeBank ? 'Bank and pay' : 'Pay', show: canSeeBank || canSeePay },
     { value: 'documents', label: 'Documents', show: canSeeBank && (!!documents.data || documentsFailed) },
+    { value: 'leave', label: 'Leave', show: canEdit && leaveFrom !== null },
     { value: 'login', label: 'Login and phones', show: showLogin || attendance.data === true || attendanceFailed || hasNotice },
     { value: 'history', label: 'History', show: canChange },
   ].filter((tab) => tab.show);
@@ -144,6 +149,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
         <Tabs.Content value="documents" className="outline-none">
           <DocumentsTab employeeId={employee.id} name={employee.name} isOwn={isOwn} canChange={canEdit} hasLeft={hasLeft} />
         </Tabs.Content>
+        {leaveFrom && <Tabs.Content value="leave" className="outline-none"><LeaveTab employee={employee} from={leaveFrom} mayRecord={canEdit && !hasLeft} /></Tabs.Content>}
         <Tabs.Content value="login" className="flex flex-col gap-5 outline-none">
           {showLogin && <LoginPanel employeeId={employee.id} name={employee.name} canInvite={canInvite} isOwn={isOwn} isPayHidden={isPayHidden} lastDay={job.data?.lastDay} />}
           {attendance.data && <CheckInCard employeeId={employee.id} name={employee.name} canChange={canEdit && !isOwn} />}

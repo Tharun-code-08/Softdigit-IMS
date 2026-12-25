@@ -86,12 +86,13 @@ function Panel({ person, types, onYear }: Pick<Props, 'types' | 'onYear'> & { pe
   );
 }
 
-function BalanceOf({ balance: { name, left, fromLastYear, creditedThisYear }, late }: { balance: LeaveBalance; late: number }) {
+function BalanceOf({ balance: { name, left, fromLastYear, creditedThisYear, comingLeave }, late }: { balance: LeaveBalance; late: number }) {
   return (
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0">
         <p className="hr-body-medium break-words">{name}</p>
         <p className="hr-foot text-hr-muted">{fromLastYear !== null && `${fromLastYear} from last year, `}{creditedThisYear} added this year</p>
+        {comingLeave > 0 && <p className="hr-foot text-hr-muted">{daysText(comingLeave)} coming</p>}
         {late > 0 && <p className="hr-foot text-hr-warning">{daysText(late)} should have been given by now</p>}
       </div>
       <p className="hr-body-medium shrink-0">{daysText(left!)} left</p>
@@ -103,7 +104,7 @@ function BalanceOf({ balance: { name, left, fromLastYear, creditedThisYear }, la
 function About({ line }: { line: LeaveLine }) {
   return (
     <>
-      <span className="block">{lineText(line)}</span>
+      {line.requestId ? <TextLink to={`/hr/leave/requests?open=${encodeURIComponent(line.requestId)}`}>{lineText(line)}</TextLink> : <span className="block">{lineText(line)}</span>}
       {line.kind === 'CARRIED_OVER' && !line.id && <span className="hr-foot block text-hr-muted">Not confirmed yet</span>}
       {line.reason && <span className="hr-foot block wrap-anywhere">{line.reason}</span>}
       {line.giveBy && <span className="hr-foot block text-hr-muted">To be given by {formatDate(line.giveBy)}</span>}

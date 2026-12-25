@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { fetchAttendanceMonth, useAttendanceMonth, type MonthRow } from '@/hooks/use-attendance';
 import { useHrShops } from '@/hooks/use-hr-setup';
+import { useLeaveAvailable } from '@/hooks/use-leave';
 import type { CsvColumn } from '@/lib/csv';
 import { addDays, addMonths, daysInMonth, formatMonth } from '../data/dates';
 import { companyToday, people } from '../payroll/payroll-format';
@@ -20,7 +21,7 @@ import { useAttendanceExport } from './use-export';
 
 const NONE_CHOSEN: ReadonlyMap<string, ChosenDay> = new Map();
 
-const exportColumns = (month: string): CsvColumn<MonthRow>[] => [
+const exportColumns = (month: string, hasLeave: boolean): CsvColumn<MonthRow>[] => [
   { header: 'Employee number', value: (row) => row.employeeCode },
   { header: 'Name', value: (row) => row.name },
   { header: 'Shop', value: (row) => row.shop?.name },
@@ -30,6 +31,7 @@ const exportColumns = (month: string): CsvColumn<MonthRow>[] => [
   })),
   { header: 'Late', value: (row) => row.late },
   { header: 'Absent', value: (row) => row.absent },
+  ...(hasLeave ? [{ header: 'On leave', value: (row: MonthRow) => row.leave }, { header: 'Unpaid leave', value: (row: MonthRow) => row.unpaidLeave }] : []),
   { header: 'Waiting for HR', value: (row) => row.waiting },
 ];
 
@@ -55,6 +57,7 @@ export function AttendanceMonthPage() {
   const asked = { month, shopId: shopIdOf(shop) };
   const attendance = useAttendanceMonth(asked);
   const file = useAttendanceExport();
+  const hasLeave = useLeaveAvailable(true).data?.available === true;
   const title = formatMonth(month);
   // The server takes changes back to the first day of last month.
   const mayChoose = month >= addMonths(thisMonth, -1);
@@ -73,7 +76,7 @@ export function AttendanceMonthPage() {
   });
   const save = () => void file.save({
     name: `attendance-${month}`, from: `${month}-01`, to: addDays(`${addMonths(month, 1)}-01`, -1), shopId: asked.shopId,
-    rows: () => fetchAttendanceMonth(asked), columns: exportColumns(month),
+    rows: () => fetchAttendanceMonth(asked), columns: exportColumns(month, hasLeave),
   });
 
   return (
@@ -100,7 +103,7 @@ export function AttendanceMonthPage() {
       {shops.isLoadingError && <LoadProblem what="list of shops" error={shops.error} onRetry={() => void shops.refetch()} />}
       {chosen && (
         <div className="flex flex-wrap items-center gap-3 rounded-hr-control bg-hr-accent-subtle px-4 py-2.5">
-          <span role="status" className="hr-sub-strong min-w-0 flex-1 text-hr-accent">{chosen.size > 0 ? `${daysText(chosen.size)} chosen` : 'Choose days, a date for everybody, or all working days of a person. Days off and holidays only one by one.'}</span>
+          <span role="status" className="hr-sub-strong min-w-0 flex-1 text-hr-accent">{chosen.size > 0 ? `${daysText(chosen.size)} chosen` : 'Choose days, a date for everybody, or all working days of a person. Days off, holidays and leave only one by one.'}</span>
           <Button size="small" icon="edit" disabled={chosen.size === 0} onClick={() => setChoice({ place, days: chosen, changing: true })}>Change them</Button>
           <Button look="secondary" size="small" disabled={chosen.size === 0} onClick={() => setChosen(NONE_CHOSEN)}>Clear</Button>
           <Button look="tertiary" size="small" onClick={() => setChosen(null)}>Stop choosing</Button>

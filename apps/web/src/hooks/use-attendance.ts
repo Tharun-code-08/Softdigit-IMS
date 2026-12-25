@@ -13,7 +13,10 @@ export type DayState =
   | 'NO_ATTENDANCE' | 'COMING' | 'FREE' | 'STARTS_LATER' | 'NOT_IN' | 'WORKING' | 'NOT_CHECKED_OUT' | 'DONE' | 'NOT_COMPLETE' | 'NO_SHIFT' | 'TO_BE_MARKED';
 export type PunchMark =
   | 'OUTSIDE' | 'NO_LOCATION' | 'POOR_LOCATION' | 'FAKE_LOCATION' | 'TIME_NOT_SURE' | 'NEW_PHONE' | 'NOT_BY_PHONE' | 'PHOTO_MISSING' | 'AFTER_TIME' | 'SENT_LATER';
+export type HalfDay = 'FIRST' | 'SECOND';
 type Shop = { id: string; name: string };
+/** One half of a day on approved leave. */
+export type DayLeave = { requestId: string; type: { id: string; name: string; shortName: string }; paid: boolean };
 
 /** A check-in or check-out as the phone sent it. HR never changes it, only decides whether it counts. */
 export type Punch = {
@@ -44,7 +47,8 @@ export type Corrected = {
     /** Not null when a request of the person led to it: the reason is theirs. `by`, `at` and `comment`: the yes of HR. `kept`: HR kept the correction later, as `by` and `at` beside it say. */
     request: (Pick<AskedCorrection, 'asked'> & { by: string | null; at: string; comment: string | null; kept: boolean }) | null;
   }) | null;
-  result: (Told & { first: HandResult; second: HandResult }) | null;
+  /** Null for a half that was leave: leave decides about it. */
+  result: (Told & { first: HandResult | null; second: HandResult | null }) | null;
   /** Why HR has to look at the corrected day again. */
   lookAgain: 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT' | null;
 };
@@ -60,6 +64,8 @@ export type Day = {
   holiday: string | null;
   shop: Shop | null;
   way: CheckInWay;
+  /** The approved leave, also of a day to come. Null without any. */
+  leave?: { first: DayLeave | null; second: DayLeave | null } | null;
   /** The times that count, also when HR typed them. */
   checkIn: string | null;
   checkOut: string | null;
@@ -69,6 +75,8 @@ export type Day = {
   waitingForHr: boolean;
   /** When the work ended is not settled. The day can wait for something else. */
   endOpen: boolean;
+  /** They worked on leave. */
+  cameOnLeave?: boolean;
   workedMinutes: number;
   lateMinutes: number;
   earlyMinutes: number;
@@ -87,10 +95,10 @@ export type DayPlace = 'IN' | 'ON_LEAVE' | 'OFF' | 'NOT_IN' | 'STARTS_LATER' | '
 /** `place` is null while attendance has not started for them. */
 export type PlacedRow = DayRow & { place: DayPlace | null };
 export type MonthDay =
-  & Pick<Day, 'date' | 'state' | 'first' | 'second' | 'kind' | 'holiday' | 'checkIn' | 'checkOut' | 'closedAt' | 'lateMinutes' | 'workedMinutes'>
+  & Pick<Day, 'date' | 'state' | 'first' | 'second' | 'kind' | 'leave' | 'holiday' | 'checkIn' | 'checkOut' | 'closedAt' | 'lateMinutes' | 'workedMinutes'>
   & { waiting: boolean; corrected: boolean };
-/** `absent` counts each half as 0.5. */
-export type MonthRow = Person & { waiting: number; late: number; absent: number; days: MonthDay[] };
+/** `absent`, `leave` (paid) and `unpaidLeave` count each half as 0.5. */
+export type MonthRow = Person & { waiting: number; late: number; absent: number; leave?: number; unpaidLeave?: number; days: MonthDay[] };
 /** What a person asked for in the phone app, which waits for HR. A time that is null in `asked` stays as it is. */
 export type AskedCorrection = {
   id: string;
@@ -109,7 +117,8 @@ export type PersonDay = DayRow & { request: AskedCorrection | null; forgottenThi
 export type DayRef = { employeeId: string; date: string };
 export type Change =
   | { kind: 'TIMES'; checkIn?: string; checkOut?: string }
-  | { kind: 'RESULT'; first: HandResult; second: HandResult };
+  /** Without a half that is leave. */
+  | { kind: 'RESULT'; first?: HandResult; second?: HandResult };
 /** One line for each day or check-in: done, or why not. `before` and `after` only for corrections, `seen` only in a preview. */
 export type ResultLine = DayRef & { name: string; ok: boolean; problem: string | null; before: MonthDay | null; after: MonthDay | null; seen?: string };
 export type Results = { done: number; results: ResultLine[] };
