@@ -29,7 +29,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 
 | Address | Page | Needs |
 |---|---|---|
-| `/hr` | Home: what waits, how many people there are, and who is in today. Loads again every minute. Without `employee:write` or the switch it leads to the first page somebody may open | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR. The cards on top: the Owner |
+| `/hr` | Home: what is to do, how many people there are, and who is in today. Loads again every minute. Without `employee:write` or the switch it leads to the first page somebody may open | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR. The cards on top: the Owner |
 | `/hr/employees` | List, search, export, inviting to the phone app | the employees module |
 | `/hr/employees/new`, `/hr/employees/:id/edit` | The employee form | `employee:write` |
 | `/hr/employees/:id` | One employee. `?tab=job`, `salary`, `bank`, `documents`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The tab `job`: `employee:write` and its own switch. The tab `documents`: `employee:private` and the same switch, changes also `employee:write`. The tab `salary`: `payroll:read` and the switch `hr-payroll`; `&month=2027-01` is the month it is about, as on Pay setup, and the one a first amount starts with. The card: `employee:read`, changes `employee:write`, and the switch |
@@ -47,10 +47,10 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/attendance?date=2026-12-23&shop=none` | Who is in on one day. `show` is a group (`in`, `late`, `out`, `leave`, `later`, `off`, `no-shift`, `hr-marks`, `look`), `q` a name, `open` the id of an employee whose day is open, `hand` opens "Enter by hand" (`choose`, or an id) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
 | `/hr/attendance/month?month=2026-12&shop=` | Every day of a month for everybody. `open` and `day` open one day. "Change many days" from last month on | the same |
 | `/hr/attendance/selfies?date=` | Check-ins with a photo | the same, and `attendance:private` |
-| `/hr/approvals?tab=decided&kind=CORRECTION&shop=none` | What waits, the longest first, and what was decided in the last 30 days. `kind` is `CORRECTION`, `CHECK_IN`, `CHECK_OUT`, `DAY` or `NEW_PHONE`, `open` a person and a day (`id:2026-12-23`) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
+| `/hr/approvals?tab=decided&kind=CORRECTION&shop=none` | What waits, the longest first, and what was decided in the last 30 days. `kind` is `CORRECTION`, `CHECK_IN`, `CHECK_OUT`, `DAY`, `NEW_PHONE` or `NOTICE` (only what waits), `for=owner` leaves what the Owner alone can decide, `open` a person and a day (`id:2026-12-23`) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
 | `/hr/employees/import` | New people from an Excel file: template, check, save | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/setup` | What is entered and what is still missing, with the page of each line. `?show=Still+open` leaves out what is done | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
-| `/hr/settings/company` | What happens with a new phone, and who stands for HR: today, coming and earlier values. `/hr/settings` leads here | `employee:write`, and the switch `hr-people` |
+| `/hr/settings/company` | What happens with a new phone and after a forgotten check-out, how many days back somebody can ask for a correction, and who stands for HR: today, coming and earlier values. `/hr/settings` leads here | `employee:write`, and the switch `hr-people` |
 | `/hr/settings/departments` | Departments: add, rename, archive. `?archived=yes` shows the archived ones too | the same |
 | `/hr/settings/privacy-notice` | The privacy notice: draft and versions. `?view=Who+has+read+it` shows the answers, with `show` and `search`, and records signatures on paper | `employee:write`, changes for the Owner and HR, and its own switch |
 | `/hr/settings/roles` | Who works for HR and who sees salaries, what each person still has to do, the invitations to work for HR, and the roles that give rights | the Owner. In the menu for a company with an HR role, and without one while somebody still has something to take away |
@@ -182,7 +182,9 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   time, so nothing has to be ticked off: what is decided is gone from it. Many lines go together only within one kind, and
   a line with `alone` never. `approvals/approval-text.ts` has its words. `approvals/AnswerDialog.tsx` is the one window for a
   yes or a no, and the panel of a day uses it for a request too. The number in the menu comes from
-  `GET /hr-approvals/counts`.
+  `GET /hr-approvals/counts`, and "To do" on Home has the same numbers: a thing that waits stands in one place only. Somebody
+  who does not agree to the privacy notice and checks in by phone is a line without a yes or a no: it goes away when HR
+  chooses another way for them. `?for=owner` shows what only the Owner can decide, which Home has under "Needs you".
 - `notice/` is the page "Privacy notice". The draft carries a version: the server refuses to save or publish one that
   somebody else has changed in the meantime. "Read" is what a person said, and no page may call it consent.
 - `ui/` has the design's parts: buttons, fields, tables, dialogs, badges, icons.

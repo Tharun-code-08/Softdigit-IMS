@@ -9,7 +9,7 @@ import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
 import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
 import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
-import { DAYS_FROM_TYPED, NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
+import { DAYS_FROM_TYPED, FORGOTTEN_CHOICES, NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
@@ -160,7 +160,7 @@ const VALUES: Record<string, Record<string, string>> = {
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
   setting: Object.fromEntries(Object.entries(SETTINGS).map(([key, { title }]) => [key, title])),
-  value: { ...titles(NEW_PHONE_CHOICES), TYPED: DAYS_FROM_TYPED },
+  value: { ...titles([...NEW_PHONE_CHOICES, ...FORGOTTEN_CHOICES]), TYPED: DAYS_FROM_TYPED },
   way: { PHONE: WAYS.PHONE.title, HR_MARKS: WAYS.HR_MARKS.title, NOT_NEEDED: WAYS.NOT_NEEDED.title },
   // The home shop is always allowed and never named.
   shops: { none: 'No other shop' },

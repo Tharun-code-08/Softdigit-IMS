@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Day } from '@/hooks/use-attendance';
 import { at, closed, day, punch } from '../attendance/attendance-fixtures';
-import { askedFor, checkIn, checkOut, correction, decided, newPhone, openDay } from './approval-fixtures';
+import { askedFor, checkIn, checkOut, correction, decided, newPhone, notice, openDay } from './approval-fixtures';
 import { askedText, countText, decidedDetails, detailsOf, lineName, recordedText } from './approval-text';
 
 it('counts forgotten check-outs in words', () => {
@@ -35,6 +35,10 @@ describe('the details of a line', () => {
       .toEqual([then, 'Now: in 08:58, out 17:00, corrected by HR']);
     expect(since({ corrected: { times: null, result: { ...told, first: 'ABSENT', second: 'ABSENT' }, lookAgain: null } }))
       .toEqual([then, 'Now: in 08:58, closed automatically at 18:00. HR has set the result: Absent']);
+  });
+
+  it('of the privacy notice, with what settles it', () => {
+    expect(detailsOf(notice())).toEqual(['Does not agree to the privacy notice', 'Checks in by phone']);
   });
 
   it('of a phone, with and without a name and another one before it', () => {
@@ -74,9 +78,10 @@ describe('what was decided', () => {
   });
 });
 
-it('a line is named with its day, a check-in also with its time, and a phone only with the person', () => {
+it('a line is named with its day, a check-in also with its time, and a phone or the privacy notice only with the person', () => {
   expect(lineName(correction())).toBe('Asha Rao, Mon 21 Dec 2026');
   expect(lineName(checkIn())).toBe('Asha Rao, Wed 23 Dec 2026, check-in at 09:22');
   expect(lineName(checkIn({}, punch({ id: 'p7', kind: 'OUT', time: at('00:10', '2026-12-24') })))).toBe('Asha Rao, Wed 23 Dec 2026, check-out at 00:10, 24 Dec');
   expect(lineName(newPhone())).toBe('Asha Rao');
+  expect(lineName(notice())).toBe('Ravi');
 });

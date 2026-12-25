@@ -12,7 +12,7 @@ export type HrSettingLine = {
   by: string | null;
   reason: string | null;
 };
-export type HrSettingKey = 'NEW_PHONE' | 'HR_CONTACT' | 'DAYS_FROM';
+export type HrSettingKey = 'NEW_PHONE' | 'HR_CONTACT' | 'FORGOTTEN_CHECK_OUT' | 'CORRECTION_DAYS' | 'DAYS_FROM';
 export type HrSetting = {
   key: HrSettingKey;
   /** Goes up with every change. Sent back, it tells the server which one this page has seen. */
@@ -69,7 +69,7 @@ function useReload() {
 
 export function useSetHrSetting() {
   return useMutation({
-    mutationFn: async ({ key, ...change }: { key: HrSettingKey; value: string | null; from: string; reason: string; version: number }) => {
+    mutationFn: async ({ key, ...change }: { key: HrSettingKey; value: string | number | null; from: string; reason: string; version: number }) => {
       await api.post(`/hr-settings/${key}`, change);
     },
     onSettled: useReload(),

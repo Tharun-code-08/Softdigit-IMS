@@ -136,7 +136,7 @@ describe('Home of HR (e2e)', () => {
     });
     for (const name of ['hr-app-logins', 'hr-notice', 'hr-attendance'] as const) await flag(name, true);
     // No version of the notice is in force, so nobody knows who has read it.
-    expect(await home()).toMatchObject({ attendance: true, phoneApp: { joined: 0, invited: 0, expired: 0, notInvited: 0, blocked: 0, phonesWaiting: 0 }, notice: null });
+    expect(await home()).toMatchObject({ attendance: true, phoneApp: { joined: 0, invited: 0, expired: 0, notInvited: 0, blocked: 0, phonesWaiting: null }, notice: null });
   });
 
   it('counts the people who work here today, their phones, documents and answers to the notice', async () => {
@@ -180,6 +180,9 @@ describe('Home of HR (e2e)', () => {
     await way(bala, 1, 'HR_MARKS');
     await prisma.companyMembership.update({ where: { userId_companyId: { userId: staff.id, companyId } }, data: { status: 'SUSPENDED' } });
     expect(await home()).toMatchObject({ notice: { notAgreed: { count: 0, people: [] } }, phoneApp: { joined: 0, blocked: 1, phonesWaiting: 1 } });
+    // With attendance both stand in the list of what waits, and nowhere else.
+    await flag('hr-attendance', true);
+    expect(await home()).toMatchObject({ notice: { unread: 2, notAgreed: null, accountAfterNo: { count: 1 } }, phoneApp: { blocked: 1, phonesWaiting: null } });
   });
 
   it('knows who has no pay today by the check of the payroll run', async () => {

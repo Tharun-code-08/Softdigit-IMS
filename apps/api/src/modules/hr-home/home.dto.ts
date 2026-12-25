@@ -52,8 +52,8 @@ class HomePhoneAppDto {
   notInvited!: number;
   @ApiProperty({ type: 'integer' })
   blocked!: number;
-  @ApiProperty({ type: 'integer', description: 'New phones that wait for HR' })
-  phonesWaiting!: number;
+  @ApiProperty({ type: 'integer', nullable: true, description: 'New phones that wait for HR. Null with attendance: then GET /hr-approvals/counts has them' })
+  phonesWaiting!: number | null;
 }
 class HomeDocumentsDto {
   @ApiProperty({ type: 'integer', description: 'Their end date has passed' })
@@ -66,8 +66,8 @@ class HomeDocumentsDto {
 class HomeNoticeDto {
   @ApiProperty({ type: 'integer' })
   unread!: number;
-  @ApiProperty({ type: NameListDto, description: 'They do not agree, and no other way than the phone app is set for their check-ins' })
-  notAgreed!: NameListDto;
+  @ApiProperty({ type: NameListDto, nullable: true, description: 'They do not agree, and no other way than the phone app is set for their check-ins. Null with attendance: then GET /hr-approvals/counts has them' })
+  notAgreed!: NameListDto | null;
   @ApiProperty({ type: NameListDto, description: 'They said no to keeping a bank account, and one is still here' })
   accountAfterNo!: NameListDto;
 }

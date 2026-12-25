@@ -6,15 +6,16 @@ import type { RequestUser } from '../../common/types/request-user';
 import { businessDate } from '../../common/utils/business-date';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { hrContact, possibleContacts, type HrContact } from '../hr-settings/hr-contact';
 import { refused } from '../hr-setup/refusals';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { alreadyAsked, alreadyDecided, requestKeyUsed, requestNotFound, tooFarBack } from './correction-refusals';
-import { ASK_DAYS_BACK, myCorrectionOf, SHOWN_MONTHS, WITH_ANSWER, type RequestRow } from './correction-requests';
+import { firstDayToAsk, myCorrectionOf, SHOWN_MONTHS, WITH_ANSWER, type RequestRow } from './correction-requests';
 import { clockTime } from './day-changes';
 import { MeService, type Headers, type Me } from './me.service';
 import type { AskCorrectionDto, MyCorrectionDto } from './my-corrections.dto';
-import { addDays, loadDays } from './person-days';
+import { loadDays } from './person-days';
 import { attendanceNotStarted, attendanceOff, notAnEmployee, notWorkingThen } from './punch-refusals';
 import { typedInstants } from './typed-times';
 
@@ -37,10 +38,13 @@ export class MyCorrectionsService {
     const now = new Date();
     const since = new Date(now);
     since.setUTCMonth(since.getUTCMonth() - SHOWN_MONTHS);
-    const rows = await this.prisma.hrCorrectionRequest.findMany({
-      where: { companyId, employeeId, askedAt: { gte: since } }, orderBy: [{ askedAt: 'desc' }, { id: 'desc' }], include: WITH_ANSWER,
-    });
-    return { data: await this.tell(me, rows), meta: { firstDay: formatDay(firstDayOf(now, timeZone)) } };
+    const [settings, rows] = await Promise.all([
+      loadCompanyRules(this.prisma, companyId),
+      this.prisma.hrCorrectionRequest.findMany({
+        where: { companyId, employeeId, askedAt: { gte: since } }, orderBy: [{ askedAt: 'desc' }, { id: 'desc' }], include: WITH_ANSWER,
+      }),
+    ]);
+    return { data: await this.tell(me, rows), meta: { firstDay: formatDay(firstDayToAsk(settings, businessDate(now, timeZone))) } };
   }
 
   /** One request of a person at a time, so that one key gives one request and no day has two that wait. */
@@ -88,9 +92,10 @@ export class MyCorrectionsService {
 
   /** What the person asks as instants, beside what counts now. The rules are those for a time that HR types. */
   private async timesOf(tx: Tx, { companyId, employeeId, timeZone }: Me, { date, checkIn, checkOut }: AskCorrectionDto, now: Date) {
-    const [today, asked, firstDay] = [businessDate(now, timeZone), parseDay(date), firstDayOf(now, timeZone)];
+    const [today, asked] = [businessDate(now, timeZone), parseDay(date)];
     if (asked > today) throw refused('date', 'This day is still to come.');
-    if (asked < firstDay) throw tooFarBack(ASK_DAYS_BACK, formatDay(firstDay));
+    const firstDay = firstDayToAsk(await loadCompanyRules(tx, companyId), today);
+    if (asked < firstDay) throw tooFarBack(firstDay);
     const theirs = (await loadDays(tx, { companyId, employeeIds: [employeeId], from: asked, to: asked, now, timeZone })).get(employeeId);
     if (!theirs) throw notAnEmployee();
     const [day] = theirs.days;
@@ -119,7 +124,6 @@ export class MyCorrectionsService {
   }
 }
 
-const firstDayOf = (now: Date, timeZone: string) => addDays(businessDate(now, timeZone), -ASK_DAYS_BACK);
 const toDate = (iso: string | null) => (iso ? new Date(iso) : null);
 
 /** By what the person typed: the clocks of the company show the stored times as they were typed. */

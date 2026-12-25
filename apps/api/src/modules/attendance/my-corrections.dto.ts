@@ -16,7 +16,7 @@ export class AskCorrectionDto {
   @IsUUID(undefined, { message: 'Send a key, a UUID made for this request.' })
   key!: string;
 
-  @ApiProperty({ format: 'date', description: 'Today, or at most 7 days back', example: '2026-12-24' })
+  @ApiProperty({ format: 'date', description: 'Today, or at most `correctionDays` of GET /hr/me/attendance back', example: '2026-12-24' })
   @IsCalendarDay(DAY)
   date!: string;
 

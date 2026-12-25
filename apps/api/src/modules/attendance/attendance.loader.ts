@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { startOfDayIn } from '../../common/utils/business-date';
+import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { rulesOf } from '../hr-setup/hr-shops.service';
 import { loadRoster } from '../hr-setup/roster.loader';
 import { dayAfter, formatDay } from '../payroll/pay-lines';
@@ -10,7 +11,7 @@ import type { Arrival, PunchFacts, ShopPlace } from './punch';
 import type { AttendanceShop, WorkDayFacts } from './punch-days';
 
 /** Each function here takes a fixed number of queries, however many people and days. Nobody of another company is in an answer. */
-export type AttendanceDb = Parameters<typeof loadRoster>[0] & Pick<Prisma.TransactionClient, '$queryRaw' | 'shop' | 'hrPersonCheckInRule' | 'hrPunchDecision' | 'hrConfirmedEnd' | 'hrDayCorrection'>;
+export type AttendanceDb = Parameters<typeof loadRoster>[0] & Pick<Prisma.TransactionClient, '$queryRaw' | 'shop' | 'hrCompanyRule' | 'hrPersonCheckInRule' | 'hrPunchDecision' | 'hrConfirmedEnd' | 'hrDayCorrection'>;
 type Who = { companyId: string; employeeId: string };
 
 /** With where the shop is and how strict it is. */
@@ -22,9 +23,10 @@ export type Came = Omit<AttendanceFacts, 'days'>;
 
 /** Everything workDays needs for these people and a range of days. */
 export async function loadPeople(db: AttendanceDb, companyId: string, employeeIds: string[], from: Date, to: Date): Promise<Map<string, PersonFacts>> {
-  const [{ people, holidays }, ways, shopRows] = await Promise.all([
+  const [{ people, holidays }, ways, settings, shopRows] = await Promise.all([
     loadRoster(db, companyId, employeeIds, from, to),
     loadWays(db, companyId, employeeIds),
+    loadCompanyRules(db, companyId),
     // Closed ones too: a day of last month still belongs to its shop.
     db.shop.findMany({ where: { companyId }, select: { id: true, shopName: true, hrRules: true } }),
   ]);
@@ -34,7 +36,7 @@ export async function loadPeople(db: AttendanceDb, companyId: string, employeeId
     select: { id: true, versions: { select: { validFrom: true, starts: true, ends: true, restFrom: true, restTo: true, graceMinutes: true } } },
   });
   const shops = shopRows.map(({ id, shopName, hrRules }) => ({ ...rulesOf(hrRules), id, name: shopName, attendanceFrom: hrRules?.attendanceFrom ?? null }));
-  return new Map([...people].map(([id, person]) => [id, { person, holidays, shifts, shops, ...(ways.get(id) ?? { rules: [], dateOfBirth: null }) }]));
+  return new Map([...people].map(([id, person]) => [id, { person, holidays, shifts, shops, settings, ...(ways.get(id) ?? { rules: [], dateOfBirth: null }) }]));
 }
 
 /** The same for one person; null when the company has no such employee. */

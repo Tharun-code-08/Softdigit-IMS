@@ -38,6 +38,11 @@ describe('what waits for HR about the days of a person', () => {
     expect(waits(works('24'), [checkIn('24 08:55')], { confirmed: new Map([['2026-12-24', confirmedAt('24 18:00', '25 10:00')]]) })).toEqual([]);
   });
 
+  it('a day without a check-out that the company leaves open: not complete, since the last time for the check-out', () => {
+    expect(short(waits({ 24: workDay('24', GENERAL, { forgotten: 'LEAVE_OPEN' }) }, [checkIn('24 08:55')]))).toEqual([['DAY', '24', at('24 22:00')]]);
+    expect(short(waits(works('24'), [checkIn('24 08:55')]))).toEqual([['CHECK_OUT', '24', at('24 22:00')]]);
+  });
+
   it('a request, since it was asked, also about a day that waits for nothing else', () => {
     const found = waits(works('24'), [checkIn('24 08:55'), checkOut('24 18:05')], { requests: [request('24', '25 09:00')] });
     expect(short(found)).toEqual([['CORRECTION', '24', at('25 09:00')]]);

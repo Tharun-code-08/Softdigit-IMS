@@ -7,13 +7,16 @@ import { useAuthStore } from '@/store/authStore';
 import { useHrCan, useNeedsRolesPage } from '../door/use-hr-can';
 import { ButtonLink, Card, CardTitle } from '../ui/basics';
 import { Loaded, PageHeader } from '../ui/page';
-import { ContactDialog, NewPhoneDialog, TakeBackSettingDialog, type SettingDialogProps } from './SettingDialogs';
+import { ContactDialog, CorrectionDaysDialog, ForgottenDialog, NewPhoneDialog, TakeBackSettingDialog, type SettingDialogProps } from './SettingDialogs';
 import { SettingCard } from './SettingCard';
 import { SettingsTabs } from './SettingsTabs';
 
 type Open = { setting: HrSetting; takingBack?: HrSettingLine };
 /** The window in which each setting is changed. Null: it stands on another page. */
-const DIALOGS: Record<HrSettingKey, ComponentType<SettingDialogProps> | null> = { NEW_PHONE: NewPhoneDialog, HR_CONTACT: ContactDialog, DAYS_FROM: null };
+const DIALOGS: Record<HrSettingKey, ComponentType<SettingDialogProps> | null> = {
+  NEW_PHONE: NewPhoneDialog, HR_CONTACT: ContactDialog,
+  FORGOTTEN_CHECK_OUT: ForgottenDialog, CORRECTION_DAYS: CorrectionDaysDialog, DAYS_FROM: null,
+};
 
 /** The rules of the company for HR: each with its value, since when, what is coming and what was before. */
 export function CompanyPage() {

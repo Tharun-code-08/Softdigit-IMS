@@ -25,6 +25,11 @@ export class CountApprovalsDto {
   @ValidateIf((_: unknown, value: unknown) => value !== undefined && value !== NO_SHOP)
   @IsUUID(undefined, SHOP)
   shopId?: string;
+
+  @ApiPropertyOptional({ type: String, enum: ['true'], description: 'Only what waits for the Owner alone: see forOwner of the numbers' })
+  @IsOptional()
+  @IsIn(['true'], { message: 'Leave it out, or send true.' })
+  forOwner?: 'true';
 }
 
 export class ListApprovalsDto extends CountApprovalsDto {
@@ -96,10 +101,10 @@ export class ApprovalDto extends PersonDto {
   @ApiProperty({ description: 'Stays the same while the line waits' })
   id!: string;
 
-  @ApiProperty({ enum: APPROVAL_KINDS, description: 'The lines of a day are all of one kind. What else waits on it stands in its panel' })
+  @ApiProperty({ enum: APPROVAL_KINDS, description: 'The lines of a day are all of one kind. What else waits on it stands in its panel. NOTICE: the person does not agree to the privacy notice and needs another way of checking in' })
   kind!: ApprovalKind;
 
-  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Null for a phone', example: '2026-12-24' })
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Null for a phone and for NOTICE', example: '2026-12-24' })
   date!: string | null;
 
   @ApiProperty({ format: 'date-time', description: 'Since when it waits' })
@@ -114,7 +119,7 @@ export class ApprovalDto extends PersonDto {
   @ApiProperty({ type: 'integer', description: 'CHECK_OUT: which forgotten check-out of the month it is. Otherwise 0' })
   forgotten!: number;
 
-  @ApiProperty({ type: HrDayDto, nullable: true, description: 'The day as it is now; null for a phone and for a day that is too old' })
+  @ApiProperty({ type: HrDayDto, nullable: true, description: 'The day as it is now; null for a phone, for NOTICE and for a day that is too old' })
   day!: HrDayDto | null;
 
   @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'CHECK_IN: which check-in of the day' })
@@ -155,7 +160,7 @@ export class DecidedDto extends PersonDto {
   @ApiProperty()
   id!: string;
 
-  @ApiProperty({ enum: APPROVAL_KINDS })
+  @ApiProperty({ enum: APPROVAL_KINDS, description: 'Never NOTICE' })
   kind!: ApprovalKind;
 
   @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Null for a phone', example: '2026-12-24' })
@@ -204,8 +209,11 @@ export class ApprovalCountsDto {
   @ApiProperty({ type: 'integer', description: 'The number at "Approvals" in the menu' })
   total!: number;
 
-  @ApiProperty({ type: 'object', additionalProperties: { type: 'integer' }, description: 'How many of each kind', example: { CORRECTION: 2, CHECK_IN: 1, CHECK_OUT: 4, DAY: 3, NEW_PHONE: 1 } })
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'integer' }, description: 'How many of each kind', example: { CORRECTION: 2, CHECK_IN: 1, CHECK_OUT: 4, DAY: 3, NEW_PHONE: 1, NOTICE: 0 } })
   kinds!: Record<ApprovalKind, number>;
+
+  @ApiProperty({ type: 'integer', description: 'How many of the total only the Owner can decide. For the Owner: what nobody who works for HR can, and 0 while nobody does' })
+  forOwner!: number;
 }
 
 /** The answers as they are sent, inside the usual envelope. */

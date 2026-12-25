@@ -11,6 +11,10 @@ export type RuleValues = {
   NEW_PHONE: 'FLAG' | 'ACCEPT';
   /** The login that stands for HR; null: the Owner. Only hrContact asks for it, because the login must still fit. */
   HR_CONTACT: string | null;
+  /** The end of a day with a shift, once the last time for the check-out is over. CLOSE: the end of the shift, until HR says more. LEAVE_OPEN: none, and the day waits for HR. Asked for the day of the shift. */
+  FORGOTTEN_CHECK_OUT: 'CLOSE' | 'LEAVE_OPEN';
+  /** How many days before today a person can ask HR to correct, 1 to 31. Asked for the day on which the server has the request. */
+  CORRECTION_DAYS: number;
   /** Where the days of a month come from for the pay. TYPED: HR types them. Null: nobody has chosen yet. */
   DAYS_FROM: 'TYPED' | null;
 };
@@ -38,6 +42,8 @@ type Rule<V> = {
 export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
   NEW_PHONE: { start: 'FLAG', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY' },
   HR_CONTACT: { start: null, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW' },
+  FORGOTTEN_CHECK_OUT: { start: 'CLOSE', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-attendance' },
+  CORRECTION_DAYS: { start: 7, part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-attendance' },
   DAYS_FROM: { start: null, part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
 };
 

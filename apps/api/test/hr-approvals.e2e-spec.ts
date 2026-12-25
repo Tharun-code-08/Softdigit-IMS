@@ -15,11 +15,13 @@ import type { ChangeDto } from '../src/modules/attendance/attendance.dto';
 import { AttendanceService } from '../src/modules/attendance/attendance.service';
 import { MeService } from '../src/modules/attendance/me.service';
 import type { AskCorrectionDto } from '../src/modules/attendance/my-corrections.dto';
+import { MyAttendanceService } from '../src/modules/attendance/my-attendance.service';
 import { MyCorrectionsService } from '../src/modules/attendance/my-corrections.service';
 import type { PunchAnswerDto, PunchBodyDto, PunchLocationDto } from '../src/modules/attendance/punches.dto';
 import { PunchesService } from '../src/modules/attendance/punches.service';
 import { AuditService } from '../src/modules/audit/audit.service';
 import type { CreateEmployeeDto } from '../src/modules/employees/dto/create-employee.dto';
+import { NoticePeopleService } from '../src/modules/hr-notice/notice-people.service';
 import { EmployeesService } from '../src/modules/employees/employees.service';
 import { HrHistoryService } from '../src/modules/employees/hr-history.service';
 import type { SaveHrShopDto } from '../src/modules/hr-setup/hr-shops.dto';
@@ -48,6 +50,8 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
   let punches: PunchesService;
   let mine: MyCorrectionsService;
   let approvals: ApprovalsService;
+  let flags: FeatureFlagsService;
+  let me: MeService;
   let attendance: AttendanceService;
   let changes: AttendanceChangesService;
   let history: HrHistoryService;
@@ -111,8 +115,8 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
     return { of, id, userId, device, more: { id: userId, role, permissions: [], ...(membership?.isHr ? { isHr: true } : {}) } };
   }
   /** A company with the HR role on, and Meena who works for HR and in the shop. */
-  async function office(): Promise<{ of: Company; meena: Worker; asMeena: Partial<RequestUser> }> {
-    const of = await company();
+  async function office(place: Partial<SaveHrShopDto> = {}): Promise<{ of: Company; meena: Worker; asMeena: Partial<RequestUser> }> {
+    const of = await company(place);
     withHrRole.add(of.companyId);
     const meena = await worker(of, { name: 'Meena', membership: { isHr: true } });
     return { of, meena, asMeena: { id: meena.userId, role: RoleName.STAFF, isHr: true, permissions: RIGHTS } };
@@ -144,6 +148,14 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
   const waiting = (of: Company, query: ListApprovalsDto = {}, more?: Partial<RequestUser>) => as(of, (hr) => approvals.list(hr, { take: 100, ...query }), more) as Promise<ApprovalsPage<Approval>>;
   const decided = async (of: Company, query: ListApprovalsDto = {}) => (await as(of, (hr) => approvals.list(hr, { tab: 'DECIDED', take: 100, ...query }))) as ApprovalsPage<DecidedDto>;
   const counts = (of: Company, shopId?: string, more?: Partial<RequestUser>) => as(of, (hr) => approvals.counts(hr, { shopId }), more);
+  /** A setting of HR from a day of December on. */
+  const setting = (of: Company, key: string, value: string | number, from: string) =>
+    prisma.hrCompanyRule.create({ data: { companyId: of.companyId, key, value, validFrom: new Date(`2026-12-${from}`), reason: 'x', setById: of.hr.id } });
+  /** The privacy notice of a company, and who does not agree to it. */
+  const notice = (of: Company, version = 1) => prisma.hrNotice.create({ data: { companyId: of.companyId, version, bankVersion: 1, text: 'x', bankText: 'x', contactName: 'x', contactReach: 'x', validFrom: new Date(`2026-12-${version}`), publishedAt: new Date('2026-12-01'), edit: version, editedAt: new Date() } });
+  const notAgreed = (who: Worker, noticeId: string, time: string, reply: 'NOT_AGREED' | 'READ' = 'NOT_AGREED') =>
+    prisma.hrNoticeAnswer.create({ data: { companyId: who.of.companyId, employeeId: who.id, noticeId, reply, way: 'APP', language: 'EN', key: randomUUID(), day: new Date(`2026-12-${time.slice(0, 2)}`), answeredAt: new Date(india(time)) } });
+  const way = (who: Worker, how: 'PHONE' | 'HR_MARKS', from: string) => prisma.hrPersonCheckInRule.create({ data: { companyId: who.of.companyId, employeeId: who.id, validFrom: new Date(`2026-12-${from}`), way: how, outside: false, reason: 'x' } });
   /** Kind and day, as "CHECK_OUT 24". */
   const short = ({ data }: { data: Pick<Approval, 'kind' | 'date'>[] }) => data.map(({ kind, date }) => [kind, date?.slice(8)].filter(Boolean).join(' '));
 
@@ -198,12 +210,12 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
     roles = Object.fromEntries((await prisma.role.findMany()).map((role) => [role.name, role.id]));
     const audit = new AuditService(prisma);
     const hrOffice = new HrOffice({ isEnabled: async (companyId: string) => withHrRole.has(companyId) } as unknown as FeatureFlagsService);
-    const flags = { isEnabled: async (companyId: string) => !switchedOff.has(companyId) } as unknown as FeatureFlagsService;
+    flags = { isEnabled: async (companyId: string) => !switchedOff.has(companyId) } as unknown as FeatureFlagsService;
     phones = new StaffPhonesService(prisma, audit);
-    const me = new MeService(prisma, phones);
+    me = new MeService(prisma, phones);
     punches = new PunchesService(prisma, flags, me);
     mine = new MyCorrectionsService(prisma, flags, me);
-    approvals = new ApprovalsService(prisma, hrOffice);
+    approvals = new ApprovalsService(prisma, hrOffice, flags, new NoticePeopleService(prisma, audit, hrOffice));
     attendance = new AttendanceService(prisma, audit, hrOffice);
     changes = new AttendanceChangesService(prisma, audit, hrOffice);
     history = new HrHistoryService(prisma, hrOffice);
@@ -286,6 +298,25 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
       clock('25 00:30');
       expect((await own(early)).meta).toEqual({ firstDay: '2026-12-18' });
       expect(await refusal(ask(early, '17'))).toBe('409 TOO_FAR_BACK');
+    });
+
+    it('goes as far back as the setting of the day it is sent on says, and never before last month', async () => {
+      const of = await company();
+      const who = await worker(of);
+      await setting(of, 'CORRECTION_DAYS', 2, '24');
+      await setting(of, 'CORRECTION_DAYS', 31, '26');
+      const now = async () => (await as(of, () => new MyAttendanceService(prisma, flags, me).now(...appOf(who)))).correctionDays;
+      clock('23 23:59');
+      expect([(await own(who)).meta.firstDay, await now()]).toEqual(['2026-12-16', 7]);
+      clock('24 00:01');
+      expect([(await own(who)).meta.firstDay, await now()]).toEqual(['2026-12-22', 2]);
+      expect([await refusal(ask(who, '21')), await refusal(ask(who, '22'))]).toEqual(['409 TOO_FAR_BACK', 'done']);
+      await expect(ask(who, '21')).rejects.toMatchObject({ response: { message: 'You can ask for a correction of a day from 22 December 2026 on. Ask HR about an older day.' } });
+      clock('26 09:00');
+      expect([(await own(who)).meta.firstDay, await now()]).toEqual(['2026-11-25', 31]);
+      // On 1 January the days of November are over for HR too.
+      at('2026-12-31T19:00:00Z');
+      expect([(await own(who)).meta.firstDay, await now()]).toEqual(['2026-12-01', 31]);
     });
 
     it('takes the times that HR could type, and names the wrong one', async () => {
@@ -599,7 +630,7 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
         request: { id: sent.id, asked: sent.asked, recorded: sent.recorded }, day: { date: '2026-12-21', punches: [{ id: punch.id }] },
       });
       expect(list.data.find(({ kind }) => kind === 'CHECK_OUT')).toMatchObject({ alone: null, forgotten: 1, day: { closedAt: india('19 18:00') } });
-      expect(await counts(of)).toEqual({ total: 4, kinds: { CORRECTION: 1, CHECK_IN: 1, CHECK_OUT: 1, DAY: 1, NEW_PHONE: 0 } });
+      expect(await counts(of)).toEqual({ total: 4, kinds: { CORRECTION: 1, CHECK_IN: 1, CHECK_OUT: 1, DAY: 1, NEW_PHONE: 0, NOTICE: 0 }, forOwner: 0 });
       for (const kind of ['CORRECTION', 'CHECK_IN', 'CHECK_OUT', 'DAY', 'NEW_PHONE'] as const) expect(short(await waiting(of, { kind }))).toEqual(short(list).filter((line) => line.startsWith(kind)));
 
       // The same days as in the month of the attendance page.
@@ -699,6 +730,78 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
       expect(await prisma.hrPunchDecision.count({ where: { punchId: punch.id } })).toBe(1);
       expect((await decide(of, [punch.id], 'ACCEPTED')).done).toBe(1);
       expect(await stateOf()).not.toBe('REJECTED');
+    });
+
+    it('somebody who does not agree to the privacy notice and checks in by phone waits until HR enters another way', async () => {
+      const { of, meena, asMeena } = await office();
+      const [asha, bala, chitra] = [await worker(of), await worker(of, { name: 'Bala' }), await worker(of, { name: 'Chitra' })];
+      const list = async (more?: Partial<RequestUser>) => (await waiting(of, { kind: 'NOTICE' }, more)).data;
+      const { id } = await notice(of);
+      expect(await list()).toEqual([]);
+      for (const [who, time] of [[asha, '23 09:00'], [meena, '22 09:00'], [bala, '20 09:00']] as const) await notAgreed(who, id, time);
+      await notAgreed(chitra, id, '21 09:00', 'READ');
+      await way(bala, 'HR_MARKS', '24');
+      const lines = await list(asMeena);
+      expect(lines.map(({ name, since, onlyOwner }) => [name, since, onlyOwner])).toEqual([['Meena', india('22 09:00'), true], ['Asha', india('23 09:00'), false]]);
+      expect(lines[1]).toMatchObject({ id: asha.id, employeeId: asha.id, kind: 'NOTICE', date: null, day: null, phone: null, request: null, punchId: null });
+      expect((await counts(of)).kinds.NOTICE).toBe(2);
+      expect((await decided(of, { kind: 'NOTICE' })).data).toEqual([]);
+
+      // Another way that begins later is enough, and an answer after it counts instead.
+      await way(asha, 'HR_MARKS', '26');
+      await notAgreed(meena, id, '24 19:00', 'READ');
+      expect(await list()).toEqual([]);
+      await notAgreed(chitra, id, '24 19:30');
+      expect((await list()).map(({ name }) => name)).toEqual(['Chitra']);
+      // A new notice asks everybody again.
+      await notice(of, 2);
+      expect(await list()).toEqual([]);
+    });
+
+    it('a check-out that the company leaves open waits as a day that is not complete, from the day of the setting on', async () => {
+      const of = await company({ attendanceFrom: '2026-12-15' });
+      const [who, night] = [await worker(of), await worker(of, { name: 'Night', shiftId: of.night })];
+      await setting(of, 'FORGOTTEN_CHECK_OUT', 'LEAVE_OPEN', '22');
+      for (const day of ['21', '22']) await tap(who, `${day} 08:55`);
+      for (const day of ['21', '22']) await tap(night, `${day} 21:55`);
+      clock('23 12:00');
+      const lines = (await waiting(of)).data.filter(({ date }) => date! >= '2026-12-21' && date! <= '2026-12-22');
+      const kinds = (of: Worker) => lines.filter(({ employeeId }) => employeeId === of.id).map(({ kind, date, day }) => [kind, date!.slice(8), day!.state, day!.closedAt]);
+      expect(kinds(who)).toEqual([['CHECK_OUT', '21', 'DONE', india('21 18:00')], ['DAY', '22', 'NOT_COMPLETE', null]]);
+      expect(kinds(night)).toEqual([['CHECK_OUT', '21', 'DONE', india('22 06:00')], ['DAY', '22', 'NOT_COMPLETE', null]]);
+      await correct(who, '22', { kind: 'TIMES', checkOut: '18:10' });
+      expect((await dayOf(who, '22')).day).toMatchObject({ state: 'DONE', checkOut: india('22 18:10'), waitingForHr: false });
+    });
+
+    it('says how much of it waits for the Owner alone, and shows exactly that', async () => {
+      const { of, meena, asMeena } = await office({ attendanceFrom: '2026-12-15' });
+      const asha = await worker(of);
+      const all = async (more?: Partial<RequestUser>) => (await waiting(of, {}, more)).data;
+      const theirs = async (more?: Partial<RequestUser>) => {
+        const { data } = await waiting(of, { forOwner: 'true' }, more);
+        expect((await counts(of, undefined, more)).forOwner).toBe(data.length);
+        return new Set(data.map(({ name, kind }) => `${name} ${kind}`));
+      };
+      expect(await theirs()).toEqual(new Set(['Meena DAY']));
+      expect(await theirs(asMeena)).toEqual(new Set(['Meena DAY']));
+      expect((await waiting(of, { forOwner: 'true' })).data).toHaveLength((await all()).filter(({ employeeId }) => employeeId === meena.id).length);
+
+      // Ravi works for HR too and can decide about Meena. For a phone of somebody whose pay is hidden nobody but the Owner can.
+      const ravi = await account('Ravi', RoleName.STAFF, of.companyId, { isHr: true });
+      expect(await theirs()).toEqual(new Set());
+      expect(await theirs(asMeena)).toEqual(new Set(['Meena DAY']));
+      await own(asha);
+      await newPhone(asha, 'Moto G');
+      expect(await theirs()).toEqual(new Set());
+      await prisma.employee.update({ where: { id: asha.id }, data: { payHiddenAt: new Date() } });
+      expect(await theirs()).toEqual(new Set(['Asha NEW_PHONE']));
+      await prisma.companyMembership.updateMany({ where: { userId: ravi }, data: { workEndedAt: new Date(Date.now() - 1000) } });
+      expect(await theirs()).toEqual(new Set(['Meena DAY', 'Asha NEW_PHONE']));
+
+      // Nobody works for HR: everything is the Owner's anyway, and the number says nothing.
+      await prisma.companyMembership.updateMany({ where: { userId: meena.userId }, data: { isHr: false } });
+      expect(await theirs()).toEqual(new Set());
+      expect((await counts(of)).total).toBeGreaterThan(0);
     });
 
     it("HR sees that their own days wait for the Owner, and they count in the number", async () => {
