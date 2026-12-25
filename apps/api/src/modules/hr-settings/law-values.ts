@@ -14,7 +14,7 @@ type ProfessionalTax = {
 
 /**
  * Rates and limits of the law, the same for every company. A new value is a new row with its first day, and only a
- * migration writes one. Nobody asks for a number of the law anywhere else.
+ * migration writes one.
  */
 export type LawValues = {
   /** Earned leave: days a year, once somebody has worked for so many months. */
@@ -61,7 +61,6 @@ export type LawValues = {
 export type LawKey = keyof LawValues;
 export type LawRow = { state: string; key: string; validFrom: Date; value: unknown };
 
-/** The states with rows of their own. Until a shop says its state, it counts as Tamil Nadu. */
 export const TAMIL_NADU = 'TN';
 
 /** What the law says on a day: for the state, else for all India. Null when it says nothing. */

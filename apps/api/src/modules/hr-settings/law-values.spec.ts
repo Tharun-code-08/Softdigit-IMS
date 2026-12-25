@@ -23,6 +23,11 @@ describe('what the law says on a day', () => {
     expect(['2026-11-20', '2026-11-21'].map((date) => lawOn(PAY_LAW, 'ESI_CEILING', 'TN', day(date)))).toEqual([null, { monthly: 21_000, withDisability: 25_000 }]);
   });
 
+  it('takes the value of the state before the one of all India', () => {
+    const own: LawRow = { state: 'TN', key: 'LEAVE_WORKED', validFrom: day('2026-01-01'), value: { every: 15, everyUnder18: 15, after: 180 } };
+    expect(lawOn([...rows, own], 'LEAVE_WORKED', 'TN', day('2026-12-25'))).toEqual(own.value);
+  });
+
   it('says nothing before the first day, or for a state without rows', () => {
     expect(lawOn(rows, 'LEAVE_WORKED', 'TN', day('2025-11-20'))).toBeNull();
     expect(lawOn(rows, 'LEAVE_EARNED_LIMIT', 'KA', day('2026-12-25'))).toBeNull();

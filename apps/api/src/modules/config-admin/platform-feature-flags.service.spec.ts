@@ -2,7 +2,12 @@ import { FEATURE_NEEDS, type WorkflowFeature } from '../../common/workflow-engin
 import type { RequestUser } from '../../common/types/request-user';
 import { PlatformFeatureFlagsService } from './platform-feature-flags.service';
 
-jest.mock('../platform/platform-once', () => ({ runOnce: async (prisma: unknown, _args: unknown, work: (tx: unknown) => Promise<unknown>) => ({ replayed: false, value: await work(prisma) }) }));
+/** The answers there are already, by the number of the request. */
+const mockAnswers = new Map<string, unknown>();
+jest.mock('../platform/platform-once', () => ({
+  runOnce: async (prisma: unknown, { requestId }: { requestId: string }, work: (tx: unknown) => Promise<unknown>) =>
+    (mockAnswers.has(requestId) ? { replayed: true, value: mockAnswers.get(requestId) } : { replayed: false, value: await work(prisma) }),
+}));
 
 const change = { reason: 'Pilot', requestId: 'r-1' };
 
@@ -21,14 +26,17 @@ describe('a part of the product that needs others', () => {
     return { flags, set, switchOffForAll: (feature: WorkflowFeature) => service.setKilled(admin, feature, true, change.reason, change.requestId) };
   };
 
-  // Stands for a part like leave, which needs attendance and the settings.
+  // hr-notice stands for a part that needs two others.
   beforeEach(() => { FEATURE_NEEDS['hr-notice'] = ['hr-people', 'hr-attendance']; });
-  afterEach(() => { delete FEATURE_NEEDS['hr-notice']; });
+  afterEach(() => {
+    delete FEATURE_NEEDS['hr-notice'];
+    mockAnswers.clear();
+  });
 
   it('is switched on only after them', async () => {
     const nothing = setup();
-    expect(await nothing.set('hr-notice', true)).toBe('Switch on hr-people and hr-attendance first. hr-notice does not work without.');
-    expect(await setup('hr-people').set('hr-notice', true)).toBe('Switch on hr-attendance first. hr-notice does not work without.');
+    expect(await nothing.set('hr-notice', true)).toBe('Switch on hr-people and hr-attendance first. hr-notice does not work otherwise.');
+    expect(await setup('hr-people').set('hr-notice', true)).toBe('Switch on hr-attendance first. hr-notice does not work otherwise.');
     expect(nothing.flags.setEnabled).not.toHaveBeenCalled();
 
     const both = setup('hr-people', 'hr-attendance');
@@ -45,8 +53,8 @@ describe('a part of the product that needs others', () => {
   });
 
   it('so the new payroll comes after the HR role and the HR settings, and goes before them', async () => {
-    expect(await setup().set('hr-payroll', true)).toBe('Switch on hr-office and hr-people first. hr-payroll does not work without.');
-    expect(await setup('hr-people').set('hr-payroll', true)).toBe('Switch on hr-office first. hr-payroll does not work without.');
+    expect(await setup().set('hr-payroll', true)).toBe('Switch on hr-office and hr-people first. hr-payroll does not work otherwise.');
+    expect(await setup('hr-people').set('hr-payroll', true)).toBe('Switch on hr-office first. hr-payroll does not work otherwise.');
     expect(await setup('hr-office', 'hr-people').set('hr-payroll', true)).toBe('done');
     const all = setup('hr-office', 'hr-people', 'hr-payroll');
     for (const needed of ['hr-office', 'hr-people'] as const) expect(await all.set(needed, false)).toBe(`Switch off hr-payroll first. Without ${needed} it does not work.`);
@@ -54,6 +62,18 @@ describe('a part of the product that needs others', () => {
 
   it('does not stop the switch that turns a part it needs off for everybody at once', async () => {
     expect(await setup('hr-office', 'hr-people', 'hr-payroll').switchOffForAll('hr-people')).toMatchObject({ feature: 'hr-people', killed: true, changed: true });
+  });
+
+  it('can be switched off, and what it needs switched on, while it is on alone', async () => {
+    expect(await setup('hr-notice').set('hr-notice', false)).toBe('done');
+    expect(await setup('hr-notice').set('hr-people', true)).toBe('done');
+  });
+
+  it('gives a repeated request its answer again, also when a part it needs has gone off since', async () => {
+    mockAnswers.set(change.requestId, {});
+    const { flags, set } = setup();
+    expect(await set('hr-notice', true)).toBe('done');
+    expect(flags.setEnabled).not.toHaveBeenCalled();
   });
 
   it('leaves every other switch as it is', async () => {

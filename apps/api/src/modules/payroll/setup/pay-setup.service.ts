@@ -1,0 +1,163 @@
+import { ConflictException, Injectable } from '@nestjs/common';
+import { type HrPayroll, RoleName } from '@prisma/client';
+import { hrRefusal } from '../../../common/auth/hr-office.service';
+import type { RequestUser } from '../../../common/types/request-user';
+import { requireCompanyId } from '../../../common/utils/shop-scope';
+import { companyToday } from '../../../common/utils/tenant-today';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { AuditService } from '../../audit/audit.service';
+import { changedFields } from '../../employees/hr-history';
+import { refused } from '../../hr-setup/refusals';
+import { payMonth } from '../month-pay';
+import { formatDay, parseDay } from '../pay-lines';
+import { checkedPayMonth, monthInWords, monthText, setupMonth } from '../pay-months';
+import { PayrollService } from '../payroll.service';
+import { changeSetup, type SetupWork } from './change-setup';
+import { bringBack, endOldDeductions, linesToBringBack } from './old-deductions';
+import type { PaySetupDto, SavePaySetupDto, StartPayrollDto } from './pay-setup.dto';
+import { loadSetupFacts, loadStartFacts, runsFrom } from './setup.loader';
+import { missingFor, registrationWarnings, startProblems, type StartCode } from './start-check';
+
+type Registration = Pick<HrPayroll, 'pfRegistered' | 'pfCode' | 'pfSince' | 'esiRegistered' | 'esiCode' | 'esiSince'>;
+const REGISTRATION = ['pfRegistered', 'pfCode', 'pfSince', 'esiRegistered', 'esiCode', 'esiSince'] as const satisfies (keyof Registration)[];
+const BOTH = [
+  { name: 'PF', registered: 'pfRegistered', code: 'pfCode', since: 'pfSince' },
+  { name: 'ESI', registered: 'esiRegistered', code: 'esiCode', since: 'esiSince' },
+] as const;
+
+/** What a company enters before the new payroll can work, its start, and the way back. */
+@Injectable()
+export class PaySetupService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly payroll: PayrollService,
+  ) {}
+
+  /** `month`: what is missing for that one. After the start it is always about the months that the new payroll makes. */
+  async get(user: RequestUser, month?: string): Promise<PaySetupDto> {
+    const companyId = requireCompanyId(user);
+    const today = await companyToday(this.prisma, companyId);
+    const asked = month === undefined ? null : checkedPayMonth('month', month, today);
+    const facts = await loadSetupFacts(this.prisma, companyId, today);
+    const { payroll } = facts;
+    const firstMonth = payroll?.firstMonth ?? null;
+    const about = asked && !firstMonth ? asked : setupMonth(firstMonth, today);
+    return {
+      version: payroll?.version ?? 0,
+      firstMonth: firstMonth && monthText(firstMonth),
+      month: monthText(about),
+      defaultShopId: payroll?.defaultShopId ?? null,
+      pfRegistered: payroll?.pfRegistered ?? null,
+      pfCode: payroll?.pfCode ?? null,
+      pfSince: payroll?.pfSince ? formatDay(payroll.pfSince) : null,
+      esiRegistered: payroll?.esiRegistered ?? null,
+      esiCode: payroll?.esiCode ?? null,
+      esiSince: payroll?.esiSince ? formatDay(payroll.esiSince) : null,
+      endedPeople: await this.endedPeople(user, payroll),
+      missing: missingFor(facts, about),
+      warnings: registrationWarnings(facts, today),
+    };
+  }
+
+  async save(user: RequestUser, dto: SavePaySetupDto): Promise<PaySetupDto> {
+    const { defaultShopId } = dto;
+    return this.change(user, dto.version, async (tx, { companyId, payroll, today }) => {
+      assertRegistration(dto, payroll, today);
+      const before = payroll?.defaultShopId ?? null;
+      const shops = await tx.shop.findMany({ where: { companyId, id: { in: [before, defaultShopId].flatMap((id) => id ?? []) } }, select: { id: true, shopName: true, isActive: true } });
+      const shopOf = (id: string | null) => shops.find((shop) => shop.id === id);
+      const isOtherShop = defaultShopId !== before;
+      if (isOtherShop && payroll?.firstMonth && !defaultShopId) {
+        throw new ConflictException({ message: 'The new payroll needs a default shop. Choose another one.', code: 'DEFAULT_SHOP_NEEDED', details: { field: 'defaultShopId' } });
+      }
+      // One that was switched off since stops nothing else from being saved.
+      if (isOtherShop && defaultShopId && !shopOf(defaultShopId)?.isActive) throw refused('defaultShopId', 'Choose a shop that is in use.');
+
+      const registration = registrationOf(dto);
+      const changes = [
+        ...changedFields<Registration>(payroll ?? {}, registration, REGISTRATION),
+        // By id, because two shops can have one name.
+        ...(isOtherShop ? [{ field: 'defaultShop', from: shopOf(before)?.shopName, to: shopOf(defaultShopId)?.shopName }] : []),
+      ];
+      return changes.length ? { action: 'PAY_SETUP_CHANGED', changes, row: { ...registration, defaultShopId } } : null;
+    });
+  }
+
+  /** Everything that is open stops it, but for the old deductions and the drafts once the Owner agrees that they go. */
+  async start(user: RequestUser, dto: StartPayrollDto): Promise<PaySetupDto> {
+    assertOwner(user);
+    return this.change(user, dto.version, async (tx, { companyId, payroll, today }) => {
+      if (payroll?.firstMonth) {
+        throw new ConflictException({ message: `The new payroll starts in ${monthInWords(payroll.firstMonth)} already. Take the start back first to choose another month.`, code: 'ALREADY_STARTED' });
+      }
+      const firstMonth = checkedPayMonth('firstMonth', dto.firstMonth, today);
+      const agreed = (code: StartCode) => (code === 'OLD_DEDUCTIONS' && dto.endOldDeductions) || (code === 'DRAFT_EXISTS' && dto.deleteDrafts);
+      const open = startProblems(await loadStartFacts(tx, companyId, today, firstMonth), firstMonth).filter(({ code }) => !agreed(code));
+      if (open.length) throw new ConflictException({ message: `The new payroll cannot start in ${monthInWords(firstMonth)} yet.`, code: 'NOT_READY', details: { open } });
+
+      await this.payroll.deleteDrafts(tx, user, runsFrom(firstMonth));
+      const endedLines = await endOldDeductions(tx, user, firstMonth);
+      return { action: 'PAYROLL_STARTED', changes: [{ field: 'firstMonth', to: monthText(firstMonth) }], row: { firstMonth, endedLines } };
+    });
+  }
+
+  /** The older payroll makes the runs again. `withDeductions`: with the old deductions as they were before the start. */
+  async takeBackStart(user: RequestUser, withDeductions: boolean, version: number): Promise<PaySetupDto> {
+    assertOwner(user);
+    return this.change(user, version, async (tx, { companyId, payroll }) => {
+      if (!payroll?.firstMonth) throw new ConflictException({ message: 'The new payroll has not been started.', code: 'NOT_STARTED' });
+      const { firstMonth } = payroll;
+      const run = await tx.payrollRun.findFirst({ where: { companyId, method: 'FULL', status: { not: 'DRAFT' } }, orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }] });
+      if (run) {
+        const month = monthInWords(payMonth(run.periodYear, run.periodMonth).start);
+        throw new ConflictException({ message: `The run for ${month} is no longer a draft, so the start stays.`, code: 'RUN_NOT_DRAFT' });
+      }
+      await this.payroll.deleteDrafts(tx, user, { method: 'FULL' });
+      if (withDeductions) await bringBack(tx, user, payroll, firstMonth);
+      return { action: 'PAYROLL_START_TAKEN_BACK', changes: [{ field: 'firstMonth', from: monthText(firstMonth) }], row: { firstMonth: null, endedLines: [] } };
+    });
+  }
+
+  /** For the Owner alone. Whoever has left by the first month is not counted, because nothing is taken from them. */
+  private async endedPeople({ role }: RequestUser, payroll: HrPayroll | null): Promise<number | null> {
+    if (role !== RoleName.OWNER || !payroll?.firstMonth) return null;
+    const { firstMonth } = payroll;
+    const { back } = await linesToBringBack(this.prisma, payroll, firstMonth);
+    const stay = back.filter(({ employee: { exitDate } }) => !exitDate || exitDate >= firstMonth);
+    return new Set(stay.map(({ employeeId }) => employeeId)).size;
+  }
+
+  private async change(user: RequestUser, version: number, work: SetupWork): Promise<PaySetupDto> {
+    await changeSetup({ prisma: this.prisma, audit: this.audit }, user, version, work);
+    return this.get(user);
+  }
+}
+
+/** By the role alone: who starts it is the same with the switch of the HR role on or off. */
+function assertOwner({ role }: RequestUser) {
+  if (role !== RoleName.OWNER) throw hrRefusal('OWNER_ONLY', 'Only the Owner starts the new payroll and takes the start back.');
+}
+
+/** A registration has a code and a first day. After the start it can be corrected and does not go, and nothing is left open. */
+function assertRegistration(dto: SavePaySetupDto, payroll: HrPayroll | null, today: Date) {
+  for (const { name, registered, code, since } of BOTH) {
+    const [day, isRegistered] = [dto[since], dto[registered]];
+    if (payroll?.firstMonth && payroll[registered] && !isRegistered) {
+      throw new ConflictException({ message: `The company stays registered for ${name}, also with fewer people.`, code: 'STAYS_REGISTERED', details: { field: registered } });
+    }
+    if (payroll?.firstMonth && isRegistered === null) throw refused(registered, `Say whether the company is registered for ${name}.`);
+    if (!isRegistered) continue;
+    if (!dto[code]) throw refused(code, `Enter the ${name} code of the company.`);
+    if (!day) throw refused(since, `Enter since when the company is registered for ${name}.`);
+    if (parseDay(day) > today) throw refused(since, 'Choose today or an earlier day.');
+  }
+}
+
+/** What is stored: the code and the day only with a registration. */
+function registrationOf({ pfRegistered, pfCode, pfSince, esiRegistered, esiCode, esiSince }: SavePaySetupDto): Registration {
+  return {
+    pfRegistered, pfCode: pfRegistered ? pfCode : null, pfSince: pfRegistered && pfSince ? parseDay(pfSince) : null,
+    esiRegistered, esiCode: esiRegistered ? esiCode : null, esiSince: esiRegistered && esiSince ? parseDay(esiSince) : null,
+  };
+}
