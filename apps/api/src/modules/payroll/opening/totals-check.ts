@@ -69,14 +69,15 @@ export function wrongTotals(totals: Totals, firstMonth: Date): Wrong[] {
   });
 }
 
+type InFirstMonth = Employment & Pick<TotalsPerson, 'name' | 'notPaidFrom'>;
 /** Why nobody asks for the totals of a person; null: they work here in the first month, and did before. */
-export function whyNoTotals({ name, joiningDate, notPaidFrom, ...person }: TotalsPerson, firstMonth: Date): string | null {
+export function whyNoTotals({ name, joiningDate, notPaidFrom, ...person }: InFirstMonth, firstMonth: Date): string | null {
   const month = monthInWords(firstMonth);
   if (joiningDate && joiningDate >= firstMonth) return `${name} did not work here before ${inWords(firstMonth)}.`;
   if (!workingPeriod({ ...person, joiningDate }, firstMonth, dayBefore(monthsLater(firstMonth, 1)))) return `${name} does not work here in ${month}.`;
   return notPaidFrom && notPaidFrom <= firstMonth ? `${name} is not paid through payroll in ${month}.` : null;
 }
-export const belongsInTotals = (person: TotalsPerson, firstMonth: Date): boolean => whyNoTotals(person, firstMonth) === null;
+export const belongsInTotals = (person: InFirstMonth, firstMonth: Date): boolean => whyNoTotals(person, firstMonth) === null;
 
 /** Throws only what concerns the file as a whole. `checksum`: of the file. */
 export function checkTotals(sheet: Sheet, checksum: string, company: TotalsCompany): { result: CheckedTotals; people: { employeeId: string; totals: Totals }[] } {

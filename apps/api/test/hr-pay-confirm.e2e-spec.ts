@@ -538,7 +538,7 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       expect(await edit({ designation: 'Cashier', bankAccountNumber: NEXT, upiId: 'asha@bank', version })).toMatchObject({ designation: 'Cashier', bankWaits: true, upiId: null });
       expect(await record()).toMatchObject({ designation: 'Cashier', hint: '2222', upiId: null });
       // What was not sent is as on the record.
-      expect(await list()).toMatchObject([{ kind: 'BANK', next: 'Asha Rao, •••• 4444, HDFC0000123' }, { kind: 'UPI', next: 'asha@bank' }]);
+      expect((await list()).map(({ kind, next }) => `${kind}: ${next}`).sort()).toEqual(['BANK: Asha Rao, •••• 4444, HDFC0000123', 'UPI: asha@bank']);
       await confirm();
       await confirm();
       expect(await record()).toMatchObject({ hint: '4444', upiId: 'asha@bank' });
