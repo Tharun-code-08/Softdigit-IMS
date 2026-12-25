@@ -47,7 +47,7 @@ export function personYear(person: LeaveStaff, year: LeaveYear, facts: LeaveFact
       days: withOpening.filter((type) => hasOpening(person, type, start)).map(({ id }) => ({ typeId: id, days: openingOf(person.lines, id) })),
     },
     lines,
-    misplaced: types.flatMap((type) => [...(isHereAtStart(person, start) ? [] : wrongOpeningText(person, type.id, start)), ...misplacedCredits(person, type, start, asOf)]
+    misplaced: types.flatMap((type) => [...(isHereAtStart(person, start) || !withOpening.includes(type) ? [] : wrongOpeningText(person, type.id, start)), ...misplacedCredits(person, type, start, asOf)]
       .map((text) => ({ typeId: type.id, text }))),
   };
 }

@@ -644,6 +644,7 @@ const OWED = { ...BY_HAND, kind: 'DAY_OFF_OWED', name: 'Day off owed', shortName
 
     it('can go when the joining day turns out to lie after the first day of leave, and the page says so', async () => {
       const of = await company();
+      const study = await add(of, { name: 'Study leave', shortName: 'Study' });
       const { id: earned } = await typeOf(of, 'EARNED');
       const asha = await hire(of, 'Asha', { joiningDate: parseDay('2026-12-01') });
       await setOpening(of, asha, [[earned, 30]]);
@@ -651,6 +652,13 @@ const OWED = { ...BY_HAND, kind: 'DAY_OFF_OWED', name: 'Day off owed', shortName
       const says = { typeId: earned, text: 'Asha did not work here on 1 January 2027, so the opening balance of 30 days does not fit any more. Set it to 0.' };
       expect(await leaveOf(of, asha)).toMatchObject({ opening: { day: '2027-01-01', days: [{ typeId: earned, days: 30 }] }, misplaced: [says] });
       expect(await refusedWith(setOpening(of, asha, [[earned, 31, 30]]))).toMatchObject({ code: 'TYPE_NOT_POSSIBLE', details: { typeId: earned } });
+      // Of a type in the archive the window has no field, so nothing tells HR to use it.
+      const bala = await hire(of, 'Bala', { joiningDate: parseDay('2026-12-01') });
+      await setOpening(of, bala, [[study.id, 5]]);
+      await as(of, () => jobs.changeJoiningDay(of.owner, bala, { day: '2027-01-15', reason: 'Typed wrongly' }));
+      await update(of, study.id, { archived: true });
+      expect(await leaveOf(of, bala)).toMatchObject({ misplaced: [] });
+
       expect((await setOpening(of, asha, [[earned, 0, 30]])).misplaced).toEqual([]);
       expect(await left(of, asha)).toMatchObject({ Earned: 0 });
     });
