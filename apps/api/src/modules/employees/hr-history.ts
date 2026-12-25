@@ -10,10 +10,12 @@ export type HrAction =
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED' | 'RUN_DELETED'
   | PaySetupAction
+  | PayRequestAction
   | CoverAction
   | FactsAction
   | JobAction
   | AccountAction
+  | AccountRequestAction
   | DocumentAction
   | StaffAction
   | LoginAction
@@ -34,6 +36,9 @@ export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET';
 /** What PF, ESI and the runs ask about a person. One of the facts is a disability, so only the Owner and HR read these. */
 export type FactsAction = 'PERSON_FACTS_SET';
 
+/** A change of pay that waits for the Owner, and the no of the Owner. The pay is as before; after a yes the change has a line of its own. */
+export type PayRequestAction = 'PAY_CHANGE_ASKED' | 'PAY_CHANGE_REFUSED';
+
 /** Somebody's job from a day on, their joining day and their last day. */
 export const JOB_ACTIONS = ['JOB_CHANGED', 'JOB_CHANGE_TAKEN_BACK', 'LAST_DAY_SET', 'LAST_DAY_TAKEN_BACK'] as const;
 export type JobAction = (typeof JOB_ACTIONS)[number];
@@ -41,6 +46,13 @@ export type JobAction = (typeof JOB_ACTIONS)[number];
 /** Another bank account or UPI ID from a day on. One that is typed into the record itself is EMPLOYEE_CHANGED. */
 export const ACCOUNT_ACTIONS = ['BANK_ACCOUNT_SET', 'BANK_ACCOUNT_TAKEN_BACK'] as const;
 export type AccountAction = (typeof ACCOUNT_ACTIONS)[number];
+
+/** The same about an account as PayRequestAction. Apart from ACCOUNT_ACTIONS, because nothing about the person has changed. */
+export const ACCOUNT_REQUESTS = ['BANK_CHANGE_ASKED', 'BANK_CHANGE_REFUSED'] as const;
+export type AccountRequestAction = (typeof ACCOUNT_REQUESTS)[number];
+
+/** The lines that ask the Owner for a yes, and change nothing. */
+export const ASKS_OWNER = ['PAY_CHANGE_ASKED', 'BANK_CHANGE_ASKED'] as const satisfies readonly HrAction[];
 
 export const DOCUMENT_ACTIONS = ['DOCUMENT_ADDED', 'DOCUMENT_OPENED', 'DOCUMENT_DELETED'] as const;
 export type DocumentAction = (typeof DOCUMENT_ACTIONS)[number];
@@ -107,15 +119,15 @@ export function staffSteps({ action, changes }: { action: string; changes: HrCha
 }
 
 /**
- * What the Owner is told of a line: other bank details, other pay, or who works here and from when to when. What is typed
+ * What the Owner is told of a line: other bank details, other pay, one of them that waits for a yes, or who works here and from when to when. What is typed
  * into the payslips of one month is not here, because the Owner sees it before approving the run.
  */
 export function ownerAlertKinds({ action, changes }: { action: HrAction; changes: HrChange[] }): HrOwnerAlertKind[] {
   // Numbers are masked here, so another account can look like the one before: only "nothing, and still nothing" is no change.
   const has = (...fields: string[]) => changes.some(({ field, from, to }) => fields.includes(field) && (from || to));
-  const isBank = (['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED', ...ACCOUNT_ACTIONS] as HrAction[]).includes(action) && has(...BANK_FIELDS);
+  const isBank = (['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED', ...ACCOUNT_ACTIONS, 'BANK_CHANGE_ASKED'] as HrAction[]).includes(action) && has(...BANK_FIELDS);
   const isPay =
-    action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' ||
+    action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' || action === 'PAY_CHANGE_ASKED' ||
     // Everybody new has a pay type, also without pay.
     (action === 'EMPLOYEE_ADDED' && has('basicSalary')) ||
     (action === 'EMPLOYEE_CHANGED' && has('basicSalary', 'payType')) ||

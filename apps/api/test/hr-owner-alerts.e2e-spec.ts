@@ -1,17 +1,19 @@
 import { randomUUID } from 'crypto';
 import { type INestApplication, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { RoleName } from '@prisma/client';
+import { Prisma, RoleName } from '@prisma/client';
 import request = require('supertest');
 import { HrOffice } from '../src/common/auth/hr-office.service';
 import { rolePermissionsKey } from '../src/common/auth/role-permissions';
 import { MailService, type PlatformMailArgs } from '../src/common/mail/mail.service';
 import { JobUsageContext } from '../src/common/observability/job-usage-context';
+import type { RequestUser } from '../src/common/types/request-user';
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { AuthService } from '../src/modules/auth/auth.service';
 import { HrOwnerAlertsProcessor, HrOwnerAlertsScheduler } from '../src/modules/hr-owner-alerts/hr-owner-alerts.jobs';
 import { HrOwnerAlertsService } from '../src/modules/hr-owner-alerts/hr-owner-alerts.service';
 import { PushService } from '../src/modules/notifications/push/push.service';
+import { askOwner, type NewPayChange } from '../src/modules/payroll/changes/pay-changes';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { unwrap } from './helpers/e2e-http';
@@ -379,6 +381,42 @@ describe('HR role: notices to the Owner (e2e)', () => {
       if (mails.length > before) sent.push(time);
     }
     expect(sent).toEqual(['12:10', '12:21']);
+  });
+
+  it('tells of pay that waits for the yes at once, in the app and by email, and of pay that changed as before', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const asha = await employee('Asha');
+    const ask = (who: Json, amount: number) => prisma.$transaction((tx) => askOwner(tx, { id: hr.id, companyId: owner.companyId, isHr: true } as RequestUser, {
+      kind: 'PAY_SET', employeeId: who.id, componentId: basic.id, unit: 'AMOUNT', amount: new Prisma.Decimal(amount), payType: 'MONTHLY',
+      day: new Date('2027-01-01'), reason: 'Raise', changes: [{ field: 'component', to: 'BASIC' }, { field: 'amount', to: amount.toFixed(2) }],
+    } satisfies NewPayChange));
+    await pay(asha);
+    await ask(ravi, SALARY);
+    await madeAt('11:00');
+    await run('11:01');
+    expect((await told()).map(({ type, title, message, deepLink }) => [type, title, message, deepLink])).toEqual([
+      ['HR_PAY_CHANGED', 'A change of pay waits for your yes', `${meena()} wants to change the pay of ${named(ravi)}. The old pay counts until you say yes.`, '/hr/payroll/changes'],
+    ]);
+    expect(mails.map(({ subject }) => subject)).toEqual(['Changes of pay wait for your yes – "Example Traders"']);
+    expect(mails[0].text).toContain(named(ravi));
+    expect(mails[0].text).not.toContain(named(asha));
+
+    // At most one email in 10 minutes.
+    await ask(asha, SALARY + 1);
+    await madeAt('11:02');
+    await run('11:03');
+    expect([(await told()).length, mails.length]).toEqual([2, 1]);
+    await run('11:12');
+    expect(mails).toHaveLength(2);
+
+    // What counts already is told after the pause, and emailed in the evening, also when a request went out just before.
+    expect(await messages()).toContain(`${meena()} changed the pay of ${named(asha)}.`);
+    await ask(ravi, SALARY + 2);
+    await madeAt('18:00');
+    await run('18:00');
+    expect(mails.slice(2).map(({ subject }) => subject).sort()).toEqual(['Changes of pay wait for your yes – "Example Traders"', 'Pay of staff was changed – "Example Traders"']);
+    expect(read([await messages(), mails])).not.toMatch(/73,?91[123]|BASIC/);
+    expect((await open()).every(({ mailedAt }) => mailedAt)).toBe(true);
   });
 
   it('goes on telling in the app while the mail server does not answer', async () => {

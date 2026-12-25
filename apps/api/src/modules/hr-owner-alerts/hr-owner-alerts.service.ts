@@ -10,7 +10,7 @@ import { resolvePublicWebOrigin } from '../../common/mail/portal-url';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
-import { staffSteps, type HrChange } from '../employees/hr-history';
+import { ASKS_OWNER, staffSteps, type HrChange } from '../employees/hr-history';
 import { PushService } from '../notifications/push/push.service';
 import { describeInApp, describeInMail, type OwnerAlert } from './owner-alert-text';
 import { DAY, isDue, lastEvening, MINUTE } from './owner-alert-times';
@@ -19,8 +19,8 @@ type Db = Pick<Prisma.TransactionClient, 'hrOwnerAlert' | 'hrHistory' | 'employe
 type Alert = OwnerAlert & { id: string; marked: boolean; mailTries: number };
 
 const ROWS_AT_ONCE = 5_000;
-/** Bank details are emailed at once, but not once for every person: what changes in these minutes goes out together. */
-const BETWEEN_BANK_MAILS = 10 * MINUTE;
+/** What is emailed at once is not emailed once for every person: what comes in these minutes goes out together. */
+const BETWEEN_MAILS = 10 * MINUTE;
 /** The next try comes after 10 minutes, then after twice as long each time: about a day in all. */
 const MAIL_TRIES = 8;
 const KEPT = 30 * DAY;
@@ -33,6 +33,14 @@ const NOTIFICATION = {
   PAY: { type: AlertType.HR_PAY_CHANGED, priority: NotificationPriority.NORMAL },
   STAFF: { type: AlertType.HR_STAFF_CHANGED, priority: NotificationPriority.NORMAL },
 } satisfies Record<HrOwnerAlertKind, object>;
+
+/**
+ * What goes into one email, and whether at once or in the evening. A change of pay that waits for a yes goes apart from pay that
+ * has changed: neither email holds up the other.
+ */
+const MAILS: { kind: HrOwnerAlertKind; atOnce: boolean; asks?: boolean }[] = [
+  { kind: 'BANK', atOnce: true }, { kind: 'PAY', atOnce: true, asks: true }, { kind: 'PAY', atOnce: false, asks: false }, { kind: 'STAFF', atOnce: false },
+];
 
 const idsOf = (alerts: { id: string }[]) => ({ in: alerts.map(({ id }) => id) });
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -118,17 +126,17 @@ export class HrOwnerAlertsService {
     await this.push.queueFor(told.map(({ id }) => id));
   }
 
-  /** Emails what was told in the app: bank details at once, and the rest once a day. */
+  /** Emails what was told in the app: bank details and what waits for a yes at once, and the rest once a day. */
   private async mail(companyId: string, now: Date): Promise<void> {
     const timeZone = await companyTimeZone(this.prisma, companyId);
     const evening = lastEvening(now, timeZone);
-    for (const kind of [HrOwnerAlertKind.BANK, HrOwnerAlertKind.PAY, HrOwnerAlertKind.STAFF]) {
-      const isBank = kind === HrOwnerAlertKind.BANK;
-      const last = await this.prisma.hrOwnerAlert.aggregate({ where: { companyId, kind }, _max: { mailedAt: true } });
-      const notSince = isBank ? new Date(now.getTime() - BETWEEN_BANK_MAILS) : evening;
+    for (const { kind, atOnce, asks } of MAILS) {
+      const action = asks === undefined ? undefined : { [asks ? 'in' : 'notIn']: [...ASKS_OWNER] };
+      const last = await this.prisma.hrOwnerAlert.aggregate({ where: { companyId, kind, history: { action } }, _max: { mailedAt: true } });
+      const notSince = atOnce ? new Date(now.getTime() - BETWEEN_MAILS) : evening;
       const isTooSoon = !!last._max.mailedAt && last._max.mailedAt >= notSince;
-      // Bank details all wait for the next email. The rest is tried again tonight when it reached nobody.
-      if (isBank && isTooSoon) continue;
+      // What goes at once all waits for the next email. The rest is tried again tonight when it reached nobody.
+      if (atOnce && isTooSoon) continue;
       // Counted as a try before it is sent: if the server stops in between, it is sent again later, and never lost.
       const claimed = await this.prisma.$queryRaw<{ id: string }[]>`
         UPDATE hr_owner_alerts SET mail_tries = mail_tries + 1, mail_next_at = ${now}::timestamptz + make_interval(mins => 10 * (2 ^ mail_tries)::int)
@@ -136,7 +144,8 @@ export class HrOwnerAlertsService {
           SELECT id FROM hr_owner_alerts
           WHERE company_id = ${companyId}::uuid AND kind = ${kind}::"HrOwnerAlertKind" AND told_at IS NOT NULL AND mailed_at IS NULL
             AND mail_tries < ${MAIL_TRIES} AND (mail_next_at IS NULL OR mail_next_at <= ${now})
-            ${isBank ? Prisma.empty : Prisma.sql`AND created_at < ${evening}`}
+            ${asks === undefined ? Prisma.empty : Prisma.sql`AND ${asks} = EXISTS (SELECT 1 FROM hr_history h WHERE h.id = history_id AND h.action = ANY(${[...ASKS_OWNER]}))`}
+            ${atOnce ? Prisma.empty : Prisma.sql`AND created_at < ${evening}`}
             ${isTooSoon ? Prisma.sql`AND mail_tries > 0` : Prisma.empty}
           ORDER BY created_at LIMIT ${ROWS_AT_ONCE} FOR UPDATE SKIP LOCKED
         )
@@ -215,6 +224,7 @@ export class HrOwnerAlertsService {
       actor: actorOf.get(actorId) ?? { id: actorId, name: 'A former user', email: '' },
       employee: employeeId ? nameOf(employeeId, at) : null,
       component: (changes as HrChange[]).find(({ field }) => field === 'component')?.to ?? null,
+      asks: (ASKS_OWNER as readonly string[]).includes(action),
       steps: kind === HrOwnerAlertKind.STAFF ? staffSteps({ action, changes: changes as HrChange[] }) : [],
     }));
   }
@@ -223,7 +233,7 @@ export class HrOwnerAlertsService {
 function byActorAndKind(alerts: Alert[]): Alert[][] {
   const groups = new Map<string, Alert[]>();
   for (const alert of alerts) {
-    const key = `${alert.kind} ${alert.actor.id}`;
+    const key = `${alert.kind} ${alert.actor.id} ${alert.asks}`;
     groups.set(key, [...(groups.get(key) ?? []), alert]);
   }
   return [...groups.values()];
