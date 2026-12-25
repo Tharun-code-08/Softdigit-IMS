@@ -48,6 +48,14 @@ export const ZOHO_SMTP_PRESET: Omit<SenderSmtpConfig, 'user' | 'password'> = {
   secure: false,
 };
 
+/**
+ * How TLS starts follows from the port of a mail server: 465 is TLS from the first byte (`secure`), and the other mail
+ * ports start in plain text and change to TLS before the sign-in (STARTTLS).
+ */
+export function isTlsFromTheStart(port: number): boolean {
+  return port === 465;
+}
+
 type ResolvedSenderBase = {
   senderId: string;
   fromEmail: string;

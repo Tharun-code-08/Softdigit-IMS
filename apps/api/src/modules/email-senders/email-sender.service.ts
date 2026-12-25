@@ -31,6 +31,7 @@ import { MailRefusedError } from '../../common/mail/mail-failure';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   isPublicEmailDomain,
+  isTlsFromTheStart,
   NO_VERIFIED_SENDER_MESSAGE,
   normalizeSenderEmail,
   parseEmailDomain,
@@ -317,7 +318,6 @@ export class EmailSenderService implements OnApplicationBootstrap {
   private buildSmtpConfig(sender: {
     smtpHost: string | null;
     smtpPort: number | null;
-    smtpSecure: boolean | null;
     smtpUser: string | null;
     smtpPasswordEnc: string | null;
   }): SenderSmtpConfig | null {
@@ -326,7 +326,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
     return {
       host: sender.smtpHost,
       port: sender.smtpPort,
-      secure: sender.smtpSecure ?? false,
+      secure: isTlsFromTheStart(sender.smtpPort),
       user: sender.smtpUser,
       password,
     };
@@ -336,7 +336,6 @@ export class EmailSenderService implements OnApplicationBootstrap {
     status: EmailSenderStatus;
     smtpHost: string | null;
     smtpPort: number | null;
-    smtpSecure: boolean | null;
     smtpUser: string | null;
     smtpPasswordEnc: string | null;
     smtpLastVerifiedAt: Date | null;
@@ -679,7 +678,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
       data: {
         smtpHost: dto.host.trim(),
         smtpPort: dto.port,
-        smtpSecure: dto.secure,
+        smtpSecure: isTlsFromTheStart(dto.port),
         smtpUser: dto.user.trim(),
         smtpPasswordEnc: encrypted,
         smtpConfiguredAt: now,
@@ -725,7 +724,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
       smtp = {
         host: dto.host.trim(),
         port: dto.port,
-        secure: dto.secure,
+        secure: isTlsFromTheStart(dto.port),
         user: dto.user.trim(),
         password: dto.password,
       };
@@ -753,7 +752,7 @@ export class EmailSenderService implements OnApplicationBootstrap {
         data: {
           smtpHost: dto.host.trim(),
           smtpPort: dto.port,
-          smtpSecure: dto.secure,
+          smtpSecure: isTlsFromTheStart(dto.port),
           smtpUser: dto.user.trim(),
           smtpPasswordEnc: encrypted,
           smtpConfiguredAt: now,
