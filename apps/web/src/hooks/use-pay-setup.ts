@@ -66,9 +66,9 @@ const staleTime = 2_000;
 
 /**
  * Null while SoftDigit has not switched the new payroll on for the company, or the server does not know it. `month`: what is
- * missing for that one.
+ * missing for that one. Needs `payroll:read`.
  */
-export function usePaySetup(month = '') {
+export function usePaySetup(month = '', enabled = true) {
   const query = useQuery({
     queryKey: [...KEY, 'setup', month],
     queryFn: async () => {
@@ -79,6 +79,7 @@ export function usePaySetup(month = '') {
         throw error;
       }
     },
+    enabled,
     staleTime,
   });
   // A failed refresh keeps the page, with the window that is open on it.

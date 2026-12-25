@@ -8,6 +8,7 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | Pay setup, and the kinds of pay parts | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The job history of an employee, with the joining day and the last day | **Connected** to the API. Part of every build, for companies with it switched on |
 | The documents of an employee, and PAN, PF, ESI and ID numbers | **Connected** to the API. Part of every build, for companies with the job history switched on |
+| The bank accounts of an employee, each from its own day | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The lock of the HR pages, and who works for HR and sees salaries | **Connected** to the API. Part of every build, for companies with an HR role |
 | The privacy notice, and who has read it | **Connected** to the API. Part of every build, for companies with the notice switched on |
 | Roster, shifts, holidays, shops and check-in rules, and how each person checks in | **Connected** to the API. Part of every build, for companies with attendance switched on |
@@ -79,6 +80,11 @@ with the record: one from before these fields refuses their names.
 The new payroll has the `hr-payroll` feature flag, off by default. The payroll pages ask `GET /payroll/setup`: `PAYROLL_OFF`,
 or a server that does not know the address, means that it is off. While it is off, or nobody can tell, payroll is as it was
 without it.
+
+With the new payroll on, the card "Bank" on the tab `bank` has every bank account and UPI ID with its first day, for people
+with `employee:private` and `payroll:read`. Accounts are entered there and taken back there: the Owner and HR, with a fresh
+code, and HR not their own. The form has a note in place of the bank fields. While it is off, or the server does not know
+`GET /payroll/employees/:id/bank-accounts`, the card shows the record and the form changes it.
 
 App logins show only for companies with the `hr-app-logins` feature flag. A login that is already open, and the phones it
 is used on, still show on the employee's page without it. A new phone waits until the Owner or HR approves it, unless the company accepts new phones at once (`/hr/settings/company`).
@@ -154,6 +160,11 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   is saved: the desktop app has no new tabs.
 - `employees/NumberField.tsx` and `employees/HiddenNumber.tsx` are for the numbers that are saved encrypted. The page has
   only the masked number, so the form sends a new one, `null` to remove the saved one, or nothing.
+- `accounts/` is the card "Bank" on the tab "Bank and pay", with `@/hooks/use-bank-accounts`. Its windows send the version of
+  the person. A line with nothing in it says that there is none from its day, and an answer with the same version that nothing
+  was different. "Show full number" gives the number of the record, and is offered only when `isInRecord` in
+  `accounts/account-text.ts` says that it belongs to the account shown. A typed number is not kept in the cache of the
+  mutations either.
 - `import/` adds new people from Excel. The server reads and checks the file, and says every problem of every row. Nothing is
   kept between the check and the save, so the file is sent twice; the key that goes with it adds nobody twice.
 - `roster/shift-times.ts` works out the hours and the warnings of a shift while typing, by the same rule as the server's

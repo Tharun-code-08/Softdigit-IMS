@@ -14,6 +14,7 @@ import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
+import { BankCard } from '../accounts/BankCard';
 import { useHasHrRole, useHrCan, useIsOwnRecord, useIsPayHiddenFromMe } from '../door/use-hr-can';
 import { DocumentsTab } from '../documents/DocumentsTab';
 import { HistoryLines } from '../history/HistoryLines';
@@ -30,7 +31,6 @@ import { Details, type Row } from './Details';
 import { PRIVATE_FIELDS, wasShown } from './employee-form';
 import { EMPLOYEE_STATUS, EMPLOYMENT_TYPES, PAY_TYPES, RELATIVES } from './employee-status';
 import { FROM_HR, ownRecordNote } from './form-link';
-import { HiddenNumber } from './HiddenNumber';
 import { IdNumbersCard } from './IdNumbersCard';
 import { LoginPanel } from './LoginPanel';
 import { NoticeCard } from './NoticeCard';
@@ -133,10 +133,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
         <Tabs.Content value="job" className="outline-none"><JobHistoryTab employee={employee} isOwn={isOwn} /></Tabs.Content>
         <Tabs.Content value="bank" className={panels}>
           {canSeeBank && (
-            <Details title="Bank" rows={[
-              ['Account number', <HiddenNumber employeeId={employee.id} field="bankAccountNumber" masked={employee.bankAccountNumber} />],
-              ['Account holder', employee.bankAccountName], ['IFSC code', employee.bankIfsc], ['UPI id', employee.upiId],
-            ]} />
+            <BankCard employee={employee} />
           )}
           {canSeePay && <Details title="Pay" rows={[['Pay basis', PAY_TYPES.find((t) => t.value === employee.payType)?.label], ['Basic pay, for your records', employee.basicSalary ? rupees(employee.basicSalary) : undefined]]} />}
           {canHidePay && <PayHiddenCard employee={employee} />}
