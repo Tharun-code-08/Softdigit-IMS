@@ -21,7 +21,7 @@ import { RunPage } from './payroll/RunPage';
 import { RunsPage } from './payroll/RunsPage';
 import { PaySetupPage } from './payroll/setup/PaySetupPage';
 import { StructuresPage } from './payroll/StructuresPage';
-import { ReportPage } from './reports/ReportPage';
+import { JoinersLeaversPage, ReportPage } from './reports/ReportPage';
 import { AttendanceSwitch } from './roster/AttendanceSwitch';
 import { HolidaysPage } from './roster/HolidaysPage';
 import { RosterPage } from './roster/RosterPage';
@@ -74,6 +74,7 @@ export function HrApp() {
         <Route element={allowed('employee:write', <Approvals />)}>
           <Route path="approvals" element={<ApprovalsPage />} />
         </Route>
+        <Route path="reports/joiners-and-leavers" element={allowed('employee:write', <JoinersLeavers />)} />
         <Route element={allowed('employee:write', <Reports />)}>
           <Route path="reports" element={<ReportPage report="attendance" />} />
           <Route path="reports/late" element={<ReportPage report="late" />} />
@@ -112,6 +113,19 @@ function ImportSwitch() {
   );
 }
 
+/** The same switch: the joining day and the last day belong to the job history. */
+function JoinersLeavers() {
+  const settings = useHrSettings();
+  if (!useHrCan().changePeople) return <ReportsForHr />;
+  return (
+    <Loaded query={settings}>
+      {(list) => (list
+        ? <JoinersLeaversPage />
+        : <EmptyState icon="people" title="This report is not switched on" body="Once it is switched on for your company, you see here who joined and who left." action={<ButtonLink to="/hr/employees">Open employees</ButtonLink>} />)}
+    </Loaded>
+  );
+}
+
 /** Nor does the server show them attendance. */
 function Attendance() {
   if (useHrCan().changePeople) return <AttendanceSwitch title="Attendance" tabs={null} />;
@@ -125,8 +139,10 @@ function Approvals() {
 
 function Reports() {
   if (useHrCan().changePeople) return <AttendanceSwitch title="Reports" tabs={null} />;
-  return <ForHr title="Reports are for the Owner and HR" body="Ask the Owner or HR when you need one." />;
+  return <ReportsForHr />;
 }
+
+const ReportsForHr = () => <ForHr title="Reports are for the Owner and HR" body="Ask the Owner or HR when you need one." />;
 
 /** It names people whose records are not complete. */
 function SetupList() {

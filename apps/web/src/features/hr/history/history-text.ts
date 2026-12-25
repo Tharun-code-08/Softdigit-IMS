@@ -18,6 +18,7 @@ const ACTIONS: Record<string, string> = {
   LAST_DAY_SET: 'Last day entered',
   LAST_DAY_TAKEN_BACK: 'Last day taken back',
   NUMBER_SHOWN: 'Full number shown',
+  STAFF_EXPORTED: 'Joiners and leavers exported',
   DOCUMENT_ADDED: 'Document added',
   DOCUMENT_OPENED: 'Document opened',
   DOCUMENT_DELETED: 'Document deleted',
@@ -181,8 +182,8 @@ export function valueText(field: string, value: string | null): string {
   if (DATES.has(field) && /^\d{4}-\d{2}-\d{2}/.test(value)) return formatDate(value);
   if (field === 'firstMonth') return formatMonth(value);
   if (TIMES.has(field)) return `${formatDate(value)}, ${value.slice(11)}`;
-  // One day, or two with "to" between them.
-  if (field === 'days') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));
+  // One day, or two with "to" between them. The period of a payroll run is a month, and stays as it is.
+  if (field === 'days' || field === 'period') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));
   return VALUES[field]?.[value] ?? value;
 }
 

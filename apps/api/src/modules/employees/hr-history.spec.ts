@@ -57,7 +57,7 @@ describe('what the Owner is told of a line in the HR history', () => {
 
   it('tells of nothing else', () => {
     expect(kinds('EMPLOYEE_CHANGED', { field: 'name', from: 'a', to: 'b' }, { field: 'idProofNumber', from: 'a', to: 'b' })).toEqual([]);
-    for (const action of ['PAYSLIP_LINE_ADDED', 'PAYSLIP_LINE_REMOVED', 'RUN_PAID', 'PAY_HIDDEN', 'NUMBER_SHOWN', 'BANK_YES_ENDED'] as const) {
+    for (const action of ['PAYSLIP_LINE_ADDED', 'PAYSLIP_LINE_REMOVED', 'RUN_PAID', 'PAY_HIDDEN', 'NUMBER_SHOWN', 'BANK_YES_ENDED', 'STAFF_EXPORTED'] as const) {
       expect(kinds(action, { field: 'amount', to: '1' }, { field: 'bankAccountNumber', to: '1' })).toEqual([]);
     }
   });

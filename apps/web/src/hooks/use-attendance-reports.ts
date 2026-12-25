@@ -39,6 +39,6 @@ export const useAttendanceReport = (asked: ReportAsked) => useReport<PersonLine>
 export const useDaysReport = (report: Exclude<Report, 'attendance'>, asked: ReportAsked) => useReport<DayLine>(report, asked);
 
 /** The server makes the file, and writes down who took it. */
-export async function fetchReportFile(report: Report, asked: ReportAsked & { search?: string; format: ReportFormat }): Promise<Blob> {
-  return (await api.post(`/attendance/reports/${report}/file`, asked, { responseType: 'blob' })).data as Blob;
+export async function fetchReportFile(address: string, asked: ReportAsked & { search?: string; format: ReportFormat }): Promise<Blob> {
+  return (await api.post(`${address}/file`, asked, { responseType: 'blob' })).data as Blob;
 }
