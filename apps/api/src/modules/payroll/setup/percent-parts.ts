@@ -56,13 +56,13 @@ const TYPE_PERCENTAGE = 'Type a percentage from 0.01 to 1,000.';
  * first percentage, and none is typed after one: it would take the place of the percentage and go on in rupees.
  *
  * `base`: the part that this one is a percentage of. `percentage`: the first one of this part that was typed for the person.
+ * `isOn`: the new payroll is switched on. Without it a percentage is refused before this.
  */
 export function assertUnit(
   { name, calc }: Pick<SalaryComponent, 'name' | 'calc'>,
   base: Pick<SalaryComponent, 'name'> | null,
   { unit, amount, effectiveFrom }: { unit: PayLineUnit; amount: number; effectiveFrom: Date },
-  firstMonth: Date | null,
-  percentage: Pick<EmployeeSalaryStructureLine, 'amount' | 'effectiveFrom'> | null,
+  { firstMonth, percentage, isOn }: { firstMonth: Date | null; percentage: Pick<EmployeeSalaryStructureLine, 'amount' | 'effectiveFrom'> | null; isOn: boolean },
 ): void {
   if (calc !== 'PERCENT' || !base) {
     if (unit === 'PERCENT') throw refused('amount', `${name} is an amount, not a percentage.`);
@@ -74,7 +74,12 @@ export function assertUnit(
     if (amount <= 0 || amount > 1000) throw refused('amount', TYPE_PERCENTAGE);
     return;
   }
-  if (firstMonth && effectiveFrom >= firstMonth) throw refused('amount', `${name} is a percentage of ${base.name} from ${monthInWords(firstMonth)} on. ${TYPE_PERCENTAGE}`);
+  if (firstMonth && effectiveFrom >= firstMonth) {
+    const from = `${name} is a percentage of ${base.name} from ${monthInWords(firstMonth)} on`;
+    throw isOn
+      ? refused('amount', `${from}. ${TYPE_PERCENTAGE}`)
+      : new ConflictException({ message: `${from}, and the new payroll is switched off at the moment.`, code: 'PAYROLL_PAUSED' });
+  }
   if (percentage) {
     throw new ConflictException({
       message: `${name} is ${percentage.amount.toString()}% of ${base.name} from ${inWords(percentage.effectiveFrom)} on. Take that line out first.`,

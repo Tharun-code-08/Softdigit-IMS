@@ -52,10 +52,16 @@ describe('a pay part that is a percentage of another one', () => {
 
 describe('what can be typed for a part', () => {
   const [house, january] = [{ name: 'House rent', calc: 'PERCENT' }, parseDay('2027-01-01')] as const;
-  const type = (unit: 'AMOUNT' | 'PERCENT', amount: number, from: string, { part = house as Parameters<typeof assertUnit>[0], firstMonth = january as Date | null, percentage = null as Parameters<typeof assertUnit>[4] } = {}) =>
-    () => assertUnit(part, basic, { unit, amount, effectiveFrom: parseDay(from) }, firstMonth, percentage);
+  const type = (unit: 'AMOUNT' | 'PERCENT', amount: number, from: string, { part = house as Parameters<typeof assertUnit>[0], firstMonth = january as Date | null, percentage = null as Parameters<typeof assertUnit>[3]['percentage'], isOn = true } = {}) =>
+    () => assertUnit(part, basic, { unit, amount, effectiveFrom: parseDay(from) }, { firstMonth, percentage, isOn });
   const conflict = (code: string, message: string) => expect.objectContaining({ status: 409, response: { code, message } });
   const RANGE = 'Type a percentage from 0.01 to 1,000.';
+
+  it('no amount in the place of a percentage while the new payroll is switched off, and nobody is asked for a percentage then', () => {
+    const paused = conflict('PAYROLL_PAUSED', 'House rent is a percentage of Basic pay from January 2027 on, and the new payroll is switched off at the moment.');
+    expect(type('AMOUNT', 7_200, '2027-01-01', { isOn: false })).toThrow(paused);
+    expect(type('AMOUNT', 7_200, '2026-12-01', { isOn: false })).not.toThrow();
+  });
 
   it('an amount for an amount, on any day', () => {
     const part = { name: 'Travel', calc: 'FIXED' } as const;

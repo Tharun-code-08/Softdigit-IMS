@@ -411,7 +411,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       await switchOn(own);
       expect(await setupOf(own)).toEqual({
         version: 0, firstMonth: null, month: '2027-01', defaultShopId: null, pfRegistered: null, pfCode: null, pfSince: null, esiRegistered: null, esiCode: null, esiSince: null,
-        endedPeople: null, missing: ['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'SHOP_PLACE'].map((code) => ({ code, text: expect.any(String), link: null })), warnings: [],
+        endedPeople: null, missing: ['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'SHOP_PLACE'].map((code) => ({ code, text: expect.any(String), link: null })), tellsCovers: true, warnings: [],
       });
       const saved = await save(own, { ...REGISTERED, defaultShopId: own.shopId });
       expect(saved).toMatchObject({ version: 1, ...REGISTERED, defaultShopId: own.shopId, missing: [{ code: 'DAYS_FROM' }, { code: 'SHOP_PLACE' }] });

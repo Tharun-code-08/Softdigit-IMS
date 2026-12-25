@@ -3,7 +3,7 @@ import { lawOn, TAMIL_NADU, type LawRow } from '../../hr-settings/law-values';
 import { amountsOn, type Parts, type PricedLine, type PricedPart } from '../pay-amounts';
 
 /** A full month of somebody who is paid by the hour. Only for limits: it decides who is covered, and pays nobody. */
-export const HOURS_OF_A_MONTH = 8 * 26;
+const HOURS_OF_A_MONTH = 8 * 26;
 
 /**
  * The wages that count for PF and ESI. Allowances count only with what is above so many percent of all pay. `full` and
@@ -23,14 +23,15 @@ export const withoutKind = (lines: readonly PricedLine[], parts: Parts, day: Dat
 /**
  * The pay of a day for a whole month: all earnings, and the wages in them. Days off without pay, extra time and typed amounts
  * play no part, so they change nobody's cover. NO_KIND: an earning has no kind yet. `wages` is null when the law says
- * nothing for the day.
+ * nothing for the day. `hours`: of how many, when something is paid per hour.
  */
-export function wholeMonth(lines: readonly PricedLine[], parts: Parts, law: readonly LawRow[], day: Date): { pay: Prisma.Decimal; wages: Prisma.Decimal | null } | 'NO_PAY' | 'NO_KIND' {
+export function wholeMonth(lines: readonly PricedLine[], parts: Parts, law: readonly LawRow[], day: Date): { pay: Prisma.Decimal; wages: Prisma.Decimal | null; hours: number | null } | 'NO_PAY' | 'NO_KIND' {
   const earnings = earningsOn(lines, parts, day);
   if (!earnings.length) return 'NO_PAY';
   if (earnings.some(({ part }) => !part.wageGroup)) return 'NO_KIND';
   const sumOf = (some: typeof earnings) => some.reduce((sum, { amount, payType }) => sum.plus(payType === 'HOURLY' ? amount.times(HOURS_OF_A_MONTH) : amount), new Prisma.Decimal(0));
   const ofGroup = (group: PricedPart['wageGroup']) => sumOf(earnings.filter(({ part }) => part.wageGroup === group));
   const allowances = lawOn(law, 'WAGES_ALLOWANCES', TAMIL_NADU, day);
-  return { pay: sumOf(earnings), wages: allowances && statutoryWages(ofGroup('FULL'), ofGroup('ALLOWANCE'), allowances.percent) };
+  const hours = earnings.some(({ payType }) => payType === 'HOURLY') ? HOURS_OF_A_MONTH : null;
+  return { pay: sumOf(earnings), wages: allowances && statutoryWages(ofGroup('FULL'), ofGroup('ALLOWANCE'), allowances.percent), hours };
 }

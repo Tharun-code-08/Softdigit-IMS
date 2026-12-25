@@ -62,7 +62,7 @@ describe('a full month of the pay on a day', () => {
   it('counts allowances above the share that the law allows on that day', () => {
     const law = [...PAY_LAW, { state: '', key: 'WAGES_ALLOWANCES', validFrom: parseDay('2027-02-01'), value: { percent: 40 } }];
     const lines = pricedLines([entry('basic', 20_000, day), entry('rent', 20_000, day)]);
-    const full = (wages: number) => ({ pay: new Prisma.Decimal(40_000), wages: new Prisma.Decimal(wages) });
+    const full = (wages: number) => ({ pay: new Prisma.Decimal(40_000), wages: new Prisma.Decimal(wages), hours: null });
     expect(['2027-01-31', '2027-02-01'].map((on) => wholeMonth(lines, PARTS, law, parseDay(on)))).toEqual([full(20_000), full(24_000)]);
   });
 });

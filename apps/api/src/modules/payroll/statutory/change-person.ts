@@ -12,6 +12,7 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 import type { AuditService } from '../../audit/audit.service';
 import { changedFields, recordHrChange, type CoverAction, type FactsAction, type HrChange } from '../../employees/hr-history';
 import { assertUnchanged } from '../../hr-setup/changed-meanwhile';
+import { formatDay } from '../pay-lines';
 import { checkedPayMonth, monthText } from '../pay-months';
 import { loadCoverFacts, type PayCompany, type PayPerson } from './cover-facts';
 import { checkedEsi, checkedPf, esiIn, openCovers, pfIn, type SentEsi, type SentPf } from './covers';
@@ -33,12 +34,12 @@ export const mayDecide = (user: RequestUser, rules: HrRules, person: Pick<PayPer
 
 /**
  * Every decision about PF and ESI and every fact goes through here: they share one version for each person, so a page that was
- * opened before any of them is refused. Everything that a decision depends on is read inside. Answers whether anything was
- * written.
+ * opened before any of them is refused. Everything that a decision depends on is read inside. Answers what was
+ * written: nothing when nothing changed.
  */
 export async function changePerson(
   { prisma, hrOffice }: { prisma: PrismaService; hrOffice: HrOffice }, user: RequestUser, employeeId: string, version: number, work: PersonWork,
-): Promise<boolean> {
+): Promise<Line['action'][]> {
   const companyId = requireCompanyId(user);
   const rules = await hrOffice.rulesFor(user);
   assertMayDecide(rules);
@@ -50,17 +51,23 @@ export async function changePerson(
     const { company, people: [person] } = await loadCoverFacts(tx, companyId, [employeeId]);
     await assertUnchanged(tx, version, person.statutory);
     const change = await work(tx, { person, company, today: await companyToday(tx, companyId) });
-    if (!change) return false;
+    if (!change) return [];
     const row = { ...change.facts, changedById: user.id, changedAt: new Date() };
     await tx.hrPersonStatutory.upsert({ where: { employeeId }, create: { ...row, employeeId, companyId, version: 1 }, update: { ...row, version: { increment: 1 } } });
     for (const line of change.lines) await recordHrChange(tx, user, { ...line, employeeId });
-    return true;
+    return change.lines.map(({ action }) => action);
   });
 }
 
-/** After a change was written. One event for all of them: what was decided or entered is only in the history. */
-export const logDecided = (audit: AuditService, user: RequestUser, employeeId: string): Promise<void> =>
-  audit.logRequired({ companyId: requireCompanyId(user), userId: user.id, action: AuditAction.UPDATE, entityType: 'EMPLOYEE_SALARY', entityId: employeeId, newValues: { event: 'PERSON_PAY_DECIDED' } });
+/**
+ * After a change was written. The general audit log says only that something was decided about PF, and not about whom. ESI and
+ * the facts of a person are for the Owner and HR alone, so they stand in the history and not here.
+ */
+export async function logDecided(audit: AuditService, user: RequestUser, written: Line['action'][]): Promise<void> {
+  if (!written.includes('PAY_PF_SET')) return;
+  const companyId = requireCompanyId(user);
+  await audit.logRequired({ companyId, userId: user.id, action: AuditAction.UPDATE, entityType: 'PAY_COVERS', entityId: companyId, newValues: { event: 'PF_DECIDED' } });
+}
 
 /** Not before the first month of the new payroll, and not before the person joins. */
 export const personMonth = (field: string, month: string, { person, company, today }: PersonNow): Date => checkedPayMonth(field, month, today, company.firstMonth, person.joiningDate);
@@ -96,7 +103,7 @@ export async function decideEsi(tx: Tx, user: RequestUser, now: PersonNow, { mon
 }
 
 /** What was shown to HR as proposed. */
-export type Accepted = { pf: { month: string; cover: HrPfCoverKind } | null; esi: { month: string; cover: HrEsiCoverKind } | null };
+export type Accepted = { pf: { month: string; cover: HrPfCoverKind } | null; esi: { month: string; cover: HrEsiCoverKind; until: string | null } | null };
 
 /** Takes proposals as they were shown. Pay has no version, so each is worked out again and has to be the same. */
 export async function acceptProposals(tx: Tx, user: RequestUser, now: PersonNow, { pf, esi }: Accepted): Promise<PersonChange | null> {
@@ -104,9 +111,12 @@ export async function acceptProposals(tx: Tx, user: RequestUser, now: PersonNow,
     const month = personMonth('month', sentMonth, now);
     return openCovers(now.person, now.company, month, month);
   };
-  if ((pf && openIn(pf.month).pf?.cover !== pf.cover) || (esi && openIn(esi.month).esi?.cover !== esi.cover)) {
+  const isSamePf = !pf || openIn(pf.month).pf?.cover === pf.cover;
+  const openEsi = esi && openIn(esi.month).esi;
+  const isSameEsi = !esi || (openEsi?.cover === esi.cover && (openEsi.until && formatDay(openEsi.until)) === esi.until);
+  if (!isSamePf || !isSameEsi) {
     throw new ConflictException('Something else is proposed now. Load the list again.');
   }
-  const lines = [pf && (await decidePf(tx, user, now, { ...pf, reason: null })), esi && (await decideEsi(tx, user, now, { ...esi, reason: null }))].filter((line) => line !== null);
+  const lines = [pf && (await decidePf(tx, user, now, { ...pf, reason: null })), esi && (await decideEsi(tx, user, now, { month: esi.month, cover: esi.cover, reason: null }))].filter((line) => line !== null);
   return lines.length ? { lines } : null;
 }

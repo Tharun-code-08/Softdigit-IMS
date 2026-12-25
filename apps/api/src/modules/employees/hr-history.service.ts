@@ -7,10 +7,9 @@ import type { RequestUser } from '../../common/types/request-user';
 import { startOfDayIn } from '../../common/utils/business-date';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { requireCompanyId } from '../../common/utils/shop-scope';
-import { companyTimeZone, companyToday } from '../../common/utils/tenant-today';
+import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
-import { monthsLater, monthText } from '../payroll/pay-months';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
 import { DOCUMENT_ACTIONS, JOB_ACTIONS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LoginAction, type NoticeAction, type RightsAction, type SetupAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
@@ -58,17 +57,8 @@ const isOwn = (action: string, changes: HrChange[]) => {
 const payFields = new Set<string>(PAY_FIELDS);
 const privateFields = new Set<string>(PRIVATE_FIELDS);
 
-const COVERS: readonly string[] = ['PAY_PF_SET', 'PAY_ESI_SET'] satisfies CoverAction[];
-const IN_ESI = ['IN', 'UNTIL_PERIOD_END'];
-const inOrOut = (cover: HrChange['to']) => (cover && IN_ESI.includes(cover) ? 'IN' : cover);
-/** A decision as everybody but the Owner and HR reads it: ESI is only in or out. */
-const withoutUntil = (changes: HrChange[]) => changes.filter(({ field }) => field !== 'until').map((change) => (change.field === 'esiCover' ? { ...change, from: inOrOut(change.from), to: inOrOut(change.to) } : change));
-/** Decisions about ESI that only the Owner and HR read: those after which somebody is in as before, and those for a month to come, which is 12 months ahead at most. */
-const onlyForHr = (today: Date): Prisma.HrHistoryWhereInput => {
-  const same = IN_ESI.flatMap((from) => IN_ESI.map((to) => ({ field: 'esiCover', from, to })));
-  const coming = Array.from({ length: 12 }, (_, at) => ({ field: 'month', to: monthText(monthsLater(today, at + 1)) }));
-  return { action: 'PAY_ESI_SET', OR: [...same, ...coming].map((change) => ({ changes: { array_contains: [change] } })) };
-};
+/** Decisions about ESI and the facts of a person are for the Owner and HR alone. */
+const ONLY_FOR_HR: readonly string[] = ['PAY_ESI_SET', 'PERSON_FACTS_SET'] satisfies (CoverAction | FactsAction)[];
 
 /** Fields whose value is an id, shown by name. */
 const NAMED = { departmentId: 'department', shopId: 'shop', reportsToId: 'employee', userId: 'person' } as const;
@@ -92,7 +82,7 @@ export class HrHistoryService {
     const seesPrivate = holdsPermission(user.permissions ?? [], 'employee:private');
     // As on the attendance pages.
     const seesAttendance = (await this.hrOffice.rulesFor(user)).mayChangePeople;
-    const seesReasons = isOwnerOrHr(user);
+    const seesAll = isOwnerOrHr(user);
     const fields = new Set([...HISTORY_FIELDS, ...LINE_FIELDS, ...PRIVATE_FIELDS].filter((field) => (seesPay || !payFields.has(field)) && (seesPrivate || !privateFields.has(field))));
 
     const hidden = await this.hiddenPay(user, companyId);
@@ -111,7 +101,7 @@ export class HrHistoryService {
         { action: { in: NOTICE } },
       ],
       login: [{ action: { in: LOGIN } }],
-      pay: seesPay ? [{ action: { in: seesReasons ? [...PAY, ...FACTS] : PAY }, ...notHidden, ...(seesReasons ? {} : { NOT: onlyForHr(await companyToday(this.prisma, companyId)) }) }] : [],
+      pay: seesPay ? [{ action: { in: [...PAY, ...FACTS].filter((action) => seesAll || !ONLY_FOR_HR.includes(action)) }, ...notHidden }] : [],
       run: seesPay ? [{ action: { in: RUN } }] : [],
       rights: [{ action: { in: RIGHTS } }],
       setup: [{ action: { in: seesAttendance ? [...SETUP, ...ATTENDANCE] : SETUP } }],
@@ -142,8 +132,8 @@ export class HrHistoryService {
         const holdsHidden = (hidden.since && row.createdAt < hidden.since) || (row.runId && withHidden.has(row.runId));
         return !(field === 'netTotal' && RUN.includes(row.action) && holdsHidden);
       };
-      if (COVERS.includes(row.action) && !seesReasons) return { row, changes: withoutUntil(changes), reason: null };
-      return { row, changes: changes.filter(mayShow), reason: row.reason };
+      // Why somebody is in PF or not is for the Owner and HR alone.
+      return { row, changes: changes.filter(mayShow), reason: row.action === 'PAY_PF_SET' && !seesAll ? null : row.reason };
     });
     const names = await this.namesFor(companyId, shown);
     const named = ({ field, from, to }: HrChange) => {

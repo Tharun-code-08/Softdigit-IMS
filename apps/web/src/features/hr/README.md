@@ -177,8 +177,8 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   of that is worked out here. Everything decided about one person has one version. The answer to a decision is not kept, because
   it is not about the month in the address: the page loads its own month again. Only the Owner and HR are told of
   proposals, reasons of a decision and a disability; for everybody else null means "not told" and never "nothing open".
-  `salary/salary-text.ts` names two limits of the law in its sentences: when the server's table of the law changes, change
-  them too.
+  Nor is anybody else told anything about ESI of a person (`tellsEsi`), and Pay setup never says "Done" to whoever does not
+  see everybody who is undecided (`tellsCovers`).
 - `payroll/pay-part-text.ts` has the kinds of pay parts and how each can count for PF and ESI, by the same table as the
   server's `modules/payroll/setup/pay-parts.ts`. Change both together.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each

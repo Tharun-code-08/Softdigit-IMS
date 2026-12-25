@@ -19,20 +19,21 @@ const refusal = (status: number, code: string, message: string) => ({ response: 
 
 const LOW = '₹14,000 a month counts, at most ₹25,000.';
 const person = (id: string, name: string, more: Partial<CoverPerson> = {}): CoverPerson => ({
-  employee: { id, name, employeeCode: `EMP-${id}` }, version: 0, mayDecide: true, pay: '22000.00', wages: '14000.00',
-  pf: { now: null, open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: LOW } },
-  esi: { now: null, until: null, open: { month: '2027-01', cover: 'IN', until: null, why: LOW } }, ...more,
+  employee: { id, name, employeeCode: `EMP-${id}` }, version: 0, mayDecide: true, pay: '22000.00', wages: '14000.00', hours: null,
+  pf: { now: null, open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: LOW, asksBefore: false } },
+  esi: { now: null, until: null, open: { month: '2027-01', cover: 'IN', until: null, why: LOW, asksBefore: false } }, ...more,
 });
 const asha = person('e1', 'Asha Rao', { version: 2 });
 const ravi = person('e2', 'Ravi Iyer', {
   pay: '40000.00', wages: '30000.00',
-  pf: { now: null, open: { month: '2027-01', cover: null, until: null, why: '₹30,000 a month counts, more than ₹25,000. Say whether this person was.' } },
-  esi: { now: null, until: null, open: { month: '2027-02', cover: 'OUT', until: null, why: '₹30,000 a month counts, more than ₹21,000.' } },
+  pf: { now: null, open: { month: '2027-01', cover: null, until: null, why: '₹30,000 a month counts, more than ₹25,000. Say whether this person was.', asksBefore: false } },
+  esi: { now: null, until: null, open: { month: '2027-02', cover: 'OUT', until: null, why: '₹30,000 a month counts, more than ₹21,000.', asksBefore: false } },
 });
 const zubin = person('e3', 'Zubin Mehta', { pf: { now: 'PF_ONLY', open: null }, esi: { now: 'UNTIL_PERIOD_END', until: '2027-03-31', open: null } });
 
 let people: CoverPerson[];
 let setup: object;
+let tellsEsi: boolean;
 let access: object;
 
 const signIn = (role: string, permissions: string[] = [], more: object = {}) =>
@@ -59,12 +60,13 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-25T06:00:00Z') });
   signIn('OWNER');
   people = [asha, ravi, zubin];
+  tellsEsi = true;
   setup = { version: 4, firstMonth: '2027-01', month: '2027-01', missing: [], warnings: [], pfRegistered: true, esiRegistered: true };
   access = { applies: false, can: { changePeople: true } };
   api.get.mockImplementation(async (url: string, config?: { params?: Record<string, string> }) => {
     if (url === '/auth/hr-access') return ok({ state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, ...access });
     if (url === '/payroll/setup') return ok(setup);
-    if (url === '/payroll/covers') return ok({ month: config?.params?.month ?? '2027-01', people: config?.params?.show ? people.filter(isOpen) : people, open: people.filter(isOpen).length });
+    if (url === '/payroll/covers') return ok({ month: config?.params?.month ?? '2027-01', people: config?.params?.show ? people.filter(isOpen) : people, open: people.filter(isOpen).length, tellsEsi });
     throw new Error(`no answer for ${url}`);
   });
   api.post.mockResolvedValue(ok({ saved: 1, left: [] }));
@@ -104,8 +106,8 @@ it('accepts all proposals after a question with numbers, each as it was shown', 
   fireEvent.click(dialog.getByRole('button', { name: 'Accept' }));
   await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/covers/accept', {
     people: [
-      { employeeId: 'e1', version: 2, pf: { month: '2027-01', cover: 'PF_AND_PENSION' }, esi: { month: '2027-01', cover: 'IN' } },
-      { employeeId: 'e2', version: 0, pf: null, esi: { month: '2027-02', cover: 'OUT' } },
+      { employeeId: 'e1', version: 2, pf: { month: '2027-01', cover: 'PF_AND_PENSION' }, esi: { month: '2027-01', cover: 'IN', until: null } },
+      { employeeId: 'e2', version: 0, pf: null, esi: { month: '2027-02', cover: 'OUT', until: null } },
     ],
   }));
   expect(await screen.findByText('Everything is decided')).toBeInTheDocument();
@@ -169,23 +171,37 @@ it('leaves the own record of HR to the Owner', async () => {
   await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/covers/accept', { people: [expect.objectContaining({ employeeId: 'e2' })] }));
 });
 
-it('somebody who only sees salaries sees who is in, and is told nothing about what is open', async () => {
+it('somebody who only sees salaries sees who is in PF, and nothing about ESI or what is open', async () => {
   signIn('ACCOUNTANT', ['payroll:read']);
-  people = [{ ...asha, version: 0, mayDecide: false, pf: { now: null, open: null }, esi: { now: 'IN', until: null, open: null } }];
-  open();
-  expect((await cells('Asha Rao')).slice(2)).toEqual(['Not decided yet', 'In ESI']);
+  tellsEsi = false;
+  setup = { ...setup, firstMonth: null };
+  people = [asha, zubin].map((one, at) => ({ ...one, version: 0, mayDecide: false, pf: { now: at ? 'PF_ONLY' : null, open: null }, esi: null }));
+  open('/hr/payroll/covers?month=2027-04&show=open');
+  expect((await cells('Asha Rao')).slice(2)).toEqual(['Not decided yet', 'Only the Owner and HR see this.']);
+  expect((await cells('Zubin Mehta')).slice(2)).toEqual(['In PF, without pension', 'Only the Owner and HR see this.']);
+  expect(screen.getByLabelText('From which month')).toHaveAccessibleDescription('PF is shown for this month.');
   expect(screen.queryByText('Everything is decided')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /To decide|Everybody|Accept/ })).not.toBeInTheDocument();
   expect(tabs().map(({ textContent }) => textContent)).toEqual(['Runs', 'PF and ESI', 'Pay parts', 'Pay setup']);
-  expect(asked()).toEqual([{}]);
+  expect(asked()).toEqual([{ month: '2027-04' }]);
 });
 
-it('promises nobody else that ESI is about the chosen month', async () => {
-  signIn('ACCOUNTANT', ['payroll:read']);
-  setup = { ...setup, firstMonth: null };
-  open('/hr/payroll/covers?month=2027-04');
-  await row('Asha Rao');
-  expect(screen.getByLabelText('From which month')).toHaveAccessibleDescription('PF is shown for this month. ESI is always shown as it is now.');
+it('says for the Owner and HR that there is nothing to decide, and of how many hours a full month is', async () => {
+  people = [{ ...asha, pay: '18720.00', wages: '18720.00', hours: 208, pf: { now: null, open: null }, esi: { now: null, until: null, open: null } }];
+  open('/hr/payroll/covers');
+  expect((await cells('Asha Rao')).slice(1)).toEqual(['₹18,720for 208 hours₹18,720 counts', 'Nothing to decide', 'Nothing to decide']);
+});
+
+it('leads to a decision only whoever may decide, and names the Owner only where the record is the own one', async () => {
+  signIn('SALES', ['employee:read', 'payroll:read'], { isHr: true });
+  access = { applies: true, can: { changePeople: true }, ownEmployeeId: 'e1' };
+  people = [asha, ravi].map((one) => ({ ...one, mayDecide: false }));
+  open();
+  expect(await (await row('Asha Rao')).findByText('Only the Owner decides this.')).toBeInTheDocument();
+  expect((await row('Ravi Iyer')).getByText('From January 2027: please decide')).toBeInTheDocument();
+  expect((await row('Ravi Iyer')).queryByText('Only the Owner decides this.')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /^Decide/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Accept/ })).not.toBeInTheDocument();
 });
 
 it('is about the month in the address until the start, and takes it along', async () => {
@@ -194,6 +210,7 @@ it('is about the month in the address until the start, and takes it along', asyn
   expect(await screen.findByRole('link', { name: 'Asha Rao' })).toHaveAttribute('href', '/hr/employees/e1?tab=salary&month=2027-04');
   expect(asked()).toEqual([{ month: '2027-04', show: 'open' }]);
   expect(screen.getByLabelText('From which month')).toHaveTextContent('April 2027');
+  await waitFor(() => expect(tabs()[1]).toHaveAttribute('href', '/hr/payroll/covers?month=2027-04&show=open'));
   choose(screen.getByLabelText('From which month'), 'May 2027');
   await waitFor(() => expect(asked().at(-1)).toEqual({ month: '2027-05', show: 'open' }));
   expect(screen.getByTestId('address')).toHaveTextContent('/hr/payroll/covers?month=2027-05&show=open');

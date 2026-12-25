@@ -12,13 +12,16 @@ export type EsiKind = 'IN' | 'UNTIL_PERIOD_END' | 'OUT';
 /** What a side pays PF on: at most the limit of the law, or all of the pay that counts. */
 export type PfBase = 'CEILING' | 'FULL_PAY';
 
-/** The first month that needs a decision. `cover` null: the server cannot propose anything, so somebody has to say it. */
-export type OpenCover<Kind> = { month: string; cover: Kind | null; until: string | null; why: string };
+/**
+ * The first month that needs a decision. `cover` null: the server cannot propose anything, so somebody has to say it.
+ * `asksBefore`: then its question is whether the person was in before.
+ */
+export type OpenCover<Kind> = { month: string; cover: Kind | null; until: string | null; why: string; asksBefore: boolean };
 /** From its month on until the next one; the first one also holds before it. */
-type Decision<Kind> = { month: string; state: 'PAST' | 'CURRENT' | 'COMING'; cover: Kind; reason: string | null };
-export type PfDecision = Decision<PfKind> & { employeeOn: PfBase; employerOn: PfBase; by: string; at: string };
+type Decision<Kind> = { month: string; state: 'PAST' | 'CURRENT' | 'COMING'; cover: Kind; reason: string | null; by: string; at: string };
+export type PfDecision = Decision<PfKind> & { employeeOn: PfBase; employerOn: PfBase };
 /** `until`: exactly with UNTIL_PERIOD_END. */
-export type EsiDecision = Decision<EsiKind> & { until: string | null; by: string | null; at: string | null };
+export type EsiDecision = Decision<EsiKind> & { until: string | null };
 
 export type PayLine = StructureLine & {
   unit: 'AMOUNT' | 'PERCENT';
@@ -30,10 +33,7 @@ export type PayLine = StructureLine & {
   by: string | null;
 };
 
-/**
- * For everybody but the Owner and HR `version` is 0, and `facts`, each `open` and each reason of a decision are null. ESI is only
- * in or out for them, as it is this month whatever month is asked for, without who decided it and when.
- */
+/** For everybody but the Owner and HR `version` is 0, and `facts`, `esi`, each `open` and each reason of a decision are null. */
 export type EmployeePay = {
   /** One for every decision and fact of the person. */
   version: number;
@@ -43,12 +43,14 @@ export type EmployeePay = {
   /** From this month on the new payroll makes the runs; null: it has not been started. */
   firstMonth: string | null;
   lines: PayLine[];
-  /** The pay of a whole month as it is on `day`. Null without pay, and while a part has no kind. */
-  wholeMonth: { day: string; pay: string; wages: string | null } | null;
+  /** The pay of a whole month as it is on `day`. Null without pay, and while a part has no kind. `hours`: of how many, for pay per hour. */
+  wholeMonth: { day: string; pay: string; wages: string | null; hours: number | null } | null;
   withoutKind: string[];
   /** Null: the company is not registered. Decisions come newest first. */
   pf: { covers: PfDecision[]; open: OpenCover<PfKind> | null } | null;
   esi: { covers: EsiDecision[]; open: OpenCover<EsiKind> | null } | null;
+  /** False for everybody but the Owner and HR: nobody else is told anything about ESI of a person. */
+  tellsEsi: boolean;
   facts: { disabilityFrom: string | null; notPaidFrom: string | null; notPaidReason: string | null } | null;
 };
 
@@ -58,11 +60,12 @@ export type CoverPerson = {
   mayDecide: boolean;
   pay: string | null;
   wages: string | null;
+  hours: number | null;
   pf: { now: PfKind | null; open: OpenCover<PfKind> | null } | null;
   esi: { now: EsiKind | null; until: string | null; open: OpenCover<EsiKind> | null } | null;
 };
-/** `open`: how many people wait for a decision; 0 also for whoever is not told about them. */
-export type Covers = { month: string; people: CoverPerson[]; open: number };
+/** `open`: how many people wait for a decision; 0 also for whoever is not told about them. `tellsEsi`: as on the page of a person. */
+export type Covers = { month: string; people: CoverPerson[]; open: number; tellsEsi: boolean };
 
 /** Under "payroll", so the lock of the HR pages takes it away too. */
 const KEY = ['payroll'] as const;
@@ -114,7 +117,7 @@ export const useSetPayFacts = (employeeId: string) =>
   usePayMutation((facts: WithVersion<NonNullable<EmployeePay['facts']>>) => api.post(`/payroll/employees/${employeeId}/statutory`, facts));
 
 /** The proposals of one person as they were shown. Null: nothing to accept. */
-export type AcceptedPerson = WithVersion<{ employeeId: string; pf: { month: string; cover: PfKind } | null; esi: { month: string; cover: EsiKind } | null }>;
+export type AcceptedPerson = WithVersion<{ employeeId: string; pf: { month: string; cover: PfKind } | null; esi: { month: string; cover: EsiKind; until: string | null } | null }>;
 /** 200 does not mean that it was done: `left` has everybody who was not saved, with the reason. */
 export type CoversAccepted = { saved: number; left: { employeeId: string; text: string }[] };
 /** The server takes so many people at once. */

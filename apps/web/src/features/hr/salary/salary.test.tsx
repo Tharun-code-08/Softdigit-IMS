@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -88,9 +88,9 @@ beforeEach(() => {
   access = { applies: false, can: { changePeople: true } };
   pay = {
     version: 3, canChange: true, payType: 'MONTHLY', firstMonth: '2027-01', lines: [basicLine, rentLine],
-    wholeMonth: { day: '2026-12-25', pay: '22000.00', wages: '14000.00' }, withoutKind: [],
-    pf: { covers: [], open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: '₹14,000 a month counts, at most ₹25,000.' } },
-    esi: { covers: [esiDecision()], open: null },
+    wholeMonth: { day: '2026-12-25', pay: '22000.00', wages: '14000.00', hours: null }, withoutKind: [],
+    pf: { covers: [], open: { month: '2027-01', cover: 'PF_AND_PENSION', until: null, why: '₹14,000 a month counts, at most ₹25,000.', asksBefore: false } },
+    esi: { covers: [esiDecision()], open: null }, tellsEsi: true,
     facts: { disabilityFrom: null, notPaidFrom: null, notPaidReason: null },
   };
   answers = {
@@ -201,6 +201,14 @@ describe('the page of a person', () => {
     expect(tabs()).toEqual(['Overview', 'Salary']);
   });
 
+  it('keeps the tab on which the Owner hides the pay, also without the bank details', async () => {
+    record = withoutBank;
+    access = { applies: true, can: { changePeople: true } };
+    open('/hr/employees/e1?tab=bank');
+    expect(await screen.findByRole('button', { name: 'Hide this pay' })).toBeInTheDocument();
+    await waitFor(() => expect(tabs()).toEqual(['Overview', 'Salary', 'Pay', 'History']));
+  });
+
   it('has no salary of somebody whose pay is hidden, but for the Owner', async () => {
     signInHr();
     record = { ...withoutBank, payHidden: true };
@@ -278,10 +286,11 @@ describe('the pay', () => {
   });
 
   it('of somebody paid by the hour is per hour, but for a deduction', async () => {
-    Object.assign(pay, { payType: 'HOURLY', lines: [line(basic, { amount: '90', payType: 'HOURLY' }), line(rent, { unit: 'PERCENT', amount: '40', percentOf: 'Basic pay', inRupees: '36.00', payType: 'HOURLY' })] });
+    Object.assign(pay, { payType: 'HOURLY', wholeMonth: { day: '2026-12-25', pay: '26208.00', wages: '18720.00', hours: 208 }, lines: [line(basic, { amount: '90', payType: 'HOURLY' }), line(rent, { unit: 'PERCENT', amount: '40', percentOf: 'Basic pay', inRupees: '36.00', payType: 'HOURLY' })] });
     open();
     const shown = await card('Pay');
     expect(shown.getByText('₹90 an hour')).toBeInTheDocument();
+    expect(shown.getByText('A full month of 208 hours: ₹26,208. ₹18,720 of it count for PF and ESI.')).toBeInTheDocument();
     expect(shown.getByText('40% of Basic pay, ₹36 an hour')).toBeInTheDocument();
     expect(shown.getByText('Paid per hour now, so an earning set here is per hour')).toBeInTheDocument();
     press(shown, 'Set pay');
@@ -290,6 +299,15 @@ describe('the pay', () => {
     expect(dialog.getByLabelText('Amount per hour')).toBeInTheDocument();
     await choosePart(dialog.getByLabelText('Part'), /Union fee/);
     expect(dialog.getByLabelText('Amount per month')).toBeInTheDocument();
+  });
+
+  it('a percentage whose other part is not paid is not shown as if it were paid', async () => {
+    const unpaid = { unit: 'PERCENT', amount: '40', percentOf: 'Basic pay', inRupees: null } as const;
+    pay.lines = [line(rent, unpaid), line(part('travel', 'Travel'), { ...unpaid, amount: '10', state: 'ENDED', effectiveTo: '2026-11-30T00:00:00.000Z' })];
+    open();
+    const shown = await card('Pay');
+    expect(shown.getByText('40% of Basic pay, not paid while Basic pay is not paid')).toBeInTheDocument();
+    expect(shown.getByText('10% of Basic pay')).toBeInTheDocument();
   });
 
   it('is empty as before while nothing is set', async () => {
@@ -427,12 +445,30 @@ describe('PF and ESI of a person', () => {
     api.post.mockImplementation(async () => { pay = { ...pay, version: 4, pf: { covers: [pfDecision()], open: null } }; return ok({ saved: 1, left: [] }); });
     press(pf, 'Accept');
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/covers/accept', { people: [{ employeeId: 'e1', version: 3, pf: { month: '2027-01', cover: 'PF_AND_PENSION' }, esi: null }] }));
-    expect(await screen.findByText('In PF and in the pension scheme. Both sides pay on at most ₹25,000 a month.')).toBeInTheDocument();
+    expect(await screen.findByText('In PF and in the pension scheme. Both sides pay on at most the PF limit.')).toBeInTheDocument();
     expect(pf.getByText('Decided for January 2027 by Meena Iyer on 20 Dec 2026')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument();
     // The button is gone, so the keyboard goes on from its card.
     expect(screen.getByRole('region', { name: 'PF' })).toHaveFocus();
     expect(toast.success).toHaveBeenCalledWith('Proposal accepted', expect.anything());
+  });
+
+  it('a proposal for ESI goes back with the last day that was shown', async () => {
+    pay.esi = { covers: [], open: { month: '2027-01', cover: 'UNTIL_PERIOD_END', until: '2027-03-31', why: '₹23,000 a month counts, more than ₹21,000.', asksBefore: false } };
+    open();
+    press(await card('ESI'), 'Accept');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/covers/accept', { people: [{ employeeId: 'e1', version: 3, pf: null, esi: { month: '2027-01', cover: 'UNTIL_PERIOD_END', until: '2027-03-31' } }] }));
+  });
+
+  it('says that there is nothing to decide where nothing is open, and to others only that it is not decided', async () => {
+    pay.pf = { covers: [], open: null };
+    open();
+    expect((await card('PF')).getByText('Nothing to decide.')).toBeInTheDocument();
+    cleanup();
+    signIn('ACCOUNTANT', READER);
+    Object.assign(pay, { version: 0, canChange: false, facts: null, tellsEsi: false, esi: null });
+    open();
+    expect((await card('PF')).getByText('Not decided yet.')).toBeInTheDocument();
   });
 
   it('says why a proposal could not be accepted, although the server answers 200', async () => {
@@ -478,6 +514,7 @@ describe('PF and ESI of a person', () => {
     press(await card('PF'), 'Choose something else');
     const dialog = await window_();
     expect(dialog.getByText('₹14,000 a month counts, at most ₹25,000.')).toBeInTheDocument();
+    expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription('Needed for new full pay, and when you decide something else than what is proposed. Only the Owner and HR can read it.');
     expect(dialog.getByRole('radio', { name: 'In PF and in the pension scheme' })).toBeChecked();
     fireEvent.click(dialog.getByRole('radio', { name: 'In PF, without pension' }));
     choose(dialog.getByLabelText('What PF is paid on'), 'Both sides on full pay');
@@ -496,7 +533,7 @@ describe('PF and ESI of a person', () => {
   });
 
   it('a question without a proposal has nothing to accept and nothing chosen', async () => {
-    Object.assign(pay, { wholeMonth: { day: '2026-12-25', pay: '30000.00', wages: '30000.00' }, pf: { covers: [], open: { month: '2027-01', cover: null, until: null, why: '₹30,000 a month counts, more than ₹25,000. Say whether this person was.' } } });
+    Object.assign(pay, { wholeMonth: { day: '2026-12-25', pay: '30000.00', wages: '30000.00', hours: null }, pf: { covers: [], open: { month: '2027-01', cover: null, until: null, why: '₹30,000 a month counts, more than ₹25,000. Say whether this person was.', asksBefore: true } } });
     open();
     const pf = await card('PF');
     expect(pf.getByText('From January 2027: please decide')).toBeInTheDocument();
@@ -515,8 +552,7 @@ describe('PF and ESI of a person', () => {
   });
 
   it('speaks of a PF from before only where that is the question', async () => {
-    pay.pf = { covers: [pfDecision({ month: '2026-10' })], open: { month: '2027-01', cover: null, until: null, why: '58 on 14 January 2027. Pension ends then: say whether it still counts for this month.' } };
-    pay.wholeMonth!.wages = '30000.00';
+    pay.pf = { covers: [pfDecision({ month: '2026-10' })], open: { month: '2027-01', cover: null, until: null, why: '58 on 14 January 2027. Pension ends then: say whether it still counts for this month.', asksBefore: false } };
     open();
     press(await card('PF'), 'Choose');
     expect((await window_()).getAllByRole('radio').map((radio) => radio.closest('label')?.textContent)).toEqual(['In PF and in the pension scheme', 'In PF, without pension', 'Not in PF']);
@@ -527,9 +563,9 @@ describe('PF and ESI of a person', () => {
     pay.pf = { covers: [pfDecision({ month: '2027-07', state: 'COMING', cover: 'PF_ONLY' }), pfDecision({ month: '2027-03', employeeOn: 'FULL_PAY', reason: 'Signed' }), pfDecision({ state: 'PAST', cover: 'OUT', reason: 'Not yet' })], open: null };
     open();
     const pf = await card('PF');
-    expect(pf.getByText('In PF and in the pension scheme. The employee pays on full pay, the company on at most ₹25,000 a month.')).toBeInTheDocument();
+    expect(pf.getByText('In PF and in the pension scheme. The employee pays on full pay, the company on at most the PF limit.')).toBeInTheDocument();
     expect(pf.getByText('Reason: Signed')).toBeInTheDocument();
-    expect(pf.getByText('From July 2027: In PF, without pension. Both sides pay on at most ₹25,000 a month.')).toBeInTheDocument();
+    expect(pf.getByText('From July 2027: In PF, without pension. Both sides pay on at most the PF limit.')).toBeInTheDocument();
     expect(pf.queryByText('From January 2027: Not in PF.')).not.toBeInTheDocument();
     press(pf, 'Show earlier decisions');
     expect(pf.getByText('From January 2027: Not in PF.')).toBeInTheDocument();
@@ -537,7 +573,7 @@ describe('PF and ESI of a person', () => {
     press(pf, 'Change PF');
     const dialog = await window_();
     expect(dialog.getByLabelText('From which month')).toHaveTextContent('May 2027');
-    expect(dialog.getByLabelText('What PF is paid on')).toHaveTextContent('The employee on full pay, the company on at most ₹25,000 a month');
+    expect(dialog.getByLabelText('What PF is paid on')).toHaveTextContent('The employee on full pay, the company on at most the PF limit');
     const months = optionsOf(dialog.getByLabelText('From which month'));
     expect([months[0], months.at(-1)]).toEqual(['January 2027', 'May 2028']);
     choose(dialog.getByLabelText('From which month'), 'July 2027');
@@ -633,6 +669,23 @@ describe('the facts', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/employees/e1/statutory', { disabilityFrom: '2027-01-15', notPaidFrom: '2027-01', notPaidReason: 'Partner', version: 3 }));
   });
 
+  it('are not sent with a day that is half typed, or in a year that cannot be', async () => {
+    open();
+    press(await card('Facts for PF, ESI and tax'), 'Change the facts');
+    const dialog = await window_();
+    const day = dialog.getByLabelText('Disability from');
+    expect(day).toHaveAccessibleDescription('Only when it matters: with a disability the higher ESI limit counts. Write nothing about the health itself.');
+    // What a browser does with a half-typed date: no value, and only this mark.
+    Object.defineProperty(day, 'validity', { configurable: true, value: { badInput: true } });
+    press(dialog, 'Save');
+    expect(day).toHaveAccessibleDescription('Finish the date or clear it');
+    Object.defineProperty(day, 'validity', { configurable: true, value: { badInput: false } });
+    type(dialog, 'Disability from', '0027-01-15');
+    press(dialog, 'Save');
+    expect(day).toHaveAccessibleDescription('Type the year with four digits, 1900 or later');
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
   it('are taken away again, and a month of long ago can stay', async () => {
     pay.facts = { disabilityFrom: '2027-01-15', notPaidFrom: '2026-10', notPaidReason: 'Partner' };
     open();
@@ -654,7 +707,7 @@ describe('who may do what', () => {
   /** As the server answers somebody who is neither the Owner nor HR. */
   const asOthersSeeIt = () => Object.assign(pay, {
     version: 0, canChange: false, facts: null,
-    pf: { covers: [pfDecision()], open: null }, esi: { covers: [esiDecision({ by: null, at: null })], open: null },
+    pf: { covers: [pfDecision()], open: null }, tellsEsi: false, esi: null,
   });
 
   it('somebody who only sees salaries has no button, no proposal and no facts', async () => {
@@ -662,21 +715,16 @@ describe('who may do what', () => {
     record = withoutBank;
     asOthersSeeIt();
     open();
-    expect((await card('ESI')).getByText('In ESI.')).toBeInTheDocument();
     for (const name of ['Pay', 'PF', 'ESI']) expect((await card(name)).queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Facts for PF, ESI and tax' })).not.toBeInTheDocument();
   });
 
-  it('somebody who only sees salaries is not told who decided about ESI, or when', async () => {
+  it('somebody who only sees salaries is told nothing about ESI, and in the same words of everybody', async () => {
     signIn('ACCOUNTANT', READER);
     record = withoutBank;
     asOthersSeeIt();
-    pay.esi!.covers.push(esiDecision({ month: '2026-10', state: 'PAST', cover: 'OUT', by: null, at: null }));
     open();
-    const esi = await card('ESI');
-    press(esi, 'Show earlier decisions');
-    expect(esi.getByText('From October 2026: Not in ESI.').closest('li')?.childElementCount).toBe(1);
-    expect(esi.queryByText(/Decided|former user/)).not.toBeInTheDocument();
+    expect((await screen.findByRole('region', { name: 'ESI' })).textContent).toBe('ESIOnly the Owner and HR see this.');
     expect((await card('PF')).getByText('Decided for January 2027 by Meena Iyer on 20 Dec 2026')).toBeInTheDocument();
   });
 
@@ -703,7 +751,7 @@ describe('who may do what', () => {
 it('the change history says it in words', () => {
   const said = (action: string, ...changes: [field: string, from: string | null, to: string | null][]) => [actionText(action), ...changes.map(([field, from, to]) => changeText({ field, from, to }, action))];
   expect(said('PAY_PF_SET', ['month', null, '2027-01'], ['pfCover', 'OUT', 'PF_AND_PENSION'], ['employeeOn', 'CEILING', 'FULL_PAY'], ['employerOn', null, 'CEILING']))
-    .toEqual(['PF decided', 'From which month: January 2027', 'PF: Not in PF → In PF and in the pension scheme', 'The employee pays on: At most ₹25,000 a month → Full pay', 'The company pays on: At most ₹25,000 a month']);
+    .toEqual(['PF decided', 'From which month: January 2027', 'PF: Not in PF → In PF and in the pension scheme', 'The employee pays on: At most the PF limit → Full pay', 'The company pays on: At most the PF limit']);
   expect(said('PAY_ESI_SET', ['month', null, '2027-01'], ['esiCover', 'IN', 'UNTIL_PERIOD_END'], ['until', null, '2027-03-31']))
     .toEqual(['ESI decided', 'From which month: January 2027', 'ESI: In ESI → In ESI until the end of the half-year', 'Until: 31 Mar 2027']);
   expect(said('PERSON_FACTS_SET', ['disabilityFrom', null, '2027-01-15'], ['notPaidFrom', '2027-01', null], ['notPaidReason', 'Partner', null]))

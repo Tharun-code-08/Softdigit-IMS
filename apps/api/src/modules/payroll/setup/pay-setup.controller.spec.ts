@@ -143,7 +143,7 @@ describe('the addresses of Pay setup over HTTP', () => {
     const { schemas } = SwaggerModule.createDocument(app, new DocumentBuilder().build()).components as { schemas: Record<string, { properties: Record<string, object> }> };
     const fields = (name: string) => Object.keys(schemas[name].properties).sort();
     expect(fields('PaySetupDto')).toEqual([
-      'defaultShopId', 'endedPeople', 'esiCode', 'esiRegistered', 'esiSince', 'firstMonth', 'missing', 'month', 'pfCode', 'pfRegistered', 'pfSince', 'version', 'warnings',
+      'defaultShopId', 'endedPeople', 'esiCode', 'esiRegistered', 'esiSince', 'firstMonth', 'missing', 'month', 'pfCode', 'pfRegistered', 'pfSince', 'tellsCovers', 'version', 'warnings',
     ]);
     expect(fields('LocalBodiesDto')).toEqual(['halfYears', 'places', 'shops', 'upTo', 'version']);
   });

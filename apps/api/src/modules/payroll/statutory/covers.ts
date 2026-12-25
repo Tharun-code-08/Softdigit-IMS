@@ -29,12 +29,16 @@ export type CoverPerson = Employment & {
 /** `pfSince`, `esiSince`: null while the company is not registered. */
 export type CoverCompany = { parts: Parts; law: readonly LawRow[]; pfSince: Date | null; esiSince: Date | null };
 
-/** `cover` is null when the server cannot say it, and HR has to. `until` comes only with UNTIL_PERIOD_END. */
-export type Proposal<K> = { cover: K | null; until: Date | null; why: string };
+/**
+ * `cover` is null when the server cannot say it, and HR has to; `asksBefore`: because that depends on whether the person was in
+ * before. `until` comes only with UNTIL_PERIOD_END.
+ */
+export type Proposal<K> = { cover: K | null; until: Date | null; why: string; asksBefore?: true };
 export type Open<K> = Proposal<K> & { month: Date };
 
 const propose = <K>(cover: K, why: string, until: Date | null = null): Proposal<K> => ({ cover, until, why });
 const ask = (why: string): Proposal<never> => ({ cover: null, until: null, why });
+const askBefore = (why: string): Proposal<never> => ({ ...ask(why), asksBefore: true });
 export const later = (a: Date, b: Date | null): Date => (b && b > a ? b : a);
 const isIn = (month: Date, day: Date | null): boolean => !!day && day >= month && day < monthsLater(month, 1);
 /** Each day once, the earliest first. */
@@ -157,7 +161,7 @@ export function pfProposal(person: CoverPerson, company: CoverCompany, month: Da
   if (!isMember && !low) {
     const above = counted(days.at(-1)!);
     const wasNeverIn = earlier && !cameIn('PF', person, company, month);
-    return wasNeverIn ? propose('OUT', `${above}, and this person was never in PF.`) : ask(`${above}. Whoever was in PF before, here or elsewhere, stays in. Say whether this person was.`);
+    return wasNeverIn ? propose('OUT', `${above}, and this person was never in PF.`) : askBefore(`${above}. Whoever was in PF before, here or elsewhere, stays in. Say whether this person was.`);
   }
 
   const cover = isMember ? earlier.cover : 'PF_AND_PENSION';
@@ -246,7 +250,7 @@ export function esiProposal(person: CoverPerson, company: CoverCompany, month: D
   }
   if (wasIn.includes(null)) {
     const [first] = daysOf('ESI', person, company, halfYearStart(month), last.day);
-    return ask(`${counts}. Whoever was in ESI on ${inWords(first.day)} stays in until ${inWords(until)}. Say whether this person was.`);
+    return askBefore(`${counts}. Whoever was in ESI on ${inWords(first.day)} stays in until ${inWords(until)}. Say whether this person was.`);
   }
   return propose('OUT', `${counts}.`);
 }
@@ -299,9 +303,9 @@ export type SentPf = { cover: HrPfCoverKind; employeeOn?: HrPfBase; employerOn?:
 export type SentEsi = { cover: HrEsiCoverKind; reason: string | null };
 
 const notRegistered = (scheme: Scheme) => new ConflictException({ message: `The company is not registered for ${scheme}. Enter it on Pay setup first.`, code: 'NOT_REGISTERED' });
-const reasonNeeded = () => refused('reason', 'Write why this is not what is proposed.');
+const reasonNeeded = () => refused('reason', 'Write why you decide this.');
 
-/** What is stored for a month. Where the server can only ask, no answer needs a reason. */
+/** What is stored for a month. Where the server can only ask, no answer needs a reason. Full pay that is new always does. */
 export function checkedPf(person: CoverPerson, company: CoverCompany, month: Date, { cover, reason, ...sent }: SentPf): Omit<PfLine, 'month'> {
   if (!company.pfSince) throw notRegistered('PF');
   const { age, day } = pensionEnd(person, company, month);
@@ -312,7 +316,7 @@ export function checkedPf(person: CoverPerson, company: CoverCompany, month: Dat
   if (on.employerOn === 'FULL_PAY' && on.employeeOn === 'CEILING') throw refused('employerOn', 'The company pays on full pay only when the employee does.');
   const proposed = pfProposal(person, company, month)?.cover ?? null;
   const isNewFullPay = (['employeeOn', 'employerOn'] as const).some((side) => on[side] === 'FULL_PAY' && now?.[side] !== 'FULL_PAY');
-  if (proposed && (cover !== proposed || isNewFullPay) && !reason) throw reasonNeeded();
+  if (((proposed && cover !== proposed) || isNewFullPay) && !reason) throw reasonNeeded();
   return { cover, ...on, proposed };
 }
 

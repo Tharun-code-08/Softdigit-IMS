@@ -89,7 +89,7 @@ export class SetEsiDto extends DecisionBody {
 export class SetFactsDto extends WithVersion {
   @ApiProperty({ type: String, format: 'date', nullable: true, description: 'From this day on the ESI limit for people with a disability counts', example: '2027-01-15' })
   @OrNull()
-  @IsCalendarDay(DAY)
+  @IsCalendarDay({ ...DAY, minYear: 1900 })
   disabilityFrom!: string | null;
 
   @ApiProperty({ type: String, nullable: true, description: 'From this month on the new payroll does not pay the person', example: '2027-01' })
@@ -120,6 +120,11 @@ class ShownEsiDto {
   @ApiProperty({ enum: HrEsiCoverKind })
   @IsEnum(HrEsiCoverKind, COVER)
   cover!: HrEsiCoverKind;
+
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last day that was shown with it' })
+  @OrNull()
+  @IsCalendarDay(DAY)
+  until!: string | null;
 }
 
 class AcceptedPersonDto extends WithVersion {
@@ -211,6 +216,8 @@ class PayLineDto {
   by!: string | null;
 }
 
+const HOURS = 'Of how many hours the full month is, when something is paid per hour';
+
 class WholeMonthDto {
   @ApiProperty({ format: 'date', description: 'Today, the joining day when that is later, or the last day of somebody who has left' })
   day!: string;
@@ -220,6 +227,9 @@ class WholeMonthDto {
 
   @ApiProperty({ type: String, nullable: true, description: 'What counts for PF and ESI', example: '14000.00' })
   wages!: string | null;
+
+  @ApiProperty({ type: 'integer', nullable: true, description: HOURS, example: 208 })
+  hours!: number | null;
 }
 
 class DecisionDto {
@@ -231,15 +241,15 @@ class DecisionDto {
 
   @ApiProperty({ type: String, nullable: true, description: 'Only for the Owner and HR' })
   reason!: string | null;
-}
 
-class PfDecisionDto extends DecisionDto {
   @ApiProperty({ example: 'Meena Iyer' })
   by!: string;
 
   @ApiProperty({ format: 'date-time' })
   at!: string;
+}
 
+class PfDecisionDto extends DecisionDto {
   @ApiProperty({ enum: HrPfCoverKind })
   cover!: HrPfCoverKind;
 
@@ -251,13 +261,7 @@ class PfDecisionDto extends DecisionDto {
 }
 
 class EsiDecisionDto extends DecisionDto {
-  @ApiProperty({ type: String, nullable: true, description: 'Only for the Owner and HR', example: 'Meena Iyer' })
-  by!: string | null;
-
-  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Only for the Owner and HR' })
-  at!: string | null;
-
-  @ApiProperty({ enum: HrEsiCoverKind, description: 'IN or OUT for everybody but the Owner and HR' })
+  @ApiProperty({ enum: HrEsiCoverKind })
   cover!: HrEsiCoverKind;
 
   @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Exactly with UNTIL_PERIOD_END', example: '2027-03-31' })
@@ -273,6 +277,9 @@ class OpenDto {
 
   @ApiProperty({ example: '₹18,000 a month counts, at most ₹25,000.' })
   why!: string;
+
+  @ApiProperty({ description: 'Nothing is proposed, because it depends on whether the person was in before' })
+  asksBefore!: boolean;
 }
 
 class OpenPfDto extends OpenDto {
@@ -296,7 +303,7 @@ class PersonPfDto {
 }
 
 class PersonEsiDto {
-  @ApiProperty({ type: [EsiDecisionDto], description: 'Newest first. Everybody but the Owner and HR get only the changes between in and out up to this month' })
+  @ApiProperty({ type: [EsiDecisionDto], description: 'Newest first' })
   covers!: EsiDecisionDto[];
 
   @ApiProperty({ type: OpenEsiDto, nullable: true, description: OPEN })
@@ -315,6 +322,8 @@ class PersonFactsDto {
 }
 
 const NOT_REGISTERED = 'Null: the company is not registered for it';
+const ESI_NOT_TOLD = `${NOT_REGISTERED}, or tellsEsi is false`;
+const TELLS_ESI = 'Whether ESI is told: only to the Owner and HR';
 
 export class EmployeePayDto {
   @ApiProperty({ type: 'integer', description: '0 while nothing is decided, and for everybody but the Owner and HR' })
@@ -341,8 +350,11 @@ export class EmployeePayDto {
   @ApiProperty({ type: PersonPfDto, nullable: true, description: NOT_REGISTERED })
   pf!: PersonPfDto | null;
 
-  @ApiProperty({ type: PersonEsiDto, nullable: true, description: NOT_REGISTERED })
+  @ApiProperty({ type: PersonEsiDto, nullable: true, description: ESI_NOT_TOLD })
   esi!: PersonEsiDto | null;
+
+  @ApiProperty({ description: TELLS_ESI })
+  tellsEsi!: boolean;
 
   @ApiProperty({ type: PersonFactsDto, nullable: true, description: 'Only for the Owner and HR' })
   facts!: PersonFactsDto | null;
@@ -373,7 +385,7 @@ class CoverPfDto {
 }
 
 class CoverEsiDto {
-  @ApiProperty({ enum: HrEsiCoverKind, nullable: true, description: 'For everybody but the Owner and HR: IN or OUT as it is this month' })
+  @ApiProperty({ enum: HrEsiCoverKind, nullable: true, description: 'What holds now, or in the first month when that is later; null: nothing is decided' })
   now!: HrEsiCoverKind | null;
 
   @ApiProperty({ type: String, format: 'date', nullable: true })
@@ -399,10 +411,13 @@ class CoverPersonDto {
   @ApiProperty({ type: String, nullable: true, description: 'What of it counts for PF and ESI', example: '20000.00' })
   wages!: string | null;
 
+  @ApiProperty({ type: 'integer', nullable: true, description: HOURS, example: 208 })
+  hours!: number | null;
+
   @ApiProperty({ type: CoverPfDto, nullable: true, description: NOT_REGISTERED })
   pf!: CoverPfDto | null;
 
-  @ApiProperty({ type: CoverEsiDto, nullable: true, description: NOT_REGISTERED })
+  @ApiProperty({ type: CoverEsiDto, nullable: true, description: ESI_NOT_TOLD })
   esi!: CoverEsiDto | null;
 }
 
@@ -415,6 +430,9 @@ export class CoversDto {
 
   @ApiProperty({ type: 'integer', description: 'About how many people HR has to decide; 0 for everybody but the Owner and HR' })
   open!: number;
+
+  @ApiProperty({ description: TELLS_ESI })
+  tellsEsi!: boolean;
 }
 
 export class CoversAnswerDto extends HrSetupAnswer {
