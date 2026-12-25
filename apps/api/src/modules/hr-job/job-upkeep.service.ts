@@ -80,7 +80,7 @@ export class JobUpkeepService {
       const actorId = changes.length || gone.length ? await standsFor(tx, next) : null;
       if (actorId) {
         const record = (action: 'EMPLOYEE_CHANGED' | 'JOB_CHANGE_TAKEN_BACK', what: HrChange[]) =>
-          recordHrChange(tx, { id: actorId, companyId: who.companyId }, { action, employeeId: who.employeeId, changes: what, reason: `By the system: last day ${next.person.status === 'EXITED' ? 'was' : 'is'} ${inWords(next.person.exitDate!)}` });
+          recordHrChange(tx, { id: actorId, companyId: who.companyId }, { action, employeeId: who.employeeId, changes: what, byTime: true, reason: `By the system: last day ${next.person.status === 'EXITED' ? 'was' : 'is'} ${inWords(next.person.exitDate!)}` });
         if (changes.length) await record('EMPLOYEE_CHANGED', changes);
         for (const change of gone) await record('JOB_CHANGE_TAKEN_BACK', change);
       }
