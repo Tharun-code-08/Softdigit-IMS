@@ -38,6 +38,7 @@ export class ConfigureSenderSmtpDto {
   @Max(65535)
   port!: number;
 
+  /** Accepted from every client, but the port decides: see isTlsFromTheStart. */
   @IsBoolean()
   secure!: boolean;
 

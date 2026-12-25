@@ -80,7 +80,6 @@ export function SenderEmailPreferencesPanel() {
   const [smtpSender, setSmtpSender] = useState<EmailSenderRow | null>(null);
   const [smtpHost, setSmtpHost] = useState('smtp.gmail.com');
   const [smtpPort, setSmtpPort] = useState('587');
-  const [smtpSecure, setSmtpSecure] = useState(false);
   const [smtpUser, setSmtpUser] = useState('');
   const [smtpPassword, setSmtpPassword] = useState('');
 
@@ -100,7 +99,6 @@ export function SenderEmailPreferencesPanel() {
     setSmtpUser(sender.email);
     setSmtpHost(sender.email.includes('@gmail.') ? 'smtp.gmail.com' : 'smtp.zoho.com');
     setSmtpPort('587');
-    setSmtpSecure(false);
     setSmtpPassword('');
     setSmtpOpen(true);
   };
@@ -108,7 +106,8 @@ export function SenderEmailPreferencesPanel() {
   const smtpPayload = (): ConfigureSenderSmtpPayload => ({
     host: smtpHost.trim(),
     port: Number(smtpPort),
-    secure: smtpSecure,
+    // Port 465 is TLS from the first byte. The other mail ports change to TLS before the sign-in.
+    secure: Number(smtpPort) === 465,
     user: smtpUser.trim(),
     password: smtpPassword,
   });
