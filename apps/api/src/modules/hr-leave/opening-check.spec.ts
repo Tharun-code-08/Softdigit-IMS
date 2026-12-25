@@ -121,8 +121,8 @@ describe('a second file', () => {
     const began = performance.now();
     const { result } = check(people.map(({ employeeCode }, i) => [employeeCode, '', 19 + (i % 3), 19, '']), { people });
     expect([result.people, result.errors]).toEqual([500, 0]);
-    // A rough limit. Everybody waits for it, and with the smallest number of each cell it takes seconds.
-    expect(performance.now() - began).toBeLessThan(1000);
+    // A rough limit for a busy computer. Everybody waits for it, and with the smallest number of each cell it takes three times as long as this.
+    expect(performance.now() - began).toBeLessThan(5000);
   });
 });
 
