@@ -4,6 +4,7 @@ import { showActionSuccess } from '@/lib/action-feedback';
 import { formatDate } from '../data/dates';
 import { unfinishedInputs } from '../employees/typed-inputs';
 import { companyToday } from '../payroll/payroll-format';
+import { FIRST_PAY_MONTH } from '../payroll/setup/setup-text';
 import { NO_PROBLEM, saveProblem } from '../roster/save-problem';
 import { Banner, Button } from '../ui/basics';
 import { CancelButton, Confirm, Modal } from '../ui/dialogs';
@@ -93,6 +94,16 @@ export function ContactDialog({ setting, onClose }: SettingDialogProps) {
           />
         )}
       </Loaded>
+    </SettingWindow>
+  );
+}
+
+/** There is only one way, so this window says what it means and asks for a yes. It counts for every month that the new payroll can make. */
+export function DaysDialog({ setting, onClose }: SettingDialogProps) {
+  const form = useSettingForm(setting, onClose);
+  return (
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value: 'TYPED', from: `${FIRST_PAY_MONTH}-01` }, {}, [])}>
+      <p className="hr-body">HR types the unpaid days and hours of each person for every month. What stands in Attendance changes no pay by itself.</p>
     </SettingWindow>
   );
 }
