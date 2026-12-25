@@ -24,6 +24,7 @@ import { ComponentsPage } from './payroll/ComponentsPage';
 import { RunPage } from './payroll/RunPage';
 import { RunsPage } from './payroll/RunsPage';
 import { StructuresPage } from './payroll/StructuresPage';
+import { ReportPage } from './reports/ReportPage';
 import { AttendanceSwitch } from './roster/AttendanceSwitch';
 import { HolidaysPage } from './roster/HolidaysPage';
 import { RosterPage } from './roster/RosterPage';
@@ -77,6 +78,11 @@ export function HrApp() {
         <Route element={allowed('employee:write', <Approvals />)}>
           <Route path="approvals" element={<ApprovalsPage />} />
         </Route>
+        <Route element={allowed('employee:write', <Reports />)}>
+          <Route path="reports" element={<ReportPage report="attendance" />} />
+          <Route path="reports/late" element={<ReportPage report="late" />} />
+          <Route path="reports/absent" element={<ReportPage report="absent" />} />
+        </Route>
         <Route element={allowed('employee:read', <AttendanceSwitch />)}>
           <Route path="roster" element={<RosterPage />} />
           <Route path="roster/shifts" element={<ShiftsPage />} />
@@ -127,6 +133,11 @@ function Attendance() {
 function Approvals() {
   if (useHrCan().changePeople) return <AttendanceSwitch title="Approvals" tabs={null} />;
   return <ForHr title="Approvals are for the Owner and HR" body="Ask the Owner or HR when something waits too long." />;
+}
+
+function Reports() {
+  if (useHrCan().changePeople) return <AttendanceSwitch title="Reports" tabs={null} />;
+  return <ForHr title="Reports are for the Owner and HR" body="Ask the Owner or HR when you need one." />;
 }
 
 /** It names people whose records are not complete. */

@@ -14,6 +14,7 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | Leave types, balances and opening balances | **Connected** to the API. Part of every build, for companies with leave switched on |
 | Home | **Connected** to the API. Part of every build, for companies with it switched on |
 | Approvals: what waits for HR about attendance and phones, and what HR decided | **Connected** to the API. Part of every build, for companies with attendance switched on |
+| Reports: attendance, late, absent, as Excel, CSV or PDF too | **Connected** to the API. Part of every build, for companies with attendance switched on |
 | Leave requests with their calendar, permission | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
 
 ## See it
@@ -49,6 +50,8 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/leave/balances/import` | Opening balances from an Excel file: template, check, save | the same |
 | `/hr/leave/types` | Leave types and their rules from a day on. `?archived=yes` shows the archived ones too | the same |
 | `/hr/approvals?tab=decided&kind=CORRECTION&shop=none` | What waits, the longest first, and what was decided in the last 30 days. `kind` is `CORRECTION`, `CHECK_IN`, `CHECK_OUT`, `DAY`, `NEW_PHONE` or `NOTICE` (only what waits), `for=owner` leaves what the Owner alone can decide, `open` a person and a day (`id:2026-12-23`) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
+| `/hr/reports?from=2026-12-01&to=2026-12-25&shop=none&search=` | How many days everybody was present, absent, late or off, for at most 92 days. Without a period: this month up to today | the same |
+| `/hr/reports/late`, `/hr/reports/absent` | Every late or absent day. `open` is a person and a day (`id:2026-12-23`), the rest as above | the same |
 | `/hr/employees/import` | New people from an Excel file: template, check, save | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/setup` | What is entered and what is still missing, with the page of each line. `?show=Still+open` leaves out what is done | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/settings/company` | What happens with a new phone and after a forgotten check-out, how many days back somebody can ask for a correction, and who stands for HR: today, coming and earlier values. `/hr/settings` leads here | `employee:write`, and the switch `hr-people` |
@@ -58,7 +61,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/settings/roles` | Who works for HR and who sees salaries, what each person still has to do, the invitations to work for HR, and the roles that give rights | the Owner. In the menu for a company with an HR role, and without one while somebody still has something to take away |
 
 The switch is the `hr-attendance` feature flag, off by default. The pages ask `GET /hr-setup/available`. While it is off,
-"Attendance", "Shifts and roster" and "Approvals" are not in the menu, their addresses say so, and the card "How this person checks in"
+"Attendance", "Shifts and roster", "Approvals" and "Reports" are not in the menu, their addresses say so, and the card "How this person checks in"
 does not show. That is the same in development: these pages need a sign-in and the API there too.
 
 "Use my location" on a shop works only when the site's `Permissions-Policy` header has `geolocation=(self)`. While the
@@ -134,9 +137,9 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
 - `HrApp.tsx` has the connected routes with their rights; `SampleApp.tsx` the made-up ones.
 - `HrLayout.tsx` is the frame: sidebar, top bar, and the menu of narrow windows. Add a page to `NAV` there.
   The name on top, "Switch app" and the button in the top bar open the switcher of the site (`@/components/ApplicationLauncher`).
-- `approvals/`, `attendance/`, `documents/`, `employees/`, `history/`, `home/`, `job/`, `notice/`, `payroll/`, `roles/` and `roster/` are the connected
+- `approvals/`, `attendance/`, `documents/`, `employees/`, `history/`, `home/`, `job/`, `notice/`, `payroll/`, `reports/`, `roles/` and `roster/` are the connected
   pages. They use the site's hooks, such as `@/hooks/use-employees`, `@/hooks/use-employee-job`, `@/hooks/use-employee-documents`, `@/hooks/use-payroll`,
-  `@/hooks/use-hr-notice`, `@/hooks/use-hr-setup`, `@/hooks/use-roster`, `@/hooks/use-check-in-rules`, `@/hooks/use-attendance`, `@/hooks/use-hr-home`
+  `@/hooks/use-hr-notice`, `@/hooks/use-hr-setup`, `@/hooks/use-roster`, `@/hooks/use-check-in-rules`, `@/hooks/use-attendance`, `@/hooks/use-attendance-reports`, `@/hooks/use-hr-home`
   and `@/hooks/use-hr-approvals` (`@/hooks/use-approvals` belongs to the approvals of the site).
 - `home/` is the start page. For a part that is switched off, or that this person may not see, the server sends `null`: leave
   its card out, because a 0 would be read as a real count. Each number that leads somewhere leads to the same people. Somebody
@@ -179,6 +182,10 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   `GET /hr-approvals/counts`, and "To do" on Home has the same numbers: a thing that waits stands in one place only. Somebody
   who does not agree to the privacy notice and checks in by phone is a line without a yes or a no: it goes away when HR
   chooses another way for them. `?for=owner` shows what only the Owner can decide, which Home has under "Needs you".
+- `reports/` has the attendance, late and absent reports. The server counts and sends all people at once; the page searches,
+  sorts and cuts into pages. The server also makes the files, and writes each one to the audit log. Its words are in
+  `modules/attendance/report-file.ts`, those of the page in `attendance/day-text.ts`: change both together. So too the
+  search, which a file has to follow (`isSearched` on both sides).
 - `notice/` is the page "Privacy notice". The draft carries a version: the server refuses to save or publish one that
   somebody else has changed in the meantime. "Read" is what a person said, and no page may call it consent.
 - `ui/` has the design's parts: buttons, fields, tables, dialogs, badges, icons.

@@ -102,7 +102,7 @@ describe('the HR module in a production build', { timeout: 60_000 }, () => {
     expect(await heading('Roster')).toBeInTheDocument();
     expect(await screen.findByText('Nobody works here in this week')).toBeInTheDocument();
     expect(screen.getByTestId('address')).toHaveTextContent(/^\/hr\/roster$/);
-    await waitFor(() => expect(menu()).toEqual(['Employees', 'Attendance', 'Shifts and roster', 'Approvals7', 'Payroll', 'Change history']));
+    await waitFor(() => expect(menu()).toEqual(['Employees', 'Attendance', 'Shifts and roster', 'Approvals7', 'Payroll', 'Reports', 'Change history']));
     expect(within(screen.getByRole('navigation', { name: 'Shifts and roster' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['Roster', 'Shifts', 'Holidays', 'Shops and check-in rules']);
     expect(screen.getAllByRole('link', { name: 'Shifts and roster', current: 'page' }).length).toBeGreaterThan(0);
   });
@@ -220,7 +220,7 @@ describe('in development', { timeout: 60_000 }, () => {
     expect((await screen.findAllByText('Priya Raman')).length).toBeGreaterThan(0);
   });
 
-  it.each(['/hr', '/hr/roster', '/hr/attendance', '/hr/leave', '/hr/approvals'])('has the connected %s too: it needs a sign-in and the switch', async (path) => {
+  it.each(['/hr', '/hr/roster', '/hr/attendance', '/hr/leave', '/hr/approvals', '/hr/reports'])('has the connected %s too: it needs a sign-in and the switch', async (path) => {
     await openHr(path, null);
     await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent('/login'), { timeout: 30_000 });
   });
@@ -238,6 +238,7 @@ describe('in development', { timeout: 60_000 }, () => {
     expect(await screen.findByText('Attendance is not switched on', undefined, { timeout: 30_000 })).toBeInTheDocument();
     expect(menu()).toContain('Leave and permission');
     expect(menu()).not.toContain('Approvals');
+    expect(menu()).not.toContain('Reports');
     expect(menu()).not.toContain('Shifts and roster');
     expect(menu()).not.toContain('Attendance');
   });
