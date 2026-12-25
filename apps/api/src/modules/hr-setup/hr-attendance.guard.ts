@@ -20,12 +20,15 @@ export function inCompany<T>(user: RequestUser, work: (companyId: string) => Pro
 
 export const notSwitchedOn = () => new ForbiddenException({ message: 'This part of HR is not switched on for your company yet.', code: 'NOT_SWITCHED_ON' });
 
+/** Refuses changes with an API key or through support access. */
+export function assertSignedIn({ apiKeyId, supportSessionId }: RequestUser): void {
+  if (apiKeyId || supportSessionId) throw new ForbiddenException('The HR setup can be changed only by a signed-in person of the company.');
+}
+
 /** Whether the company has a part of HR. Refuses changes by anybody but a signed-in person. */
 export async function isSwitchedOn(context: ExecutionContext, flags: FeatureFlagsService, feature: WorkflowFeature): Promise<boolean> {
   const { user, changes } = asked(context);
-  if (changes && (user.apiKeyId || user.supportSessionId)) {
-    throw new ForbiddenException('The HR setup can be changed only by a signed-in person of the company.');
-  }
+  if (changes) assertSignedIn(user);
   return inCompany(user, (companyId) => flags.isEnabled(companyId, feature));
 }
 

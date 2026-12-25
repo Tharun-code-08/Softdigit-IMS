@@ -1,0 +1,164 @@
+import { applyDecorators } from '@nestjs/common';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { HrPayInputKind } from '@prisma/client';
+import { IsEnum, IsNotEmpty, IsString, IsUUID, Matches, MaxLength, ValidateIf, type ValidationArguments } from 'class-validator';
+import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
+import { isNumberKind, NUMBER_KINDS, type NumberKind } from './typed-inputs';
+
+const A_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const MONTH = { message: 'Choose a month like 2027-01.' };
+const REASON = { message: 'Write why.' };
+const AGAIN = { message: 'Load the page again.' };
+const isPart = ({ kind }: NewPayInputDto) => kind === 'EARNING' || kind === 'DEDUCTION';
+/** What another kind has is not looked at. */
+const OnlyWith = (belongs: (body: NewPayInputDto) => boolean) => ValidateIf((body: NewPayInputDto) => belongs(body));
+
+export class PayInputsQuery {
+  @ApiProperty({ description: 'From the first month of the new payroll to 12 months after this one', example: '2027-01' })
+  @Matches(A_MONTH, MONTH)
+  month!: string;
+}
+
+export class NewPayInputDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID(undefined, { message: 'Choose a person from the list.' })
+  employeeId!: string;
+
+  @ApiProperty({ example: '2027-01' })
+  @Matches(A_MONTH, MONTH)
+  month!: string;
+
+  @ApiProperty({ enum: HrPayInputKind })
+  @IsEnum(HrPayInputKind, { message: 'Choose from the list.' })
+  kind!: HrPayInputKind;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'The pay part. With EARNING and DEDUCTION' })
+  @OnlyWith(isPart)
+  @IsUUID(undefined, { message: ({ object }: ValidationArguments) => ((object as NewPayInputDto).kind === 'DEDUCTION' ? 'Choose a deduction from the list.' : 'Choose an earning from the list.') })
+  componentId?: string;
+
+  @ApiPropertyOptional({ description: 'Rupees above 0, as a text. With EARNING, DEDUCTION and ARREARS_BY_HAND', example: '5000.50' })
+  @OnlyWith(({ kind }) => !isNumberKind(kind))
+  @Matches(/^(?=.*[1-9])\d{1,12}(\.\d{1,2})?$/, { message: 'Type an amount above 0, such as 5000 or 5000.50.' })
+  amount?: string;
+
+  @ApiPropertyOptional({ description: 'Days in halves, holidays whole, hours with at most two decimals, as a text. With the other kinds', example: '1.5' })
+  @OnlyWith(({ kind }) => isNumberKind(kind))
+  @NumberText()
+  number?: string;
+
+  @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true, description: 'With a number: the id of the one that the page showed, which this one replaces. Null: it showed none' })
+  @OnlyWith(({ kind, replaces }) => isNumberKind(kind) && replaces !== null)
+  @IsUUID(undefined, AGAIN)
+  replaces?: string | null;
+
+  @ApiProperty({ maxLength: 500 })
+  @TidyText()
+  @IsString(REASON)
+  @IsNotEmpty(REASON)
+  @MaxLength(500, { message: ({ value }: ValidationArguments) => (typeof value === 'string' ? 'The reason can have at most 500 letters.' : REASON.message) })
+  reason!: string;
+
+  @ApiProperty({ format: 'uuid', description: 'Made once by the page. The same request again adds nothing' })
+  @IsUUID(undefined, AGAIN)
+  key!: string;
+}
+
+/** Each wrong text breaks one of the two, so there is one sentence for it. */
+function NumberText() {
+  return applyDecorators(
+    Matches(/^\d{1,6}(\.\d+)?$/, { message: 'Type a number such as 1.5.' }),
+    Matches(/^(?!\d+\.\d{3,}$)/, { message: 'Use at most two decimals, such as 7.25.' }),
+  );
+}
+
+class NamedPartDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'Festival bonus' })
+  name!: string;
+}
+
+export class PayInputDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ enum: HrPayInputKind })
+  kind!: HrPayInputKind;
+
+  @ApiProperty({ type: NamedPartDto, nullable: true })
+  component!: NamedPartDto | null;
+
+  @ApiProperty({ type: String, nullable: true, example: '5000.00' })
+  amount!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, example: '1.5' })
+  number!: string | null;
+
+  @ApiProperty()
+  reason!: string;
+
+  @ApiProperty({ description: 'Who typed it', example: 'Meena Iyer' })
+  by!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  at!: string;
+}
+
+class InputEmployeeDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty()
+  name!: string;
+
+  @ApiProperty()
+  employeeCode!: string;
+}
+
+class DaysDto {
+  @ApiProperty({ format: 'date' })
+  from!: string;
+
+  @ApiProperty({ format: 'date', description: 'Included' })
+  to!: string;
+}
+
+export class InputPersonDto {
+  @ApiProperty({ type: InputEmployeeDto })
+  employee!: InputEmployeeDto;
+
+  @ApiProperty({ description: 'Whether the person asking may type something here or take it out' })
+  mayType!: boolean;
+
+  @ApiProperty({ description: 'On how many days of the month the person belongs to it. 0: only here because something is typed' })
+  employedDays!: number;
+
+  @ApiProperty({ enum: NUMBER_KINDS, isArray: true, description: 'The numbers that count for this person' })
+  takes!: NumberKind[];
+
+  @ApiProperty({ type: [DaysDto], description: 'When the person is a manager, or travels for work, on only some of the days: those days. Extra hours, holidays worked and free days of them do not count. Otherwise empty' })
+  withoutExtras!: DaysDto[];
+
+  @ApiProperty({ type: [PayInputDto], description: 'In the order in which they were typed' })
+  inputs!: PayInputDto[];
+}
+
+export class PayInputsDto {
+  @ApiProperty({ example: '2027-01' })
+  month!: string;
+
+  @ApiProperty({ type: [InputPersonDto], description: 'By name: who belongs to the month, and whoever has something typed for it' })
+  people!: InputPersonDto[];
+}
+
+export class PayInputsAnswerDto extends HrSetupAnswer {
+  @ApiProperty({ type: PayInputsDto })
+  data!: PayInputsDto;
+}
+
+export class PayInputAnswerDto extends HrSetupAnswer {
+  @ApiProperty({ type: PayInputDto })
+  data!: PayInputDto;
+}

@@ -1,9 +1,9 @@
 import { Prisma } from '@prisma/client';
 import { entry } from '../pay-entries.testing';
-import { parseDay } from '../pay-lines';
+import { formatDay, parseDay } from '../pay-lines';
 import { amountOf, january, november, numberOf, PARTS, personWith } from './month.testing';
 import type { MonthLine } from './month-lines';
-import { type MonthPerson, personMonth, worksOf } from './person-month';
+import { type MonthPerson, personMonth, periodsWithoutExtras, worksOf } from './person-month';
 import { numbersFor } from './typed-inputs';
 
 const HOURLY = { payType: 'HOURLY' } as const;
@@ -78,6 +78,17 @@ describe('what has to be put right first', () => {
     expect(outcome(personWith([basic()], typed, { ...bala, notPaidFrom: parseDay('2026-11-01') }))).toEqual({
       code: 'INPUT_DOES_NOT_FIT', text: 'Something is typed for November 2026, but Bala Kumar is not paid through payroll then. Take it out.', link: INPUTS,
     });
+  });
+
+  it('the facts of a person are not told to others: the sentence is the same for whoever is not in the month', () => {
+    const typed = [amountOf('EARNING', 500, 'bonus')];
+    const text = (more: Partial<MonthPerson>) => {
+      const result = personMonth(personWith([basic()], typed, { name: 'Bala Kumar', ...more }), PARTS, november, false);
+      return result && 'problem' in result && result.problem.text;
+    };
+    const same = 'Something is typed for November 2026, but Bala Kumar is not in the payroll then. Take it out.';
+    expect(text({ notPaidFrom: parseDay('2026-11-01') })).toBe(same);
+    expect(text({ status: 'EXITED', exitDate: parseDay('2026-10-31') })).toBe(same);
   });
 
   it('a number that no longer fits', () => {
@@ -195,6 +206,21 @@ describe('what can be typed for a person', () => {
     // Hours typed before somebody became a manager stay.
     const typed = [numberOf('HOURS', 150), numberOf('EXTRA_HOURS', 4)];
     expect(outcome(personWith([basic()], typed, { jobLines: [group(null, 'WORKER'), group('2027-01-20', 'MANAGER')] }), january)).toEqual(['Basic pay', 'Extra time']);
+  });
+
+  it('says on which days the extras do not count, when the group changes inside the month', () => {
+    const group = (validFrom: string | null, legalGroup: 'WORKER' | 'MANAGER' | 'TRAVELLING') => ({ validFrom: validFrom ? parseDay(validFrom) : null, legalGroup });
+    const periods = (jobLines: MonthPerson['jobLines'], more: Partial<MonthPerson> = {}) =>
+      periodsWithoutExtras(personWith([basic()], [], { jobLines, ...more }), january).map(({ first, last }) => `${formatDay(first)} to ${formatDay(last)}`);
+    expect(periods([group(null, 'WORKER'), group('2027-01-28', 'MANAGER')])).toEqual(['2027-01-28 to 2027-01-31']);
+    expect(periods([group(null, 'MANAGER'), group('2027-01-28', 'WORKER')])).toEqual(['2027-01-01 to 2027-01-27']);
+    expect(periods([group(null, 'MANAGER'), group('2027-01-10', 'WORKER'), group('2027-01-20', 'TRAVELLING')])).toEqual(['2027-01-01 to 2027-01-09', '2027-01-20 to 2027-01-31']);
+    // From one group without extras to the other is one period.
+    expect(periods([group(null, 'WORKER'), group('2027-01-10', 'MANAGER'), group('2027-01-20', 'TRAVELLING')])).toEqual(['2027-01-10 to 2027-01-31']);
+    // Only the days on which the person works here.
+    expect(periods([group(null, 'WORKER'), group('2027-01-28', 'MANAGER')], { exitDate: parseDay('2027-01-29') })).toEqual(['2027-01-28 to 2027-01-29']);
+    expect(periods([group(null, 'WORKER'), group('2027-01-28', 'MANAGER')], { exitDate: parseDay('2027-01-20') })).toEqual([]);
+    expect(periods([group(null, 'WORKER')])).toEqual([]);
   });
 
   it('is nothing for somebody who is not here', () => expect(worksOf(personWith([basic()], [], { joiningDate: parseDay('2027-02-01') }), PARTS, january)).toBeNull());

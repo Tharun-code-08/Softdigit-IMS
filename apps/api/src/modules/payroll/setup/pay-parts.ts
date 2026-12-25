@@ -23,6 +23,12 @@ export const PART_KINDS: Readonly<Record<SalaryPartKind, Kind>> = {
   OLD_STATUTORY: DEDUCTION,
 };
 
+/** Whether unpaid days make a part less, after a change. A deduction is never less for them, so it has no such choice. */
+export function reducedSetting({ type, kind, reducedForUnpaid }: Pick<SalaryComponent, 'type' | 'kind' | 'reducedForUnpaid'>, sent: boolean | undefined): boolean {
+  if (sent === false && (type !== 'EARNING' || !kind)) throw refused('reducedForUnpaid', 'Only an earning with a kind has this choice.');
+  return sent ?? reducedForUnpaid;
+}
+
 /** The kind and the group of a part after a change. A new kind brings its start value, unless another group is sent with it. */
 export function partSettings(part: PartFacts, sent: { kind?: SalaryPartKind; wageGroup?: SalaryWageGroup }): Pick<PartFacts, 'kind' | 'wageGroup'> {
   const kind = sent.kind ?? part.kind;

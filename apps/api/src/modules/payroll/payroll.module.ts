@@ -3,6 +3,8 @@ import { HrOfficeModule } from '../../common/auth/hr-office.module';
 import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engine.module';
 import { HiddenPayController } from './hidden-pay.controller';
 import { HiddenPayService } from './hidden-pay.service';
+import { PayInputsController } from './month/pay-inputs.controller';
+import { PayInputsService } from './month/pay-inputs.service';
 import { PayrollController } from './payroll.controller';
 import { PayrollService } from './payroll.service';
 import { LocalBodiesService } from './setup/local-bodies.service';
@@ -14,8 +16,8 @@ import { EmployeePayService } from './statutory/employee-pay.service';
 
 @Module({
   imports: [HrOfficeModule, WorkflowEngineModule],
-  controllers: [PayrollController, HiddenPayController, PaySetupController, EmployeePayController],
-  providers: [PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService],
+  controllers: [PayrollController, HiddenPayController, PaySetupController, EmployeePayController, PayInputsController],
+  providers: [PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, PayInputsService],
   exports: [PayrollService],
 })
 export class PayrollModule {}

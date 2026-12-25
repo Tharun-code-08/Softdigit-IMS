@@ -8,6 +8,7 @@ import { checkedPayMonth, monthInWords } from '../pay-months';
  */
 export const NUMBER_KINDS = ['UNPAID_DAYS', 'HOURS', 'EXTRA_HOURS', 'HOLIDAYS_WORKED', 'FREE_DAYS'] as const;
 export type NumberKind = (typeof NUMBER_KINDS)[number];
+export const isNumberKind = (kind: HrPayInput['kind']): kind is NumberKind => (NUMBER_KINDS as readonly string[]).includes(kind);
 
 /** Only what still counts: nothing that was taken out. */
 export type MonthInput = Pick<HrPayInput, 'id' | 'kind' | 'componentId' | 'amount' | 'number' | 'enteredAt'>;

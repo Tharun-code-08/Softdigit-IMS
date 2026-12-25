@@ -6,7 +6,7 @@ import { inWords } from '../../hr-setup/refusals';
 import type { Named } from '../../hr-setup-list/setup-facts';
 import type { PayMonth } from '../month-pay';
 import type { PricedLine } from '../pay-amounts';
-import { dayAfter, daysInclusive, paidDays } from '../pay-lines';
+import { dayAfter, dayBefore, daysInclusive, paidDays } from '../pay-lines';
 import { monthInWords, monthText } from '../pay-months';
 import { type MonthLine, monthPay, type MonthPart, type PartPay, partPays, type Span, typedLines } from './month-lines';
 import { type MonthInput, NUMBER_KINDS, type NumberKind, typedDays, type Works, wrongNumber } from './typed-inputs';
@@ -36,6 +36,27 @@ export function employedIn(person: MonthPerson, month: PayMonth): Span | null {
   return period && { first: period.first, last: period.last! };
 }
 
+/** Why somebody is not in a month. `tellsFacts`: what only the Owner and HR know; to others every reason is the same. */
+export function whyNotIn(person: MonthPerson, month: PayMonth, tellsFacts: boolean): string {
+  if (!tellsFacts) return 'is not in the payroll';
+  return isPaid(person, month) ? 'does not work here' : 'is not paid through payroll';
+}
+
+const EXTRAS_FOR_NOBODY: readonly unknown[] = ['MANAGER', 'TRAVELLING'] satisfies HrJobLine['legalGroup'][];
+/** The days on which the person is a manager, or travels for work: extra time, holidays worked and free days of them do not count. */
+export function periodsWithoutExtras(person: MonthPerson, month: PayMonth): Span[] {
+  const employed = employedIn(person, month);
+  const periods: Span[] = [];
+  if (!employed) return periods;
+  for (let day = employed.first; day <= employed.last; day = dayAfter(day)) {
+    if (!EXTRAS_FOR_NOBODY.includes(versionOn(person.jobLines, day)?.legalGroup)) continue;
+    const before = periods.at(-1);
+    if (before?.last.getTime() === dayBefore(day).getTime()) before.last = day;
+    else periods.push({ first: day, last: day });
+  }
+  return periods;
+}
+
 /** How the earnings are paid on each day that has one. A percentage without its other part is none. */
 function earningDays(pays: readonly PartPay[], { first, last }: Span): { day: Date; perHour: boolean }[] {
   const earnings = pays.filter(({ part }) => part.type === 'EARNING');
@@ -47,14 +68,12 @@ function earningDays(pays: readonly PartPay[], { first, last }: Span): { day: Da
   return days;
 }
 
-function worksIn({ name, payType, jobLines }: MonthPerson, pays: readonly PartPay[], employed: Span, month: PayMonth): Works {
+function worksIn(person: MonthPerson, pays: readonly PartPay[], employed: Span, month: PayMonth): Works {
+  const { name, payType } = person;
   const earnings = pays.filter(({ part }) => part.type === 'EARNING');
   const isPaidBy = (type: PartPay['payType']) => (earnings.length ? earnings.some((pay) => pay.payType === type) : payType === type);
-  let noExtras = true;
-  for (let day = employed.first; day <= employed.last; day = dayAfter(day)) {
-    const group = versionOn(jobLines, day)?.legalGroup;
-    if (group !== 'MANAGER' && group !== 'TRAVELLING') noExtras = false;
-  }
+  const [period] = periodsWithoutExtras(person, month);
+  const noExtras = !!period && daysInclusive(period.first, period.last) === daysInclusive(employed.first, employed.last);
   return { name, month: month.start, days: daysInclusive(employed.first, employed.last), perMonth: isPaidBy('MONTHLY'), perHour: isPaidBy('HOURLY'), noExtras };
 }
 
@@ -69,8 +88,8 @@ const NUMBERS: Record<NumberKind, [one: string, many: string]> = {
   HOLIDAYS_WORKED: ['holiday worked is', 'holidays worked are'], FREE_DAYS: ['free day is', 'free days are'],
 };
 
-/** Null: not in this run. `daysWithoutPay`: days on which the person works here and has no earning. */
-export function personMonth(person: MonthPerson, parts: Parts, month: PayMonth): { lines: MonthLine[]; daysWithoutPay: number } | { problem: Problem } | null {
+/** Null: not in this run. `daysWithoutPay`: days on which the person works here and has no earning. `tellsFacts`: as in whyNotIn. */
+export function personMonth(person: MonthPerson, parts: Parts, month: PayMonth, tellsFacts = true): { lines: MonthLine[]; daysWithoutPay: number } | { problem: Problem } | null {
   const { id, name, inputs } = person;
   const [job, salary] = ['job', 'salary'].map((tab) => `/hr/employees/${id}?tab=${tab}`);
   const typed = `/hr/payroll/runs/${monthText(month.start)}?part=Inputs&open=${id}`;
@@ -82,8 +101,7 @@ export function personMonth(person: MonthPerson, parts: Parts, month: PayMonth):
 
   const employed = employedIn(person, month);
   if (!employed) {
-    const why = isPaid(person, month) ? 'does not work here' : 'is not paid through payroll';
-    return inputs.length ? problem('INPUT_DOES_NOT_FIT', `Something is typed for ${inThisMonth}, but ${name} ${why} then. Take it out.`, typed) : null;
+    return inputs.length ? problem('INPUT_DOES_NOT_FIT', `Something is typed for ${inThisMonth}, but ${name} ${whyNotIn(person, month, tellsFacts)} then. Take it out.`, typed) : null;
   }
   const pays = partPays(person.lines, parts, employed);
   const works = worksIn(person, pays, employed, month);
