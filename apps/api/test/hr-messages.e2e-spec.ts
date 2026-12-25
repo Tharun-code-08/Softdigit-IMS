@@ -409,6 +409,23 @@ const RIGHTS = ['employee:read', 'employee:write'];
       expect((await listOf(bala)).map(({ isNew }) => isNew)).toEqual([true]);
     });
 
+    it('keeps each company to itself', async () => {
+      const [of, other] = [await company(), await company()];
+      const [asha, bala] = [await worker(of, 'Asha', { joiningDate: '2026-12-22' }), await worker(other, 'Bala', { joiningDate: '2026-12-22' })];
+      await works(asha, ['22']);
+      await ask(asha, '22');
+      await run('23 08:10');
+      expect([(await bell(of.owner.id)).length, (await bell(other.owner.id)).length]).toEqual([1, 0]);
+
+      const [notice] = await listOf(asha);
+      await opens(bala, notice.id);
+      await opens(asha, notice.id);
+      expect((await listOf(bala)).map(({ id }) => id)).not.toContain(notice.id);
+      const seenBy = (who: Company) => as(who, async () => [await prisma.hrOpenedNotice.count(), await prisma.hrWaitingMessage.findMany({ select: { companyId: true } })]);
+      expect(await seenBy(of)).toEqual([1, [{ companyId: of.companyId }]]);
+      expect(await seenBy(other)).toEqual([0, [{ companyId: other.companyId }]]);
+    });
+
     it('goes 30 days back, and what was opened is forgotten later', async () => {
       const of = await company();
       const asha = await worker(of, 'Asha', { joiningDate: '2026-12-23' });
