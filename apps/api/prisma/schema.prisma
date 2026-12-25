@@ -685,6 +685,10 @@ model Company {
   hrLeaveTypeVersions         HrLeaveTypeVersion[]
   hrLeaveLines                HrLeaveLine[]
   hrLeaveImports              HrLeaveImport[]
+  hrRequests                  HrRequest[]
+  hrRequestSteps              HrRequestStep[]
+  hrLeaveRequests             HrLeaveRequest[]
+  hrLeaveDays                 HrLeaveDay[]
   partyAddresses              PartyAddress[]
   partyContacts               PartyContact[]
   posProfiles                 PosProfile[]
@@ -1828,6 +1832,7 @@ model User {
   hrDayCorrectionsUndone   HrDayCorrection[]           @relation("HrDayCorrectionUndoer")
   hrDaysKept               HrDayKept[]
   hrCorrectionRequests     HrCorrectionRequest[]
+  hrRequestsDecided        HrRequest[]
   hrWaitingMessages        HrWaitingMessage[]
   hrNoticesPublished       HrNotice[]                  @relation("HrNoticePublisher")
   hrNoticesEdited          HrNotice[]                  @relation("HrNoticeEditor")
@@ -12136,6 +12141,8 @@ model Employee {
   openedNotices      HrOpenedNotice[]
   noticeAnswers HrNoticeAnswer[]
   leaveLines    HrLeaveLine[]
+  requests      HrRequest[]
+  leaveDays     HrLeaveDay[]
 
   @@unique([companyId, employeeCode])
   @@unique([companyId, userId])
@@ -13038,7 +13045,7 @@ model HrDayCorrection {
   /// For TIMES at least one of the two.
   checkIn       DateTime?        @map("check_in") @db.Timestamptz(6)
   checkOut      DateTime?        @map("check_out") @db.Timestamptz(6)
-  /// Both for RESULT: the halves of the day.
+  /// For RESULT the halves of the day. Empty for one that was leave when HR set the other; at least one is set.
   first         HrHandResult?
   second        HrHandResult?
   reason        String           @db.VarChar(500)
@@ -13256,6 +13263,8 @@ model HrLeaveType {
   company  Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
   versions HrLeaveTypeVersion[]
   lines    HrLeaveLine[]
+  requests HrLeaveRequest[]
+  days     HrLeaveDay[]
 
   @@unique([companyId, key])
   @@map("hr_leave_types")
@@ -13318,14 +13327,18 @@ model HrLeaveLine {
   /// A plain id: a line cannot change when a login goes. Empty for the server.
   enteredById String?         @map("entered_by_id") @db.Uuid
   enteredAt   DateTime        @map("entered_at") @db.Timestamptz(6)
+  /// The leave behind it: always for TAKEN and RETURNED, never for the others.
+  requestId   String?         @map("request_id") @db.Uuid
 
   company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   type     HrLeaveType @relation(fields: [typeId], references: [id], onDelete: NoAction)
+  request  HrRequest?  @relation(fields: [requestId], references: [id], onDelete: NoAction)
 
   @@unique([employeeId, typeId, key])
   @@index([companyId])
   @@index([typeId])
+  @@index([requestId])
   @@map("hr_leave_lines")
 }
 
@@ -13347,6 +13360,134 @@ model HrLeaveImport {
 
   @@unique([companyId, key])
   @@map("hr_leave_imports")
+}
+
+enum HrRequestKind {
+  LEAVE
+  PERMISSION
+  CORRECTION
+}
+
+/// HR: something about a person that somebody decides, with the answer. Never deleted, also not a cancelled one.
+model HrRequest {
+  id          String          @id @default(uuid()) @db.Uuid
+  companyId   String          @map("company_id") @db.Uuid
+  employeeId  String          @map("employee_id") @db.Uuid
+  kind        HrRequestKind
+  status      HrRequestStatus
+  /// Made once by the page or the app, so one that is sent twice is there once.
+  key         String          @db.Uuid
+  reason      String          @db.VarChar(500)
+  askedAt     DateTime        @map("asked_at") @db.Timestamptz(6)
+  /// Empty while it waits. Who recorded it, or cancelled it.
+  decidedAt   DateTime?       @map("decided_at") @db.Timestamptz(6)
+  decidedById String?         @map("decided_by_id") @db.Uuid
+  /// Goes up with every change, also when its days are counted again.
+  version     Int             @default(1)
+  changedById String?         @map("changed_by_id") @db.Uuid
+  changedAt   DateTime?       @map("changed_at") @db.Timestamptz(6)
+
+  company   Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee  Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  decidedBy User?           @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+  steps     HrRequestStep[]
+  leave     HrLeaveRequest?
+  leaveDays HrLeaveDay[]
+  lines     HrLeaveLine[]
+
+  @@unique([employeeId, key])
+  @@index([companyId, askedAt, id])
+  @@index([decidedById])
+  @@map("hr_requests")
+}
+
+enum HrRequestStepKind {
+  SENT
+  COUNTED
+  FILED
+  RECORDED
+  MOVED
+  APPROVED
+  REJECTED
+  CHANGED
+  RECOUNTED
+  CANCELLED
+  CANCELLED_BY
+}
+
+/// HR: what happened to a request. Append-only by trigger.
+model HrRequestStep {
+  id        String            @id @default(uuid()) @db.Uuid
+  companyId String            @map("company_id") @db.Uuid
+  requestId String            @map("request_id") @db.Uuid
+  kind      HrRequestStepKind
+  at        DateTime          @db.Timestamptz(6)
+  /// A plain id: a line cannot change when a login goes. Empty for the server.
+  byId      String?           @map("by_id") @db.Uuid
+  comment   String?           @db.VarChar(500)
+  /// The dates, days and unpaid days until then: StepBefore in hr-leave/leave-writes.ts.
+  before    Json?
+
+  company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  request HrRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId])
+  @@index([companyId])
+  @@map("hr_request_steps")
+}
+
+/// HR: what part of its days a leave takes. FIRST and SECOND only for a single day.
+enum HrLeavePart {
+  WHOLE
+  FIRST
+  SECOND
+}
+
+/// HR: the leave that a request asks for. What of it counts stands in hr_leave_days.
+model HrLeaveRequest {
+  requestId String      @id @map("request_id") @db.Uuid
+  companyId String      @map("company_id") @db.Uuid
+  typeId    String      @map("type_id") @db.Uuid
+  firstDay  DateTime    @map("first_day") @db.Date
+  lastDay   DateTime    @map("last_day") @db.Date
+  part      HrLeavePart
+  /// Single days that HR took out again.
+  takenOut  DateTime[]  @default([]) @map("taken_out") @db.Date
+
+  company Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  request HrRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  type    HrLeaveType @relation(fields: [typeId], references: [id], onDelete: NoAction)
+
+  @@index([typeId])
+  @@index([companyId, firstDay])
+  @@map("hr_leave_requests")
+}
+
+enum HrHalf {
+  FIRST
+  SECOND
+}
+
+/// HR: a half day of approved leave that counts. The key makes sure that nobody has two leaves on one half.
+model HrLeaveDay {
+  employeeId String   @map("employee_id") @db.Uuid
+  date       DateTime @db.Date
+  half       HrHalf
+  companyId  String   @map("company_id") @db.Uuid
+  requestId  String   @map("request_id") @db.Uuid
+  typeId     String   @map("type_id") @db.Uuid
+  paid       Boolean
+
+  company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  request  HrRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  type     HrLeaveType @relation(fields: [typeId], references: [id], onDelete: NoAction)
+
+  @@id([employeeId, date, half])
+  @@index([requestId])
+  @@index([typeId])
+  @@index([companyId, date])
+  @@map("hr_leave_days")
 }
 
 /// Payroll: whether a component adds to the pay or takes from it.
