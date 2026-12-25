@@ -4,6 +4,7 @@ import type Redis from 'ioredis';
 import { REDIS_CLIENT } from '../cache/redis.provider';
 import { ThrottlerRedisStorage } from '../throttler/throttler-redis.storage';
 import { randomUUID } from 'node:crypto';
+import { ONE_NAME_IN_USAGE_KEY } from '../decorators/one-name-in-usage.decorator';
 import type { RequestUser } from '../types/request-user';
 import { TenantContext } from '../tenant/tenant-context';
 import { RequestContextStore } from '../context/request-context';
@@ -19,13 +20,15 @@ export class TenantUsageGuard implements CanActivate {
     if (context.getType() !== 'http') return true;
     // Usage/upgrade controls remain reachable when the API quota is exhausted.
     if (['TenantUsageController', 'OperatorUsageController', 'BillingController'].includes(context.getClass().name)) return true;
-    const req = context.switchToHttp().getRequest<{ user?: RequestUser; method: string; tenantUsageRecorded?: boolean; tenantUsageKey?: string; tenantUsageEndpoint?: string }>();
+    const req = context.switchToHttp().getRequest<{ user?: RequestUser; method: string; tenantUsageRecorded?: boolean; tenantUsageKey?: string; tenantUsageEndpoint?: string; tenantUsageMethod?: string }>();
     if (!req.user?.companyId || req.tenantUsageRecorded) return true;
     const user = req.user;
     return TenantContext.run({ companyId: user.companyId!, inRLSTx: false, systemAccess: false }, async () => {
       const key = randomUUID(); // Never use a client correlation ID as a charging/dedup key.
       req.tenantUsageKey = key;
-      req.tenantUsageEndpoint = `${context.getClass().name}.${context.getHandler().name}`;
+      const hasOneName = Reflect.getMetadata(ONE_NAME_IN_USAGE_KEY, context.getClass()) === true;
+      req.tenantUsageEndpoint = hasOneName ? context.getClass().name : `${context.getClass().name}.${context.getHandler().name}`;
+      req.tenantUsageMethod = hasOneName ? undefined : req.method;
       const { plan } = await this.usage.effectivePolicies(user.companyId!);
       const rate = await this.usage.effectiveRate(user.companyId!, plan);
       if (rate) {
@@ -39,7 +42,7 @@ export class TenantUsageGuard implements CanActivate {
         }
       }
       try {
-        const admission = await this.usage.admitRequest(user, key, req.tenantUsageEndpoint, req.method as 'GET', RequestContextStore.getRequestId());
+        const admission = await this.usage.admitRequest(user, key, req.tenantUsageEndpoint, req.tenantUsageMethod as 'GET' | undefined, RequestContextStore.getRequestId());
         if (admission.warning) context.switchToHttp().getResponse().setHeader('X-Tenant-Quota-Warning', 'api_requests');
         req.tenantUsageRecorded = true;
         return true;

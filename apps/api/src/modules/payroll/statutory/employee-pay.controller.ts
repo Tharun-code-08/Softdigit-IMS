@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nes
 import { HrPages } from '../../../common/auth/hr-door.guard';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { OneNameInUsage } from '../../../common/decorators/one-name-in-usage.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { NamedFields, type Checked } from '../../hr-setup/refusals';
@@ -23,6 +24,7 @@ const NO_PERSON = 'No such person in the company.';
 @ApiBearerAuth()
 @RequiresModule('employees')
 @HrPages()
+@OneNameInUsage()
 @UseGuards(PayrollSwitchGuard)
 @ApiResponse({ status: 403, description: 'PAYROLL_OFF: not switched on for the company. PAY_HIDDEN: only the Owner sees this pay. OWN_RECORD, PEOPLE_READ_ONLY: for changes. Or the right is missing.' })
 @Controller('payroll')
