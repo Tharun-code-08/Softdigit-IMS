@@ -18,7 +18,8 @@ import { formatDay } from '../payroll/pay-lines';
 import { isOpening, openingOf, sumOf } from './balance';
 import type { PersonLeaveDto } from './leave-balances.dto';
 import { LeaveBalancesService } from './leave-balances.service';
-import { writeDueCredits } from './leave-credits';
+import { writeDueCredits } from './due-credits';
+import { payWhatFits } from './leave-recount';
 import type { CheckedOpeningDto, SavedOpeningDto, SetOpeningDto } from './leave-opening.dto';
 import { notHereThen, openingTooLow, ownRecord, typeNotForThem } from './leave-refusals';
 import { leaveFactsOf, loadLeavePeople, lockLeave, readLeaveFacts, type LeaveFacts, type LeaveStaff } from './leave.loader';
@@ -174,5 +175,7 @@ async function writeOpening(tx: Tx, user: RequestUser, facts: LeaveFacts, rows: 
       changes: numbers.flatMap(({ typeId, from, to }) => [about('leaveType', nameOf.get(typeId)!), { field: 'leaveDays', from: from === null ? null : String(from), to: String(to) }]),
     })),
   });
+  const risen = changed.filter(({ numbers }) => numbers.some(({ from, to }) => to > (from ?? 0))).map(({ person }) => person.id);
+  if (risen.length) await payWhatFits(tx, { companyId, employeeIds: risen, by: user.id });
   return changed.length;
 }

@@ -123,7 +123,7 @@ const SOURCES: Source[] = [
           decision: 'CORRECTED', comment: request ? null : row.reason, request,
           ...(row.kind === 'TIMES'
             ? { times: { checkIn: row.checkIn?.toISOString() ?? null, checkOut: row.checkOut?.toISOString() ?? null } }
-            : { result: { first: row.first!, second: row.second! } }),
+            : { result: { first: row.first, second: row.second } }),
         };
       });
     },

@@ -1,6 +1,6 @@
 import type { RosterPerson } from '../hr-setup/roster-day';
 import { parseDay } from '../payroll/pay-lines';
-import { accepted, at, checkIn, checkOut, GENERAL, INDIA, MAIN, NIGHT, rejected, SECOND, shift, workDay } from './attendance.testing';
+import { accepted, at, checkIn, checkOut, GENERAL, INDIA, leave, MAIN, NIGHT, rejected, SECOND, shift, workDay } from './attendance.testing';
 import type { PunchFacts } from './punch';
 import { lastCheckOut, punchesByDay, shiftSpan, workDays, type WorkDay, type WorkDayFacts } from './punch-days';
 
@@ -41,6 +41,27 @@ it('the last time for the check-out', () => {
   expect(until(general, '24 18:00')).toBe(at('25 06:00').getTime());
   expect(until(null, '24 10:00')).toBe(at('24 22:00').getTime());
   expect(until(null, null)).toBeNull();
+});
+
+it('leave never moves a check-in or a check-out to another day', () => {
+  const taps = [checkIn('24 21:00'), checkOut('25 03:00'), checkIn('25 09:30'), checkOut('25 23:30'), checkIn('26 08:00')];
+  const days = (halves: WorkDay['leave']) => [workDay('23', 'OFF'), workDay('24', NIGHT, { leave: halves }), workDay('25', GENERAL, { leave: halves }), workDay('26', GENERAL)];
+  const without = where(days(null), ...taps);
+  for (const halves of [leave('PAID', null), leave(null, 'UNPAID'), leave('PAID', 'PAID')]) expect(where(days(halves), ...taps)).toEqual(without);
+});
+
+it('a day off and a holiday have no leave, whatever is stored', () => {
+  const stored = leave('PAID', 'PAID');
+  const person: RosterPerson = {
+    joiningDate: null, exitDate: null, status: 'ACTIVE', isActive: true, homeShops: [{ validFrom: null, shopId: null }], days: [],
+    usual: [{ id: 'u', validFrom: parseDay('2026-01-01'), shift: { id: 'day', name: 'Day', versions: [{ validFrom: null, starts: 540, ends: 1080 }] }, weeklyOffs: [0] }],
+  };
+  const versions = [{ validFrom: null, starts: 540, ends: 1080, restFrom: null, restTo: null, graceMinutes: 0 }];
+  const found = workDays({
+    person, holidays: [{ date: parseDay('2026-12-25'), name: 'Christmas', allShops: true, shopIds: [] }], shifts: [{ id: 'day', versions }], shops: [], rules: [], dateOfBirth: null, settings: [],
+    leave: new Map(['2026-12-25', '2026-12-26', '2026-12-27'].map((date) => [date, stored])),
+  }, parseDay('2026-12-25'), parseDay('2026-12-28'));
+  expect(found.map(({ leave: halves }) => halves)).toEqual([null, stored, null, null]);
 });
 
 describe('the day of a check-in', () => {
@@ -177,7 +198,7 @@ describe('the days of a person', () => {
   const from = (day: string | null) => (day ? parseDay(day) : null);
   const facts = (more: Partial<WorkDayFacts> = {}): WorkDayFacts => ({
     person: person(), holidays: [], shifts: [MORNING], shops: [{ ...MAIN, attendanceFrom: from('2026-12-24') }, { ...SECOND, attendanceFrom: from('2026-12-26') }],
-    rules: [], dateOfBirth: null, settings: [], ...more,
+    rules: [], dateOfBirth: null, settings: [], leave: new Map(), ...more,
   });
   const days = (more: Partial<WorkDayFacts>, first: string, last: string) => workDays(facts(more), parseDay(first), parseDay(last));
   const begun = (more: Partial<WorkDayFacts>) => days(more, '2026-12-22', '2026-12-28').filter(({ attendance }) => attendance).map(({ date }) => date.slice(8)).join(' ');

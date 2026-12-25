@@ -12,7 +12,7 @@ import type { MonthDay } from './day-counts';
 import type { DayState, HalfResult } from './day-result';
 import { AskedCorrectionDto } from './my-corrections.dto';
 import type { Punch } from './punch';
-import { AttendanceDayDto, AttendanceShopDto, DAY_STATES, HALVES, PunchDto } from './punches.dto';
+import { AttendanceDayDto, AttendanceShopDto, DAY_STATES, HALVES, LeaveHalvesDto, PunchDto } from './punches.dto';
 import { DAY_PLACES, type DayPlace } from './today';
 
 /** What HR sees of attendance and changes about it. Every refusal is a sentence that the page can show. */
@@ -138,7 +138,7 @@ export class ConfirmEndsDto {
 }
 
 export class ChangeDto {
-  @ApiProperty({ enum: ['TIMES', 'RESULT'], description: 'TIMES: with checkIn, checkOut or both. RESULT: with first and second' })
+  @ApiProperty({ enum: ['TIMES', 'RESULT'], description: 'TIMES: with checkIn, checkOut or both. RESULT: with first and second, without a half that is leave' })
   @IsIn(['TIMES', 'RESULT'], { message: 'Choose TIMES or RESULT.' })
   kind!: 'TIMES' | 'RESULT';
 
@@ -292,6 +292,9 @@ export class HrDayDto extends AttendanceDayDto {
   @ApiProperty({ description: 'When the work ended is not settled: HR confirms the automatic time, chooses between two, or types one' })
   endOpen!: boolean;
 
+  @ApiProperty({ description: 'They worked on leave: HR takes the leave back or keeps the day' })
+  cameOnLeave!: boolean;
+
   @ApiProperty({ type: KeptDto, nullable: true, description: 'HR looked at the day and left it as it is; null when nobody did, or once something about the day has changed' })
   kept!: KeptDto | null;
 }
@@ -360,6 +363,9 @@ export class MonthDayDto implements MonthDay {
   @ApiProperty({ type: 'integer' })
   workedMinutes!: number;
 
+  @ApiProperty({ type: LeaveHalvesDto, nullable: true, description: 'Approved leave of this day, also of one still to come' })
+  leave!: LeaveHalvesDto | null;
+
   @ApiProperty({ description: 'The day waits for HR, or HR has not decided about a refused check-in' })
   waiting!: boolean;
 
@@ -376,6 +382,12 @@ export class MonthRowDto extends PersonDto {
 
   @ApiProperty({ description: 'Days absent, 0.5 for each half', example: 1.5 })
   absent!: number;
+
+  @ApiProperty({ description: 'Days of paid leave, 0.5 for each half' })
+  leave!: number;
+
+  @ApiProperty({ description: 'Days of unpaid leave, 0.5 for each half' })
+  unpaidLeave!: number;
 
   @ApiProperty({ type: [MonthDayDto], description: 'Every day of the month' })
   days!: MonthDayDto[];

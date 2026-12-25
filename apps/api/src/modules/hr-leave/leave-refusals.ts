@@ -4,8 +4,8 @@ import { inWords } from '../hr-setup/refusals';
 import { inDays, type Wrong } from './leave-rules';
 
 /** Every refusal has a code. One about a field names it as the body does, so the page puts the sentence beside it. */
-type About = { field: string; typeId?: string };
-const wrong = (code: string, message: string, details: About) => new BadRequestException({ code, message, details });
+type About = { field?: string; typeId?: string };
+const wrong = (code: string, message: string, details: About & { field: string }) => new BadRequestException({ code, message, details });
 const conflict = (code: string, message: string, details?: About & Record<string, unknown>) => new ConflictException({ code, message, ...(details && { details }) });
 
 export const leaveOff = () => new ForbiddenException({ code: 'LEAVE_OFF', message: 'Leave has no first day yet. Set it in the settings first.' });
@@ -18,6 +18,7 @@ export const noSuchRules = () => new NotFoundException({ code: 'RULES_NOT_FOUND'
 export const nameTaken = (field: string, name: string) => conflict('NAME_TAKEN', `There is already a leave type called "${name}".`, { field });
 export const kindInUse = (field: string) => conflict('KIND_IN_USE', 'There is already a type of this kind in use.', { field });
 export const typeStays = () => conflict('TYPE_STAYS', 'Earned, sick and casual leave can be changed, not archived.', { field: 'archived' });
+export const typeInUse = (until: Date) => conflict('TYPE_IN_USE', `There is leave of this type until ${inWords(until)}. Cancel it, or archive the type after that day.`, { field: 'archived' });
 export const typeArchived = () => conflict('TYPE_ARCHIVED', 'This type is in the archive. Take it out first.');
 export const rulesHaveStarted = () => conflict('RULES_HAVE_STARTED', 'These rules have started. Change them from today or a later day instead.');
 export const onlyRules = () => conflict('ONLY_RULES', 'A leave type needs rules. Archive the type instead.');
@@ -37,3 +38,16 @@ export const tooManyTaken = (most: number) => conflict('BELOW_ZERO', `At most ${
 export const notHereThen = (name: string, day: Date) => conflict('NOT_HERE_THEN', `${name} did not work here on ${inWords(day)}.`);
 export const typeNotForThem = (typeId: string) => wrong('TYPE_NOT_POSSIBLE', 'This type is not for this person.', { field: 'typeId', typeId });
 export const openingTooLow = (typeId: string, least: number) => conflict('BELOW_ZERO', `At least ${inDays(least)}. Otherwise a balance falls below zero.`, { field: 'days', typeId, least });
+
+/** Of leave that is recorded or changed. In a list of many people they are the answer in the line of one of them. */
+export const noSuchLeave = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This leave was not found. Load the page again.' });
+export const noSuchPerson = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This person was not found. Load the page again.' });
+export const ownDaysUntilToday = () => hrRefusal('OWN_RECORD', 'You can plan your own leave only from tomorrow on. The days up to today are for the Owner.');
+export const typeNotOffered = () => conflict('TYPE_NOT_OFFERED', 'This leave type is not offered any more. Choose another one.', { field: 'typeId' });
+export const typeNotTheirs = () => conflict('TYPE_NOT_OFFERED', 'This leave type is not for them. Choose another one.');
+export const notWorkingThen = (day: Date) => conflict('NOT_WORKING_THEN', `They do not work here on ${inWords(day)}.`);
+export const overlaps = (day: Date, shared: { requestId: string; date: string }) => conflict('OVERLAPS', `They have leave on ${inWords(day)} already.`, shared);
+export const nothingToCount = () => conflict('NOTHING_TO_COUNT', 'These are all days off or holidays, so no leave is needed.');
+export const notEnoughLeave = (paid: number, all: number) => conflict('NOT_ENOUGH_LEAVE', `Only ${paid} of these ${inDays(all)} can be paid. Choose fewer days, or leave without pay.`);
+export const alreadyCancelled = () => conflict('ALREADY_CANCELLED', 'This leave is cancelled already.');
+export const hasClosedDays = (first: Date) => conflict('HAS_CLOSED_DAYS', `This leave has days before ${inWords(first)}, which can no longer change. Change its last day instead.`);
