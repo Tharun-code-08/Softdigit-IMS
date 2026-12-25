@@ -23,12 +23,14 @@ import { PunchCleanupService } from './punch-cleanup.service';
 import { PunchPhotosService } from './punch-photos.service';
 import { PunchesController } from './punches.controller';
 import { PunchesService } from './punches.service';
+import { AttendanceReportsController } from './reports.controller';
+import { AttendanceReportsService } from './reports.service';
 
 /** How each person checks in, their check-ins from the HR app with photos, what the app shows about their days, the corrections they ask for, and what HR sees, decides and changes. */
 @Module({
   imports: [WorkflowEngineModule, HrOfficeModule, HrNoticeModule, StaffLoginsModule, StorageModule, BullModule.registerQueue({ name: PUNCH_CLEANUP_QUEUE })],
-  controllers: [AttendanceController, ApprovalsController, CheckInRulesController, PunchesController, MyAttendanceController, MyCorrectionsController],
-  providers: [AttendanceService, AttendanceChangesService, OpenPunchService, CheckInRulesService, MeService, PunchesService, PunchPhotosService, MyAttendanceService, MyCorrectionsService, ApprovalsService, PunchCleanupService, PunchCleanupScheduler, PunchCleanupProcessor],
+  controllers: [AttendanceController, AttendanceReportsController, ApprovalsController, CheckInRulesController, PunchesController, MyAttendanceController, MyCorrectionsController],
+  providers: [AttendanceService, AttendanceReportsService, AttendanceChangesService, OpenPunchService, CheckInRulesService, MeService, PunchesService, PunchPhotosService, MyAttendanceService, MyCorrectionsService, ApprovalsService, PunchCleanupService, PunchCleanupScheduler, PunchCleanupProcessor],
   exports: [ApprovalsService, MeService, MyAttendanceService],
 })
 export class AttendanceModule {}
