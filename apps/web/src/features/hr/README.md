@@ -14,6 +14,7 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | Attendance: the day, the month, corrections, selfies | **Connected** to the API. Part of every build, for companies with attendance switched on |
 | Home | **Connected** to the API. Part of every build, for companies with it switched on |
 | Approvals: what waits for HR about attendance and phones, and what HR decided | **Connected** to the API. Part of every build, for companies with attendance switched on |
+| Messages: the list behind the bell, and emails to HR and the Owner | **Connected** to the API. Part of every build, for companies with it switched on |
 | Reports: attendance, late, absent, as Excel, CSV or PDF too | **Connected** to the API. Part of every build, for companies with attendance switched on |
 | Leave and permission | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
 
@@ -79,6 +80,19 @@ with the record: one from before these fields refuses their names.
 The new payroll has the `hr-payroll` feature flag, off by default. The payroll pages ask `GET /payroll/setup`: `PAYROLL_OFF`,
 or a server that does not know the address, means that it is off. While it is off, or nobody can tell, payroll is as it was
 without it.
+
+Messages have their own switch, the `hr-messages` feature flag, off by default. With it on, and only then:
+
+- HR and the Owner see behind the bell what waits in Approvals, in one line that leads there. Each person has at most one
+  unread line of it, and it goes away when nothing waits any more. While something waits, one email a day goes out at 9:00.
+  What only the Owner can decide goes to the Owner alone, and a new request of that kind is sent to them at once.
+- The Owner is told who was added, who leaves or stays and whose joining day changed, when somebody else entered it. The
+  email about it comes in the evening. What the Owner is told of pay and bank details does not need this switch.
+- The HR app has a list of what concerns the person: `GET /hr/me/notices`. It is worked out from the history, the requests
+  and the days each time. Only what somebody has opened is stored.
+
+What waits needs attendance switched on too. The HR app does not get messages on a locked phone yet: that needs a Firebase
+project for the app first.
 
 App logins show only for companies with the `hr-app-logins` feature flag. A login that is already open, and the phones it
 is used on, still show on the employee's page without it. A new phone waits until the Owner or HR approves it, unless the company accepts new phones at once (`/hr/settings/company`).
