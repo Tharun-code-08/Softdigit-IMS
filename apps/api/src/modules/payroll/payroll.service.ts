@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, PayrollRunStatus, Prisma, RoleName } from '@prisma/client';
+import { AuditAction, PayrollRunStatus, PayType, Prisma, RoleName } from '@prisma/client';
 import { AuditService, type AuditLogParams } from '../audit/audit.service';
 import { throwDuplicateRecordConflict } from '../../common/errors/duplicate-conflict';
 import { assertPayShown, isPayHiddenFrom, PayHidden } from '../../common/auth/hidden-pay';
@@ -25,7 +25,7 @@ import type { PayRunDto } from './dto/pay-run.dto';
 import type { PayslipLineDto } from './dto/payslip-line.dto';
 import type { ReturnRunDto } from './dto/return-run.dto';
 import type { ReviewRunDto } from './dto/review-run.dto';
-import { payMonth } from './month-pay';
+import { payMonth, type PayMonth } from './month-pay';
 import { assertKindIsSet, endComponent, enterPayLine, recordPayEnded, replayLines } from './pay-line-writes';
 import { formatDay, NOT_CORRECTED, parseDay, payLineState, type PayLineSpan } from './pay-lines';
 import { monthInWords } from './pay-months';
@@ -445,12 +445,22 @@ export class PayrollService {
       select: {
         id: true, periodYear: true, periodMonth: true, status: true,
         grossTotal: true, deductionsTotal: true, netTotal: true, employeeCount: true,
-        approvedAt: true, paidAt: true, paymentReference: true, paymentDate: true,
+        reviewedAt: true, approvedAt: true, paidAt: true, paymentReference: true, paymentDate: true,
       },
     });
     if (user.role === RoleName.OWNER) return runs;
     const hidden = await this.hiddenPayIn(this.prisma, companyId, runs.map(({ id }) => id));
     return runs.map((run) => ({ ...run, ...withoutHidden(run, hidden.get(run.id)) }));
+  }
+
+  /** The people who work here on this day without any pay set for it, by the check of a run. Paid per hour counts as set once there is an amount. */
+  async withoutPayOn(user: RequestUser, day: Date): Promise<{ id: string; name: string }[]> {
+    const oneDay = { start: day, end: day, days: 1 };
+    const { employees, payLines } = await this.loadRunFacts(this.prisma, requireCompanyId(user), oneDay);
+    // A run says HOURLY of everybody who is marked as paid per hour, with an amount or without. Here only their lines count.
+    const shown = employees.filter((employee) => !isPayHiddenFrom(user, employee)).map((employee) => ({ ...employee, payType: PayType.MONTHLY }));
+    const { notCalculated } = selectRunStaff(shown, payLines, oneDay);
+    return notCalculated.filter(({ reason }) => reason === 'NO_PAY_LINES').map(({ employeeId, name }) => ({ id: employeeId, name }));
   }
 
   async getRun(user: RequestUser, id: string) {
@@ -907,6 +917,17 @@ export class PayrollService {
   /** Who the run's month pays and who it leaves out, from two grouped reads. */
   private async loadRunStaff(db: Tx, companyId: string, run: RunPeriod) {
     const month = payMonth(run.periodYear, run.periodMonth);
+    const { employees, payLines } = await this.loadRunFacts(db, companyId, month);
+    // Hidden people are in no run, the Owner's view included: the Owner pays them outside the website. Taken out here, so
+    // their names are not among the people left out either; only how many there are is told.
+    const staff = selectRunStaff(employees.filter(({ payHiddenAt }) => !payHiddenAt), payLines, month);
+    const hidden = selectRunStaff(employees.filter(({ payHiddenAt }) => payHiddenAt), payLines, month);
+    const ownerOnly = new Set([...hidden.included.map(({ employee }) => employee.id), ...hidden.notCalculated.map(({ employeeId }) => employeeId)]);
+    return { ...staff, ownerOnly };
+  }
+
+  /** Everybody who can belong in a run of these days, and every pay line that can count in it. */
+  private async loadRunFacts(db: Tx, companyId: string, month: PayMonth) {
     const employees = await db.employee.findMany({
       where: {
         companyId,
@@ -931,12 +952,7 @@ export class PayrollService {
         component: { select: { name: true, type: true } },
       },
     });
-    // Hidden people are in no run, the Owner's view included: the Owner pays them outside the website. Taken out here, so
-    // their names are not among the people left out either; only how many there are is told.
-    const staff = selectRunStaff(employees.filter(({ payHiddenAt }) => !payHiddenAt), payLines, month);
-    const hidden = selectRunStaff(employees.filter(({ payHiddenAt }) => payHiddenAt), payLines, month);
-    const ownerOnly = new Set([...hidden.included.map(({ employee }) => employee.id), ...hidden.notCalculated.map(({ employeeId }) => employeeId)]);
-    return { ...staff, ownerOnly };
+    return { employees, payLines };
   }
 
   /** What hidden people have in these runs. Only a run from before the mark, or built by an older server, holds any. */

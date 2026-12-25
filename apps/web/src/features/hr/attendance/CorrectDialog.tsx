@@ -1,13 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { useCorrectDays, type Change, type DayRef, type ResultLine, type Results } from '@/hooks/use-attendance';
 import { showActionSuccess } from '@/lib/action-feedback';
-import { formatDay } from '../data/dates';
 import { NO_PROBLEM, saveProblem } from '../roster/save-problem';
 import { Banner, Button, Note } from '../ui/basics';
 import { CancelButton, Modal } from '../ui/dialogs';
 import { ChoiceCards, SelectField, TextArea, TextField } from '../ui/fields';
 import { changeOf, correctProblems, fieldsOf, MOST_DAYS, RESULTS, startForm, type CorrectForm } from './correct-form';
 import { monthDayText } from './day-text';
+import { NOT_DONE, ResultLines } from './ResultLines';
 
 const KINDS = [
   { value: 'RESULT', title: 'Change the result', body: 'What the day counts as. The times stay as they are.' },
@@ -15,7 +15,6 @@ const KINDS = [
 ] as const;
 
 export const daysText = (count: number) => `${count} ${count === 1 ? 'day' : 'days'}`;
-const NOT_DONE = 'That was not possible. Try again.';
 
 type CorrectDialogProps = {
   title: string;
@@ -77,7 +76,7 @@ export function CorrectDialog({ title, about, days, kind, who, onClose, onSaved 
     return (
       <Modal title={saved.done > 0 ? `Saved for ${saved.done} of ${daysText(saved.results.length)}` : 'Nothing was changed'} onClose={onClose} footer={<Button onClick={onClose}>Done</Button>}>
         <Banner tone="warning" title={`Not changed: ${daysText(saved.results.length - saved.done)}`} />
-        <Lines label="Days that were not changed" lines={saved.results.filter((line) => !line.ok)} />
+        <ResultLines label="Days that were not changed" lines={saved.results.filter((line) => !line.ok)} />
       </Modal>
     );
   }
@@ -108,7 +107,7 @@ export function CorrectDialog({ title, about, days, kind, who, onClose, onSaved 
       {shown && (one ? <OneDay line={shown[0]} /> : (
         <>
           <Banner tone={possible === shown.length ? 'info' : 'warning'} title={`This changes ${possible} of ${daysText(shown.length)}`} message={possible < shown.length && 'The other days stay as they are. The list says why.'} />
-          <Lines label="What changes" lines={shown} />
+          <ResultLines label="What changes" lines={shown} />
         </>
       ))}
       {problem.window && <Banner tone="danger" title={problem.window} />}
@@ -148,23 +147,4 @@ function ResultFields({ form, errors, onChange }: FieldsProps) {
 function OneDay({ line }: { line: ResultLine | undefined }) {
   if (!line?.ok || !line.after) return <Banner tone="danger" title={line?.problem ?? NOT_DONE} />;
   return <Banner tone="info" title={`The day will be: ${monthDayText(line.after)}`} message={line.before && `Now: ${monthDayText(line.before)}`} />;
-}
-
-/** A list that scrolls, so the keyboard has to reach it. */
-function Lines({ label, lines }: { label: string; lines: ResultLine[] }) {
-  return (
-    <ul aria-label={label} tabIndex={0} className="hr-sub max-h-60 shrink-0 overflow-y-auto">
-      {lines.map((line) => (
-        <li key={`${line.employeeId} ${line.date}`} className="border-t border-hr-pressed py-3 first:border-t-0">
-          <p className="font-semibold">{line.name}, {formatDay(line.date)}</p>
-          {line.ok && line.before && line.after ? (
-            <>
-              <p className="text-hr-muted">Now: {monthDayText(line.before)}</p>
-              <p>Then: {monthDayText(line.after)}</p>
-            </>
-          ) : <p className="text-hr-danger">{line.problem ?? NOT_DONE}</p>}
-        </li>
-      ))}
-    </ul>
-  );
 }

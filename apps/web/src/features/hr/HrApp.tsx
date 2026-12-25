@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { useHrSettings } from '@/hooks/use-hr-settings';
 import { lazyPage } from '@/lib/lazy-page';
 import { PermissionOnly, Protected } from '@/routes/guards';
+import { ApprovalsPage } from './approvals/ApprovalsPage';
 import { AttendanceMonthPage } from './attendance/AttendanceMonthPage';
 import { AttendancePage } from './attendance/AttendancePage';
 import { SelfieCheckPage } from './attendance/SelfieCheckPage';
@@ -11,6 +12,7 @@ import { EmployeeFormPage } from './employees/EmployeeFormPage';
 import { EmployeePage } from './employees/EmployeePage';
 import { EmployeesPage } from './employees/EmployeesPage';
 import { HistoryPage } from './history/HistoryPage';
+import { HomePage } from './home/HomePage';
 import { HrLayout } from './HrLayout';
 import { ImportPage } from './import/ImportPage';
 import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
@@ -43,6 +45,7 @@ export function HrApp() {
   return (
     <Routes>
       <Route element={<Protected><HrLayout /></Protected>}>
+        <Route index element={<HomePage />} />
         <Route path="employees" element={<EmployeesPage />} />
         <Route path="employees/new" element={allowed('employee:write', <PeopleForm />)} />
         <Route path="employees/import" element={allowed('employee:write', <Import />)} />
@@ -67,18 +70,16 @@ export function HrApp() {
           <Route path="attendance/month" element={<AttendanceMonthPage />} />
           <Route path="attendance/selfies" element={allowed('attendance:private', <SelfieCheckPage />)} />
         </Route>
+        <Route element={allowed('employee:write', <Approvals />)}>
+          <Route path="approvals" element={<ApprovalsPage />} />
+        </Route>
         <Route element={allowed('employee:read', <AttendanceSwitch />)}>
           <Route path="roster" element={<RosterPage />} />
           <Route path="roster/shifts" element={<ShiftsPage />} />
           <Route path="roster/holidays" element={<HolidaysPage />} />
           <Route path="roster/shops" element={<ShopRulesPage />} />
         </Route>
-        {!SampleApp && (
-          <>
-            <Route index element={<Navigate to="/hr/employees" replace />} />
-            <Route path="*" element={<PageNotFound to="/hr/employees" label="Open employees" />} />
-          </>
-        )}
+        {!SampleApp && <Route path="*" element={<PageNotFound to="/hr/employees" label="Open employees" />} />}
       </Route>
       {SampleApp && <Route path="*" element={<SampleApp />} />}
     </Routes>
@@ -109,6 +110,11 @@ function ImportSwitch() {
 function Attendance() {
   if (useHrCan().changePeople) return <AttendanceSwitch title="Attendance" tabs={null} />;
   return <ForHr title="Attendance is for the Owner and HR" body="Ask the Owner or HR when you need to know something about it." />;
+}
+
+function Approvals() {
+  if (useHrCan().changePeople) return <AttendanceSwitch title="Approvals" tabs={null} />;
+  return <ForHr title="Approvals are for the Owner and HR" body="Ask the Owner or HR when something waits too long." />;
 }
 
 /** It names people whose records are not complete. */

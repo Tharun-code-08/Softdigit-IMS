@@ -69,6 +69,7 @@ import { AttendanceModule } from './modules/attendance/attendance.module';
 import { HrAppModule } from './modules/hr-app/hr-app.module';
 import { EmployeeImportModule } from './modules/employee-import/employee-import.module';
 import { HrDocumentsModule } from './modules/hr-documents/hr-documents.module';
+import { HrHomeModule } from './modules/hr-home/home.module';
 import { HrJobModule } from './modules/hr-job/hr-job.module';
 import { HrNoticeModule } from './modules/hr-notice/hr-notice.module';
 import { HrOwnerAlertsModule } from './modules/hr-owner-alerts/hr-owner-alerts.module';
@@ -273,6 +274,7 @@ const envFileCandidates = resolveEnvFilePaths(__dirname);
     HrSetupModule,
     HrSettingsModule,
     SetupListModule,
+    HrHomeModule,
     AttendanceModule,
     HrNoticeModule,
     HrOwnerAlertsModule,

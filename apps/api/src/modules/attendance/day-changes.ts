@@ -81,12 +81,21 @@ export const basisOn = ({ days }: Pick<AttendanceFacts, 'days'>, date: string) =
 export function whyNotConfirmed(day: Day, days: Day[], { seen, alone }: { seen: Date; alone: boolean }, clock: Clock): string | null {
   if (!day.closedAt) return 'This day has no automatic end any more. Load the page again.';
   if (Date.parse(day.closedAt) !== seen.getTime()) return 'The time is another one now. Load the page again.';
-  if (alone) return null;
-  const hasTwoTimes = day.checkOut !== null || day.punches.some(({ kind, state }) => kind === 'OUT' && state === 'REFUSED');
-  if (hasTwoTimes) return 'There are two times to choose from. Confirm this day alone.';
-  const untilThen = days.filter(({ date }) => date.slice(0, 7) === day.date.slice(0, 7) && date <= day.date).filter((one) => forgotCheckOut(one, clock));
-  if (untilThen.length < FORGOTTEN_ALONE || !forgotCheckOut(day, clock)) return null;
-  return `This person forgot to check out ${untilThen.length} times this month. Confirm this day alone.`;
+  const why = alone ? null : whyAlone(day, days, clock);
+  if (why === 'TWO_TIMES') return 'There are two times to choose from. Confirm this day alone.';
+  return why && `This person forgot to check out ${forgottenUntil(day, days, clock)} times this month. Confirm this day alone.`;
+}
+
+/** Why HR settles the end of this day by itself and not together with others; null when it can go with them. */
+export function whyAlone(day: Day, days: Day[], clock: Clock): 'TWO_TIMES' | 'FORGOTTEN_OFTEN' | null {
+  if (day.checkOut !== null || day.punches.some(({ kind, state }) => kind === 'OUT' && state === 'REFUSED')) return 'TWO_TIMES';
+  return forgottenUntil(day, days, clock) >= FORGOTTEN_ALONE ? 'FORGOTTEN_OFTEN' : null;
+}
+
+/** Which forgotten check-out of its month this day is; 0 when it is none. `days`: from the first one of that month. */
+export function forgottenUntil(day: Day, days: Day[], clock: Clock): number {
+  if (!forgotCheckOut(day, clock)) return 0;
+  return days.filter(({ date }) => date.slice(0, 7) === day.date.slice(0, 7) && date <= day.date).filter((one) => forgotCheckOut(one, clock)).length;
 }
 
 type Shown = Pick<Day, 'checkIn' | 'checkOut' | 'first' | 'second'>;

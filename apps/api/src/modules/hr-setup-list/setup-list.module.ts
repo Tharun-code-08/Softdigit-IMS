@@ -12,5 +12,6 @@ import { SetupListService } from './setup-list.service';
   imports: [WorkflowEngineModule, HrOfficeModule, StaffLoginsModule, HrNoticeModule, HrSetupModule],
   controllers: [SetupListController],
   providers: [SetupListService],
+  exports: [SetupListService],
 })
 export class SetupListModule {}

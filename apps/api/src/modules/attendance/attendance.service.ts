@@ -1,35 +1,33 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, Prisma } from '@prisma/client';
-import { HrOffice, type HrRules } from '../../common/auth/hr-office.service';
+import { AuditAction } from '@prisma/client';
+import { HrOffice } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import type { RequestUser } from '../../common/types/request-user';
 import { businessDate } from '../../common/utils/business-date';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
-import { requireCompanyId } from '../../common/utils/shop-scope';
-import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { firstOpenDay, period, refused } from '../hr-setup/refusals';
-import { shopOn } from '../hr-setup/roster-day';
 import { NO_SHOP } from '../hr-setup/roster.dto';
-import { workingDays } from '../hr-setup/roster.loader';
-import { formatDay, parseDay } from '../payroll/pay-lines';
+import { parseDay } from '../payroll/pay-lines';
 import type { ExportedDto, ListAttendanceDto, ListAttendanceMonthDto, PersonDto } from './attendance.dto';
 import type { PersonFacts } from './attendance.loader';
+import { askedOf } from './correction-requests';
 import { seenOf } from './day-changes';
 import { countDays, forgotCheckOut, isWaiting, monthDay, type MonthDay } from './day-counts';
 import type { Day } from './day-result';
+import type { AskedCorrectionDto } from './my-corrections.dto';
+import { listPeople, openForHr, personOf, type Listed } from './people';
 import { loadDays, monthOf } from './person-days';
+import { placeOf, type PlacedRow } from './today';
 
 const MONTH_PAGE = 60;
-const MAX_EXPORTED_DAYS = 62;
+/** A list of decisions or old requests can reach further back than the days on the pages. */
+const MAX_EXPORTED_DAYS = 400;
 
 export type DayRow = PersonDto & { day: Day; waiting: boolean };
 export type MonthRow = PersonDto & { waiting: number; late: number; absent: number; days: MonthDay[] };
-export type PersonDay = DayRow & { forgottenThisMonth: number; canChange: boolean; mayOpenPhotos: boolean; seen: string };
-
-type Listed = { id: string; name: string; employeeCode: string; designation: string | null };
-type Page = { from: Date; to: Date; shopId?: string; /** The day on which it is the home shop. */ shopDay: Date; cursor?: string; take?: number };
+export type PersonDay = DayRow & { request: AskedCorrectionDto | null; forgottenThisMonth: number; canChange: boolean; mayOpenPhotos: boolean; seen: string };
 
 /** What HR sees of everybody's attendance. */
 @Injectable()
@@ -41,15 +39,17 @@ export class AttendanceService {
   ) {}
 
   /** Everybody at once and not in pages, so that the page can count. */
-  async ofDay(user: RequestUser, { date, shopId }: ListAttendanceDto): Promise<DayRow[]> {
+  async ofDay(user: RequestUser, { date, shopId }: ListAttendanceDto): Promise<PlacedRow[]> {
     const { companyId, now, timeZone } = await this.open(user);
     const day = parseDay(date);
-    const people = await this.people(companyId, { from: day, to: day, shopId, shopDay: day });
+    const people = await listPeople(this.prisma, companyId, { from: day, to: day, shopId, shopDay: day });
     const daysOf = await loadDays(this.prisma, { companyId, employeeIds: people.map(({ id }) => id), from: day, to: day, now, timeZone });
     // Somebody can be deleted since the people were read.
     return people.flatMap((listed) => {
       const theirs = daysOf.get(listed.id);
-      return theirs ? [dayRow(listed, theirs.person, theirs.days[0])] : [];
+      if (!theirs) return [];
+      const [ofDay] = theirs.days;
+      return [{ ...dayRow(listed, theirs.person, ofDay), place: placeOf(ofDay) }];
     });
   }
 
@@ -59,7 +59,7 @@ export class AttendanceService {
     const today = businessDate(now, timeZone);
     const shopDay = to < today ? to : today;
     const take = clampTake(asked ?? MONTH_PAGE);
-    const { items, meta } = buildMeta(await this.people(companyId, { from, to, shopId, shopDay, cursor, take: take + 1 }), take);
+    const { items, meta } = buildMeta(await listPeople(this.prisma, companyId, { from, to, shopId, shopDay, cursor, take: take + 1 }), take);
     const daysOf = await loadDays(this.prisma, { companyId, employeeIds: items.map(({ id }) => id), from, to, now, timeZone });
     const data = items.flatMap((listed): MonthRow[] => {
       const theirs = daysOf.get(listed.id);
@@ -75,8 +75,9 @@ export class AttendanceService {
     const employeeId = asked.toLowerCase();
     const { companyId, office, now, timeZone } = await this.open(user);
     const [from, to] = monthOf(parseDay(date));
-    const [employee, daysOf] = await Promise.all([
+    const [employee, request, daysOf] = await Promise.all([
       this.prisma.employee.findFirst({ where: { id: employeeId, companyId }, select: { id: true, name: true, employeeCode: true, designation: true, userId: true } }),
+      this.prisma.hrCorrectionRequest.findFirst({ where: { companyId, employeeId, date: parseDay(date), status: 'WAITING' } }),
       loadDays(this.prisma, { companyId, employeeIds: [employeeId], from, to, now, timeZone }),
     ]);
     const theirs = daysOf.get(employeeId);
@@ -85,6 +86,7 @@ export class AttendanceService {
     const isOpen = parseDay(date) >= firstOpenDay(businessDate(now, timeZone));
     return {
       ...dayRow(employee, theirs.person, day),
+      request: request && askedOf(request),
       forgottenThisMonth: theirs.days.filter((one) => forgotCheckOut(one, { now, timeZone })).length,
       canChange: isOpen && !office.isOwn(employee),
       mayOpenPhotos: holdsPermission(user.permissions ?? [], 'attendance:private'),
@@ -102,37 +104,9 @@ export class AttendanceService {
     return { ok: true };
   }
 
-  private async open(user: RequestUser): Promise<{ companyId: string; office: HrRules; now: Date; timeZone: string }> {
-    const companyId = requireCompanyId(user);
-    const office = await this.hrOffice.rulesFor(user);
-    // For reading too: the plan shows attendance to nobody else.
-    office.assertMayChangePeople();
-    return { companyId, office, now: new Date(), timeZone: await companyTimeZone(this.prisma, companyId) };
+  private open(user: RequestUser) {
+    return openForHr(this.prisma, this.hrOffice, user);
   }
-
-  /** The people who work here on at least one of the days, by name. */
-  private people(companyId: string, { from, to, shopId, shopDay, cursor, take }: Page): Promise<Listed[]> {
-    const shop = shopId === NO_SHOP ? null : shopId;
-    // The same as shopOn in roster-day.ts, and as loadRoster for somebody without any line.
-    const ofShop = Prisma.sql`AND (CASE WHEN EXISTS (SELECT 1 FROM hr_home_shops h WHERE h.employee_id = e.id)
-      THEN (
-        SELECT h.shop_id FROM hr_home_shops h WHERE h.employee_id = e.id AND (h.valid_from IS NULL OR h.valid_from <= ${formatDay(shopDay)}::date)
-        ORDER BY h.valid_from DESC NULLS LAST LIMIT 1
-      )
-      ELSE e.shop_id END) IS NOT DISTINCT FROM ${shop}::uuid`;
-    return this.prisma.$queryRaw<Listed[]>`
-      SELECT e.id, e.name, e.employee_code AS "employeeCode", e.designation
-      FROM employees e ${workingDays(from, to)}
-      WHERE e.company_id = ${companyId}::uuid
-        ${shopId === undefined ? Prisma.empty : ofShop}
-        ${cursor ? Prisma.sql`AND (e.name, e.id) > (SELECT c.name, c.id FROM employees c WHERE c.id = ${cursor}::uuid AND c.company_id = ${companyId}::uuid)` : Prisma.empty}
-      ORDER BY e.name, e.id ${take ? Prisma.sql`LIMIT ${take}` : Prisma.empty}`;
-  }
-}
-
-function personOf({ id, name, employeeCode, designation }: Listed, { person, shops }: PersonFacts, day: Date): PersonDto {
-  const shop = shops.find((one) => one.id === shopOn(person, day));
-  return { employeeId: id, name, employeeCode, designation, shop: shop ? { id: shop.id, name: shop.name } : null };
 }
 
 const dayRow = (listed: Listed, person: PersonFacts, day: Day): DayRow => ({ ...personOf(listed, person, parseDay(day.date)), day, waiting: isWaiting(day) });

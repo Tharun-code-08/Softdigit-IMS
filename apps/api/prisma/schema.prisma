@@ -670,6 +670,7 @@ model Company {
   hrPunchDecisions            HrPunchDecision[]
   hrConfirmedEnds             HrConfirmedEnd[]
   hrDayCorrections            HrDayCorrection[]
+  hrCorrectionRequests        HrCorrectionRequest[]
   hrCompanyRules              HrCompanyRule[]
   hrSettingVersions           HrSettingVersion[]
   hrPayroll                   HrPayroll?
@@ -1818,6 +1819,7 @@ model User {
   hrConfirmedEnds          HrConfirmedEnd[]
   hrDayCorrections         HrDayCorrection[]           @relation("HrDayCorrector")
   hrDayCorrectionsUndone   HrDayCorrection[]           @relation("HrDayCorrectionUndoer")
+  hrCorrectionRequests     HrCorrectionRequest[]
   hrNoticesPublished       HrNotice[]                  @relation("HrNoticePublisher")
   hrNoticesEdited          HrNotice[]                  @relation("HrNoticeEditor")
   hrNoticeAnswers          HrNoticeAnswer[]
@@ -12116,6 +12118,7 @@ model Employee {
   punches       HrPunch[]
   confirmedEnds HrConfirmedEnd[]
   corrections   HrDayCorrection[]
+  correctionRequests HrCorrectionRequest[]
   noticeAnswers HrNoticeAnswer[]
 
   @@unique([companyId, employeeCode])
@@ -12997,12 +13000,59 @@ model HrDayCorrection {
   employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   correctedBy User?    @relation("HrDayCorrector", fields: [correctedById], references: [id], onDelete: SetNull)
   undoneBy    User?    @relation("HrDayCorrectionUndoer", fields: [undoneById], references: [id], onDelete: SetNull)
+  /// It was made because the person asked for it.
+  request     HrCorrectionRequest?
 
   @@index([employeeId, date])
   @@index([companyId])
   @@index([correctedById])
   @@index([undoneById])
   @@map("hr_day_corrections")
+}
+
+enum HrRequestStatus {
+  WAITING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// HR: what a person asked HR to correct on one of their days, and the answer. A yes makes the correction. At most one
+/// of a person and a day is WAITING, by a partial unique index in the migration.
+model HrCorrectionRequest {
+  id               String          @id @default(uuid()) @db.Uuid
+  companyId        String          @map("company_id") @db.Uuid
+  employeeId       String          @map("employee_id") @db.Uuid
+  /// Made by the app, once per request.
+  key              String          @db.Uuid
+  date             DateTime        @db.Date
+  /// Asked for, at least one of the two. Null: it stays as it is.
+  checkIn          DateTime?       @map("check_in") @db.Timestamptz(6)
+  checkOut         DateTime?       @map("check_out") @db.Timestamptz(6)
+  /// The times that counted when it was sent; recordedClosedAt when the day was closed automatically.
+  recordedCheckIn  DateTime?       @map("recorded_check_in") @db.Timestamptz(6)
+  recordedCheckOut DateTime?       @map("recorded_check_out") @db.Timestamptz(6)
+  recordedClosedAt DateTime?       @map("recorded_closed_at") @db.Timestamptz(6)
+  reason           String          @db.VarChar(500)
+  askedAt          DateTime        @map("asked_at") @db.Timestamptz(6)
+  status           HrRequestStatus @default(WAITING)
+  /// Also when the person took it back.
+  decidedAt        DateTime?       @map("decided_at") @db.Timestamptz(6)
+  decidedById      String?         @map("decided_by_id") @db.Uuid
+  /// What HR wrote. The person reads it.
+  comment          String?         @db.VarChar(500)
+  correctionId     String?         @unique @map("correction_id") @db.Uuid
+
+  company    Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee   Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  decidedBy  User?            @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+  correction HrDayCorrection? @relation(fields: [correctionId], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, key])
+  @@index([employeeId, askedAt])
+  @@index([companyId, status, decidedAt])
+  @@index([decidedById])
+  @@map("hr_correction_requests")
 }
 
 enum HrNoticeReply {
