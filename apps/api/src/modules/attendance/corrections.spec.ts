@@ -45,7 +45,8 @@ describe('a typed check-in', () => {
     const result = day(PLAIN, WITH_BREAK, [typed(`24 ${time}`, null)]);
     expect(ends(result)).toEqual([`24 ${time}`, '24 18:00']);
     expect(minutes(result)).toEqual([worked, late, 0, 0]);
-    expect(result.waitingForHr).toBe(false);
+    // Only a half that was missed is left for HR.
+    expect(result.waitingForHr).toBe(result.first === 'ABSENT');
   });
 
   it('with only a check-out of the phone: the day is whole', () => {
@@ -109,7 +110,7 @@ describe('a typed check-out', () => {
     const result = day(PLAIN, WITH_BREAK, [typed(null, `24 ${time}`)]);
     expect(ends(result)).toEqual(['24 09:30', `24 ${time}`]);
     expect(minutes(result)).toEqual([worked, 30, early, extra]);
-    expect(result.waitingForHr).toBe(false);
+    expect(result.waitingForHr).toBe(result.second === 'ABSENT');
   });
 
   it('closes the check-in after the break', () => {
@@ -147,7 +148,7 @@ describe('both times typed', () => {
   });
 
   it('one half', () => {
-    expect(short(day(GENERAL, [], [typed('24 14:00', '24 18:00')]))).toBe('DONE ABSENT PRESENT');
+    expect(short(day(GENERAL, [], [typed('24 14:00', '24 18:00')]))).toBe('DONE ABSENT PRESENT waits');
   });
 
   it('with check-ins: the breaks in the middle stay, and the list shows what the phone sent', () => {
@@ -210,7 +211,7 @@ describe('typed times count for every way of checking in and every kind of day',
     const result = day(GENERAL, [], [typed('24 09:25', '24 17:00')], { day: { way } });
     expect(short(result)).toBe('DONE PRESENT PRESENT');
     expect(minutes(result)).toEqual([395, 25, 60, 0]);
-    expect(short(day(GENERAL, [], [typed('24 14:00', '24 18:00')], { day: { way } }))).toBe('DONE ABSENT PRESENT');
+    expect(short(day(GENERAL, [], [typed('24 14:00', '24 18:00')], { day: { way } }))).toBe('DONE ABSENT PRESENT waits');
   });
 
   it('one time where HR marks the day: still to be marked. Where no check-in is needed: still present. Both wait, and nothing is closed', () => {

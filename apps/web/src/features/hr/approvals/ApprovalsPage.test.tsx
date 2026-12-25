@@ -522,6 +522,7 @@ describe('what was decided', () => {
       decided({ id: 'p7', kind: 'CHECK_IN', decision: 'REJECTED', by: null, request: null, punch: { kind: 'OUT', time: at('19:40', '2026-12-21') }, comment: 'Not there' }),
       decided({ id: 'c1', kind: 'CHECK_OUT', decision: 'CONFIRMED', request: null, times: { checkIn: null, checkOut: at('18:00', '2026-12-21') } }),
       decided({ id: 'c2', kind: 'DAY', decision: 'CORRECTED', request: null, result: { first: 'PRESENT', second: 'ABSENT' } }),
+      decided({ id: 'k1', kind: 'DAY', decision: 'KEPT', request: null, comment: 'Nobody worked' }),
       decided({ id: 'ph1', kind: 'NEW_PHONE', date: null, decision: 'SIGNED_OUT', request: null, phoneName: 'Vivo Y18' }),
     ] : [] });
     open();
@@ -530,13 +531,14 @@ describe('what was decided', () => {
     expect(address()).toBe('/hr/approvals?tab=decided');
     expect(screen.getByText('What HR decided about attendance and phones in the last 30 days, the newest first.')).toBeInTheDocument();
     expect(screen.queryByText(/^What waits for HR/)).not.toBeInTheDocument();
-    await screen.findByText('5 decided');
+    await screen.findByText('6 decided');
     const rows = screen.getAllByRole('row').slice(1).map((row) => row.textContent);
     const parts = [
       ['Correction', 'Approved', 'Asked for: out 19:05', 'Answer: “All right”', 'Meena', '22 Dec 2026, 10:00'],
       ['Check-in', 'Rejected', 'Check-out 19:40', '“Not there”', 'A former user'],
       ['Check-out', 'Confirmed', 'End of the work: 18:00'],
       ['Day', 'Corrected', 'Result set to: First half present, second half absent'],
+      ['Day', 'Kept as it is', '“Nobody worked”'],
       ['New phone', 'Signed out', 'Vivo Y18'],
     ];
     parts.forEach((words, index) => words.forEach((text) => expect(rows[index]).toContain(text)));

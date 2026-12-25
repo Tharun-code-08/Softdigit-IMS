@@ -75,6 +75,8 @@ export type Day = {
   extraMinutes: number;
   punches: Punch[];
   corrected: Corrected | null;
+  /** HR looked at the day and left it as it is. Null when nobody did, or once something about the day has changed. A server that cannot do this yet sends nothing. */
+  kept?: { reason: string; by: string | null; at: string } | null;
 };
 
 export type Person = { employeeId: string; name: string; employeeCode: string; designation: string | null; shop: Shop | null };
@@ -205,6 +207,11 @@ export const useUndoCorrection = () =>
 /** The same correction once more, for the day as it is now. */
 export const useKeepCorrection = () =>
   useAttendanceMutation(async ({ id, seen }: { id: string; seen: string }) => apiData(await api.post(`/attendance/corrections/${id}/keep`, { seen })) as { ok: true });
+
+/** Leaves a day as it is: nobody worked on a holiday although there was a shift. */
+export const useKeepDay = () =>
+  useAttendanceMutation(async ({ employeeId, date, ...input }: DayRef & { reason: string; seen: string }) =>
+    apiData(await api.post(`/attendance/people/${encodeURIComponent(employeeId)}/${date}/keep`, input)) as { ok: true });
 
 /** `photo` is a JPEG as base64. Both are null when nothing is there, or no longer. */
 export type OpenedPunch = { photo: string | null; point: { latitude: number; longitude: number; accuracy: number } | null };

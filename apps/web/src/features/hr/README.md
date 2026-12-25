@@ -176,6 +176,7 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   them, and they never stop a save.
 - `attendance/day-text.ts` has every word for a day: its result, its groups, and why it waits for HR. The server works the
   day out and never sends a sentence for it. A new state or mark there needs its word here and in `ui/status.ts`.
+  A day that HR left as it is has `kept` with the reason: a shift on a holiday on which nobody worked.
   Which group somebody is in is `place`, from the server too, so that this page and Home count the same.
 - `attendance/clock.ts` shows instants by the clocks of the company, with the date when it is another day than the one shown.
 - `attendance/CorrectDialog.tsx` is the one window for times and results by hand, for one day or many. It saves only after

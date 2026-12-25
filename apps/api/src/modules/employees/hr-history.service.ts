@@ -39,7 +39,8 @@ const SETUP = Object.keys({
   NOTICE_PUBLISHED: 1, NOTICE_TAKEN_BACK: 1,
 } satisfies Record<SetupAction, 1>);
 const ATTENDANCE = Object.keys({
-  CHECK_INS_ACCEPTED: 1, CHECK_INS_REJECTED: 1, DAY_ENDS_CONFIRMED: 1, DAYS_CORRECTED: 1, CORRECTION_UNDONE: 1, CORRECTION_KEPT: 1, REQUEST_APPROVED: 1, REQUEST_REJECTED: 1,
+  CHECK_INS_ACCEPTED: 1, CHECK_INS_REJECTED: 1, DAY_ENDS_CONFIRMED: 1, DAYS_CORRECTED: 1, CORRECTION_UNDONE: 1, CORRECTION_KEPT: 1, DAY_KEPT: 1,
+  REQUEST_APPROVED: 1, REQUEST_REJECTED: 1,
 } satisfies Record<AttendanceAction, 1>);
 
 /** What people do themselves. After a reset their login is no longer of this company, but the employee still is. */

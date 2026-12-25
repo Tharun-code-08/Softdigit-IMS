@@ -17,7 +17,7 @@ export const KIND: Record<ApprovalKind, { many: string; one: string }> = {
 };
 
 export const DECISION: Record<Decided['decision'], StatusName> = {
-  APPROVED: 'approved', REJECTED: 'rejected', ACCEPTED: 'accepted', CONFIRMED: 'confirmed', CORRECTED: 'corrected', SIGNED_OUT: 'phone-signed-out',
+  APPROVED: 'approved', REJECTED: 'rejected', ACCEPTED: 'accepted', CONFIRMED: 'confirmed', CORRECTED: 'corrected', KEPT: 'kept', SIGNED_OUT: 'phone-signed-out',
 };
 
 const first = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

@@ -5,13 +5,13 @@ import { rulesOf } from '../hr-setup/hr-shops.service';
 import { loadRoster } from '../hr-setup/roster.loader';
 import { dayAfter, formatDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
-import { withRequests, type Basis, type Correction } from './corrections';
+import { withRequests, type Basis, type Correction, type Kept } from './corrections';
 import type { AttendanceFacts } from './day-result';
 import type { Arrival, PunchFacts, ShopPlace } from './punch';
 import type { AttendanceShop, WorkDayFacts } from './punch-days';
 
 /** Each function here takes a fixed number of queries, however many people and days. Nobody of another company is in an answer. */
-export type AttendanceDb = Parameters<typeof loadRoster>[0] & Pick<Prisma.TransactionClient, '$queryRaw' | 'shop' | 'hrCompanyRule' | 'hrPersonCheckInRule' | 'hrPunchDecision' | 'hrConfirmedEnd' | 'hrDayCorrection'>;
+export type AttendanceDb = Parameters<typeof loadRoster>[0] & Pick<Prisma.TransactionClient, '$queryRaw' | 'shop' | 'hrCompanyRule' | 'hrPersonCheckInRule' | 'hrPunchDecision' | 'hrConfirmedEnd' | 'hrDayCorrection' | 'hrDayKept'>;
 type Who = { companyId: string; employeeId: string };
 
 /** With where the shop is and how strict it is. */
@@ -62,12 +62,12 @@ async function loadWays(db: Pick<AttendanceDb, 'employee' | 'hrPersonCheckInRule
 export const loadWay = async (db: Pick<AttendanceDb, 'employee' | 'hrPersonCheckInRule'>, { companyId, employeeId }: Who): Promise<Way> =>
   (await loadWays(db, companyId, [employeeId])).get(employeeId) ?? { rules: [], dateOfBirth: null };
 
-/** The check-ins tapped on these days, also those that do not count, the ends of days that HR confirmed, and what HR corrected. */
+/** The check-ins tapped on these days, also those that do not count, the ends of days that HR confirmed, what HR corrected, and the days HR kept. */
 export async function loadAllPunches(db: AttendanceDb, companyId: string, employeeIds: string[], from: Date, to: Date, timeZone: string): Promise<Map<string, Came>> {
   const theirs = { companyId, employeeId: { in: employeeIds } };
   const onDays = { ...theirs, date: { gte: from, lte: to } };
   const [first, until] = [startOfDayIn(formatDay(from), timeZone), startOfDayIn(formatDay(dayAfter(to)), timeZone)];
-  const [punches, decisions, shops, confirmed, corrections] = await Promise.all([
+  const [punches, decisions, shops, confirmed, corrections, kept] = await Promise.all([
     readPunches(db, companyId, employeeIds, first, until),
     // The last word of HR first.
     db.hrPunchDecision.findMany({
@@ -77,14 +77,17 @@ export async function loadAllPunches(db: AttendanceDb, companyId: string, employ
     db.shop.findMany({ where: { companyId }, select: { id: true, shopName: true } }),
     db.hrConfirmedEnd.findMany({ where: onDays, select: { employeeId: true, date: true, time: true, confirmedAt: true } }),
     db.hrDayCorrection.findMany({ where: onDays, include: WITH_ORIGIN }),
+    db.hrDayKept.findMany({ where: onDays, select: { employeeId: true, date: true, reason: true, basis: true, keptAt: true, keptBy: { select: { name: true } } } }),
   ]);
   const [confirmedOf, correctionsOf, decisionsOf] = [groupBy(confirmed, (row) => row.employeeId), groupBy(corrections, (row) => row.employeeId), groupBy(decisions, (row) => row.punchId)];
+  const keptOf = groupBy(kept, (row) => row.employeeId);
   const punchesOf = new Map(punches.map((row) => [row.employeeId, row.punches]));
   const shopOf = new Map(shops.map(({ id, shopName }) => [id, { id, name: shopName }]));
   return new Map(employeeIds.map((id) => [id, {
     punches: (punchesOf.get(id) ?? []).map((punch) => punchFacts(punch, shopOf, decisionsOf)),
     confirmed: new Map((confirmedOf.get(id) ?? []).map(({ date, time, confirmedAt }) => [formatDay(date), { time, at: confirmedAt }])),
     corrections: new Map([...groupBy(correctionsOf.get(id) ?? [], ({ date }) => formatDay(date))].map(([date, rows]) => [date, withRequests(rows.map(correctionFacts))])),
+    kept: new Map([...groupBy(keptOf.get(id) ?? [], ({ date }) => formatDay(date))].map(([date, rows]) => [date, rows.map(({ reason, basis, keptAt, keptBy }): Kept => ({ reason, by: keptBy?.name ?? null, at: keptAt, basis: basis as Basis }))])),
   }]));
 }
 

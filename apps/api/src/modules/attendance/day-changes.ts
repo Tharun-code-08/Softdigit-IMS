@@ -26,8 +26,8 @@ export const isOpen = ({ date }: { date: string }, { firstDay, today }: Clock): 
  * The moment of a change: after everything that is there already, because the newest one counts. Two servers do not have
  * exactly the same clock.
  */
-export function momentAfter({ punches, confirmed, corrections }: Pick<AttendanceFacts, 'punches' | 'confirmed' | 'corrections'>, now: Date): Date {
-  const changes = [...punches.flatMap(({ decision }) => decision?.at ?? []), ...[...confirmed.values()].map(({ at }) => at), ...[...corrections.values()].flat().map(({ at }) => at)];
+export function momentAfter({ punches, confirmed, corrections, kept }: Omit<AttendanceFacts, 'days'>, now: Date): Date {
+  const changes = [...punches.flatMap(({ decision }) => decision?.at ?? []), ...[...confirmed.values()].map(({ at }) => at), ...[...corrections.values(), ...kept.values()].flat().map(({ at }) => at)];
   const received = punches.map(({ receivedAt }) => receivedAt.getTime());
   return new Date([...changes.map((at) => at.getTime() + 1), ...received].reduce((latest, time) => Math.max(latest, time), now.getTime()));
 }
@@ -36,9 +36,9 @@ export function momentAfter({ punches, confirmed, corrections }: Pick<Attendance
  * What a day is made of when HR looks at it, as a short text: another one once something came in, HR decided or corrected
  * something, or the day in the roster changed. Not when only time has passed.
  */
-export function seenOf({ facts }: Pick<PersonDays, 'facts'>, { date, way, punches }: Day): string {
+export function seenOf({ facts }: Pick<PersonDays, 'facts'>, { date, way, punches, kept }: Day): string {
   const { times, result } = standing(facts.corrections.get(date) ?? []);
-  const made = [basisOn(facts, date), way, punches.map((punch) => [punch.id, isCounted(punch), punch.decision?.at]), facts.confirmed.get(date), times?.id, result?.id];
+  const made = [basisOn(facts, date), way, punches.map((punch) => [punch.id, isCounted(punch), punch.decision?.at]), facts.confirmed.get(date), times?.id, result?.id, ...(kept ? [kept.at] : [])];
   return createHash('sha256').update(JSON.stringify(made)).digest('base64url').slice(0, 22);
 }
 
@@ -76,6 +76,15 @@ function contentOf(day: Day, change: Change, clock: Clock): Content | string {
 
 /** What the day is now, to be kept with a correction. */
 export const basisOn = ({ days }: Pick<AttendanceFacts, 'days'>, date: string) => basisOf(days.find((day) => day.date === date)!);
+
+const NOTHING_TO_KEEP = 'There is nothing to keep on this day. Load the page again.';
+
+/**
+ * Why a day cannot be kept as it is; null when it can: a shift on a holiday, and nothing says whether they worked. A check-in
+ * that counts says that they did, and a time HR typed has to be completed or undone first.
+ */
+export const whyNotKept = ({ state, holiday, waitingForHr, punches, corrected }: Day): string | null =>
+  (state === 'TO_BE_MARKED' && holiday !== null && waitingForHr && !punches.some(isCounted) && !corrected?.times ? null : NOTHING_TO_KEEP);
 
 /** Why the automatic end of a day cannot be confirmed; null when it can. `days`: from the first one of its month. `alone`: no other day is confirmed with it. */
 export function whyNotConfirmed(day: Day, days: Day[], { seen, alone }: { seen: Date; alone: boolean }, clock: Clock): string | null {

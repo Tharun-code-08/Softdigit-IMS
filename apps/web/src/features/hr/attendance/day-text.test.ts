@@ -93,6 +93,8 @@ describe('why a day waits', () => {
   const waits = (patch: Partial<Day>) => reasonsOf(day({ waitingForHr: true, ...patch }));
   const two = (second: Partial<Parameters<typeof punch>[0]>) => [punch(), punch({ id: 'p2', kind: 'OUT', time: at('18:04'), ...second })];
 
+  const holiday = (patch: Partial<Day> = {}): Partial<Day> => ({ ...empty, state: 'TO_BE_MARKED', first: 'HOLIDAY', second: 'HOLIDAY', holiday: 'Pongal', way: 'NOT_NEEDED', kept: null, ...patch });
+
   it.each<[string, Partial<Day>, string[]]>([
     ['a check-in to look at', { punches: [punch({ state: 'TO_CHECK' })] }, ['CHECK']],
     ['closed automatically', closed(), ['CLOSED']],
@@ -113,6 +115,16 @@ describe('why a day waits', () => {
       punches: [punch(), punch({ id: 'p3', kind: 'OUT', time: at('10:00') }), punch({ id: 'p4', kind: 'OUT', time: at('13:00') }), punch({ id: 'p5', time: at('14:00') })],
     }, ['MISSING_IN']],
     ['work outside the shift only', { ...halves('ABSENT'), checkIn: at('18:30'), checkOut: at('20:30'), workedMinutes: 120 }, ['OUTSIDE_SHIFT']],
+    ['a half that was missed', { second: 'ABSENT' }, ['HALF_ABSENT']],
+    ['a half that was missed, with a check-in to look at', { second: 'ABSENT', punches: [punch({ state: 'TO_CHECK' }), punch({ id: 'p2', kind: 'OUT' })] }, ['CHECK', 'HALF_ABSENT']],
+    ['a half that was missed, and two check-outs in the middle', {
+      first: 'ABSENT', punches: [punch(), punch({ id: 'p3', kind: 'OUT', time: at('09:30') }), punch({ id: 'p4', kind: 'OUT', time: at('10:00') }), punch({ id: 'p5', time: at('14:00') }), punch({ id: 'p6', kind: 'OUT', time: at('18:04') })],
+    }, ['HALF_ABSENT', 'MISSING_IN']],
+    ['a half that was missed by the times HR typed', { ...empty, first: 'ABSENT', second: 'PRESENT', ...correctedBy({ times: { ...told, request: null, checkIn: at('14:00'), checkOut: at('18:00') } }) }, ['HALF_ABSENT']],
+    ['a shift on a holiday, without a check-in', holiday(), ['HOLIDAY_TO_MARK']],
+    ['a shift on a holiday, with one that HR rejected', holiday({ punches: [punch({ state: 'REJECTED' })] }), ['HOLIDAY_TO_MARK']],
+    ['a shift on a holiday, with only one time', holiday(correctedBy({ times: { ...told, request: null, checkIn: at('09:00'), checkOut: null } })), ['NOT_COMPLETE']],
+    ['a shift on a holiday, from a server that cannot keep the day', { ...holiday(), ...empty, kept: undefined }, ['TO_BE_MARKED']],
     ['nobody came, on a holiday with a shift', { ...empty, ...halves('ABSENT'), holiday: 'Pongal' }, ['ABSENT_HOLIDAY']],
     ['times typed after a result that takes the pay', { ...halves('ABSENT'), ...correctedBy({ lookAgain: 'TIMES_AFTER_RESULT', result: { ...told, first: 'ABSENT', second: 'ABSENT' } }) }, ['TIMES_AFTER_RESULT']],
     ['two check-ins in a row', { punches: [punch(), punch({ id: 'p3', time: at('09:10') }), punch({ id: 'p2', kind: 'OUT' })] }, ['NOT_SURE']],

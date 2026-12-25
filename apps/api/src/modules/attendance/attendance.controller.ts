@@ -9,7 +9,7 @@ import { HrAttendanceGuard } from '../hr-setup/hr-attendance.guard';
 import { NamedFields, type Checked } from '../hr-setup/refusals';
 import { AttendanceChangesService, type Results } from './attendance-changes.service';
 import {
-  AttendanceAnswerDto, AttendanceMonthAnswerDto, ConfirmEndsDto, CorrectDaysDto, DecidePunchesDto, DoneAnswerDto, ExportedDto, KeepDto, ListAttendanceDto, ListAttendanceMonthDto,
+  AttendanceAnswerDto, AttendanceMonthAnswerDto, ConfirmEndsDto, CorrectDaysDto, DecidePunchesDto, DoneAnswerDto, ExportedDto, KeepDayDto, KeepDto, ListAttendanceDto, ListAttendanceMonthDto,
   OpenedPunchAnswerDto, PersonDayAnswerDto, PersonDayParamsDto, ResultsAnswerDto, type OpenedPunchDto,
 } from './attendance.dto';
 import { AttendanceService, type PersonDay } from './attendance.service';
@@ -59,6 +59,19 @@ export class AttendanceController {
   @ApiResponse({ status: 404, description: 'No such employee in the company.' })
   ofPerson(@CurrentUser() user: RequestUser, @Param(new NamedFields(PersonDayParamsDto)) { employeeId, date }: Checked<PersonDayParamsDto>): Promise<PersonDay> {
     return this.attendance.ofPerson(user, employeeId, date);
+  }
+
+  @Post('people/:employeeId/:date/keep')
+  @ApiOperation({ summary: 'Leave a day as it is: nobody worked on a holiday although there was a shift. Until something about the day changes' })
+  @ApiParam({ name: 'employeeId', type: String, format: 'uuid' })
+  @ApiParam({ name: 'date', type: String, format: 'date', example: '2026-12-24' })
+  @ApiBody({ type: KeepDayDto })
+  @ApiResponse({ status: 201, type: DoneAnswerDto })
+  @ApiResponse({ status: 400, description: 'details.field names the field that is wrong.' })
+  @ApiResponse({ status: 404, description: 'No such employee in the company.' })
+  @ApiResponse({ status: 409, description: 'The day is too old or still to come, another one than HR saw, or there is nothing to keep on it.' })
+  keepDay(@CurrentUser() user: RequestUser, @Param(new NamedFields(PersonDayParamsDto)) day: Checked<PersonDayParamsDto>, @Body(new NamedFields(KeepDayDto)) dto: Checked<KeepDayDto>): Promise<{ ok: true }> {
+    return this.changes.keepDay(user, day, dto);
   }
 
   @Post('punches/decide')
