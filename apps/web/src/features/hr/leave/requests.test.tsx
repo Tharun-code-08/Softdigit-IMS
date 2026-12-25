@@ -158,7 +158,11 @@ describe('recording leave', () => {
     type_(box.getByLabelText('First day'), '2026-12-24');
     type_(box.getByLabelText('Last day'), '2026-12-31');
     const reads = asked('/hr-leave/requests').length;
+    // As newer browsers do.
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation((() => Promise.resolve()) as unknown as () => void);
     press(box, 'See what it takes');
+    // Below a long form nobody would see it, and the same button saves next.
+    await waitFor(() => expect(scrolled).toHaveBeenCalled());
     expect(await box.findByText('6 days, 1.5 of them unpaid. Casual leave: 4.5 now, 0 after.')).toBeInTheDocument();
     expect(sent()).toEqual([{ employeeIds: ['e1'], typeId: 'casual', from: '2026-12-24', to: '2026-12-31', part: 'WHOLE', preview: true }]);
     // Nothing changed, so nothing is read again.

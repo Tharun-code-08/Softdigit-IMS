@@ -9,6 +9,7 @@ import { NO_PROBLEM, saveProblem } from '../roster/save-problem';
 import { Banner, Button } from '../ui/basics';
 import { CancelButton, Modal } from '../ui/dialogs';
 import { Checkbox, TextArea } from '../ui/fields';
+import { InView } from './InView';
 import { countText, daysText, openDays, periodText, REASON_HELP, withPart } from './leave-text';
 import { mayBeHalf, PeriodFields, type Period } from './PeriodFields';
 
@@ -60,7 +61,7 @@ export function NewDatesDialog({ leave: openedWith, read, onClose }: ChangeProps
     >
       <PeriodFields period={period} hasHalves={hasHalves} errors={errors} onChange={(patch) => { setTyped((now) => ({ ...now, ...patch })); clear(); }} />
       <ReasonField value={reason} onChange={(next) => { setReason(next); clear(); }} error={errors.reason} />
-      {count && <Banner tone="info" title="What it takes" message={countText(count, { type: record.type.name, from: period.from, yearStart })} />}
+      {count && <InView><Banner tone="info" title="What it takes" message={countText(count, { type: record.type.name, from: period.from, yearStart })} /></InView>}
       {banner}
     </Modal>
   );
