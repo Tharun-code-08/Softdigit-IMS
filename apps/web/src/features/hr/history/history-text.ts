@@ -6,8 +6,9 @@ import { DOCUMENT_KINDS } from '../documents/document-text';
 import { WAYS } from '../employees/check-in-text';
 import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
-import { PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
+import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
+import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
 import { DAYS_FROM_TYPED, NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
@@ -47,6 +48,9 @@ const ACTIONS: Record<string, string> = {
   PAY_PLACE_REMOVED: 'Place for professional tax removed',
   PAY_PLACE_CONFIRMED: 'Professional tax of a place confirmed',
   PAY_SHOP_PLACE_SET: 'Place of a shop set',
+  PAY_PF_SET: 'PF decided',
+  PAY_ESI_SET: 'ESI decided',
+  PERSON_FACTS_SET: 'Facts for PF, ESI and tax changed',
   PAYROLL_STARTED: 'New payroll started',
   PAYROLL_START_TAKEN_BACK: 'Start of the new payroll taken back',
   PAYSLIP_LINE_ADDED: 'Line added to a payslip',
@@ -118,12 +122,15 @@ const FIELDS: Record<string, string> = {
   pfRegistered: 'Registered for PF', pfCode: 'PF code', pfSince: 'Registered for PF since', defaultShop: 'Default shop',
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
   place: 'Place', state: 'State', amounts: 'Amounts', checkedAgainst: 'Checked against', documentDate: 'Date of that document',
-  firstMonth: 'First month', type: 'Type', wageGroup: 'Counts for PF and ESI',
+  firstMonth: 'First month', type: 'Type', wageGroup: 'Counts for PF and ESI', calc: 'Typed as', percent: 'Percentage', percentOf: 'Percentage of',
+  month: 'From which month', pfCover: 'PF', esiCover: 'ESI', employeeOn: 'The employee pays on', employerOn: 'The company pays on', until: 'Until',
+  disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll',
 };
 
 const HALVES = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', UNPAID_LEAVE: 'Unpaid leave', OFF: 'Day off', HOLIDAY: 'Holiday' };
 const YES_OR_NO = { true: 'Yes', false: 'No' };
 const words = (list: readonly { value: string; label: string }[]) => Object.fromEntries(list.map(({ value, label }) => [value, label]));
+const capitals = (texts: Record<string, string>) => Object.fromEntries(Object.entries(texts).map(([value, text]) => [value, capital(text)]));
 const titles = (list: { value: string; title: string }[]) => Object.fromEntries(list.map(({ value, title }) => [value, title]));
 
 const VALUES: Record<string, Record<string, string>> = {
@@ -137,6 +144,11 @@ const VALUES: Record<string, Record<string, string>> = {
   kind: { NATIONAL: 'National', FESTIVAL: 'Festival', ...words(PART_KINDS), ...titles(PLACE_KINDS) },
   type: { EARNING: 'Earning', DEDUCTION: 'Deduction' },
   wageGroup: WAGE_GROUPS,
+  calc: PART_CALCS,
+  pfCover: capitals(PF_WORDS),
+  esiCover: capitals(ESI_WORDS),
+  employeeOn: PF_BASES,
+  employerOn: PF_BASES,
   state: Object.fromEntries(GST_STATES.map(({ abbr, name }) => [abbr, name])),
   pfRegistered: YES_OR_NO,
   esiRegistered: YES_OR_NO,
@@ -158,7 +170,9 @@ const VALUES: Record<string, Record<string, string>> = {
   document: words(DOCUMENT_KINDS),
   fatherOrHusband: words(RELATIVES),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'pfSince', 'esiSince', 'documentDate']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom']);
+/** As in 2027-01. */
+const MONTHS = new Set(['firstMonth', 'month', 'notPaidFrom']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt']);
 
@@ -174,7 +188,8 @@ export const fieldText = (field: string) => FIELDS[field] ?? spelledOut(field);
 export function valueText(field: string, value: string | null): string {
   if (value === null || value === '') return 'empty';
   if (DATES.has(field) && /^\d{4}-\d{2}-\d{2}/.test(value)) return formatDate(value);
-  if (field === 'firstMonth') return formatMonth(value);
+  if (MONTHS.has(field)) return formatMonth(value);
+  if (field === 'percent') return `${value}%`;
   if (TIMES.has(field)) return `${formatDate(value)}, ${value.slice(11)}`;
   // One day, or two with "to" between them.
   if (field === 'days') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));

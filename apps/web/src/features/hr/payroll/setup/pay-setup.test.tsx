@@ -2,10 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { toast } from 'sonner';
 import type { HrSetting } from '@/hooks/use-hr-settings';
 import type { LocalBodies, LocalBody, PaySetup } from '@/hooks/use-pay-setup';
-import type { SalaryComponent, StructureLine } from '@/hooks/use-payroll';
+import type { SalaryComponent } from '@/hooks/use-payroll';
 import { useAuthStore } from '@/store/authStore';
 import { choose, optionsOf } from '@/test/choose';
 import { actionText, changeText } from '../../history/history-text';
@@ -141,8 +140,8 @@ describe('pay parts', () => {
       part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL' }), part('hra', 'House rent', { kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE' }),
       part('fuel', 'Fuel bills', { kind: 'BILL_REFUND', wageGroup: 'NEVER' }), part('union', 'Union fee', { type: 'DEDUCTION', kind: 'UNION' }), part('extra', 'Special pay'),
     );
-    expect(tabs()).toEqual(['Runs', 'Pay structures', 'Pay parts', 'Pay setup']);
-    expect(screen.getAllByRole('columnheader').map(({ textContent }) => textContent)).toEqual(['Code', 'Name', 'Type', 'Kind', 'Counts for PF and ESI', 'Status', 'Actions']);
+    expect(tabs()).toEqual(['Runs', 'PF and ESI', 'Pay parts', 'Pay setup']);
+    expect(screen.getAllByRole('columnheader').map(({ textContent }) => textContent)).toEqual(['Code', 'Name', 'Type', 'Kind', 'Counts for PF and ESI', 'Typed as', 'Status', 'Actions']);
     const cells = (name: string) => within(screen.getAllByText(name)[0].closest('tr')!).getAllByRole('cell').slice(3, 5).map(({ textContent }) => textContent);
     expect(cells('Basic pay')).toEqual(['Basic pay', 'In full']);
     expect(cells('House rent')).toEqual(['House rent', 'Only what is above half of all pay']);
@@ -204,46 +203,66 @@ describe('pay parts', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/components', { code: 'UNION', name: 'Union fee', type: 'DEDUCTION', kind: 'UNION' }));
   });
 
+  it('can be a percentage of another earning that is an amount', async () => {
+    const basic = part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL', calc: 'FIXED' });
+    const travel = part('travel', 'Travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE', calc: 'PERCENT', percentOfId: 'basic' });
+    await openParts(basic, travel, part('rent', 'House rent', { kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE', calc: 'FIXED' }), part('old', 'Old pay', { calc: 'FIXED', isActive: false }), part('union', 'Union fee', { type: 'DEDUCTION', kind: 'UNION' }));
+    expect(screen.getByRole('cell', { name: 'A percentage of Basic pay' }).closest('tr')).toHaveTextContent('Travel');
+    press('Change the kind of House rent');
+    const dialog = await window_();
+    choose(dialog.getByLabelText('Typed as'), 'A percentage of another part');
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(dialog.getByLabelText('Percentage of')).toHaveAccessibleDescription('Choose the other part.');
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(optionsOf(dialog.getByLabelText('Percentage of'))).toEqual(['Basic pay']);
+    choose(dialog.getByLabelText('Percentage of'), 'Basic pay');
+    api.patch.mockRejectedValueOnce(refusal(400, 'BAD_REQUEST', 'Choose another earning that is an amount.', { field: 'percentOfId' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(dialog.getByLabelText('Percentage of')).toHaveAccessibleDescription('Choose another earning that is an amount.'));
+    expect(api.patch).toHaveBeenCalledWith('/payroll/components/rent', { kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE', calc: 'PERCENT', percentOfId: 'basic' });
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+
+    // Another change of a percentage leaves it as it is.
+    press('Change the kind of Travel');
+    const second = await window_();
+    expect(second.getByLabelText('Percentage of')).toHaveTextContent('Basic pay');
+    fireEvent.click(second.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/payroll/components/travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    press('Change the kind of Travel');
+    const third = await window_();
+    choose(third.getByLabelText('Typed as'), 'An amount');
+    fireEvent.click(third.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/payroll/components/travel', { kind: 'TRAVEL', wageGroup: 'ALLOWANCE', calc: 'FIXED' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    press('Change the kind of Union fee');
+    expect((await window_()).queryByLabelText('Typed as')).not.toBeInTheDocument();
+  });
+
+  it('are added as a percentage, with a refusal at its field', async () => {
+    await openParts(part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL', calc: 'FIXED' }));
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'HRA' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'House rent' } });
+    choose(screen.getByLabelText('Kind'), 'House rent');
+    choose(screen.getByLabelText('Typed as'), 'A percentage of another part');
+    press('Add pay part');
+    expect(screen.getByLabelText('Percentage of')).toHaveAccessibleDescription('Choose the other part.');
+    choose(screen.getByLabelText('Percentage of'), 'Basic pay');
+    api.post.mockRejectedValueOnce(refusal(400, 'BAD_REQUEST', 'Basic pay is switched off. Switch it on first.', { field: 'percentOfId' }));
+    press('Add pay part');
+    await waitFor(() => expect(screen.getByLabelText('Percentage of')).toHaveAccessibleDescription('Basic pay is switched off. Switch it on first.'));
+    expect(api.post).toHaveBeenCalledWith('/payroll/components', { code: 'HRA', name: 'House rent', type: 'EARNING', kind: 'HOUSE_RENT', calc: 'PERCENT', percentOfId: 'basic' });
+    choose(screen.getByLabelText('Type'), 'Deduction');
+    expect(screen.queryByLabelText('Typed as')).not.toBeInTheDocument();
+  });
+
   it('cannot be changed by somebody who only reads', async () => {
     signIn('ACCOUNTANT', ['payroll:read']);
     await openParts(part('extra', 'Special pay'));
     expect(screen.getByText('Not set')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /kind|Rename|Archive|Add/ })).not.toBeInTheDocument();
-  });
-});
-
-describe('pay structures', () => {
-  const line: StructureLine = {
-    id: 'l1', employeeId: 'e1', componentId: 'pf', amount: '1800', effectiveFrom: '2026-12-01T00:00:00.000Z', effectiveTo: '2026-12-31T00:00:00.000Z', payType: 'MONTHLY', state: 'CURRENT',
-    component: { id: 'pf', code: 'PF', name: 'Provident fund', type: 'DEDUCTION', isStatutory: true },
-  };
-  async function set(component: RegExp, amount: string) {
-    await chooseComponent(component);
-    fireEvent.change(screen.getByLabelText('Amount per month'), { target: { value: amount } });
-    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } });
-    press('Set pay line');
-  }
-
-  it('ask for a deduction per month, also of somebody who is paid per hour', async () => {
-    open('/hr/payroll/structures?employee=e1');
-    await chooseComponent(/Basic pay/);
-    expect(screen.getByLabelText('Amount per hour')).toBeInTheDocument();
-    choose(screen.getByLabelText('Component'), /Provident fund/);
-    expect(screen.getByLabelText('Amount per month')).toBeInTheDocument();
-    expect(screen.getByText('Paid per hour now, so an earning set here is per hour')).toBeInTheDocument();
-  });
-
-  it('say that an old deduction ends with the older payroll, and only of that', async () => {
-    setup.firstMonth = '2027-01';
-    answers['/employees/e1'] = () => ({ id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', isActive: true, payType: 'MONTHLY', joiningDate: null });
-    answers['/payroll/components'] = () => [part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL' }), part('pf', 'Provident fund', { type: 'DEDUCTION', kind: 'OLD_STATUTORY' })];
-    api.post.mockResolvedValue(ok(line));
-    open('/hr/payroll/structures?employee=e1');
-    await set(/Provident fund/, '1800');
-    await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('Provident fund set from 1 Dec 2026 to 31 Dec 2026, the last day before the new payroll', expect.anything()));
-    // A rise that was planned for January follows here.
-    await set(/Basic pay/, '18000');
-    await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('Basic pay set from 1 Dec 2026 to 31 Dec 2026, when the next amount follows', expect.anything()));
   });
 });
 
@@ -388,6 +407,18 @@ describe('Pay setup', () => {
       send(dialog, 'Take the start back');
       await waitFor(() => expect(api.delete).toHaveBeenLastCalledWith('/payroll/start', { params: { bringBack: false, version: 4 } }));
     });
+  });
+
+  it('names who has a percentage in their pay before the start is taken back, each with a way there', async () => {
+    Object.assign(setup, { firstMonth: '2027-01', endedPeople: 0 });
+    await openSetup();
+    fireEvent.click(await screen.findByRole('button', { name: 'Take the start back' }));
+    const dialog = await window_();
+    api.delete.mockRejectedValueOnce(refusal(409, 'PERCENT_LINES', 'Asha Rao and Bala Kumar have a percentage in their pay. Take these lines out first.', { people: [{ id: 'e1', name: 'Asha Rao' }, { id: 'e2', name: 'Bala Kumar' }] }));
+    send(dialog, 'Take the start back');
+    expect(await dialog.findByText(/^Asha Rao and Bala Kumar have/)).toBeInTheDocument();
+    expect(dialog.getByRole('link', { name: 'Asha Rao' })).toHaveAttribute('href', '/hr/employees/e1?tab=salary');
+    expect(dialog.getByRole('link', { name: 'Bala Kumar' })).toHaveAttribute('href', '/hr/employees/e2?tab=salary');
   });
 
   it('says who was faster, saves nothing over it, and has the new version when the window opens again', async () => {

@@ -203,15 +203,17 @@ export function Checkbox({ label, checked, onChange, showLabel = false }: { labe
 
 export type Choice<T extends string> = { value: T; title: string; body?: string };
 
-export function ChoiceCards<T extends string>({ legend, hideLegend, quietLegend, value, onChange, choices, columns = 1 }: {
+export function ChoiceCards<T extends string>({ legend, hideLegend, quietLegend, value, onChange, choices, columns = 1, error }: {
   legend: string;
   hideLegend?: boolean;
   /** A small label in place of a heading, for use under another heading. */
   quietLegend?: boolean;
-  value: T;
+  /** '' while nothing is chosen. */
+  value: T | '';
   onChange: (value: T) => void;
   choices: readonly Choice<T>[];
   columns?: 1 | 2;
+  error?: string;
 }) {
   const name = useId();
   return (
@@ -243,6 +245,7 @@ export function ChoiceCards<T extends string>({ legend, hideLegend, quietLegend,
           );
         })}
       </div>
+      {error && <p role="alert" className="hr-foot mt-1.5 text-hr-danger">{error}</p>}
     </fieldset>
   );
 }

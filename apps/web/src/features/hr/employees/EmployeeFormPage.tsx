@@ -14,6 +14,7 @@ import {
 import { useBankYesNeeded, useNoticePerson } from '@/hooks/use-hr-notice';
 import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
+import { usePaySetup } from '@/hooks/use-pay-setup';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
@@ -98,6 +99,9 @@ function Editor({ employee, hasJobTab = false, onRead }: { employee: Employee | 
   const canSetBank = hasBankRight && !isPayHidden && (!loaded || wasShown(loaded, PRIVATE_FIELDS));
   // Somebody may change pay without seeing it, but not where the bank fields they may see were left out.
   const canSetPay = hasPermission(user, 'payroll:manage') && !isPayHidden && (canSetBank || !hasBankRight);
+  // In a company with the new payroll the pay is set on the tab Salary. What was typed here before that was known stays.
+  const hasSalaryTab = !!usePaySetup('', hasPermission(user, 'payroll:read')).data;
+  const hasBasicPay = !hasSalaryTab || form.basicSalary !== (loaded ? formFromEmployee(loaded) : emptyForm()).basicSalary;
   const isOwn = useIsOwnRecord(loaded);
   // These are there in a company with job histories.
   const settings = useHrSettings();
@@ -248,8 +252,8 @@ function Editor({ employee, hasJobTab = false, onRead }: { employee: Employee | 
           {canSetPay && (
             <Card className={two}>
               <h2 className={`hr-headline ${wide}`}>Pay</h2>
-              <SelectField label="Pay basis" options={PAY_TYPES} {...field('payType')} />
-              <TextField label="Basic pay" name="basicSalary" type="number" min="0" step="0.01" placeholder="0" helper="For your records. Payroll pays what is set under Payroll, Pay structures." {...field('basicSalary')} />
+              <SelectField label="Pay basis" options={PAY_TYPES} helper={hasSalaryTab ? 'What is paid is set on the tab Salary of the person.' : undefined} {...field('payType')} />
+              {hasBasicPay && <TextField label="Basic pay" name="basicSalary" type="number" min="0" step="0.01" placeholder="0" helper="For your records. Payroll pays what is set under Payroll, Pay structures." {...field('basicSalary')} />}
             </Card>
           )}
           {canSetBank && needsBankYes && (

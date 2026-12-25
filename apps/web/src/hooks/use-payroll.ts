@@ -7,6 +7,7 @@ import { addIn, draftRow, useOptimisticMutation } from '@/lib/optimistic';
 export type SalaryPartKind =
   | 'BASIC' | 'DEARNESS' | 'HOUSE_RENT' | 'TRAVEL' | 'COMMISSION' | 'BONUS' | 'SPECIAL' | 'OTHER' | 'BILL_REFUND'
   | 'DAMAGE' | 'HOUSING' | 'AMENITY' | 'WELFARE_LOAN' | 'COOPERATIVE' | 'UNION' | 'OLD_STATUTORY';
+export type SalaryPartCalc = 'FIXED' | 'PERCENT';
 /** How an earning counts for PF and ESI. */
 export type SalaryWageGroup = 'FULL' | 'ALLOWANCE' | 'NEVER';
 
@@ -20,12 +21,17 @@ export type SalaryComponent = {
   /** Null: nobody has set it yet. An older server leaves both out. */
   kind?: SalaryPartKind | null;
   wageGroup?: SalaryWageGroup | null;
+  /** How it is typed for people from now on: an amount, or a percentage of another earning. */
+  calc?: SalaryPartCalc;
+  percentOfId?: string | null;
 };
 
 export type StructureLine = {
   id: string;
   employeeId: string;
   componentId: string;
+  /** With PERCENT `amount` is a percentage. An older server leaves it out. */
+  unit?: 'AMOUNT' | 'PERCENT';
   amount: string;
   effectiveFrom: string;
   /** Last day it is paid; null while it has no end. */
@@ -34,7 +40,7 @@ export type StructureLine = {
   payType: 'MONTHLY' | 'HOURLY';
   /** ENDED: the last line of a component that is no longer paid. */
   state: 'CURRENT' | 'UPCOMING' | 'ENDED';
-  component: { id: string; code: string; name: string; type: 'EARNING' | 'DEDUCTION'; isStatutory: boolean };
+  component: { id: string; code: string; name: string; type: 'EARNING' | 'DEDUCTION'; isStatutory: boolean; percentOf?: { name: string } | null };
 };
 
 export type PayslipLine = {
@@ -146,7 +152,7 @@ export function useSalaryComponents() {
 export function useCreateSalaryComponent() {
   const invalidate = usePayrollInvalidate();
   return useOptimisticMutation({
-    mutationFn: async (payload: { code: string; name: string; type?: SalaryComponent['type']; isStatutory?: boolean; kind?: SalaryPartKind }) => {
+    mutationFn: async (payload: { code: string; name: string; type?: SalaryComponent['type']; isStatutory?: boolean; kind?: SalaryPartKind; calc?: SalaryPartCalc; percentOfId?: string }) => {
       const res = await api.post('/payroll/components', payload);
       return apiData(res) as SalaryComponent;
     },
@@ -158,7 +164,7 @@ export function useCreateSalaryComponent() {
 export function useUpdateSalaryComponent() {
   const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async ({ id, payload }: { id: string; payload: { name?: string; kind?: SalaryPartKind; wageGroup?: SalaryWageGroup; isStatutory?: boolean; isActive?: boolean; lastDay?: string; confirmLaterLines?: true } }) => {
+    mutationFn: async ({ id, payload }: { id: string; payload: { name?: string; kind?: SalaryPartKind; wageGroup?: SalaryWageGroup; calc?: SalaryPartCalc; percentOfId?: string; isStatutory?: boolean; isActive?: boolean; lastDay?: string; confirmLaterLines?: true } }) => {
       const res = await api.patch(`/payroll/components/${id}`, payload);
       return apiData(res) as SalaryComponent;
     },
@@ -192,7 +198,8 @@ function usePayLinesInvalidate() {
 export function useAddStructureLine(employeeId: string) {
   const invalidate = usePayLinesInvalidate();
   return useMutation({
-    mutationFn: async (payload: { componentId: string; amount: number; effectiveFrom: string }) => {
+    /** `unit` and `reason` go with the new payroll, which wants a reason for every change. Without it the server refuses them. */
+    mutationFn: async (payload: { componentId: string; amount: number; effectiveFrom: string; unit?: StructureLine['unit']; reason?: string }) => {
       const res = await api.post(`/payroll/employees/${employeeId}/structure`, payload);
       return apiData(res) as StructureLine;
     },
@@ -200,12 +207,15 @@ export function useAddStructureLine(employeeId: string) {
   });
 }
 
-/** Ends a pay line after `lastDay`. A last day before the line starts marks it as a mistake that is never paid. */
+/**
+ * Ends a pay line after `lastDay`. A last day before the line starts marks it as a mistake that is never paid. With a
+ * `reason`, which the new payroll wants, it goes to an address that takes it in the body.
+ */
 export function useRemoveStructureLine() {
   const invalidate = usePayLinesInvalidate();
   return useMutation({
-    mutationFn: async ({ lineId, lastDay }: { lineId: string; lastDay: string }) => {
-      const res = await api.delete(`/payroll/structure/${lineId}`, { params: { lastDay } });
+    mutationFn: async ({ lineId, lastDay, reason }: { lineId: string; lastDay: string; reason?: string }) => {
+      const res = reason ? await api.post(`/payroll/structure/${lineId}/end`, { lastDay, reason }) : await api.delete(`/payroll/structure/${lineId}`, { params: { lastDay } });
       return apiData(res) as { endReason?: 'REPLACED' | 'REMOVED' | 'CORRECTED' | null };
     },
     onSettled: invalidate,
