@@ -136,9 +136,10 @@ export function ownerAlertKinds({ action, changes }: { action: HrAction; changes
   return [...(isBank ? (['BANK'] as const) : []), ...(isPay ? (['PAY'] as const) : []), ...(staffSteps({ action, changes }).length ? (['STAFF'] as const) : [])];
 }
 
-type Actor = Pick<RequestUser, 'id' | 'companyId' | 'isHr' | 'seesPay'>;
+/** Who changed something. */
+export type HrActor = Pick<RequestUser, 'id' | 'companyId' | 'isHr' | 'seesPay'>;
 
-const alertsOf = (companyId: string, user: Actor, entry: { action: HrAction; changes: HrChange[] }) =>
+const alertsOf = (companyId: string, user: HrActor, entry: { action: HrAction; changes: HrChange[] }) =>
   ownerAlertKinds(entry).map((kind) => ({ companyId, kind, marked: !!user.isHr || !!user.seesPay }));
 
 /**
@@ -149,7 +150,7 @@ const alertsOf = (companyId: string, user: Actor, entry: { action: HrAction; cha
  */
 export async function recordHrChange(
   tx: Prisma.TransactionClient,
-  user: Actor,
+  user: HrActor,
   { byTime, ...entry }: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string; byTime?: boolean },
 ) {
   const companyId = requireCompanyId(user as RequestUser);
@@ -160,10 +161,10 @@ export async function recordHrChange(
 /** The same for one change to many employees, in few statements: a line for each of them, and what the Owner has to be told of it. */
 export async function recordHrChanges(
   tx: Prisma.TransactionClient,
-  user: RequestUser,
+  user: HrActor,
   { action, reason, people }: { action: HrAction; reason?: string; people: { employeeId: string; changes: HrChange[] }[] },
 ) {
-  const companyId = requireCompanyId(user);
+  const companyId = requireCompanyId(user as RequestUser);
   const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, companyId, actorId: user.id }));
   await tx.hrHistory.createMany({ data: lines });
   const alerts = lines.flatMap((line) => alertsOf(companyId, user, line).map((alert) => ({ ...alert, historyId: line.id })));

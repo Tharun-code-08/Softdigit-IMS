@@ -1,33 +1,24 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, HrAccountWay, type Prisma } from '@prisma/client';
+import { AuditAction, HrAccountWay } from '@prisma/client';
 import { assertPayShown } from '../../../common/auth/hidden-pay';
 import { HrOffice } from '../../../common/auth/hr-office.service';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
-import { lockEmployee } from '../../../common/auth/staff-phones';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { companyToday } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { bringAccountsUpToDate, bringPersonUpToDate, enterAccount, loadLines, opener } from '../../employees/account-store';
+import { bringPersonUpToDate, enterAccount, loadLines, opener } from '../../employees/account-store';
 import { accountChanges, accountOn, accountState, type AccountFacts } from '../../employees/bank-accounts';
-import { maskNumber, noVaultKey, sealedNumber } from '../../employees/employee-secrets';
-import { recordHrChange, type AccountAction, type HrChange } from '../../employees/hr-history';
-import { lastChange } from '../../employees/last-change';
+import { maskNumber, sealedNumber } from '../../employees/employee-secrets';
 import { noEmployee } from '../../hr-job/job-refusals';
-import type { By } from '../../hr-job/job-state';
 import type { Who } from '../../hr-job/job-store';
 import { BankYes } from '../../hr-notice/bank-yes.service';
-import { assertUnchanged } from '../../hr-setup/changed-meanwhile';
 import { assertOpenDay, refused } from '../../hr-setup/refusals';
 import { newestFirst } from '../../hr-setup/shift-times';
 import { formatDay, parseDay } from '../pay-lines';
+import { type AccountDone, type AccountLines, type AccountStep, changeAccounts } from './account-changes';
 import { SAY, type BankAccountsDto, type NewBankAccountDto } from './bank-accounts.dto';
-
-type Lines = Awaited<ReturnType<typeof loadLines>>;
-type Step = { tx: Prisma.TransactionClient; who: Who; lines: Lines; today: Date; by: By };
-/** What the history keeps. Null: nothing is different, and then nothing is written. */
-type Done = { action: AccountAction; changes: HrChange[] } | null;
 
 /** Refuses what belongs to the other way, and an account that is only half there. */
 function assertWhole({ way, holder, account, ifsc, upi }: NewBankAccountDto): void {
@@ -103,7 +94,7 @@ export class BankAccountsService {
     });
   }
 
-  private async write(user: RequestUser, employeeId: string, version: number, work: (step: Step) => Promise<Done>): Promise<BankAccountsDto> {
+  private async write(user: RequestUser, employeeId: string, version: number, work: (step: AccountStep) => Promise<AccountDone>): Promise<BankAccountsDto> {
     const companyId = requireCompanyId(user);
     const who = { companyId, employeeId };
     const rules = await this.hrOffice.rulesFor(user);
@@ -111,25 +102,7 @@ export class BankAccountsService {
     // What has started, and what an older server wrote into the record. In a transaction of its own, so that it stays when
     // the change is refused: the page that is loaded again has to show it.
     await bringPersonUpToDate(this.prisma, who);
-    const done = await this.prisma.$transaction(async (tx) => {
-      const person = await lockEmployee(tx, companyId, employeeId);
-      if (!person) throw noEmployee();
-      assertPayShown(user, person);
-      rules.assertNotOwn(person);
-      const now = new Date();
-      const today = await companyToday(tx, companyId, now);
-      // Again under the lock: midnight can have come since, or another change.
-      await bringAccountsUpToDate(tx, who, today, { id: null, now });
-      const { recordVersion, bankAccountNumber } = await tx.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { recordVersion: true, bankAccountNumber: true } });
-      if (version !== recordVersion) await assertUnchanged(tx, version, { version: recordVersion, ...(await lastChange(tx, who)) });
-      // A number that is not encrypted yet has no line, so another account would take its place without a trace.
-      if (bankAccountNumber) throw noVaultKey();
-      const change = await work({ tx, who, lines: await loadLines(tx, who), today, by: { id: user.id, now } });
-      if (!change) return null;
-      await tx.employee.update({ where: { id: employeeId }, data: { recordVersion: { increment: 1 }, updatedById: user.id }, select: { id: true } });
-      await recordHrChange(tx, user, { ...change, employeeId });
-      return change;
-    });
+    const done = await this.prisma.$transaction((tx) => changeAccounts(tx, who, { user, rules, actor: user, version }, work));
     if (done) {
       // Which fields, never the values: those are in the HR history only.
       const changedFields = done.changes.map(({ field }) => field);
@@ -138,7 +111,7 @@ export class BankAccountsService {
     return this.of(user, employeeId);
   }
 
-  private async shown(lines: Lines, today: Date): Promise<BankAccountsDto['lines']> {
+  private async shown(lines: AccountLines, today: Date): Promise<BankAccountsDto['lines']> {
     const ids = lines.flatMap(({ enteredById }) => enteredById ?? []);
     const users = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, name: true } })).map(({ id, name }) => [id, name]));
     const lastEnteredFirst = [...lines].sort((a, b) => b.enteredAt.getTime() - a.enteredAt.getTime());
