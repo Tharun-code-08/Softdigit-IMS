@@ -46,6 +46,7 @@ describe('the door of the HR pages', () => {
       'HrRolesController.allowSalaries',
       'HrRolesController.give',
       'HrRolesController.invite',
+      'JoinersLeaversController.file',
       'PaySetupController.start',
       'PaySetupController.takeBackStart',
       'PayrollController.approve',

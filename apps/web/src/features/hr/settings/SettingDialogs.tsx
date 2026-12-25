@@ -8,9 +8,9 @@ import { FIRST_PAY_MONTH } from '../payroll/setup/setup-text';
 import { NO_PROBLEM, saveProblem } from '../roster/save-problem';
 import { Banner, Button } from '../ui/basics';
 import { CancelButton, Confirm, Modal } from '../ui/dialogs';
-import { ChoiceCards, SelectField, TextArea, TextField } from '../ui/fields';
+import { ChoiceCards, SelectField, TextArea, TextField, type Option } from '../ui/fields';
 import { Loaded } from '../ui/page';
-import { ACCEPT_WARNING, contactOptions, FORGOTTEN_CHOICES, NEW_PHONE_CHOICES, SETTINGS, THE_OWNER, type ForgottenCheckOut, type NewPhone } from './settings-text';
+import { ACCEPT_WARNING, contactOptions, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, leaveFirstDays, NEW_PHONE_CHOICES, SETTINGS, THE_OWNER, type ForgottenCheckOut, type NewPhone } from './settings-text';
 
 export type SettingDialogProps = { setting: HrSetting; onClose: () => void };
 
@@ -131,6 +131,29 @@ export function ContactDialog({ setting, onClose }: SettingDialogProps) {
           />
         )}
       </Loaded>
+    </SettingWindow>
+  );
+}
+
+export function LeaveYearStartDialog(props: SettingDialogProps) {
+  return <LeaveDialog {...props} label="The leave year starts on" options={LEAVE_YEAR_STARTS} valueOf={Number} />;
+}
+export function LeaveFromDialog(props: SettingDialogProps) {
+  return <LeaveDialog {...props} label="First day of leave" options={leaveFirstDays(companyToday())} valueOf={String} />;
+}
+
+/** The two settings that every balance hangs on. A change counts at once. */
+function LeaveDialog({ setting, onClose, label, options, valueOf }: SettingDialogProps & { label: string; options: Option[]; valueOf: (chosen: string) => string | number }) {
+  const form = useSettingForm(setting, onClose);
+  const now = String(setting.now.value ?? '');
+  const [chosen, setChosen] = useState(now);
+  const wrong = !chosen ? 'Choose one.' : chosen === now ? 'Choose another one.' : '';
+  const submit = () => form.submit({ value: valueOf(chosen), from: companyToday() }, wrong ? { value: wrong } : {}, ['value']);
+  return (
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void submit()}>
+      {/* A first day from long ago is not in the list. */}
+      <SelectField label={label} placeholder="Choose one" value={options.some(({ value }) => value === chosen) ? chosen : ''} onChange={setChosen} options={options} error={form.problem.fields.value} />
+      <Banner tone="warning" title="This can no longer change once there is a balance" message="That is with the first opening balance, or within an hour after leave has started." />
     </SettingWindow>
   );
 }

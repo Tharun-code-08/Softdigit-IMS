@@ -262,6 +262,8 @@ function useInvalidate() {
     void qc.invalidateQueries({ queryKey: ['attendance'] });
     // The birth date and the shop decide how somebody may check in.
     void qc.invalidateQueries({ queryKey: ['check-in-rules'] });
+    // Joining and last days and the kind of job decide who has which leave.
+    void qc.invalidateQueries({ queryKey: ['hr-leave'] });
     // The number decides about the login, and every change is a line in the history.
     void qc.invalidateQueries({ queryKey: ['staff-logins'] });
     void qc.invalidateQueries({ queryKey: ['hr-history'] });

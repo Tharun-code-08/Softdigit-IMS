@@ -10,11 +10,15 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { unwrap } from './helpers/e2e-http';
+import { openHr } from './helpers/open-hr';
 
 const PASSWORD = 'Hr-Job-Pass-2026!';
 const DAY_MS = 24 * 3600_000;
 /** Days from today in India, where the company is. */
 const day = (n: number) => new Date(Date.now() + 5.5 * 3600_000 + n * DAY_MS).toISOString().slice(0, 10);
+
+const PERIOD = { from: day(-30), to: day(0) };
+const REPORT = `payroll/reports/joiners-and-leavers?from=${PERIOD.from}&to=${PERIOD.to}`;
 
 /** The job history over real HTTP, with every guard of the server, and what the phone of a leaver may still do. The rules: hr-job.e2e-spec.ts. */
 describe('Job history of employees over HTTP (e2e)', () => {
@@ -84,6 +88,7 @@ describe('Job history of employees over HTTP (e2e)', () => {
   it('is closed until it is switched on for the company, and then knows what was changed before', async () => {
     if (!E2E_DB_ENABLED) return;
     for (const sent of [call('get', `employees/${employeeId}/job`), call('post', `employees/${employeeId}/job`, {}), call('post', `employees/${employeeId}/last-day`, { day: day(0), kind: 'RESIGNED' })]) expect(await refusal(sent)).toBe('403 NOT_SWITCHED_ON');
+    for (const sent of [call('get', REPORT), call('post', 'payroll/reports/joiners-and-leavers/file', { ...PERIOD, format: 'csv' })]) expect(await refusal(sent)).toBe('403 NOT_SWITCHED_ON');
     await call('patch', `employees/${employeeId}`, { designation: 'Cashier' }).expect(200);
     await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-people', true);
     const job = data(await call('get', `employees/${employeeId}/job`).expect(200));
@@ -110,6 +115,43 @@ describe('Job history of employees over HTTP (e2e)', () => {
       await call('post', `employees/${employeeId}/job`, { from: day(1), reason: 'x', designation: 'x' }, token).expect(403);
     }
     await request(app.getHttpServer()).get(`/api/v1/employees/${employeeId}/job`).expect(401);
+  });
+
+  it('who joined and left is a report and a file, for those who may change staff records', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await call('post', 'employees', { name: 'Bala', employeeCode: 'E-2', shopId, joiningDate: day(-3) }).expect(201);
+    expect(data(await call('get', REPORT).expect(200))).toEqual([expect.objectContaining({ name: 'Bala', step: 'JOINED', day: day(-3), shop: { id: shopId, name: 'Main shop' }, leaving: null })]);
+    const { headers, text } = await call('post', 'payroll/reports/joiners-and-leavers/file', { ...PERIOD, format: 'csv' }).expect(200);
+    expect(headers['content-disposition']).toBe(`attachment; filename="joiners-and-leavers-${PERIOD.from}-to-${PERIOD.to}.csv"`);
+    expect(text).toContain('"E-2","Bala","Joined"');
+    for (const token of [accountant, staff.accessToken]) {
+      await call('get', REPORT, undefined, token).expect(403);
+      await call('post', 'payroll/reports/joiners-and-leavers/file', { ...PERIOD, format: 'csv' }, token).expect(403);
+    }
+  });
+
+  it('the file of who joined and left needs a fresh code, the page does not', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { id: ownerId } = await prisma.user.findFirstOrThrow({ where: { email: `hj-owner-${tag}@e2e.local` } });
+    // On the website: a phone app has no HR pages.
+    const { accessToken } = await app.get(AuthService).issueSessionForUser(ownerId);
+    const file = () => call('post', 'payroll/reports/joiners-and-leavers/file', { ...PERIOD, format: 'csv' }, accessToken);
+    const exported = async () => data<{ action: string }[]>(await call('get', 'hr-history?kind=employee', undefined, accessToken).expect(200)).filter(({ action }) => action === 'STAFF_EXPORTED').length;
+    const flags = app.get(FeatureFlagsService);
+    await flags.setEnabled(companyId, 'hr-office', true);
+    try {
+      await openHr(prisma, ownerId);
+      const before = await exported();
+      await prisma.session.updateMany({ where: { userId: ownerId }, data: { hrCodeAt: new Date(Date.now() - 6 * 60_000) } });
+      expect(await refusal(file())).toBe('403 HR_CODE_REQUIRED');
+      await call('get', REPORT, undefined, accessToken).expect(200);
+      expect(await exported()).toBe(before);
+      await openHr(prisma, ownerId);
+      await file().expect(200);
+      expect(await exported()).toBe(before + 1);
+    } finally {
+      await flags.setEnabled(companyId, 'hr-office', false);
+    }
   });
 
   it('after the last day the phone only sends and leaves, and later nothing', async () => {

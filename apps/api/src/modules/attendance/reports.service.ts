@@ -1,32 +1,26 @@
 import { Injectable } from '@nestjs/common';
 import { AuditAction } from '@prisma/client';
 import { HrOffice } from '../../common/auth/hr-office.service';
+import { contentOf, fileName, TYPES, type TableFile } from '../../common/spreadsheets/table-file';
 import type { RequestUser } from '../../common/types/request-user';
 import { businessDate } from '../../common/utils/business-date';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { period, refused } from '../hr-setup/refusals';
-import { NO_SHOP } from '../hr-setup/roster.dto';
 import { formatDay } from '../payroll/pay-lines';
 import { clockTime } from './day-changes';
 import type { Day } from './day-result';
-import { listPeople, openForHr, personOf } from './people';
+import { companyName, listPeople, openForHr, personOf, reportDays, shopName } from './people';
 import { loadDays } from './person-days';
 import type { PersonDto } from './attendance.dto';
-import { csvOf, fileName, htmlOf, tableOf, TITLES, TYPES, xlsxOf, type Heading, type Lines, type Table } from './report-file';
+import { htmlOf, tableOf, TITLES, type Lines } from './report-file';
 import { daysOf, isSearched, totalsOf, type DayLine, type PersonLine, type Report } from './report-lines';
 import type { ReportAboutDto, ReportDto, ReportFileDto } from './reports.dto';
 
-/** A quarter of a year. */
-const MAX_DAYS = 92;
 /** People whose days are in memory at the same time. */
 const AT_ONCE = 60;
-/** More would keep the maker of the PDFs busy for everybody. */
-const MAX_PDF_LINES = 2000;
 
 type Answer<T> = { data: T[]; meta: ReportAboutDto };
 type Read<T> = Answer<T> & { from: Date; to: Date; shop: string | null; companyId: string; timeZone: string; now: Date };
-export type ReportFile = { name: string; type: string; content: Buffer };
 
 /** Who was here, who came late and who was absent in a period, for everybody at once. */
 @Injectable()
@@ -48,7 +42,7 @@ export class AttendanceReportsService {
   }
 
   /** The file is given only once it is written down who took what. */
-  async file(user: RequestUser, report: Report, { format, search: typed, ...asked }: ReportFileDto): Promise<ReportFile> {
+  async file(user: RequestUser, report: Report, { format, search: typed, ...asked }: ReportFileDto): Promise<TableFile> {
     const search = typed?.trim() || null;
     const inFile = <T extends PersonDto>(lines: T[]) => lines.filter((line) => isSearched(line, search ?? ''));
     let read: Read<PersonLine> | Read<DayLine>;
@@ -63,12 +57,8 @@ export class AttendanceReportsService {
     const { from, to, shop, companyId, timeZone, now } = read;
     const table = tableOf(lines, timeZone);
     const name = fileName(report, from, to, format);
-    let content: Buffer;
-    if (format === 'pdf') {
-      if (table.rows.length > MAX_PDF_LINES) throw refused('format', `A PDF can have at most ${MAX_PDF_LINES} lines, and this report has ${table.rows.length}. Choose Excel or CSV, or a shorter period.`);
-      const { companyName } = await this.prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { companyName: true } });
-      content = await pdfOf(table, { company: companyName, report, from: formatDay(from), to: formatDay(to), shop, search, made: clockTime(now, timeZone)! });
-    } else content = format === 'xlsx' ? xlsxOf(table, TITLES[report]) : csvOf(table);
+    const content = await contentOf(table, format, TITLES[report], async () =>
+      htmlOf(table, { company: await companyName(this.prisma, companyId), report, from: formatDay(from), to: formatDay(to), shop, search, made: clockTime(now, timeZone)! }));
     const people = new Set(lines.lines.map(({ employeeId }) => employeeId)).size;
     await this.audit.logRequired({
       companyId, userId: user.id, action: AuditAction.EXPORT_REPORT, entityType: 'ATTENDANCE',
@@ -79,11 +69,8 @@ export class AttendanceReportsService {
 
   private async read<T>(user: RequestUser, { from, to, shopId }: ReportDto, linesOf: (person: PersonDto, days: Day[]) => T[] | null): Promise<Read<T>> {
     const { companyId, now, timeZone } = await openForHr(this.prisma, this.hrOffice, user);
-    const [first, asked] = period({ from, to }, MAX_DAYS);
-    const today = businessDate(now, timeZone);
-    if (first > today) throw refused('from', 'Choose a day up to today.');
-    const last = asked < today ? asked : today;
-    const shop = await this.shopName(companyId, shopId);
+    const [first, last] = reportDays({ from, to }, businessDate(now, timeZone));
+    const shop = await shopName(this.prisma, companyId, shopId);
     const listed = await listPeople(this.prisma, companyId, { from: first, to: last, shopId, shopDay: last });
     const data: T[] = [];
     let [people, notStarted] = [0, 0];
@@ -102,15 +89,6 @@ export class AttendanceReportsService {
     }
     return { data, meta: { to: formatDay(last), people, notStarted }, from: first, to: last, shop, companyId, timeZone, now };
   }
-
-  /** Null for all shops. */
-  private async shopName(companyId: string, shopId: string | undefined): Promise<string | null> {
-    if (!shopId) return null;
-    if (shopId === NO_SHOP) return 'No shop';
-    const shop = await this.prisma.shop.findFirst({ where: { companyId, id: shopId }, select: { shopName: true } });
-    if (!shop) throw refused('shopId', 'Choose a shop from the list, or "none".');
-    return shop.shopName;
-  }
 }
 
 /** Null for somebody for whom attendance has not started. */
@@ -120,9 +98,3 @@ const personLine = (person: PersonDto, days: Day[]): PersonLine[] | null => {
 };
 const dayLines = (report: Exclude<Report, 'attendance'>) => (person: PersonDto, days: Day[]): DayLine[] | null =>
   totalsOf(days) && daysOf(report, days).map((day) => ({ ...person, day }));
-
-/** Loaded only when it is needed: it brings a whole browser. */
-async function pdfOf(table: Table, heading: Heading): Promise<Buffer> {
-  const { renderHtmlToPdfBuffer } = await import('../../common/pdf/html-to-pdf.service');
-  return renderHtmlToPdfBuffer(htmlOf(table, heading), { pageSize: 'css' });
-}

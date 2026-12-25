@@ -26,6 +26,8 @@ const absent = { first: 'ABSENT', second: 'ABSENT', checkIn: null, checkOut: nul
 
 let lines: Record<string, unknown[]>;
 let about: ReportAbout;
+/** Null while the job histories are switched off. */
+let settings: unknown[] | null;
 let navigate: NavigateFunction;
 let client: QueryClient;
 const Address = () => { const { pathname, search } = useLocation(); navigate = useNavigate(); return <output data-testid="address">{pathname + search}</output>; };
@@ -65,7 +67,10 @@ beforeEach(() => {
     absent: [dayLine(asha, '2026-12-03', absent), dayLine(ravi, '2026-12-07', { second: 'ABSENT', corrected: true })],
   };
   about = { to: '2026-12-23', people: 2, notStarted: 0 };
+  settings = null;
   api.get.mockImplementation(async (url: string) => {
+    if (url === '/hr-settings' && !settings) throw { response: { status: 403, data: { success: false, error: { code: 'NOT_SWITCHED_ON', message: 'Not yet' } } } };
+    if (url === '/hr-settings') return ok(settings);
     if (url === '/hr-shops') return ok([{ id: 's1', name: 'Main shop' }]);
     if (url.startsWith('/attendance/reports/')) return ok(lines[url.split('/').pop()!], about);
     if (url.startsWith('/attendance/people/')) return ok(personDay(day({ date: url.slice(-10) })));
@@ -102,6 +107,28 @@ describe('the attendance report', () => {
     expect(screen.getByLabelText('Search by name or number')).toHaveValue('EMP-1');
     act(() => { void navigate(-1); });
     expect((await row(/Asha Rao/)).getByRole('link', { name: 'Asha Rao: 1.5 days absent' })).toBeInTheDocument();
+  });
+
+  const tabs = () => within(screen.getByRole('navigation', { name: 'Reports' })).getAllByRole('link');
+  /** Until every answer is there: before that the tabs may still change. */
+  async function loaded() {
+    await row(/Asha Rao/);
+    await waitFor(() => expect(client.getQueryCache().getAll().every(({ state }) => state.fetchStatus === 'idle')).toBe(true));
+    expect(api.get.mock.calls.map(([url]) => url)).toContain('/hr-settings');
+  }
+
+  it('has joiners and leavers beside it once they are switched on, with the same period and shop', async () => {
+    settings = [];
+    open('/hr/reports?from=2026-11-01&to=2026-11-30&shop=s1');
+    await loaded();
+    expect(tabs().map((tab) => tab.textContent)).toEqual(['Attendance', 'Late', 'Absent', 'Joiners and leavers']);
+    expect(tabs().at(-1)).toHaveAttribute('href', '/hr/reports/joiners-and-leavers?from=2026-11-01&to=2026-11-30&shop=s1');
+  });
+
+  it('has only the reports about attendance while joiners and leavers are switched off', async () => {
+    open();
+    await loaded();
+    expect(tabs().map((tab) => tab.textContent)).toEqual(['Attendance', 'Late', 'Absent']);
   });
 
   it('says who is left out, and when nobody is in it', async () => {

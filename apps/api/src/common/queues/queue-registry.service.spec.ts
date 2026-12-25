@@ -3,7 +3,7 @@ import { DEFAULT_RETRY_POLICY, RETRY_POLICY, retryPolicyFor } from './queue-regi
 describe('retry policy', () => {
   it('allows retry only on queues whose jobs are safe to run twice', () => {
     const allowed = Object.entries(RETRY_POLICY).filter(([, p]) => p.retry).map(([q]) => q).sort();
-    expect(allowed).toEqual(['data-imports', 'exports', 'hr-document-cleanup', 'hr-job-upkeep', 'hr-punch-cleanup', 'platform-checks', 'support-sweep']);
+    expect(allowed).toEqual(['data-imports', 'exports', 'hr-document-cleanup', 'hr-job-upkeep', 'hr-leave-credits', 'hr-punch-cleanup', 'platform-checks', 'support-sweep']);
   });
 
   it('refuses queues that send, bill, post to the ledger or call providers', () => {
