@@ -9,7 +9,6 @@ import { ImportPage } from './import/ImportPage';
 import { MeContext } from './me';
 import { ApprovalsPage } from './pages/ApprovalsPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { EmployeeTabsPage } from './pages/EmployeeTabsPage';
 import { LeaveCalendarPage } from './pages/LeaveCalendarPage';
 import { LeaveRequestsPage } from './pages/LeaveRequestsPage';
 import { LeaveTypesPage } from './pages/LeaveTypesPage';
@@ -28,7 +27,6 @@ export function SampleApp() {
     <Routes>
       <Route element={<SampleFrame />}>
         <Route index element={<DashboardPage />} />
-        <Route path="employee-tabs" element={<EmployeeTabsPage />} />
         <Route path="leave" element={<LeaveRequestsPage />} />
         <Route path="leave/calendar" element={<LeaveCalendarPage />} />
         <Route path="leave/types" element={<LeaveTypesPage />} />

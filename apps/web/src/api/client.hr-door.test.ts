@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios';
 import { api, applyAccessToken } from './client';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { giveUpCodeSteps, giveUpLoading, setDoor, useHrDoor, watchDoor } from '@/lib/hr-door';
 import { useAuthStore } from '@/store/authStore';
 
@@ -10,12 +11,13 @@ const adapter = api.defaults.adapter;
 
 /** Everything that was sent, and what the server refuses it with. */
 let sent: InternalAxiosRequestConfig[];
-let refusal: { status: number; code: string } | null;
+let refusal: { status: number; code: string; asFile?: true } | null;
 const server: AxiosAdapter = async (config) => {
   sent.push(config);
   if (!refusal) return { data: { success: true, data: { ok: true } }, status: 200, statusText: 'OK', headers: {}, config };
-  const { status, code } = refusal;
-  throw Object.assign(new Error(code), { isAxiosError: true, config, response: { status, data: { success: false, error: { code, message: `Refused: ${code}` } }, headers: {}, config } });
+  const { status, code, asFile } = refusal;
+  const body = { success: false, error: { code, message: `Refused: ${code}` } };
+  throw Object.assign(new Error(code), { isAxiosError: true, config, response: { status, data: asFile ? new Blob([JSON.stringify(body)]) : body, headers: {}, config } });
 };
 const lines = () => sent.map(({ method, url }) => `${method} ${url}`);
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -153,6 +155,17 @@ describe('a request the door refuses', () => {
     expect(lines().filter((line) => line === 'post /employees')).toHaveLength(2);
   });
 
+  it('waits too when it asked for a file, whose refusal comes as a file', async () => {
+    refusal = { status: 403, code: 'HR_CODE_REQUIRED', asFile: true };
+    const answer = api.post('/employees/e1/documents/d1/open', {}, { responseType: 'blob' });
+    await vi.waitFor(() => expect(useHrDoor.getState().needsCode).toBe(true));
+    refusal = null;
+    setDoor({ state: 'OPEN', codeUntil: '2027-01-05T10:05:00.000Z' }, true);
+    await answer;
+    expect(lines()).toEqual(['post /employees/e1/documents/d1/open', 'post /employees/e1/documents/d1/open']);
+    expect(sent[1].responseType).toBe('blob');
+  });
+
   it('ends when somebody leaves the HR pages, and nothing is sent', async () => {
     refusal = { status: 403, code: 'HR_LOCKED' };
     const answer = expect(api.post('/employees', {})).rejects.toMatchObject({ response: { status: 403 } });
@@ -179,6 +192,13 @@ describe('what is not the door', () => {
     await expect(api.get('/employees')).rejects.toBeTruthy();
     expect(useHrDoor.getState().access).toBeNull();
     expect(sent).toHaveLength(3);
+  });
+
+  it("a file that cannot be read: the page gets the server's sentence", async () => {
+    refusal = { status: 503, code: 'DOCUMENT_NOT_READ', asFile: true };
+    const err = await api.post('/employees/e1/documents/d1/open', {}, { responseType: 'blob' }).catch((error: unknown) => error);
+    expect(getApiErrorMessage(err, 'x')).toBe('Refused: DOCUMENT_NOT_READ');
+    expect(stateOfDoor()).toBe('OPEN');
   });
 
   it('a right the person does not have', async () => {

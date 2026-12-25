@@ -8,7 +8,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { OpenedPunchDto } from './attendance.dto';
 import { keptSince, openPhoto } from './punch-photo';
-import { within } from './turns';
+import { within } from '../../common/private-files/turns';
 
 const STORE_ANSWERS_WITHIN = 30_000;
 

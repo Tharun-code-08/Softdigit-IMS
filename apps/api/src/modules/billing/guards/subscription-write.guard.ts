@@ -36,6 +36,8 @@ const ALWAYS_WRITABLE_PATTERNS = [
   /^\/api\/v1\/api-access\/keys\/[^/]+\/revoke$/,
   /^\/api\/v1\/staff-logins\/[^/]+\/(block|phones\/[^/]+\/sign-out)$/,
   /^\/api\/v1\/hr-roles\/([^/]+\/(take|salaries\/refuse)|invitations\/[^/]+)$/,
+  // This one only reads: a file of an employee, which is never sent to a plain link.
+  /^\/api\/v1\/employees\/[^/]+\/documents\/[^/]+\/open$/,
 ];
 
 /**

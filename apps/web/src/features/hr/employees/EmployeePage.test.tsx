@@ -40,6 +40,8 @@ const lastDay: NonNullable<EmployeeJob['lastDay']> = { day: '2026-02-28', kind: 
 let client: QueryClient;
 let detail: () => Promise<unknown>;
 let job: () => Promise<unknown>;
+let documents: () => Promise<unknown>;
+let hrSettings: () => Promise<unknown>;
 let login: StaffLogin;
 let loginAnswer: () => Promise<unknown>;
 let phones: () => Promise<unknown>;
@@ -84,7 +86,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   signIn('OWNER');
   detail = async () => ok(asha);
-  job = async () => { throw refusal(403, { code: 'NOT_SWITCHED_ON', message: 'x' }); };
+  job = documents = hrSettings = async () => { throw refusal(403, { code: 'NOT_SWITCHED_ON', message: 'x' }); };
   login = invited;
   loginAnswer = async () => ok(login);
   phones = async () => ok([]);
@@ -97,6 +99,8 @@ beforeEach(() => {
   api.get.mockImplementation((url: string) => {
     if (url === '/employees/e1') return detail();
     if (url === '/employees/e1/job') return job();
+    if (url === '/employees/e1/documents') return documents();
+    if (url === '/hr-settings') return hrSettings();
     if (url === '/employees/departments') return Promise.resolve(ok(departments));
     if (url === '/employees/shops') return Promise.resolve(ok([{ id: 's1', shopNumber: 'S1', shopName: 'HQ' }]));
     if (url === '/hr-setup/available') return attendance();
@@ -402,6 +406,170 @@ describe('Job history', () => {
     await screen.findByLabelText('Notes');
     for (const label of JOB_FIELDS) expect(screen.getByLabelText(label)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Job history' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Documents and ID numbers', () => {
+  const numbers = { version: 7, panNumber: '••••• 234F', uanNumber: null, esiNumber: '•••• 7890', aadhaarLast4: '1234', idProofType: 'Passport', idProofNumber: '•••• 4567' };
+  const letter = { id: 'd1', version: 1, kind: 'APPOINTMENT_LETTER', title: null, endsOn: null, type: 'PDF', size: 186_000, addedBy: 'Meena', addedAt: '2026-12-02T05:35:00.000Z', deleted: null };
+  const card = async () => within((await screen.findByRole('heading', { name: 'ID numbers' })).closest('section')!);
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+  beforeEach(() => {
+    documents = async () => ok([letter]);
+    hrSettings = async () => ok([]);
+    detail = async () => ok({ ...asha, ...numbers, gender: 'Female', fatherOrHusbandName: 'Suresh Rao', fatherOrHusband: 'FATHER' });
+  });
+
+  it('shows them to the Owner, and the full number only on request', async () => {
+    api.post.mockResolvedValue(ok({ value: 'ABCDE1234F' }));
+    renderAt();
+    const box = await card();
+    expect(box.getByText('Another ID: Passport')).toBeInTheDocument();
+    expect(box.getByText('1234')).toBeInTheDocument();
+    expect(screen.getByText("Father's name").nextSibling).toHaveTextContent('Suresh Rao');
+    fireEvent.click(box.getByRole('button', { name: 'Show full number: PAN' }));
+    expect(await box.findByText('ABCDE1234F')).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith('/employees/e1/reveal', { field: 'panNumber' });
+    fireEvent.click(box.getByRole('button', { name: 'Hide: PAN' }));
+    expect(box.queryByText('ABCDE1234F')).not.toBeInTheDocument();
+    await openTab('Documents');
+    expect(await screen.findByText('Appointment letter')).toBeInTheDocument();
+  });
+
+  it('shows no tab and no new field while the company has no documents, and asks for none without the right', async () => {
+    documents = hrSettings = async () => { throw refusal(403, { code: 'NOT_SWITCHED_ON', message: 'x' }); };
+    renderAt();
+    await screen.findByRole('tab', { name: 'Bank and pay' });
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/employees/e1/documents'));
+    expect(screen.queryByRole('tab', { name: 'Documents' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'ID numbers' })).not.toBeInTheDocument();
+    expect(screen.queryByText("Father's name")).not.toBeInTheDocument();
+  });
+
+  it('is nothing an Admin is told of', async () => {
+    signIn('ADMIN', ['employee:read', 'employee:write']);
+    detail = async () => { const { bankAccountNumber: _account, bankIfsc: _ifsc, upiId: _upi, ...rest } = asha; return ok({ ...rest, version: 7 }); };
+    renderAt('/hr/employees/e1?tab=documents');
+    expect(await screen.findByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tab', { name: 'Documents' })).not.toBeInTheDocument();
+    expect(api.get).not.toHaveBeenCalledWith('/employees/e1/documents');
+  });
+
+  it('shows the tab with the reason when it did not load', async () => {
+    documents = async () => { throw refusal(500, { message: 'Server trouble' }); };
+    renderAt('/hr/employees/e1?tab=documents');
+    expect(await screen.findByText('Server trouble')).toBeInTheDocument();
+  });
+
+  it.each([['EXITED', { status: 'EXITED' }], ['archived', { isActive: false }], ['past the last day', { exitDate: '2026-02-28' }]])('has the oldest first for somebody who is %s', async (_word, change) => {
+    documents = async () => ok([{ ...letter, id: 'd2', kind: 'CONTRACT' }, letter]);
+    detail = async () => ok({ ...asha, ...numbers, ...change });
+    renderAt('/hr/employees/e1?tab=documents');
+    await screen.findByText(/Nothing is deleted by itself/);
+    expect(screen.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual(['Appointment letter', 'Contract']);
+  });
+
+  it('shortens a whole Aadhaar number only after a question', async () => {
+    detail = async () => ok({ ...asha, ...numbers, idProofType: 'Aadhaar', hasFullAadhaar: true });
+    renderAt();
+    fireEvent.click((await card()).getByRole('button', { name: 'Keep only the last four digits' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('This cannot be undone.')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: 'Keep the last four' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/employees/e1/aadhaar/keep-last-four'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('are typed in the form, which sends only what was changed and the version it was opened with', async () => {
+    renderAt('/hr/employees/e1/edit');
+    const pan = await screen.findByLabelText('PAN');
+    expect(pan).toHaveValue('');
+    expect(pan).toHaveAccessibleDescription('Saved: ••••• 234F. Type a new number to replace it.');
+    expect(screen.getByLabelText('Aadhaar, last four digits')).toHaveValue('1234');
+    fireEvent.change(screen.getByLabelText('PF number (UAN)'), { target: { value: '100200300400' } });
+    choose(screen.getByLabelText('Gender'), 'Other');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the saved number: ID number' }));
+    expect(screen.getByLabelText('Another ID')).toHaveTextContent('None');
+    save();
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { uanNumber: '100200300400', gender: 'Other', idProofNumber: null, idProofType: null, version: 7 }));
+  });
+
+  it('removes the number of another ID with its kind, and keeps it when one is chosen again', async () => {
+    renderAt('/hr/employees/e1/edit');
+    choose(await screen.findByLabelText('Another ID'), 'None');
+    expect(screen.getByLabelText('ID number')).toHaveAccessibleDescription(/removed when you save/);
+    choose(screen.getByLabelText('Another ID'), 'Voter ID');
+    expect(screen.getByLabelText('ID number')).toHaveAccessibleDescription(/^Saved: •••• 4567/);
+    choose(screen.getByLabelText('Another ID'), 'None');
+    save();
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { idProofNumber: null, idProofType: null, version: 7 }));
+  });
+
+  it('never cuts a whole Aadhaar number to its first four digits, and does not send it', async () => {
+    renderAt('/hr/employees/e1/edit');
+    const digits = await screen.findByLabelText('Aadhaar, last four digits');
+    expect(digits).not.toHaveAttribute('maxlength');
+    fireEvent.change(digits, { target: { value: '234112349012' } });
+    save();
+    await waitFor(() => expect(digits).toHaveAccessibleDescription(/Type only the last four digits/));
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+
+  it("puts the server's sentence about a number at its field", async () => {
+    api.patch.mockRejectedValue(refusal(400, { code: 'BAD_REQUEST', message: 'A PAN has 5 letters, 4 digits and 1 letter.', details: { field: 'panNumber' } }));
+    renderAt('/hr/employees/e1/edit');
+    fireEvent.change(await screen.findByLabelText('PAN'), { target: { value: 'x' } });
+    save();
+    await waitFor(() => expect(screen.getByLabelText('PAN')).toHaveAccessibleDescription(/A PAN has 5 letters, 4 digits and 1 letter/));
+  });
+
+  it('never writes over what somebody else changed: it says who, reads again and keeps what was typed', async () => {
+    api.patch.mockRejectedValueOnce(refusal(409, { code: 'CHANGED_MEANWHILE', message: 'x', details: { by: 'Meena', at: '2026-12-02T05:35:00.000Z' } }));
+    renderAt('/hr/employees/e1/edit');
+    fireEvent.change(await screen.findByLabelText('ESI number'), { target: { value: '1234567890' } });
+    save();
+    expect(await screen.findByText(/^Changed by Meena on Wed 2 Dec 2026 at 11:05/)).toBeInTheDocument();
+    detail = async () => { throw refusal(500, { message: 'Server trouble' }); };
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(await screen.findByText('Server trouble')).toBeInTheDocument();
+    api.patch.mockRejectedValueOnce(refusal(409, { code: 'CHANGED_MEANWHILE', message: 'x', details: { by: 'Meena', at: '2026-12-02T05:35:00.000Z' } }));
+    save();
+    detail = async () => ok({ ...asha, ...numbers, version: 8, email: 'new@shop.test' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(screen.getByLabelText('Email')).toHaveValue('new@shop.test'));
+    expect(screen.getByLabelText('ESI number')).toHaveValue('1234567890');
+    save();
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/employees/e1', { esiNumber: '1234567890', version: 8 }));
+  });
+
+  it('keeps what is typed while the record is read again', async () => {
+    api.patch.mockRejectedValueOnce(refusal(409, { code: 'CHANGED_MEANWHILE', message: 'x', details: { by: 'Meena', at: '2026-12-02T05:35:00.000Z' } }));
+    renderAt('/hr/employees/e1/edit');
+    fireEvent.change(await screen.findByLabelText('ESI number'), { target: { value: '1234567890' } });
+    save();
+    let answer = (_: unknown) => {};
+    detail = () => new Promise((resolve) => { answer = resolve; }) as never;
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Loading/ })).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('PF number (UAN)'), { target: { value: '100200300400' } });
+    answer(ok({ ...asha, ...numbers, version: 8, email: 'new@shop.test' }));
+    await waitFor(() => expect(screen.getByLabelText('Email')).toHaveValue('new@shop.test'));
+    expect(screen.getByLabelText('PF number (UAN)')).toHaveValue('100200300400');
+    expect(screen.getByLabelText('ESI number')).toHaveValue('1234567890');
+  });
+
+  it('keeps a typed number out of what the pages have loaded', async () => {
+    renderAt('/hr/employees/e1/edit');
+    fireEvent.change(await screen.findByLabelText('PAN'), { target: { value: 'FGHIJ5678K' } });
+    api.patch.mockImplementation(async () => {
+      expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data))).not.toContain('FGHIJ5678K');
+      return ok({ ...asha, ...numbers, sameNameAs: [] });
+    });
+    save();
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { panNumber: 'FGHIJ5678K', version: 7 }));
+    await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent('/hr/employees/e1'));
   });
 });
 
@@ -711,6 +879,18 @@ describe('History of one employee', () => {
       'Job changed', 'Legal group: Mainly travelling', 'Apprentice: Yes → No', 'From which day: 1 Feb 2027', 'Coming job change taken back', 'Department: Accounts → Sales', 'It was to start on: 1 Mar 2027',
       'Last day entered', 'How the job ends: Contract ended', 'Last day taken back', 'Login closed after the last day', 'Login open again',
     ]) expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
+  it('names what happened to a document, and the numbers by their names', async () => {
+    const line = { at: '2026-12-23T06:00:00Z', by: 'Meena', employee: { id: 'e1', name: 'Asha Rao' }, runId: null, reason: null };
+    history = [
+      ...['DOCUMENT_ADDED', 'DOCUMENT_OPENED', 'DOCUMENT_DELETED'].map((action) => ({ ...line, id: action, action, changes: [{ field: 'document', from: null, to: 'ID_PROOF' }] })),
+      { ...line, id: 'h4', action: 'EMPLOYEE_CHANGED', changes: [{ field: 'fatherOrHusband', from: null, to: 'HUSBAND' }, { field: 'aadhaarLast4', from: null, to: null }] },
+    ];
+    renderAt('/hr/employees/e1?tab=history');
+    for (const words of ['Document added', 'Document opened', 'Document deleted', 'Father or husband: Husband']) expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.getAllByText('Kind: ID proof')).toHaveLength(3);
+    expect(screen.getByText(/^Aadhaar, last four digits/)).toBeInTheDocument();
   });
 
   it('asks for this person only, and writes changes in words', async () => {

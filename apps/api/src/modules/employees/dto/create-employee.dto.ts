@@ -11,7 +11,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { EmployeeStatus, EmploymentType, PayType } from '@prisma/client';
+import { EmployeeStatus, EmploymentType, HrFatherOrHusband, PayType } from '@prisma/client';
 import { IsCalendarDay } from '../../../common/dto/is-calendar-day.decorator';
 
 const emptyToUndefined = ({ value }: { value: unknown }) =>
@@ -46,11 +46,22 @@ export class CreateEmployeeDto {
   @IsCalendarDay({ minYear: 1900 })
   dateOfBirth?: string | null;
 
-  @ApiPropertyOptional({ example: 'Male', maxLength: 20 })
+  @ApiPropertyOptional({ example: 'Male', maxLength: 20, description: 'Female, Male or Other; an older text stays until it is changed' })
   @IsOptional()
   @IsString()
   @MaxLength(20)
   gender?: string;
+
+  @ApiPropertyOptional({ maxLength: 150, description: 'For registers and payslips, together with fatherOrHusband' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  fatherOrHusbandName?: string | null;
+
+  @ApiPropertyOptional({ enum: HrFatherOrHusband, description: 'Whose name fatherOrHusbandName is' })
+  @IsOptional()
+  @IsEnum(HrFatherOrHusband)
+  fatherOrHusband?: HrFatherOrHusband | null;
 
   @ApiPropertyOptional({ maxLength: 500 })
   @IsOptional()
@@ -64,7 +75,31 @@ export class CreateEmployeeDto {
   @MaxLength(200)
   emergencyContact?: string;
 
-  @ApiPropertyOptional({ description: 'Identity document type, e.g. PAN, AADHAAR, PASSPORT', maxLength: 30 })
+  @ApiPropertyOptional({ description: 'PAN, such as ABCDE1234F', maxLength: 30 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  panNumber?: string | null;
+
+  @ApiPropertyOptional({ description: 'PF number (UAN), 12 digits', maxLength: 30 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  uanNumber?: string | null;
+
+  @ApiPropertyOptional({ description: 'ESI number, 10 digits', maxLength: 30 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  esiNumber?: string | null;
+
+  @ApiPropertyOptional({ description: 'Only the last four digits of the Aadhaar number', maxLength: 30 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  aadhaarLast4?: string | null;
+
+  @ApiPropertyOptional({ description: 'Another identity document, e.g. Voter ID, driving licence, passport', maxLength: 30 })
   @IsOptional()
   @IsString()
   @MaxLength(30)

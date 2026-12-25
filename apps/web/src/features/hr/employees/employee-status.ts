@@ -12,6 +12,16 @@ export const EMPLOYMENT_TYPES = [
   { value: 'INTERN', label: 'Intern' },
 ];
 
+export const GENDERS = ['Female', 'Male', 'Other'];
+
+export const RELATIVES = [
+  { value: 'FATHER', label: 'Father' },
+  { value: 'HUSBAND', label: 'Husband' },
+];
+
+/** Besides PAN and Aadhaar, which have fields of their own. */
+export const OTHER_IDS = ['Voter ID', 'Driving licence', 'Passport', 'Other'];
+
 export const PAY_TYPES = [
   { value: 'MONTHLY', label: 'Per month' },
   { value: 'HOURLY', label: 'Per hour' },

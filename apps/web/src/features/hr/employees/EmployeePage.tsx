@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import * as Tabs from '@radix-ui/react-tabs';
 import { formatDate } from '@/pages/accounting/format-date';
+import { useEmployeeDocuments } from '@/hooks/use-employee-documents';
 import { useEmployeeJob, type EmployeeJob } from '@/hooks/use-employee-job';
 import { useEmployee, useUpdateEmployee, type Employee } from '@/hooks/use-employees';
 import { useHrSettings } from '@/hooks/use-hr-settings';
@@ -14,6 +15,7 @@ import { hasPermission } from '@/lib/permissions';
 import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
 import { useHasHrRole, useHrCan, useIsOwnRecord, useIsPayHiddenFromMe } from '../door/use-hr-can';
+import { DocumentsTab } from '../documents/DocumentsTab';
 import { HistoryLines } from '../history/HistoryLines';
 import { archiveEffects } from '../job/job-text';
 import { WhatHappens } from '../job/job-window';
@@ -23,11 +25,13 @@ import { companyToday, rupees } from '../payroll/payroll-format';
 import { Badge, Button, ButtonLink, Card, CardTitle, LoadProblem, Note } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
 import { Loaded, PageHeader } from '../ui/page';
-import { AccountNumber } from './AccountNumber';
 import { CheckInCard } from './CheckInCard';
+import { Details, type Row } from './Details';
 import { PRIVATE_FIELDS, wasShown } from './employee-form';
-import { EMPLOYEE_STATUS, EMPLOYMENT_TYPES, PAY_TYPES } from './employee-status';
+import { EMPLOYEE_STATUS, EMPLOYMENT_TYPES, PAY_TYPES, RELATIVES } from './employee-status';
 import { FROM_HR, ownRecordNote } from './form-link';
+import { HiddenNumber } from './HiddenNumber';
+import { IdNumbersCard } from './IdNumbersCard';
 import { LoginPanel } from './LoginPanel';
 import { NoticeCard } from './NoticeCard';
 import { PayHiddenCard } from './PayHiddenCard';
@@ -69,11 +73,18 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const attendanceFailed = attendance.data === undefined && attendance.errorUpdateCount > 0;
   const job = useEmployeeJob(employee.id, canChange);
   const jobFailed = job.data === undefined && job.errorUpdateCount > 0;
+  const documents = useEmployeeDocuments(employee.id, canSeeBank);
+  const documentsFailed = documents.data === undefined && documents.errorUpdateCount > 0;
+  // Both say whether the company has the newer parts of HR.
+  const hasNewerParts = !!(documents.data ?? job.data);
+  const hasLeft = employee.status === 'EXITED' || !employee.isActive || (!!employee.exitDate && employee.exitDate.slice(0, 10) < companyToday());
+  const relative = RELATIVES.find(({ value }) => value === employee.fatherOrHusband)?.label;
 
   const tabs = [
     { value: 'overview', label: 'Overview', show: true },
     { value: 'job', label: 'Job history', show: canChange && (!!job.data || jobFailed) },
     { value: 'bank', label: canSeeBank ? 'Bank and pay' : 'Pay', show: canSeeBank || canSeePay },
+    { value: 'documents', label: 'Documents', show: canSeeBank && (!!documents.data || documentsFailed) },
     { value: 'login', label: 'Login and phones', show: showLogin || attendance.data === true || attendanceFailed || hasNotice },
     { value: 'history', label: 'History', show: canChange },
   ].filter((tab) => tab.show);
@@ -101,7 +112,11 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
           <Details title="Personal details" rows={[
             ['Email', employee.email], ['Phone', employee.phone],
             // Only for the people who keep the records; others see how to reach a colleague.
-            ...(canChange ? [['Date of birth', day(employee.dateOfBirth)], ['Gender', employee.gender], ['Address', employee.address]] satisfies Row[] : []),
+            ...(canChange ? [
+              ['Date of birth', day(employee.dateOfBirth)], ['Gender', employee.gender],
+              ...(hasNewerParts ? [[relative ? `${relative}'s name` : "Father's or husband's name", employee.fatherOrHusbandName]] satisfies Row[] : []),
+              ['Address', employee.address],
+            ] satisfies Row[] : []),
             ['Emergency contact', employee.emergencyContact],
           ]} />
           <Details title="Job details" rows={[
@@ -111,6 +126,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
             ['Joining date', day(employee.joiningDate)], ['Last working day', day(employee.exitDate)],
             ['Linked login', employee.user ? [employee.user.name, employee.user.email && `(${employee.user.email})`].filter(Boolean).join(' ') : 'None'],
           ]} />
+          {canSeeBank && hasNewerParts && <IdNumbersCard employee={employee} canChange={canEdit && !isOwn} />}
           {employee.notes ? <Card><CardTitle>Notes</CardTitle><p className="hr-body whitespace-pre-wrap break-words px-4 pb-4">{employee.notes}</p></Card> : null}
           {canEdit && <div className="lg:col-span-2">{isOwn ? <Note icon="info">{ownRecordNote(!!settings.data)}</Note> : <ArchiveButton employee={employee} job={job.data} login={login.data?.state} />}</div>}
         </Tabs.Content>
@@ -118,12 +134,15 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
         <Tabs.Content value="bank" className={panels}>
           {canSeeBank && (
             <Details title="Bank" rows={[
-              ['Account number', <AccountNumber key={employee.id} employeeId={employee.id} masked={employee.bankAccountNumber} />],
+              ['Account number', <HiddenNumber employeeId={employee.id} field="bankAccountNumber" masked={employee.bankAccountNumber} />],
               ['Account holder', employee.bankAccountName], ['IFSC code', employee.bankIfsc], ['UPI id', employee.upiId],
             ]} />
           )}
           {canSeePay && <Details title="Pay" rows={[['Pay basis', PAY_TYPES.find((t) => t.value === employee.payType)?.label], ['Basic pay, for your records', employee.basicSalary ? rupees(employee.basicSalary) : undefined]]} />}
           {canHidePay && <PayHiddenCard employee={employee} />}
+        </Tabs.Content>
+        <Tabs.Content value="documents" className="outline-none">
+          <DocumentsTab employeeId={employee.id} name={employee.name} isOwn={isOwn} canChange={canEdit} hasLeft={hasLeft} />
         </Tabs.Content>
         <Tabs.Content value="login" className="flex flex-col gap-5 outline-none">
           {showLogin && <LoginPanel employeeId={employee.id} name={employee.name} canInvite={canInvite} isOwn={isOwn} isPayHidden={isPayHidden} lastDay={job.data?.lastDay} />}
@@ -134,24 +153,6 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
         {canChange && <Tabs.Content value="history" className="outline-none"><HistoryLines filters={{ employeeId: employee.id }} /></Tabs.Content>}
       </Tabs.Root>
     </>
-  );
-}
-
-type Row = [label: string, value: ReactNode];
-
-function Details({ title, rows }: { title: string; rows: Row[] }) {
-  return (
-    <Card>
-      <CardTitle>{title}</CardTitle>
-      <dl>
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex items-start justify-between gap-4 border-t border-hr-pressed px-4 py-3">
-            <dt className="hr-sub shrink-0 text-hr-muted">{label}</dt>
-            <dd className="hr-sub-strong min-w-0 break-words text-right">{value || 'None'}</dd>
-          </div>
-        ))}
-      </dl>
-    </Card>
   );
 }
 

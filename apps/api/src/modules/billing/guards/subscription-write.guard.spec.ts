@@ -55,6 +55,16 @@ describe('SubscriptionWriteGuard', () => {
     }
   });
 
+  it('lets the file of an employee be opened on an expired plan, but not added, changed or deleted', async () => {
+    const guard = new SubscriptionWriteGuard(blocked as never);
+    const documents = '/api/v1/employees/7c0e6d2a-1111-4222-8333-944444444444/documents';
+    const one = `${documents}/7c0e6d2a-1111-4222-8333-955555555555`;
+    await expect(guard.canActivate(ctx('POST', `${one}/open`))).resolves.toBe(true);
+    for (const [method, url] of [['POST', documents], ['PATCH', one], ['POST', `${one}/delete`], ['POST', `${one}/open/more`]]) {
+      await expect(guard.canActivate(ctx(method, url))).rejects.toBeInstanceOf(ForbiddenException);
+    }
+  });
+
   it('allows writes on an active plan and for requests without a company', async () => {
     await expect(new SubscriptionWriteGuard(active as never).canActivate(ctx('POST', '/api/v1/products'))).resolves.toBe(true);
     await expect(

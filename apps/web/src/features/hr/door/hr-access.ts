@@ -54,7 +54,7 @@ export function onOtherTab(react: (what: 'opened' | 'locked') => void): () => vo
   return () => window.removeEventListener('storage', listen);
 }
 
-const HR_DATA = new Set(['attendance', 'check-in-rules', 'employees', 'employee-edit', 'payroll', 'staff-logins', 'hr-history', 'hr-notice', 'hr-settings', 'hr-setup', 'hr-roles', 'roster']);
+const HR_DATA = new Set(['attendance', 'check-in-rules', 'employees', 'employee-edit', 'payroll', 'staff-logins', 'hr-documents', 'hr-history', 'hr-notice', 'hr-settings', 'hr-setup', 'hr-roles', 'roster']);
 /** What the company has switched on says nothing about anybody, and the menu needs it. */
 const isHrData = ({ queryKey }: { queryKey: readonly unknown[] }) => HR_DATA.has(String(queryKey[0])) && queryKey[1] !== 'available';
 

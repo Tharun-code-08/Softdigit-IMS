@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { HrOffice } from '../src/common/auth/hr-office.service';
 import { EmployeeSecretsBackfillService } from '../src/modules/employees/employee-secrets-backfill.service';
 import { rewrapStaleSecrets, secretsByKey } from '../src/modules/secret-vault/vault-rotation';
 import { keyringFromEnv } from '../src/modules/secret-vault/vault-crypto';
@@ -167,7 +168,7 @@ describe('HR privacy (e2e)', () => {
     await prisma.employee.update({ where: { id: person.id }, data: { bankAccountNumber: '00001111222233', idProofNumber: ' ' } });
     // Masked from the first moment, also before the move.
     expect(await call('get', `/employees/${person.id}`, 200)).toMatchObject({ bankAccountNumber: '•••• 2233' });
-    await new EmployeeSecretsBackfillService(prisma).moveAll();
+    await new EmployeeSecretsBackfillService(prisma, app.get(HrOffice, { strict: false })).moveAll();
     expect(await prisma.employee.findUniqueOrThrow({ where: { id: person.id } })).toMatchObject({ bankAccountNumber: null, idProofNumber: null });
     const reveal = () => call('post', `/employees/${person.id}/reveal`, 201, { field: 'bankAccountNumber' });
     expect(await reveal()).toEqual({ value: '00001111222233' });
@@ -188,7 +189,7 @@ describe('HR privacy (e2e)', () => {
 
   it('moving numbers and editing at the same moment never brings a removed number back', async () => {
     if (!E2E_DB_ENABLED) return;
-    const job = new EmployeeSecretsBackfillService(prisma);
+    const job = new EmployeeSecretsBackfillService(prisma, app.get(HrOffice, { strict: false }));
     for (let round = 0; round < 8; round += 1) {
       const [cleared, replaced] = [await hire(), await hire()];
       await prisma.employee.updateMany({ where: { id: { in: [cleared.id, replaced.id] } }, data: { bankAccountNumber: '00001111222233' } });

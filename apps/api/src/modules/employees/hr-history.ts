@@ -9,6 +9,7 @@ export type HrAction =
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED'
   | JobAction
+  | DocumentAction
   | LoginAction
   | RightsAction
   | NoticeAction
@@ -18,6 +19,9 @@ export type HrAction =
 /** Somebody's job from a day on, their joining day and their last day. */
 export const JOB_ACTIONS = ['JOB_CHANGED', 'JOB_CHANGE_TAKEN_BACK', 'LAST_DAY_SET', 'LAST_DAY_TAKEN_BACK'] as const;
 export type JobAction = (typeof JOB_ACTIONS)[number];
+
+export const DOCUMENT_ACTIONS = ['DOCUMENT_ADDED', 'DOCUMENT_OPENED', 'DOCUMENT_DELETED'] as const;
+export type DocumentAction = (typeof DOCUMENT_ACTIONS)[number];
 
 /** What happened to somebody's login for the HR phone app, and to the phones they use it on. */
 export type LoginAction =
