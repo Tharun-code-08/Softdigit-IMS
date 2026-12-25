@@ -100,7 +100,7 @@ export function inGroup({ day, waiting, place }: Pick<PlacedRow, 'day' | 'waitin
 
 export type Reason =
   | 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT' | 'CHECK' | 'REFUSED' | 'REFUSED_CORRECTED' | 'CLOSED' | 'TWO_TIMES' | 'TWO_ENDS' | 'END'
-  | 'NO_SHIFT' | 'TO_BE_MARKED' | 'HOLIDAY_TO_MARK' | 'NOT_COMPLETE' | 'ABSENT' | 'HALF_ABSENT' | 'ABSENT_HOLIDAY' | 'OUTSIDE_SHIFT' | 'MISSING_IN' | 'NOT_SURE';
+  | 'NO_SHIFT' | 'TO_BE_MARKED' | 'HOLIDAY_TO_MARK' | 'HOLIDAY_WORKED' | 'NOT_COMPLETE' | 'ABSENT' | 'HALF_ABSENT' | 'ABSENT_HOLIDAY' | 'OUTSIDE_SHIFT' | 'MISSING_IN' | 'NOT_SURE';
 export const REASON: Record<Reason, string> = {
   NEW_CHECK_IN: 'After HR corrected the day, something came from the phone or was accepted.',
   DAY_CHANGED: 'The shift, day off or holiday is another one than when HR corrected the day.',
@@ -115,6 +115,7 @@ export const REASON: Record<Reason, string> = {
   NO_SHIFT: 'There is no shift on this day. Change the result to settle it.',
   TO_BE_MARKED: 'HR marks the days of this person. Change the result, or enter the times.',
   HOLIDAY_TO_MARK: 'They had a shift on a holiday, and no check-in says whether they worked. Enter the times if they did. If nobody worked, keep the day: it stays a paid holiday.',
+  HOLIDAY_WORKED: 'They worked on a holiday. Enter the times to settle the day.',
   NOT_COMPLETE: 'A check-in or check-out is missing. Enter the time.',
   ABSENT: 'They did not come. Enter the times, or change the result. Choose “Absent” if it stays so.',
   HALF_ABSENT: 'They missed half the day. Enter the times, or change the result. Choose “Absent” for that half if it stays so.',
@@ -159,8 +160,9 @@ export const canKeepDay = (day: Day) =>
 
 function markReason(day: Day): Reason {
   if (canKeepDay(day)) return 'HOLIDAY_TO_MARK';
-  // On a holiday there is no result to set: one of the two times is there, and the other one is missing.
-  return day.kept !== undefined && day.holiday !== null ? 'NOT_COMPLETE' : 'TO_BE_MARKED';
+  if (day.kept === undefined || day.holiday === null) return 'TO_BE_MARKED';
+  // Something says that they were there, and only times that HR enters settle such a day.
+  return day.checkIn && day.checkOut ? 'HOLIDAY_WORKED' : 'NOT_COMPLETE';
 }
 
 function endReason(day: Day): Reason {
