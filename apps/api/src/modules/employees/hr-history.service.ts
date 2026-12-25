@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, RoleName } from '@prisma/client';
-import { HrOffice } from '../../common/auth/hr-office.service';
+import { HrOffice, isOwnerOrHr } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
@@ -11,7 +11,7 @@ import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LINE_FIELDS } from '../hr-job/job-lines';
 import { HISTORY_FIELDS, PAY_FIELDS, PRIVATE_FIELDS } from './employees.service';
-import { ACCOUNT_ACTIONS, DOCUMENT_ACTIONS, JOB_ACTIONS, type AttendanceAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type NoticeAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
+import { ACCOUNT_ACTIONS, DOCUMENT_ACTIONS, JOB_ACTIONS, type AttendanceAction, type CoverAction, type FactsAction, type HrAction, type HrChange, type LeaveAction, type LoginAction, type NoticeAction, type RightsAction, type SetupAction, type StaffAction } from './hr-history';
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
@@ -23,8 +23,9 @@ const RECORD: RecordAction[] = ['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED'];
 const PAY = Object.keys({
   PAY_SET: 1, PAY_ENDED: 1, PAY_TAKEN_OUT: 1, COMPONENT_CHANGED: 1, PAY_HIDDEN: 1, PAY_SHOWN: 1, PAYSLIP_LINE_ADDED: 1, PAYSLIP_LINE_REMOVED: 1,
   PAY_SETUP_CHANGED: 1, PAY_PLACE_ADDED: 1, PAY_PLACE_REMOVED: 1, PAY_PLACE_CONFIRMED: 1, PAY_SHOP_PLACE_SET: 1, PAY_PART_ADDED: 1,
-  PAYROLL_STARTED: 1, PAYROLL_START_TAKEN_BACK: 1,
+  PAYROLL_STARTED: 1, PAYROLL_START_TAKEN_BACK: 1, PAY_PF_SET: 1, PAY_ESI_SET: 1,
 } satisfies Record<PayAction, 1>);
+const FACTS: FactsAction[] = ['PERSON_FACTS_SET'];
 const STAFF = Object.keys({ STAFF_EXPORTED: 1 } satisfies Record<StaffAction, 1>);
 const RUN = Object.keys({ RUN_REVIEW: 1, RUN_APPROVED: 1, RUN_RETURNED: 1, RUN_PAID: 1, RUN_EXPORTED: 1, RUN_DELETED: 1 } satisfies Record<RunAction, 1>);
 const LOGIN = Object.keys({
@@ -58,6 +59,10 @@ const isOwn = (action: string, changes: HrChange[]) => {
 
 const payFields = new Set<string>(PAY_FIELDS);
 const privateFields = new Set<string>(PRIVATE_FIELDS);
+
+/** Decisions about ESI and the facts of a person are for the Owner and HR alone. */
+const ONLY_FOR_HR: readonly string[] = ['PAY_ESI_SET', 'PERSON_FACTS_SET'] satisfies (CoverAction | FactsAction)[];
+
 /** Fields whose value is an id, shown by name. */
 const NAMED = { departmentId: 'department', shopId: 'shop', reportsToId: 'employee', userId: 'person' } as const;
 
@@ -80,6 +85,7 @@ export class HrHistoryService {
     const seesPrivate = holdsPermission(user.permissions ?? [], 'employee:private');
     // As on the pages of attendance and leave.
     const { mayChangePeople } = await this.hrOffice.rulesFor(user);
+    const seesAll = isOwnerOrHr(user);
     const fields = new Set([...HISTORY_FIELDS, ...LINE_FIELDS, ...PRIVATE_FIELDS].filter((field) => (seesPay || !payFields.has(field)) && (seesPrivate || !privateFields.has(field))));
 
     const hidden = await this.hiddenPay(user, companyId);
@@ -98,7 +104,7 @@ export class HrHistoryService {
         { action: { in: NOTICE } },
       ],
       login: [{ action: { in: LOGIN } }],
-      pay: seesPay ? [{ action: { in: PAY }, ...notHidden }] : [],
+      pay: seesPay ? [{ action: { in: [...PAY, ...FACTS].filter((action) => seesAll || !ONLY_FOR_HR.includes(action)) }, ...notHidden }] : [],
       run: seesPay ? [{ action: { in: RUN } }] : [],
       rights: [{ action: { in: RIGHTS } }],
       setup: [{ action: { in: mayChangePeople ? [...SETUP, ...ATTENDANCE] : SETUP } }],
@@ -130,7 +136,8 @@ export class HrHistoryService {
         const holdsHidden = (hidden.since && row.createdAt < hidden.since) || (row.runId && withHidden.has(row.runId));
         return !(field === 'netTotal' && RUN.includes(row.action) && holdsHidden);
       };
-      return { row, changes: changes.filter(mayShow) };
+      // Why somebody is in PF or not is for the Owner and HR alone.
+      return { row, changes: changes.filter(mayShow), reason: row.action === 'PAY_PF_SET' && !seesAll ? null : row.reason };
     });
     const names = await this.namesFor(companyId, shown);
     const named = ({ field, from, to }: HrChange) => {
@@ -139,7 +146,7 @@ export class HrHistoryService {
       return { field, from: name(from), to: name(to) };
     };
     return {
-      data: shown.map(({ row, changes }) => ({
+      data: shown.map(({ row, changes, reason }) => ({
         id: row.id,
         at: row.createdAt.toISOString(),
         action: row.action,
@@ -147,7 +154,7 @@ export class HrHistoryService {
         employee: row.employeeId ? { id: row.employeeId, name: names.employee.get(row.employeeId) ?? 'Employee' } : null,
         runId: row.runId,
         changes: changes.map(named),
-        reason: row.reason,
+        reason,
       })),
       meta,
     };

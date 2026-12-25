@@ -1,4 +1,4 @@
-import type { NotCalculated, PayrollRun } from '@/hooks/use-payroll';
+import type { NotCalculated, PayrollRun, StructureLine } from '@/hooks/use-payroll';
 import { MONTH_NAMES } from '@/hooks/use-payroll';
 import { getRegionalFormat } from '@/lib/regional-format';
 
@@ -16,6 +16,9 @@ export const REASON_LABEL: Record<NotCalculated['reason'], string> = {
   LEFT_WITHOUT_LAST_DAY: 'has left, but no last working day is set',
   LAST_DAY_IN_PAST: 'still active, but the last working day is in the past',
 };
+
+/** The badge of a pay line. */
+export const LINE_STATE = { CURRENT: 'current', UPCOMING: 'upcoming', ENDED: 'ended' } as const satisfies Record<StructureLine['state'], string>;
 
 export const periodLabel = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'>) => `${MONTH_NAMES[run.periodMonth - 1]} ${run.periodYear}`;
 
@@ -48,6 +51,26 @@ export function dayBefore(date: string): string {
   return day.toISOString().slice(0, 10);
 }
 
+/**
+ * Pay is counted by day, so the first amount of a component starts with the month (or the joining date), not today:
+ * otherwise pay typed late in the month would cover only the days that are left. An amount that is only planned is
+ * suggested to be replaced from its own first day. '' while it cannot be known yet.
+ */
+export function suggestedFrom(componentId: string, lines: StructureLine[] | undefined, joiningDate: string | null | undefined, runMonth: string | null): string {
+  if (!componentId || !lines || joiningDate === undefined) return '';
+  const today = companyToday();
+  const ofComponent = lines.filter((l) => l.componentId === componentId);
+  if (ofComponent.length > 0) {
+    // The server sends them oldest first.
+    return ofComponent.every((l) => l.state === 'UPCOMING') ? ofComponent[0].effectiveFrom.slice(0, 10) : today;
+  }
+  const monthStart = `${runMonth ?? today.slice(0, 7)}-01`;
+  return joiningDate && joiningDate > monthStart ? joiningDate : monthStart;
+}
+
+/** A month in the address like 2026-12, or null for anything else. */
+export const monthInAddress = (value: string | null): string | null => (value && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? value : null);
+
 /** The number of people in a COMPONENT_IN_USE or LATER_PAY_LINES refusal, when the server sent it. */
 export function employeeCountOf(err: unknown): number | null {
   const details = (err as { response?: { data?: { error?: { details?: { employeeCount?: unknown } } } } }).response?.data?.error?.details;
@@ -56,6 +79,9 @@ export function employeeCountOf(err: unknown): number | null {
 
 /** An amount as HR shows it: "₹6,400.50", or a dash when there is none. */
 export const rupees = (value: string | number | null | undefined) => (value === null || value === undefined || value === '' ? '—' : `₹${money(value)}`);
+
+/** "40% of Basic pay" */
+export const percentText = (percent: string, of: string | null | undefined) => `${percent}% of ${of ?? 'another part'}`;
 
 /** The month of a run as its address has it: 2026-12. */
 export const monthOf = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'>) => `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}`;

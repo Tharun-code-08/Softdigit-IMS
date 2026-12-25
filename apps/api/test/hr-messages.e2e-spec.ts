@@ -242,6 +242,22 @@ const RIGHTS = ['employee:read', 'employee:write'];
       expect(await mailed()).toEqual([]);
     });
 
+    it('tells of a missed half when the shift is over, also after something that came later than the check-out', async () => {
+      const of = await company();
+      const [asha, bala] = [await worker(of, 'Asha', { joiningDate: '2026-12-21' }), await worker(of, 'Bala', { joiningDate: '2026-12-22' })];
+      await works(asha, ['21']);
+      await tap(bala, '22 08:55');
+      await tap(bala, '22 13:30', { kind: 'OUT' });
+      clock('22 15:00');
+      await ask(asha, '21');
+      await run('22 15:01');
+      await prisma.notification.updateMany({ where: { userId: of.owner.id, type: 'HR_WAITING' }, data: { isRead: true } });
+      await run('22 17:50');
+      expect(await bell(of.owner.id)).toHaveLength(1);
+      await run('22 18:20');
+      expect(await bell(of.owner.id)).toEqual([['1 request for a correction.', '/hr/approvals', true], [expect.stringMatching(/1 request for a correction and 1 /), '/hr/approvals', false]]);
+    });
+
     it('keeps one unread notice with everything, and takes it away when nothing waits any more', async () => {
       const of = await company();
       const asha = await worker(of, 'Asha', { joiningDate: '2026-12-21' });

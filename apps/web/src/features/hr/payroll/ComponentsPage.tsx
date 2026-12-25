@@ -5,14 +5,16 @@ import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
+import { saveProblem } from '../roster/save-problem';
 import { Badge, Button, Card, EmptyState } from '../ui/basics';
 import { RowMenu } from '../ui/dialogs';
 import { Checkbox, SelectField, TextField } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, type Column } from '../ui/table';
 import { ArchiveComponentDialog } from './ArchiveComponentDialog';
+import { calcProblem, PartCalcFields, sentCalc, type PartCalc } from './PartCalcFields';
 import { PartKindDialog } from './PartKindDialog';
-import { kindOf, kindsOf, WAGE_GROUPS } from './pay-part-text';
+import { kindOf, kindsOf, PART_CALCS, WAGE_GROUPS } from './pay-part-text';
 import { employeeCountOf } from './payroll-format';
 import { PayrollTabs } from './PayrollTabs';
 import { RenameComponentDialog } from './RenameComponentDialog';
@@ -47,15 +49,17 @@ export function ComponentsPage() {
     if (row.kind) return kindOf(row.kind)?.label ?? row.kind;
     return canManage ? <Button look="secondary" size="small" aria-label={`Set the kind of ${row.name}`} onClick={() => setSettingKind(row)}>Set the kind</Button> : 'Not set';
   }
+  // With kinds together at most 1,030 pixels, so that the menu is not out of sight on a laptop.
   const columns: Column<SalaryComponent>[] = [
-    { key: 'code', header: 'Code', width: hasKinds ? 110 : 130, cell: (row) => row.code },
+    { key: 'code', header: 'Code', width: hasKinds ? 100 : 130, cell: (row) => row.code },
     { key: 'name', header: 'Name', cell: (row) => row.name },
-    { key: 'type', header: 'Type', width: 130, cell: (row) => <span className="text-hr-muted">{row.type === 'EARNING' ? 'Earning' : 'Deduction'}</span> },
+    { key: 'type', header: 'Type', width: hasKinds ? 84 : 130, cell: (row) => <span className="text-hr-muted">{row.type === 'EARNING' ? 'Earning' : 'Deduction'}</span> },
     ...(hasKinds ? [
-      { key: 'kind', header: 'Kind', width: 150, cell: kindCell },
-      { key: 'counts', header: 'Counts for PF and ESI', width: 150, cell: (row: SalaryComponent) => (row.wageGroup ? WAGE_GROUPS[row.wageGroup] : '—') },
+      { key: 'kind', header: 'Kind', width: 140, cell: kindCell },
+      { key: 'counts', header: 'Counts for PF and ESI', width: 134, cell: (row: SalaryComponent) => (row.wageGroup ? WAGE_GROUPS[row.wageGroup] : '—') },
+      { key: 'calc', header: 'Typed as', width: 130, cell: (row: SalaryComponent) => (row.calc === 'PERCENT' ? `A percentage of ${components.data?.find(({ id }) => id === row.percentOfId)?.name ?? 'another part'}` : PART_CALCS.FIXED) },
     ] : [{ key: 'statutory', header: 'Statutory', width: 110, cell: (row: SalaryComponent) => (row.isStatutory ? 'Yes' : 'No') }]),
-    { key: 'status', header: 'Status', width: 130, cell: (row) => <Badge status={row.isActive ? 'active' : 'archived'} /> },
+    { key: 'status', header: 'Status', width: hasKinds ? 96 : 130, cell: (row) => <Badge status={row.isActive ? 'active' : 'archived'} /> },
     ...(canManage && hasKinds ? [{
       key: 'actions', header: <span className="sr-only">Actions</span>, width: 44,
       cell: (row: SalaryComponent) => (
@@ -99,7 +103,7 @@ export function ComponentsPage() {
           ? <DataTable caption="Pay components" columns={columns} rows={rows} rowKey={(row) => row.id} />
           : <EmptyState icon="file" title={hasKinds ? 'No pay parts yet' : 'No components yet'} body={canManage ? 'Add basic pay, allowances and deductions below.' : 'They are listed here once somebody adds one.'} />)}
       </Loaded>
-      {canManage && <AddComponentCard hasKinds={hasKinds} />}
+      {canManage && <AddComponentCard hasKinds={hasKinds} parts={components.data ?? []} />}
       {inUse && <ArchiveComponentDialog {...inUse} onClose={() => setInUse(null)} />}
       {renaming && <RenameComponentDialog component={renaming} onClose={() => setRenaming(null)} />}
       {settingKind && <PartKindDialog part={settingKind} onClose={() => setSettingKind(null)} />}
@@ -107,28 +111,35 @@ export function ComponentsPage() {
   );
 }
 
+const AN_AMOUNT: PartCalc = { calc: 'FIXED', percentOfId: '' };
 const BLANK = { code: '', name: '', type: 'EARNING' as SalaryComponent['type'], isStatutory: false };
 
-function AddComponentCard({ hasKinds }: { hasKinds: boolean }) {
+function AddComponentCard({ hasKinds, parts }: { hasKinds: boolean; parts: SalaryComponent[] }) {
   const create = useCreateSalaryComponent();
   const [draft, setDraft] = useState(BLANK);
   const [chosenKind, setKind] = useState('');
-  const [errors, setErrors] = useState<{ code?: string; name?: string; kind?: string }>({});
+  const [chosenCalc, setCalc] = useState(AN_AMOUNT);
+  const [errors, setErrors] = useState<{ code?: string; name?: string; kind?: string; calc?: string; percentOfId?: string }>({});
   // A kind belongs to one type, so it is gone with the other one.
   const kind = kindsOf(draft.type).find(({ value }) => value === chosenKind);
+  // A deduction is always an amount.
+  const calc = hasKinds && draft.type === 'EARNING' ? chosenCalc : AN_AMOUNT;
   const set = (patch: Partial<typeof draft>) => setDraft((now) => ({ ...now, ...patch }));
 
   async function add() {
     const [code, name] = [draft.code.trim().toUpperCase(), draft.name.trim()];
-    const found = { ...(code ? {} : { code: 'Type a code' }), ...(name ? {} : { name: 'Type a name' }), ...(kind || !hasKinds ? {} : { kind: 'Choose a kind' }) };
+    const found = { ...(code ? {} : { code: 'Type a code' }), ...(name ? {} : { name: 'Type a name' }), ...(kind || !hasKinds ? {} : { kind: 'Choose a kind' }), ...calcProblem(calc) };
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     try {
-      await create.mutateAsync(hasKinds ? { code, name, type: draft.type, kind: kind?.value } : { ...draft, code, name });
+      await create.mutateAsync(hasKinds ? { code, name, type: draft.type, kind: kind?.value, ...(calc.calc === 'PERCENT' && sentCalc(calc)) } : { ...draft, code, name });
       showActionSuccess({ message: hasKinds ? 'Pay part added' : 'Component added' });
       setDraft(BLANK);
       setKind('');
+      setCalc(AN_AMOUNT);
     } catch (err: unknown) {
+      const { fields } = saveProblem(err, hasKinds ? ['kind', 'calc', 'percentOfId'] : []);
+      if (Object.keys(fields).length > 0) return setErrors(fields);
       showActionError({ message: getApiErrorMessage(err, 'Could not add the component') });
     }
   }
@@ -142,6 +153,7 @@ function AddComponentCard({ hasKinds }: { hasKinds: boolean }) {
           <TextField label="Name" placeholder="Festival bonus" helper="Up to 100 characters." maxLength={100} value={draft.name} onChange={(name) => set({ name })} className="min-w-[220px] flex-1" error={errors.name} />
           <SelectField label="Type" value={draft.type} onChange={(type) => set({ type: type as SalaryComponent['type'] })} options={TYPES} className="w-[180px]" />
           {hasKinds && <SelectField label="Kind" placeholder="Choose a kind" value={kind?.value ?? ''} onChange={setKind} options={kindsOf(draft.type)} className="min-w-[220px]" error={errors.kind} />}
+          {hasKinds && draft.type === 'EARNING' && <PartCalcFields value={calc} onChange={setCalc} parts={parts} errors={errors} className="min-w-[220px]" />}
           <Button type="submit" className="sm:mt-[25px]" busy={create.isPending && 'Adding'}>{hasKinds ? 'Add pay part' : 'Add component'}</Button>
         </div>
         {!hasKinds && <div className="mt-4"><Checkbox showLabel label="Statutory (PF, ESI, TDS…)" checked={draft.isStatutory} onChange={(isStatutory) => set({ isStatutory })} /></div>}

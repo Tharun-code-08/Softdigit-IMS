@@ -23,7 +23,7 @@ export class MetricsMiddleware implements NestMiddleware {
       const status = String(responseStatus);
       this.metrics.httpRequestDuration.labels(route, req.method, status).observe(Number(process.hrtime.bigint() - start) / 1e9);
       if (responseStatus >= 500) this.metrics.httpErrors.labels(route, req.method, status).inc();
-      const request = req as Request & { user?: RequestUser; tenantUsageKey?: string; tenantUsageEndpoint?: string };
+      const request = req as Request & { user?: RequestUser; tenantUsageKey?: string; tenantUsageEndpoint?: string; tenantUsageMethod?: string };
       if (this.usage && request.user?.companyId && request.tenantUsageKey) {
         const durationMs = Math.min(2147483647, Math.max(0, Math.round(Number(process.hrtime.bigint() - start) / 1e6)));
         const latencyBucket = LATENCY_BUCKETS.find((upper) => durationMs <= upper)!;
@@ -31,7 +31,7 @@ export class MetricsMiddleware implements NestMiddleware {
         // path; failures are visible and the summary reports unmatched admissions.
         void TenantContext.run({ companyId: request.user.companyId, inRLSTx: false, systemAccess: false }, async () => {
           await this.usage!.recordOnce({ companyId: request.user!.companyId!, eventKey: `${request.tenantUsageKey}:response`, category: 'api', metric: 'responses', durationMs,
-            dimensions: { endpoint: request.tenantUsageEndpoint, method: req.method as 'GET', status: responseStatus, latencyBucket }, actorId: request.user!.id, correlationId });
+            dimensions: { endpoint: request.tenantUsageEndpoint, method: request.tenantUsageMethod as 'GET' | undefined, status: responseStatus, latencyBucket }, actorId: request.user!.id, correlationId });
           if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && responseStatus >= 200 && responseStatus < 300) await this.usage!.markSnapshotDirty(request.user!.companyId!);
         }).catch(() => this.logger.error('Durable HTTP outcome write failed; admitted request remains recorded with unknown outcome'));
       }

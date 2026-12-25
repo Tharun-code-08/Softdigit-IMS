@@ -8,6 +8,7 @@ import { useEmployee, useUpdateEmployee, type Employee } from '@/hooks/use-emplo
 import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { useHrNoticeAvailable } from '@/hooks/use-hr-notice';
+import { usePaySetup } from '@/hooks/use-pay-setup';
 import { useStaffLogin, useStaffLoginsAvailable, useStaffPhones, type StaffLoginState } from '@/hooks/use-staff-logins';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
@@ -23,6 +24,7 @@ import { WhatHappens } from '../job/job-window';
 import { JobHistoryTab } from '../job/JobHistoryTab';
 import { TakeBackLastDayDialog } from '../job/LastDayDialogs';
 import { companyToday, rupees } from '../payroll/payroll-format';
+import { SalaryTab } from '../salary/SalaryTab';
 import { Badge, Button, ButtonLink, Card, CardTitle, LoadProblem, Note } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
 import { Loaded, PageHeader } from '../ui/page';
@@ -36,7 +38,7 @@ import { LoginPanel } from './LoginPanel';
 import { NoticeCard } from './NoticeCard';
 import { PayHiddenCard } from './PayHiddenCard';
 
-/** One employee: details, job history, bank, the phone app login and what was changed. Each tab has its own address. */
+/** One employee: details, job history, salary, bank, the phone app login and what was changed. Each tab has its own address. */
 export function EmployeePage() {
   const { id = '' } = useParams();
   const employee = useEmployee(id);
@@ -45,7 +47,7 @@ export function EmployeePage() {
 
 const day = (value?: string | null) => (value ? formatDate(value) : undefined);
 
-const TAB = 'hr-sub flex outline-offset-[-3px] h-11 w-[190px] shrink-0 items-center justify-center whitespace-nowrap border-b border-hr-line text-hr-muted hover:text-hr-ink data-[state=active]:border-b-2 data-[state=active]:border-hr-accent data-[state=active]:font-semibold data-[state=active]:text-hr-ink';
+const TAB = 'hr-sub flex outline-offset-[-3px] h-11 min-w-[130px] max-w-[190px] flex-1 items-center justify-center whitespace-nowrap border-b border-hr-line text-hr-muted hover:text-hr-ink data-[state=active]:border-b-2 data-[state=active]:border-hr-accent data-[state=active]:font-semibold data-[state=active]:text-hr-ink';
 
 function EmployeeDetails({ employee }: { employee: Employee }) {
   const user = useAuthStore((s) => s.user);
@@ -57,6 +59,8 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const canSeePay = hasPermission(user, 'payroll:read') && !isPayHidden;
   // A field the server left out is not an empty one: the card would say “None”.
   const canSeeBank = hasPermission(user, 'employee:private') && !isPayHidden && wasShown(employee, PRIVATE_FIELDS);
+  // In a company with the new payroll the pay has a tab of its own.
+  const hasSalaryTab = !!usePaySetup('', canSeePay).data && canSeePay;
   const hasHrRole = useHasHrRole();
   // What is hidden can be shown again also after the HR role was switched off.
   const canHidePay = isOwnerUser(user) && (hasHrRole || employee.payHidden === true);
@@ -83,7 +87,9 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const tabs = [
     { value: 'overview', label: 'Overview', show: true },
     { value: 'job', label: 'Job history', show: canChange && (!!job.data || jobFailed) },
-    { value: 'bank', label: canSeeBank ? 'Bank and pay' : 'Pay', show: canSeeBank || canSeePay },
+    { value: 'salary', label: 'Salary', show: hasSalaryTab },
+    // With that tab only the bank details and who sees the pay are left here.
+    { value: 'bank', label: canSeeBank ? 'Bank and pay' : 'Pay', show: canSeeBank || (hasSalaryTab ? canHidePay : canSeePay) },
     { value: 'documents', label: 'Documents', show: canSeeBank && (!!documents.data || documentsFailed) },
     { value: 'login', label: 'Login and phones', show: showLogin || attendance.data === true || attendanceFailed || hasNotice },
     { value: 'history', label: 'History', show: canChange },
@@ -101,7 +107,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
         badge={<><Badge status={EMPLOYEE_STATUS[employee.status ?? 'ACTIVE']} />{!employee.isActive && <Badge status="archived" />}{employee.payHidden && <Badge status="pay-hidden" />}</>}
         actions={(
           <>
-            {canSeePay && <ButtonLink look="secondary" icon="file" to={`/hr/payroll/structures?employee=${encodeURIComponent(employee.id)}`}>Pay</ButtonLink>}
+            {canSeePay && !hasSalaryTab && <ButtonLink look="secondary" icon="file" to={`/hr/payroll/structures?employee=${encodeURIComponent(employee.id)}`}>Pay</ButtonLink>}
             {canEdit && <ButtonLink icon="edit" to={`/hr/employees/${encodeURIComponent(employee.id)}/edit`} state={FROM_HR}>Edit</ButtonLink>}
           </>
         )}
@@ -131,11 +137,12 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
           {canEdit && <div className="lg:col-span-2">{isOwn ? <Note icon="info">{ownRecordNote(!!settings.data)}</Note> : <ArchiveButton employee={employee} job={job.data} login={login.data?.state} />}</div>}
         </Tabs.Content>
         <Tabs.Content value="job" className="outline-none"><JobHistoryTab employee={employee} isOwn={isOwn} /></Tabs.Content>
+        {hasSalaryTab && <Tabs.Content value="salary" className="outline-none"><SalaryTab employee={employee} isOwn={isOwn} /></Tabs.Content>}
         <Tabs.Content value="bank" className={panels}>
           {canSeeBank && (
             <BankCard employee={employee} />
           )}
-          {canSeePay && <Details title="Pay" rows={[['Pay basis', PAY_TYPES.find((t) => t.value === employee.payType)?.label], ['Basic pay, for your records', employee.basicSalary ? rupees(employee.basicSalary) : undefined]]} />}
+          {canSeePay && !hasSalaryTab && <Details title="Pay" rows={[['Pay basis', PAY_TYPES.find((t) => t.value === employee.payType)?.label], ['Basic pay, for your records', employee.basicSalary ? rupees(employee.basicSalary) : undefined]]} />}
           {canHidePay && <PayHiddenCard employee={employee} />}
         </Tabs.Content>
         <Tabs.Content value="documents" className="outline-none">

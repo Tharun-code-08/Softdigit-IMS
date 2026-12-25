@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { type HrPayroll, RoleName } from '@prisma/client';
-import { hrRefusal } from '../../../common/auth/hr-office.service';
+import { isPayHiddenFrom } from '../../../common/auth/hidden-pay';
+import { hrRefusal, isOwnerOrHr } from '../../../common/auth/hr-office.service';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { companyToday } from '../../../common/utils/tenant-today';
@@ -8,16 +9,19 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { bringCompanyAccounts } from '../../employees/account-store';
 import { changedFields } from '../../employees/hr-history';
+import { who } from '../../hr-setup-list/setup-lines';
 import { refused } from '../../hr-setup/refusals';
 import { payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
 import { checkedPayMonth, monthInWords, monthText, setupMonth } from '../pay-months';
 import { PayrollService } from '../payroll.service';
+import { loadUndecided } from '../statutory/cover-facts';
 import { changeSetup, type SetupWork } from './change-setup';
 import { bringBack, endOldDeductions, linesToBringBack } from './old-deductions';
 import type { PaySetupDto, SavePaySetupDto, StartPayrollDto } from './pay-setup.dto';
 import { loadSetupFacts, loadStartFacts, runsFrom } from './setup.loader';
-import { missingFor, registrationWarnings, startProblems, type StartCode } from './start-check';
+import { PERCENTAGES } from './percent-parts';
+import { distinct, missingFor, registrationWarnings, startProblems, type StartCode } from './start-check';
 
 type Registration = Pick<HrPayroll, 'pfRegistered' | 'pfCode' | 'pfSince' | 'esiRegistered' | 'esiCode' | 'esiSince'>;
 const REGISTRATION = ['pfRegistered', 'pfCode', 'pfSince', 'esiRegistered', 'esiCode', 'esiSince'] as const satisfies (keyof Registration)[];
@@ -44,6 +48,7 @@ export class PaySetupService {
     const { payroll } = facts;
     const firstMonth = payroll?.firstMonth ?? null;
     const about = asked && !firstMonth ? asked : setupMonth(firstMonth, today);
+    const undecided = isOwnerOrHr(user) ? (await loadUndecided(this.prisma, companyId, about)).filter((person) => !isPayHiddenFrom(user, person)) : [];
     return {
       version: payroll?.version ?? 0,
       firstMonth: firstMonth && monthText(firstMonth),
@@ -56,7 +61,8 @@ export class PaySetupService {
       esiCode: payroll?.esiCode ?? null,
       esiSince: payroll?.esiSince ? formatDay(payroll.esiSince) : null,
       endedPeople: await this.endedPeople(user, payroll),
-      missing: missingFor(facts, about),
+      missing: missingFor({ ...facts, undecided }, about),
+      tellsCovers: await this.tellsCovers(user, companyId),
       warnings: registrationWarnings(facts, today),
     };
   }
@@ -116,10 +122,23 @@ export class PaySetupService {
         const month = monthInWords(payMonth(run.periodYear, run.periodMonth).start);
         throw new ConflictException({ message: `The run for ${month} is no longer a draft, so the start stays.`, code: 'RUN_NOT_DRAFT' });
       }
+      const percentages = await tx.employeeSalaryStructureLine.findMany({ where: { companyId, ...PERCENTAGES }, select: { employee: { select: { id: true, name: true } } } });
+      if (percentages.length) {
+        const people = distinct(percentages.map(({ employee }) => employee));
+        throw new ConflictException({
+          message: `${who(people, 'has', 'have')} a percentage in their pay, and the payroll of before would pay it in rupees. Take these lines out first.`, code: 'PERCENT_LINES', details: { people },
+        });
+      }
       await this.payroll.deleteDrafts(tx, user, { method: 'FULL' });
       if (withDeductions) await bringBack(tx, user, payroll, firstMonth);
       return { action: 'PAYROLL_START_TAKEN_BACK', changes: [{ field: 'firstMonth', from: monthText(firstMonth) }], row: { firstMonth: null, endedLines: [] } };
     });
+  }
+
+  /** By who asks and whether some pay is hidden, and never by whether somebody is undecided. */
+  private async tellsCovers(user: RequestUser, companyId: string): Promise<boolean> {
+    if (user.role === RoleName.OWNER) return true;
+    return isOwnerOrHr(user) && !(await this.prisma.employee.count({ where: { companyId, payHiddenAt: { not: null } } }));
   }
 
   /** For the Owner alone. Whoever has left by the first month is not counted, because nothing is taken from them. */

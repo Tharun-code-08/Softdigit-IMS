@@ -20,13 +20,15 @@ export type SetupFacts = {
   shops: (Named & { state: string | null; localBodyId: string | null })[];
   places: (Named & { rates: { validFrom: Date }[] })[];
 };
+/** `undecided`: people about whose PF or ESI of the month nobody has decided yet, by name. */
+export type MonthFacts = SetupFacts & { undecided: Named[] };
 /** With the runs and the pay lines that are there already. */
-export type StartFacts = SetupFacts & {
+export type StartFacts = MonthFacts & {
   runs: { month: Date; status: PayrollRunStatus }[];
   lines: (PayLineSpan & { payType: PayType; person: Named & Pick<Employment, 'exitDate'>; part: Named & PartFacts })[];
 };
 
-export const MISSING_CODES = ['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'OTHER_STATE', 'SHOP_PLACE', 'PLACE_OPEN'] as const;
+export const MISSING_CODES = ['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'OTHER_STATE', 'SHOP_PLACE', 'PLACE_OPEN', 'COVERS_OPEN'] as const;
 export type MissingCode = (typeof MISSING_CODES)[number];
 export type StartCode = 'RUN_EXISTS' | 'DRAFT_EXISTS' | 'PART_NOT_SET' | 'OLD_DEDUCTIONS' | 'HOURLY_DEDUCTION' | 'SETUP_OPEN';
 /** `link`: the page where it is put right; null when that is Pay setup itself. */
@@ -50,8 +52,8 @@ export function shopsInUse({ payroll, people, shops }: SetupFacts, firstDay: Dat
 }
 
 /** What HR still has to enter before the new payroll can work out the month that begins on `firstDay`. */
-export function missingFor(facts: SetupFacts, firstDay: Date): OpenPoint<MissingCode>[] {
-  const { rules, payroll } = facts;
+export function missingFor(facts: MonthFacts, firstDay: Date): OpenPoint<MissingCode>[] {
+  const { rules, payroll, undecided } = facts;
   const { inUse, withoutShop } = shopsInUse(facts, firstDay);
   const outside = inUse.filter(({ state }) => state && state !== TAMIL_NADU);
   const inside = inUse.filter((shop) => !outside.includes(shop));
@@ -66,8 +68,10 @@ export function missingFor(facts: SetupFacts, firstDay: Date): OpenPoint<Missing
     OTHER_STATE: outside.length > 0 && `${who(outside, 'is', 'are')} outside Tamil Nadu. The new payroll knows only the rules of Tamil Nadu.`,
     SHOP_PLACE: withoutPlace.length > 0 && `${who(withoutPlace, 'has', 'have')} no town or village yet.`,
     PLACE_OPEN: unconfirmed.length > 0 && `Nobody has confirmed the amounts of ${names(unconfirmed)} for the half-year from ${inWords(taxDay)}.`,
+    COVERS_OPEN: undecided.length > 0 && `Nobody has decided yet about PF or ESI of ${names(undecided)}.`,
   };
-  return Object.entries(texts).flatMap(([code, text]) => (text ? [{ code: code as MissingCode, text, link: null }] : []));
+  const links: Partial<Record<MissingCode, string>> = { COVERS_OPEN: `/hr/payroll/covers?month=${monthText(firstDay)}&show=open` };
+  return (Object.keys(texts) as MissingCode[]).flatMap((code) => (texts[code] ? [{ code, text: texts[code], link: links[code] ?? null }] : []));
 }
 
 /** HR hears of it so many people before a company has to register. */
