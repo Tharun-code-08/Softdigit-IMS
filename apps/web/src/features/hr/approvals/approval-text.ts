@@ -13,6 +13,7 @@ export const KIND: Record<ApprovalKind, { many: string; one: string }> = {
   CHECK_OUT: { many: 'Check-outs', one: 'Check-out' },
   DAY: { many: 'Days', one: 'Day' },
   NEW_PHONE: { many: 'New phones', one: 'New phone' },
+  NOTICE: { many: 'Privacy notice', one: 'Privacy notice' },
 };
 
 export const DECISION: Record<Decided['decision'], StatusName> = {
@@ -63,6 +64,7 @@ export function detailsOf(line: Approval): string[] {
   if (phone) {
     return [`New: ${phoneName(phone)}, first used ${stampText(phone.firstSeenAt)}`, phone.old ? `Old: ${phoneName(phone.old)}` : 'No other phone in use'];
   }
+  if (kind === 'NOTICE') return ['Does not agree to the privacy notice', 'Checks in by phone'];
   if (!date) return [];
   if (request) {
     const now = day && nowText(date, request.recorded, day);
@@ -109,7 +111,7 @@ export function decidedDetails({ kind, date, request, punch, times, result, phon
   return said;
 }
 
-/** For labels: "Asha Rao, Tue 22 Dec 2026", and only the name for a phone. A day can have many check-ins, so one has its time: "…, check-in at 08:55". */
+/** For labels: "Asha Rao, Tue 22 Dec 2026", and only the name for a phone or the privacy notice. A day can have many check-ins, so one has its time: "…, check-in at 08:55". */
 export function lineName(line: Approval): string {
   const { name, date, kind } = line;
   const punch = kind === 'CHECK_IN' && punchOf(line);

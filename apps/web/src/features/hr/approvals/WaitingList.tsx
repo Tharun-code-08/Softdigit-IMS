@@ -84,6 +84,7 @@ export function WaitingList({ asked, onOpen, onShowAll }: WaitingListProps) {
         </>
       );
     }
+    if (kind === 'NOTICE') return <Button look="secondary" size="small" aria-label={`Choose another way: ${about}`} onClick={() => onOpen(line)}>Choose another way</Button>;
     const punch = punchOf(line);
     if (kind === 'CHECK_IN' && punch && punchId) {
       const accept = () => (punch.state === 'REFUSED' ? answer(kind, true) : void run(punches.mutateAsync({ ids: [punchId], verdict: 'ACCEPTED', undecided: true }), `The ${punchName(punch)} is accepted`));
@@ -122,7 +123,7 @@ export function WaitingList({ asked, onOpen, onShowAll }: WaitingListProps) {
         {(lines) => {
           const chosen = lines.filter((line) => selected.has(line.id) && canGoTogether(line));
           if (lines.length === 0) {
-            return asked.kind || asked.shopId
+            return asked.kind || asked.shopId || asked.forOwner
               ? <EmptyState icon="filter" title="Nothing of this waits" body="Choose another kind or another shop, or show everything." action={<Button look="secondary" size="small" onClick={onShowAll}>Show everything</Button>} />
               : <EmptyState icon="check-circle" title="Nothing waits for you" body="New requests and to-dos appear here." />;
           }

@@ -19,7 +19,7 @@ export class TakeBackHrSettingDto {
 
 /** Every field but the version must be sent. */
 export class SetHrSettingDto {
-  @ApiProperty({ type: String, nullable: true, description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner', example: 'ACCEPT' })
+  @ApiProperty({ oneOf: [{ type: 'string' }, { type: 'integer' }], nullable: true, description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. FORGOTTEN_CHECK_OUT: CLOSE or LEAVE_OPEN. CORRECTION_DAYS: a whole number from 1 to 31', example: 'ACCEPT' })
   @Allow()
   value!: unknown;
 
@@ -45,7 +45,7 @@ export class HrSettingLineDto {
   @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'Null: the start value, which holds until somebody sets another one' })
   id!: string | null;
 
-  @ApiProperty({ type: String, nullable: true })
+  @ApiProperty({ oneOf: [{ type: 'string' }, { type: 'integer' }], nullable: true })
   value!: unknown;
 
   @ApiProperty({ description: 'The value in words', example: 'Flag its check-ins until HR approves the phone' })

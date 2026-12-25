@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { HrOfficeModule } from '../../common/auth/hr-office.module';
 import { StorageModule } from '../../common/storage/storage.module';
 import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engine.module';
+import { HrNoticeModule } from '../hr-notice/hr-notice.module';
 import { StaffLoginsModule } from '../staff-logins/staff-logins.module';
 import { ApprovalsController } from './approvals.controller';
 import { ApprovalsService } from './approvals.service';
@@ -27,7 +28,7 @@ import { AttendanceReportsService } from './reports.service';
 
 /** How each person checks in, their check-ins from the HR app with photos, what the app shows about their days, the corrections they ask for, and what HR sees, decides and changes. */
 @Module({
-  imports: [WorkflowEngineModule, HrOfficeModule, StaffLoginsModule, StorageModule, BullModule.registerQueue({ name: PUNCH_CLEANUP_QUEUE })],
+  imports: [WorkflowEngineModule, HrOfficeModule, HrNoticeModule, StaffLoginsModule, StorageModule, BullModule.registerQueue({ name: PUNCH_CLEANUP_QUEUE })],
   controllers: [AttendanceController, AttendanceReportsController, ApprovalsController, CheckInRulesController, PunchesController, MyAttendanceController, MyCorrectionsController],
   providers: [AttendanceService, AttendanceReportsService, AttendanceChangesService, OpenPunchService, CheckInRulesService, MeService, PunchesService, PunchPhotosService, MyAttendanceService, MyCorrectionsService, ApprovalsService, PunchCleanupService, PunchCleanupScheduler, PunchCleanupProcessor],
 })

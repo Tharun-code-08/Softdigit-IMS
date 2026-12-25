@@ -1,12 +1,19 @@
 import type { Prisma } from '@prisma/client';
+import { ruleOn, type RuleLine } from '../hr-settings/company-rules';
 import type { HrContact } from '../hr-settings/hr-contact';
+import { firstOpenDay } from '../hr-setup/refusals';
 import { formatDay } from '../payroll/pay-lines';
 import type { AskedCorrectionDto, MyCorrectionDto, MyCorrectionStepDto } from './my-corrections.dto';
+import { addDays } from './person-days';
 
 /** What a person asks HR to correct on a day, and how the app and the website tell it. No database here. */
 
-/** A person can ask about today and this many days before it. HR can go further back. */
-export const ASK_DAYS_BACK = 7;
+/** The first day a person can still ask about. A later one than HR can correct, or the same. `today`: when the server has the request. */
+export function firstDayToAsk(settings: readonly RuleLine[], today: Date): Date {
+  const first = addDays(today, -ruleOn(settings, 'CORRECTION_DAYS', today));
+  const open = firstOpenDay(today);
+  return first > open ? first : open;
+}
 /** For how many months the app shows the requests of a person. */
 export const SHOWN_MONTHS = 12;
 
