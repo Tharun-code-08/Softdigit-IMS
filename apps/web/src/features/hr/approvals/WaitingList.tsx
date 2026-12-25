@@ -12,6 +12,7 @@ import { NotUpToDate } from '../attendance/NotUpToDate';
 import { NOT_DONE } from '../attendance/ResultLines';
 import { addMonths, formatDay, formatDayShort } from '../data/dates';
 import { PhoneConfirm } from '../employees/PhoneConfirm';
+import { ExtraWindow, HolidayButtons, type ExtraAsk, type ExtraLine } from '../extra/ExtraWindow';
 import { companyToday } from '../payroll/payroll-format';
 import { Button, EmptyState } from '../ui/basics';
 import { Loaded } from '../ui/page';
@@ -24,10 +25,14 @@ import { ExportButton, ListFoot, TextLines } from './list-parts';
 type Asking =
   | { what: 'ANSWER'; kind: AnswerKind; yes: boolean; lines: Approval[] }
   | { what: 'PHONE'; step: StaffPhoneAction; line: Approval }
-  | { what: 'TIMES'; line: Approval };
+  | { what: 'TIMES'; line: Approval }
+  | { what: 'EXTRA'; ask: ExtraAsk };
 
-const TOGETHER: Partial<Record<ApprovalKind, AnswerKind>> = { CORRECTION: 'CORRECTION', CHECK_IN: 'CHECK_IN', CHECK_OUT: 'CHECK_OUT' };
+const TOGETHER: Partial<Record<ApprovalKind, AnswerKind | 'EXTRA_TIME'>> = { CORRECTION: 'CORRECTION', CHECK_IN: 'CHECK_IN', CHECK_OUT: 'CHECK_OUT', EXTRA_TIME: 'EXTRA_TIME' };
 const canGoTogether = ({ alone, onlyOwner }: Approval) => alone === null && !onlyOwner;
+
+const nameAndDay = ({ name, date }: Approval) => (date ? `${name}, ${formatDay(date)}` : name);
+const extraLineOf = (line: Approval): ExtraLine[] => (line.extra ? [{ employeeId: line.employeeId, date: line.extra.date, about: nameAndDay(line), extra: line.extra }] : []);
 
 const EXPORT: CsvColumn<Approval>[] = [
   { header: 'Employee number', value: (line) => line.employeeCode },
@@ -39,10 +44,11 @@ const EXPORT: CsvColumn<Approval>[] = [
   { header: 'Waiting since', value: (line) => stampText(line.since) },
   { header: 'Only the Owner can decide', value: (line) => (line.onlyOwner ? 'Yes' : 'No') },
 ];
+const EXTRA_EXPORT: CsvColumn<Approval>[] = [...EXPORT, { header: 'Extra time in minutes', value: (line) => line.extra?.found }];
 
-type WaitingListProps = { asked: ApprovalsAsked; onOpen: (line: Approval) => void; onShowAll: () => void };
+type WaitingListProps = { asked: ApprovalsAsked; onOpen: (line: Approval) => void; onShowAll: () => void; /** The company has extra time and work on holidays here. */ hasExtra: boolean };
 
-export function WaitingList({ asked, onOpen, onShowAll }: WaitingListProps) {
+export function WaitingList({ asked, onOpen, onShowAll, hasExtra }: WaitingListProps) {
   const today = companyToday();
   const list = useApprovals('WAITING', asked);
   useCountsAsListed(list);
@@ -52,6 +58,8 @@ export function WaitingList({ asked, onOpen, onShowAll }: WaitingListProps) {
   const [asking, setAsking] = useState<Asking | null>(null);
   const together = asked.kind && TOGETHER[asked.kind];
   const busy = punches.isPending || ends.isPending;
+
+  const askExtra = (ask: ExtraAsk) => setAsking({ what: 'EXTRA', ask });
 
   async function run(action: Promise<Results>, done: string) {
     try {
@@ -84,6 +92,8 @@ export function WaitingList({ asked, onOpen, onShowAll }: WaitingListProps) {
         </>
       );
     }
+    if (line.extra) return <Button size="small" aria-label={`Confirm extra time: ${about}`} onClick={() => askExtra({ what: 'CONFIRM', lines: extraLineOf(line) })}>Confirm extra time</Button>;
+    if (line.holidayWork) return <HolidayButtons line={{ employeeId, date: line.holidayWork.date, about, work: line.holidayWork }} onAsk={askExtra} />;
     if (kind === 'NOTICE') return <Button look="secondary" size="small" aria-label={`Choose another way: ${about}`} onClick={() => onOpen(line)}>Choose another way</Button>;
     const punch = punchOf(line);
     if (kind === 'CHECK_IN' && punch && punchId) {
@@ -131,20 +141,20 @@ export function WaitingList({ asked, onOpen, onShowAll }: WaitingListProps) {
             <>
               <div className="flex flex-wrap items-center gap-3">
                 <p className="hr-foot min-w-0 flex-1 text-hr-muted">
-                  {together ? 'Choose lines to decide many at once. A line without a check box is decided by itself.' : asked.kind ? 'These are decided one by one.' : 'To decide many at once, choose Corrections, Check-ins or Check-outs.'}
+                  {together ? 'Choose lines to decide many at once. A line without a check box is decided by itself.' : asked.kind ? 'These are decided one by one.' : `To decide many at once, choose Corrections, Check-ins${hasExtra ? ', Check-outs or Extra time' : ' or Check-outs'}.`}
                 </p>
                 <ExportButton
                   file={{
                     name: `approvals-${today}`, from: `${addMonths(today.slice(0, 7), -1)}-01`, to: today, shopId: asked.shopId,
-                    rows: () => fetchApprovals('WAITING', asked), columns: EXPORT,
+                    rows: () => fetchApprovals('WAITING', asked), columns: hasExtra ? EXTRA_EXPORT : EXPORT,
                   }}
                 />
               </div>
               {together && chosen.length > 0 && (
                 <div className="flex flex-wrap items-center gap-3 rounded-hr-control bg-hr-accent-subtle px-4 py-2.5">
                   <span role="status" className="hr-sub-strong min-w-0 flex-1 text-hr-accent">{chosen.length} selected{chosen.length > MOST_LINES ? `. Choose at most ${MOST_LINES} at a time.` : ''}</span>
-                  <Button size="small" disabled={chosen.length > MOST_LINES} onClick={() => setAsking({ what: 'ANSWER', kind: together, yes: true, lines: chosen })}>{YES[together].label} selected</Button>
-                  {together !== 'CHECK_OUT' && <Button look="secondary" size="small" disabled={chosen.length > MOST_LINES} onClick={() => setAsking({ what: 'ANSWER', kind: together, yes: false, lines: chosen })}>Reject with a reason</Button>}
+                  <Button size="small" disabled={chosen.length > MOST_LINES} onClick={() => (together === 'EXTRA_TIME' ? askExtra({ what: 'CONFIRM', lines: chosen.flatMap(extraLineOf) }) : setAsking({ what: 'ANSWER', kind: together, yes: true, lines: chosen }))}>{together === 'EXTRA_TIME' ? 'Confirm' : YES[together].label} selected</Button>
+                  {together !== 'CHECK_OUT' && together !== 'EXTRA_TIME' && <Button look="secondary" size="small" disabled={chosen.length > MOST_LINES} onClick={() => setAsking({ what: 'ANSWER', kind: together, yes: false, lines: chosen })}>Reject with a reason</Button>}
                   <Button look="tertiary" size="small" onClick={() => setSelected(new Set())}>Clear</Button>
                 </div>
               )}
@@ -169,6 +179,7 @@ export function WaitingList({ asked, onOpen, onShowAll }: WaitingListProps) {
         }}
       </Loaded>
       {asking?.what === 'ANSWER' && <AnswerDialog kind={asking.kind} yes={asking.yes} lines={asking.lines} onClose={() => setAsking(null)} />}
+      {asking?.what === 'EXTRA' && <ExtraWindow ask={asking.ask} onClose={() => setAsking(null)} />}
       {asking?.what === 'PHONE' && asking.line.phone && (
         <PhoneConfirm employeeId={asking.line.employeeId} name={asking.line.name} step={asking.step} phone={asking.line.phone} oldPhone={asking.line.phone.old} onClose={() => setAsking(null)} />
       )}

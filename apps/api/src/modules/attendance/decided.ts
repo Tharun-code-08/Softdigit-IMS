@@ -9,6 +9,7 @@ import { loadPeople } from './attendance.loader';
 import { askedOf, WITH_ANSWER } from './correction-requests';
 import { isKept } from './corrections';
 import type { Clock } from './day-changes';
+import { EXTRA_SOURCES } from './extra-decided';
 import type { AskedCorrectionDto } from './my-corrections.dto';
 import { listPeople, personOf } from './people';
 import { addDays, loadDays } from './person-days';
@@ -24,7 +25,7 @@ type Decided = Omit<DecidedDto, keyof PersonDto> & { employeeId: string; punchId
 /** Where the last page ended. `day` only where a person and a day together are the id. */
 type After = { at: Date; kind: string; id: string; day?: string };
 
-const NOTHING = { comment: null, request: null, punch: null, times: null, result: null, phoneName: null };
+const NOTHING = { comment: null, request: null, punch: null, times: null, result: null, phoneName: null, extra: null, holidayWork: null };
 
 /** Newest first. Each source gives a full page, so the newest ones of all are among them. */
 export async function loadDecided(prisma: PrismaService, asked: Asked, { kind, employeeIds, cursor, take }: Page): Promise<DecidedDto[]> {
@@ -56,7 +57,7 @@ type Search = {
   sameMoment: After | null;
   take: number;
 };
-type Source = { kind: ApprovalKind; load: (prisma: PrismaService, search: Search) => Promise<Decided[]> };
+export type Source = { kind: ApprovalKind; load: (prisma: PrismaService, search: Search) => Promise<Decided[]> };
 
 const SOURCES: Source[] = [
   {
@@ -164,6 +165,7 @@ const SOURCES: Source[] = [
       }));
     },
   },
+  ...EXTRA_SOURCES,
 ];
 
 /** By the correction: the request that led to the times HR kept. The reason of such a line is what the person wrote, not HR. */

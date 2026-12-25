@@ -46,6 +46,13 @@ describe('HrOffice', () => {
     expect([OTHERS, { id: null, userId: null }].map((record) => isOwnRecord(person(RoleName.ADMIN), record))).toEqual([false, false]);
   });
 
+  it('knows whose record it is also without an HR role; the Owner has none that is closed to them', async () => {
+    const admin = await rulesFor(person(RoleName.ADMIN), false);
+    expect([admin.isTheirs(MINE), admin.isOwn(MINE), admin.isTheirs(OTHERS)]).toEqual([true, false, false]);
+    expect((await rulesFor(person(RoleName.ADMIN, { ownEmployeeId: 'e-2' }), false)).isTheirs(OTHERS)).toBe(true);
+    expect((await rulesFor(person(RoleName.OWNER), true)).isTheirs(MINE)).toBe(false);
+  });
+
   it.each([RoleName.ADMIN, RoleName.SALES, RoleName.INVENTORY_MANAGER])('lets %s change nobody, whatever rights the role was given', async (role) => {
     const rules = await rulesFor(person(role, { permissions: ['employee:write'] }), true);
     expect(() => rules.assertMayChangePeople()).toThrow(refusal('PEOPLE_READ_ONLY'));
