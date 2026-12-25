@@ -1,13 +1,8 @@
 import type { EmploymentType, HrFatherOrHusband, HrLegalGroup } from '@prisma/client';
-import { tidy } from '../../common/spreadsheets/first-sheet';
 import type { SecretField } from '../employees/employee-secrets';
 import { GENDERS } from '../employees/person-fields';
 
-/** The file with new employees: its columns, the words they take, and its limits. The website and the template say the same. */
-export const MOST_PEOPLE = 500;
-export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
-
-/** The columns of the template. They are found by their header, in any order. */
+/** The file with new employees: its columns, and the words they take. The website and the template say the same. */
 export const COLUMNS = [
   { name: 'Employee number', example: 'Example 1', about: 'Leave it empty to number the person automatically.' },
   { name: 'Full name', example: 'Priya Raman', about: 'Needed.' },
@@ -48,6 +43,3 @@ export const GENDER_WORDS: Record<string, string> = Object.fromEntries(GENDERS.m
 export const EMPLOYMENT_TYPES: Record<string, EmploymentType> = { 'Full time': 'FULL_TIME', 'Part time': 'PART_TIME', Contract: 'CONTRACT', Intern: 'INTERN' };
 export const LEGAL_GROUPS: Record<string, HrLegalGroup> = { Manager: 'MANAGER', Supervisor: 'SUPERVISOR', Worker: 'WORKER', 'Mainly travelling': 'TRAVELLING' };
 export const APPRENTICE: Record<string, boolean> = { Yes: true, No: false };
-
-/** What looks the same is the same: capital letters, the number of spaces and signs that nobody sees make no difference. */
-export const same = (text: string) => tidy(text).replace(/\s+/g, ' ').toLowerCase();

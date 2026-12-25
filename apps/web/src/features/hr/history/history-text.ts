@@ -6,9 +6,10 @@ import { DOCUMENT_KINDS } from '../documents/document-text';
 import { WAYS } from '../employees/check-in-text';
 import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
+import { CREDITS, forWhomText, JOINING, LEAVE_KINDS } from '../leave/leave-text';
 import { PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
-import { DAYS_FROM_TYPED, FORGOTTEN_CHOICES, NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
+import { DAYS_FROM_TYPED, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
@@ -20,6 +21,7 @@ const ACTIONS: Record<string, string> = {
   NUMBER_SHOWN: 'Full number shown',
   BANK_ACCOUNT_SET: 'Bank account entered',
   BANK_ACCOUNT_TAKEN_BACK: 'Coming bank account taken back',
+  STAFF_EXPORTED: 'Joiners and leavers exported',
   DOCUMENT_ADDED: 'Document added',
   DOCUMENT_OPENED: 'Document opened',
   DOCUMENT_DELETED: 'Document deleted',
@@ -99,6 +101,11 @@ const ACTIONS: Record<string, string> = {
   NOTICE_ON_PAPER: 'Privacy notice read on paper',
   BANK_YES_ON_PAPER: 'Yes for the bank account on paper',
   BANK_YES_ENDED: 'Yes for the bank account ended',
+  LEAVE_TYPE_ADDED: 'Leave type added',
+  LEAVE_TYPE_CHANGED: 'Leave type changed',
+  LEAVE_TYPE_ARCHIVED: 'Leave type archived',
+  LEAVE_OPENING_SET: 'Opening balance of leave entered',
+  LEAVE_DAYS_ADJUSTED: 'Days of leave added or taken by hand',
 };
 
 /** Who works for HR and sees salaries. Their one change names the person; the two about an invitation name its email. */
@@ -122,6 +129,9 @@ const FIELDS: Record<string, string> = {
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
+  leaveType: 'Leave type', leaveKind: 'Kind', shortName: 'Short name', credit: 'How the days are given', daysAYear: 'Days a year', afterMonths: 'Waiting time in months', joining: 'Who joins during the year gets',
+  carryOver: 'Carried over, at most', halfDays: 'Half days', forWhom: 'For whom', onlyHr: 'Only HR records it', leaveDays: 'Days of leave', day: 'Day', giveBy: 'To be given by',
+  leaveYearStart: 'The leave year starts on', leaveFrom: 'First day of leave',
   pfRegistered: 'Registered for PF', pfCode: 'PF code', pfSince: 'Registered for PF since', defaultShop: 'Default shop',
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
   place: 'Place', state: 'State', amounts: 'Amounts', checkedAgainst: 'Checked against', documentDate: 'Date of that document',
@@ -164,8 +174,15 @@ const VALUES: Record<string, Record<string, string>> = {
   apprentice: { true: 'Yes', false: 'No' },
   document: words(DOCUMENT_KINDS),
   fatherOrHusband: words(RELATIVES),
+  leaveKind: words(LEAVE_KINDS),
+  credit: words(CREDITS),
+  joining: words(JOINING),
+  carryOver: { NO_LIMIT: 'No limit' },
+  halfDays: { true: 'Yes', false: 'No' },
+  onlyHr: { true: 'Yes', false: 'No' },
+  leaveYearStart: words(LEAVE_YEAR_STARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'pfSince', 'esiSince', 'documentDate']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'pfSince', 'esiSince', 'documentDate']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);
 
@@ -183,8 +200,9 @@ export function valueText(field: string, value: string | null): string {
   if (DATES.has(field) && /^\d{4}-\d{2}-\d{2}/.test(value)) return formatDate(value);
   if (field === 'firstMonth') return formatMonth(value);
   if (TIMES.has(field)) return `${formatDate(value)}, ${value.slice(11)}`;
-  // One day, or two with "to" between them.
-  if (field === 'days') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));
+  // One day, or two with "to" between them. The period of a payroll run is a month, and stays as it is.
+  if (field === 'days' || field === 'period') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));
+  if (field === 'forWhom') return forWhomText(value === 'EVERYBODY' ? [] : value.split(', '));
   return VALUES[field]?.[value] ?? value;
 }
 
@@ -202,7 +220,9 @@ export function changeText({ field, from, to }: HrHistoryLine['changes'][number]
   }
   if (from === null && to === null) return fieldText(field);
   if (from === null) return `${fieldText(field)}: ${valueText(field, to)}`;
-  // A usual shift or a way of checking in that was taken back before it started.
-  if (field === 'from' && to === null) return `It was to start on: ${valueText(field, from)}`;
+  // Only the first day or the reason of a setting changed.
+  if (action?.startsWith('SETTING_') && from === to) return `${fieldText(field)}: ${valueText(field, to)}`;
+  // A usual shift, a way of checking in or the rules of a leave type that were taken back before they started.
+  if ((field === 'from' || (field === 'validFrom' && action === 'LEAVE_TYPE_CHANGED')) && to === null) return `It was to start on: ${valueText(field, from)}`;
   return `${fieldText(field)}: ${valueText(field, from)} → ${valueText(field, to)}`;
 }

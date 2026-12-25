@@ -24,9 +24,8 @@ beforeEach(() => { latency.save = 0; });
 
 describe('every page opens', () => {
   it.each([
-    ['/hr/leave', 'Leave requests'],
+    ['/hr/leave/requests', 'Leave requests'],
     ['/hr/leave/calendar', 'Leave calendar'],
-    ['/hr/leave/types', 'Leave types'],
     ['/hr/leave/permission', 'Permission'],
   ])('%s', async (path, name) => {
     open(path);
@@ -35,13 +34,13 @@ describe('every page opens', () => {
 
   it('an address that is not a page leads back to one that is', async () => {
     open('/hr/nowhere');
-    expect(await screen.findByRole('link', { name: 'Open the leave requests' })).toHaveAttribute('href', '/hr/leave');
+    expect(await screen.findByRole('link', { name: 'Open the leave requests' })).toHaveAttribute('href', '/hr/leave/requests');
   });
 });
 
 describe('leave requests', () => {
   it('rejecting needs a reason', async () => {
-    const user = open('/hr/leave?reject=LV-2026-00318');
+    const user = open('/hr/leave/requests?reject=LV-2026-00318');
     const dialog = within(await screen.findByRole('dialog'));
     const reason = await dialog.findByLabelText('Reason');
     const reject = dialog.getByRole('button', { name: 'Reject request' });

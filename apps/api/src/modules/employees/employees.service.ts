@@ -38,6 +38,7 @@ import { followForm, startJob } from '../hr-job/employee-form';
 import { noEmployee, under14 } from '../hr-job/job-refusals';
 import { lockManagers, PERSON } from '../hr-job/job-store';
 import { isUnder14 } from '../hr-job/under-14';
+import { giveCreditsSoon } from '../hr-leave/leave-credits';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
 import { BEHIND_AN_IMPORT } from '../hr-setup/hr-setup-changes';
 import { BANK_FIELDS, changedFields, recordHrChange, type HrChange } from './hr-history';
@@ -377,6 +378,7 @@ export class EmployeesService {
         return stored;
       }));
       await this.auditEmployee(user, AuditAction.CREATE, created.id, []);
+      await giveCreditsSoon(this.prisma, companyId, [created.id]);
       return { ...present(user, created), sameNameAs: await this.sameNameAs(companyId, created) };
     } catch (error) {
       await this.explainTakenValue(error, user, companyId, { employeeCode: attemptedCode, userId });
@@ -526,6 +528,7 @@ export class EmployeesService {
       });
     }
     if (changes.length) await this.auditEmployee(user, AuditAction.UPDATE, id, changes.map(({ field }) => field));
+    if (changes.some(({ field }) => field === 'joiningDate')) await giveCreditsSoon(this.prisma, companyId, [id]);
     return { ...present(user, employee), sameNameAs: await this.sameNameAs(companyId, employee) };
   }
 

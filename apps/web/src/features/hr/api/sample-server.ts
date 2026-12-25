@@ -1,7 +1,7 @@
 import { addDays, addMonths, eachDay, formatLength, formatMonth, formatRange, minutesOf, weekdayOf } from '../data/dates';
 import * as sample from '../data/sample';
 import type {
-  AttendanceMonth, Employee, EmployeeForm, Fact, Holiday, HrPart, HrRequest, LeaveType, LineKind, Me, MonthLock,
+  AttendanceMonth, Employee, EmployeeForm, Fact, Holiday, HrPart, HrRequest, LineKind, Me, MonthLock,
   PartId, PayComponent, PayLine, Payslip, PayslipLine, PayrollRun, PermissionPolicy, RequestFacts, RequestStatus,
 } from '../data/types';
 
@@ -39,7 +39,6 @@ function createStore(name: SampleName) {
     punches: sample.todayPunches(),
     locks: new Map<string, MonthLock>(name === 'month-locked' ? [[LAST_MONTH, { by: ME, at: '2026-12-02T11:20' }]] : []),
     requests: sample.requests().filter((request) => name !== 'no-requests' || request.status !== 'waiting'),
-    leaveTypes: sample.leaveTypes(),
     permission: sample.permissionPolicy(),
     components: sample.components(),
     structures: sample.structures(),
@@ -196,18 +195,6 @@ export function decideRequest({ id, decision, comment }: { id: string; decision:
   return request;
 }
 
-export const listLeaveTypes = (): LeaveType[] => db.leaveTypes;
-export function saveLeaveType({ id, name, days, whenOver }: { id?: string; name: string; days: string; whenOver: LeaveType['whenOver'] }) {
-  if (!name.trim()) throw new HrError('Enter a name.', 'name');
-  const unlimited = whenOver === 'none';
-  const count = Number(days);
-  if (!unlimited && (!days.trim() || !(count > 0) || !Number.isInteger(count * 2))) throw new HrError('Enter whole or half days, like 12 or 0.5.', 'days');
-  const type = db.leaveTypes.find((item) => item.id === id);
-  const next = { name: name.trim(), days: unlimited ? null : count, whenOver };
-  if (type) Object.assign(type, next);
-  else db.leaveTypes.push({ id: `type-${db.leaveTypes.length + 1}`, people: onRoster().length, ...next });
-}
-
 export const permissionPolicy = (): PermissionPolicy => db.permission;
 export function savePermissionPolicy(policy: PermissionPolicy) {
   if (!(Number(policy.hoursPerMonth) > 0)) throw new HrError('Enter the hours, like 4.', 'hours');
@@ -340,7 +327,7 @@ export function listParts(): HrPart[] {
     },
     {
       id: 'leave', name: 'Leave and permission', about: 'Leave requests, permission requests and approvals.', on: db.parts.leave,
-      checks: [count(db.leaveTypes.length, 'leave type is set', 'leave types are set'), { ok: Number(db.permission.hoursPerMonth) > 0, text: 'The permission limit is set' }],
+      checks: [{ ok: Number(db.permission.hoursPerMonth) > 0, text: 'The permission limit is set' }],
     },
     {
       id: 'statutory', name: 'Statutory payroll', about: 'PF, ESI and TDS as part of a payroll run.', on: db.parts.statutory,

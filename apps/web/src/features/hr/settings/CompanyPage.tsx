@@ -7,19 +7,33 @@ import { useAuthStore } from '@/store/authStore';
 import { useHrCan, useNeedsRolesPage } from '../door/use-hr-can';
 import { ButtonLink, Card, CardTitle } from '../ui/basics';
 import { Loaded, PageHeader } from '../ui/page';
-import { ContactDialog, CorrectionDaysDialog, ForgottenDialog, NewPhoneDialog, TakeBackSettingDialog, type SettingDialogProps } from './SettingDialogs';
+import { ContactDialog, CorrectionDaysDialog, ForgottenDialog, LeaveFromDialog, LeaveYearStartDialog, NewPhoneDialog, TakeBackSettingDialog, type SettingDialogProps } from './SettingDialogs';
 import { SettingCard } from './SettingCard';
+import { SETTINGS } from './settings-text';
 import { SettingsTabs } from './SettingsTabs';
 
 type Open = { setting: HrSetting; takingBack?: HrSettingLine };
 /** The window in which each setting is changed. Null: it stands on another page. */
 const DIALOGS: Record<HrSettingKey, ComponentType<SettingDialogProps> | null> = {
   NEW_PHONE: NewPhoneDialog, HR_CONTACT: ContactDialog,
-  FORGOTTEN_CHECK_OUT: ForgottenDialog, CORRECTION_DAYS: CorrectionDaysDialog, DAYS_FROM: null,
+  FORGOTTEN_CHECK_OUT: ForgottenDialog, CORRECTION_DAYS: CorrectionDaysDialog,
+  LEAVE_YEAR_START: LeaveYearStartDialog, LEAVE_FROM: LeaveFromDialog, DAYS_FROM: null,
 };
 
-/** The rules of the company for HR: each with its value, since when, what is coming and what was before. */
+/** The rules of the company for HR. */
 export function CompanyPage() {
+  return (
+    <>
+      <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Settings' }, { label: 'Company' }]} title="Company settings" subtitle="The rules of HR for the whole company. Each change needs a reason, and stands in the change history." />
+      <SettingsTabs />
+      <SettingCards group="COMPANY" />
+      <Elsewhere />
+    </>
+  );
+}
+
+/** The settings of one page: each with its value, since when, what is coming and what was before. */
+export function SettingCards({ group }: { group: (typeof SETTINGS)[HrSettingKey]['group'] }) {
   const settings = useHrSettings();
   const isOwner = isOwnerUser(useAuthStore((s) => s.user));
   const { changePeople } = useHrCan();
@@ -28,21 +42,18 @@ export function CompanyPage() {
   const ChangeDialog = open && DIALOGS[open.setting.key];
   return (
     <>
-      <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Settings' }, { label: 'Company' }]} title="Company settings" subtitle="The rules of HR for the whole company. Each change needs a reason, and stands in the change history." />
-      <SettingsTabs />
       <Loaded query={settings}>
         {/* A newer server can send a setting that this page does not know yet. */}
-        {(list) => (list ?? []).filter(({ key }) => DIALOGS[key]).map((setting) => (
+        {(list) => (list ?? []).filter(({ key }) => SETTINGS[key]?.group === group).map((setting) => (
           <SettingCard
             key={setting.key}
             setting={setting}
-            mayChange={changePeople && (setting.whoMayChange === 'HR' || isOwner)}
+            mayChange={changePeople && setting.whoMayChange !== 'NOBODY' && (setting.whoMayChange === 'HR' || isOwner)}
             onChange={() => setOpen({ setting })}
             onTakeBack={(takingBack) => setOpen({ setting, takingBack })}
           />
         ))}
       </Loaded>
-      <Elsewhere />
       {open?.takingBack && <TakeBackSettingDialog setting={open.setting} line={open.takingBack} onClose={close} />}
       {open && !open.takingBack && ChangeDialog && <ChangeDialog setting={open.setting} onClose={close} />}
     </>

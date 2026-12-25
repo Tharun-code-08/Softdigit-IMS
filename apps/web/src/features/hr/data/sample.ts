@@ -1,6 +1,6 @@
 import { addDays, daysInMonth, weekdayOf } from './dates';
 import type {
-  AttendanceFlag, AttendanceStatus, CorrectionRequest, DayCode, Employee, Holiday, HrRequest, LeaveRequest, LeaveType,
+  AttendanceFlag, AttendanceStatus, CorrectionRequest, DayCode, Employee, Holiday, HrRequest, LeaveRequest,
   PayComponent, PayLine, PermissionPolicy, PermissionRequest, Shift, Shop,
 } from './types';
 
@@ -167,12 +167,6 @@ export const requests = (): HrRequest[] => [
 export const BALANCES: Record<string, Record<string, number>> = { 'EMP-00011': { Casual: 4.5 }, 'EMP-00007': { Casual: 3 } };
 export const DEFAULT_BALANCE = 6;
 
-export const leaveTypes = (): LeaveType[] => [
-  { id: 'casual', name: 'Casual leave', days: 12, whenOver: 'unpaid', people: 14 },
-  { id: 'sick', name: 'Sick leave', days: 8, whenOver: 'unpaid', people: 14 },
-  { id: 'earned', name: 'Earned leave', days: 15, whenOver: 'refuse', people: 12 },
-  { id: 'unpaid', name: 'Leave without pay', days: null, whenOver: 'none', people: 14 },
-];
 export const permissionPolicy = (): PermissionPolicy => ({ hoursPerMonth: '4', whenOver: 'leave' });
 
 export const components = (): PayComponent[] => ([

@@ -3,10 +3,13 @@ import type { Person } from '@/hooks/use-attendance';
 import { addDays, addMonths } from '../data/dates';
 import { dayIn } from '../attendance/clock';
 
-export const REPORTS: Record<Report, { tab: string; title: string; subtitle: string; to: string }> = {
-  attendance: { tab: 'Attendance', title: 'Attendance report', subtitle: 'How many days everybody was present, absent, late or off.', to: '/hr/reports' },
-  late: { tab: 'Late', title: 'Late report', subtitle: 'Every day on which somebody came late.', to: '/hr/reports/late' },
-  absent: { tab: 'Absent', title: 'Absent report', subtitle: 'Every day on which somebody was absent, the whole day or half of it.', to: '/hr/reports/absent' },
+export type ReportName = Report | 'joiners-and-leavers';
+/** `address`: where the server has it, and its file below that. */
+export const REPORTS: Record<ReportName, { tab: string; title: string; subtitle: string; to: string; address: string }> = {
+  attendance: { tab: 'Attendance', title: 'Attendance report', subtitle: 'How many days everybody was present, absent, late or off.', to: '/hr/reports', address: '/attendance/reports/attendance' },
+  late: { tab: 'Late', title: 'Late report', subtitle: 'Every day on which somebody came late.', to: '/hr/reports/late', address: '/attendance/reports/late' },
+  absent: { tab: 'Absent', title: 'Absent report', subtitle: 'Every day on which somebody was absent, the whole day or half of it.', to: '/hr/reports/absent', address: '/attendance/reports/absent' },
+  'joiners-and-leavers': { tab: 'Joiners and leavers', title: 'Joiners and leavers', subtitle: 'Who joined and who left in this period.', to: '/hr/reports/joiners-and-leavers', address: '/payroll/reports/joiners-and-leavers' },
 };
 
 export type Period = Pick<ReportAsked, 'from' | 'to'>;

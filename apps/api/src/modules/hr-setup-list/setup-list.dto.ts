@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { HrSetupAnswer } from '../hr-setup/hr-setup.dto';
 
-export const SETUP_GROUPS = ['PEOPLE', 'ATTENDANCE'] as const;
+export const SETUP_GROUPS = ['PEOPLE', 'ATTENDANCE', 'LEAVE'] as const;
 export type SetupGroup = (typeof SETUP_GROUPS)[number];
 export const SETUP_STATES = ['DONE', 'MISSING', 'LOOK'] as const;
 export type SetupState = (typeof SETUP_STATES)[number];
@@ -9,7 +9,7 @@ export type SetupState = (typeof SETUP_STATES)[number];
 export class SetupLineDto {
   @ApiProperty({ example: 'joiningDay' })
   key!: string;
-  @ApiProperty({ enum: SETUP_GROUPS, description: 'ATTENDANCE only while attendance is switched on for the company.' })
+  @ApiProperty({ enum: SETUP_GROUPS, description: 'ATTENDANCE and LEAVE only while they are switched on for the company.' })
   group!: SetupGroup;
   @ApiProperty({ enum: SETUP_STATES, description: 'MISSING: needed before the part starts. LOOK: worth a look, but it stops nothing.' })
   state!: SetupState;

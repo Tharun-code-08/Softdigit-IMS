@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
+import { csvOf, fileName, xlsxOf } from '../../common/spreadsheets/table-file';
 import { at, INDIA } from './attendance.testing';
-import { clockIn, csvOf, fileName, htmlOf, resultText, tableOf, xlsxOf, type Heading } from './report-file';
+import { clockIn, htmlOf, resultText, tableOf, type Heading } from './report-file';
 import type { DayLine, PersonLine, ReportDay } from './report-lines';
 
 const person = { employeeId: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', designation: 'Cashier', shop: { id: 's1', name: 'Main shop' } };
