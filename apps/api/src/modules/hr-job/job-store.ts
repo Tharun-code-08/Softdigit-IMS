@@ -1,7 +1,9 @@
 import type { Prisma } from '@prisma/client';
+import { recountLeave } from '../hr-leave/leave-recount';
 import { isSame, LINE_FIELDS, newCircle, RECORD_FIELDS, type JobLine, type LineField, type Lines, type ShopLine } from './job-lines';
 import { managerLoop } from './job-refusals';
 import { ON_THE_OLD_FORM, type By, type JobState, type Person } from './job-state';
+import { standsFor } from './leaver-login';
 
 type Db = Pick<Prisma.TransactionClient, 'employee' | 'hrJobLine' | 'hrHomeShop' | 'hrLastDay'>;
 export type Who = { companyId: string; employeeId: string };
@@ -81,8 +83,11 @@ export function isStored(stored: JobState, next: JobState): boolean {
   return !lastDay && !Object.keys(record).length && [jobs, shops].every(({ gone, written }) => !gone.length && !written.length);
 }
 
+/** Of these hangs on which days they work here, and which holidays are theirs. */
+const MAKES_DAYS = ['joiningDate', 'exitDate', 'status', 'isActive'];
+
 /** Writes only what differs from what is stored, with the person locked. A last day that is replaced stays as taken back. */
-export async function saveState(tx: Db, stored: JobState, next: JobState, by: By, takenBackReason: string | null = ON_THE_OLD_FORM): Promise<void> {
+export async function saveState(tx: Prisma.TransactionClient, stored: JobState, next: JobState, by: By, takenBackReason: string | null = ON_THE_OLD_FORM): Promise<void> {
   const { id: employeeId, companyId } = stored.person;
   const who = { companyId, employeeId };
   const { jobs, shops, lastDay, record } = writes(stored, next);
@@ -96,6 +101,8 @@ export async function saveState(tx: Db, stored: JobState, next: JobState, by: By
     if (next.lastDay) await tx.hrLastDay.create({ data: { ...next.lastDay, ...who } });
   }
   if (Object.keys(record).length) await tx.employee.update({ where: { id: employeeId }, data: { ...record, ...(by.id && { updatedById: by.id }) }, select: { id: true } });
+  const hasOtherDays = shops.gone.length + shops.written.length > 0 || MAKES_DAYS.some((field) => field in record);
+  if (hasOtherDays) await recountLeave(tx, { companyId, employeeIds: [employeeId], days: 'ALL', by: by.id ?? (() => standsFor(tx, next)) });
 }
 
 /**

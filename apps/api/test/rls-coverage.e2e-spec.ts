@@ -307,6 +307,44 @@ describe('Row-level security coverage (e2e)', () => {
     }
   });
 
+  it("hides another company's requests and leave, and refuses writes into them", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const { companyId } = await seedWorkflowMasterData(app);
+    const day = new Date('2027-01-04');
+    const request = (employeeId: string) => ({ companyId, employeeId, kind: 'LEAVE', status: 'APPROVED', key: randomUUID(), reason: 'Family', askedAt: day, decidedAt: day }) as const;
+    const { employee, type, row } = await asTenant(companyId, async () => {
+      const employee = await prisma.employee.create({ data: { companyId, employeeCode: 'E-1', name: 'Probe' } });
+      const type = await prisma.hrLeaveType.create({ data: { companyId, kind: 'CASUAL', name: 'Casual leave', shortName: 'Casual' } });
+      const row = await prisma.hrRequest.create({ data: request(employee.id) });
+      await prisma.hrLeaveRequest.create({ data: { requestId: row.id, companyId, typeId: type.id, firstDay: day, lastDay: day, part: 'WHOLE' } });
+      await prisma.hrRequestStep.create({ data: { companyId, requestId: row.id, kind: 'RECORDED', at: day } });
+      await prisma.hrLeaveDay.create({ data: { companyId, employeeId: employee.id, date: day, half: 'FIRST', requestId: row.id, typeId: type.id, paid: true } });
+      return { employee, type, row };
+    });
+    const visible = (reader: string) =>
+      asTenant(reader, () => Promise.all([
+        prisma.hrRequest.count({ where: { id: row.id } }), prisma.hrLeaveRequest.count({ where: { requestId: row.id } }),
+        prisma.hrRequestStep.count({ where: { requestId: row.id } }), prisma.hrLeaveDay.count({ where: { requestId: row.id } }),
+      ]));
+    expect(await visible(companyId)).toEqual([1, 1, 1, 1]);
+    expect(await visible(a.companyId)).toEqual([0, 0, 0, 0]);
+
+    const changed = await asTenant(a.companyId, () => Promise.all([
+      prisma.hrRequest.updateMany({ where: { id: row.id }, data: { reason: 'from A' } }), prisma.hrLeaveRequest.updateMany({ where: { requestId: row.id }, data: { part: 'FIRST' } }),
+      prisma.hrRequestStep.deleteMany({ where: { requestId: row.id } }), prisma.hrLeaveDay.deleteMany({ where: { requestId: row.id } }),
+    ]));
+    expect(changed.map(({ count }) => count)).toEqual([0, 0, 0, 0]);
+
+    const writes = [
+      () => prisma.hrRequest.create({ data: request(employee.id) }),
+      () => prisma.hrRequestStep.create({ data: { companyId, requestId: row.id, kind: 'CHANGED', at: day } }),
+      () => prisma.hrLeaveRequest.create({ data: { requestId: randomUUID(), companyId, typeId: type.id, firstDay: day, lastDay: day, part: 'WHOLE' } }),
+      () => prisma.hrLeaveDay.create({ data: { companyId, employeeId: employee.id, date: day, half: 'SECOND', requestId: row.id, typeId: type.id, paid: true } }),
+    ];
+    for (const write of writes) await expect(asTenant(a.companyId, async () => await write())).rejects.toThrow(/row-level security/);
+  });
+
   it('lets every company read the rates of the law, and none change them', async () => {
     if (!E2E_DB_ENABLED) return;
     const a = await seedWorkflowMasterData(app);

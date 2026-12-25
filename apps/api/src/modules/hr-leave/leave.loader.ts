@@ -5,24 +5,26 @@ import { ruleOn } from '../hr-settings/company-rules';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { loadLawValues } from '../hr-settings/law-values';
 import { BEHIND_AN_IMPORT, lockHrSetup } from '../hr-setup/hr-setup-changes';
-import { parseDay } from '../payroll/pay-lines';
+import { formatDay, parseDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
 import { openingOf } from './balance';
+import { lockPeople } from '../../common/auth/staff-phones';
 import { isFor, type LeavePerson, type LineFacts, type Worker } from './credits';
+import type { LeaveAsk } from './leave-halves';
 import { leaveOff, startIsClosed, switchInsideAYear } from './leave-refusals';
 import { startTypes, wrongSwitch, type LeaveStart, type TypeFacts } from './leave-rules';
+import type { StoredHalf } from './leave-settle';
 import { openingTypes } from './opening-check';
 
 type Tx = Prisma.TransactionClient;
 
 /**
  * First in every change to the days of these people. Until it ends nobody else writes a line, or changes a leave type, one of
- * the two settings or the job of one of them. Whoever only names one of them, as a manager or in a roster, does not wait: with
- * FOR UPDATE each could wait for the other.
+ * the two settings or the job of one of them.
  */
 export async function lockLeave(tx: Tx, companyId: string, employeeIds: string[]): Promise<void> {
   await lockHrSetup(tx, companyId, 'leave');
-  await tx.$queryRaw`SELECT id FROM employees WHERE company_id = ${companyId}::uuid AND id = ANY(${employeeIds}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
+  await lockPeople(tx, companyId, employeeIds);
 }
 
 /** The two settings that leave hangs on. Null: leave has no first day here yet. */
@@ -120,14 +122,33 @@ export async function peopleWithoutOpening(prisma: PrismaService, companyId: str
   return people.filter((person) => needed.some((type) => isFor(person, type, start.from) && openingOf(person.lines, type.id) === null));
 }
 
-/** Whether anybody has a line in the ledger. From then on the first day of leave and the start of the leave year stay as they are. */
-export const hasLeaveLines = async (db: Pick<Tx, 'hrLeaveLine'>, companyId: string): Promise<boolean> =>
-  (await db.hrLeaveLine.findFirst({ where: { companyId }, select: { id: true } })) !== null;
+export type ApprovedLeave = LeaveAsk & { requestId: string; employeeId: string; typeId: string };
+
+/** `where`: which ones; those that are approved are asked for here. */
+export async function loadApprovedLeave(db: Pick<Tx, 'hrLeaveRequest'>, companyId: string, { request, ...where }: Omit<Prisma.HrLeaveRequestWhereInput, 'request'> & { request?: Prisma.HrRequestWhereInput }): Promise<ApprovedLeave[]> {
+  const rows = await db.hrLeaveRequest.findMany({ where: { ...where, companyId, request: { ...request, status: 'APPROVED' } }, include: { request: { select: { employeeId: true } } } });
+  return rows.map(({ requestId, typeId, firstDay, lastDay, part, takenOut, request: { employeeId } }) => ({ requestId, employeeId, typeId, from: firstDay, to: lastDay, part, takenOut: takenOut.map(formatDay) }));
+}
+
+/** By the person: the halves of these requests, and every unpaid half. */
+export async function loadStoredHalves(db: Pick<Tx, 'hrLeaveDay'>, companyId: string, employeeIds: string[], requestIds: string[]): Promise<Map<string, StoredHalf[]>> {
+  const rows = await db.hrLeaveDay.findMany({
+    where: { companyId, employeeId: { in: employeeIds }, OR: [{ requestId: { in: requestIds } }, { paid: false }] },
+    select: { employeeId: true, date: true, half: true, requestId: true, typeId: true, paid: true },
+  });
+  return new Map([...groupBy(rows, ({ employeeId }) => employeeId)].map(([id, halves]) => [id, halves.map(({ employeeId: _, date, ...half }) => ({ ...half, date: formatDay(date) }))]));
+}
+
+/** Whether anybody has a line in the ledger or leave. From then on the first day of leave and the start of the leave year stay as they are: unpaid leave has no line. */
+export async function leaveHasBegun(db: Pick<Tx, 'hrLeaveLine' | 'hrLeaveRequest'>, companyId: string): Promise<boolean> {
+  const line = await db.hrLeaveLine.findFirst({ where: { companyId }, select: { id: true } });
+  return line !== null || (await db.hrLeaveRequest.findFirst({ where: { companyId }, select: { requestId: true } })) !== null;
+}
 
 /** For a change of one of the two settings, once it is written in its transaction. Whoever writes a line has the same lock. */
 export async function assertStartMayChange(tx: Tx, companyId: string, today: Date): Promise<void> {
   await lockHrSetup(tx, companyId, 'leave');
-  if (await hasLeaveLines(tx, companyId)) throw startIsClosed();
+  if (await leaveHasBegun(tx, companyId)) throw startIsClosed();
   const start = await leaveStartOf(tx, companyId, today);
   for (const type of await readTypes(tx, companyId)) {
     const wrong = wrongSwitch(type, start);

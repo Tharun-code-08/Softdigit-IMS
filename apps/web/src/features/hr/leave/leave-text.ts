@@ -1,5 +1,6 @@
 import type { LeaveCredit, LeaveKind, LeaveLine, LeaveRules, LeaveType, LeaveVersion } from '@/hooks/use-leave';
-import { formatDate, monthName } from '../data/dates';
+import type { LeaveCount, LeaveDetail, LeavePart, LeaveStep, NotCounted } from '@/hooks/use-leave-requests';
+import { addDays, formatDate, formatRange, monthName } from '../data/dates';
 import { EMPLOYMENT_TYPES } from '../employees/employee-status';
 import { labelOf } from '../job/job-text';
 
@@ -66,6 +67,61 @@ export function openingText(who: string, from: string, yearStart: number) {
   return `What ${who} has left at the start of ${formatDate(from)}, before the days given on that day.${isFirstDay ? ` Without the days of ${yearText(Number(from.slice(0, 4)), yearStart)}.` : ''}`;
 }
 export const beforeStartText = (from: string) => `Leave starts on ${formatDate(from)}. The numbers are those of that day.`;
+
+/** For somebody in HR who is not the Owner. */
+export const OWN_LEAVE = 'You can plan your own leave only from tomorrow on. The days up to today are for the Owner.';
+export const REASON_HELP = 'Required. Write it so that the person may read it.';
+
+export const PARTS: { value: LeavePart; label: string }[] = [{ value: 'WHOLE', label: 'The whole day' }, { value: 'FIRST', label: 'The first half' }, { value: 'SECOND', label: 'The second half' }];
+/** "Casual leave", "Leave, first half" */
+export const withPart = (text: string, part: LeavePart) => (part === 'WHOLE' ? text : `${text}, ${part === 'FIRST' ? 'first' : 'second'} half`);
+
+/** "24 to 31 Dec 2026", "28 Dec 2026 to 5 Jan 2027", "4 Jan 2027, first half" */
+export function periodText({ from, to, part }: { from: string; to: string; part?: LeavePart }) {
+  const [first, last] = [from, to].map((day) => day.slice(0, 4));
+  return withPart(first === last ? `${formatRange(from, to)} ${last}` : `${formatDate(from)} to ${formatDate(to)}`, part ?? 'WHOLE');
+}
+
+/** "4 to 6 Jan 2027, 9 Jan 2027": days one after the other as one period. */
+export function datesText(dates: readonly string[]) {
+  const periods: { from: string; to: string }[] = [];
+  for (const day of [...dates].sort()) {
+    const last = periods.at(-1);
+    if (last && addDays(last.to, 1) === day) last.to = day;
+    else periods.push({ from: day, to: day });
+  }
+  return periods.map(periodText).join(', ');
+}
+
+type Taken = Pick<LeaveCount, 'days' | 'unpaidDays'>;
+/** "6 days, 1.5 unpaid" */
+export const takenText = ({ days, unpaidDays }: Taken) => `${daysText(days)}${!unpaidDays ? '' : unpaidDays === days ? ', unpaid' : `, ${unpaidDays} unpaid`}`;
+
+/** The days that can still be taken out. `ownFrom`: of the own leave only later ones than this day; null for everybody else. */
+export const openDays = ({ halves, firstOpenDay }: Pick<LeaveDetail, 'halves' | 'firstOpenDay'>, ownFrom: string | null) =>
+  [...new Set(halves.map(({ date }) => date))].filter((date) => date >= firstOpenDay && (ownFrom === null || date > ownFrom));
+
+const MOST_NAMED = 10;
+/** "25 Dec (Christmas), 27 Dec (day off)". Of long leave only how many. */
+export function notCountedText(days: readonly NotCounted[]) {
+  if (days.length > MOST_NAMED) return `${days.length} days off and holidays`;
+  return days.map(({ date, why, name }) => `${formatRange(date, date)} (${why === 'OFF' ? 'day off' : name ?? 'holiday'})`).join(', ');
+}
+
+/** What a leave would take: "6 days, 1.5 of them unpaid. Casual leave: 4.5 now, 0 after. 2027: 12 now, 9 after. Not counted: 25 Dec (Christmas)." */
+export function countText({ days, unpaidDays, balance, nextYear, notCounted }: LeaveCount, { type, from, yearStart }: { type: string; from: string; yearStart: number }) {
+  const year = Number(from.slice(0, 4)) - (Number(from.slice(5, 7)) < yearStart ? 1 : 0);
+  const unpaid = unpaidDays && (unpaidDays === days ? 'all unpaid' : `${unpaidDays} of them unpaid`);
+  return [
+    `${[daysText(days), unpaid].filter(Boolean).join(', ')}.`,
+    balance && `${type}: ${balance.now} now, ${balance.after} after.`,
+    nextYear && `${yearText(year + 1, yearStart)}: ${nextYear.now} now, ${nextYear.after} after.`,
+    notCounted.length > 0 && `Not counted: ${notCountedText(notCounted)}.`,
+  ].filter(Boolean).join(' ');
+}
+
+const STEP: Record<string, string> = { RECORDED: 'Recorded', CHANGED: 'Changed', RECOUNTED: 'Counted again', CANCELLED_BY: 'Cancelled' };
+export const stepText = ({ kind }: LeaveStep) => STEP[kind] ?? 'Changed';
 
 /** A number as people type it; null when it is none. */
 export const numberOf = (typed: string) => (/^\d*\.?\d+$/.test(typed.trim()) ? Number(typed) : null);

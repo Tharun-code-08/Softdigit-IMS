@@ -8,6 +8,7 @@ import { useEmployee, useUpdateEmployee, type Employee } from '@/hooks/use-emplo
 import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { useHrNoticeAvailable } from '@/hooks/use-hr-notice';
+import { useLeaveFrom } from '@/hooks/use-leave';
 import { useStaffLogin, useStaffLoginsAvailable, useStaffPhones, type StaffLoginState } from '@/hooks/use-staff-logins';
 import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
@@ -21,6 +22,7 @@ import { archiveEffects } from '../job/job-text';
 import { WhatHappens } from '../job/job-window';
 import { JobHistoryTab } from '../job/JobHistoryTab';
 import { TakeBackLastDayDialog } from '../job/LastDayDialogs';
+import { LeaveTab } from '../leave/LeaveTab';
 import { companyToday, rupees } from '../payroll/payroll-format';
 import { Badge, Button, ButtonLink, Card, CardTitle, LoadProblem, Note } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
@@ -69,6 +71,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const showLogin = canChange && (canInvite || login.isError || paidLoginPhones.isError || !!paidLoginPhones.data?.length || (login.data !== undefined && !['NOT_INVITED', 'OTHER_LOGIN'].includes(login.data.state)));
   const attendance = useHrSetupAvailable(hasPermission(user, 'employee:read'));
   const hasNotice = useHrNoticeAvailable(canChange).data === true;
+  const hasLeave = useLeaveFrom(canEdit) !== null && canEdit;
   // Also while it is asked again, or the tab would go away under the button.
   const attendanceFailed = attendance.data === undefined && attendance.errorUpdateCount > 0;
   const job = useEmployeeJob(employee.id, canChange);
@@ -83,6 +86,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const tabs = [
     { value: 'overview', label: 'Overview', show: true },
     { value: 'job', label: 'Job history', show: canChange && (!!job.data || jobFailed) },
+    { value: 'leave', label: 'Leave', show: hasLeave },
     { value: 'bank', label: canSeeBank ? 'Bank and pay' : 'Pay', show: canSeeBank || canSeePay },
     { value: 'documents', label: 'Documents', show: canSeeBank && (!!documents.data || documentsFailed) },
     { value: 'login', label: 'Login and phones', show: showLogin || attendance.data === true || attendanceFailed || hasNotice },
@@ -131,6 +135,7 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
           {canEdit && <div className="lg:col-span-2">{isOwn ? <Note icon="info">{ownRecordNote(!!settings.data)}</Note> : <ArchiveButton employee={employee} job={job.data} login={login.data?.state} />}</div>}
         </Tabs.Content>
         <Tabs.Content value="job" className="outline-none"><JobHistoryTab employee={employee} isOwn={isOwn} /></Tabs.Content>
+        {hasLeave && <Tabs.Content value="leave" className="flex flex-col gap-5 outline-none"><LeaveTab person={{ id: employee.id, name: employee.name, employeeCode: employee.employeeCode }} /></Tabs.Content>}
         <Tabs.Content value="bank" className={panels}>
           {canSeeBank && (
             <Details title="Bank" rows={[

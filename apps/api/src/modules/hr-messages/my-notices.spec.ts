@@ -67,7 +67,7 @@ it('tells of an answer to a request, and not of one that was taken back', () => 
 
 describe('what a person is told of their days', () => {
   const day = (more: Partial<Day>): Day => ({
-    date: '2026-12-22', state: 'DONE', first: 'PRESENT', second: 'PRESENT', kind: 'SHIFT', shift: null, holiday: null, shop: null, way: 'PHONE', checkIn: '2026-12-22T03:28:00.000Z',
+    date: '2026-12-22', state: 'DONE', first: 'PRESENT', second: 'PRESENT', kind: 'SHIFT', shift: null, holiday: null, leave: null, workFrom: null, workTo: null, shop: null, way: 'PHONE', checkIn: '2026-12-22T03:28:00.000Z',
     checkOut: '2026-12-22T12:35:00.000Z', checkOutUntil: null, closedAt: null, waitingForHr: false, workedMinutes: 0, lateMinutes: 0, earlyMinutes: 0, extraMinutes: 0, punches: [], corrected: null, ...more,
   });
   const facts = { now: new Date('2026-12-24T12:00:00Z'), timeZone: 'Asia/Kolkata', firstToAsk: '2026-12-17', waiting: new Map<string, string>() };
