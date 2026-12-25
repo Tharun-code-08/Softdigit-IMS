@@ -394,8 +394,8 @@ describe('HR role: notices to the Owner (e2e)', () => {
     await ask(ravi, SALARY);
     await madeAt('11:00');
     await run('11:01');
-    expect((await told()).map(({ type, title, message, deepLink }) => [type, title, message, deepLink])).toEqual([
-      ['HR_PAY_CHANGED', 'A change of pay waits for your yes', `${meena()} wants to change the pay of ${named(ravi)}. The old pay counts until you say yes.`, '/hr/payroll/changes'],
+    expect((await told()).map(({ type, module, title, message, deepLink }) => [type, module, title, message, deepLink])).toEqual([
+      ['HR_PAY_CHANGED', 'APPROVAL', 'A change of pay waits for your yes', `${meena()} wants to change the pay of ${named(ravi)}. The old pay counts until you say yes.`, '/hr/payroll/changes'],
     ]);
     expect(mails.map(({ subject }) => subject)).toEqual(['Changes of pay wait for your yes – "Example Traders"']);
     expect(mails[0].text).toContain(named(ravi));

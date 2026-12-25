@@ -118,7 +118,7 @@ export class HrOwnerAlertsService {
         return owners
           .filter(({ id }) => !group[0].knownTo.includes(id))
           .map(({ id: userId }) => ({
-            userId, companyId, title, message, ...NOTIFICATION[group[0].kind], module: NotificationModule.SYSTEM,
+            userId, companyId, title, message, ...NOTIFICATION[group[0].kind], module: group[0].asks ? NotificationModule.APPROVAL : NotificationModule.SYSTEM,
             deepLink: link, actionUrl: link, expiresAt: new Date(now.getTime() + SHOWN_IN_APP),
           }));
       });
