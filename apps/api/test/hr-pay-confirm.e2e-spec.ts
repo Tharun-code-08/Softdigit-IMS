@@ -62,7 +62,7 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
 
   it('the database refuses a change that is not whole', async () => {
     const { componentId, lineId, set, end, change } = await company();
-    const [kind, number, decision, kept] = ['kind', 'number', 'decided', 'kept'].map((name) => `hr_pay_changes_${name}_check`);
+    const [kind, number, decision, kept, none] = ['kind', 'number', 'decided', 'kept', 'none'].map((name) => `hr_pay_changes_${name}_check`);
     const bad: [string, string, Change][] = [
       ['pay without its part', kind, { ...set, componentId: null }],
       ['pay without an amount', kind, { ...set, amount: null }],
@@ -86,12 +86,18 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       ['confirmed with a reason to refuse', decision, { ...set, ...decided('CONFIRMED'), decisionReason: 'No' }],
       ['a number after the decision', kept, { kind: 'BANK', ...SEALED, ...decided('REFUSED') }],
       ['a UPI ID after the decision', kept, { kind: 'UPI', upiId: 'asha@bank', ...decided('CONFIRMED') }],
+      ['no account, with a holder', none, { kind: 'BANK', isNone: true, holder: 'Asha' }],
+      ['no UPI ID, with one', none, { kind: 'UPI', isNone: true, upiId: 'asha@bank' }],
+      ['another account that waits, without anything', none, { kind: 'BANK' }],
+      ['another UPI ID that waits, without it', none, { kind: 'UPI' }],
+      ['pay that is none', none, { ...set, isNone: true }],
     ];
     for (const [what, rule, more] of bad) expect([what, await refusedBy(change(more))]).toEqual([what, rule]);
 
     const good: Change[] = [
       set, { ...end, ...decided('REPLACED') }, { ...set, unit: 'PERCENT', amount: 40, ...decided('CONFIRMED') }, { kind: 'BANK', holder: 'Asha', ifsc: 'HDFC0000123', ...SEALED },
-      { kind: 'BANK', holder: 'Asha', ifsc: 'HDFC0000123', ...decided('REFUSED') }, { kind: 'BANK', ...decided('CONFIRMED') }, { kind: 'UPI', upiId: 'asha@bank' }, { kind: 'UPI', ...decided('REFUSED') },
+      { kind: 'BANK', holder: 'Asha', ifsc: 'HDFC0000123', ...decided('REFUSED') }, { kind: 'BANK', isNone: true, ...decided('CONFIRMED') }, { kind: 'UPI', upiId: 'asha@bank' },
+      { kind: 'UPI', ...decided('REFUSED') }, { kind: 'UPI', isNone: true, ...decided('REFUSED') },
     ];
     for (const more of good) expect([more, await refusedBy(change(more))]).toEqual([more, 'written']);
   });
@@ -105,9 +111,9 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
     await prisma.hrPayChange.update({ where: { id }, data: decided('REPLACED') });
     await change(end);
 
-    await change({ kind: 'BANK' });
-    await change({ kind: 'UPI' });
-    for (const kind of ['BANK', 'UPI'] as const) await expect(change({ kind })).rejects.toMatchObject({ code: 'P2002' });
+    await change({ kind: 'BANK', isNone: true });
+    await change({ kind: 'UPI', isNone: true });
+    for (const kind of ['BANK', 'UPI'] as const) await expect(change({ kind, isNone: true })).rejects.toMatchObject({ code: 'P2002' });
   });
 
   it('the database refuses opening totals that cannot be', async () => {
@@ -207,7 +213,7 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       await ask(account('500011112222'));
       expect(await rows()).toHaveLength(1);
       await ask(account(null));
-      expect(await rows()).toMatchObject([{ state: 'REPLACED', holder: 'Asha', hint: null, kekId: null, wrappedKey: null, ciphertext: null }, { state: 'WAITING', holder: null, ciphertext: null }]);
+      expect(await rows()).toMatchObject([{ state: 'REPLACED', isNone: false, holder: 'Asha', hint: null, kekId: null, wrappedKey: null, ciphertext: null }, { state: 'WAITING', isNone: true, holder: null, ciphertext: null }]);
     });
 
     it('a change that counts at once ends the one that waits for the same part or way, and no other', async () => {
@@ -284,7 +290,7 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
     expect([await as(a.companyId, seen), await as(b.companyId, seen)]).toEqual([[0, 0], [1, 1]]);
     expect((await as(a.companyId, () => prisma.hrPayChange.updateMany({ where: { id }, data: decided('CONFIRMED') }))).count).toBe(0);
     expect((await as(a.companyId, () => prisma.hrOpeningTotals.deleteMany({ where: { employeeId } }))).count).toBe(0);
-    await expect(as(a.companyId, () => b.change({ kind: 'BANK' }))).rejects.toThrow(/row-level security/);
+    await expect(as(a.companyId, () => b.change({ kind: 'BANK', isNone: true }))).rejects.toThrow(/row-level security/);
     const other = await b.hire();
     await expect(as(a.companyId, () => b.totals({ employeeId: other }))).rejects.toThrow(/row-level security/);
   });

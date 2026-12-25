@@ -48,7 +48,8 @@ export async function askOwner(tx: Tx, user: RequestUser, { employeeId, day, rea
 
   await endWaiting(tx, of, user);
   const { sealed, ...account } = facts;
-  await tx.hrPayChange.create({ data: { ...who, ...asked, ...account, ...sealed, askedById: user.id, askedAt: new Date() } });
+  const isNone = isAccount && !sealed && Object.values(account).every((value) => !value);
+  await tx.hrPayChange.create({ data: { ...who, ...asked, ...account, ...sealed, isNone, askedById: user.id, askedAt: new Date() } });
   await recordHrChange(tx, user, { action: isAccount ? 'BANK_CHANGE_ASKED' : 'PAY_CHANGE_ASKED', employeeId, changes, reason: reason ?? undefined });
 }
 

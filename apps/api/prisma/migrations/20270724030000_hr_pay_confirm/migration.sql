@@ -11,6 +11,7 @@ DO $$ BEGIN CREATE TYPE "HrPayChangeState" AS ENUM ('WAITING', 'CONFIRMED', 'REF
 
 -- day: the first one, and for PAY_END the last one. pay_type: as it was when somebody asked, because the person can be paid in
 -- another way before the Owner decides. The number is sealed as in employee_secrets; it and the UPI ID go with the decision.
+-- is_none: no account, or no UPI ID, from that day on. It stays, so that what was refused can still be said.
 CREATE TABLE IF NOT EXISTS "hr_pay_changes" (
     "id" UUID NOT NULL,
     "company_id" UUID NOT NULL,
@@ -29,6 +30,7 @@ CREATE TABLE IF NOT EXISTS "hr_pay_changes" (
     "wrapped_key" TEXT,
     "ciphertext" TEXT,
     "upi_id" TEXT,
+    "is_none" BOOLEAN NOT NULL DEFAULT false,
     "reason" VARCHAR(500),
     "state" "HrPayChangeState" NOT NULL DEFAULT 'WAITING',
     "asked_by_id" UUID NOT NULL,
@@ -49,7 +51,12 @@ CREATE TABLE IF NOT EXISTS "hr_pay_changes" (
     CONSTRAINT "hr_pay_changes_decided_check" CHECK (
         num_nonnulls("decided_by_id", "decided_at") = CASE "state" WHEN 'WAITING' THEN 0 ELSE 2 END AND ("state" = 'REFUSED') = ("decision_reason" IS NOT NULL)
     ),
-    CONSTRAINT "hr_pay_changes_kept_check" CHECK ("state" = 'WAITING' OR num_nonnulls("ciphertext", "upi_id") = 0)
+    CONSTRAINT "hr_pay_changes_kept_check" CHECK ("state" = 'WAITING' OR num_nonnulls("ciphertext", "upi_id") = 0),
+    CONSTRAINT "hr_pay_changes_none_check" CHECK (
+        CASE WHEN "is_none" THEN "kind" IN ('BANK', 'UPI') AND num_nonnulls("holder", "ifsc", "ciphertext", "upi_id") = 0
+            ELSE "kind" NOT IN ('BANK', 'UPI') OR "state" <> 'WAITING' OR num_nonnulls("holder", "ifsc", "ciphertext", "upi_id") > 0
+        END
+    )
 );
 
 -- One row for a person. The salaries of the months from April up to the one before first_month, whenever they were paid, and what

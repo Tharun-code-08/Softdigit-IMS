@@ -13728,6 +13728,8 @@ model HrPayChange {
   wrappedKey  String?          @map("wrapped_key")
   ciphertext  String?
   upiId       String?          @map("upi_id")
+  /// No account, or no UPI ID, from the day on.
+  isNone      Boolean          @default(false) @map("is_none")
   reason      String?          @db.VarChar(500)
   state       HrPayChangeState @default(WAITING)
   /// Plain ids, so the row outlives the logins.
