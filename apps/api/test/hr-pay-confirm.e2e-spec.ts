@@ -45,7 +45,7 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
     const [employeeId, componentId] = [await hire(), await part()];
     const day = parseDay('2027-01-01');
     const { id: lineId } = await prisma.employeeSalaryStructureLine.create({ data: { companyId, employeeId, componentId, amount: 18_000, payType: 'MONTHLY', effectiveFrom: day, typedOn: day } });
-    const asked = { companyId, employeeId, day, askedById: randomUUID(), askedAt: new Date() };
+    const asked = { companyId, employeeId, day, askedById: randomUUID(), askedAt: new Date(), historyId: randomUUID() };
     const typed = { companyId, firstMonth: day, pay: 162_000, payWithoutBonus: 150_000, incomeTax: 0, version: 1, changedById: randomUUID(), changedAt: new Date() };
     return {
       companyId, employeeId, componentId, lineId, hire, part,
@@ -208,6 +208,27 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       for (const more of [{ day: parseDay('2027-02-01') }, { reason: 'Another reason' }]) await ask(pay(21_000, more));
       expect((await rows()).filter(({ state }) => state === 'WAITING')).toMatchObject([{ kind: 'PAY_SET', reason: 'Another reason' }]);
       expect(await history()).toHaveLength(5);
+    });
+
+    it('it is not the same with another unit, pay type or line', async () => {
+      const { employeeId, componentId, companyId, lineId, pay, ask, rows } = await asking();
+      for (const more of [{}, { unit: 'PERCENT' }, { payType: 'HOURLY' }]) await ask(pay(20_000, more));
+      expect((await rows()).map(({ unit, payType, state }) => [unit, payType, state])).toEqual([['AMOUNT', 'MONTHLY', 'REPLACED'], ['PERCENT', 'MONTHLY', 'REPLACED'], ['AMOUNT', 'HOURLY', 'WAITING']]);
+      const day = parseDay('2027-02-01');
+      const { id: other } = await prisma.employeeSalaryStructureLine.create({ data: { companyId, employeeId, componentId, amount: 1, payType: 'MONTHLY', effectiveFrom: day, typedOn: day } });
+      for (const id of [lineId, other]) await ask({ kind: 'PAY_END', employeeId, componentId, lineId: id, day, reason: 'x', changes: [] });
+      expect((await rows()).filter(({ state }) => state === 'WAITING').map((row) => row.lineId)).toEqual([other]);
+    });
+
+    it('the notice of a change that is replaced goes, unless it was emailed already', async () => {
+      const { componentId, pay, ask, end, companyId } = await asking();
+      const open = () => prisma.hrOwnerAlert.count({ where: { companyId } });
+      await ask(pay());
+      await ask(pay(21_000));
+      expect(await open()).toBe(1);
+      await prisma.hrOwnerAlert.updateMany({ where: { companyId }, data: { toldAt: new Date(), mailedAt: new Date() } });
+      await end({ componentId }, ravi);
+      expect(await open()).toBe(1);
     });
 
     it('an account waits with its number sealed, and the number goes when another one takes its place', async () => {
@@ -420,6 +441,31 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
       for (const work of [() => services.changes.list(hr), () => services.changes.confirm(hr, id), () => services.changes.refuse(hr, id, 'x')]) expect(await refusal(as<unknown>(work))).toBe('403 OWNER_ONLY');
       expect((await Promise.all([confirm(owner, id), confirm(owner, id)].map(refusal))).sort()).toEqual(['409 CHANGE_DECIDED', 'done']);
       expect(await lines()).toHaveLength(2);
+    });
+
+    it('of two who ask at the same moment one waits, for pay and for an account', async () => {
+      const { hr, employeeId, setPay, list, accounts, as } = await waiting();
+      for (let round = 0; round < 5; round++) {
+        expect(await Promise.all([setPay(20_000 + round), setPay(30_000 + round)])).toEqual([{ waits: true }, { waits: true }]);
+        expect(await list()).toHaveLength(1);
+      }
+      expect(await Promise.all([setPay(40_000), setPay(40_000)])).toEqual([{ waits: true }, { waits: true }]);
+      const { version } = await accounts();
+      const add = (upi: string) => as(() => services.accounts.add(hr, employeeId, { way: 'UPI', from: '2027-01-01', upi, version }));
+      for (let round = 0; round < 5; round++) await Promise.all([add(`asha${round}@bank`), add(`rao${round}@bank`)]);
+      expect((await list()).map(({ kind }) => kind).sort()).toEqual(['PAY_SET', 'UPI']);
+    });
+
+    it('nobody is emailed that a change waits once it is decided', async () => {
+      const { companyId, setPay, confirm, refuse } = await waiting();
+      const notices = async () => (await prisma.hrOwnerAlert.findMany({ where: { companyId }, include: { history: { select: { action: true } } } })).map(({ history }) => history.action);
+      await setPay(20_000);
+      expect(await notices()).toEqual(['PAY_CHANGE_ASKED']);
+      await confirm();
+      expect(await notices()).toEqual(['PAY_SET']);
+      await setPay(21_000);
+      await refuse();
+      expect(await notices()).toEqual(['PAY_SET']);
     });
 
     it('ending a part for everybody is only for the Owner, and ends what waits for it', async () => {

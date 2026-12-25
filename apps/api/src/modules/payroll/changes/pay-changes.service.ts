@@ -15,7 +15,7 @@ import { changeAccounts } from '../accounts/account-changes';
 import { checkPay, checkPayEnd, getComponent, type PayChanger, writePay, writePayEnd } from '../pay-line-changes';
 import { endedChanges, paySetChanges } from '../pay-line-writes';
 import { formatDay } from '../pay-lines';
-import { factsOf, NO_NUMBERS } from './pay-changes';
+import { dropNotices, factsOf, NO_NUMBERS } from './pay-changes';
 import type { PayChangesDto } from './pay-changes.dto';
 import { waitingChanges } from './pay-changes.view';
 
@@ -105,6 +105,7 @@ async function decide(tx: Tx, user: RequestUser, id: string, data: { state: 'CON
   const change = await tx.hrPayChange.findFirst({ where });
   const { count } = await tx.hrPayChange.updateMany({ where, data: { ...data, decidedById: user.id, decidedAt: new Date(), ...NO_NUMBERS } });
   if (!change || !count) throw decidedAlready();
+  await dropNotices(tx, [change]);
   return change;
 }
 

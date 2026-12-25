@@ -12,6 +12,7 @@ import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-f
 import { AuthService } from '../src/modules/auth/auth.service';
 import { HrOwnerAlertsProcessor, HrOwnerAlertsScheduler } from '../src/modules/hr-owner-alerts/hr-owner-alerts.jobs';
 import { HrOwnerAlertsService } from '../src/modules/hr-owner-alerts/hr-owner-alerts.service';
+import { recordHrChange } from '../src/modules/employees/hr-history';
 import { PushService } from '../src/modules/notifications/push/push.service';
 import { askOwner, type NewPayChange } from '../src/modules/payroll/changes/pay-changes';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -417,6 +418,18 @@ describe('HR role: notices to the Owner (e2e)', () => {
     expect(mails.slice(2).map(({ subject }) => subject).sort()).toEqual(['Changes of pay wait for your yes – "Example Traders"', 'Pay of staff was changed – "Example Traders"']);
     expect(read([await messages(), mails])).not.toMatch(/73,?91[123]|BASIC/);
     expect((await open()).every(({ mailedAt }) => mailedAt)).toBe(true);
+  });
+
+  it('does not tell an Owner of a change they said yes to, but tells the other Owner', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const second = await login(RoleName.OWNER, 'The second Owner');
+    await prisma.$transaction((tx) => recordHrChange(tx, { id: hr.id, companyId: owner.companyId, isHr: true } as RequestUser, {
+      action: 'PAY_SET', employeeId: ravi.id, changes: [{ field: 'component', to: 'BASIC' }, { field: 'confirmedBy', to: owner.user.id }],
+    }));
+    await madeAt('11:00');
+    await run('18:00');
+    expect([(await told()).length, (await told(second.id)).length]).toEqual([0, 1]);
+    expect(mails.map(({ to }) => to)).toEqual([second.email]);
   });
 
   it('goes on telling in the app while the mail server does not answer', async () => {

@@ -176,7 +176,7 @@ describe('Row-level security coverage (e2e)', () => {
     const confirmed = { amounts: [0, 135, 315, 690, 1025, 1250], document: 'Notice', documentDate: new Date('2026-10-05'), confirmedAt: new Date() };
     const decided = { month: new Date('2027-01-01'), enteredById: b.user.id, enteredAt: new Date() };
     const inPf = { ...decided, cover: 'PF_AND_PENSION', employeeOn: 'CEILING', employerOn: 'CEILING' } as const;
-    const asked = { kind: 'UPI', day: new Date('2027-01-01'), upiId: 'asha@bank', askedById: b.user.id, askedAt: new Date() } as const;
+    const asked = { kind: 'UPI', day: new Date('2027-01-01'), upiId: 'asha@bank', askedById: b.user.id, askedAt: new Date(), historyId: b.user.id } as const;
     const before = { firstMonth: new Date('2027-01-01'), pay: 1, payWithoutBonus: 1, incomeTax: 0, version: 1, changedById: b.user.id, changedAt: new Date() };
     // One row in each of the HR tables of B.
     const hr = await asTenant(b.companyId, async () => {

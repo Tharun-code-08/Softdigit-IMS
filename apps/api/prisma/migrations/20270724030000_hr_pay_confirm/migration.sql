@@ -11,6 +11,7 @@ DO $$ BEGIN CREATE TYPE "HrPayChangeState" AS ENUM ('WAITING', 'CONFIRMED', 'REF
 
 -- day: the first one, and for PAY_END the last one. pay_type: as it was when somebody asked, because the person can be paid in
 -- another way before the Owner decides. The number is sealed as in employee_secrets; it and the UPI ID go with the decision.
+-- history_id: the line of hr_history that asks, with the notice to the Owner, which goes when the change is decided.
 -- is_none: no account, or no UPI ID, from that day on. It stays, so that what was refused can still be said.
 CREATE TABLE IF NOT EXISTS "hr_pay_changes" (
     "id" UUID NOT NULL,
@@ -35,6 +36,7 @@ CREATE TABLE IF NOT EXISTS "hr_pay_changes" (
     "state" "HrPayChangeState" NOT NULL DEFAULT 'WAITING',
     "asked_by_id" UUID NOT NULL,
     "asked_at" TIMESTAMPTZ(6) NOT NULL,
+    "history_id" UUID NOT NULL,
     "decided_by_id" UUID,
     "decided_at" TIMESTAMPTZ(6),
     "decision_reason" VARCHAR(500),

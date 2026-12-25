@@ -147,7 +147,7 @@ const alertsOf = (companyId: string, user: HrActor, entry: { action: HrAction; c
  * Keeps a change to staff, pay or the HR setup. In the same transaction as the change, so neither exists without the other. Salary
  * amounts belong here and not in the audit log: this table is read only by HR code, which checks payroll:read. Bank and
  * ID numbers must be masked by the caller. What the Owner has to be told is kept with it, for the job in hr-owner-alerts.
- * `byTime`: nobody did it now. A day came that was entered before, and the Owner was told of it then.
+ * `byTime`: nobody did it now. A day came that was entered before, and the Owner was told of it then. Answers the line.
  */
 export async function recordHrChange(
   tx: Prisma.TransactionClient,
@@ -156,7 +156,7 @@ export async function recordHrChange(
 ) {
   const companyId = requireCompanyId(user as RequestUser);
   const alerts = byTime ? [] : alertsOf(companyId, user, entry);
-  await tx.hrHistory.create({ data: { ...entry, companyId, actorId: user.id, ...(alerts.length ? { alerts: { create: alerts } } : {}) } });
+  return tx.hrHistory.create({ data: { ...entry, companyId, actorId: user.id, ...(alerts.length ? { alerts: { create: alerts } } : {}) } });
 }
 
 /** The same for one change to many employees, in few statements: a line for each of them, and what the Owner has to be told of it. */

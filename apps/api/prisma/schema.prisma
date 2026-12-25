@@ -13735,6 +13735,8 @@ model HrPayChange {
   /// Plain ids, so the row outlives the logins.
   askedById   String           @map("asked_by_id") @db.Uuid
   askedAt     DateTime         @map("asked_at") @db.Timestamptz(6)
+  /// The line of HrHistory that asks. The notice to the Owner hangs on it, and goes when the change is decided.
+  historyId   String           @map("history_id") @db.Uuid
   decidedById String?          @map("decided_by_id") @db.Uuid
   decidedAt   DateTime?        @map("decided_at") @db.Timestamptz(6)
   /// Why the Owner said no.

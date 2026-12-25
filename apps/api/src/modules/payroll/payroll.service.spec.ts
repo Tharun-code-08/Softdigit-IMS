@@ -42,7 +42,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
     $executeRaw: jest.fn().mockResolvedValue(1),
     hrHistory: { create: jest.fn() },
     hrPayroll: { findUnique: jest.fn().mockResolvedValue(null) },
-    hrPayChange: { updateMany: jest.fn() },
+    hrPayChange: { findMany: jest.fn().mockResolvedValue([]) },
     salaryComponent: {
       findUnique: jest.fn().mockResolvedValue({ id: 'c1', companyId: 'co-1', code: 'HRA', name: 'House allowance', type: 'EARNING', isActive: true }),
       update: jest.fn(async ({ data }) => ({ id: 'c1', name: 'House allowance', ...data })),
