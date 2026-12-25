@@ -102,8 +102,7 @@ export async function saveState(tx: Prisma.TransactionClient, stored: JobState, 
   }
   if (Object.keys(record).length) await tx.employee.update({ where: { id: employeeId }, data: { ...record, ...(by.id && { updatedById: by.id }) }, select: { id: true } });
   const hasOtherDays = shops.gone.length + shops.written.length > 0 || MAKES_DAYS.some((field) => field in record);
-  // Somebody who is only now added has no leave.
-  if (stored.lines.jobs.length && hasOtherDays) await recountLeave(tx, { companyId, employeeIds: [employeeId], days: 'ALL', by: by.id ?? (() => standsFor(tx, next)) });
+  if (hasOtherDays) await recountLeave(tx, { companyId, employeeIds: [employeeId], days: 'ALL', by: by.id ?? (() => standsFor(tx, next)) });
 }
 
 /**
