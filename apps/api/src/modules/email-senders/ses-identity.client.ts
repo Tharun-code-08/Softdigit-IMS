@@ -6,6 +6,7 @@ import {
   SESv2Client,
 } from '@aws-sdk/client-sesv2';
 import type { ConfigService } from '@nestjs/config';
+import { PLATFORM_MAIL_WAITS } from '../../common/mail/platform-mail.constants';
 
 /**
  * The provider's side of "send from your own domain" (mail plan 3.2): the identity for a domain, the DKIM
@@ -77,7 +78,7 @@ export class AwsSesIdentityClient implements SesIdentityClient {
   private ses(): SESv2Client {
     const region = this.region();
     if (!region) throw new Error('Sending from your own domain needs SES_REGION (or AWS_REGION) on the server.');
-    return (this.client ??= new SESv2Client({ region }));
+    return (this.client ??= new SESv2Client({ region, requestHandler: { ...PLATFORM_MAIL_WAITS } }));
   }
 
   async create(domain: string, configurationSet?: string): Promise<SesIdentityState> {

@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { createServer as createHttpServer } from 'http';
 import { createServer, type AddressInfo, type Server, type Socket } from 'net';
 import type { Transporter } from 'nodemailer';
+import { AwsSesIdentityClient } from '../../modules/email-senders/ses-identity.client';
 import { describeMailFailure } from './mail-failure';
 import { MailService } from './mail.service';
 import { PLATFORM_MAIL_WAITS } from './platform-mail.constants';
@@ -94,5 +95,18 @@ describe('How long platform mail waits for its provider', () => {
     expect(await transportOver('SMTP')).toMatchObject({ connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 60_000 });
     const { SES } = (await transportOver('Amazon SES')) as unknown as { SES: { sesClient: { config: { requestHandler: { httpHandlerConfigs(): object } } } } };
     expect(SES.sesClient.config.requestHandler.httpHandlerConfigs()).toMatchObject({ connectionTimeout: 15_000, socketTimeout: 60_000 });
+  });
+
+  it('waits as long when a workspace sets up its own domain', async () => {
+    const domainsOver = async (manner: Manner) => {
+      await mailOver('Amazon SES', manner);
+      return new AwsSesIdentityClient({ get: () => undefined } as unknown as ConfigService);
+    };
+    const domains = await domainsOver('answers');
+    await domains.get('acme.in');
+    const { config } = (domains as unknown as { ses(): { config: { requestHandler: { httpHandlerConfigs(): object } } } }).ses();
+    expect(config.requestHandler.httpHandlerConfigs()).toMatchObject({ connectionTimeout: 15_000, socketTimeout: 60_000 });
+    limitTo(300);
+    await expect((await domainsOver('never takes the message')).get('acme.in')).rejects.toThrow(/timed out/);
   });
 });

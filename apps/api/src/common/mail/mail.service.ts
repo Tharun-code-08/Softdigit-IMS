@@ -1,14 +1,14 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import type { Queue } from 'bullmq';
 import { BadRequestException, Inject, Injectable, Logger, OnModuleInit, Optional, forwardRef } from '@nestjs/common';
-import { assertPublicSmtpTarget } from '../utils/public-host';
+import { assertPublicSmtpTarget, unresolvedSmtpHost } from '../utils/public-host';
 import { EgressBlockedError, resolvePublic } from '../net/safe-egress';
 import { ConfigService } from '@nestjs/config';
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import * as nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
 import { EmailSenderService } from '../../modules/email-senders/email-sender.service';
-import { NO_VERIFIED_SENDER_MESSAGE } from '../../modules/email-senders/email-sender.constants';
+import { NO_VERIFIED_SENDER_MESSAGE, SENDER_SMTP_SEND_MS, SENDER_SMTP_WAITS } from '../../modules/email-senders/email-sender.constants';
 import { signSupplierPortalToken, supplierPortalTokenExpiry } from '../crypto/portal-token';
 import { sentViaOf } from '../../modules/email-senders/email-sender.constants';
 import type { ResolvedBusinessSender, SenderSmtpConfig, SentVia } from '../../modules/email-senders/email-sender.constants';
@@ -287,7 +287,8 @@ export class MailService implements OnModuleInit {
     try {
       address = (await resolvePublic(smtp.host, undefined, 'SMTP'))[0].address;
     } catch (err) {
-      throw new BadRequestException(err instanceof EgressBlockedError ? 'SMTP host must be a public mail server' : 'SMTP host could not be resolved');
+      // With a cause the look-up itself failed; without one it led to an address that is not public.
+      throw err instanceof EgressBlockedError && !err.cause ? new BadRequestException('SMTP host must be a public mail server') : unresolvedSmtpHost((err as Error).cause);
     }
     const key = this.smtpSettingsKey({
       host: `${smtp.host}@${address}`,
@@ -313,11 +314,11 @@ export class MailService implements OnModuleInit {
       requireTLS: !smtp.secure,
       auth: { user: smtp.user, pass: smtp.password },
       tls: { minVersion: 'TLSv1.2', servername: smtp.host },
+      ...SENDER_SMTP_WAITS,
+      greetingTimeout: SENDER_SMTP_WAITS.connectionTimeout,
     });
-    await transport.verify();
     this.senderTransports.set(senderId, transport);
     this.senderTransportKeys.set(senderId, key);
-    this.logger.log(`Sender SMTP ready (${smtp.host}:${smtp.port}, sender=${senderId})`);
     return transport;
   }
 
@@ -410,6 +411,8 @@ export class MailService implements OnModuleInit {
     tags?: Record<string, string>;
     /** Extra message headers (for example Auto-Submitted on a forwarded copy). */
     headers?: Record<string, string>;
+    /** Ends the send, at whatever step it is. */
+    signal?: AbortSignal;
   }): Promise<EmailDeliveryResult> {
     // A staff login without an email: there is nobody to send to.
     if (!hasRealEmail(args.to)) throw new SuppressedRecipientError(args.to);
@@ -438,6 +441,7 @@ export class MailService implements OnModuleInit {
       ...(useEnvelopeFrom
         ? { envelope: { from: authUser, to: envelopeRecipients(args.to, args.cc, (args.bcc ?? bcc) || undefined) } }
         : {}),
+      signal: args.signal,
     });
 
     const rejected = (info as { rejected?: string[] }).rejected;
@@ -635,6 +639,7 @@ export class MailService implements OnModuleInit {
       replyTo: args.replyTo ?? args.fromEmail,
       // A business's mail to its own customers, over its own server: the platform never takes a copy.
       platformBcc: false,
+      signal: AbortSignal.timeout(SENDER_SMTP_SEND_MS),
     });
   }
 

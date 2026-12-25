@@ -13,8 +13,8 @@ import { Agent, fetch as undiciFetch } from 'undici';
 
 export class EgressBlockedError extends Error {
   readonly code = 'EGRESS_BLOCKED';
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'EgressBlockedError';
   }
 }
@@ -139,14 +139,15 @@ const systemResolver: Resolver = (hostname) => dns.lookup(hostname, { all: true,
 
 /**
  * Resolve a host and refuse it if any of its addresses is not public (no mixing a private address into round-robin).
- * `what` names the destination in the refusal, as in assertAllowedHost.
+ * `what` names the destination in the refusal, as in assertAllowedHost. When the look-up itself fails, its error is the
+ * `cause` of the refusal.
  */
 export async function resolvePublic(hostname: string, resolve: Resolver = systemResolver, what = 'Webhook'): Promise<LookupAddress[]> {
   let addresses: LookupAddress[];
   try {
     addresses = await resolve(hostname);
   } catch (err) {
-    throw new EgressBlockedError(`${what} host ${hostname} did not resolve: ${(err as Error).message}`);
+    throw new EgressBlockedError(`${what} host ${hostname} did not resolve: ${(err as Error).message}`, { cause: err });
   }
   if (addresses.length === 0) throw new EgressBlockedError(`${what} host ${hostname} did not resolve`);
   const bad = addresses.find((a) => isBlockedAddress(a.address));
