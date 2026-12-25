@@ -11,5 +11,5 @@ export const BEHIND_AN_IMPORT = { timeout: 20_000 };
 /** For a change to many people: 500 take a few seconds. */
 export const PATIENT = { maxWait: 10_000, timeout: 60_000 };
 
-/** The first entry of every history line: which shop, shift, holiday, setting, department or leave type it is about. */
-export const about = (field: 'shop' | 'shift' | 'holiday' | 'setting' | 'department' | 'leaveType', name: string): HrChange => ({ field, from: null, to: name });
+/** The first entry of every history line: which shop, shift, holiday, setting, department, leave type or place it is about. */
+export const about = (field: 'shop' | 'shift' | 'holiday' | 'setting' | 'department' | 'leaveType' | 'place', name: string): HrChange => ({ field, from: null, to: name });

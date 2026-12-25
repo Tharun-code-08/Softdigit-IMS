@@ -59,7 +59,7 @@ export class PayrollController {
 
   @RequirePermission('payroll:manage')
   @Patch('components/:id')
-  @ApiOperation({ summary: 'Rename a component, flag it statutory or switch it off (with the last day it is paid)' })
+  @ApiOperation({ summary: 'Rename a component, set its kind, flag it statutory or switch it off (with the last day it is paid)' })
   updateComponent(
     @CurrentUser() user: RequestUser,
     @Param('id', new ParseUUIDPipe()) id: string,

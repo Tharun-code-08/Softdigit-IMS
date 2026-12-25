@@ -17,8 +17,8 @@ export function names(all: readonly Named[]): string {
   return shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
 }
 /** The names with the verb that fits: `who(people, 'has', 'have')`. */
-const who = (all: readonly Named[], one: string, many: string) => `${names(all)} ${all.length === 1 ? one : many}`;
-const counted = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+export const who = (all: readonly Named[], one: string, many: string) => `${names(all)} ${all.length === 1 ? one : many}`;
+export const counted = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 const done = (text: string, to: string, count = 0): Finding => ({ state: 'DONE', count, text, to });
 /** The place in the record of the only person it is about, or else the list. */

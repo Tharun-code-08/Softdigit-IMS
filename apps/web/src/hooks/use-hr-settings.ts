@@ -14,7 +14,7 @@ export type HrSettingLine = {
 };
 export type HrSettingKey =
   | 'NEW_PHONE' | 'HR_CONTACT' | 'FORGOTTEN_CHECK_OUT' | 'CORRECTION_DAYS'
-  | 'LEAVE_YEAR_START' | 'LEAVE_FROM';
+  | 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'DAYS_FROM';
 export type HrSetting = {
   key: HrSettingKey;
   /** Goes up with every change. Sent back, it tells the server which one this page has seen. */
@@ -36,7 +36,7 @@ const KEY = ['hr-settings'] as const;
 type Refusal = { response?: { data?: { error?: { code?: unknown } } } } | null;
 export const refusalCode = (error: unknown) => (error as Refusal)?.response?.data?.error?.code;
 
-/** The settings of HR; null while SoftDigit has not switched them on for the company. */
+/** The settings of HR that this person may see; null while SoftDigit has not switched them on for the company. */
 export function useHrSettings(enabled = true) {
   const query = useQuery({
     queryKey: [...KEY, 'list'],
@@ -66,6 +66,8 @@ function useReload() {
     void qc.invalidateQueries({ queryKey: KEY });
     void qc.invalidateQueries({ queryKey: ['hr-history'] });
     void qc.invalidateQueries({ queryKey: ['hr-leave'] });
+    // Pay setup says what is missing, and one of the settings is on that page.
+    void qc.invalidateQueries({ queryKey: ['payroll', 'setup'] });
   };
 }
 

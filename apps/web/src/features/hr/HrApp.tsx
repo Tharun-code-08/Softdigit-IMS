@@ -23,6 +23,7 @@ import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
 import { ComponentsPage } from './payroll/ComponentsPage';
 import { RunPage } from './payroll/RunPage';
 import { RunsPage } from './payroll/RunsPage';
+import { PaySetupPage } from './payroll/setup/PaySetupPage';
 import { StructuresPage } from './payroll/StructuresPage';
 import { ReportPage } from './reports/ReportPage';
 import { AttendanceSwitch } from './roster/AttendanceSwitch';
@@ -70,6 +71,7 @@ export function HrApp() {
         <Route path="payroll/runs/:month" element={allowed('payroll:read', <RunPage />)} />
         <Route path="payroll/structures" element={allowed('payroll:read', <StructuresPage />)} />
         <Route path="payroll/components" element={allowed('payroll:read', <ComponentsPage />)} />
+        <Route path="payroll/setup" element={allowed('payroll:read', <PaySetupPage />)} />
         <Route element={allowed('employee:write', <Attendance />)}>
           <Route path="attendance" element={<AttendancePage />} />
           <Route path="attendance/month" element={<AttendanceMonthPage />} />

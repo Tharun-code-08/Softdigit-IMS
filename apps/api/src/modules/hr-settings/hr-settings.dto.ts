@@ -22,12 +22,15 @@ export class TakeBackHrSettingDto {
 export class SetHrSettingDto {
   @ApiProperty({
     ...VALUE, example: 'ACCEPT',
-    description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. FORGOTTEN_CHECK_OUT: CLOSE or LEAVE_OPEN. CORRECTION_DAYS: a whole number from 1 to 31. LEAVE_YEAR_START: a month, 1 to 12. LEAVE_FROM: the first of a month, such as 2027-01-01, from last month to one year ahead',
+    description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. FORGOTTEN_CHECK_OUT: CLOSE or LEAVE_OPEN. CORRECTION_DAYS: a whole number from 1 to 31. LEAVE_YEAR_START: a month, 1 to 12. LEAVE_FROM: the first of a month, such as 2027-01-01, from last month to one year ahead. DAYS_FROM: TYPED',
   })
   @Allow()
   value!: unknown;
 
-  @ApiProperty({ format: 'date', description: 'The first day: today or up to one year ahead. HR_CONTACT, LEAVE_YEAR_START and LEAVE_FROM: always today', example: '2027-01-15' })
+  @ApiProperty({
+    format: 'date', example: '2027-01-15',
+    description: 'The first day: today or up to one year ahead. HR_CONTACT, LEAVE_YEAR_START and LEAVE_FROM: always today. DAYS_FROM: the first of a month, from 2026-10-01 to 12 months ahead',
+  })
   @IsCalendarDay({ message: 'Use a day like 2027-01-15.' })
   from!: string;
 

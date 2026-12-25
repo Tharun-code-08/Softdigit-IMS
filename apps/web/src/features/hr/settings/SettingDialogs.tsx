@@ -4,6 +4,7 @@ import { showActionSuccess } from '@/lib/action-feedback';
 import { formatDate } from '../data/dates';
 import { unfinishedInputs } from '../employees/typed-inputs';
 import { companyToday } from '../payroll/payroll-format';
+import { FIRST_PAY_MONTH } from '../payroll/setup/setup-text';
 import { NO_PROBLEM, saveProblem } from '../roster/save-problem';
 import { Banner, Button } from '../ui/basics';
 import { CancelButton, Confirm, Modal } from '../ui/dialogs';
@@ -153,6 +154,16 @@ function LeaveDialog({ setting, onClose, label, options, valueOf }: SettingDialo
       {/* A first day from long ago is not in the list. */}
       <SelectField label={label} placeholder="Choose one" value={options.some(({ value }) => value === chosen) ? chosen : ''} onChange={setChosen} options={options} error={form.problem.fields.value} />
       <Banner tone="warning" title="This can no longer change once there is a balance" message="That is with the first opening balance, or within an hour after leave has started." />
+    </SettingWindow>
+  );
+}
+
+/** There is only one way, so this window says what it means and asks for a yes. It counts for every month that the new payroll can make. */
+export function DaysDialog({ setting, onClose }: SettingDialogProps) {
+  const form = useSettingForm(setting, onClose);
+  return (
+    <SettingWindow setting={setting} form={form} onClose={onClose} onSubmit={() => void form.submit({ value: 'TYPED', from: `${FIRST_PAY_MONTH}-01` }, {}, [])}>
+      <p className="hr-body">HR types the unpaid days and hours of each person for every month. What stands in Attendance changes no pay by itself.</p>
     </SettingWindow>
   );
 }

@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse, 
 import { HrPages } from '../../common/auth/hr-door.guard';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { HrPeopleGuard } from '../hr-setup/hr-people.guard';
@@ -22,9 +23,10 @@ import { HrSettingsService } from './hr-settings.service';
 export class HrSettingsController {
   constructor(private readonly settings: HrSettingsService) {}
 
-  @RequirePermission('employee:write')
+  // Each setting asks for a right of its own (RULE_RIGHTS), so the service decides.
+  @RequireAnyPermission('employee:write', 'payroll:read')
   @Get()
-  @ApiOperation({ summary: 'Every setting with its value today, the coming changes and the earlier values' })
+  @ApiOperation({ summary: 'Every setting that this person may see, with its value today, the coming changes and the earlier values' })
   @ApiResponse({ status: 200, type: HrSettingsAnswerDto })
   list(@CurrentUser() user: RequestUser): Promise<HrSettingDto[]> {
     return this.settings.list(user);
@@ -38,7 +40,7 @@ export class HrSettingsController {
     return this.settings.contacts(user);
   }
 
-  @RequirePermission('employee:write')
+  @RequireAnyPermission('employee:write', 'payroll:manage')
   @Post(':key')
   @ApiOperation({ summary: 'Change a setting from today or a later day on; a second change for the same day replaces the first' })
   @ApiParam({ name: 'key', enum: RULE_KEYS })
@@ -51,7 +53,7 @@ export class HrSettingsController {
     return this.settings.set(user, key, dto);
   }
 
-  @RequirePermission('employee:write')
+  @RequireAnyPermission('employee:write', 'payroll:manage')
   @Delete(':key/:id')
   @ApiOperation({ summary: 'Take back a change that has not started' })
   @ApiParam({ name: 'key', enum: RULE_KEYS })

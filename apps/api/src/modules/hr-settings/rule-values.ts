@@ -96,4 +96,12 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
     isClosed: hasLeaveLines,
     assertMayChange: assertStartMayChange,
   },
+  DAYS_FROM: {
+    field: 'value',
+    check: (value) => {
+      if (value !== 'TYPED') throw refused('value', 'Choose TYPED.');
+      return value;
+    },
+    text: (value) => (value === null ? 'Nobody has chosen yet' : 'HR types them'),
+  },
 };
