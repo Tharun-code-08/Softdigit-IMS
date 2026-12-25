@@ -26,7 +26,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 import { PAY_SWITCHES, payReady } from './helpers/pay-ready';
 
-const MIGRATION = join(__dirname, '../prisma/migrations/20270724000000_hr_pay_setup/migration.sql');
+const [SETUP, PAYSLIP_MONTHS] = ['20270724000000_hr_pay_setup', '20270724001000_hr_payslip_months'].map((name) => join(__dirname, '../prisma/migrations', name, 'migration.sql'));
 
 /** Payroll as the release before the migration had it: three runs with a payslip each, in tables with only what the migration uses and the amounts. */
 const OLD_PAYROLL = `
@@ -196,7 +196,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       }
     });
 
-    it('the migration keeps every amount of the runs that exist, and gives each payslip the month of its run', async () => {
+    it('the migrations keep every amount of the runs that exist, and the second one alone gives each payslip the month of its run', async () => {
       const done = new Error('done');
       // In a schema of its own, and rolled back.
       await prisma.$transaction(async (tx) => {
@@ -212,13 +212,14 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
         const before = await stored();
         expect(before).toHaveLength(3);
         const startValues = { method: 'SIMPLE', type: 'MONTHLY', owner_only: false, rules: null, wage_method: null, pf_admin: 0, entry_no: 0 };
-        const after = before.map(({ run, payslip }) => ({ run: { ...run, ...startValues }, payslip: { ...payslip, for_year: run.period_year, for_month: run.period_month } }));
-        for (let time = 0; time < 2; time += 1) {
+        const between = before.map(({ run, payslip }) => ({ run: { ...run, ...startValues }, payslip }));
+        const after = between.map(({ run, payslip }) => ({ run, payslip: { ...payslip, for_year: run.period_year, for_month: run.period_month } }));
+        for (const [file, expected] of [[SETUP, between], [PAYSLIP_MONTHS, after], [SETUP, after], [PAYSLIP_MONTHS, after]] as const) {
           // As at a release, where nothing but the migration itself opens the rows.
           await access('');
-          await script(readFileSync(MIGRATION, 'utf8'));
+          await script(readFileSync(file, 'utf8'));
           await access('true');
-          expect(await stored()).toEqual(after);
+          expect(await stored()).toEqual(expected);
         }
         throw done;
       }, { timeout: 60_000 }).catch((error: unknown) => { if (error !== done) throw error; });
@@ -519,7 +520,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       const own = await company();
       expect(await listed(own)).toEqual({
         version: 0, upTo: [21_000, 30_000, 45_000, 60_000, 75_000], halfYears: ['2027-04-01', '2026-10-01'], places: [],
-        shops: [{ id: own.shopId, name: 'Main', people: 1, state: null, localBodyId: null }],
+        shops: [{ id: own.shopId, name: 'Main', people: 1, isActive: true, state: null, localBodyId: null }],
       });
       await add(own, 'Madurai');
       await add(own, 'Salem');
@@ -532,6 +533,8 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
         { ...place, name: 'Salem', kind: 'TOWN', startAmounts: null },
       ]);
       await expect(add(own, 'MADURAI', 'VILLAGE')).rejects.toMatchObject({ status: 409, response: { code: 'NAME_TAKEN', message: '"Madurai" is in the list already.', details: { field: 'name' } } });
+      // Nor does the kind matter once it is called so.
+      expect((await add(await company(), ' chennai ')).places).toMatchObject([{ name: 'Chennai', kind: 'CHENNAI' }]);
       expect(await story(own)).toEqual(['PAY_PLACE_ADDED: place - > Madurai, kind - > TOWN', 'PAY_PLACE_ADDED: place - > Salem, kind - > TOWN', 'PAY_PLACE_ADDED: place - > Chennai, kind - > CHENNAI']);
     });
 
@@ -572,7 +575,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       const { id } = (await add(own, 'Madurai')).places[0];
       const wrong: [string, string | null, string][] = [['XX', null, 'state'], ['tn', id, 'state'], ['TN', null, 'localBodyId'], ['KA', id, 'localBodyId']];
       for (const [state, localBodyId, field] of wrong) expect([state, await refusal(place(own, own.shopId, state, localBodyId))]).toEqual([state, `400 ${field}`]);
-      expect((await place(own, own.shopId, 'TN', id)).shops).toEqual([{ id: own.shopId, name: 'Main', people: 1, state: 'TN', localBodyId: id }]);
+      expect((await place(own, own.shopId, 'TN', id)).shops).toEqual([{ id: own.shopId, name: 'Main', people: 1, isActive: true, state: 'TN', localBodyId: id }]);
       await expect(remove(own, id)).rejects.toMatchObject({ status: 409, response: { code: 'PLACE_IN_USE', message: 'Main is in Madurai. Choose another place for it first.' } });
       const { version: before } = await listed(own);
       expect((await place(own, own.shopId, 'TN', id)).version).toBe(before);
@@ -602,7 +605,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       await line(own.employeeId, own.shopId, '2026-12-01');
       expect((await setupOf(own)).missing).toMatchObject([{ code: 'SHOP_PLACE', text: 'Closed has no town or village yet.' }]);
       const { places: [{ id }], shops } = await listed(own);
-      expect(shops.map(({ name, people }) => [name, people])).toEqual([['Closed', 0], ['Main', 1]]);
+      expect(shops.map(({ name, people, isActive }) => [name, people, isActive])).toEqual([['Closed', 0, false], ['Main', 1, true]]);
       await place(own, closed, 'TN', id);
       expect((await setupOf(own)).missing).toEqual([]);
       // While a month of that half-year can still be the first one, it stays in the list. A start in April is the end of that.
@@ -883,7 +886,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
         expect(await payOf(own, special.id)).toEqual(['2000 per month from 2026-01-01 to 2026-11-30', '2200 per month from 2026-12-01']);
       });
 
-      it('a deduction is per month for everybody, also while the new payroll is switched off again, and wages are as the person is paid', async () => {
+      it('a deduction is per month for everybody and wages are as the person is paid, and while the new payroll is switched off nobody types a deduction for pay per hour', async () => {
         const own = await company();
         const { basic } = await ready(own);
         const union = await addPart(own, 'Union fee', UNION);
@@ -891,9 +894,17 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
         await start(own, '2027-01');
         await setPay(own, basic.id, 120, '2027-01-01');
         expect(await payOf(own, basic.id)).toEqual(['120 per hour from 2027-01-01']);
-        await flags.setEnabled(own.companyId, 'hr-payroll', false);
         await setPay(own, union.id, 100, '2027-01-01');
         expect(await payOf(own, union.id)).toEqual(['100 per month from 2027-01-01']);
+        await flags.setEnabled(own.companyId, 'hr-payroll', false);
+        await expect(setPay(own, union.id, 200, '2027-01-01')).rejects.toMatchObject({
+          status: 409, response: { code: 'PAYROLL_PAUSED', message: 'Deductions are per month since the new payroll was started, and it is switched off at the moment.' },
+        });
+        expect(await payOf(own, union.id)).toEqual(['100 per month from 2027-01-01']);
+        await setPay(own, basic.id, 130, '2027-02-01');
+        const bala = await hire(own.companyId, { name: 'Bala' });
+        await setPay(own, union.id, 100, '2027-01-01', bala);
+        expect(await payOf(own, union.id, bala)).toEqual(['100 per month from 2027-01-01']);
       });
 
       it('a part is called an old deduction only when nobody has it from its month on, and then it ends for good', async () => {

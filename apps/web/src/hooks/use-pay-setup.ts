@@ -9,7 +9,7 @@ import { isOff } from './use-employee-job';
 /** Something that is still open. The server writes `text`; `link` is the page where it is put right, null for Pay setup itself. */
 export type OpenPoint = { code: string; text: string; link: string | null };
 
-export type PaySetupValues = {
+type PaySetupValues = {
   /** For people without a shop. */
   defaultShopId: string | null;
   /** Null: nobody has said it yet. The code and the first day come with a registration. */
@@ -47,10 +47,11 @@ export type LocalBody = {
   /** From which half-year on, newest first. */
   confirmed: { from: string; amounts: number[]; document: string; documentDate: string; by: string; at: string }[];
 };
-export type ShopWithPlace = { id: string; name: string; people: number; state: string | null; localBodyId: string | null };
+/** `isActive`: false for one that is switched off and still needed here. */
+export type ShopWithPlace = { id: string; name: string; people: number; isActive: boolean; state: string | null; localBodyId: string | null };
 export type LocalBodies = {
   version: number;
-  /** The income of a half-year up to which each band goes. Above the last one there is one band more. */
+  /** The average income of a half-year up to which each band goes. Above the last one there is one band more. */
   upTo: number[];
   /** The first days of the half-years that can be confirmed, newest first. */
   halfYears: string[];

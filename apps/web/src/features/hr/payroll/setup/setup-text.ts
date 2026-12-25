@@ -17,7 +17,10 @@ export const PLACE_KINDS: Choice<PlaceKind>[] = [
   { value: 'VILLAGE', title: 'Village', body: 'With a village panchayat.' },
 ];
 
-/** The bands of the income of a half-year, from the limits up to which they go. */
+/** Which amount somebody pays. */
+export const WHOSE_AMOUNT = 'Which one somebody pays goes by half of their pay in the tax year before, April to March.';
+
+/** The bands of the average income of a half-year, from the limits up to which they go. */
 export const bandTexts = (upTo: number[]): string[] => [
   ...upTo.map((limit, band) => (band === 0 ? `Up to ${formatRupees(limit)}` : `${formatRupees(upTo[band - 1] + 1)} to ${formatRupees(limit)}`)),
   `Above ${formatRupees(upTo[upTo.length - 1])}`,

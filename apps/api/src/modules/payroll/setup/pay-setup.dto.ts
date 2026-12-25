@@ -107,7 +107,7 @@ export class NewLocalBodyDto extends WithVersion {
   @IsEnum(HrLocalBodyKind, PLACE)
   kind!: HrLocalBodyKind;
 
-  @ApiProperty({ maxLength: 100, description: 'Not looked at for CHENNAI, which has one name', example: 'Madurai' })
+  @ApiProperty({ maxLength: 100, description: 'Not looked at for CHENNAI, which has one name. With that name it is CHENNAI, whatever kind is sent', example: 'Madurai' })
   @TidyText()
   @ValidateIf(({ kind }: NewLocalBodyDto) => kind !== HrLocalBodyKind.CHENNAI)
   @IsString(NAME)
@@ -225,6 +225,9 @@ class ShopWithPlaceDto {
 
   @ApiProperty({ type: 'integer', description: 'How many people work there today, or will on their first day' })
   people!: number;
+
+  @ApiProperty({ description: 'False: switched off. It cannot become the default shop' })
+  isActive!: boolean;
 
   @ApiProperty({ type: String, nullable: true, example: 'TN' })
   state!: string | null;

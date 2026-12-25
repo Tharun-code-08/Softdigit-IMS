@@ -5,7 +5,7 @@ import { formatDate } from '../../data/dates';
 import { FIRST_EMPLOYEE_YEAR, unfinishedInputs, yearProblem } from '../../employees/typed-inputs';
 import { Banner } from '../../ui/basics';
 import { ChoiceCards, SelectField, TextField } from '../../ui/fields';
-import { amountBox, amountProblems, bandTexts, PLACE_KINDS } from './setup-text';
+import { amountBox, amountProblems, bandTexts, PLACE_KINDS, WHOSE_AMOUNT } from './setup-text';
 import { SetupWindow, useSetupForm } from './setup-window';
 
 type Props = { bodies: LocalBodies; onClose: () => void };
@@ -97,7 +97,7 @@ export function ConfirmPlaceDialog({ place, bodies: { version: now, upTo, halfYe
     return form.submit({ id: place.id, from, amounts: amounts.map(Number), document: document.trim(), documentDate, version }, { done: 'Amounts confirmed', fields: ['from', 'amounts', 'document', 'documentDate'], wrong });
   }
   return (
-    <SetupWindow title={`Professional tax of ${place.name}`} subtitle="For a half-year, by the income of that half-year" form={form} save="Confirm" saving="Confirming" onClose={onClose} onSubmit={() => void submit()}>
+    <SetupWindow title={`Professional tax of ${place.name}`} subtitle={`The amounts are for a half-year. ${WHOSE_AMOUNT}`} form={form} save="Confirm" saving="Confirming" onClose={onClose} onSubmit={() => void submit()}>
       <SelectField label="From" helper="The amounts hold until you confirm others." value={from} onChange={choose} options={halfYears.map((day) => ({ value: day, label: formatDate(day) }))} error={fields.from} />
       <p className="hr-body">{sourceText(last?.from, place.startAmounts !== null)}</p>
       <div ref={boxes} className="flex flex-col gap-4">

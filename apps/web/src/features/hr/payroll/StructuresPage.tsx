@@ -151,8 +151,13 @@ function SetLineCard({ employeeId, lines, joiningDate, runMonth, hourly }: Omit<
   /** Why a line that was just set has a last day already. */
   function endOf({ effectiveTo }: StructureLine): string {
     if (!effectiveTo) return '';
-    const isLastBefore = component?.kind === 'OLD_STATUTORY' && setup?.firstMonth && effectiveTo.slice(0, 10) === dayBefore(`${setup.firstMonth}-01`);
-    return ` to ${formatDate(effectiveTo)}, ${isLastBefore ? 'the last day before the new payroll' : 'when the next amount follows'}`;
+    const until = ` to ${formatDate(effectiveTo)}`;
+    if (component?.kind === 'OLD_STATUTORY') {
+      // It can end with the older payroll. While the new one is switched off, the page does not know whether it was started.
+      if (!setup) return until;
+      if (setup.firstMonth && effectiveTo.slice(0, 10) === dayBefore(`${setup.firstMonth}-01`)) return `${until}, the last day before the new payroll`;
+    }
+    return `${until}, when the next amount follows`;
   }
 
   async function add() {
@@ -168,7 +173,10 @@ function SetLineCard({ employeeId, lines, joiningDate, runMonth, hourly }: Omit<
     if (!component || Object.keys(next).length > 0) return;
     try {
       const saved = await addLine.mutateAsync({ componentId: draft.componentId, amount, effectiveFrom });
-      showActionSuccess({ message: `${component.name} set from ${formatDate(effectiveFrom)}${saved ? endOf(saved) : ''}` });
+      // The switch can have changed since the page was loaded. Then the amount counts in another way than the box said.
+      const isOther = saved?.payType && saved.payType !== (isPerHour ? 'HOURLY' : 'MONTHLY');
+      const how = isOther ? (saved.payType === 'HOURLY' ? ' per hour' : ' per month') : '';
+      showActionSuccess({ message: `${component.name} set${how} from ${formatDate(effectiveFrom)}${saved ? endOf(saved) : ''}` });
       setDraft(BLANK);
     } catch (err: unknown) {
       showActionError({ message: getApiErrorMessage(err, 'Could not set the pay line') });

@@ -122,7 +122,7 @@ export class HrSettingsService {
       await recordHrChange(tx, user, { action, changes: [about('setting', key), ...changes], reason });
       return changes;
     });
-    // Without the reason, which only people who may see the setting read.
+    // Without the reason, which stands in the history.
     if (changes.length) await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'HR_SETTING', entityId: companyId, newValues: { event: action, setting: key, changes } });
     return (await this.show(companyId, [key]))[0];
   }

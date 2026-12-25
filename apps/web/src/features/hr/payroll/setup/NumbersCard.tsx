@@ -47,8 +47,9 @@ function NumbersDialog({ setup, shops, onClose }: Props & { onClose: () => void 
   const [version] = useState(setup.version);
   const [pf, setPf] = useState(() => registrationOf(setup.pfRegistered, setup.pfCode, setup.pfSince));
   const [esi, setEsi] = useState(() => registrationOf(setup.esiRegistered, setup.esiCode, setup.esiSince));
+  const [offered] = useState(() => shops.filter(({ id, isActive }) => isActive || id === setup.defaultShopId));
   // A company with one shop has nothing to choose.
-  const [shop, setShop] = useState(setup.defaultShopId ?? (shops.length === 1 ? shops[0].id : ''));
+  const [shop, setShop] = useState(setup.defaultShopId ?? (offered.length === 1 ? offered[0].id : ''));
   const boxes = useRef<HTMLDivElement>(null);
 
   function submit() {
@@ -73,7 +74,7 @@ function NumbersDialog({ setup, shops, onClose }: Props & { onClose: () => void 
         <RegistrationFields what="PF" name="pf" value={pf} onChange={setPf} errors={fields} />
         <RegistrationFields what="ESI" name="esi" value={esi} onChange={setEsi} errors={fields} />
       </div>
-      <SelectField label="Default shop" helper="People without a shop count for this one." placeholder="Choose a shop" value={shop} onChange={setShop} options={shops.map(({ id, name }) => ({ value: id, label: name }))} error={fields.defaultShopId} />
+      <SelectField label="Default shop" helper="People without a shop count for this one." placeholder="Choose a shop" value={shop} onChange={setShop} options={offered.map(({ id, name }) => ({ value: id, label: name }))} error={fields.defaultShopId} />
     </SetupWindow>
   );
 }

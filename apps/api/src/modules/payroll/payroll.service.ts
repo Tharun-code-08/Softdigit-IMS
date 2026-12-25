@@ -352,8 +352,13 @@ export class PayrollService {
       }
 
       const firstMonth = await firstPayMonth(tx, companyId);
+      const isDeduction = component.type === 'DEDUCTION';
+      // The pages of the older payroll ask for an amount per hour then.
+      if (isDeduction && employee.payType === 'HOURLY' && firstMonth && !hasNewPayroll) {
+        throw new ConflictException({ message: 'Deductions are per month since the new payroll was started, and it is switched off at the moment.', code: 'PAYROLL_PAUSED' });
+      }
       // The new payroll takes every deduction per month, however the person is paid.
-      const payType = component.type === 'DEDUCTION' && (hasNewPayroll || firstMonth) ? 'MONTHLY' : employee.payType;
+      const payType = isDeduction && hasNewPayroll ? 'MONTHLY' : employee.payType;
       const lastDay = lastDayOfOldPart(component, effectiveFrom, firstMonth);
       const id = await enterPayLine(tx, user, employeeId, component, { amount: new Prisma.Decimal(dto.amount), payType, effectiveFrom, lastDay }, timeZone);
       if (hasNewPayroll) await assertKindIsSet(tx, companyId, employeeId, component, firstMonth);

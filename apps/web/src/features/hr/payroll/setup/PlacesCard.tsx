@@ -7,7 +7,7 @@ import { Button, Card, CardTitle } from '../../ui/basics';
 import { RowMenu } from '../../ui/dialogs';
 import { DataTable, type Column } from '../../ui/table';
 import { AddPlaceDialog, ConfirmPlaceDialog, RemovePlaceDialog, ShopPlaceDialog } from './PlaceDialogs';
-import { bandTexts, PLACE_KINDS } from './setup-text';
+import { bandTexts, PLACE_KINDS, WHOSE_AMOUNT } from './setup-text';
 
 type Open = { what: 'add' } | { what: 'confirm' | 'remove'; place: LocalBody } | { what: 'shop'; shop: ShopWithPlace };
 /** A place has a row for each half-year that was confirmed, and one without while there is none. */
@@ -29,14 +29,20 @@ export function PlacesCard({ bodies, month, mayChange }: { bodies: LocalBodies; 
     { key: 'place', header: 'Town or village', width: 190, cell: ({ state, localBodyId }) => places.find(({ id }) => id === localBodyId)?.name ?? (state && state !== 'TN' ? '—' : NOT_SET) },
     ...(mayChange ? [{ ...ACTIONS, cell: (shop: ShopWithPlace) => <RowMenu name={shop.name} items={[{ label: 'Set the place', icon: 'edit', onSelect: () => setOpen({ what: 'shop', shop }) }]} /> }] : []),
   ];
+  function checkedCell({ place, confirmed }: Row) {
+    if (confirmed) return `${confirmed.document}, ${formatDate(confirmed.documentDate)}. Confirmed by ${confirmed.by}.`;
+    if (!mayChange) return 'Not confirmed yet';
+    return <Button look="secondary" size="small" aria-label={`Confirm the amounts of ${place.name}`} onClick={() => setOpen({ what: 'confirm', place })}>Confirm the amounts</Button>;
+  }
+  // Together at most 1,030 pixels, so that nothing is out of sight on a laptop.
   const placeColumns: Column<Row>[] = [
     {
       key: 'place', header: 'Town or village',
       cell: ({ place }) => <>{place.name}<span className="hr-foot block text-hr-muted">{PLACE_KINDS.find(({ value }) => value === place.kind)?.title}. Taken from the pay of {inOneLine(place.cutMonths.map(monthName))}.</span></>,
     },
-    { key: 'from', header: 'From', width: 110, cell: ({ confirmed }) => (confirmed ? formatDate(confirmed.from) : 'Not confirmed yet') },
-    ...bandTexts(upTo).map((text, band): Column<Row> => ({ key: text, header: text, width: 80, cell: ({ confirmed }) => (confirmed ? formatRupees(confirmed.amounts[band]) : '—') })),
-    { key: 'checked', header: 'Checked against', width: 190, cell: ({ confirmed }) => (confirmed ? `${confirmed.document}, ${formatDate(confirmed.documentDate)}. Confirmed by ${confirmed.by}.` : '—') },
+    { key: 'from', header: 'From', width: 90, cell: ({ confirmed }) => (confirmed ? formatDate(confirmed.from) : '—') },
+    ...bandTexts(upTo).map((text, band): Column<Row> => ({ key: text, header: text, width: 60, cell: ({ confirmed }) => (confirmed ? formatRupees(confirmed.amounts[band]) : '—') })),
+    { key: 'checked', header: 'Checked against', width: 196, cell: checkedCell },
     ...(mayChange ? [{
       ...ACTIONS,
       cell: ({ place, isFirst }: Row) => isFirst && (
@@ -56,7 +62,7 @@ export function PlacesCard({ bodies, month, mayChange }: { bodies: LocalBodies; 
       <Card>
         <CardTitle action={mayChange && <Button look="secondary" size="small" onClick={() => setOpen({ what: 'add' })}>Add a place</Button>}>Professional tax</CardTitle>
         <p className="hr-sub border-t border-hr-pressed px-4 py-3 text-hr-muted">
-          {places.length ? 'It goes to the town or village of the shop. The amounts are for a half-year, by the income of that half-year.' : 'Add the towns and villages of your shops first.'}
+          {places.length ? `It goes to the town or village of the shop. The amounts are for a half-year. ${WHOSE_AMOUNT}` : 'Add the towns and villages of your shops first.'}
         </p>
       </Card>
       {shops.length > 0 && <DataTable caption="The place of each shop" columns={shopColumns} rows={shops} rowKey={({ id }) => id} />}
