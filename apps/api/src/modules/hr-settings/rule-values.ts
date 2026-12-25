@@ -57,4 +57,11 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
     },
     text: (value) => (value === 1 ? '1 day back' : `${value} days back`),
   },
+  DAYS_FROM: {
+    check: (value) => {
+      if (value !== 'TYPED') throw refused('value', 'Choose TYPED.');
+      return value;
+    },
+    text: (value) => (value === null ? 'Nobody has chosen yet' : 'HR types them'),
+  },
 };

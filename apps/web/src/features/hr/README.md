@@ -5,6 +5,7 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | Part | State |
 |---|---|
 | Employees, app logins, change history, payroll | **Connected** to the API. Part of every build |
+| Pay setup, and the kinds of pay parts | **Connected** to the API. Part of every build, for companies with the new payroll switched on |
 | The job history of an employee, with the joining day and the last day | **Connected** to the API. Part of every build, for companies with it switched on |
 | The documents of an employee, and PAN, PF, ESI and ID numbers | **Connected** to the API. Part of every build, for companies with the job history switched on |
 | The lock of the HR pages, and who works for HR and sees salaries | **Connected** to the API. Part of every build, for companies with an HR role |
@@ -38,7 +39,8 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/payroll` | Runs | `payroll:read` |
 | `/hr/payroll/runs/2026-12` | One run: build, review, approve, send back, pay | `payroll:read`, changes `payroll:manage` |
 | `/hr/payroll/structures?employee=` | What one person is paid | the same |
-| `/hr/payroll/components` | Earnings and deductions | the same |
+| `/hr/payroll/components` | Earnings and deductions. With the new payroll "Pay parts", each with its kind | the same |
+| `/hr/payroll/setup?month=2027-01` | What the new payroll needs before it can start, and its start. `month` is the one to start with; after the start nothing looks at it | the same, and the switch `hr-payroll`. Only the Owner starts it and takes the start back |
 | `/hr/roster?week=2026-12-21&shop=none` | Who works which shift in one week, usual shifts and single days. `shop` is the id of a shop, or `none` for people without one; without it all shops show. `?assign=yes` opens the window to assign shifts | `employee:read`, changes `employee:write`, and the switch. In a company with an HR role only the Owner and HR change something, and HR their own days only from tomorrow on |
 | `/hr/roster/shifts` | Shifts, and new times from a day on. `?archived=yes` shows the archived ones too | the same |
 | `/hr/roster/holidays?year=2026` | Holidays of last year, this year or next year | the same |
@@ -74,6 +76,10 @@ When nobody can tell, the tab says why and the form keeps those fields: the serv
 The tab "Documents" goes with the same switch, and so do the fields for gender, father's or husband's name, PAN, PF number,
 ESI number, the last four digits of Aadhaar and another ID. The form shows them only when the server sends a `version`
 with the record: one from before these fields refuses their names.
+
+The new payroll has the `hr-payroll` feature flag, off by default. The payroll pages ask `GET /payroll/setup`: `PAYROLL_OFF`,
+or a server that does not know the address, means that it is off. While it is off, or nobody can tell, payroll is as it was
+without it.
 
 Messages have their own switch, the `hr-messages` feature flag, off by default. With it on, and only then:
 
@@ -144,7 +150,7 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   The name on top, "Switch app" and the button in the top bar open the switcher of the site (`@/components/ApplicationLauncher`).
 - `approvals/`, `attendance/`, `documents/`, `employees/`, `history/`, `home/`, `job/`, `notice/`, `payroll/`, `reports/`, `roles/` and `roster/` are the connected
   pages. They use the site's hooks, such as `@/hooks/use-employees`, `@/hooks/use-employee-job`, `@/hooks/use-employee-documents`, `@/hooks/use-payroll`,
-  `@/hooks/use-hr-notice`, `@/hooks/use-hr-setup`, `@/hooks/use-roster`, `@/hooks/use-check-in-rules`, `@/hooks/use-attendance`, `@/hooks/use-attendance-reports`, `@/hooks/use-hr-home`
+  `@/hooks/use-pay-setup`, `@/hooks/use-hr-notice`, `@/hooks/use-hr-setup`, `@/hooks/use-roster`, `@/hooks/use-check-in-rules`, `@/hooks/use-attendance`, `@/hooks/use-attendance-reports`, `@/hooks/use-hr-home`
   and `@/hooks/use-hr-approvals` (`@/hooks/use-approvals` belongs to the approvals of the site).
 - `home/` is the start page. For a part that is switched off, or that this person may not see, the server sends `null`: leave
   its card out, because a 0 would be read as a real count. Each number that leads somewhere leads to the same people. Somebody
@@ -175,6 +181,11 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
 - `attendance/CorrectDialog.tsx` is the one window for times and results by hand, for one day or many. It saves only after
   the server has said what each day would be, and sends back `seen` of that answer: when a day has changed since then, the
   server does not save it, and HR looks again.
+- `payroll/setup/` is the page "Pay setup". Everything on it has one version, so a window closes only once the new version is
+  loaded: the next window sends it. What is missing depends on the month, and the server says it. The setting "Days of the
+  month" stands there and not under Company settings.
+- `payroll/pay-part-text.ts` has the kinds of pay parts and how each can count for PF and ESI, by the same table as the
+  server's `modules/payroll/setup/pay-parts.ts`. Change both together.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each
   time, so nothing has to be ticked off: what is decided is gone from it. Many lines go together only within one kind, and
   a line with `alone` never. `approvals/approval-text.ts` has its words. `approvals/AnswerDialog.tsx` is the one window for a

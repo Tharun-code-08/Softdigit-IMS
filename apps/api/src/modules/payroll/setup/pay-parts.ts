@@ -1,0 +1,37 @@
+import type { SalaryComponent, SalaryComponentType, SalaryPartKind, SalaryWageGroup } from '@prisma/client';
+import { refused } from '../../hr-setup/refusals';
+
+/** A part of the pay is a row of the salary components. */
+export type PartFacts = Pick<SalaryComponent, 'name' | 'type' | 'kind' | 'wageGroup'>;
+
+type Kind = { type: SalaryComponentType; groups: readonly SalaryWageGroup[] };
+const IN_FULL: Kind = { type: 'EARNING', groups: ['FULL'] };
+const ALLOWANCE: Kind = { type: 'EARNING', groups: ['ALLOWANCE', 'FULL'] };
+const OTHER_PAY: Kind = { type: 'EARNING', groups: ['FULL', 'ALLOWANCE'] };
+const DEDUCTION: Kind = { type: 'DEDUCTION', groups: [] };
+
+/**
+ * What each kind is, and how it can count for PF and ESI; the first group is the start value. The deductions are a closed
+ * list: there is no kind for a fine, a till shortage or a notice that was not served.
+ */
+export const PART_KINDS: Readonly<Record<SalaryPartKind, Kind>> = {
+  BASIC: IN_FULL, DEARNESS: IN_FULL,
+  HOUSE_RENT: ALLOWANCE, TRAVEL: ALLOWANCE, COMMISSION: ALLOWANCE, BONUS: ALLOWANCE,
+  SPECIAL: OTHER_PAY, OTHER: OTHER_PAY,
+  BILL_REFUND: { type: 'EARNING', groups: ['NEVER'] },
+  DAMAGE: DEDUCTION, HOUSING: DEDUCTION, AMENITY: DEDUCTION, WELFARE_LOAN: DEDUCTION, COOPERATIVE: DEDUCTION, UNION: DEDUCTION,
+  OLD_STATUTORY: DEDUCTION,
+};
+
+/** The kind and the group of a part after a change. A new kind brings its start value, unless another group is sent with it. */
+export function partSettings(part: PartFacts, sent: { kind?: SalaryPartKind; wageGroup?: SalaryWageGroup }): Pick<PartFacts, 'kind' | 'wageGroup'> {
+  const kind = sent.kind ?? part.kind;
+  if (!kind) {
+    if (sent.wageGroup) throw refused('wageGroup', 'Choose the kind first.');
+    return { kind: null, wageGroup: null };
+  }
+  const { type, groups } = PART_KINDS[kind];
+  if (type !== part.type) throw refused('kind', `Choose a kind of ${part.type === 'EARNING' ? 'earning' : 'deduction'}.`);
+  if (sent.wageGroup && !groups.includes(sent.wageGroup)) throw refused('wageGroup', 'This kind cannot count for PF and ESI in that way.');
+  return { kind, wageGroup: sent.wageGroup ?? (kind === part.kind ? part.wageGroup : (groups[0] ?? null)) };
+}

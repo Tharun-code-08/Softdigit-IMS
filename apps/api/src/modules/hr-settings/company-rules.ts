@@ -15,26 +15,36 @@ export type RuleValues = {
   FORGOTTEN_CHECK_OUT: 'CLOSE' | 'LEAVE_OPEN';
   /** How many days before today a person can ask HR to correct, 1 to 31. Asked for the day on which the server has the request. */
   CORRECTION_DAYS: number;
+  /** Where the days of a month come from for the pay. TYPED: HR types them. Null: nobody has chosen yet. */
+  DAYS_FROM: 'TYPED' | null;
 };
 export type RuleKey = keyof RuleValues;
+
+/** The rights it takes to see and to change a setting. */
+export const RULE_RIGHTS = {
+  PEOPLE: { see: 'employee:write', change: 'employee:write' },
+  PAYROLL: { see: 'payroll:read', change: 'payroll:manage' },
+} as const;
 
 /** What a setting takes and how it reads stands in rule-values.ts. */
 type Rule<V> = {
   /** Holds without a line. */
   start: V;
-  /** HR: with employee:write, and only the Owner and HR in a company with an HR role. OWNER: nobody but the Owner. */
+  part: keyof typeof RULE_RIGHTS;
+  /** HR: with the right of its part; one about people only by the Owner and HR in a company with an HR role. OWNER: nobody but the Owner. */
   whoMayChange: 'HR' | 'OWNER';
-  /** NOW: a change always holds from today. DAY: from today or a later day. */
-  starts: 'NOW' | 'DAY';
+  /** NOW: a change always holds from today. DAY: from today or a later day. MONTH: from a month on that the new payroll can start with. */
+  starts: 'NOW' | 'DAY' | 'MONTH';
   /** The switch the setting came with. For a company without it there is no such setting. */
   feature?: WorkflowFeature;
 };
 
 export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
-  NEW_PHONE: { start: 'FLAG', whoMayChange: 'HR', starts: 'DAY' },
-  HR_CONTACT: { start: null, whoMayChange: 'HR', starts: 'NOW' },
-  FORGOTTEN_CHECK_OUT: { start: 'CLOSE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-attendance' },
-  CORRECTION_DAYS: { start: 7, whoMayChange: 'HR', starts: 'DAY', feature: 'hr-attendance' },
+  NEW_PHONE: { start: 'FLAG', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY' },
+  HR_CONTACT: { start: null, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW' },
+  FORGOTTEN_CHECK_OUT: { start: 'CLOSE', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-attendance' },
+  CORRECTION_DAYS: { start: 7, part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-attendance' },
+  DAYS_FROM: { start: null, part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
 };
 
 export const RULE_KEYS = Object.keys(COMPANY_RULES) as RuleKey[];
