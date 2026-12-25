@@ -287,7 +287,7 @@ function leaveOf({ requestId, typeId, firstDay, lastDay, part, takenOut }: NonNu
   return { requestId, employeeId, typeId, from: firstDay, to: lastDay, part, takenOut: takenOut.map(formatDay) };
 }
 
-/** By what was sent then: the dates can have been changed since. */
+/** The same content as what is stored now: once the leave was changed or cancelled, the old answer would be wrong. */
 function isSame({ leave, reason, employeeId, status }: Sent, entry: Omit<Entry, 'key'>): boolean {
   return status === 'APPROVED' && !!leave && leave.typeId === entry.typeId && reason === entry.reason && sameDates(leaveOf(leave, employeeId), entry.ask);
 }

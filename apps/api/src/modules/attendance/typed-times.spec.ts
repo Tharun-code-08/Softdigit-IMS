@@ -215,21 +215,21 @@ describe('a result by hand on a day off or a holiday', () => {
     for (const [kind, name] of [['OFF', 'day off'], ['HOLIDAY', 'holiday']] as const) {
       const sentence = `This is a ${name}, which is never cut from pay. Choose "Present" for both halves, or change the day in the roster.`;
       for (const half of ['ABSENT', 'UNPAID_LEAVE'] as const) {
-        expect(whyNoResult({ kind, holiday: null }, { first: half, second: half })).toBe(sentence);
-        expect(whyNoResult({ kind, holiday: null }, { first: 'PRESENT', second: half })).toBe(sentence);
-        expect(whyNoResult({ kind, holiday: null }, { first: half, second: 'PRESENT' })).toBe(sentence);
+        expect(whyNoResult({ kind, holiday: null, leave: null }, { first: half, second: half })).toBe(sentence);
+        expect(whyNoResult({ kind, holiday: null, leave: null }, { first: 'PRESENT', second: half })).toBe(sentence);
+        expect(whyNoResult({ kind, holiday: null, leave: null }, { first: half, second: 'PRESENT' })).toBe(sentence);
       }
-      expect(whyNoResult({ kind, holiday: null }, { first: 'PRESENT', second: 'PRESENT' })).toBeNull();
+      expect(whyNoResult({ kind, holiday: null, leave: null }, { first: 'PRESENT', second: 'PRESENT' })).toBeNull();
     }
   });
 
   it('also not on a holiday on which they have a shift', () => {
-    const day = { kind: 'SHIFT', holiday: 'Pongal' } as const;
+    const day = { kind: 'SHIFT', holiday: 'Pongal', leave: null } as const;
     expect(whyNoResult(day, { first: 'PRESENT', second: 'ABSENT' })).toMatch(/^This is a holiday, which is never cut from pay/);
     expect(whyNoResult(day, { first: 'PRESENT', second: 'PRESENT' })).toBeNull();
   });
 
   it('every other day takes all of them', () => {
-    for (const kind of ['SHIFT', 'NO_SHIFT'] as const) expect(whyNoResult({ kind, holiday: null }, { first: 'ABSENT', second: 'UNPAID_LEAVE' })).toBeNull();
+    for (const kind of ['SHIFT', 'NO_SHIFT'] as const) expect(whyNoResult({ kind, holiday: null, leave: null }, { first: 'ABSENT', second: 'UNPAID_LEAVE' })).toBeNull();
   });
 });

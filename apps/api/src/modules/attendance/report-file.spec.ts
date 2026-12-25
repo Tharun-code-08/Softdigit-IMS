@@ -8,7 +8,7 @@ const person = { employeeId: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', desi
 const totals: PersonLine = { ...person, present: 20.5, absent: 1.5, leave: 0, unpaidLeave: 1, off: 4, holiday: 1, open: 2, late: 3, lateMinutes: 42, workedMinutes: 9720, closed: 1, waiting: 2 };
 const day = (more: Partial<ReportDay> = {}): ReportDay => ({
   date: '2026-12-24', state: 'DONE', first: 'PRESENT', second: 'PRESENT', kind: 'SHIFT', holiday: null, checkIn: at('24 09:22').toISOString(), checkOut: at('24 18:04').toISOString(), closedAt: null,
-  lateMinutes: 22, workedMinutes: 458, waiting: false, corrected: false, shift: { id: 'g', name: 'General', starts: '09:00', ends: '18:00', restFrom: null, restTo: null }, ...more,
+  lateMinutes: 22, workedMinutes: 458, leave: null, waiting: false, corrected: false, shift: { id: 'g', name: 'General', starts: '09:00', ends: '18:00', restFrom: null, restTo: null }, ...more,
 });
 const line = (more: Partial<ReportDay> = {}, who = person): DayLine => ({ ...who, day: day(more) });
 const heading: Heading = { company: 'Rao & Sons', report: 'late', from: '2026-12-01', to: '2026-12-24', shop: null, search: null, made: '2026-12-25 10:00' };

@@ -125,7 +125,7 @@ export async function peopleWithoutOpening(prisma: PrismaService, companyId: str
 export type ApprovedLeave = LeaveAsk & { requestId: string; employeeId: string; typeId: string };
 
 /** `where`: which ones; those that are approved are asked for here. */
-export async function loadApprovedLeave(db: Pick<Tx, 'hrLeaveRequest'>, companyId: string, { request, ...where }: Prisma.HrLeaveRequestWhereInput & { request?: Prisma.HrRequestWhereInput }): Promise<ApprovedLeave[]> {
+export async function loadApprovedLeave(db: Pick<Tx, 'hrLeaveRequest'>, companyId: string, { request, ...where }: Omit<Prisma.HrLeaveRequestWhereInput, 'request'> & { request?: Prisma.HrRequestWhereInput }): Promise<ApprovedLeave[]> {
   const rows = await db.hrLeaveRequest.findMany({ where: { ...where, companyId, request: { ...request, status: 'APPROVED' } }, include: { request: { select: { employeeId: true } } } });
   return rows.map(({ requestId, typeId, firstDay, lastDay, part, takenOut, request: { employeeId } }) => ({ requestId, employeeId, typeId, from: firstDay, to: lastDay, part, takenOut: takenOut.map(formatDay) }));
 }
