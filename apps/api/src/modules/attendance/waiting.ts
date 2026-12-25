@@ -12,7 +12,8 @@ import { shiftSpan } from './punch-days';
 
 /** A day gives lines of one kind only: the first of these that it has. */
 export const DAY_KINDS = ['CORRECTION', 'CHECK_IN', 'CHECK_OUT', 'DAY'] as const;
-export const APPROVAL_KINDS = [...DAY_KINDS, 'NEW_PHONE'] as const;
+/** NOTICE: somebody who does not agree to the privacy notice and still checks in by phone. It is settled by another way of checking in, so nothing of it stands in the list of decisions. */
+export const APPROVAL_KINDS = [...DAY_KINDS, 'NEW_PHONE', 'NOTICE'] as const;
 export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
 
 /** Why HR decides about it by itself and not many at once. TOO_OLD: the day cannot be corrected any more, so the request can only be rejected. */

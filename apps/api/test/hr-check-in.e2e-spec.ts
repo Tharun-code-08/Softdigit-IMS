@@ -1143,8 +1143,8 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
       const who = await worker(own);
       const { punch } = await send(who);
       const answer = await now(who);
-      expect(answer).toMatchObject({ serverTime: MORNING, way: 'PHONE', canCheckInOutside: false, shops: [{ id: own.main, name: 'Main', ...MAIN, radius: 100 }] });
-      expect(Object.keys(answer).sort()).toEqual(['canCheckInOutside', 'days', 'serverTime', 'shops', 'way']);
+      expect(answer).toMatchObject({ serverTime: MORNING, way: 'PHONE', canCheckInOutside: false, correctionDays: 7, shops: [{ id: own.main, name: 'Main', ...MAIN, radius: 100 }] });
+      expect(Object.keys(answer).sort()).toEqual(['canCheckInOutside', 'correctionDays', 'days', 'serverTime', 'shops', 'way']);
       expect(Object.keys(answer.shops[0]).sort()).toEqual(['id', 'latitude', 'longitude', 'name', 'radius']);
       expect(answer.days.map(({ date, state }) => `${date.slice(5)} ${state}`)).toEqual(['12-23 NOT_IN', '12-24 WORKING', '12-25 COMING', '12-26 COMING', '12-27 COMING', '12-28 COMING', '12-29 COMING', '12-30 COMING', '12-31 COMING']);
       expect(answer.days[1].punches).toEqual([punch]);

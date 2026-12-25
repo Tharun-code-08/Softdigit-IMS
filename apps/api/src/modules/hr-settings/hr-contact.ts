@@ -1,5 +1,6 @@
-import { MembershipStatus, RoleName } from '@prisma/client';
+import { MembershipStatus, type Prisma, RoleName } from '@prisma/client';
 import { TenantContext } from '../../common/tenant/tenant-context';
+import type { RequestUser } from '../../common/types/request-user';
 import { companyToday } from '../../common/utils/tenant-today';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { ruleOn } from './company-rules';
@@ -7,11 +8,22 @@ import { loadCompanyRules } from './company-rules.loader';
 
 export type HrContact = { userId: string; name: string; role: 'OWNER' | 'HR' };
 
+const WORKS_FOR_HR = () => ({ isHr: true, OR: [{ workEndedAt: null }, { workEndedAt: { gt: new Date() } }] }) satisfies Prisma.CompanyMembershipWhereInput;
+const ACTIVE = { status: MembershipStatus.ACTIVE, user: { isActive: true } } satisfies Prisma.CompanyMembershipWhereInput;
+
+/** The active logins that work for HR and are not an Owner's, as HrRules asks for a person. */
+export async function hrLogins(prisma: PrismaService, companyId: string): Promise<Pick<RequestUser, 'id' | 'companyId' | 'role' | 'isHr' | 'ownEmployeeId'>[]> {
+  const members = await TenantContext.runWithSystemAccess(() =>
+    prisma.companyMembership.findMany({ where: { companyId, ...ACTIVE, ...WORKS_FOR_HR(), role: { name: { not: RoleName.OWNER } } }, select: { userId: true, ownEmployeeId: true, role: { select: { name: true } } } }),
+  );
+  return members.map(({ userId, ownEmployeeId, role }) => ({ id: userId, companyId, role: role.name, isHr: true, ownEmployeeId: ownEmployeeId ?? undefined }));
+}
+
 /** Who can stand for HR now: the active Owners, then the active logins that work for HR and whose last day is not over; who joined first comes first. */
 export async function possibleContacts(prisma: PrismaService, companyId: string): Promise<HrContact[]> {
   const members = await TenantContext.runWithSystemAccess(() =>
     prisma.companyMembership.findMany({
-      where: { companyId, status: MembershipStatus.ACTIVE, user: { isActive: true }, OR: [{ role: { name: RoleName.OWNER } }, { isHr: true, OR: [{ workEndedAt: null }, { workEndedAt: { gt: new Date() } }] }] },
+      where: { companyId, ...ACTIVE, OR: [{ role: { name: RoleName.OWNER } }, WORKS_FOR_HR()] },
       orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
       select: { userId: true, role: { select: { name: true } }, user: { select: { name: true } } },
     }),

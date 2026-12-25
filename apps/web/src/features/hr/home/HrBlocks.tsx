@@ -1,14 +1,16 @@
 import type { HrHome } from '@/hooks/use-hr-home';
 import { Card, CardTitle, TextLink } from '../ui/basics';
 import { Calm, CountRow, employeePath, NameRow } from './home-parts';
+import { ToDo, type Counted } from './ToDo';
 
 const answersPath = (show: string) => `/hr/settings/privacy-notice?view=Who+has+read+it&show=${show}`;
 const toBank = (id: string) => employeePath(id, 'bank');
 
 /** What HR and the Owner see. Each is a card in the columns of the page; one that is null is not there. */
-export function HrBlocks({ home: { attendance, people, phoneApp, documents, notice, notReady } }: { home: HrHome }) {
+export function HrBlocks({ home: { attendance, owner, people, phoneApp, documents, notice, notReady }, approvals }: { home: HrHome; approvals: Counted }) {
   return (
     <>
+      {attendance && <ToDo approvals={approvals} isOwner={owner !== null} />}
       <Card aria-label="People">
         <CardTitle action={<TextLink to="/hr/employees">Employees</TextLink>}>People</CardTitle>
         <ul>
@@ -27,7 +29,7 @@ export function HrBlocks({ home: { attendance, people, phoneApp, documents, noti
             {phoneApp.expired > 0 && <CountRow label="Invited, but the invitation is over" count={phoneApp.expired} />}
             <CountRow label="Not invited" count={phoneApp.notInvited} />
             <CountRow label="Blocked" count={phoneApp.blocked} />
-            <CountRow label="New phones that wait" count={phoneApp.phonesWaiting} />
+            {phoneApp.phonesWaiting !== null && <CountRow label="New phones that wait" count={phoneApp.phonesWaiting} />}
           </ul>
         </Card>
       )}
@@ -48,7 +50,7 @@ export function HrBlocks({ home: { attendance, people, phoneApp, documents, noti
           <CardTitle action={<TextLink to={answersPath('ALL')}>Who has read it</TextLink>}>Privacy notice</CardTitle>
           <ul>
             <CountRow label="Have not read it yet" count={notice.unread} to={answersPath('NOT_YET')} />
-            <NameRow title={attendance ? 'Do not agree, and check in by phone' : 'Do not agree'} list={notice.notAgreed} to={(id) => employeePath(id, 'login')} all={{ to: answersPath('NOT_AGREED'), label: 'Answers' }} />
+            {notice.notAgreed && <NameRow title="Do not agree" list={notice.notAgreed} to={(id) => employeePath(id, 'login')} all={{ to: answersPath('NOT_AGREED'), label: 'Answers' }} />}
             <NameRow title="Said no to a bank account, and one is still here" list={notice.accountAfterNo} to={(id) => employeePath(id, 'login')} all={{ to: answersPath('BANK_NO'), label: 'Answers' }} />
           </ul>
         </Card>

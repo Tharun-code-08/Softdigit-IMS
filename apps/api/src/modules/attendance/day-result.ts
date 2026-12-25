@@ -158,7 +158,7 @@ function byTimes(day: WorkDay, punches: PlacedPunch[], confirmed: ConfirmedEnd |
   const checkOutUntil = until === null ? null : new Date(until).toISOString();
   if (!taps.length) return { ...came, checkOutUntil, ...nobodyCame(day, shift, now, timeZone) };
 
-  const closing = typed?.checkOut ? { at: null, waits: false } : closingOf(work, punches, shift, { lastIn, until }, confirmed, now);
+  const closing = typed?.checkOut ? { at: null, waits: false } : closingOf(work, punches, { shift, lastIn, until, forgotten: day.forgotten }, confirmed, now);
   const spans = spansOf(work, closing.at);
   const result = byPunches(day, shift, work, spans, closing.at !== null, until, now);
   const done = result.state === 'DONE';
@@ -238,18 +238,22 @@ function byPunches({ kind }: WorkDay, shift: ShiftSpan | null, { open }: Work, s
   return outcome('DONE', first === 'ABSENT' && second === 'ABSENT', first, second);
 }
 
+type Ending = Pick<WorkDay, 'forgotten'> & { shift: Span | null; lastIn: number | null; until: number | null };
+
 /**
  * The automatic end of the work, null when none counts, and whether HR still has to settle the end. A real check-out takes
  * the place of an automatic time, unless HR confirmed that time and did not accept the check-out afterwards. `lastIn` can be
  * one that was left out: it still says that the person was there.
  */
-function closingOf(work: Work, punches: PlacedPunch[], shift: Span | null, { lastIn, until }: { lastIn: number | null; until: number | null }, confirmed: ConfirmedEnd | null, now: Date): { at: number | null; waits: boolean } {
+function closingOf(work: Work, punches: PlacedPunch[], { shift, lastIn, until, forgotten }: Ending, confirmed: ConfirmedEnd | null, now: Date): { at: number | null; waits: boolean } {
   const out = work.open ? null : work.pairs.at(-1)?.out ?? null;
   const automatic = shift && lastIn !== null && lastIn < shift.to ? shift.to : null;
   const stillConfirmed = confirmed !== null && confirmed.time.getTime() === automatic;
   const cameAfter = ({ receivedAt }: Pick<PlacedPunch, 'receivedAt'>) => confirmed !== null && receivedAt > confirmed.at;
   if (!out) {
     if (automatic === null || now.getTime() <= until!) return { at: null, waits: false };
+    // The day is not complete then. A time that HR confirmed goes on, also when the setting was changed later that day.
+    if (forgotten === 'LEAVE_OPEN' && !stillConfirmed) return { at: null, waits: false };
     const refusedAfter = punches.some((punch) => punch.kind === 'OUT' && punch.refused && !punch.decision && cameAfter(punch));
     return { at: automatic, waits: !stillConfirmed || refusedAfter };
   }

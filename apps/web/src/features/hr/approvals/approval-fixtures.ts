@@ -24,6 +24,7 @@ export const openDay = (patch: Partial<Approval> = {}): Approval => ({
 export const newPhone = (patch: Partial<Approval> = {}): Approval => ({
   ...base, id: 'ph1', kind: 'NEW_PHONE', date: null, since: at('08:50'), phone: { id: 'ph1', name: 'Vivo Y18', firstSeenAt: at('08:50'), old: { name: 'Redmi 9' } }, ...patch,
 });
+export const notice = (patch: Partial<Approval> = {}): Approval => ({ ...base, ...ravi, id: 'e2', kind: 'NOTICE', date: null, since: at('09:00', '2026-12-22'), ...patch });
 export const decided = (patch: Partial<Decided> = {}): Decided => ({
   ...asha, id: 'r1', kind: 'CORRECTION', date: '2026-12-21', decision: 'APPROVED', at: at('10:00', '2026-12-22'), by: 'Meena', comment: null, request: askedFor(), punch: null, times: null, result: null, phoneName: null, ...patch,
 });

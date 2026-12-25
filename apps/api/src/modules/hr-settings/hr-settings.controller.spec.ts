@@ -181,7 +181,7 @@ describe('who may change the HR settings and the departments', () => {
         expect(await outcome(settings.set(owner, 'NEW_PHONE', SET))).toBe(expected);
         expect(await outcome(settings.takeBack(owner, 'NEW_PHONE', ID))).toBe(expected);
         const show = jest.spyOn(settings as unknown as { show: (companyId: string, keys: string[]) => Promise<unknown> }, 'show').mockImplementation(async (_, keys) => keys);
-        expect(await settings.list(owner)).toEqual(partIsOn ? ['NEW_PHONE', 'HR_CONTACT'] : ['HR_CONTACT']);
+        expect(await settings.list(owner)).toEqual(partIsOn ? ['NEW_PHONE', 'HR_CONTACT', 'FORGOTTEN_CHECK_OUT', 'CORRECTION_DAYS'] : ['HR_CONTACT']);
         show.mockRestore();
       }
     } finally {
@@ -191,13 +191,19 @@ describe('who may change the HR settings and the departments', () => {
 
   it('an unknown setting is not found, also by a name every object has', async () => {
     const { settings } = services(false);
-    for (const key of ['CORRECTION_DAYS', 'new_phone', 'constructor']) {
+    for (const key of ['LEAVE_DAYS', 'new_phone', 'constructor']) {
       expect(await outcome(settings.set(actor({ role: RoleName.OWNER }), key, SET))).toBe('SETTING_UNKNOWN');
       expect(await outcome(settings.takeBack(actor({ role: RoleName.OWNER }), key, ID))).toBe('SETTING_UNKNOWN');
     }
   });
 
-  it.each([undefined, null, 'WARN', 'flag', 1, {}, ['ACCEPT']])('a new phone cannot be set to %j', async (value) => {
-    await expect(services(false).settings.set(actor({ role: RoleName.OWNER }), 'NEW_PHONE', { ...SET, value })).rejects.toMatchObject({ status: 400, response: { details: { field: 'value' } } });
+  it.each([
+    ['NEW_PHONE', [undefined, null, 'WARN', 'flag', 1, {}, ['ACCEPT']], ['FLAG', 'ACCEPT']],
+    ['FORGOTTEN_CHECK_OUT', [undefined, null, 'OPEN', 'close', true, ['CLOSE']], ['CLOSE', 'LEAVE_OPEN']],
+    ['CORRECTION_DAYS', [undefined, null, 0, 32, -1, 7.5, '7', [7]], [1, 7, 31]],
+  ])('%s takes its own values and no others', async (key, wrong, right) => {
+    const set = (value: unknown) => services(false).settings.set(actor({ role: RoleName.OWNER }), key, { ...SET, value });
+    for (const value of wrong) await expect(set(value)).rejects.toMatchObject({ status: 400, response: { details: { field: 'value' } } });
+    for (const value of right) expect(await outcome(set(value))).toBe('allowed');
   });
 });

@@ -40,6 +40,9 @@ export class MyAttendanceDto {
   @ApiProperty({ description: 'The person may check in anywhere' })
   canCheckInOutside!: boolean;
 
+  @ApiProperty({ type: 'integer', minimum: 1, maximum: 31, description: 'How many days before today the person can still ask HR to correct', example: 7 })
+  correctionDays!: number;
+
   @ApiProperty({ type: [AttendanceDayDto], description: 'From yesterday to 7 days ahead, without days before the joining day' })
   days!: AttendanceDayDto[];
 }

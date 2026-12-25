@@ -6,14 +6,14 @@ import type { AskedCorrection, Day, HandResult, Person, Results } from './use-at
 
 /** What waits for HR about attendance, and what HR decided. The other approvals of the site are in use-approvals. */
 
-/** In the order of the page. The lines of a day are all of one kind. */
-export const APPROVAL_KINDS = ['CORRECTION', 'CHECK_IN', 'CHECK_OUT', 'DAY', 'NEW_PHONE'] as const;
+/** In the order of the page. The lines of a day are all of one kind. NOTICE: does not agree to the privacy notice, and checks in by phone. */
+export const APPROVAL_KINDS = ['CORRECTION', 'CHECK_IN', 'CHECK_OUT', 'DAY', 'NEW_PHONE', 'NOTICE'] as const;
 export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
 
 export type Approval = Person & {
   id: string;
   kind: ApprovalKind;
-  /** Null for a phone. */
+  /** Null for a phone and for NOTICE. */
   date: string | null;
   since: string;
   /** The person signed in cannot decide about it, only the Owner can. */
@@ -22,7 +22,7 @@ export type Approval = Person & {
   alone: 'TWO_TIMES' | 'FORGOTTEN_OFTEN' | 'TOO_OLD' | null;
   /** CHECK_OUT: which forgotten check-out of the month it is. */
   forgotten: number;
-  /** Null for a phone, and for a day that is too old. */
+  /** Null for a phone, for NOTICE, and for a day that is too old. */
   day: Day | null;
   /** CHECK_IN: which one of the day. */
   punchId: string | null;
@@ -47,8 +47,10 @@ export type Decided = Person & {
   phoneName: string | null;
 };
 
-export type ApprovalsAsked = { kind?: ApprovalKind; shopId?: string };
-export type ApprovalCounts = { total: number; kinds: Record<ApprovalKind, number> };
+/** `forOwner`: only what nobody but the Owner can decide. */
+export type ApprovalsAsked = { kind?: ApprovalKind; shopId?: string; forOwner?: boolean };
+/** `forOwner`: how many of the total only the Owner can decide. For the Owner it is 0 while nobody works for HR. */
+export type ApprovalCounts = { total: number; kinds: Record<ApprovalKind, number>; forOwner: number };
 
 /** Below `attendance`: whatever changes a day, a phone or the roster reads these again with it. */
 const ALL = ['attendance', 'approvals'] as const;
@@ -56,14 +58,16 @@ const PAGE = 60;
 const MOST = 100;
 
 /** The number in the menu and at the kinds. Read again every five minutes while the window is in front. */
-export function useApprovalCounts({ shopId, enabled = true }: { shopId?: string; enabled?: boolean } = {}) {
+export function useApprovalCounts({ shopId, forOwner, enabled = true, options }: Omit<ApprovalsAsked, 'kind'> & { enabled?: boolean; /** For a page that never shows an old number. */ options?: object } = {}) {
   return useQuery({
-    queryKey: [...ALL, 'counts', shopId ?? ''],
-    queryFn: async () => apiData(await api.get('/hr-approvals/counts', { params: { shopId } })) as ApprovalCounts,
+    queryKey: [...ALL, 'counts', shopId ?? '', Boolean(forOwner)],
+    queryFn: async () => apiData(await api.get('/hr-approvals/counts', { params: { shopId, ...onlyOwners(forOwner) } })) as ApprovalCounts,
     enabled,
     refetchInterval: 5 * 60_000,
+    ...options,
   });
 }
+const onlyOwners = (forOwner?: boolean) => (forOwner ? { forOwner: true } : {});
 
 /** Old enough to be from before the numbers, and not from the same reading. */
 const OLDER_BY = 5_000;
@@ -104,15 +108,15 @@ export function useCountsAsListed({ dataUpdatedAt }: { dataUpdatedAt: number }) 
 type Tab = 'WAITING' | 'DECIDED';
 type LineOf<T extends Tab> = T extends 'WAITING' ? Approval : Decided;
 
-async function readPage<T extends Tab>(tab: T, { kind, shopId }: ApprovalsAsked, take: number, cursor?: string) {
-  const res = await api.get('/hr-approvals', { params: { tab, kind, shopId, take, cursor } });
+async function readPage<T extends Tab>(tab: T, { kind, shopId, forOwner }: ApprovalsAsked, take: number, cursor?: string) {
+  const res = await api.get('/hr-approvals', { params: { tab, kind, shopId, ...onlyOwners(forOwner), take, cursor } });
   return { data: (res.data.data ?? []) as LineOf<T>[], nextCursor: (res.data.meta as { nextCursor?: string | null } | undefined)?.nextCursor };
 }
 
 /** WAITING: who waits longest first. DECIDED: the last 30 days, newest first. */
 export function useApprovals<T extends Tab>(tab: T, asked: ApprovalsAsked) {
   const query = useInfiniteQuery({
-    queryKey: [...ALL, tab, asked.kind ?? '', asked.shopId ?? ''],
+    queryKey: [...ALL, tab, asked.kind ?? '', asked.shopId ?? '', Boolean(asked.forOwner)],
     queryFn: ({ pageParam }) => readPage(tab, asked, PAGE, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,

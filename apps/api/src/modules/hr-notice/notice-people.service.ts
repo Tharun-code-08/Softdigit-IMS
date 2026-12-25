@@ -21,7 +21,7 @@ import { answerTo, bankAnswer, isPublished, noticeInForce, type PublishedNotice 
 type Tx = Prisma.TransactionClient;
 type Person = { id: string; name: string };
 export type StillOpen = { notice: PublishedNotice | null; unread: Person[]; notAgreed: Person[]; withoutYes: Person[]; accountAfterNo: Person[] };
-type PersonRow = { id: string; name: string; shop: string | null; answer: NoticeAnswer | null; version: number | null; day: Date | null; how: HrNoticeWay | null; bank: BankAnswer | null; hasAccount: boolean; payHiddenAt: Date | null };
+type PersonRow = { id: string; name: string; shop: string | null; answer: NoticeAnswer | null; version: number | null; day: Date | null; answeredAt: Date | null; how: HrNoticeWay | null; bank: BankAnswer | null; hasAccount: boolean; payHiddenAt: Date | null };
 
 /** The conditions of each answer. NO_BANK_YES is somebody who was never asked or never answered. */
 const STATE: Record<NoticePeopleState, Prisma.Sql> = {
@@ -74,6 +74,14 @@ export class NoticePeopleService {
       withoutYes: those(({ hasAccount, bank }) => hasAccount && bank !== 'YES'),
       accountAfterNo: those(({ hasAccount, bank }) => hasAccount && bank === 'NO'),
     };
+  }
+
+  /** The working people who do not agree to the version in force, and since when. */
+  async notAgreed(companyId: string): Promise<{ employeeId: string; since: Date }[]> {
+    const notice = await noticeInForce(this.prisma, companyId, await companyToday(this.prisma, companyId));
+    if (!notice) return [];
+    const rows = await this.rows(companyId, notice, Prisma.sql`e.is_active AND e.status <> 'EXITED' AND ${STATE.NOT_AGREED}`);
+    return rows.map(({ id, answeredAt }) => ({ employeeId: id, since: answeredAt! }));
   }
 
   /** The line of one employee, also of somebody who has left. */
@@ -139,13 +147,13 @@ export class NoticePeopleService {
   /** The answer to the version in force, or else the last one to any version; and the answer to the present bank text. */
   private rows(companyId: string, notice: PublishedNotice | null, where: Prisma.Sql): Promise<PersonRow[]> {
     return this.prisma.$queryRaw<PersonRow[]>`
-      SELECT e.id, e.name, s.shop_name AS shop, last.current_reply::text AS answer, last.version, last.day, last.way::text AS how, substr(bank.reply::text, 6) AS bank, e.pay_hidden_at AS "payHiddenAt",
+      SELECT e.id, e.name, s.shop_name AS shop, last.current_reply::text AS answer, last.version, last.day, last.answered_at AS "answeredAt", last.way::text AS how, substr(bank.reply::text, 6) AS bank, e.pay_hidden_at AS "payHiddenAt",
         (COALESCE(e.bank_account_name, '') || COALESCE(e.bank_account_number, '') || COALESCE(e.bank_ifsc, '') || COALESCE(e.upi_id, '') <> ''
           OR EXISTS (SELECT 1 FROM employee_secrets x WHERE x.employee_id = e.id AND x.company_id = e.company_id AND x.kind::text = ${SECRET_FIELDS.bankAccountNumber})) AS "hasAccount"
       FROM employees e
       LEFT JOIN shops s ON s.id = e.shop_id
       LEFT JOIN LATERAL (
-        SELECT CASE WHEN a.notice_id = ${notice?.id ?? null}::uuid THEN a.reply END AS current_reply, n.version, a.day, a.way
+        SELECT CASE WHEN a.notice_id = ${notice?.id ?? null}::uuid THEN a.reply END AS current_reply, n.version, a.day, a.answered_at, a.way
         FROM hr_notice_answers a JOIN hr_notices n ON n.id = a.notice_id
         WHERE a.employee_id = e.id AND a.company_id = e.company_id AND a.reply IN ('READ', 'NOT_AGREED')
         ORDER BY (a.notice_id = ${notice?.id ?? null}::uuid) DESC NULLS LAST, a.day DESC, a.answered_at DESC, a.id DESC LIMIT 1

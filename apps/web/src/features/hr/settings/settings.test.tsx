@@ -20,6 +20,8 @@ const ACCEPT = 'Approve it at once and sign the old phone out';
 const start = { id: null, from: null, by: null, reason: null };
 const phone = (patch: Partial<HrSetting> = {}): HrSetting => ({ key: 'NEW_PHONE', version: 0, now: { ...start, value: 'FLAG', text: FLAG }, coming: [], earlier: [], whoMayChange: 'HR', problem: null, ...patch });
 const contact = (patch: Partial<HrSetting> = {}): HrSetting => ({ ...phone(), key: 'HR_CONTACT', now: { ...start, value: null, text: 'The Owner' }, ...patch });
+const forgotten = (patch: Partial<HrSetting> = {}): HrSetting => ({ ...phone(), key: 'FORGOTTEN_CHECK_OUT', now: { ...start, value: 'CLOSE', text: 'Close the day' }, ...patch });
+const back = (patch: Partial<HrSetting> = {}): HrSetting => ({ ...phone(), key: 'CORRECTION_DAYS', now: { ...start, value: 7, text: '7 days back' }, ...patch });
 const comingLine = { id: 'l2', value: 'ACCEPT', text: ACCEPT, from: '2027-01-15', by: 'Meena', reason: 'New phones for all' };
 
 const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
@@ -119,6 +121,38 @@ describe('the settings of the company', () => {
     expect(await dialog.findByText(/Meena changed this/)).toBeInTheDocument();
     expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
     await waitFor(() => expect(api.get.mock.calls.filter(([url]) => url === '/hr-settings').length).toBeGreaterThan(before));
+  });
+
+  it('changes what happens without a check-out, with the other choice chosen first', async () => {
+    settingsAre(forgotten({ version: 3 }));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change how the day ends' }));
+    const dialog = await window_();
+    expect(dialog.getByRole('radio', { name: /Leave the day open/ })).toBeChecked();
+    fireEvent.change(dialog.getByLabelText('From'), { target: { value: '2099-01-04' } });
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'We enter the times' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/FORGOTTEN_CHECK_OUT', { value: 'LEAVE_OPEN', from: '2099-01-04', reason: 'We enter the times', version: 3 }));
+    expect(changeText({ field: 'value', from: 'CLOSE', to: 'LEAVE_OPEN' })).toMatch(/Close the day.*Leave the day open/);
+  });
+
+  it('takes a whole number of days from 1 to 31 for corrections, and sends it as a number', async () => {
+    settingsAre(back());
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change the number of days' }));
+    const dialog = await window_();
+    const days = dialog.getByLabelText('Days back');
+    expect(days).toHaveValue('7');
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Two weeks' } });
+    for (const wrong of ['', '0', '32', '7.5', 'many']) {
+      fireEvent.change(days, { target: { value: wrong } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+      expect(await dialog.findByText('Enter a whole number from 1 to 31.')).toBeInTheDocument();
+    }
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.change(days, { target: { value: '14' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/CORRECTION_DAYS', { value: 14, from: companyToday(), reason: 'Two weeks', version: 0 }));
   });
 
   it('names the person who stands for HR, from today', async () => {
