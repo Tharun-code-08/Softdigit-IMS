@@ -85,6 +85,20 @@ describe('Salary of a person over HTTP (e2e)', () => {
   const decisions = (person: Json): [string, Json][] => [[`/employees/${person.id}/pf`, PF()], [`/employees/${person.id}/esi`, ESI()], [`/employees/${person.id}/statutory`, FACTS]];
   const accept = (person: Json) => ({ people: [{ employeeId: person.id, version: 0, pf: { month: month(1), cover: 'PF_AND_PENSION' }, esi: null }] });
 
+  it('the usage of the organisation counts the requests and does not name what was decided', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await setPay(asha, 18_000);
+    await call(hr, 'get', `/employees/${asha.id}/pay`, 200);
+    for (const [at, [path, body]] of decisions(asha).entries()) await call(hr, 'post', path, 200, { ...body, version: at });
+    const events = () => prisma.tenantUsageEvent.findMany({ where: { companyId: owner.companyId, dimensions: { path: ['endpoint'], string_starts_with: 'EmployeePayController' } }, select: { metric: true, dimensions: true } });
+    // The outcome of a request is written after its answer.
+    for (let tries = 0; tries < 50 && (await events()).length < 8; tries++) await new Promise((done) => setTimeout(done, 100));
+    const written = await events();
+    expect(written.map(({ metric }) => metric).sort()).toEqual([...Array(4).fill('requests'), ...Array(4).fill('responses')]);
+    for (const { dimensions } of written) expect(dimensions).not.toHaveProperty('method');
+    expect(new Set(written.map(({ dimensions }) => (dimensions as Json).endpoint))).toEqual(new Set(['EmployeePayController']));
+  });
+
   it('HR sets pay with a reason, decides and accepts, and the Owner starts', async () => {
     if (!E2E_DB_ENABLED) return;
     const rent = await call(hr, 'post', '/components', 201, { code: 'HRA', name: 'House rent', kind: 'HOUSE_RENT', calc: 'PERCENT', percentOfId: basic.id });
