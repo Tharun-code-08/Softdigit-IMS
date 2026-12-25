@@ -35,8 +35,8 @@ export function personYear(person: LeaveStaff, year: LeaveYear, facts: LeaveFact
   const asOf = asOfDay(person, start, today);
   const withOpening = openingTypes(types, start);
   const typeOf = new Map(types.map(({ id, name, shortName }) => [id, { id, name, shortName }]));
-  const lines = yearLines(person, types, start, year, asOf).map(({ id, typeId, day, days, kind, reason, giveBy, enteredById, enteredAt, after }): LeaveLineDto => ({
-    id, type: typeOf.get(typeId)!, day: formatDay(day), days, kind, reason, after,
+  const lines = yearLines(person, types, start, year, asOf).map(({ id, typeId, day, days, kind, reason, giveBy, requestId, enteredById, enteredAt, after }): LeaveLineDto => ({
+    id, type: typeOf.get(typeId)!, day: formatDay(day), days, kind, reason, requestId, after,
     giveBy: giveBy && formatDay(giveBy), by: enteredById && nameOf(enteredById), at: enteredAt && enteredAt.toISOString(),
   }));
   return {

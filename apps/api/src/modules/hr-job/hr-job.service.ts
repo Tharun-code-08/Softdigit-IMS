@@ -187,7 +187,7 @@ export class HrJobService {
       const next = settled({ ...changed.state, person: { ...changed.state.person, jobVersion: person.jobVersion + 1 } }, today);
       // Nobody who works here has a department from the archive.
       if (!workingPeriod(person, today, null) && workingPeriod(next.person, today, null)) await assertDepartmentOpen(tx, companyId, next.person.departmentId, 'Their department is in the archive. Take it out of the archive first.');
-      await saveState(tx, stored, next, by, changed.reason);
+      await saveState(tx, stored, next, by, { takenBackReason: changed.reason });
       // What a last day has cut that an older server saved.
       for (const changes of dropped(caughtUp(stored, today, now).lines, start)) await recordHrChange(tx, user, { action: 'JOB_CHANGE_TAKEN_BACK', employeeId, changes });
       for (const entry of changed.history) await recordHrChange(tx, user, { ...entry, employeeId });

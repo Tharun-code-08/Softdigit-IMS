@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
 import { isOwnRecord } from '../../common/auth/hr-office.service';
-import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { buildMeta } from '../../common/utils/pagination';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -9,7 +8,6 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordHrChange } from '../employees/hr-history';
 import { noEmployee } from '../hr-job/job-refusals';
-import { NO_LONGER_HERE } from '../hr-settings/rule-values';
 import { about, BEHIND_AN_IMPORT } from '../hr-setup/hr-setup-changes';
 import { firstOpenDay, inWords, refused } from '../hr-setup/refusals';
 import { NO_SHOP } from '../hr-setup/roster.dto';
@@ -18,12 +16,13 @@ import { formatDay, parseDay } from '../payroll/pay-lines';
 import { asOfDay, giveByOf, mostToTake } from './balance';
 import { isFor, type LeavePerson } from './credits';
 import type { BalanceRowDto, LeaveDaysDto, ListBalancesDto, PersonLeaveDto } from './leave-balances.dto';
-import { writeDueCredits } from './leave-credits';
+import { writeDueCredits } from './due-credits';
+import { payWhatFits } from './leave-recount';
 import { notStarted, ownRecord, sentBefore, tooManyTaken, typeNotPossible } from './leave-refusals';
 import { hasBalance, type LeaveStart, type TypeFacts } from './leave-rules';
 import { balanceRow, personYear, yearsOf } from './leave-view';
 import { leaveYearOf } from './leave-year';
-import { leaveFactsOf, loadLeavePeople, lockLeave, readLeaveFacts } from './leave.loader';
+import { leaveFactsOf, loadLeavePeople, lockLeave, loginNames, readLeaveFacts } from './leave.loader';
 
 type Tx = Prisma.TransactionClient;
 const PAGE = 50;
@@ -62,7 +61,7 @@ export class LeaveBalancesService {
     const wanted = asked ?? leaveYearOf(asOfDay(person, facts.start, facts.today), facts.start.yearStart).year;
     const year = yearsOf(person, facts).find((one) => one.year === wanted);
     if (!year) throw refused('year', 'Choose a year from the list.');
-    const [shopOf, nameOf] = await Promise.all([this.shopsOf(companyId, [person]), this.namesOf(person)]);
+    const [shopOf, nameOf] = await Promise.all([this.shopsOf(companyId, [person]), loginNames(this.prisma, person.lines.flatMap(({ enteredById }) => enteredById ?? []))]);
     return {
       ...balanceRow(person, shopOf(person), facts),
       ...personYear(person, year, facts, nameOf),
@@ -101,6 +100,7 @@ export class LeaveBalancesService {
         await writeDueCredits(tx, companyId, { ...facts, types: [type], people: [person] }, now);
       }
       await this.write(tx, user, { companyId, employeeId, name: type.name, line, now });
+      if (line.days > 0) await payWhatFits(tx, { companyId, employeeIds: [employeeId], by: user.id });
       return { start, added: true };
     }, BEHIND_AN_IMPORT);
     // Without the days and the reason: those are in the HR history only.
@@ -137,14 +137,6 @@ export class LeaveBalancesService {
     const shops = await this.prisma.shop.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, shopName: true } });
     const byId = new Map(shops.map(({ id, shopName }) => [id, { id, name: shopName }]));
     return ({ shopId }) => (shopId && byId.get(shopId)) || null;
-  }
-
-  /** Also of people whose login here ended. The ids come from this company's own lines. */
-  private async namesOf({ lines }: LeavePerson): Promise<(id: string) => string> {
-    const ids = [...new Set(lines.flatMap(({ enteredById }) => enteredById ?? []))];
-    const users = ids.length ? await TenantContext.runWithSystemAccess(() => this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })) : [];
-    const byId = new Map(users.map(({ id, name }) => [id, name]));
-    return (id) => byId.get(id) ?? NO_LONGER_HERE;
   }
 }
 

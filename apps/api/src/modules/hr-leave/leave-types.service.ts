@@ -15,11 +15,11 @@ import { newestFirst, versionOn } from '../hr-setup/shift-times';
 import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
 import { isFor, type Worker } from './credits';
 import { writeDueCreditsOf } from './leave-credits';
-import { kindInUse, nameTaken, noSuchRules, noSuchType, onlyRules, rulesHaveStarted, rulesRefused, sentBefore, typeArchived, typeStays, yearIsGiven } from './leave-refusals';
+import { kindInUse, nameTaken, noSuchRules, noSuchType, onlyRules, rulesHaveStarted, rulesRefused, sentBefore, typeArchived, typeInUse, typeStays, yearIsGiven } from './leave-refusals';
 import { isLaterThanLaw, leastOf, wrongRules, wrongSwitch, type LeaveRules } from './leave-rules';
 import type { ChangeLeaveTypeDto, LeaveTypeDto, NewLeaveTypeDto, SetRulesDto } from './leave-types.dto';
 import { leaveYearOf } from './leave-year';
-import { addStartTypes, hasLeaveLines, leaveStartOf, leaveTypesOf, loadWorkers, readTypes, type StoredType } from './leave.loader';
+import { addStartTypes, leaveHasBegun, leaveStartOf, leaveTypesOf, loadWorkers, readTypes, type StoredType } from './leave.loader';
 import { FIXED_COLUMNS } from './opening-check';
 
 type Step = { tx: Prisma.TransactionClient; companyId: string; today: Date; types: StoredType[] };
@@ -79,7 +79,10 @@ export class LeaveTypesService {
         if (isRestored && hasKind(others, type.kind)) throw kindInUse('archived');
         assertNamesFree(others, { name, shortName }, { name: name === type.name ? 'archived' : 'name', shortName: shortName === type.shortName ? 'archived' : 'shortName' });
       }
-      if (isArchived) await writeDueCreditsOf(tx, companyId, type, today);
+      if (isArchived) {
+        await assertNoLeave(tx, companyId, id, today);
+        await writeDueCreditsOf(tx, companyId, type, today);
+      }
       await tx.hrLeaveType.update({ where: { id }, data: { name, shortName, archived, ...(isRestored && { restoredOn: today }) } });
       const changed = [...names, ...(isRestored ? [{ field: 'archived', from: 'true', to: 'false' }] : [])];
       return [
@@ -127,7 +130,7 @@ export class LeaveTypesService {
   /** `versions`: all of the type as they would be afterwards. */
   private async assertGoodRules({ tx, companyId, today }: Step, type: Pick<StoredType, 'kind'> & { versions: (LeaveRules & { validFrom: Date | null })[] }, rules: LeaveRules & { validFrom: Date }) {
     // Leave can start in the past as long as nobody has a balance, and the rules then hold from there.
-    assertOpenDay('validFrom', formatDay(rules.validFrom), today, (await hasLeaveLines(tx, companyId)) ? today : firstOpenDay(today));
+    assertOpenDay('validFrom', formatDay(rules.validFrom), today, (await leaveHasBegun(tx, companyId)) ? today : firstOpenDay(today));
     const wrong = wrongRules(type.kind, rules, leastOf(await loadLawValues(tx), type.kind, rules.validFrom)) ?? wrongSwitch(type, await leaveStartOf(tx, companyId, today));
     if (wrong) throw rulesRefused(wrong);
   }
@@ -172,6 +175,12 @@ export class LeaveTypesService {
     }
     return (await this.list(user)).find((type) => type.id === id)!;
   }
+}
+
+/** Whoever records leave has the same lock. */
+async function assertNoLeave(tx: Prisma.TransactionClient, companyId: string, typeId: string, today: Date) {
+  const last = await tx.hrLeaveRequest.findFirst({ where: { companyId, typeId, lastDay: { gte: today }, request: { status: 'APPROVED' } }, orderBy: { lastDay: 'desc' }, select: { lastDay: true } });
+  if (last) throw typeInUse(last.lastDay);
 }
 
 const hasKind = (types: readonly StoredType[], kind: HrLeaveKind) => kind !== 'OTHER' && types.some((type) => !type.archived && type.kind === kind);

@@ -69,7 +69,8 @@ export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DA
   | 'DAY_KEPT' | 'REQUEST_APPROVED' | 'REQUEST_REJECTED';
 
 /** What HR changed about leave. In a line about a leave type the first change names it; the others are about the days of an employee. */
-export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED';
+export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED'
+  | 'LEAVE_RECORDED' | 'LEAVE_CHANGED' | 'LEAVE_CANCELLED' | 'LEAVE_COUNTED_AGAIN';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 
@@ -135,10 +136,10 @@ export async function recordHrChange(
 /** The same for one change to many employees, in few statements: a line for each of them, and what the Owner has to be told of it. */
 export async function recordHrChanges(
   tx: Prisma.TransactionClient,
-  user: RequestUser,
+  user: Actor,
   { action, reason, people }: { action: HrAction; reason?: string; people: { employeeId: string; changes: HrChange[] }[] },
 ) {
-  const companyId = requireCompanyId(user);
+  const companyId = requireCompanyId(user as RequestUser);
   const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, companyId, actorId: user.id }));
   await tx.hrHistory.createMany({ data: lines });
   const alerts = lines.flatMap((line) => alertsOf(companyId, user, line).map((alert) => ({ ...alert, historyId: line.id })));

@@ -7,6 +7,8 @@ import { tidy } from '../../common/spreadsheets/first-sheet';
 /** What the bodies and addresses of leave have in common. */
 export const LOAD_AGAIN = { message: 'Load the page again.' };
 export const DAY = { message: 'Use a day like 2027-01-15.' };
+/** A year far away would be a date that no column holds. */
+export const THIS_AGE = /^2\d{3}-/;
 export const FROM_THE_LIST = { message: 'Choose from the list.' };
 
 /** May be left out, but not sent as null. */

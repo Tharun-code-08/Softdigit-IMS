@@ -1,6 +1,8 @@
 import type { Prisma } from '@prisma/client';
+import { recountLeave } from '../hr-leave/leave-recount';
 import { isSame, LINE_FIELDS, newCircle, RECORD_FIELDS, type JobLine, type LineField, type Lines, type ShopLine } from './job-lines';
 import { managerLoop } from './job-refusals';
+import { standsFor } from './leaver-login';
 import { ON_THE_OLD_FORM, type By, type JobState, type Person } from './job-state';
 
 type Db = Pick<Prisma.TransactionClient, 'employee' | 'hrJobLine' | 'hrHomeShop' | 'hrLastDay'>;
@@ -81,8 +83,15 @@ export function isStored(stored: JobState, next: JobState): boolean {
   return !lastDay && !Object.keys(record).length && [jobs, shops].every(({ gone, written }) => !gone.length && !written.length);
 }
 
-/** Writes only what differs from what is stored, with the person locked. A last day that is replaced stays as taken back. */
-export async function saveState(tx: Db, stored: JobState, next: JobState, by: By, takenBackReason: string | null = ON_THE_OLD_FORM): Promise<void> {
+/** What decides on which days somebody works. */
+const WORKS = ['joiningDate', 'exitDate', 'status', 'isActive', 'shopId'] as const satisfies readonly (typeof SAVED)[number][];
+
+/**
+ * Writes only what differs from what is stored, with the person locked. A last day that is replaced stays as taken back. Leave
+ * counts again when they work on other days now, or in a shop with other holidays. `was`: the record before all of it, when
+ * the caller has written some of it already.
+ */
+export async function saveState(tx: Prisma.TransactionClient, stored: JobState, next: JobState, by: By, { takenBackReason = ON_THE_OLD_FORM, was = stored.person }: { takenBackReason?: string | null; was?: Person } = {}): Promise<void> {
   const { id: employeeId, companyId } = stored.person;
   const who = { companyId, employeeId };
   const { jobs, shops, lastDay, record } = writes(stored, next);
@@ -96,6 +105,9 @@ export async function saveState(tx: Db, stored: JobState, next: JobState, by: By
     if (next.lastDay) await tx.hrLastDay.create({ data: { ...next.lastDay, ...who } });
   }
   if (Object.keys(record).length) await tx.employee.update({ where: { id: employeeId }, data: { ...record, ...(by.id && { updatedById: by.id }) }, select: { id: true } });
+  if (shops.gone.length || shops.written.length || WORKS.some((field) => !isSame(was[field], next.person[field]))) {
+    await recountLeave(tx, { companyId, employeeIds: [employeeId], days: 'ALL', by: by.id ?? (() => standsFor(tx, next)) });
+  }
 }
 
 /**

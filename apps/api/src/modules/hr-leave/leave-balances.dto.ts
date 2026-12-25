@@ -7,10 +7,8 @@ import { PersonDto } from '../attendance/attendance.dto';
 import { HrSetupAnswer, TidyText } from '../hr-setup/hr-setup.dto';
 import { NO_SHOP } from '../hr-setup/roster.dto';
 import { isInHundredths, type Balance } from './balance';
-import { DAY, IsId, LOAD_AGAIN, sent } from './leave-fields';
+import { DAY, IsId, LOAD_AGAIN, sent, THIS_AGE } from './leave-fields';
 
-/** A year far away would be a date that no column holds. */
-const THIS_AGE = /^2\d{3}-/;
 const TAKE = { message: 'Ask for 1 to 100 people.' };
 const YEAR = { message: 'Choose a year from the list.' };
 const DAYS = { message: 'Type a number of days, such as 2 or -0.5.' };
@@ -190,6 +188,9 @@ export class LeaveLineDto {
 
   @ApiProperty({ type: String, format: 'date', nullable: true })
   giveBy!: string | null;
+
+  @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'The leave that took these days, or gave them back' })
+  requestId!: string | null;
 
   @ApiProperty({ type: String, nullable: true, description: 'Who entered it; null: the server' })
   by!: string | null;

@@ -1,28 +1,32 @@
 import type { Employee, HrLeaveKind, HrLeaveType, Prisma } from '@prisma/client';
+import { lockPeople } from '../../common/auth/staff-phones';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import { companyToday } from '../../common/utils/tenant-today';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { ruleOn } from '../hr-settings/company-rules';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { loadLawValues } from '../hr-settings/law-values';
 import { BEHIND_AN_IMPORT, lockHrSetup } from '../hr-setup/hr-setup-changes';
-import { parseDay } from '../payroll/pay-lines';
+import { formatDay, parseDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
 import { openingOf } from './balance';
 import { isFor, type LeavePerson, type LineFacts, type Worker } from './credits';
+import type { LeaveAsk } from './leave-halves';
 import { leaveOff, startIsClosed, switchInsideAYear } from './leave-refusals';
 import { startTypes, wrongSwitch, type LeaveStart, type TypeFacts } from './leave-rules';
+import type { StoredHalf } from './leave-settle';
 import { openingTypes } from './opening-check';
 
 type Tx = Prisma.TransactionClient;
+const FORMER_USER = 'A former user';
 
 /**
  * First in every change to the days of these people. Until it ends nobody else writes a line, or changes a leave type, one of
- * the two settings or the job of one of them. Whoever only names one of them, as a manager or in a roster, does not wait: with
- * FOR UPDATE each could wait for the other.
+ * the two settings or the job of one of them.
  */
 export async function lockLeave(tx: Tx, companyId: string, employeeIds: string[]): Promise<void> {
   await lockHrSetup(tx, companyId, 'leave');
-  await tx.$queryRaw`SELECT id FROM employees WHERE company_id = ${companyId}::uuid AND id = ANY(${employeeIds}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
+  await lockPeople(tx, companyId, employeeIds);
 }
 
 /** The two settings that leave hangs on. Null: leave has no first day here yet. */
@@ -120,17 +124,56 @@ export async function peopleWithoutOpening(prisma: PrismaService, companyId: str
   return people.filter((person) => needed.some((type) => isFor(person, type, start.from) && openingOf(person.lines, type.id) === null));
 }
 
-/** Whether anybody has a line in the ledger. From then on the first day of leave and the start of the leave year stay as they are. */
-export const hasLeaveLines = async (db: Pick<Tx, 'hrLeaveLine'>, companyId: string): Promise<boolean> =>
-  (await db.hrLeaveLine.findFirst({ where: { companyId }, select: { id: true } })) !== null;
+/**
+ * Whether anybody has a line in the ledger, or leave: leave without pay writes no line. From then on the first day of leave and
+ * the start of the leave year stay as they are.
+ */
+export const leaveHasBegun = async (db: Pick<Tx, 'hrLeaveLine' | 'hrLeaveRequest'>, companyId: string): Promise<boolean> =>
+  (await db.hrLeaveLine.findFirst({ where: { companyId }, select: { id: true } })) !== null || (await db.hrLeaveRequest.findFirst({ where: { companyId }, select: { requestId: true } })) !== null;
 
 /** For a change of one of the two settings, once it is written in its transaction. Whoever writes a line has the same lock. */
 export async function assertStartMayChange(tx: Tx, companyId: string, today: Date): Promise<void> {
   await lockHrSetup(tx, companyId, 'leave');
-  if (await hasLeaveLines(tx, companyId)) throw startIsClosed();
+  if (await leaveHasBegun(tx, companyId)) throw startIsClosed();
   const start = await leaveStartOf(tx, companyId, today);
   for (const type of await readTypes(tx, companyId)) {
     const wrong = wrongSwitch(type, start);
     if (wrong) throw switchInsideAYear(type.name, wrong);
   }
+}
+
+/** The names of logins that did something here, also of people whose login here ended. The ids come from this company's own rows. */
+export async function loginNames(prisma: PrismaService, logins: readonly string[]): Promise<(id: string) => string> {
+  const ids = [...new Set(logins)];
+  const users = ids.length ? await TenantContext.runWithSystemAccess(() => prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })) : [];
+  const byId = new Map(users.map(({ id, name }) => [id, name]));
+  return (id) => byId.get(id) ?? FORMER_USER;
+}
+
+/** What somebody asked for, as it is stored. */
+export type StoredLeave = LeaveAsk & { requestId: string; employeeId: string; typeId: string };
+
+/** With at least one of these days in it. */
+export const touching = ({ from, to }: { from: Date; to: Date | null }): Prisma.HrLeaveRequestWhereInput => ({ lastDay: { gte: from }, ...(to && { firstDay: { lte: to } }) });
+
+/** The earliest first. */
+export async function loadLeaves(db: Pick<Tx, 'hrLeaveRequest'>, companyId: string, where: Prisma.HrLeaveRequestWhereInput): Promise<StoredLeave[]> {
+  const rows = await db.hrLeaveRequest.findMany({
+    where: { ...where, companyId }, orderBy: [{ firstDay: 'asc' }, { requestId: 'asc' }],
+    select: { requestId: true, typeId: true, firstDay: true, lastDay: true, part: true, takenOut: true, request: { select: { employeeId: true } } },
+  });
+  return rows.map(({ firstDay: from, lastDay: to, takenOut, request: { employeeId }, ...leave }) => ({ ...leave, employeeId, from, to, takenOut: takenOut.map(formatDay) }));
+}
+
+/** From the first to the last day of all of them. Null without any. */
+export const spanOf = (leaves: readonly Pick<LeaveAsk, 'from' | 'to'>[]): { from: Date; to: Date } | null =>
+  leaves.length ? leaves.reduce(({ from, to }, one) => ({ from: one.from < from ? one.from : from, to: one.to > to ? one.to : to }), leaves[0]) : null;
+
+/** Every half of these leaves, and of each other leave of these people with an unpaid one. */
+export async function loadHalves(db: Pick<Tx, 'hrLeaveDay'>, companyId: string, employeeIds: string[], requestIds: string[]): Promise<(StoredHalf & { employeeId: string })[]> {
+  const rows = await db.hrLeaveDay.findMany({
+    where: { companyId, employeeId: { in: employeeIds }, OR: [{ requestId: { in: requestIds } }, { request: { leaveDays: { some: { paid: false } } } }] },
+    omit: { companyId: true },
+  });
+  return rows.map(({ date, ...half }) => ({ ...half, date: formatDay(date) }));
 }

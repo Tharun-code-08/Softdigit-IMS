@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
 import { HrOffice, hrRefusal, type HrRules } from '../../common/auth/hr-office.service';
+import { lockPeople } from '../../common/auth/staff-phones';
 import type { RequestUser } from '../../common/types/request-user';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -8,8 +9,9 @@ import { companyToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordHrChange, recordHrChanges, type HrChange } from '../employees/hr-history';
+import { recountLeave } from '../hr-leave/leave-recount';
 import { formatDay, parseDay } from '../payroll/pay-lines';
-import { lockHrSetup } from './hr-setup-changes';
+import { BEHIND_AN_IMPORT, lockHrSetup } from './hr-setup-changes';
 import { assertOpenDay, period, refused, taken } from './refusals';
 import { rosterDays, shiftOn, shopOn, workingPeriod, type UsualLine } from './roster-day';
 import { NO_SHOP, type ChangeRosterDaysDto, type GiveUsualShiftDto, type ListRosterDto, type RosterRowDto, type RosterSavedDto, type RosterUsualShiftDto } from './roster.dto';
@@ -91,10 +93,12 @@ export class RosterService {
       const line = await tx.hrUsualShift.findFirst({ where: { id, companyId }, include: { shift: { select: { name: true } } } });
       if (!line) throw new NotFoundException('This usual shift was not found. It may have been taken back already.');
       if (line.validFrom <= today) throw new ConflictException('This usual shift has started. Give another one from today or a later day instead.');
+      await lockPeople(tx, companyId, [line.employeeId]);
       await tx.hrUsualShift.delete({ where: { id } });
       const instead = (await this.usualUntil(tx, companyId, [line.employeeId], line.validFrom)).get(line.employeeId);
       const changes = [...usualChanges(line, instead), { field: 'from', from: formatDay(line.validFrom), to: null }];
       await recordHrChange(tx, user, { action: 'USUAL_SHIFT_TAKEN_BACK', employeeId: line.employeeId, changes });
+      await recountLeave(tx, { companyId, employeeIds: [line.employeeId], days: [{ from: line.validFrom, to: null }], by: user.id });
       return { employeeId: line.employeeId, changes };
     });
     await this.audit.logTenant(user, { action: AuditAction.DELETE, entityType: 'ROSTER', entityId: employeeId, newValues: { event: 'USUAL_SHIFT_TAKEN_BACK', changes } });
@@ -156,9 +160,12 @@ export class RosterService {
     const reason = dto.reason || undefined;
     const office = await this.hrOffice.rulesFor(user);
     const { saved, people } = await this.locked(user, async (tx, companyId, today) => {
+      await lockPeople(tx, companyId, dto.employeeIds);
       if (parseDay(dto.from) <= today) await this.assertNotOwn(tx, office, companyId, dto.employeeIds);
       const done = await work(tx, companyId, today);
       await recordHrChanges(tx, user, { action, reason, people: done.people });
+      const days = { from: parseDay(dto.from), to: 'to' in dto ? parseDay(dto.to) : null };
+      await recountLeave(tx, { companyId, employeeIds: done.people.map(({ employeeId }) => employeeId), days: [days], by: user.id });
       return done;
     });
     if (people.length) {
@@ -181,7 +188,7 @@ export class RosterService {
       await lockHrSetup(tx, companyId, 'shifts');
       return work(tx, companyId, await companyToday(tx, companyId));
       // Waiting for another change to 200 people counts too.
-    }, { timeout: 20_000 });
+    }, BEHIND_AN_IMPORT);
   }
 
   private async shiftToGive(tx: Tx, companyId: string, id: string | undefined): Promise<{ id: string; name: string }> {

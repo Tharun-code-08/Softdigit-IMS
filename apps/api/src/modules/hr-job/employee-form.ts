@@ -33,7 +33,7 @@ export async function followForm(tx: Prisma.TransactionClient, db: PrismaService
     const [day] = [stored, next].map(({ person, lines }) => startOfChange(person, lines, today)).sort((a, b) => Number(a) - Number(b));
     await assertNoNewCircle(tx, before, stored.lines, next.lines, day, hasNewManager ? managerLoop : managerLoopByLastDay('exitDate'));
   }
-  await saveState(tx, { ...stored, person: after }, next, by);
+  await saveState(tx, { ...stored, person: after }, next, by, { was: before });
   for (const changes of gone) await recordHrChange(tx, user, { action: 'JOB_CHANGE_TAKEN_BACK', employeeId: before.id, changes });
   if (isStrict) await settleLogin(tx, db, next, clock, user);
   return RECORD_FIELDS.some((field) => !isSame(next.person[field], after[field]));

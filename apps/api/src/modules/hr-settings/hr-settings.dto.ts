@@ -22,7 +22,7 @@ export class TakeBackHrSettingDto {
 export class SetHrSettingDto {
   @ApiProperty({
     ...VALUE, example: 'ACCEPT',
-    description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. FORGOTTEN_CHECK_OUT: CLOSE or LEAVE_OPEN. CORRECTION_DAYS: a whole number from 1 to 31. LEAVE_YEAR_START: a month, 1 to 12. LEAVE_FROM: the first of a month, such as 2027-01-01, from last month to one year ahead. DAYS_FROM: TYPED',
+    description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. FORGOTTEN_CHECK_OUT: CLOSE or LEAVE_OPEN. CORRECTION_DAYS: a whole number from 1 to 31. LEAVE_YEAR_START: a month, 1 to 12. LEAVE_FROM: the first of a month, such as 2027-01-01, from last month to one year ahead. NOT_ENOUGH_LEAVE: UNPAID or REFUSE. DAYS_FROM: TYPED',
   })
   @Allow()
   value!: unknown;
@@ -84,7 +84,7 @@ export class HrSettingDto {
   @ApiProperty({ type: [HrSettingLineDto], description: 'Before the one of today, newest first, at most 20' })
   earlier!: HrSettingLineDto[];
 
-  @ApiProperty({ enum: ['HR', 'OWNER', 'NOBODY'], description: 'NOBODY: it cannot change any more, because something hangs on it. LEAVE_YEAR_START and LEAVE_FROM once anybody has a balance' })
+  @ApiProperty({ enum: ['HR', 'OWNER', 'NOBODY'], description: 'NOBODY: it cannot change any more, because something hangs on it. LEAVE_YEAR_START and LEAVE_FROM once anybody has a balance or leave' })
   whoMayChange!: 'HR' | 'OWNER' | 'NOBODY';
 
   @ApiProperty({ type: String, enum: ['CONTACT_NOT_VALID'], nullable: true, description: 'CONTACT_NOT_VALID: the named person no longer works for HR, and the Owner stands for them' })

@@ -8,10 +8,10 @@ import { groupBy } from '../payroll/run-staff';
 import { withRequests, type Basis, type Correction, type Kept } from './corrections';
 import type { AttendanceFacts } from './day-result';
 import type { Arrival, PunchFacts, ShopPlace } from './punch';
-import type { AttendanceShop, WorkDayFacts } from './punch-days';
+import type { AttendanceShop, LeaveHalves, WorkDayFacts } from './punch-days';
 
 /** Each function here takes a fixed number of queries, however many people and days. Nobody of another company is in an answer. */
-export type AttendanceDb = Parameters<typeof loadRoster>[0] & Pick<Prisma.TransactionClient, '$queryRaw' | 'shop' | 'hrCompanyRule' | 'hrPersonCheckInRule' | 'hrPunchDecision' | 'hrConfirmedEnd' | 'hrDayCorrection' | 'hrDayKept'>;
+export type AttendanceDb = Parameters<typeof loadRoster>[0] & Pick<Prisma.TransactionClient, '$queryRaw' | 'shop' | 'hrCompanyRule' | 'hrPersonCheckInRule' | 'hrPunchDecision' | 'hrConfirmedEnd' | 'hrDayCorrection' | 'hrDayKept' | 'hrLeaveDay'>;
 type Who = { companyId: string; employeeId: string };
 
 /** With where the shop is and how strict it is. */
@@ -23,10 +23,11 @@ export type Came = Omit<AttendanceFacts, 'days'>;
 
 /** Everything workDays needs for these people and a range of days. */
 export async function loadPeople(db: AttendanceDb, companyId: string, employeeIds: string[], from: Date, to: Date): Promise<Map<string, PersonFacts>> {
-  const [{ people, holidays }, ways, settings, shopRows] = await Promise.all([
+  const [{ people, holidays }, ways, settings, leave, shopRows] = await Promise.all([
     loadRoster(db, companyId, employeeIds, from, to),
     loadWays(db, companyId, employeeIds),
     loadCompanyRules(db, companyId),
+    loadLeaveDays(db, companyId, employeeIds, from, to),
     // Closed ones too: a day of last month still belongs to its shop.
     db.shop.findMany({ where: { companyId }, select: { id: true, shopName: true, hrRules: true } }),
   ]);
@@ -36,12 +37,27 @@ export async function loadPeople(db: AttendanceDb, companyId: string, employeeId
     select: { id: true, versions: { select: { validFrom: true, starts: true, ends: true, restFrom: true, restTo: true, graceMinutes: true } } },
   });
   const shops = shopRows.map(({ id, shopName, hrRules }) => ({ ...rulesOf(hrRules), id, name: shopName, attendanceFrom: hrRules?.attendanceFrom ?? null }));
-  return new Map([...people].map(([id, person]) => [id, { person, holidays, shifts, shops, settings, leave: new Map(), ...(ways.get(id) ?? { rules: [], dateOfBirth: null }) }]));
+  return new Map([...people].map(([id, person]) => [id, { person, holidays, shifts, shops, settings, leave: leave.get(id) ?? new Map(), ...(ways.get(id) ?? { rules: [], dateOfBirth: null }) }]));
 }
 
 /** The same for one person; null when the company has no such employee. */
 export const loadPerson = async (db: AttendanceDb, { companyId, employeeId }: Who, from: Date, to: Date): Promise<PersonFacts | null> =>
   (await loadPeople(db, companyId, [employeeId], from, to)).get(employeeId) ?? null;
+
+/** By person and day: the halves on leave that count. */
+async function loadLeaveDays(db: Pick<AttendanceDb, 'hrLeaveDay'>, companyId: string, employeeIds: string[], from: Date, to: Date): Promise<Map<string, WorkDayFacts['leave']>> {
+  const halves = await db.hrLeaveDay.findMany({
+    where: { companyId, employeeId: { in: employeeIds }, date: { gte: from, lte: to } },
+    select: { employeeId: true, date: true, half: true, requestId: true, paid: true, type: { select: { id: true, name: true, shortName: true } } },
+  });
+  return new Map([...groupBy(halves, ({ employeeId }) => employeeId)].map(([id, theirs]) => [id, new Map([...groupBy(theirs, ({ date }) => formatDay(date))].map(([date, ofDay]): [string, LeaveHalves] => {
+    const on = (which: 'FIRST' | 'SECOND') => {
+      const found = ofDay.find(({ half }) => half === which);
+      return found ? { requestId: found.requestId, type: found.type, paid: found.paid } : null;
+    };
+    return [date, { first: on('FIRST'), second: on('SECOND') }];
+  }))]));
+}
 
 async function loadWays(db: Pick<AttendanceDb, 'employee' | 'hrPersonCheckInRule'>, companyId: string, employeeIds: string[]): Promise<Map<string, Way>> {
   const [employees, rules] = await Promise.all([

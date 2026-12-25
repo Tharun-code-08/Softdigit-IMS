@@ -23,7 +23,7 @@ type Asked = {
   /** All that count of this leave. */
   halves: readonly StoredHalf[];
   /** Everything that settle writes for the person. */
-  lines: readonly NewLine[];
+  lines: readonly Pick<NewLine, 'typeId' | 'date' | 'days'>[];
   notCounted: NotCounted[];
 };
 
