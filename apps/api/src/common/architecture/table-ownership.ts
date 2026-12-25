@@ -55,7 +55,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'PosProfile', 'PosShift',
     // HR and payroll
     'Department', 'Employee', 'SalaryComponent', 'EmployeeSalaryStructureLine',
-    'PayrollRun', 'Payslip', 'PayslipLine', 'EmployeeSecret', 'HrHistory', 'HrOwnerAlert',
+    'PayrollRun', 'Payslip', 'PayslipLine', 'EmployeeSecret', 'HrBankAccount', 'HrHistory', 'HrOwnerAlert',
     'HrShopRules', 'Shift', 'ShiftVersion', 'HrHoliday', 'HrHolidayShop',
     'HrUsualShift', 'HrRosterDay', 'HrHomeShop', 'HrJobLine', 'HrLastDay', 'HrDocument', 'HrDocumentFile', 'HrEmployeeImport',
     'HrPersonCheckInRule', 'HrPersonCheckInShop', 'HrPunch', 'HrPunchPoint', 'HrPunchPhoto', 'HrPunchDecision', 'HrConfirmedEnd', 'HrDayCorrection',

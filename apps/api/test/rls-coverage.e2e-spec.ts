@@ -186,7 +186,8 @@ describe('Row-level security coverage (e2e)', () => {
       const secret = await prisma.employeeSecret.create({ data: { companyId: b.companyId, employeeId: employee.id, kind: 'BANK_ACCOUNT', hint: '1234', kekId: 'k', wrappedKey: 'x', ciphertext: 'x' } });
       const entry = await prisma.hrHistory.create({ data: { companyId: b.companyId, actorId: employee.id, employeeId: employee.id, action: 'EMPLOYEE_ADDED', changes: [] } });
       const alert = await prisma.hrOwnerAlert.create({ data: { companyId: b.companyId, historyId: entry.id, kind: 'PAY', marked: true } });
-      return { department, employee, component, payLine, run, payslip, payslipLine, secret, entry, alert };
+      const account = await prisma.hrBankAccount.create({ data: { companyId: b.companyId, employeeId: employee.id, way: 'UPI', upiId: 'probe@bank', applied: true, enteredAt: new Date() } });
+      return { department, employee, component, payLine, run, payslip, payslipLine, secret, entry, alert, account };
     });
     const visible = (companyId: string) =>
       asTenant(companyId, () =>
@@ -201,10 +202,11 @@ describe('Row-level security coverage (e2e)', () => {
           prisma.employeeSecret.count({ where: { id: hr.secret.id } }),
           prisma.hrHistory.count({ where: { id: hr.entry.id } }),
           prisma.hrOwnerAlert.count({ where: { id: hr.alert.id } }),
+          prisma.hrBankAccount.count({ where: { id: hr.account.id } }),
         ]),
       );
-    expect(await visible(b.companyId)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
-    expect(await visible(a.companyId)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(await visible(b.companyId)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(await visible(a.companyId)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
     // A cannot change B's rows, by B's ids...
     const changed = await asTenant(a.companyId, () =>
@@ -219,9 +221,10 @@ describe('Row-level security coverage (e2e)', () => {
         prisma.employeeSecret.updateMany({ where: { id: hr.secret.id }, data: { hint: 'A' } }),
         prisma.hrHistory.deleteMany({ where: { id: hr.entry.id } }),
         prisma.hrOwnerAlert.deleteMany({ where: { id: hr.alert.id } }),
+        prisma.hrBankAccount.updateMany({ where: { id: hr.account.id }, data: { upiId: 'from-a@bank' } }),
       ]),
     );
-    expect(changed.map((result) => result.count)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(changed.map((result) => result.count)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
     // ...nor add rows to B. A payslip line has no company of its own: it follows its payslip.
     const companyId = b.companyId;
@@ -236,6 +239,7 @@ describe('Row-level security coverage (e2e)', () => {
       () => prisma.employeeSecret.create({ data: { companyId, employeeId: hr.employee.id, kind: 'ID_PROOF', hint: 'x', kekId: 'k', wrappedKey: 'x', ciphertext: 'x' } }),
       () => prisma.hrHistory.create({ data: { companyId, actorId: hr.employee.id, action: 'EMPLOYEE_ADDED', changes: [] } }),
       () => prisma.hrOwnerAlert.create({ data: { companyId, historyId: hr.entry.id, kind: 'BANK', marked: false } }),
+      () => prisma.hrBankAccount.create({ data: { companyId, employeeId: hr.employee.id, way: 'UPI', upiId: 'from-a@bank', applied: false, enteredAt: new Date() } }),
     ];
     for (const write of writes) {
       await expect(asTenant(a.companyId, async () => await write())).rejects.toThrow(/row-level security/);
