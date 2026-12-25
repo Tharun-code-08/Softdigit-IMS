@@ -11,8 +11,8 @@ type HiddenNumberProps = {
   masked?: string | null;
   /** Where a card has more than one. */
   what?: string;
-  /** Whether the number of the record is the one that is masked here, where that is not certain. */
-  isRight?: (full: string) => boolean;
+  /** Whether the number of the record is the one that is masked here, where that is not certain. When it throws, nothing is shown. */
+  isRight?: (full: string) => boolean | Promise<boolean>;
 };
 
 /** A masked number, with the full one on request. It is gone again when the page closes. */
@@ -27,7 +27,7 @@ export function HiddenNumber({ employeeId, field, masked, what, isRight = () => 
     try {
       const number = await revealEmployeeNumber(employeeId, field);
       void queryClient.invalidateQueries({ queryKey: ['hr-history'] });
-      if (isRight(number)) return setFull(number);
+      if (await isRight(number)) return setFull(number);
       showActionError({ message: 'The account has just changed. Look at it again first.' });
       for (const root of ['employees', 'payroll']) void queryClient.invalidateQueries({ queryKey: [root] });
     } catch (err: unknown) {

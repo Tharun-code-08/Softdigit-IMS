@@ -187,7 +187,7 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
 - `accounts/` is the card "Bank" on the tab "Bank and pay", with `@/hooks/use-bank-accounts`. Its windows send the version of
   the person. A line with nothing in it says that there is none from its day, and an answer with the same version that nothing
   was different. "Show full number" gives the number of the record, and is offered only when `isInRecord` in
-  `accounts/account-text.ts` says that it belongs to the account shown. A typed number is not kept in the cache of the
+  `accounts/account-text.ts` says that it belongs to the account shown. The accounts are loaded again before it is shown. A typed number is not kept in the cache of the
   mutations either.
 - `leave/` has the leave types, the balances and the opening balances, with `@/hooks/use-leave`. The server works out every balance.
   `leave/leave-form.ts` says which fields a kind of leave has, and sends for the others what the kind fixes: change it

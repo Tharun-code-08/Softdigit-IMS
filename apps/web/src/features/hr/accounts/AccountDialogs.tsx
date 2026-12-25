@@ -10,7 +10,7 @@ import { accountText, isNone, WORDS } from './account-text';
 type WindowProps = { employeeId: string; name: string; accounts: BankAccounts; onClose: () => void };
 
 const FIELDS = { BANK: ['holder', 'account', 'ifsc'], UPI: ['upi'] } as const;
-/** What is said beside a field that was left empty. A wrong one the server refuses with the same words. */
+/** What is said beside a field that was left empty. */
 const EMPTY = {
   holder: 'Type the name on the account.',
   account: 'Type the full account number.',
@@ -46,9 +46,15 @@ export function AccountDialog({ employeeId, name, accounts: openedWith, way, onC
   }
 
   function dayHelp() {
-    if (ofWay.some((line) => line.state === 'COMING' && line.from === from)) return 'This takes the place of what is entered for that day.';
-    const hasBefore = ofWay.some((line) => !isNone(line) && (!line.from || line.from < from));
-    return `Today, or a later day within a year.${hasBefore ? ` The ${one} before stays in use until then.` : ''}`;
+    // Both are sorted newest first.
+    const before = ofWay.find((line) => !line.from || line.from < from);
+    const next = ofWay.filter((line) => from && line.from && line.from > from).at(-1);
+    const isReplaced = ofWay.some((line) => line.state === 'COMING' && line.from === from);
+    return [
+      isReplaced ? 'This takes the place of what is entered for that day.' : 'Today, or a later day within a year.',
+      !isReplaced && before && !isNone(before) && `The ${one} before stays in use until then.`,
+      next && `What starts on ${formatDate(next.from!)} stays.`,
+    ].filter(Boolean).join(' ');
   }
   const field = (key: keyof typeof typed) => ({ value: typed[key], onChange: (value: string) => setTyped({ ...typed, [key]: value }), error: form.problem.fields[key], autoComplete: 'off' });
   return (

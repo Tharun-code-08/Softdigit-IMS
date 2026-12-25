@@ -20,14 +20,18 @@ type InRecord = Pick<Employee, 'bankAccountName' | 'bankAccountNumber' | 'bankIf
 
 /**
  * Whether the full number, which comes from the record of the person, is surely the one of this line: both say the same, and
- * on the first day of a line there is no other one that ends alike.
+ * on the first day of a line that was entered ahead, the one before it differs in what is shown.
  */
 export function isInRecord(line: AccountLine, lines: readonly AccountLine[], record: InRecord, today: string): boolean {
   if (line.account !== record.bankAccountNumber || line.holder !== (record.bankAccountName || null) || line.ifsc !== (record.bankIfsc || null)) return false;
-  // On a page that was opened before its day, a line still says that it is coming.
-  const hasJustStarted = ({ state, from, at }: AccountLine) => from !== null && dayOf(at) < from && (state === 'COMING' ? from <= today : from === today);
-  return !lines.some((other) => other !== line && other.account === line.account && (hasJustStarted(line) || hasJustStarted(other)));
+  const isFirstDay = line.from === today && dayOf(line.at) < today;
+  return !lines.some((other) => other.id !== line.id && other.account === line.account
+    // On a page that was opened before its day, a line still says that it is coming.
+    && (other.state === 'COMING' ? other.from! <= today : isFirstDay && other.holder === line.holder && other.ifsc === line.ifsc));
 }
+
+/** The record has a number and no line has one: it is taken over a little later. */
+export const isUnlisted = (lines: readonly AccountLine[], record: InRecord) => !!record.bankAccountNumber && lines.every(({ account }) => !account);
 
 /** Whether a full number ends as the masked one says. */
 export const endsLike = (full: string, masked: string) => full.endsWith(masked.replace(/^•+ ?/, ''));
