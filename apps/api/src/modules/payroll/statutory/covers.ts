@@ -35,7 +35,7 @@ export type Open<K> = Proposal<K> & { month: Date };
 
 const propose = <K>(cover: K, why: string, until: Date | null = null): Proposal<K> => ({ cover, until, why });
 const ask = (why: string): Proposal<never> => ({ cover: null, until: null, why });
-const later = (a: Date, b: Date | null): Date => (b && b > a ? b : a);
+export const later = (a: Date, b: Date | null): Date => (b && b > a ? b : a);
 const isIn = (month: Date, day: Date | null): boolean => !!day && day >= month && day < monthsLater(month, 1);
 /** Each day once, the earliest first. */
 const inOrder = (days: (Date | null)[]): Date[] => [...new Set(days.flatMap((day) => day?.getTime() ?? []))].sort((a, b) => a - b).map((time) => new Date(time));
@@ -111,7 +111,7 @@ function kindMissing(days: PayDay[]): Proposal<never> | null {
 // ── The cover of a month ──────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The newest one up to the month. The first one holds for every month before it too, so a start that moves asks nobody again. */
-function lineOf<T extends { month: Date }>(covers: readonly T[], month: Date): T | null {
+export function lineOf<T extends { month: Date }>(covers: readonly T[], month: Date): T | null {
   const oldestFirst = [...covers].sort((a, b) => a.month.getTime() - b.month.getTime());
   return oldestFirst.filter((cover) => cover.month <= month).at(-1) ?? oldestFirst[0] ?? null;
 }

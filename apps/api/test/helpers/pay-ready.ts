@@ -1,5 +1,8 @@
 import type { FeatureFlagsService } from '../../src/common/workflow-engine/ops/feature-flags.service';
 import { parseDay } from '../../src/modules/payroll/pay-lines';
+import { monthStart } from '../../src/modules/payroll/pay-months';
+import { loadCoverFacts } from '../../src/modules/payroll/statutory/cover-facts';
+import { openCovers } from '../../src/modules/payroll/statutory/covers';
 import type { PrismaService } from '../../src/prisma/prisma.service';
 
 /** The parts of HR that the new payroll stands on, and the new payroll. */
@@ -24,4 +27,19 @@ export async function payReady(prisma: PrismaService, flags: Pick<FeatureFlagsSe
     basic: await prisma.salaryComponent.create({ data: { companyId, code: 'BASIC', name: 'Basic pay', kind: 'BASIC', wageGroup: 'FULL' } }),
     pf: await prisma.salaryComponent.create({ data: { companyId, code: 'PF', name: 'PF', type: 'DEDUCTION', kind: 'OLD_STATUTORY' } }),
   };
+}
+
+/**
+ * Decides about PF and ESI of everybody, which a start with a month such as '2027-01' needs once people have pay: as it is
+ * proposed, and out where the server can only ask. Straight into the tables, so the history stays that of the test.
+ */
+export async function decideCovers(prisma: PrismaService, { companyId, userId }: { companyId: string; userId: string }, firstMonth: string) {
+  const { company, people } = await loadCoverFacts(prisma, companyId);
+  const month = monthStart(firstMonth);
+  for (const person of people) {
+    const { pf, esi } = openCovers(person, company, month, month);
+    const row = { companyId, employeeId: person.id, month, enteredById: userId, enteredAt: new Date() };
+    if (pf) await prisma.hrPfCover.create({ data: { ...row, cover: pf.cover ?? 'OUT', proposed: pf.cover, employeeOn: 'CEILING', employerOn: 'CEILING' } });
+    if (esi) await prisma.hrEsiCover.create({ data: { ...row, cover: esi.cover ?? 'OUT', proposed: esi.cover, until: esi.until } });
+  }
 }

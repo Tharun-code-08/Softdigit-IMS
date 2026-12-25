@@ -3,7 +3,7 @@ import { PAY_LAW } from '../../hr-settings/law-rows.testing';
 import { parseDay } from '../pay-lines';
 import { monthStart } from '../pay-months';
 import type { PartFacts } from './pay-parts';
-import { missingFor, registrationWarnings, startProblems, type SetupFacts, type StartFacts } from './start-check';
+import { missingFor, registrationWarnings, startProblems, type MonthFacts, type SetupFacts, type StartFacts } from './start-check';
 
 type Person = SetupFacts['people'][number];
 type Line = StartFacts['lines'][number];
@@ -20,13 +20,13 @@ const place = (name: string, ...confirmedFrom: string[]) => ({ id: idOf(name), n
 const payroll = (more: Partial<HrPayroll> = {}) => ({ defaultShopId: 'main', pfRegistered: true, esiRegistered: true, ...more }) as HrPayroll;
 
 /** A company that has entered everything. */
-const entered = (more: Partial<SetupFacts> = {}): SetupFacts => ({
+const entered = (more: Partial<MonthFacts> = {}): MonthFacts => ({
   rules: [{ key: 'DAYS_FROM', value: 'TYPED', validFrom: parseDay('2026-10-01') }], law: PAY_LAW, payroll: payroll(),
-  people: [person('Asha')], shops: [shop('Main')], places: [place('Chennai', '2026-10-01')], ...more,
+  people: [person('Asha')], shops: [shop('Main')], places: [place('Chennai', '2026-10-01')], undecided: [], ...more,
 });
 
 describe('what HR still has to enter', () => {
-  const missing = (more: Partial<SetupFacts>, firstDay = january) => missingFor(entered(more), firstDay).map(({ code, text }) => [code, text]);
+  const missing = (more: Partial<MonthFacts>, firstDay = january) => missingFor(entered(more), firstDay).map(({ code, text }) => [code, text]);
 
   it('is nothing once everything is there', () => expect(missing({})).toEqual([]));
 
@@ -111,11 +111,18 @@ describe('what HR still has to enter', () => {
     });
   });
 
+  it('who is in PF and in ESI, with the page where HR decides it for that month', () => {
+    const undecided = ['Asha Rao', 'Bala Kumar', 'Chitra', 'Devi'].map((name) => ({ id: idOf(name), name }));
+    const open = (text: string, month: string) => [{ code: 'COVERS_OPEN', text: `Nobody has decided yet about PF or ESI of ${text}.`, link: `/hr/payroll/covers?month=${month}&show=open` }];
+    expect(missingFor(entered({ undecided }), january)).toEqual(open('Asha Rao, Bala Kumar and 2 more', '2027-01'));
+    expect(missingFor(entered({ undecided: undecided.slice(2, 3) }), monthStart('2027-04'))).toEqual(open('Chitra', '2027-04'));
+  });
+
   it('is told all at once, in this order', () => {
     const people = [moves('Asha', [null, null]), person('Bala'), moves('Chitra', [null, 'second']), moves('Devi', [null, 'third'])];
     const shops = [shop('Main'), shop('Second', { state: 'KA', localBodyId: null }), shop('Third', { localBodyId: null })];
-    expect(missingFor({ rules: [], law: PAY_LAW, payroll: null, people, shops, places: [place('Chennai')] }, january).map(({ code }) => code))
-      .toEqual(['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'OTHER_STATE', 'SHOP_PLACE', 'PLACE_OPEN']);
+    expect(missingFor({ rules: [], law: PAY_LAW, payroll: null, people, shops, places: [place('Chennai')], undecided: people }, january).map(({ code }) => code))
+      .toEqual(['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'OTHER_STATE', 'SHOP_PLACE', 'PLACE_OPEN', 'COVERS_OPEN']);
   });
 });
 

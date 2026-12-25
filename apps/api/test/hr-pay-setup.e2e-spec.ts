@@ -15,7 +15,7 @@ import { PAY_LAW } from '../src/modules/hr-settings/law-rows.testing';
 import { formatDay, NOT_CORRECTED, parseDay } from '../src/modules/payroll/pay-lines';
 import type { CreateSalaryComponentDto } from '../src/modules/payroll/dto/create-salary-component.dto';
 import type { UpdateSalaryComponentDto } from '../src/modules/payroll/dto/update-salary-component.dto';
-import { monthStart } from '../src/modules/payroll/pay-months';
+import { FIRST_PAY_MONTH, monthStart } from '../src/modules/payroll/pay-months';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { LocalBodiesService } from '../src/modules/payroll/setup/local-bodies.service';
 import { PART_KINDS } from '../src/modules/payroll/setup/pay-parts';
@@ -24,7 +24,7 @@ import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service'
 import { ShopsService } from '../src/modules/shops/shops.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { PAY_SWITCHES, payReady } from './helpers/pay-ready';
+import { decideCovers, PAY_SWITCHES, payReady } from './helpers/pay-ready';
 
 const MIGRATION = join(__dirname, '../prisma/migrations/20270724000000_hr_pay_setup/migration.sql');
 
@@ -106,11 +106,18 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
   /** Opens the run of a month such as '2026-12'. */
   const openRun = (of: Company, month: string) => as(of, (owner) => payroll.createRun(owner, { periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5)) }));
   const build = async (of: Company, runId: string) => (await as(of, (owner) => payroll.generate(owner, runId))).netTotal;
+  /** With the new payroll each change of pay says why. Without it nobody is asked. */
+  const reasonIn = async ({ companyId }: Company) => ((await flags.isEnabled(companyId, 'hr-payroll')) ? 'As agreed' : undefined);
   /** From the day on; the line that was stored. */
-  const setPay = (of: Company, componentId: string, amount: number, effectiveFrom: string, employeeId = of.employeeId) =>
-    as(of, (owner) => payroll.addStructureLine(owner, employeeId, { componentId, amount, effectiveFrom }));
+  const setPay = async (of: Company, componentId: string, amount: number, effectiveFrom: string, employeeId = of.employeeId) => {
+    const reason = await reasonIn(of);
+    return as(of, (owner) => payroll.addStructureLine(owner, employeeId, { componentId, amount, effectiveFrom, reason }));
+  };
   /** Ends a line, or takes it out as a mistake with a day before its first one. */
-  const endPay = (of: Company, lineId: string, lastDay: string) => as(of, (owner) => payroll.removeStructureLine(owner, lineId, lastDay));
+  const endPay = async (of: Company, lineId: string, lastDay: string) => {
+    const reason = await reasonIn(of);
+    return as(of, (owner) => payroll.removeStructureLine(owner, lineId, lastDay, reason));
+  };
   /** What somebody gets or gives of a part: "1800 per month from 2026-01-01 to 2026-12-31" */
   const payOf = async (of: Company, componentId: string, employeeId = of.employeeId) =>
     (await prisma.employeeSalaryStructureLine.findMany({ where: { employeeId, componentId, ...NOT_CORRECTED }, orderBy: { effectiveFrom: 'asc' } }))
@@ -122,7 +129,9 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
     const { version, defaultShopId, pfRegistered, pfCode, pfSince, esiRegistered, esiCode, esiSince } = await setupOf(of);
     return as(of, (owner) => setup.save(owner, { defaultShopId, pfRegistered, pfCode, pfSince, esiRegistered, esiCode, esiSince, version, ...more }));
   };
+  /** Once it is decided who is in PF and in ESI, for a month that can be the first one. */
   const start = async (of: Company, firstMonth: string, more: Partial<StartPayrollDto> = {}) => {
+    if (firstMonth >= FIRST_PAY_MONTH) await decideCovers(prisma, { companyId: of.companyId, userId: of.owner.id }, firstMonth);
     const { version } = await setupOf(of);
     return as(of, (owner) => setup.start(owner, { firstMonth, endOldDeductions: false, deleteDrafts: false, version, ...more }));
   };
@@ -337,7 +346,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
     it('shows a run of the new payroll with nothing to do, and no run with the columns that came with it', async () => {
       const own = await company();
       const { basic } = await ready(own);
-      await as(own, (owner) => payroll.addStructureLine(owner, own.employeeId, { componentId: basic.id, amount: 18_000, effectiveFrom: '2026-01-01' }));
+      await setPay(own, basic.id, 18_000, '2026-01-01');
       const { id: simpleId } = await openRun(own, '2026-12');
       await as(own, (owner) => payroll.generate(owner, simpleId));
       const { runId } = await newRun(own);
@@ -696,7 +705,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
         'PAYROLL_STARTED: firstMonth - > 2027-01', `PAY_ENDED: component - > PF, amount 1800.00 > -, effectiveFrom 2026-01-01 > -, effectiveTo - > 2026-12-31 ${why}`,
       ]);
       // Another Owner is told of the pay that ended, as of every change of pay.
-      const told = { where: { companyId: own.companyId, history: { reason: { not: null } } }, select: { kind: true, history: { select: { action: true } } } };
+      const told = { where: { companyId: own.companyId, history: { reason: 'The new payroll starts in January 2027' } }, select: { kind: true, history: { select: { action: true } } } };
       expect(await prisma.hrOwnerAlert.findMany(told)).toEqual([{ kind: 'PAY', history: { action: 'PAY_ENDED' } }]);
     });
 

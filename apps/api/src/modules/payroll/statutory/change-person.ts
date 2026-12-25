@@ -1,0 +1,113 @@
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { AuditAction, type HrEsiCoverKind, type HrPfCoverKind, type HrPersonStatutory, type Prisma } from '@prisma/client';
+import { assertPayShown } from '../../../common/auth/hidden-pay';
+import { isOwnerOrHr, type HrOffice, type HrRules } from '../../../common/auth/hr-office.service';
+import { holdsPermission } from '../../../common/auth/permission-catalog';
+import { lockEmployee } from '../../../common/auth/staff-phones';
+import type { RequestUser } from '../../../common/types/request-user';
+import { runSerializableTxWithRetry } from '../../../common/utils/serializable-tx';
+import { requireCompanyId } from '../../../common/utils/shop-scope';
+import { companyToday } from '../../../common/utils/tenant-today';
+import type { PrismaService } from '../../../prisma/prisma.service';
+import type { AuditService } from '../../audit/audit.service';
+import { changedFields, recordHrChange, type CoverAction, type FactsAction, type HrChange } from '../../employees/hr-history';
+import { assertUnchanged } from '../../hr-setup/changed-meanwhile';
+import { checkedPayMonth, monthText } from '../pay-months';
+import { loadCoverFacts, type PayCompany, type PayPerson } from './cover-facts';
+import { checkedEsi, checkedPf, esiIn, openCovers, pfIn, type SentEsi, type SentPf } from './covers';
+
+type Tx = Prisma.TransactionClient;
+
+type PersonNow = { person: PayPerson; company: PayCompany; today: Date };
+type Line = { action: CoverAction | FactsAction; changes: HrChange[]; reason?: string };
+type PersonChange = { lines: Line[]; facts?: Pick<HrPersonStatutory, 'disabilityFrom' | 'notPaidFrom' | 'notPaidReason'> };
+/** Changes something about one person and says what. Null: nothing, and then nothing is written. */
+export type PersonWork = (tx: Tx, now: PersonNow) => Promise<PersonChange | null>;
+
+/** Whatever other rights somebody has. */
+export const assertMayDecide = (rules: HrRules): void => rules.assertMayChangePeople('Only the Owner and HR decide about PF and ESI.');
+
+/** Whether somebody decides about this person, so that the website offers nothing that would be refused. */
+export const mayDecide = (user: RequestUser, rules: HrRules, person: Pick<PayPerson, 'id' | 'userId'>): boolean =>
+  isOwnerOrHr(user) && holdsPermission(user.permissions ?? [], 'payroll:manage') && !rules.isOwn(person);
+
+/**
+ * Every decision about PF and ESI and every fact goes through here: they share one version for each person, so a page that was
+ * opened before any of them is refused. Everything that a decision depends on is read inside. Answers whether anything was
+ * written.
+ */
+export async function changePerson(
+  { prisma, audit, hrOffice }: { prisma: PrismaService; audit: AuditService; hrOffice: HrOffice }, user: RequestUser, employeeId: string, version: number, work: PersonWork,
+): Promise<boolean> {
+  const companyId = requireCompanyId(user);
+  const rules = await hrOffice.rulesFor(user);
+  assertMayDecide(rules);
+  const lines = await runSerializableTxWithRetry(prisma, async (tx) => {
+    const employee = await lockEmployee(tx, companyId, employeeId);
+    if (!employee) throw new NotFoundException('Employee not found');
+    assertPayShown(user, employee);
+    rules.assertNotOwn(employee);
+    const { company, people: [person] } = await loadCoverFacts(tx, companyId, [employeeId]);
+    await assertUnchanged(tx, version, person.statutory);
+    const change = await work(tx, { person, company, today: await companyToday(tx, companyId) });
+    if (!change) return [];
+    const row = { ...change.facts, changedById: user.id, changedAt: new Date() };
+    await tx.hrPersonStatutory.upsert({ where: { employeeId }, create: { ...row, employeeId, companyId, version: 1 }, update: { ...row, version: { increment: 1 } } });
+    for (const line of change.lines) await recordHrChange(tx, user, { ...line, employeeId });
+    return change.lines;
+  });
+  // The audit log gets only what was done. The rest is in the history.
+  for (const { action } of lines) {
+    await audit.logRequired({ companyId, userId: user.id, action: AuditAction.UPDATE, entityType: 'EMPLOYEE_SALARY', entityId: employeeId, newValues: { event: action } });
+  }
+  return lines.length > 0;
+}
+
+/** Not before the first month of the new payroll, and not before the person joins. */
+export const personMonth = (field: string, month: string, { person, company, today }: PersonNow): Date => checkedPayMonth(field, month, today, company.firstMonth, person.joiningDate);
+
+const byNow = (user: RequestUser) => ({ enteredById: user.id, enteredAt: new Date() });
+
+/** Stores a decision about PF. A second one for the same month takes the place of the first. */
+export async function decidePf(tx: Tx, user: RequestUser, now: PersonNow, { month: sentMonth, ...sent }: SentPf & { month: string }): Promise<Line> {
+  const { person: { id: employeeId, pf }, person, company } = now;
+  const month = personMonth('month', sentMonth, now);
+  const before = pfIn(pf, month);
+  const line = checkedPf(person, company, month, sent);
+  const row = { ...line, reason: sent.reason, ...byNow(user) };
+  await tx.hrPfCover.upsert({ where: { employeeId_month: { employeeId, month } }, create: { ...row, companyId: requireCompanyId(user), employeeId, month }, update: row });
+  return {
+    action: 'PAY_PF_SET', reason: sent.reason ?? undefined,
+    changes: [{ field: 'month', to: monthText(month) }, { field: 'pfCover', from: before?.cover, to: line.cover }, ...changedFields(before ?? {}, line, ['employeeOn', 'employerOn'])],
+  };
+}
+
+/** The same for ESI. */
+export async function decideEsi(tx: Tx, user: RequestUser, now: PersonNow, { month: sentMonth, ...sent }: SentEsi & { month: string }): Promise<Line> {
+  const { person: { id: employeeId, esi }, person, company } = now;
+  const month = personMonth('month', sentMonth, now);
+  const before = esiIn(esi, month);
+  const line = checkedEsi(person, company, month, sent);
+  const row = { ...line, reason: sent.reason, ...byNow(user) };
+  await tx.hrEsiCover.upsert({ where: { employeeId_month: { employeeId, month } }, create: { ...row, companyId: requireCompanyId(user), employeeId, month }, update: row });
+  return {
+    action: 'PAY_ESI_SET', reason: sent.reason ?? undefined,
+    changes: [{ field: 'month', to: monthText(month) }, { field: 'esiCover', from: before?.cover, to: line.cover }, ...changedFields(before ?? {}, line, ['until'])],
+  };
+}
+
+/** What was shown to HR as proposed. */
+export type Accepted = { pf: { month: string; cover: HrPfCoverKind } | null; esi: { month: string; cover: HrEsiCoverKind } | null };
+
+/** Takes proposals as they were shown. Pay has no version, so each is worked out again and has to be the same. */
+export async function acceptProposals(tx: Tx, user: RequestUser, now: PersonNow, { pf, esi }: Accepted): Promise<PersonChange | null> {
+  const openIn = (sentMonth: string) => {
+    const month = personMonth('month', sentMonth, now);
+    return openCovers(now.person, now.company, month, month);
+  };
+  if ((pf && openIn(pf.month).pf?.cover !== pf.cover) || (esi && openIn(esi.month).esi?.cover !== esi.cover)) {
+    throw new ConflictException('Something else is proposed now. Load the list again.');
+  }
+  const lines = [pf && (await decidePf(tx, user, now, { ...pf, reason: null })), esi && (await decideEsi(tx, user, now, { ...esi, reason: null }))].filter((line) => line !== null);
+  return lines.length ? { lines } : null;
+}

@@ -1,6 +1,6 @@
 import { RoleName } from '@prisma/client';
 import type { RequestUser } from '../types/request-user';
-import { HrOffice } from './hr-office.service';
+import { HrOffice, isOwnerOrHr } from './hr-office.service';
 
 const person = (role: RoleName, more: Partial<RequestUser> = {}) => ({ id: 'me', companyId: 'co-1', role, permissions: [], ...more }) as unknown as RequestUser;
 const rulesFor = (user: RequestUser, isOn: boolean) => {
@@ -44,6 +44,12 @@ describe('HrOffice', () => {
   it.each([RoleName.ADMIN, RoleName.SALES, RoleName.INVENTORY_MANAGER])('lets %s change nobody, whatever rights the role was given', async (role) => {
     const rules = await rulesFor(person(role, { permissions: ['employee:write'] }), true);
     expect(() => rules.assertMayChangePeople()).toThrow(refusal('PEOPLE_READ_ONLY'));
+  });
+
+  it('knows the Owner and HR by the role and the mark alone, whatever else somebody may do', () => {
+    expect([person(RoleName.OWNER), person(RoleName.SALES, { isHr: true })].map(isOwnerOrHr)).toEqual([true, true]);
+    const rights = { permissions: ['employee:write', 'payroll:read', 'payroll:manage'] };
+    expect([person(RoleName.ADMIN, { ...rights, seesPay: true }), person(RoleName.ACCOUNTANT, rights)].map(isOwnerOrHr)).toEqual([false, false]);
   });
 
   it('keeps its rules for somebody who works for HR when the company is switched off', async () => {

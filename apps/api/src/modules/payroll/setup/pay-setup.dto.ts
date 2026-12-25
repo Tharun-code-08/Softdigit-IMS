@@ -169,7 +169,7 @@ export class PaySetupDto extends SavePaySetupDto {
   @ApiProperty({ type: 'integer', nullable: true, description: 'After the start and only for the Owner: how many people get their old deductions back when the start is taken back' })
   endedPeople!: number | null;
 
-  @ApiProperty({ type: [MissingDto], description: 'What HR still has to enter before the new payroll can work out the month' })
+  @ApiProperty({ type: [MissingDto], description: 'What HR still has to enter before the new payroll can work out the month. Who has no decision about PF or ESI is only for the Owner and HR' })
   missing!: MissingDto[];
 
   @ApiProperty({ type: [String], description: 'Sentences for a company that is not registered for PF or ESI and soon has to be' })

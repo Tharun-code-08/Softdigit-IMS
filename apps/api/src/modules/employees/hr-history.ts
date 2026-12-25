@@ -10,6 +10,8 @@ export type HrAction =
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED' | 'RUN_DELETED'
   | PaySetupAction
+  | CoverAction
+  | FactsAction
   | JobAction
   | DocumentAction
   | LoginAction
@@ -22,6 +24,12 @@ export type HrAction =
 export type PaySetupAction =
   | 'PAY_SETUP_CHANGED' | 'PAY_PLACE_ADDED' | 'PAY_PLACE_REMOVED' | 'PAY_PLACE_CONFIRMED' | 'PAY_SHOP_PLACE_SET' | 'PAY_PART_ADDED'
   | 'PAYROLL_STARTED' | 'PAYROLL_START_TAKEN_BACK';
+
+/** Whether somebody is in PF or in ESI from a month on. The changes begin with that month. */
+export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET';
+
+/** What PF, ESI and the runs ask about a person. One of the facts is a disability, so only the Owner and HR read these. */
+export type FactsAction = 'PERSON_FACTS_SET';
 
 /** Somebody's job from a day on, their joining day and their last day. */
 export const JOB_ACTIONS = ['JOB_CHANGED', 'JOB_CHANGE_TAKEN_BACK', 'LAST_DAY_SET', 'LAST_DAY_TAKEN_BACK'] as const;
