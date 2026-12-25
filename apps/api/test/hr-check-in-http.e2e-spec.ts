@@ -176,6 +176,8 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     const { punch: { id: mine } } = data<{ punch: { id: string } }>(await send(punch()).expect(201));
     await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-notice', true);
+    expect(await refusal(call('get', 'hr/me/notices', undefined, staff).set(HR_APP))).toBe('403 MESSAGES_OFF');
+    await app.get(FeatureFlagsService).setEnabled(companyId, 'hr-messages', true);
     await call('put', 'hr-notice/draft', { text: 'What we keep', textTamil: null, bankText: 'To pay you', bankTextTamil: null, contactName: 'Meena', contactReach: '+91 90000 00161' }).expect(200);
     const { id: noticeId } = data<{ id: string }>(await call('post', 'hr-notice/publish', { from: day(0) }).expect(201));
     // Their own request to correct a day; asked for once, taken back again and again.
@@ -187,9 +189,11 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
       'GET hr/me/corrections': (by) => call('get', 'hr/me/corrections', undefined, by.token).set(by.headers),
       'GET hr/me/days': (by) => call('get', `hr/me/days?from=${day(-3)}&to=${day(1)}`, undefined, by.token).set(by.headers),
       'GET hr/me/notice': (by) => call('get', 'hr/me/notice', undefined, by.token).set(by.headers),
+      'GET hr/me/notices': (by) => call('get', 'hr/me/notices', undefined, by.token).set(by.headers),
       'POST hr/me/corrections': (by) => call('post', 'hr/me/corrections', asked, by.token).set(by.headers),
       'POST hr/me/corrections/:id/cancel': (by) => call('post', `hr/me/corrections/${request0}/cancel`, undefined, by.token).set(by.headers),
       'POST hr/me/notice/answers': (by) => call('post', 'hr/me/notice/answers', { key: randomUUID(), noticeId, language: 'EN', answer: 'READ' }, by.token).set(by.headers),
+      'POST hr/me/notices/:id/opened': (by) => call('post', `hr/me/notices/${mine}/opened`, undefined, by.token).set(by.headers),
       'POST hr/me/punches': (by) => send(punch(), by.token, by.headers),
       'POST hr/me/punches/:id/photo': (by) => sendPhoto(mine, by.token, by.headers),
     };

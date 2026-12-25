@@ -10,7 +10,7 @@ import { resolvePublicWebOrigin } from '../../common/mail/portal-url';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
-import type { HrChange } from '../employees/hr-history';
+import { staffSteps, type HrChange } from '../employees/hr-history';
 import { PushService } from '../notifications/push/push.service';
 import { describeInApp, describeInMail, type OwnerAlert } from './owner-alert-text';
 import { DAY, isDue, lastEvening, MINUTE } from './owner-alert-times';
@@ -31,13 +31,14 @@ const LATELY = 30 * DAY;
 const NOTIFICATION = {
   BANK: { type: AlertType.HR_BANK_CHANGED, priority: NotificationPriority.HIGH },
   PAY: { type: AlertType.HR_PAY_CHANGED, priority: NotificationPriority.NORMAL },
+  STAFF: { type: AlertType.HR_STAFF_CHANGED, priority: NotificationPriority.NORMAL },
 } satisfies Record<HrOwnerAlertKind, object>;
 
 const idsOf = (alerts: { id: string }[]) => ({ in: alerts.map(({ id }) => id) });
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
- * Tells the Owner of every change to pay and bank details that somebody else made: in the app, and by email. What has to
+ * Tells the Owner of every change to pay and bank details that somebody else made, and to who works here: in the app, and by email. What has to
  * be told is written with the change (hr-history.ts), so nothing is lost when this fails or the server stops: the next
  * run goes on. The notices do not depend on notification settings.
  */
@@ -81,14 +82,14 @@ export class HrOwnerAlertsService {
       try {
         await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, () => work(companyId));
       } catch (error) {
-        this.logger.error(`The Owner of company ${companyId} was not told of a change to pay or bank details. It is tried again: ${reasonOf(error)}`);
+        this.logger.error(`The Owner of company ${companyId} was not told of a change to staff, pay or bank details. It is tried again: ${reasonOf(error)}`);
       }
     }
   }
 
   /** Puts what is due into the app of every Owner but the one who made the change. */
   private async tell(companyId: string, now: Date): Promise<void> {
-    const [isOn, timeZone] = await Promise.all([this.office.isOnIn(companyId), companyTimeZone(this.prisma, companyId)]);
+    const [isOn, tellsOfStaff, timeZone] = await Promise.all([this.office.isOnIn(companyId), this.office.has(companyId, 'hr-messages'), companyTimeZone(this.prisma, companyId)]);
     const evening = lastEvening(now, timeZone);
     const told = await this.prisma.$transaction(async (tx) => {
       // Rows that another server is telling at this moment are left to it.
@@ -97,7 +98,7 @@ export class HrOwnerAlertsService {
         ORDER BY created_at LIMIT ${ROWS_AT_ONCE} FOR UPDATE SKIP LOCKED`;
       const [alerts, owners] = [await this.read(tx, companyId, waiting), await this.ownersOf(tx, companyId)];
       // Not without an HR role, and nobody is told of their own change. With no Owner who can sign in it waits for one.
-      const counts = ({ marked, actor }: Alert) => (isOn || marked) && (!owners.length || owners.some(({ id }) => id !== actor.id));
+      const counts = ({ kind, marked, actor }: Alert) => (isOn || marked) && (kind !== HrOwnerAlertKind.STAFF || tellsOfStaff) && (!owners.length || owners.some(({ id }) => id !== actor.id));
       await tx.hrOwnerAlert.deleteMany({ where: { id: idsOf(alerts.filter((alert) => !counts(alert))) } });
       if (!owners.length) return [];
       const due = byActorAndKind(alerts.filter(counts)).filter((group) => isDue(group, now, evening));
@@ -117,16 +118,16 @@ export class HrOwnerAlertsService {
     await this.push.queueFor(told.map(({ id }) => id));
   }
 
-  /** Emails what was told in the app: bank details at once, and pay once a day. */
+  /** Emails what was told in the app: bank details at once, and the rest once a day. */
   private async mail(companyId: string, now: Date): Promise<void> {
     const timeZone = await companyTimeZone(this.prisma, companyId);
     const evening = lastEvening(now, timeZone);
-    for (const kind of [HrOwnerAlertKind.BANK, HrOwnerAlertKind.PAY]) {
+    for (const kind of [HrOwnerAlertKind.BANK, HrOwnerAlertKind.PAY, HrOwnerAlertKind.STAFF]) {
       const isBank = kind === HrOwnerAlertKind.BANK;
       const last = await this.prisma.hrOwnerAlert.aggregate({ where: { companyId, kind }, _max: { mailedAt: true } });
       const notSince = isBank ? new Date(now.getTime() - BETWEEN_BANK_MAILS) : evening;
       const isTooSoon = !!last._max.mailedAt && last._max.mailedAt >= notSince;
-      // Bank details all wait for the next email. Pay that reached nobody this evening is tried again tonight.
+      // Bank details all wait for the next email. The rest is tried again tonight when it reached nobody.
       if (isBank && isTooSoon) continue;
       // Counted as a try before it is sent: if the server stops in between, it is sent again later, and never lost.
       const claimed = await this.prisma.$queryRaw<{ id: string }[]>`
@@ -161,14 +162,14 @@ export class HrOwnerAlertsService {
         await this.mailer.sendPlatformMail({ template: 'hr_owner_alert', sensitive: true, to, ...email, companyId });
         theirs.forEach(({ id }) => reached.add(id));
       } catch (error) {
-        this.logger.warn(`An email to an Owner of company ${companyId} about pay or bank details was not sent: ${reasonOf(error)}`);
+        this.logger.warn(`An email to an Owner of company ${companyId} about staff, pay or bank details was not sent: ${reasonOf(error)}`);
       }
     }
     // Done when one Owner has it: another try would send it to them twice. Also when there is nobody to write to.
     const isDone = ({ id, actor }: Alert) => reached.has(id) || readers.every((owner) => owner.id === actor.id);
     await this.prisma.hrOwnerAlert.updateMany({ where: { id: idsOf(alerts.filter(isDone)) }, data: { mailedAt: now } });
     const lost = alerts.filter((alert) => !isDone(alert) && alert.mailTries >= MAIL_TRIES).length;
-    if (lost) this.logger.error(`No email reached an Owner of company ${companyId} about ${lost} change(s) to pay or bank details, and it is not tried again. They are in the app.`);
+    if (lost) this.logger.error(`No email reached an Owner of company ${companyId} about ${lost} change(s) to staff, pay or bank details, and it is not tried again. They are in the app.`);
   }
 
   private ownersOf(db: Db, companyId: string) {
@@ -180,7 +181,7 @@ export class HrOwnerAlertsService {
     const rows = await db.hrOwnerAlert.findMany({
       where: { companyId, id: idsOf(wanted) },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { id: true, kind: true, marked: true, mailTries: true, createdAt: true, history: { select: { actorId: true, employeeId: true, changes: true } } },
+      select: { id: true, kind: true, marked: true, mailTries: true, createdAt: true, history: { select: { actorId: true, employeeId: true, action: true, changes: true } } },
     });
     if (!rows.length) return [];
     const ids = { in: [...new Set(rows.flatMap(({ history }) => history.employeeId ?? []))] };
@@ -209,11 +210,12 @@ export class HrOwnerAlertsService {
       const former = (field: string, now: string) => changes.flatMap((change) => (change.field === field && change.from && change.from !== now ? [change.from] : []));
       return { id: employeeId, name, code, isNew: at.getTime() - createdAt.getTime() < LATELY, before: [...new Set([...former('name', name), ...former('employeeCode', code)])] };
     };
-    return rows.map(({ id, kind, marked, mailTries, createdAt: at, history: { actorId, employeeId, changes } }) => ({
+    return rows.map(({ id, kind, marked, mailTries, createdAt: at, history: { actorId, employeeId, action, changes } }) => ({
       id, kind, marked, mailTries, at,
       actor: actorOf.get(actorId) ?? { id: actorId, name: 'A former user', email: '' },
       employee: employeeId ? nameOf(employeeId, at) : null,
       component: (changes as HrChange[]).find(({ field }) => field === 'component')?.to ?? null,
+      steps: kind === HrOwnerAlertKind.STAFF ? staffSteps({ action, changes: changes as HrChange[] }) : [],
     }));
   }
 }

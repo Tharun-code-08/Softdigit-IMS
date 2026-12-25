@@ -4,11 +4,11 @@ import { businessDate, instantIn } from '../../common/utils/business-date';
 export const MINUTE = 60_000;
 export const DAY = 24 * 60 * MINUTE;
 
-/** Pay is typed part by part. It is told when the person stopped for this long, or when the first change is this old. */
+/** Pay is typed part by part, and people are added one after the other. It is told when the person stopped for this long, or when the first change is this old. */
 const PAUSE = 10 * MINUTE;
 const WAITS_AT_MOST = 60 * MINUTE;
 
-/** The email about pay goes out once a day, at 18:00. */
+/** The emails about pay and staff go out once a day, at 18:00. */
 const EVENING = 18 * 60;
 
 /** The last 18:00 that has passed on the clocks of the company. */
@@ -20,7 +20,7 @@ export function lastEvening(now: Date, timeZone: string): Date {
 }
 
 /**
- * Whether changes of one kind by one person, oldest first, are told now. Bank details at once; pay when it seems complete,
+ * Whether changes of one kind by one person, oldest first, are told now. Bank details at once; the rest when it seems complete,
  * and at the latest in the evening, before the email about it.
  */
 export function isDue(changes: { kind: HrOwnerAlertKind; at: Date }[], now: Date, evening: Date): boolean {

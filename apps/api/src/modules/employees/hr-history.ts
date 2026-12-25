@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import type { HrOwnerAlertKind, Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -64,9 +65,26 @@ export const BANK_FIELDS = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 
 /** The actions that change what somebody is paid, or where it goes. A new person can come without either. */
 type PayingAction = 'EMPLOYEE_CHANGED' | 'PAY_SET' | 'PAY_ENDED' | 'PAY_TAKEN_OUT' | 'COMPONENT_CHANGED';
 
+/** What a line says about who works here. BACK: somebody who had left. STAYS: a last day that is taken back before it came. */
+export type StaffStep = 'ADDED' | 'LEAVES' | 'STAYS' | 'BACK' | 'JOINING_DAY';
+
+/** The lines about somebody's record and job. A shift or a pay part has fields of the same names. */
+const ABOUT_WORK = new Set<string>(['EMPLOYEE_CHANGED', ...JOB_ACTIONS]);
+
+export function staffSteps({ action, changes }: { action: string; changes: HrChange[] }): StaffStep[] {
+  if (action === 'EMPLOYEE_ADDED') return ['ADDED'];
+  if (!ABOUT_WORK.has(action)) return [];
+  const change = (field: string) => changes.find((one) => one.field === field && (one.from || one.to));
+  const [lastDay, status, isActive] = [change('exitDate'), change('status'), change('isActive')];
+  const leaves = !!lastDay?.to || status?.to === 'EXITED' || isActive?.to === 'false';
+  const isBack = !leaves && (status?.from === 'EXITED' || isActive?.to === 'true');
+  const stays = !leaves && !isBack && !!lastDay;
+  return [...(leaves ? (['LEAVES'] as const) : []), ...(isBack ? (['BACK'] as const) : []), ...(stays ? (['STAYS'] as const) : []), ...(change('joiningDate') ? (['JOINING_DAY'] as const) : [])];
+}
+
 /**
- * What the Owner is told of a line: other bank details, or other pay. What is typed into the payslips of one month is not
- * here, because the Owner sees it before approving the run.
+ * What the Owner is told of a line: other bank details, other pay, or who works here and from when to when. What is typed
+ * into the payslips of one month is not here, because the Owner sees it before approving the run.
  */
 export function ownerAlertKinds({ action, changes }: { action: HrAction; changes: HrChange[] }): HrOwnerAlertKind[] {
   // Numbers are masked here, so another account can look like the one before: only "nothing, and still nothing" is no change.
@@ -79,21 +97,22 @@ export function ownerAlertKinds({ action, changes }: { action: HrAction; changes
     (action === 'EMPLOYEE_CHANGED' && has('basicSalary', 'payType')) ||
     // With a last day the part ends for everybody who has it. Without one nobody has it.
     (action === 'COMPONENT_CHANGED' && has('lastDay'));
-  return [...(isBank ? (['BANK'] as const) : []), ...(isPay ? (['PAY'] as const) : [])];
+  return [...(isBank ? (['BANK'] as const) : []), ...(isPay ? (['PAY'] as const) : []), ...(staffSteps({ action, changes }).length ? (['STAFF'] as const) : [])];
 }
 
 /**
  * Keeps a change to staff, pay or the HR setup. In the same transaction as the change, so neither exists without the other. Salary
  * amounts belong here and not in the audit log: this table is read only by HR code, which checks payroll:read. Bank and
  * ID numbers must be masked by the caller. What the Owner has to be told is kept with it, for the job in hr-owner-alerts.
+ * `byTime`: nobody did it now. A day came that was entered before, and the Owner was told of it then.
  */
 export async function recordHrChange(
   tx: Prisma.TransactionClient,
   user: Pick<RequestUser, 'id' | 'companyId' | 'isHr' | 'seesPay'>,
-  entry: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string },
+  { byTime, ...entry }: { action: HrAction; employeeId?: string; runId?: string; changes: HrChange[]; reason?: string; byTime?: boolean },
 ) {
   const companyId = requireCompanyId(user as RequestUser);
-  const alerts = ownerAlertKinds(entry).map((kind) => ({ companyId, kind, marked: !!user.isHr || !!user.seesPay }));
+  const alerts = (byTime ? [] : ownerAlertKinds(entry)).map((kind) => ({ companyId, kind, marked: !!user.isHr || !!user.seesPay }));
   await tx.hrHistory.create({ data: { ...entry, companyId, actorId: user.id, ...(alerts.length ? { alerts: { create: alerts } } : {}) } });
 }
 
@@ -104,8 +123,11 @@ export async function recordHrChanges(
   { action, reason, people }: { action: Exclude<HrAction, PayingAction>; reason?: string; people: { employeeId: string; changes: HrChange[] }[] },
 ) {
   const companyId = requireCompanyId(user);
-  if (people.some(({ changes }) => ownerAlertKinds({ action, changes }).length)) throw new Error('The Owner has to be told of these changes: use recordHrChange.');
-  await tx.hrHistory.createMany({ data: people.map((person) => ({ ...person, action, reason, companyId, actorId: user.id })) });
+  const lines = people.map((person) => ({ id: randomUUID(), ...person, action, reason, companyId, actorId: user.id }));
+  const alerts = lines.flatMap(({ id: historyId, changes }) => ownerAlertKinds({ action, changes }).map((kind) => ({ companyId, historyId, kind, marked: !!user.isHr || !!user.seesPay })));
+  if (alerts.some(({ kind }) => kind !== 'STAFF')) throw new Error('The Owner has to be told of these changes one by one: use recordHrChange.');
+  await tx.hrHistory.createMany({ data: lines });
+  if (alerts.length) await tx.hrOwnerAlert.createMany({ data: alerts });
 }
 
 /**

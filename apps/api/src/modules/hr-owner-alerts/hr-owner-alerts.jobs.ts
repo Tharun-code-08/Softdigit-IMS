@@ -9,7 +9,7 @@ export const HR_OWNER_ALERTS_QUEUE = 'hr-owner-alerts';
 const JOB_ID = 'hr-owner-alerts-tick';
 const EVERY_MS = 60_000;
 
-/** The Owner is told of every change to pay and bank details, so there is no setting on the server that turns it off. */
+/** The Owner is told of every change to staff, pay and bank details, so there is no setting on the server that turns it off. */
 @Injectable()
 export class HrOwnerAlertsScheduler implements OnApplicationBootstrap {
   private readonly logger = new Logger(HrOwnerAlertsScheduler.name);
@@ -21,7 +21,7 @@ export class HrOwnerAlertsScheduler implements OnApplicationBootstrap {
       await removeStaleJobSchedulers(this.queue, [JOB_ID]);
       await this.queue.upsertJobScheduler(JOB_ID, { every: EVERY_MS }, { name: JOB_ID, data: {}, opts: { removeOnComplete: { count: 20 }, removeOnFail: { age: 86_400 } } });
     } catch (error) {
-      this.logger.error(`The notices to the Owner about pay and bank details were not scheduled: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error(`The notices to the Owner about staff, pay and bank details were not scheduled: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 }
