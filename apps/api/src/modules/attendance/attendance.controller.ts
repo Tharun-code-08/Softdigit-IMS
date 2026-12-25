@@ -12,8 +12,9 @@ import {
   AttendanceAnswerDto, AttendanceMonthAnswerDto, ConfirmEndsDto, CorrectDaysDto, DecidePunchesDto, DoneAnswerDto, ExportedDto, KeepDto, ListAttendanceDto, ListAttendanceMonthDto,
   OpenedPunchAnswerDto, PersonDayAnswerDto, PersonDayParamsDto, ResultsAnswerDto, type OpenedPunchDto,
 } from './attendance.dto';
-import { AttendanceService, type DayRow, type PersonDay } from './attendance.service';
+import { AttendanceService, type PersonDay } from './attendance.service';
 import { OpenPunchService } from './open-punch.service';
+import type { PlacedRow } from './today';
 
 const WRONG_BODY = { status: 400, description: 'details.field names the field that is wrong. Nothing was saved. What is wrong with one day stands in its line of the answer.' };
 
@@ -37,7 +38,7 @@ export class AttendanceController {
   @ApiQuery({ type: ListAttendanceDto })
   @ApiResponse({ status: 200, type: AttendanceAnswerDto })
   @ApiResponse({ status: 400, description: 'details.field names the field that is wrong.' })
-  ofDay(@CurrentUser() user: RequestUser, @Query(new NamedFields(ListAttendanceDto)) query: Checked<ListAttendanceDto>): Promise<DayRow[]> {
+  ofDay(@CurrentUser() user: RequestUser, @Query(new NamedFields(ListAttendanceDto)) query: Checked<ListAttendanceDto>): Promise<PlacedRow[]> {
     return this.attendance.ofDay(user, query);
   }
 

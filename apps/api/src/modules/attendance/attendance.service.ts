@@ -20,6 +20,7 @@ import { seenOf } from './day-changes';
 import { countDays, forgotCheckOut, isWaiting, monthDay, type MonthDay } from './day-counts';
 import type { Day } from './day-result';
 import { loadDays, monthOf } from './person-days';
+import { placeOf, type PlacedRow } from './today';
 
 const MONTH_PAGE = 60;
 const MAX_EXPORTED_DAYS = 62;
@@ -41,7 +42,7 @@ export class AttendanceService {
   ) {}
 
   /** Everybody at once and not in pages, so that the page can count. */
-  async ofDay(user: RequestUser, { date, shopId }: ListAttendanceDto): Promise<DayRow[]> {
+  async ofDay(user: RequestUser, { date, shopId }: ListAttendanceDto): Promise<PlacedRow[]> {
     const { companyId, now, timeZone } = await this.open(user);
     const day = parseDay(date);
     const people = await this.people(companyId, { from: day, to: day, shopId, shopDay: day });
@@ -49,7 +50,9 @@ export class AttendanceService {
     // Somebody can be deleted since the people were read.
     return people.flatMap((listed) => {
       const theirs = daysOf.get(listed.id);
-      return theirs ? [dayRow(listed, theirs.person, theirs.days[0])] : [];
+      if (!theirs) return [];
+      const [ofDay] = theirs.days;
+      return [{ ...dayRow(listed, theirs.person, ofDay), place: placeOf(ofDay) }];
     });
   }
 
