@@ -124,6 +124,8 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       expect(await as(of, (hr) => settings.list(hr))).toEqual([
         { key: 'NEW_PHONE', version: 0, now: START, coming: [], earlier: [], whoMayChange: 'HR', problem: null },
         { key: 'HR_CONTACT', version: 0, now: { ...START, value: null, text: 'The Owner' }, coming: [], earlier: [], whoMayChange: 'HR', problem: null },
+        { key: 'FORGOTTEN_CHECK_OUT', version: 0, now: { ...START, value: 'CLOSE', text: 'The day ends with the shift, and HR confirms the time' }, coming: [], earlier: [], whoMayChange: 'HR', problem: null },
+        { key: 'CORRECTION_DAYS', version: 0, now: { ...START, value: 7, text: '7 days back' }, coming: [], earlier: [], whoMayChange: 'HR', problem: null },
       ]);
     });
 
@@ -152,6 +154,14 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
         { action: 'SETTING_SET', who: by, reason: 'Until March', changes: [setting, { field: 'value', from: 'ACCEPT', to: 'FLAG' }, { field: 'from', from: null, to: '2027-01-15' }] },
         { action: 'SETTING_TAKEN_BACK', who: by, reason: null, changes: [setting, { field: 'value', from: 'FLAG', to: 'ACCEPT' }, { field: 'from', from: '2027-01-15', to: null }] },
       ]);
+    });
+
+    it('a number and a choice are kept as they are, and stand in the history as text', async () => {
+      const of = await company();
+      expect((await set(of, 'CORRECTION_DAYS', { value: 1 })).now).toMatchObject({ value: 1, text: '1 day back' });
+      expect((await set(of, 'CORRECTION_DAYS', { value: 14, from: '2027-01-01' })).coming).toMatchObject([{ value: 14, text: '14 days back' }]);
+      expect((await set(of, 'FORGOTTEN_CHECK_OUT', { value: 'LEAVE_OPEN' })).now).toMatchObject({ value: 'LEAVE_OPEN', text: 'The day stays open until HR enters the time' });
+      expect((await lines(of)).map(({ changes }) => changes[1])).toEqual([{ field: 'value', from: '7', to: '1' }, { field: 'value', from: '1', to: '14' }, { field: 'value', from: 'CLOSE', to: 'LEAVE_OPEN' }]);
     });
 
     it('starts today or up to one year later', async () => {
@@ -715,7 +725,7 @@ describe('HR settings and departments over HTTP (e2e)', () => {
   it('every address answers when it is switched on, and the history shows the lines', async () => {
     if (!E2E_DB_ENABLED) return;
     await turn('hr-people', true);
-    expect(data(await call('get', 'hr-settings').expect(200))).toMatchObject([{ key: 'NEW_PHONE', version: 0, now: START }, { key: 'HR_CONTACT', version: 0, now: { value: null } }]);
+    expect(data(await call('get', 'hr-settings').expect(200))).toMatchObject([{ key: 'NEW_PHONE', version: 0, now: START }, { key: 'HR_CONTACT', version: 0, now: { value: null } }, { key: 'FORGOTTEN_CHECK_OUT', now: { value: 'CLOSE' } }, { key: 'CORRECTION_DAYS', now: { value: 7 } }]);
     const contacts = data<object[]>(await call('get', 'hr-settings/contacts').expect(200));
     expect(contacts).toEqual([{ userId: owner.id, name: 'Owner', role: 'OWNER' }, { userId: hrAlone.id, name: 'HR alone', role: 'HR' }]);
 
@@ -724,7 +734,7 @@ describe('HR settings and departments over HTTP (e2e)', () => {
     const changed = (await call('delete', `hr-settings/NEW_PHONE/${setting.coming[0].id}?version=0`).expect(409)).body.error;
     expect(changed).toMatchObject({ code: 'CHANGED_MEANWHILE', message: 'Owner changed this after you opened the page. Reload it.', details: { by: 'Owner', at: expect.any(String) } });
     expect(data(await call('delete', `hr-settings/NEW_PHONE/${setting.coming[0].id}?version=1`).expect(200))).toMatchObject({ version: 2, now: START, coming: [] });
-    expect(await codeOf(call('post', 'hr-settings/CORRECTION_DAYS', { value: 7, from: today(), reason: 'x' }), 404)).toBe('SETTING_UNKNOWN');
+    expect(await codeOf(call('post', 'hr-settings/LEAVE_DAYS', { value: 7, from: today(), reason: 'x' }), 404)).toBe('SETTING_UNKNOWN');
     expect((await call('post', 'hr-settings/HR_CONTACT', { value: admin.id, from: today(), reason: 'x' }).expect(400)).body.error).toMatchObject({ code: 'CONTACT_NOT_VALID', details: { field: 'value' } });
     expect(data(await call('post', 'hr-settings/HR_CONTACT', { value: hrAlone.id, from: today(), reason: 'Works for HR' }).expect(201))).toMatchObject({ now: { value: hrAlone.id, text: 'HR alone' }, problem: null });
     // The app gets the name alone.

@@ -10,6 +10,10 @@ export type RuleValues = {
   NEW_PHONE: 'FLAG' | 'ACCEPT';
   /** The login that stands for HR; null: the Owner. Only hrContact asks for it, because the login must still fit. */
   HR_CONTACT: string | null;
+  /** The end of a day with a shift, once the last time for the check-out is over. CLOSE: the end of the shift, until HR says more. LEAVE_OPEN: none, and the day waits for HR. Asked for the day of the shift. */
+  FORGOTTEN_CHECK_OUT: 'CLOSE' | 'LEAVE_OPEN';
+  /** How many days before today a person can ask HR to correct, 1 to 31. Asked for the day on which the server has the request. */
+  CORRECTION_DAYS: number;
 };
 export type RuleKey = keyof RuleValues;
 
@@ -17,6 +21,8 @@ export type RuleKey = keyof RuleValues;
 export const COMPANY_RULES = {
   NEW_PHONE: { start: 'FLAG', whoMayChange: 'HR' },
   HR_CONTACT: { start: null, whoMayChange: 'HR' },
+  FORGOTTEN_CHECK_OUT: { start: 'CLOSE', whoMayChange: 'HR' },
+  CORRECTION_DAYS: { start: 7, whoMayChange: 'HR' },
 } as const satisfies { [K in RuleKey]: { start: RuleValues[K]; whoMayChange: 'HR' | 'OWNER' } };
 
 export const RULE_KEYS = Object.keys(COMPANY_RULES) as RuleKey[];

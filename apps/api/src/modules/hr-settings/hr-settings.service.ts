@@ -26,6 +26,10 @@ const NEW_PHONE_TEXT: Record<RuleValues['NEW_PHONE'], string> = {
   FLAG: 'Flag its check-ins until HR approves the phone',
   ACCEPT: 'Approve it at once and sign the old phone out',
 };
+const FORGOTTEN_TEXT: Record<RuleValues['FORGOTTEN_CHECK_OUT'], string> = {
+  CLOSE: 'The day ends with the shift, and HR confirms the time',
+  LEAVE_OPEN: 'The day stays open until HR enters the time',
+};
 const NO_LONGER_HERE = 'A former user';
 
 /** The settings of HR for the whole company. Each change is a line with a first day, so days before keep what held then. */
@@ -115,6 +119,14 @@ export class HrSettingsService {
       if (value !== 'FLAG' && value !== 'ACCEPT') throw refused('value', 'Choose FLAG or ACCEPT.');
       return value;
     }
+    if (key === 'FORGOTTEN_CHECK_OUT') {
+      if (value !== 'CLOSE' && value !== 'LEAVE_OPEN') throw refused('value', 'Choose CLOSE or LEAVE_OPEN.');
+      return value;
+    }
+    if (key === 'CORRECTION_DAYS') {
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 31) throw refused('value', 'Enter a whole number from 1 to 31.');
+      return value;
+    }
     if (value === null) return null;
     const contact = (await possibleContacts(this.prisma, companyId)).find(({ userId }) => userId === value);
     if (!contact) throw new BadRequestException({ message: 'Choose the Owner or somebody who works for HR.', code: 'CONTACT_NOT_VALID', details: { field: 'value' } });
@@ -161,11 +173,14 @@ function knownKey(key: string): RuleKey {
 }
 
 /** Also when both are the same: a line that is replaced or taken back stands only in the history. That shows the login behind "userId" by name. */
-const valueChange = (key: RuleKey, from: Value, to: Value): HrChange => ({ field: key === 'HR_CONTACT' ? 'userId' : 'value', from, to });
+const valueChange = (key: RuleKey, from: Value, to: Value): HrChange => ({ field: key === 'HR_CONTACT' ? 'userId' : 'value', from: asText(from), to: asText(to) });
+const asText = (value: Value) => (value === null ? null : String(value));
 
 function inWords(key: RuleKey, value: Value, names: Names): string {
   if (key === 'NEW_PHONE') return NEW_PHONE_TEXT[value as RuleValues['NEW_PHONE']];
-  return value === null ? 'The Owner' : (names.get(value) ?? NO_LONGER_HERE);
+  if (key === 'FORGOTTEN_CHECK_OUT') return FORGOTTEN_TEXT[value as RuleValues['FORGOTTEN_CHECK_OUT']];
+  if (key === 'CORRECTION_DAYS') return value === 1 ? '1 day back' : `${value} days back`;
+  return value === null ? 'The Owner' : (names.get(String(value)) ?? NO_LONGER_HERE);
 }
 
 const shownLine = (key: RuleKey, { id, value, validFrom, setById, reason }: HrCompanyRule, names: Names): HrSettingLineDto => ({

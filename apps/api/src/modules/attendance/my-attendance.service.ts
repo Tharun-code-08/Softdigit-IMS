@@ -8,6 +8,7 @@ import { shopOn } from '../hr-setup/roster-day';
 import { formatDay } from '../payroll/pay-lines';
 import { loadPerson, loadPunches, type PersonFacts } from './attendance.loader';
 import { allowedShopIds, checkInRuleOn } from './check-in-rule';
+import { firstDayToAsk } from './correction-requests';
 import { attendanceDays, type Day } from './day-result';
 import { MeService, type Headers, type Me } from './me.service';
 import type { ListMyDaysDto, MyAttendanceDto } from './my-attendance.dto';
@@ -16,7 +17,8 @@ import { attendanceOff, notAnEmployee } from './punch-refusals';
 
 const MAX_DAYS = 62;
 const DAYS_AHEAD = 7;
-const add = (day: Date, days: number) => new Date(day.getTime() + days * 24 * 3600_000);
+const DAY = 24 * 3600_000;
+const add = (day: Date, days: number) => new Date(day.getTime() + days * DAY);
 
 /** What a person sees about their own attendance. */
 @Injectable()
@@ -37,6 +39,7 @@ export class MyAttendanceService {
     return {
       // Without a home shop every place counts: see judgeArrival.
       serverTime: now.toISOString(), way: rule.way, canCheckInOutside: rule.outside || homeId === null, days,
+      correctionDays: (today.getTime() - firstDayToAsk(person.settings, today).getTime()) / DAY,
       shops: allowedShopIds(homeId, rule)
         .map((id) => person.shops.find((shop) => shop.id === id)!)
         .map(({ id, name, latitude, longitude, radius }) => ({ id, name, latitude, longitude, radius })),
