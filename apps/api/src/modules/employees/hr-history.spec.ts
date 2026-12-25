@@ -98,12 +98,27 @@ describe('recordHrChanges', () => {
   const save = (field: string) =>
     recordHrChanges(tx, { id: 'u1', companyId: 'c1', isHr: true } as RequestUser, { action: 'EMPLOYEE_ADDED', people: ['e1', 'e2'].map((employeeId) => ({ employeeId, changes: [{ field, from: null, to: 'x' }] })) });
 
-  it('tells the Owner of each person who is added, and refuses what has to be told one by one', async () => {
+  it('tells the Owner of each person who is added, and of bank details that came with them', async () => {
     await save('name');
     const kept = lines.mock.lastCall[0].data as { id: string }[];
     expect(kept).toHaveLength(2);
     expect(alerts.mock.lastCall[0].data).toEqual(kept.map(({ id }) => ({ companyId: 'c1', historyId: id, kind: 'STAFF', marked: true })));
-    await expect(save('upiId')).rejects.toThrow('one by one');
-    expect(lines).toHaveBeenCalledTimes(1);
+    await save('upiId');
+    expect((alerts.mock.lastCall[0].data as { kind: string }[]).map(({ kind }) => kind)).toEqual(['BANK', 'STAFF', 'BANK', 'STAFF']);
+  });
+
+  it('writes a line for each person, and what the Owner has to be told of each', async () => {
+    const [lines, alerts] = [jest.fn(), jest.fn()];
+    const tx = { hrHistory: { createMany: lines }, hrOwnerAlert: { createMany: alerts } } as unknown as Prisma.TransactionClient;
+    const user = { id: 'u1', companyId: 'c1', isHr: true } as RequestUser;
+    const people = ['e1', 'e2'].map((employeeId) => ({ employeeId, changes: [{ field: 'component', to: 'PF' }] }));
+    await recordHrChanges(tx, user, { action: 'PAY_ENDED', reason: 'Why', people });
+    const { data } = lines.mock.lastCall[0];
+    expect(data).toEqual(people.map((person) => ({ ...person, id: expect.any(String), action: 'PAY_ENDED', reason: 'Why', companyId: 'c1', actorId: 'u1' })));
+    expect(alerts.mock.lastCall[0].data).toEqual(data.map(({ id }: { id: string }) => ({ companyId: 'c1', historyId: id, kind: 'PAY', marked: true })));
+
+    await recordHrChanges(tx, user, { action: 'ROSTER_DAYS_CHANGED', people });
+    expect(lines).toHaveBeenCalledTimes(2);
+    expect(alerts).toHaveBeenCalledTimes(1);
   });
 });

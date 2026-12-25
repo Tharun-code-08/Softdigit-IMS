@@ -256,6 +256,7 @@ export class ShopsService {
         checkInRulesCount,
         personRulesCount,
         checkInCount,
+        payrollCount,
       ] = await Promise.all([
         this.prisma.productPlant.count({ where: { shopId: id } }),
         this.prisma.storageLocation.count({ where: { shopId: id } }),
@@ -273,6 +274,7 @@ export class ShopsService {
         this.prisma.hrShopRules.count({ where: { shopId: id, OR: [{ latitude: { not: null } }, { attendanceFrom: { not: null } }] } }),
         this.prisma.hrPersonCheckInShop.count({ where: { shopId: id } }),
         this.prisma.hrPunch.count({ where: { shopId: id } }),
+        this.prisma.hrPayroll.count({ where: { defaultShopId: id } }),
       ]);
 
       const blockers: string[] = [];
@@ -284,6 +286,7 @@ export class ShopsService {
       if (holidayCount > 0) blockers.push('holidays');
       if (checkInRulesCount + personRulesCount > 0) blockers.push('check-in rules');
       if (checkInCount > 0) blockers.push('check-ins');
+      if (payrollCount > 0) blockers.push('payroll settings');
       return blockers;
     };
 
