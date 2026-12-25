@@ -25,7 +25,7 @@ import { BankYes } from '../hr-notice/bank-yes.service';
 import { bankYesMissing } from '../hr-notice/notice-refusals';
 import { workingPeriod } from '../hr-setup/roster-day';
 import { DocumentNumberService } from '../stock/document-number.service';
-import { bringAccountsUpToDate } from './account-store';
+import { bringAccountsUpToDate, bringPersonUpToDate } from './account-store';
 import { assertDepartmentOpen } from './departments.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import type { EmployeesExportedDto } from './dto/employees-exported.dto';
@@ -412,17 +412,21 @@ export class EmployeesService {
     if (employeeCode) await this.assertCodeFree(companyId, employeeCode, user, id);
 
     const needsBankYes = BANK_FIELDS.some((field) => dto[field]) && (await this.bankYes.isNeeded(companyId));
+    const who = { companyId, employeeId: id };
+    const sendsBank = BANK_FIELDS.some((field) => dto[field] !== undefined);
+    // An account whose day has come goes into the record first, or this edit would change the one before it. In a transaction
+    // of its own, so that it stays when the edit is refused: the page that is loaded again has to show the new account.
+    if (sendsBank) await bringPersonUpToDate(this.prisma, who);
     const { employee, changes } = await this.prisma.$transaction(async (tx) => {
       // Also without another manager: a last day can take back a coming one.
       if (hasPeopleParts) await lockManagers(tx, companyId);
       // One edit at a time, and none while the start-up job moves this person's numbers. The record is read again under
       // the lock, or the history could name this person for a change somebody else made a moment ago.
       await tx.$queryRaw`SELECT id FROM employees WHERE id = ${id}::uuid FOR UPDATE`;
-      const who = { companyId, employeeId: id };
       const clock = { now: new Date(), timeZone: await companyTimeZone(tx, companyId) };
       const today = businessDate(clock.now, clock.timeZone);
-      // An account whose day has come goes into the record first, or this edit would change the one before it.
-      if (BANK_FIELDS.some((field) => dto[field] !== undefined)) await bringAccountsUpToDate(tx, who, today, { id: null, now: clock.now });
+      // Again under the lock: midnight can have come since, or another change.
+      if (sendsBank) await bringAccountsUpToDate(tx, who, today, { id: null, now: clock.now });
       const current = await tx.employee.findUniqueOrThrow({ where: { id }, include: { secrets: secretsSelect } });
       if (hasPeopleParts && dto.version !== undefined && dto.version !== current.recordVersion) await assertUnchanged(tx, dto.version, { version: current.recordVersion, ...(await lastChange(tx, who)) });
       const isHidden = isPayHiddenFrom(user, current);

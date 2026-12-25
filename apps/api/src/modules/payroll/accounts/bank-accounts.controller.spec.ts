@@ -101,6 +101,12 @@ describe('the addresses of bank accounts over HTTP', () => {
     await call('delete', '/x?version=3').expect(400);
   });
 
+  it('ask for the name when it is missing or no text, and speak of its length only when it is too long', async () => {
+    const said = async (holder: unknown) => (await call('post', '', { ...BANK, holder }).expect(400)).body.error.message;
+    for (const holder of [undefined, 5, '', ['Asha']]) expect(await said(holder)).toBe('Type the name on the account.');
+    expect(await said('x'.repeat(151))).toBe('The name can have at most 150 letters.');
+  });
+
   it('never answer a wrong number', async () => {
     const { text } = await call('post', '', { ...BANK, account: '5000.1111.2222' }).expect(400);
     expect(text).toContain('Account number: type the full number, 4 to 30 letters and digits.');

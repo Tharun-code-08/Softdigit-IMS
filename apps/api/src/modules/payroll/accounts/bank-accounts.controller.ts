@@ -42,7 +42,7 @@ export class BankAccountsController {
   @ApiResponse({ status: 200, type: BankAccountsAnswerDto })
   @ApiResponse({ status: 400, description: 'details.field names the field that is wrong. Nothing was saved.' })
   @ApiResponse({ status: 409, description: `BANK_YES_MISSING. ${MEANWHILE}` })
-  @ApiResponse({ status: 503, description: 'The server has no key to encrypt the number with.' })
+  @ApiResponse({ status: 503, description: 'The server has no key to encrypt numbers with, or an old number of this person is not encrypted yet.' })
   add(@CurrentUser() user: RequestUser, @Id() employeeId: string, @Body(new NamedFields(NewBankAccountDto)) dto: Checked<NewBankAccountDto>): Promise<BankAccountsDto> {
     return this.accounts.add(user, employeeId, dto);
   }

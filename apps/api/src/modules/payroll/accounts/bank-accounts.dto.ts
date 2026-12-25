@@ -32,9 +32,10 @@ export class NewBankAccountDto {
   @ApiPropertyOptional({ type: String, nullable: true, maxLength: 150, description: `The name as the bank has it. ${NONE}`, example: 'Asha Raman' })
   @TidyText()
   @With(HrAccountWay.BANK)
+  // Above the others: of several that are wrong the lowest one speaks.
+  @MaxLength(150, { message: 'The name can have at most 150 letters.' })
   @IsString({ message: SAY.holder })
   @IsNotEmpty({ message: SAY.holder })
-  @MaxLength(150, { message: 'The name can have at most 150 letters.' })
   holder?: string | null;
 
   @ApiPropertyOptional({ type: String, nullable: true, description: 'The full number. Answers show only its end', example: '500011112222' })

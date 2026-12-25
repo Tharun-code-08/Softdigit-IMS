@@ -51,6 +51,12 @@ export async function bringAccountsUpToDate(tx: Tx, who: Who, today: Date, by: B
   return added;
 }
 
+/** The same in a transaction of its own, which locks the person. */
+export const bringPersonUpToDate = (prisma: PrismaService, who: Who, now = new Date()): Promise<number> => prisma.$transaction(async (tx) => {
+  if (!(await lockEmployee(tx, who.companyId, who.employeeId))) return 0;
+  return bringAccountsUpToDate(tx, who, await companyToday(tx, who.companyId, now), { id: null, now });
+});
+
 /** Enters an account from a day on, with the person locked and up to date. One from today goes into the record at once. */
 export async function enterAccount(tx: Tx, who: Who, { way, from, facts }: { way: HrAccountWay; from: Date; facts: AccountFacts }, today: Date, by: By): Promise<void> {
   // One from the same day that has not started never will. Left behind, it would come back when this one is taken back.
@@ -68,10 +74,13 @@ async function addLine(tx: Tx, who: Who, { way, validFrom, applied, facts: { hol
 
 async function copyToRecord(tx: Tx, who: Who, { way, holder, ifsc, upiId, sealed }: AccountLine, today: Date): Promise<void> {
   const data = way === 'UPI' ? { upiId } : { bankAccountName: holder, bankIfsc: ifsc, bankAccountNumber: null };
-  await tx.employee.update({ where: { id: who.employeeId }, data, select: { id: true } });
+  // A page that still shows the account before must not change this one.
+  await tx.employee.update({ where: { id: who.employeeId }, data: { ...data, recordVersion: { increment: 1 } }, select: { id: true } });
   if (way === 'BANK') await saveSealed(tx, who, KIND, sealed);
   // With earlier ones, if the server was down on their days.
   await tx.hrBankAccount.updateMany({ where: { ...who, way, applied: false, validFrom: { lte: today } }, data: { applied: true } });
+  // The record had one of a later day if the clocks of the company were set back. Its day comes again.
+  await tx.hrBankAccount.updateMany({ where: { ...who, way, applied: true, validFrom: { gt: today } }, data: { applied: false } });
 }
 
 /** Whose lines and record do not say the same. Without a lock: whoever is found is read again under one. */
@@ -90,9 +99,7 @@ export async function bringCompanyAccounts(prisma: PrismaService, companyId: str
   const today = await companyToday(prisma, companyId, now);
   let added = 0;
   for (const employeeId of await whoIsDue(prisma, companyId, today)) {
-    await attempt(`The bank account of employee ${employeeId}`, async () => {
-      added += await prisma.$transaction(async (tx) => ((await lockEmployee(tx, companyId, employeeId)) ? bringAccountsUpToDate(tx, { companyId, employeeId }, today, { id: null, now }) : 0));
-    });
+    await attempt(`The bank account of employee ${employeeId}`, async () => { added += await bringPersonUpToDate(prisma, { companyId, employeeId }, now); });
   }
   return added;
 }

@@ -57,13 +57,15 @@ export const isFullAadhaar = (value: string) => /^\d{12}$/.test(value.replace(/[
 /** Part of what the seal is bound to, so a sealed number copied to another person or field does not open. */
 const secretName = (employeeId: string, kind: EmployeeSecretKind) => `employee:${employeeId}:${kind}`;
 
+export const noVaultKey = () => new ServiceUnavailableException('Bank and ID numbers cannot be saved or shown: encryption is not set up on the server.');
+
 /** A key problem must not look like a mistake of the person who types, and must not stop the rest of the API. */
 function withKeys<T>(work: () => T): T {
   try {
     return work();
   } catch (error) {
     if (!(error instanceof VaultUnavailableError)) throw error;
-    throw new ServiceUnavailableException('Bank and ID numbers cannot be saved or shown: encryption is not set up on the server.');
+    throw noVaultKey();
   }
 }
 

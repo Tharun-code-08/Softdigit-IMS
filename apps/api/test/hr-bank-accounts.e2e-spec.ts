@@ -200,7 +200,9 @@ async function migrate(tx: Prisma.TransactionClient): Promise<void> {
   });
 
   describe('the lines and the record of a person', () => {
-    const office = new HrOffice({ isEnabled: async () => false } as never);
+    /** With the newer parts of HR the form sends the version that it was opened with. */
+    let hasPeopleParts = false;
+    const office = new HrOffice({ isEnabled: async (_: string, feature: string) => feature === 'hr-people' && hasPeopleParts } as never);
     let employees: EmployeesService;
     let accounts: BankAccountsService;
     let upkeep: JobUpkeepService;
@@ -213,6 +215,7 @@ async function migrate(tx: Prisma.TransactionClient): Promise<void> {
       upkeep = new JobUpkeepService(prisma, office);
     });
     beforeEach(() => {
+      hasPeopleParts = false;
       owner = { id: randomUUID(), companyId, role: RoleName.OWNER, permissions: ['employee:write', 'employee:private'] } as RequestUser;
       at('2026-12-25T12:00:00+05:30');
     });
@@ -223,7 +226,7 @@ async function migrate(tx: Prisma.TransactionClient): Promise<void> {
     /** As over HTTP: inside the company, never above it. */
     const inCompany = <T>(work: () => Promise<T>) => TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await work());
     const add = async (dto: object = {}) => (await inCompany(() => employees.create(owner, { name: 'Asha', employeeCode: `E${++seq}`, ...dto }))).id;
-    const edit = (id: string, dto: Record<string, string | null>) => inCompany(() => employees.update(owner, id, dto as UpdateEmployeeDto));
+    const edit = (id: string, dto: Record<string, string | number | null>) => inCompany(() => employees.update(owner, id, dto as UpdateEmployeeDto));
     const ACCOUNT = { bankAccountName: 'Asha', bankAccountNumber: NUMBER, bankIfsc: 'HDFC0000123' };
     const versionOf = async (id: string) => (await prisma.employee.findUniqueOrThrow({ where: { id } })).recordVersion;
     const enter = async (id: string, from: string, account: string | null, more: Partial<NewBankAccountDto> = {}) => {
@@ -331,6 +334,15 @@ async function migrate(tx: Prisma.TransactionClient): Promise<void> {
       expect(await linesOf(id)).toEqual([`BANK 2026-12-25: Asha ${NUMBER}`, 'UPI 2026-12-25: asha@bank']);
     });
 
+    it('while a number still stands in the plain column no other account is entered: that one would be lost', async () => {
+      const id = await hire(prisma, { bankAccountName: 'Asha', bankAccountNumber: NUMBER });
+      for (const account of [null, OTHER]) expect(await refusal(enter(id, '2026-12-25', account))).toBe('503 Bank and ID numbers cannot be saved or shown: encryption is not set up on the server.');
+      expect((await prisma.employee.findUniqueOrThrow({ where: { id } })).bankAccountNumber).toBe(NUMBER);
+      await new EmployeeSecretsBackfillService(prisma, office).moveAll();
+      await enter(id, '2026-12-25', OTHER);
+      expect(await linesOf(id)).toEqual([`BANK 2026-12-25: Asha ${NUMBER}`, `BANK 2026-12-25: Asha ${OTHER} ICIC0000456`]);
+    });
+
     it('a coming account goes into the record on its first day, however often the server starts then', async () => {
       const id = await add(ACCOUNT);
       await enter(id, '2027-02-01', OTHER);
@@ -338,16 +350,123 @@ async function migrate(tx: Prisma.TransactionClient): Promise<void> {
       at('2027-01-31T23:59:00+05:30');
       await hourly();
       expect(await recordOf(id)).toBe(`Asha ${NUMBER} HDFC0000123`);
-      const version = await versionOf(id);
       at('2027-02-01T00:01:00+05:30');
       for (let start = 0; start < 2; start += 1) {
         await hourly();
         expect(await recordOf(id)).toBe(`Asha ${OTHER} ICIC0000456`);
         expect(await linesOf(id)).toEqual([`BANK 2026-12-25: Asha ${NUMBER} HDFC0000123`, `BANK 2027-02-01: Asha ${OTHER} ICIC0000456`]);
       }
-      // Nobody has changed the person: a page that is open can still be saved.
-      expect(await versionOf(id)).toBe(version);
       expect(await historyOf(id)).toHaveLength(3);
+    });
+
+    describe('a page that was opened before the first day of a new account', () => {
+      let meena: { id: string; roleId: string };
+      beforeAll(async () => {
+        const { id: roleId } = await prisma.role.findFirstOrThrow({ where: { name: RoleName.OWNER } });
+        meena = await prisma.user.create({ data: { name: 'Meena Iyer', email: `ba-${tag.toLowerCase()}@e2e.local`, passwordHash: 'x', roleId } });
+      });
+      beforeEach(async () => {
+        await prisma.companyMembership.create({ data: { userId: meena.id, companyId, roleId: meena.roleId } });
+        owner.id = meena.id;
+        hasPeopleParts = true;
+      });
+
+      /** Account A today, B from 1 January, and the version of a page that is opened on 31 December. */
+      async function opened() {
+        at('2026-12-25T12:00:00+05:30');
+        const id = await add(ACCOUNT);
+        await enter(id, '2027-01-01', OTHER);
+        at('2026-12-31T18:00:00+05:30');
+        const version = await versionOf(id);
+        at('2027-01-01T00:10:00+05:30');
+        return { id, version };
+      }
+      const started = [`BANK 2026-12-25: Asha ${NUMBER} HDFC0000123`, `BANK 2027-01-01: Asha ${OTHER} ICIC0000456`];
+      const CHANGED = '409 CHANGED_MEANWHILE Meena Iyer changed this after you opened the page. Reload it.';
+
+      for (const [how, hasRun] of [['the job has brought it', true], ['the save itself brings it', false]] as const) it(`changes nothing of the new account when ${how} into the record`, async () => {
+        const { id, version } = await opened();
+        if (hasRun) await hourly();
+        await expect(edit(id, { bankIfsc: 'HDFC0000999', version })).rejects.toMatchObject({ response: { code: 'CHANGED_MEANWHILE', details: { by: 'Meena Iyer', at: '2026-12-31T18:30:00.000Z' } } });
+        // Also where nobody else has brought it in: the page that is loaded again has to show it.
+        expect(await recordOf(id)).toBe(`Asha ${OTHER} ICIC0000456`);
+        expect(await linesOf(id)).toEqual(started);
+        await edit(id, { bankIfsc: 'ICIC0000999', version: await versionOf(id) });
+        expect(await linesOf(id)).toEqual([...started, `BANK 2027-01-01: Asha ${OTHER} ICIC0000999`]);
+      });
+
+      it('saves another field as long as the record has not changed, and is refused after that', async () => {
+        const [before, after] = [await opened(), await opened()];
+        await edit(before.id, { phone: '9000000161', version: before.version });
+        expect(await recordOf(before.id)).toBe(`Asha ${NUMBER} HDFC0000123`);
+        await hourly();
+        expect(await refusal(edit(after.id, { phone: '9000000161', version: after.version }))).toBe(CHANGED);
+        expect(await recordOf(before.id)).toBe(`Asha ${OTHER} ICIC0000456`);
+      });
+
+      it('enters and takes back nothing on the card of the accounts', async () => {
+        for (const hasRun of [true, false]) {
+          const { id, version } = await opened();
+          const { lines: [line] } = await inCompany(() => accounts.of(owner, id));
+          if (hasRun) await hourly();
+          expect(await refusal(enter(id, '2027-01-01', '700055556666', { version }))).toBe(CHANGED);
+          expect(await refusal(inCompany(() => accounts.takeBack(owner, id, line.id, version)))).toBe(CHANGED);
+          expect(await recordOf(id)).toBe(`Asha ${OTHER} ICIC0000456`);
+          await enter(id, '2027-01-01', '700055556666');
+          expect(await linesOf(id)).toEqual([...started, 'BANK 2027-01-01: Asha 700055556666 ICIC0000456']);
+        }
+      });
+
+      it('names whoever changed the person after that day began', async () => {
+        const { id, version } = await opened();
+        await hourly();
+        at('2027-01-01T09:00:00+05:30');
+        owner.id = randomUUID();
+        await edit(id, { phone: '9000000161' });
+        await expect(edit(id, { phone: '9000000162', version })).rejects.toMatchObject({ response: { details: { by: 'A former user', at: '2027-01-01T03:30:00.000Z' } } });
+      });
+
+      it('is saved as before where no account was entered ahead', async () => {
+        const id = await add(ACCOUNT);
+        at('2026-12-31T18:00:00+05:30');
+        await older(id, OTHER, { upiId: 'asha@bank' });
+        const version = await versionOf(id);
+        at('2027-01-01T00:10:00+05:30');
+        await hourly();
+        await edit(id, { bankIfsc: 'HDFC0000999', version });
+        expect([await versionOf(id), await recordOf(id)]).toEqual([version + 1, `Asha ${OTHER} HDFC0000999 asha@bank`]);
+      });
+    });
+
+    describe('after the clocks of the company were set back over a day', () => {
+      const zone = (timeZone: string) => prisma.tenantRegionalSettings.upsert({ where: { companyId }, create: { companyId, timeZone }, update: { timeZone } });
+
+      it('an account that the record has cannot be taken back', async () => {
+        const id = await add(ACCOUNT);
+        at('2026-12-26T02:00:00+05:30');
+        await enter(id, '2026-12-26', OTHER);
+        await zone('America/New_York');
+        await hourly();
+        expect(await refusal(takeBack(id, '2026-12-26'))).toBe('409 ACCOUNT_HAS_STARTED This account has started. Enter another one from today instead.');
+        expect(await hourly()).toMatchObject({ failed: 0 });
+        expect(await linesOf(id)).toEqual([`BANK 2026-12-25: Asha ${NUMBER} HDFC0000123`, `BANK 2026-12-26: Asha ${OTHER} ICIC0000456`]);
+        expect(await recordOf(id)).toBe(`Asha ${OTHER} ICIC0000456`);
+      });
+
+      it('an account that gives way to another one until its day comes back on that day', async () => {
+        const id = await add(ACCOUNT);
+        at('2026-12-27T02:00:00+05:30');
+        await enter(id, '2026-12-27', OTHER);
+        await zone('America/New_York');
+        await enter(id, '2026-12-26', null);
+        expect(await recordOf(id)).toBe('none');
+        const lines = [`BANK 2026-12-25: Asha ${NUMBER} HDFC0000123`, 'BANK 2026-12-26: none', `BANK 2026-12-27: Asha ${OTHER} ICIC0000456`];
+        expect(await linesOf(id)).toEqual([...lines.slice(0, 2), `${lines[2]} (coming)`]);
+        at('2026-12-27T00:40:00-05:00');
+        await hourly();
+        expect(await linesOf(id)).toEqual(lines);
+        expect(await recordOf(id)).toBe(`Asha ${OTHER} ICIC0000456`);
+      });
     });
 
     it('its first day begins by the clocks of the company', async () => {
@@ -434,6 +553,9 @@ async function migrate(tx: Prisma.TransactionClient): Promise<void> {
       await enter(id, '2027-02-01', OTHER);
       at('2027-02-01T00:10:00+05:30');
       expect((await inCompany(() => accounts.of(owner, id))).lines.map(({ state, account }) => `${state} ${account}`)).toEqual(['CURRENT •••• 4444', 'PAST •••• 2222']);
+      // The first try finds that the record is still behind, and brings the account in.
+      expect(await refusal(takeBack(id, '2027-02-01'))).toMatch(/^409 CHANGED_MEANWHILE/);
+      expect(await recordOf(id)).toBe(`Asha ${OTHER} ICIC0000456`);
       expect(await refusal(takeBack(id, '2027-02-01'))).toMatch(/^409 ACCOUNT_HAS_STARTED/);
     });
 

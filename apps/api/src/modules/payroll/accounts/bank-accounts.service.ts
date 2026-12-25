@@ -9,9 +9,9 @@ import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { companyToday } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { bringAccountsUpToDate, enterAccount, loadLines, opener } from '../../employees/account-store';
+import { bringAccountsUpToDate, bringPersonUpToDate, enterAccount, loadLines, opener } from '../../employees/account-store';
 import { accountChanges, accountOn, accountState, type AccountFacts } from '../../employees/bank-accounts';
-import { maskNumber, sealedNumber } from '../../employees/employee-secrets';
+import { maskNumber, noVaultKey, sealedNumber } from '../../employees/employee-secrets';
 import { recordHrChange, type AccountAction, type HrChange } from '../../employees/hr-history';
 import { lastChange } from '../../employees/last-change';
 import { noEmployee } from '../../hr-job/job-refusals';
@@ -91,8 +91,9 @@ export class BankAccountsService {
     return this.write(user, employeeId, version, async ({ tx, who, lines, today }) => {
       const line = lines.find(({ id }) => id === lineId);
       if (!line) throw new NotFoundException({ code: 'ACCOUNT_NOT_FOUND', message: 'This account was not found. It may have been taken back already.' });
-      const { way, validFrom } = line;
-      if (!validFrom || validFrom <= today) throw new ConflictException({ code: 'ACCOUNT_HAS_STARTED', message: 'This account has started. Enter another one from today instead.' });
+      const { way, validFrom, applied } = line;
+      // One that is in the record can lie ahead again when the clocks of the company were set back.
+      if (applied || !validFrom || validFrom <= today) throw new ConflictException({ code: 'ACCOUNT_HAS_STARTED', message: 'This account has started. Enter another one from today instead.' });
       await tx.hrBankAccount.delete({ where: { id: lineId } });
       const changes = accountChanges(line, accountOn(lines.filter((other) => other !== line), way, validFrom), opener(who));
       return { action: 'BANK_ACCOUNT_TAKEN_BACK', changes: [...changes, { field: 'from', from: formatDay(validFrom), to: null }] };
@@ -104,17 +105,22 @@ export class BankAccountsService {
     const who = { companyId, employeeId };
     const rules = await this.hrOffice.rulesFor(user);
     rules.assertMayChangePeople();
+    // What has started, and what an older server wrote into the record. In a transaction of its own, so that it stays when
+    // the change is refused: the page that is loaded again has to show it.
+    await bringPersonUpToDate(this.prisma, who);
     const done = await this.prisma.$transaction(async (tx) => {
       const person = await lockEmployee(tx, companyId, employeeId);
       if (!person) throw noEmployee();
       assertPayShown(user, person);
       rules.assertNotOwn(person);
-      const { recordVersion } = await tx.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { recordVersion: true } });
-      if (version !== recordVersion) await assertUnchanged(tx, version, { version: recordVersion, ...(await lastChange(tx, who)) });
       const now = new Date();
       const today = await companyToday(tx, companyId, now);
-      // What an older server wrote into the record becomes a line of its own first.
+      // Again under the lock: midnight can have come since, or another change.
       await bringAccountsUpToDate(tx, who, today, { id: null, now });
+      const { recordVersion, bankAccountNumber } = await tx.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { recordVersion: true, bankAccountNumber: true } });
+      if (version !== recordVersion) await assertUnchanged(tx, version, { version: recordVersion, ...(await lastChange(tx, who)) });
+      // A number that is not encrypted yet has no line, so another account would take its place without a trace.
+      if (bankAccountNumber) throw noVaultKey();
       const change = await work({ tx, who, lines: await loadLines(tx, who), today, by: { id: user.id, now } });
       if (!change) return null;
       await tx.employee.update({ where: { id: employeeId }, data: { recordVersion: { increment: 1 }, updatedById: user.id }, select: { id: true } });
