@@ -11,6 +11,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { hasLeft } from '../employees/leaving';
 import { savedWholeAadhaar } from '../employees/whole-aadhaar';
 import { NoticePeopleService } from '../hr-notice/notice-people.service';
+import { peopleWithoutOpening } from '../hr-leave/leave.loader';
 import { ruleOn } from '../hr-settings/company-rules';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { possibleContacts } from '../hr-settings/hr-contact';
@@ -19,7 +20,7 @@ import { HrShopsService } from '../hr-setup/hr-shops.service';
 import { numberProblem, numbersUsedTwice } from '../staff-logins/phone-numbers';
 import { StaffLoginsService } from '../staff-logins/staff-logins.service';
 import { byName, needsTamil, peopleFacts, type Named, type PeopleFacts } from './setup-facts';
-import { attendanceLines, peopleLines, type Attendance, type Contact, type Notice, type Numbers, type WholeAadhaar } from './setup-lines';
+import { attendanceLines, leaveLines, peopleLines, type Attendance, type Contact, type Notice, type Numbers, type WholeAadhaar } from './setup-lines';
 import type { SetupLineDto } from './setup-list.dto';
 
 const DECEMBER = 11;
@@ -47,7 +48,7 @@ export class SetupListService {
     const today = await companyToday(this.prisma, companyId);
     const everybody = await this.everybody(companyId);
     const facts = peopleFacts(everybody, today);
-    const isOn = (feature: 'hr-app-logins' | 'hr-notice' | 'hr-attendance') => this.flags.isEnabled(companyId, feature);
+    const isOn = (feature: 'hr-app-logins' | 'hr-notice' | 'hr-attendance' | 'hr-leave') => this.flags.isEnabled(companyId, feature);
     const people = peopleLines({
       facts,
       numbers: numbersOf(everybody, facts),
@@ -57,7 +58,16 @@ export class SetupListService {
       wholeAadhaar: await this.wholeAadhaar(user, everybody),
       leaversWithLogin: await this.leaversWithLogin(companyId, everybody, today),
     });
-    return (await isOn('hr-attendance')) ? [...people, ...attendanceLines(await this.attendance(user, companyId, today, facts))] : people;
+    return [
+      ...people,
+      ...((await isOn('hr-attendance')) ? attendanceLines(await this.attendance(user, companyId, today, facts)) : []),
+      ...((await isOn('hr-leave')) ? leaveLines(await this.withoutOpening(companyId)) : []),
+    ];
+  }
+
+  private async withoutOpening(companyId: string): Promise<Named[] | null> {
+    const people = await peopleWithoutOpening(this.prisma, companyId);
+    return people && named(people);
   }
 
   private everybody(companyId: string) {

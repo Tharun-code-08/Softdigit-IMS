@@ -10,7 +10,7 @@ const sheet = (...rows: Typed[][]) => rows.map((row) => row.map(cell));
 const works = (id: string, employeeCode: string, name: string, more: Parameters<typeof person>[0] = {}): OpeningPerson => ({ ...person(more), id, employeeCode, name });
 const asha = works('asha', 'EMP-00012', 'Asha Rao');
 const COMPANY: OpeningCompany = {
-  start: leaveFrom('2027-01-01'), law: LAW, own: 'hr',
+  start: leaveFrom('2027-01-01'), law: LAW, own: ['hr'],
   types: [earned(), leaveType(), leaveType({ id: 'interns', kind: 'OTHER', name: 'Study leave' }, rules({ forWhom: ['INTERN'] }))],
   people: [
     asha, works('hr', 'EMP-00001', 'Meena Iyer'), works('left', 'EMP-00005', 'Joseph Paul', { left: '2026-12-31' }), works('joins', 'EMP-00020', 'Bala Kumar', { joined: '2027-01-02' }),

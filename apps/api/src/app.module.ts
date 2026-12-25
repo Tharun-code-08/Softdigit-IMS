@@ -70,6 +70,7 @@ import { HrAppModule } from './modules/hr-app/hr-app.module';
 import { EmployeeImportModule } from './modules/employee-import/employee-import.module';
 import { HrDocumentsModule } from './modules/hr-documents/hr-documents.module';
 import { HrJobModule } from './modules/hr-job/hr-job.module';
+import { HrLeaveModule } from './modules/hr-leave/hr-leave.module';
 import { HrNoticeModule } from './modules/hr-notice/hr-notice.module';
 import { HrOwnerAlertsModule } from './modules/hr-owner-alerts/hr-owner-alerts.module';
 import { HrRolesModule } from './modules/hr-roles/hr-roles.module';
@@ -267,6 +268,7 @@ const envFileCandidates = resolveEnvFilePaths(__dirname);
     EmployeeImportModule,
     HrDocumentsModule,
     HrJobModule,
+    HrLeaveModule,
     StaffLoginsModule,
     HrAppModule,
     HrRolesModule,

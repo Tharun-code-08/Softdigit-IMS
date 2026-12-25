@@ -12,6 +12,8 @@ export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 /** What the file may take unpacked. 500 people need less than one of these. */
 const MOST_UNPACKED_BYTES = 20 * 1024 * 1024;
 export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** The reason in the history of what a file has changed. */
+export const FROM_A_FILE = 'From an Excel file';
 
 /** What is refused as a whole, each with its code. What is wrong in a row stands in the result of the check. */
 const wrongFile = (code: string, message: string) => new BadRequestException({ code, message, details: { field: 'file' } });
@@ -113,7 +115,7 @@ export class Row<Column extends string> {
 const hasValue = (cell: SheetCell | undefined) => !!cell && cell.kind !== 'merged';
 
 /** Names of columns are typed with either apostrophe. */
-const asHeader = (name: string) => same(name).replace(/'/g, '’');
+export const asHeader = (name: string) => same(name).replace(/'/g, '’');
 
 export type Header<Column extends string> = { columnOf: Map<Column, number>; problems: Problem[] };
 

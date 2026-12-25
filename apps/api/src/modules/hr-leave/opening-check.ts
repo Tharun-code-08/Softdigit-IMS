@@ -7,7 +7,7 @@ import { workingPeriod } from '../hr-setup/roster-day';
 import { versionOn } from '../hr-setup/shift-times';
 import { formatDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
-import { openingOf, smallestOpening } from './balance';
+import { isInHundredths, openingOf, smallestOpening } from './balance';
 import { isFor, type LeavePerson } from './credits';
 import { hasBalance, inDays, leastOf, type LeaveStart, type TypeFacts } from './leave-rules';
 
@@ -23,8 +23,8 @@ export type OpeningCompany = {
   law: readonly LawRow[];
   types: readonly TypeFacts[];
   people: OpeningPerson[];
-  /** The record of the person who sends the file. Null for the Owner, who may enter their own. */
-  own: string | null;
+  /** The records of the person who sends the file. None for the Owner, who may enter their own. */
+  own: readonly string[];
 };
 
 const [NUMBER, NAME] = ['Employee number', 'Name'];
@@ -36,11 +36,26 @@ const LONGEST = { number: 30, name: 150 };
 export const openingTypes = (types: readonly TypeFacts[], { from }: LeaveStart): TypeFacts[] =>
   types.filter(({ kind, archived, restoredOn, versions }) => hasBalance(kind) && !archived && !(restoredOn && restoredOn > from) && !!versionOn(versions, from));
 
+/** A type that is no longer for somebody can keep what was saved for it, or lose it. */
+export const hasOpening = (person: LeavePerson, type: TypeFacts, { from }: LeaveStart): boolean => isFor(person, type, from) || openingOf(person.lines, type.id) !== null;
+
+/** Why somebody cannot have this number as their opening balance; null: they can. */
+export function wrongOpening(person: LeavePerson, type: TypeFacts, start: LeaveStart, days: number): { code: 'NOT_FOR_THEM' } | { code: 'TOO_LOW'; least: number } | null {
+  const saved = openingOf(person.lines, type.id) ?? 0;
+  if (days > saved && !isFor(person, type, start.from)) return { code: 'NOT_FOR_THEM' };
+  // Only a lower number can bring a balance below zero.
+  const least = days < saved ? smallestOpening(person, type, start) : 0;
+  return days < least ? { code: 'TOO_LOW', least } : null;
+}
+
+export const WRONG_DAYS = 'Type a number from 0 to 365 with at most two decimals.';
+export const isDaysOfOpening = (days: unknown): days is number => typeof days === 'number' && days >= 0 && days <= 365 && isInHundredths(days);
+
 /** Typed as a number or as text. What a formula leaves behind is rounded: 4.199999999999999 is 4.2. */
 const numberOfDays: CellReader<number> = ({ kind, text }) => {
   const typed = kind === 'number' || (kind === 'text' && /^\d*\.?\d+$/.test(text)) ? Number(text) : NaN;
   const days = Math.round(typed * 100) / 100;
-  if (!(days >= 0 && days <= 365 && Math.abs(days - typed) < 0.000_001)) throw new CellProblem('BAD_DAYS', 'Type a number from 0 to 365 with at most two decimals.');
+  if (!(isDaysOfOpening(days) && Math.abs(days - typed) < 0.000_001)) throw new CellProblem('BAD_DAYS', WRONG_DAYS);
   return days;
 };
 
@@ -84,7 +99,7 @@ function personOf(row: Row<string>, byNumber: ReadonlyMap<string, OpeningPerson[
   const person = alike.find(({ employeeCode }) => employeeCode === code) ?? (alike.length === 1 ? alike[0] : null);
   if (!person) return refuse('NUMBER_UNKNOWN', 'Nobody here has this number.');
   if (!workingPeriod(person, start.from, start.from)) return refuse('NOT_HERE_THEN', `${person.name} does not work here on ${inWords(start.from)}. Delete the row.`);
-  if (person.id === own) return refuse('OWN_RECORD', 'This is your own record. The Owner enters it. Delete the row.');
+  if (own.includes(person.id)) return refuse('OWN_RECORD', 'This is your own record. The Owner enters it. Delete the row.');
   const name = row.shown(NAME, LONGEST.name);
   if (name && same(name) !== same(person.name)) row.warn(NAME, 'OTHER_NAME', `${person.employeeCode} is ${person.name} here.`);
   return person;
@@ -97,15 +112,10 @@ function daysOf(row: Row<string>, person: OpeningPerson, types: readonly TypeFac
   for (const type of types) {
     const typed = row.isEmpty(type.name) ? 0 : row.read(type.name, numberOfDays);
     if (typed === null) continue;
-    const saved = openingOf(person.lines, type.id) ?? 0;
-    // What was saved while the type was still for them can stay, or be taken back.
-    if (!isFor(person, type, start.from) && !(saved && typed <= saved)) {
-      if (typed) row.error(type.name, 'NOT_FOR_THEM', 'This type is not for this person. Leave it empty.');
-      continue;
-    }
-    // Only a lower number can bring a balance below zero.
-    const least = typed < saved ? smallestOpening(person, type, start) : 0;
-    if (typed < least) row.error(type.name, 'TOO_LOW', `At least ${inDays(least)}. Otherwise a balance falls below zero.`);
+    const wrong = wrongOpening(person, type, start, typed);
+    if (wrong?.code === 'NOT_FOR_THEM') row.error(type.name, wrong.code, 'This type is not for this person. Leave it empty.');
+    if (!hasOpening(person, type, start)) continue;
+    if (wrong?.code === 'TOO_LOW') row.error(type.name, wrong.code, `At least ${inDays(wrong.least)}. Otherwise a balance falls below zero.`);
     if (type.kind === 'EARNED' && limit && typed > limit) row.warn(type.name, 'OVER_LIMIT', `More than the ${limit} days the law lets people save up. They are taken as they are.`);
     days.set(type.id, typed);
   }

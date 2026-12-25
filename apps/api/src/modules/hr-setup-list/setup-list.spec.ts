@@ -1,5 +1,5 @@
 import { needsTamil, peopleFacts, type PersonRow } from './setup-facts';
-import { attendanceLines, names, peopleLines, type Attendance, type People } from './setup-lines';
+import { attendanceLines, leaveLines, names, peopleLines, type Attendance, type People } from './setup-lines';
 
 const day = (text: string) => new Date(`${text}T00:00:00Z`);
 const TODAY = day('2026-12-24');
@@ -158,4 +158,12 @@ describe('the lines about attendance', () => {
     expect(lines({ firstDay: { hasAny: true, without: [nagar] } }).firstDay).toEqual(['LOOK', 1, 'T. Nagar has none yet.']);
     expect(lines({ firstDay: { hasAny: false, without: [] } }).firstDay[0]).toBe('MISSING');
   });
+});
+
+it('the line about leave: its first day, and then who has no opening balance', () => {
+  const line = { key: 'openingBalances', group: 'LEAVE' };
+  expect(leaveLines(null)).toEqual([{ ...line, state: 'MISSING', count: 0, text: 'Leave has no first day yet.', to: '/hr/settings/leave' }]);
+  expect(leaveLines([asha, bala])).toEqual([{ ...line, state: 'MISSING', count: 2, text: 'Asha and Bala have no opening balance.', to: '/hr/leave/balances/import' }]);
+  expect(leaveLines([asha])).toEqual([{ ...line, state: 'MISSING', count: 1, text: 'Asha has no opening balance.', to: '/hr/leave/balances?open=asha' }]);
+  expect(leaveLines([])).toEqual([{ ...line, state: 'DONE', count: 0, text: 'Everybody has one.', to: '/hr/leave/balances' }]);
 });

@@ -209,6 +209,7 @@ const YEARLY = { credit: 'YEARLY', days: 12, afterMonths: 0, joining: 'ALL', car
       const of = await company();
       await addRules(of, of.casual, { credit: 'MONTHLY', validFrom: parseDay('2027-04-01') });
       expect(await refusal(set(of, 'LEAVE_FROM', '2027-03-01'))).toBe('409 CREDIT_WITH_THE_YEAR');
+      await expect(set(of, 'LEAVE_FROM', '2027-03-01')).rejects.toThrow('This does not fit the leave type "Casual leave". How the days are given can change only on the first day of a leave year.');
       expect(await refusal(set(of, 'LEAVE_FROM', '2027-04-01'))).toBe('done');
       expect(await refusal(set(of, 'LEAVE_YEAR_START', 4))).toBe('done');
       expect(await refusal(set(of, 'LEAVE_FROM', '2027-03-01'))).toBe('done');

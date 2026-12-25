@@ -4,7 +4,7 @@ import { AuditAction, Prisma } from '@prisma/client';
 import { HrOffice } from '../../common/auth/hr-office.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { sha256 } from '../../common/spreadsheets/file-inspection';
-import { checkAgain, hasErrors, keyUsed, noFile, same, sheetOf, type Sheet, type Upload } from '../../common/spreadsheets/list-file';
+import { checkAgain, FROM_A_FILE, hasErrors, keyUsed, noFile, same, sheetOf, type Sheet, type Upload } from '../../common/spreadsheets/list-file';
 import type { RequestUser } from '../../common/types/request-user';
 import { isWriteConflict } from '../../common/utils/serializable-tx';
 import { accessibleShopIds, isShopScopedRole, requireCompanyId } from '../../common/utils/shop-scope';
@@ -17,7 +17,8 @@ import { HISTORY_FIELDS } from '../employees/employees.service';
 import { changedFields, recordHrChange, recordHrChanges, type HrChange } from '../employees/hr-history';
 import { firstLines, LINE_FIELDS } from '../hr-job/job-lines';
 import { lockManagers } from '../hr-job/job-store';
-import { about, lockHrSetup } from '../hr-setup/hr-setup-changes';
+import { giveCreditsSoon } from '../hr-leave/leave-credits';
+import { about, lockHrSetup, PATIENT } from '../hr-setup/hr-setup-changes';
 import { DocumentNumberService } from '../stock/document-number.service';
 import type { SavedImportDto, SaveImportDto } from './employee-import.dto';
 import { checkFile, type CheckedFile, type Company, type NewPerson } from './import-check';
@@ -27,10 +28,7 @@ type Tx = Prisma.TransactionClient;
 /** Who imports, and what they may do. */
 type Who = { user: RequestUser; companyId: string; mayPrivate: boolean };
 
-const FROM_A_FILE = 'From an Excel file';
 const HISTORY = [...new Set([...HISTORY_FIELDS, ...LINE_FIELDS])];
-/** 500 people take a few seconds. */
-const PATIENT = { maxWait: 10_000, timeout: 60_000 };
 const MOST_ATTEMPTS = 3;
 
 /**
@@ -71,8 +69,11 @@ export class EmployeeImportService {
     const { sheet, checksum } = sheetOf(file);
     for (let attempt = 1; ; attempt += 1) {
       try {
-        const { id, saved, isNew } = await this.prisma.$transaction((tx) => this.saveIn(tx, who, { sheet, checksum, checked, key }), PATIENT);
-        if (isNew) await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'EMPLOYEE_IMPORT', entityId: id, newValues: { people: saved.people, departments: saved.departments } });
+        const { id, saved, added } = await this.prisma.$transaction((tx) => this.saveIn(tx, who, { sheet, checksum, checked, key }), PATIENT);
+        if (added.length) {
+          await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'EMPLOYEE_IMPORT', entityId: id, newValues: { people: saved.people, departments: saved.departments } });
+          await giveCreditsSoon(this.prisma, who.companyId, added);
+        }
         return saved;
       } catch (error) {
         // Somebody took a number, or a name, at this moment. The next check says so, or the next number is free.
@@ -81,12 +82,12 @@ export class EmployeeImportService {
     }
   }
 
-  /** In the locks of everything that the check looks at and another page can change. */
-  private async saveIn(tx: Tx, who: Who, { sheet, checksum, checked, key }: { sheet: Sheet; checksum: string } & SaveImportDto): Promise<{ id: string; saved: SavedImportDto; isNew: boolean }> {
+  /** In the locks of everything that the check looks at and another page can change. `added`: the new employees, nobody when the file was saved before. */
+  private async saveIn(tx: Tx, who: Who, { sheet, checksum, checked, key }: { sheet: Sheet; checksum: string } & SaveImportDto): Promise<{ id: string; saved: SavedImportDto; added: string[] }> {
     const { user, companyId } = who;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`hr-import:${companyId}`}, 0))`;
     const savedBefore = await findSaved(tx, companyId, key, checksum);
-    if (savedBefore) return { id: key, saved: savedBefore, isNew: false };
+    if (savedBefore) return { id: key, saved: savedBefore, added: [] };
     await lockHrSetup(tx, companyId, 'departments');
     await lockManagers(tx, companyId);
     const company = await loadCompany(tx, who, checksum);
@@ -118,7 +119,7 @@ export class EmployeeImportService {
 
     const saved = { people: people.length, departments: departments.size, firstCode: codes[0], lastCode: codes.at(-1)! };
     const { id } = await tx.hrEmployeeImport.create({ data: { ...saved, companyId, key, checksum, savedById: user.id, savedAt: new Date() }, select: { id: true } });
-    return { id, saved, isNew: true };
+    return { id, saved, added: ids };
   }
 
   /** The typed numbers, and new ones for the others that nobody has, also not in this file. */

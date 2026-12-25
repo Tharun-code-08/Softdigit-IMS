@@ -5,17 +5,13 @@ import { HrPages } from '../../common/auth/hr-door.guard';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
-import { fileTooLarge, MAX_IMPORT_BYTES, XLSX_TYPE } from '../../common/spreadsheets/list-file';
+import { XLSX_TYPE } from '../../common/spreadsheets/list-file';
+import { LIST_FILE, ListUpload, WRONG_LIST } from '../../common/spreadsheets/list-upload';
 import type { RequestUser } from '../../common/types/request-user';
-import { oneFileUpload } from '../../common/upload/one-file-upload';
 import { HrPeopleGuard } from '../hr-setup/hr-people.guard';
 import { NamedFields, type Checked } from '../hr-setup/refusals';
 import { CheckedImportAnswerDto, SavedImportAnswerDto, SaveImportDto, type CheckedImportDto, type SavedImportDto } from './employee-import.dto';
 import { EmployeeImportService } from './employee-import.service';
-
-const WRONG_FILE = 'BAD_FILE, NO_PEOPLE, TOO_MANY_PEOPLE: the file as a whole, with details.field "file". What is wrong in a row stands in the answer of the check.';
-const FILE = { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary', description: 'An .xlsx of at most 2 MB and 500 people' } } };
-const Upload = oneFileUpload('file', MAX_IMPORT_BYTES, fileTooLarge);
 
 @ApiTags('employee-import')
 @ApiBearerAuth()
@@ -39,25 +35,25 @@ export class EmployeeImportController {
 
   @Post('check')
   @HttpCode(200)
-  @UseInterceptors(Upload)
+  @UseInterceptors(ListUpload)
   @ApiOperation({ summary: 'Every problem of every row. Nothing is saved, and the file is not kept' })
   @ApiConsumes('multipart/form-data')
-  @ApiBody({ schema: FILE })
+  @ApiBody({ schema: LIST_FILE })
   @ApiResponse({ status: 200, type: CheckedImportAnswerDto })
-  @ApiResponse({ status: 400, description: WRONG_FILE })
+  @ApiResponse({ status: 400, description: WRONG_LIST })
   check(@CurrentUser() user: RequestUser, @UploadedFile() file: Express.Multer.File | undefined): Promise<CheckedImportDto> {
     return this.imports.check(user, file);
   }
 
   @Post('save')
   @HttpCode(200)
-  @UseInterceptors(Upload)
+  @UseInterceptors(ListUpload)
   @ApiOperation({ summary: 'Adds everybody in the file, or nobody. The same key again gives the same answer' })
   @ApiConsumes('multipart/form-data')
   @ApiExtraModels(SaveImportDto)
-  @ApiBody({ schema: { allOf: [{ $ref: getSchemaPath(SaveImportDto) }, FILE] } })
+  @ApiBody({ schema: { allOf: [{ $ref: getSchemaPath(SaveImportDto) }, LIST_FILE] } })
   @ApiResponse({ status: 200, type: SavedImportAnswerDto })
-  @ApiResponse({ status: 400, description: WRONG_FILE })
+  @ApiResponse({ status: 400, description: WRONG_LIST })
   @ApiResponse({ status: 409, description: 'HAS_ERRORS. CHECK_AGAIN: something changed here since the check; details.checked is the new result. KEY_USED: the key belongs to another file.' })
   save(@CurrentUser() user: RequestUser, @UploadedFile() file: Express.Multer.File | undefined, @Body(new NamedFields(SaveImportDto)) dto: Checked<SaveImportDto>): Promise<SavedImportDto> {
     return this.imports.save(user, file, dto);

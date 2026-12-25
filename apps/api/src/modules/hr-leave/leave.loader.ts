@@ -1,12 +1,29 @@
-import type { Prisma } from '@prisma/client';
+import type { Employee, HrLeaveKind, HrLeaveType, Prisma } from '@prisma/client';
+import { companyToday } from '../../common/utils/tenant-today';
+import type { PrismaService } from '../../prisma/prisma.service';
 import { ruleOn } from '../hr-settings/company-rules';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
-import { lockHrSetup } from '../hr-setup/hr-setup-changes';
+import { loadLawValues } from '../hr-settings/law-values';
+import { BEHIND_AN_IMPORT, lockHrSetup } from '../hr-setup/hr-setup-changes';
 import { parseDay } from '../payroll/pay-lines';
-import { startIsClosed, switchInsideAYear } from './leave-refusals';
-import { wrongSwitch, type LeaveStart, type TypeFacts } from './leave-rules';
+import { groupBy } from '../payroll/run-staff';
+import { openingOf } from './balance';
+import { isFor, type LeavePerson, type LineFacts, type Worker } from './credits';
+import { leaveOff, startIsClosed, switchInsideAYear } from './leave-refusals';
+import { startTypes, wrongSwitch, type LeaveStart, type TypeFacts } from './leave-rules';
+import { openingTypes } from './opening-check';
 
 type Tx = Prisma.TransactionClient;
+
+/**
+ * First in every change to the days of these people. Until it ends nobody else writes a line, or changes a leave type, one of
+ * the two settings or the job of one of them. Whoever only names one of them, as a manager or in a roster, does not wait: with
+ * FOR UPDATE each could wait for the other.
+ */
+export async function lockLeave(tx: Tx, companyId: string, employeeIds: string[]): Promise<void> {
+  await lockHrSetup(tx, companyId, 'leave');
+  await tx.$queryRaw`SELECT id FROM employees WHERE company_id = ${companyId}::uuid AND id = ANY(${employeeIds}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
+}
 
 /** The two settings that leave hangs on. Null: leave has no first day here yet. */
 export async function leaveStartOf(db: Pick<Tx, 'hrCompanyRule'>, companyId: string, today: Date): Promise<LeaveStart | null> {
@@ -15,13 +32,92 @@ export async function leaveStartOf(db: Pick<Tx, 'hrCompanyRule'>, companyId: str
   return from === null ? null : { yearStart: ruleOn(lines, 'LEAVE_YEAR_START', today), from: parseDay(from) };
 }
 
-/** Every leave type of the company with all its rules, also those in the archive. */
-export async function readTypes(db: Pick<Tx, 'hrLeaveType'>, companyId: string): Promise<TypeFacts[]> {
+export type StoredType = Omit<TypeFacts, 'versions'> & Pick<HrLeaveType, 'key' | 'version' | 'changedById' | 'changedAt'> & { versions: (TypeFacts['versions'][number] & { id: string })[] };
+
+const KINDS: HrLeaveKind[] = ['EARNED', 'CASUAL', 'SICK', 'OTHER', 'DAY_OFF_OWED', 'MATERNITY', 'UNPAID'];
+const inOrder = (a: TypeFacts, b: TypeFacts) =>
+  Number(a.archived) - Number(b.archived) || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+
+/** Every leave type of the company with all its rules, in the order in which people see them: those in the archive last. */
+export async function readTypes(db: Pick<Tx, 'hrLeaveType'>, companyId: string): Promise<StoredType[]> {
   const types = await db.hrLeaveType.findMany({
     where: { companyId },
-    select: { id: true, kind: true, name: true, shortName: true, archived: true, restoredOn: true, versions: { omit: { companyId: true, typeId: true } } },
+    select: {
+      id: true, key: true, kind: true, name: true, shortName: true, archived: true, restoredOn: true, version: true, changedById: true, changedAt: true,
+      versions: { omit: { companyId: true, typeId: true } },
+    },
   });
-  return types.map((type) => ({ ...type, versions: type.versions.map((version) => ({ ...version, days: Number(version.days) })) }));
+  return types.map((type) => ({ ...type, versions: type.versions.map((version) => ({ ...version, days: Number(version.days) })) })).sort(inOrder);
+}
+
+/** For a company that has no type at all, also none in the archive. With the lock "leave". */
+export async function addStartTypes(tx: Tx, companyId: string): Promise<void> {
+  if (await tx.hrLeaveType.findFirst({ where: { companyId }, select: { id: true } })) return;
+  for (const { kind, name, shortName, ...rules } of startTypes(await loadLawValues(tx), await companyToday(tx, companyId))) {
+    await tx.hrLeaveType.create({ data: { companyId, kind, name, shortName, versions: { create: { ...rules, companyId } } } });
+  }
+}
+
+/** The same as readTypes, outside a transaction. A company has the start types from the first time that somebody needs them. */
+export async function leaveTypesOf(prisma: PrismaService, companyId: string): Promise<StoredType[]> {
+  const types = await readTypes(prisma, companyId);
+  if (types.length) return types;
+  return prisma.$transaction(async (tx) => {
+    await lockHrSetup(tx, companyId, 'leave');
+    await addStartTypes(tx, companyId);
+    return readTypes(tx, companyId);
+  }, BEHIND_AN_IMPORT);
+}
+
+export type LeaveFacts = { types: readonly StoredType[]; start: LeaveStart; today: Date };
+
+/** What every page about days of leave needs. Refuses while leave has no first day. */
+export async function leaveFactsOf(prisma: PrismaService, companyId: string): Promise<LeaveFacts> {
+  const today = await companyToday(prisma, companyId);
+  const start = await leaveStartOf(prisma, companyId, today);
+  if (!start) throw leaveOff();
+  return { types: await leaveTypesOf(prisma, companyId), start, today };
+}
+
+/** The same in a change, once it has its locks. */
+export async function readLeaveFacts(tx: Tx, companyId: string): Promise<LeaveFacts> {
+  const today = await companyToday(tx, companyId);
+  const start = await leaveStartOf(tx, companyId, today);
+  if (!start) throw leaveOff();
+  return { types: await readTypes(tx, companyId), start, today };
+}
+
+type Named = Pick<Employee, 'id' | 'name' | 'employeeCode' | 'designation' | 'shopId' | 'userId'>;
+export type LeaveStaff = LeavePerson & Named;
+
+/** The people of the company, or these of them, with their jobs. */
+export async function loadWorkers(db: Pick<Tx, 'employee' | 'hrJobLine'>, companyId: string, ids?: string[]): Promise<(Worker & Named)[]> {
+  const only = ids && { in: ids };
+  const [people, jobLines] = await Promise.all([
+    db.employee.findMany({
+      where: { companyId, id: only },
+      select: { id: true, name: true, employeeCode: true, designation: true, shopId: true, userId: true, employmentType: true, joiningDate: true, exitDate: true, status: true, isActive: true },
+    }),
+    db.hrJobLine.findMany({ where: { companyId, employeeId: only }, select: { employeeId: true, validFrom: true, employmentType: true } }),
+  ]);
+  const linesOf = groupBy(jobLines, ({ employeeId }) => employeeId);
+  return people.map(({ employmentType, ...person }) => ({ ...person, jobLines: linesOf.get(person.id) ?? [{ validFrom: null, employmentType }] }));
+}
+
+/** The same with everything in the ledger. */
+export async function loadLeavePeople(db: Pick<Tx, 'employee' | 'hrJobLine' | 'hrLeaveLine'>, companyId: string, ids?: string[]): Promise<LeaveStaff[]> {
+  const [people, lines] = await Promise.all([loadWorkers(db, companyId, ids), db.hrLeaveLine.findMany({ where: { companyId, employeeId: ids && { in: ids } }, omit: { companyId: true } })]);
+  const linesOf = groupBy(lines, ({ employeeId }) => employeeId);
+  return people.map((person) => ({ ...person, lines: (linesOf.get(person.id) ?? []).map(({ employeeId: _, days, ...line }): LineFacts => ({ ...line, days: Number(days) })) }));
+}
+
+/** Who still needs an opening balance of a type. Null: leave has no first day here yet. */
+export async function peopleWithoutOpening(prisma: PrismaService, companyId: string): Promise<LeaveStaff[] | null> {
+  const start = await leaveStartOf(prisma, companyId, await companyToday(prisma, companyId));
+  if (!start) return null;
+  const [types, people] = await Promise.all([leaveTypesOf(prisma, companyId), loadLeavePeople(prisma, companyId)]);
+  const needed = openingTypes(types, start);
+  return people.filter((person) => needed.some((type) => isFor(person, type, start.from) && openingOf(person.lines, type.id) === null));
 }
 
 /** Whether anybody has a line in the ledger. From then on the first day of leave and the start of the leave year stay as they are. */
@@ -35,6 +131,6 @@ export async function assertStartMayChange(tx: Tx, companyId: string, today: Dat
   const start = await leaveStartOf(tx, companyId, today);
   for (const type of await readTypes(tx, companyId)) {
     const wrong = wrongSwitch(type, start);
-    if (wrong) throw switchInsideAYear(wrong);
+    if (wrong) throw switchInsideAYear(type.name, wrong);
   }
 }

@@ -11,9 +11,11 @@ import { leaveYearOf, leaveYears, monthsInto, type LeaveYear } from './leave-yea
  * file with opening balances need the same answer.
  */
 export type LineFacts = Omit<HrLeaveLine, 'companyId' | 'employeeId' | 'days'> & { days: number };
-export type LeavePerson = Employment & {
-  /** Never empty. */
+export type Worker = Employment & {
+  /** Never empty, and one of them holds from any day. */
   jobLines: (FromDay & Pick<HrJobLine, 'employmentType'>)[];
+};
+export type LeavePerson = Worker & {
   /** Everything in the ledger, of every type. */
   lines: LineFacts[];
 };
@@ -23,12 +25,12 @@ export type Credit = { key: string; day: Date; days: number };
 const isSameDay = (a: Date | null, b: Date) => a?.getTime() === b.getTime();
 
 /** The rules of a type on a day on which it is for the person: they work here, and the type has started. */
-function rulesFor(person: LeavePerson, type: TypeFacts, day: Date): LeaveRules | null {
+function rulesFor(person: Worker, type: TypeFacts, day: Date): LeaveRules | null {
   const rules = versionOn(type.versions, day);
   if (!rules || (type.restoredOn && day < type.restoredOn) || !workingPeriod(person, day, day)) return null;
   return !rules.forWhom.length || rules.forWhom.includes(versionOn(person.jobLines, day)!.employmentType) ? rules : null;
 }
-export const isFor = (person: LeavePerson, type: TypeFacts, day: Date): boolean => rulesFor(person, type, day) !== null;
+export const isFor = (person: Worker, type: TypeFacts, day: Date): boolean => rulesFor(person, type, day) !== null;
 
 /** The joining day itself when there is no waiting time. Null without a joining day: then nobody waits. */
 const waitingEnds = ({ joiningDate }: LeavePerson, { afterMonths }: LeaveRules) => joiningDate && addMonthsClamped(joiningDate, afterMonths);

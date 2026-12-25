@@ -36,6 +36,9 @@ export type Balance = {
 /** Added in whole hundredths: 0.83 and 0.84 are 1.67. */
 export const sumOf = (days: readonly number[]): number => days.reduce((sum, one) => sum + Math.round(one * 100), 0) / 100;
 
+/** At most two decimals, as a line holds them. */
+export const isInHundredths = (days: number): boolean => Math.round(days * 100) / 100 === days;
+
 const isIn = ({ day }: Pick<Days, 'day'>, from: Date, to: Date) => day >= from && day <= to;
 
 const NOT_WRITTEN = { id: null, key: null, reason: null, giveBy: null, enteredById: null, enteredAt: null };

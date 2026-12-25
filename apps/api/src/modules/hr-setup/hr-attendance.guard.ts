@@ -13,10 +13,12 @@ function asked(context: ExecutionContext): { user: RequestUser; changes: boolean
 }
 
 /** Guards run before the tenant of the request is set, and without one the company's own switches are not found. */
-function inCompany<T>(user: RequestUser, work: (companyId: string) => Promise<T>): Promise<T> {
+export function inCompany<T>(user: RequestUser, work: (companyId: string) => Promise<T>): Promise<T> {
   const companyId = requireCompanyId(user);
   return TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await work(companyId));
 }
+
+export const notSwitchedOn = () => new ForbiddenException({ message: 'This part of HR is not switched on for your company yet.', code: 'NOT_SWITCHED_ON' });
 
 /** Whether the company has a part of HR. Refuses changes by anybody but a signed-in person. */
 export async function isSwitchedOn(context: ExecutionContext, flags: FeatureFlagsService, feature: WorkflowFeature): Promise<boolean> {
