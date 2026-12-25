@@ -280,7 +280,7 @@ async function migrate(tx: Prisma.TransactionClient): Promise<void> {
       expect(await linesOf(id)).toEqual(lines);
       expect(await recordOf(id)).toBe(`Asha ${OTHER} HDFC0000123`);
       expect((await historyOf(id)).sort()).toEqual([
-        'EMPLOYEE_ADDED: bankAccountName - > Asha, bankIfsc - > HDFC0000123, upiId - > asha@bank, bankAccountNumber - > •••• 2222 | BANK',
+        'EMPLOYEE_ADDED: bankAccountName - > Asha, bankIfsc - > HDFC0000123, upiId - > asha@bank, bankAccountNumber - > •••• 2222 | BANK | STAFF',
         'EMPLOYEE_CHANGED: ',
         'EMPLOYEE_CHANGED: bankAccountNumber •••• 2222 > •••• 4444 | BANK',
         'EMPLOYEE_CHANGED: bankAccountNumber •••• 4444 > •••• 4444 | BANK',
@@ -417,6 +417,20 @@ async function migrate(tx: Prisma.TransactionClient): Promise<void> {
         }
       });
 
+      it('is another one than a card that is opened after midnight, which saves at the first try before the job has run', async () => {
+        const { id } = await opened();
+        await hourly();
+        await enterUpi(id, '2027-01-02', 'asha@bank');
+        await enter(id, '2027-01-02', '700055556666');
+        at('2027-01-02T00:20:00+05:30');
+        const card = await inCompany(() => accounts.of(owner, id));
+        expect(card.lines.slice(0, 2).map(({ way, state }) => `${way} ${state}`).sort()).toEqual(['BANK CURRENT', 'UPI CURRENT']);
+        expect(await recordOf(id)).toBe(`Asha ${OTHER} ICIC0000456`);
+        const saved = await enter(id, '2027-01-05', NUMBER, { version: card.version });
+        expect([saved.version, await versionOf(id)]).toEqual([card.version + 1, card.version + 1]);
+        expect(await recordOf(id)).toBe('Asha 700055556666 ICIC0000456 asha@bank');
+      });
+
       it('names whoever changed the person after that day began', async () => {
         const { id, version } = await opened();
         await hourly();
@@ -451,6 +465,17 @@ async function migrate(tx: Prisma.TransactionClient): Promise<void> {
         expect(await hourly()).toMatchObject({ failed: 0 });
         expect(await linesOf(id)).toEqual([`BANK 2026-12-25: Asha ${NUMBER} HDFC0000123`, `BANK 2026-12-26: Asha ${OTHER} ICIC0000456`]);
         expect(await recordOf(id)).toBe(`Asha ${OTHER} ICIC0000456`);
+      });
+
+      it('a refusal names no start that lies ahead again', async () => {
+        const id = await add(ACCOUNT);
+        await enter(id, '2026-12-26', OTHER);
+        const version = await versionOf(id);
+        at('2026-12-26T02:00:00+05:30');
+        await hourly();
+        await zone('America/New_York');
+        hasPeopleParts = true;
+        await expect(edit(id, { phone: '9000000161', version })).rejects.toMatchObject({ response: { code: 'CHANGED_MEANWHILE', details: { at: '2026-12-25T06:30:00.000Z' } } });
       });
 
       it('an account that gives way to another one until its day comes back on that day', async () => {
@@ -553,9 +578,6 @@ async function migrate(tx: Prisma.TransactionClient): Promise<void> {
       await enter(id, '2027-02-01', OTHER);
       at('2027-02-01T00:10:00+05:30');
       expect((await inCompany(() => accounts.of(owner, id))).lines.map(({ state, account }) => `${state} ${account}`)).toEqual(['CURRENT •••• 4444', 'PAST •••• 2222']);
-      // The first try finds that the record is still behind, and brings the account in.
-      expect(await refusal(takeBack(id, '2027-02-01'))).toMatch(/^409 CHANGED_MEANWHILE/);
-      expect(await recordOf(id)).toBe(`Asha ${OTHER} ICIC0000456`);
       expect(await refusal(takeBack(id, '2027-02-01'))).toMatch(/^409 ACCOUNT_HAS_STARTED/);
     });
 

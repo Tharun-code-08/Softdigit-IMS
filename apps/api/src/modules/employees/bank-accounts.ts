@@ -18,8 +18,8 @@ export type BankRecord = Pick<Employee, 'bankAccountName' | 'bankAccountNumber' 
 type Open = (sealed: Sealed) => string;
 /**
  * COPY: the day of the line has come. It goes into the record whatever that says, or the account before it would come back.
- * ADD: an older server changed the record, or the number of the line does not open any more. What the record says becomes a
- * line from today.
+ * ADD: the record was changed, on the form or by an older server, or the number of the line does not open any more. What the
+ * record says becomes a line from today.
  * SEAL: the same number behind another seal. The line gets the one of the record, so that nobody has to open both again.
  */
 type Step = { do: 'NOTHING' | 'ADD' } | { do: 'COPY' | 'SEAL'; line: AccountLine };

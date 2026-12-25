@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, type Prisma } from '@prisma/client';
+import { AuditAction, HrAccountWay, type Prisma } from '@prisma/client';
 import { assertPayShown } from '../../../common/auth/hidden-pay';
 import { HrOffice } from '../../../common/auth/hr-office.service';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
@@ -63,8 +63,11 @@ export class BankAccountsService {
     const [rules, today, lines, isNeeded] = await Promise.all([
       this.hrOffice.rulesFor(user), companyToday(this.prisma, companyId), loadLines(this.prisma, { companyId, employeeId }), this.bankYes.isNeeded(companyId),
     ]);
+    // Shown as in use already, while the next change or the hourly job still has to bring them into the record.
+    const onTheWay = Object.values(HrAccountWay).filter((way) => accountOn(lines, way, today)?.applied === false).length;
     return {
-      version: person.recordVersion,
+      // The one that the record has with them, so a page that shows them can be saved.
+      version: person.recordVersion + onTheWay,
       canChange: rules.mayChangePeople && !rules.isOwn(person) && holdsPermission(user.permissions ?? [], 'employee:write') && !user.apiKeyId && !user.supportSessionId,
       yes: !isNeeded ? 'NOT_NEEDED' : (await this.bankYes.isGiven(this.prisma, companyId, employeeId)) ? 'GIVEN' : 'MISSING',
       lines: await this.shown(lines, today),

@@ -88,7 +88,7 @@ export class PaySetupService {
   /** Everything that is open stops it, but for the old deductions and the drafts once the Owner agrees that they go. */
   async start(user: RequestUser, dto: StartPayrollDto): Promise<PaySetupDto> {
     assertOwner(user);
-    // The new payroll pays by the lines, and an older server may have changed only the records.
+    // An older server may have changed only the records. From the start on the lines have to say the same.
     await bringCompanyAccounts(this.prisma, requireCompanyId(user), new Date());
     return this.change(user, dto.version, async (tx, { companyId, payroll, today }) => {
       if (payroll?.firstMonth) {

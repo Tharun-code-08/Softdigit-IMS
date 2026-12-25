@@ -51,7 +51,16 @@ export async function bringAccountsUpToDate(tx: Tx, who: Who, today: Date, by: B
   return added;
 }
 
-/** The same in a transaction of its own, which locks the person. */
+/** The first lines of somebody who is just added. Looking for others would make people who are added at once wait for each other. */
+export async function addFirstAccounts(tx: Tx, who: Who, today: Date, { id, now }: By): Promise<void> {
+  const record = recordAccounts(await tx.employee.findUniqueOrThrow({ where: { id: who.employeeId }, select: RECORD }));
+  await tx.hrBankAccount.createMany({ data: WAYS.flatMap((way) => {
+    const { sealed, ...facts } = record[way]!;
+    return sealed || Object.values(facts).some(Boolean) ? [{ ...who, way, validFrom: today, ...facts, ...sealed, applied: true, enteredById: id, enteredAt: now }] : [];
+  }) });
+}
+
+/** As bringAccountsUpToDate, in a transaction of its own, which locks the person. */
 export const bringPersonUpToDate = (prisma: PrismaService, who: Who, now = new Date()): Promise<number> => prisma.$transaction(async (tx) => {
   if (!(await lockEmployee(tx, who.companyId, who.employeeId))) return 0;
   return bringAccountsUpToDate(tx, who, await companyToday(tx, who.companyId, now), { id: null, now });

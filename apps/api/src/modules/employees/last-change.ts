@@ -27,6 +27,8 @@ async function lastStart(tx: Db, who: Who): Promise<Change | null> {
   const lines = await tx.hrBankAccount.findMany({ where: { ...who, applied: true, validFrom: { not: null } }, orderBy: [{ validFrom: 'desc' }, { enteredAt: 'desc' }] });
   const timeZone = await companyTimeZone(tx, who.companyId);
   const starts = lines.map((line) => ({ ...line, changedAt: startOfDayIn(formatDay(line.validFrom!), timeZone) }));
-  const ahead = starts.find(({ enteredAt, changedAt }) => enteredAt < changedAt);
+  // One that lies ahead again, after the clocks of the company were set back, says nothing about now.
+  const now = new Date();
+  const ahead = starts.find(({ enteredAt, changedAt }) => enteredAt < changedAt && changedAt <= now);
   return ahead ? { changedById: ahead.enteredById, changedAt: ahead.changedAt } : null;
 }

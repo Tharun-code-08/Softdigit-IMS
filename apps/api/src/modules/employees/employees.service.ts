@@ -25,7 +25,7 @@ import { BankYes } from '../hr-notice/bank-yes.service';
 import { bankYesMissing } from '../hr-notice/notice-refusals';
 import { workingPeriod } from '../hr-setup/roster-day';
 import { DocumentNumberService } from '../stock/document-number.service';
-import { bringAccountsUpToDate, bringPersonUpToDate } from './account-store';
+import { addFirstAccounts, bringAccountsUpToDate, bringPersonUpToDate } from './account-store';
 import { assertDepartmentOpen } from './departments.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import type { EmployeesExportedDto } from './dto/employees-exported.dto';
@@ -367,7 +367,7 @@ export class EmployeesService {
         const numbers = await this.saveNumbers(tx, companyId, added.id, dto);
         if (BANK_FIELDS.some((field) => dto[field])) {
           const now = new Date();
-          await bringAccountsUpToDate(tx, { companyId, employeeId: added.id }, await companyToday(tx, companyId, now), { id: user.id, now });
+          await addFirstAccounts(tx, { companyId, employeeId: added.id }, await companyToday(tx, companyId, now), { id: user.id, now });
         }
         const stored = await tx.employee.findUniqueOrThrow({ where: { id: added.id }, include: savedInclude });
         const changes = [
