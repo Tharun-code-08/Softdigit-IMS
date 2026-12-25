@@ -317,6 +317,8 @@ describe('Check-in of the HR app over HTTP (e2e)', () => {
     await asOwner(409, 'post', `attendance/corrections/${corrected.result.id}/keep`);
     await call('post', `attendance/corrections/${corrected.result.id}/keep`, { seen: 5 }).expect(400);
     expect(data(await asOwner(200, 'delete', `attendance/corrections/${corrected.result.id}`))).toEqual({ ok: true });
+    await asOwner(409, 'post', `${ofPerson}/keep`, { reason: 'Nobody worked', seen });
+    expect((await call('post', `${ofPerson}/keep`, { seen }).expect(400)).body.error).toMatchObject({ message: 'Write why.', details: { field: 'reason' } });
     expect(data(await asOwner(201, 'post', 'attendance/exported', { from: day(-3), to: day(0), people: all.length }))).toEqual({ ok: true });
 
     // What waits for HR, and a request of the person from the app to the answer they read.

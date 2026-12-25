@@ -670,6 +670,7 @@ model Company {
   hrPunchDecisions            HrPunchDecision[]
   hrConfirmedEnds             HrConfirmedEnd[]
   hrDayCorrections            HrDayCorrection[]
+  hrDaysKept                  HrDayKept[]
   hrCorrectionRequests        HrCorrectionRequest[]
   hrCompanyRules              HrCompanyRule[]
   hrSettingVersions           HrSettingVersion[]
@@ -1814,6 +1815,7 @@ model User {
   hrConfirmedEnds          HrConfirmedEnd[]
   hrDayCorrections         HrDayCorrection[]           @relation("HrDayCorrector")
   hrDayCorrectionsUndone   HrDayCorrection[]           @relation("HrDayCorrectionUndoer")
+  hrDaysKept               HrDayKept[]
   hrCorrectionRequests     HrCorrectionRequest[]
   hrNoticesPublished       HrNotice[]                  @relation("HrNoticePublisher")
   hrNoticesEdited          HrNotice[]                  @relation("HrNoticeEditor")
@@ -12113,6 +12115,7 @@ model Employee {
   punches       HrPunch[]
   confirmedEnds HrConfirmedEnd[]
   corrections   HrDayCorrection[]
+  keptDays      HrDayKept[]
   correctionRequests HrCorrectionRequest[]
   noticeAnswers HrNoticeAnswer[]
 
@@ -12951,6 +12954,28 @@ model HrDayCorrection {
   @@index([correctedById])
   @@index([undoneById])
   @@map("hr_day_corrections")
+}
+
+/// A day that HR has looked at and leaves as it is. Lines are only added, and one counts only while nothing about the day changes.
+model HrDayKept {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String   @map("company_id") @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  date       DateTime @db.Date
+  reason     String   @db.VarChar(500)
+  /// What the day was then, as for a correction.
+  basis      Json
+  keptAt     DateTime @map("kept_at") @db.Timestamptz(6)
+  keptById   String?  @map("kept_by_id") @db.Uuid
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  keptBy   User?    @relation(fields: [keptById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, date])
+  @@index([companyId])
+  @@index([keptById])
+  @@map("hr_day_kept")
 }
 
 enum HrRequestStatus {

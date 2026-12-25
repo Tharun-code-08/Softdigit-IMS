@@ -72,6 +72,7 @@ const ACTIONS: Record<string, string> = {
   DAYS_CORRECTED: 'Attendance corrected',
   CORRECTION_UNDONE: 'Correction of attendance undone',
   CORRECTION_KEPT: 'Correction of attendance kept',
+  DAY_KEPT: 'Day kept as it is',
   REQUEST_APPROVED: 'Correction request approved',
   REQUEST_REJECTED: 'Correction request rejected',
   SETTING_SET: 'Setting changed',
