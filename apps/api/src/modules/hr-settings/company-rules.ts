@@ -11,24 +11,34 @@ export type RuleValues = {
   NEW_PHONE: 'FLAG' | 'ACCEPT';
   /** The login that stands for HR; null: the Owner. Only hrContact asks for it, because the login must still fit. */
   HR_CONTACT: string | null;
+  /** Where the days of a month come from for the pay. TYPED: HR types them. Null: nobody has chosen yet. */
+  DAYS_FROM: 'TYPED' | null;
 };
 export type RuleKey = keyof RuleValues;
+
+/** The rights it takes to see and to change a setting. */
+export const RULE_RIGHTS = {
+  PEOPLE: { see: 'employee:write', change: 'employee:write' },
+  PAYROLL: { see: 'payroll:read', change: 'payroll:manage' },
+} as const;
 
 /** What a setting takes and how it reads stands in rule-values.ts. */
 type Rule<V> = {
   /** Holds without a line. */
   start: V;
-  /** HR: with employee:write, and only the Owner and HR in a company with an HR role. OWNER: nobody but the Owner. */
+  part: keyof typeof RULE_RIGHTS;
+  /** HR: with the right of its part; one about people only by the Owner and HR in a company with an HR role. OWNER: nobody but the Owner. */
   whoMayChange: 'HR' | 'OWNER';
-  /** NOW: a change always holds from today. DAY: from today or a later day. */
-  starts: 'NOW' | 'DAY';
+  /** NOW: a change always holds from today. DAY: from today or a later day. MONTH: from a month on that the new payroll can start with. */
+  starts: 'NOW' | 'DAY' | 'MONTH';
   /** The switch the setting came with. For a company without it there is no such setting. */
   feature?: WorkflowFeature;
 };
 
 export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
-  NEW_PHONE: { start: 'FLAG', whoMayChange: 'HR', starts: 'DAY' },
-  HR_CONTACT: { start: null, whoMayChange: 'HR', starts: 'NOW' },
+  NEW_PHONE: { start: 'FLAG', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY' },
+  HR_CONTACT: { start: null, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW' },
+  DAYS_FROM: { start: null, part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
 };
 
 export const RULE_KEYS = Object.keys(COMPANY_RULES) as RuleKey[];

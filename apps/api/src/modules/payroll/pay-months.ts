@@ -26,6 +26,16 @@ export function checkedPayMonth(field: string, month: string, today: Date): Date
   throw refused(field, `Choose a month from ${monthInWords(first)} to ${monthInWords(last)}.`);
 }
 
+/**
+ * The month that Pay setup is about when nobody asks for another one: the first month, or this one once that has begun.
+ * While there is no start this month up to the 10th, because then people still work on its pay, and after that the next one.
+ */
+export function setupMonth(firstMonth: Date | null, today: Date): Date {
+  const thisMonth = monthsLater(today, 0);
+  if (firstMonth) return firstMonth > thisMonth ? firstMonth : thisMonth;
+  return today.getUTCDate() <= 10 ? thisMonth : monthsLater(today, 1);
+}
+
 /** The first day of the half-year for professional tax: the last 1 April or 1 October up to the day. */
 export function halfYearStart(day: Date): Date {
   const april = new Date(Date.UTC(day.getUTCFullYear(), 3, 1));

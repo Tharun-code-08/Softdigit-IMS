@@ -41,9 +41,12 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(1),
     hrHistory: { create: jest.fn() },
+    hrPayroll: { findUnique: jest.fn().mockResolvedValue(null) },
     salaryComponent: {
       findUnique: jest.fn().mockResolvedValue({ id: 'c1', companyId: 'co-1', code: 'HRA', name: 'House allowance', type: 'EARNING', isActive: true }),
       update: jest.fn(async ({ data }) => ({ id: 'c1', name: 'House allowance', ...data })),
+      findFirst: jest.fn(),
+      create: jest.fn(async ({ data }) => ({ id: 'c1', ...data })),
     },
     employee: {
       findUnique: jest.fn().mockResolvedValue({ ...SOMEBODY, companyId: 'co-1', payType: 'MONTHLY' }),
@@ -58,6 +61,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
       create: jest.fn().mockResolvedValue({ id: 'l1' }),
     },
     payrollRun: {
+      findFirst: jest.fn(),
       findUnique: jest.fn(async () => ({ ...run })),
       findUniqueOrThrow: jest.fn(async () => ({ ...run })),
       updateMany: jest.fn(async ({ where, data }) => {
@@ -90,7 +94,7 @@ function setup({ status = 'DRAFT', permissions = ['payroll:read', 'payroll:manag
   const prisma = {
     $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
-    payrollRun: { findUnique: jest.fn(), findFirst: jest.fn() },
+    payrollRun: { findUnique: jest.fn() },
   };
   const audit = { logTenant: jest.fn(), logRequired: jest.fn() };
   const svc = new PayrollService(prisma as never, audit as never, new HrOffice({ isEnabled: async () => hrIsOn } as never));
@@ -102,8 +106,8 @@ const code = (expected: string) => expect.objectContaining({ status: 409, respon
 
 describe('payroll runs', () => {
   it('one run per month: a second one for the same period is refused', async () => {
-    const { svc, prisma, user } = setup();
-    prisma.payrollRun.findFirst.mockResolvedValueOnce({ id: 'run-9' });
+    const { svc, tx, user } = setup();
+    tx.payrollRun.findFirst.mockResolvedValueOnce({ id: 'run-9' });
     await expect(svc.createRun(user, { periodYear: 2027, periodMonth: 5 })).rejects.toThrow(/already has a payroll run/);
   });
 
@@ -243,6 +247,32 @@ describe('payroll runs', () => {
     expect(strict.map((entry) => entry.entityType)).toEqual(['EMPLOYEE_SALARY', 'PAYROLL_RUN', 'PAYROLL_RUN_PAID']);
     expect(audit.logTenant).toHaveBeenCalledTimes(3);
     expect(JSON.stringify([strict, audit.logTenant.mock.calls.map(([, entry]) => entry)])).not.toMatch(/43210|6400|7000|amount|total/i);
+  });
+});
+
+describe('a new pay part', () => {
+  const hra = { code: ' hra ', name: ' House rent ', type: 'EARNING' } as const;
+
+  it('is stored with its kind, and with its line in the history in the same transaction', async () => {
+    const { svc, tx, user } = setup({ hrIsOn: true });
+    await svc.createComponent(user, { ...hra, kind: 'HOUSE_RENT' });
+    expect(tx.salaryComponent.create.mock.calls[0][0].data).toMatchObject({ companyId: 'co-1', code: 'HRA', name: 'House rent', type: 'EARNING', kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE' });
+    expect(tx.hrHistory.create.mock.calls[0][0].data).toMatchObject({
+      action: 'PAY_PART_ADDED',
+      changes: [{ field: 'component', to: 'HRA' }, { field: 'name', to: 'House rent' }, { field: 'type', to: 'EARNING' }, { field: 'kind', to: 'HOUSE_RENT' }, { field: 'wageGroup', to: 'ALLOWANCE' }],
+    });
+  });
+
+  it('is stored as before for a company without the new payroll, which knows no kinds', async () => {
+    const { svc, tx, user } = setup();
+    await svc.createComponent(user, hra);
+    expect(tx.salaryComponent.create.mock.calls[0][0].data).toMatchObject({ code: 'HRA', kind: null, wageGroup: null });
+    const refusal = expect.objectContaining({ status: 403, response: expect.objectContaining({ code: 'PAYROLL_OFF' }) });
+    for (const sent of [{ kind: 'HOUSE_RENT' }, { wageGroup: 'FULL' }] as const) {
+      await expect(svc.createComponent(user, { ...hra, ...sent })).rejects.toEqual(refusal);
+      await expect(svc.updateComponent(user, 'c1', sent)).rejects.toEqual(refusal);
+    }
+    expect(tx.hrHistory.create).not.toHaveBeenCalled();
   });
 });
 

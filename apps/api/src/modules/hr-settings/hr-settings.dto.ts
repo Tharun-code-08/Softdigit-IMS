@@ -19,11 +19,17 @@ export class TakeBackHrSettingDto {
 
 /** Every field but the version must be sent. */
 export class SetHrSettingDto {
-  @ApiProperty({ type: String, nullable: true, description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner', example: 'ACCEPT' })
+  @ApiProperty({
+    type: String, nullable: true, example: 'ACCEPT',
+    description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. DAYS_FROM: TYPED',
+  })
   @Allow()
   value!: unknown;
 
-  @ApiProperty({ format: 'date', description: 'The first day: today or up to one year ahead. HR_CONTACT: always today', example: '2027-01-15' })
+  @ApiProperty({
+    format: 'date', example: '2027-01-15',
+    description: 'The first day: today or up to one year ahead. HR_CONTACT: always today. DAYS_FROM: the first of a month, from 2026-10-01 to 12 months ahead',
+  })
   @IsCalendarDay({ message: 'Use a day like 2027-01-15.' })
   from!: string;
 

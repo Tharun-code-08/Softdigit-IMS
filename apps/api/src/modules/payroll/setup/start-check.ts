@@ -26,13 +26,14 @@ export type StartFacts = SetupFacts & {
   lines: (PayLineSpan & { payType: PayType; person: Named & Pick<Employment, 'exitDate'>; part: Named & PartFacts })[];
 };
 
-export type MissingCode = 'DAYS_FROM' | 'PF_ESI' | 'DEFAULT_SHOP' | 'OTHER_STATE' | 'SHOP_PLACE' | 'PLACE_OPEN';
+export const MISSING_CODES = ['DAYS_FROM', 'PF_ESI', 'DEFAULT_SHOP', 'OTHER_STATE', 'SHOP_PLACE', 'PLACE_OPEN'] as const;
+export type MissingCode = (typeof MISSING_CODES)[number];
 export type StartCode = 'RUN_EXISTS' | 'DRAFT_EXISTS' | 'PART_NOT_SET' | 'OLD_DEDUCTIONS' | 'HOURLY_DEDUCTION' | 'SETUP_OPEN';
 /** `link`: the page where it is put right; null when that is Pay setup itself. */
 export type OpenPoint<Code> = { code: Code; text: string; link: string | null };
 
 /** The shops whose state and place must be known, and the people who have no shop when they first work from `firstDay` on. */
-function shopsInUse({ payroll, people, shops }: SetupFacts, firstDay: Date) {
+export function shopsInUse({ payroll, people, shops }: SetupFacts, firstDay: Date) {
   const inUse = new Set<string | null | undefined>();
   const withoutShop: Named[] = [];
   for (const person of people) {
@@ -98,12 +99,16 @@ function runProblems(runs: StartFacts['runs'], firstDay: Date): OpenPoint<StartC
   return problems;
 }
 
-const distinct = <T extends Named>(all: T[]): T[] => [...new Map(all.map((one) => [one.id, one])).values()].sort(byName);
+export const distinct = <T extends Named>(all: T[]): T[] => [...new Map(all.map((one) => [one.id, one])).values()].sort(byName);
 
-/** Pay that somebody still gets on the first day or later, and that the new payroll cannot take as it is. */
+/** Whether somebody still gets a line on the first day or later. */
+export const isInUse = (line: PayLineSpan, { exitDate }: Pick<Employment, 'exitDate'>, firstDay: Date): boolean =>
+  paidDays(line, { from: firstDay, to: null }) !== null && !(exitDate && exitDate < firstDay);
+
+/** Pay in use that the new payroll cannot take as it is. */
 function lineProblems(lines: StartFacts['lines'], firstDay: Date): OpenPoint<StartCode>[] {
   const problems: OpenPoint<StartCode>[] = [];
-  const inUse = lines.filter((line) => paidDays(line, { from: firstDay, to: null }) && !(line.person.exitDate && line.person.exitDate < firstDay));
+  const inUse = lines.filter((line) => isInUse(line, line.person, firstDay));
   const withoutKind = distinct(inUse.map(({ part }) => part).filter(({ kind }) => !kind));
   if (withoutKind.length) problems.push({ code: 'PART_NOT_SET', text: `${who(withoutKind, 'has', 'have')} no kind yet.`, link: '/hr/payroll/components' });
 

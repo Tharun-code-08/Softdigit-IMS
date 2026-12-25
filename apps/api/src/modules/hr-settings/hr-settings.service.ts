@@ -1,6 +1,7 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma, type HrCompanyRule } from '@prisma/client';
 import { HrOffice, hrRefusal } from '../../common/auth/hr-office.service';
+import { holdsPermission } from '../../common/auth/permission-catalog';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -13,7 +14,8 @@ import { about, lockHrSetup } from '../hr-setup/hr-setup-changes';
 import { assertOpenDay, refused } from '../hr-setup/refusals';
 import { newestFirst, versionOn } from '../hr-setup/shift-times';
 import { formatDay, parseDay } from '../payroll/pay-lines';
-import { COMPANY_RULES, RULE_KEYS, ruleOn, type RuleKey, type RuleValues } from './company-rules';
+import { checkedPayMonth } from '../payroll/pay-months';
+import { COMPANY_RULES, RULE_KEYS, RULE_RIGHTS, ruleOn, type RuleKey, type RuleValues } from './company-rules';
 import { possibleContacts, type HrContact } from './hr-contact';
 import type { HrSettingDto, HrSettingLineDto, SetHrSettingDto } from './hr-settings.dto';
 import { NO_LONGER_HERE, RULE_FORMS, type Names } from './rule-values';
@@ -32,10 +34,13 @@ export class HrSettingsService {
     private readonly hrOffice: HrOffice,
   ) {}
 
+  /** The settings that the company has and this person may see. */
   async list(user: RequestUser): Promise<HrSettingDto[]> {
     const companyId = requireCompanyId(user);
     const has = await Promise.all(RULE_KEYS.map((key) => this.has(companyId, key)));
-    return this.show(companyId, RULE_KEYS.filter((_, i) => has[i]));
+    const keys = RULE_KEYS.filter((key, i) => has[i] && holds(user, key, 'see'));
+    if (!keys.length) throw missingRight();
+    return this.show(companyId, keys);
   }
 
   contacts(user: RequestUser): Promise<HrContact[]> {
@@ -46,10 +51,12 @@ export class HrSettingsService {
     const { companyId, key } = await this.settingToChange(user, sentKey);
     const from = parseDay(dto.from);
     const value: Value = await RULE_FORMS[key].check(dto.value, { prisma: this.prisma, companyId });
-    const startsNow = COMPANY_RULES[key].starts === 'NOW';
+    const { starts } = COMPANY_RULES[key];
+    const startsNow = starts === 'NOW';
     return this.change(user, companyId, key, 'SETTING_SET', dto, async (tx, today) => {
       if (startsNow && from.getTime() !== today.getTime()) throw refused('from', 'This setting always starts today. Choose today.');
-      assertOpenDay('from', dto.from, today, today);
+      if (starts === 'MONTH') assertFirstOfMonth(dto.from, today);
+      else assertOpenDay('from', dto.from, today, today);
 
       const lines = await tx.hrCompanyRule.findMany({ where: { companyId, key } });
       // There only when the company went to a time zone further west; a setting that always starts today has no coming change.
@@ -91,10 +98,12 @@ export class HrSettingsService {
     const key = RULE_KEYS.find((one) => one === sentKey);
     if (!key) throw unknownSetting();
     const companyId = requireCompanyId(user);
+    const { part, whoMayChange } = COMPANY_RULES[key];
     const rules = await this.hrOffice.rulesFor(user);
-    rules.assertMayChangePeople();
+    if (part === 'PEOPLE') rules.assertMayChangePeople();
     if (!(await this.has(companyId, key))) throw unknownSetting();
-    if (COMPANY_RULES[key].whoMayChange === 'OWNER' && !rules.isOwner) throw hrRefusal('OWNER_ONLY', 'Only the Owner can change this setting.');
+    if (!holds(user, key, 'change')) throw missingRight();
+    if (whoMayChange === 'OWNER' && !rules.isOwner) throw hrRefusal('OWNER_ONLY', 'Only the Owner can change this setting.');
     return { companyId, key };
   }
 
@@ -113,7 +122,7 @@ export class HrSettingsService {
       await recordHrChange(tx, user, { action, changes: [about('setting', key), ...changes], reason });
       return changes;
     });
-    // Without the reason, which only people with employee:write may read.
+    // Without the reason, which only people who may see the setting read.
     if (changes.length) await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'HR_SETTING', entityId: companyId, newValues: { event: action, setting: key, changes } });
     return (await this.show(companyId, [key]))[0];
   }
@@ -152,6 +161,14 @@ export class HrSettingsService {
 }
 
 const unknownSetting = () => new NotFoundException({ message: 'There is no such setting.', code: 'SETTING_UNKNOWN' });
+/** As the guard of the addresses says it, which lets in whoever has the right to one of the settings. */
+const missingRight = () => new ForbiddenException('Missing permission');
+const holds = (user: RequestUser, key: RuleKey, to: 'see' | 'change') => holdsPermission(user.permissions ?? [], RULE_RIGHTS[COMPANY_RULES[key].part][to]);
+
+function assertFirstOfMonth(from: string, today: Date) {
+  checkedPayMonth('from', from.slice(0, 7), today);
+  if (!from.endsWith('-01')) throw refused('from', 'Choose the first day of a month.');
+}
 
 /** Also when both are the same: a line that is replaced or taken back stands only in the history. That shows the login behind "userId" by name. */
 const valueChange = (key: RuleKey, from: Value, to: Value): HrChange => ({ field: key === 'HR_CONTACT' ? 'userId' : 'value', from: written(from), to: written(to) });
