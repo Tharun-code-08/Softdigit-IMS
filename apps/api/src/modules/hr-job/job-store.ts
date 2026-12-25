@@ -46,7 +46,7 @@ async function statesOf(db: Db, where: { companyId: string; employeeId?: string 
 
 const isLineField = (field: string): field is LineField => (LINE_FIELDS as readonly string[]).includes(field);
 
-function byEmployee<T extends { employeeId: string }>(rows: T[]): Map<string, Omit<T, 'employeeId'>[]> {
+export function byEmployee<T extends { employeeId: string }>(rows: T[]): Map<string, Omit<T, 'employeeId'>[]> {
   const groups = new Map<string, Omit<T, 'employeeId'>[]>();
   for (const { employeeId, ...row } of rows) {
     const group = groups.get(employeeId);

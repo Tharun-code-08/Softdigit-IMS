@@ -1,5 +1,5 @@
 import { parseDay } from '../payroll/pay-lines';
-import { accountOn, isSameAccount, nextStep, recordAccounts, type AccountLine, type BankRecord, type Sealed } from './bank-accounts';
+import { accountChanges, accountOn, accountState, isSameAccount, nextStep, recordAccounts, type AccountLine, type BankRecord, type Sealed } from './bank-accounts';
 
 const TODAY = parseDay('2027-02-01');
 const [A, B] = ['500011112222', '600033334444'];
@@ -40,6 +40,35 @@ describe('the account that counts on a day', () => {
     const [account, upiId] = [bank(A), upi('asha@bank', { validFrom: TODAY })];
     expect([accountOn([account, upiId], 'BANK', TODAY), accountOn([account, upiId], 'UPI', TODAY)]).toEqual([account, upiId]);
     expect(accountOn([account], 'UPI', TODAY)).toBeNull();
+  });
+});
+
+it('a line is what holds today, what comes, or what is over, each way for itself', () => {
+  const lines = [bank(A), bank(B, { validFrom: TODAY }), bank(A, { validFrom: parseDay('2027-02-02'), applied: false }), upi('asha@bank')];
+  expect(lines.map((one) => accountState(lines, one, TODAY))).toEqual(['PAST', 'CURRENT', 'COMING', 'CURRENT']);
+});
+
+describe('what another account changes, for the history', () => {
+  const [MASK_A, MASK_B] = ['•••• 2222', '•••• 4444'];
+
+  it('is each field that differs, the number by its end', () => {
+    expect(accountChanges(bank(A), bank(B, { ifsc: 'ICIC0000456' }), open)).toEqual([
+      { field: 'bankAccountNumber', from: MASK_A, to: MASK_B }, { field: 'bankIfsc', from: 'HDFC0000123', to: 'ICIC0000456' },
+    ]);
+    expect(accountChanges(null, bank(A), open)).toEqual([
+      { field: 'bankAccountName', from: null, to: 'Asha' }, { field: 'bankAccountNumber', from: null, to: MASK_A }, { field: 'bankIfsc', from: null, to: 'HDFC0000123' },
+    ]);
+    expect(accountChanges(upi('asha@bank'), null, open)).toEqual([{ field: 'upiId', from: 'asha@bank', to: null }]);
+  });
+
+  it('names a number that ends like the one before, and one that nobody can compare any more', () => {
+    expect(accountChanges(bank(A), bank('999911112222'), open)).toEqual([{ field: 'bankAccountNumber', from: MASK_A, to: MASK_A }]);
+    expect(accountChanges(bank(A), bank(A, { sealed: sealed(A, 'k2') }), withK2)).toEqual([{ field: 'bankAccountNumber', from: MASK_A, to: MASK_A }]);
+  });
+
+  it('is nothing for the same account behind another seal, and for none after none', () => {
+    expect(accountChanges(bank(A), bank(A, { sealed: sealed(A, 'k2') }), open)).toEqual([]);
+    expect(accountChanges(null, line({}), open)).toEqual([]);
   });
 });
 
@@ -99,6 +128,13 @@ describe('what brings the lines and the record together', () => {
 
   it('a line that has not started changes nothing yet', () => {
     expect(step([bank(A), bank(B, { validFrom: parseDay('2027-02-02'), applied: false })])).toEqual({ do: 'NOTHING' });
+  });
+
+  it('nothing happens for a day that is over: the record already has the line of a later one', () => {
+    const [today, tomorrow] = [bank(A, { validFrom: TODAY }), bank(B, { validFrom: parseDay('2027-02-02') })];
+    const says = record({ secrets: [{ kind: 'BANK_ACCOUNT', ...sealed(B) }] });
+    expect(step([today, tomorrow], says)).toEqual({ do: 'NOTHING' });
+    expect(step([today, { ...tomorrow, applied: false }], says)).toEqual({ do: 'ADD' });
   });
 
   it('another account in the record than in a line that reached it becomes a line: an older server wrote it', () => {

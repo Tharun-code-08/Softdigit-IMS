@@ -5,6 +5,7 @@ import { TenantContext } from '../../common/tenant/tenant-context';
 import { businessDate } from '../../common/utils/business-date';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
+import { bringCompanyAccounts } from '../employees/account-store';
 import { changedFields, recordHrChange, type HrChange } from '../employees/hr-history';
 import { inWords } from '../hr-setup/refusals';
 import { dropped } from './job-history';
@@ -15,8 +16,9 @@ import { loginEnds, settleLogin, standsFor, type Clock } from './leaver-login';
 export type KeptUp = { people: number; failed: number };
 
 /**
- * What time alone changes: a job line whose day has come goes into the record. Where the company has the job history, the
- * status follows the last day, and the logins of leavers close. Also takes over what an older server changed without a line.
+ * What time alone changes: a job line or a bank account whose day has come goes into the record. Where the company has the
+ * job history, the status follows the last day, and the logins of leavers close. Also takes over what an older server
+ * changed without a line.
  */
 @Injectable()
 export class JobUpkeepService {
@@ -30,16 +32,11 @@ export class JobUpkeepService {
   /** For every company with employees, as that company; called with system access, which finds them. Two servers at once do no harm. */
   async run(now = new Date()): Promise<KeptUp> {
     const total: KeptUp = { people: 0, failed: 0 };
+    let accounts = 0;
     const attempt = async (what: string, work: () => Promise<unknown>) => {
-      try {
-        await work();
-        return true;
-      } catch (error) {
-        // One must not keep the others waiting. The next run tries again.
-        total.failed += 1;
-        this.logger.error(`The job of ${what} was not brought up to date: ${error instanceof Error ? error.message : String(error)}`);
-        return false;
-      }
+      const isDone = await this.attempt(`The job of ${what}`, work);
+      if (!isDone) total.failed += 1;
+      return isDone;
     };
     for (const { companyId } of await this.prisma.employee.groupBy({ by: ['companyId'], orderBy: { companyId: 'asc' } })) {
       const ofCompany = async () => {
@@ -50,11 +47,26 @@ export class JobUpkeepService {
         }
       };
       // Not with runJobAsCompany: it counts the work as a job of the company, and refuses it when the plan has ended or a limit is used up.
-      await attempt(`company ${companyId}`, () => TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, ofCompany));
+      const inCompany = (work: () => Promise<void>) => () => TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, work);
+      await attempt(`company ${companyId}`, inCompany(ofCompany));
+      await this.attempt(`The bank accounts of company ${companyId}`, inCompany(async () => { accounts += await bringCompanyAccounts(this.prisma, companyId, now, this.attempt); }));
     }
     if (total.people || total.failed) this.logger.log(`Jobs of employees: ${total.people} brought up to date; ${total.failed} failed`);
+    // Not always the work of an older server: a line whose number does not open any more is followed by a new one, too.
+    if (accounts) this.logger.log(`Bank accounts of employees: ${accounts} line(s) added from what the records say`);
     return total;
   }
+
+  /** One must not keep the others waiting. The next run tries again. */
+  private readonly attempt = async (what: string, work: () => Promise<unknown>): Promise<boolean> => {
+    try {
+      await work();
+      return true;
+    } catch (error) {
+      this.logger.error(`${what} was not brought up to date: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+  };
 
   /** Without a lock: whoever is found is read again under one. */
   private async whoIsDue(companyId: string, clock: Clock, isOn: boolean): Promise<Set<string>> {

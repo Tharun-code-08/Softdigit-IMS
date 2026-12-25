@@ -12252,7 +12252,7 @@ enum HrAccountWay {
 }
 
 /// HR: where the salary of a person can go, from a day on until the next line of the same way. Without anything: none from
-/// that day. What was entered never changes, so a line always means the same account; another one from the same day is
+/// that day. What has started never changes, so a line always means the same account; another one from the same day is
 /// another line, and accountOn (modules/employees/bank-accounts.ts) finds the one that counts. The employee's record has a
 /// copy of it for today.
 model HrBankAccount {

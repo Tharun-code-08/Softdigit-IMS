@@ -11,6 +11,7 @@ export type HrAction =
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED' | 'RUN_DELETED'
   | PaySetupAction
   | JobAction
+  | AccountAction
   | DocumentAction
   | LoginAction
   | RightsAction
@@ -26,6 +27,10 @@ export type PaySetupAction =
 /** Somebody's job from a day on, their joining day and their last day. */
 export const JOB_ACTIONS = ['JOB_CHANGED', 'JOB_CHANGE_TAKEN_BACK', 'LAST_DAY_SET', 'LAST_DAY_TAKEN_BACK'] as const;
 export type JobAction = (typeof JOB_ACTIONS)[number];
+
+/** Another bank account or UPI ID from a day on. One that is typed into the record itself is EMPLOYEE_CHANGED. */
+export const ACCOUNT_ACTIONS = ['BANK_ACCOUNT_SET', 'BANK_ACCOUNT_TAKEN_BACK'] as const;
+export type AccountAction = (typeof ACCOUNT_ACTIONS)[number];
 
 export const DOCUMENT_ACTIONS = ['DOCUMENT_ADDED', 'DOCUMENT_OPENED', 'DOCUMENT_DELETED'] as const;
 export type DocumentAction = (typeof DOCUMENT_ACTIONS)[number];
@@ -74,7 +79,7 @@ export const BANK_FIELDS = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 
 export function ownerAlertKinds({ action, changes }: { action: HrAction; changes: HrChange[] }): HrOwnerAlertKind[] {
   // Numbers are masked here, so another account can look like the one before: only "nothing, and still nothing" is no change.
   const has = (...fields: string[]) => changes.some(({ field, from, to }) => fields.includes(field) && (from || to));
-  const isBank = (action === 'EMPLOYEE_ADDED' || action === 'EMPLOYEE_CHANGED') && has(...BANK_FIELDS);
+  const isBank = (['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED', ...ACCOUNT_ACTIONS] as HrAction[]).includes(action) && has(...BANK_FIELDS);
   const isPay =
     action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' ||
     // Everybody new has a pay type, also without pay.

@@ -1,5 +1,7 @@
 import type { Employee, EmployeeSecret, HrAccountWay, HrBankAccount } from '@prisma/client';
 import { versionOn } from '../hr-setup/shift-times';
+import { maskNumber } from './employee-secrets';
+import { changedFields, type HrChange } from './hr-history';
 
 /**
  * Where the salary of a person can go, by date: a bank account and a UPI ID, each with lines of its own. No database here.
@@ -31,6 +33,20 @@ export function accountOn(lines: readonly AccountLine[], way: HrAccountWay, day:
   return versionOn(lastEnteredFirst, day) ?? null;
 }
 
+export function accountState(lines: readonly AccountLine[], line: AccountLine, today: Date): 'CURRENT' | 'COMING' | 'PAST' {
+  if (line.validFrom && line.validFrom > today) return 'COMING';
+  return line === accountOn(lines, line.way, today) ? 'CURRENT' : 'PAST';
+}
+
+/** What another account changes, for the history. A number is named by its end, also when the one before ends alike. */
+export function accountChanges(before: AccountFacts | null, after: AccountFacts | null, open: Open): HrChange[] {
+  const [from, to] = [before ?? NONE, after ?? NONE];
+  const ofNumber = isSameNumber(from.sealed, to.sealed, open) ? [] : [{ field: 'bankAccountNumber', from: from.sealed && maskNumber(from.sealed.hint), to: to.sealed && maskNumber(to.sealed.hint) }];
+  const named = ({ holder, ifsc, upiId }: AccountFacts) => ({ bankAccountName: holder, bankIfsc: ifsc, upiId });
+  const changed = (...fields: ('bankAccountName' | 'bankIfsc' | 'upiId')[]) => changedFields(named(from), named(to), fields);
+  return [...changed('bankAccountName'), ...ofNumber, ...changed('bankIfsc', 'upiId')];
+}
+
 /**
  * What the record says, an empty text being none. Null for the bank account while its number is still in the plain column:
  * EmployeeSecretsBackfillService seals it first.
@@ -51,10 +67,14 @@ export function recordAccounts({ bankAccountName, bankAccountNumber, bankIfsc, u
  */
 export function isSameAccount(line: AccountFacts, record: AccountFacts, open: Open): boolean | null {
   if (line.holder !== record.holder || line.ifsc !== record.ifsc || line.upiId !== record.upiId) return false;
-  if (!line.sealed || !record.sealed) return line.sealed === record.sealed;
-  if (line.sealed.ciphertext === record.sealed.ciphertext) return true;
-  const number = opened(record.sealed, open);
-  return number === null ? null : opened(line.sealed, open) === number;
+  return isSameNumber(line.sealed, record.sealed, open);
+}
+
+function isSameNumber(line: Sealed | null, record: Sealed | null, open: Open): boolean | null {
+  if (!line || !record) return line === record;
+  if (line.ciphertext === record.ciphertext) return true;
+  const number = opened(record, open);
+  return number === null ? null : opened(line, open) === number;
 }
 
 function opened(sealed: Sealed, open: Open): string | null {
@@ -69,6 +89,8 @@ function opened(sealed: Sealed, open: Open): string | null {
 export function nextStep(lines: readonly AccountLine[], way: HrAccountWay, record: AccountFacts | null, today: Date, open: Open): Step {
   const line = accountOn(lines, way, today);
   if (line && !line.applied) return { do: 'COPY', line };
+  // The record is at a later day already: this run began before midnight, or the clocks of the company were set back.
+  if (lines.some((other) => other.way === way && other.applied && other.validFrom && other.validFrom > today)) return { do: 'NOTHING' };
   const isSame = record && isSameAccount(line ?? NONE, record, open);
   if (isSame === false) return { do: 'ADD' };
   return isSame && line && line.sealed?.ciphertext !== record.sealed?.ciphertext ? { do: 'SEAL', line } : { do: 'NOTHING' };
