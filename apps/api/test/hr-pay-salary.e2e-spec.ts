@@ -21,7 +21,7 @@ import type { AcceptCoversDto, CoversDto, CoversQuery, SetEsiDto, SetFactsDto, S
 import { EmployeePayService } from '../src/modules/payroll/statutory/employee-pay.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { decideCovers, enterTotals, payReady } from './helpers/pay-ready';
+import { decideCovers, enterTotals, stored, payReady } from './helpers/pay-ready';
 
 /** Percentages in the pay, and who is in PF and ESI, on a real database (no Redis, no HTTP). */
 (process.env.DATABASE_URL ? describe : describe.skip)('Salary of a person (e2e)', () => {
@@ -240,7 +240,7 @@ import { decideCovers, enterTotals, payReady } from './helpers/pay-ready';
     const change = (of: Pay, id: string, dto: UpdateSalaryComponentDto) => as(of, () => payroll.updateComponent(of.owner, id, dto));
     const percentOf = (percentOfId: string) => ({ calc: 'PERCENT', percentOfId } as const);
     const setPay = (of: Pay, componentId: string, amount: number, effectiveFrom: string, { employeeId = of.employeeId, user = of.owner, ...more }: Partial<CreateStructureLineDto> & { employeeId?: string; user?: RequestUser } = {}) =>
-      as(of, () => payroll.addStructureLine(user, employeeId, { componentId, amount, effectiveFrom, reason: 'As agreed', ...more }));
+      as(of, async () => stored(await payroll.addStructureLine(user, employeeId, { componentId, amount, effectiveFrom, reason: 'As agreed', ...more })));
     const PERCENT = { unit: 'PERCENT' } as const;
     /** A day before the first one takes the line out as a mistake. */
     const endPay = (of: Pay, lineId: string, lastDay: string) => as(of, () => payroll.removeStructureLine(of.owner, lineId, lastDay, 'Typed wrong'));

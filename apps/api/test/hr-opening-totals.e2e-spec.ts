@@ -117,7 +117,8 @@ const [NUMBER, , , , , , SECOND] = HEADER;
     expect(await refusal(save([ASHA], { key, checked: 'x'.repeat(64) }))).toBe('409 KEY_USED');
     expect(await save([ASHA, BALA])).toEqual({ people: 2, changed: 0 });
     expect(await save([['E-2', 1250]], { header: [NUMBER, SECOND] })).toEqual({ people: 1, changed: 1 });
-    expect(await story()).toEqual([
+    // Those of one file have the same time.
+    expect((await story()).sort()).toEqual([
       'PAY_OPENING_SET Asha: firstMonth - > 2027-01, pay - > 162000.00, payWithoutBonus - > 150000.00, incomeTax - > 0.00, ptFirstHalf - > 690.00, ptSecondHalf - > 0.00, lastYearPay - > 114000.00 (From an Excel file)',
       expect.stringMatching(/^PAY_OPENING_SET Bala: firstMonth - > 2027-01, pay - > 90000\.00/),
       'PAY_OPENING_SET Bala: firstMonth - > 2027-01, ptSecondHalf 690.00 > 1250.00 (From an Excel file)',

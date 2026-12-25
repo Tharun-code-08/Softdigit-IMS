@@ -24,7 +24,7 @@ import { PaySetupService } from '../src/modules/payroll/setup/pay-setup.service'
 import { ShopsService } from '../src/modules/shops/shops.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { decideCovers, enterTotals, PAY_SWITCHES, payReady } from './helpers/pay-ready';
+import { decideCovers, enterTotals, stored, PAY_SWITCHES, payReady } from './helpers/pay-ready';
 
 const [SETUP, PAYSLIP_MONTHS] = ['20270724000000_hr_pay_setup', '20270724001000_hr_payslip_months'].map((name) => join(__dirname, '../prisma/migrations', name, 'migration.sql'));
 
@@ -111,7 +111,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
   /** From the day on; the line that was stored. */
   const setPay = async (of: Company, componentId: string, amount: number, effectiveFrom: string, employeeId = of.employeeId) => {
     const reason = await reasonIn(of);
-    return as(of, (owner) => payroll.addStructureLine(owner, employeeId, { componentId, amount, effectiveFrom, reason }));
+    return stored(await as(of, (owner) => payroll.addStructureLine(owner, employeeId, { componentId, amount, effectiveFrom, reason })));
   };
   /** Ends a line, or takes it out as a mistake with a day before its first one. */
   const endPay = async (of: Company, lineId: string, lastDay: string) => {
@@ -771,7 +771,10 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
 
     it('is done once when it is asked for twice in the same moment', async () => {
       const { own } = await paid();
-      const both = await Promise.all([start(own, '2027-01', ENDED), start(own, '2027-01', ENDED)].map(refusal));
+      await decideCovers(prisma, { companyId: own.companyId, userId: own.owner.id }, '2027-01');
+      const { version } = await setupOf(own);
+      const again = () => as(own, (owner) => setup.start(owner, { firstMonth: '2027-01', deleteDrafts: false, version, ...ENDED }));
+      const both = await Promise.all([again(), again()].map(refusal));
       expect(both.sort()).toEqual(['409 CHANGED_MEANWHILE', 'done']);
     });
 

@@ -14,9 +14,7 @@ import { businessDate } from '../../common/utils/business-date';
 import { companyTimeZone, companyToday } from '../../common/utils/tenant-today';
 import type { ApproveRunDto } from './dto/approve-run.dto';
 import { toCsv } from '../data-import/import-files';
-import { againWhenTaken } from '../employees/employee-number';
 import { changedFields, recordHrChange } from '../employees/hr-history';
-import { refused } from '../hr-setup/refusals';
 import type { CreateSalaryComponentDto } from './dto/create-salary-component.dto';
 import type { UpdateSalaryComponentDto } from './dto/update-salary-component.dto';
 import type { CreateStructureLineDto } from './dto/create-structure-line.dto';
@@ -90,9 +88,6 @@ function withState<T extends PayLineSpan>(line: T, today: Date) {
   const { endReason: _endReason, ...shown } = line;
   return { ...shown, state: payLineState(line, today) };
 }
-
-/** Two people can ask for the same part at the same moment. The next attempt sees the change of the other one, and takes its place. */
-const MOST_ATTEMPTS = 3;
 
 /** Nothing can wait for many people at once. */
 const onlyOwnerEndsForAll = () => hrRefusal('OWNER_ONLY', 'Every change of pay waits for the Owner here, so only the Owner can end a part for everybody.');
@@ -386,7 +381,7 @@ export class PayrollService {
     const changer = { user, actor: user, rules, hasNewPayroll };
     const sent = { employeeId, componentId: dto.componentId, unit: dto.unit ?? 'AMOUNT', amount: new Prisma.Decimal(dto.amount), effectiveFrom, reason: dto.reason } satisfies SentPay;
 
-    const line = await againWhenTaken(waits === 'WAITS' ? MOST_ATTEMPTS : 1, () => runSerializableTxWithRetry(this.prisma, async (tx) => {
+    const line = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const checked = await checkPay(tx, changer, sent);
       if (waits === 'OWNER_ONLY') throw onlyOwnerNow();
       if (waits === 'WAITS') {
@@ -399,8 +394,8 @@ export class PayrollService {
       const id = await writePay(tx, changer, sent, checked, timeZone);
       await endWaiting(tx, { employeeId, componentId: sent.componentId }, user);
       return tx.employeeSalaryStructureLine.findUniqueOrThrow({ where: { id }, select: structureLineSelect });
-    }));
-    if (!line) return { waits: true };
+    });
+    if (!line) return { waits: true as const };
 
     // Amounts stay out of the audit log: people without access to pay can read it.
     await this.auditStrict(user, {
@@ -423,7 +418,7 @@ export class PayrollService {
     const waits = await waitsForOwner(this.prisma, this.hrOffice, user);
     const changer = { user, actor: user, rules, hasNewPayroll };
     const sent = { lineId, lastDay: parseDay(lastDay), reason };
-    const line = await againWhenTaken(waits === 'WAITS' ? MOST_ATTEMPTS : 1, () => runSerializableTxWithRetry(this.prisma, async (tx) => {
+    const line = await runSerializableTxWithRetry(this.prisma, async (tx) => {
       const ending = await checkPayEnd(tx, changer, sent);
       const { employeeId, componentId } = ending;
       if (waits === 'OWNER_ONLY') throw onlyOwnerNow();
@@ -440,8 +435,8 @@ export class PayrollService {
           component: { select: { code: true } },
         },
       });
-    }));
-    if (!line) return { waits: true };
+    });
+    if (!line) return { waits: true as const };
     const { component, ...removed } = line;
     await this.auditStrict(user, {
       action: AuditAction.UPDATE,

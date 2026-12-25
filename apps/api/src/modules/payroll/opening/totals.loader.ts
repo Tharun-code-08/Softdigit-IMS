@@ -1,6 +1,4 @@
 import type { Prisma } from '@prisma/client';
-import { isPayHiddenFrom } from '../../../common/auth/hidden-pay';
-import type { RequestUser } from '../../../common/types/request-user';
 import { byName } from '../../hr-setup-list/setup-facts';
 import { belongsInTotals } from './totals-check';
 

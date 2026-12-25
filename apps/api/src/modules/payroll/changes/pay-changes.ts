@@ -38,7 +38,10 @@ export type NewPayChange = { employeeId: string; day: Date; reason: string | nul
 /** One change waits for each part of a person, and one for each way to be paid. Without a person: a part of everybody. */
 type Of = { employeeId: string; way: HrAccountWay } | { employeeId?: string; componentId: string };
 
-/** Stores a change that waits, in place of the one that waits for the same part or way. The same one again writes nothing. */
+/**
+ * Stores a change that waits, in place of the one that waits for the same part or way. The same one again
+ * writes nothing. In a serializable transaction or with the person locked, so that two at the same moment come one after the other.
+ */
 export async function askOwner(tx: Tx, user: RequestUser, { employeeId, day, reason, changes, ...change }: NewPayChange): Promise<void> {
   const who = { companyId: requireCompanyId(user), employeeId };
   const isAccount = 'facts' in change;

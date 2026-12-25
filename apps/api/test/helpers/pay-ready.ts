@@ -55,3 +55,9 @@ export async function enterTotals(prisma: PrismaService, { companyId, userId }: 
     await prisma.hrOpeningTotals.upsert({ where: { employeeId }, create: { ...row, companyId, employeeId }, update: row });
   }
 }
+
+/** The pay line that was stored, where no change waits for the Owner. */
+export function stored<T extends object>(answer: T): Exclude<T, { waits: true }> {
+  if ('waits' in answer) throw new Error('This change waits for the Owner');
+  return answer as Exclude<T, { waits: true }>;
+}
