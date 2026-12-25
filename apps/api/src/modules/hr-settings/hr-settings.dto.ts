@@ -7,6 +7,7 @@ import { RULE_KEYS, type RuleKey } from './company-rules';
 
 const WHY = { message: 'Write why.' };
 const VERSION = { message: 'Reload the page and try again.' };
+const VALUE = { oneOf: [{ type: 'string' }, { type: 'integer' }], nullable: true };
 
 export class TakeBackHrSettingDto {
   @ApiPropertyOptional({ type: 'integer', minimum: 0, description: 'The version the page was opened with. Without it nobody checks whether somebody else changed the setting since' })
@@ -19,11 +20,14 @@ export class TakeBackHrSettingDto {
 
 /** Every field but the version must be sent. */
 export class SetHrSettingDto {
-  @ApiProperty({ type: String, nullable: true, description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner', example: 'ACCEPT' })
+  @ApiProperty({
+    ...VALUE, example: 'ACCEPT',
+    description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. LEAVE_YEAR_START: a month, 1 to 12. LEAVE_FROM: the first of a month, such as 2027-01-01, from last month to one year ahead',
+  })
   @Allow()
   value!: unknown;
 
-  @ApiProperty({ format: 'date', description: 'The first day: today or up to one year ahead. HR_CONTACT: always today', example: '2027-01-15' })
+  @ApiProperty({ format: 'date', description: 'The first day: today or up to one year ahead. HR_CONTACT, LEAVE_YEAR_START and LEAVE_FROM: always today', example: '2027-01-15' })
   @IsCalendarDay({ message: 'Use a day like 2027-01-15.' })
   from!: string;
 
@@ -45,7 +49,7 @@ export class HrSettingLineDto {
   @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'Null: the start value, which holds until somebody sets another one' })
   id!: string | null;
 
-  @ApiProperty({ type: String, nullable: true })
+  @ApiProperty(VALUE)
   value!: unknown;
 
   @ApiProperty({ description: 'The value in words', example: 'Flag its check-ins until HR approves the phone' })
@@ -77,8 +81,8 @@ export class HrSettingDto {
   @ApiProperty({ type: [HrSettingLineDto], description: 'Before the one of today, newest first, at most 20' })
   earlier!: HrSettingLineDto[];
 
-  @ApiProperty({ enum: ['HR', 'OWNER'] })
-  whoMayChange!: 'HR' | 'OWNER';
+  @ApiProperty({ enum: ['HR', 'OWNER', 'NOBODY'], description: 'NOBODY: it cannot change any more, because something hangs on it. LEAVE_YEAR_START and LEAVE_FROM once anybody has a balance' })
+  whoMayChange!: 'HR' | 'OWNER' | 'NOBODY';
 
   @ApiProperty({ type: String, enum: ['CONTACT_NOT_VALID'], nullable: true, description: 'CONTACT_NOT_VALID: the named person no longer works for HR, and the Owner stands for them' })
   problem!: 'CONTACT_NOT_VALID' | null;

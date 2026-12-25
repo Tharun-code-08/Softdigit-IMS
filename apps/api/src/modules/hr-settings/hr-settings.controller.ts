@@ -46,7 +46,7 @@ export class HrSettingsController {
   @ApiResponse({ status: 201, type: HrSettingAnswerDto })
   @ApiResponse({ status: 400, description: 'details.field names the field that is wrong. CONTACT_NOT_VALID: this login cannot stand for HR.' })
   @ApiResponse({ status: 404, description: 'SETTING_UNKNOWN' })
-  @ApiResponse({ status: 409, description: 'CHANGED_MEANWHILE: details.by and details.at say who changed it and when.' })
+  @ApiResponse({ status: 409, description: 'CHANGED_MEANWHILE: details.by and details.at say who changed it and when. LEAVE_HAS_BALANCES: it cannot change any more. CREDIT_WITH_THE_YEAR: a leave type would be given in another way from inside a leave year on.' })
   set(@CurrentUser() user: RequestUser, @Param('key') key: string, @Body(new NamedFields(SetHrSettingDto)) dto: Checked<SetHrSettingDto>): Promise<HrSettingDto> {
     return this.settings.set(user, key, dto);
   }
@@ -58,7 +58,7 @@ export class HrSettingsController {
   @ApiQuery({ name: 'version', type: 'integer', required: false })
   @ApiResponse({ status: 200, type: HrSettingAnswerDto })
   @ApiResponse({ status: 404, description: 'SETTING_UNKNOWN, or no such change.' })
-  @ApiResponse({ status: 409, description: 'SETTING_HAS_STARTED, or CHANGED_MEANWHILE: details.by and details.at say who changed it and when.' })
+  @ApiResponse({ status: 409, description: 'SETTING_HAS_STARTED, LEAVE_HAS_BALANCES, CREDIT_WITH_THE_YEAR, or CHANGED_MEANWHILE: details.by and details.at say who changed it and when.' })
   takeBack(@CurrentUser() user: RequestUser, @Param('key') key: string, @Param('id', new ParseUUIDPipe()) id: string, @Query(new NamedFields(TakeBackHrSettingDto)) { version }: Checked<TakeBackHrSettingDto>): Promise<HrSettingDto> {
     return this.settings.takeBack(user, key, id, version);
   }

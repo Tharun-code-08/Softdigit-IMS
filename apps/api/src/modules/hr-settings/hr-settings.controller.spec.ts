@@ -181,7 +181,7 @@ describe('who may change the HR settings and the departments', () => {
         expect(await outcome(settings.set(owner, 'NEW_PHONE', SET))).toBe(expected);
         expect(await outcome(settings.takeBack(owner, 'NEW_PHONE', ID))).toBe(expected);
         const show = jest.spyOn(settings as unknown as { show: (companyId: string, keys: string[]) => Promise<unknown> }, 'show').mockImplementation(async (_, keys) => keys);
-        expect(await settings.list(owner)).toEqual(partIsOn ? ['NEW_PHONE', 'HR_CONTACT'] : ['HR_CONTACT']);
+        expect(await settings.list(owner)).toEqual(partIsOn ? ['NEW_PHONE', 'HR_CONTACT', 'LEAVE_YEAR_START', 'LEAVE_FROM'] : ['HR_CONTACT']);
         show.mockRestore();
       }
     } finally {

@@ -11,6 +11,10 @@ export type RuleValues = {
   NEW_PHONE: 'FLAG' | 'ACCEPT';
   /** The login that stands for HR; null: the Owner. Only hrContact asks for it, because the login must still fit. */
   HR_CONTACT: string | null;
+  /** The month with which the leave year starts, 1 to 12. */
+  LEAVE_YEAR_START: number;
+  /** The first day on which leave is kept here, the first of a month such as 2027-01-01; null: not set, and no leave yet. */
+  LEAVE_FROM: string | null;
 };
 export type RuleKey = keyof RuleValues;
 
@@ -29,6 +33,8 @@ type Rule<V> = {
 export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
   NEW_PHONE: { start: 'FLAG', whoMayChange: 'HR', starts: 'DAY' },
   HR_CONTACT: { start: null, whoMayChange: 'HR', starts: 'NOW' },
+  LEAVE_YEAR_START: { start: 1, whoMayChange: 'HR', starts: 'NOW', feature: 'hr-leave' },
+  LEAVE_FROM: { start: null, whoMayChange: 'HR', starts: 'NOW', feature: 'hr-leave' },
 };
 
 export const RULE_KEYS = Object.keys(COMPANY_RULES) as RuleKey[];

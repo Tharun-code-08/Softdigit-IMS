@@ -45,6 +45,8 @@ export const WORKFLOW_FEATURES = [
   'hr-people',
   // The privacy notice for staff, and the yes for their bank account. Platform-only, off by default.
   'hr-notice',
+  // Leave: the types with their rules, and what each person has left. Platform-only, off by default.
+  'hr-leave',
 ] as const;
 
 export type WorkflowFeature = (typeof WORKFLOW_FEATURES)[number];
@@ -74,6 +76,7 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   // Off: nothing can be changed there, and no login closes by itself. Settings that were saved go on, and the job lines are kept all the same.
   'hr-people': false,
   'hr-notice': false,
+  'hr-leave': false,
 };
 
 /**
@@ -121,13 +124,16 @@ export const FLAG_INFO: Record<WorkflowFeature, FeatureFlagInfo> = {
   'hr-attendance': { description: 'Attendance in HR: shops and check-in rules, shifts, roster, holidays and check-ins.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
   'hr-people': { description: 'HR settings with start dates, the contact person for HR, changing departments, and the job history with the last day and the login of a leaver.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
   'hr-notice': { description: 'The privacy notice for staff with its versions, who has read it, and the yes for the bank account.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-24', reviewBy: '2027-03-24' },
+  'hr-leave': { description: 'Leave in HR: leave types with their rules by date, opening balances, and what each person has left.', owner: 'Platform team', kind: 'rollout', addedOn: '2026-12-25', reviewBy: '2027-03-25' },
 };
 
 /**
  * The parts that a part needs: it is off for a company while one of them is off. SoftDigit switches it on only after them,
  * and none of them off while it is on (modules/config-admin/platform-feature-flags.service.ts).
  */
-export const FEATURE_NEEDS: Partial<Record<WorkflowFeature, readonly WorkflowFeature[]>> = {};
+export const FEATURE_NEEDS: Partial<Record<WorkflowFeature, readonly WorkflowFeature[]>> = {
+  'hr-leave': ['hr-attendance', 'hr-people'],
+};
 
 /** SystemSetting holding flags switched off for every tenant (the emergency off switch). */
 export const FLAG_KILLS_KEY = 'platform.feature_flag_kills';

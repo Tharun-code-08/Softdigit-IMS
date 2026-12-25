@@ -14,7 +14,8 @@ export type HrAction =
   | RightsAction
   | NoticeAction
   | SetupAction
-  | AttendanceAction;
+  | AttendanceAction
+  | LeaveAction;
 
 /** Somebody's job from a day on, their joining day and their last day. */
 export const JOB_ACTIONS = ['JOB_CHANGED', 'JOB_CHANGE_TAKEN_BACK', 'LAST_DAY_SET', 'LAST_DAY_TAKEN_BACK'] as const;
@@ -54,6 +55,9 @@ export type SetupAction =
  * the company, as in "2026-12-24 08:58".
  */
 export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DAY_ENDS_CONFIRMED' | 'DAYS_CORRECTED' | 'CORRECTION_UNDONE' | 'CORRECTION_KEPT';
+
+/** What HR changed about leave. In a line about a leave type the first change names it; the others are about the days of an employee. */
+export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 

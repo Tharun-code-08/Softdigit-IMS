@@ -5,7 +5,7 @@ const line = (key: string, value: unknown, from: string): RuleLine => ({ key, va
 
 describe('the settings of HR on a day', () => {
   it('have their start values without a line', () => {
-    expect(RULE_KEYS.map((key) => [key, ruleOn([], key, day('2026-12-24'))])).toEqual([['NEW_PHONE', 'FLAG'], ['HR_CONTACT', null]]);
+    expect(RULE_KEYS.map((key) => [key, ruleOn([], key, day('2026-12-24'))])).toEqual([['NEW_PHONE', 'FLAG'], ['HR_CONTACT', null], ['LEAVE_YEAR_START', 1], ['LEAVE_FROM', null]]);
   });
 
   it('a line holds from its first day until the day before the next one, in whatever order they come', () => {
