@@ -1,8 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, Prisma } from '@prisma/client';
 import { runOnce } from '../platform/platform-once';
 import {
   FEATURE_FLAG_SCOPE,
+  FEATURE_NEEDS,
   FeatureFlagsService,
   FLAG_INFO,
   FLAG_KILLS_KEY,
@@ -37,7 +38,10 @@ export class PlatformFeatureFlagsService {
   async set(companyId: string, feature: WorkflowFeature, enabled: boolean, actor: RequestUser, change: { reason: string; requestId: string }) {
     await this.inTenant(companyId, async () => undefined);
     const outcome = await runOnce(this.prisma, { scope: 'platform-flag-tenant', requestId: change.requestId, payload: { companyId, feature, enabled, reason: change.reason }, adminId: actor.id }, () =>
-      this.inTenant(companyId, () => this.flags.setEnabled(companyId, feature, enabled)),
+      this.inTenant(companyId, async () => {
+        await this.assertFits(companyId, feature, enabled);
+        return this.flags.setEnabled(companyId, feature, enabled);
+      }),
     );
     const result = outcome.value;
     if (outcome.replayed) return { ...result, replayed: true };
@@ -141,6 +145,15 @@ export class PlatformFeatureFlagsService {
       });
     }
     return { ...outcome.value, replayed: outcome.replayed };
+  }
+
+  /** A part is on for a company only together with the parts it needs. */
+  private async assertFits(companyId: string, feature: WorkflowFeature, enabled: boolean): Promise<void> {
+    const isOn = new Set((await this.flags.list(companyId)).filter((one) => one.enabled).map((one) => one.feature));
+    const missing = (FEATURE_NEEDS[feature] ?? []).filter((one) => !isOn.has(one));
+    if (enabled && missing.length) throw new ConflictException(`Switch on ${missing.join(' and ')} first. ${feature} does not work otherwise.`);
+    const users = WORKFLOW_FEATURES.filter((one) => isOn.has(one) && FEATURE_NEEDS[one]?.includes(feature));
+    if (!enabled && users.length) throw new ConflictException(`Switch off ${users.join(' and ')} first. Without ${feature} it does not work.`);
   }
 
   /** Runs `work` as the target company, so RLS scopes every query to it. */

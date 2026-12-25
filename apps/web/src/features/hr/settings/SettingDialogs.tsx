@@ -11,6 +11,8 @@ import { ChoiceCards, SelectField, TextArea, TextField } from '../ui/fields';
 import { Loaded } from '../ui/page';
 import { ACCEPT_WARNING, contactOptions, NEW_PHONE_CHOICES, SETTINGS, THE_OWNER, type NewPhone } from './settings-text';
 
+export type SettingDialogProps = { setting: HrSetting; onClose: () => void };
+
 /** Saving one setting: what is wrong, and what is sent. The version is the one this window was opened with. */
 function useSettingForm({ key, version }: HrSetting, onClose: () => void) {
   const save = useSetHrSetting();
@@ -53,7 +55,7 @@ function SettingWindow({ setting, form, isReady = true, onClose, onSubmit, child
   );
 }
 
-export function NewPhoneDialog({ setting, onClose }: { setting: HrSetting; onClose: () => void }) {
+export function NewPhoneDialog({ setting, onClose }: SettingDialogProps) {
   const form = useSettingForm(setting, onClose);
   // Whoever opens this window mostly wants the other one.
   const [value, setValue] = useState<NewPhone>(setting.now.value === 'FLAG' ? 'ACCEPT' : 'FLAG');
@@ -69,7 +71,7 @@ export function NewPhoneDialog({ setting, onClose }: { setting: HrSetting; onClo
   );
 }
 
-export function ContactDialog({ setting, onClose }: { setting: HrSetting; onClose: () => void }) {
+export function ContactDialog({ setting, onClose }: SettingDialogProps) {
   const contacts = useHrContacts();
   const form = useSettingForm(setting, onClose);
   const now = typeof setting.now.value === 'string' ? setting.now.value : THE_OWNER;

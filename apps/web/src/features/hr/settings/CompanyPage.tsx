@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useHrSettings, type HrSetting, type HrSettingLine } from '@/hooks/use-hr-settings';
+import { useState, type ComponentType } from 'react';
+import { useHrSettings, type HrSetting, type HrSettingKey, type HrSettingLine } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
 import { hasPermission } from '@/lib/permissions';
 import { isOwnerUser } from '@/lib/roles';
@@ -8,11 +8,13 @@ import { formatDate } from '../data/dates';
 import { useHrCan, useNeedsRolesPage } from '../door/use-hr-can';
 import { Banner, Button, ButtonLink, Card, CardTitle } from '../ui/basics';
 import { Loaded, PageHeader } from '../ui/page';
-import { ContactDialog, NewPhoneDialog, TakeBackSettingDialog } from './SettingDialogs';
+import { ContactDialog, NewPhoneDialog, TakeBackSettingDialog, type SettingDialogProps } from './SettingDialogs';
 import { SETTINGS, sinceText } from './settings-text';
 import { SettingsTabs } from './SettingsTabs';
 
 type Open = { setting: HrSetting; takingBack?: HrSettingLine };
+/** The window in which each setting is changed. */
+const DIALOGS: Record<HrSettingKey, ComponentType<SettingDialogProps>> = { NEW_PHONE: NewPhoneDialog, HR_CONTACT: ContactDialog };
 
 /** The rules of the company for HR: each with its value, since when, what is coming and what was before. */
 export function CompanyPage() {
@@ -21,6 +23,7 @@ export function CompanyPage() {
   const { changePeople } = useHrCan();
   const [open, setOpen] = useState<Open | null>(null);
   const close = () => setOpen(null);
+  const ChangeDialog = open && DIALOGS[open.setting.key];
   return (
     <>
       <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Settings' }, { label: 'Company' }]} title="Company settings" subtitle="The rules of HR for the whole company. Each change needs a reason, and stands in the change history." />
@@ -38,11 +41,8 @@ export function CompanyPage() {
         ))}
       </Loaded>
       <Elsewhere />
-      {open && (open.takingBack
-        ? <TakeBackSettingDialog setting={open.setting} line={open.takingBack} onClose={close} />
-        : open.setting.key === 'NEW_PHONE'
-          ? <NewPhoneDialog setting={open.setting} onClose={close} />
-          : <ContactDialog setting={open.setting} onClose={close} />)}
+      {open?.takingBack && <TakeBackSettingDialog setting={open.setting} line={open.takingBack} onClose={close} />}
+      {open && !open.takingBack && ChangeDialog && <ChangeDialog setting={open.setting} onClose={close} />}
     </>
   );
 }
