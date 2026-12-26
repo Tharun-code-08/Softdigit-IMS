@@ -400,7 +400,11 @@ export function takenNext(person: TaxPerson, company: TaxCompany, halfYear: Date
   const takes = (month: Date) => {
     if ((to && to > month) || !looksAt(person, company, month, halfYear)) return false;
     const tax = taxOfMonth(person, company, monthOf(month));
-    return 'open' in tax || tax.takes.some((take) => isSame(take.tax.halfYear, halfYear));
+    if (!('open' in tax)) return tax.takes.some((take) => isSame(take.tax.halfYear, halfYear));
+    // One that somebody has to decide about first holds everything up. A later half-year says nothing about this one, which is looked at before it.
+    if (tax.open.halfYear <= halfYear) return true;
+    const own = halfYearTax(person, company, halfYear);
+    return !!own && amountDue(own).gt(0);
   };
   return aheadFor(person, company, halfYear, today).find(takes) ?? null;
 }
