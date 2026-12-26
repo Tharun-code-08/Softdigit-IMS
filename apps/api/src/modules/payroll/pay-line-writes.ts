@@ -110,8 +110,11 @@ export async function assertKindIsSet(tx: Tx, companyId: string, employeeId: str
   if (!firstMonth || kind) return;
   const lines = await tx.employeeSalaryStructureLine.findMany({ where: { companyId, employeeId, componentId: id }, select: { effectiveFrom: true, effectiveTo: true, endReason: true } });
   if (!lines.some((line) => paidDays(line, { from: firstMonth, to: null }))) return;
-  throw new ConflictException({ message: `${name} has no kind yet. Set it under Pay parts first.`, code: 'PART_NOT_SET', details: { part: { id, name } } });
+  throw kindMissing({ id, name });
 }
+
+export const kindMissing = ({ id, name }: Named) =>
+  new ConflictException({ message: `${name} has no kind yet. Set it under Pay parts first.`, code: 'PART_NOT_SET', details: { part: { id, name } } });
 
 type EndedPay = { employeeId: string; component: PayPart; unit: PayLineUnit; amount: Prisma.Decimal; effectiveFrom: Date; effectiveTo: Date | null };
 

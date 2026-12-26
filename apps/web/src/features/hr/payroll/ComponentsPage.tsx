@@ -46,7 +46,15 @@ export function ComponentsPage() {
   }
 
   function kindCell(row: SalaryComponent) {
-    if (row.kind) return kindOf(row.kind)?.label ?? row.kind;
+    if (row.kind) {
+      return (
+        <>
+          {kindOf(row.kind)?.label ?? row.kind}
+          {/* Only the exception: there is no room for a column of its own. */}
+          {row.reducedForUnpaid === false && <span className="hr-foot block text-hr-muted">Not reduced for unpaid days</span>}
+        </>
+      );
+    }
     return canManage ? <Button look="secondary" size="small" aria-label={`Set the kind of ${row.name}`} onClick={() => setSettingKind(row)}>Set the kind</Button> : 'Not set';
   }
   // With kinds together at most 1,030 pixels, so that the menu is not out of sight on a laptop.
@@ -119,11 +127,13 @@ function AddComponentCard({ hasKinds, parts }: { hasKinds: boolean; parts: Salar
   const [draft, setDraft] = useState(BLANK);
   const [chosenKind, setKind] = useState('');
   const [chosenCalc, setCalc] = useState(AN_AMOUNT);
+  const [reducedForUnpaid, setReduced] = useState(true);
   const [errors, setErrors] = useState<{ code?: string; name?: string; kind?: string; calc?: string; percentOfId?: string }>({});
   // A kind belongs to one type, so it is gone with the other one.
   const kind = kindsOf(draft.type).find(({ value }) => value === chosenKind);
-  // A deduction is always an amount.
-  const calc = hasKinds && draft.type === 'EARNING' ? chosenCalc : AN_AMOUNT;
+  // A deduction is always an amount, and no day changes it.
+  const hasDays = hasKinds && draft.type === 'EARNING';
+  const calc = hasDays ? chosenCalc : AN_AMOUNT;
   const set = (patch: Partial<typeof draft>) => setDraft((now) => ({ ...now, ...patch }));
 
   async function add() {
@@ -132,11 +142,12 @@ function AddComponentCard({ hasKinds, parts }: { hasKinds: boolean; parts: Salar
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     try {
-      await create.mutateAsync(hasKinds ? { code, name, type: draft.type, kind: kind?.value, ...(calc.calc === 'PERCENT' && sentCalc(calc)) } : { ...draft, code, name });
+      await create.mutateAsync(hasKinds ? { code, name, type: draft.type, kind: kind?.value, ...(calc.calc === 'PERCENT' && sentCalc(calc)), ...(hasDays && !reducedForUnpaid && { reducedForUnpaid }) } : { ...draft, code, name });
       showActionSuccess({ message: hasKinds ? 'Pay part added' : 'Component added' });
       setDraft(BLANK);
       setKind('');
       setCalc(AN_AMOUNT);
+      setReduced(true);
     } catch (err: unknown) {
       const { fields } = saveProblem(err, hasKinds ? ['kind', 'calc', 'percentOfId'] : []);
       if (Object.keys(fields).length > 0) return setErrors(fields);
@@ -153,9 +164,10 @@ function AddComponentCard({ hasKinds, parts }: { hasKinds: boolean; parts: Salar
           <TextField label="Name" placeholder="Festival bonus" helper="Up to 100 characters." maxLength={100} value={draft.name} onChange={(name) => set({ name })} className="min-w-[220px] flex-1" error={errors.name} />
           <SelectField label="Type" value={draft.type} onChange={(type) => set({ type: type as SalaryComponent['type'] })} options={TYPES} className="w-[180px]" />
           {hasKinds && <SelectField label="Kind" placeholder="Choose a kind" value={kind?.value ?? ''} onChange={setKind} options={kindsOf(draft.type)} className="min-w-[220px]" error={errors.kind} />}
-          {hasKinds && draft.type === 'EARNING' && <PartCalcFields value={calc} onChange={setCalc} parts={parts} errors={errors} className="min-w-[220px]" />}
+          {hasDays && <PartCalcFields value={calc} onChange={setCalc} parts={parts} errors={errors} className="min-w-[220px]" />}
           <Button type="submit" className="sm:mt-[25px]" busy={create.isPending && 'Adding'}>{hasKinds ? 'Add pay part' : 'Add component'}</Button>
         </div>
+        {hasDays && <div className="mt-4"><Checkbox showLabel label="Reduced for unpaid days" checked={reducedForUnpaid} onChange={setReduced} /></div>}
         {!hasKinds && <div className="mt-4"><Checkbox showLabel label="Statutory (PF, ESI, TDS…)" checked={draft.isStatutory} onChange={(isStatutory) => set({ isStatutory })} /></div>}
       </form>
     </Card>

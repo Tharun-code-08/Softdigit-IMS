@@ -65,9 +65,9 @@ describe('the extra time of a month', () => {
 });
 
 describe('extra time in Approvals', () => {
-  const setup = (hasExtra: boolean) => {
-    const flags = { isEnabled: jest.fn(async (_: string, feature: string) => hasExtra && feature === 'hr-month-close') };
-    return new ApprovalsService(prismaOf() as never, new HrOffice(flags as never), flags as never, { notAgreed: jest.fn() } as never);
+  const setup = (hasExtra: boolean, { on = [] as string[], logins = [] as object[] } = {}) => {
+    const flags = { isEnabled: jest.fn(async (_: string, feature: string) => (hasExtra && feature === 'hr-month-close') || on.includes(feature)) };
+    return new ApprovalsService({ ...prismaOf(), companyMembership: { findMany: jest.fn(async () => logins) } } as never, new HrOffice(flags as never), flags as never, { notAgreed: jest.fn() } as never);
   };
   beforeEach(() => {
     jest.mocked(loadExtraFacts).mockReset().mockImplementation(async (_, __, ids) => new Map(ids.map((id) => [id, { confirmations: [], choices: [], jobLines: [], asked: new Set<string>(), answered: new Map<string, Date>() }])));
@@ -84,6 +84,22 @@ describe('extra time in Approvals', () => {
     expect(await approvals.counts(HR, {})).toMatchObject({ total: 6, kinds: { EXTRA_TIME: 3, HOLIDAY_WORK: 3, DAY: 0 }, extra: true });
     // Whole weeks are read for it.
     expect(jest.mocked(loadDays).mock.calls[0][1]).toMatchObject({ from: new Date('2026-11-25'), to: new Date('2027-01-31') });
+  });
+
+  it('the own one counts for the Owner alone only where nobody else in HR can decide', async () => {
+    const bala = { userId: 'hr', ownEmployeeId: PEOPLE[1], role: { name: RoleName.STAFF } };
+    const second = { userId: 'hr2', ownEmployeeId: null, role: { name: RoleName.STAFF } };
+    const forOwner = async (approvals: ApprovalsService, user: RequestUser) => {
+      const { data } = await approvals.list(user, { take: 100, forOwner: 'true' });
+      expect((await approvals.counts(user, {})).forOwner).toBe(data.length);
+      return data.map(({ name, kind }) => `${name} ${kind}`).sort();
+    };
+    // The line tells the person that somebody else decides. That can be another one in HR, so the Owner is not named.
+    expect(await forOwner(setup(true), HR)).toEqual([]);
+    expect(await forOwner(setup(true, { on: ['hr-office'], logins: [bala] }), { ...HR, isHr: true })).toEqual([]);
+    const owner = { ...HR, id: 'owner', role: RoleName.OWNER };
+    expect(await forOwner(setup(true, { on: ['hr-office'], logins: [bala] }), owner)).toEqual(['Bala EXTRA_TIME', 'Bala HOLIDAY_WORK']);
+    expect(await forOwner(setup(true, { on: ['hr-office'], logins: [bala, second] }), owner)).toEqual([]);
   });
 
   it('is not there while the company does not have it, and nothing more is read', async () => {

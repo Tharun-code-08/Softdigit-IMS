@@ -58,6 +58,8 @@ const ACTIONS: Record<string, string> = {
   PERSON_FACTS_SET: 'Facts for PF, ESI and tax changed',
   PAYROLL_STARTED: 'New payroll started',
   PAYROLL_START_TAKEN_BACK: 'Start of the new payroll taken back',
+  PAY_INPUT_ADDED: 'Typed for a month',
+  PAY_INPUT_TAKEN_OUT: 'Taken out of a month',
   PAYSLIP_LINE_ADDED: 'Line added to a payslip',
   PAYSLIP_LINE_REMOVED: 'Line removed from a payslip',
   RUN_REVIEW: 'Payroll run sent for review',
@@ -156,6 +158,7 @@ const FIELDS: Record<string, string> = {
   firstMonth: 'First month', type: 'Type', wageGroup: 'Counts for PF and ESI', calc: 'Typed as', percent: 'Percentage', percentOf: 'Percentage of',
   month: 'From which month', pfCover: 'PF', esiCover: 'ESI', employeeOn: 'The employee pays on', employerOn: 'The company pays on', until: 'Until',
   disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll',
+  hours: 'Normal hours', freeDays: 'Paid free days', reducedForUnpaid: 'Reduced for unpaid days',
 };
 
 const HALVES = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', UNPAID_LEAVE: 'Unpaid leave', OFF: 'Day off', HOLIDAY: 'Holiday' };
@@ -183,6 +186,7 @@ const VALUES: Record<string, Record<string, string>> = {
   state: Object.fromEntries(GST_STATES.map(({ abbr, name }) => [abbr, name])),
   pfRegistered: YES_OR_NO,
   esiRegistered: YES_OR_NO,
+  reducedForUnpaid: YES_OR_NO,
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
@@ -257,6 +261,9 @@ export function changeText({ field, from, to }: HrHistoryLine['changes'][number]
     // Only the first day or the reason changed.
     return before === after ? `${label}: ${after}` : `${label}: ${before} → ${after}`;
   }
+  // The month that something was typed for. Elsewhere it is the one from which on something holds.
+  if (field === 'month' && action?.startsWith('PAY_INPUT_')) return `Month: ${valueText(field, to ?? from)}`;
+  if (action === 'PAY_INPUT_TAKEN_OUT') return `${fieldText(field)}: ${valueText(field, from)}`;
   if (from === null && to === null) return fieldText(field);
   if (from === null) return `${fieldText(field)}: ${valueText(field, to)}`;
   // Only the first day or the reason of a setting changed.

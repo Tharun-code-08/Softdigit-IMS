@@ -128,7 +128,8 @@ describe('Pay setup over HTTP (e2e)', () => {
     expect(refused).toMatchObject({ code: 'NOT_READY', details: { open: [{ code: 'OLD_DEDUCTIONS', text: expect.any(String), link: null }] } });
     expect(await asOwner('post', '/payroll/start', 200, await start())).toMatchObject({ firstMonth: month(1), month: month(1), endedPeople: 1 });
     const [periodYear, periodMonth] = month(1).split('-').map(Number);
-    expect(await asOwner('post', '/payroll/runs', 409, { periodYear, periodMonth })).toMatchObject({ code: 'RUN_NOT_READY' });
+    const { id: fullId } = await asOwner('post', '/payroll/runs', 201, { periodYear, periodMonth });
+    expect(await asOwner('get', `/payroll/runs/${fullId}`, 200)).toMatchObject({ method: 'FULL', status: 'DRAFT' });
 
     const { version } = await setup();
     expect(await call(hr, 'delete', `/payroll/start?bringBack=true&version=${version}`, 403)).toMatchObject({ code: 'OWNER_ONLY' });

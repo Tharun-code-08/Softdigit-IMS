@@ -29,6 +29,9 @@ export async function payReady(prisma: PrismaService, flags: Pick<FeatureFlagsSe
   };
 }
 
+/** The new payroll makes the runs from a month such as '2027-01' on, without the checks of a start. */
+export const startedFrom = (prisma: PrismaService, companyId: string, month: string) => prisma.hrPayroll.update({ where: { companyId }, data: { firstMonth: monthStart(month) } });
+
 /**
  * Decides about PF and ESI of everybody, which a start with a month such as '2027-01' needs once people have pay: as it is
  * proposed, and out where the server can only ask. Straight into the tables, so the history stays that of the test.

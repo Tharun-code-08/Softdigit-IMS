@@ -1,7 +1,9 @@
 import type { RosterPerson } from '../hr-setup/roster-day';
 import { parseDay } from '../payroll/pay-lines';
-import { loadExtraFacts, plannedBy } from './extra.loader';
-import { full, on } from './extra.testing';
+import { extraViewOf, loadExtraFacts, plannedBy } from './extra.loader';
+import { choice, daysOf, full, holiday, LATER, on, PERIOD, usual, worked } from './extra.testing';
+import { holidayWorkOf } from './holiday-work';
+import type { PersonDays } from './person-days';
 
 const shift = (id: string) => ({ id, name: id, versions: [{ validFrom: null, starts: 540, ends: 1080 }] });
 const date = (day: string) => parseDay(full(day));
@@ -16,6 +18,22 @@ describe('what the rules on extra time read', () => {
     const holiday = (day: string, shopId: string) => ({ date: date(day), name: 'Pongal', allShops: false, shopIds: [shopId] });
     const planned = plannedBy({ person, holidays: [holiday('14', 'main'), holiday('15', 'second')] });
     expect(['12', '14', '15', '17'].map((day) => planned(full(day))).map(({ kind, holiday: name }) => [kind, name])).toEqual([['SHIFT', null], ['HOLIDAY', 'Pongal'], ['SHIFT', null], ['OFF', null]]);
+  });
+
+  it('a shift of the roster on a weekly day off counts only as long as the roster has a day of its own there', () => {
+    // The 13th is a Wednesday, which is free each week. The roster had a shift for it, which the choice made a day off.
+    const problemWith = (days: RosterPerson['days']) => {
+      const person: RosterPerson = {
+        joiningDate: null, exitDate: null, status: 'ACTIVE', isActive: true, homeShops: [], usual: [{ id: 'u1', validFrom: date('01'), shift: shift('general'), weeklyOffs: [0, 3] }], days,
+      };
+      const theirs = { person: { person, holidays: [], dateOfBirth: null }, days: daysOf({ days: { 13: usual('13', { kind: 'OFF', shift: null }), 14: holiday('14') }, punches: worked('14', 4) }) } as unknown as PersonDays;
+      const facts = { confirmations: [], choices: [choice('14', '13', '20 10:00', true)], jobLines: [], asked: new Set<string>(), answered: new Map<string, Date>() };
+      return holidayWorkOf(extraViewOf(theirs, facts, LATER), PERIOD)[0].work.problem;
+    };
+    expect(problemWith([{ date: date('13'), shift: null }])).toBeNull();
+    // HR gave the usual day back: it is free anyway, and the person has nothing for the holiday.
+    expect(problemWith([])).toBe('OTHER_DAY');
+    expect(problemWith([{ date: date('12'), shift: null }])).toBe('OTHER_DAY');
   });
 
   it('a request that waits, and when one got a no', async () => {

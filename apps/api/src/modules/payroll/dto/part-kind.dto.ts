@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsOptional, IsUUID } from 'class-validator';
+import { IsBoolean, IsEnum, IsOptional, IsUUID } from 'class-validator';
 import { SalaryPartCalc, SalaryPartKind, SalaryWageGroup } from '@prisma/client';
 
 /** What a pay part is. Only for a company with the new payroll. */
@@ -23,4 +23,9 @@ export class PartKindDto {
   @IsOptional()
   @IsUUID()
   percentOfId?: string;
+
+  @ApiPropertyOptional({ description: 'Whether unpaid days make it less. Only an earning with a kind can be paid in full' })
+  @IsOptional()
+  @IsBoolean()
+  reducedForUnpaid?: boolean;
 }
