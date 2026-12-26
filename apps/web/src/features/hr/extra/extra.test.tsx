@@ -268,7 +268,7 @@ describe('work on a holiday', () => {
     click(window, 'Give the day off');
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Day off entered: Fri 15 Jan 2027', expect.anything()));
     expect(api.post).toHaveBeenLastCalledWith(HOLIDAY, { items: [{ ...item, choice: 'OTHER_DAY', otherDay: '2027-01-15', madeBy: 'PERSON' }] });
-    for (const key of ['attendance', 'roster', 'hr-history']) expect(invalidate).toHaveBeenCalledWith({ queryKey: [key] });
+    for (const key of ['attendance', 'roster', 'hr-leave', 'hr-history']) expect(invalidate).toHaveBeenCalledWith({ queryKey: [key] });
   });
 
   it('has only double pay when no day can be given off', async () => {

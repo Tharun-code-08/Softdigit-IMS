@@ -62,7 +62,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'HrCompanyRule', 'HrSettingVersion', 'HrLawValue',
     'HrPayroll', 'HrLocalBody', 'HrLocalBodyRate', 'HrPersonStatutory', 'HrPfCover', 'HrEsiCover',
     'HrNotice', 'HrNoticeAnswer',
-    'HrLeaveType', 'HrLeaveTypeVersion', 'HrLeaveLine', 'HrLeaveImport',
+    'HrLeaveType', 'HrLeaveTypeVersion', 'HrLeaveLine', 'HrLeaveImport', 'HrRequest', 'HrRequestStep', 'HrLeaveRequest', 'HrLeaveDay',
   ],
   accounting: [
     // Billing documents

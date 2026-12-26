@@ -231,7 +231,7 @@ describe('the settings of leave', () => {
     open('/hr/settings/leave');
     fireEvent.click(await screen.findByRole('button', { name: 'Choose the first day' }));
     const dialog = await window_();
-    expect(dialog.getByText('This can no longer change once there is a balance')).toBeInTheDocument();
+    expect(dialog.getByText('This can no longer change once there is a balance or leave')).toBeInTheDocument();
     const field = dialog.getByRole('combobox', { name: /First day of leave/ });
     const days = optionsOf(field);
     expect(days).toHaveLength(14);
@@ -275,8 +275,30 @@ describe('the settings of leave', () => {
   it('cannot change once there is a balance, not even for the Owner', async () => {
     settingsAre(yearStart({ whoMayChange: 'NOBODY' }), firstDay({ whoMayChange: 'NOBODY', now: SET }));
     open('/hr/settings/leave');
-    expect(await screen.findAllByText('There are balances already, so this stays.')).toHaveLength(2);
+    expect(await screen.findAllByText('There are balances or leave already, so this stays.')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /Choose the/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('when leave is not enough', () => {
+  const notEnough = (patch: Partial<HrSetting> = {}): HrSetting => ({ ...phone(), key: 'NOT_ENOUGH_LEAVE', now: { ...start, value: 'UNPAID', text: 'The missing days are unpaid' }, ...patch });
+
+  it('offers the other way, from a day on', async () => {
+    settingsAre(notEnough({ version: 4 }));
+    open('/hr/settings/leave');
+    expect(await screen.findByRole('heading', { name: 'When leave is not enough' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change what happens' }));
+    const dialog = await window_();
+    expect(dialog.getByRole('radio', { name: /The leave is refused/ })).toBeChecked();
+    fireEvent.change(dialog.getByLabelText('From'), { target: { value: '2027-04-01' } });
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'New rule' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/NOT_ENOUGH_LEAVE', { value: 'REFUSE', from: '2027-04-01', reason: 'New rule', version: 4 }));
+  });
+
+  it('is called by its words in the change history', () => {
+    expect(changeText({ field: 'setting', from: null, to: 'NOT_ENOUGH_LEAVE' }, 'SETTING_SET')).toBe('Setting: When leave is not enough');
+    expect(changeText({ field: 'notEnoughLeave', from: 'UNPAID', to: 'REFUSE' }, 'SETTING_SET')).toBe('When leave is not enough: The missing days are unpaid → The leave is refused');
   });
 });
 

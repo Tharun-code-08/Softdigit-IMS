@@ -7,11 +7,11 @@ import { lengthText } from '../attendance/day-text';
 import { WAYS } from '../employees/check-in-text';
 import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
-import { CREDITS, forWhomText, JOINING, LEAVE_KINDS } from '../leave/leave-text';
+import { CREDITS, forWhomText, JOINING, LEAVE_KINDS, PARTS } from '../leave/leave-text';
 import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
 import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
-import { DAYS_FROM_TYPED, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
+import { DAYS_FROM_TYPED, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
@@ -114,6 +114,10 @@ const ACTIONS: Record<string, string> = {
   LEAVE_TYPE_ARCHIVED: 'Leave type archived',
   LEAVE_OPENING_SET: 'Opening balance of leave entered',
   LEAVE_DAYS_ADJUSTED: 'Days of leave added or taken by hand',
+  LEAVE_RECORDED: 'Leave recorded',
+  LEAVE_CHANGED: 'Leave changed',
+  LEAVE_CANCELLED: 'Leave cancelled',
+  LEAVE_COUNTED_AGAIN: 'Leave counted again',
 };
 
 /** Who works for HR and sees salaries. Their one change names the person; the two about an invitation name its email. */
@@ -140,7 +144,8 @@ const FIELDS: Record<string, string> = {
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
   leaveType: 'Leave type', leaveKind: 'Kind', shortName: 'Short name', credit: 'How the days are given', daysAYear: 'Days a year', afterMonths: 'Waiting time in months', joining: 'Who joins during the year gets',
   carryOver: 'Carried over, at most', halfDays: 'Half days', forWhom: 'For whom', onlyHr: 'Only HR records it', leaveDays: 'Days of leave', day: 'Day', giveBy: 'To be given by',
-  leaveYearStart: 'The leave year starts on', leaveFrom: 'First day of leave',
+  leaveYearStart: 'The leave year starts on', leaveFrom: 'First day of leave', notEnoughLeave: 'When leave is not enough',
+  firstDay: 'First day', lastDay: 'Last day', leavePart: 'Part of the day', unpaidDays: 'Unpaid days', takenOut: 'Days taken out',
   pfRegistered: 'Registered for PF', pfCode: 'PF code', pfSince: 'Registered for PF since', defaultShop: 'Default shop',
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
   place: 'Place', state: 'State', amounts: 'Amounts', checkedAgainst: 'Checked against', documentDate: 'Date of that document',
@@ -202,8 +207,10 @@ const VALUES: Record<string, Record<string, string>> = {
   halfDays: { true: 'Yes', false: 'No' },
   onlyHr: { true: 'Yes', false: 'No' },
   leaveYearStart: words(LEAVE_YEAR_STARTS),
+  notEnoughLeave: titles(NOT_ENOUGH_CHOICES),
+  leavePart: words(PARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
 /** As in 2027-01. */
 const MONTHS = new Set(['firstMonth', 'month', 'notPaidFrom']);
 const LENGTHS = new Set(['found', 'minutes']);
@@ -226,8 +233,8 @@ export function valueText(field: string, value: string | null): string {
   if (field === 'percent') return `${value}%`;
   if (LENGTHS.has(field)) return lengthText(Number(value));
   if (TIMES.has(field)) return `${formatDate(value)}, ${value.slice(11)}`;
-  // One day, or two with "to" between them. The period of a payroll run is a month, and stays as it is.
-  if (field === 'days' || field === 'period') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));
+  // One day, two with "to" between them, or a list. The period of a payroll run is a month, and stays as it is.
+  if (field === 'days' || field === 'period' || field === 'takenOut') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));
   if (field === 'forWhom') return forWhomText(value === 'EVERYBODY' ? [] : value.split(', '));
   return VALUES[field]?.[value] ?? value;
 }

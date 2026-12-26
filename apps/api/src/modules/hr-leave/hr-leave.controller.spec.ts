@@ -12,8 +12,11 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { HrLeaveController } from './hr-leave.controller';
 import { LeaveBalancesController } from './leave-balances.controller';
 import { LeaveBalancesService } from './leave-balances.service';
+import { LeaveListsService } from './leave-lists.service';
 import { LeaveOpeningController } from './leave-opening.controller';
 import { LeaveOpeningService } from './leave-opening.service';
+import { LeaveRequestsController } from './leave-requests.controller';
+import { LeaveRequestsService } from './leave-requests.service';
 import { LeaveTypesController } from './leave-types.controller';
 import { LeaveTypesService } from './leave-types.service';
 
@@ -34,16 +37,20 @@ const RULES = { credit: 'YEARLY', days: 12, afterMonths: 0, joining: 'ALL', carr
 const TYPE = { ...RULES, key: ID, kind: 'OTHER', name: 'Marriage leave', shortName: 'Marriage' };
 const LINE = { key: ID, typeId: OTHER, days: -0.5, day: '2027-01-15', reason: 'Agreed' };
 const OPENING = { days: [{ typeId: ID, days: 7.5, was: null }, { typeId: OTHER, days: 0, was: 3.25 }] };
+const LEAVE = { key: ID, employeeIds: [ID, OTHER], typeId: OTHER, from: '2027-01-04', to: '2027-01-05', part: 'WHOLE', reason: 'Family' };
+const DATES = { version: 1, from: '2027-01-04', to: '2027-01-05', part: 'WHOLE', reason: 'Family' };
 const SAVE = { checked: 'a'.repeat(64), key: ID };
 
-/** What the addresses let through, and who may call them. What they do: test/hr-leave-days.e2e-spec.ts. */
+/** What the addresses let through, and who may call them. What they do: test/hr-leave-days.e2e-spec.ts and test/hr-leave-requests.e2e-spec.ts. */
 describe('the addresses of leave over HTTP', () => {
   let app: INestApplication;
   const isEnabled = jest.fn();
   const types = { list: jest.fn(), add: jest.fn(), update: jest.fn(), setRules: jest.fn(), takeBack: jest.fn() };
   const balances = { list: jest.fn(), ofPerson: jest.fn(), addDays: jest.fn() };
   const opening = { template: jest.fn(), check: jest.fn(), save: jest.fn(), set: jest.fn() };
-  const mocks = [types, balances, opening].flatMap((service) => Object.values(service) as jest.Mock[]);
+  const requests = { record: jest.fn(), change: jest.fn(), takeOut: jest.fn(), cancel: jest.fn() };
+  const lists = { list: jest.fn(), one: jest.fn(), calendar: jest.fn(), away: jest.fn() };
+  const mocks = [types, balances, opening, requests, lists].flatMap((service) => Object.values(service) as jest.Mock[]);
   const rules = [{ key: 'LEAVE_FROM', value: '2027-04-01', validFrom: new Date('2026-12-01') }, { key: 'LEAVE_YEAR_START', value: 4, validFrom: new Date('2026-12-01') }];
   const prisma = { hrCompanyRule: { findMany: async () => rules }, tenantRegionalSettings: { findUnique: async () => null } };
   const caller = expect.objectContaining({ id: 'u1' });
@@ -57,11 +64,14 @@ describe('the addresses of leave over HTTP', () => {
   };
   const READS: [string, () => request.Test][] = [
     ['types', () => call('get', '/types')], ['balances', () => call('get', '/balances')], ['person', () => call('get', `/balances/${ID}`)], ['template', () => call('get', '/opening/template')],
+    ['list', () => call('get', '/requests')], ['one', () => call('get', `/requests/${ID}`)], ['calendar', () => call('get', '/calendar?month=2027-01')], ['away', () => call('get', '/away?date=2027-01-04')],
   ];
   const WRITES: [string, () => request.Test][] = [
     ['add', () => call('post', '/types', TYPE)], ['update', () => call('patch', `/types/${ID}`, { archived: true })], ['setRules', () => call('post', `/types/${ID}/versions`, RULES)],
     ['takeBack', () => call('delete', `/types/${ID}/versions/${OTHER}`)], ['addDays', () => call('post', `/balances/${ID}/lines`, LINE)], ['set', () => call('put', `/opening/${ID}`, OPENING)],
     ['check', () => upload('check')], ['save', () => upload('save', SAVE)],
+    ['record', () => call('post', '/requests', LEAVE)], ['change', () => call('post', `/requests/${ID}/change`, DATES)],
+    ['takeOut', () => call('post', `/requests/${ID}/take-out`, { version: 1, dates: ['2027-01-04'], reason: 'Came' })], ['cancel', () => call('post', `/requests/${ID}/cancel`, { version: 1, reason: 'Came' })],
   ];
   /** The status and the code of every address. */
   const everything = async (of = [...READS, ...WRITES]) => {
@@ -78,7 +88,7 @@ describe('the addresses of leave over HTTP', () => {
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      controllers: [HrLeaveController, LeaveTypesController, LeaveBalancesController, LeaveOpeningController],
+      controllers: [HrLeaveController, LeaveTypesController, LeaveBalancesController, LeaveOpeningController, LeaveRequestsController],
       providers: [
         HrOffice,
         { provide: FeatureFlagsService, useValue: { isEnabled } },
@@ -86,6 +96,8 @@ describe('the addresses of leave over HTTP', () => {
         { provide: LeaveTypesService, useValue: types },
         { provide: LeaveBalancesService, useValue: balances },
         { provide: LeaveOpeningService, useValue: opening },
+        { provide: LeaveRequestsService, useValue: requests },
+        { provide: LeaveListsService, useValue: lists },
         { provide: APP_GUARD, useClass: SignInGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },
       ],
@@ -104,6 +116,34 @@ describe('the addresses of leave over HTTP', () => {
     opening.template.mockResolvedValue({ day: '2027-04-01', file: Buffer.from('the file') });
   });
   afterAll(() => app.close());
+
+  describe('the bodies of recorded leave', () => {
+    it.each<[string, object]>([
+      ['employeeIds', { employeeIds: [] }], ['employeeIds', { employeeIds: [ID, ID] }], ['employeeIds', { employeeIds: ['x'] }], ['typeId', { typeId: 'x' }], ['from', { from: '2027-02-30' }], ['to', { to: 'tomorrow' }],
+      ['part', { part: 'THIRD' }], ['reason', { reason: ' ' }], ['reason', { reason: undefined }], ['reason', { reason: 'x'.repeat(501) }], ['key', { key: undefined }], ['days', { days: 3 }],
+    ])('names %s in %j', async (name, wrong) => {
+      expect(await field(call('post', '/requests', { ...LEAVE, ...wrong }))).toBe(name);
+      expect(requests.record).not.toHaveBeenCalled();
+    });
+
+    it('a preview needs no key and no reason', async () => {
+      const { key: _key, reason: _reason, ...asked } = LEAVE;
+      await call('post', '/requests', { ...asked, preview: true }).expect(201);
+      expect(requests.record).toHaveBeenCalledWith(caller, { ...asked, preview: true });
+    });
+
+    it('a change needs the version it was opened with, and days to take out', async () => {
+      expect(await field(call('post', `/requests/${ID}/change`, { ...DATES, version: undefined }))).toBe('version');
+      expect(await field(call('post', `/requests/${ID}/cancel`, { version: 0, reason: 'x' }))).toBe('version');
+      expect(await field(call('post', `/requests/${ID}/take-out`, { version: 1, dates: [], reason: 'x' }))).toBe('dates');
+      expect(await field(call('post', `/requests/${ID}/take-out`, { version: 1, dates: ['2027-02-30'], reason: 'x' }))).toBe('dates');
+    });
+
+    it('the lists take their filters, and who is away is not kept by a browser', async () => {
+      for (const [path, name] of [['/requests?status=WAITING', 'status'], ['/requests?take=0', 'take'], ['/calendar?month=2027-13', 'month'], ['/away?date=x', 'date'], ['/away?date=2027-01-04&shopId=x', 'shopId']]) expect(await field(call('get', path))).toBe(name);
+      expect((await call('get', '/away?date=2027-01-04&shopId=none').expect(200)).headers['cache-control']).toBe('no-store');
+    });
+  });
 
   describe('who may call them', () => {
     const nothingWasCalled = () => expect(mocks.filter((mock) => mock.mock.calls.length)).toEqual([]);
