@@ -687,8 +687,12 @@ model Company {
   hrEsiCovers                 HrEsiCover[]
   hrPayChanges                HrPayChange[]
   hrOpeningTotals             HrOpeningTotals[]
+  hrPtChoices                 HrPtChoice[]
   hrPayInputs                 HrPayInput[]
   hrOwed                      HrOwed[]
+  hrOwedPayments              HrOwedPayment[]
+  hrPaymentFiles              HrPaymentFile[]
+  hrPayments                  HrPayment[]
   payslipStatutory            PayslipStatutory[]
   payslipVersions             PayslipVersion[]
   payslipFiles                PayslipFile[]
@@ -12147,8 +12151,10 @@ model Employee {
   esiCovers     HrEsiCover[]
   payChanges    HrPayChange[]
   openingTotals HrOpeningTotals?
+  ptChoices     HrPtChoice[]
   payInputs     HrPayInput[]
   owed          HrOwed[]
+  payments      HrPayment[]
   payslipVersions PayslipVersion[]
   /// Their invitation to the HR app, and the login it became.
   staffLogin    StaffLogin?
@@ -12346,6 +12352,7 @@ model HrBankAccount {
 
   company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  payments HrPayment[]
 
   @@index([employeeId, way, validFrom])
   @@index([companyId])
@@ -12366,6 +12373,8 @@ model HrHistory {
   /// [{ field, from, to }]
   changes    Json
   reason     String?
+  /// Only the Owner ever reads it, also after the pay of the person is shown to others again.
+  ownerOnly  Boolean  @default(false) @map("owner_only")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   alerts     HrOwnerAlert[]
@@ -13975,6 +13984,10 @@ model SalaryComponent {
   percentOfId String?          @map("percent_of_id") @db.Uuid
   /// Whether unpaid days make it less. False only for an earning with a kind, by a check in the migration.
   reducedForUnpaid Boolean     @default(true) @map("reduced_for_unpaid")
+  /// Whether it counts for professional tax, and whether it is taxable pay. Empty: as its kind says. Only for an earning with a
+  /// kind, by a check in the migration.
+  countsForPt Boolean?         @map("counts_for_pt")
+  taxable   Boolean?
   isActive  Boolean            @default(true) @map("is_active")
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -14247,6 +14260,34 @@ model HrOpeningTotals {
   @@map("hr_opening_totals")
 }
 
+/// HR: what HR decided about the professional tax of a person for a half-year: the amount, a later month, or both.
+model HrPtChoice {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  employeeId  String    @map("employee_id") @db.Uuid
+  /// 1 April or 1 October, by a check in the migration.
+  halfYear    DateTime  @map("half_year") @db.Date
+  /// Empty: as the rule says.
+  amount      Int?
+  /// What was proposed when HR decided. Empty without a proposal.
+  proposed    Int?
+  /// The first month in which it may be taken. Empty: when it is due.
+  notBefore   DateTime? @map("not_before") @db.Date
+  reason      String?   @db.VarChar(500)
+  /// A plain id, so the row outlives the login.
+  enteredById String    @map("entered_by_id") @db.Uuid
+  enteredAt   DateTime  @map("entered_at") @db.Timestamptz(6)
+  /// The Owner made it while the pay was hidden, or about what a run of the Owner's took. Nobody else reads or changes it.
+  byOwner     Boolean   @default(false) @map("by_owner")
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, halfYear])
+  @@index([companyId])
+  @@map("hr_pt_choices")
+}
+
 /// HR: what can be typed for a person and a month: numbers of days or hours, amounts, and PF that was missed in an earlier month.
 enum HrPayInputKind {
   EARNING
@@ -14260,6 +14301,9 @@ enum HrPayInputKind {
   INCOME_TAX
   COURT_ORDER
   PF_MISSED
+  LEAVE_OUT
+  /// The money waits until somebody releases it. It has neither an amount nor a number, and changes no payslip.
+  HOLD
 }
 
 /// HR: who pays the share of the employee of PF that was missed.
@@ -14280,7 +14324,7 @@ model HrPayInput {
   kind         HrPayInputKind
   /// Only with EARNING and DEDUCTION, by a check in the migration.
   componentId  String?        @map("component_id") @db.Uuid
-  /// Either an amount or a number, by the kind, by a check in the migration. PF_MISSED has neither.
+  /// Either an amount or a number, by the kind, by a check in the migration. PF_MISSED, LEAVE_OUT and HOLD have neither.
   amount       Decimal?       @db.Decimal(14, 2)
   number       Decimal?       @db.Decimal(5, 2)
   /// These two exactly with PF_MISSED, and the reference of the inspector's consent only when the employee pays, by checks in
@@ -14333,6 +14377,11 @@ enum PayslipLineKind {
   INCOME_TAX
   COURT_ORDER
   PF_MISSED
+  PROFESSIONAL_TAX
+  WELFARE_FUND
+  ARREARS
+  ADVANCE
+  OVERPAID
 }
 
 /// Payroll: where such a line comes from: the pay of the person, something typed for the month, a rule, or what an earlier month
@@ -14342,6 +14391,7 @@ enum PayslipLineSource {
   INPUT
   RULE
   OWED
+  ARREARS
 }
 
 /// HR: what a person owes. OTHER is a deduction that did not fit into the pay of its month.
@@ -14357,24 +14407,83 @@ model HrOwed {
   companyId   String     @map("company_id") @db.Uuid
   employeeId  String     @map("employee_id") @db.Uuid
   kind        HrOwedKind
-  /// The first of the month it comes from. OTHER has the month, the part and the run, by a check in the migration.
+  /// The first of the month it comes from, but for ADVANCE. The part exactly with OTHER, by a check in the migration.
   month       DateTime?  @db.Date
   componentId String?    @map("component_id") @db.Uuid
   amount      Decimal    @db.Decimal(14, 2)
-  /// The run that made it.
+  /// The run that made it. Empty for ADVANCE.
   runId       String?    @map("run_id") @db.Uuid
   madeAt      DateTime   @map("made_at") @db.Timestamptz(6)
+  /// These six exactly with ADVANCE, by a check in the migration.
+  givenOn     DateTime?  @map("given_on") @db.Date
+  monthlyCut  Decimal?   @map("monthly_cut") @db.Decimal(14, 2)
+  /// The first of the first month in which something is taken.
+  firstCut    DateTime?  @map("first_cut") @db.Date
+  reason      String?    @db.VarChar(500)
+  /// Made once by the page: the same request adds one row.
+  key         String?    @db.Uuid
+  /// A plain id, so the row outlives the login.
+  madeById    String?    @map("made_by_id") @db.Uuid
+  /// The firsts of months in which nothing is taken for an advance.
+  skipped     DateTime[] @default([]) @db.Date
+  /// Exactly with OVERPAID, by a check in the migration: how the amount is made up (LinePart in modules/payroll/month/month-lines.ts).
+  parts       Json?
+  /// Goes up with every change of the plan; a page that was opened with an older one is refused.
+  version     Int        @default(1)
+  changedById String?    @map("changed_by_id") @db.Uuid
+  changedAt   DateTime?  @map("changed_at") @db.Timestamptz(6)
 
   company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee     Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   component    SalaryComponent? @relation(fields: [componentId], references: [id], onDelete: NoAction)
   run          PayrollRun?      @relation(fields: [runId], references: [id], onDelete: Cascade)
   payslipLines PayslipLine[]
+  payments     HrOwedPayment[]
 
+  @@unique([companyId, key])
   @@index([companyId, employeeId])
   @@index([componentId])
   @@index([runId])
   @@map("hr_owed")
+}
+
+/// How money came back outside payroll. GIVEN_UP, MISTAKE: none did, and the rest is not asked for any more.
+enum HrPaidBackHow {
+  CASH
+  BANK
+  UPI
+  CHEQUE
+  GIVEN_UP
+  MISTAKE
+}
+
+/// HR: what was paid back of a debt outside payroll, and its closing. Never written over: a row is taken back.
+model HrOwedPayment {
+  id              String        @id @default(uuid()) @db.Uuid
+  companyId       String        @map("company_id") @db.Uuid
+  owedId          String        @map("owed_id") @db.Uuid
+  how             HrPaidBackHow
+  amount          Decimal       @db.Decimal(14, 2)
+  paidOn          DateTime      @map("paid_on") @db.Date
+  /// Of the transfer or the cheque.
+  reference       String?       @db.VarChar(100)
+  /// Of a closing.
+  reason          String?       @db.VarChar(500)
+  /// Made once by the page: the same request adds one row.
+  key             String        @db.Uuid
+  /// Plain ids, so the row outlives the logins.
+  enteredById     String        @map("entered_by_id") @db.Uuid
+  enteredAt       DateTime      @map("entered_at") @db.Timestamptz(6)
+  takenBackById   String?       @map("taken_back_by_id") @db.Uuid
+  takenBackAt     DateTime?     @map("taken_back_at") @db.Timestamptz(6)
+  takenBackReason String?       @map("taken_back_reason") @db.VarChar(500)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  owed    HrOwed  @relation(fields: [owedId], references: [id], onDelete: NoAction)
+
+  @@unique([companyId, key])
+  @@index([owedId])
+  @@map("hr_owed_payments")
 }
 
 /// Payroll: a month's run for the company, from draft to paid. A month has one MONTHLY run that is not the Owner's and one
@@ -14427,6 +14536,8 @@ model PayrollRun {
   company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
   payslips    Payslip[]
   owed        HrOwed[]
+  paymentFiles HrPaymentFile[]
+  payments    HrPayment[]
 
   @@index([companyId, status])
   @@map("payroll_runs")
@@ -14447,18 +14558,103 @@ model Payslip {
   net          Decimal      @default(0) @db.Decimal(14, 2)
   /// What it was calculated from (calcHash in modules/payroll/month/month-lines.ts). Empty in a SIMPLE run.
   calcHash     String?      @map("calc_hash") @db.Char(64)
-  /// What is printed beside the lines, as it was at the review (Printed in modules/payroll/run/printed.ts). Null in a draft and
-  /// in every SIMPLE run.
+  /// The first of its month, from review on, when it has the pay of that month and not only what settles earlier ones. One for each
+  /// person and month, by an index in the migration. Empty in a SIMPLE run, whose payslips always have it.
+  holdsMonth   DateTime?    @map("holds_month") @db.Date
+  /// What is printed on it, as it was when the run was sent for review (Printed in modules/payroll/run/printed.ts). Empty in a
+  /// draft and in a SIMPLE run.
   printed      Json?
   lines        PayslipLine[]
   statutory    PayslipStatutory[]
   run          PayrollRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
   employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
-  @@unique([runId, employeeId])
   @@unique([runId, employeeId, forYear, forMonth])
   @@index([companyId, employeeId])
   @@map("payslips")
+}
+
+/// Payroll: where the money of one person from one run stands. CAME_BACK: the bank gave it back. MISTAKE: it was never sent.
+enum HrPaymentState {
+  OPEN
+  HELD
+  PAID
+  CAME_BACK
+  MISTAKE
+}
+
+enum HrPaymentHow {
+  BANK
+  UPI
+  CHEQUE
+  CASH
+}
+
+/// Payroll: a bank file that was made for a run. The file itself is not kept. `no` is counted apart for the files with people whose
+/// pay is hidden, of which only the Owner is told.
+model HrPaymentFile {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  runId       String   @map("run_id") @db.Uuid
+  ownerOnly   Boolean  @map("owner_only")
+  no          Int
+  /// Name and version of the columns.
+  layout      String   @db.VarChar(40)
+  /// xlsx or csv, by a check in the migration.
+  format      String   @db.VarChar(4)
+  /// Who stood in it, also after a line has left it.
+  employeeIds String[] @map("employee_ids") @db.Uuid
+  total       Decimal  @db.Decimal(14, 2)
+  sha256      String   @db.Char(64)
+  /// A plain id, so the row outlives the login.
+  madeById    String   @map("made_by_id") @db.Uuid
+  madeAt      DateTime @map("made_at") @db.Timestamptz(6)
+
+  company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  run      PayrollRun  @relation(fields: [runId], references: [id], onDelete: NoAction)
+  payments HrPayment[]
+
+  @@unique([runId, ownerOnly, no])
+  @@index([companyId])
+  @@map("hr_payment_files")
+}
+
+/// Payroll: what one person gets from one run of the new payroll. A run and a person have at most one that is OPEN, HELD or PAID, by
+/// partial index hr_payments_one_live_key (Prisma cannot express it). Which columns each state has, a check in the migration says.
+model HrPayment {
+  id            String         @id @default(uuid()) @db.Uuid
+  companyId     String         @map("company_id") @db.Uuid
+  runId         String         @map("run_id") @db.Uuid
+  employeeId    String         @map("employee_id") @db.Uuid
+  amount        Decimal        @db.Decimal(14, 2)
+  state         HrPaymentState @default(OPEN)
+  how           HrPaymentHow?
+  paidOn        DateTime?      @map("paid_on") @db.Date
+  reference     String?        @db.VarChar(100)
+  /// The account of the person that the money went to, or goes to by the file.
+  bankAccountId String?        @map("bank_account_id") @db.Uuid
+  /// The file that it stands in, or was paid by.
+  fileId        String?        @map("file_id") @db.Uuid
+  undoneOn      DateTime?      @map("undone_on") @db.Date
+  /// Why it is held, came back or was a mistake.
+  reason        String?        @db.VarChar(500)
+  /// A plain id, so the row outlives the login.
+  changedById   String         @map("changed_by_id") @db.Uuid
+  changedAt     DateTime       @map("changed_at") @db.Timestamptz(6)
+  createdAt     DateTime       @map("created_at") @db.Timestamptz(6)
+
+  company     Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  run         PayrollRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employee    Employee       @relation(fields: [employeeId], references: [id], onDelete: NoAction)
+  bankAccount HrBankAccount? @relation(fields: [bankAccountId], references: [id], onDelete: NoAction)
+  file        HrPaymentFile? @relation(fields: [fileId], references: [id], onDelete: NoAction)
+
+  @@index([runId])
+  @@index([companyId])
+  @@index([employeeId])
+  @@index([bankAccountId])
+  @@index([fileId])
+  @@map("hr_payments")
 }
 
 /// Payroll: what counted for PF and ESI on a payslip of a FULL run, and what the person and the company pay: a row for each salary
@@ -14485,6 +14681,11 @@ model PayslipStatutory {
   esiWages       Decimal?       @map("esi_wages") @db.Decimal(14, 2)
   esiEmployee    Decimal?       @map("esi_employee") @db.Decimal(14, 2)
   esiEmployer    Decimal?       @map("esi_employer") @db.Decimal(14, 2)
+  /// For the half-year of the month, and for the one before it.
+  professionalTax       Decimal @default(0) @map("professional_tax") @db.Decimal(8, 2)
+  professionalTaxBefore Decimal @default(0) @map("professional_tax_before") @db.Decimal(8, 2)
+  welfareEmployee       Decimal @default(0) @map("welfare_employee") @db.Decimal(8, 2)
+  welfareEmployer       Decimal @default(0) @map("welfare_employer") @db.Decimal(8, 2)
   /// The first day of each row of HrLawValue that was used, by its key.
   law            Json
 
@@ -14571,6 +14772,11 @@ model PayslipLine {
   owedId      String?            @map("owed_id") @db.Uuid
   /// How an earning counted for PF and ESI: the group of a part can change later.
   wageGroup   SalaryWageGroup?   @map("wage_group")
+  /// How an earning counted for professional tax and as taxable pay. Empty for a deduction and in a SIMPLE run.
+  countsForPt Boolean?           @map("counts_for_pt")
+  taxable     Boolean?
+  /// The first of the earlier month that it settles. Exactly with the source ARREARS, by a check in the migration.
+  month       DateTime?          @db.Date
   /// The numbers behind the amount (LineDetail in modules/payroll/month/month-lines.ts).
   detail      Json?
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)

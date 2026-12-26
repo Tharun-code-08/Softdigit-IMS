@@ -12,6 +12,7 @@ export const badPhoto = () => new BadRequestException({ code: 'BAD_PHOTO', messa
 export const punchNotFound = () => new NotFoundException({ code: 'PUNCH_NOT_FOUND', message: 'There is no such check-in of yours.' });
 
 export const notAnEmployee = () => new ForbiddenException({ code: 'NOT_AN_EMPLOYEE', message: 'This login is not linked to an employee. Ask HR.' });
+export const noTeam = () => new ForbiddenException({ code: 'NO_TEAM', message: 'Your last working day is over, so you do not see the team any more.' });
 export const attendanceOff = () => new ForbiddenException({ code: 'ATTENDANCE_OFF', message: 'Attendance is not switched on for your company yet.' });
 export const notWorkingThen = () => new ConflictException({ code: 'NOT_WORKING_THEN', message: 'HR has written that you do not work here on this day. Ask HR to check your first and last working day.' });
 export const attendanceNotStarted = () => new ConflictException({ code: 'ATTENDANCE_NOT_STARTED', message: 'Attendance has not started in your shop on this day. Ask HR.' });

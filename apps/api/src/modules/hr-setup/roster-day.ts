@@ -65,15 +65,17 @@ export function rosterDays(person: RosterPerson, holidays: RosterHoliday[], from
   return days;
 }
 
+/** The holiday of a shop on a day. One for all shops counts without a shop too. */
+export const holidayOn = (holidays: readonly RosterHoliday[], shop: string | null, day: Date): RosterHoliday | undefined =>
+  holidays.find(({ date, allShops, shopIds }) => date.getTime() === day.getTime() && (allShops || (shop !== null && shopIds.includes(shop))));
+
 /** The first line that fits counts. */
 function rosterDay(person: RosterPerson, holidays: RosterHoliday[], day: Date): Omit<RosterDay, 'date'> {
-  const same = ({ date }: { date: Date }) => date.getTime() === day.getTime();
   const nothing = { shift: null, holiday: null, changed: false };
   if (!workingPeriod(person, day, day)) return { ...nothing, kind: 'NOT_WORKING' };
 
-  const shop = shopOn(person, day);
-  const holiday = holidays.find((one) => same(one) && (one.allShops || (shop !== null && one.shopIds.includes(shop))))?.name ?? null;
-  const own = person.days.find(same);
+  const holiday = holidayOn(holidays, shopOn(person, day), day)?.name ?? null;
+  const own = person.days.find(({ date }) => date.getTime() === day.getTime());
   if (own?.shift) return { kind: 'SHIFT', shift: shiftOn(own.shift, day), holiday, changed: true };
   if (own) return { ...nothing, kind: 'OFF', changed: true };
   if (holiday !== null) return { ...nothing, kind: 'HOLIDAY', holiday };

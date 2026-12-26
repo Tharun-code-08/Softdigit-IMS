@@ -17,7 +17,7 @@ export function PayrollTabs() {
   return setup ? <NewTabs firstMonth={setup.firstMonth} /> : <TabLinks label="Payroll" tabs={TABS} />;
 }
 
-/** For a company with the new payroll. The Owner and HR see how many people wait for a decision about PF or ESI, and the Owner alone what waits for a yes. */
+/** For a company with the new payroll. The Owner and HR see how many people wait for a decision about PF, ESI or professional tax, and the Owner alone what waits for a yes. */
 function NewTabs({ firstMonth }: { firstMonth: string | null }) {
   const { asked: month } = useAskedMonth(firstMonth);
   const open = useCovers({ month, onlyOpen: true }, useIsOwnerOrHr()).data?.open;
@@ -29,8 +29,9 @@ function NewTabs({ firstMonth }: { firstMonth: string | null }) {
       label="Payroll"
       tabs={[
         RUNS,
+        { label: 'Advances', to: '/hr/advances' },
         ...(isOwner && (changesWait || waiting > 0) ? [{ label: waiting ? `Waiting for you (${waiting})` : 'Waiting for you', to: '/hr/payroll/changes' }] : []),
-        { label: open ? `PF and ESI (${open})` : 'PF and ESI', to: coversPath(month, !!open) },
+        { label: open ? `PF, ESI and tax (${open})` : 'PF, ESI and tax', to: coversPath(month, !!open) },
         { label: 'Pay parts', to: COMPONENTS },
         { label: 'Pay setup', to: '/hr/payroll/setup' },
       ]}

@@ -60,7 +60,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
     'HrUsualShift', 'HrRosterDay', 'HrHomeShop', 'HrJobLine', 'HrLastDay', 'HrDocument', 'HrDocumentFile', 'HrEmployeeImport',
     'HrPersonCheckInRule', 'HrPersonCheckInShop', 'HrPunch', 'HrPunchPoint', 'HrPunchPhoto', 'HrPunchDecision', 'HrConfirmedEnd', 'HrDayCorrection', 'HrDayKept', 'HrCorrectionRequest', 'HrExtraTime', 'HrHolidayWork', 'HrMonthLock', 'HrLockedDay', 'HrLockedPerson', 'HrPaidDayChange',
     'HrCompanyRule', 'HrSettingVersion', 'HrLawValue',
-    'HrPayroll', 'HrLocalBody', 'HrLocalBodyRate', 'HrPersonStatutory', 'HrPfCover', 'HrEsiCover', 'HrPayChange', 'HrOpeningTotals', 'HrPayInput', 'HrOwed', 'PayslipStatutory', 'PayslipVersion', 'PayslipFile',
+    'HrPayroll', 'HrLocalBody', 'HrLocalBodyRate', 'HrPersonStatutory', 'HrPfCover', 'HrEsiCover', 'HrPayChange', 'HrOpeningTotals', 'HrPayInput', 'HrOwed', 'HrOwedPayment', 'PayslipStatutory', 'HrPtChoice', 'PayslipVersion', 'PayslipFile', 'HrPayment', 'HrPaymentFile',
     'HrNotice', 'HrNoticeAnswer',
     'HrLeaveType', 'HrLeaveTypeVersion', 'HrLeaveLine', 'HrLeaveImport', 'HrLeaveYear', 'HrRequest', 'HrRequestStep', 'HrLeaveRequest', 'HrPermissionRequest', 'HrLeaveDay',
   ],

@@ -3,7 +3,7 @@ import { PAY_LAW } from '../../hr-settings/law-rows.testing';
 import { pricedLines, type PricedEntry } from '../pay-amounts';
 import { entry, PARTS } from '../pay-entries.testing';
 import { parseDay } from '../pay-lines';
-import { statutoryWages, wholeMonth, withoutKind } from './wages';
+import { countedMonth, statutoryWages, wholeMonth, withoutKind } from './wages';
 
 const HOURLY = { payType: 'HOURLY' } as const;
 const day = '2027-01-01';
@@ -65,4 +65,12 @@ describe('a full month of the pay on a day', () => {
     const full = (wages: number) => ({ pay: new Prisma.Decimal(40_000), wages: new Prisma.Decimal(wages), hours: null });
     expect(['2027-01-31', '2027-02-01'].map((on) => wholeMonth(lines, PARTS, law, parseDay(on)))).toEqual([full(20_000), full(24_000)]);
   });
+});
+
+it('the pay that an advance goes by is that of a whole month, without what never counts', () => {
+  const counted = (...entries: PricedEntry[]) => countedMonth(pricedLines(entries), PARTS, parseDay(day))?.toNumber() ?? null;
+  expect(counted(entry('basic', 14_000, day), entry('travel', 6_000, day), entry('bills', 500, day))).toBe(20_000);
+  // 208 hours.
+  expect(counted(entry('basic', 90, day, HOURLY))).toBe(18_720);
+  expect([counted(), counted(entry('basic', 14_000, day), entry('special', 500, day))]).toEqual([null, null]);
 });

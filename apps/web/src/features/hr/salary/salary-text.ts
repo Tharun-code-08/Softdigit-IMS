@@ -41,6 +41,12 @@ export const PF_CHOICES = asChoices(PF_WORDS, {});
 export const PF_CHOICES_ASKING_BEFORE = asChoices(PF_WORDS, { PF_AND_PENSION: 'Was in both before.', PF_ONLY: 'Was in PF, never in the pension scheme.', OUT: 'Was never in PF.' });
 export const ESI_CHOICES = asChoices(ESI_WORDS, { UNTIL_PERIOD_END: 'For somebody above the limit who was in ESI in this half-year.' });
 
+/** "October 2026 to March 2027", from its first day. */
+export function halfYearText(halfYear: string): string {
+  const year = Number(halfYear.slice(0, 4));
+  return halfYear.slice(5, 7) === '04' ? `April to September ${year}` : `October ${year} to March ${year + 1}`;
+}
+
 export const DISABILITY_HELP = 'Only when it matters: with a disability the higher ESI limit counts. Write nothing about the health itself.';
 
 /** About ESI, for everybody else and the same for each person. */

@@ -15,6 +15,7 @@ import { SettingsTabs } from './SettingsTabs';
 type Open = { setting: HrSetting; takingBack?: HrSettingLine };
 /** The window in which each setting is changed. Null: it stands on another page. */
 const DIALOGS: Record<HrSettingKey, ComponentType<SettingDialogProps> | null> = {
+  PAY_DAY: null,
   NEW_PHONE: NewPhoneDialog, HR_CONTACT: ContactDialog,
   FORGOTTEN_CHECK_OUT: ForgottenDialog, CORRECTION_DAYS: CorrectionDaysDialog,
   LEAVE_YEAR_START: LeaveYearStartDialog, LEAVE_FROM: LeaveFromDialog, NOT_ENOUGH_LEAVE: NotEnoughLeaveDialog,

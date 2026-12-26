@@ -9,7 +9,20 @@ import { refusalCode } from './use-hr-settings';
 export type Named = { id: string; name: string };
 /** `people` are at most 20 of the `count`. */
 export type NameList = { count: number; people: Named[] };
-export type RunSince = { month: string; since: string | null };
+/** `ownerOnly`: the Owner's own run, which opens by its id. An older server leaves out both. */
+export type RunSince = {
+  month: string;
+  since: string | null;
+  id?: string;
+  ownerOnly?: boolean;
+  /** LEAVER: the last pay of `people`. EXTRA: a run beside the monthly one. */
+  type?: 'MONTHLY' | 'LEAVER' | 'EXTRA';
+  people?: string[];
+  /** Of an approved run with payments: when they were due, null for a run without such a day, how many are still to be paid, and how many are held. */
+  due?: string | null;
+  open?: number;
+  held?: number;
+};
 export type HomeRun = {
   month: string;
   status: 'DRAFT' | 'REVIEW' | 'APPROVED' | 'PAID';

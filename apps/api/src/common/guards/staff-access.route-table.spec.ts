@@ -62,6 +62,8 @@ const OPEN_TO_STAFF = [
   'TeamController.decide',
   'TeamController.list',
   'TeamController.one',
+  'TeamTodayController.onTime',
+  'TeamTodayController.today',
 ].sort();
 
 /**
@@ -102,6 +104,7 @@ const OPEN_AFTER_LAST_DAY = {
   'AuthController.staffInvitations': 'LEAVE',
   'AuthController.switchWorkspace': 'LEAVE',
   'HrAppController.start': 'SEND',
+  'MyAttendanceController.now': 'SEND',
   'PunchesController.send': 'SEND',
   'PunchesController.sendPhoto': 'SEND',
 };

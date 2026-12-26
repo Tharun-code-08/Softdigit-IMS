@@ -82,7 +82,7 @@ function MonthView({ month, onAsk }: { month: ClosingMonth; onAsk: () => void })
         <CardTitle
           action={isOpen
             ? !month.whyNotLock && <Button size="small" icon="lock" onClick={() => setAsking('LOCK')}>Close the month</Button>
-            : month.status === 'PAID' ? <Button look="secondary" size="small" onClick={() => setAsking('PAID_DAY')}>Change a paid day</Button> : !month.whyNotReopen && <Button look="secondary" size="small" onClick={() => setAsking('REOPEN')}>Open it again</Button>}
+            : canChangePaidDays(month) ? <Button look="secondary" size="small" onClick={() => setAsking('PAID_DAY')}>Change a paid day</Button> : !month.whyNotReopen && <Button look="secondary" size="small" onClick={() => setAsking('REOPEN')}>Open it again</Button>}
         >
           <span className="flex flex-wrap items-center gap-3">{formatMonth(month.month)}<Badge status={MONTH_STATUS[month.status]} /></span>
         </CardTitle>
@@ -142,6 +142,8 @@ function OpenLines({ month, shopId }: { month: string; shopId?: string }) {
   );
 }
 
+const canChangePaidDays = ({ canChangePaidDays: can, status }: ClosingMonth) => can ?? status === 'PAID';
+
 function People({ month, shopId }: { month: ClosingMonth; shopId?: string }) {
   const people = useClosedPeople({ month: month.month, shopId }, true);
   const [takingBack, setTakingBack] = useState<{ day: PaidDay; name: string } | null>(null);
@@ -152,7 +154,7 @@ function People({ month, shopId }: { month: ClosingMonth; shopId?: string }) {
     { key: 'days', header: 'Days', cell: daysOfText },
     { key: 'extra', header: 'Extra time', width: 120, cell: ({ sums }) => (sums.extra ? lengthText(sums.extra) : '—') },
     { key: 'leave', header: 'Leave left', width: 200, cell: (row) => leaveLeftText(row) || '—' },
-    ...(month.status === 'PAID' ? [{
+    ...(canChangePaidDays(month) || people.data?.some(({ paidDays }) => paidDays.length > 0) ? [{
       key: 'paid', header: 'Changed since it was paid', width: 260,
       cell: ({ name, paidDays }: ClosedPerson) => (paidDays.length === 0 ? '—' : (
         <ul className="flex flex-col gap-1">

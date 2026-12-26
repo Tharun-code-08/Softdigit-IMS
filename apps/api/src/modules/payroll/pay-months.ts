@@ -12,8 +12,10 @@ export const FIRST_PAY_MONTH = '2026-10';
 export const monthStart = (month: string): Date => parseDay(`${month}-01`);
 export const monthText = (day: Date): string => formatDay(day).slice(0, 7);
 
+// Made once: a run asks for thousands of them.
+const IN_WORDS = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 /** 'January 2027' */
-export const monthInWords = (day: Date): string => day.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+export const monthInWords = (day: Date): string => IN_WORDS.format(day);
 
 /** The month so many months after the one of a day. */
 export const monthsLater = (day: Date, count: number): Date => new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + count, 1));
@@ -35,6 +37,14 @@ export function setupMonth(firstMonth: Date | null, today: Date): Date {
   const thisMonth = monthsLater(today, 0);
   if (firstMonth) return firstMonth > thisMonth ? firstMonth : thisMonth;
   return today.getUTCDate() <= 10 ? thisMonth : monthsLater(today, 1);
+}
+
+/** The first month from the first one of the new payroll on that has no finished run. `finished`: the months that have one. */
+export function firstOpenMonth(firstMonth: Date, finished: readonly Date[]): Date {
+  const isFinished = new Set(finished.map((month) => month.getTime()));
+  let month = firstMonth;
+  while (isFinished.has(month.getTime())) month = monthsLater(month, 1);
+  return month;
 }
 
 /** The first day of the half-year for professional tax: the last 1 April or 1 October up to the day. */

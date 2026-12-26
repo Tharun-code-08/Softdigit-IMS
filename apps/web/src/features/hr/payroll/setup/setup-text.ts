@@ -11,6 +11,9 @@ export function firstMonths(today: string): Option[] {
   return months;
 }
 
+/** The days of the month after on which salaries can be due. The server has the last one that the law allows. */
+export const PAY_DAYS: Option[] = ['1st', '2nd', '3rd', '4th', '5th'].map((label, at) => ({ value: String(at + 1), label: `The ${label}` }));
+
 export const PLACE_KINDS: Choice<PlaceKind>[] = [
   { value: 'TOWN', title: 'Town or city', body: 'With a corporation, a municipality or a town panchayat.' },
   { value: 'CHENNAI', title: 'Chennai', body: 'Greater Chennai Corporation.' },

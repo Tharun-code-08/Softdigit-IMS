@@ -12,6 +12,7 @@ import { countQueries } from './helpers/count-queries';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { unwrap } from './helpers/e2e-http';
 import { openHr } from './helpers/open-hr';
+import { payReady, startedFrom } from './helpers/pay-ready';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Json = Record<string, any>;
@@ -198,6 +199,38 @@ describe('Home of HR (e2e)', () => {
     const farid = await known('Farid', { payType: 'HOURLY' });
     await prisma.employeeSalaryStructureLine.create({ data: { companyId: owner.companyId, employeeId: farid.id, componentId: basic.id, amount: 100, payType: 'HOURLY', typedOn: new Date('2026-01-01'), effectiveFrom: new Date('2026-01-01') } });
     expect(names((await home()).notReady!.withoutPay)).toEqual(['Bala', 'Chitra', 'Deepa', 'Esha']);
+  });
+
+  it('with the new payroll it names who has no pay by the rules of that one, a hidden person only to the Owner, and no run of it as late before its pay is due', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const hr = await hrLogin();
+    const { companyId } = owner;
+    const flags = app.get(FeatureFlagsService, { strict: false });
+    const { basic } = await payReady(prisma, flags, { companyId, shopId: owner.shopId, userId: owner.user.id }, { registered: false });
+    const month = day().slice(0, 7);
+    await startedFrom(prisma, companyId, month);
+    const [asha, chitra, boss, partner] = [await known('Asha'), await known('Chitra'), await known('Boss'), await known('Partner')];
+    const bala = await known('Bala');
+    const line = { companyId, payType: 'MONTHLY', typedOn: new Date('2026-01-01'), effectiveFrom: new Date('2026-01-01') } as const;
+    await prisma.employeeSalaryStructureLine.create({ data: { ...line, employeeId: asha.id, componentId: basic.id, amount: 18_000 } });
+    // A percentage whose other part she does not have is no pay.
+    const rent = await prisma.salaryComponent.create({ data: { companyId, code: 'RENT', name: 'House rent', kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE', calc: 'PERCENT', percentOfId: basic.id } });
+    await prisma.employeeSalaryStructureLine.create({ data: { ...line, employeeId: chitra.id, componentId: rent.id, unit: 'PERCENT', amount: 40 } });
+    // Bala has the row that every decision about PF makes, and no mark in it.
+    const decided = { companyId, version: 1, changedById: owner.user.id, changedAt: new Date() };
+    await prisma.hrPersonStatutory.create({ data: { ...decided, employeeId: bala.id } });
+    await prisma.hrPersonStatutory.create({ data: { ...decided, employeeId: partner.id, notPaidFrom: new Date(`${month}-01`), notPaidReason: 'Partner' } });
+    await call('put', `/employees/${boss.id}/pay-hidden`, 200, { hidden: true });
+
+    const forOwner = await home();
+    expect([names(forOwner.notReady!.withoutPay), names(forOwner.notReady!.withoutAccount)]).toEqual([['Bala', 'Boss', 'Chitra'], ['Asha', 'Bala', 'Boss', 'Chitra']]);
+    const forHr = await home(hr.token);
+    expect(forHr.notReady).toMatchObject({ withoutPay: { count: 2 }, withoutAccount: { count: 3 } });
+    expect(JSON.stringify(forHr)).not.toMatch(/Boss/);
+
+    const approved = { companyId, status: 'APPROVED', approvedAt: new Date(), employeeCount: 1, netTotal: 1 } as const;
+    await prisma.payrollRun.createMany({ data: [{ ...approved, periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5)), method: 'FULL' }, { ...approved, periodYear: 2026, periodMonth: 9 }] });
+    expect((await home()).owner).toMatchObject({ needsYou: [], late: [{ month: '2026-09' }], run: { month, status: 'APPROVED' } });
   });
 
   it('has nobody whose pay is hidden in a number or a name, but for the Owner', async () => {

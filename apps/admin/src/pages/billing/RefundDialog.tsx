@@ -18,11 +18,17 @@ const inputClass = 'w-full rounded-md border border-slate-300 bg-white px-3 py-1
  */
 export function RefundDialog({ companyId, payment, creditNotesEnabled, onClose }: { companyId: string; payment: BillingPayment; creditNotesEnabled: boolean; onClose: () => void }) {
   const left = Math.max(0, payment.amountPaise - payment.refundedPaise);
+  // A payment that is refunded in full can still be credited.
+  const canRefund = payment.status === 'paid' && left > 0;
+  const creditable = Math.max(0, payment.amountPaise - payment.creditedPaise);
   const today = localDay(new Date());
   const [refundRequestId] = useState(() => crypto.randomUUID());
   const [creditRequestId] = useState(() => crypto.randomUUID());
-  const [amount, setAmount] = useState(left > 0 ? String(left / 100) : '');
-  const [mode, setMode] = useState<'refund' | 'credit'>('refund');
+  const [amount, setAmount] = useState(() => {
+    const most = canRefund ? left : creditable;
+    return most > 0 ? String(most / 100) : '';
+  });
+  const [mode, setMode] = useState<'refund' | 'credit'>(canRefund ? 'refund' : 'credit');
   const [reference, setReference] = useState('');
   const [refundedOn, setRefundedOn] = useState(today);
   const [reason, setReason] = useState('');
@@ -82,7 +88,7 @@ export function RefundDialog({ companyId, payment, creditNotesEnabled, onClose }
         <fieldset className="flex gap-4 text-sm">
           <legend className="sr-only">What to do</legend>
           <label className="flex items-center gap-2">
-            <input type="radio" name="mode" checked={mode === 'refund'} onChange={() => setMode('refund')} /> Record a refund
+            <input type="radio" name="mode" checked={mode === 'refund'} disabled={!canRefund} onChange={() => setMode('refund')} /> Record a refund
           </label>
           <label className="flex items-center gap-2">
             <input type="radio" name="mode" checked={mode === 'credit'} onChange={() => setMode('credit')} /> Issue a credit note
@@ -114,7 +120,7 @@ export function RefundDialog({ companyId, payment, creditNotesEnabled, onClose }
             <p className="mt-1 text-xs text-slate-500">
               Left to refund {paise(p.refundablePaise)}. Left to credit {paise(p.creditablePaise)}{p.payment.invoiceNumber ? ` against ${p.payment.invoiceNumber}` : ''}.
             </p>
-            {p.problems.map((problem) => (
+            {(mode === 'refund' ? p.problems : p.creditNote.why ? [p.creditNote.why] : []).map((problem) => (
               <p key={problem} className="mt-1 text-xs text-amber-800">{problem}</p>
             ))}
           </div>

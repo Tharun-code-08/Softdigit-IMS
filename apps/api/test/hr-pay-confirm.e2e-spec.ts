@@ -497,7 +497,7 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
         await prisma.employeeSalaryStructureLine.create({ data: { companyId, employeeId, componentId: house, amount: 500, payType: 'MONTHLY', effectiveFrom: day, typedOn: day } });
         const change = (user: RequestUser, id: string, dto: object) => refusal(as(() => services.payroll.updateComponent(user, id, dto as never)));
         const told = () => prisma.hrOwnerAlert.count({ where: { companyId, kind: 'PAY', history: { action: 'COMPONENT_CHANGED' } } });
-        const FOR_ALL: [string, object][] = [[basic, { kind: 'DEARNESS' }], [basic, { reducedForUnpaid: false }], [basic, { calc: 'PERCENT', percentOfId: other }], [house, { calc: 'PERCENT', percentOfId: third }], [house, { wageGroup: 'FULL' }]];
+        const FOR_ALL: [string, object][] = [[basic, { kind: 'DEARNESS' }], [basic, { reducedForUnpaid: false }], [basic, { countsForPt: false }], [basic, { taxable: false }], [basic, { calc: 'PERCENT', percentOfId: other }], [house, { calc: 'PERCENT', percentOfId: third }], [house, { wageGroup: 'FULL' }]];
         return { ...own, basic, house, spare, change, told, FOR_ALL };
       }
 
@@ -505,7 +505,7 @@ const SEALED = { hint: '2222', kekId: 'k1', wrappedKey: 'wrapped', ciphertext: '
         const { owner, hr, basic, house, spare, change, told, FOR_ALL, as } = await parts('OWNER_ALL');
         for (const [id, dto] of FOR_ALL) expect([dto, await change(hr, id, dto)]).toEqual([dto, '403 OWNER_ONLY']);
         // The same again and another name change no pay, and nobody has the last part.
-        expect(await change(hr, basic, { name: 'Basic', kind: 'BASIC', calc: 'FIXED', reducedForUnpaid: true })).toBe('done');
+        expect(await change(hr, basic, { name: 'Basic', kind: 'BASIC', calc: 'FIXED', reducedForUnpaid: true, countsForPt: true, taxable: true })).toBe('done');
         expect([await change(hr, spare, { kind: 'SPECIAL' }), await change(hr, spare, { kind: 'OTHER', reducedForUnpaid: false })]).toEqual(['done', 'done']);
         expect(await told()).toBe(0);
         const locked = async (user: RequestUser) => (await as(() => services.payroll.listComponents(user))).flatMap((one) => ('onlyOwner' in one && one.onlyOwner ? one.id : [])).sort();

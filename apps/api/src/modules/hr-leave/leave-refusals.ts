@@ -48,8 +48,8 @@ export const notHereThen = (name: string, day: Date) => conflict('NOT_HERE_THEN'
 export const typeNotForThem = (typeId: string) => wrong('TYPE_NOT_POSSIBLE', 'This type is not for this person.', { field: 'typeId', typeId });
 export const openingTooLow = (typeId: string, least: number) => conflict('BELOW_ZERO', `At least ${inDays(least)}. Otherwise a balance falls below zero.`, { field: 'days', typeId, least });
 /** A paid month is never opened again, so then only a line on an open day is left. */
-export const openingIsKept = ({ month, isPaid, by, at }: ClosedMonth) =>
-  conflict(isPaid ? 'MONTH_PAID' : 'MONTH_LOCKED', `${monthInWords(parseDay(month))} is closed and keeps what people had left then. ${isPaid ? 'Use "Add or take days" instead.' : 'Open the month again first, or use "Add or take days" instead.'}`, { month: month.slice(0, 7), by, at: at.toISOString() });
+export const openingIsKept = ({ month, isPaid, onlyOwnerKnows, by, at }: ClosedMonth) =>
+  conflict(isPaid && !onlyOwnerKnows ? 'MONTH_PAID' : 'MONTH_LOCKED', `${monthInWords(parseDay(month))} is closed and keeps what people had left then. ${isPaid ? 'Use "Add or take days" instead.' : 'Open the month again first, or use "Add or take days" instead.'}`, { month: month.slice(0, 7), by, at: at.toISOString() });
 
 /** Of the end of a leave year. The page reads the code, people read the message. */
 export const WHY_NOT_CONFIRM = ['MONTH_OPEN', 'EARLIER_YEAR', 'ALREADY_CONFIRMED'] as const;
