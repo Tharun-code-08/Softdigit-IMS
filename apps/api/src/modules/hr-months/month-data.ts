@@ -1,10 +1,10 @@
 import type { HrHolidayKind, HrLeaveKind, Prisma } from '@prisma/client';
 import type { Clock } from '../attendance/day-changes';
 import type { HandResult } from '../attendance/corrections';
-import type { Day } from '../attendance/day-result';
+import type { Day, HalfResult } from '../attendance/day-result';
 import type { ExtraView, SeenDay } from '../attendance/extra-days';
 import { loadExtra } from '../attendance/extra.loader';
-import type { LockedDay } from '../attendance/locked-days';
+import { comparedOf, type Compared, type LockedDay } from '../attendance/locked-days';
 import { payDayOf, shiftMinutes, type PayDay } from '../attendance/pay-day';
 import { monthOf, type PersonDays } from '../attendance/person-days';
 import { workDays } from '../attendance/punch-days';
@@ -21,7 +21,7 @@ type Tx = Prisma.TransactionClient;
 /** The days of so many people are worked out together: more at once would need much memory. */
 const PEOPLE_AT_ONCE = 200;
 
-export type MonthOfPerson = { view: ExtraView; theirs: PersonDays; closed: ReadonlySet<string>; blocking: BlockingLine[] };
+export type MonthOfPerson = { view: ExtraView; theirs: PersonDays; closed: ReadonlySet<string>; blocking: BlockingLine[]; /** What these days were before HR said how they count. */ found?: ReadonlyMap<string, Compared> };
 
 /**
  * What the days of one month say about these people, and what still has to be settled. In a fixed number of queries for each part of
@@ -69,17 +69,19 @@ export function unsettledBefore({ view, closed }: MonthOfPerson, month: Date, fi
 
 /** What HR says of days that can no longer be settled one by one. */
 export type SaidOfDays = { dates: ReadonlySet<string>; result: HandResult; by: string | null; at: Date };
-/** These days as if HR had set the result by hand. A half that is settled stays. */
+/** These days as if HR had set the result by hand. A half that is settled stays, and so does one on leave. */
 export function settledAs(theirs: MonthOfPerson, { dates, result, by, at }: SaidOfDays): MonthOfPerson {
   const isWorked = result === 'PRESENT';
   const settled = (seen: SeenDay): SeenDay => {
     const { day } = seen;
-    const [first, second] = [day.first ?? result, day.second ?? result];
-    const byHand = { id: '', reason: 'Said when the days of this person were closed', by, at: at.toISOString(), first: day.first ? null : result, second: day.second ? null : result };
+    const known = (half: 'first' | 'second'): HalfResult | null => day[half] ?? (day.leave?.[half] ? (day.leave[half].paid ? 'LEAVE' : 'UNPAID_LEAVE') : null);
+    const [first, second] = [known('first') ?? result, known('second') ?? result];
+    const byHand = { id: '', reason: 'Said when the days of this person were closed', by, at: at.toISOString(), first: known('first') ? null : result, second: known('second') ? null : result };
     const corrected = { times: null, lookAgain: null, ...day.corrected, result: byHand } as Day['corrected'];
     return { ...seen, day: { ...day, first, second, state: 'DONE', waitingForHr: false, corrected }, ...(!isWorked && { worked: 0, timed: 0, extraMinutes: 0 }) };
   };
-  return { ...theirs, view: { ...theirs.view, days: new Map([...theirs.view.days].map(([date, seen]) => [date, dates.has(date) ? settled(seen) : seen])) } };
+  const found = new Map([...dates].flatMap((date) => { const seen = theirs.view.days.get(date); return seen ? [[date, comparedOf(seen.day)] as const] : []; }));
+  return { ...theirs, found, view: { ...theirs.view, days: new Map([...theirs.view.days].map(([date, seen]) => [date, dates.has(date) ? settled(seen) : seen])) } };
 }
 
 export type CopiedDay = { date: string; shopId: string | null; day: LockedDay; pay: PayDay };
@@ -97,7 +99,7 @@ export async function loadKinds(db: Pick<Tx, 'hrHoliday' | 'hrLeaveType'>, compa
 }
 
 /** The days of a month on which somebody works here, as they are kept, without those that are closed already. */
-export function copyOf({ view, theirs: { person }, closed }: MonthOfPerson, month: Date, timeZone: string, { holidays, leaveKinds }: Kinds): CopiedDay[] {
+export function copyOf({ view, theirs: { person }, closed, found }: MonthOfPerson, month: Date, timeZone: string, { holidays, leaveKinds }: Kinds): CopiedDay[] {
   const [first, last] = monthOf(month).map(formatDay);
   const days = [...view.days.values()].map(({ day }) => day).filter(({ date }) => date >= first && date <= last);
   // Of the usual shift of that day, also on a weekly day off and on a holiday.
@@ -110,7 +112,7 @@ export function copyOf({ view, theirs: { person }, closed }: MonthOfPerson, mont
       const ofDay = holidays.filter((one) => formatDay(one.date) === day && (one.allShops || one.shops.some((shop) => shop.shopId === shopId)));
       return ofDay.find(({ kind }) => kind === 'NATIONAL')?.kind ?? ofDay[0]?.kind ?? null;
     };
-    return { date, shopId, day: lockedDayOf(view, date), pay: payDayOf(date, { view, timeZone, shopId, holidayKindOf, leaveKindOf: (id) => leaveKinds.get(id) ?? null, usualMinutes: usualOf.get(date) ?? null }) };
+    return { date, shopId, day: { ...lockedDayOf(view, date), ...(found?.has(date) && { found: found.get(date) }) }, pay: payDayOf(date, { view, timeZone, shopId, holidayKindOf, leaveKindOf: (id) => leaveKinds.get(id) ?? null, usualMinutes: usualOf.get(date) ?? null }) };
   });
 }
 

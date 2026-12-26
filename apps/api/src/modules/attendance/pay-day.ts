@@ -81,7 +81,10 @@ const NOTHING = { due: 0, unpaid: 0, overLimit: 0, missed: 0, permission: 0, nor
 /** `byWord`: the minutes of `normal` that no time shows. */
 type Half = PayHalf & { byWord: number };
 
-/** Without a shift no time says which half was worked, so work fills the halves that are not taken, the first one first. */
+/**
+ * Without a shift no time says which half was worked, so work fills the halves that are not taken and not leave, the first one first.
+ * One that stays empty was not worked: only a day without any time counts by what HR says.
+ */
 function halvesWithoutShift(day: Day, worked: number, dueMinutes: number, isWorkingDay: boolean): Pair<Half> {
   let left = worked;
   const firstDue = Math.ceil(dueMinutes / 2);
@@ -89,9 +92,10 @@ function halvesWithoutShift(day: Day, worked: number, dueMinutes: number, isWork
     const [result, byHand] = [[day.first, day.second][index], day.corrected?.result?.[index ? 'second' : 'first'] ?? null];
     const due = index ? dueMinutes - firstDue : firstDue;
     if (isUnpaid(result)) return { ...NOTHING, due, unpaid: isWorkingDay ? due : 0 };
+    if (result === 'LEAVE') return { ...NOTHING, due };
     const normal = Math.min(left, due);
     left -= normal;
-    const byWord = normal === 0 && result === 'PRESENT' && (byHand === 'PRESENT' || !isTimed(day)) ? due : 0;
+    const byWord = worked === 0 && result === 'PRESENT' && (byHand === 'PRESENT' || !isTimed(day)) ? due : 0;
     return { ...NOTHING, due, normal: normal + byWord, byWord };
   });
 }

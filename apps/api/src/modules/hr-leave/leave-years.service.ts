@@ -9,8 +9,8 @@ import { AuditService } from '../audit/audit.service';
 import { recordHrChange } from '../employees/hr-history';
 import { loadLawValues, type LawRow } from '../hr-settings/law-values';
 import { about, PATIENT } from '../hr-setup/hr-setup-changes';
-import { monthsDone, monthStart } from '../hr-setup/month-lock';
-import { formatDay } from '../payroll/pay-lines';
+import { assertOpen, monthsDone, monthStart } from '../hr-setup/month-lock';
+import { dayAfter, formatDay } from '../payroll/pay-lines';
 import { sumOf } from './balance';
 import { writeDueCredits } from './due-credits';
 import { payWhatFits } from './leave-recount';
@@ -84,8 +84,12 @@ export class LeaveYearsService {
       const lines = linesOf(known, year);
       if (checkedOf(lines) !== checked) throw yearHasChanged();
       const why = whyNot(known, year);
-      if (why && !(why === 'ALREADY_CONFIRMED' && changes.length)) throw cannotConfirm(why, year.to);
+      const stops = why === 'ALREADY_CONFIRMED' && changes.length ? whyItWaits(known, year) : why;
+      if (stops) throw cannotConfirm(stops, year.to);
       const others = chosen(user, lines, changes, known.facts, await loadLawValues(tx), year);
+      // Another number changes the balance from the first day of the new year on, like days added by hand.
+      const newYear = dayAfter(year.to);
+      await assertOpen(tx, companyId, [...new Set([...others.values()].map(({ person }) => person.id))], [{ from: newYear, to: newYear }]);
 
       const now = new Date();
       const nr = 1 + (await tx.hrLeaveYear.count({ where: { companyId, year: asked } }));
@@ -162,11 +166,12 @@ const checkedOf = (lines: Line[]): string =>
 const yesOf = ({ yeses }: Known, { year }: LeaveYear): Yes | undefined => yeses.filter((one) => one.year === year).at(-1);
 const openIn = (known: Known, year: LeaveYear): number => linesOf(known, year).filter(({ ending }) => isOpen(ending)).length;
 
-function whyNot(known: Known, year: LeaveYear): WhyNotConfirm | null {
-  const waits = (one: LeaveYear) => !yesOf(known, one) || openIn(known, one) > 0;
-  if (!waits(year)) return 'ALREADY_CONFIRMED';
+const waits = (known: Known, year: LeaveYear) => !yesOf(known, year) || openIn(known, year) > 0;
+const whyNot = (known: Known, year: LeaveYear): WhyNotConfirm | null => (waits(known, year) ? whyItWaits(known, year) : 'ALREADY_CONFIRMED');
+/** What has to happen before its numbers can be written, also when they were confirmed before. */
+function whyItWaits(known: Known, year: LeaveYear): 'MONTH_OPEN' | 'EARLIER_YEAR' | null {
   if (!known.isDone(monthStart(year.to))) return 'MONTH_OPEN';
-  return yearsOver(known.facts).some((one) => one.to < year.from && waits(one)) ? 'EARLIER_YEAR' : null;
+  return yearsOver(known.facts).some((one) => one.to < year.from && waits(known, one)) ? 'EARLIER_YEAR' : null;
 }
 
 function yearOf(known: Known, year: LeaveYear): LeaveYearDto {

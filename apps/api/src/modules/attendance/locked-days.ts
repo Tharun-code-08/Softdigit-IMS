@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { formatDay } from '../payroll/pay-lines';
+import type { HandResult } from './corrections';
 import type { Day, HalfResult } from './day-result';
 import { seenOf } from './day-changes';
 import type { PayDay } from './pay-day';
@@ -8,6 +9,11 @@ import type { PersonDays } from './person-days';
 /** Days whose month is closed: they show as they were then. */
 type Tx = Prisma.TransactionClient;
 
+const COMPARED = ['first', 'second', 'workedMinutes', 'lateMinutes', 'earlyMinutes', 'extraMinutes', 'permissionMinutes', 'unpaidMinutes'] as const;
+/** By what of it a day is another one. */
+export type Compared = Pick<Day, (typeof COMPARED)[number]>;
+export const comparedOf = (day: Day): Compared => Object.fromEntries(COMPARED.map((field) => [field, day[field]])) as Compared;
+
 /** A day as it was when its month was closed, with everything HR saw of it but the check-ins themselves, which stand beside it. */
 export type LockedDay = Omit<Day, 'punches' | 'locked'> & {
   /** What HR confirmed of extra time, of the day and of the week that ends with it. */
@@ -15,6 +21,8 @@ export type LockedDay = Omit<Day, 'punches' | 'locked'> & {
   holidayWork: { minutes: number; choice: 'DOUBLE_PAY' | 'OTHER_DAY'; otherDay: string | null } | null;
   /** The holiday that this day is free for. */
   standsFor: string | null;
+  /** What nobody had settled before HR said how the day counts, for one person closed alone. Later days are compared with this. */
+  found?: Compared;
 };
 /** `changed`: by what came or changed since, the day would be another one now. */
 export type Locked = { month: string; changed: boolean };
@@ -38,20 +46,31 @@ export async function loadCopies(db: Pick<Tx, 'hrLockedDay' | 'hrPaidDayChange'>
   return copies;
 }
 
-const COMPARED = ['first', 'second', 'workedMinutes', 'lateMinutes', 'earlyMinutes', 'extraMinutes', 'permissionMinutes', 'unpaidMinutes'] as const;
 /** Whether something came or changed since: the day of now is not the copy, nor what HR made of it after the month was paid. */
 export function isAnotherDay(now: Day, { day, change }: Copy): boolean {
-  const differs = (then: Pick<Day, (typeof COMPARED)[number]>) => COMPARED.some((field) => (now[field] ?? 0) !== (then[field] ?? 0));
+  const differs = (then: Compared) => COMPARED.some((field) => (now[field] ?? 0) !== (then[field] ?? 0));
   // HR heard of the halves they set, but not of other minutes in them.
-  return differs(day) && (!change || now.first !== change.first || now.second !== change.second || now.workedMinutes !== change.pay.normalMinutes + change.pay.extraMinutes);
+  return differs(day.found ?? day) && (!change || now.first !== change.first || now.second !== change.second || now.workedMinutes !== change.pay.normalMinutes + change.pay.extraMinutes);
 }
 
 /** The copy in place of the day of now. Its check-ins are all that came, also since then. */
 export function asLocked(now: Day, copy: Copy): Day {
-  const { extra: _extra, holidayWork: _work, standsFor: _for, endOpen: _open, cameOnLeave: _came, kept: _kept, ...then } = copy.day;
+  const { extra: _extra, holidayWork: _work, standsFor: _for, endOpen: _open, cameOnLeave: _came, kept: _kept, found: _found, ...then } = copy.day;
   // The two for HR alone stand only where the day of now has them.
   const ofHr = 'endOpen' in now ? { endOpen: false, cameOnLeave: false, kept: copy.day.kept ?? null } : {};
   return { ...then, ...ofHr, ...(copy.change && { first: copy.change.first, second: copy.change.second }), punches: now.punches, waitingForHr: false, locked: { month: copy.month, changed: isAnotherDay(now, copy) } };
+}
+
+/**
+ * The same for extra time and its week, which read what HR set by hand and not the two halves: so a change after the month was paid
+ * stands there as if HR had set it. A half that is leave they do not set.
+ */
+export function asLockedForExtra(now: Day, copy: Copy): Day {
+  const day = asLocked(now, copy);
+  if (!copy.change) return day;
+  const byHand = (half: HalfResult) => (half === 'LEAVE' ? null : half) as HandResult | null;
+  const result = { id: '', reason: '', by: null, at: copy.lockedAt.toISOString(), first: byHand(copy.change.first), second: byHand(copy.change.second) };
+  return { ...day, corrected: { times: null, lookAgain: null, ...day.corrected, result } };
 }
 
 /**
@@ -73,15 +92,15 @@ export function olderDaysToLookAt(db: Pick<Tx, '$queryRaw'>, companyId: string, 
 /** Only a company that closes its months has such a setting, so the others cost no query. */
 export const mayHaveCopies = (settings: readonly { key: string }[]): boolean => settings.some(({ key }) => key === 'CLOSE_FROM');
 
-/** The days of these people as everybody sees them. */
-export async function withCopies<T extends { days: Day[] }>(db: Pick<Tx, 'hrLockedDay' | 'hrPaidDayChange'>, companyId: string, people: Map<string, T & { person: { settings: readonly { key: string }[] } }>, from: Date, to: Date): Promise<Map<string, T & { person: { settings: readonly { key: string }[] } }>> {
+/** The days of these people as everybody sees them. `shown`: how a closed one shows. */
+export async function withCopies<T extends { days: Day[] }>(db: Pick<Tx, 'hrLockedDay' | 'hrPaidDayChange'>, companyId: string, people: Map<string, T & { person: { settings: readonly { key: string }[] } }>, from: Date, to: Date, shown = asLocked): Promise<Map<string, T & { person: { settings: readonly { key: string }[] } }>> {
   const [first] = people.values();
   if (!first || !mayHaveCopies(first.person.settings)) return people;
   const copies = await loadCopies(db, companyId, [...people.keys()], from, to);
   if (!copies.size) return people;
   return new Map([...people].map(([id, theirs]) => {
     const ofPerson = copies.get(id);
-    return [id, ofPerson ? { ...theirs, days: theirs.days.map((day) => { const copy = ofPerson.get(day.date); return copy ? asLocked(day, copy) : day; }) } : theirs];
+    return [id, ofPerson ? { ...theirs, days: theirs.days.map((day) => { const copy = ofPerson.get(day.date); return copy ? shown(day, copy) : day; }) } : theirs];
   }));
 }
 

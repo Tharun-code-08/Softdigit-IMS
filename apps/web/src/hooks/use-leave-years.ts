@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
@@ -48,7 +49,11 @@ export function useLeaveYear({ year, typeId }: { year: number; typeId?: string }
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
   const pages = query.data?.pages;
-  return { ...query, data: pages && { ...pages[pages.length - 1], lines: pages.flatMap(({ lines }) => lines) }, isError: query.isLoadingError };
+  const [refetch, isMixed] = [query.refetch, !!pages && !query.isFetching && pages.some(({ checked }) => checked !== pages[0].checked)];
+  // Something has changed between two pages, so all of them are read anew.
+  useEffect(() => { if (isMixed) void refetch(); }, [isMixed, refetch]);
+  // `checked` of the first page: with the one of a later page old lines would pass as seen.
+  return { ...query, data: pages && { ...pages[pages.length - 1], checked: pages[0].checked, lines: pages.flatMap(({ lines }) => lines) }, isError: query.isLoadingError };
 }
 
 /** `checked`: of the page that was looked at. The same `key` again writes nothing twice. */

@@ -80,6 +80,38 @@ describe('Year end', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('confirms only the numbers that stood there when the window opened, also after a refusal', async () => {
+    api.post.mockReset().mockRejectedValue(refusal(409, 'CHANGED_MEANWHILE', 'Look at the numbers again.'));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm the year' }));
+    const box = await window_('Confirm the leave year 2026?');
+    answers['/hr-leave/years/2026'] = () => ({ ...year(), checked: 'b'.repeat(64), types: [EARNED], lines: [line({ left: 40, carriedOver: 40, lapses: 0 })], nextCursor: null });
+    press(box, 'Confirm');
+    expect(await box.findByText('Look at the numbers again.')).toBeInTheDocument();
+    expect((await screen.findAllByText('40')).length).toBeGreaterThan(0);
+    press(box, 'Confirm');
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    expect(api.post.mock.calls.map(([, sent]) => (sent as { checked: string }).checked)).toEqual([CHECKED, CHECKED]);
+  });
+
+  it('reads all pages anew when something changed between two of them', async () => {
+    let reads = 0;
+    answers['/hr-leave/years/2026'] = ({ cursor }) => {
+      reads += 1;
+      const isOld = reads === 1;
+      const first = isOld ? line() : line({ left: 40, carriedOver: 40, lapses: 0 });
+      return { ...year(), checked: isOld ? CHECKED : 'b'.repeat(64), types: [EARNED], lines: [cursor ? line({ person: { ...asha, employeeId: 'e2', name: 'Bala' }, left: 7, carriedOver: 7, lapses: 0 }) : first], nextCursor: cursor ? null : 100 };
+    };
+    open();
+    expect(await screen.findByText('50')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /more/i }));
+    await waitFor(() => expect(screen.queryByText('50')).not.toBeInTheDocument());
+    expect(screen.getByText('Bala')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm the year' }));
+    press(await window_('Confirm the leave year 2026?'), 'Confirm');
+    await waitFor(() => expect(api.post.mock.calls[0][1]).toMatchObject({ checked: 'b'.repeat(64) }));
+  });
+
   it('takes another number between the least and all of it, with a reason, and sends it with the yes', async () => {
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Change: Asha Rao, Earned leave' }));

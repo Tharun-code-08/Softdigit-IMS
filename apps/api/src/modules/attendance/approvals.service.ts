@@ -27,7 +27,7 @@ import type { Clock } from './day-changes';
 import type { Day } from './day-result';
 import { loadDecided } from './decided';
 import { extraPeriod, latest, openClock, type ExtraView } from './extra-days';
-import { asLocked, isAnotherDay, isCopyKept, loadCopies, mayHaveCopies, olderDaysToLookAt, seenNow, type Copy } from './locked-days';
+import { asLocked, asLockedForExtra, isAnotherDay, isCopyKept, loadCopies, mayHaveCopies, olderDaysToLookAt, seenNow, type Copy } from './locked-days';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { timesOf } from './extra-time';
 import { extraViewOf, loadExtraFacts } from './extra.loader';
@@ -215,7 +215,7 @@ export class ApprovalsService {
         const facts = factsOf?.get(listed.id);
         if (facts) {
           // Nobody decides about their own here, also in a company without an HR role. The person is told that somebody else does, who need not be the Owner.
-          const open = extraLines(listed.id, extraViewOf(copies ? { ...theirs, days: theirs.days.map((day) => { const copy = copies.get(day.date); return copy ? asLocked(day, copy) : day; }) } : theirs, facts, asked)).filter(({ date }) => !copies?.has(date!));
+          const open = extraLines(listed.id, extraViewOf(copies ? { ...theirs, days: theirs.days.map((day) => { const copy = copies.get(day.date); return copy ? asLockedForExtra(day, copy) : day; }) } : theirs, facts, asked)).filter(({ date }) => !copies?.has(date!));
           for (const line of open) add(line, (rules) => rules.isTheirs(listed), NOBODY, office.isOwner ? deciders : []);
         }
         for (const { line, leftToOwner } of phonesOf.get(listed.id) ?? []) add(line, leftToOwner);

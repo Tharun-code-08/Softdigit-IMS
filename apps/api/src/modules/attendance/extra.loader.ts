@@ -5,7 +5,7 @@ import { rosterDays } from '../hr-setup/roster-day';
 import type { AttendanceDb, PersonFacts } from './attendance.loader';
 import type { Clock } from './day-changes';
 import { extraPeriod, latest, viewOf, type ExtraFacts, type ExtraView, type LoadedFacts } from './extra-days';
-import { withCopies } from './locked-days';
+import { asLockedForExtra, withCopies } from './locked-days';
 import { loadDays, type PersonDays } from './person-days';
 
 type Db = Pick<Prisma.TransactionClient, 'hrLockedDay' | 'hrPaidDayChange' | 'hrExtraTime' | 'hrHolidayWork' | 'hrJobLine' | 'hrCorrectionRequest'>;
@@ -21,7 +21,7 @@ export async function loadExtra(db: AttendanceDb & Db, { companyId, employeeIds,
     loadDays(db, { companyId, employeeIds, from: first, to: last, now: clock.now, timeZone: clock.timeZone }),
     loadExtraFacts(db, companyId, employeeIds, first, last),
   ]);
-  const closed = await withCopies(db, companyId, daysOf, first, last);
+  const closed = await withCopies(db, companyId, daysOf, first, last, asLockedForExtra);
   return new Map([...daysOf].map(([id, theirs]) => [id, { theirs, view: extraViewOf(closed.get(id)!, factsOf.get(id)!, clock) }]));
 }
 

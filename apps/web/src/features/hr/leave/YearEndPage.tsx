@@ -135,8 +135,10 @@ function CarriedOverDialog({ line, now, onSave, onClose }: { line: Ending; now?:
   );
 }
 
-function ConfirmDialog({ year, checked, changes, onDone, onClose }: { year: LeaveYear; checked: string; changes: CarriedOver[]; onDone: () => void; onClose: () => void }) {
+/** `checked`: of the numbers that stood there when the window opened. After a refusal the page behind it shows others, which HR has to see first. */
+function ConfirmDialog({ year, checked: now, changes, onDone, onClose }: { year: LeaveYear; checked: string; changes: CarriedOver[]; onDone: () => void; onClose: () => void }) {
   const confirm = useConfirmLeaveYear();
+  const [checked] = useState(now);
   const sent = useRef<RequestKey | null>(null);
   const [problem, setProblem] = useState(NO_PROBLEM);
   async function submit() {

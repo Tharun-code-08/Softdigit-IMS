@@ -286,6 +286,8 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await close({ unsettled: 'ABSENT' })).toEqual({ months: ['2026-12'] });
     const pay = await as(of, () => payDays(prisma, of.companyId, id, parseDay('2026-12-01'), 'LOCKED'));
     expect(pay.map(({ absentHalves, unpaidHalfMinutes }) => [absentHalves, unpaidHalfMinutes])).toEqual([[2, 480], [2, 480], [2, 480]]);
+    // Nothing has changed since: HR has only said how these days count.
+    expect(((await as(of, () => approvals.list(of.owner, { kind: 'AFTER_LOCK' }))) as ApprovalsPage<Approval>).data).toEqual([]);
   });
 
   it('a paid day from before attendance began needs both halves, and a day back as it was has its numbers again', async () => {
@@ -341,6 +343,37 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     const { theirs, view } = await as(of, async () => (await loadExtra(prisma, { companyId: of.companyId, employeeIds: [arun.id], from: parseDay('2027-01-01'), to: parseDay('2027-01-03'), clock: await openClock(prisma, of.companyId, new Date(), 'Asia/Kolkata') })).get(arun.id)!);
     expect(theirs.days.find(({ date }) => date === '2026-12-27')?.workedMinutes).toBe(480);
     expect(foundOn(view, '2027-01-02', 'WEEK')).toBe(0);
+  });
+
+  it('and with what HR changed after the month was paid; nothing that comes later opens a closed day of it', async () => {
+    const of = await company();
+    const arun = await hire(of, 'Arun', { way: 'PHONE', joiningDate: parseDay('2026-12-27') });
+    await came(arun, '2026-12-27', '10:00', '18:00', { prompt: true });
+    for (const day of ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']) await came(arun, day, '10:00', '19:00', { prompt: true });
+    await lock(of);
+    const found = () => as(of, async () => {
+      const asked = { companyId: of.companyId, employeeIds: [arun.id], from: parseDay('2027-01-01'), to: parseDay('2027-01-03'), clock: await openClock(prisma, of.companyId, new Date(), 'Asia/Kolkata') };
+      return foundOn((await loadExtra(prisma, asked)).get(arun.id)!.view, '2027-01-02', 'WEEK');
+    });
+    expect(await found()).toBe(480);
+    // Without a photo, so it waits for HR.
+    await came(arun, '2026-12-31', '19:30', '19:40');
+    expect(await found()).toBe(480);
+    await run(of, 'PAID');
+    await as(of, () => days.changePaid(of.owner, { employeeId: arun.id, date: '2026-12-30', first: 'ABSENT', second: 'ABSENT', reason: 'Somebody else checked in' }));
+    expect(await found()).toBe(0);
+  });
+
+  it('a paid day that goes back to its closed halves has its late minutes again', async () => {
+    const of = await company();
+    const arun = await hire(of, 'Arun', { way: 'PHONE', joiningDate: parseDay('2026-12-31') });
+    await came(arun, '2026-12-31', '10:40', '19:00', { prompt: true });
+    await lock(of);
+    await run(of, 'PAID');
+    const change = (first: 'PRESENT' | 'ABSENT') => as(of, () => days.changePaid(of.owner, { employeeId: arun.id, date: '2026-12-31', first, reason: 'Said so' }));
+    const { before, after } = await change('ABSENT');
+    expect([before.missedMinutes, after.missedMinutes, after.unpaidHalfMinutes]).toEqual([40, 0, 240]);
+    expect((await change('PRESENT')).after).toEqual(before);
   });
 
   it('one person stays closed while their pay is in review', async () => {

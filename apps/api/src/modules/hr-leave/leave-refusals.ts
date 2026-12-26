@@ -57,7 +57,7 @@ export const whyNotConfirmText = (code: WhyNotConfirm, lastDay: Date): string =>
 })[code];
 export const cannotConfirm = (code: WhyNotConfirm, lastDay: Date) => conflict(code, whyNotConfirmText(code, lastDay));
 export const noSuchYear = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This leave year is not over, or leave was not kept here then.' });
-export const yearHasChanged = () => conflict('CHANGED_MEANWHILE', 'Something has changed since you opened this page. Look at the numbers again.');
+export const yearHasChanged = () => conflict('CHANGED_MEANWHILE', 'Something has changed since you opened this window. Close it, and look at the numbers again.');
 type Whose = { employeeId: string; typeId: string };
 export const notAsMany = (whose: Whose, least: number, most: number) => conflict('NOT_POSSIBLE', least === most ? `Only ${inDays(most)} can come over here.` : `Choose from ${least} to ${inDays(most)}.`, { ...whose, field: 'carriedOver', least, most });
 export const notInTheYear = (whose: Whose) => conflict('NOT_IN_THE_YEAR', 'This person has no days of this type at the end of the year. Load the page again.', whose);

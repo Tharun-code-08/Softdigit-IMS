@@ -133,6 +133,17 @@ describe('a day without a shift', () => {
     expect(without({ punches: between('12', '10:00', '18:00'), ...byHr('ABSENT', 'PRESENT') })).toMatchObject({ unpaidHalfMinutes: 240, normalMinutes: 240 });
   });
 
+  it('work fills no half on leave, and a day with check-ins gets no half by word', () => {
+    const onLeave = { days: { 12: workDay(full('12'), 'NO_SHIFT', { leave: leave('PAID', null) }) } };
+    const afternoon = { punches: between('12', '14:00', '18:00'), corrections: { 12: [{ ...byHand('PRESENT', 'PRESENT', '25 10:00'), first: null } as never] } };
+    const day = payOf('12', { ...onLeave, ...afternoon }, null);
+    expect(day).toMatchObject({ paidLeaveHalves: 1, unpaidHalfMinutes: 0, normalMinutes: 240 });
+    expect(changedPayDay(day, ['LEAVE', 'PRESENT'], ['LEAVE', 'ABSENT'])).toMatchObject({ unpaidHalfMinutes: 240, normalMinutes: 0 });
+    for (const [until, minutes] of [['13:20', 200], ['14:00', 240], ['14:30', 270]] as const) {
+      expect(without({ punches: between('12', '10:00', until), ...byHr('PRESENT', 'PRESENT') }).normalMinutes).toBe(minutes);
+    }
+  });
+
   it('a holiday worked for another day off is not paid beside its halves once more', () => {
     const given: Given = { days: { 14: holiday('14'), 15: usual('15', { kind: 'OFF', shift: null }) }, punches: worked('14', 4), facts: { choices: [choice('14', '15')] } };
     expect(changedPayDay(payOf('14', given), ['HOLIDAY', 'HOLIDAY'], ['PRESENT', 'PRESENT'])).toMatchObject({ normalMinutes: 480 });

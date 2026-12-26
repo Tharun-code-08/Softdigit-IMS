@@ -159,6 +159,22 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await prisma.hrHistory.count({ where: { companyId: of.companyId, action: 'LEAVE_YEAR_CONFIRMED' } })).toBe(2);
   });
 
+  it('another number waits for the last month again, and does not reach into a closed month of the new year', async () => {
+    const of = await company();
+    const arun = await hire(of, 'Arun');
+    const { version } = await lock(of);
+    await confirm(of);
+    const typeId = await casual(of);
+    const more = () => refusal(confirm(of, { changes: [{ employeeId: arun.id, typeId, carriedOver: 2, reason: 'Could not take it' }] }));
+    await as(of, () => months.reopen(of.owner, '2026-12', { version: version!, reason: 'Wrong day' }));
+    expect(await more()).toBe('409 MONTH_OPEN');
+    await lock(of);
+    jest.setSystemTime(new Date('2027-02-05T10:00:00+05:30'));
+    await lock(of, '2027-01');
+    expect(await more()).toBe('409 MONTH_LOCKED');
+    expect((await ledger(arun)).map(([, kind]) => kind)).toEqual(['LAPSED']);
+  });
+
   it('confirms nothing that nobody has seen, and nothing of another company', async () => {
     const [of, other] = [await company(), await company()];
     const arun = await hire(of, 'Arun');
