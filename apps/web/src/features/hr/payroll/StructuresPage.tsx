@@ -17,11 +17,11 @@ import { Badge, Banner, Button, Card, EmptyState, LoadProblem, Note, TextLink } 
 import { Field, SelectField, TextField } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
 import { DataTable, type Column } from '../ui/table';
+import { CHANGE_WORDS } from './change-words';
 import { EndPayLineDialog } from './EndPayLineDialog';
 import { PayIsHidden } from './OwnerOnlyNote';
 import { LINE_STATE, monthInAddress, percentText, rupees, suggestedFrom } from './payroll-format';
 import { PayrollTabs } from './PayrollTabs';
-import { SENT } from './waits-note';
 
 /**
  * What one employee is paid. The employee is in the address (`?employee=`), so other screens can open it directly. A run
@@ -147,7 +147,7 @@ function SetLineCard({ employeeId, lines, joiningDate, runMonth, hourly }: Omit<
       const saved = await addLine.mutateAsync({ componentId: draft.componentId, amount, effectiveFrom });
       // Switched on since this page was opened.
       if (isWaiting(saved)) {
-        showActionSuccess({ message: SENT });
+        showActionSuccess({ message: CHANGE_WORDS.sent });
         setDraft(BLANK);
         return;
       }

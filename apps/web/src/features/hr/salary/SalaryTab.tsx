@@ -10,6 +10,7 @@ import { FROM_HR } from '../employees/form-link';
 import { inOneLine } from '../job/job-text';
 import { EndPayLineDialog } from '../payroll/EndPayLineDialog';
 import { PayIsHidden } from '../payroll/OwnerOnlyNote';
+import { ChangeList } from '../payroll/waits-note';
 import { companyToday, LINE_STATE, monthInAddress, percentText, rupees } from '../payroll/payroll-format';
 import { useAskedMonth } from '../payroll/use-asked-month';
 import { Badge, Banner, Button, Card, CardTitle, EmptyState, Note, TextLink } from '../ui/basics';
@@ -67,7 +68,7 @@ export function SalaryTab({ employee: { id: employeeId, name, joiningDate }, isO
   );
 }
 
-function Pay({ pay: { payType, lines, wholeMonth, withoutKind }, name, employeeId, mayChange, onOpen }: { pay: EmployeePay; name: string; employeeId: string; mayChange: boolean; onOpen: (open: Open) => void }) {
+function Pay({ pay: { payType, lines, wholeMonth, withoutKind, changes = [] }, name, employeeId, mayChange, onOpen }: { pay: EmployeePay; name: string; employeeId: string; mayChange: boolean; onOpen: (open: Open) => void }) {
   const columns: Column<PayLine>[] = [
     {
       key: 'part', header: 'Part',
@@ -108,6 +109,7 @@ function Pay({ pay: { payType, lines, wholeMonth, withoutKind }, name, employeeI
             <p className="break-words">{inOneLine(withoutKind)} {withoutKind.length === 1 ? 'has' : 'have'} no kind yet, so nobody can say what counts. <TextLink to="/hr/payroll/components">Open pay parts</TextLink></p>
           )}
         </div>
+        <ChangeList label="Changes of pay" changes={changes} />
       </Card>
       {lines.length
         ? <DataTable caption={`Pay lines of ${name}`} columns={columns} rows={lines} rowKey={({ id }) => id} />

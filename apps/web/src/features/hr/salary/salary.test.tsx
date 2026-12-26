@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { EmployeePay, EsiDecision, PayLine, PfDecision } from '@/hooks/use-employee-pay';
+import type { PayChange } from '@/hooks/use-pay-changes';
 import type { SalaryComponent } from '@/hooks/use-payroll';
 import { useAuthStore } from '@/store/authStore';
 import { choose, optionsOf } from '@/test/choose';
@@ -42,6 +43,11 @@ const rentLine = line(rent, { unit: 'PERCENT', amount: '40', percentOf: 'Basic p
 const pfDecision = (more: Partial<PfDecision> = {}): PfDecision =>
   ({ month: '2027-01', state: 'CURRENT', cover: 'PF_AND_PENSION', employeeOn: 'CEILING', employerOn: 'CEILING', reason: null, by: 'Meena Iyer', at: '2026-12-20T06:00:00.000Z', ...more });
 const esiDecision = (more: Partial<EsiDecision> = {}): EsiDecision => ({ month: '2027-01', state: 'CURRENT', cover: 'IN', until: null, reason: null, by: 'Meena Iyer', at: '2026-12-20T06:00:00.000Z', ...more });
+
+const change = (more: Partial<PayChange> = {}): PayChange => ({
+  id: 'c1', kind: 'PAY_SET', employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1' }, part: 'Basic pay', now: null, next: '₹20,000 a month', day: '2027-01-01', reason: 'Raise', by: 'Meena Iyer',
+  at: '2026-12-24T06:00:00.000Z', refused: null, ...more,
+});
 
 const READER = ['employee:read', 'payroll:read'];
 const HR = ['employee:read', 'employee:write', 'employee:private', 'payroll:read', 'payroll:manage'];
@@ -110,6 +116,7 @@ beforeEach(() => {
     '/payroll/components': () => [basic, rent, union, oldPf],
     '/payroll/employees/e1/pay': () => pay,
     '/payroll/employees/e1/structure': () => [],
+    '/payroll/employees/e1/bank-accounts': () => { throw refusal(404, 'NOT_FOUND', 'Cannot GET'); },
   };
   api.get.mockImplementation(async (url: string, config?: { params?: Record<string, string> }) => {
     if (url in answers) return ok(await answers[url](config?.params));
@@ -462,6 +469,53 @@ describe('the pay', () => {
       press(await card('Pay'), 'Set pay');
       await window_();
       expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('what waits for the Owner, and what the Owner refused', () => {
+    const lines = async () => within(await screen.findByRole('list', { name: 'Changes of pay' })).getAllByRole('listitem').map((item) => item.textContent);
+
+    it('stands under the pay with who asked and why', async () => {
+      pay.changes = [
+        change(),
+        change({ id: 'c2', kind: 'PAY_END', part: 'House rent', next: 'Ends', day: '2027-03-31', reason: null }),
+        change({ id: 'c3', kind: 'PAY_END', part: 'Union fee', next: 'Taken out as a mistake', day: '2025-12-31', reason: 'Typed twice' }),
+      ];
+      open();
+      expect(await lines()).toEqual([
+        'Waits for the Owner: Basic pay, ₹20,000 a month from 1 Jan 2027. Meena Iyer, 24 Dec 2026. Reason: Raise',
+        'Waits for the Owner: House rent ends on 31 Mar 2027. Meena Iyer, 24 Dec 2026.',
+        'Waits for the Owner: Union fee, taken out as a mistake. Meena Iyer, 24 Dec 2026. Reason: Typed twice',
+      ]);
+    });
+
+    it('a no says on which day and why, and what it was about', async () => {
+      pay.changes = [change({ refused: { by: 'Suganya', at: '2027-01-05T06:00:00.000Z', reason: 'Too early' } })];
+      open();
+      expect(await lines()).toEqual(['The Owner said no on 5 Jan 2027. Reason: Too early. It was about: Basic pay, ₹20,000 a month from 1 Jan 2027. Meena Iyer, 24 Dec 2026. Reason: Raise']);
+    });
+
+    it.each([['nothing waits', []], ['an older server says nothing', undefined]])('is not there when %s', async (_, changes) => {
+      pay.changes = changes;
+      open();
+      await card('Pay');
+      expect(screen.queryByRole('list', { name: 'Changes of pay' })).not.toBeInTheDocument();
+    });
+
+    it('goes with the pay when the person is hidden while the page is open', async () => {
+      pay.changes = [change()];
+      signInHr();
+      open();
+      await lines();
+      answers['/payroll/employees/e1/pay'] = () => { throw refusal(403, 'PAY_HIDDEN', 'x'); };
+      api.post.mockRejectedValueOnce(refusal(403, 'PAY_HIDDEN', 'x'));
+      press(await card('Pay'), 'Set pay');
+      const dialog = await window_();
+      await choosePart(dialog.getByLabelText('Part'), /Basic pay/);
+      type(dialog, 'Amount per month', '1');
+      type(dialog, 'Reason', 'x');
+      press(dialog, 'Save');
+      await waitFor(() => expect(screen.queryByText(/20,000/)).not.toBeInTheDocument());
     });
   });
 

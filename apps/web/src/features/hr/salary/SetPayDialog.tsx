@@ -6,7 +6,8 @@ import { formatDate, formatMonth } from '../data/dates';
 import { FIRST_PAYROLL_YEAR, unfinishedInputs, yearProblem } from '../employees/typed-inputs';
 import { dayBefore, suggestedFrom } from '../payroll/payroll-format';
 import { SetupWindow, useSetupForm } from '../payroll/setup/setup-window';
-import { SENT, WaitsNote } from '../payroll/waits-note';
+import { CHANGE_WORDS } from '../payroll/change-words';
+import { WaitsNote } from '../payroll/waits-note';
 import { LoadProblem } from '../ui/basics';
 import { SelectField, TextArea, TextField } from '../ui/fields';
 
@@ -56,7 +57,7 @@ export function SetPayDialog({ employeeId, name, pay: { lines, payType, firstMon
     return form.submit(
       { componentId, unit: isPercent ? 'PERCENT' : 'AMOUNT', amount: Number(amount), effectiveFrom, reason: reason.trim() },
       {
-        done: (saved) => (isWaiting(saved) ? SENT : `${part!.name} set from ${formatDate(effectiveFrom)}${endOf(saved, part!, firstMonth)}`),
+        done: (saved) => (isWaiting(saved) ? CHANGE_WORDS.sent : `${part!.name} set from ${formatDate(effectiveFrom)}${endOf(saved, part!, firstMonth)}`),
         fields: Object.keys(found),
         wrong: Object.fromEntries(Object.entries(found).filter(([, problem]) => problem)),
       },

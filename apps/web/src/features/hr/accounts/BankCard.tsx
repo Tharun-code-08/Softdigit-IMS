@@ -11,6 +11,7 @@ import { Details } from '../employees/Details';
 import { PAY_HIDDEN_NOTE } from '../employees/form-link';
 import { HiddenNumber } from '../employees/HiddenNumber';
 import { companyToday } from '../payroll/payroll-format';
+import { ChangeList } from '../payroll/waits-note';
 import { Button, Card, CardTitle, DetailRow, LoadProblem, Note, TextLink } from '../ui/basics';
 import { focusCard } from '../ui/dialogs';
 import { AccountDialog, TakeBackAccountDialog } from './AccountDialogs';
@@ -86,7 +87,7 @@ function AccountsCard({ employee, accounts, reload }: AccountsProps) {
 type WayPartProps = AccountsProps & { way: AccountWay; onEnter: () => void; onTakeBack: (line: AccountLine) => void };
 
 /** The bank account, or the UPI ID: what counts today, and what comes. */
-function WayPart({ way, employee, accounts: { lines, yes, canChange }, reload, onEnter, onTakeBack }: WayPartProps) {
+function WayPart({ way, employee, accounts: { lines, yes, canChange, changes = [] }, reload, onEnter, onTakeBack }: WayPartProps) {
   const { title, enter, one, none } = WORDS[way];
   const ofWay = lines.filter((line) => line.way === way && line.state !== 'PAST');
   const current = ofWay.find(({ state }) => state === 'CURRENT');
@@ -112,6 +113,7 @@ function WayPart({ way, employee, accounts: { lines, yes, canChange }, reload, o
           {canChange && change('Take it back', () => onTakeBack(line), `Take it back: ${isNone(line) ? none : one} from ${formatDate(line.from!)}`)}
         </div>
       ))}
+      <ChangeList label={title} changes={changes.filter(({ kind }) => kind === way)} />
     </>
   );
 }

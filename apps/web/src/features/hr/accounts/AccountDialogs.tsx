@@ -4,7 +4,8 @@ import { formatDate } from '../data/dates';
 import { unfinishedInputs } from '../employees/typed-inputs';
 import { companyToday } from '../payroll/payroll-format';
 import { SetupWindow, useSetupForm } from '../payroll/setup/setup-window';
-import { SENT, WaitsNote } from '../payroll/waits-note';
+import { CHANGE_WORDS } from '../payroll/change-words';
+import { WaitsNote } from '../payroll/waits-note';
 import { Checkbox, TextField } from '../ui/fields';
 import { accountText, isNone, WORDS } from './account-text';
 
@@ -42,7 +43,7 @@ export function AccountDialog({ employeeId, name, accounts: openedWith, way, onC
     return form.submit(
       { way, from, version, ...Object.fromEntries(FIELDS[way].map((field) => [field, ends ? null : typed[field].trim()])) },
       {
-        done: (answer) => (isSent(answer) ? SENT : answer.version === version ? `Nothing was changed. The same is saved for ${formatDate(from)} already.` : `${ends ? none : saved} from ${formatDate(from)}`),
+        done: (answer) => (isSent(answer) ? CHANGE_WORDS.sent : answer.version === version ? `Nothing was changed. The same is saved for ${formatDate(from)} already.` : `${ends ? none : saved} from ${formatDate(from)}`),
         fields: ['from', ...fields],
         wrong: { ...(!from && { from: 'Choose a day.' }), ...Object.fromEntries(empty), ...unfinishedInputs(dayBox.current) },
       },

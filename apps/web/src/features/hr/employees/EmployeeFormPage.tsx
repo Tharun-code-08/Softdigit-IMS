@@ -21,6 +21,7 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { useIsOwnRecord, useIsPayHiddenFromMe } from '../door/use-hr-can';
 import { changedMeanwhile, under18Text } from '../job/job-text';
+import { CHANGE_WORDS } from '../payroll/change-words';
 import { companyToday } from '../payroll/payroll-format';
 import { Banner, Button, Card, LoadProblem, Note, TextLink } from '../ui/basics';
 import { Field, SelectField, TextArea, TextField, type Option } from '../ui/fields';
@@ -203,7 +204,8 @@ function Editor({ employee, hasJobTab = false, onRead }: { employee: Employee | 
       const saved = loaded
         ? await updateEmployee.mutateAsync({ id: loaded.id, payload: loaded.version === undefined ? payload : { ...payload, version: loaded.version } })
         : await createEmployee.mutateAsync(payload);
-      showActionSuccess({ message: loaded ? 'Employee updated' : 'Employee added' });
+      const done = loaded ? 'Employee updated' : 'Employee added';
+      showActionSuccess({ message: saved.bankWaits ? CHANGE_WORDS.bankSaved(done) : done });
       const sameName = sameNameMessage(saved);
       if (sameName) toast.warning(sameName, { duration: 12_000 });
       if (loaded) leave();

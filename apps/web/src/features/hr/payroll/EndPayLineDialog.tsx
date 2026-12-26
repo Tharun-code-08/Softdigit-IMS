@@ -9,7 +9,8 @@ import { Banner, Button } from '../ui/basics';
 import { CancelButton, Modal } from '../ui/dialogs';
 import { ChoiceCards, TextArea, TextField } from '../ui/fields';
 import { dayBefore } from './payroll-format';
-import { SENT, WaitsNote } from './waits-note';
+import { CHANGE_WORDS } from './change-words';
+import { WaitsNote } from './waits-note';
 
 const WHY = [
   { value: 'stop', title: 'Stop paying it after a last day' },
@@ -66,7 +67,7 @@ export function EndPayLineDialog({ line, amount, employeeName, asksReason = fals
         setFailure('The server did not confirm the last day. Close this window and check the pay line before you try again.');
         return;
       }
-      showActionSuccess({ message: isWaiting(ended) ? SENT : mistake ? 'Pay line removed; it is never paid' : `Pay line ends on ${formatDate(lastDay)}` });
+      showActionSuccess({ message: isWaiting(ended) ? CHANGE_WORDS.sent : mistake ? 'Pay line removed; it is never paid' : `Pay line ends on ${formatDate(lastDay)}` });
       onClose();
     } catch (err: unknown) {
       setFailure(getApiErrorMessage(err, 'Could not remove the pay line'));

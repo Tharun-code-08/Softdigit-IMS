@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { AccountLine, BankAccounts } from '@/hooks/use-bank-accounts';
+import type { PayChange } from '@/hooks/use-pay-changes';
 import { useAuthStore } from '@/store/authStore';
 import { actionText, changeText } from '../history/history-text';
 import { HrApp } from '../HrApp';
@@ -27,6 +28,11 @@ const line = (more: Partial<AccountLine> = {}): AccountLine =>
 const coming = line({ id: 'l2', state: 'COMING', from: '2027-02-01', holder: 'Asha Raman', account: '•••• 4444', ifsc: 'ICIC0000456', by: 'Meena Iyer', at: '2026-12-20T06:00:00.000Z' });
 const upi = line({ id: 'u1', way: 'UPI', from: '2026-10-01', holder: null, account: null, ifsc: null, upi: 'asha@bank', by: 'Meena Iyer', at: '2026-10-01T06:00:00.000Z' });
 const none = { holder: null, account: null, ifsc: null };
+
+const change = (more: Partial<PayChange> = {}): PayChange => ({
+  id: 'c1', kind: 'BANK', employee: { id: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1' }, part: null, now: null, next: 'Asha Raman, •••• 4444, ICIC0000456', day: '2027-01-01', reason: null, by: 'Meena Iyer',
+  at: '2026-12-24T06:00:00.000Z', refused: null, ...more,
+});
 
 const HR = ['employee:read', 'employee:write', 'employee:private', 'payroll:read', 'payroll:manage'];
 let accounts: BankAccounts;
@@ -644,6 +650,78 @@ describe('the form', () => {
     expect(screen.getByLabelText('IFSC code')).toHaveValue('ICIC0000456');
     press(screen, 'Save changes');
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/employees/e1', { bankIfsc: 'ICIC0000456' }));
+  });
+});
+
+describe('what waits for the Owner, and what the Owner refused', () => {
+  const refused = { by: 'Suganya', at: '2026-12-25T06:00:00.000Z', reason: 'Not this one' };
+  const items = (card: Queries, name: string) => card.queryAllByRole('list', { name }).flatMap((list: HTMLElement) => within(list).getAllByRole('listitem').map((item) => item.textContent));
+
+  it('stands under the account, and under the UPI ID', async () => {
+    accounts.changes = [change(), change({ id: 'c2', kind: 'UPI', next: 'Another UPI ID', refused })];
+    const card = await openCard();
+    expect(items(card, 'Bank account')).toEqual(['Waits for the Owner: Asha Raman, •••• 4444, ICIC0000456 from 1 Jan 2027. Meena Iyer, 24 Dec 2026.']);
+    expect(items(card, 'UPI ID')).toEqual(['The Owner said no on 25 Dec 2026. Reason: Not this one. It was about: Another UPI ID from 1 Jan 2027. Meena Iyer, 24 Dec 2026.']);
+  });
+
+  it('an account whose first day has passed says when it will start', async () => {
+    accounts.changes = [change({ day: '2026-12-24' }), change({ id: 'c2', kind: 'UPI', next: 'a@bank', day: '2026-12-25' })];
+    const card = await openCard();
+    expect(items(card, 'Bank account')[0]).toMatch(/That day has passed, so it starts on the day of the yes\.$/);
+    expect(items(card, 'UPI ID')[0]).not.toMatch(/has passed/);
+  });
+
+  const NOTE = /^Bank details of this person wait for the Owner\./;
+  it('the page of the person says it on every other tab, with the way there', async () => {
+    accounts.changes = [change()];
+    open('/hr/employees/e1');
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Open Bank and pay' }));
+    await screen.findByRole('heading', { name: 'Bank account' });
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+
+  it('the page of the person says nothing when they were only refused', async () => {
+    accounts.changes = [change({ refused })];
+    open('/hr/employees/e1');
+    await waitFor(() => expect(askedFor(ADDRESS)).toBe(1));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+
+  it.each([[true, 'Employee updated. The bank details wait for the Owner.'], [undefined, 'Employee updated']])('saving the form says it when the answer has bankWaits: %s', async (bankWaits, message) => {
+    answers['/payroll/setup'] = () => { throw refusal(403, 'PAYROLL_OFF', 'x'); };
+    api.patch.mockResolvedValue(ok({ ...record, bankWaits }));
+    open('/hr/employees/e1/edit');
+    fireEvent.change(await screen.findByLabelText('IFSC code'), { target: { value: 'ICIC0000456' } });
+    press(screen, 'Save changes');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(message, expect.anything()));
+  });
+
+  it.each([
+    ['an Admin', 'ADMIN', ['employee:read', 'employee:write']],
+    ['an Accountant', 'ACCOUNTANT', ['employee:read', 'payroll:read', 'payroll:manage']],
+    ['a salesperson', 'SALES', ['employee:read']],
+  ])('%s is told nothing of accounts that wait', async (_, role, permissions) => {
+    accounts.changes = [change()];
+    record = plain;
+    signIn(role, permissions);
+    open('/hr/employees/e1?tab=bank');
+    await screen.findByRole('heading', { name: 'Asha Rao' });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(askedFor(ADDRESS)).toBe(0);
+    expect(screen.queryByText(/4444|wait for the Owner/)).not.toBeInTheDocument();
+  });
+
+  it('HR is told nothing of a hidden person', async () => {
+    accounts.changes = [change()];
+    record = { ...plain, payHidden: true };
+    signIn('SALES', HR, { isHr: true });
+    open('/hr/employees/e1?tab=bank');
+    await screen.findByRole('heading', { name: 'Asha Rao' });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(askedFor(ADDRESS)).toBe(0);
+    expect(screen.queryByText(/4444|wait for the Owner/)).not.toBeInTheDocument();
   });
 });
 
