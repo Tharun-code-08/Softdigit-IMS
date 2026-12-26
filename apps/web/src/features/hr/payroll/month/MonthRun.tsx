@@ -17,6 +17,7 @@ import { Loaded, PageHeader, Segmented } from '../../ui/page';
 import { DataTable, Pagination, PersonCell, usePages, type Column } from '../../ui/table';
 import { useParam } from '../../ui/use-param';
 import { useSearchBox } from '../../ui/use-search-box';
+import { ReleasePayslips } from '../../payslips/ReleasePayslips';
 import { OwnerOnlyNote } from '../OwnerOnlyNote';
 import { monthOf, people as peopleText, rupees } from '../payroll-format';
 import { RUN_STATUS } from '../RunsPage';
@@ -224,7 +225,9 @@ const payslipColumns = (onOpen: (id: string) => void, notesOf: (payslip: FullPay
   { key: 'net', header: 'Net', width: 120, right: true, cell: ({ net }) => <span className="font-semibold">{rupees(net)}</span> },
 ];
 
-function Payslips({ run: { payslips, notCalculated, payGaps = [], ownerOnlyCount = 0, outOfDate, actions, employer }, label, isOff }: { run: FullRun; label: string; isOff: boolean }) {
+function Payslips({ run, label, isOff }: { run: FullRun; label: string; isOff: boolean }) {
+  const { payslips, notCalculated, payGaps = [], ownerOnlyCount = 0, outOfDate, actions, employer, status } = run;
+  const isApproved = status === 'APPROVED' || status === 'PAID';
   /** Only who: the payslip itself is always the newest one. */
   const [openId, setOpenId] = useState<string | null>(null);
   const inOrder = [...payslips].sort((a, b) => a.employee.name.localeCompare(b.employee.name) || a.employee.employeeCode.localeCompare(b.employee.employeeCode));
@@ -253,7 +256,7 @@ function Payslips({ run: { payslips, notCalculated, payGaps = [], ownerOnlyCount
       )}
       {employer && <CompanyCard paid={employer} />}
       {withNotes.length > 0 && <FilterChips label="Which payslips" value={show} onChange={setWanted} options={[{ value: 'all', label: 'All payslips' }, { value: 'noted', label: 'To look at', count: withNotes.length }]} />}
-      {payslips.length > 0
+      {payslips.length > 0 && isApproved ? <ReleasePayslips run={run} payslips={inOrder} onOpen={setOpenId} /> : payslips.length > 0
         ? <DataTable caption={`Payslips for ${label}`} columns={columns} rows={pager.rows} rowKey={({ id }) => id} onOpen={({ id }) => setOpenId(id)}>{pager.total > 8 && <Pagination pager={pager} />}</DataTable>
         : <EmptyState icon="file" title="No payslips yet" body={actions?.includes('generate') ? 'Type what the month brought, then calculate.' : 'There is nothing to show for this month.'} />}
       {opened && <PayslipDialog payslip={opened} label={label} onClose={() => setOpenId(null)} />}
