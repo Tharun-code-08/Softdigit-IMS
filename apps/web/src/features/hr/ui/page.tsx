@@ -36,11 +36,13 @@ export function PageHeader({ crumbs, title, subtitle, badge, actions }: PageHead
 export function TabLinks({ label, tabs }: { label: string; tabs: { label: string; to: string }[] }) {
   const nav = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
+  // Some tabs come only once their numbers are known.
+  const labels = tabs.map((tab) => tab.label).join();
   // On a small screen the page that is open can stand outside the row.
   useEffect(() => {
     const open = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
     if (nav.current && open) nav.current.scrollLeft = open.offsetLeft - nav.current.offsetLeft - (nav.current.clientWidth - open.offsetWidth) / 2;
-  }, [pathname]);
+  }, [pathname, labels]);
   return (
     <nav ref={nav} aria-label={label} className="flex overflow-x-auto">
       {tabs.map((tab) => (

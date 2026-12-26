@@ -46,7 +46,7 @@ const texts = (all: HTMLElement[]) => all.map((one) => one.textContent);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  answers = { '/hr-home': () => home(), '/hr-approvals/counts': () => waiting() };
+  answers = { '/hr-home': () => home(), '/hr-approvals/counts': () => waiting(), '/payroll/changes': () => ({ waiting: [] }) };
   api.get.mockImplementation(async (url: string) => ({ data: { success: true, data: await answers[url](), meta: {} } }));
 });
 afterEach(() => vi.useRealTimers());
@@ -109,9 +109,9 @@ describe('Home', () => {
     open();
     expect(await screen.findByText('No document ends within the next 30 days.')).toBeInTheDocument();
     for (const text of [
-      'Everybody has a salary, and a bank account or a UPI ID.', 'Nothing waits for you alone.', 'No payroll run has been started yet.',
+      'Everybody has a salary, and a bank account or a UPI ID.', 'Nothing waits for you.', 'No payroll run has been started yet.',
       'Nobody is new or has left, and no bank account and no salary was changed.', 'Nobody but an Owner changed settings, check-in rules, shifts or holidays.',
-    ]) expect(screen.getByText(text)).toBeInTheDocument();
+    ]) expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Late' })).not.toBeInTheDocument();
   });
 });
@@ -164,12 +164,30 @@ describe('to do', () => {
     const needsYou = await card('Needs you');
     expect(needsYou.getByRole('link')).toHaveTextContent('Approvals for you alone: 3');
     expect(needsYou.getByRole('link')).toHaveAttribute('href', '/hr/approvals?for=owner');
-    expect(needsYou.queryByText('Nothing waits for you alone.')).not.toBeInTheDocument();
+    expect(needsYou.queryByText('Nothing waits for you.')).not.toBeInTheDocument();
     expect((await card('To do')).queryByText(/for the Owner/)).not.toBeInTheDocument();
     unmount();
+    // Whoever works for HR can decide them too, or nobody works for HR.
     answers['/hr-approvals/counts'] = () => waiting({ DAY: 4 });
     open();
-    expect(await screen.findByText('Nothing waits for you alone.')).toBeInTheDocument();
+    await card('To do');
+    expect((await card('Needs you')).getByRole('link')).toHaveTextContent('Approvals: 4');
+    expect((await card('Needs you')).getByRole('link')).toHaveAttribute('href', '/hr/approvals');
+    expect(screen.queryByText('Nothing waits for you.')).not.toBeInTheDocument();
+  });
+
+  it('gives the Owner the changes of pay that wait for a yes, and claims nothing while they are not known', async () => {
+    answers['/hr-home'] = () => home({ attendance: true, owner: owner() });
+    answers['/payroll/changes'] = () => ({ waiting: [{ id: 'c1' }, { id: 'c2' }] });
+    const { unmount } = open();
+    const row = await (await card('Needs you')).findByRole('link');
+    expect(row).toHaveTextContent('Changes of pay and accounts: 2');
+    expect(row).toHaveAttribute('href', '/hr/payroll/changes');
+    unmount();
+    answers['/payroll/changes'] = () => { throw new Error('down'); };
+    open();
+    expect(await screen.findByText('Nothing about attendance waits for HR.')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing waits for you.')).not.toBeInTheDocument();
   });
 
   it('that does not load says so, and no block claims that nothing waits', async () => {
@@ -178,11 +196,11 @@ describe('to do', () => {
     answers['/hr-approvals/counts'] = () => { if (isDown) throw new Error('down'); return waiting(); };
     open();
     expect(await screen.findByText('The list of what is to do did not load')).toBeInTheDocument();
-    expect(screen.queryByText('Nothing waits for you alone.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Nothing waits for you.')).not.toBeInTheDocument();
     isDown = false;
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Nothing about attendance waits for HR.')).toBeInTheDocument();
-    expect(screen.getByText('Nothing waits for you alone.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing waits for you.')).toBeInTheDocument();
   });
 });
 
