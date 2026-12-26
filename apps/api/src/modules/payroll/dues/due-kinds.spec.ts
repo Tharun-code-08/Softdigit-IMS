@@ -6,7 +6,7 @@ it('the id of a due names what it is and the month, and nothing else is one', ()
   expect(dueOfId('PF-2027-01')).toMatchObject({ kind: 'PF', period: parseDay('2027-01-01') });
   expect(['PROFESSIONAL-2026-10', 'WELFARE-2026-12', 'INCOME-2027-01'].map((id) => dueOfId(id)?.kind)).toEqual(['PROFESSIONAL_TAX', 'WELFARE_FUND', 'INCOME_TAX']);
   // A half-year begins in April or October.
-  for (const id of ['PF-2027-13', 'pf-2027-01', 'INCOME_TAX-2027-01', 'PF-2027-01-01', 'PROFESSIONAL-2027-01', '']) expect(dueOfId(id)).toBeNull();
+  for (const id of ['PF-2027-13', 'pf-2027-01', 'WELFARE_FUND-2026-12', 'PF-2027-01-01', 'PROFESSIONAL-2027-01', '']) expect(dueOfId(id)).toBeNull();
 });
 
 it('a line of the change history leads back to its due', () => {
