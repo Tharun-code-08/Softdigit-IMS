@@ -20,7 +20,7 @@ import { deciderOf } from './request-decider';
 import { loadRequestPeople } from './request-people';
 import { countChanged, decidedAlready, movedOn, noSuchRequest, onlyReject, ownerDecides, ownRequest } from './request-refusals';
 import { answerRequest, lockRequest, nextAfter, waitsFor } from './request-store';
-import { whyNotTheirs } from './request-turn';
+import { whyNotTheirs, type AskingPerson } from './request-turn';
 
 type Tx = Prisma.TransactionClient;
 export type Deciding = { decision: 'APPROVED' | 'REJECTED'; comment?: string; /** What the person who decides has seen; needed for a yes. */ seen?: Partial<Counted> };
@@ -95,6 +95,9 @@ export class LeaveDecisionsService {
 
 /** Whether it waits for this login. Every Owner has what waits for the Owner. */
 export const isWith = (waits: ReturnType<typeof waitsFor>, by: { userId: string; isOwner: boolean }): boolean => (waits.as === 'OWNER' ? by.isOwner : waits.userId === by.userId);
+/** Whether somebody can decide it in the app now, as `decide` answers. They have it, and the person did not get the HR role since. */
+export const mayDecide = (waits: ReturnType<typeof waitsFor>, by: { userId: string; isOwner: boolean }, person: AskingPerson): boolean =>
+  isWith(waits, by) && whyNotTheirs({ waitsFor: waits, path: 'MANAGER', person }, { ...by, decidesForHr: false, isOwn: person.userId === by.userId }) === null;
 
 /** Who decided about a request that waits no more. */
 export async function decisionOf(db: Pick<Tx, 'hrRequestStep' | 'user'>, { id, status, decidedAt, decidedById }: Pick<HrRequest, 'id' | 'status' | 'decidedAt' | 'decidedById'>) {

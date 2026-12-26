@@ -49,6 +49,8 @@ export type MonthPerson = TaxPerson & Pick<Employee, 'employeeCode' | 'payType'>
   closedDays?: readonly ClosedDay[];
   /** Days off that a finished payslip of their month paid before their week ended. */
   paidAhead?: readonly string[];
+  /** Days off that the payslip of a later month has paid, because their week ended in it. */
+  paidLater?: readonly string[];
   /** The weekly days off of each usual shift. */
   usual?: readonly { validFrom: Date; weeklyOffs: readonly number[] }[];
   /** What was typed for the month before, for days before attendance began. */
@@ -355,11 +357,9 @@ export const problem = (code: ProblemCode, text: string, link: string): { proble
 export const undecided = (person: Named) => problem('NOT_DECIDED', `Something about ${person.name} is not decided yet. The Owner and HR see what it is.`, salaryTab(person));
 
 /** What decides the pay of some days: how it was agreed, what is typed, and what was kept of them. */
-export type PayPerson = Employment & Pick<MonthPerson, 'id' | 'name' | 'payType' | 'jobLines' | 'lines' | 'inputs' | 'closedDays' | 'paidAhead' | 'maternity' | 'usual' | 'typedBefore' | 'notPaidFrom'> & {
+export type PayPerson = Employment & Pick<MonthPerson, 'id' | 'name' | 'payType' | 'jobLines' | 'lines' | 'inputs' | 'closedDays' | 'paidAhead' | 'paidLater' | 'maternity' | 'usual' | 'typedBefore' | 'notPaidFrom'> & {
   /** Of a month that is paid: a last day before the one that its payslip knew. */
   goneAfter?: Date | null;
-  /** Days off that the payslip of a later month has paid, because their week ended in it. */
-  paidLater?: readonly string[];
 };
 /** `days`: those with an earning. `closed`: null where HR types the days. */
 export type Pay = { pays: PartPay[]; works: Works; numbers: TypedDays; days: { day: Date; perHour: boolean }[]; closed: { days: ClosedDays; rules: AttendanceRules } | null };

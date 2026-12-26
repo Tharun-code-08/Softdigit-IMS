@@ -1,6 +1,6 @@
 import type { HrLeavePart } from '@prisma/client';
 import { formatDay } from '../payroll/pay-lines';
-import type { Day } from './day-result';
+import type { Day, HalfResult } from './day-result';
 import { isCounted, type PunchMark } from './punch';
 import { placeOf, type DayPlace } from './today';
 
@@ -14,6 +14,30 @@ export type TeamMark = (typeof TEAM_MARKS)[number];
 export function teamMarks(punches: Day['punches']): TeamMark[] {
   const has = new Set<PunchMark>(punches.filter(isCounted).flatMap(({ marks }) => marks));
   return TEAM_MARKS.filter((mark) => has.has(mark));
+}
+
+type Half = 'first' | 'second';
+const HALVES: readonly Half[] = ['first', 'second'];
+
+/** NOT_AT_WORK: HR said it, and the manager hears no more of it than that. */
+export type ToldResult = Exclude<HalfResult, 'UNPAID_LEAVE'> | 'NOT_AT_WORK';
+
+/**
+ * What a manager hears of a half. Leave only where approved leave stands, paid or not. Where none does, unpaid leave can only be set by
+ * HR, and would be told by any word of its own: so everything that HR sets as not worked is told by the same one.
+ */
+export function toldHalf(day: Pick<Day, Half | 'leave' | 'corrected'>, half: Half): ToldResult | null {
+  const result = day[half];
+  if (result === 'UNPAID_LEAVE') return day.leave?.[half] ? 'LEAVE' : 'NOT_AT_WORK';
+  return result === 'ABSENT' && day.corrected?.result?.[half] === 'ABSENT' ? 'NOT_AT_WORK' : result;
+}
+
+/** A result that HR set on a day of leave and that says nothing but leave is left out, so that the day stands where leave stands. */
+export function asManagerSees(day: Day): Day {
+  const set = day.corrected?.result;
+  if (!set) return day;
+  const saysOnlyLeave = HALVES.every((half) => toldHalf(day, half) === 'LEAVE' || set[half] === null);
+  return saysOnlyLeave ? { ...day, corrected: { ...day.corrected!, result: null } } : day;
 }
 
 /** How much of the day is leave; whether it is paid is not said. */

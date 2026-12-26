@@ -5,10 +5,11 @@ import { HrSetupAnswer } from '../hr-setup/hr-setup.dto';
 import { ROSTER_DAY_KINDS, type RosterDayKind } from '../hr-setup/roster-day';
 import type { DayState } from './day-result';
 import { DAY_STATES } from './punches.dto';
-import type { MemberDay, ToldResult } from './team-member';
+import type { MemberDay } from './team-member';
+import type { ToldResult } from './team-today';
 import { TeamPersonDto } from './team-today.dto';
 
-const RESULTS = ['PRESENT', 'ABSENT', 'LEAVE', 'OFF', 'HOLIDAY'] as const satisfies readonly ToldResult[];
+const RESULTS = ['PRESENT', 'ABSENT', 'LEAVE', 'NOT_AT_WORK', 'OFF', 'HOLIDAY'] as const satisfies readonly ToldResult[];
 
 export class TeamMemberQueryDto {
   @ApiPropertyOptional({ description: 'YYYY-MM; this month without it. None that is still to come', example: '2026-12' })
@@ -38,7 +39,7 @@ class TeamMemberDayDto implements MemberDay {
   @ApiProperty({ enum: DAY_STATES })
   state!: DayState;
 
-  @ApiProperty({ type: String, enum: RESULTS, nullable: true, description: 'Null while open. LEAVE also when it is unpaid, which is not told' })
+  @ApiProperty({ type: String, enum: RESULTS, nullable: true, description: 'Null while open. LEAVE only with approved leave; whether it is paid is not told. NOT_AT_WORK: HR has set that this half was not worked' })
   first!: ToldResult | null;
 
   @ApiProperty({ type: String, enum: RESULTS, nullable: true })
@@ -56,7 +57,7 @@ class TeamMemberDayDto implements MemberDay {
   @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'The last check-out that counts' })
   checkOut!: string | null;
 
-  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'What is worked of the shift, without the half on leave. Null without a shift, when the whole day is leave, and once the result of a half is leave' })
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'What is worked of the shift, without the half on leave. Null without a shift, and when the whole day is leave' })
   workFrom!: string | null;
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
@@ -132,7 +133,7 @@ export class TeamMemberPermissionDto {
   @ApiProperty({ description: 'The month of `used` and `limit`: always the one of today', example: '2026-12' })
   month!: string;
 
-  @ApiProperty({ type: 'integer', description: 'Approved ones of the month' })
+  @ApiProperty({ type: 'integer', description: 'Approved ones of the month, and never more than `limit`' })
   used!: number;
 
   @ApiProperty({ type: 'integer', example: 2, description: 'How many the company allows in a month' })

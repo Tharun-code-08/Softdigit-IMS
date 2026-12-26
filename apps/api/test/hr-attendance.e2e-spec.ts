@@ -585,17 +585,29 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
         const { punches: _, ...then } = (await dayOf(who, '23')).day;
         const day = { ...then, state: 'DONE', first: 'UNPAID_LEAVE', second: 'ABSENT', checkIn: null } as object;
         await prisma.hrMonthLock.create({ data: { companyId, month: new Date('2026-12-01'), key: randomUUID(), lockedAt: new Date(), days: { create: { companyId, employeeId: who.id, date: new Date('2026-12-23'), day, pay: {} } } } });
-        expect(await shown()).toMatchObject({ state: 'DONE', first: 'LEAVE', second: 'ABSENT', checkIn: null, closed: true });
+        expect(await shown()).toMatchObject({ state: 'DONE', first: 'NOT_AT_WORK', second: 'ABSENT', checkIn: null, closed: true });
         expect(JSON.stringify(await memberOf(lead, who.id))).not.toMatch(/unpaid|changed|locked/i);
+        // Paid as a day on which they came late, and then changed: the same for absent and for unpaid leave.
+        const lateDay = { ...then, state: 'DONE', first: 'PRESENT', second: 'PRESENT', lateMinutes: 20 } as object;
+        await prisma.hrLockedDay.updateMany({ where: { employeeId: who.id }, data: { day: lateDay } });
+        expect(await shown()).toMatchObject({ first: 'PRESENT', late: true });
+        const changed = async (result: 'ABSENT' | 'UNPAID_LEAVE', seconds: number) => {
+          const { date, lock: { lockedAt } } = await prisma.hrLockedDay.findFirstOrThrow({ where: { employeeId: who.id }, include: { lock: true } });
+          await prisma.hrPaidDayChange.create({ data: { companyId, employeeId: who.id, date, first: result, second: result, pay: {}, reason: 'Test', enteredAt: new Date(lockedAt.getTime() + seconds * 1000), enteredById: hr.id } });
+          return shown();
+        };
+        const absent = await changed('ABSENT', 1);
+        expect(absent).toMatchObject({ first: 'NOT_AT_WORK', second: 'NOT_AT_WORK', late: false, closed: true });
+        expect(await changed('UNPAID_LEAVE', 2)).toEqual(absent);
       });
 
-      it('unpaid leave that HR set by hand is told as leave', async () => {
+      it('unpaid leave that HR set by hand is told as not at work', async () => {
         const of = await company();
         const lead = await worker(of, { name: 'Lead' });
         const who = await worker(of, { reportsToId: lead.id });
         await correct(who, '23', { kind: 'RESULT', first: 'UNPAID_LEAVE', second: 'UNPAID_LEAVE' });
         const answer = await memberOf(lead, who.id);
-        expect(answer.days[22]).toMatchObject({ date: '2026-12-23', first: 'LEAVE', second: 'LEAVE', leave: null, workFrom: null, workTo: null });
+        expect(answer.days[22]).toMatchObject({ date: '2026-12-23', first: 'NOT_AT_WORK', second: 'NOT_AT_WORK', leave: null, workFrom: india('23 09:00') });
         expect(JSON.stringify(answer)).not.toMatch(/unpaid|Phone was empty/i);
       });
     });
