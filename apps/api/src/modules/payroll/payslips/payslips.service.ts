@@ -14,7 +14,7 @@ import { type PayslipAction, recordHrChanges } from '../../employees/hr-history'
 import { assertSignedIn } from '../../hr-setup/hr-attendance.guard';
 import { monthInWords, monthText } from '../pay-months';
 import { groupBy } from '../run-staff';
-import { seenPayslips, seenVersions } from '../seen-pay';
+import { runsNotThere, seenPayslips, seenVersions } from '../seen-pay';
 import type { KeptPayslip } from './kept-payslip';
 import { PayslipFilesQueue } from './payslip-files.jobs';
 import { PayslipFilesService } from './payslip-files.service';
@@ -175,6 +175,6 @@ export class PayslipsService {
 async function lockRun(tx: Tx, user: RequestUser, companyId: string, runId: string) {
   await tx.$queryRaw`SELECT id FROM payroll_runs WHERE id = ${runId}::uuid AND company_id = ${companyId}::uuid FOR UPDATE`;
   const run = await tx.payrollRun.findFirst({ where: { id: runId, companyId } });
-  if (!run || (run.ownerOnly && user.role !== 'OWNER')) throw noRun();
+  if (!run || (run.ownerOnly && user.role !== 'OWNER') || (await runsNotThere(tx, user, { id: runId })).size) throw noRun();
   return run;
 }

@@ -62,6 +62,7 @@ import { type Asker, assertReady, checkRun, outOfDate } from './run/run-check';
 import type { RunCheckDto } from './run/run-check.dto';
 import { assertOwnersRuns, seesOwnersRuns } from './run/whose-month';
 import { assertGoesOn, assertSimpleRun, methodOfNewRun, RUN_OF_A_MONTH } from './run-method';
+import { runsNotThere } from './seen-pay';
 import { groupBy, selectRunStaff, type NotCalculated, type RunStaff } from './run-staff';
 import { addUpHidden, type HiddenInRun, withoutHidden } from './run-totals';
 import { takeBackPayslips } from './payslips/payslip-versions';
@@ -578,8 +579,9 @@ export class PayrollService {
   async listRuns(user: RequestUser, { status, types }: RunsAsked = {}) {
     const companyId = requireCompanyId(user);
     const which = types === 'ALL' ? (seesOwnersRuns(user) ? {} : { ownerOnly: false }) : RUN_OF_A_MONTH;
+    const notThere = await runsNotThere(this.prisma, user, { companyId });
     const runs = await this.prisma.payrollRun.findMany({
-      where: { companyId, ...which, ...(status ? { status } : {}) },
+      where: { companyId, ...which, ...(status ? { status } : {}), ...(notThere.size ? { id: { notIn: [...notThere] } } : {}) },
       orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }, { ownerOnly: 'asc' }, { createdAt: 'asc' }],
       // Ten years.
       take: types === 'ALL' ? 240 : 120,
@@ -735,6 +737,7 @@ export class PayrollService {
         select: { id: true },
       });
       if (existing) {
+        if ((await runsNotThere(tx, user, { id: existing.id })).size) throw hrRefusal('OWNER_ONLY', `Only the Owner goes on with the payroll of ${monthInWords(start)}.`);
         throwDuplicateRecordConflict(
           `${monthInWords(start)} already has a ${ownerOnly ? 'run of yours' : 'payroll run'}.`,
           { recordId: existing.id, entity: 'PayrollRun', listPath: '/payroll' },

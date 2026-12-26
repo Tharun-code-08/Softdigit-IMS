@@ -306,17 +306,20 @@ const OF_RUN: readonly HrPayInputKind[] = ['LEAVE_DAYS', 'DAYS_WORKED', 'EARLIER
       expect([await holders(asha, DECEMBER), await holders(bala, DECEMBER)]).toEqual([1, 1]);
     });
 
-    it.each(FIVE_TIMES)('a leaver run and the monthly run at the same moment (%i)', async () => {
-      const own = await payCompany();
-      const asha = await leaver(own);
-      const [one, monthly] = [await leaverRun(own, asha), await monthlyRun(own, DECEMBER)];
-      await typeLeave(own, one, asha);
-      await calculate(own, one);
-      await calculate(own, monthly);
-      const outcomes = await both(() => review(own, one), () => review(own, monthly));
-      expect(outcomes.filter((each) => each === 'done')).toHaveLength(1);
-      expect(await holders(asha, DECEMBER)).toBe(1);
-    });
+    // Not it.each, which the wrapper in system-access.ts does not know.
+    for (const time of FIVE_TIMES) {
+      it(`a leaver run and the monthly run at the same moment (${time})`, async () => {
+        const own = await payCompany();
+        const asha = await leaver(own);
+        const [one, monthly] = [await leaverRun(own, asha), await monthlyRun(own, DECEMBER)];
+        await typeLeave(own, one, asha);
+        await calculate(own, one);
+        await calculate(own, monthly);
+        const outcomes = await both(() => review(own, one), () => review(own, monthly));
+        expect(outcomes.filter((each) => each === 'done')).toHaveLength(1);
+        expect(await holders(asha, DECEMBER)).toBe(1);
+      });
+    }
 
     it('a missed month is paid by an extra run once, also after that went back and was deleted', async () => {
       const own = await payCompany(NOVEMBER);
@@ -404,18 +407,20 @@ const OF_RUN: readonly HrPayInputKind[] = ['LEAVE_DAYS', 'DAYS_WORKED', 'EARLIER
       expect(slipsOf(await read(own, january))).toEqual(['Asha 2027-01 0.00']);
     });
 
-    it.each(FIVE_TIMES)('and the review of the run at the same moment: one of them (%i)', async () => {
-      const own = await payCompany();
-      const asha = await leaver(own);
-      const runId = await leaverRun(own, asha);
-      await typeLeave(own, runId, asha);
-      await calculate(own, runId);
-      const outcomes = await both(() => review(own, runId), () => leaves(own, asha, '2026-12-10'));
-      expect(outcomes.filter((each) => each === 'done')).toHaveLength(1);
-      const { exitDate } = await prisma.employee.findUniqueOrThrow({ where: { id: asha } });
-      const run = await prisma.payrollRun.findUnique({ where: { id: runId } });
-      expect([formatDay(exitDate!), run?.status]).toEqual(outcomes[0] === 'done' ? [LAST, 'REVIEW'] : ['2026-12-10', undefined]);
-    });
+    for (const time of FIVE_TIMES) {
+      it(`and the review of the run at the same moment: one of them (${time})`, async () => {
+        const own = await payCompany();
+        const asha = await leaver(own);
+        const runId = await leaverRun(own, asha);
+        await typeLeave(own, runId, asha);
+        await calculate(own, runId);
+        const outcomes = await both(() => review(own, runId), () => leaves(own, asha, '2026-12-10'));
+        expect(outcomes.filter((each) => each === 'done')).toHaveLength(1);
+        const { exitDate } = await prisma.employee.findUniqueOrThrow({ where: { id: asha } });
+        const run = await prisma.payrollRun.findUnique({ where: { id: runId } });
+        expect([formatDay(exitDate!), run?.status]).toEqual(outcomes[0] === 'done' ? [LAST, 'REVIEW'] : ['2026-12-10', undefined]);
+      });
+    }
   });
 
   describe('the unused leave', () => {
@@ -446,20 +451,22 @@ const OF_RUN: readonly HrPayInputKind[] = ['LEAVE_DAYS', 'DAYS_WORKED', 'EARLIER
       expect(await prisma.hrLeaveLine.count({ where: { employeeId: asha } })).toBe(0);
     });
 
-    it.each(FIVE_TIMES)('never falls below nothing when days are taken away at the moment of the approval (%i)', async () => {
-      const own = await payCompany();
-      const asha = await leaver(own);
-      const typeId = await withLeave(own, { [asha]: 5 });
-      const runId = await leaverRun(own, asha);
-      await typeLeave(own, runId, asha);
-      await calculate(own, runId);
-      await review(own, runId);
-      const less = () => as(own, () => balances.addDays(own.owner, asha, { key: randomUUID(), typeId, days: -3, day: LAST, reason: 'Counted again' }));
-      const outcomes = await both(() => approve(own, runId), less);
-      expect(outcomes.filter((each) => each === 'done')).toHaveLength(1);
-      if (outcomes[1] === 'done') expect(outcomes[0]).toBe('409 LEAVE_CHANGED');
-      expect((await leaveLeft(own, asha)).left).toBe(outcomes[0] === 'done' ? 0 : 2);
-    });
+    for (const time of FIVE_TIMES) {
+      it(`never falls below nothing when days are taken away at the moment of the approval (${time})`, async () => {
+        const own = await payCompany();
+        const asha = await leaver(own);
+        const typeId = await withLeave(own, { [asha]: 5 });
+        const runId = await leaverRun(own, asha);
+        await typeLeave(own, runId, asha);
+        await calculate(own, runId);
+        await review(own, runId);
+        const less = () => as(own, () => balances.addDays(own.owner, asha, { key: randomUUID(), typeId, days: -3, day: LAST, reason: 'Counted again' }));
+        const outcomes = await both(() => approve(own, runId), less);
+        expect(outcomes.filter((each) => each === 'done')).toHaveLength(1);
+        if (outcomes[1] === 'done') expect(outcomes[0]).toBe('409 LEAVE_CHANGED');
+        expect((await leaveLeft(own, asha)).left).toBe(outcomes[0] === 'done' ? 0 : 2);
+      });
+    }
   });
 
   describe('who', () => {

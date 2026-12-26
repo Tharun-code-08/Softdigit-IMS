@@ -29,10 +29,20 @@ export const monthInWords = (month: Date): string => month.toLocaleDateString('e
 
 /** `open`: the first day that can still change. `payFrom`: the first day on which unpaid leave can still become paid by itself. */
 export type OpenDays = { open: Date; payFrom: Date };
-/** Of the lock `l`: the pay of its month went out, by the run that everybody knows of. While it has not, a closed month can be opened again. */
-const IS_PAID = Prisma.sql`EXISTS (
-  SELECT 1 FROM payroll_runs r WHERE r.company_id = l.company_id AND r.period_year = EXTRACT(YEAR FROM l.month) AND r.period_month = EXTRACT(MONTH FROM l.month) AND r.status = 'PAID' AND r.type = 'MONTHLY' AND NOT r.owner_only
+/** Of the run `r`: everybody knows of it, and somebody was paid from it. Then it does not go back to draft any more. */
+const HAS_PAID = Prisma.sql`NOT r.owner_only AND (r.status = 'PAID' OR (r.status = 'APPROVED' AND EXISTS (SELECT 1 FROM hr_payments m WHERE m.run_id = r.id AND m.state IN ('PAID', 'CAME_BACK'))))`;
+/**
+ * Of the lock `l`: the pay of its month went out, by its own run, or by a later one that holds the month for one of `whose` payslips `p`.
+ * While it has not, a closed month can be opened again.
+ */
+const isPaidFor = (whose: Prisma.Sql) => Prisma.sql`(
+  EXISTS (SELECT 1 FROM payroll_runs r WHERE r.company_id = l.company_id AND r.period_year = EXTRACT(YEAR FROM l.month) AND r.period_month = EXTRACT(MONTH FROM l.month) AND r.type = 'MONTHLY' AND ${HAS_PAID})
+  OR EXISTS (SELECT 1 FROM payslips p JOIN payroll_runs r ON r.id = p.run_id WHERE p.company_id = l.company_id AND p.holds_month = l.month AND ${whose} AND ${HAS_PAID})
 )`;
+/** The last pay of one person closes the month in which they leave for nobody else. */
+const PAID_FOR_SOMEBODY = isPaidFor(Prisma.sql`(r.type = 'MONTHLY' OR make_date(r.period_year, r.period_month, 1) > l.month)`);
+/** For the person of the closed day `k`. */
+const PAID_FOR_PERSON = isPaidFor(Prisma.sql`p.employee_id = k.employee_id`);
 type Closing = { closeFrom: string | null; locked: string[] | null };
 
 /** The earlier one of the first day of last month and of the first month that waits to be closed: otherwise an old one could never be put right. */
@@ -75,13 +85,13 @@ export async function closedMonth(db: Raw, companyId: string, employeeIds: strin
   const [froms, tos] = [days.map(({ from }) => from), days.map(({ to }) => to ?? new Date('9999-12-31'))];
   const rows = employeeIds === 'EVERYBODY'
     ? await db.$queryRaw<ClosedMonth[]>`
-      SELECT to_char(l.month, 'YYYY-MM-DD') AS month, l.locked_at AS at, u.name AS by, ${IS_PAID} AS "isPaid"
+      SELECT to_char(l.month, 'YYYY-MM-DD') AS month, l.locked_at AS at, u.name AS by, ${PAID_FOR_SOMEBODY} AS "isPaid"
       FROM hr_month_locks l LEFT JOIN users u ON u.id = l.locked_by_id JOIN unnest(${froms}::date[], ${tos}::date[]) AS d(first, last) ON d.first < l.month + interval '1 month' AND d.last >= l.month
-      WHERE l.company_id = ${companyId}::uuid AND l.employee_id IS NULL AND l.reopened_at IS NULL AND NOT (${isPaidFine} AND ${IS_PAID}) ORDER BY l.month LIMIT 1`
+      WHERE l.company_id = ${companyId}::uuid AND l.employee_id IS NULL AND l.reopened_at IS NULL AND NOT (${isPaidFine} AND ${PAID_FOR_SOMEBODY}) ORDER BY l.month LIMIT 1`
     : await db.$queryRaw<ClosedMonth[]>`
-      SELECT to_char(l.month, 'YYYY-MM-DD') AS month, l.locked_at AS at, u.name AS by, ${IS_PAID} AS "isPaid"
+      SELECT to_char(l.month, 'YYYY-MM-DD') AS month, l.locked_at AS at, u.name AS by, ${PAID_FOR_PERSON} AS "isPaid"
       FROM hr_locked_days k JOIN hr_month_locks l ON l.id = k.lock_id LEFT JOIN users u ON u.id = l.locked_by_id JOIN unnest(${froms}::date[], ${tos}::date[]) AS d(first, last) ON k.date BETWEEN d.first AND d.last
-      WHERE k.company_id = ${companyId}::uuid AND k.employee_id = ANY(${employeeIds}::uuid[]) AND k.standing AND NOT (${isPaidFine} AND ${IS_PAID}) ORDER BY k.date LIMIT 1`;
+      WHERE k.company_id = ${companyId}::uuid AND k.employee_id = ANY(${employeeIds}::uuid[]) AND k.standing AND NOT (${isPaidFine} AND ${PAID_FOR_PERSON}) ORDER BY k.date LIMIT 1`;
   return rows[0] ?? null;
 }
 
@@ -105,7 +115,7 @@ export const isClosedFor = async (db: Raw, companyId: string, employeeId: string
 export async function closedDays(db: Raw, companyId: string, employeeId: string, dates: readonly string[]): Promise<ReadonlyMap<string, string>> {
   if (!dates.length) return new Map();
   const rows = await db.$queryRaw<{ date: string; month: string; isPaid: boolean }[]>`
-    SELECT to_char(k.date, 'YYYY-MM-DD') AS date, to_char(l.month, 'YYYY-MM-DD') AS month, ${IS_PAID} AS "isPaid"
+    SELECT to_char(k.date, 'YYYY-MM-DD') AS date, to_char(l.month, 'YYYY-MM-DD') AS month, ${PAID_FOR_PERSON} AS "isPaid"
     FROM hr_locked_days k JOIN hr_month_locks l ON l.id = k.lock_id
     WHERE k.company_id = ${companyId}::uuid AND k.employee_id = ${employeeId}::uuid AND k.standing AND k.date = ANY(${[...new Set(dates)].map(parseDay)}::date[])`;
   return new Map(rows.map(({ date, ...closed }) => [date, closedSentence(closed)]));

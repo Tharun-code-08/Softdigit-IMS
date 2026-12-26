@@ -146,7 +146,7 @@ export class MonthDto {
   @ApiProperty({ example: '2027-01' })
   month!: string;
 
-  @ApiProperty({ enum: MONTH_STATES, description: 'PAID: closed, and its pay went out. A month that is not closed is OPEN, whatever its pay run says' })
+  @ApiProperty({ enum: MONTH_STATES, description: 'PAID: closed, and its own pay run has paid somebody. A month that is not closed is OPEN, whatever its pay run says' })
   status!: (typeof MONTH_STATES)[number];
 
   @ApiProperty({ type: 'integer', nullable: true, description: 'Send it back when the month is opened again' })
@@ -164,7 +164,7 @@ export class MonthDto {
   @ApiProperty({ type: 'integer', description: 'How many people were closed alone, such as somebody who left' })
   closedAlone!: number;
 
-  @ApiProperty({ type: String, enum: PayrollRunStatus, nullable: true, description: 'The pay run of the month' })
+  @ApiProperty({ type: String, enum: PayrollRunStatus, nullable: true, description: 'The pay run of the month. PAID as soon as somebody was paid from it' })
   run!: PayrollRunStatus | null;
 
   @ApiProperty({ type: WhyNotDto, nullable: true, description: 'Null: it can be closed once nothing is open in it' })

@@ -82,7 +82,8 @@ function MonthView({ month, onAsk }: { month: ClosingMonth; onAsk: () => void })
         <CardTitle
           action={isOpen
             ? !month.whyNotLock && <Button size="small" icon="lock" onClick={() => setAsking('LOCK')}>Close the month</Button>
-            : month.status === 'PAID' ? <Button look="secondary" size="small" onClick={() => setAsking('PAID_DAY')}>Change a paid day</Button> : !month.whyNotReopen && <Button look="secondary" size="small" onClick={() => setAsking('REOPEN')}>Open it again</Button>}
+            // Also when the payroll of a later month has paid somebody for it.
+            : month.status === 'PAID' || month.whyNotReopen?.code === 'MONTH_PAID' ? <Button look="secondary" size="small" onClick={() => setAsking('PAID_DAY')}>Change a paid day</Button> : !month.whyNotReopen && <Button look="secondary" size="small" onClick={() => setAsking('REOPEN')}>Open it again</Button>}
         >
           <span className="flex flex-wrap items-center gap-3">{formatMonth(month.month)}<Badge status={MONTH_STATUS[month.status]} /></span>
         </CardTitle>

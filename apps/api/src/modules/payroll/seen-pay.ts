@@ -4,6 +4,19 @@ import type { RequestUser } from '../../common/types/request-user';
 const NOT_HIDDEN = { payHiddenAt: null } satisfies Prisma.EmployeeWhereInput;
 const isOwner = ({ role }: Pick<RequestUser, 'role'>) => role === RoleName.OWNER;
 
+/**
+ * The runs of the new payroll in which every payslip is hidden from somebody. For them such a run does not exist, like one of the Owner's.
+ * A draft is still there, because calculating it gives up whoever is hidden. `which`: only these runs.
+ */
+export async function runsNotThere(db: Pick<Prisma.TransactionClient, 'payslip'>, user: Pick<RequestUser, 'role'>, which: Prisma.PayrollRunWhereInput): Promise<Set<string>> {
+  if (isOwner(user)) return new Set();
+  const withHidden = await db.payslip.groupBy({ by: ['runId'], where: { run: { AND: [which, { method: 'FULL', ownerOnly: false, status: { not: 'DRAFT' } }] }, employee: { payHiddenAt: { not: null } } } });
+  if (!withHidden.length) return new Set();
+  const seen = await db.payslip.groupBy({ by: ['runId'], where: { runId: { in: withHidden.map(({ runId }) => runId) }, employee: NOT_HIDDEN } });
+  const isSeen = new Set(seen.map(({ runId }) => runId));
+  return new Set(withHidden.map(({ runId }) => runId).filter((id) => !isSeen.has(id)));
+}
+
 /** The payslips that somebody may see: those of an Owner's run and of people whose pay is hidden are the Owner's alone. */
 export const seenPayslips = (user: Pick<RequestUser, 'role'>): Prisma.PayslipWhereInput => (isOwner(user) ? {} : { run: { ownerOnly: false }, employee: NOT_HIDDEN });
 /** And those that only the Owner sees. */
