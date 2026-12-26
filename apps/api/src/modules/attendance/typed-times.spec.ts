@@ -124,8 +124,19 @@ describe('a typed check-out', () => {
       expect(typed(GENERAL, [IN, checkIn('24 22:30')], { checkIn: '08:45' }, { corrections: [typedBefore(null, '25 01:30')] })).toEqual(['24 08:45', '25 01:30']);
     });
 
-    it('both typed now: the check-out is that of the typed check-in when it fits', () => {
-      expect(typed(EARLY, [early, night], { checkIn: '06:00', checkOut: '13:00' })).toEqual(['24 06:00', '24 13:00']);
+    it('both typed now, and the check-out would hide the later check-in: asks for the last check-out alone', () => {
+      const LATER_IN = 'There is a check-in after this check-out. Enter only the last check-out.';
+      for (const time of ['06:30', '13:00']) expect(typed(EARLY, [early, night], { checkIn: '06:00', checkOut: time })).toBe(LATER_IN);
+      expect(typed(EARLY, [early, night, checkOut('25 06:00')], { checkIn: '06:00', checkOut: '06:30' })).toBe(LATER_IN);
+      expect(typed(GENERAL, [IN, checkIn('24 22:30')], { checkIn: '09:00', checkOut: '18:00' })).toBe(LATER_IN);
+      // That one alone is taken, also when they were not there in the evening.
+      expect(typed(GENERAL, [IN, checkIn('24 22:30')], { checkOut: '18:00' })).toEqual([null, '24 18:00']);
+    });
+
+    it('both typed now: taken when no check-in is hidden, or when the later one follows a check-out', () => {
+      expect(typed(GENERAL, [IN, checkIn('24 19:00')], { checkIn: '09:00', checkOut: '20:00' })).toEqual(['24 09:00', '24 20:00']);
+      expect(typed(GENERAL, [IN, OUT, checkIn('24 22:30')], { checkIn: '09:00', checkOut: '18:30' })).toEqual(['24 09:00', '24 18:30']);
+      expect(typed(EARLY, [early, { ...night, ...rejected('25 09:00') }], { checkIn: '06:00', checkOut: '06:30' })).toEqual(['24 06:00', '24 06:30']);
     });
   });
 

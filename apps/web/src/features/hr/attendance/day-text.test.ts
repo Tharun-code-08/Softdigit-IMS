@@ -169,6 +169,7 @@ describe('why a day waits', () => {
     expect(REASON.CLOSED).not.toMatch(/Nobody/);
     expect(REASON.OUTSIDE_SHIFT).not.toMatch(/did not come/);
     expect(REASON.ABSENT_HOLIDAY).not.toMatch(/“Absent”/);
+    expect(REASON.CAME_BACK).toMatch(/If they never left, reject the second check-in and enter the check-out\.$/);
   });
 
   it('is only the refused check-in when the day itself does not wait', () => {

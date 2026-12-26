@@ -140,7 +140,7 @@ export const REASON: Record<Reason, string> = {
   ABSENT_HOLIDAY: 'They did not come. This is a holiday, which is never cut from pay. Choose “Present”, or take the shift away in the roster.',
   OUTSIDE_SHIFT: 'They worked, but only outside the shift, so the day counts as absent. Change the result, or the shift in the roster.',
   MISSING_IN: 'There are two check-outs in a row, and the work before the second one does not count. Reject the wrong one, or change the result.',
-  CAME_BACK: 'They came back after the shift without a check-out before, so the first part of the work ends with the shift. Enter only the last check-out, or change the result.',
+  CAME_BACK: 'They came back after the shift without a check-out before, so the first part of the work ends with the shift. Enter only the last check-out, or change the result. If they never left, reject the second check-in and enter the check-out.',
   CAME_ON_LEAVE: 'They worked on a day of leave. Take the leave back, or keep it.',
   NOT_SURE: 'The check-ins and check-outs do not fit together, and one of them was left out. Reject the wrong one, or enter the times.',
 };
