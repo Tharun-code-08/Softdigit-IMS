@@ -141,6 +141,14 @@ class StartPartsDto {
   messages!: boolean;
 }
 
+class StartApprovalsDto {
+  @ApiProperty({ enum: ['LEAVE', 'PERMISSION', 'CORRECTION'], isArray: true, description: 'Without the kinds that managers do not decide in this company' })
+  kinds!: ('LEAVE' | 'PERMISSION' | 'CORRECTION')[];
+
+  @ApiProperty({ type: 'integer', description: 'How many requests wait for this person' })
+  waiting!: number;
+}
+
 export class HrAppStartDto {
   @ApiProperty({ format: 'date-time' })
   serverTime!: string;
@@ -174,6 +182,9 @@ export class HrAppStartDto {
 
   @ApiProperty({ type: StartPartsDto, description: 'Which parts the app shows' })
   parts!: StartPartsDto;
+
+  @ApiProperty({ type: StartApprovalsDto, nullable: true, description: 'The requests of others, GET /hr/team/requests. Null for somebody who leads nobody and is no Owner, and while leave is off' })
+  approvals!: StartApprovalsDto | null;
 
   @ApiProperty({ type: StartNoticeDto, nullable: true, description: 'The privacy notice in force, without its text. Null: there is none, or it is not switched on' })
   notice!: StartNoticeDto | null;

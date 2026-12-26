@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useConfirmEnds, useDecidePunches, type ResultLine, type Results } from '@/hooks/use-attendance';
 import { useDecideRequests, type Approval } from '@/hooks/use-hr-approvals';
+import { useDecideLeave } from '@/hooks/use-leave-requests';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { monthDayText, punchName } from '../attendance/day-text';
 import { NOT_DONE, ResultLines } from '../attendance/ResultLines';
@@ -11,7 +12,7 @@ import { TextArea } from '../ui/fields';
 import { detailsOf, lineName, punchOf } from './approval-text';
 
 /** What HR can decide for many lines at once, always one kind at a time. */
-export type AnswerKind = 'CORRECTION' | 'CHECK_IN' | 'CHECK_OUT';
+export type AnswerKind = 'CORRECTION' | 'LEAVE' | 'PERMISSION' | 'CHECK_IN' | 'CHECK_OUT';
 /** The server takes no more in one go. */
 export const MOST_LINES = 200;
 
@@ -19,6 +20,8 @@ type Verb = { label: string; busy: string; done: string };
 const REJECT: Verb = { label: 'Reject', busy: 'Rejecting', done: 'rejected' };
 export const YES: Record<AnswerKind, Verb> = {
   CORRECTION: { label: 'Approve', busy: 'Approving', done: 'approved' },
+  LEAVE: { label: 'Approve', busy: 'Approving', done: 'approved' },
+  PERMISSION: { label: 'Approve', busy: 'Approving', done: 'approved' },
   CHECK_IN: { label: 'Accept', busy: 'Accepting', done: 'accepted' },
   CHECK_OUT: { label: 'Confirm', busy: 'Confirming', done: 'confirmed' },
 };
@@ -26,7 +29,7 @@ export const YES: Record<AnswerKind, Verb> = {
 /** "request", "check-ins". The kind CHECK_IN also has check-outs that HR has to look at. */
 function thing(kind: AnswerKind, lines: Approval[], count = lines.length): string {
   const end = count === 1 ? '' : 's';
-  if (kind === 'CORRECTION') return `request${end}`;
+  if (kind === 'CORRECTION' || kind === 'LEAVE' || kind === 'PERMISSION') return `request${end}`;
   if (kind === 'CHECK_OUT') return `check-out${end}`;
   const names = new Set(lines.map((line) => { const punch = punchOf(line); return punch ? punchName(punch) : 'check-in'; }));
   return names.size === 1 ? `${[...names][0]}${end}` : 'check-ins and check-outs';
@@ -37,6 +40,8 @@ function whatFollows(kind: AnswerKind, yes: boolean, one: boolean): string {
     if (!yes) return one ? 'Then the day stays as it is.' : 'Then the days stay as they are.';
     return `Then the times they ask for count, and ${one ? 'the day is' : 'the days are'} worked out again with them.`;
   }
+  if (kind === 'LEAVE') return yes ? 'Then the days count as leave, in Attendance and in the balances.' : 'Then the days stay as they are, and nothing is taken from the balances.';
+  if (kind === 'PERMISSION') return yes ? 'Then the time they are away counts as permission, as far as they were really away.' : 'Then time away counts as late, early or missed.';
   if (kind === 'CHECK_OUT') return `Then the automatic time counts as the end of the work${one ? '' : ' of each day'}.`;
   if (yes) return one ? 'Then it counts, and the day is worked out again with it.' : 'Then they count, and the days are worked out again with them.';
   return one ? 'Then it no longer counts, and the day is worked out again without it. It stays on record.' : 'Then they no longer count, and the days are worked out again without them. They stay on record.';
@@ -49,26 +54,34 @@ const hasHandResult = (kind: AnswerKind, yes: boolean, lines: Approval[]) =>
 type AnswerDialogProps = { kind: AnswerKind; yes: boolean; lines: Approval[]; onClose: () => void };
 
 /**
- * Yes or no to one line or to many, with a reason where one is needed. What was refused, and what still waits for HR after the
+ * Yes or no to one line or to many, with a reason where one is needed. One request for leave has a window of its own, which says
+ * more about it: LeaveAnswerDialog. What was refused, and what still waits for HR after the
  * times a person asked for, stays on screen.
  */
 export function AnswerDialog({ kind, yes, lines, onClose }: AnswerDialogProps) {
   const requests = useDecideRequests();
+  const leave = useDecideLeave();
   const punches = useDecidePunches();
   const ends = useConfirmEnds();
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState(NO_PROBLEM);
   const [answered, setAnswered] = useState<Results | null>(null);
-  const busy = requests.isPending || punches.isPending || ends.isPending;
+  const busy = requests.isPending || leave.isPending || punches.isPending || ends.isPending;
   const verb = yes ? YES[kind] : REJECT;
   const one = lines.length === 1;
   // The server asks for one when somebody was refused at the phone at first.
   const isNeeded = !yes || (kind === 'CHECK_IN' && lines.some((line) => punchOf(line)?.state === 'REFUSED'));
-  const hasField = isNeeded || kind === 'CORRECTION';
+  const hasField = isNeeded || kind === 'CORRECTION' || kind === 'LEAVE' || kind === 'PERMISSION';
   const tellsDay = kind === 'CORRECTION' && yes;
 
-  function send(written: string | undefined): Promise<Results> {
-    if (kind === 'CORRECTION') return requests.mutateAsync({ ids: lines.map(({ id }) => id), decision: yes ? 'APPROVED' : 'REJECTED', comment: written });
+  async function send(written: string | undefined): Promise<Results> {
+    const decision = yes ? 'APPROVED' : 'REJECTED';
+    if (kind === 'CORRECTION') return requests.mutateAsync({ ids: lines.map(({ id }) => id), decision, comment: written });
+    if (kind === 'LEAVE' || kind === 'PERMISSION') {
+      const { done, results } = await leave.mutateAsync({ requests: lines.map((line) => ({ id: line.id, ...(yes && { seen: seenOf(line) }) })), decision, comment: written });
+      // In the order of the lines.
+      return { done, results: results.map(({ name, ok, problem: why }, index) => ({ employeeId: lines[index].employeeId, date: lines[index].date ?? '', name, ok, problem: why, before: null, after: null })) };
+    }
     if (kind === 'CHECK_IN') return punches.mutateAsync({ ids: lines.flatMap(({ punchId }) => punchId ?? []), verdict: yes ? 'ACCEPTED' : 'REJECTED', undecided: true, reason: written });
     return ends.mutateAsync({ days: lines.flatMap(({ employeeId, date, day }) => (date && day?.closedAt ? [{ employeeId, date, time: day.closedAt }] : [])) });
   }
@@ -153,6 +166,12 @@ export function AnswerDialog({ kind, yes, lines, onClose }: AnswerDialogProps) {
       {problem.window && <Banner tone="danger" title={problem.window} />}
     </Modal>
   );
+}
+
+/** What the page showed that leave or permission takes. */
+function seenOf({ leave, permission }: Approval) {
+  if (leave) return { days: leave.days, unpaidDays: leave.unpaidDays };
+  return permission ? { minutes: permission.minutes, unpaidMinutes: permission.unpaidMinutes } : undefined;
 }
 
 const isOpen = ({ ok, after }: ResultLine) => ok && Boolean(after?.waiting);

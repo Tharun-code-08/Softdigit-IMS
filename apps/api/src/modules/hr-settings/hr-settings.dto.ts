@@ -7,7 +7,7 @@ import { RULE_KEYS, type RuleKey } from './company-rules';
 
 const WHY = { message: 'Write why.' };
 const VERSION = { message: 'Reload the page and try again.' };
-const VALUE = { oneOf: [{ type: 'string' }, { type: 'integer' }], nullable: true };
+const VALUE = { oneOf: [{ type: 'string' }, { type: 'integer' }, { type: 'object', properties: { remind: { type: 'integer' }, toHr: { type: 'integer' }, tellOwner: { type: 'integer' } } }], nullable: true };
 
 export class TakeBackHrSettingDto {
   @ApiPropertyOptional({ type: 'integer', minimum: 0, description: 'The version the page was opened with. Without it nobody checks whether somebody else changed the setting since' })
@@ -22,7 +22,7 @@ export class TakeBackHrSettingDto {
 export class SetHrSettingDto {
   @ApiProperty({
     ...VALUE, example: 'ACCEPT',
-    description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. FORGOTTEN_CHECK_OUT: CLOSE or LEAVE_OPEN. CORRECTION_DAYS: a whole number from 1 to 31. LEAVE_YEAR_START: a month, 1 to 12. LEAVE_FROM: the first of a month, such as 2027-01-01, from last month to one year ahead. NOT_ENOUGH_LEAVE: UNPAID or REFUSE. DAYS_FROM: TYPED. PAY_DAY: a whole number from 1 to 5. PAYROLL_APPROVAL: OWNER, HR or OWNER_ALL',
+    description: 'NEW_PHONE: FLAG or ACCEPT. HR_CONTACT: a userId of GET /hr-settings/contacts, or null for the Owner. FORGOTTEN_CHECK_OUT: CLOSE or LEAVE_OPEN. CORRECTION_DAYS: a whole number from 1 to 31. LEAVE_YEAR_START: a month, 1 to 12. LEAVE_FROM: the first of a month, such as 2027-01-01, from last month to one year ahead. NOT_ENOUGH_LEAVE: UNPAID or REFUSE. DECIDES_LEAVE, DECIDES_CORRECTION and DECIDES_PERMISSION: MANAGER, HR_ONLY or MANAGER_THEN_HR. PERMISSION_LIMITS: { longestMinutes, perMonth }, 15 to 240 and 1 to 31. UNANSWERED: { remind, toHr, tellOwner }, whole days up to 30, each larger than the one before. DAYS_FROM: TYPED. PAY_DAY: a whole number from 1 to 5. PAYROLL_APPROVAL: OWNER, HR or OWNER_ALL',
   })
   @Allow()
   value!: unknown;

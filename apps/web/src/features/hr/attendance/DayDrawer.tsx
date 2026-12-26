@@ -209,7 +209,7 @@ function Side({ title, children }: { title: string; children: ReactNode }) {
 
 /** The request of this day as a line of the page "Approvals". */
 const asLine = ({ day, waiting: _waiting, forgottenThisMonth: _forgotten, canChange: _canChange, mayOpenPhotos: _photos, seen: _seen, extra: _extra, ...person }: PersonDay, request: AskedCorrection): Approval => ({
-  ...person, id: request.id, kind: 'CORRECTION', date: day.date, since: request.askedAt, onlyOwner: false, alone: null, forgotten: 0, day, punchId: null, request, phone: null,
+  ...person, id: request.id, kind: 'CORRECTION', date: day.date, since: request.askedAt, onlyOwner: false, alone: null, forgotten: 0, day, punchId: null, request, leave: null, permission: null, waitingFor: null, phone: null,
 });
 
 /** Each leave of the day once. The two halves can belong to different ones, and only then the part matters. */
@@ -360,13 +360,18 @@ function workedText(day: Day): string {
 /** `hasExtra`: the part of the panel about extra time says everything about it. */
 function Facts({ day, hasExtra }: { day: Day; hasExtra: boolean }) {
   const { shift, shop, way, workFrom, workTo } = day;
-  const minutes: [string, number][] = [['Late', day.lateMinutes], ['Left early', day.earlyMinutes], ['Extra time', hasExtra ? 0 : day.extraMinutes]];
+  const minutes: [string, number][] = [['Permission used', day.permissionMinutes ?? 0], ['Permission without pay', day.unpaidMinutes ?? 0], ['Late', day.lateMinutes], ['Left early', day.earlyMinutes], ['Extra time', hasExtra ? 0 : day.extraMinutes]];
   return (
     <DetailList>
       <DetailRow label="Shift">{shiftText(day)}</DetailRow>
       {shift && day.holiday && <DetailRow label="Holiday">{day.holiday}</DetailRow>}
       {shift?.restFrom && <DetailRow label="Rest">{shift.restFrom} to {shift.restTo}</DetailRow>}
       {day.leave && workFrom && workTo && <DetailRow label="Work without the leave">{timeOn(day.date, workFrom)} to {timeOn(day.date, workTo)}</DetailRow>}
+      {day.permissions && (
+        <DetailRow label="Permission">
+          <span className="flex flex-col items-end">{day.permissions.map(({ requestId, from, to }) => <TextLink key={requestId} to={`/hr/leave/permission?month=${day.date.slice(0, 7)}&open=${requestId}`}>{from} to {to}</TextLink>)}</span>
+        </DetailRow>
+      )}
       <DetailRow label="Shop">{shop?.name ?? 'None'}</DetailRow>
       {way !== 'PHONE' && <DetailRow label="Way of checking in">{WAYS[way].title}</DetailRow>}
       <DetailRow label="Worked">{workedText(day)}</DetailRow>

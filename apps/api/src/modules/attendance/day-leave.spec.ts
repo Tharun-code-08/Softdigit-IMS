@@ -183,6 +183,14 @@ describe('what HR says by hand', () => {
     expect(short(day(SECOND, cameBack, LATER, { corrections: [byHand('PRESENT', null, '25 11:00')], kept: [keptAt('25 10:00')] }))).toBe('DONE PRESENT LEAVE');
   });
 
+  it('leave that HR kept is stronger than a result from before, and a result after that counts again', () => {
+    const before = byHand('ABSENT', 'ABSENT', '25 09:00');
+    const kept = [keptAt('25 10:00')];
+    expect(short(day(ALL_DAY, cameBack, LATER, { corrections: [before], kept }))).toBe('DONE LEAVE LEAVE');
+    expect(short(day(SECOND, cameBack, LATER, { corrections: [before], kept }))).toBe('DONE ABSENT LEAVE');
+    expect(short(day(SECOND, cameBack, LATER, { corrections: [byHand('ABSENT', null, '25 11:00')], kept }))).toBe('DONE ABSENT LEAVE');
+  });
+
   it('the day of leave is kept until something new is entered or comes in', () => {
     const before = basisOf(workDay('24', SHIFT));
     const times = (when: string) => typed('24 10:00', '24 19:00', when, { basis: before });

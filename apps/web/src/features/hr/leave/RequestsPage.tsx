@@ -16,9 +16,11 @@ import { LeaveTabs } from './LeaveTabs';
 import { RecordLeaveDialog } from './RecordLeaveDialog';
 
 const ALL = 'all';
-const SHOW: { value: LeaveStatus | typeof ALL; label: string }[] = [{ value: ALL, label: 'All' }, { value: 'APPROVED', label: 'Approved' }, { value: 'CANCELLED', label: 'Cancelled' }];
+const SHOW: { value: LeaveStatus | typeof ALL; label: string }[] = [
+  { value: ALL, label: 'All' }, { value: 'WAITING', label: 'Waiting' }, { value: 'APPROVED', label: 'Approved' }, { value: 'REJECTED', label: 'Rejected' }, { value: 'CANCELLED', label: 'Cancelled' },
+];
 
-/** All leave that HR has recorded. The filters and the leave that is open stand in the address. */
+/** All leave that people asked for or HR recorded. The filters and the leave that is open stand in the address. */
 export function RequestsPage() {
   const [, setParams] = useSearchParams();
   const [inAddress, setStatus] = useParam('status');
@@ -44,7 +46,7 @@ export function RequestsPage() {
       <PageHeader
         crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Leave' }, { label: 'Requests' }]}
         title="Leave requests"
-        subtitle="All leave that is recorded here, the newest first. Days off and holidays take no leave."
+        subtitle="All leave that people asked for or HR recorded, the newest first. Days off and holidays take no leave."
         actions={<Button icon="plus" onClick={() => setRecording(true)}>Record leave</Button>}
       />
       <LeaveTabs />
@@ -61,7 +63,7 @@ export function RequestsPage() {
         {(rows) => (rows.length > 0 ? <LeaveTable list={list} rows={rows} onOpen={setOpen} /> : isFiltered ? (
           <EmptyState icon="search" title="No leave fits this search." body="Choose something else, or show all leave." action={<Button look="secondary" onClick={showAll}>Show all</Button>} />
         ) : (
-          <EmptyState icon="sun" title="No leave has been recorded yet." body="Record leave for one person or many. It then counts in Attendance and in the balances." />
+          <EmptyState icon="sun" title="There is no leave yet." body="What people ask for in the phone app stands here. You can also record leave for one person or many." />
         ))}
       </Loaded>
       {open && <LeaveDrawer key={open} id={open} onClose={() => setOpen(null)} />}

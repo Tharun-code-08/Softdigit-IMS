@@ -8,6 +8,7 @@ import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
 import { AuditService } from '../src/modules/audit/audit.service';
 import { HrHistoryService } from '../src/modules/employees/hr-history.service';
+import { assertStartMayChange, leaveHasBegun } from '../src/modules/hr-leave/leave.loader';
 import { HrSettingsService } from '../src/modules/hr-settings/hr-settings.service';
 import { lockHrSetup } from '../src/modules/hr-setup/hr-setup-changes';
 import { parseDay } from '../src/modules/payroll/pay-lines';
@@ -146,8 +147,8 @@ const YEARLY = { credit: 'YEARLY', days: 12, afterMonths: 0, joining: 'ALL', car
   describe('the settings that leave hangs on', () => {
     const set = (of: Company, key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'NEW_PHONE', value: unknown, from = TODAY) =>
       as(of, () => settings.set(of.hr, key, { value, from, reason: 'Leave starts here' }));
-    /** Without the one that only says how leave is recorded: it can change at any time. */
-    const list = async (of: Company) => (await as(of, () => settings.list(of.hr))).filter(({ key }) => key !== 'NOT_ENOUGH_LEAVE');
+    /** Without those that only say how leave is recorded and decided: they can change at any time. */
+    const list = async (of: Company) => (await as(of, () => settings.list(of.hr))).filter(({ key }) => !/^(NOT_ENOUGH_LEAVE|DECIDES_|UNANSWERED)/.test(key));
     const valuesOf = async (of: Company) => (await list(of)).slice(2).map(({ now, version, whoMayChange }) => [now.value, version, whoMayChange]);
 
     it('are there for a company with leave: the year starts in January, and leave has no first day yet', async () => {
@@ -188,6 +189,16 @@ const YEARLY = { credit: 'YEARLY', days: 12, afterMonths: 0, joining: 'ALL', car
       expect(await refusal(set(of, 'NEW_PHONE', 'ACCEPT'))).toBe('done');
       expect(await refusal(set(other, 'LEAVE_FROM', '2027-02-01'))).toBe('done');
       expect(await valuesOf(other)).toEqual([[1, 0, 'HR'], ['2027-02-01', 2, 'HR']]);
+    });
+
+    it('stay open when leave was only asked for: while it waits it has to be decided first, and one that was rejected closes nothing', async () => {
+      const { companyId, asha: employeeId, casual: typeId } = await company();
+      const request = await prisma.hrRequest.create({ data: { companyId, employeeId, kind: 'LEAVE', status: 'WAITING', key: randomUUID(), reason: 'x', askedAt: new Date(), path: 'HR_ONLY', waitingAs: 'OWNER', waitingSince: new Date() } });
+      await prisma.hrLeaveRequest.create({ data: { requestId: request.id, companyId, typeId, firstDay: new Date('2027-01-04'), lastDay: new Date('2027-01-04'), part: 'WHOLE' } });
+      const may = () => prisma.$transaction((tx) => assertStartMayChange(tx, companyId, new Date('2026-12-26'))).then(() => 'may change', (error: { getResponse: () => { code: string } }) => error.getResponse().code);
+      expect([await leaveHasBegun(prisma, companyId), await may()]).toEqual([false, 'LEAVE_ASKED_FOR']);
+      await prisma.hrRequest.update({ where: { id: request.id }, data: { status: 'REJECTED', waitingAs: null, waitingSince: null, decidedAt: new Date() } });
+      expect([await leaveHasBegun(prisma, companyId), await may()]).toEqual([false, 'may change']);
     });
 
     it('wait for whoever writes the first line at the same moment', async () => {

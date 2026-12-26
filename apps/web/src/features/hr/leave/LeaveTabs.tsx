@@ -1,3 +1,4 @@
+import { useHasPermission } from '@/hooks/use-hr-permission';
 import { TabLinks } from '../ui/page';
 
 const TABS = [
@@ -7,4 +8,6 @@ const TABS = [
   { label: 'Leave types', to: '/hr/leave/types' },
 ];
 
-export const LeaveTabs = () => <TabLinks label="Leave" tabs={TABS} />;
+const PERMISSION = { label: 'Permission', to: '/hr/leave/permission' };
+
+export const LeaveTabs = () => <TabLinks label="Leave" tabs={useHasPermission() ? [...TABS, PERMISSION] : TABS} />;

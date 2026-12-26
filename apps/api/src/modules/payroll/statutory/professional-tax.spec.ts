@@ -198,7 +198,8 @@ describe('what a month takes', () => {
     const said = (second: number | null, more: Partial<TaxPerson> = {}) => person({ totals: totals('2027-02', { second }), finishedTax: finished(['2027-02', '2027-03']), ...more });
     expect(taken(said(0), of, '2027-04')).toEqual(['1250 for 2026-10']);
     expect(taken(said(0, { finishedTax: [...finished(['2027-02', '2027-03']), ...finished(['2027-04'], 18_000, { taxBefore: D(1_250) })] }), of, '2027-05')).toEqual([]);
-    expect(taken(said(0, { exitDate: parseDay('2027-06-20') }), of, '2027-06')).toEqual(['1250 for 2026-10']);
+    // The last pay takes what is open for the half-year that has begun as well.
+    expect(taken(said(0, { exitDate: parseDay('2027-06-20') }), of, '2027-06')).toEqual(['1250 for 2026-10', '1250 for 2027-04']);
     // It was taken in January, or nobody has said so.
     expect(taken(said(1_250), of, '2027-04')).toEqual([]);
     expect(taken(said(null), of, '2027-04')).toEqual(['NOT_SAID 2026-10']);
@@ -307,7 +308,8 @@ describe('a later month in the next half-year that has come', () => {
     const inJune = { ...toSeptember, finishedTax: [...toSeptember.finishedTax, ...finished(['2027-04', '2027-05'], 9_500)] };
     const stays = moveThatStays(inJune, of, OCTOBER, parseDay('2027-06-05'));
     expect(stays).toEqual(monthStart('2027-06'));
-    expect(taken({ ...inJune, choices: [choice(930, { proposed: 930, notBefore: stays })] }, of, '2027-06')).toEqual(['100 for 2026-10']);
+    // Free for the half-year that has begun, which the last pay would take too.
+    expect(taken({ ...inJune, choices: [choice(930, { proposed: 930, notBefore: stays }), choice(0, { halfYear: APRIL, proposed: null })] }, of, '2027-06')).toEqual(['100 for 2026-10']);
   });
 
   it('an earlier month can be chosen again', () => {

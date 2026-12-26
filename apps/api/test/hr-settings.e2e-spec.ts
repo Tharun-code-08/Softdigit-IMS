@@ -53,6 +53,8 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
   /** Companies without hr-people. */
   const switchedOff = new Set<string>();
   const withoutAttendance = new Set<string>();
+  /** Companies with the switch hr-leave. */
+  const withLeave = new Set<string>();
   let seq = 0;
   jest.setTimeout(120_000);
 
@@ -96,7 +98,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
     await prisma.role.createMany({ data: [{ name: RoleName.STAFF, permissions: [] }], skipDuplicates: true });
     roles = Object.fromEntries((await prisma.role.findMany()).map((role) => [role.name, role.id]));
     const audit = new AuditService(prisma);
-    const office = new HrOffice({ isEnabled: async (companyId: string, feature: string) => (feature === 'hr-people' && !switchedOff.has(companyId)) || (feature === 'hr-attendance' && !withoutAttendance.has(companyId)) } as never);
+    const office = new HrOffice({ isEnabled: async (companyId: string, feature: string) => (feature === 'hr-people' && !switchedOff.has(companyId)) || (feature === 'hr-attendance' && !withoutAttendance.has(companyId)) || (feature === 'hr-leave' && withLeave.has(companyId)) } as never);
     settings = new HrSettingsService(prisma, audit, office);
     departments = new DepartmentsService(prisma, audit, office);
     employees = new EmployeesService(prisma, {} as never, audit, office, { isNeeded: async () => false } as never);
@@ -194,6 +196,16 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
         ['Too early', { field: 'value', from: 'ACCEPT', to: 'FLAG' }],
       ]);
       expect(await prisma.auditLog.count({ where: { companyId: of.companyId, entityType: 'HR_SETTING' } })).toBe(2);
+    });
+
+    it('three numbers in one setting: the same ones again change nothing, and the history says them', async () => {
+      const of = await company();
+      withLeave.add(of.companyId);
+      const days = { remind: 2, toHr: 3, tellOwner: 5 };
+      const first = await set(of, 'UNANSWERED', { value: days, reason: 'We are few' });
+      expect(first).toMatchObject({ version: 1, now: { value: days, text: 'Reminder after 2 days, to HR after 3 days, the Owner is told after 5 days' } });
+      expect(await set(of, 'UNANSWERED', { value: { ...days }, reason: 'We are few' })).toEqual(first);
+      expect((await lines(of)).map(({ changes }) => changes[1])).toEqual([{ field: 'unanswered', from: '1, 2, 4', to: '2, 3, 5' }]);
     });
 
     it('names in the history which value was set or taken back, also when the same one holds before', async () => {

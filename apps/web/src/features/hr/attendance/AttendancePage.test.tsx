@@ -404,7 +404,7 @@ describe('the panel of a day', () => {
       expect(window.getByRole('radio', { name: 'The second half' })).toBeChecked();
       api.post.mockResolvedValue(ok({ done: 0, results: [] }));
       press(window, 'See what it takes');
-      await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-leave/requests', { employeeIds: ['e1'], typeId: 'casual', from: '2026-12-23', to: '2026-12-23', part: 'SECOND', preview: true }));
+      await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-leave/requests', { employeeIds: ['e1'], typeId: 'casual', from: '2026-12-23', to: '2026-12-23', part: 'SECOND', as: 'RECORDED', preview: true }));
     });
 
     it.each<[string, Partial<Day>, boolean]>([
