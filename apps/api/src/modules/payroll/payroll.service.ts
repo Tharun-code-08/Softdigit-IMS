@@ -1044,7 +1044,7 @@ export class PayrollService {
    * clocks of two servers say. Others no longer see the totals from before it, as those may hold the pay.
    */
   async hiddenSince(tx: Tx, companyId: string): Promise<Date> {
-    const { _max } = await tx.hrHistory.aggregate({ where: { companyId, runId: { not: null } }, _max: { createdAt: true } });
+    const { _max } = await tx.hrHistory.aggregate({ where: { companyId, OR: [{ runId: { not: null } }, { action: { startsWith: 'PAY_DUE_' } }] }, _max: { createdAt: true } });
     return new Date(Math.max(Date.now(), (_max.createdAt?.getTime() ?? 0) + 1));
   }
 

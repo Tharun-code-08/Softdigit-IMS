@@ -127,8 +127,8 @@ export class DueFilesService {
 
 type RecordedFile = { id: string; what: HrDueFileKind; ownerOnly: boolean; people: FiledPerson[] };
 /** A file that only the Owner has is a line about each person in it, so whoever may not see their pay does not read it. */
-function recordFile(tx: Prisma.TransactionClient, user: RequestUser, action: 'PAY_DUE_FILE_MADE' | 'PAY_DUE_FILE_APPROVED', due: Due, { what, ownerOnly, people }: RecordedFile, approved?: { from: string | null; to: string | null }): Promise<void> {
+async function recordFile(tx: Prisma.TransactionClient, user: RequestUser, action: 'PAY_DUE_FILE_MADE' | 'PAY_DUE_FILE_APPROVED', due: Due, { what, ownerOnly, people }: RecordedFile, approved?: { from: string | null; to: string | null }): Promise<void> {
   const changes = [{ field: 'due', to: due.kind }, { field: 'dueMonth', to: monthText(due.period) }, { field: 'dueFile', to: what }, ...(approved ? [{ field: 'approvedOn', ...approved }] : [])];
-  if (ownerOnly) return recordHrChanges(tx, user, { action, people: people.map(({ employeeId }) => ({ employeeId, changes })) });
-  return recordHrChange(tx, user, { action, changes: [...changes, { field: 'employeeCount', to: String(people.length) }] });
+  if (ownerOnly) await recordHrChanges(tx, user, { action, people: people.map(({ employeeId }) => ({ employeeId, changes })) });
+  else await recordHrChange(tx, user, { action, changes: [...changes, { field: 'employeeCount', to: String(people.length) }] });
 }

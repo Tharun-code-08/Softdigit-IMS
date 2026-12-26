@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { BillingCycle, type Prisma, RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
+import { lockEmployee } from '../src/common/auth/staff-phones';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import type { RequestUser } from '../src/common/types/request-user';
+import { runSerializableTxWithRetry } from '../src/common/utils/serializable-tx';
 import { saveSecret } from '../src/modules/employees/employee-secrets';
+import { HrHistoryService } from '../src/modules/employees/hr-history.service';
 import { DueFilesService } from '../src/modules/payroll/dues/due-files.service';
 import { DuesService } from '../src/modules/payroll/dues/dues.service';
 import { parseDay } from '../src/modules/payroll/pay-lines';
+import { PayrollService } from '../src/modules/payroll/payroll.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 
@@ -52,7 +56,20 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     return { companyId, run, runOf, person, slipIn, owner: userOf(companyId, RoleName.OWNER), hr: userOf(companyId, RoleName.SALES, true) };
   }
   const linesOf = ({ content }: { content: Buffer }) => content.toString('utf8').trim().split('\r\n').map((line) => line.split('#~#'));
-  const challan = (more: object = {}) => ({ paidOn: '2026-12-10', amount: '4000', challan: `CH-${++seq}`, key: randomUUID(), ...more });
+  /** The clock stands still here, and what is entered later has to be later. */
+  const later = () => jest.setSystemTime(Date.now() + 1000);
+  const challan = (more: object = {}) => (later(), { paidOn: '2026-12-10', amount: '4000', challan: `CH-${++seq}`, key: randomUUID(), ...more });
+  /** As the Owner hides a pay. `before`: runs while the person is locked and not hidden yet for others. */
+  const hide = ({ companyId }: { companyId: string }, employeeId: string, before: () => Promise<void> = async () => undefined) => runSerializableTxWithRetry(prisma, async (tx) => {
+    await lockEmployee(tx, companyId, employeeId);
+    await tx.employee.update({ where: { id: employeeId }, data: { payHiddenAt: await new PayrollService(prisma, audit as never, {} as never).hiddenSince(tx, companyId) } });
+    await before();
+  });
+  /** What somebody reads in the history about the payments of dues, the oldest first. */
+  const historyOf = async (user: RequestUser) => {
+    const { data } = await new HrHistoryService(prisma, { rulesFor: async () => ({ mayChangePeople: true }) } as never).list(user, { kind: 'pay', take: 100 });
+    return data.filter(({ action }) => action.startsWith('PAY_DUE_PA')).reverse().map(({ action, changes }) => [action, Object.fromEntries(changes.map(({ field, to }) => [field, to]))] as const);
+  };
   const pfOf = async (user: RequestUser) => (await dues.list(user)).find(({ id }) => id === PF)!;
 
   beforeAll(async () => {
@@ -133,6 +150,50 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(linesOf(await files.make(owner, PF, { what: 'MONTH', ownerOnly: true })).map(([, name]) => name)).toEqual(['FARID']);
     expect(audit.logRequired).not.toHaveBeenCalled();
     expect((await pfOf(hr)).files).toHaveLength(1);
+  });
+
+  it('an amount that was entered before somebody was hidden is not told afterwards: what is due now, taken from it, is their pay', async () => {
+    const one = await company();
+    const { run, person, slipIn, owner, hr } = one;
+    const [asha, bala] = [await person('ASHA'), await person('BALA')];
+    await slipIn(run.id, asha);
+    await slipIn(run.id, bala);
+    const { payments } = await dues.pay(hr, PF, challan({ amount: '9320', interest: '12', fee: '5', challan: 'CH-A' }));
+    later();
+    await dues.takeBack(hr, PF, payments![0].id, 'Wrong month');
+    await dues.pay(hr, PF, challan({ amount: '9320', challan: 'CH-B' }));
+    expect((await historyOf(hr)).map(([, { amount }]) => amount)).toEqual(['9320.00', '9320.00', '9320.00']);
+
+    await hide(one, bala);
+    expect(await pfOf(hr)).toMatchObject({ amount: '4910.00', paid: null, payments: null });
+    const told = await historyOf(hr);
+    // That there was a payment, for which month and with which challan, is still there.
+    expect(told.map(([action, { due, dueMonth, challan: number }]) => [action, due, dueMonth, number])).toEqual([
+      ['PAY_DUE_PAID', 'PF', '2026-11', 'CH-A'], ['PAY_DUE_PAYMENT_TAKEN_BACK', 'PF', '2026-11', 'CH-A'], ['PAY_DUE_PAID', 'PF', '2026-11', 'CH-B'],
+    ]);
+    for (const [, changes] of told) for (const field of ['amount', 'interest', 'fee']) expect(changes).not.toHaveProperty(field);
+    // Nothing else that HR gets of the due holds it either.
+    expect(JSON.stringify([await dues.list(hr), told])).not.toMatch(/9320|4410/);
+    expect((await historyOf(owner)).map(([, { amount }]) => amount)).toEqual(['9320.00', '9320.00', '9320.00']);
+  });
+
+  it('somebody who is hidden in the same moment as a payment is entered: it waits, and is then for the Owner', async () => {
+    const one = await company();
+    const { companyId, run, person, slipIn, hr } = one;
+    const [asha, bala] = [await person('ASHA'), await person('BALA')];
+    await slipIn(run.id, asha);
+    await slipIn(run.id, bala);
+    let begun!: () => void;
+    let goOn!: () => void;
+    const [hasBegun, mayGoOn] = [new Promise<void>((done) => { begun = done; }), new Promise<void>((done) => { goOn = done; })];
+    const hiding = hide(one, bala, async () => { begun(); await mayGoOn; });
+    await hasBegun;
+    const paying = dues.pay(hr, PF, challan({ amount: '9320' })).then(() => 'entered', (error: { response?: { code?: string } }) => error.response?.code);
+    await new Promise((done) => setTimeout(done, 300));
+    goOn();
+    await hiding;
+    expect(await paying).toBe('OWNER_ONLY');
+    expect([await prisma.hrDuePayment.count({ where: { companyId } }), await prisma.hrHistory.count({ where: { companyId, action: 'PAY_DUE_PAID' } })]).toEqual([0, 0]);
   });
 
   it('a month that only the Owner has is not there for others', async () => {
