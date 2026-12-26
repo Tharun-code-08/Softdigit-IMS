@@ -1,5 +1,6 @@
 -- HR: lines of a payslip that settle an earlier month or take an advance, and leaving somebody out of the run of a month. Alone in
--- its migration, because a new enum value cannot be used in the transaction that adds it. This and the four that follow belong together.
+-- its migration, because a new enum value cannot be used in the transaction that adds it. This, the four that follow and
+-- 20270724123000_hr_pay_input_kinds belong together.
 --
 -- Rollback: the server before this one runs on this schema while no run has the new kinds. Before going back send no run for review,
 -- and run

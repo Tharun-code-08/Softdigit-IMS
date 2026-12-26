@@ -27,7 +27,7 @@ import { countQueries } from './helpers/count-queries';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-ready';
 
-const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '20270724092000_hr_pay_input_left_out', '20270724093000_hr_payslip_holds_month', '20270724094000_hr_payslip_line_month'];
+const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '20270724092000_hr_pay_input_left_out', '20270724093000_hr_payslip_holds_month', '20270724094000_hr_payslip_line_month', '20270724123000_hr_pay_input_kinds'];
 
 /** Advances, arrears, pay that was too much, months that no run has paid, and leaving somebody out, on a real database (no Redis, no HTTP). */
 (process.env.DATABASE_URL ? describe : describe.skip)('What is owed in the new payroll (e2e)', () => {
@@ -209,6 +209,17 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       for (const wrong of [{ amount: 0 }, { how: 'BANK' }, { how: 'GIVEN_UP' }, { how: 'MISTAKE' }]) expect([wrong, await payment(wrong)]).toEqual([wrong, 'hr_owed_payments_value_check']);
       expect(await payment({ takenBackAt: new Date() })).toBe('hr_owed_payments_taken_back_check');
       expect(await refusedBy(prisma.hrOwed.delete({ where: { id: owedId } }))).toBe('hr_owed_payments_owed_id_fkey');
+    });
+
+    it('leaves somebody out of a month once, with neither an amount nor a number', async () => {
+      const own = await payCompany();
+      const asha = await paid(own, 'Asha');
+      const leftOut = (more: Partial<Prisma.HrPayInputUncheckedCreateInput> = {}) =>
+        prisma.hrPayInput.create({ data: { companyId: own.companyId, employeeId: asha, month: monthStart(NOVEMBER), kind: 'LEAVE_OUT', key: randomUUID(), reason: 'As told', enteredById: own.hr.id, enteredAt: new Date(), ...more } });
+      for (const wrong of [{ amount: 1 }, { number: 1 }]) expect([wrong, await refusedBy(leftOut(wrong))]).toEqual([wrong, 'hr_pay_inputs_value_check']);
+      await leftOut();
+      await expect(leftOut()).rejects.toMatchObject({ code: 'P2002' });
+      await leftOut({ month: monthStart(DECEMBER) });
     });
 
     it('lets one payslip hold the month of a person, and only a line of arrears settle an earlier one', async () => {
