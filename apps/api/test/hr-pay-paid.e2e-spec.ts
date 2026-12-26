@@ -46,6 +46,9 @@ const MIGRATIONS = ['20270724120000_hr_hold_kind', '20270724121000_hr_payments',
   });
   afterAll(async () => {
     if (!prisma) return;
+    // Files keep their run.
+    await prisma.hrPayment.deleteMany({ where: { companyId: { in: companies } } });
+    await prisma.hrPaymentFile.deleteMany({ where: { companyId: { in: companies } } });
     await prisma.payrollRun.deleteMany({ where: { companyId: { in: companies } } });
     await deleteTestCompanies(prisma, companies);
     await prisma.$disconnect();
@@ -102,10 +105,11 @@ const MIGRATIONS = ['20270724120000_hr_hold_kind', '20270724121000_hr_payments',
   });
 
   it('nothing that a payment names can go, and everything goes with the company', async () => {
-    const { accountId, companyId, employeeId, payment, file } = await company();
+    const { accountId, companyId, employeeId, runId, payment, file } = await company();
     const { id: fileId } = await file();
     await payment({ fileId, bankAccountId: accountId });
     expect(await refusedBy(prisma.hrPaymentFile.delete({ where: { id: fileId } }))).toBe('hr_payments_file_id_fkey');
+    expect(await refusedBy(prisma.payrollRun.delete({ where: { id: runId } }))).toBe('hr_payment_files_run_id_fkey');
     expect(await refusedBy(prisma.hrBankAccount.delete({ where: { id: accountId } }))).toBe('hr_payments_bank_account_id_fkey');
     expect(await refusedBy(prisma.employee.delete({ where: { id: employeeId } }))).toMatch(/^hr_payments_/);
     await deleteTestCompanies(prisma, [companyId]);

@@ -7,6 +7,8 @@ import type { PaidState } from './use-payroll';
 
 export type PaymentState = 'OPEN' | 'HELD' | 'PAID' | 'CAME_BACK' | 'MISTAKE';
 export type PaymentHow = 'BANK' | 'UPI' | 'CHEQUE' | 'CASH';
+/** `ending`: the last digits. Null without the right to see them. */
+export type PaymentAccount = { id: string; holder: string | null; ending: string | null; ifsc: string | null };
 export type RunPayment = {
   id: string;
   employee: { id: string; name: string; employeeCode: string };
@@ -14,6 +16,8 @@ export type RunPayment = {
   state: PaymentState;
   /** Whether whoever is signed in may record, hold or undo it. */
   mayChange: boolean;
+  /** Whether it may go into a bank file that whoever is signed in makes. */
+  mayPutInFile: boolean;
   /** The payment of whoever is signed in. */
   isOwn: boolean;
   /** The pay of the person is hidden. Only the Owner is told. */
@@ -26,10 +30,14 @@ export type RunPayment = {
   reason: string | null;
   /** The file that it stands in, or was paid by. */
   fileId: string | null;
-  /** Of a payment that is open: that of its file, else that of today. Of one that was made: the one used. Null without the right to see it. */
-  account: { id: string; holder: string | null; ending: string | null; ifsc: string | null } | null;
+  /** Every file that holds this person, also one that does not pay them any more: it can still be uploaded. */
+  inFiles: string[];
+  /** Of a payment that is open: that of its file. Of one that was made: the one used. Null without either, and without the right to see it. */
+  account: PaymentAccount | null;
+  /** Of a payment that is open: the one that counts today, to which a new file pays. */
+  accountNow: PaymentAccount | null;
   upi: string | null;
-  /** Why the person cannot stand in a bank file. */
+  /** Why the person cannot stand in a new bank file, with the account of today. */
   problem: string | null;
   /** What is another one about the account than somebody may think. */
   other: string | null;
@@ -86,14 +94,14 @@ function usePaymentMutation<Input, Answer>(mutationFn: (input: Input) => Promise
 export type RecordedPayment = { ids: string[]; how: PaymentHow; date: string; reference: string | null; fileId: string | null; notPaidBy: string[]; expectedTotal: string };
 export const useRecordPayments = (runId: string) => usePaymentMutation((sent: RecordedPayment) => api.post(`/payroll/runs/${runId}/payments`, sent));
 
-/** `no`: the number that the file will have, so that a second press makes no second file. */
+/** `no`: the number that the file will have, so that a second press makes no second file. `bankAccountId`: that of `accountNow`. */
 export type NewPaymentFile = { format: 'xlsx' | 'csv'; no: number; payments: { id: string; bankAccountId: string }[]; notPaidBy: string[]; expectedTotal: string };
 export const useMakePaymentFile = (runId: string) =>
-  usePaymentMutation(async (sent: NewPaymentFile): Promise<{ file: Blob; name: string }> => {
+  usePaymentMutation(async (sent: NewPaymentFile): Promise<{ file: Blob; name: string | null }> => {
     try {
       const { data, headers } = await api.post(`/payroll/runs/${runId}/payment-file`, sent, { responseType: 'blob' });
       const name = /filename="?([^";]+)"?/.exec(String((headers as Record<string, unknown> | undefined)?.['content-disposition'] ?? ''))?.[1];
-      return { file: data as Blob, name: name ?? `salaries-file-${sent.no}.${sent.format}` };
+      return { file: data as Blob, name: name ?? null };
     } catch (error: unknown) {
       throw await withWords(error);
     }

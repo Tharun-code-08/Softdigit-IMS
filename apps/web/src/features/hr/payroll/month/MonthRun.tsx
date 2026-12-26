@@ -120,10 +120,10 @@ export function MonthRun({ run }: { run: FullRun }) {
       />
       {run.ownerOnly && <Banner tone="neutral" icon="lock" title="Only you see this run. For everybody else it does not exist." />}
       {notice && <Banner tone="danger" title={notice} />}
-      {isOff && <Banner tone="warning" title="The new payroll is switched off for your company at the moment, so this run waits." />}
+      {isOff && <Banner tone="warning" title={`The new payroll is switched off for your company at the moment${parts.includes('Payments') ? '. The people of this run can still be paid.' : ', so this run waits.'}`} />}
       {run.paid === undefined && <Banner tone="info" title="Payments are not ready on the website yet. Pay nobody by this run." />}
       {!hasSteps(run) && <Banner tone="info" title="This run cannot be sent for review yet." />}
-      {!isOff && <RunState run={run} mayApprove={may('approve')} />}
+      {(!isOff || isDone(run)) && <RunState run={run} mayApprove={may('approve')} />}
       {isWithoutDays && <Banner tone="warning" title="Nobody has chosen yet where the days of a month come from." message="Choose it on Pay setup first." action={<ButtonLink look="secondary" size="small" to="/hr/payroll/setup">Open Pay setup</ButtonLink>} />}
       {/* Payslips that are up to date say it themselves. */}
       {isLost && !(hasPayslips && !run.outOfDate) && <Banner tone="warning" title="No answer came. Look below whether it was calculated." />}
@@ -150,7 +150,7 @@ export function MonthRun({ run }: { run: FullRun }) {
       )}
       {parts.length > 1 && <Segmented label="Part of the run" value={part} onChange={setPart} options={parts} />}
       {part === 'Check' && <CheckPart run={run} ticks={ticks} onTicks={setTicks} onApprove={(reviewedAt) => ask({ step: 'approve', reviewedAt })} onReturn={() => ask({ step: 'return' })} />}
-      {part === 'Payments' && <PaymentsPart run={run} />}
+      {part === 'Payments' && <PaymentsPart run={run} onNotice={setNotice} />}
       {part === 'Payslips' && <Payslips run={run} label={label} isOff={isOff} />}
       {part === 'Inputs' && (
         <>
@@ -178,7 +178,8 @@ function ExportButton({ run }: { run: FullRun }) {
   async function save() {
     if (!checkExportAllowed()) return;
     try {
-      downloadCsv(`payroll-${monthOf(run)}.csv`, await exporting.mutateAsync(run.id));
+      // Both exports of a month lie in one folder, and only one of them is for others.
+      downloadCsv(`payroll-${monthOf(run)}${run.ownerOnly ? '-own' : ''}.csv`, await exporting.mutateAsync(run.id));
     } catch (error: unknown) {
       showActionError({ message: getApiErrorMessage(error, 'Could not export the salaries') });
     }
@@ -195,7 +196,7 @@ function RunState({ run: { status, outOfDate, returnReason, returnedAt, cannotAp
   }
   if (status === 'PAID') return <Banner tone="success" title={`Paid${paymentDate ? `, the last one on ${formatDate(paymentDate)}` : ''}`} message={paymentReference && <span className="break-words">Reference: {paymentReference}</span>} />;
   if (status === 'APPROVED') {
-    return <Banner tone="success" title="Approved" message={`The payslips are fixed. ${paid === undefined || paid === 'NONE' ? 'Only the Owner can send the run back to draft.' : 'Somebody was paid, so the run can no longer go back to draft.'}`} />;
+    return <Banner tone="success" title="Approved" message={`The payslips are fixed. Only the Owner can send the run back to draft${paid === undefined ? '' : ', and only until somebody is paid'}.`} />;
   }
   return (
     <>

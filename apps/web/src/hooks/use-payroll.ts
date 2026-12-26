@@ -204,6 +204,8 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   paid?: PaidState;
   /** For the people whose pay is hidden. Nobody but the Owner is ever told that it exists. */
   ownerOnly?: boolean;
+  /** LEAVER: the last pay of somebody. EXTRA: beside the monthly run. Left out, it is the monthly one. */
+  type?: 'MONTHLY' | 'LEAVER' | 'EXTRA';
   /** In review: why this person may not approve it. Null: they may. */
   cannotApprove?: string | null;
   payslips: FullPayslip[];

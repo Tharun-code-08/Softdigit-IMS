@@ -571,13 +571,16 @@ export class PayrollService {
     assertRunIs(run, 'PAID', 'Salaries can be exported');
     const period = periodLabel(run);
     const { payslips } = run;
+    const ownerOnly = 'method' in run && (await this.prisma.payrollRun.findUniqueOrThrow({ where: { id }, select: { ownerOnly: true } })).ownerOnly;
     await this.prisma.$transaction((tx) =>
-      recordHrChange(tx, user, { action: 'RUN_EXPORTED', runId: id, ownerOnly: false, changes: [{ field: 'period', to: period }, { field: 'employeeCount', to: String(payslips.length) }] }),
+      recordHrChange(tx, user, { action: 'RUN_EXPORTED', runId: id, ownerOnly, changes: [{ field: 'period', to: period }, { field: 'employeeCount', to: String(payslips.length) }] }),
     );
     await this.auditStrict(user, { action: AuditAction.EXPORT_REPORT, entityType: 'PAYROLL_RUN', entityId: id, newValues: { period, payslips: payslips.length } });
     const amount = (value: Prisma.Decimal | string) => Number(new Prisma.Decimal(value).toFixed(2));
     const rows = payslips.map(({ employee, gross, deductions, net }) => [employee.employeeCode, employee.name, amount(gross), amount(deductions), amount(net)]);
-    return { filename: `payroll-${period}.csv`, content: toCsv([['Employee number', 'Name', 'Gross', 'Deductions', 'Net'], ...rows]) };
+    // Both exports of a month lie in one folder, and only one of them is for others.
+    const mark = ownerOnly ? [['The Owner\'s own run. Only the Owner may see this pay.']] : [];
+    return { filename: `payroll-${period}${ownerOnly ? '-own' : ''}.csv`, content: toCsv([...mark, ['Employee number', 'Name', 'Gross', 'Deductions', 'Net'], ...rows]) };
   }
 
   /** Opens a run for a month. One run per month per company. */
@@ -1055,6 +1058,10 @@ export class PayrollService {
       orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }],
       select: { id: true, periodYear: true, periodMonth: true, ownerOnly: true, payslips: { where: { employee: { payHiddenAt: { not: null } } }, select: { employeeId: true } } },
     });
+    // Somebody may have the file still and upload it, so the page has to go on warning of it. The database keeps such a run too.
+    if (await tx.hrPaymentFile.findFirst({ where: { runId: { in: drafts.map(({ id }) => id) } }, select: { id: true } })) {
+      throw new ConflictException({ message: 'A bank file was made for one of these runs, so they have to stay.', code: 'RUN_HAS_FILES' });
+    }
     await this.hideOldTotals(tx, companyId, drafts.flatMap(({ payslips }) => payslips));
     await tx.payrollRun.deleteMany({ where: { id: { in: drafts.map(({ id }) => id) } } });
     for (const run of drafts) await recordHrChange(tx, user, { action: 'RUN_DELETED', runId: run.id, ownerOnly: run.ownerOnly, changes: [{ field: 'period', to: periodLabel(run) }] });

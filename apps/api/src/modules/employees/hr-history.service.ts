@@ -15,6 +15,7 @@ import { ACCOUNT_ACTIONS, DOCUMENT_ACTIONS, JOB_ACTIONS, PAYMENT_STEPS, type Att
 import type { HrHistoryKind, ListHrHistoryDto } from './hr-history.dto';
 
 type RecordAction = Extract<HrAction, 'EMPLOYEE_ADDED' | 'EMPLOYEE_CHANGED'>;
+const OF_THE_WHOLE_RUN = ['netTotal', 'paymentDate', 'paymentReference'];
 /** Why somebody is in PF or not, or why their money is held or came back, is for the Owner and HR alone. */
 const withoutReason = (action: string, changes: HrChange[]) =>
   action === 'PAY_PF_SET' || (PAYMENT_STEPS as readonly string[]).includes(action) || (action.startsWith('PAY_INPUT_') && changes.some(({ field }) => field === 'hold'));
@@ -139,9 +140,9 @@ export class HrHistoryService {
       const changes = (Array.isArray(row.changes) ? row.changes : []) as HrChange[];
       const mayShow = ({ field }: HrChange) => {
         if ((RECORD as string[]).includes(row.action)) return (row.employeeId && hidden.ids.includes(row.employeeId) ? plainFields : fields).has(field as never);
-        // The total from before somebody was hidden, less the total after it, is their pay.
+        // The total from before somebody was hidden, less the total after it, is their pay. The last day and its reference can be theirs too.
         const holdsHidden = (hidden.since && row.createdAt < hidden.since) || (row.runId && withHidden.has(row.runId));
-        return !(field === 'netTotal' && RUN.includes(row.action) && holdsHidden);
+        return !(OF_THE_WHOLE_RUN.includes(field) && RUN.includes(row.action) && holdsHidden);
       };
       return { row, changes: changes.filter(mayShow), reason: !seesAll && withoutReason(row.action, changes) ? null : row.reason };
     });

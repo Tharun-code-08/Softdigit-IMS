@@ -14,12 +14,22 @@ type Column = {
   value: (line: FileLine, no: number) => string | number | Prisma.Decimal;
   /** What the bank takes, and what is said of a person whose cell is something else. */
   allowed?: RegExp;
-  say?: (person: string) => string;
+  say?: (person: string, value: string) => string;
 };
 export type Layout = { name: string; version: number; columns: Column[] };
 
 const IFSC = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 const wrongIfsc = (person: string) => `The IFSC code of ${person} is not complete. It looks like HDFC0000123.`;
+
+/** Says which sign it is. Some cannot be seen, and a phone types another apostrophe, so the name looks right. */
+function wrongName(person: string, name: string): string {
+  const whose = `The name on the account of ${person}`;
+  const at = name.search(/[^\p{L}\p{M}\p{N} .'&()/-]/u);
+  if (at < 0) return name ? `${whose} has to begin with a letter or a digit.` : `${whose} is empty.`;
+  const sign = String.fromCodePoint(name.codePointAt(at)!);
+  const which = /[\p{C}\p{Z}]/u.test(sign) ? `a sign that cannot be seen, behind "${name.slice(0, at)}"` : `the sign ${sign}`;
+  return `${whose} has ${which}. A bank file cannot hold it, so enter the name without it.`;
+}
 
 /**
  * No bank has given us its form yet, so these are the columns that every one of them asks for. There is no line for the debit and no
@@ -31,8 +41,7 @@ export const GENERAL: Layout = {
     { name: 'No', value: (_, no) => no },
     {
       // It never begins with a sign that a spreadsheet runs, and a comma would move the cells of a CSV file.
-      name: 'Name on the account', value: ({ holder }) => normalizeSpaces(holder), allowed: /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .'&()/-]*$/u,
-      say: (person) => `The name on the account of ${person} has a sign that a bank file cannot hold.`,
+      name: 'Name on the account', value: ({ holder }) => normalizeSpaces(holder), allowed: /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .'&()/-]*$/u, say: wrongName,
     },
     { name: 'Account number', value: ({ account }) => account, allowed: /^[A-Za-z0-9]{4,30}$/, say: (person) => `The account number of ${person} has other signs than letters and digits.` },
     { name: 'IFSC', value: ({ ifsc }) => ifsc, allowed: IFSC, say: wrongIfsc },
@@ -56,7 +65,7 @@ export function whyNotInFile(person: string, account: AccountFacts | null): stri
 
 /** Every cell that a bank would not take. `at`: which line, from 0 on. */
 export const wrongCells = ({ columns }: Layout, lines: readonly FileLine[]): { at: number; text: string }[] =>
-  lines.flatMap((line, at) => columns.flatMap(({ value, allowed, say }) => (allowed && !allowed.test(String(value(line, at + 1))) ? [{ at, text: say!(line.name) }] : [])));
+  lines.flatMap((line, at) => columns.flatMap(({ value, allowed, say }) => (allowed && !allowed.test(String(value(line, at + 1))) ? [{ at, text: say!(line.name, String(value(line, at + 1))) }] : [])));
 
 /** Nobody can be paid by a file that breaks one of these. Each was asked before, so this is a fault of ours and no answer to a person. */
 function assertSound(layout: Layout, lines: readonly FileLine[]) {
@@ -75,5 +84,5 @@ export function bankFile(layout: Layout, format: 'xlsx' | 'csv', lines: readonly
     return format === 'xlsx' ? value.toNumber() : value.toFixed(2);
   };
   const table: Table = { columns: layout.columns.map(({ name }) => name), rows: lines.map((line, at) => layout.columns.map(({ value }) => cell(value(line, at + 1)))) };
-  return format === 'xlsx' ? xlsxOf(table, 'Salaries') : csvOf(table);
+  return format === 'xlsx' ? xlsxOf(table, 'Salaries', { staysText: true }) : csvOf(table);
 }

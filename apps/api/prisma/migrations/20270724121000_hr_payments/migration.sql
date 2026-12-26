@@ -85,12 +85,13 @@ BEGIN
   END LOOP;
 END $$;
 
--- Last, so that changes to these tables wait as short as possible. A person, an account and a file with a payment stay: NO ACTION,
+-- Last, so that changes to these tables wait as short as possible. A run for which a file was made stays, because the file can still be
+-- uploaded, and the next one must not get its number. So do a person, an account and a file with a payment: NO ACTION,
 -- because all that belongs to a company that is deleted goes together.
 DO $$ BEGIN
   ALTER TABLE "hr_payment_files"
     ADD CONSTRAINT "hr_payment_files_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-    ADD CONSTRAINT "hr_payment_files_run_id_fkey" FOREIGN KEY ("run_id") REFERENCES "payroll_runs"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+    ADD CONSTRAINT "hr_payment_files_run_id_fkey" FOREIGN KEY ("run_id") REFERENCES "payroll_runs"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN
   ALTER TABLE "hr_payments"

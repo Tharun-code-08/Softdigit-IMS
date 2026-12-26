@@ -91,6 +91,6 @@ export function isLate(shown: readonly Stated[], dueOn: Date | null, approvedOn:
 
 /** Each run and file has a name of its own, because people upload them from a folder with many. `own`: with people whose pay is hidden. */
 export function fileNameOf({ id, type, month }: RunOfPayments, { no, own, format }: { no: number; own: boolean; format: string }, employeeCode: string | null): string {
-  const kind = { MONTHLY: '', LEAVER: `-leaver-${(employeeCode ?? '').replace(/[^A-Za-z0-9]/g, '-')}`, EXTRA: `-extra-${id.slice(0, 4)}` }[type];
+  const kind = { MONTHLY: '', LEAVER: `-leaver-${(employeeCode ?? '').replace(/[^A-Za-z0-9]/g, '-')}-${id.slice(0, 4)}`, EXTRA: `-extra-${id.slice(0, 4)}` }[type];
   return `salaries-${month.toISOString().slice(0, 7)}${kind}${own ? '-own' : ''}-file-${no}.${format}`;
 }

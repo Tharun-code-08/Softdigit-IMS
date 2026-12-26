@@ -33,6 +33,12 @@ describe('the general file', () => {
     ]);
   });
 
+  it('keeps text as text in Excel, also when somebody edits a cell', () => {
+    const { Salaries: sheet } = XLSX.read(bankFile(GENERAL, 'xlsx', [asha]), { type: 'buffer', cellNF: true }).Sheets;
+    expect(['B2', 'C2', 'D2', 'F2', 'G2', 'H2'].map((cell) => (sheet[cell] as XLSX.CellObject).z)).toEqual(Array(6).fill('@'));
+    expect((sheet.E2 as XLSX.CellObject).z).not.toBe('@');
+  });
+
   it('keeps the paise of the largest amount that a payslip can have', () => {
     const largest = { ...asha, amount: new Prisma.Decimal('999999999.99') };
     expect(bankFile(GENERAL, 'csv', [largest]).toString()).toContain('"999999999.99"');
@@ -46,12 +52,16 @@ describe('the general file', () => {
 });
 
 describe('what a file cannot hold', () => {
-  const NAME = 'The name on the account of Asha Rao has a sign that a bank file cannot hold.';
+  const wrongSign = (which: string) => `The name on the account of Asha Rao has ${which}. A bank file cannot hold it, so enter the name without it.`;
+  const NO_LETTER = 'The name on the account of Asha Rao has to begin with a letter or a digit.';
+  const EMPTY = 'The name on the account of Asha Rao is empty.';
   const NUMBER = 'The account number of Asha Rao has other signs than letters and digits.';
   const CODE = 'The IFSC code of Asha Rao is not complete. It looks like HDFC0000123.';
 
   it.each([
-    ...['=HYPERLINK("x")', '+Asha', '-Asha', '@Asha', 'Rao, Asha', 'Asha "Rao"', 'Asha;Rao', 'Asha|Rao', 'Asha\u200bRao', '', ' '].map((holder) => [{ holder }, NAME] as const),
+    ...[['=HYPERLINK("x")', '='], ['+Asha', '+'], ['@Asha', '@'], ['Rao, Asha', ','], ['Asha "Rao"', '"'], ['Asha;Rao', ';'], ['Asha|Rao', '|'], ['D\u2019Souza', '\u2019']].map(([holder, sign]) => [{ holder }, wrongSign(`the sign ${sign}`)] as const),
+    ...[['Asha\u200bRao', 'Asha'], ['ರಾಜ್\u200cಕುಮಾರ್', 'ರಾಜ್'], ['ന്\u200d', 'ന്']].map(([holder, before]) => [{ holder }, wrongSign(`a sign that cannot be seen, behind "${before}"`)] as const),
+    [{ holder: '-Asha' }, NO_LETTER] as const, [{ holder: '' }, EMPTY] as const, [{ holder: ' ' }, EMPTY] as const,
     ...['-12345', '12/34567', '123', '12 345 678', '1'.repeat(31), ''].map((account) => [{ account }, NUMBER] as const),
     ...['HDFC1000123', 'hdfc0000123', 'HDFC000012', 'HDFC00001234', 'HDFC0000123 ', ''].map((ifsc) => [{ ifsc }, CODE] as const),
   ])('%j', (wrong, text) => {
@@ -63,7 +73,7 @@ describe('what a file cannot hold', () => {
 
   it('names every wrong cell, and no number in it', () => {
     const wrong = wrongCells(GENERAL, [{ ...asha, holder: '=1', account: '99-88-77', ifsc: 'X' }, bala]);
-    expect(wrong).toEqual([{ at: 0, text: NAME }, { at: 0, text: NUMBER }, { at: 0, text: CODE }]);
+    expect(wrong).toEqual([{ at: 0, text: wrongSign('the sign =') }, { at: 0, text: NUMBER }, { at: 0, text: CODE }]);
     expect(JSON.stringify(wrong)).not.toContain('99-88');
   });
 

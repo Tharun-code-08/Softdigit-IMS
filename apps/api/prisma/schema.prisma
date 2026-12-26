@@ -14028,7 +14028,7 @@ model HrPaymentFile {
   madeAt      DateTime @map("made_at") @db.Timestamptz(6)
 
   company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  run      PayrollRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  run      PayrollRun  @relation(fields: [runId], references: [id], onDelete: NoAction)
   payments HrPayment[]
 
   @@unique([runId, ownerOnly, no])

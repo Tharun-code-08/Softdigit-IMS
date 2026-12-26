@@ -21,16 +21,17 @@ const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
 const words = (code: string, message: string, details?: object) => ({ success: false, error: { code, message, details } });
 const refusal = (status: number, code: string, message: string, details?: object) => ({ response: { status, data: words(code, message, details) } });
 
+const accountOf = (id: string, holder: string, ending = `678${id}`) => ({ id: `a-${id}`, holder, ending, ifsc: 'HDFC0000123' });
 const pay = (id: string, name: string, amount: string, more: Partial<RunPayment> = {}): RunPayment => ({
-  id, employee: { id: `e-${id}`, name, employeeCode: `EMP-${id}` }, amount, state: 'OPEN', mayChange: true, isOwn: false, isHidden: false, how: null, paidOn: null, reference: null, undoneOn: null, reason: null,
-  fileId: null, account: { id: `a-${id}`, holder: name, ending: `678${id}`, ifsc: 'HDFC0000123' }, upi: null, problem: null, other: null, ...more,
+  id, employee: { id: `e-${id}`, name, employeeCode: `EMP-${id}` }, amount, state: 'OPEN', mayChange: true, mayPutInFile: true, inFiles: [], isOwn: false, isHidden: false, how: null, paidOn: null, reference: null, undoneOn: null, reason: null,
+  fileId: null, account: null, accountNow: accountOf(id, name), upi: null, problem: null, other: null, ...more,
 });
 const asha = pay('1', 'Asha Rao', '9000.00');
 const bala = pay('2', 'Bala Kumar', '7598.00');
 const chitra = pay('3', 'Chitra', '7358.00');
-const devi = pay('4', 'Devi Nair', '15705.00', { account: null, problem: 'Devi Nair has no bank account here.' });
+const devi = pay('4', 'Devi Nair', '15705.00', { accountNow: null, problem: 'Devi Nair has no bank account here.' });
 const file = (no: number, more: Partial<PaymentFile> = {}): PaymentFile => ({ id: `f${no}`, no, own: false, format: 'xlsx', people: 2, total: '16598.00', gone: 0, by: 'Meena Iyer', at: '2027-02-04T04:44:00.000Z', ...more });
-const inFile = (payment: RunPayment, fileId = 'f1') => ({ ...payment, fileId });
+const inFile = (payment: RunPayment, fileId = 'f1') => ({ ...payment, fileId, inFiles: [fileId], account: payment.accountNow });
 
 let run: FullRun;
 let payments: RunPayments;
@@ -67,12 +68,15 @@ async function step(name: string, item: string) {
   await userEvent.click(await screen.findByRole('menuitem', { name: item }));
   return window_();
 }
+/** The names under which files were saved. */
+const saved = () => vi.mocked(HTMLAnchorElement.prototype.click).mock.instances.map((link) => (link as unknown as HTMLAnchorElement).download);
 const NOT_PAID = (names: string, which = 'file 1') => `The bank did not pay ${names} from ${which}, and will not. The file was never uploaded, or the bank refused this payment.`;
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-02-04T06:00:00Z') });
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() }));
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
   signIn('OWNER');
   isOn = true;
   run = approved();
@@ -91,12 +95,12 @@ afterEach(() => { vi.useRealTimers(); });
 
 describe('who is still to be paid', () => {
   it('stands first once the run is approved, with where the money goes', async () => {
-    payments.payments = [asha, { ...inFile(bala), upi: 'bala@bank', other: 'Another account counts now than in file 1.' }, devi, pay('5', 'Esha', '100.00', { state: 'HELD', reason: 'Keys', account: null })];
+    payments.payments = [asha, { ...inFile(bala), accountNow: { ...accountOf('9', 'Bala Kumar'), ending: '9992' }, upi: 'bala@bank', other: 'Another account counts now than in file 1.' }, devi, pay('5', 'Esha', '100.00', { state: 'HELD', reason: 'Keys', accountNow: null })];
     payments.files = [file(1)];
     await open();
     const table = await toPay();
     expect(cells(table, /Asha/).slice(2, 4)).toEqual(['Ending 6781, HDFC0000123', '₹9,000']);
-    expect(cells(table, /Bala/)[2]).toBe('Ending 6782, HDFC0000123UPI bala@bankStands in file 1Another account counts now than in file 1.');
+    expect(cells(table, /Bala/)[2]).toBe('Ending 9992, HDFC0000123UPI bala@bankStands in file 1, which pays to the account ending 6782, HDFC0000123Another account counts now than in file 1.');
     expect(cells(table, /Devi/)[2]).toBe('Devi Nair has no bank account here.');
     expect(screen.getByText('To pay: 3 people, ₹32,303. Paid: 0 people, ₹0. Held: 1.')).toBeInTheDocument();
     expect(cells(await recorded(), /Esha/).slice(1, 3)).toEqual(['Held', 'Keys']);
@@ -195,6 +199,19 @@ describe('recording a payment', () => {
     expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled();
   });
 
+  it('says that nothing was recorded, also when the run went back to draft meanwhile', async () => {
+    await open();
+    await tick('Asha Rao');
+    press('Record payment (1)');
+    const dialog = await window_();
+    fireEvent.click(dialog.getByRole('radio', { name: 'Cash' }));
+    api.post.mockImplementationOnce(async () => { run = approved({ status: 'DRAFT', actions: [] }); throw refusal(409, 'RUN_STATUS_CHANGED', 'This run is a draft now, so nobody was recorded as paid.'); });
+    click(dialog, 'Record payment');
+    expect(await screen.findByText('This run is a draft now, so nobody was recorded as paid.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Payments' })).not.toBeInTheDocument());
+    expect(screen.getByText('This run is a draft now, so nobody was recorded as paid.')).toBeInTheDocument();
+  });
+
   it('is not sent a second time after a lost answer before somebody has looked', async () => {
     await open();
     await tick('Asha Rao');
@@ -231,7 +248,9 @@ describe('making a bank file', () => {
     expect(compare.getByText('Nobody is marked as paid by it.')).toBeInTheDocument();
     expect(compare.getByText('Compare at the bank: 3 people, ₹23,956')).toBeInTheDocument();
     expect(compare.getByText('Asha Rao').nextElementSibling).toHaveTextContent('₹9,000, ending 6781');
-    expect(compare.queryByText(/Do not upload both/)).not.toBeInTheDocument();
+    expect(compare.queryByText(/Do not upload|Each file pays/)).not.toBeInTheDocument();
+    expect(compare.getByText('Saved as salaries-2027-01-file-1.xlsx')).toBeInTheDocument();
+    expect(saved()).toEqual(['salaries-2027-01-file-1.xlsx']);
     click(compare, 'Done');
     // Nobody is ticked any more, so a second press makes no second file.
     expect(await screen.findByRole('button', { name: 'Make a bank file' })).toBeDisabled();
@@ -249,8 +268,52 @@ describe('making a bank file', () => {
     fireEvent.click(dialog.getByRole('radio', { name: /^CSV/ }));
     api.post.mockResolvedValueOnce(made);
     click(dialog, 'Make the file');
-    expect(await screen.findByText('This is file 2. Do not upload both.')).toBeInTheDocument();
+    expect(await screen.findByText('Do not upload file 1 any more.')).toBeInTheDocument();
+    expect(screen.getByText('Asha Rao: in that file too, and paid twice by both.')).toBeInTheDocument();
     expect(api.post.mock.calls[0][1]).toMatchObject({ format: 'csv', no: 2, notPaidBy: ['f1'] });
+  });
+
+  it('for other people than the first one says that both have to be uploaded', async () => {
+    payments.payments = [bala];
+    payments.files = [file(1)];
+    await open();
+    await tick('Bala Kumar');
+    press('Make a bank file (1)');
+    api.post.mockResolvedValueOnce(made);
+    click(await window_(), 'Make the file');
+    expect(await screen.findByText('Nobody of this file stands in another one.')).toBeInTheDocument();
+    expect(screen.queryByText(/Do not upload/)).not.toBeInTheDocument();
+  });
+
+  it('pays to the account of today, and shows it beside the one of the file before', async () => {
+    payments.payments = [{ ...inFile(asha), accountNow: { ...accountOf('new', 'Asha Rao'), ending: '4321' } }];
+    payments.files = [file(1)];
+    await open();
+    await tick('Asha Rao');
+    press('Make a bank file (1)');
+    const dialog = await window_();
+    expect(dialog.getByRole('listitem')).toHaveTextContent('Asha Rao: File 1 pays to the account ending 6781, HDFC0000123. This one pays to the account ending 4321, HDFC0000123.');
+    fireEvent.click(dialog.getByRole('checkbox', { name: NOT_PAID('Asha Rao') }));
+    expect(dialog.getByRole('button', { name: 'Make the file' })).toBeDisabled();
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'I have checked these accounts with the people themselves' }));
+    api.post.mockResolvedValueOnce(made);
+    click(dialog, 'Make the file');
+    const compare = await window_('File 2 is made');
+    expect(api.post.mock.calls[0][1]).toMatchObject({ payments: [{ id: '1', bankAccountId: 'a-new' }] });
+    expect(compare.getByText('Asha Rao').nextElementSibling).toHaveTextContent('₹9,000, ending 4321');
+  });
+
+  it.each([
+    ['of the month', {}, 'salaries-2027-01-file-1.xlsx'], ['of the Owner alone', { ownerOnly: true }, 'salaries-2027-01-own-file-1.xlsx'], ['of somebody who leaves', { type: 'LEAVER' as const }, 'salaries-2027-01-leaver-run--file-1.xlsx'],
+  ])('has a name of its own also when the name from the server cannot be read: a run %s', async (_, more, name) => {
+    run = approved(more);
+    await open(run.ownerOnly ? '/hr/payroll/runs/run-1' : undefined);
+    await tick('Asha Rao');
+    press('Make a bank file (1)');
+    api.post.mockResolvedValueOnce({ data: blob(), headers: {} });
+    click(await window_(), 'Make the file');
+    expect(await screen.findByText(`Saved as ${name}`)).toBeInTheDocument();
+    expect(saved()).toEqual([name]);
   });
 
   it('asks to check an account that is another one than somebody may think', async () => {
@@ -303,6 +366,21 @@ describe('making a bank file', () => {
     expect(api.post.mock.calls[0][1]).toMatchObject({ no: 1, payments: [{ id: '2', bankAccountId: 'a-2' }], expectedTotal: '7598.00' });
   });
 
+  it('asks again about the accounts when the other people are chosen', async () => {
+    const other = 'Not the bank account that the review was about.';
+    payments.payments = [{ ...asha, other }, { ...bala, isHidden: true, other }];
+    await open();
+    await tick('Asha Rao', 'Bala Kumar');
+    press('Make a bank file (2)');
+    const dialog = await window_();
+    const asked = () => dialog.getByRole('checkbox', { name: 'I have checked these accounts with the people themselves' });
+    fireEvent.click(dialog.getByRole('radio', { name: 'Everybody else (1)' }));
+    fireEvent.click(asked());
+    fireEvent.click(dialog.getByRole('radio', { name: 'People whose pay you hid (1)' }));
+    expect(asked()).not.toBeChecked();
+    expect(dialog.getByRole('button', { name: 'Make the file' })).toBeDisabled();
+  });
+
   it('that pays somebody no more says so', async () => {
     payments.files = [file(1, { gone: 1 }), file(2, { own: true, people: null, total: null, gone: null })];
     await open();
@@ -312,7 +390,7 @@ describe('making a bank file', () => {
 });
 
 describe('holding and undoing', () => {
-  const paid = (more: Partial<RunPayment> = {}): RunPayment => ({ ...asha, state: 'PAID', how: 'BANK', paidOn: '2027-02-04', reference: 'N1', fileId: 'f1', ...more });
+  const paid = (more: Partial<RunPayment> = {}): RunPayment => ({ ...asha, state: 'PAID', how: 'BANK', paidOn: '2027-02-04', reference: 'N1', fileId: 'f1', inFiles: ['f1'], account: asha.accountNow, ...more });
 
   it('holds with a reason, after the question about the file', async () => {
     payments.payments = [inFile(asha)];
@@ -364,7 +442,7 @@ describe('holding and undoing', () => {
 
 describe('sending the run back', () => {
   it('asks about each file first, and sends which ones', async () => {
-    payments.payments = [inFile(asha), inFile(bala, 'f2'), chitra];
+    payments.payments = [inFile(asha), { ...inFile(asha), id: '9', state: 'MISTAKE', how: 'BANK', paidOn: '2027-02-04', reference: 'N1', undoneOn: '2027-02-04' }, inFile(bala, 'f2'), chitra];
     payments.files = [file(2), file(1)];
     await open();
     await toPay();
@@ -383,7 +461,7 @@ describe('sending the run back', () => {
 describe('who does what', () => {
   it('somebody who only reads has the lists without ticks and menus, and without accounts', async () => {
     signIn('ACCOUNTANT', ['payroll:read']);
-    Object.assign(payments, { mayRecord: false, mayMakeFile: false, seesAccounts: false, payments: [{ ...asha, account: null, mayChange: false }] });
+    Object.assign(payments, { mayRecord: false, mayMakeFile: false, seesAccounts: false, payments: [{ ...asha, accountNow: null, mayChange: false, mayPutInFile: false }] });
     run = approved({ actions: [] });
     await open();
     const table = await toPay();
@@ -405,18 +483,31 @@ describe('who does what', () => {
 
   it('a payment that the Owner goes on with has no tick, and says why', async () => {
     const other = 'The Owner has made a bank file with this person, so the Owner goes on with this payment.';
-    payments.payments = [{ ...asha, mayChange: false, other }, bala];
+    payments.payments = [{ ...asha, isOwn: true, mayChange: false, mayPutInFile: false, other }, bala];
     await open();
     const table = await toPay();
     expect(table.queryByRole('checkbox', { name: 'Select Asha Rao' })).not.toBeInTheDocument();
     expect(table.getByText(other)).toBeInTheDocument();
   });
 
+  it.each(['ALL', 'NONE'] as const)('the words about sending back are true for a run in which %s is paid', async (paid) => {
+    run = approved({ paid });
+    await open();
+    expect(await screen.findByText('The payslips are fixed. Only the Owner can send the run back to draft, and only until somebody is paid.')).toBeInTheDocument();
+  });
+
+  it('the export of the own run of the Owner has another name', async () => {
+    run = approved({ status: 'PAID', paid: 'ALL', ownerOnly: true, actions: [], payslips: [{ id: 'p1', employeeId: 'e-1', employee: asha.employee, gross: '1.00', deductions: '0.00', net: '1.00', lines: [] }] as unknown as FullRun['payslips'] });
+    await open('/hr/payroll/runs/run-1');
+    press('Export');
+    await waitFor(() => expect(saved()).toEqual(['payroll-2027-01-own.csv']));
+  });
+
   it('people are paid also while the new payroll is switched off', async () => {
     isOn = false;
     run = approved({ actions: [] });
     await open();
-    expect(await screen.findByText('The new payroll is switched off for your company at the moment, so this run waits.')).toBeInTheDocument();
+    expect(await screen.findByText('The new payroll is switched off for your company at the moment. The people of this run can still be paid.')).toBeInTheDocument();
     expect(await toPay()).toBeTruthy();
     expect(within(screen.getByRole('group', { name: 'Part of the run' })).getAllByRole('button').map((button: HTMLElement) => button.textContent)).toEqual(['Payslips', 'Payments']);
   });

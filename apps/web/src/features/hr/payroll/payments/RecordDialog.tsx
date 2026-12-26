@@ -9,6 +9,7 @@ import { ChoiceCards, TextField, type Choice } from '../../ui/fields';
 import { companyToday, people, rupees } from '../payroll-format';
 import { isSaid, NotPaidTicks, SAY_FIRST } from './NotPaidTicks';
 import { fileText, refusalOf, sumOf } from './payment-text';
+import { useGone } from './use-gone';
 
 type Way = PaymentHow | 'FILE';
 const BY_HAND: Choice<Way>[] = [{ value: 'BANK', title: 'Bank transfer by hand' }, { value: 'UPI', title: 'UPI' }, { value: 'CHEQUE', title: 'Cheque' }, { value: 'CASH', title: 'Cash' }];
@@ -28,6 +29,7 @@ export function RecordDialog({ runId, payments, files, onClose, onOld }: RecordP
   const [reference, setReference] = useState('');
   const [said, setSaid] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState(NO_PROBLEM);
+  const gone = useGone();
   const dayBox = useRef<HTMLDivElement>(null);
   const paidBy = way === 'FILE' ? oneFile : null;
   const [total, hasSaid] = [sumOf(payments), isSaid(payments, said, paidBy)];
@@ -49,7 +51,7 @@ export function RecordDialog({ runId, payments, files, onClose, onOld }: RecordP
       onClose();
     } catch (error: unknown) {
       const { text, isOld } = refusalOf(error, 'No answer came. Look at the list whether the payment is recorded, before you record it again.');
-      if (isOld) { onOld(text); onClose(); } else setProblem(saveProblem(error, ['how', 'date', 'reference']));
+      if (isOld || gone.current) { onOld(text); onClose(); } else setProblem(saveProblem(error, ['how', 'date', 'reference']));
     }
   }
   return (

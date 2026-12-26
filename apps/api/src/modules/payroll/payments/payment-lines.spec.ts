@@ -118,6 +118,7 @@ it('each run and each file has a name of its own', () => {
   const name = (run: Partial<RunOfPayments>, file: { no?: number; own?: boolean; format?: string } = {}, code: string | null = null) => fileNameOf({ ...MONTHLY, ...run }, { no: 1, own: false, format: 'xlsx', ...file }, code);
   expect(name({})).toBe('salaries-2027-01-file-1.xlsx');
   expect(name({}, { no: 2, own: true, format: 'csv' })).toBe('salaries-2027-01-own-file-2.csv');
-  expect(name({ type: 'LEAVER' }, {}, 'E/0 7')).toBe('salaries-2027-01-leaver-E-0-7-file-1.xlsx');
+  expect(name({ type: 'LEAVER' }, {}, 'E/0 7')).toBe('salaries-2027-01-leaver-E-0-7-7d1c-file-1.xlsx');
+  expect(name({ type: 'LEAVER', id: '9a00' }, {}, 'E-0-7')).toBe('salaries-2027-01-leaver-E-0-7-9a00-file-1.xlsx');
   expect(name({ type: 'EXTRA' })).toBe('salaries-2027-01-extra-7d1c-file-1.xlsx');
 });

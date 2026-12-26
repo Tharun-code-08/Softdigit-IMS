@@ -8,7 +8,8 @@ import { CancelButton, Modal } from '../../ui/dialogs';
 import { TextArea, TextField } from '../../ui/fields';
 import { companyToday, rupees } from '../payroll-format';
 import { isSaid, NotPaidTicks, SAY_FIRST } from './NotPaidTicks';
-import { fileText, ONLY_HR_READS, refusalOf } from './payment-text';
+import { capital, fileText, ONLY_HR_READS, refusalOf } from './payment-text';
+import { useGone } from './use-gone';
 
 export type PaymentStep = 'hold' | 'release' | 'CAME_BACK' | 'MISTAKE';
 const WORDS: Record<PaymentStep, { title: string; text: string; button: string; done: (name: string) => string }> = {
@@ -28,6 +29,7 @@ export function ChangePaymentDialog({ payment, step, files, onClose, onOld }: Ch
   const [date, setDate] = useState(today);
   const [said, setSaid] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState(NO_PROBLEM);
+  const gone = useGone();
   const dayBox = useRef<HTMLDivElement>(null);
   const { title, text, button, done } = WORDS[step];
   const isUndo = step === 'CAME_BACK' || step === 'MISTAKE';
@@ -45,7 +47,7 @@ export function ChangePaymentDialog({ payment, step, files, onClose, onOld }: Ch
       onClose();
     } catch (error: unknown) {
       const { text: sentence, isOld } = refusalOf(error, 'No answer came. Look at the list whether it is saved.');
-      if (isOld) { onOld(sentence); onClose(); } else setProblem(saveProblem(error, ['reason', 'date']));
+      if (isOld || gone.current) { onOld(sentence); onClose(); } else setProblem(saveProblem(error, ['reason', 'date']));
     }
   }
   return (
@@ -67,5 +69,3 @@ export function ChangePaymentDialog({ payment, step, files, onClose, onOld }: Ch
     </Modal>
   );
 }
-
-const capital = (text: string) => text[0].toUpperCase() + text.slice(1);

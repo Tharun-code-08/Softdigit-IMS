@@ -10,48 +10,47 @@ import { DataTable, Pagination, PersonCell, usePages, type Column } from '../../
 import { people, periodLabel, rupees } from '../payroll-format';
 import { ChangePaymentDialog, type PaymentStep } from './ChangePaymentDialog';
 import { FileDialog } from './FileDialog';
-import { fileText, HOW, STATE, sumOf } from './payment-text';
+import { accountText, capital, fileText, HOW, STATE, sumOf } from './payment-text';
 import { RecordDialog } from './RecordDialog';
 
+/** `onNotice`: what stopped a step. It stands above this part, which goes away when the run went back to draft meanwhile. */
+type PartProps = { run: FullRun; onNotice: (sentence: string) => void };
+
 /** Who of an approved run is still to be paid, and who was. */
-export function PaymentsPart({ run }: { run: FullRun }) {
+export function PaymentsPart({ run, onNotice }: PartProps) {
   const payments = useRunPayments(run.id);
   return (
     <>
       {payments.isRefetchError && <LoadProblem what="newest version of this list" error={payments.error} onRetry={() => void payments.refetch()} />}
       {/* An old list pays somebody twice, so without the newest one nobody does anything. */}
-      <Loaded query={payments}>{(data) => <Lists run={run} data={payments.isRefetchError ? { ...data, mayRecord: false, mayMakeFile: false } : data} />}</Loaded>
+      <Loaded query={payments}>{(data) => <Lists run={run} onNotice={onNotice} data={payments.isRefetchError ? { ...data, mayRecord: false, mayMakeFile: false } : data} />}</Loaded>
     </>
   );
 }
 
 const person: Column<RunPayment> = { key: 'name', header: 'Employee', cell: ({ employee }) => <PersonCell name={employee.name} sub={employee.employeeCode} to={`/hr/employees/${employee.id}`} />, sortBy: ({ employee }) => employee.name };
 const amount: Column<RunPayment> = { key: 'amount', header: 'Amount', width: 120, right: true, cell: (row) => <span className="font-semibold">{rupees(row.amount)}</span>, sortBy: (row) => Number(row.amount) };
-/** The own payment goes into a first file as everybody's, because amount and account were set by others. Into a second one only the Owner puts it. */
-const mayStandInFile = ({ mayChange, isOwn, fileId }: RunPayment) => (mayChange || (isOwn && !fileId));
 
 type Open = { window: 'record' | 'file'; payments: RunPayment[] } | { window: PaymentStep; payment: RunPayment } | null;
 
-function Lists({ run, data }: { run: FullRun; data: RunPayments }) {
+function Lists({ run, onNotice, data }: PartProps & { data: RunPayments }) {
   const { payments, files, mayRecord, mayMakeFile, seesAccounts, made, withOwner, paid } = data;
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   /** With the files as they were when the window opened. */
   const [open, setOpen] = useState<(Open & { files: RunPayments['files'] }) | null>(null);
-  /** Why a window closed by itself. */
-  const [notice, setNotice] = useState('');
   const [toPay, others] = [payments.filter(({ state }) => state === 'OPEN'), payments.filter(({ state }) => state !== 'OPEN')];
   // Somebody else may have paid or held one of them since it was ticked.
   const chosen = toPay.filter(({ id }) => ticked.has(id));
-  const [toRecord, toFile] = [chosen.filter(({ mayChange }) => mayChange), chosen.filter(mayStandInFile)];
-  const canTick = (payment: RunPayment) => (mayRecord && payment.mayChange) || (mayMakeFile && mayStandInFile(payment));
+  const [toRecord, toFile] = [chosen.filter(({ mayChange }) => mayChange), chosen.filter(({ mayPutInFile }) => mayPutInFile)];
+  const canTick = (payment: RunPayment) => (mayRecord && payment.mayChange) || (mayMakeFile && payment.mayPutInFile);
   const ofState = (state: RunPayment['state']) => payments.filter((payment) => payment.state === state);
   function show(next: NonNullable<Open>) {
-    setNotice('');
+    onNotice('');
     setOpen({ ...next, files });
   }
   /** The list was another one, so whoever was ticked on it has to be ticked again. */
   function startAgain(sentence: string) {
-    setNotice(sentence);
+    onNotice(sentence);
     setTicked(new Set());
   }
   const close = () => setOpen(null);
@@ -72,14 +71,17 @@ function Lists({ run, data }: { run: FullRun; data: RunPayments }) {
     person,
     ...(seesAccounts ? [{
       key: 'account', header: 'Account', width: 260,
-      cell: ({ account, upi, problem, fileId, other }: RunPayment) => (
-        <>
-          {problem ? <span className="block text-hr-danger">{problem}</span> : account && <span className="block">Ending {account.ending}, {account.ifsc}</span>}
-          {upi && <span className="hr-foot block text-hr-muted">UPI {upi}</span>}
-          {fileId && <span className="hr-foot block">Stands in {fileText(files, fileId)}</span>}
-          {other && <span className="hr-foot block text-hr-warning">{other}</span>}
-        </>
-      ),
+      cell: (payment: RunPayment) => {
+        const { account, accountNow, upi, problem, fileId, other } = payment;
+        return (
+          <>
+            {problem ? <span className="block text-hr-danger">{problem}</span> : accountNow && <span className="block">{capital(accountText(accountNow))}</span>}
+            {upi && <span className="hr-foot block text-hr-muted">UPI {upi}</span>}
+            {fileId && <span className="hr-foot block">Stands in {fileText(files, fileId)}{account && account.id !== accountNow?.id && `, which pays to the account ${accountText(account)}`}</span>}
+            {other && <span className="hr-foot block text-hr-warning">{other}</span>}
+          </>
+        );
+      },
     }] : [{ key: 'file', header: 'Bank file', width: 220, cell: ({ fileId, other }: RunPayment) => (fileId ? `Stands in ${fileText(files, fileId)}` : other) }]),
     amount, ...menu,
   ];
@@ -92,7 +94,6 @@ function Lists({ run, data }: { run: FullRun; data: RunPayments }) {
 
   return (
     <>
-      {notice && <Banner tone="danger" title={notice} />}
       {!made && <Banner tone="warning" title="This run was approved before payments were recorded here." message="The Owner sends it back and approves it again." />}
       {withOwner && <Note icon="lock">Part of this run is with the Owner.</Note>}
       {made && payments.length === 0 && !withOwner && <Banner tone="info" title="Nobody gets money from this run." />}
@@ -129,7 +130,7 @@ function Lists({ run, data }: { run: FullRun; data: RunPayments }) {
       )}
       {files.length > 0 && <Files files={files} />}
       {open?.window === 'record' && <RecordDialog runId={run.id} payments={open.payments} files={open.files} onClose={close} onOld={startAgain} />}
-      {open?.window === 'file' && <FileDialog runId={run.id} isOwnRun={!!run.ownerOnly} payments={open.payments} files={open.files} onMade={() => setTicked(new Set())} onClose={close} onOld={startAgain} />}
+      {open?.window === 'file' && <FileDialog run={run} payments={open.payments} files={open.files} onMade={() => setTicked(new Set())} onClose={close} onOld={startAgain} />}
       {open && 'payment' in open && <ChangePaymentDialog payment={open.payment} step={open.window} files={open.files} onClose={close} onOld={startAgain} />}
     </>
   );
