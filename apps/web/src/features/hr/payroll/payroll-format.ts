@@ -77,8 +77,11 @@ export function employeeCountOf(err: unknown): number | null {
   return typeof details?.employeeCount === 'number' ? details.employeeCount : null;
 }
 
-/** An amount as HR shows it: "₹6,400.50", or a dash when there is none. */
-export const rupees = (value: string | number | null | undefined) => (value === null || value === undefined || value === '' ? '—' : `₹${money(value)}`);
+/** An amount as HR shows it: "₹6,400.50", "-₹4,295" below 0, or a dash when there is none. */
+export const rupees = (value: string | number | null | undefined) => {
+  if (value === null || value === undefined || value === '') return '—';
+  return Number(value) < 0 ? `-₹${money(-Number(value))}` : `₹${money(value)}`;
+};
 
 /** Why a run of the new payroll shows a dash in place of its totals. `count`: how many people of the month have their pay with the Owner. */
 export const noTotalText = (count = 0) => `No total, because the pay of ${count > 0 ? people(count) : 'somebody'} is with the Owner.`;

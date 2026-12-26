@@ -37,13 +37,13 @@ function missedText({ month, employee, paidBy, consent }: Extract<LineDetail, { 
   return `${rupees(employee)} for ${formatMonth(month)}, paid by the ${paidBy === 'COMPANY' ? 'company' : `employee with the consent ${consent}`}`;
 }
 function owedText({ month, open, left }: Extract<LineDetail, { of: 'OWED' }>): string {
-  return `${rupees(open)} left from ${formatMonth(month)}${isNone(left) ? '' : `. ${rupees(left)} did not fit and is taken next month.`}`;
+  return `${rupees(open)} left from ${formatMonth(month)}${isNone(left) ? '' : `. ${rupees(left)} did not fit and is still open.`}`;
 }
 
 export function lineText({ source, reason, detail }: Pick<FullPayslipLine, 'source' | 'reason' | 'detail'>): string {
   const typed = source === 'INPUT' ? `Typed: ${reason ?? ''}` : '';
   switch (detail?.of) {
-    case 'CUT': return [`${rupees(detail.asked)} is due. ${rupees(detail.left)} did not fit into ${detail.percent}% of the pay and is taken next month.`, typed].filter(Boolean).join(' ');
+    case 'CUT': return [`${rupees(detail.asked)} is due. ${rupees(detail.left)} did not fit into ${detail.percent}% of the pay and is still open.`, typed].filter(Boolean).join(' ');
     case 'PF_MISSED': return [missedText(detail), typed].filter(Boolean).join('. ');
   }
   if (typed) return typed;

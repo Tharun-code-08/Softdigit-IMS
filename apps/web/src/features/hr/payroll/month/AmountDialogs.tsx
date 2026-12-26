@@ -24,13 +24,15 @@ const PAYERS: Choice<PfMissedPayer>[] = [
 ];
 
 /** One earning or deduction for one month, or what is still owed from the months before it. `missedPf`: the months whose PF is missing. */
-export function AmountDialog({ employee: { id: employeeId, name }, month, missedPf = [], onClose }: DialogProps & { missedPf?: MissedPf[] }) {
+export function AmountDialog({ employee: { id: employeeId, name }, month, missedPf: missedNow = [], onClose }: DialogProps & { missedPf?: MissedPf[] }) {
   const form = useSetupForm(useAddPayInput(), onClose);
   const sent = useRef<RequestKey | null>(null);
+  /** As the window opened: a month that was saved leaves the list, also when its answer got lost, and then the same is sent again. */
+  const [missedPf] = useState(missedNow);
   const [kind, setKind] = useState<MoneyKind>('EARNING');
   const [chosen, setChosen] = useState('');
   const [typed, setAmount] = useState('');
-  const [chosenMonth, setMissedMonth] = useState(missedPf.length === 1 ? missedPf[0].month : '');
+  const [missedMonth, setMissedMonth] = useState(missedPf.length === 1 ? missedPf[0].month : '');
   const [paidBy, setPaidBy] = useState<PfMissedPayer>('COMPANY');
   const [consent, setConsent] = useState('');
   const [reason, setReason] = useState('');
@@ -41,8 +43,7 @@ export function AmountDialog({ employee: { id: employeeId, name }, month, missed
   // One that was chosen for the other type is gone with it.
   const part = parts.find(({ id }) => id === chosen);
   const amount = typed.trim();
-  // The list can be another one after a refusal.
-  const missedMonth = missedPf.some((missed) => missed.month === chosenMonth) ? chosenMonth : '';
+  const missed = missedPf.find((one) => one.month === missedMonth);
   const isWithConsent = paidBy === 'EMPLOYEE';
 
   function submit() {
@@ -86,8 +87,9 @@ export function AmountDialog({ employee: { id: employeeId, name }, month, missed
             placeholder="Choose a month"
             value={missedMonth}
             onChange={setMissedMonth}
-            options={missedPf.map((missed) => ({ value: missed.month, label: `${formatMonth(missed.month)}: employee ${rupees(missed.employee)}, company ${rupees(missed.company)}` }))}
-            helper="The admin charge for that month comes on top."
+            options={missedPf.map((one) => ({ value: one.month, label: formatMonth(one.month) }))}
+            // Not in the list, which cuts long words off on a phone.
+            helper={`${missed ? `Employee ${rupees(missed.employee)}, company ${rupees(missed.company)}. ` : ''}The admin charge for that month can go up.`}
             error={fields.missedMonth}
           />
           <ChoiceCards legend="Who pays the share of the employee" quietLegend value={paidBy} onChange={setPaidBy} choices={PAYERS} error={fields.paidBy} />

@@ -454,7 +454,8 @@ describe('income tax, court orders and missed PF', () => {
     const dialog = await inWindow();
     fireEvent.click(dialog.getByRole('radio', { name: 'PF of an earlier month' }));
     expect(dialog.queryByLabelText('Amount')).not.toBeInTheDocument();
-    expect(dialog.getByLabelText('Month')).toHaveTextContent('December 2026: employee ₹2,160, company ₹2,250');
+    expect(dialog.getByLabelText('Month')).toHaveTextContent('December 2026');
+    expect(dialog.getByLabelText('Month')).toHaveAccessibleDescription('Employee ₹2,160, company ₹2,250. The admin charge for that month can go up.');
     expect(dialog.getByRole('radio', { name: 'The company pays it' })).toBeChecked();
     fill(dialog, 'Reason', 'Forgotten');
     fireEvent.click(dialog.getByRole('radio', { name: 'The employee pays it, with the consent of the inspector' }));
@@ -470,6 +471,25 @@ describe('income tax, court orders and missed PF', () => {
     save(dialog);
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
     expect(sent(1)).toEqual({ ...same, kind: 'PF_MISSED', missedMonth: '2026-12', paidBy: 'COMPANY', consentReference: null, reason: 'Forgotten' });
+  });
+
+  it('missed PF can be sent again after a lost answer, although the month has left the list', async () => {
+    people[0].missedPf = [{ month: '2026-12', employee: '2160.00', company: '2250.00' }];
+    const dialog = await inWindow();
+    fireEvent.click(dialog.getByRole('radio', { name: 'PF of an earlier month' }));
+    fill(dialog, 'Reason', 'Forgotten');
+    api.post.mockImplementationOnce(async () => {
+      people[0] = { ...people[0], missedPf: [], inputs: [input('i8', 'PF_MISSED', { missedMonth: '2026-12', paidBy: 'COMPANY', consentReference: null })] };
+      throw { response: { status: 504 } };
+    });
+    save(dialog);
+    expect(await dialog.findByText('API server unavailable (504). Wait a moment and try again.')).toBeInTheDocument();
+    expect(dialog.getByRole('radio', { name: 'PF of an earlier month' })).toBeChecked();
+    expect(dialog.getByLabelText('Month')).toHaveTextContent('December 2026');
+    save(dialog);
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    expect(sent(1)).toEqual(sent(0));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add an earning or a deduction' })).not.toBeInTheDocument());
   });
 
   it('missed PF stands in the list with who pays it, and can be taken out', async () => {

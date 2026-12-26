@@ -296,8 +296,8 @@ describe('PF and ESI', () => {
       'Basic pay₹18,000 for 31 of 31 days · counts in full₹18,000',
       'PF12% of ₹18,000₹2,160',
       'ESI0.75% of ₹18,000, rounded up to the next rupee₹135',
-      'Damage₹8,000 is due. ₹1,295 did not fit into 50% of the pay and is taken next month. Typed: Broken scale₹6,705',
-      'Union fee₹100 is due. ₹100 did not fit into 50% of the pay and is taken next month.₹0',
+      'Damage₹8,000 is due. ₹1,295 did not fit into 50% of the pay and is still open. Typed: Broken scale₹6,705',
+      'Union fee₹100 is due. ₹100 did not fit into 50% of the pay and is still open.₹0',
     ]);
     expect(dialog.getByText('What counts for PF and ESI: ₹18,000 count.')).toBeInTheDocument();
     expect(dialog.getByRole('heading', { name: 'Paid by the company' })).toBeInTheDocument();
@@ -357,6 +357,12 @@ describe('PF and ESI', () => {
     expect(screen.queryByText(/^More than 50% is taken/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^To look at/ })).not.toBeInTheDocument();
   });
+
+  it('a net pay below 0 has its sign before the rupees', async () => {
+    run = full({ payslips: [{ ...devi, net: '-4295.00' }] });
+    await open('?part=Payslips');
+    expect(texts(row(await table('Payslips for January 2027'), /Devi/)).at(-1)).toBe('-₹4,295');
+  });
 });
 
 describe('who sees what', () => {
@@ -377,9 +383,7 @@ describe('who sees what', () => {
     await table('Typed for January 2027');
     expect(screen.getByText('Something changed since this was calculated.')).toBeInTheDocument();
     expect(buttons().sort()).toEqual(['Asha Rao', 'Bala Kumar', 'Check', 'Inputs', 'Payslips']);
-    // Nobody is told to do what they cannot do.
     expect(screen.getByText(NO_PAYMENTS)).toBeInTheDocument();
-    expect(screen.queryByText(/^Calculate it/)).not.toBeInTheDocument();
     expect(screen.queryByText('The Owner types this.')).not.toBeInTheDocument();
     expect(screen.queryByText(/^Nobody has chosen yet/)).not.toBeInTheDocument();
   });

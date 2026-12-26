@@ -35,9 +35,9 @@ const LINES: [string, LineDetail | null, string][] = [
   ['PF on the most that counts', { of: 'PF', percent: 12, wages: '25000.00', on: 'CEILING' }, '12% of ₹25,000, the most that counts'],
   ['PF on full pay', { of: 'PF', percent: 12, wages: '40000.00', on: 'FULL_PAY' }, '12% of ₹40,000, on full pay'],
   ['ESI', { of: 'ESI', percent: 0.75, wages: '13066.67' }, '0.75% of ₹13,066.67, rounded up to the next rupee'],
-  ['a deduction that did not fit', { of: 'CUT', asked: '8000.00', left: '1295.00', percent: 50 }, '₹8,000 is due. ₹1,295 did not fit into 50% of the pay and is taken next month.'],
+  ['a deduction that did not fit', { of: 'CUT', asked: '8000.00', left: '1295.00', percent: 50 }, '₹8,000 is due. ₹1,295 did not fit into 50% of the pay and is still open.'],
   ['what an earlier month left', { of: 'OWED', month: '2026-11', open: '1295.00', left: '0.00' }, '₹1,295 left from November 2026'],
-  ['what an earlier month left, and still does not fit', { of: 'OWED', month: '2026-11', open: '1295.00', left: '295.00' }, '₹1,295 left from November 2026. ₹295 did not fit and is taken next month.'],
+  ['what an earlier month left, and still does not fit', { of: 'OWED', month: '2026-11', open: '1295.00', left: '295.00' }, '₹1,295 left from November 2026. ₹295 did not fit and is still open.'],
   ['a deduction of the pay', null, 'In full, as set in the pay'],
 ];
 
