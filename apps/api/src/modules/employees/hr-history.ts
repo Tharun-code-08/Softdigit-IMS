@@ -11,6 +11,7 @@ export type HrAction =
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED' | 'RUN_DELETED'
   | PaySetupAction
   | PayInputAction
+  | PaymentAction
   | CoverAction
   | FactsAction
   | JobAction
@@ -31,6 +32,10 @@ export type PaySetupAction =
 
 /** What was typed for a person and a month of the new payroll. The changes begin with that month. */
 export type PayInputAction = 'PAY_INPUT_ADDED' | 'PAY_INPUT_TAKEN_OUT';
+
+/** What was done about the payment of a person from a run, and a bank file of the run. Never the account, and of a file no total. */
+export const PAYMENT_STEPS = ['PAYMENT_HELD', 'PAYMENT_RELEASED', 'PAYMENT_CAME_BACK', 'PAYMENT_MISTAKE'] as const;
+export type PaymentAction = (typeof PAYMENT_STEPS)[number] | 'PAYMENT_PAID' | 'PAYMENT_FILE_MADE';
 
 /** Whether somebody is in PF or in ESI from a month on. The changes begin with that month. */
 export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET';
@@ -119,6 +124,7 @@ export function ownerAlertKinds({ action, changes }: { action: HrAction; changes
   const has = (...fields: string[]) => changes.some(({ field, from, to }) => fields.includes(field) && (from || to));
   const isBank = (['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED', ...ACCOUNT_ACTIONS] as HrAction[]).includes(action) && has(...BANK_FIELDS);
   const isPay =
+    (PAYMENT_STEPS as readonly HrAction[]).includes(action) ||
     action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' ||
     // Everybody new has a pay type, also without pay.
     (action === 'EMPLOYEE_ADDED' && has('basicSalary')) ||
@@ -156,10 +162,10 @@ export async function recordHrChange(
 export async function recordHrChanges(
   tx: Prisma.TransactionClient,
   user: RequestUser,
-  { action, reason, ownerOnly, people }: { action: HrAction; reason?: string; ownerOnly?: boolean; people: { employeeId: string; changes: HrChange[] }[] },
+  { action, reason, runId, ownerOnly, people }: { action: HrAction; reason?: string } & AboutRun & { people: { employeeId: string; changes: HrChange[] }[] },
 ) {
   const companyId = requireCompanyId(user);
-  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, ownerOnly, companyId, actorId: user.id }));
+  const lines = people.map((person) => ({ ...person, id: randomUUID(), action, reason, runId, ownerOnly, companyId, actorId: user.id }));
   await tx.hrHistory.createMany({ data: lines });
   const alerts = lines.flatMap((line) => alertsOf(companyId, user, line).map((alert) => ({ ...alert, historyId: line.id })));
   if (alerts.length) await tx.hrOwnerAlert.createMany({ data: alerts });

@@ -34,6 +34,11 @@ describe('what the Owner is told of a line in the HR history', () => {
     expect(kinds('EMPLOYEE_ADDED', { field: 'payType', from: null, to: 'MONTHLY' }, { field: 'basicSalary', from: null, to: '100' })).toEqual(['PAY', 'STAFF']);
   });
 
+  it('tells of a salary that is held, released, came back or was recorded by mistake, and not of one that was paid', () => {
+    for (const action of ['PAYMENT_HELD', 'PAYMENT_RELEASED', 'PAYMENT_CAME_BACK', 'PAYMENT_MISTAKE'] as const) expect(kinds(action, { field: 'amount', to: '9000.00' })).toEqual(['PAY']);
+    for (const action of ['PAYMENT_PAID', 'PAYMENT_FILE_MADE'] as const) expect(kinds(action, { field: 'amount', to: '9000.00' })).toEqual([]);
+  });
+
   it('tells of both when one save changes both', () => {
     expect(kinds('EMPLOYEE_CHANGED', { field: 'upiId', from: null, to: 'a@b' }, { field: 'basicSalary', from: null, to: '1' })).toEqual(['BANK', 'PAY']);
   });
@@ -124,6 +129,12 @@ describe('recordHrChanges', () => {
     expect(alerts.mock.lastCall[0].data).toEqual(kept.map(({ id }) => ({ companyId: 'c1', historyId: id, kind: 'STAFF', marked: true })));
     await save('upiId');
     expect((alerts.mock.lastCall[0].data as { kind: string }[]).map(({ kind }) => kind)).toEqual(['BANK', 'STAFF', 'BANK', 'STAFF']);
+  });
+
+  it('keeps the run and whose it is on the line of each person', async () => {
+    const people = ['e1', 'e2'].map((employeeId) => ({ employeeId, changes: [{ field: 'amount', to: '9000.00' }] }));
+    await recordHrChanges(tx, { id: 'u1', companyId: 'c1' } as RequestUser, { action: 'PAYMENT_PAID', runId: 'r1', ownerOnly: true, people });
+    expect(lines.mock.lastCall[0].data).toEqual(people.map((person) => expect.objectContaining({ ...person, runId: 'r1', ownerOnly: true })));
   });
 
   it('writes a line for each person, and what the Owner has to be told of each', async () => {

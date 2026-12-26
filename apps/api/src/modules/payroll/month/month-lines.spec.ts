@@ -136,6 +136,12 @@ it('typed amounts stand as they were typed, in that order', () => {
   ]);
 });
 
+it('a salary that is held makes no line, so the payslip stays as it is', () => {
+  const held = { ...amountOf('ARREARS_BY_HAND', 1), kind: 'HOLD', amount: null } as const;
+  expect(typedLines([held], PARTS)).toEqual([]);
+  expect(typedLines([amountOf('EARNING', 500, 'bonus'), held], PARTS)).toHaveLength(1);
+});
+
 describe('a line says what it comes from', () => {
   const employed = { from: '2026-11-01', to: '2026-11-30' };
 
