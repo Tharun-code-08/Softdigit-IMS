@@ -238,17 +238,20 @@ export class ApprovalsService {
     for (const one of others.length ? await listPeople(this.prisma, companyId, { ids: others, shopId, shopDay }) : []) listedOf.set(one.id, one);
     const lines: Waiting[] = [];
     for (const [, ofMonth] of groupBy(found.filter(({ employeeId }) => listedOf.has(employeeId)), ({ month }) => formatDay(month))) {
-      const employeeIds = ofMonth.map(({ employeeId }) => employeeId);
       const [from, to] = monthOf(ofMonth[0].month);
-      const [daysOf, copiesOf] = await Promise.all([loadDays(this.prisma, { ...asked, employeeIds, from, to }), loadCopies(this.prisma, companyId, employeeIds, from, to)]);
-      for (const employeeId of employeeIds) {
-        const [listed, theirs, copies] = [listedOf.get(employeeId)!, daysOf.get(employeeId), copiesOf.get(employeeId)];
-        if (!theirs || !copies) continue;
-        const person = personOf(listed, theirs.person, shopDay);
-        const isOwn: LeftToOwner = (rules) => rules.isOwn(listed);
-        // What is still open stands in the list already.
-        const older = theirs.days.filter(({ date }) => date < asked.firstDay);
-        lines.push(...changedSince(employeeId, theirs, older, copies).map((line) => ({ line: { ...person, ...line, onlyOwner: isOwn(office) }, forOwner: deciders.length > 0 && deciders.every(isOwn), manager: null, isOwners: false, leftToOwner: isOwn })));
+      // Of a month that was closed early it can be nearly everybody.
+      for (let start = 0; start < ofMonth.length; start += PEOPLE_AT_ONCE) {
+        const employeeIds = ofMonth.slice(start, start + PEOPLE_AT_ONCE).map(({ employeeId }) => employeeId);
+        const [daysOf, copiesOf] = await Promise.all([loadDays(this.prisma, { ...asked, employeeIds, from, to }), loadCopies(this.prisma, companyId, employeeIds, from, to)]);
+        for (const employeeId of employeeIds) {
+          const [listed, theirs, copies] = [listedOf.get(employeeId)!, daysOf.get(employeeId), copiesOf.get(employeeId)];
+          if (!theirs || !copies) continue;
+          const person = personOf(listed, theirs.person, shopDay);
+          const isOwn: LeftToOwner = (rules) => rules.isOwn(listed);
+          // What is still open stands in the list already.
+          const older = theirs.days.filter(({ date }) => date < asked.firstDay);
+          lines.push(...changedSince(employeeId, theirs, older, copies).map((line) => ({ line: { ...person, ...line, onlyOwner: isOwn(office) }, forOwner: deciders.length > 0 && deciders.every(isOwn), manager: null, isOwners: false, leftToOwner: isOwn })));
+        }
       }
     }
     return lines;

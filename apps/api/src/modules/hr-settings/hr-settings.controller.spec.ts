@@ -215,9 +215,9 @@ describe('who may change the HR settings and the departments', () => {
         return settings.list(actor({ permissions })).catch((error: { message: string; status: number }) => `${error.status} ${error.message}`);
       };
       const ABOUT_PEOPLE = ['NEW_PHONE', 'HR_CONTACT', 'FORGOTTEN_CHECK_OUT', 'CORRECTION_DAYS', 'LEAVE_YEAR_START', 'LEAVE_FROM', 'NOT_ENOUGH_LEAVE', 'DECIDES_LEAVE', 'DECIDES_CORRECTION', 'DECIDES_PERMISSION', 'PERMISSION_LIMITS', 'UNANSWERED', 'CLOSE_FROM'];
-      expect(await listed(['payroll:read'])).toEqual(['DAYS_FROM', 'PAYROLL_APPROVAL']);
+      expect(await listed(['payroll:read'])).toEqual(['DAYS_FROM', 'PAY_DAY', 'PAYROLL_APPROVAL']);
       expect(await listed(['employee:write'])).toEqual(ABOUT_PEOPLE);
-      expect(await listed(['employee:write', 'payroll:read'])).toEqual([...ABOUT_PEOPLE, 'DAYS_FROM', 'PAYROLL_APPROVAL']);
+      expect(await listed(['employee:write', 'payroll:read'])).toEqual([...ABOUT_PEOPLE, 'DAYS_FROM', 'PAY_DAY', 'PAYROLL_APPROVAL']);
       expect(await listed(['employee:write', 'payroll:read'], false)).toEqual(['NEW_PHONE', 'HR_CONTACT']);
       expect(await listed(['payroll:read'], false)).toBe('403 Missing permission');
     });

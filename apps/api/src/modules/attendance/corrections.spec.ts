@@ -65,6 +65,21 @@ describe('a typed check-in', () => {
     expect(minutes(result)).toEqual([480, 0, 0, 0]);
   });
 
+  it('has the check-out of the phone after it, also when nobody checked out the day before', () => {
+    const days = ['22', '23', '24', '25', '26'].map((one) => workDay(one, one === '23' || one === '24' ? GENERAL : 'OFF'));
+    const punches = [checkIn('23 14:00'), checkIn('24 09:01', { refused: true, ...OUTSIDE }), checkOut('24 13:05')];
+    const result = dayOf('24', days, punches, '24 13:10', { corrections: [typed('24 09:00', null, '24 12:00')] });
+    expect(result).toMatchObject({ state: 'WORKING', workedMinutes: 240 });
+    expect(ends(result)).toEqual(['24 09:00', '24 13:05']);
+  });
+
+  it('on a day off, with the check-out after midnight', () => {
+    const result = day('OFF', [checkOut('25 02:00')], [typed('24 22:00', null)]);
+    expect(short(result)).toBe('DONE OFF OFF');
+    expect(ends(result)).toEqual(['24 22:00', '25 02:00']);
+    expect(minutes(result)).toEqual([240, 0, 0, 0]);
+  });
+
   it('takes the place of two check-ins in a row', () => {
     const result = day(GENERAL, [IN, checkIn('24 09:30', OUTSIDE), OUT], [typed('24 08:30', null)]);
     expect(short(result)).toBe('DONE PRESENT PRESENT');

@@ -13,7 +13,7 @@ export type RefundOutcome = 'recorded' | 'duplicate' | 'unknown_payment';
  * admins; it never ends anyone's plan by itself. Ending the paid period and issuing the credit note is a decision a
  * platform admin takes (issueCreditNote), because a refund can be a goodwill part-refund as well as a cancellation.
  * The one exception is a Google-onboarding payment, whose workspace is only opened by that payment: its refund
- * suspends the workspace, as before.
+ * suspends the workspace, and the paid time ends once the whole amount is refunded.
  */
 @Injectable()
 export class BillingRefundService {
@@ -26,17 +26,40 @@ export class BillingRefundService {
     private readonly revenue: PlatformRevenueService,
   ) {}
 
-  /** Razorpay re-delivers webhooks, so a refund is recorded once however often its event arrives. */
-  private async claim(refundId: string, paymentId: string): Promise<boolean> {
+  /**
+   * Razorpay re-delivers webhooks, so a refund is recorded once however often its event arrives. BY_HAND: a platform admin has
+   * recorded it already, and this is its first event.
+   */
+  private async claim(refundId: string, paymentId: string): Promise<'NEW' | 'BY_HAND' | 'KNOWN'> {
+    const key = `razorpay:refund.processed:${refundId}`;
     try {
-      await this.prisma.idempotencyKey.create({
-        data: { key: `razorpay:refund.processed:${refundId}`, scope: 'razorpay-webhook', result: { paymentId } },
-      });
-      return true;
+      await this.prisma.idempotencyKey.create({ data: { key, scope: 'razorpay-webhook', result: { paymentId } } });
+      return 'NEW';
     } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return false;
-      throw err;
+      if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
     }
+    const byHand = await this.prisma.idempotencyKey.updateMany({ where: { key, result: { path: ['recordedBy'], equals: 'control-center' } }, data: { result: { paymentId } } });
+    return byHand.count ? 'BY_HAND' : 'KNOWN';
+  }
+
+  /**
+   * Adds a refund to the payment, without an amount all that is left. The row is locked, so refunds at the same moment add up,
+   * and one of them sees that everything is refunded.
+   */
+  private add(paymentId: string, amountPaise?: number | null): Promise<{ amount: number; isWhole: boolean }> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM subscription_payments WHERE id = ${paymentId}::uuid FOR UPDATE`;
+      const before = await tx.subscriptionPayment.findUniqueOrThrow({ where: { id: paymentId }, select: { amountPaise: true, refundedPaise: true } });
+      const amount = Math.max(0, Math.round(amountPaise ?? before.amountPaise - before.refundedPaise));
+      const refundedPaise = Math.min(before.amountPaise, before.refundedPaise + amount);
+      await tx.subscriptionPayment.update({ where: { id: paymentId }, data: { refundedPaise, refundedAt: new Date() } });
+      return { amount, isWhole: refundedPaise >= before.amountPaise };
+    });
+  }
+
+  private async isWhole(paymentId: string): Promise<boolean> {
+    const { amountPaise, refundedPaise } = await this.prisma.subscriptionPayment.findUniqueOrThrow({ where: { id: paymentId }, select: { amountPaise: true, refundedPaise: true } });
+    return refundedPaise >= amountPaise;
   }
 
   async recordRefund(args: { razorpayPaymentId: string; refundId?: string | null; amountPaise?: number | null }): Promise<RefundOutcome> {
@@ -45,18 +68,18 @@ export class BillingRefundService {
       include: { company: { select: { companyName: true } } },
     });
     if (!payment) return 'unknown_payment';
-    if (args.refundId && !(await this.claim(args.refundId, payment.id))) return 'duplicate';
+    const claim = args.refundId ? await this.claim(args.refundId, payment.id) : 'NEW';
+    if (claim === 'KNOWN') return 'duplicate';
 
     const isOnboarding = (await this.prisma.signupIntent.findUnique({ where: { orderId: payment.razorpayOrderId }, select: { id: true } })) !== null;
-    if (isOnboarding) await this.onboarding.refund(args.razorpayPaymentId);
-
-    const amount = Math.max(0, Math.round(args.amountPaise ?? payment.amountPaise - payment.refundedPaise));
-    const refundedPaise = Math.min(payment.amountPaise, payment.refundedPaise + amount);
-    await this.prisma.subscriptionPayment.update({
-      where: { id: payment.id },
-      data: { refundedPaise, refundedAt: new Date() },
-    });
-    await appendPaymentStatus(this.prisma, payment.razorpayOrderId, refundedPaise >= payment.amountPaise ? 'refunded' : 'partially_refunded', 'razorpay-webhook');
+    if (claim === 'BY_HAND') {
+      // The amount is counted already.
+      if (isOnboarding && (await this.isWhole(payment.id))) await this.onboarding.refund(args.razorpayPaymentId, { isWhole: true });
+      return 'duplicate';
+    }
+    const { amount, isWhole } = await this.add(payment.id, args.amountPaise);
+    if (isOnboarding) await this.onboarding.refund(args.razorpayPaymentId, { isWhole });
+    await appendPaymentStatus(this.prisma, payment.razorpayOrderId, isWhole ? 'refunded' : 'partially_refunded', 'razorpay-webhook');
 
     if (payment.companyId) {
       await this.revenue

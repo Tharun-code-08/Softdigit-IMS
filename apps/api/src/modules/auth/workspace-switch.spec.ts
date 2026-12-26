@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
-import { AuthService } from './auth.service';
+import { AuthService, type LoginContext } from './auth.service';
 
 jest.mock('bcrypt');
 
@@ -152,6 +152,41 @@ describe('Switching workspace', () => {
     prisma.session.updateMany.mockResolvedValue({ count: 0 });
     await expect(service.switchWorkspace('refresh-token', actor, 'B')).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(service.switchWorkspace(undefined, actor, 'B')).rejects.toThrow('Missing refresh token');
+  });
+});
+
+describe('Switching to a company where the role needs two-step', () => {
+  const actor = { id: 'u1', companyId: 'B' };
+  const roles = process.env.MFA_REQUIRED_ROLES;
+  beforeEach(() => { process.env.MFA_REQUIRED_ROLES = 'ADMIN'; });
+  afterEach(() => {
+    if (roles === undefined) delete process.env.MFA_REQUIRED_ROLES;
+    else process.env.MFA_REQUIRED_ROLES = roles;
+  });
+  /** The person is SALES in B and ADMIN in A. */
+  async function change(ctx: LoginContext, { to = 'A', authMethod = 'password', user = {} } = {}) {
+    const { service, prisma, jwt, audit } = setup({ user: { ...person(shopB), ...user }, memberships: [member('A'), member('B')] });
+    jwt.verifyAsync.mockResolvedValue({ sub: 'u1', sid: 's1', refreshId: 'r' });
+    prisma.session.findUnique.mockResolvedValue({ authMethod });
+    const rotate = jest.spyOn(service, 'refreshFromToken').mockResolvedValue({ accessToken: 'new' } as never);
+    const answer = await service.switchWorkspace('refresh-token', actor, to, ctx).then(() => 'changed', (error) => error.getResponse().code);
+    return { answer, written: [prisma.session.updateMany, prisma.companyMembership.updateMany, prisma.user.update, audit.log, rotate].some((write) => write.mock.calls.length > 0) };
+  }
+
+  it.each(['hr-app', 'mobile-app', null] as const)('an app without the set-up screens stays where it is, and nothing is written (%s)', async (client) => {
+    expect(await change({ client, capabilities: [] })).toEqual({ answer: 'ONBOARDING_INCOMPLETE', written: false });
+  });
+
+  it('is open to an app with these screens, and to the website', async () => {
+    expect(await change({ client: 'mobile-app', capabilities: ['onboarding'] })).toEqual({ answer: 'changed', written: true });
+    expect(await change({})).toEqual({ answer: 'changed', written: true });
+  });
+
+  it('is open with two-step on, after a sign-in with a number, and where the role does not need it', async () => {
+    const app: LoginContext = { client: 'hr-app', capabilities: [] };
+    expect((await change(app, { user: { mfaEnabled: true } })).answer).toBe('changed');
+    expect((await change(app, { authMethod: 'phone' })).answer).toBe('changed');
+    expect((await change(app, { to: 'B' })).answer).toBe('changed');
   });
 });
 

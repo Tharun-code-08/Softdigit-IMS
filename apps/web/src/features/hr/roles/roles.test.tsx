@@ -209,6 +209,19 @@ describe('who works for HR and who sees salaries', () => {
     expect(within(await screen.findByRole('dialog')).getByText(text)).toBeInTheDocument();
   });
 
+  it.each([
+    ['in a company without the new payroll', [], 'Only you can approve a payroll run.'],
+    ['while the Owner alone approves', [{ key: 'PAYROLL_APPROVAL', now: { value: 'OWNER' } }], 'Only you can approve a payroll run, unless you choose otherwise on Pay setup.'],
+    ['when the settings did not load', undefined, 'Who can approve a payroll run did not load. Look on Pay setup first.'],
+    ['where HR approves too', [{ key: 'PAYROLL_APPROVAL', now: { value: 'HR' } }], 'They can also approve a payroll run without the pay of anybody in HR.'],
+  ] as [string, unknown[] | undefined, string][])('says who approves payroll before HR is given: %s', async (_, settings, sentence) => {
+    if (settings) answers['/hr-settings'] = settings;
+    open();
+    fireEvent.click((await row('Meena')).getByRole('button', { name: /Give the HR role/ }));
+    const text = within(await screen.findByRole('dialog')).getByText(/^They can then add and change staff/);
+    await waitFor(() => expect(text.textContent!.endsWith(`They keep the role they have. ${sentence}`)).toBe(true));
+  });
+
   it.each<[string, Partial<HrRolePerson>, string, string | undefined]>([
     ['a paid login', { role: 'SALES' }, 'Reactivate the login in Settings, under Users, before you give anything.', undefined],
     ['a staff login', { role: 'STAFF' }, 'Unblock the login on their staff record, under Login and phones, before you give anything.', '/hr/employees/e2?tab=login'],

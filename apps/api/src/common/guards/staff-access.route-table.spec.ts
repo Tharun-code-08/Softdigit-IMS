@@ -105,6 +105,7 @@ const OPEN_AFTER_LAST_DAY = {
   'AuthController.staffInvitations': 'LEAVE',
   'AuthController.switchWorkspace': 'LEAVE',
   'HrAppController.start': 'SEND',
+  'MyAttendanceController.now': 'SEND',
   'PunchesController.send': 'SEND',
   'PunchesController.sendPhoto': 'SEND',
 };

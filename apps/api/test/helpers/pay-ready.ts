@@ -1,8 +1,10 @@
+import type { RequestUser } from '../../src/common/types/request-user';
 import type { FeatureFlagsService } from '../../src/common/workflow-engine/ops/feature-flags.service';
 import type { HrEsiCoverKind, HrPfCoverKind } from '@prisma/client';
 import { parseDay } from '../../src/modules/payroll/pay-lines';
 import { monthStart } from '../../src/modules/payroll/pay-months';
 import { loadWithoutTotals } from '../../src/modules/payroll/opening/totals.loader';
+import type { PayrollService } from '../../src/modules/payroll/payroll.service';
 import { loadCoverFacts } from '../../src/modules/payroll/statutory/cover-facts';
 import { openCovers } from '../../src/modules/payroll/statutory/covers';
 import type { PrismaService } from '../../src/prisma/prisma.service';
@@ -84,4 +86,10 @@ export async function setCovers(prisma: PrismaService, { companyId, userId, empl
   const row = { companyId, employeeId, month: monthStart(month), enteredById: userId, enteredAt: new Date() };
   await prisma.hrPfCover.create({ data: { ...row, cover: pf, employeeOn: 'CEILING', employerOn: 'CEILING' } });
   await prisma.hrEsiCover.create({ data: { ...row, cover: esi } });
+}
+
+/** Reads the check of a run of the new payroll and sends the run for review with every point confirmed, as the page does. */
+export async function sendForReview(payroll: PayrollService, user: RequestUser, runId: string) {
+  const { calculation, lookAt } = await payroll.checkRun(user, runId);
+  return payroll.review(user, runId, { calculation, confirmed: lookAt.map(({ code, employeeId, hash }) => ({ code, employeeId, hash })) });
 }

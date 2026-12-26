@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { PAY_LAW } from '../../hr-settings/law-rows.testing';
 import { parseDay } from '../pay-lines';
-import { esiOf, type Pf, pfAdminCharge, type PfCover, pfOf } from './contributions';
+import { adminChargeOf, esiOf, type Pf, pfAdminCharge, type PfCover, pfOf } from './contributions';
 
 const rupees = (amount: number) => new Prisma.Decimal(amount);
 const november = parseDay('2026-11-30');
@@ -61,5 +61,18 @@ describe('ESI', () => {
 describe('the admin charge of PF', () => {
   it.each([[6_387, 500], [126_387, 632], [100_100, 501], [94_227, 500], [0, 75]])('on %s is %s', (wages, charge) => {
     expect(pfAdminCharge(rupees(wages), PAY_LAW, november).toNumber()).toBe(charge);
+  });
+
+  const chargeOf = (pfWages: number, ...others: [pfWages: number, carried: number][]) =>
+    adminChargeOf(rupees(pfWages), others.map(([wages, carried]) => ({ pfWages: rupees(wages), carried: rupees(carried) })), PAY_LAW, november).toNumber();
+
+  it('of a second run of the month is what the first one does not carry', () => {
+    expect([chargeOf(6_387), chargeOf(120_000, [6_387, 500])]).toEqual([500, 132]);
+    // Together 94,227, so the least is carried already.
+    expect(chargeOf(87_840, [6_387, 500])).toBe(0);
+  });
+
+  it('is what is due without a member in a run without PF, and never below 0', () => {
+    expect([chargeOf(0), chargeOf(0, [6_387, 632])]).toEqual([75, 0]);
   });
 });

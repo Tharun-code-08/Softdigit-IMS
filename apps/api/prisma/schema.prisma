@@ -14481,8 +14481,8 @@ model Payslip {
   net          Decimal      @default(0) @db.Decimal(14, 2)
   /// What it was calculated from (calcHash in modules/payroll/month/month-lines.ts). Empty in a SIMPLE run.
   calcHash     String?      @map("calc_hash") @db.Char(64)
-  /// What is printed beside the lines, as it was at the review (Printed in modules/payroll/run/printed.ts). Null in a draft and
-  /// in every SIMPLE run.
+  /// What is printed on it, as it was when the run was sent for review (Printed in modules/payroll/run/printed.ts). Empty in a
+  /// draft and in a SIMPLE run.
   printed      Json?
   lines        PayslipLine[]
   statutory    PayslipStatutory[]

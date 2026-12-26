@@ -409,9 +409,9 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
         date: '2026-12-24', serverTime: india('24 12:00'), size: 3,
         counts: { in: 2, late: 1, notIn: 1, onLeave: 0, startsLater: 0, off: 0, noShift: 0, hrMarks: 0, notStarted: 0 },
         people: [
-          { employeeId: asha.id, name: 'Asha', designation: 'Cashier', place: 'IN', late: false, checkIn: india('24 08:55'), checkOut: null, workFrom: india('24 09:00'), leave: null, marks: ['OUTSIDE'] },
-          { employeeId: bala.id, name: 'Bala', designation: null, place: 'IN', late: true, checkIn: india('24 09:20'), checkOut: null, workFrom: india('24 09:00'), leave: null, marks: ['SENT_LATER'] },
-          { employeeId: chitra.id, name: 'Chitra', designation: null, place: 'NOT_IN', late: false, checkIn: null, checkOut: null, workFrom: india('24 09:00'), leave: null, marks: [] },
+          { employeeId: asha.id, name: 'Asha', designation: 'Cashier', place: 'IN', late: false, checkIn: india('24 08:55'), checkOut: null, closedAt: null, workFrom: india('24 09:00'), leave: null, marks: ['OUTSIDE'] },
+          { employeeId: bala.id, name: 'Bala', designation: null, place: 'IN', late: true, checkIn: india('24 09:20'), checkOut: null, closedAt: null, workFrom: india('24 09:00'), leave: null, marks: ['SENT_LATER'] },
+          { employeeId: chitra.id, name: 'Chitra', designation: null, place: 'NOT_IN', late: false, checkIn: null, checkOut: null, closedAt: null, workFrom: india('24 09:00'), leave: null, marks: [] },
         ],
       });
       const page = await as(of, (hr) => attendance.ofDay(hr, { date: '2026-12-24' }));
@@ -434,6 +434,41 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       expect(await sizes()).toEqual([0, 1]);
       clock('25 12:00');
       expect(await sizes()).toEqual([0, 0]);
+    });
+
+    it('after their own last day a manager gets neither the list nor the chart', async () => {
+      const of = await company();
+      const lead = await worker(of, { name: 'Lead' });
+      await worker(of, { reportsToId: lead.id });
+      await prisma.employee.update({ where: { id: lead.id }, data: { status: 'ON_NOTICE', exitDate: new Date('2026-12-24') } });
+      clock('24 12:00');
+      expect((await teamOf(lead)).size).toBe(1);
+      clock('25 12:00');
+      for (const ask of [() => teamOf(lead), () => onTime(lead, 'WEEK')]) await expect(ask()).rejects.toMatchObject({ response: { code: 'NO_TEAM' } });
+    });
+
+    it('says when a day was closed because the check-out was forgotten', async () => {
+      const of = await company();
+      const lead = await worker(of, { name: 'Lead' });
+      const who = await worker(of, { reportsToId: lead.id });
+      await tap(who, '24 08:55');
+      clock('24 23:58');
+      const [person] = (await teamOf(lead)).people;
+      const { closedAt } = (await dayOf(who, '24')).day;
+      expect(closedAt).not.toBeNull();
+      expect(person).toMatchObject({ checkOut: null, closedAt });
+    });
+
+    it('the chart counts everybody of a team that is loaded in parts', async () => {
+      const of = await company();
+      const lead = await worker(of, { name: 'Lead' });
+      const [first, last] = [await worker(of, { name: 'Asha', reportsToId: lead.id }), await worker(of, { name: 'Zara', reportsToId: lead.id })];
+      await prisma.employee.updateMany({ where: { id: { in: await crowd(of, 60) } }, data: { reportsToId: lead.id } });
+      await tap(first, '23 08:55');
+      await tap(last, '23 08:55');
+      clock('24 12:00');
+      expect((await onTime(lead, 'WEEK')).find(({ from }) => from === '2026-12-23')).toEqual({ from: '2026-12-23', count: 2 });
+      expect((await teamOf(lead)).size).toBe(62);
     });
 
     it('the chart counts who came on time, and the companies stay apart', async () => {

@@ -3,6 +3,8 @@ export type StorageWriteOptions = {
   companyId?: string;
   contentType?: string;
   cacheControl?: string;
+  /** Also stored when the plan or trial of the company has ended. How long after it is for the caller to say; its space has the same limit. */
+  afterPlanEnded?: boolean;
 };
 
 export type StorageWriteResult = {

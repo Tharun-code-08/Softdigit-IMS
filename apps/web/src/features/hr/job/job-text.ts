@@ -1,5 +1,5 @@
 import type { EmployeeJob, JobFacts, JobField, LeavingKind, LegalGroup } from '@/hooks/use-employee-job';
-import type { PayrollRun } from '@/hooks/use-payroll';
+import type { ListedRun } from '@/hooks/use-payroll';
 import type { StaffLoginState } from '@/hooks/use-staff-logins';
 import { getApiErrorCode } from '@/lib/api-error';
 import { getRegionalFormat } from '@/lib/regional-format';
@@ -61,7 +61,7 @@ export const inOneLine = (words: string[]) => (words.length > 1 ? `${words.slice
  * What is said about pay when the days from `first` to `last` count differently from now on. Null: there is no first or no last
  * one. `runs` is undefined for somebody who may not see them.
  */
-function payText(first: string | null, last: string | null, today: string, runs: PayrollRun[] | undefined): string[] {
+function payText(first: string | null, last: string | null, today: string, runs: ListedRun[] | undefined): string[] {
   if (!runs) return !first || first.slice(0, 7) <= today.slice(0, 7) ? ['If a month that this changes is already paid, that pay is not corrected by itself.'] : [];
   const paid = runs.filter(({ status }) => status === 'PAID').map(monthOf).filter((month) => (!first || month >= first.slice(0, 7)) && (!last || month <= last.slice(0, 7))).sort();
   return paid.length ? [`${inOneLine(paid.map(formatMonth))} ${paid.length === 1 ? 'is' : 'are'} already paid. Pay is not corrected by itself.`] : [];
@@ -101,7 +101,7 @@ type Known = {
   job: EmployeeJob;
   /** Undefined while it is not known. */
   login: StaffLoginState | undefined;
-  runs: PayrollRun[] | undefined;
+  runs: ListedRun[] | undefined;
   isArchived: boolean;
   /** Whether the company has attendance, where HR marks the days of people under 18. */
   hasAttendance: boolean;

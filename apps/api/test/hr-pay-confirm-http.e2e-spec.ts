@@ -85,7 +85,7 @@ describe('Changes that wait and opening totals over HTTP (e2e)', () => {
     await code(null);
     expect(await call(owner.token, 'post', '/hr-settings/PAYROLL_APPROVAL', 403, setting)).toMatchObject({ code: 'HR_CODE_REQUIRED' });
     await code(new Date());
-    expect(await choose()).toMatchObject({ now: { value: 'OWNER_ALL', text: 'Changes of pay and accounts wait until the Owner says yes' } });
+    expect(await choose()).toMatchObject({ now: { value: 'OWNER_ALL', text: 'The Owner. Changes of pay and accounts wait until the Owner says yes' } });
 
     expect(await setPay(hr, 20_000)).toEqual({ waits: true });
     const { waiting: [{ id, seen }] } = await call(owner.token, 'get', '/payroll/changes', 200);

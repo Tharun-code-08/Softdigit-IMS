@@ -48,6 +48,43 @@ describe('SubscriptionService.applyBoundPayment', () => {
   });
 });
 
+describe('SubscriptionService.endedLately', () => {
+  const NOW = Date.parse('2026-12-24T06:30:00Z');
+  const days = (n: number) => new Date(NOW + n * 86_400_000);
+  const plan = (subscriptionEndsAt: Date | null, subscriptionStatus = 'ACTIVE') => ({ subscriptionPlan: 'PLUS', subscriptionStatus, billingCycle: 'MONTHLY', trialStartsAt: null, trialEndsAt: null, subscriptionEndsAt });
+  const trial = (trialEndsAt: Date | null, subscriptionStatus = 'EXPIRED') => ({ ...plan(null, subscriptionStatus), subscriptionPlan: 'TRIAL', trialEndsAt });
+  beforeEach(() => { jest.useFakeTimers({ now: NOW }); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it.each<[string, object | null, boolean]>([
+    ['a plan that ended now', plan(days(0)), true],
+    ['a plan, a moment before 30 days are over', plan(new Date(days(-30).getTime() + 1), 'EXPIRED'), true],
+    ['a plan that ended 30 days ago', plan(days(-30), 'EXPIRED'), false],
+    ['an unpaid renewal', plan(days(-14), 'SUSPENDED'), true],
+    ['a plan that still runs', plan(days(1)), false],
+    ['suspended while its time still runs', plan(days(100), 'SUSPENDED'), false],
+    ['ended without a day', plan(null, 'EXPIRED'), false],
+    ['a trial that ended yesterday', trial(days(-1)), true],
+    ['a trial that ended yesterday, before the job has marked it', trial(days(-1), 'ACTIVE'), true],
+    ['a trial that ended 30 days ago', trial(days(-30)), false],
+    ['no company', null, false],
+  ])('%s', async (_label, company, expected) => {
+    const findUnique = jest.fn().mockResolvedValue(company);
+    const service = new SubscriptionService({ company: { findUnique } } as any);
+    expect(await service.endedLately('c1')).toBe(expected);
+    // Together with the reason, in one lookup.
+    await service.writeBlockReason('c1');
+    expect(findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it('is over on time, also between two lookups', async () => {
+    const service = new SubscriptionService({ company: { findUnique: jest.fn().mockResolvedValue(plan(new Date(days(-30).getTime() + 1000), 'EXPIRED')) } } as any);
+    expect(await service.endedLately('c1')).toBe(true);
+    jest.setSystemTime(NOW + 1000);
+    expect(await service.endedLately('c1')).toBe(false);
+  });
+});
+
 describe('Subscription entitlement state enforcement', () => {
   const company = (extra = {}) => ({ subscriptionPlan: 'PLUS', subscriptionStatus: 'ACTIVE', billingCycle: 'MONTHLY', trialStartsAt: null, trialEndsAt: null, subscriptionEndsAt: new Date(Date.now() + 86400000), ...extra });
   it('removes paid feature flags for SUSPENDED subscriptions', () => {

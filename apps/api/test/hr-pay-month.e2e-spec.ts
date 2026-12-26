@@ -527,7 +527,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         expect(await refusal(as(own, () => payroll.createComponent(own.owner, { code: 'NEW', name: 'New', reducedForUnpaid: true })))).toBe('403 PAYROLL_OFF');
       });
 
-      it('past the draft it shows what is stored, and nothing is typed for its month', async () => {
+      it('past the draft it shows what is stored and says what has changed since, and nothing is typed for its month', async () => {
         const own = await payCompany();
         const { asha, days } = await five(own);
         const runId = await openRun(own);
@@ -537,7 +537,7 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         expect(await sentence(type(own, asha, 'UNPAID_DAYS', '3', { replaces: days }))).toBe(text);
         expect(await sentence(takeOut(own, days))).toBe(text);
         await setPay(own, asha, own.basic, 30_000, '2026-11-01');
-        expect(await read(own, runId)).toMatchObject({ status: 'REVIEW', actions: [], outOfDate: false, notCalculated: [], netTotal: '92596.67' });
+        expect(await read(own, runId)).toMatchObject({ status: 'REVIEW', actions: ['approve', 'return'], outOfDate: true, notCalculated: [], netTotal: '92596.67' });
         expect(await refusal(calculate(own, runId))).toBe('409 RUN_STATUS_CHANGED');
         // Another month is open.
         await type(own, asha, 'UNPAID_DAYS', '1', { month: '2026-12' });
@@ -775,8 +775,8 @@ const MIGRATIONS = ['20270724040000_hr_pay_inputs', '20270724041000_hr_part_unpa
         await hide(own, asha);
         for (const user of [own.hr, own.accountant]) {
           const run = await read(own, runId, user);
-          expect(run).toMatchObject({ netTotal: '72063.34', employeeCount: 4, ownerOnlyCount: 0 });
-          expect(JSON.stringify(run)).not.toMatch(/Asha|20533|92596|93596/);
+          expect(run).toMatchObject({ grossTotal: null, deductionsTotal: null, netTotal: null, employer: null, employeeCount: 4, ownerOnlyCount: 0 });
+          expect(JSON.stringify(run)).not.toMatch(/Asha|20533|92596|93596|72063/);
         }
         expect(await read(own, runId)).toMatchObject({ netTotal: '92596.67', employeeCount: 5 });
       });
