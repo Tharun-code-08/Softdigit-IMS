@@ -47,21 +47,21 @@ export type Result = { employeeId: string; name: string; date: string; ok: boole
 /** With a line for each day or check-in, in the order they were sent. */
 export type Results = { done: number; results: Result[] };
 
-const NO_PERSON = 'This person was not found. Load the page again.';
+export const NO_PERSON = 'This person was not found. Load the page again.';
 const NO_CHECK_IN = 'This check-in was not found. Load the page again.';
 const NO_REQUEST = 'This request was not found. Load the page again.';
-const OWN = 'This is your own record. Only the Owner can change it.';
+export const OWN = 'This is your own record. Only the Owner can change it.';
 const NOT_THEIRS = { OWN_RECORD: OWN, OWNER_ONLY: 'This person works for HR. Only the Owner can decide about it.', NOT_THEIRS: 'Somebody else has this request now.' } as const;
-const NOT_SAVED = 'This was not saved. Try it again.';
+export const NOT_SAVED = 'This was not saved. Try it again.';
 const ALREADY_DECIDED = 'Already decided by someone else.';
 /** Why nobody decides about a request any more. */
 const NOT_WAITING: Record<HrRequestStatus, string | null> = { WAITING: null, APPROVED: ALREADY_DECIDED, REJECTED: ALREADY_DECIDED, CANCELLED: 'The person has taken this request back.' };
 const OTHER_HOURS = 'The shift of this day is another one now, so these times mean other hours. Enter them by hand, and reject the request.';
 const REQUEST_FIRST = 'This person has asked for a correction of this day. Decide the request first.';
-const TOO_OLD = 'This day is before the first day of last month, so it cannot be changed any more.';
+export const TOO_OLD = 'This day is before the first day of last month, so it cannot be changed any more.';
 
 /** Waiting for a check-in of the person, or for somebody else in HR, counts too. */
-const WAITS = { maxWait: 20_000, timeout: 20_000 };
+export const WAITS = { maxWait: 20_000, timeout: 20_000 };
 
 /**
  * What HR changes about the days of people. What came from the phone stays as it is, and every change lies beside it. For each

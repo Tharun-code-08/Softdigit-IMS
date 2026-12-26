@@ -180,7 +180,8 @@ export class LeaveRequestsService {
     if (!found) throw noSuchLeave();
     const { employeeId } = found;
     const { count, action } = await this.prisma.$transaction(async (tx) => {
-      await lockLeave(tx, companyId, [employeeId]);
+      // A preview writes nothing, so nobody has to wait for it.
+      if (!isPreview) await lockLeave(tx, companyId, [employeeId]);
       const facts = await readLeaveFacts(tx, companyId);
       const request = await tx.hrRequest.findFirst({ where: { id, companyId, kind: 'LEAVE' }, include: { leave: true } });
       const [person] = await loadLeavePeople(tx, companyId, [employeeId]);
@@ -201,6 +202,7 @@ export class LeaveRequestsService {
       const moved = [...settled.gone, ...settled.added].map(({ date }) => date).sort();
       if (moved[0] < formatDay(firstOpenDay(facts.today))) throw next.closed(moved[0]);
       if (isOwnRecord(user, person) && touchesPast(settled, facts.today)) throw ownDaysUntilToday();
+      if (type.archived && settled.added.length) throw typeNotOffered();
       if (settled.added.some(({ paid }) => !paid) && hasBalance(type.kind) && ruleOn(await loadCompanyRules(tx, companyId), 'NOT_ENOUGH_LEAVE', facts.today) === 'REFUSE') {
         const added = settled.added.length / 2;
         throw notEnoughLeave(added - settled.added.filter(({ paid }) => !paid).length / 2, added);

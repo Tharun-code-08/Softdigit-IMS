@@ -10,6 +10,9 @@ import { AnswerDialog } from '../approvals/AnswerDialog';
 import { askedText, recordedText } from '../approvals/approval-text';
 import { addMonths, formatDay, formatMonth } from '../data/dates';
 import { WAYS } from '../employees/check-in-text';
+import { ExtraSection } from '../extra/ExtraSection';
+import { EXTRA_FROM } from '../extra/extra-text';
+import { ExtraWindow, type ExtraAsk } from '../extra/ExtraWindow';
 import { TakeDayBackDialog } from '../leave/ChangeLeaveDialogs';
 import { OWN_LEAVE, withPart } from '../leave/leave-text';
 import { RecordLeaveDialog } from '../leave/RecordLeaveDialog';
@@ -35,7 +38,8 @@ type Asking =
   | { what: 'TAKE_LEAVE_BACK'; requestId: string }
   | { what: 'DECIDE'; punch: Punch; verdict: Verdict }
   | { what: 'REQUEST'; line: Approval; yes: boolean }
-  | { what: 'UNDO'; correction: Told; text: string };
+  | { what: 'UNDO'; correction: Told; text: string }
+  | { what: 'EXTRA'; ask: ExtraAsk };
 
 /** One day of one person: what the phone sent and what HR changed, side by side. It opens from the day and from the month. */
 export function DayDrawer({ employeeId, date, onClose }: { employeeId: string; date: string; onClose: () => void }) {
@@ -83,6 +87,7 @@ function Window({ asking, person: { employeeId, name, employeeCode, day, seen },
     return <DecideDialog punch={punch} verdict={verdict} about={`${about}, ${punch.kind === 'IN' ? 'in' : 'out'} ${timeOn(day.date, punch.time)}`} onClose={onClose} />;
   }
   if (asking.what === 'REQUEST') return <AnswerDialog kind="CORRECTION" yes={asking.yes} lines={[asking.line]} onClose={onClose} />;
+  if (asking.what === 'EXTRA') return <ExtraWindow ask={asking.ask} onClose={onClose} />;
   if (asking.what === 'KEEP' || asking.what === 'KEEP_LEAVE') return <KeepDayDialog day={{ employeeId, date: day.date }} seen={seen} about={about} isLeave={asking.what === 'KEEP_LEAVE'} onClose={onClose} />;
   if (asking.what === 'TAKE_LEAVE_BACK') return <TakeDayBackDialog requestId={asking.requestId} date={day.date} about={about} onClose={onClose} />;
   if (asking.what === 'RECORD_LEAVE') return <RecordLeaveDialog people={[{ id: employeeId, name, employeeCode }]} day={day.date} part={missedPart(day)} onClose={onClose} />;
@@ -163,6 +168,7 @@ function Panel({ person, onAsk }: { person: PersonDay; onAsk: (asking: Asking) =
           onEnter={() => onAsk({ what: 'TIMES' })}
         />
       )}
+      {person.extra && <ExtraSection person={person} extra={person.extra} onAsk={(ask) => onAsk({ what: 'EXTRA', ask })} />}
       <div className="grid gap-4 sm:grid-cols-2">
         <Side title="From the phone">
           {day.punches.length === 0 ? <p className="hr-sub text-hr-muted">Nothing came from the phone for this day.</p> : (
@@ -179,7 +185,7 @@ function Panel({ person, onAsk }: { person: PersonDay; onAsk: (asking: Asking) =
       </div>
       {!canChange && <Note icon="lock">{isOwnToCome ? OWN_LEAVE : whyFixed(day.date)}</Note>}
       {isOwnToCome && leaveFrom !== null && leavesOf(day).map(({ requestId, part }) => <TextLink key={requestId} to={`/hr/leave/requests?open=${requestId}`} className="self-start">{withPart('Open the leave', part)}</TextLink>)}
-      <Facts day={day} />
+      <Facts day={day} hasExtra={Boolean(person.extra && (person.extra.exempt || day.date >= EXTRA_FROM))} />
       <TextLink to={`/hr/employees/${employeeId}?tab=history`} className="self-start">Change history</TextLink>
     </>
   );
@@ -202,7 +208,7 @@ function Side({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** The request of this day as a line of the page "Approvals". */
-const asLine = ({ day, waiting: _waiting, forgottenThisMonth: _forgotten, canChange: _canChange, mayOpenPhotos: _photos, seen: _seen, ...person }: PersonDay, request: AskedCorrection): Approval => ({
+const asLine = ({ day, waiting: _waiting, forgottenThisMonth: _forgotten, canChange: _canChange, mayOpenPhotos: _photos, seen: _seen, extra: _extra, ...person }: PersonDay, request: AskedCorrection): Approval => ({
   ...person, id: request.id, kind: 'CORRECTION', date: day.date, since: request.askedAt, onlyOwner: false, alone: null, forgotten: 0, day, punchId: null, request, leave: null, waitingFor: null, phone: null,
 });
 
@@ -351,9 +357,10 @@ function workedText(day: Day): string {
   return day.workedMinutes > 0 ? `${lengthText(day.workedMinutes)} up to the last check-out` : 'Counted after the check-out';
 }
 
-function Facts({ day }: { day: Day }) {
+/** `hasExtra`: the part of the panel about extra time says everything about it. */
+function Facts({ day, hasExtra }: { day: Day; hasExtra: boolean }) {
   const { shift, shop, way, workFrom, workTo } = day;
-  const minutes: [string, number][] = [['Late', day.lateMinutes], ['Left early', day.earlyMinutes], ['Extra time', day.extraMinutes]];
+  const minutes: [string, number][] = [['Late', day.lateMinutes], ['Left early', day.earlyMinutes], ['Extra time', hasExtra ? 0 : day.extraMinutes]];
   return (
     <DetailList>
       <DetailRow label="Shift">{shiftText(day)}</DetailRow>

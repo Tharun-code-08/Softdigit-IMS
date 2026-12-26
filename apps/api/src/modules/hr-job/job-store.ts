@@ -50,7 +50,7 @@ export async function statesOf(db: Db, where: { companyId: string; employeeId?: 
 
 const isLineField = (field: string): field is LineField => (LINE_FIELDS as readonly string[]).includes(field);
 
-function byEmployee<T extends { employeeId: string }>(rows: T[]): Map<string, Omit<T, 'employeeId'>[]> {
+export function byEmployee<T extends { employeeId: string }>(rows: T[]): Map<string, Omit<T, 'employeeId'>[]> {
   const groups = new Map<string, Omit<T, 'employeeId'>[]>();
   for (const { employeeId, ...row } of rows) {
     const group = groups.get(employeeId);
@@ -85,10 +85,13 @@ export function isStored(stored: JobState, next: JobState): boolean {
 }
 
 /** Of these hangs on which days they work here, and which holidays are theirs. */
-const MAKES_DAYS = ['joiningDate', 'exitDate', 'status', 'isActive'];
+const MAKES_DAYS = ['joiningDate', 'exitDate', 'status', 'isActive', 'shopId'] as const satisfies readonly (typeof SAVED)[number][];
 
-/** Writes only what differs from what is stored, with the person locked. A last day that is replaced stays as taken back. */
-export async function saveState(tx: Prisma.TransactionClient, stored: JobState, next: JobState, by: By, takenBackReason: string | null = ON_THE_OLD_FORM): Promise<void> {
+/**
+ * Writes only what differs from what is stored, with the person locked. A last day that is replaced stays as taken back. `was`:
+ * the record before all of it, when the caller has written some of it already. Other days of work count leave again.
+ */
+export async function saveState(tx: Prisma.TransactionClient, stored: JobState, next: JobState, by: By, takenBackReason: string | null = ON_THE_OLD_FORM, was: Person = stored.person): Promise<void> {
   const { id: employeeId, companyId } = stored.person;
   const who = { companyId, employeeId };
   const { jobs, shops, lastDay, record } = writes(stored, next);
@@ -102,7 +105,7 @@ export async function saveState(tx: Prisma.TransactionClient, stored: JobState, 
     if (next.lastDay) await tx.hrLastDay.create({ data: { ...next.lastDay, ...who } });
   }
   if (Object.keys(record).length) await tx.employee.update({ where: { id: employeeId }, data: { ...record, ...(by.id && { updatedById: by.id }) }, select: { id: true } });
-  const hasOtherDays = shops.gone.length + shops.written.length > 0 || MAKES_DAYS.some((field) => field in record);
+  const hasOtherDays = shops.gone.length + shops.written.length > 0 || MAKES_DAYS.some((field) => !isSame(was[field], next.person[field]));
   if (hasOtherDays) await recountLeave(tx, { companyId, employeeIds: [employeeId], days: 'ALL', by: by.id ?? (() => standsFor(tx, next)) });
   await cancelAfterLastDay(tx, companyId, next.person, async () => by.id ?? standsFor(tx, next), by.now);
   // Requests that they have as a manager, their own, and those of the people who report to them.

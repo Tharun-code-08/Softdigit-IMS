@@ -11,7 +11,7 @@ export const STATUS = status({
   absent: { label: 'Absent', icon: 'close', tone: 'danger' },
   leave: { label: 'On leave', icon: 'sun', tone: 'info' },
 
-  'unpaid-leave': { label: 'Unpaid leave', icon: 'sun', tone: 'danger' },
+  'unpaid-leave': { label: 'Unpaid leave', icon: 'sun-off', tone: 'danger' },
   'day-off': { label: 'Day off', icon: 'minus', tone: 'neutral' },
   holiday: { label: 'Holiday', icon: 'star', tone: 'accent' },
   in: { label: 'In', icon: 'check-circle', tone: 'success' },
@@ -33,6 +33,8 @@ export const STATUS = status({
   refused: { label: 'Refused', icon: 'x-circle', tone: 'danger' },
   accepted: { label: 'Accepted', icon: 'check', tone: 'success' },
   confirmed: { label: 'Confirmed', icon: 'check', tone: 'success' },
+  'double-pay': { label: 'Double pay', icon: 'check', tone: 'success' },
+  'other-day-off': { label: 'Other day off', icon: 'calendar', tone: 'info' },
   outside: { label: 'Outside the shop', icon: 'warning', tone: 'warning' },
   'no-location': { label: 'No location', icon: 'warning', tone: 'warning' },
   'poor-location': { label: 'Location not exact', icon: 'warning', tone: 'warning' },

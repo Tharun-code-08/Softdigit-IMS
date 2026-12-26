@@ -3,6 +3,7 @@ import type { Approval, ApprovalKind, Decided } from '@/hooks/use-hr-approvals';
 import { stampText, timeOn } from '../attendance/clock';
 import { handText, MARK, placeText, punchName, REASON, reasonsOf, resultText, shiftText } from '../attendance/day-text';
 import { formatDay, monthName } from '../data/dates';
+import { extraDecided, extraDetails, partText } from '../extra/extra-text';
 import { noticeText, periodText, takenText } from '../leave/leave-text';
 import { STATUS, type StatusName } from '../ui/status';
 
@@ -13,6 +14,8 @@ export const KIND: Record<ApprovalKind, { many: string; one: string }> = {
   CHECK_IN: { many: 'Check-ins', one: 'Check-in' },
   CHECK_OUT: { many: 'Check-outs', one: 'Check-out' },
   DAY: { many: 'Days', one: 'Day' },
+  EXTRA_TIME: { many: 'Extra time', one: 'Extra time' },
+  HOLIDAY_WORK: { many: 'Work on holidays', one: 'Work on a holiday' },
   LEAVE: { many: 'Leave', one: 'Leave' },
   NEW_PHONE: { many: 'New phones', one: 'New phone' },
   NOTICE: { many: 'Privacy notice', one: 'Privacy notice' },
@@ -20,6 +23,7 @@ export const KIND: Record<ApprovalKind, { many: string; one: string }> = {
 
 export const DECISION: Record<Decided['decision'], StatusName> = {
   APPROVED: 'approved', REJECTED: 'rejected', ACCEPTED: 'accepted', CONFIRMED: 'confirmed', CORRECTED: 'corrected', KEPT: 'kept', SIGNED_OUT: 'phone-signed-out',
+  DOUBLE_PAY: 'double-pay', OTHER_DAY: 'other-day-off',
 };
 
 const first = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -60,6 +64,8 @@ const phoneName = (phone: { name: string | null }) => phone.name || 'Phone witho
 
 /** What HR has to know to decide, in up to five short lines. */
 export function detailsOf(line: Approval): string[] {
+  const told = extraDetails(line);
+  if (told) return told;
   const { kind, date, day, request, leave, phone, alone, forgotten } = line;
   if (phone) {
     return [`New: ${phoneName(phone)}, first used ${stampText(phone.firstSeenAt)}`, phone.old ? `Old: ${phoneName(phone.old)}` : 'No other phone in use'];
@@ -108,7 +114,10 @@ export function detailsOf(line: Approval): string[] {
 }
 
 /** What was decided, in up to three short lines. */
-export function decidedDetails({ kind, date, request, leave, punch, times, result, phoneName: name, comment }: Decided): string[] {
+export function decidedDetails(line: Decided): string[] {
+  const told = extraDecided(line);
+  if (told) return told;
+  const { kind, date, request, leave, punch, times, result, phoneName: name, comment } = line;
   const said = comment ? [kind === 'CORRECTION' || kind === 'LEAVE' ? `Answer: “${comment}”` : `“${comment}”`] : [];
   if (kind === 'NEW_PHONE') return [name ?? 'The name of the phone is not known', ...said];
   if (leave) return [`${leave.type.name}, ${periodText(leave)}: ${takenText(leave)}`, `“${leave.reason}”`, ...said];
@@ -121,10 +130,10 @@ export function decidedDetails({ kind, date, request, leave, punch, times, resul
   return said;
 }
 
-/** For labels: "Asha Rao, Tue 22 Dec 2026", of leave the whole period, and only the name for a phone or the privacy notice. A day can have many check-ins, so one has its time: "…, check-in at 08:55". */
+/** For labels: "Asha Rao, Tue 22 Dec 2026", of leave the whole period, and only the name for a phone or the privacy notice. A day can have many check-ins, so one has its time: "…, check-in at 08:55". Extra time of a Saturday can be that of the day or of the week. */
 export function lineName(line: Approval): string {
-  const { name, date, kind, leave } = line;
+  const { name, date, kind, leave, extra } = line;
   if (leave) return `${name}, ${periodText(leave)}`;
   const punch = kind === 'CHECK_IN' && punchOf(line);
-  return [name, date && formatDay(date), date && punch && `${punchName(punch)} at ${timeOn(date, punch.time)}`].filter(Boolean).join(', ');
+  return [name, date && formatDay(date), date && punch && `${punchName(punch)} at ${timeOn(date, punch.time)}`, extra && partText(extra.part)].filter(Boolean).join(', ');
 }

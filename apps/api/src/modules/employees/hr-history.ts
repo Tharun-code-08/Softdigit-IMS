@@ -10,7 +10,10 @@ export type HrAction =
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED' | 'RUN_DELETED'
   | PaySetupAction
+  | CoverAction
+  | FactsAction
   | JobAction
+  | AccountAction
   | DocumentAction
   | StaffAction
   | LoginAction
@@ -25,9 +28,19 @@ export type PaySetupAction =
   | 'PAY_SETUP_CHANGED' | 'PAY_PLACE_ADDED' | 'PAY_PLACE_REMOVED' | 'PAY_PLACE_CONFIRMED' | 'PAY_SHOP_PLACE_SET' | 'PAY_PART_ADDED'
   | 'PAYROLL_STARTED' | 'PAYROLL_START_TAKEN_BACK';
 
+/** Whether somebody is in PF or in ESI from a month on. The changes begin with that month. */
+export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET';
+
+/** What PF, ESI and the runs ask about a person. One of the facts is a disability, so only the Owner and HR read these. */
+export type FactsAction = 'PERSON_FACTS_SET';
+
 /** Somebody's job from a day on, their joining day and their last day. */
 export const JOB_ACTIONS = ['JOB_CHANGED', 'JOB_CHANGE_TAKEN_BACK', 'LAST_DAY_SET', 'LAST_DAY_TAKEN_BACK'] as const;
 export type JobAction = (typeof JOB_ACTIONS)[number];
+
+/** Another bank account or UPI ID from a day on. One that is typed into the record itself is EMPLOYEE_CHANGED. */
+export const ACCOUNT_ACTIONS = ['BANK_ACCOUNT_SET', 'BANK_ACCOUNT_TAKEN_BACK'] as const;
+export type AccountAction = (typeof ACCOUNT_ACTIONS)[number];
 
 export const DOCUMENT_ACTIONS = ['DOCUMENT_ADDED', 'DOCUMENT_OPENED', 'DOCUMENT_DELETED'] as const;
 export type DocumentAction = (typeof DOCUMENT_ACTIONS)[number];
@@ -66,7 +79,7 @@ export type SetupAction =
  * the company, as in "2026-12-24 08:58".
  */
 export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DAY_ENDS_CONFIRMED' | 'DAYS_CORRECTED' | 'CORRECTION_UNDONE' | 'CORRECTION_KEPT'
-  | 'DAY_KEPT' | 'REQUEST_APPROVED' | 'REQUEST_REJECTED';
+  | 'DAY_KEPT' | 'REQUEST_APPROVED' | 'REQUEST_REJECTED' | 'EXTRA_TIME_CONFIRMED' | 'HOLIDAY_WORK_SET' | 'HOLIDAY_WORK_TAKEN_BACK';
 
 /** What HR changed about leave. In a line about a leave type the first change names it; the others are about the days of an employee. */
 export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED'
@@ -101,7 +114,7 @@ export function staffSteps({ action, changes }: { action: string; changes: HrCha
 export function ownerAlertKinds({ action, changes }: { action: HrAction; changes: HrChange[] }): HrOwnerAlertKind[] {
   // Numbers are masked here, so another account can look like the one before: only "nothing, and still nothing" is no change.
   const has = (...fields: string[]) => changes.some(({ field, from, to }) => fields.includes(field) && (from || to));
-  const isBank = (action === 'EMPLOYEE_ADDED' || action === 'EMPLOYEE_CHANGED') && has(...BANK_FIELDS);
+  const isBank = (['EMPLOYEE_ADDED', 'EMPLOYEE_CHANGED', ...ACCOUNT_ACTIONS] as HrAction[]).includes(action) && has(...BANK_FIELDS);
   const isPay =
     action === 'PAY_SET' || action === 'PAY_ENDED' || action === 'PAY_TAKEN_OUT' ||
     // Everybody new has a pay type, also without pay.

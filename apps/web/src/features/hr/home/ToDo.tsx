@@ -27,6 +27,9 @@ export function ToDo({ approvals: { data, isLoadingError, error, refetch }, isOw
           <CountRow label="Days not complete" count={kinds.CHECK_OUT + kinds.DAY} />
           {/* Approvals has these days under two kinds. */}
           {openDays.length > 0 && <li className="hr-sub flex flex-wrap gap-3 px-4 pb-3">{openDays.map((kind) => <TextLink key={kind} to={pathOf(kind)}>{KIND[kind].many}: {kinds[kind]}</TextLink>)}</li>}
+          {/* An older server has no number for these two. */}
+          {(kinds.EXTRA_TIME ?? 0) > 0 && <CountRow label="Extra time to confirm" count={kinds.EXTRA_TIME} to={pathOf('EXTRA_TIME')} />}
+          {(kinds.HOLIDAY_WORK ?? 0) > 0 && <CountRow label="Work on holidays: a choice to enter" count={kinds.HOLIDAY_WORK} to={pathOf('HOLIDAY_WORK')} />}
           <CountRow label="New phones" count={kinds.NEW_PHONE} to={pathOf('NEW_PHONE')} />
           {kinds.NOTICE > 0 && <CountRow label="Do not agree to the privacy notice, and check in by phone" count={kinds.NOTICE} to={pathOf('NOTICE')} />}
           {!isOwner && forOwner > 0 && <li className={`${LINE} hr-sub px-4 py-3 text-hr-muted`}><TextLink to={FOR_OWNER}>{forOwner} of these</TextLink> {forOwner === 1 ? 'waits' : 'wait'} for the Owner.</li>}

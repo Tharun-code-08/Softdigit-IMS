@@ -4,11 +4,12 @@ import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import type { AskedCorrection, Day, DayLeave, HandHalves, Person, Results } from './use-attendance';
 import type { Decider, LeaveCount, LeavePart } from './use-leave-requests';
+import type { ExtraPart, ExtraTime, HolidayWork, MadeBy } from './use-hr-extra';
 
 /** What waits for HR about attendance and leave, and what was decided. The other approvals of the site are in use-approvals. */
 
 /** In the order of the page. The lines of a day are all of one kind. NOTICE: does not agree to the privacy notice, and checks in by phone. */
-export const APPROVAL_KINDS = ['CORRECTION', 'CHECK_IN', 'CHECK_OUT', 'DAY', 'LEAVE', 'NEW_PHONE', 'NOTICE'] as const;
+export const APPROVAL_KINDS = ['CORRECTION', 'CHECK_IN', 'CHECK_OUT', 'DAY', 'EXTRA_TIME', 'HOLIDAY_WORK', 'LEAVE', 'NEW_PHONE', 'NOTICE'] as const;
 export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
 
 /** `days`: what it takes now. Of one that is rejected: what it would have taken. */
@@ -37,13 +38,16 @@ export type Approval = Person & {
   waitingFor: Decider | null;
   /** `old`: the phone in use until now, which a yes signs out. A name is null when the app did not tell it. */
   phone: { id: string; name: string | null; firstSeenAt: string; old: { name: string | null } | null } | null;
+  /** EXTRA_TIME and HOLIDAY_WORK. An older server sends neither. */
+  extra?: ExtraTime | null;
+  holidayWork?: HolidayWork | null;
 };
 
 export type Decided = Person & {
   id: string;
   kind: ApprovalKind;
   date: string | null;
-  decision: 'APPROVED' | 'REJECTED' | 'ACCEPTED' | 'CONFIRMED' | 'CORRECTED' | 'KEPT' | 'SIGNED_OUT';
+  decision: 'APPROVED' | 'REJECTED' | 'ACCEPTED' | 'CONFIRMED' | 'CORRECTED' | 'KEPT' | 'SIGNED_OUT' | 'DOUBLE_PAY' | 'OTHER_DAY';
   at: string;
   by: string | null;
   comment: string | null;
@@ -54,15 +58,17 @@ export type Decided = Person & {
   times: { checkIn: string | null; checkOut: string | null } | null;
   result: HandHalves | null;
   phoneName: string | null;
+  extra?: { part: ExtraPart; found: number; minutes: number } | null;
+  holidayWork?: { otherDay: string | null; madeBy: MadeBy } | null;
 };
 
 /** `forOwner`: only what nobody but the Owner can decide. */
 export type ApprovalsAsked = { kind?: ApprovalKind; shopId?: string; forOwner?: boolean };
 /**
  * `forOwner`: how many of the total only the Owner can decide. For the Owner it is 0 while nobody works for HR. `withManagers`:
- * how many requests a manager has to answer; they are not in the total.
+ * how many requests a manager has to answer; they are not in the total. `extra`: the company has extra time and work on holidays here.
  */
-export type ApprovalCounts = { total: number; kinds: Record<ApprovalKind, number>; forOwner: number; withManagers: number };
+export type ApprovalCounts = { total: number; kinds: Record<ApprovalKind, number>; forOwner: number; withManagers: number; extra?: boolean };
 
 /** Below `attendance`: whatever changes a day, a phone or the roster reads these again with it. */
 const ALL = ['attendance', 'approvals'] as const;

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import { useBankAccounts } from '@/hooks/use-bank-accounts';
 import { useEmployeeJob } from '@/hooks/use-employee-job';
 import {
   useCreateEmployee,
@@ -14,6 +15,7 @@ import {
 import { useBankYesNeeded, useNoticePerson } from '@/hooks/use-hr-notice';
 import { useHrSettings } from '@/hooks/use-hr-settings';
 import { useHrSetupAvailable } from '@/hooks/use-hr-setup';
+import { usePaySetup } from '@/hooks/use-pay-setup';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
@@ -98,6 +100,9 @@ function Editor({ employee, hasJobTab = false, onRead }: { employee: Employee | 
   const canSetBank = hasBankRight && !isPayHidden && (!loaded || wasShown(loaded, PRIVATE_FIELDS));
   // Somebody may change pay without seeing it, but not where the bank fields they may see were left out.
   const canSetPay = hasPermission(user, 'payroll:manage') && !isPayHidden && (canSetBank || !hasBankRight);
+  // In a company with the new payroll the pay is set on the tab Salary. What was typed here before that was known stays.
+  const hasSalaryTab = !!usePaySetup('', hasPermission(user, 'payroll:read')).data;
+  const hasBasicPay = !hasSalaryTab || form.basicSalary !== (loaded ? formFromEmployee(loaded) : emptyForm()).basicSalary;
   const isOwn = useIsOwnRecord(loaded);
   // These are there in a company with job histories.
   const settings = useHrSettings();
@@ -135,6 +140,14 @@ function Editor({ employee, hasJobTab = false, onRead }: { employee: Employee | 
     onChange: (value: string) => setForm({ ...form, [key]: value, removed: form.removed.filter((other) => other !== key) }),
     onToggle: () => setForm(toggled(key)),
   });
+
+  // With the new payroll an account is entered on its own tab, from a day on. What was typed here before that was known stays.
+  const asksForAccounts = canSetBank && hasPermission(user, 'payroll:read');
+  const paySetup = usePaySetup('', asksForAccounts);
+  const accounts = useBankAccounts(loaded?.id ?? '', asksForAccounts);
+  const opened = loaded ? formFromEmployee(loaded) : emptyForm();
+  const hasTypedBank = isRemoved('bankAccountNumber') || (['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId'] as const).some((key) => form[key] !== opened[key]);
+  const isBankElsewhere = !!(loaded ? accounts.data : paySetup.data) && !hasTypedBank;
 
   /** Back to the page that opened the form, with its search and filters. An address opened by itself has nothing to go back to. */
   const leave = () => ((state as typeof FROM_HR | null)?.fromHr ? navigate(-1) : navigate(loaded ? `/hr/employees/${loaded.id}` : '/hr/employees'));
@@ -248,11 +261,19 @@ function Editor({ employee, hasJobTab = false, onRead }: { employee: Employee | 
           {canSetPay && (
             <Card className={two}>
               <h2 className={`hr-headline ${wide}`}>Pay</h2>
-              <SelectField label="Pay basis" options={PAY_TYPES} {...field('payType')} />
-              <TextField label="Basic pay" name="basicSalary" type="number" min="0" step="0.01" placeholder="0" helper="For your records. Payroll pays what is set under Payroll, Pay structures." {...field('basicSalary')} />
+              <SelectField label="Pay basis" options={PAY_TYPES} helper={hasSalaryTab ? 'What is paid is set on the tab Salary of the person.' : undefined} {...field('payType')} />
+              {hasBasicPay && <TextField label="Basic pay" name="basicSalary" type="number" min="0" step="0.01" placeholder="0" helper="For your records. Payroll pays what is set under Payroll, Pay structures." {...field('basicSalary')} />}
             </Card>
           )}
-          {canSetBank && needsBankYes && (
+          {canSetBank && isBankElsewhere && (
+            <Card className="flex flex-col gap-3 p-5">
+              <h2 className="hr-headline">Bank</h2>
+              <Note icon="info">{loaded
+                ? <>The bank account is changed on the tab <TextLink to={`/hr/employees/${encodeURIComponent(loaded.id)}?tab=bank`} className="hr-foot-strong">Bank and pay</TextLink>, from its own day.</>
+                : 'Save the employee first. Then enter the account on the tab Bank and pay.'}</Note>
+            </Card>
+          )}
+          {canSetBank && !isBankElsewhere && needsBankYes && (
             <Card className="flex flex-col items-start gap-3 p-5">
               <h2 className="hr-headline">Bank</h2>
               <Note icon="lock">{loaded
@@ -262,7 +283,7 @@ function Editor({ employee, hasJobTab = false, onRead }: { employee: Employee | 
               {hasBankData && <Button look="tertiary" size="small" onClick={toggleBankData}>{isRemoved('bankAccountNumber') ? 'Keep the bank details' : 'Remove the bank details'}</Button>}
             </Card>
           )}
-          {canSetBank && !needsBankYes && (
+          {canSetBank && !isBankElsewhere && !needsBankYes && (
             <Card className={two}>
               <h2 className={`hr-headline ${wide}`}>Bank</h2>
               <TextField label="Bank account holder" placeholder="Name on the account" autoComplete="off" {...field('bankAccountName')} />

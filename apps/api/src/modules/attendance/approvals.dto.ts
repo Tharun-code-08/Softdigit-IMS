@@ -7,6 +7,9 @@ import { NO_SHOP } from '../hr-setup/roster.dto';
 import { HrDayDto, PersonDto } from './attendance.dto';
 import { HAND_RESULTS, type HandResult } from './corrections';
 import { RequestDeciderDto } from '../hr-leave/request.dto';
+import { EXTRA_PARTS, type ExtraTime } from './extra-time';
+import { ExtraTimeDto, HolidayWorkDto } from './extra-view.dto';
+import { CHOICE_MAKERS } from './holiday-work';
 import { AskedCorrectionDto } from './my-corrections.dto';
 import { ALONE, APPROVAL_KINDS, type Alone, type ApprovalKind } from './waiting';
 
@@ -15,11 +18,11 @@ const SHOP = { message: 'Choose a shop from the list, or "none".' };
 const TAKE = { message: 'Ask for 1 to 100 lines.' };
 const REQUESTS = { message: 'Choose 1 to 200 requests, each one once.' };
 const COMMENT = { message: 'The comment can have at most 500 letters.' };
-/** When, kind and id of the last line; the id can be a person with a day. */
-const CURSOR = /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{3}Z\|[A-Z_]{3,10}\|[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}(:20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$/;
+/** When, kind and id of the last line; the id can be a person with a day, and what of the day. */
+const CURSOR = /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{3}Z\|[A-Z_]{3,12}\|[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}(:20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(:(DAY|WEEK|HOLIDAY))?)?$/;
 export const TABS = ['WAITING', 'MANAGERS', 'DECIDED'] as const;
 type Tab = (typeof TABS)[number];
-export const DECISIONS = ['APPROVED', 'REJECTED', 'ACCEPTED', 'CONFIRMED', 'CORRECTED', 'KEPT', 'SIGNED_OUT'] as const;
+export const DECISIONS = ['APPROVED', 'REJECTED', 'ACCEPTED', 'CONFIRMED', 'CORRECTED', 'KEPT', 'SIGNED_OUT', 'DOUBLE_PAY', 'OTHER_DAY'] as const;
 export type Decision = (typeof DECISIONS)[number];
 
 export class CountApprovalsDto {
@@ -153,7 +156,7 @@ export class ApprovalDto extends PersonDto {
   @ApiProperty({ description: 'Stays the same while the line waits' })
   id!: string;
 
-  @ApiProperty({ enum: APPROVAL_KINDS, description: 'The lines of a day are all of one kind. What else waits on it stands in its panel. NOTICE: the person does not agree to the privacy notice and needs another way of checking in' })
+  @ApiProperty({ enum: APPROVAL_KINDS, description: 'The lines of a day are all of one kind, and what else waits on it stands in its panel; EXTRA_TIME and HOLIDAY_WORK come once nothing else of the day waits. NOTICE: the person does not agree to the privacy notice and needs another way of checking in' })
   kind!: ApprovalKind;
 
   @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Null for a phone and for NOTICE. LEAVE: the first day', example: '2026-12-24' })
@@ -188,6 +191,12 @@ export class ApprovalDto extends PersonDto {
 
   @ApiProperty({ type: WaitingPhoneDto, nullable: true })
   phone!: WaitingPhoneDto | null;
+
+  @ApiProperty({ type: ExtraTimeDto, nullable: true, description: 'With EXTRA_TIME' })
+  extra!: ExtraTimeDto | null;
+
+  @ApiProperty({ type: HolidayWorkDto, nullable: true, description: 'With HOLIDAY_WORK' })
+  holidayWork!: HolidayWorkDto | null;
 }
 
 class DecidedPunchDto {
@@ -214,6 +223,25 @@ class DecidedResultDto {
   second!: HandResult | null;
 }
 
+class DecidedExtraDto {
+  @ApiProperty({ enum: EXTRA_PARTS })
+  part!: ExtraTime['part'];
+
+  @ApiProperty({ type: 'integer', description: 'Minutes' })
+  found!: number;
+
+  @ApiProperty({ type: 'integer', description: 'How many of them were confirmed' })
+  minutes!: number;
+}
+
+class DecidedHolidayWorkDto {
+  @ApiProperty({ type: String, format: 'date', nullable: true })
+  otherDay!: string | null;
+
+  @ApiProperty({ enum: CHOICE_MAKERS })
+  madeBy!: (typeof CHOICE_MAKERS)[number];
+}
+
 export class DecidedDto extends PersonDto {
   @ApiProperty()
   id!: string;
@@ -224,7 +252,7 @@ export class DecidedDto extends PersonDto {
   @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Null for a phone. LEAVE: the first day', example: '2026-12-24' })
   date!: string | null;
 
-  @ApiProperty({ enum: DECISIONS, description: 'CORRECTION and LEAVE: APPROVED, REJECTED. CHECK_IN: ACCEPTED, REJECTED. CHECK_OUT: CONFIRMED. DAY: CORRECTED, KEPT. NEW_PHONE: APPROVED, SIGNED_OUT' })
+  @ApiProperty({ enum: DECISIONS, description: 'CORRECTION and LEAVE: APPROVED, REJECTED. CHECK_IN: ACCEPTED, REJECTED. CHECK_OUT: CONFIRMED. DAY: CORRECTED, KEPT. NEW_PHONE: APPROVED, SIGNED_OUT. EXTRA_TIME: CONFIRMED. HOLIDAY_WORK: DOUBLE_PAY, OTHER_DAY' })
   decision!: Decision;
 
   @ApiProperty({ format: 'date-time' })
@@ -253,6 +281,12 @@ export class DecidedDto extends PersonDto {
 
   @ApiProperty({ type: String, nullable: true, description: 'NEW_PHONE: its name' })
   phoneName!: string | null;
+
+  @ApiProperty({ type: DecidedExtraDto, nullable: true, description: 'With EXTRA_TIME' })
+  extra!: DecidedExtraDto | null;
+
+  @ApiProperty({ type: DecidedHolidayWorkDto, nullable: true, description: 'With HOLIDAY_WORK' })
+  holidayWork!: DecidedHolidayWorkDto | null;
 }
 
 class ApprovalsPageDto {
@@ -270,7 +304,7 @@ export class ApprovalCountsDto {
   @ApiProperty({ type: 'integer', description: 'The number at "Approvals" in the menu' })
   total!: number;
 
-  @ApiProperty({ type: 'object', additionalProperties: { type: 'integer' }, description: 'How many of each kind', example: { CORRECTION: 2, CHECK_IN: 1, CHECK_OUT: 4, DAY: 3, LEAVE: 1, NEW_PHONE: 1, NOTICE: 0 } })
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'integer' }, description: 'How many of each kind', example: { CORRECTION: 2, CHECK_IN: 1, CHECK_OUT: 4, DAY: 3, EXTRA_TIME: 2, HOLIDAY_WORK: 0, LEAVE: 1, NEW_PHONE: 1, NOTICE: 0 } })
   kinds!: Record<ApprovalKind, number>;
 
   @ApiProperty({ type: 'integer', description: 'How many of the total only the Owner can decide. For the Owner: what nobody who works for HR can, and 0 while nobody does' })
@@ -278,6 +312,9 @@ export class ApprovalCountsDto {
 
   @ApiProperty({ type: 'integer', description: 'How many requests wait for a manager. They are not in the total' })
   withManagers!: number;
+
+  @ApiProperty({ description: 'Whether the company has extra time and work on holidays. Without it there are none of the two' })
+  extra!: boolean;
 }
 
 /** The answers as they are sent, inside the usual envelope. */

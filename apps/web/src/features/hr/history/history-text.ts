@@ -3,12 +3,14 @@ import { GST_STATES } from '@/lib/gst-states';
 import type { HrHistoryLine } from '@/hooks/use-hr-history';
 import { formatMonth } from '../data/dates';
 import { DOCUMENT_KINDS } from '../documents/document-text';
+import { lengthText } from '../attendance/day-text';
 import { WAYS } from '../employees/check-in-text';
 import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
 import { CREDITS, forWhomText, JOINING, LEAVE_KINDS, PARTS } from '../leave/leave-text';
-import { PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
+import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
+import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
 import { DAYS_FROM_TYPED, DECIDES_CHOICES, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
@@ -19,6 +21,8 @@ const ACTIONS: Record<string, string> = {
   LAST_DAY_SET: 'Last day entered',
   LAST_DAY_TAKEN_BACK: 'Last day taken back',
   NUMBER_SHOWN: 'Full number shown',
+  BANK_ACCOUNT_SET: 'Bank account entered',
+  BANK_ACCOUNT_TAKEN_BACK: 'Coming bank account taken back',
   STAFF_EXPORTED: 'Joiners and leavers exported',
   DOCUMENT_ADDED: 'Document added',
   DOCUMENT_OPENED: 'Document opened',
@@ -49,6 +53,9 @@ const ACTIONS: Record<string, string> = {
   PAY_PLACE_REMOVED: 'Place for professional tax removed',
   PAY_PLACE_CONFIRMED: 'Professional tax of a place confirmed',
   PAY_SHOP_PLACE_SET: 'Place of a shop set',
+  PAY_PF_SET: 'PF decided',
+  PAY_ESI_SET: 'ESI decided',
+  PERSON_FACTS_SET: 'Facts for PF, ESI and tax changed',
   PAYROLL_STARTED: 'New payroll started',
   PAYROLL_START_TAKEN_BACK: 'Start of the new payroll taken back',
   PAYSLIP_LINE_ADDED: 'Line added to a payslip',
@@ -88,6 +95,9 @@ const ACTIONS: Record<string, string> = {
   CORRECTION_UNDONE: 'Correction of attendance undone',
   CORRECTION_KEPT: 'Correction of attendance kept',
   DAY_KEPT: 'Day kept as it is',
+  EXTRA_TIME_CONFIRMED: 'Extra time confirmed',
+  HOLIDAY_WORK_SET: 'Choice for work on a holiday entered',
+  HOLIDAY_WORK_TAKEN_BACK: 'Choice for work on a holiday taken back',
   REQUEST_APPROVED: 'Correction request approved',
   REQUEST_REJECTED: 'Correction request rejected',
   SETTING_SET: 'Setting changed',
@@ -130,6 +140,7 @@ const FIELDS: Record<string, string> = {
   weeklyOffs: 'Weekly days off', from: 'From which day', days: 'Days', to: 'Changed to', way: 'Way of checking in',
   checkIn: 'Check-in', checkOut: 'Check-out', closedAt: 'End of the work', decision: 'Decision', firstHalf: 'First half', secondHalf: 'Second half',
   askedCheckIn: 'Check-in asked for', askedCheckOut: 'Check-out asked for', comment: 'Answer',
+  part: 'Extra time', found: 'Found', minutes: 'Confirmed', choice: 'Choice', madeBy: 'Who chose', otherDay: 'Other day off', dayOff: 'The free day',
   newPhone: 'New phone',
   setting: 'Setting', value: 'Value', department: 'Department', code: 'Code', archived: 'Archived',
   version: 'Version', signedOn: 'Signed on',
@@ -142,12 +153,15 @@ const FIELDS: Record<string, string> = {
   pfRegistered: 'Registered for PF', pfCode: 'PF code', pfSince: 'Registered for PF since', defaultShop: 'Default shop',
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
   place: 'Place', state: 'State', amounts: 'Amounts', checkedAgainst: 'Checked against', documentDate: 'Date of that document',
-  firstMonth: 'First month', type: 'Type', wageGroup: 'Counts for PF and ESI',
+  firstMonth: 'First month', type: 'Type', wageGroup: 'Counts for PF and ESI', calc: 'Typed as', percent: 'Percentage', percentOf: 'Percentage of',
+  month: 'From which month', pfCover: 'PF', esiCover: 'ESI', employeeOn: 'The employee pays on', employerOn: 'The company pays on', until: 'Until',
+  disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll',
 };
 
 const HALVES = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', UNPAID_LEAVE: 'Unpaid leave', OFF: 'Day off', HOLIDAY: 'Holiday' };
 const YES_OR_NO = { true: 'Yes', false: 'No' };
 const words = (list: readonly { value: string; label: string }[]) => Object.fromEntries(list.map(({ value, label }) => [value, label]));
+const capitals = (texts: Record<string, string>) => Object.fromEntries(Object.entries(texts).map(([value, text]) => [value, capital(text)]));
 const titles = (list: { value: string; title: string }[]) => Object.fromEntries(list.map(({ value, title }) => [value, title]));
 
 const VALUES: Record<string, Record<string, string>> = {
@@ -161,6 +175,11 @@ const VALUES: Record<string, Record<string, string>> = {
   kind: { NATIONAL: 'National', FESTIVAL: 'Festival', ...words(PART_KINDS), ...titles(PLACE_KINDS) },
   type: { EARNING: 'Earning', DEDUCTION: 'Deduction' },
   wageGroup: WAGE_GROUPS,
+  calc: PART_CALCS,
+  pfCover: capitals(PF_WORDS),
+  esiCover: capitals(ESI_WORDS),
+  employeeOn: PF_BASES,
+  employerOn: PF_BASES,
   state: Object.fromEntries(GST_STATES.map(({ abbr, name }) => [abbr, name])),
   pfRegistered: YES_OR_NO,
   esiRegistered: YES_OR_NO,
@@ -173,6 +192,10 @@ const VALUES: Record<string, Record<string, string>> = {
   // The home shop is always allowed and never named.
   shops: { none: 'No other shop' },
   decision: { COUNTED: 'Counted', TO_CHECK: 'To look at', REFUSED: 'Refused', ACCEPTED: 'Accepted', REJECTED: 'Rejected' },
+  part: { DAY: 'Of the day', WEEK: 'Of the week' },
+  choice: { DOUBLE_PAY: 'Double pay', OTHER_DAY: 'Other day off' },
+  madeBy: { PERSON: 'The person', NONE_MADE: 'The person did not choose' },
+  dayOff: { KEPT: 'Stays free in the roster' },
   firstHalf: HALVES,
   secondHalf: HALVES,
   employmentType: { FULL_TIME: 'Full time', PART_TIME: 'Part time', CONTRACT: 'Contract', INTERN: 'Intern' },
@@ -193,7 +216,10 @@ const VALUES: Record<string, Record<string, string>> = {
   decidesCorrection: titles(DECIDES_CHOICES),
   leavePart: words(PARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
+/** As in 2027-01. */
+const MONTHS = new Set(['firstMonth', 'month', 'notPaidFrom']);
+const LENGTHS = new Set(['found', 'minutes']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);
 
@@ -209,7 +235,9 @@ export const fieldText = (field: string) => FIELDS[field] ?? spelledOut(field);
 export function valueText(field: string, value: string | null): string {
   if (value === null || value === '') return 'empty';
   if (DATES.has(field) && /^\d{4}-\d{2}-\d{2}/.test(value)) return formatDate(value);
-  if (field === 'firstMonth') return formatMonth(value);
+  if (MONTHS.has(field)) return formatMonth(value);
+  if (field === 'percent') return `${value}%`;
+  if (LENGTHS.has(field)) return lengthText(Number(value));
   if (TIMES.has(field)) return `${formatDate(value)}, ${value.slice(11)}`;
   // One day, two with "to" between them, or a list. The period of a payroll run is a month, and stays as it is.
   if (field === 'days' || field === 'period' || field === 'takenOut') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));

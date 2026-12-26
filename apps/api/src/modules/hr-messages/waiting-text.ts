@@ -11,6 +11,8 @@ const WORDS: Record<ApprovalKind, [one: string, many: string]> = {
   CHECK_IN: ['check-in to look at', 'check-ins to look at'],
   CHECK_OUT: ['automatic check-out to confirm', 'automatic check-outs to confirm'],
   DAY: ['day that is not complete', 'days that are not complete'],
+  EXTRA_TIME: ['entry of extra time to confirm', 'entries of extra time to confirm'],
+  HOLIDAY_WORK: ['choice for work on a holiday', 'choices for work on a holiday'],
   LEAVE: ['request for leave', 'requests for leave'],
   NEW_PHONE: ['new phone to approve', 'new phones to approve'],
   NOTICE: ['person who needs another way to check in', 'people who need another way to check in'],

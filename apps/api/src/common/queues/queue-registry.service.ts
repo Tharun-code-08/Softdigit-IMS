@@ -17,7 +17,7 @@ export const RETRY_POLICY: Readonly<Record<string, RetryPolicy>> = {
   'support-sweep': { retry: true, why: 'Sweeps conversations by their state; a second run finds nothing new to change.' },
   'hr-punch-cleanup': { retry: true, why: 'Deletes photos and map points of check-ins older than 6 months. A second run finds only what is left.' },
   'hr-document-cleanup': { retry: true, why: 'Deletes the files of deleted documents and of uploads that broke off. A second run finds only what is left.' },
-  'hr-job-upkeep': { retry: true, why: 'Puts job lines whose day has come into the records of employees, and closes the logins of leavers. A second run finds nothing left.' },
+  'hr-job-upkeep': { retry: true, why: 'Puts job lines and bank accounts whose day has come into the records of employees, and closes the logins of leavers. A second run finds nothing left.' },
   'hr-leave-credits': { retry: true, why: 'Writes the days of leave that are due. Each has a key, so a second run writes nothing twice.' },
   'hr-request-upkeep': { retry: true, why: 'Notes on requests of staff that nobody has answered them, and gives them to somebody else. It sends nothing, and a second run finds nothing left.' },
   'hr-owner-alerts': { retry: false, why: 'Tells the Owner of changes to staff, pay and bank details every minute: the next run picks up whatever is still open.' },

@@ -40,6 +40,13 @@ describe('what a person is told of the HR history', () => {
     expect(JSON.stringify(lines)).not.toMatch(/2222|Second|Bala|\+91/);
   });
 
+  it('another bank account, with its first day when that is to come, and one that was taken back', () => {
+    const entered = (day: string) => told('BANK_ACCOUNT_SET', { field: 'bankAccountNumber', from: '••••1111', to: '••••2222' }, { field: 'from', from: null, to: day });
+    expect(entered(TODAY)).toEqual([['BANK_ACCOUNT', 'Your bank details were changed', 'Not right? Tell HR now', 'PROFILE', null]]);
+    expect(entered('2027-01-04')).toEqual([['BANK_ACCOUNT', 'Your bank details were changed', 'From Mon 4 Jan. Not right? Tell HR now', 'PROFILE', null]]);
+    expect(told('BANK_ACCOUNT_TAKEN_BACK', { field: 'upiId', from: 'asha@upi', to: null }, { field: 'from', from: '2027-01-04', to: null })).toEqual([['BANK_ACCOUNT', 'A change of your bank details was taken back', null, 'PROFILE', null]]);
+  });
+
   it('nothing of pay, of the name or of what the clock did', () => {
     for (const field of ['name', 'basicSalary', 'payType', 'status', 'panNumber']) expect(told('EMPLOYEE_CHANGED', { field, from: 'a', to: 'b' })).toEqual([]);
     for (const action of ['PAY_SET', 'EMPLOYEE_ADDED', 'NUMBER_SHOWN', 'DAY_ENDS_CONFIRMED', 'REQUEST_APPROVED', 'DOCUMENT_ADDED'] as const) expect(told(action, { field: 'component', to: 'x' })).toEqual([]);

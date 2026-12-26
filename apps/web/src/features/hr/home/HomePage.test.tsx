@@ -26,7 +26,7 @@ const counts = (patch: Partial<TodayCounts> = {}): TodayCounts => ({ in: 27, lat
 const today = (patch: Partial<HrToday> = {}): HrToday => ({ date: '2026-12-24', at: '2026-12-24T05:12:00Z', counts: counts(), notStarted: 7, shops: [], ...patch });
 
 const waiting = (kinds: Partial<ApprovalCounts['kinds']> = {}, forOwner = 0): ApprovalCounts => {
-  const all = { CORRECTION: 0, CHECK_IN: 0, CHECK_OUT: 0, DAY: 0, LEAVE: 0, NEW_PHONE: 0, NOTICE: 0, ...kinds };
+  const all = { CORRECTION: 0, CHECK_IN: 0, CHECK_OUT: 0, DAY: 0, EXTRA_TIME: 0, HOLIDAY_WORK: 0, LEAVE: 0, NEW_PHONE: 0, NOTICE: 0, ...kinds };
   return { total: Object.values(all).reduce((sum, one) => sum + one, 0), kinds: all, forOwner, withManagers: 0 };
 };
 
@@ -130,6 +130,19 @@ describe('to do', () => {
       'Requests waiting for you3', 'Check-ins to look at5', 'Days not complete6', 'Check-outs: 2Days: 4', 'New phones1', 'Do not agree to the privacy notice, and check in by phone1',
     ]);
     expect(block.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['', '?kind=CORRECTION', '?kind=CHECK_IN', '?kind=CHECK_OUT', '?kind=DAY', '?kind=NEW_PHONE', '?kind=NOTICE'].map((end) => `/hr/approvals${end}`));
+  });
+
+  it('has extra time and work on holidays only while there is some, and not from a server without them', async () => {
+    answers['/hr-approvals/counts'] = () => ({ ...waiting({ EXTRA_TIME: 3, HOLIDAY_WORK: 1 }), extra: true });
+    const { unmount } = open();
+    const block = await card('To do');
+    expect(block.getByRole('link', { name: /^Extra time to confirm/ })).toHaveTextContent('Extra time to confirm3');
+    expect(block.getByRole('link', { name: /^Extra time to confirm/ })).toHaveAttribute('href', '/hr/approvals?kind=EXTRA_TIME');
+    expect(block.getByRole('link', { name: /^Work on holidays/ })).toHaveAttribute('href', '/hr/approvals?kind=HOLIDAY_WORK');
+    unmount();
+    answers['/hr-approvals/counts'] = () => ({ total: 1, kinds: { CORRECTION: 1, CHECK_IN: 0, CHECK_OUT: 0, DAY: 0, NEW_PHONE: 0, NOTICE: 0 }, forOwner: 0 });
+    open();
+    expect(texts((await card('To do')).getAllByRole('listitem'))).toEqual(['Requests waiting for you1', 'Check-ins to look at0', 'Days not complete0', 'New phones0']);
   });
 
   it('says it in words when nothing waits, and tells HR what waits for the Owner', async () => {

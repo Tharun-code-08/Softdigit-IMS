@@ -2,7 +2,7 @@ import { type HrLeavePart, Prisma } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { recordHrChanges, type HrChange } from '../employees/hr-history';
 import { about } from '../hr-setup/hr-setup-changes';
-import { formatDay } from '../payroll/pay-lines';
+import { formatDay, parseDay } from '../payroll/pay-lines';
 import { writeDueCredits } from './due-credits';
 import type { LeaveAsk } from './leave-halves';
 import type { NewLine, Settled, StoredHalf } from './leave-settle';
@@ -64,11 +64,12 @@ export async function saveSettled(tx: Tx, { companyId, facts, changed, own, acto
 const datesOf = ({ from, to, part, takenOut }: LeaveAsk) => ({ firstDay: formatDay(from), lastDay: formatDay(to), leavePart: part, takenOut: takenOut.join(', ') || null });
 export const sameDates = (a: LeaveAsk, b: LeaveAsk): boolean => JSON.stringify(datesOf(a)) === JSON.stringify(datesOf(b));
 
-/** What the history says about the dates: all of them when it is new, and later only what differs. */
+/** What the history says about the dates: always the first and the last day, which say which leave it is, and what else is new. */
 export function datesChanged(typeName: string, before: LeaveAsk | null, after: LeaveAsk): HrChange[] {
   const [was, is] = [before && datesOf(before), datesOf(after)];
-  const fields = (['firstDay', 'lastDay', 'leavePart', 'takenOut'] as const).filter((field) => (was ? was[field] !== is[field] : is[field] !== null && is[field] !== 'WHOLE'));
-  return [about('leaveType', typeName), ...fields.map((field) => ({ field, from: was?.[field] ?? null, to: is[field] }))];
+  const days = (['firstDay', 'lastDay'] as const).map((field): HrChange => ({ field, from: was && was[field] !== is[field] ? was[field] : null, to: is[field] }));
+  const others = (['leavePart', 'takenOut'] as const).filter((field) => (was ? was[field] !== is[field] : is[field] !== null && is[field] !== 'WHOLE'));
+  return [about('leaveType', typeName), ...days, ...others.map((field) => ({ field, from: was?.[field] ?? null, to: is[field] }))];
 }
 
 export function countChanges(was: Counted | null, is: Counted): HrChange[] {
@@ -94,13 +95,28 @@ async function writeHalves(tx: Tx, companyId: string, changed: Changed[]): Promi
   if (nowPaid.length) await tx.$executeRaw`UPDATE hr_leave_days d SET paid = true FROM ${keys(nowPaid)} AS n(employee_id, date, half) WHERE d.company_id = ${companyId}::uuid AND d.employee_id = n.employee_id AND d.date = n.date AND d.half = n.half`;
 }
 
+/**
+ * The days that leave takes can be due and not written yet. From now on nothing takes them back. Somebody without a joining day
+ * gets no line by time alone, so theirs are written until the last day that is taken: a joining day that is typed later could
+ * take them away under the leave.
+ */
+async function writeWhatTheyRestOn(tx: Tx, companyId: string, facts: LeaveFacts, changed: Changed[], now: Date): Promise<void> {
+  const takers = changed.flatMap(({ person, settled }) => {
+    const taken = settled.lines.filter(({ kind }) => kind === 'TAKEN');
+    return taken.length ? [{ person, typeIds: new Set(taken.map(({ typeId }) => typeId)), last: parseDay(taken.map(({ date }) => date).sort().at(-1)!) }] : [];
+  });
+  const joined = takers.filter(({ person }) => person.joiningDate);
+  const typeIds = new Set(joined.flatMap((one) => [...one.typeIds]));
+  if (joined.length) await writeDueCredits(tx, companyId, { ...facts, types: facts.types.filter(({ id }) => typeIds.has(id)), people: joined.map(({ person }) => person) }, now);
+  for (const { person, typeIds: theirs, last } of takers.filter((one) => !one.person.joiningDate)) {
+    await writeDueCredits(tx, companyId, { ...facts, types: facts.types.filter(({ id }) => theirs.has(id)), people: [person], today: last > facts.today ? last : facts.today }, now);
+  }
+}
+
 async function writeLines(tx: Tx, companyId: string, facts: LeaveFacts, changed: Changed[], actorId: string | null, now: Date): Promise<void> {
   const lines = changed.flatMap(({ person, settled }) => settled.lines.map((line): NewLine & { employeeId: string } => ({ ...line, employeeId: person.id })));
   if (!lines.length) return;
-  // The days it takes can be due and not written yet. From now on nothing takes them back.
-  const taken = lines.filter(({ kind }) => kind === 'TAKEN');
-  const [types, people] = [new Set(taken.map(({ typeId }) => typeId)), new Set(taken.map(({ employeeId }) => employeeId))];
-  if (taken.length) await writeDueCredits(tx, companyId, { ...facts, types: facts.types.filter(({ id }) => types.has(id)), people: changed.map(({ person }) => person).filter(({ id }) => people.has(id)) }, now);
+  await writeWhatTheyRestOn(tx, companyId, facts, changed, now);
   await tx.$executeRaw`
     INSERT INTO hr_leave_lines (id, company_id, employee_id, type_id, day, days, kind, request_id, entered_by_id, entered_at)
     SELECT gen_random_uuid(), ${companyId}::uuid, l.employee_id, l.type_id, l.day, l.days, l.kind, l.request_id, ${actorId}::uuid, ${now}

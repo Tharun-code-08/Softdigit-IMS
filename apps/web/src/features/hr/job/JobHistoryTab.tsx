@@ -7,7 +7,7 @@ import { jobTabPath } from '../employees/form-link';
 import { companyToday } from '../payroll/payroll-format';
 import { saveProblem } from '../roster/save-problem';
 import { Badge, Banner, Button, Card, CardTitle, Note, TextLink } from '../ui/basics';
-import { Confirm } from '../ui/dialogs';
+import { Confirm, focusCard } from '../ui/dialogs';
 import { Loaded } from '../ui/page';
 import type { StatusName } from '../ui/status';
 import { ChangeJobDrawer } from './ChangeJobDrawer';
@@ -18,9 +18,6 @@ const STATE = { PAST: 'ended', CURRENT: 'current', COMING: 'upcoming' } as const
 
 type JobWindow = 'change' | 'last-day' | 'take-back-last-day' | 'joining-day';
 type Open = JobWindow | { takeBack: JobLine } | null;
-
-/** For a button that goes with what it changes: its window gives the keyboard back to the card. */
-const focusCard = (button: HTMLElement) => button.closest('section')?.focus();
 
 /** The tab "Job history" of one employee: the job of today, every change with its start day, and the last day. */
 export function JobHistoryTab({ employee, isOwn }: { employee: Person; isOwn: boolean }) {

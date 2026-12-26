@@ -1,6 +1,6 @@
 import type { PayrollMethod } from '@prisma/client';
 import { refused } from '../hr-setup/refusals';
-import { formatDay, parseDay } from './pay-lines';
+import { dayBefore, formatDay, parseDay } from './pay-lines';
 
 /**
  * Months of pay. No database here. A month is the UTC midnight of its first day, as `@db.Date` columns hold it. The new
@@ -18,9 +18,10 @@ export const monthInWords = (day: Date): string => day.toLocaleDateString('en-GB
 /** The month so many months after the one of a day. */
 export const monthsLater = (day: Date, count: number): Date => new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + count, 1));
 
-/** A month from which a company can start the new payroll: at the latest 12 months after this one. */
-export function checkedPayMonth(field: string, month: string, today: Date): Date {
-  const [first, last, chosen] = [monthStart(FIRST_PAY_MONTH), monthsLater(today, 12), monthStart(month)];
+/** A month that the new payroll can be asked about: not before any of the days given, and at the latest 12 months after this one. */
+export function checkedPayMonth(field: string, month: string, today: Date, ...notBefore: (Date | null)[]): Date {
+  const earliest = Math.max(...[monthStart(FIRST_PAY_MONTH), ...notBefore].map((day) => day?.getTime() ?? 0));
+  const [first, last, chosen] = [monthsLater(new Date(earliest), 0), monthsLater(today, 12), monthStart(month)];
   // This way round, because a text that is no date is neither before nor after a month. '2027' alone would be its January.
   if (chosen >= first && chosen <= last && monthText(chosen) === month) return chosen;
   throw refused(field, `Choose a month from ${monthInWords(first)} to ${monthInWords(last)}.`);
@@ -43,6 +44,9 @@ export function halfYearStart(day: Date): Date {
   const october = monthsLater(april, 6);
   return day < october ? april : october;
 }
+
+/** Its last day, 30 September or 31 March. The half-years of ESI are the same. */
+export const halfYearEnd = (day: Date): Date => dayBefore(monthsLater(halfYearStart(day), 6));
 
 /** Which payroll makes the run of a month. */
 export const methodOf = (month: Date, firstMonth: Date | null): PayrollMethod => (firstMonth && month >= firstMonth ? 'FULL' : 'SIMPLE');

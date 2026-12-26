@@ -103,7 +103,7 @@ const YEARLY = { credit: 'YEARLY', days: 12, afterMonths: 0, joining: 'ALL', car
       await line(of, { key: 'YEAR:2027' });
       await expect(line(of, { key: 'YEAR:2027' })).rejects.toMatchObject({ code: 'P2002' });
       await line(of, { key: 'YEAR:2027', typeId: sick });
-      for (const day of ['2027-02-01', '2027-02-02']) await line(of, { kind: 'TAKEN', days: -1, day: parseDay(day) });
+      for (const day of ['2027-02-01', '2027-02-02']) await line(of, { kind: 'ADJUSTED', days: -1, day: parseDay(day), reason: 'Typed twice' });
       expect(await prisma.hrLeaveLine.count({ where: { companyId: of.companyId } })).toBe(4);
     });
 

@@ -53,6 +53,7 @@ function setup({ hrIsOn = false, peopleIsOn = false } = {}) {
     hrJobLine: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn(), deleteMany: jest.fn() },
     hrHomeShop: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn(), deleteMany: jest.fn() },
     hrLastDay: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn(), updateMany: jest.fn() },
+    hrBankAccount: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn(), createMany: jest.fn(), updateMany: jest.fn() },
     hrCompanyRule: { findMany: jest.fn().mockResolvedValue([]) },
     hrLeaveRequest: { findMany: jest.fn().mockResolvedValue([]) },
     hrRequest: { findMany: jest.fn().mockResolvedValue([]) },
@@ -205,6 +206,15 @@ describe('employees service', () => {
         await expect(before.svc.update(before.user, 'e1', back)).rejects.toMatchObject({ response: { message: 'The last working day is in the past. Clear it or choose a later one.' } });
       }
     });
+  });
+
+  // Many who are added at once would wait for each other, and be saved again and again.
+  it('enters the account of somebody new without reading the accounts there are', async () => {
+    const { svc, prisma, user } = setup();
+    user.permissions = ['employee:write', 'employee:private'];
+    await svc.create(user, { name: 'Vikram', upiId: 'vikram@bank' });
+    expect(prisma.hrBankAccount.findMany).not.toHaveBeenCalled();
+    expect(prisma.hrBankAccount.createMany.mock.calls).toEqual([[{ data: [expect.objectContaining({ companyId: 'co-1', employeeId: 'e2', way: 'UPI', upiId: 'vikram@bank', applied: true, enteredById: 'u1' })] }]]);
   });
 
   it('refuses a department outside the company', async () => {

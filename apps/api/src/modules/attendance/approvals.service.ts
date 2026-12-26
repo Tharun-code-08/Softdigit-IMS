@@ -3,7 +3,6 @@ import { type HrCorrectionRequest, type HrRequest, type Prisma, RoleName } from 
 import { HrOffice, HrRules } from '../../common/auth/hr-office.service';
 import { payLoginsAmong } from '../../common/auth/pay-logins';
 import type { RequestUser } from '../../common/types/request-user';
-import { businessDate } from '../../common/utils/business-date';
 import { clampTake } from '../../common/utils/pagination';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -15,8 +14,7 @@ import { loadHrMarks, loadRequestPeople } from '../hr-leave/request-people';
 import { waitsFor } from '../hr-leave/request-store';
 import { NoticePeopleService } from '../hr-notice/notice-people.service';
 import { hrLogins } from '../hr-settings/hr-contact';
-import { firstOpenDay } from '../hr-setup/refusals';
-import { formatDay } from '../payroll/pay-lines';
+import { formatDay, parseDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
 import type { ApprovalCountsDto, ApprovalDto, CountApprovalsDto, DecidedDto, ListApprovalsDto } from './approvals.dto';
 import type { PersonDto } from './attendance.dto';
@@ -25,6 +23,10 @@ import { askedOf } from './correction-requests';
 import type { Clock } from './day-changes';
 import type { Day } from './day-result';
 import { loadDecided } from './decided';
+import { clockFor, extraPeriod, type ExtraView } from './extra-days';
+import { timesOf } from './extra-time';
+import { extraViewOf, loadExtraFacts } from './extra.loader';
+import { holidayWorkOf } from './holiday-work';
 import { listPeople, openForHr, personOf } from './people';
 import { loadDays } from './person-days';
 import { APPROVAL_KINDS, waitingDays, type ApprovalKind, type WaitingDay } from './waiting';
@@ -36,7 +38,7 @@ const PEOPLE_AT_ONCE = 500;
 /** A line of the list. */
 export type Approval = Omit<ApprovalDto, 'day'> & { day: Day | null };
 export type ApprovalsPage<T> = { data: T[]; meta: { nextCursor: string | null; limit: number; hasMore: boolean } };
-type Asked = Clock & { companyId: string; office: HrRules; todayDate: Date };
+type Asked = Clock & { companyId: string; office: HrRules; todayDate: Date; /** The company has extra time and work on holidays. */ extra: boolean };
 /** Whether somebody with these rules has to leave the line to the Owner. */
 type LeftToOwner = (rules: HrRules) => boolean;
 /** `forOwner`: nobody in HR can decide about it. `withManager`: a manager has it, so HR need not do anything yet. */
@@ -49,7 +51,7 @@ type AskedLeave = Prisma.HrRequestGetPayload<{ include: typeof WITH_TYPE }>;
 type WaitingNews = { kind: ApprovalKind; since: Date; news: Date; isUnanswered: boolean; forOwner: boolean; leftToOwner: LeftToOwner };
 type Phone = { employeeId: string; line: Omit<Approval, keyof PersonDto | 'onlyOwner'>; leftToOwner: LeftToOwner };
 
-const OF_NO_DAY = { date: null, alone: null, forgotten: 0, day: null, punchId: null, request: null, leave: null, waitingFor: null, phone: null };
+const OF_NO_DAY = { date: null, alone: null, forgotten: 0, day: null, punchId: null, request: null, leave: null, waitingFor: null, phone: null, extra: null, holidayWork: null };
 
 /** Everything that waits for HR in one list. The list, its tabs and the number in the menu come from waiting(), so they agree. */
 @Injectable()
@@ -62,10 +64,11 @@ export class ApprovalsService {
   ) {}
 
   async counts(user: RequestUser, asked: CountApprovalsDto): Promise<ApprovalCountsDto> {
-    const all = await this.waiting(await this.open(user), asked);
+    const open = await this.open(user);
+    const all = await this.waiting(open, asked);
     const waiting = all.filter(({ withManager }) => !withManager);
     const kinds = Object.fromEntries(APPROVAL_KINDS.map((kind) => [kind, waiting.filter(({ line }) => line.kind === kind).length])) as Record<ApprovalKind, number>;
-    return { total: waiting.length, kinds, forOwner: waiting.filter(({ forOwner }) => forOwner).length, withManagers: all.length - waiting.length };
+    return { total: waiting.length, kinds, forOwner: waiting.filter(({ forOwner }) => forOwner).length, withManagers: all.length - waiting.length, extra: open.extra };
   }
 
   async list(user: RequestUser, { tab, kind, shopId, forOwner, cursor, take: asked }: ListApprovalsDto): Promise<ApprovalsPage<Approval | DecidedDto>> {
@@ -89,7 +92,7 @@ export class ApprovalsService {
    */
   async waitingIn(companyId: string, { now, timeZone }: Pick<Clock, 'now' | 'timeZone'>): Promise<WaitingNews[]> {
     const office = new HrRules({ id: '', companyId, role: RoleName.OWNER }, true);
-    const waiting = await this.waiting(askedAt({ companyId, office, now, timeZone }), {});
+    const waiting = await this.waiting(await this.askedAt({ companyId, office, now, timeZone }), {});
     const lines = waiting.filter(({ withManager }) => !withManager);
     const ids = lines.flatMap(({ line: { id, kind } }) => (kind === 'CORRECTION' || kind === 'LEAVE' ? [id] : []));
     const requests = ids.length ? await this.prisma.hrRequest.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, remindedAt: true, ownerToldAt: true, steps: { where: { waitsAs: { not: null } }, select: { at: true } } } }) : [];
@@ -120,13 +123,20 @@ export class ApprovalsService {
   }
 
   private async open(user: RequestUser): Promise<Asked> {
-    return askedAt(await openForHr(this.prisma, this.hrOffice, user));
+    return this.askedAt(await openForHr(this.prisma, this.hrOffice, user));
+  }
+
+  private async askedAt(open: Pick<Asked, 'companyId' | 'office' | 'now' | 'timeZone'>): Promise<Asked> {
+    const clock = clockFor(open.now, open.timeZone);
+    return { ...open, ...clock, todayDate: parseDay(clock.today), extra: await this.hrOffice.has(open.companyId, 'hr-month-close') };
   }
 
   /** Who waits longest comes first. The days go from the first one that can be changed to today. */
   private async waiting(asked: Asked, { shopId, forOwner }: CountApprovalsDto): Promise<Waiting[]> {
     const { companyId, office, todayDate: shopDay } = asked;
-    const [from, to] = periodOf(asked);
+    const [from, to] = [parseDay(asked.firstDay), shopDay];
+    // The rules on extra time look at whole weeks.
+    const [first, last] = asked.extra ? extraPeriod(from, to) : [from, to];
     // The Owner can decide about everything. What only they can is what each login of HR would leave to them.
     const deciders = !office.isOwner ? [office] : office.isOn ? (await hrLogins(this.prisma, companyId)).map((login) => new HrRules(login, true)) : [];
     const isLeaveOn = await this.flags.isEnabled(companyId, 'hr-leave');
@@ -147,7 +157,11 @@ export class ApprovalsService {
     const lines: Waiting[] = [];
     for (let start = 0; start < people.length; start += PEOPLE_AT_ONCE) {
       const some = people.slice(start, start + PEOPLE_AT_ONCE);
-      const daysOf = await loadDays(this.prisma, { ...asked, employeeIds: some.map(({ id }) => id), from, to });
+      const employeeIds = some.map(({ id }) => id);
+      const [daysOf, factsOf] = await Promise.all([
+        loadDays(this.prisma, { ...asked, employeeIds, from: first, to: last }),
+        asked.extra ? loadExtraFacts(this.prisma, companyId, employeeIds, first, last) : null,
+      ]);
       for (const listed of some) {
         const theirs = daysOf.get(listed.id);
         // Deleted since the people were read.
@@ -158,12 +172,19 @@ export class ApprovalsService {
         const askedByHr = worksForHr(listed);
         const ofRequest: LeftToOwner = (rules) => isLeftToOwner(rules, listed, askedByHr);
         const isOwn: LeftToOwner = (rules) => rules.isOwn(listed);
-        for (const day of waitingDays(theirs.days, requestsOf.get(listed.id) ?? [], asked)) {
+        const theirRequests = requestsOf.get(listed.id) ?? [];
+        const days = theirs.days.filter(({ date }) => date >= asked.firstDay && date <= asked.today);
+        for (const day of waitingDays(days, theirRequests, asked)) {
           // Without leave managers have no inbox, and the job has not given it to HR yet.
           add(lineOf(listed.id, day), day.request ? ofRequest : isOwn, isLeaveOn && day.request?.waitingAs === 'MANAGER');
         }
         for (const { id, waitingAs, waitingSince, firstDay } of leavesOf.get(listed.id) ?? []) {
           add({ ...OF_NO_DAY, id, kind: 'LEAVE', date: formatDay(firstDay), since: waitingSince!.toISOString() }, ofRequest, waitingAs === 'MANAGER');
+        }
+        const facts = factsOf?.get(listed.id);
+        if (facts) {
+          // Nobody decides about their own here, also in a company without an HR role.
+          for (const line of extraLines(listed.id, extraViewOf(theirs, facts, asked))) add(line, (rules) => rules.isTheirs(listed));
         }
         for (const { line, leftToOwner } of phonesOf.get(listed.id) ?? []) add(line, leftToOwner);
         const since = sinceOf.get(listed.id);
@@ -209,20 +230,23 @@ export class ApprovalsService {
   }
 }
 
-function askedAt(open: Pick<Asked, 'companyId' | 'office' | 'now' | 'timeZone'>): Asked {
-  const todayDate = businessDate(open.now, open.timeZone);
-  return { ...open, todayDate, today: formatDay(todayDate), firstDay: formatDay(firstOpenDay(todayDate)) };
-}
-
-const periodOf = ({ todayDate }: Pick<Asked, 'todayDate'>): [Date, Date] => [firstOpenDay(todayDate), todayDate];
-
 const lineOf = (employeeId: string, { kind, date, since, alone, forgotten, day, punchId, request }: WaitingDay<Asking>): Phone['line'] => ({
-  id: request?.id ?? punchId ?? `${employeeId}:${date}`, kind, date, since: since.toISOString(), alone, forgotten, day, punchId, request: request && askedOf(request), leave: null, waitingFor: null, phone: null,
+  ...OF_NO_DAY, id: request?.id ?? punchId ?? `${employeeId}:${date}`, kind, date, since: since.toISOString(), alone, forgotten, day, punchId, request: request && askedOf(request),
 });
 
 function waitingLeave({ leave, reason, employee: { status, exitDate } }: AskedLeave, { days, unpaidDays, balance }: LeaveCount): NonNullable<Approval['leave']> {
   const { type, firstDay, lastDay, part } = leave!;
   return { type, from: formatDay(firstDay), to: formatDay(lastDay), part, days, unpaidDays, reason, balance, noticeUntil: status === 'ON_NOTICE' && exitDate ? formatDay(exitDate) : null };
+}
+
+/** One Saturday can have three of them, so each has its own id. */
+function extraLines(employeeId: string, view: ExtraView): Phone['line'][] {
+  const period = { from: view.clock.firstDay, to: view.clock.today };
+  const line = (date: string, what: string, since: Date) => ({ ...OF_NO_DAY, id: `${employeeId}:${date}:${what}`, date, since: since.toISOString(), day: view.days.get(date)!.day });
+  return [
+    ...timesOf(view, period).filter(({ extra }) => extra.waits).map(({ extra, since }) => ({ ...line(extra.date, extra.part, since), kind: 'EXTRA_TIME' as const, extra })),
+    ...holidayWorkOf(view, period).filter(({ work }) => work.waits).map(({ work, since }) => ({ ...line(work.date, 'HOLIDAY', since), kind: 'HOLIDAY_WORK' as const, holidayWork: work })),
+  ];
 }
 
 /** Times as ISO text sort by themselves, and the rest makes the order the same every time. */

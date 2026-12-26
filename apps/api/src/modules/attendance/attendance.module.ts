@@ -12,6 +12,9 @@ import { AttendanceController } from './attendance.controller';
 import { AttendanceService } from './attendance.service';
 import { CheckInRulesController } from './check-in-rules.controller';
 import { CheckInRulesService } from './check-in-rules.service';
+import { ExtraChangesService } from './extra-changes.service';
+import { ExtraController } from './extra.controller';
+import { ExtraService } from './extra.service';
 import { MeService } from './me.service';
 import { MyAttendanceController } from './my-attendance.controller';
 import { MyAttendanceService } from './my-attendance.service';
@@ -26,11 +29,11 @@ import { PunchesService } from './punches.service';
 import { AttendanceReportsController } from './reports.controller';
 import { AttendanceReportsService } from './reports.service';
 
-/** How each person checks in, their check-ins from the HR app with photos, what the app shows about their days, the corrections they ask for, and what HR sees, decides and changes. */
+/** How each person checks in, their check-ins from the HR app with photos, what the app shows about their days, the corrections they ask for, and what HR sees, decides and changes, also of extra time and work on holidays. */
 @Module({
   imports: [WorkflowEngineModule, HrOfficeModule, HrNoticeModule, StaffLoginsModule, StorageModule, BullModule.registerQueue({ name: PUNCH_CLEANUP_QUEUE })],
-  controllers: [AttendanceController, AttendanceReportsController, ApprovalsController, CheckInRulesController, PunchesController, MyAttendanceController, MyCorrectionsController],
-  providers: [AttendanceService, AttendanceReportsService, AttendanceChangesService, OpenPunchService, CheckInRulesService, MeService, PunchesService, PunchPhotosService, MyAttendanceService, MyCorrectionsService, ApprovalsService, PunchCleanupService, PunchCleanupScheduler, PunchCleanupProcessor],
+  controllers: [AttendanceController, AttendanceReportsController, ApprovalsController, ExtraController, CheckInRulesController, PunchesController, MyAttendanceController, MyCorrectionsController],
+  providers: [AttendanceService, AttendanceReportsService, AttendanceChangesService, OpenPunchService, CheckInRulesService, MeService, PunchesService, PunchPhotosService, MyAttendanceService, MyCorrectionsService, ApprovalsService, ExtraService, ExtraChangesService, PunchCleanupService, PunchCleanupScheduler, PunchCleanupProcessor],
   exports: [ApprovalsService, AttendanceChangesService, MeService, MyAttendanceService],
 })
 export class AttendanceModule {}

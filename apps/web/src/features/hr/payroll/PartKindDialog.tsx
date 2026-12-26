@@ -1,24 +1,35 @@
 import { useState } from 'react';
-import { useUpdateSalaryComponent, type SalaryComponent, type SalaryWageGroup } from '@/hooks/use-payroll';
+import { useSalaryComponents, useUpdateSalaryComponent, type SalaryComponent, type SalaryWageGroup } from '@/hooks/use-payroll';
 import { SelectField } from '../ui/fields';
+import { calcProblem, PartCalcFields, sentCalc } from './PartCalcFields';
 import { kindOf, kindsOf, WAGE_GROUPS } from './pay-part-text';
 import { SetupWindow, useSetupForm } from './setup/setup-window';
 
-/** Says what a pay part is, and for an earning how it counts for PF and ESI. */
+/** Says what a pay part is, and for an earning how it counts for PF and ESI and how it is typed. */
 export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClose: () => void }) {
   const form = useSetupForm(useUpdateSalaryComponent(), onClose);
   const [chosen, setChosen] = useState(part.kind ?? (part.type === 'DEDUCTION' && part.isStatutory ? 'OLD_STATUTORY' : ''));
   const kind = kindOf(chosen);
   const [group, setGroup] = useState(part.wageGroup ?? undefined);
   const groups = kind?.groups ?? [];
+  const parts = useSalaryComponents().data ?? [];
+  const [before] = useState({ calc: part.calc ?? 'FIXED', percentOfId: part.percentOfId ?? '' });
+  const [calc, setCalc] = useState(before);
+  const isEarning = part.type === 'EARNING';
+  // Only when it changes: a part that somebody has a percentage of already stays as it is.
+  const hasNewCalc = calc.calc !== before.calc || (calc.calc === 'PERCENT' && calc.percentOfId !== before.percentOfId);
 
   function choose(value: string) {
     setChosen(value);
     setGroup(kindOf(value)?.groups[0]);
   }
   const submit = () => form.submit(
-    { id: part.id, payload: { kind: kind?.value, ...(group && { wageGroup: group }) } },
-    { done: 'Kind saved', fields: groups.length > 1 ? ['kind', 'wageGroup'] : ['kind'], wrong: kind ? {} : { kind: 'Choose a kind.' } },
+    { id: part.id, payload: { kind: kind?.value, ...(group && { wageGroup: group }), ...(hasNewCalc && sentCalc(calc)) } },
+    {
+      done: 'Kind saved',
+      fields: ['kind', ...(groups.length > 1 ? ['wageGroup'] : []), ...(isEarning ? ['calc'] : []), ...(calc.calc === 'PERCENT' ? ['percentOfId'] : [])],
+      wrong: { ...(!kind && { kind: 'Choose a kind.' }), ...calcProblem(calc) },
+    },
   );
   return (
     <SetupWindow title={`What ${part.name} is`} subtitle={`Code ${part.code}`} form={form} onClose={onClose} onSubmit={() => void submit()}>
@@ -42,6 +53,7 @@ export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClo
         />
       )}
       {groups.length === 1 && <p className="hr-body">{groups[0] === 'NEVER' ? 'It never counts for PF and ESI.' : 'It counts for PF and ESI in full.'}</p>}
+      {isEarning && <PartCalcFields value={calc} onChange={setCalc} parts={parts} partId={part.id} errors={form.problem.fields} />}
     </SetupWindow>
   );
 }

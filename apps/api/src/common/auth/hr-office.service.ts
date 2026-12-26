@@ -34,6 +34,12 @@ type Person = Pick<RequestUser, 'id' | 'companyId' | 'role' | 'isHr' | 'seesPay'
 /** A staff record as the database gives it, never an id as somebody sent it; without `id` it does not exist yet. */
 type OwnedRecord = { id: string | null; userId: string | null };
 
+/**
+ * By who the person is, with the switch on or off, whatever other rights somebody has. Only the Owner and HR see facts about a
+ * person such as a disability, and the reasons for what is decided.
+ */
+export const isOwnerOrHr = ({ role, isHr }: Pick<RequestUser, 'role' | 'isHr'>): boolean => role === RoleName.OWNER || !!isHr;
+
 /** Whether a record is somebody's own. The Owner's never counts as such: nobody else could change it. */
 export const isOwnRecord = (user: Pick<Person, 'id' | 'role' | 'ownEmployeeId'>, { id, userId }: OwnedRecord): boolean =>
   user.role !== RoleName.OWNER && (userId === user.id || (!!id && id === user.ownEmployeeId));
@@ -51,12 +57,12 @@ export class HrRules {
 
   /** Showing a one-time code and approving a phone let somebody in, so an Admin does neither, with the switch on or off. */
   get mayLetIn(): boolean {
-    return this.isOwner || !!this.user.isHr;
+    return isOwnerOrHr(this.user);
   }
 
   /** By who the person is, not by "everybody but the Admin": a role can be given the right to change staff. */
   get mayChangePeople(): boolean {
-    return !this.isOn || this.isOwner || !!this.user.isHr;
+    return !this.isOn || isOwnerOrHr(this.user);
   }
 
   assertMayChangePeople(message = 'Only the Owner and HR can change staff records.'): void {
@@ -67,7 +73,12 @@ export class HrRules {
 
   /** Whether this is the person's own record, which only the Owner may change where it touches pay or the job. */
   isOwn(employee: OwnedRecord): boolean {
-    return this.isOn && isOwnRecord(this.user, employee);
+    return this.isOn && this.isTheirs(employee);
+  }
+
+  /** The same also while the company has no HR role: for what nobody but the Owner decides about themselves. */
+  isTheirs(employee: OwnedRecord): boolean {
+    return isOwnRecord(this.user, employee);
   }
 
   /** The same whether the company has an HR role or not: nobody decides about what they ask for themself. */

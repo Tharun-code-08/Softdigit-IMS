@@ -1,6 +1,6 @@
 import { RoleName } from '@prisma/client';
 import type { RequestUser } from '../types/request-user';
-import { HrOffice, isOwnRecord } from './hr-office.service';
+import { HrOffice, isOwnerOrHr, isOwnRecord } from './hr-office.service';
 
 const person = (role: RoleName, more: Partial<RequestUser> = {}) => ({ id: 'me', companyId: 'co-1', role, permissions: [], ...more }) as unknown as RequestUser;
 const rulesFor = (user: RequestUser, isOn: boolean) => {
@@ -46,9 +46,22 @@ describe('HrOffice', () => {
     expect([OTHERS, { id: null, userId: null }].map((record) => isOwnRecord(person(RoleName.ADMIN), record))).toEqual([false, false]);
   });
 
+  it('knows whose record it is also without an HR role; the Owner has none that is closed to them', async () => {
+    const admin = await rulesFor(person(RoleName.ADMIN), false);
+    expect([admin.isTheirs(MINE), admin.isOwn(MINE), admin.isTheirs(OTHERS)]).toEqual([true, false, false]);
+    expect((await rulesFor(person(RoleName.ADMIN, { ownEmployeeId: 'e-2' }), false)).isTheirs(OTHERS)).toBe(true);
+    expect((await rulesFor(person(RoleName.OWNER), true)).isTheirs(MINE)).toBe(false);
+  });
+
   it.each([RoleName.ADMIN, RoleName.SALES, RoleName.INVENTORY_MANAGER])('lets %s change nobody, whatever rights the role was given', async (role) => {
     const rules = await rulesFor(person(role, { permissions: ['employee:write'] }), true);
     expect(() => rules.assertMayChangePeople()).toThrow(refusal('PEOPLE_READ_ONLY'));
+  });
+
+  it('knows the Owner and HR by the role and the mark alone, whatever else somebody may do', () => {
+    expect([person(RoleName.OWNER), person(RoleName.SALES, { isHr: true })].map(isOwnerOrHr)).toEqual([true, true]);
+    const rights = { permissions: ['employee:write', 'payroll:read', 'payroll:manage'] };
+    expect([person(RoleName.ADMIN, { ...rights, seesPay: true }), person(RoleName.ACCOUNTANT, rights)].map(isOwnerOrHr)).toEqual([false, false]);
   });
 
   it('keeps its rules for somebody who works for HR when the company is switched off', async () => {

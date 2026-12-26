@@ -23,6 +23,9 @@ const KINDS: Record<Tab, readonly ApprovalKind[]> = {
   // Another way of checking in settles it, and that is no decision of this page.
   DECIDED: APPROVAL_KINDS.filter((kind) => kind !== 'NOTICE'),
 };
+/** Only for a company that has this part. */
+const isOfExtra = (kind: string) => kind === 'EXTRA_TIME' || kind === 'HOLIDAY_WORK';
+
 
 /** Everything that waits for HR, in one list, what managers have to answer, and what was decided. */
 export function ApprovalsPage() {
@@ -42,7 +45,10 @@ export function ApprovalsPage() {
   const tab: Tab = tabInAddress === 'decided' ? 'DECIDED' : tabInAddress === 'managers' && hasLeave ? 'MANAGERS' : 'WAITING';
   const isDecided = tab === 'DECIDED';
   const tabs = (Object.keys(TABS) as Tab[]).filter((one) => hasLeave || one !== 'MANAGERS');
-  const kinds = KINDS[tab].filter((one) => hasLeave || one !== 'LEAVE');
+  // The number in the menu has read this already. Until it is here, a link to one of these kinds counts.
+  const { data: everywhere } = useApprovalCounts();
+  const hasExtra = everywhere ? everywhere.extra === true : isOfExtra(inAddress);
+  const kinds = KINDS[tab].filter((one) => (hasLeave || one !== 'LEAVE') && (hasExtra || !isOfExtra(one)));
   const kind = kinds.find((one) => one === inAddress);
   const forOwner = forWhom === 'owner' && tab === 'WAITING';
   const asked = { kind, shopId: shopIdOf(shop), forOwner };
@@ -93,7 +99,7 @@ export function ApprovalsPage() {
           <Button look="secondary" size="small" onClick={showAll}>Show everything</Button>
         </div>
       )}
-      {isDecided ? <DecidedList key={which} {...list} /> : <WaitingList key={`${tab} ${which}`} tab={tab} {...list} />}
+      {isDecided ? <DecidedList key={which} {...list} /> : <WaitingList key={`${tab} ${which}`} tab={tab} {...list} hasExtra={hasExtra} />}
       {openPerson && openDate && <DayDrawer key={open} employeeId={openPerson} date={dayIn(openDate, today)} onClose={() => setOpen(null)} />}
       {leave && <LeaveDrawer key={leave} id={leave} onClose={() => setLeave(null)} />}
     </>

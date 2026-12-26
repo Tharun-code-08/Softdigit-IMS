@@ -43,6 +43,8 @@ describe('the door of the HR pages', () => {
 
   it('asks for a fresh code at exactly these addresses; a bank change asks in its service', () => {
     expect(routes.filter(({ read }) => read(HR_CODE_KEY) === true).map(({ name }) => name).sort()).toEqual([
+      'BankAccountsController.add',
+      'BankAccountsController.takeBack',
       'EmployeesController.reveal',
       'HiddenPayController.set',
       'HrDocumentsController.open',

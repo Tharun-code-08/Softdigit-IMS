@@ -82,10 +82,11 @@ export class LeaveListsService {
     const count = takes.get(id)?.count ?? null;
     const halves = stored.map(({ date, ...half }) => ({ ...half, date: formatDay(date) })).sort(byHalf);
     const { notCounted } = countHalves(ask, rosterDays(roster.people.get(employeeId)!, roster.holidays, ask.from, ask.to));
+    const open = firstOpenDay(today);
     const mayChange = !user.apiKeyId && !user.supportSessionId && (!isOwnRecord(user, employee) || halves.some(({ date }) => date > formatDay(today)));
     return {
       ...rowOf(request, days.get(id)!, request.waitingAs && people.viewOf(waitsFor(request))),
-      version: request.version, canChange: request.status === 'APPROVED' && mayChange, firstOpenDay: formatDay(firstOpenDay(today)),
+      version: request.version, canChange: request.status === 'APPROVED' && mayChange, firstOpenDay: formatDay(open < start.from ? start.from : open),
       halves, takenOut: ask.takenOut, notCounted,
       left: balanceOf(person, types.find((type) => type.id === leave.typeId)!, start, asOfDay(person, start, today)).left,
       count, onlyOwner: isWaiting && isLeftToOwner(new HrRules(user, true), employee, people.personOf(employeeId).worksForHr),

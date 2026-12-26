@@ -25,6 +25,7 @@ import { BankYes } from '../hr-notice/bank-yes.service';
 import { bankYesMissing } from '../hr-notice/notice-refusals';
 import { workingPeriod } from '../hr-setup/roster-day';
 import { DocumentNumberService } from '../stock/document-number.service';
+import { addFirstAccounts, bringAccountsUpToDate, bringPersonUpToDate } from './account-store';
 import { assertDepartmentOpen } from './departments.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import type { EmployeesExportedDto } from './dto/employees-exported.dto';
@@ -42,6 +43,7 @@ import { pickAgain } from '../hr-leave/request-moves';
 import { assertUnchanged } from '../hr-setup/changed-meanwhile';
 import { BEHIND_AN_IMPORT } from '../hr-setup/hr-setup-changes';
 import { BANK_FIELDS, changedFields, recordHrChange, type HrChange } from './hr-history';
+import { lastChange } from './last-change';
 import { hasLeft, leavesWithoutDay } from './leaving';
 import { assertGender, assertNoFullAadhaar, assertNoNewerField, assertWholeRelative } from './person-fields';
 
@@ -364,6 +366,10 @@ export class EmployeesService {
         });
         await startJob(tx, added, user);
         const numbers = await this.saveNumbers(tx, companyId, added.id, dto);
+        if (BANK_FIELDS.some((field) => dto[field])) {
+          const now = new Date();
+          await addFirstAccounts(tx, { companyId, employeeId: added.id }, await companyToday(tx, companyId, now), { id: user.id, now });
+        }
         const stored = await tx.employee.findUniqueOrThrow({ where: { id: added.id }, include: savedInclude });
         const changes = [
           ...changedFields({}, stored, HISTORY_FIELDS),
@@ -409,22 +415,29 @@ export class EmployeesService {
     if (employeeCode) await this.assertCodeFree(companyId, employeeCode, user, id);
 
     const needsBankYes = BANK_FIELDS.some((field) => dto[field]) && (await this.bankYes.isNeeded(companyId));
+    const who = { companyId, employeeId: id };
+    const sendsBank = BANK_FIELDS.some((field) => dto[field] !== undefined);
+    // An account whose day has come goes into the record first, or this edit would change the one before it. In a transaction
+    // of its own, so that it stays when the edit is refused: the page that is loaded again has to show the new account.
+    if (sendsBank) await bringPersonUpToDate(this.prisma, who);
     const { employee, changes } = await this.prisma.$transaction(async (tx) => {
       // Also without another manager: a last day can take back a coming one.
       if (hasPeopleParts) await lockManagers(tx, companyId);
       // One edit at a time, and none while the start-up job moves this person's numbers. The record is read again under
       // the lock, or the history could name this person for a change somebody else made a moment ago.
       await tx.$queryRaw`SELECT id FROM employees WHERE id = ${id}::uuid FOR UPDATE`;
+      const clock = { now: new Date(), timeZone: await companyTimeZone(tx, companyId) };
+      const today = businessDate(clock.now, clock.timeZone);
+      // Again under the lock: midnight can have come since, or another change.
+      if (sendsBank) await bringAccountsUpToDate(tx, who, today, { id: null, now: clock.now });
       const current = await tx.employee.findUniqueOrThrow({ where: { id }, include: { secrets: secretsSelect } });
-      if (hasPeopleParts && dto.version !== undefined && dto.version !== current.recordVersion) await assertUnchanged(tx, dto.version, { version: current.recordVersion, ...(await this.lastChange(tx, companyId, id)) });
+      if (hasPeopleParts && dto.version !== undefined && dto.version !== current.recordVersion) await assertUnchanged(tx, dto.version, { version: current.recordVersion, ...(await lastChange(tx, who)) });
       const isHidden = isPayHiddenFrom(user, current);
       // By what is sent, not by what differs: otherwise the answer would say whether a guess is right.
       if (isHidden && [...PAY_FIELDS, ...PRIVATE_FIELDS].some((field) => dto[field] !== undefined)) throw new PayHidden();
       this.assertNewerRules(hasPeopleParts, dto, current);
       // The form sends every field, and somebody who left keeps a department that is in the archive now.
       if (dto.departmentId !== current.departmentId) await assertDepartmentOpen(tx, companyId, dto.departmentId);
-      const clock = { now: new Date(), timeZone: await companyTimeZone(tx, companyId) };
-      const today = businessDate(clock.now, clock.timeZone);
       const { status = current.status, isActive = current.isActive } = dto;
       const writeToday = leavesWithoutDay(current, { status, isActive, exitDate: exitDate === undefined ? current.exitDate : exitDate });
       const numbers = await this.saveNumbers(tx, companyId, id, dto);
@@ -487,6 +500,7 @@ export class EmployeesService {
       const bankChanges = changes.filter(({ field }) => (BANK_FIELDS as readonly string[]).includes(field));
       if (bankChanges.length) assertHrCode(user);
       if (needsBankYes && bankChanges.some(({ to }) => to)) await this.bankYes.assertGiven(tx, companyId, id);
+      if (bankChanges.length) await bringAccountsUpToDate(tx, who, today, { id: user.id, now: clock.now });
       // The number and the link decide who gets in with the phone app.
       if (isHidden && changes.some(({ field }) => field === 'phone' || field === 'userId')) throw new PayHidden();
       if (rules.isOn && changes.some(({ field }) => field === 'phone' || field === 'userId')) {
@@ -552,12 +566,6 @@ export class EmployeesService {
   private async keepChange(tx: Prisma.TransactionClient, user: RequestUser, id: string, changes: HrChange[]) {
     await recordHrChange(tx, user, { action: 'EMPLOYEE_CHANGED', employeeId: id, changes });
     return tx.employee.update({ where: { id }, data: { recordVersion: { increment: 1 } }, select: { recordVersion: true } });
-  }
-
-  /** Who changed the person last on the form, and when. What the clock changed has a reason. */
-  private async lastChange(tx: Prisma.TransactionClient, companyId: string, employeeId: string) {
-    const last = await tx.hrHistory.findFirst({ where: { companyId, employeeId, action: 'EMPLOYEE_CHANGED', reason: null }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { actorId: true, createdAt: true } });
-    return { changedById: last?.actorId ?? null, changedAt: last?.createdAt ?? new Date() };
   }
 
   /** The general log says that something changed and which fields. The values are in the HR history only. */

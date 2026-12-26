@@ -123,7 +123,7 @@ describe('Leave over HTTP (e2e)', () => {
     expect(numbers(body.data[0])).toEqual({ Earned: 16, Casual: 13.5, Sick: 12, 'Days owed': 0, Unpaid: null });
 
     // The job writes down what the page shows, and changes no number.
-    await app.get(LeaveCreditsProcessor, { strict: false }).process();
+    await app.get(LeaveCreditsProcessor, { strict: false }).process({ name: 'hr-leave-credits-hourly' });
     expect((await read(`/hr-leave/balances/${asha}?year=${year}`)).lines.filter(({ kind }: Json) => kind === 'CREDIT').map(({ id, by }: Json) => [typeof id, by])).toEqual(Array(3).fill(['string', null]));
     const after = unwrap<Json>((await send('post', `/hr-leave/balances/${asha}/lines`, line(casual, { days: -0.5, reason: 'Half a day before Pongal' })).expect(201)).body)!;
     expect(numbers(after)).toMatchObject({ Casual: 13 });
@@ -191,7 +191,7 @@ describe('Leave over HTTP (e2e)', () => {
     expect(await answer(send('get', '/hr-leave/balances'))).toBe('403 NOT_SWITCHED_ON');
     expect((await read<Json[]>('/hr-setup-list')).map(({ group }) => group)).not.toContain('LEAVE');
     // A switch closes the pages, and people get their days all the same.
-    await app.get(LeaveCreditsProcessor, { strict: false }).process();
+    await app.get(LeaveCreditsProcessor, { strict: false }).process({ name: 'hr-leave-credits-hourly' });
     expect(await prisma.hrLeaveLine.count({ where: { employeeId: devi } })).toBe(3);
     await flag('hr-attendance', true);
     expect((await read(`/hr-leave/balances/${devi}`)).lines).toHaveLength(3);

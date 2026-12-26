@@ -660,7 +660,7 @@ const MIGRATION = join(__dirname, '../prisma/migrations/20270721050000_hr_correc
         request: { id: sent.id, asked: sent.asked, recorded: sent.recorded }, day: { date: '2026-12-21', punches: [{ id: punch.id }] },
       });
       expect(list.data.find(({ kind }) => kind === 'CHECK_OUT')).toMatchObject({ alone: null, forgotten: 1, day: { closedAt: india('19 18:00') } });
-      expect(await counts(of)).toEqual({ total: 4, kinds: { CORRECTION: 1, CHECK_IN: 1, CHECK_OUT: 1, DAY: 1, LEAVE: 0, NEW_PHONE: 0, NOTICE: 0 }, forOwner: 0, withManagers: 0 });
+      expect(await counts(of)).toEqual({ total: 4, kinds: { CORRECTION: 1, CHECK_IN: 1, CHECK_OUT: 1, DAY: 1, EXTRA_TIME: 0, HOLIDAY_WORK: 0, LEAVE: 0, NEW_PHONE: 0, NOTICE: 0 }, forOwner: 0, withManagers: 0, extra: false });
       for (const kind of ['CORRECTION', 'CHECK_IN', 'CHECK_OUT', 'DAY', 'NEW_PHONE'] as const) expect(short(await waiting(of, { kind }))).toEqual(short(list).filter((line) => line.startsWith(kind)));
 
       // The same days as in the month of the attendance page.

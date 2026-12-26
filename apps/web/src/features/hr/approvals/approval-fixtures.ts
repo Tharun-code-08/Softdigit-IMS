@@ -1,5 +1,6 @@
 import type { AskedCorrection } from '@/hooks/use-attendance';
 import type { Approval, Decided } from '@/hooks/use-hr-approvals';
+import { extraTime, holidayWork } from '../extra/extra-fixtures';
 import { asha, at, closed, day, empty, punch, ravi } from '../attendance/attendance-fixtures';
 
 /** Made-up lines for the tests. It is 23 December 2026 in the company. */
@@ -33,4 +34,11 @@ export const leave = (patch: Partial<Approval> = {}): Approval => ({
 });
 export const decided = (patch: Partial<Decided> = {}): Decided => ({
   ...asha, id: 'r1', kind: 'CORRECTION', date: '2026-12-21', decision: 'APPROVED', at: at('10:00', '2026-12-22'), by: 'Meena', comment: null, request: askedFor(), leave: null, punch: null, times: null, result: null, phoneName: null, ...patch,
+});
+/** Of Saturday, 16 January 2027. */
+export const extraLine = (patch: Partial<Approval> = {}, extra = extraTime()): Approval => ({
+  ...base, id: `e1:${extra.date}:${extra.part}`, kind: 'EXTRA_TIME', date: extra.date, since: at('18:00', extra.date), day: day({ date: extra.date, workedMinutes: 600 }), extra, holidayWork: null, ...patch,
+});
+export const holidayLine = (patch: Partial<Approval> = {}, work = holidayWork()): Approval => ({
+  ...base, id: `e1:${work.date}:HOLIDAY`, kind: 'HOLIDAY_WORK', date: work.date, since: at('18:00', work.date), day: day({ date: work.date, holiday: work.holiday, workedMinutes: work.workedMinutes }), extra: null, holidayWork: work, ...patch,
 });

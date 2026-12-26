@@ -16,9 +16,12 @@ import { askedOf } from './correction-requests';
 import { seenOf } from './day-changes';
 import { countDays, forgotCheckOut, isWaiting, monthDay, type MonthDay } from './day-counts';
 import type { Day } from './day-result';
+import { dayExtra, type DayExtra } from './extra-day';
+import { clockFor, type ExtraView } from './extra-days';
+import { loadExtra } from './extra.loader';
 import type { AskedCorrectionDto } from './my-corrections.dto';
 import { listPeople, openForHr, personOf, type Listed } from './people';
-import { loadDays, monthOf } from './person-days';
+import { loadDays, monthOf, type AskedPeople, type PersonDays } from './person-days';
 import { placeOf, type PlacedRow } from './today';
 
 const MONTH_PAGE = 60;
@@ -27,7 +30,7 @@ const MAX_EXPORTED_DAYS = 400;
 
 export type DayRow = PersonDto & { day: Day; waiting: boolean };
 export type MonthRow = PersonDto & { waiting: number; late: number; absent: number; days: MonthDay[] };
-export type PersonDay = DayRow & { request: AskedCorrectionDto | null; forgottenThisMonth: number; canChange: boolean; mayOpenPhotos: boolean; seen: string };
+export type PersonDay = DayRow & { request: AskedCorrectionDto | null; forgottenThisMonth: number; canChange: boolean; mayOpenPhotos: boolean; seen: string; extra: DayExtra | null };
 
 /** What HR sees of everybody's attendance. */
 @Injectable()
@@ -75,23 +78,32 @@ export class AttendanceService {
     const employeeId = asked.toLowerCase();
     const { companyId, office, now, timeZone } = await this.open(user);
     const [from, to] = monthOf(parseDay(date));
-    const [employee, request, daysOf] = await Promise.all([
+    const hasExtra = await this.hrOffice.has(companyId, 'hr-month-close');
+    const [employee, request, found] = await Promise.all([
       this.prisma.employee.findFirst({ where: { id: employeeId, companyId }, select: { id: true, name: true, employeeCode: true, designation: true, userId: true } }),
       this.prisma.hrCorrectionRequest.findFirst({ where: { companyId, employeeId, date: parseDay(date), status: 'WAITING' } }),
-      loadDays(this.prisma, { companyId, employeeIds: [employeeId], from, to, now, timeZone }),
+      this.daysOf(hasExtra, { companyId, employeeIds: [employeeId], from, to, now, timeZone }),
     ]);
-    const theirs = daysOf.get(employeeId);
+    const theirs = found.get(employeeId)?.theirs;
+    const view = found.get(employeeId)?.view;
     if (!employee || !theirs) throw new NotFoundException('Employee not found.');
     const day = theirs.days.find((one) => one.date === date)!;
     const isOpen = parseDay(date) >= firstOpenDay(businessDate(now, timeZone));
     return {
       ...dayRow(employee, theirs.person, day),
       request: request && askedOf(request),
-      forgottenThisMonth: theirs.days.filter((one) => forgotCheckOut(one, { now, timeZone })).length,
+      forgottenThisMonth: theirs.days.filter((one) => one.date.startsWith(date.slice(0, 7)) && forgotCheckOut(one, { now, timeZone })).length,
       canChange: isOpen && !office.isOwn(employee),
       mayOpenPhotos: holdsPermission(user.permissions ?? [], 'attendance:private'),
       seen: seenOf(theirs, day),
+      extra: view ? dayExtra(view, date, office.isTheirs(employee)) : null,
     };
+  }
+
+  /** With extra time the weeks at both ends are whole, so there can be more days than asked for. */
+  private async daysOf(hasExtra: boolean, { now, timeZone, ...asked }: AskedPeople): Promise<Map<string, { theirs: PersonDays; view?: ExtraView }>> {
+    if (hasExtra) return loadExtra(this.prisma, { ...asked, clock: clockFor(now, timeZone) });
+    return new Map([...(await loadDays(this.prisma, { ...asked, now, timeZone }))].map(([id, theirs]) => [id, { theirs }]));
   }
 
   /** The page makes the file itself, and says so here before it does. */

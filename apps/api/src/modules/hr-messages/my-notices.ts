@@ -83,12 +83,17 @@ function lastDay(changes: HrChange[]): Text[] {
   return [{ kind: 'LAST_DAY', title, about: day && short(day), target: to('PROFILE') }];
 }
 
+const NOT_RIGHT = 'Not right? Tell HR now';
+const account = (title: string, about: string | null): Text[] => [{ kind: 'BANK_ACCOUNT', title, about, target: to('PROFILE') }];
+/** With its first day, when that is to come. */
+const accountSet = (first: string | null) => account('Your bank details were changed', first ? `${first}. ${NOT_RIGHT}` : NOT_RIGHT);
+
 function record(changes: HrChange[], today: string): Text[] {
   return [
     ...work(changes, today),
     ...lastDay(changes),
-    ...(has(changes, 'bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId') ? [{ kind: 'BANK_ACCOUNT' as const, title: 'Your bank details were changed', about: 'Not right? Tell HR now', target: to('PROFILE') }] : []),
-    ...(has(changes, 'phone') ? [{ kind: 'NEW_NUMBER' as const, title: 'Your mobile number was changed', about: 'Not right? Tell HR now', target: to('PROFILE') }] : []),
+    ...(has(changes, 'bankAccountName', 'bankAccountNumber', 'bankIfsc', 'upiId') ? accountSet(null) : []),
+    ...(has(changes, 'phone') ? [{ kind: 'NEW_NUMBER' as const, title: 'Your mobile number was changed', about: NOT_RIGHT, target: to('PROFILE') }] : []),
   ];
 }
 
@@ -116,6 +121,8 @@ const TOLD: Partial<Record<HrAction, (changes: HrChange[], today: string) => Tex
   CHECK_IN_RULE_TAKEN_BACK: () => rule(null),
   LEAVE_DAYS_ADJUSTED: () => [{ kind: 'LEAVE_BALANCE', title: 'Your days of leave were changed', about: null, target: to('LEAVE') }],
   EMPLOYEE_CHANGED: record,
+  BANK_ACCOUNT_SET: (changes, today) => accountSet(starts(changes, 'from', today)),
+  BANK_ACCOUNT_TAKEN_BACK: () => account('A change of your bank details was taken back', null),
   JOB_CHANGED: work,
   JOB_CHANGE_TAKEN_BACK: () => [{ kind: 'WORK', title: 'A change of your work was taken back', about: null, target: to('PROFILE') }],
   LAST_DAY_SET: lastDay,
