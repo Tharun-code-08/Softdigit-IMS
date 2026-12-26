@@ -49,7 +49,7 @@ beforeEach(() => {
   api.get.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
     if (url === '/auth/hr-access') return ok({ applies: true, can: { changePeople: true }, state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null });
     if (!(url in answers)) throw refusal(404, 'NOT_FOUND', 'No answer here.');
-    return ok(answers[url](config?.params ?? {}));
+    return ok(await answers[url](config?.params ?? {}));
   });
   api.post.mockReset().mockResolvedValue(ok(year(DONE)));
 });
@@ -112,6 +112,22 @@ describe('Year end', () => {
     await waitFor(() => expect(api.post.mock.calls[0][1]).toMatchObject({ checked: 'b'.repeat(64) }));
   });
 
+  it('does not ask again and again while the pages cannot be read anew', async () => {
+    let reads = 0;
+    answers['/hr-leave/years/2026'] = ({ cursor }) => {
+      reads += 1;
+      // Later than the page is drawn again, as over a network: only then does the page see that it reads.
+      if (reads > 2) return new Promise((_, reject) => { setTimeout(() => reject(refusal(500, 'BROKEN', 'Not now.')), 20); });
+      return { ...year(), checked: cursor ? 'b'.repeat(64) : CHECKED, types: [EARNED], lines: [cursor ? line({ person: { ...asha, employeeId: 'e2', name: 'Bala' } }) : line()], nextCursor: cursor ? null : 100 };
+    };
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: /more/i }));
+    await waitFor(() => expect(reads).toBe(3));
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    expect(reads).toBe(3);
+    expect(screen.getByText('Bala')).toBeInTheDocument();
+  });
+
   it('takes another number between the least and all of it, with a reason, and sends it with the yes', async () => {
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Change: Asha Rao, Earned leave' }));
@@ -128,9 +144,29 @@ describe('Year end', () => {
     press(box, 'Use this number');
     expect(await screen.findByText('Changed from 45')).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
+    expect(screen.getByText('You have changed 1 number. It counts once you confirm the year.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm the year' }));
     press(await window_('Confirm the leave year 2026?'), 'Confirm');
     await waitFor(() => expect(api.post.mock.calls[0][1]).toMatchObject({ changes: [{ employeeId: 'e1', typeId: 'earned', carriedOver: 48, reason: 'Leave was rejected' }] }));
+  });
+
+  it('marks a number that is not possible any more, and says whose it is', async () => {
+    api.post.mockReset().mockRejectedValue(refusal(409, 'NOT_POSSIBLE', 'Asha Rao, Earned leave: choose from 45 to 47 days.'));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change: Asha Rao, Earned leave' }));
+    const box = await window_('Change what comes over');
+    fill(box.getByRole('textbox', { name: /Days that come over/ }), '48');
+    fill(box.getByRole('textbox', { name: /Reason/ }), 'Leave was rejected');
+    press(box, 'Use this number');
+    expect(await screen.findByText('Changed from 45')).toBeInTheDocument();
+    // Three days of December were taken meanwhile.
+    answers['/hr-leave/years/2026'] = () => ({ ...year(), checked: 'b'.repeat(64), types: [EARNED], lines: [line({ left: 47, lapses: 2 })], nextCursor: null });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm the year' }));
+    const yes = await window_('Confirm the leave year 2026?');
+    press(yes, 'Confirm');
+    expect(await yes.findByText('Asha Rao, Earned leave: choose from 45 to 47 days.')).toBeInTheDocument();
+    expect(await screen.findByText('Change it again: 45 to 47')).toBeInTheDocument();
+    expect(screen.queryByText('-1')).not.toBeInTheDocument();
   });
 
   it('says why a year waits, and who confirmed one', async () => {

@@ -15,6 +15,8 @@ export function firstDayToAsk(settings: readonly RuleLine[], today: Date): Date 
   const open = firstOpenDay(today);
   return first > open ? first : open;
 }
+/** The same where something else begins later, such as leave or the job: no day before it can be asked for. */
+export const latestDay = (first: Date, ...others: (Date | null)[]): Date => others.reduce<Date>((latest, day) => (day && day > latest ? day : latest), first);
 /** For how many months the app shows the requests of a person. */
 export const SHOWN_MONTHS = 12;
 
