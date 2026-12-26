@@ -137,6 +137,10 @@ is used on, still show on the employee's page without it. A new phone waits unti
 While attendance is switched on, the tab "Login and phones" always shows, if only with the card "How this person checks
 in".
 
+The HR app shows a manager the people who report to them, and an Owner everybody: `GET /hr/team/today` and, for the chart,
+`GET /hr/team/on-time`. The days are those of the attendance page. It never has a photo, a distance, pay or the type of
+leave. It needs attendance switched on, and somebody who gets another manager is gone from it at once.
+
 ## The door
 
 In a company with an HR role, the Owner, HR and everybody who sees salaries open HR with a code from their two-step
