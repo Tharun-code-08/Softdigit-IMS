@@ -63,6 +63,8 @@ export type CoverPerson = {
   employee: { id: string; name: string; employeeCode: string };
   version: number;
   mayDecide: boolean;
+  /** Only for the Owner, about somebody whose pay they have hidden: no run of HR holds this person. */
+  isPayHidden?: true;
   pay: string | null;
   wages: string | null;
   hours: number | null;

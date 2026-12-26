@@ -16,7 +16,7 @@ export type PricedEntry = PayLineEntry & {
   endTypedOn: Date | null;
   voidedOn: Date | null;
 };
-export type PricedLine = PayLineSpan & Pick<PricedEntry, 'componentId' | 'unit' | 'amount' | 'payType'>;
+export type PricedLine = PayLineSpan & Pick<PricedEntry, 'componentId' | 'unit' | 'amount' | 'payType' | 'createdAt'>;
 
 /** `percentOfId`: the part it is a percentage of. That one is always an amount. */
 export type PricedPart = Pick<SalaryComponent, 'id' | 'name' | 'type' | 'wageGroup' | 'percentOfId'>;

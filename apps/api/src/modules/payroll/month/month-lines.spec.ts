@@ -2,8 +2,8 @@ import type { PricedEntry } from '../pay-amounts';
 import { entry } from '../pay-entries.testing';
 import { parseDay } from '../pay-lines';
 import { calcHash, type MonthLine, monthPay, partPays, type RunRules, typedLines } from './month-lines';
-import { amountOf, december, january, november, numberOf, PARTS, personWith } from './month.testing';
-import { employedIn } from './person-month';
+import { amountOf, december, IN_BOTH, january, november, numberOf, PARTS, personWith, REGISTERED } from './month.testing';
+import { employedIn, personMonth, type PersonMonth } from './person-month';
 import { type MonthInput, typedDays } from './typed-inputs';
 
 type Here = { month?: typeof november; joins?: string; leaves?: string };
@@ -121,12 +121,18 @@ it('a deduction of the pay is its last amount of the month, in full', () => {
   expect(paid([basic(18_000), union(100)], [], { joins: '2026-11-18' })).toEqual(['Basic pay 7800.00', 'Union fee 100.00']);
 });
 
+it('an income tax and a court order are deductions without a part', () => {
+  expect(typedLines([amountOf('INCOME_TAX', 500), amountOf('COURT_ORDER', 2_000)], PARTS)).toMatchObject([
+    { kind: 'INCOME_TAX', source: 'INPUT', componentId: null, name: 'Income tax', type: 'DEDUCTION', wageGroup: null }, { kind: 'COURT_ORDER', source: 'INPUT', componentId: null, name: 'Court order', type: 'DEDUCTION', wageGroup: null },
+  ]);
+});
+
 it('typed amounts stand as they were typed, in that order', () => {
   const inputs = [amountOf('EARNING', 5_000, 'bonus'), amountOf('DEDUCTION', '1000.50', 'damage'), amountOf('ARREARS_BY_HAND', 750)];
   expect(typedLines([...inputs].reverse(), PARTS).map(({ amount, ...line }) => ({ ...line, amount: amount.toFixed(2) }))).toEqual([
-    { kind: 'BONUS', source: 'INPUT', componentId: 'bonus', inputId: inputs[0].id, name: 'Festival bonus', type: 'EARNING', amount: '5000.00', detail: null },
-    { kind: 'DAMAGE', source: 'INPUT', componentId: 'damage', inputId: inputs[1].id, name: 'Damage', type: 'DEDUCTION', amount: '1000.50', detail: null },
-    { kind: 'ARREARS_BY_HAND', source: 'INPUT', componentId: null, inputId: inputs[2].id, name: 'Arrears', type: 'EARNING', amount: '750.00', detail: null },
+    { kind: 'BONUS', source: 'INPUT', componentId: 'bonus', inputId: inputs[0].id, owedId: null, name: 'Festival bonus', type: 'EARNING', wageGroup: 'ALLOWANCE', amount: '5000.00', detail: null },
+    { kind: 'DAMAGE', source: 'INPUT', componentId: 'damage', inputId: inputs[1].id, owedId: null, name: 'Damage', type: 'DEDUCTION', wageGroup: null, amount: '1000.50', detail: null },
+    { kind: 'ARREARS_BY_HAND', source: 'INPUT', componentId: null, inputId: inputs[2].id, owedId: null, name: 'Arrears', type: 'EARNING', wageGroup: 'FULL', amount: '750.00', detail: null },
   ]);
 });
 
@@ -158,7 +164,7 @@ it('the rate of a line is the average over all days that are paid by the hour, t
   const rates = [perHour(90), perHour(100, '2026-11-11'), entry('rent', 33.33, '2026-01-01', PERCENT)];
   const lines = linesOf(rates, [hours(150), free(2), extra(3)]);
   // 90 for 10 days and 100 for 20 days: 96.666...
-  expect(lines.map(({ name, amount, detail }) => [name, amount.toFixed(2), detail?.of !== 'MONTH' && detail?.of !== 'HOLIDAY' && detail?.rate])).toEqual([
+  expect(lines.map(({ name, amount, detail }) => [name, amount.toFixed(2), detail && 'rate' in detail && detail.rate])).toEqual([
     ['Basic pay', '16046.67', '96.67'], ['House rent', '5348.35', '32.22'], ['Extra time', '773.31', '128.89'],
   ]);
   expect(linesOf([perHour(90), perHour(100, '2026-11-16')], [hours(200)])[0].detail).toMatchObject({ rate: '95.00' });
@@ -170,23 +176,36 @@ it('the rate of a line is the average over all days that are paid by the hour, t
 describe('the fingerprint of a payslip', () => {
   const RULES: RunRules = { DAYS_FROM: 'TYPED' };
   const lines = linesOf([basic(18_000), entry('union', 100, '2026-01-01')], [unpaid(1), amountOf('EARNING', 500, 'bonus')]);
-  const before = calcHash(RULES, lines);
+  /** The same payslip, for somebody who is in PF and ESI, or in neither. */
+  const statutoryFor = (company: typeof REGISTERED) => (personMonth(personWith([basic(18_000)], [], IN_BOTH), company, november) as PersonMonth).statutory;
+  const statutory = statutoryFor(REGISTERED);
+  const before = calcHash(RULES, lines, statutory);
   const withFirst = (more: Partial<MonthLine>) => [{ ...lines[0], ...more }, ...lines.slice(1)];
 
   it('is the same for the same lines in another order', () => {
     expect(before).toMatch(/^[0-9a-f]{64}$/);
-    expect(calcHash(RULES, [...lines].reverse())).toBe(before);
+    expect(calcHash(RULES, [...lines].reverse(), statutoryFor(REGISTERED))).toBe(before);
   });
 
   it('is another one with another name, number, input or rule', () => {
     const typedAgain = lines.map((line) => (line.inputId ? { ...line, inputId: 'another' } : line));
     const others = [
-      calcHash(RULES, withFirst({ name: 'Wages' })),
-      calcHash(RULES, withFirst({ amount: lines[0].amount.plus('0.01') })),
-      calcHash(RULES, withFirst({ detail: { ...lines[0].detail!, unpaidDays: '2' } as MonthLine['detail'] })),
-      calcHash(RULES, typedAgain),
-      calcHash({ DAYS_FROM: 'OTHER' } as unknown as RunRules, lines),
+      calcHash(RULES, withFirst({ name: 'Wages' }), statutory),
+      calcHash(RULES, withFirst({ amount: lines[0].amount.plus('0.01') }), statutory),
+      calcHash(RULES, withFirst({ detail: { ...lines[0].detail!, unpaidDays: '2' } as MonthLine['detail'] }), statutory),
+      calcHash(RULES, withFirst({ wageGroup: 'ALLOWANCE' }), statutory),
+      calcHash(RULES, typedAgain, statutory),
+      calcHash({ DAYS_FROM: 'OTHER' } as unknown as RunRules, lines, statutory),
     ];
-    expect(new Set([before, ...others]).size).toBe(6);
+    expect(new Set([before, ...others]).size).toBe(7);
+  });
+
+  it('is another one with other wages, amounts of the company, covers or values of the law', () => {
+    const { pf, esi, wages, law } = statutory;
+    const others = [
+      statutoryFor({ ...REGISTERED, pfSince: null, esiSince: null }), { ...statutory, wages: wages.plus('0.01') }, { ...statutory, esi: { ...esi!, employer: esi!.employer.plus(1) } },
+      { ...statutory, pf: { ...pf!, cover: { ...pf!.cover, employeeOn: 'FULL_PAY' as const } } }, { ...statutory, law: { ...law, PF_RATE: '2027-01-01' } },
+    ];
+    expect(new Set([before, ...others.map((other) => calcHash(RULES, lines, other))]).size).toBe(6);
   });
 });

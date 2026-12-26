@@ -45,6 +45,8 @@ export class CoversService {
         employee: { id: person.id, name: person.name, employeeCode: person.employeeCode },
         version: seesAll ? (person.statutory?.version ?? 0) : 0,
         mayDecide: mayDecide(user, rules, person),
+        // Only the Owner gets this far with one.
+        ...(person.payHiddenAt && { isPayHidden: true }),
         pay: wholeMonth?.pay ?? null, wages: wholeMonth?.wages ?? null, hours: wholeMonth?.hours ?? null,
         pf: company.pfSince && { now: pfIn(person.pf, now)?.cover ?? null, open: shownOpen(open.pf) },
         // Only the Owner and HR are told about ESI, as on the page of the person.

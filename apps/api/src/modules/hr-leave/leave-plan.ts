@@ -4,7 +4,7 @@ import { firstOpenDay, refused } from '../hr-setup/refusals';
 import { rosterDays, type RosterHoliday, type RosterPerson } from '../hr-setup/roster-day';
 import { loadRoster } from '../hr-setup/roster.loader';
 import { versionOn } from '../hr-setup/shift-times';
-import { formatDay, parseDay } from '../payroll/pay-lines';
+import { dayAfter, formatDay, parseDay } from '../payroll/pay-lines';
 import { groupBy } from '../payroll/run-staff';
 import { permissionHalves } from '../hr-permission/permission.loader';
 import { isFor } from './credits';
@@ -49,11 +49,12 @@ export type Wanted = { requestId: string; typeId: string; ask: LeaveAsk };
 /** What it would take if it were approved now. */
 export type Takes = { type: TypeFacts; settled: Settled; count: LeaveCount; notCounted: NotCounted[]; notWorking: string | null };
 
-export function whatItTakes({ facts: { types, start, today }, roster, stored }: Planning, person: LeaveStaff, { requestId, typeId, ask }: Wanted): Takes {
+/** `isOwn`: HR records it for themself, and changes nothing about their own days until today, also not what is paid. */
+export function whatItTakes({ facts: { types, start, today }, roster, stored }: Planning, person: LeaveStaff, { requestId, typeId, ask }: Wanted, { isOwn = false } = {}): Takes {
   const type = types.find(({ id }) => id === typeId)!;
   const { halves, notCounted, notWorking } = countHalves(ask, rosterDays(roster.people.get(person.id)!, roster.holidays, ask.from, ask.to));
   const settled = settle(person, new Map(types.map((one) => [one.id, one])), start, {
-    stored: stored.get(person.id) ?? [], counted: new Map([[requestId, { typeId, halves }]]), payFrom: formatDay(firstOpenDay(today)),
+    stored: stored.get(person.id) ?? [], counted: new Map([[requestId, { typeId, halves }]]), payFrom: formatDay(isOwn ? dayAfter(today) : firstOpenDay(today)),
   });
   return { type, settled, notCounted, notWorking, count: leaveCount(person, type, start, { from: ask.from, added: settled.added, notCounted }, today) };
 }
