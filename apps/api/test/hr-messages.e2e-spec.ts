@@ -319,6 +319,49 @@ const RIGHTS = ['employee:read', 'employee:write'];
       expect((await bell(of.owner.id)).map(([message, , isRead]) => [message, isRead])).toEqual([['1 request for a correction.', true], ['2 requests for a correction.', false]]);
     });
 
+    it('takes the unread notice away from somebody who no longer works for HR, and tells them again when they are back', async () => {
+      const of = await company();
+      const meena = await worker(of, 'Meena', { isHr: true, joiningDate: '2026-12-23' });
+      await standsForHr(meena);
+      const asha = await worker(of, 'Asha', { joiningDate: '2026-12-22' });
+      await works(asha, ['22']);
+      clock('23 08:01');
+      await ask(asha, '22');
+      await run('23 08:02');
+      expect(await bell(meena.userId)).toEqual([['1 request for a correction.', '/hr/approvals', false]]);
+
+      const worksForHr = (isHr: boolean) => prisma.companyMembership.updateMany({ where: { userId: meena.userId, companyId: of.companyId }, data: { isHr } });
+      await worksForHr(false);
+      await run('23 08:20');
+      expect(await bell(meena.userId)).toEqual([]);
+      // The Owner has it now.
+      expect(await bell(of.owner.id)).toHaveLength(1);
+      await worksForHr(true);
+      await run('23 08:40');
+      expect(await bell(meena.userId)).toEqual([['1 request for a correction.', '/hr/approvals', false]]);
+    });
+
+    it('takes every unread notice away while attendance is off, and leaves what was read', async () => {
+      const of = await company();
+      const asha = await worker(of, 'Asha', { joiningDate: '2026-12-21' });
+      await works(asha, ['21', '22']);
+      clock('23 08:01');
+      await ask(asha, '21');
+      await run('23 08:02');
+      await prisma.notification.updateMany({ where: { userId: of.owner.id, type: 'HR_WAITING' }, data: { isRead: true } });
+      clock('23 08:03');
+      await ask(asha, '22');
+      await run('23 08:04');
+      expect((await bell(of.owner.id)).map(([, , isRead]) => isRead)).toEqual([true, false]);
+
+      off.add(`${of.companyId} hr-attendance`);
+      await run('23 08:05');
+      expect((await bell(of.owner.id)).map(([, , isRead]) => isRead)).toEqual([true]);
+      off.delete(`${of.companyId} hr-attendance`);
+      await run('23 08:20');
+      expect((await bell(of.owner.id)).map(([message, , isRead]) => [message, isRead])).toEqual([['1 request for a correction.', true], ['2 requests for a correction.', false]]);
+    });
+
     it('tries the email again at the next look when the mail server is away', async () => {
       const of = await company();
       const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
