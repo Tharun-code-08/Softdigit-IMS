@@ -15,11 +15,14 @@ import { HrSettingsService } from '../src/modules/hr-settings/hr-settings.servic
 import { DuesService } from '../src/modules/payroll/dues/dues.service';
 import { HiddenPayService } from '../src/modules/payroll/hidden-pay.service';
 import type { fullRun } from '../src/modules/payroll/month/full-run';
+import { loadRun } from '../src/modules/payroll/month/month.loader';
+import { personRun } from '../src/modules/payroll/month/person-run';
 import type { NewPayInputDto } from '../src/modules/payroll/month/pay-inputs.dto';
 import { PayInputsService } from '../src/modules/payroll/month/pay-inputs.service';
 import { isNumberKind } from '../src/modules/payroll/month/typed-inputs';
 import { parseDay } from '../src/modules/payroll/pay-lines';
-import { monthStart } from '../src/modules/payroll/pay-months';
+import { monthOf } from '../src/modules/payroll/month-pay';
+import { monthsLater, monthStart, monthText } from '../src/modules/payroll/pay-months';
 import { PayslipsService } from '../src/modules/payroll/payslips/payslips.service';
 import { PayrollService } from '../src/modules/payroll/payroll.service';
 import type { Printed } from '../src/modules/payroll/run/printed';
@@ -947,6 +950,126 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
         await calculate(own, runId);
         // 27 days of 8 hours and the Sundays 7, 14 and 21.
         expect(await earned(runId)).toEqual(['21600.00']);
+      });
+
+      /** So that nobody has to decide anything about PF and ESI from month to month. */
+      const withoutPfAndEsi = ({ companyId }: Own) =>
+        prisma.hrPayroll.update({ where: { companyId }, data: { pfRegistered: false, pfCode: null, pfSince: null, esiRegistered: false, esiCode: null, esiSince: null } });
+
+      describe('of months that are paid', () => {
+        /** March and April are paid, and May is closed. The time is a month later than every one of these steps. */
+        async function paidTwice() {
+          const { own, employeeId } = await hourly();
+          await withoutPfAndEsi(own);
+          await close(own, employeeId, '2027-03');
+          await close(own, employeeId, '2027-04');
+          at('2027-05-03');
+          await review(own, await runOf(own, '2027-03'));
+          at('2027-05-04');
+          await review(own, await runOf(own, '2027-04'));
+          at('2027-06-02');
+          await close(own, employeeId, '2027-05');
+          return { own, employeeId };
+        }
+        /** What the run of May brings. `everything`: from all closed days of every month, as a last pay reads them. */
+        const inMay = (own: Own, employeeId: string, everything = false) => as(own, async () => {
+          const start = monthStart('2027-05');
+          const { people, ...company } = await loadRun(prisma, own.companyId, { id: null, month: start, reviewedAt: null, ...(everything && { other: { people: [employeeId], ownerOnly: false, type: 'LEAVER' as const } }) });
+          const person = people.find(({ id }) => id === employeeId)!;
+          const result = personRun(person, company, { id: null, month: monthOf(start), ownerOnly: false });
+          if (!result || 'problem' in result) throw new Error(result?.problem.text ?? 'Nothing');
+          const tooMuch = result.slips.flatMap(({ lines }) => lines.filter(({ detail }) => detail?.of === 'OVERPAID').map(({ amount }) => amount.toFixed(2)));
+          return { days: person.closedDays!.length, first: person.closedDays![0].date, tooMuch, slips: JSON.parse(JSON.stringify(result.slips)) as unknown };
+        });
+        /** The same payslips, whichever days are read. */
+        const sameInMay = async (own: Own, employeeId: string) => {
+          const [some, all] = [await inMay(own, employeeId), await inMay(own, employeeId, true)];
+          expect(some.slips).toEqual(all.slips);
+          expect(all.days).toBe(92);
+          return some;
+        };
+
+        it('none is read while nothing of them has changed', async () => {
+          const { own, employeeId } = await paidTwice();
+          // May, and the week that ends on its first day.
+          expect(await sameInMay(own, employeeId)).toMatchObject({ days: 37, first: '2027-04-25', tooMuch: [] });
+        });
+
+        it('a day that was changed since is settled as before, and so is one whose change was taken back', async () => {
+          const { own, employeeId } = await paidTwice();
+          const { id } = await prisma.hrPaidDayChange.create({
+            data: { companyId: own.companyId, employeeId, date: parseDay('2027-03-10'), first: 'ABSENT', second: 'ABSENT', pay: payDay('2027-03-10', own.shopId, { absent: true }), reason: 'Was not here', enteredAt: new Date() },
+          });
+          // The day, and the Sunday of its week.
+          expect(await sameInMay(own, employeeId)).toMatchObject({ first: '2027-03-01', tooMuch: ['1440.00'] });
+          await prisma.hrPaidDayChange.update({ where: { id }, data: { takenBackAt: new Date() } });
+          expect(await sameInMay(own, employeeId)).toMatchObject({ first: '2027-03-01', tooMuch: [] });
+        });
+
+        it('a month that was opened and closed again since is settled as before', async () => {
+          const { own, employeeId } = await paidTwice();
+          const [{ id }] = await prisma.hrMonthLock.findMany({ where: { companyId: own.companyId, month: parseDay('2027-03-01') } });
+          await prisma.hrMonthLock.update({ where: { id }, data: { reopenedAt: new Date(), reopenReason: 'One day was wrong' } });
+          await prisma.hrLockedDay.updateMany({ where: { lockId: id }, data: { standing: false } });
+          await close(own, employeeId, '2027-03', { '2027-03-10': { absent: true } });
+          expect(await sameInMay(own, employeeId)).toMatchObject({ first: '2027-03-01', tooMuch: ['1440.00'] });
+        });
+
+        it('200 people with twelve of them take as many queries as 3, and only the days of the month that is paid', async () => {
+          const year = Array.from({ length: 13 }, (_, later) => monthText(monthsLater(monthStart('2027-03'), later)));
+          const DRAFT = year[12];
+          const dayAfter = (month: string, day: string) => `${monthText(monthsLater(monthStart(month), 1))}-${day}`;
+          const paidFor = async (count: number) => {
+            at('2027-02-02');
+            const own = await payCompany();
+            const { companyId, shopId } = own;
+            await withoutPfAndEsi(own);
+            await startedFrom(prisma, companyId, year[0]);
+            await prisma.hrCompanyRule.updateMany({ where: { companyId, key: 'DAYS_FROM' }, data: { value: 'ATTENDANCE' } });
+            const staff = Array.from({ length: count }, () => ({ id: randomUUID(), companyId, shopId, employeeCode: `D-${++seq}`, name: `Worker ${seq}`, joiningDate: parseDay('2024-03-04') }));
+            await prisma.employee.createMany({ data: staff });
+            const day = parseDay('2026-01-01');
+            await prisma.employeeSalaryStructureLine.createMany({ data: staff.map(({ id }) => ({ companyId, employeeId: id, componentId: own.basic, amount: 18_000, payType: 'MONTHLY' as const, typedOn: day, createdAt: day, effectiveFrom: day })) });
+            await freeFromTax(prisma, companyId, ...staff.map(({ id }) => id));
+            let runId = '';
+            for (const month of year) {
+              at(dayAfter(month, '01'));
+              const first = parseDay(`${month}-01`);
+              const { id: lockId } = await prisma.hrMonthLock.create({ data: { companyId, month: first, key: randomUUID(), lockedAt: new Date() } });
+              const days = staff.flatMap(({ id: employeeId }) => Array.from({ length: monthOf(first).days }, (_, later) => {
+                const date = `${month}-${String(later + 1).padStart(2, '0')}`;
+                const isOff = parseDay(date).getUTCDay() === 0;
+                return { lockId, companyId, employeeId, date: parseDay(date), day: { state: 'DONE', kind: isOff ? 'OFF' : 'SHIFT', workedMinutes: isOff ? 0 : 480 }, pay: payDay(date, shopId, { isOff }) };
+              }));
+              for (let from = 0; from < days.length; from += 2000) await prisma.hrLockedDay.createMany({ data: days.slice(from, from + 2000) });
+              at(dayAfter(month, '02'));
+              runId = await runOf(own, month);
+              if (month !== DRAFT) await review(own, runId);
+            }
+            return { own, runId };
+          };
+          const measured = async (count: number) => {
+            const { own, runId } = await paidFor(count);
+            const [counts, rows, seconds]: number[][] = [[], [], []];
+            const steps = [() => read(own, runId), () => check(own, runId), () => review(own, runId), () => read(own, runId), () => sendBack(own, runId)];
+            // Whoever reads first asks for the time zone too.
+            for (const step of steps) await step();
+            for (const step of steps) {
+              const start = performance.now();
+              rows.push(await queries.mostRows('hr_locked_days', async () => { counts.push(await queries.of(step)); }));
+              seconds.push((performance.now() - start) / 1000);
+            }
+            const { netTotal } = await read(own, runId);
+            process.stdout.write(`${count} people with 12 paid months: ${rows.join(', ')} days, ${counts.join(', ')} queries, ${seconds.map((one) => one.toFixed(2)).join(', ')} s\n`);
+            return { counts, rows, seconds, netTotal };
+          };
+          const [few, many] = [await measured(3), await measured(200)];
+          expect([few.netTotal, many.netTotal]).toEqual(['54000.00', '3600000.00']);
+          expect(many.counts).toEqual(few.counts);
+          // March 2028 with its 31 days, and the six before it.
+          expect([Math.max(...few.rows), Math.max(...many.rows)]).toEqual([3 * 37, 200 * 37]);
+          expect(Math.max(...many.seconds)).toBeLessThan(15);
+        }, 900_000);
       });
 
       it('and a pay day before the 4th are never both saved', async () => {

@@ -205,6 +205,7 @@ function esiThen(person: PayPerson & { entries: readonly PricedEntry[] }, old: O
 export function settle(
   person: PayPerson & { entries: readonly PricedEntry[] }, company: { parts: Parts; law: readonly LawRow[] }, old: OldMonth, slips: readonly StoredSlip[], ownRunId?: string,
 ): { arrears: Settled } | { overpaid: { month: Date; parts: LinePart[]; open: Decimal } } | { problem: Problem } | null {
+  if (person.asPaid?.has(old.month.getTime())) return null;
   const parts = partsThen(company.parts, old.slip.lines);
   const should = shouldBe(person, parts, old, ownRunId);
   if ('problem' in should) return should;

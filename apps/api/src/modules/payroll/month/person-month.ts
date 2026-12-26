@@ -47,6 +47,8 @@ export type MonthPerson = TaxPerson & Pick<Employee, 'employeeCode' | 'payType'>
   hasPan: boolean;
   /** What was kept of the month and of the week before it, with what HR changed after the month was paid. In a run also of the earlier months that it looks at. Only asked for when the days come from attendance. */
   closedDays?: readonly ClosedDay[];
+  /** The paid months, by the time of their first day, that are still as they were paid. Their days are not in `closedDays`. */
+  asPaid?: ReadonlySet<number>;
   /** Days off that a finished payslip of their month paid before their week ended. */
   paidAhead?: readonly string[];
   /** The weekly days off of each usual shift. */
@@ -354,7 +356,7 @@ export const problem = (code: ProblemCode, text: string, link: string): { proble
 export const undecided = (person: Named) => problem('NOT_DECIDED', `Something about ${person.name} is not decided yet. The Owner and HR see what it is.`, salaryTab(person));
 
 /** What decides the pay of some days: how it was agreed, what is typed, and what was kept of them. */
-export type PayPerson = Employment & Pick<MonthPerson, 'id' | 'name' | 'payType' | 'jobLines' | 'lines' | 'inputs' | 'closedDays' | 'paidAhead' | 'maternity' | 'usual' | 'typedBefore' | 'notPaidFrom'>;
+export type PayPerson = Employment & Pick<MonthPerson, 'id' | 'name' | 'payType' | 'jobLines' | 'lines' | 'inputs' | 'closedDays' | 'asPaid' | 'paidAhead' | 'maternity' | 'usual' | 'typedBefore' | 'notPaidFrom'>;
 /** `days`: those with an earning. `closed`: null where HR types the days. */
 export type Pay = { pays: PartPay[]; works: Works; numbers: TypedDays; days: { day: Date; perHour: boolean }[]; closed: { days: ClosedDays; rules: AttendanceRules } | null };
 

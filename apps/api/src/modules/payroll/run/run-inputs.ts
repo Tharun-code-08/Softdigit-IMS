@@ -32,7 +32,7 @@ async function loadAll(db: Tx, run: OtherRunRow): Promise<Loaded> {
   const { id, companyId, ownerOnly, type, lastDay, reviewedAt } = run;
   const month = monthOfRun(run);
   const { people: ids, factsOf } = await loadOther(db, run);
-  const { people, rules: _rules, ...company } = await loadRun(db, companyId, { id, month: month.start, reviewedAt, other: { people: ids, ownerOnly } });
+  const { people, rules: _rules, ...company } = await loadRun(db, companyId, { id, month: month.start, reviewedAt, other: { people: ids, ownerOnly, type } });
   return { people, company, scope: { id, month, ownerOnly, type, lastDay }, factsOf };
 }
 
