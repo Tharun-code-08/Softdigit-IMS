@@ -14,7 +14,7 @@ import { monthsInOwnersDrafts } from '../run/whose-month.loader';
 import { groupBy } from '../run-staff';
 import { loadTaxFacts } from '../statutory/tax-facts';
 import { isFundMonth, mostPeople, twelveMonthsTo } from '../statutory/welfare-fund';
-import { bookedOf, type DebtRow, debtsOf, FINISHED, finishedPay, FOR_EARLIER_MONTHS, MONTHS_BACK, planThen } from './finished';
+import { bookedOf, type DebtRow, debtsOf, FINISHED, finishedPay, FOR_EARLIER_MONTHS, MONTHS_BACK, NOT_TAKEN_HERE, planThen } from './finished';
 import { DAYS_CHANGE, earliestSince, isAsPaid, type SincePaid, slipOfMonth } from './as-paid';
 import type { MonthPart, RunRules } from './month-lines';
 import { isFromClosed, type StoredSlip } from './old-month';
@@ -197,7 +197,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
       where: { ...ofPerson, run: otherRun, OR: [{ statutory: { some: { month: lookedAt } } }, { lines: { some: FOR_EARLIER_MONTHS } }] },
       select: {
         employeeId: true, forYear: true, forMonth: true, holdsMonth: true, run: { select: { id: true, ownerOnly: true, reviewedAt: true, approvedAt: true } },
-        statutory: { where: { month: lookedAt }, omit: { payslipId: true, companyId: true } },
+        statutory: { where: { month: lookedAt }, omit: NOT_TAKEN_HERE },
         lines: {
           where: { OR: [...FOR_EARLIER_MONTHS.OR, { kind: 'ARREARS' }, { type: 'EARNING', payslip: { OR: [{ holdsMonth: { gte: from, lte: start } }, { run: { type: { not: 'MONTHLY' } } }] } }] },
           select: { kind: true, source: true, componentId: true, owedId: true, name: true, type: true, amount: true, detail: true, wageGroup: true, countsForPt: true, taxable: true, month: true },

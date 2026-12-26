@@ -61,7 +61,9 @@ export function plusMissed(finished: FinishedPay[], lines: readonly { detail: un
   });
 }
 
-type TakenRow = Omit<PayslipStatutory, 'payslipId' | 'companyId'>;
+/** Without the taxes: what was taken of them is added up for each month in statutory/tax-facts.ts. */
+export const NOT_TAKEN_HERE = { payslipId: true, companyId: true, professionalTax: true, professionalTaxBefore: true, welfareEmployee: true, welfareEmployer: true } as const satisfies Prisma.PayslipStatutoryOmit;
+export type TakenRow = Omit<PayslipStatutory, keyof typeof NOT_TAKEN_HERE>;
 type TakenColumn = 'wages' | 'pfWages' | 'pensionWages' | 'insuranceWages' | 'pfEmployee' | 'pension' | 'pfEmployer' | 'insurance' | 'esiWages' | 'esiEmployee' | 'esiEmployer';
 /** Everything that finished payslips took for one month, whichever month they are for themselves. */
 export function takenFor(month: Date, payslips: readonly { statutory: TakenRow[]; lines: Pick<PayslipLine, 'detail'>[] }[]): TakenFor {

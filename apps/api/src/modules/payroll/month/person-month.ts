@@ -104,6 +104,8 @@ export function periodsWithoutExtras(person: MonthPerson, month: PayMonth): Span
 }
 
 function withoutExtras(person: Pick<MonthPerson, 'jobLines'>, employed: Span): Span[] {
+  // Most people never are, and a run asks it for each of their months.
+  if (!person.jobLines.some(({ legalGroup }) => EXTRAS_FOR_NOBODY.includes(legalGroup))) return [];
   const periods: Span[] = [];
   for (let day = employed.first; day <= employed.last; day = dayAfter(day)) {
     if (!EXTRAS_FOR_NOBODY.includes(versionOn(person.jobLines, day)?.legalGroup)) continue;
@@ -118,8 +120,11 @@ function withoutExtras(person: Pick<MonthPerson, 'jobLines'>, employed: Span): S
 function earningDays(pays: readonly PartPay[], { first, last }: Span): { day: Date; perHour: boolean }[] {
   const earnings = pays.filter(({ part }) => part.type === 'EARNING');
   const days: { day: Date; perHour: boolean }[] = [];
+  // Nothing changes between two days on which an amount begins or ends.
+  const changes = new Set(earnings.flatMap(({ amounts }) => amounts.flatMap(({ from, to }) => [from.getTime(), dayAfter(to).getTime()])));
+  let paid: PartPay[] = [];
   for (let day = first; day <= last; day = dayAfter(day)) {
-    const paid = earnings.filter(({ amounts }) => amounts.some(({ from, to }) => from <= day && day <= to));
+    if (day === first || changes.has(day.getTime())) paid = earnings.filter(({ amounts }) => amounts.some(({ from, to }) => from <= day && day <= to));
     if (paid.length) days.push({ day, perHour: paid.some(({ payType }) => payType === 'HOURLY') });
   }
   return days;

@@ -631,6 +631,12 @@ export class PayrollService {
 
   async getRun(user: RequestUser, id: string) {
     const companyId = requireCompanyId(user);
+    // One of the new payroll reads its payslips itself, with other fields.
+    const known = await this.prisma.payrollRun.findUnique({ where: { id }, select: { companyId: true, ownerOnly: true, method: true } });
+    if (known?.companyId === companyId && isThereFor(user, known) && known.method === 'FULL') {
+      await this.requireRun(this.prisma, user, id);
+      return fullRun(this.prisma, user, id, { isOn: await this.hrOffice.has(companyId, 'hr-payroll'), rules: await this.hrOffice.rulesFor(user), books: this.books });
+    }
     const found = await this.prisma.payrollRun.findUnique({
       where: { id },
       omit: { type: true, lastDay: true, key: true, rules: true, wageMethod: true, pfAdmin: true, entryNo: true, bookedOn: true, bookedPfAdmin: true, adminShopId: true },
@@ -646,9 +652,7 @@ export class PayrollService {
       },
     });
     if (!found || found.companyId !== companyId || !isThereFor(user, found)) throw new NotFoundException('Payroll run not found');
-    const { method, ownerOnly: _ownerOnly, ...run } = found;
-    if (method === 'FULL') await this.requireRun(this.prisma, user, id);
-    if (method === 'FULL') return fullRun(this.prisma, user, id, { isOn: await this.hrOffice.has(companyId, 'hr-payroll'), rules: await this.hrOffice.rulesFor(user), books: this.books });
+    const { method: _method, ownerOnly: _ownerOnly, ...run } = found;
     const now = await this.loadRunStaff(this.prisma, companyId, run);
     const visible = run.payslips.filter((payslip) => !isPayHiddenFrom(user, payslip.employee));
     const isWhole = visible.length === run.payslips.length;

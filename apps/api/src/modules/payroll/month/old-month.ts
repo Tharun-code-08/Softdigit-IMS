@@ -1,4 +1,4 @@
-import { type HrPfBase, type PayslipLine, type PayslipLineKind, type PayslipStatutory, Prisma, type SalaryPartKind } from '@prisma/client';
+import { type HrPfBase, type PayslipLine, type PayslipLineKind, Prisma, type SalaryPartKind } from '@prisma/client';
 import type { LawRow } from '../../hr-settings/law-values';
 import { monthOf } from '../month-pay';
 import { knownAt, type PricedEntry } from '../pay-amounts';
@@ -8,7 +8,7 @@ import { taxMarks } from '../setup/pay-parts';
 import type { PfCover } from '../statutory/contributions';
 import { money } from '../statutory/pay-view';
 import { wholeMonth } from '../statutory/wages';
-import { addUp, takenFor } from './finished';
+import { addUp, takenFor, type TakenRow } from './finished';
 import type { AttendanceRules } from './closed-month';
 import { type LineDetail, type LinePart, type MonthLine, type MonthPart, RULE_GROUPS, type Span } from './month-lines';
 import { type MonthDays, type Pay, payIn, payLines, type PayPerson, type Problem } from './person-month';
@@ -29,7 +29,7 @@ export type SlipLine = Pick<PayslipLine, 'kind' | 'source' | 'componentId' | 'ow
 /** A payslip of a finished run. `month`: the one it is for. `holdsMonth`: whether it has the pay of that month. */
 export type StoredSlip = {
   month: Date; holdsMonth: boolean; run: { id: string; ownerOnly: boolean; reviewedAt: Date | null; approvedAt: Date | null };
-  lines: SlipLine[]; statutory: Omit<PayslipStatutory, 'payslipId' | 'companyId'>[];
+  lines: SlipLine[]; statutory: TakenRow[];
 };
 /** Pay that a finished run has said was too much. `givenUp`: what the company does not ask for any more. */
 export type Booked = { month: Date; ownerOnly: boolean; parts: LinePart[]; givenUp: Decimal };
