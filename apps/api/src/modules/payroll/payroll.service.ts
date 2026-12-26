@@ -577,7 +577,8 @@ export class PayrollService {
     await this.prisma.$transaction((tx) =>
       recordHrChange(tx, user, { action: 'RUN_EXPORTED', runId: id, ownerOnly, changes: [{ field: 'period', to: period }, { field: 'employeeCount', to: String(payslips.length) }] }),
     );
-    await this.auditStrict(user, { action: AuditAction.EXPORT_REPORT, entityType: 'PAYROLL_RUN', entityId: id, newValues: { period, payslips: payslips.length } });
+    // The audit log is read by others too, and for them there is no such run.
+    if (!ownerOnly) await this.auditStrict(user, { action: AuditAction.EXPORT_REPORT, entityType: 'PAYROLL_RUN', entityId: id, newValues: { period, payslips: payslips.length } });
     const amount = (value: Prisma.Decimal | string) => Number(new Prisma.Decimal(value).toFixed(2));
     const rows = payslips.map(({ employee, gross, deductions, net }) => [employee.employeeCode, employee.name, amount(gross), amount(deductions), amount(net)]);
     // The exports of a month lie in one folder, and not each of them is for others.

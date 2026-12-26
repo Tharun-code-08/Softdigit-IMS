@@ -21,13 +21,15 @@ type FileProps = {
   run: FullRun;
   payments: RunPayment[];
   files: PaymentFile[];
+  /** The files as they are now, with the new one once it is made. */
+  filesNow: PaymentFile[];
   onMade: () => void;
   onClose: () => void;
   onOld: (sentence: string) => void;
 };
 
 /** Makes a bank file, and then shows what to compare at the bank. The people are those of the moment in which the window opened. */
-export function FileDialog({ run, payments, files, onMade, onClose, onOld }: FileProps) {
+export function FileDialog({ run, payments, files, filesNow, onMade, onClose, onOld }: FileProps) {
   const make = useMakePaymentFile(run.id);
   const gone = useGone();
   const isOwnRun = !!run.ownerOnly;
@@ -68,7 +70,7 @@ export function FileDialog({ run, payments, files, onMade, onClose, onOld }: Fil
     }
   }
 
-  if (made) return <Compare {...made} own={own} files={files} onClose={onClose} />;
+  if (made) return <Compare {...made} own={own} files={filesNow} onClose={onClose} />;
   return (
     <Modal
       title="Make a bank file"
@@ -114,9 +116,12 @@ export function FileDialog({ run, payments, files, onMade, onClose, onOld }: Fil
 
 /** What stands in the file, to be compared with what the bank shows before somebody says yes there. */
 function Compare({ no, name, lines, own, files, onClose }: { no: number; name: string; lines: RunPayment[]; own: boolean; files: PaymentFile[]; onClose: () => void }) {
+  /** Not in the list: it could not be read again, so nobody knows how the others stand now. */
+  const thisOne = files.find((file) => file.own === own && file.no === no);
+  const others = files.filter((file) => file !== thisOne);
   /** Of the files before it those that hold somebody of this one, and those that somebody else is not paid by any more. */
   const same = [...new Set(lines.flatMap(({ inFiles }) => inFiles))];
-  const old = files.filter(({ id, gone }) => !!gone && !same.includes(id));
+  const old = others.filter(({ id, gone }) => !!gone && !same.includes(id));
   return (
     <Modal title={`${own ? 'Your own file' : 'File'} ${no} is made`} subtitle="Nobody is marked as paid by it." onClose={onClose} footer={<Button onClick={onClose}>Done</Button>}>
       {same.map((id) => (
@@ -124,7 +129,7 @@ function Compare({ no, name, lines, own, files, onClose }: { no: number; name: s
       ))}
       {old.map(({ id }) => <Banner key={id} tone="warning" title={`Do not upload ${fileText(files, id)} any more.`} message="Somebody in it is not paid by it any more." />)}
       {/* Only when it is sure of each of them. Of a file with somebody hidden in it nobody says how many it does not pay. */}
-      {files.length > 0 && same.length === 0 && files.every(({ gone }) => gone === 0) && <Banner tone="info" title="Nobody of this file stands in another one." message="Each file pays other people, so each has to be uploaded once." />}
+      {thisOne && others.length > 0 && same.length === 0 && others.every(({ gone }) => gone === 0) && <Banner tone="info" title="Nobody of this file stands in another one." message="Each file pays other people, so each has to be uploaded once." />}
       <p className="hr-foot wrap-anywhere text-hr-muted">Saved as {name}</p>
       <p className="hr-body">Compare at the bank: {people(lines.length)}, {rupees(sumOf(lines))}</p>
       <DetailList className="max-h-60 overflow-y-auto">

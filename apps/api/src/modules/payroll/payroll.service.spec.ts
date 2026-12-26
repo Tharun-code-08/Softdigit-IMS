@@ -432,7 +432,7 @@ describe('the export of a paid run', () => {
     ['of the Owner alone', { ownerOnly: true, type: 'MONTHLY' }, true, RoleName.OWNER, 'payroll-2027-05-own.csv', [MARK, HEAD]],
     ['of somebody who leaves', { ownerOnly: false, type: 'LEAVER' }, false, RoleName.OWNER, 'payroll-2027-05-leaver-run-.csv', [HEAD]],
   ])('says in its name and its first line what is in it: %s', async (_, facts, isHidden, role, filename, top) => {
-    const { svc, prisma, tx, user } = setup();
+    const { svc, prisma, tx, audit, user } = setup();
     jest.spyOn(svc, 'getRun').mockResolvedValue({ periodYear: 2027, periodMonth: 5, status: 'PAID', payslips: [{ employee: { employeeCode: 'E1', name: 'Asha' }, gross: '1.00', deductions: '0.00', net: '1.00' }] } as never);
     Object.assign(prisma.payrollRun, { findUniqueOrThrow: jest.fn().mockResolvedValue(facts) });
     Object.assign(prisma, { payslip: { findFirst: jest.fn().mockResolvedValue(isHidden ? { id: 'p1' } : null) } });
@@ -440,5 +440,7 @@ describe('the export of a paid run', () => {
     expect(file.filename).toBe(filename);
     expect(file.content.toString('utf8').replace(/^\uFEFF/, '').trim().split('\r\n')).toEqual([...top, 'E1,Asha,1,0,1']);
     expect(tx.hrHistory.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'RUN_EXPORTED', ownerOnly: facts.ownerOnly }) });
+    // Others read the audit log too.
+    expect(audit.logRequired.mock.calls.map(([line]) => line.action)).toEqual(facts.ownerOnly ? [] : ['EXPORT_REPORT']);
   });
 });

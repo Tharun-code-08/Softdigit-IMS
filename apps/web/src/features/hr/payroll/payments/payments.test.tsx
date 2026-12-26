@@ -230,6 +230,9 @@ describe('making a bank file', () => {
   const blob = (text = 'x') => new Blob([text]);
   const made = { data: blob(), headers: { 'content-disposition': 'attachment; filename="salaries-2027-01-file-1.xlsx"' } };
 
+  /** The server has made it, and the list that is read after it has it. */
+  const makes = (no: number, before: () => void = () => undefined) => api.post.mockImplementationOnce(async () => { before(); payments = { ...payments, files: [file(no), ...payments.files] }; return made; });
+
   it('sends the accounts that were shown, leaves out who cannot stand in it, and then shows what to compare', async () => {
     await open();
     await tick('Asha Rao', 'Bala Kumar', 'Chitra', 'Devi Nair');
@@ -279,10 +282,35 @@ describe('making a bank file', () => {
     await open();
     await tick('Bala Kumar');
     press('Make a bank file (1)');
-    api.post.mockResolvedValueOnce(made);
+    makes(2);
     click(await window_(), 'Make the file');
     expect(await screen.findByText('Nobody of this file stands in another one.')).toBeInTheDocument();
     expect(screen.queryByText(/Do not upload/)).not.toBeInTheDocument();
+  });
+
+  it('goes by the files as they are once it is made, because somebody can be paid while the window is open', async () => {
+    payments.payments = [bala];
+    payments.files = [file(1)];
+    await open();
+    await tick('Bala Kumar');
+    press('Make a bank file (1)');
+    const dialog = await window_();
+    makes(2, () => { payments = { ...payments, files: [file(1, { gone: 1 })] }; });
+    click(dialog, 'Make the file');
+    expect(await screen.findByText('Do not upload file 1 any more.')).toBeInTheDocument();
+    expect(screen.queryByText(/has to be uploaded once/)).not.toBeInTheDocument();
+  });
+
+  it('says nothing about the others when the list could not be read again', async () => {
+    payments.payments = [bala];
+    payments.files = [file(1)];
+    await open();
+    await tick('Bala Kumar');
+    press('Make a bank file (1)');
+    api.post.mockResolvedValueOnce(made);
+    click(await window_(), 'Make the file');
+    expect(await screen.findByText('File 2 is made')).toBeInTheDocument();
+    expect(screen.queryByText(/has to be uploaded once/)).not.toBeInTheDocument();
   });
 
   it('names a file that must not be uploaded any more, and never says that each has to be', async () => {
@@ -305,7 +333,7 @@ describe('making a bank file', () => {
     await open();
     await tick('Bala Kumar');
     press('Make a bank file (1)');
-    api.post.mockResolvedValueOnce(made);
+    makes(2);
     click(await window_(), 'Make the file');
     expect(await screen.findByText('File 2 is made')).toBeInTheDocument();
     expect(screen.queryByText(/any more\.$|has to be uploaded once/)).not.toBeInTheDocument();
