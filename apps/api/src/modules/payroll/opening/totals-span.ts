@@ -40,32 +40,32 @@ function monthsInWords(from: Date, to: Date): string {
 const salaryOf = (from: Date, to: Date) => `Salary ${monthInWords(from) === monthInWords(to) ? 'of' : 'from'} ${monthsInWords(from, to)}`;
 const nameOfMonth = (day: Date): string => monthInWords(day).split(' ')[0];
 
-/** The columns of the file, and what to type in each. */
-export function totalsColumns(firstMonth: Date): { name: string; field: TotalsField | null; about: string }[] {
+/** The columns of the file, and what to type in each. `empty`: what an empty one says about somebody who has no totals yet. */
+export function totalsColumns(firstMonth: Date): { name: string; field: TotalsField | null; about: string; empty: string }[] {
   const { from, until, lastYear, fields } = totalsSpan(firstMonth);
   const last = monthsInWords(lastYear.from, lastYear.to);
-  const columns: Partial<Record<TotalsField, [name: string, about: string]>> = {
+  const columns: Partial<Record<TotalsField, [name: string, about: string, empty?: string]>> = {
     ...(from && ofThisYear(from, until)),
-    lastYearPay: [`${salaryOf(lastYear.from, lastYear.to)} without bonus and gratuity`, `The salaries of ${last}. Professional tax is worked out from them. Leave it empty when you do not know them.`],
+    lastYearPay: [`${salaryOf(lastYear.from, lastYear.to)} without bonus and gratuity`, `The salaries of ${last}. Professional tax is worked out from them.`, 'Leave it empty when you do not know them.'],
   };
   return [
-    { name: NUMBER_COLUMN, field: null, about: 'Decides whose row it is. Do not change it.' },
-    { name: NAME_COLUMN, field: null, about: 'Only for you to read.' },
-    ...fields.map((field) => ({ name: columns[field]![0], field, about: columns[field]![1] })),
+    { name: NUMBER_COLUMN, field: null, about: 'Decides whose row it is. Do not change it.', empty: '' },
+    { name: NAME_COLUMN, field: null, about: 'Only for you to read.', empty: '' },
+    ...fields.map((field) => ({ name: columns[field]![0], field, about: columns[field]![1], empty: columns[field]![2] ?? '' })),
   ];
 }
 
-function ofThisYear(from: Date, until: Date): Record<Exclude<TotalsField, 'lastYearPay'>, [name: string, about: string]> {
+function ofThisYear(from: Date, until: Date): Record<Exclude<TotalsField, 'lastYearPay'>, [name: string, about: string, empty?: string]> {
   const [months, march] = [monthsInWords(from, until), monthInWords(monthsLater(from, -1))];
   const next = nameOfMonth(monthsLater(until, 1));
   const salaries = from.getTime() === monthsLater(until, 0).getTime() ? `The salary of ${months}, also when it is paid in ${next}.` : `The salaries of ${months}, also when ${nameOfMonth(until)} is paid in ${next}.`;
   const halves = halvesInWords(from);
-  const tax = 'What was taken in this half-year. Type 0 or "Not taken yet" when nothing was taken. Leave it empty when you do not know it.';
+  const tax = ['What was taken in this half-year. Type 0 or "Not taken yet" when nothing was taken.', 'Leave it empty when you do not know it.'] as const;
   return {
     pay: [salaryOf(from, until), `${salaries} Not the salary of ${march}, paid in April.`],
     payWithoutBonus: ['Of it without bonus and gratuity', 'The same salaries without bonus and gratuity.'],
-    incomeTax: ['Income tax taken from it', 'The income tax that was taken from these salaries. Left empty it is 0.'],
-    ptFirstHalf: [`Professional tax ${halves.ptFirstHalf}`, tax],
-    ptSecondHalf: [`Professional tax ${halves.ptSecondHalf}`, tax],
+    incomeTax: ['Income tax taken from it', 'The income tax that was taken from these salaries.', 'Left empty it is 0.'],
+    ptFirstHalf: [`Professional tax ${halves.ptFirstHalf}`, ...tax],
+    ptSecondHalf: [`Professional tax ${halves.ptSecondHalf}`, ...tax],
   };
 }

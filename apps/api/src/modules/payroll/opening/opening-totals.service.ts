@@ -49,7 +49,7 @@ export class OpeningTotalsService {
     const rules = await this.hrOffice.rulesFor(user);
     const people = (await loadTotalsPeople(this.prisma, companyId)).filter((person) => !isPayHiddenFrom(user, person) && belongsInTotals(person, firstMonth));
     const missing = people.filter((person) => !totalsFor(person, firstMonth));
-    const columns = totalsColumns(firstMonth).flatMap(({ field, ...column }) => (field ? { field, ...column } : []));
+    const columns = totalsColumns(firstMonth).flatMap(({ field, name, about, empty }) => (field ? { field, name, about: [about, empty].filter(Boolean).join(' ') } : []));
     return {
       firstMonth: monthText(firstMonth), until: formatDay(dayBefore(firstMonth)), columns, missing: missing.length, tellsAll: await tellsEverybody(this.prisma, user, companyId),
       people: (show === 'missing' ? missing : people).map((person) => shown(user, rules, person, firstMonth)),

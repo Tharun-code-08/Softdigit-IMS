@@ -159,6 +159,35 @@ describe('typed in for one person', () => {
     expect(api.put.mock.lastCall![1]).toMatchObject({ ptSecondHalf: '0', lastYearPay: null, version: 2 });
   });
 
+  it('a refusal stays in the window, also when nobody is left in the list behind it', async () => {
+    open('/hr/payroll/opening?show=missing');
+    await row('Bala Kumar');
+    press('Type in the totals of Bala Kumar');
+    const dialog = await window_();
+    type(dialog, PAY, '162000');
+    type(dialog, PART, '150000');
+    api.put.mockImplementationOnce(async () => {
+      totals.people = totals.people.map((one) => ({ ...one, version: 1, totals: saved }));
+      throw refusal(409, 'CHANGED_MEANWHILE', 'Suganya changed this after you opened the page. Reload it.');
+    });
+    save(dialog);
+    expect(await screen.findByText('Everybody has opening totals')).toBeInTheDocument();
+    expect(await dialog.findByText('Suganya changed this after you opened the page. Reload it.')).toBeInTheDocument();
+    expect(dialog.getByLabelText(PAY)).toHaveValue('162000');
+  });
+
+  it.each(['1,62,00', '1500,50', '1 62 000'])('an amount that is grouped wrongly is not sent: %s', async (amount) => {
+    open();
+    await row('Bala Kumar');
+    press('Type in the totals of Bala Kumar');
+    const dialog = await window_();
+    type(dialog, PAY, amount);
+    type(dialog, PART, '0');
+    save(dialog);
+    expect(dialog.getByLabelText(PAY)).toHaveAccessibleDescription('Type an amount such as 145000 or 145000.50.');
+    expect(api.put).not.toHaveBeenCalled();
+  });
+
   it('asks only for what the first month needs', async () => {
     Object.assign(totals, { firstMonth: '2027-04', columns: [COLUMNS[5]] });
     open();

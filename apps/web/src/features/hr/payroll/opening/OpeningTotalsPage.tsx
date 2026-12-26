@@ -34,12 +34,16 @@ export function OpeningTotalsPage() {
   );
 }
 
+type Open = Pick<OpeningTotals, 'firstMonth' | 'columns'> & { person: PersonTotals };
+
 function List({ setup: { firstMonth, month: suggested } }: { setup: PaySetup }) {
   const mayChange = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
   const { months, asked, setMonth } = useAskedMonth(firstMonth);
   const [show, setShow] = useParam('show');
   const onlyMissing = show === 'missing';
   const query = useOpeningTotals({ firstMonth: asked, onlyMissing });
+  // Here and not in the table: a refusal loads the list again, and then the person can be gone from it before the window has said so.
+  const [open, setOpen] = useState<Open | null>(null);
   const about = query.data?.columns.find(({ field }) => field === 'pay')?.about;
   return (
     <section tabIndex={-1} aria-label="Opening totals" className="flex flex-col gap-5 outline-none">
@@ -52,7 +56,7 @@ function List({ setup: { firstMonth, month: suggested } }: { setup: PaySetup }) 
       <Loaded query={query}>
         {(totals) => {
           if (!totals) return NOT_THERE;
-          if (totals.people.length) return <TotalsTable key={`${asked} ${onlyMissing}`} totals={totals} mayChange={mayChange} />;
+          if (totals.people.length) return <TotalsTable key={`${asked} ${onlyMissing}`} totals={totals} mayChange={mayChange} onOpen={(person) => setOpen({ person, firstMonth: totals.firstMonth, columns: totals.columns })} />;
           if (!onlyMissing) return <EmptyState icon="people" title="Nobody to show" body={`Nobody who works here in ${formatMonth(totals.firstMonth)} did before.`} />;
           // For whoever does not see everybody, no page says that all is done.
           return totals.tellsAll
@@ -60,12 +64,12 @@ function List({ setup: { firstMonth, month: suggested } }: { setup: PaySetup }) 
             : <EmptyState icon="people" title="Nobody else is missing here" body="The Owner sees whether everybody has them." />;
         }}
       </Loaded>
+      {open && <TotalsDialog {...open} onClose={() => setOpen(null)} />}
     </section>
   );
 }
 
-function TotalsTable({ totals, mayChange }: { totals: OpeningTotals; mayChange: boolean }) {
-  const [open, setOpen] = useState<PersonTotals | null>(null);
+function TotalsTable({ totals, mayChange, onOpen }: { totals: OpeningTotals; mayChange: boolean; onOpen: (person: PersonTotals) => void }) {
   const columns: Column<PersonTotals>[] = [
     { key: 'name', header: 'Name', width: 200, cell: ({ employee }) => <PersonCell name={employee.name} sub={employee.employeeCode} to={salaryTabPath(employee.id, '')} /> },
     ...totals.columns.map(({ field, name }, at): Column<PersonTotals> => ({
@@ -82,16 +86,13 @@ function TotalsTable({ totals, mayChange }: { totals: OpeningTotals; mayChange: 
         const { employee, mayChange: mayChangeThis, totals: of } = person;
         if (!mayChangeThis) return <span className="hr-foot text-hr-muted">The Owner enters this.</span>;
         return (
-          <Button look="tertiary" size="small" aria-label={`${of ? 'Change' : 'Type in'} the totals of ${employee.name}`} onClick={(event) => { focusCard(event.currentTarget); setOpen(person); }}>{of ? 'Change' : 'Type them in'}</Button>
+          <Button look="tertiary" size="small" aria-label={`${of ? 'Change' : 'Type in'} the totals of ${employee.name}`} onClick={(event) => { focusCard(event.currentTarget); onOpen(person); }}>{of ? 'Change' : 'Type them in'}</Button>
         );
       },
     }] : []),
   ];
   const { rows, sorting, ...pager } = usePages(totals.people, columns, '', 25);
   return (
-    <>
-      <DataTable caption="Opening totals of each person" columns={columns} rows={rows} sorting={sorting} rowKey={({ employee }) => employee.id}><Pagination pager={pager} /></DataTable>
-      {open && <TotalsDialog person={open} firstMonth={totals.firstMonth} columns={totals.columns} onClose={() => setOpen(null)} />}
-    </>
+    <DataTable caption="Opening totals of each person" columns={columns} rows={rows} sorting={sorting} rowKey={({ employee }) => employee.id}><Pagination pager={pager} /></DataTable>
   );
 }
