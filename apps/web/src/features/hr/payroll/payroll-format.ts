@@ -102,19 +102,21 @@ export const runPath = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'> & { 
 /** A leaver or an extra run, beside the monthly ones. */
 export const isOtherRun = ({ type }: { type?: RunType }) => type === 'LEAVER' || type === 'EXTRA';
 
-type NamedRun = Pick<PayrollRun, 'periodYear' | 'periodMonth'> & { type?: RunType; ownerOnly?: boolean; people?: string[] };
+type NamedRun = Pick<PayrollRun, 'periodYear' | 'periodMonth'> & { type?: RunType; ownerOnly?: boolean; people?: { name: string }[] };
 /** "January 2027", "Your own run, January 2027", "Leaver run: Asha Rao", "Extra run, January 2027" */
 export function titleOfRun(run: NamedRun): string {
-  if (run.type === 'LEAVER') return `Leaver run: ${run.people?.[0] ?? periodLabel(run)}`;
+  if (run.type === 'LEAVER') return `Leaver run: ${run.people?.[0]?.name ?? periodLabel(run)}`;
   if (run.type === 'EXTRA') return `${run.ownerOnly ? 'Your own extra run' : 'Extra run'}, ${periodLabel(run)}`;
   return run.ownerOnly ? `Your own run, ${periodLabel(run)}` : periodLabel(run);
 }
 /** Inside a sentence: "January 2027 run", "leaver run of Asha Rao", "extra run of January 2027" */
 export function runInWords(run: NamedRun): string {
-  if (run.type === 'LEAVER') return `leaver run of ${run.people?.[0] ?? periodLabel(run)}`;
+  if (run.type === 'LEAVER') return `leaver run of ${run.people?.[0]?.name ?? periodLabel(run)}`;
   return run.type === 'EXTRA' ? `extra run of ${periodLabel(run)}` : `${periodLabel(run)} run`;
 }
 
-export const lastPayText = ({ lastDay, due }: { lastDay: string; due: string }) => `Last working day ${longDate(lastDay)}. Due on ${longDayText(due)}.`;
+export const LEAVE_MAY_BE_OPEN = 'Unused leave, notice pay or gratuity may still be open.';
+export const lastPayText = ({ lastDay, due, payOpen }: { lastDay: string; due: string; payOpen: boolean }) =>
+  `Last working day ${longDate(lastDay)}. ${payOpen ? `Due on ${longDayText(due)}.` : LEAVE_MAY_BE_OPEN}`;
 /** The list of runs with the window "Leaver run" open for this person. */
 export const leaverRunPath = (employeeId: string) => `/hr/payroll?leaver=${encodeURIComponent(employeeId)}`;

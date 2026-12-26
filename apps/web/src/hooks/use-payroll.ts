@@ -129,6 +129,7 @@ export type PayrollRun = {
   /** What this person may do with the run now. An older server leaves it out. */
   actions?: RunAction[];
 };
+type Named = { id: string; name: string };
 /** LEAVER: the last pay of one person. EXTRA: beside the monthly run, for some people. */
 export type RunType = 'MONTHLY' | 'LEAVER' | 'EXTRA';
 export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay';
@@ -225,8 +226,8 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   type?: RunType;
   /** Of a leaver run: the last working day it was made for. */
   lastDay?: string | null;
-  /** The names of a leaver or an extra run. */
-  people?: string[];
+  /** Of a leaver or an extra run: who is in it, as far as this person may know. */
+  people?: Named[];
   /** Another one after every calculation that changes a payslip. Null without payslips. */
   calculation?: string | null;
   /** For the people whose pay is hidden. Nobody but the Owner is ever told that it exists. */
@@ -240,7 +241,7 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   employer?: (CompanyPart & { pfAdmin: string }) | null;
 };
 /** A run in the list of runs, which has both payrolls. The new one also says when the salaries are due. */
-export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean; type?: RunType; lastDay?: string | null; people?: string[] };
+export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & { method?: 'SIMPLE' | 'FULL'; payDue?: string | null; ownerOnly?: boolean; type?: RunType; lastDay?: string | null; people?: Named[] };
 
 /** One point of the check of a run. The hash is another one as soon as anything about the point is. */
 export type Finding = { code: string; /** Null for a point about the company. */ employeeId: string | null; name: string; text: string; link: string; hash: string };
@@ -434,8 +435,9 @@ export function useReadAgain(id: string) {
 
 type NewRun =
   | { periodYear: number; periodMonth: number; ownerOnly?: true }
-  | { type: 'LEAVER'; employeeIds: string[] }
-  | { type: 'EXTRA'; periodYear: number; periodMonth: number; employeeIds: string[]; ownerOnly?: true };
+  /** `key`: made once, so that sending it twice starts one run. */
+  | { type: 'LEAVER'; employeeIds: string[]; key: string }
+  | { type: 'EXTRA'; periodYear: number; periodMonth: number; employeeIds: string[]; ownerOnly?: true; key: string };
 
 export function useCreatePayrollRun() {
   const qc = useQueryClient();

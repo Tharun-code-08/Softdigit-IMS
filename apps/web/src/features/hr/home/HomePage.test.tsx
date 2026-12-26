@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ApprovalCounts } from '@/hooks/use-hr-approvals';
 import type { HrHome, HrToday, NameList, OwnerHome, TodayCounts } from '@/hooks/use-hr-home';
+import { useHrDoor } from '@/lib/hr-door';
 import { useAuthStore } from '@/store/authStore';
 import { HomePage } from './HomePage';
 
@@ -68,7 +69,7 @@ describe('Home', () => {
   });
 
   it('names whose last pay is open, with its day, and leads to the leaver run', async () => {
-    answers['/hr-home'] = () => home({ lastPays: [{ id: 'e1', name: 'Asha Rao', lastDay: '2026-12-11', due: '2026-12-13' }] });
+    answers['/hr-home'] = () => home({ lastPays: [{ id: 'e1', name: 'Asha Rao', lastDay: '2026-12-11', due: '2026-12-13', payOpen: true }, { id: 'e2', name: 'Bala Kumar', lastDay: '2026-12-01', due: '2026-12-03', payOpen: false }] });
     const { unmount } = open();
     const link = (await card('Last pay due')).getByRole('link');
     expect(link).toHaveTextContent('Asha RaoLast working day 11 December 2026. Due on Sunday 13 December 2026.');
@@ -80,9 +81,20 @@ describe('Home', () => {
     expect(screen.queryByRole('region', { name: 'Last pay due' })).not.toBeInTheDocument();
   });
 
+  it('leads nobody to the run for their own last pay', async () => {
+    useHrDoor.setState({ access: { state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, applies: true, can: { changePeople: true }, ownEmployeeId: 'e1' } } as never);
+    answers['/hr-home'] = () => home({ lastPays: [{ id: 'e1', name: 'Asha Rao', lastDay: '2026-12-11', due: '2026-12-13', payOpen: true }] });
+    open();
+    act(() => useAuthStore.setState({ user: { id: 'u1', companyId: 'co-1', email: 'a@x.test', name: 'Asha Rao', role: 'STAFF', isHr: true, permissions: ['employee:read', 'employee:write', 'payroll:read', 'payroll:manage'] } } as never));
+    const due = await card('Last pay due');
+    expect(due.getByText(/Only the Owner can start this run\.$/)).toBeInTheDocument();
+    expect(due.queryByRole('link')).not.toBeInTheDocument();
+    act(() => useHrDoor.setState({ access: null } as never));
+  });
+
   it('names a leaver run that waits for the Owner by its person, and opens it by its id', async () => {
     const since = '2026-12-20T05:00:00Z';
-    answers['/hr-home'] = () => home({ owner: owner({ needsYou: [{ month: '2026-12', since, id: 'm1', type: 'MONTHLY' }, { month: '2026-12', since, id: 'l1', type: 'LEAVER', people: ['Asha Rao'] }] }) });
+    answers['/hr-home'] = () => home({ owner: owner({ needsYou: [{ month: '2026-12', since, id: 'm1', type: 'MONTHLY' }, { month: '2026-12', since, id: 'l1', type: 'LEAVER', people: [{ id: 'e1', name: 'Asha Rao' }] }] }) });
     open();
     const links = (await card('Needs you')).getAllByRole('link');
     expect(links.map((link) => link.getAttribute('href'))).toEqual(['/hr/payroll/runs/2026-12', '/hr/payroll/runs/l1']);

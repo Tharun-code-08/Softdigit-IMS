@@ -32,12 +32,13 @@ let people: InputPerson[];
 const signIn = (role: string, permissions: string[] = []) =>
   useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions } } as never);
 
+let runType: 'LEAVER' | 'EXTRA' | undefined;
 function Page({ start }: { start: string }) {
   const query = usePayInputs('2027-01');
   useQuery({ queryKey: ['hr-history'], queryFn: () => api.get('/hr-history').then(() => null) });
   const [openId, setOpenId] = useState<string | null>(start);
   if (query.data === null) return <p>Switched off</p>;
-  return openId && query.data ? <InputsDrawer month="2027-01" people={query.data.people} openId={openId} read={query.refetch} onOpen={setOpenId} onClose={() => setOpenId(null)} /> : <p>Closed</p>;
+  return openId && query.data ? <InputsDrawer month="2027-01" people={query.data.people} openId={openId} runType={runType} read={query.refetch} onOpen={setOpenId} onClose={() => setOpenId(null)} /> : <p>Closed</p>;
 }
 async function open(start = '1') {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><Page start={start} /></MemoryRouter></QueryClientProvider>);
@@ -68,6 +69,7 @@ function store(_: string, body: { employeeId: string; kind: PayInput['kind']; nu
 
 beforeEach(() => {
   vi.clearAllMocks();
+  runType = undefined;
   signIn('OWNER');
   people = [person('1', 'Asha Rao'), person('2', 'Bala Kumar', { mayType: false }), person('3', 'Devi Nair')];
   api.get.mockImplementation(async (url: string) => {
@@ -633,6 +635,18 @@ describe('how far the month of a person is', () => {
     await open();
     expect(screen.getByText(/A later monthly run of this person takes the difference/)).toBeInTheDocument();
     expect(screen.queryByText(/leaver run/)).not.toBeInTheDocument();
+  });
+
+  it('in the draft of a leaver run names this run, and no later one', async () => {
+    runType = 'LEAVER';
+    people[0] = { ...people[0], state: 'NOT_PAID', lastDay: '2027-01-15', inMonthlyRun: false };
+    await open();
+    expect(screen.getByText('It is still open, and this run pays it.')).toBeInTheDocument();
+    cleanup();
+    people[0].state = 'APPROVED';
+    await open();
+    expect(screen.getByText(/This run settles the difference\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/next leaver run/)).not.toBeInTheDocument();
   });
 
   it('the Owner reads what no run takes back, and nothing that contradicts it', async () => {

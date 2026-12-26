@@ -75,7 +75,7 @@ export function LastDayDialog({ person, today, job: openedWith, onClose }: Dialo
       <DateField label="Last working day" value={day} onChange={(value) => { setDay(value); clear(); }} error={errors.day} />
       <SelectField label="How the job ends" placeholder="Choose one" value={kind} onChange={(value) => { setKind(value as LeavingKind); clear(); }} options={LEAVING_KINDS} error={errors.kind} />
       <TextArea label={needsReason ? 'Reason' : 'Reason, if you want to add one'} maxLength={500} value={reason} onChange={(value) => { setReason(value); clear(); }} error={errors.reason} />
-      <WhatHappens effects={day && isPossible ? [...lastDayEffects(day, { ...known, job }), ...(day === old?.day ? [] : leaverDraftText(known.allRuns, person.name, old?.day))] : []} />
+      <WhatHappens effects={day && isPossible ? [...lastDayEffects(day, { ...known, job }), ...(day === old?.day ? [] : leaverDraftText(known.allRuns, person.id, old?.day))] : []} />
       {banner}
     </Modal>
   );
@@ -111,7 +111,7 @@ export function TakeBackLastDayDialog({ person, today, job: openedWith, onClose 
       onSubmit={() => void submit()}
       footer={<><CancelButton busy={save.isPending} onClick={onClose}>{words.cancel}</CancelButton><Button type="submit" busy={save.isPending && words.busy}>{words.confirm}</Button></>}
     >
-      <WhatHappens effects={[...lastDayTakenBackEffects({ ...known, job }), ...leaverDraftText(known.allRuns, person.name, job.lastDay?.day)]} />
+      <WhatHappens effects={[...lastDayTakenBackEffects({ ...known, job }), ...leaverDraftText(known.allRuns, person.id, job.lastDay?.day)]} />
       <TextArea label="Reason" maxLength={500} value={reason} onChange={(value) => { setReason(value); clear(); }} error={errors.reason} />
       {banner}
     </Modal>

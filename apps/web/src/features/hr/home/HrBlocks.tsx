@@ -1,7 +1,8 @@
 import type { HrHome } from '@/hooks/use-hr-home';
 import { Card, CardTitle, TextLink } from '../ui/basics';
+import { useOwnRecord } from '../door/use-hr-can';
 import { lastPayText, leaverRunPath } from '../payroll/payroll-format';
-import { Calm, CountRow, employeePath, LinkRow, NameRow } from './home-parts';
+import { Calm, CountRow, employeePath, LINE, LinkRow, NameRow } from './home-parts';
 import { ToDo, type Counted } from './ToDo';
 
 const answersPath = (show: string) => `/hr/settings/privacy-notice?view=Who+has+read+it&show=${show}`;
@@ -9,6 +10,8 @@ const toBank = (id: string) => employeePath(id, 'bank');
 
 /** What HR and the Owner see. Each is a card in the columns of the page; one that is null is not there. */
 export function HrBlocks({ home: { attendance, owner, people, phoneApp, documents, notice, notReady, lastPays }, approvals }: { home: HrHome; approvals: Counted }) {
+  const isOwn = useOwnRecord();
+  const duePays = (lastPays ?? []).filter(({ payOpen }) => payOpen);
   return (
     <>
       {attendance && <ToDo approvals={approvals} isOwner={owner !== null} />}
@@ -56,10 +59,13 @@ export function HrBlocks({ home: { attendance, owner, people, phoneApp, document
           </ul>
         </Card>
       )}
-      {!!lastPays?.length && (
+      {duePays.length > 0 && (
         <Card aria-label="Last pay due">
           <CardTitle>Last pay due</CardTitle>
-          <ul>{lastPays.map((pay) => <LinkRow key={pay.id} to={leaverRunPath(pay.id)} title={pay.name} text={lastPayText(pay)} />)}</ul>
+          <ul>{duePays.map((pay) => (isOwn(pay)
+            // Only the Owner starts a run for whoever reads this.
+            ? <li key={pay.id} className={`${LINE} px-4 py-3`}><p className="hr-body-medium">{pay.name}</p><p className="hr-foot text-hr-muted">{lastPayText(pay)} Only the Owner can start this run.</p></li>
+            : <LinkRow key={pay.id} to={leaverRunPath(pay.id)} title={pay.name} text={lastPayText(pay)} />))}</ul>
         </Card>
       )}
       {notReady && (

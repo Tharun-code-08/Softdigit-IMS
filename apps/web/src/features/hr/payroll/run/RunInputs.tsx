@@ -37,9 +37,9 @@ export function RunInputsCard({ run, typed: { takes, inputs, leave }, employee, 
       </CardTitle>
       {leave && (
         <dl className="border-t border-hr-pressed">
-          <DetailRow label="Unused days of earned leave">{days ?? 'Not typed yet'}</DetailRow>
-          {hasDays && <DetailRow label={`Days worked, ${monthsText(leave.months.from, leave.months.to)}`}>{worked ?? 'Not typed yet'}</DetailRow>}
-          {hasDays && leave.before && <DetailRow label={`Pay of ${monthsText(leave.before.from, leave.before.to)}`}>{before === undefined || before === null ? 'Not typed yet' : rupees(before)}</DetailRow>}
+          <DetailRow longLabel label="Unused days of earned leave">{days ?? 'Not typed yet'}</DetailRow>
+          {hasDays && <DetailRow longLabel label={`Days worked, ${monthsText(leave.months.from, leave.months.to)}`}>{worked ?? 'Not typed yet'}</DetailRow>}
+          {hasDays && leave.before && <DetailRow longLabel label={`Pay of ${monthsText(leave.before.from, leave.before.to)}`}>{before === undefined || before === null ? 'Not typed yet' : rupees(before)}</DetailRow>}
         </dl>
       )}
       {leave && mayType && <div className="border-t border-hr-pressed px-4 py-3"><Button look="secondary" size="small" onClick={(event) => { focusCard(event.currentTarget); setAsking('LEAVE'); }}>{days === null ? 'Type the unused leave' : 'Change the unused leave'}</Button></div>}

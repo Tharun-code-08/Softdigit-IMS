@@ -7,7 +7,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
-import { Badge, Button, ButtonLink, EmptyState } from '../ui/basics';
+import { Badge, Banner, Button, ButtonLink, EmptyState } from '../ui/basics';
 import { ActionMenu } from '../ui/dialogs';
 import { SelectField } from '../ui/fields';
 import { Loaded, PageHeader } from '../ui/page';
@@ -23,7 +23,10 @@ import { PayrollTabs } from './PayrollTabs';
 export const RUN_STATUS: Record<PayrollRun['status'], StatusName> = { DRAFT: 'run-draft', REVIEW: 'run-review', APPROVED: 'run-approved', PAID: 'run-paid' };
 
 /** "Asha Rao, Bala Kumar, Devi Nair and 9 more" */
-const namesText = (names: string[]) => `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
+const namesText = (people: { name: string }[]) => {
+  const names = people.map(({ name }) => name);
+  return `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
+};
 
 const COLUMNS: Column<ListedRun>[] = [
   {
@@ -55,24 +58,27 @@ export function RunsPage() {
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
   const isOwner = useAuthStore((s) => isOwnerUser(s.user));
   const runs = usePayrollRuns();
-  const firstMonth = usePaySetup().data?.firstMonth;
-  // For the Owner also while the new payroll is switched off, because nobody else can tell them of these runs.
-  const hasAll = isOwner || !!firstMonth;
+  const setup = usePaySetup().data;
+  const firstMonth = setup?.firstMonth;
+  const maySeePeople = useAuthStore((s) => hasPermission(s.user, 'employee:read'));
+  // Also while the new payroll is switched off, because the runs of before stay. Before its start there are none.
+  const hasAll = isOwner || setup === null || !!firstMonth;
   const all = useAllPayrollRuns(hasAll);
   const [leaver, setLeaver] = useParam('leaver');
   const [isExtra, setExtra] = useState(false);
   return (
     <>
-      <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label: 'Runs' }]} title="Payroll" subtitle="One run for each month, newest first." />
+      <PageHeader crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label: 'Runs' }]} title="Payroll" subtitle={firstMonth ? 'One monthly run for each month, and leaver and extra runs beside them. Newest first.' : 'One run for each month, newest first.'} />
       <PayrollTabs />
       {canManage && <StartRun runs={runs.data ?? []} own={isOwner ? all.data?.filter((run) => run.ownerOnly && !isOtherRun(run)) : undefined}>
         {firstMonth && (
           <ActionMenu
             trigger={<Button look="secondary" icon="chevron-down">Start another run</Button>}
-            items={[{ label: 'Leaver run', onSelect: () => setLeaver(NOBODY_YET) }, { label: 'Extra run', onSelect: () => setExtra(true) }]}
+            items={[{ label: 'Leaver run', onSelect: () => setLeaver(NOBODY_YET) }, ...(maySeePeople ? [{ label: 'Extra run', onSelect: () => setExtra(true) }] : [])]}
           />
         )}
       </StartRun>}
+      {!canManage && leaver && <Banner tone="info" title="You can read payroll, but not start a leaver run." message="The Owner or HR starts it." />}
       <Loaded query={hasAll && !all.isPending ? all : runs}>
         {(listed) => (listed.length
           ? <DataTable caption="Payroll runs" columns={listed.some(({ payDue }) => payDue) ? [...COLUMNS.slice(0, 2), DUE, ...COLUMNS.slice(2)] : COLUMNS} rows={listed} rowKey={(run) => run.id} onOpen={(run) => navigate(runPath(run))} />

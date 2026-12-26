@@ -7,7 +7,7 @@ import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatDay, longDayText } from '../data/dates';
 import { jobTabPath } from '../employees/form-link';
-import { companyToday, leaverRunPath } from '../payroll/payroll-format';
+import { companyToday, LEAVE_MAY_BE_OPEN, leaverRunPath } from '../payroll/payroll-format';
 import { saveProblem } from '../roster/save-problem';
 import { Badge, Banner, Button, Card, CardTitle, Note, TextLink } from '../ui/basics';
 import { Confirm, focusCard } from '../ui/dialogs';
@@ -106,13 +106,13 @@ function HistoryLine({ line, before, joiningDay, onTakeBack }: { line: JobLine; 
 /** For somebody whose last pay is open, once their last day has come. */
 function LastPay({ employeeId, isOwn }: { employeeId: string; isOwn: boolean }) {
   const user = useAuthStore((s) => s.user);
-  const home = useHrHome(hasPermission(user, 'payroll:read') && hasPermission(user, 'employee:read')).data;
+  const home = useHrHome(hasPermission(user, 'payroll:read')).data;
   const pay = home && typeof home === 'object' ? home.lastPays?.find(({ id }) => id === employeeId) : undefined;
   if (!pay) return null;
   return (
     <Banner
-      tone="warning"
-      title={`The last pay is due on ${longDayText(pay.due)}.`}
+      tone={pay.payOpen ? 'warning' : 'info'}
+      title={pay.payOpen ? `The last pay is due on ${longDayText(pay.due)}.` : LEAVE_MAY_BE_OPEN}
       action={hasPermission(user, 'payroll:manage') && !isOwn && <TextLink to={leaverRunPath(employeeId)}>Start the leaver run</TextLink>}
     />
   );

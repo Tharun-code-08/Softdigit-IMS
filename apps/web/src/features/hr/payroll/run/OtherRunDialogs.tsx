@@ -6,9 +6,11 @@ import { useCreatePayrollRun, useDeletePayrollRun, type FullRun } from '@/hooks/
 import { showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
+import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
 import { addMonths, formatMonth } from '../../data/dates';
+import { useOwnRecord } from '../../door/use-hr-can';
 import { EmployeePicker } from '../../employees/EmployeePicker';
 import { employeePath } from '../../home/home-parts';
 import { PeopleField } from '../../employees/PeopleField';
@@ -22,7 +24,7 @@ import { SetupWindow, useSetupForm } from '../setup/setup-window';
 
 const SOMEBODY_ELSE = 'ELSE';
 
-/** The run that is there already, when the refusal names it. */
+/** The run that is there already. The refusal names it only to whoever may see it. */
 function runIn(error: unknown): string | null {
   const details = (error as { response?: { data?: { error?: { details?: { id?: unknown; run?: { id?: unknown } } } } } } | null)?.response?.data?.error?.details;
   const id = details?.run?.id ?? details?.id;
@@ -40,22 +42,28 @@ function useRunStart() {
 /** Starts the run for the last pay of one person. `employeeId`: whom the address names, or ''. */
 export function LeaverRunDialog({ employeeId, onClose }: { employeeId: string; onClose: () => void }) {
   const { form, started } = useRunStart();
-  // Only somebody with this right has a Home, which knows whose last pay is open.
-  const maySeeHome = useAuthStore((s) => hasPermission(s.user, 'employee:read'));
-  const home = useHrHome(maySeeHome).data;
-  const open = (home && typeof home === 'object' && home.lastPays) || [];
-  const named = useEmployee(employeeId).data;
+  const isOwn = useOwnRecord();
+  // Without this right nobody can search for anybody, and only the list is left.
+  const maySearch = useAuthStore((s) => hasPermission(s.user, 'employee:read'));
+  const home = useHrHome().data;
+  const lastPays = ((home && typeof home === 'object' && home.lastPays) || []).filter((one) => !isOwn(one));
+  const open = [...lastPays.filter(({ payOpen }) => payOpen), ...lastPays.filter(({ payOpen }) => !payOpen)];
+  const named = useEmployee(employeeId, maySearch).data;
+  const isAboutMe = employeeId !== '' && isOwn({ id: employeeId });
   const [chosen, setChosen] = useState(employeeId);
   const [typed, setPerson] = useState<EmployeeRef | null>(null);
   const [refusal, setRefusal] = useState<unknown>(null);
   const isListed = open.some(({ id }) => id === chosen);
-  const isElse = chosen === SOMEBODY_ELSE || (!isListed && chosen !== '') || open.length === 0;
+  const isElse = maySearch && (chosen === SOMEBODY_ELSE || (!isListed && chosen !== '') || open.length === 0);
   const person = typed ?? (!isListed && named ? named : null);
-  const id = isElse ? person?.id : chosen;
+  const id = isElse ? person?.id : isListed ? chosen : undefined;
+  const sent = useRef<RequestKey | null>(null);
 
   async function submit() {
     setRefusal(null);
-    const error = await form.submit({ type: 'LEAVER', employeeIds: id ? [id] : [] }, {
+    const asked = { type: 'LEAVER' as const, employeeIds: id ? [id] : [] };
+    sent.current = requestKeyFor(sent.current, asked);
+    const error = await form.submit({ ...asked, key: sent.current.key }, {
       done: (run) => started({ ...run, type: 'LEAVER' }, 'Leaver run started'),
       fields: ['employeeIds'],
       wrong: { ...(!id && { employeeIds: 'Choose the person who leaves.' }) },
@@ -70,23 +78,26 @@ export function LeaverRunDialog({ employeeId, onClose }: { employeeId: string; o
       form={form}
       save="Start the run"
       saving="Starting"
+      isReady={!isAboutMe && (maySearch || open.length > 0)}
       onClose={onClose}
       onSubmit={() => void submit()}
       more={existing ? <div><TextLink to={`/hr/payroll/runs/${existing}`}>Open that run</TextLink></div>
         : getApiErrorCode(refusal) === 'NO_LAST_DAY' && id ? <div><TextLink to={employeePath(id, 'job')}>Open the tab Job history</TextLink></div> : undefined}
     >
       <p className="hr-body">It has the last pay of one person: every month that is not paid yet, and what you type for it.</p>
-      {open.length > 0 && (
+      {isAboutMe && <Note icon="lock">This is your own last pay. Only the Owner can start this run.</Note>}
+      {!maySearch && <Note icon="info">You can choose only somebody of this list, because you may not see the employees.{open.length === 0 && ' Nobody is in it now.'}</Note>}
+      {!isAboutMe && open.length > 0 && (
         <ChoiceCards
-          legend="Whose last pay is open"
+          legend="Who has left"
           quietLegend
           value={isElse && chosen !== '' ? SOMEBODY_ELSE : chosen}
           onChange={setChosen}
-          choices={[...open.map((one) => ({ value: one.id, title: one.name, body: lastPayText(one) })), { value: SOMEBODY_ELSE, title: 'Somebody else' }]}
+          choices={[...open.map((one) => ({ value: one.id, title: one.name, body: lastPayText(one) })), ...(maySearch ? [{ value: SOMEBODY_ELSE, title: 'Somebody else' }] : [])]}
           error={isElse && chosen !== '' ? undefined : fields.employeeIds}
         />
       )}
-      {isElse && (chosen !== '' || open.length === 0) && (
+      {!isAboutMe && isElse && (chosen !== '' || open.length === 0) && (
         // Also somebody who has left: most of them have.
         <Field label="Person" error={fields.employeeIds}>{(control) => <EmployeePicker {...control} state="all" value={person} onChange={setPerson} />}</Field>
       )}
@@ -110,11 +121,18 @@ export function ExtraRunDialog({ firstMonth, onClose }: { firstMonth: string; on
   const [people, setPeople] = useState<EmployeeRef[]>([]);
   const [isHidden, setHidden] = useState(false);
 
-  const submit = () => form.submit({ type: 'EXTRA', ...periodOf(month), employeeIds: people.map(({ id }) => id), ...(isHidden && { ownerOnly: true as const }) }, {
-    done: (run) => started({ ...run, type: 'EXTRA' }, 'Extra run started'),
-    fields: ['month', 'employeeIds'],
-    wrong: { ...(!month && { month: 'Choose a month.' }), ...(people.length === 0 && { employeeIds: 'Choose at least one person.' }) },
-  });
+  const sent = useRef<RequestKey | null>(null);
+
+  function submit() {
+    const asked = { type: 'EXTRA' as const, ...periodOf(month), employeeIds: people.map(({ id }) => id), ...(isHidden && { ownerOnly: true as const }) };
+    // The same content again goes with the same key, so that a lost answer starts no second run.
+    sent.current = requestKeyFor(sent.current, asked);
+    return form.submit({ ...asked, key: sent.current.key }, {
+      done: (run) => started({ ...run, type: 'EXTRA' }, 'Extra run started'),
+      fields: ['month', 'employeeIds'],
+      wrong: { ...(!month && { month: 'Choose a month.' }), ...(people.length === 0 && { employeeIds: 'Choose at least one person.' }) },
+    });
+  }
   const { fields } = form.problem;
   return (
     <SetupWindow title="Extra run" form={form} save="Start the run" saving="Starting" onClose={onClose} onSubmit={() => void submit()}>

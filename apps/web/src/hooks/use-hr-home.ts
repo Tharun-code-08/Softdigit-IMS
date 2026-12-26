@@ -10,7 +10,7 @@ export type Named = { id: string; name: string };
 /** `people` are at most 20 of the `count`. */
 export type NameList = { count: number; people: Named[] };
 /** `ownerOnly`: the Owner's own run, which opens by its id. An older server leaves out both. */
-export type RunSince = { month: string; since: string | null; id?: string; ownerOnly?: boolean; type?: 'MONTHLY' | 'LEAVER' | 'EXTRA'; people?: string[] };
+export type RunSince = { month: string; since: string | null; id?: string; ownerOnly?: boolean; type?: 'MONTHLY' | 'LEAVER' | 'EXTRA'; people?: Named[] };
 export type HomeRun = {
   month: string;
   status: 'DRAFT' | 'REVIEW' | 'APPROVED' | 'PAID';
@@ -55,10 +55,11 @@ export type HrHome = {
   documents: { over: number; soon: number; people: NameList } | null;
   notice: { unread: number; notAgreed: NameList | null; accountAfterNo: NameList } | null;
   notReady: { withoutAccount: NameList; withoutPay: NameList } | null;
-  /** People who have left and have a month that no run has paid yet. An older server leaves it out. */
+  /** People who have left and have no finished leaver run for their last day. For whoever sees salaries; an older server leaves it out. */
   lastPays?: LastPay[] | null;
 };
-export type LastPay = { id: string; name: string; lastDay: string; due: string };
+/** `payOpen`: no run has paid a month of them yet. False: the pay is done, and unused leave, notice pay or gratuity can still be open. */
+export type LastPay = { id: string; name: string; lastDay: string; due: string; payOpen: boolean };
 /** Why somebody has no Home: the company does not have it, or it is not for them. */
 export type NoHome = 'OFF' | 'READ_ONLY';
 

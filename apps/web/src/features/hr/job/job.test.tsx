@@ -399,15 +399,17 @@ describe('the last day', () => {
   });
 
   describe('and the leaver run', () => {
+    let payOpen: boolean;
     beforeEach(() => {
+      payOpen = true;
       const answer = api.get.getMockImplementation()!;
       api.get.mockImplementation(async (url: string, options?: { params: { search?: string } }) => {
         if (url === '/payroll/setup') return ok({ firstMonth: '2026-10' });
-        if (url === '/hr-home') return ok({ lastPays: [{ id: 'e1', name: 'Priya Raman', lastDay: '2026-12-11', due: '2026-12-13' }] });
+        if (url === '/hr-home') return ok({ lastPays: [{ id: 'e1', name: 'Priya Raman', lastDay: '2026-12-11', due: '2026-12-13', payOpen }] });
         return answer(url, options);
       });
       job = { ...job, lastDay: { ...leaving, day: '2026-12-11', loginSendsUntil: null } };
-      runs = [{ id: 'l1', type: 'LEAVER', periodYear: 2026, periodMonth: 12, status: 'DRAFT', lastDay: '2026-12-11', people: ['Priya Raman'] }];
+      runs = [{ id: 'l1', type: 'LEAVER', periodYear: 2026, periodMonth: 12, status: 'DRAFT', lastDay: '2026-12-11', people: [{ id: 'e1', name: 'Priya Raman' }] }];
     });
     const DRAFT_GOES = 'The draft of the leaver run is deleted, with what was typed for it. Start another one afterwards.';
 
@@ -430,6 +432,48 @@ describe('the last day', () => {
       expect(await box.findByText(DRAFT_GOES)).toBeInTheDocument();
       type(box, 'Last working day', '2026-12-11');
       expect(box.queryByText(DRAFT_GOES)).not.toBeInTheDocument();
+    });
+
+    it('says what may still be open once the pay is done', async () => {
+      payOpen = false;
+      open();
+      expect(await screen.findByText('Unused leave, notice pay or gratuity may still be open.')).toBeInTheDocument();
+      expect(screen.queryByText(/^The last pay is due/)).not.toBeInTheDocument();
+    });
+
+    it('asks for the due day again once another last day is saved', async () => {
+      open();
+      await screen.findByText('The last pay is due on Sunday 13 December 2026.');
+      const asked = () => api.get.mock.calls.filter(([url]) => url === '/hr-home').length;
+      const before = asked();
+      await press('Change the last day');
+      const box = await dialog();
+      type(box, 'Last working day', '2026-12-20');
+      type(box, 'Reason', 'Typed wrong');
+      fireEvent.click(box.getByRole('button', { name: 'Save last day' }));
+      await closed();
+      await waitFor(() => expect(asked()).toBeGreaterThan(before));
+    });
+
+    it('goes by all runs of the person, and by nobody with the same name', async () => {
+      const [draft] = runs as object[];
+      runs = [draft, { ...draft, id: 'l0', status: 'APPROVED' }];
+      open();
+      await press('Take back the last day');
+      expect(await (await dialog()).findByText(/^There is a leaver run for this day that is no draft/)).toBeInTheDocument();
+      expect(screen.queryByText(DRAFT_GOES)).not.toBeInTheDocument();
+      cleanup();
+      runs = [{ ...draft, id: 'l0', status: 'PAID' }, draft];
+      open();
+      await press('Take back the last day');
+      expect(await (await dialog()).findByText(DRAFT_GOES)).toBeInTheDocument();
+      cleanup();
+      runs = [{ ...draft, people: [{ id: 'e9', name: 'Priya Raman' }] }];
+      open();
+      await press('Take back the last day');
+      await dialog();
+      await waitFor(() => expect(api.get).toHaveBeenCalledWith('/payroll/runs', { params: { types: 'ALL' } }));
+      expect(screen.queryByText(DRAFT_GOES)).not.toBeInTheDocument();
     });
 
     it('that is no draft any more has to go back first', async () => {

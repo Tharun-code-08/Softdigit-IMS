@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { NUMBER_KINDS, useSaveNumbers, type InputPerson, type NumberKind, type NumberSaved, type NumberStep, type PayInput, type PayInputs } from '@/hooks/use-pay-inputs';
+import type { RunType } from '@/hooks/use-payroll';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { hasPermission } from '@/lib/permissions';
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
@@ -28,8 +29,8 @@ type DrawerProps = {
   isClosed?: boolean;
   /** The Owner's own run. */
   isOwnRun?: boolean;
-  /** A leaver or an extra run: nobody is left out of one. */
-  isOtherRun?: boolean;
+  /** Of the run that the page is about. Nobody is left out of a leaver or an extra run. */
+  runType?: RunType;
   /** Reads them again from the server. */
   read: () => Promise<{ data?: PayInputs | null; error?: unknown }>;
   onOpen: (employeeId: string) => void;
@@ -58,9 +59,10 @@ const withSaved = (person: InputPerson, saved: NumberSaved[]): InputPerson =>
 /** As the server takes it. */
 const A_NUMBER = /^\d{1,6}(\.\d{1,2})?$/;
 
-function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = false, isOtherRun = false, read, onOpen, onClose }: Omit<DrawerProps, 'people' | 'openId'> & { person: InputPerson; nextId?: string }) {
+function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = false, runType = 'MONTHLY', read, onOpen, onClose }: Omit<DrawerProps, 'people' | 'openId'> & { person: InputPerson; nextId?: string }) {
   const { employee, employedDays, takes, state, collectOutside } = person;
   const onlyLeaverRun = needsLeaverRun(person);
+  const isOtherRun = runType !== 'MONTHLY';
   const may = mayTypeNow(person, isClosed);
   const mayType = may !== 'NOTHING';
   /** Money that was typed for a month that is paid cannot change any more. */
@@ -206,9 +208,9 @@ function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = fals
       >
         {!isHere && <Banner tone="warning" title={`${employee.name} is not in the payroll of ${formatMonth(month)}`} message={listed.length + kinds.length > 0 && 'What is typed here has to be taken out.'} />}
         {!mayType && <WhyNot isClosed={state ? state === 'IN_REVIEW' : isClosed} isReview={state === 'IN_REVIEW'} />}
-        {may === 'NUMBERS' && <Banner tone="info" title={`${formatMonth(month)} is approved for ${employee.name}.`} message={['A number that you put right here does not change that payslip.', ...(collectOutside ? [] : [differenceText(onlyLeaverRun, isOwnRun)])].join(' ')} />}
+        {may === 'NUMBERS' && <Banner tone="info" title={`${formatMonth(month)} is approved for ${employee.name}.`} message={['A number that you put right here does not change that payslip.', ...(collectOutside ? [] : [isOtherRun && !isClosed ? HERE[runType] : differenceText(onlyLeaverRun, isOwnRun)])].join(' ')} />}
         {collectOutside && <Banner tone="warning" title={`${rupees(collectOutside)} too much was paid.`} message="No run takes it back: collect it outside payroll." />}
-        {state === 'NOT_PAID' && isHere && <Banner tone="warning" title={`${formatMonth(month)} is not paid yet for ${employee.name}.`} message={onlyLeaverRun ? 'It is still open. The next leaver run pays it.' : 'It is still open. A later run pays it.'} />}
+        {state === 'NOT_PAID' && isHere && <Banner tone="warning" title={`${formatMonth(month)} is not paid yet for ${employee.name}.`} message={isOtherRun && !isClosed ? 'It is still open, and this run pays it.' : onlyLeaverRun ? 'It is still open. The next leaver run pays it.' : 'It is still open. A later run pays it.'} />}
         {leftOut && (
           <Banner
             tone="neutral"
@@ -249,6 +251,10 @@ function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = fals
   );
 }
 
+/** In the draft of a run that settles it itself. */
+const HERE: Record<Exclude<RunType, 'MONTHLY'>, string> = {
+  LEAVER: 'This run settles the difference.', EXTRA: 'This run pays what was too little. What was too much stays open for a later run.',
+};
 /** Which run settles the difference of a month that is paid. */
 function differenceText(onlyLeaverRun: boolean, isOwnRun: boolean): string {
   if (onlyLeaverRun) return 'The next leaver run settles the difference.';

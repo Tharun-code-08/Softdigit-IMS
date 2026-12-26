@@ -9,11 +9,11 @@ import { hasPermission } from '@/lib/permissions';
 import { activeSupportSessionId } from '@/lib/support-session';
 import { useAuthStore } from '@/store/authStore';
 import { addMonths, daysInMonth, formatMonth, longDate, longDayText } from '../../data/dates';
-import { useIsOwnerOrHr } from '../../door/use-hr-can';
+import { useIsOwnerOrHr, useOwnRecord } from '../../door/use-hr-can';
 import { salaryTabPath } from '../../employees/form-link';
 import { Badge, Banner, Button, ButtonLink, Card, DetailList, DetailRow, EmptyState, LoadProblem, Note, TextLink, Tile } from '../../ui/basics';
 import { Modal } from '../../ui/dialogs';
-import { FilterChips, TextField } from '../../ui/fields';
+import { FilterChips, SelectField, TextField } from '../../ui/fields';
 import { Loaded, PageHeader, Segmented } from '../../ui/page';
 import { DataTable, Pagination, PersonCell, usePages, type Column } from '../../ui/table';
 import { useParam } from '../../ui/use-param';
@@ -46,6 +46,7 @@ export function MonthRun({ run }: { run: FullRun }) {
   const label = formatMonth(month);
   const title = titleOfRun(run);
   const isOther = isOtherRun(run);
+  const isOwnRecord = useOwnRecord();
   // Of a leaver or an extra run: what is typed for the run itself comes with its own month.
   const inputs = usePayInputs(month, run.ownerOnly, isOther ? run.id : '');
   const generate = useGeneratePayroll();
@@ -107,7 +108,7 @@ export function MonthRun({ run }: { run: FullRun }) {
         actions={(
           <>
             {!hasPayslips && button('Calculate')}
-            {isOther && run.status === 'DRAFT' && !isOff && canManage && !activeSupportSessionId() && <Button look="secondary" onClick={() => ask({ step: 'delete' })}>Delete this draft</Button>}
+            {isOther && run.status === 'DRAFT' && !isOff && canManage && !run.people?.some(isOwnRecord) && !activeSupportSessionId() && <Button look="secondary" onClick={() => ask({ step: 'delete' })}>Delete this draft</Button>}
             {/* Whoever may approve has it beside the yes. */}
             {may('return') && !may('approve') && <Button look="secondary" onClick={() => ask({ step: 'return' })}>Send back to draft</Button>}
           </>
@@ -168,20 +169,21 @@ function dueText({ type, lastDay, payDue }: FullRun): string | undefined {
 /** Of a leaver or an extra run: what is typed for the run itself, and for each month that it can pay. */
 function OtherInputs({ run, inputs, read }: InputsProps) {
   const ofRun = monthOf(run);
-  const months = inputs.run?.months ?? [ofRun];
+  const months = inputs.run?.months ?? [];
   const [inAddress, setMonth] = useParam('of', ofRun);
-  const month = months.includes(inAddress) ? inAddress : (months.includes(ofRun) ? ofRun : (months.at(-1) ?? ofRun));
+  const month = [inAddress, ofRun].find((one) => months.includes(one)) ?? months.at(-1) ?? ofRun;
   const isOwn = month === inputs.month;
   const others = usePayInputs(month, run.ownerOnly, run.id);
-  const name = (one: string) => formatMonth(one);
   return (
     <>
       {inputs.run?.people.map((typed) => {
         const person = inputs.people.find(({ employee }) => employee.id === typed.employeeId);
         return person && <RunInputsCard key={typed.employeeId} run={run} typed={typed} employee={person.employee} mayType={person.mayType && run.status === 'DRAFT'} />;
       })}
-      {months.length > 1 && <Segmented label="Month" value={name(month)} onChange={(chosen) => setMonth(months.find((one) => name(one) === chosen) ?? null)} options={months.map(name)} />}
-      {isOwn ? <Inputs run={run} inputs={inputs} read={read} /> : <Loaded query={others}>{(data) => data && <Inputs key={month} run={run} inputs={data} read={others.refetch} />}</Loaded>}
+      {run.type === 'EXTRA' && <Note icon="info">The pay of an open month comes with its monthly run, and what is typed for that month too.</Note>}
+      {months.length > 1 && <SelectField label="Month" value={month} onChange={setMonth} options={months.map((one) => ({ value: one, label: formatMonth(one) }))} className="w-full sm:w-[280px]" />}
+      {/* Only a month that this run pays: what is typed for another one would count elsewhere. */}
+      {months.length > 0 && (isOwn ? <Inputs run={run} inputs={inputs} read={read} /> : <Loaded query={others}>{(data) => data && <Inputs key={month} run={run} inputs={data} read={others.refetch} />}</Loaded>)}
     </>
   );
 }
@@ -284,7 +286,7 @@ function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
         </>
       )}
       {/* Also when nobody is left in the list: the window says what was refused. */}
-      {openId && <InputsDrawer month={month} people={inOrder} openId={openId} isClosed={isClosed} isOwnRun={run.ownerOnly} isOtherRun={isOtherRun(run)} read={read} onOpen={setOpen} onClose={() => setOpen(null)} />}
+      {openId && <InputsDrawer month={month} people={inOrder} openId={openId} isClosed={isClosed} isOwnRun={run.ownerOnly} runType={run.type} read={read} onOpen={setOpen} onClose={() => setOpen(null)} />}
     </>
   );
 }

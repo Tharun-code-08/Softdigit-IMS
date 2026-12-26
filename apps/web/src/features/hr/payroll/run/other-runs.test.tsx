@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { InputPerson, PayInput, RunTyped } from '@/hooks/use-pay-inputs';
 import type { FullRun, ListedRun } from '@/hooks/use-payroll';
+import { useHrDoor } from '@/lib/hr-door';
 import { useAuthStore } from '@/store/authStore';
 import { choose } from '@/test/choose';
 import { actionText, changeText } from '../../history/history-text';
@@ -24,11 +25,11 @@ const bala = { id: 'e2', name: 'Bala Kumar', employeeCode: 'EMP-2' };
 const input = (id: string, kind: PayInput['kind'], more: Partial<PayInput>): PayInput => ({ id, kind, component: null, amount: null, number: null, reason: 'Register', by: 'Meena Iyer', at: '2026-12-12T06:00:00.000Z', ...more });
 const person = (employee: InputPerson['employee'], more: Partial<InputPerson> = {}): InputPerson => ({ employee, mayType: true, employedDays: 11, takes: ['UNPAID_DAYS'], withoutExtras: [], inputs: [], state: 'OPEN', ...more });
 const run = (more: Partial<FullRun>): FullRun => ({
-  id: 'l1', method: 'FULL', type: 'LEAVER', ownerOnly: false, periodYear: 2026, periodMonth: 12, status: 'DRAFT', actions: ['generate'], payDue: '2026-12-13', lastDay: '2026-12-11', people: ['Asha Rao'], calculation: null, reviewedAt: null,
+  id: 'l1', method: 'FULL', type: 'LEAVER', ownerOnly: false, periodYear: 2026, periodMonth: 12, status: 'DRAFT', actions: ['generate'], payDue: '2026-12-13', lastDay: '2026-12-11', people: [{ id: 'e1', name: 'Asha Rao' }], calculation: null, reviewedAt: null,
   grossTotal: '0.00', deductionsTotal: '0.00', netTotal: '0.00', employeeCount: 0, notCalculated: [], payGaps: [], ownerOnlyCount: 0, outOfDate: false, payslips: [], ...more,
 });
 const leaver = run({});
-const extra = run({ id: 'x1', type: 'EXTRA', periodYear: 2027, periodMonth: 1, payDue: null, lastDay: null, people: ['Asha Rao', 'Bala Kumar'] });
+const extra = run({ id: 'x1', type: 'EXTRA', periodYear: 2027, periodMonth: 1, payDue: null, lastDay: null, people: [{ id: 'e1', name: 'Asha Rao' }, { id: 'e2', name: 'Bala Kumar' }] });
 const monthly = run({ id: 'm1', type: 'MONTHLY', payDue: '2027-01-05', lastDay: null, people: undefined });
 const listed = ({ id, type, ownerOnly, periodYear, periodMonth, status, netTotal, payDue, lastDay, people }: FullRun): ListedRun => ({ id, method: 'FULL', type, ownerOnly, periodYear, periodMonth, status, netTotal, payDue, lastDay, people });
 const LEAVE: RunTyped['leave'] = { left: null, months: { from: '2026-09', to: '2026-11' }, before: { from: '2026-09', to: '2026-10' } };
@@ -68,7 +69,7 @@ beforeEach(() => {
   signIn('OWNER');
   all = [monthly, leaver, extra];
   firstMonth = '2026-11';
-  lastPays = [{ id: 'e1', name: 'Asha Rao', lastDay: '2026-12-11', due: '2026-12-13' }];
+  lastPays = [{ id: 'e1', name: 'Asha Rao', lastDay: '2026-12-11', due: '2026-12-13', payOpen: true }];
   typed = [{ employeeId: 'e1', takes: ['LEAVE_DAYS', 'DAYS_WORKED', 'PAY_BEFORE', 'NOTICE_PAY', 'GRATUITY'], inputs: [], leave: LEAVE }];
   months = ['2026-11', '2026-12'];
   api.get.mockImplementation(async (url: string, config?: { params?: Record<string, string> }) => {
@@ -112,6 +113,7 @@ describe('the list of runs', () => {
     firstMonth = '2026-11';
     signIn('ACCOUNTANT', ['payroll:read']);
     open('/hr/payroll?leaver=e1');
+    expect(await screen.findByText('You can read payroll, but not start a leaver run.')).toBeInTheDocument();
     await screen.findByRole('link', { name: 'Open Leaver run: Asha Rao' });
     expect(screen.queryByRole('button', { name: 'Start another run' })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -130,7 +132,7 @@ describe('starting a leaver run', () => {
     fireEvent.click(dialog.getByRole('radio', { name: /Asha Rao/ }));
     press(dialog, 'Start the run');
     await waitFor(() => expect(address()).toBe('/hr/payroll/runs/l1'));
-    expect(api.post.mock.calls).toEqual([['/payroll/runs', { type: 'LEAVER', employeeIds: ['e1'] }]]);
+    expect(api.post.mock.calls).toEqual([['/payroll/runs', { type: 'LEAVER', employeeIds: ['e1'], key: expect.any(String) }]]);
   });
 
   it('takes the person of the address, also one whose last pay is not in the list', async () => {
@@ -138,7 +140,7 @@ describe('starting a leaver run', () => {
     const dialog = await window_('Leaver run');
     await waitFor(() => expect(dialog.getByRole('combobox', { name: 'Person' })).toHaveValue('Bala Kumar · EMP-2'));
     press(dialog, 'Start the run');
-    await waitFor(() => expect(api.post.mock.calls).toEqual([['/payroll/runs', { type: 'LEAVER', employeeIds: ['e2'] }]]));
+    await waitFor(() => expect(api.post.mock.calls).toEqual([['/payroll/runs', { type: 'LEAVER', employeeIds: ['e2'], key: expect.any(String) }]]));
   });
 
   it('leads to the run that is there, and to the last day that is missing', async () => {
@@ -155,7 +157,60 @@ describe('starting a leaver run', () => {
   });
 });
 
+describe('whom the window of a leaver run offers', () => {
+  it('has also those whose pay is done, after the others, with what may still be open', async () => {
+    lastPays = [{ id: 'e2', name: 'Bala Kumar', lastDay: '2026-12-31', due: '2027-01-02', payOpen: false }, ...lastPays!];
+    open('/hr/payroll?leaver=choose');
+    const dialog = await window_('Leaver run');
+    expect(await dialog.findByText('Last working day 31 December 2026. Unused leave, notice pay or gratuity may still be open.')).toBeInTheDocument();
+    expect(dialog.getAllByRole('radio').map((one) => one.closest('label')?.textContent)).toEqual([expect.stringMatching(/^Asha Rao/), expect.stringMatching(/^Bala Kumar/), expect.stringMatching(/^Somebody else/)]);
+  });
+
+  it('has only the list for somebody who may not see the employees', async () => {
+    signIn('CUSTOM', ['payroll:read', 'payroll:manage']);
+    open('/hr/payroll?leaver=choose');
+    const dialog = await window_('Leaver run');
+    expect(await dialog.findByRole('radio', { name: /Asha Rao/ })).toBeInTheDocument();
+    expect(dialog.queryByRole('radio', { name: /Somebody else/ })).not.toBeInTheDocument();
+    expect(dialog.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(dialog.getByText(/^You can choose only somebody of this list/)).toBeInTheDocument();
+    press(dialog, 'Cancel');
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Start another run' }), { key: 'Enter' });
+    expect((await screen.findAllByRole('menuitem')).map(({ textContent }) => textContent)).toEqual(['Leaver run']);
+  });
+
+  it('has no link to a run that this person may not see', async () => {
+    open('/hr/payroll?leaver=e1');
+    const dialog = await window_('Leaver run');
+    await waitFor(() => expect(dialog.getByRole('radio', { name: /Asha Rao/ })).toBeChecked());
+    api.post.mockRejectedValueOnce(refusal(409, 'DUPLICATE_RECORD', 'Ask the Owner.'));
+    press(dialog, 'Start the run');
+    expect(await dialog.findByText('Ask the Owner.')).toBeInTheDocument();
+    expect(dialog.queryByRole('link')).not.toBeInTheDocument();
+  });
+});
+
 describe('starting an extra run', () => {
+  it('sends the same key again after a lost answer, and another one for other people', async () => {
+    open();
+    await pickFromMenu('Extra run');
+    const dialog = await window_('Extra run');
+    const add = async (name: RegExp) => { fireEvent.click(dialog.getByRole('combobox', { name: 'People' })); fireEvent.click(await screen.findByRole('option', { name })); };
+    await add(/Asha Rao/);
+    for (const count of [1, 2]) {
+      api.post.mockRejectedValueOnce(new Error('Network Error'));
+      press(dialog, 'Start the run');
+      await waitFor(() => expect(api.post).toHaveBeenCalledTimes(count));
+      await waitFor(() => expect(dialog.getByRole('button', { name: 'Start the run' })).toBeEnabled());
+    }
+    await add(/Bala Kumar/);
+    press(dialog, 'Start the run');
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(3));
+    const [lost, again, other] = api.post.mock.calls.map(([, body]) => body.key);
+    expect(again).toBe(lost);
+    expect(other).not.toBe(lost);
+  });
+
   it('is for a month since the start and the chosen people; only the Owner can have one for hidden pay', async () => {
     open();
     await pickFromMenu('Extra run');
@@ -169,9 +224,9 @@ describe('starting an extra run', () => {
     }
     fireEvent.click(dialog.getByRole('checkbox', { name: 'People whose pay is hidden' }));
     press(dialog, 'Start the run');
-    await waitFor(() => expect(api.post.mock.calls).toEqual([['/payroll/runs', { type: 'EXTRA', periodYear: 2026, periodMonth: 12, employeeIds: ['e1', 'e2'], ownerOnly: true }]]));
+    await waitFor(() => expect(api.post.mock.calls).toEqual([['/payroll/runs', { type: 'EXTRA', periodYear: 2026, periodMonth: 12, employeeIds: ['e1', 'e2'], ownerOnly: true, key: expect.any(String) }]]));
     cleanup();
-    signIn('STAFF', ['payroll:read', 'payroll:manage'], { isHr: true });
+    signIn('STAFF', ['employee:read', 'payroll:read', 'payroll:manage'], { isHr: true });
     open();
     await pickFromMenu('Extra run');
     expect((await window_('Extra run')).queryByRole('checkbox')).not.toBeInTheDocument();
@@ -184,7 +239,7 @@ describe('the page of a leaver run', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Leaver run: Asha Rao' })).toBeInTheDocument();
     expect(screen.getByText('Last working day 11 December 2026. Due on Sunday 13 December 2026.')).toBeInTheDocument();
     expect(await screen.findByRole('table', { name: 'Typed for December 2026' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'November 2026' }));
+    choose(screen.getByLabelText('Month'), 'November 2026');
     expect(await screen.findByRole('table', { name: 'Typed for November 2026' })).toBeInTheDocument();
     expect(asked('/payroll/inputs')).toEqual(expect.arrayContaining([{ month: '2026-12', runId: 'l1' }, { month: '2026-11', runId: 'l1' }]));
     // Nobody is left out of such a run.
@@ -306,7 +361,52 @@ it('an extra run has a card for each person, without leave and without a due day
   expect((await card('Typed for Asha Rao')).getByText('Nothing is typed for this run.')).toBeInTheDocument();
   expect((await card('Typed for Bala Kumar')).getByRole('button', { name: 'Type an amount for Bala Kumar' })).toBeInTheDocument();
   expect(screen.queryByText(/[Dd]ue on/)).not.toBeInTheDocument();
-  expect(screen.queryByRole('group', { name: 'Month' })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Month')).not.toBeInTheDocument();
+});
+
+it('an extra run types nothing for an open month, and says which run pays it', async () => {
+  typed = [{ employeeId: 'e1', takes: ['EARNING'], inputs: [], leave: null }];
+  months = [];
+  open('/hr/payroll/runs/x1');
+  await card('Typed for Asha Rao');
+  expect(screen.getByText('The pay of an open month comes with its monthly run, and what is typed for that month too.')).toBeInTheDocument();
+  expect(screen.queryByRole('table', { name: /^Typed for/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Type in/ })).not.toBeInTheDocument();
+});
+
+it('a month in the address opens the monthly run, also beside a leaver run of the same month', async () => {
+  all = [leaver, monthly];
+  open('/hr/payroll/runs/2026-12');
+  expect(await screen.findByRole('heading', { level: 1, name: 'December 2026' })).toBeInTheDocument();
+});
+
+it('leaver and extra runs stay in the list while the new payroll is switched off', async () => {
+  signIn('STAFF', ['payroll:read', 'payroll:manage'], { isHr: true });
+  const answer = api.get.getMockImplementation()!;
+  api.get.mockImplementation(async (url: string, config?: object) => { if (url === '/payroll/setup') throw refusal(403, 'PAYROLL_OFF', 'Off'); return answer(url, config); });
+  open();
+  expect(await screen.findByRole('link', { name: 'Open Leaver run: Asha Rao' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Start another run' })).not.toBeInTheDocument();
+});
+
+describe('the own last pay of somebody who works for HR', () => {
+  beforeEach(() => {
+    signIn('STAFF', ['employee:read', 'payroll:read', 'payroll:manage'], { isHr: true });
+    useHrDoor.setState({ access: { state: 'OPEN', codeUntil: null, lockMinutes: 30, twoStep: null, applies: true, can: { changePeople: true }, ownEmployeeId: 'e1' } } as never);
+  });
+  afterEach(() => { useHrDoor.setState({ access: null } as never); });
+
+  it('is not offered, and its draft is not deleted by them', async () => {
+    open('/hr/payroll?leaver=e1');
+    const dialog = await window_('Leaver run');
+    expect(dialog.getByText('This is your own last pay. Only the Owner can start this run.')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Start the run' })).toBeDisabled();
+    expect(dialog.queryByRole('radio', { name: /Asha Rao/ })).not.toBeInTheDocument();
+    cleanup();
+    open('/hr/payroll/runs/l1');
+    await card('Last pay');
+    expect(screen.queryByRole('button', { name: 'Delete this draft' })).not.toBeInTheDocument();
+  });
 });
 
 it('the change history names the run and what was typed for it', () => {
