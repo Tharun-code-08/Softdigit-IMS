@@ -180,7 +180,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
         notPaidFrom: factsOf(id)[0]?.notPaidFrom ?? null, pfCovers: pfOf(id), esiCovers: esiOf(id),
         // What a run of the Owner's has taken of a rest is taken, whoever pays the month.
         ...debtsOf(rows.filter(mayHold), slips), booked: bookedOf(rows), finished, slips,
-        held: holding.filter(({ runId }) => otherIds.has(runId)), ownersDrafts,
+        held: holding.filter(({ runId }) => runId !== run?.id).map((one) => ({ ...one, isLater: !otherIds.has(one.runId) })), ownersDrafts,
         addedIn: person.joiningDate ? null : monthsLater(dayOf(createdAt), 0),
         away: awayDays(lastDaysOf(id).map(({ day, takenBackAt }) => ({ day, backOn: dayOf(takenBackAt!) })), marksOf(id).flatMap(({ changes, createdAt: at }) => markBack(changes as HrChange[], dayOf(at)))),
         ...taxes.of({ id, shopId }, isTheirs), isFree: !!factsOf(id)[0]?.ptFreeReason,

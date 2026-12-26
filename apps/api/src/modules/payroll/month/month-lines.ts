@@ -41,8 +41,11 @@ export type LineDetail =
   /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
   | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY'; /** What other runs took for the same month. Only on a line for an earlier one. */ before?: string }
   | { of: 'ESI'; percent: number; wages: string; before?: string }
-  /** `income`: of half of the tax year before, in whole rupees. `taken`: before this month, null when that is not told. `law`: the first day of each value that was used. */
-  | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number; taken: string | null; chosen: boolean; law: { [key: string]: string } }
+  /**
+   * `income`: of half of the tax year before, in whole rupees. `taken`: before this month. `law`: the first day of each value that was
+   * used. Without an amount and what was taken the line says only what this month takes: the others are for the Owner alone.
+   */
+  | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number | null; taken: string | null; chosen: boolean; law: { [key: string]: string } }
   /** What is missing of PF of an earlier month: the share of the employee, and what the company pays in each case. */
   | { of: 'PF_MISSED'; month: string; wages: string; employee: string; pension: string; employer: string; insurance: string; paidBy: HrPfMissedPayer; consent: string | null }
   /** A deduction that did not fit whole into so many percent of the pay. */

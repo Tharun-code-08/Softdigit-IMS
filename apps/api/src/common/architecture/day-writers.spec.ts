@@ -9,13 +9,15 @@ const SRC = join(__dirname, '..', '..');
 const DAY_TABLES = { hrUsualShift: 'hr_usual_shifts', hrRosterDay: 'hr_roster_days', hrHoliday: 'hr_holidays', hrHolidayShop: 'hr_holiday_shops', hrHomeShop: 'hr_home_shops' };
 
 const COUNT_AGAIN = 'recountLeave(';
+/** Days of a closed month stay as they are. */
+const ASK_IF_OPEN = 'assertOpen(';
 /** What each of them must hold. An empty list: why it need not count is said beside it. */
 const WRITERS: Record<string, string[]> = {
-  'modules/hr-setup/roster.service.ts': [COUNT_AGAIN],
-  'modules/hr-setup/hr-holidays.service.ts': [COUNT_AGAIN],
+  'modules/hr-setup/roster.service.ts': [COUNT_AGAIN, ASK_IF_OPEN],
+  'modules/hr-setup/hr-holidays.service.ts': [COUNT_AGAIN, ASK_IF_OPEN],
   // The other day off for work on a holiday, and that day back again.
-  'modules/attendance/extra-changes.service.ts': [COUNT_AGAIN],
-  // Every change of a job, a joining day or a last day is written here.
+  'modules/attendance/extra-changes.service.ts': [COUNT_AGAIN, ASK_IF_OPEN],
+  // Every change of a job, a joining day or a last day is written here. In a closed month the copies stay as they are, and HR sees what differs.
   'modules/hr-job/job-store.ts': [COUNT_AGAIN],
   'modules/employees/employees.service.ts': ['startJob(', 'followForm('],
   // Only new people, and they have no leave.
@@ -42,7 +44,7 @@ describe('every change of a day', () => {
     expect([...found.keys()].sort()).toEqual(Object.keys(WRITERS).sort());
   });
 
-  it.each(Object.entries(WRITERS))('%s counts leave again', (file, needed) => {
+  it.each(Object.entries(WRITERS))('%s counts leave again, and asks whether the month is open', (file, needed) => {
     for (const call of needed) expect(found.get(file)).toContain(call);
   });
 });

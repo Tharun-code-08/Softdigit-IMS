@@ -8,7 +8,7 @@ import { finishedMonths } from '../finished-months';
 import { isOwedIn } from '../month/whose-months';
 import { checkedPayMonth, firstOpenMonth, monthsLater, setupMonth } from '../pay-months';
 import { heldMonths } from '../run/held';
-import { seesOwnersRuns } from '../run/whose-month';
+import { isLastWay, isOwners, seesOwnersRuns } from '../run/whose-month';
 import { monthsInOwnersDrafts } from '../run/whose-month.loader';
 import { later, openCovers, type CoverCompany } from './covers';
 import type { TaxCompany } from './professional-tax';
@@ -52,18 +52,26 @@ export async function loadCoverFacts(db: Tx, companyId: string, employeeIds?: st
   } satisfies CoverCompany & { firstMonth: Date | null; firstOpen: Date | null; defaultShopId: string | null };
   // Up to this month a run can have what later ones look at again. After it nothing is paid yet.
   const lastFinished = [...finished, ...finishedByOwner].reduce<Date | null>((last, month) => later(month, last), null);
+  const isIn = (months: readonly Date[], month: Date) => months.some((one) => one.getTime() === month.getTime());
+  /** Whether a month of a person is in the hands of the Owner. */
+  const isOwnersMonth = ({ id, payHiddenAt }: { id: string; payHiddenAt: Date | null }) => (month: Date) => {
+    const isHidden = payHiddenAt !== null;
+    const taken = held.get(id)?.find((one) => one.month.getTime() === month.getTime());
+    return isOwners({ isHidden, taken, isLastWay: isLastWay({ isHidden, inOwnersDraft: isIn(drafted.get(id) ?? [], month), isHrFinished: isIn(finished, month) }) });
+  };
   const people = employees.map(({ salaryStructure, statutory, pfCovers, esiCovers, createdAt, ...person }) => {
     const notPaidFrom = statutory?.notPaidFrom ?? null;
     const owed = { ...person, notPaidFrom, addedIn: person.joiningDate ? null : monthsLater(businessDate(createdAt, timeZone), 0) };
     const taken = (held.get(person.id) ?? []).map(({ month }) => month);
-    // The run of HR is finished without them, so only that draft can still take these.
-    const onlyOwners = (drafted.get(person.id) ?? []).filter((month) => finished.some((one) => one.getTime() === month.getTime()));
+    // The run of HR is finished without them, so only a draft of the Owner's can still take these.
+    const onlyOwners = (drafted.get(person.id) ?? []).filter(isOwnersMonth(person));
     return {
       ...person,
       /** From which month on somebody is asked about this person: the first one that the payroll owes them and no finished run holds. */
       firstOpen: firstMonth && firstUnpaid(owed, firstMonth, taken, lastFinished),
       /** The same for everybody but the Owner, without what a draft of the Owner's still pays. */
       firstOpenToOthers: firstMonth && firstUnpaid(owed, firstMonth, [...taken, ...onlyOwners], lastFinished),
+      isOwnersMonth: isOwnersMonth(person),
       statutory, disabilityFrom: statutory?.disabilityFrom ?? null, notPaidFrom, pf: pfCovers, esi: esiCovers,
       entries: salaryStructure.map((line) => ({ ...line, endTypedOn: dayOf(line.endedAt), voidedOn: dayOf(line.voidedAt) })),
     };

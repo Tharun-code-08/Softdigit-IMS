@@ -10,7 +10,7 @@ import { basic, HOURLY, JANUARY, januaryWith, OLD_DECEMBER, slipOf } from './sli
 
 const RECORD = '/hr/employees/asha';
 const pageOf = (month: string, part: string) => `/hr/payroll/runs/${month}?part=${part}&open=asha`;
-const ALL: Reader = { facts: true, numbers: true, attendance: true };
+const ALL: Reader = { owner: true, facts: true, numbers: true, attendance: true };
 const FULL_MONTH = slipOf(personWith([basic()]));
 
 /** Asha with a payslip about which there is nothing to say, but for what is given. */

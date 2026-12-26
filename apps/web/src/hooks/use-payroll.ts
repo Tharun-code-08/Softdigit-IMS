@@ -5,6 +5,7 @@ import { apiData } from '@/lib/api-data';
 import { getApiErrorCode } from '@/lib/api-error';
 import { addIn, draftRow, useOptimisticMutation } from '@/lib/optimistic';
 import type { Waits } from './use-pay-changes';
+import type { PayslipRelease } from './use-payslips';
 
 /** What a pay part is, for the new payroll. */
 export type SalaryPartKind =
@@ -129,7 +130,7 @@ export type PayrollRun = {
   /** What this person may do with the run now. An older server leaves it out. */
   actions?: RunAction[];
 };
-export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay';
+export type RunAction = 'generate' | 'review' | 'approve' | 'return' | 'pay' | 'release';
 
 type AmountOfDays = { from: string; to: string; amount: string };
 /** The numbers that a line of the new payroll was worked out with, as they were then. Days are included on both sides. */
@@ -143,8 +144,8 @@ export type LineDetail =
   /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
   | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY' }
   | { of: 'ESI'; percent: number; wages: string }
-  /** `income`: of half of the tax year before; null: not known. `taken`: before this month; null: some of it was, and it is not said how much. Whole rupees but for `taken`. */
-  | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number; taken: string | null; chosen: boolean }
+  /** `income`: of half of the tax year before; null: not known. `amount`: of the whole half-year. `taken`: before this month. Whole rupees but for `taken`. Without the last two the line says only what this month takes. */
+  | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number | null; taken: string | null; chosen: boolean }
   /** The share of the employee for an earlier month, and what the company pays for it. */
   | { of: 'PF_MISSED'; month: string; wages: string; employee: string; pension: string; employer: string; insurance: string; paidBy: PfMissedPayer; consent: string | null }
   /** A deduction that did not fit whole into so many percent of the pay. */
@@ -173,7 +174,7 @@ export type CompanyPart = { pf: string; pension: string; insurance: string; esi:
 /** What counts for PF and ESI: `above` is the part of the allowances above `percent` of both. */
 export type CountedWages = { full: string; allowance: string; percent: number; above: string; counted: string };
 /** Something to look at on a payslip that can be calculated. */
-export type PayslipNote = { code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT'; text: string; link: string };
+export type PayslipNote = { code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT' | 'PT_WITH_OWNER'; text: string; link: string };
 /** What stands on a payslip about the person and the month, as it was when the run was sent for review. */
 export type PayslipFacts = {
   designation: string | null;
@@ -194,6 +195,8 @@ export type FullPayslip = Omit<Payslip, 'lines'> & {
   causes?: string[];
   /** Null in a draft. */
   facts?: PayslipFacts | null;
+  /** How it was given out, once the run is approved. An older server leaves it out. */
+  release?: PayslipRelease;
 };
 /** A sum of a run of the new payroll. Null: the run holds pay that is hidden from this person. */
 type RunSum = string | null;
@@ -208,6 +211,8 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   calculation?: string | null;
   /** For the people whose pay is hidden. Nobody but the Owner is ever told that it exists. */
   ownerOnly?: boolean;
+  /** Only in the Owner's own run: what to know before it is sent for review or back. Null: nothing. */
+  warning?: string | null;
   /** In review: why this person may not approve it. Null: they may. */
   cannotApprove?: string | null;
   payslips: FullPayslip[];

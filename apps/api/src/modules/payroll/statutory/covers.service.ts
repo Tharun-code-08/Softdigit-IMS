@@ -62,7 +62,7 @@ export class CoversService {
         tax: tax && {
           halfYear: formatDay(tax.halfYear), open: tax.open!, amount: tax.open === 'CONFIRM' ? tax.proposal : null, notBefore: move && monthText(move.notBefore), why: tax.why,
           // The pay of the year before is entered or replaced by a choice on the tab of the person.
-          link: tax.open === 'NO_INCOME' ? null : taxLink(tax, taxed.company),
+          link: tax.open === 'NO_INCOME' ? null : taxLink(tax, taxed.company, () => null),
         },
       }];
     });

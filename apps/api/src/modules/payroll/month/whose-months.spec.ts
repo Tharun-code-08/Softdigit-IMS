@@ -29,6 +29,8 @@ describe('which months a run settles', () => {
     expect(months(person({ held: [held('2026-11')] }), both)).toEqual({ old: ['2026-11'], notPaid: ['2026-12'], isOwn: true });
     // The run of December is still a draft, so that one pays it.
     expect(months(person({ held: [held('2026-11')] }), both.slice(0, 1))).toEqual({ old: ['2026-11'], notPaid: [], isOwn: true });
+    // Paid by a run that was sent for review after this one, which neither settles it nor pays it.
+    expect(months(person({ held: [{ ...held('2026-11'), isLater: true }] }), both)).toEqual({ old: [], notPaid: ['2026-12'], isOwn: true });
   });
 
   it('none in which the person does not work here, is not paid through payroll, or was not in the staff list yet', () => {

@@ -87,6 +87,6 @@ describe('the address of a month on trial over HTTP', () => {
     const fields = (name: string) => Object.keys(schemas[name].properties).sort();
     expect(fields('TrialDto')).toEqual(['employer', 'hasRun', 'month', 'notes', 'people', 'totals']);
     expect(fields('TrialPersonDto')).toEqual(['before', 'causes', 'difference', 'employedDays', 'employee', 'now', 'said', 'takes']);
-    expect(fields('TrialEmployerDto')).toEqual(['esi', 'insurance', 'missedPf', 'pension', 'pf', 'pfAdmin', 'total']);
+    expect(fields('TrialEmployerDto')).toEqual(['esi', 'insurance', 'missedPf', 'pension', 'pf', 'pfAdmin', 'total', 'welfareFund']);
   });
 });

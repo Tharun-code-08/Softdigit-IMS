@@ -18,7 +18,8 @@ export const JOINING: { value: LeaveRules['joining']; label: string }[] = [{ val
 const LINE: Record<LeaveLine['kind'], string> = {
   OPENING: 'Opening balance', CREDIT: 'Given', TAKEN: 'Taken', RETURNED: 'Given back', ADJUSTED: 'Changed by hand', CARRIED_OVER: 'From last year', LAPSED: 'Lapsed', PAID_OUT: 'Paid out',
 };
-export const lineText = ({ kind }: LeaveLine) => LINE[kind];
+/** What ends a year stands on its last day, and comes over on the first day of the next one. */
+export const lineText = ({ kind, day }: LeaveLine) => (kind === 'CARRIED_OVER' && !day.endsWith('-01') ? 'Into the next leave year' : LINE[kind]);
 
 /** Days of the others are not counted. */
 export const hasBalance = (kind: LeaveKind) => kind !== 'MATERNITY' && kind !== 'UNPAID';

@@ -194,7 +194,7 @@ describe('the page of a person', () => {
   it('has a tab for the salary, and the bank details stay where they are', async () => {
     open('/hr/employees/e1?tab=bank');
     await screen.findByRole('tab', { name: 'Salary' });
-    expect(tabs()).toEqual(['Overview', 'Salary', 'Bank and pay', 'History']);
+    expect(tabs()).toEqual(['Overview', 'Salary', 'Payslips', 'Bank and pay', 'History']);
     expect(screen.queryByText('Basic pay, for your records')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Pay' })).not.toBeInTheDocument();
     expect(screen.getByText('HDFC0000123')).toBeInTheDocument();
@@ -205,7 +205,7 @@ describe('the page of a person', () => {
     record = withoutBank;
     open();
     await card('Pay');
-    expect(tabs()).toEqual(['Overview', 'Salary']);
+    expect(tabs()).toEqual(['Overview', 'Salary', 'Payslips']);
   });
 
   it('keeps the tab on which the Owner hides the pay, also without the bank details', async () => {
@@ -213,7 +213,7 @@ describe('the page of a person', () => {
     access = { applies: true, can: { changePeople: true } };
     open('/hr/employees/e1?tab=bank');
     expect(await screen.findByRole('button', { name: 'Hide this pay' })).toBeInTheDocument();
-    await waitFor(() => expect(tabs()).toEqual(['Overview', 'Salary', 'Pay', 'History']));
+    await waitFor(() => expect(tabs()).toEqual(['Overview', 'Salary', 'Payslips', 'Pay', 'History']));
   });
 
   it('has no salary of somebody whose pay is hidden, but for the Owner', async () => {

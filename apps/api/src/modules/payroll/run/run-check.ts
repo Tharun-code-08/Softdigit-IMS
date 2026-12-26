@@ -13,6 +13,7 @@ import type { SlipLine } from './compare';
 import { type Finding, findingsOf, leftAfterReview, notConfirmed, notesFor, type Reader } from './findings';
 import { SLIP_LINE } from './held';
 import type { RunCheckDto } from './run-check.dto';
+import { seesOwnersRuns } from './whose-month';
 
 type Tx = Prisma.TransactionClient;
 type Checked = RunNow;
@@ -26,7 +27,7 @@ type Slips = Awaited<ReturnType<typeof loadSlips>>;
 export const checkRun = async (db: Tx, asker: Asker, run: Checked): Promise<RunCheckDto> => checkOf(db, asker, run, await monthNow(db, asker.user, run), await loadSlips(db, run.id));
 
 async function checkOf(db: Tx, { user, rules, hasAttendance }: Asker, run: Checked, now: MonthNow, slips: Slips): Promise<RunCheckDto> {
-  const reader: Reader = { facts: isOwnerOrHr(user), numbers: holdsPermission(user.permissions ?? [], 'employee:private'), attendance: rules.mayChangePeople };
+  const reader: Reader = { owner: seesOwnersRuns(user), facts: isOwnerOrHr(user), numbers: holdsPermission(user.permissions ?? [], 'employee:private'), attendance: rules.mayChangePeople };
   // Those with the pay of the month of the run: one without lines only keeps a place (KEEPS_PLACE), and others are for earlier months.
   const isOfRun = ({ forYear, forMonth, lines }: Slips[number]) => payMonth(forYear, forMonth).start.getTime() === now.month.start.getTime() && hasPayOfMonth(lines);
   const linesOf = new Map(slips.filter(isOfRun).map(({ employeeId, lines }) => [employeeId, lines as SlipLine[]]));
@@ -69,5 +70,6 @@ export async function assertReady(tx: Tx, asker: Asker, run: Checked, { calculat
   if (!confirmed || notConfirmed(lookAt, confirmed).length) {
     throw new ConflictException({ message: 'Look at the list under Check on the website, and confirm every point there.', code: 'FINDINGS_CHANGED', details: { check } });
   }
-  return { now, points: lookAt.length };
+  // The number stands in the history, which others read too.
+  return { now, points: lookAt.filter(({ code }) => code !== 'PT_WITH_OWNER').length };
 }

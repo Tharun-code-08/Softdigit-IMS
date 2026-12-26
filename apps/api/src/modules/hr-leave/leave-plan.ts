@@ -1,6 +1,6 @@
 import type { HttpException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { firstOpenDay, refused } from '../hr-setup/refusals';
+import { refused } from '../hr-setup/refusals';
 import { rosterDays, type RosterHoliday, type RosterPerson } from '../hr-setup/roster-day';
 import { loadRoster } from '../hr-setup/roster.loader';
 import { versionOn } from '../hr-setup/shift-times';
@@ -50,11 +50,11 @@ export type Wanted = { requestId: string; typeId: string; ask: LeaveAsk };
 export type Takes = { type: TypeFacts; settled: Settled; count: LeaveCount; notCounted: NotCounted[]; notWorking: string | null };
 
 /** `isOwn`: HR records it for themself, and changes nothing about their own days until today, also not what is paid. */
-export function whatItTakes({ facts: { types, start, today }, roster, stored }: Planning, person: LeaveStaff, { requestId, typeId, ask }: Wanted, { isOwn = false } = {}): Takes {
+export function whatItTakes({ facts: { types, start, today, payFrom }, roster, stored }: Planning, person: LeaveStaff, { requestId, typeId, ask }: Wanted, { isOwn = false } = {}): Takes {
   const type = types.find(({ id }) => id === typeId)!;
   const { halves, notCounted, notWorking } = countHalves(ask, rosterDays(roster.people.get(person.id)!, roster.holidays, ask.from, ask.to));
   const settled = settle(person, new Map(types.map((one) => [one.id, one])), start, {
-    stored: stored.get(person.id) ?? [], counted: new Map([[requestId, { typeId, halves }]]), payFrom: formatDay(isOwn ? dayAfter(today) : firstOpenDay(today)),
+    stored: stored.get(person.id) ?? [], counted: new Map([[requestId, { typeId, halves }]]), payFrom: formatDay(isOwn ? dayAfter(today) : payFrom),
   });
   return { type, settled, notCounted, notWorking, count: leaveCount(person, type, start, { from: ask.from, added: settled.added, notCounted }, today) };
 }

@@ -22,7 +22,7 @@ import type { Shared } from './shared-numbers';
 const LOOK_AT = [
   'LEFT_OUT', 'MISSED_MONTH', 'EMPLOYED_CHANGED', 'ARREARS_TWICE', 'TOO_FAR_BACK',
   'NET_CHANGED', 'JOINED', 'LEFT', 'PAY_GAP', 'NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT', 'SAME_PHONE', 'SAME_ID', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'NEVER_CHECKED_IN',
-  'COVER_CHANGED', 'OVER_HALF', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT',
+  'COVER_CHANGED', 'OVER_HALF', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT', 'PT_WITH_OWNER',
 ] as const;
 type LookAt = (typeof LOOK_AT)[number];
 export type FindingCode = ProblemCode | 'NEGATIVE_NET' | LookAt;
@@ -30,8 +30,8 @@ export type FindingCode = ProblemCode | 'NEGATIVE_NET' | LookAt;
 /** `hash`: a yes counts only for the point with the same one, so for what was shown. */
 export type Finding = { code: FindingCode; employeeId: string; name: string; text: string; link: string; hash: string };
 
-/** What the reader may know. `facts`: who is in ESI, as the Owner and HR do. `numbers`: bank and ID numbers. `attendance`: who checks in, as whoever may change staff records does. */
-export type Reader = { facts: boolean; numbers: boolean; attendance: boolean };
+/** What the reader may know. `facts`: who is in ESI, as the Owner and HR do. `numbers`: bank and ID numbers. `attendance`: who checks in, as whoever may change staff records does. `owner`: the runs of the Owner's. */
+export type Reader = { owner: boolean; facts: boolean; numbers: boolean; attendance: boolean };
 
 export type CheckedPerson = Named & Employment & {
   /** Why there is no payslip. */
@@ -60,14 +60,14 @@ const findingOf = ({ id: employeeId, name }: Named, { code, text, link, values =
   ({ code, employeeId, name, text, link, hash: idempotencyFingerprint({ code, employeeId, text, values, ids: [...ids].sort() }) });
 
 export function findingsOf(person: CheckedPerson, month: PayMonth, reader: Reader): { mustFix: Finding[]; lookAt: Finding[] } {
-  const notes = shownNotes(person.notes, reader.facts);
+  const notes = shownNotes(person.notes, reader.facts, reader.owner);
   const lookAt = [...lookAtOf(person, month), ...notes.flatMap(pointOf)].filter(({ code }) => isFor(reader, code)).sort((a, b) => LOOK_AT.indexOf(a.code) - LOOK_AT.indexOf(b.code));
   const findings = (points: readonly Point<FindingCode>[]) => points.map((point) => findingOf(person, point));
   return { mustFix: findings(mustFixOf(person, notes, month, reader)), lookAt: findings(lookAt) };
 }
 
 /** What a run says about somebody who has no payslip in it. */
-export const notesFor = (person: Named, notes: readonly Note[], { facts }: Reader): Finding[] => shownNotes(notes, facts).flatMap(pointOf).map((point) => findingOf(person, point));
+export const notesFor = (person: Named, notes: readonly Note[], { facts, owner }: Reader): Finding[] => shownNotes(notes, facts, owner).flatMap(pointOf).map((point) => findingOf(person, point));
 
 /** Those that nobody has said yes to as they are now. */
 export function notConfirmed<P extends Pick<Finding, 'hash'>>(lookAt: readonly P[], confirmed: readonly Pick<Finding, 'hash'>[]): P[] {

@@ -9,6 +9,7 @@ import { companyToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordHrChange, type HrChange } from '../employees/hr-history';
+import { assertOpen, loadOpenDays, shareMonths } from '../hr-setup/month-lock';
 import { assertOpenDay, firstOpenDay, refused } from '../hr-setup/refusals';
 import { shopOn } from '../hr-setup/roster-day';
 import { versionOn } from '../hr-setup/shift-times';
@@ -67,7 +68,8 @@ export class CheckInRulesService {
     if (dto.way !== 'PHONE' && dto.outside) throw refused('outside', 'Allow this only for somebody who checks in by phone.');
     const from = parseDay(dto.from);
     const { rule, changes } = await this.locked(user, employeeId, async (tx, who, today) => {
-      assertOpenDay('from', dto.from, today);
+      assertOpenDay('from', dto.from, today, (await loadOpenDays(tx, who.companyId, today)).open);
+      await assertOpen(tx, who.companyId, [employeeId], [{ from, to: null }]);
       // Also a closed one: a rule may name it already.
       if ((await tx.shop.count({ where: { companyId: who.companyId, id: { in: dto.shopIds } } })) !== dto.shopIds.length) throw refused('shopIds', 'One of the shops was not found. Choose the shops again.');
 
@@ -112,6 +114,7 @@ export class CheckInRulesService {
     const office = await this.hrOffice.rulesFor(user);
     office.assertMayChangePeople();
     return this.prisma.$transaction(async (tx) => {
+      await shareMonths(tx, companyId);
       const employee = await lockEmployee(tx, companyId, employeeId);
       if (!employee) throw noEmployee();
       // "No check-in needed" makes every day a paid one, so nobody sets it for themselves.

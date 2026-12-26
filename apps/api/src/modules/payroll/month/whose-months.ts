@@ -10,8 +10,8 @@ import type { Span } from './month-lines';
 
 /** Which months a monthly run settles for a person beside its own. No database here. A month is its first day. */
 
-/** A month that a finished payslip holds, with the run of it. */
-export type HeldMonth = { month: Date; runId: string; ownerOnly: boolean };
+/** A month that a finished payslip holds, with the run of it. `isLater`: sent for review after the run that is asked about. */
+export type HeldMonth = { month: Date; runId: string; ownerOnly: boolean; isLater?: boolean };
 export type FinishedRun = { id: string; month: Date; ownerOnly: boolean };
 /** `id`: null for a run that is not made yet. */
 export type RunScope = { id: string | null; month: PayMonth; ownerOnly: boolean };
@@ -58,7 +58,8 @@ export function monthsOf(person: LookedBack, company: LookedBackCompany, run: Ru
   for (let month = later(company.firstMonth, monthsLater(start, -MONTHS_BACK)); month < start; month = monthsLater(month, 1)) {
     const held = person.held.find((one) => isSame(one.month, month));
     if (held) {
-      if (goesWith(held, person.whose.isHidden, run)) old.push(held);
+      // Of a later run this one knows only that the month is paid there.
+      if (!held.isLater && goesWith(held, person.whose.isHidden, run)) old.push(held);
       continue;
     }
     const open = openMonth(person, company, month);

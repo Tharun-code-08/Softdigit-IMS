@@ -73,7 +73,7 @@ export class Runs {
       ...base, ...debtsOf(rows.filter(({ ownerOnly }) => !ownerOnly || this.isHidden), slips), finished: finishedPay(slips),
       finishedTax: slips.filter(({ holdsMonth }) => holdsMonth).map((slip) => ({ month: slip.month, ptIncome: ptIncomeOf(slip.earnings), taxablePay: taxableOf(slip.earnings), tax: slip.taxes.professionalTax, taxBefore: slip.taxes.professionalTaxBefore })),
       typed: this.typed, entries: this.entries, slips, booked: bookedOf(rows), away: this.away, addedIn: this.told.addedIn ? monthStart(this.told.addedIn) : null,
-      held: held.filter((one) => isOther(one.runId)), ownersDrafts: this.ownersDrafts.map(monthStart),
+      held: held.filter((one) => one.runId !== runId).map((one) => ({ ...one, isLater: !isOther(one.runId) })), ownersDrafts: this.ownersDrafts.map(monthStart),
       whose: {
         isHidden: this.isHidden, taken: taken && { runId: taken.runId, ownerOnly: taken.ownerOnly },
         isLastWay: !this.isHidden && this.ownersDrafts.includes(month) && finishedRuns.some((run) => !run.ownerOnly && run.month.getTime() === start.getTime()),

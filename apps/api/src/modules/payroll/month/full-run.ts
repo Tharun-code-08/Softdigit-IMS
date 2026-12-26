@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
-import { type PayrollRunStatus, Prisma, RoleName } from '@prisma/client';
+import { type Payslip, type PayrollRunStatus, Prisma, RoleName } from '@prisma/client';
 import { isPayHiddenFrom } from '../../../common/auth/hidden-pay';
 import { type HrRules, isOwnerOrHr } from '../../../common/auth/hr-office.service';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
@@ -9,10 +9,12 @@ import { loadLawValues } from '../../hr-settings/law-values';
 import { payMonth } from '../month-pay';
 import { dayBefore, formatDay } from '../pay-lines';
 import { monthInWords, monthText } from '../pay-months';
+import { releasesOf } from '../payslips/release-state';
 import { maySendForReview } from '../run/approval';
 import { whyNotApproveNow } from '../run/approval.loader';
 import { causesOf, netOf, type SlipLine } from '../run/compare';
 import { forMonthOf, linesOfMonthBefore, newestHeld } from '../run/held';
+import { warningBeforeStep } from '../run/owners-finished';
 import { loadPayDays } from '../run/pay-day.loader';
 import type { Printed } from '../run/printed';
 import { seesOwnersRuns } from '../run/whose-month';
@@ -121,22 +123,23 @@ export async function raiseOwnersPfAdmin(tx: Tx, { companyId, periodYear, period
   if (pfAdmin.gt(own.pfAdmin)) await tx.payrollRun.update({ where: { id: own.id }, data: { pfAdmin }, select: { id: true } });
 }
 
-type Step = 'generate' | 'review' | 'approve' | 'return';
-/** `isWhole`: the run holds no pay that is hidden from the person. `cannotApprove`: as in whyNotApprove. */
-type Standing = { status: PayrollRunStatus; isWhole: boolean; hasRules: boolean; isUpToDate: boolean; cannotApprove: string | null };
+type Step = 'generate' | 'review' | 'approve' | 'return' | 'release';
+/** `isWhole`: the run holds no pay that is hidden from the person. `cannotApprove`: as in whyNotApprove. `isReleased`: every payslip that the person sees was given out. */
+type Standing = { status: PayrollRunStatus; isWhole: boolean; hasRules: boolean; isUpToDate: boolean; cannotApprove: string | null; isReleased: boolean };
 
 /** What this person may do with a run now, so that the website offers nothing that would be refused. A run with hidden pay goes on only with the Owner; calculating a draft takes that pay out. */
-function stepsOf(user: RequestUser, rules: HrRules, { status, isWhole, hasRules, isUpToDate, cannotApprove }: Standing): Step[] {
+function stepsOf(user: RequestUser, rules: HrRules, { status, isWhole, hasRules, isUpToDate, cannotApprove, isReleased }: Standing): Step[] {
   if (!holdsPermission(user.permissions ?? [], 'payroll:manage') || user.apiKeyId || user.supportSessionId) return [];
+  const release = isReleased ? [] : (['release'] as const);
   switch (status) {
     case 'DRAFT':
       return [...(hasRules ? (['generate'] as const) : []), ...(isWhole && isUpToDate && maySendForReview(user, rules) ? (['review'] as const) : [])];
     case 'REVIEW':
       return isWhole ? [...(cannotApprove === null ? (['approve'] as const) : []), 'return'] : [];
     case 'APPROVED':
-      return user.role === RoleName.OWNER ? ['return'] : [];
+      return [...(user.role === RoleName.OWNER ? (['return'] as const) : []), ...release];
     case 'PAID':
-      return [];
+      return [...release];
   }
 }
 
@@ -192,7 +195,7 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
   ]);
   const before = await linesOfMonthBefore(db, held, start);
   const then = `in ${monthInWords(dayBefore(start))}`;
-  const notesOf = new Map<string, ShownNote[]>(now?.included.map(({ person, month, notes }) => [slipKey(person.id, month), shownNotes(notes, isOwnerOrHr(user))]));
+  const notesOf = new Map<string, ShownNote[]>(now?.included.map(({ person, month, notes }) => [slipKey(person.id, month), shownNotes(notes, isOwnerOrHr(user), seesOwnersRuns(user))]));
 
   const visible = payslips.filter(({ employee }) => !isPayHiddenFrom(user, employee));
   // A total with hidden pay in it, less the payslips, is that pay.
@@ -204,12 +207,15 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
   const isUpToDate = !!now && payslips.length > 0 && isSameAsNow(now, payslips);
   // Who is the Owner's changes with what is hidden and shown, also after the approval.
   const { ownerOnlyCount } = now ?? (seesOwnersRuns(user) && !run.ownerOnly ? await monthNow(db, user, run) : { ownerOnlyCount: 0 });
+  const isApproved = status === 'APPROVED' || status === 'PAID';
+  const releases = releasesOf(isApproved ? await db.payslipVersion.findMany({ where: { companyId, runId }, include: { file: { select: { id: true } } } }) : []);
+  const releaseOf = ({ employeeId, forYear, forMonth }: Pick<Payslip, 'employeeId' | 'forYear' | 'forMonth'>) => releases({ employeeId, month: payMonth(forYear, forMonth).start });
   return {
     ...run,
     method: 'FULL' as const,
     grossTotal: total(run.grossTotal), deductionsTotal: total(run.deductionsTotal), netTotal: total(run.netTotal), employeeCount: countPeople(shown),
     // Without a choice of where the days come from a calculation is always refused.
-    actions: isOn ? stepsOf(user, rules, { status, isWhole, hasRules: !!now?.rules, isUpToDate, cannotApprove }) : [],
+    actions: isOn ? stepsOf(user, rules, { status, isWhole, hasRules: !!now?.rules, isUpToDate, cannotApprove, isReleased: shown.every((payslip) => !!releaseOf(payslip).released) }) : [],
     cannotApprove,
     payDue: formatDay(payDays.dueOf(start)),
     calculation: calculationOf(payslips),
@@ -222,7 +228,7 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
       const was = holdsMonth && month.getTime() === start.getTime() ? before.get(employeeId) : undefined;
       return {
         id, employeeId, month: monthText(month), holdsMonth, employee: facts ? { ...employee, name: facts.name, employeeCode: facts.employeeCode } : employee,
-        gross: money(gross), deductions: money(deductions), net: money(net),
+        release: isApproved ? releaseOf({ employeeId, forYear, forMonth }) : undefined, gross: money(gross), deductions: money(deductions), net: money(net),
         lastMonthNet: was ? money(netOf(was)) : null, causes: was ? causesOf(was, lines as SlipLine[], then) : [],
         /** Null also on a payslip with nothing but arrears, which counts no days. */
         facts: facts?.days ? { designation: facts.designation, department: facts.department, shop: facts.shop, days: facts.days } : null,
@@ -235,6 +241,8 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
     ...pointsOf(now, status),
     /** For the Owner alone: people of the month who are the Owner's, and not in this run. */
     ownerOnlyCount,
+    /** In the Owner's own run, before it is sent for review or back. */
+    ...(run.ownerOnly && { warning: await warningBeforeStep(db, run) }),
     /** People who have a payslip in this run that this person may not see, because their pay was hidden since. */
     hiddenSinceCount: countPeople(payslips) - countPeople(visible),
     /** People whose month another run holds. One of the Owner's is told to nobody else. */

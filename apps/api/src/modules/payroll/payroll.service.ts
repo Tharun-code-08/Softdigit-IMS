@@ -52,6 +52,7 @@ import { assertOwnersRuns, seesOwnersRuns } from './run/whose-month';
 import { assertGoesOn, assertSimpleRun, methodOfNewRun, RUN_OF_A_MONTH } from './run-method';
 import { groupBy, selectRunStaff, type NotCalculated, type RunStaff } from './run-staff';
 import { addUpHidden, type HiddenInRun, withoutHidden } from './run-totals';
+import { takeBackPayslips } from './payslips/payslip-versions';
 import { endOldPart } from './setup/old-deductions';
 import { changesPayOfAll, type MarkedPart, markSettings, partSettings, reducedSetting, taxMarks } from './setup/pay-parts';
 import { payrollOff } from './setup/payroll-switch.guard';
@@ -1056,6 +1057,8 @@ export class PayrollService {
         returnedAt: new Date(),
         returnReason: dto.reason,
       });
+      // What was given out of it does not count any more.
+      if (run.method === 'FULL') await takeBackPayslips(tx, user, run);
       await recordHrChange(tx, user, { action: 'RUN_RETURNED', runId, ownerOnly: run.ownerOnly, changes: [...runChanges(run, run.netTotal), { field: 'status', from: run.status, to: 'DRAFT' }], reason: dto.reason });
       const updated = await tx.payrollRun.findUniqueOrThrow({
         where: { id: runId },
