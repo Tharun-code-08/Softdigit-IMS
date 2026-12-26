@@ -171,6 +171,12 @@ describe('the taxes', () => {
     expect(api.post).toHaveBeenCalledWith('/payroll/dues/PROFESSIONAL-2026-10/list', { format: 'xlsx', placeId: 'm' }, { responseType: 'blob' });
   });
 
+  it('says what is not in the half-year in which the new payroll began', async () => {
+    dues = [tax({ takenBefore: '2027-01' })];
+    show('?open=PROFESSIONAL-2026-10');
+    expect(await screen.findByText('Tax that was taken before January 2027 is not in this amount.')).toBeTruthy();
+  });
+
   it('has no list for somebody without the right to private numbers', async () => {
     signIn('ACCOUNTANT', ['payroll:read', 'payroll:manage']);
     dues = [tax()];

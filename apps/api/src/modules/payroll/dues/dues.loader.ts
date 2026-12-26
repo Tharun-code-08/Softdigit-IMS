@@ -26,7 +26,7 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
   const kept = { companyId, period: { gte: from } };
   const [law, payroll, hidden, runs, payslips, payments, files, ofOwner, places, payDays] = await Promise.all([
     loadLawValues(db),
-    db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true } }),
+    db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true, firstMonth: true } }),
     db.employee.findMany({ where: { companyId, payHiddenAt: { not: null } }, orderBy: { payHiddenAt: 'desc' }, select: { payHiddenAt: true, joiningDate: true, exitDate: true } }),
     db.payrollRun.findMany({ where: { companyId, ...APPROVED }, select: { periodYear: true, periodMonth: true, ownerOnly: true } }),
     db.payslip.findMany({
@@ -106,13 +106,13 @@ export async function loadDues(db: Tx, companyId: string, today: Date): Promise<
   for (const { kind, period, ownerOnly } of [...told, ...files]) {
     const due = dueOf(kind, period);
     const facts = at(due);
-    // The other months of a half-year can be approved while the one that took the tax is not.
-    facts.waits = kind === 'PF' || kind === 'ESI' ? !owed.has(dueId(due)) : !Object.values(facts.parts).some((own) => own.length);
+    // While a run that pays the period is approved, an amount of 0 is what is owed, also after something was paid.
+    facts.waits = !owed.has(dueId(due));
     if (facts.kept !== 'ALL') facts.kept = ownerOnly ? 'OWNER' : 'ALL';
     // What everybody was told of before stays with them.
     facts.isShown ||= !ownerOnly;
   }
   // The pay that was paid in the first month can be of the one before it, which is not read.
   for (const [key, { due: { kind, period } }] of dues) if (period < from || (kind === 'INCOME_TAX' && period.getTime() === from.getTime())) dues.delete(key);
-  return { law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, hiddenSince, hidden, kindOfPlace: (placeId) => places.find(({ id }) => id === placeId)?.kind ?? null, dues };
+  return { law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, firstMonth: payroll?.firstMonth ?? null, hiddenSince, hidden, kindOfPlace: (placeId) => places.find(({ id }) => id === placeId)?.kind ?? null, dues };
 }

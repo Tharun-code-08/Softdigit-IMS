@@ -1,6 +1,7 @@
 import type { HrLocalBodyKind, Prisma } from '@prisma/client';
 import { type Columns, fill, type Table, withNotes } from '../../../common/spreadsheets/table-file';
 import type { Named } from '../../hr-setup-list/setup-facts';
+import { monthInWords } from '../pay-months';
 import type { PtPart } from './tax-dues';
 import type { LeftOutReason, WelfareCounts } from './welfare-fund';
 
@@ -31,14 +32,14 @@ const placeColumns = ({ name }: Named, halfYear: string): Columns<PtRow> => [
   ['Income of half a year', ({ income }) => income ?? ''], ['Tax', ({ tax }) => amount(tax)],
 ];
 
-/** Professional tax of one place, each person once. `halfYear`: in words. */
-export function placeTable(parts: readonly PtPart[], place: Named & { kind: HrLocalBodyKind | null }, halfYear: string, people: People, inOwnersRun: number): Table {
+/** Professional tax of one place, each person once. `halfYear`: in words. `before`: as takenBefore says it. */
+export function placeTable(parts: readonly PtPart[], place: Named & { kind: HrLocalBodyKind | null }, halfYear: string, people: People, inOwnersRun: number, before: Date | null): Table {
   const rows = new Map<string, PtRow>();
   for (const { employeeId, income, tax } of parts.filter((part) => part.place.id === place.id)) {
     const before = rows.get(employeeId);
     rows.set(employeeId, { person: people(employeeId), income: before?.income ?? income, tax: before ? before.tax.plus(tax) : tax });
   }
-  return withNotes(fill(byName([...rows.values()]), place.kind === 'CHENNAI' ? CHENNAI : placeColumns(place, halfYear)), leftOutNote(inOwnersRun));
+  return withNotes(fill(byName([...rows.values()]), place.kind === 'CHENNAI' ? CHENNAI : placeColumns(place, halfYear)), [...leftOutNote(inOwnersRun), ...(before ? [`Tax that was taken before ${monthInWords(before)} is not in this amount.`] : [])]);
 }
 
 const REASONS: Record<LeftOutReason, string> = {

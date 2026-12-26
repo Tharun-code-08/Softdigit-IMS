@@ -14,14 +14,19 @@ const HALF = 'October 2026 to March 2027';
 
 it('the list of a place has each person once, with what was taken and what was not', () => {
   const parts = [part('bala', 400), part('asha', 1_250), part('bala', 290, { isTaken: false, income: null }), part('devi', 300, { place: { id: 'v', name: 'Melur' } })];
-  expect(placeTable(parts, { ...MADURAI, kind: 'TOWN' }, HALF, person, 0)).toEqual({
+  expect(placeTable(parts, { ...MADURAI, kind: 'TOWN' }, HALF, person, 0, null)).toEqual({
     columns: ['Name', 'Employee number', 'Designation', 'Place', 'Half-year', 'Income of half a year', 'Tax'],
     rows: [['ASHA', 'EX-asha', 'Cashier', 'Madurai', HALF, 108_000, 1_250], ['BALA', 'EX-bala', 'Cashier', 'Madurai', HALF, 108_000, 690]],
   });
 });
 
+it('the list of the half-year in which the new payroll began says what is not in it', () => {
+  const { rows } = placeTable([part('asha', 1_250)], { ...MADURAI, kind: 'TOWN' }, HALF, person, 1, parseDay('2027-01-01'));
+  expect(rows.slice(1).map(([first]) => first)).toEqual([expect.stringMatching(/^1 person is in the Owner's run/), 'Tax that was taken before January 2027 is not in this amount.']);
+});
+
 it('Chennai gets its nine columns', () => {
-  const { columns, rows } = placeTable([part('asha', 1_250)], { ...MADURAI, kind: 'CHENNAI' }, HALF, person, 0);
+  const { columns, rows } = placeTable([part('asha', 1_250)], { ...MADURAI, kind: 'CHENNAI' }, HALF, person, 0, null);
   expect(columns).toEqual(['Name', 'Employee ID', 'Gender', 'Email', 'Mobile', 'PAN', 'Department', 'Designation', 'Half-yearly gross']);
   expect(rows).toEqual([['ASHA', 'EX-asha', 'Female', '', '+910000000001', 'ABCDE1234F', 'Sales', 'Cashier', 108_000]]);
 });

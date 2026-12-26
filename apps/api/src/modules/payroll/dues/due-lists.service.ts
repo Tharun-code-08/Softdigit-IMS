@@ -14,7 +14,7 @@ import { monthInWords, monthText } from '../pay-months';
 import { halfYearInWords } from '../statutory/professional-tax';
 import { named } from './due-kinds';
 import { noDue } from './due-refusals';
-import { type DueFacts, holdsOwnersPay } from './due-rules';
+import { type DueFacts, holdsOwnersPay, takenBefore } from './due-rules';
 import type { MakeDueListDto } from './dues.dto';
 import { DuesService } from './dues.service';
 import { fundTable, incomeTaxTable, type ListedPerson, placeTable } from './tax-lists';
@@ -33,9 +33,9 @@ export class DueListsService {
 
   /** The lines in the history and the log come first: without them, no file. */
   async make(user: RequestUser, id: string, { format, placeId }: MakeDueListDto): Promise<TableFile> {
-    const { companyId, due, facts } = await this.dues.open(user, id);
+    const { companyId, due, facts, loaded } = await this.dues.open(user, id);
     const isOwner = user.role === RoleName.OWNER;
-    const { name, title, place, table } = await this.listOf(companyId, facts, isOwner, placeId);
+    const { name, title, place, table } = await this.listOf(companyId, facts, isOwner, takenBefore(due, loaded), placeId);
     // The page is only for a PDF, which is not offered.
     const content = await contentOf(table, format, title, async () => '');
     const ownerOnly = isOwner && holdsOwnersPay(facts);
@@ -45,7 +45,7 @@ export class DueListsService {
     return { name: `${name}-${monthText(due.period)}.${format}`, type: TYPES[format], content };
   }
 
-  private async listOf(companyId: string, facts: DueFacts, isOwner: boolean, placeId?: string): Promise<About> {
+  private async listOf(companyId: string, facts: DueFacts, isOwner: boolean, before: Date | null, placeId?: string): Promise<About> {
     const { due, parts, owners } = facts;
     const inOwnersRun = isOwner ? 0 : owners.size;
     switch (due.kind) {
@@ -56,7 +56,7 @@ export class DueListsService {
         const people = await this.peopleOf(companyId, parts.pt.filter((part) => part.place.id === place.id).map(({ employeeId }) => employeeId));
         // A name in Tamil letters has nothing for the name of a file.
         const slug = place.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-        return { name: ['professional-tax', slug].filter(Boolean).join('-'), title: 'Professional tax', place: place.name, table: placeTable(parts.pt, { ...place, kind: now?.kind ?? null }, halfYearInWords(due.period), people, inOwnersRun) };
+        return { name: ['professional-tax', slug].filter(Boolean).join('-'), title: 'Professional tax', place: place.name, table: placeTable(parts.pt, { ...place, kind: now?.kind ?? null }, halfYearInWords(due.period), people, inOwnersRun, before) };
       }
       case 'WELFARE_FUND': {
         const counts = await this.fundCounts(companyId, facts, isOwner);

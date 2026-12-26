@@ -6,7 +6,7 @@ import { formatRegionalDate } from '@/lib/format-money';
 import { hasPermission } from '@/lib/permissions';
 import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
-import { formatDate } from '../data/dates';
+import { formatDate, formatMonth } from '../data/dates';
 import { people, rupees } from '../payroll/payroll-format';
 import { Badge, Banner, Button, DetailList, DetailRow, Note } from '../ui/basics';
 import { Drawer } from '../ui/dialogs';
@@ -57,6 +57,7 @@ export function DueDrawer({ due, onClose }: { due: Due; onClose: () => void }) {
         {due.paid !== null && <DetailRow label="Paid">{rupees(due.paid)}</DetailRow>}
         {due.state && <DetailRow label="State"><Badge status={DUE_STATUS[due.state]} /></DetailRow>}
       </DetailList>
+      {due.takenBefore && <Note icon="info">Tax that was taken before {formatMonth(due.takenBefore)} is not in this amount.</Note>}
       {due.kind === 'PROFESSIONAL_TAX' && <Note icon="info">The company pays its own professional tax for each shop as well. Its amount is not known here.</Note>}
       {due.kind === 'INCOME_TAX' && <Note icon="info">Pay counts for the month in which it is due to be paid.</Note>}
       {canManage && (

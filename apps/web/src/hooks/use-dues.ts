@@ -40,6 +40,8 @@ export type Due = {
   payments: DuePayment[] | null;
   /** Only for the Owner: a payment has to say whether it holds pay that only they see. An older server leaves it out. */
   asksWhose?: boolean;
+  /** Only for the half-year in which the new payroll began: professional tax that was taken before this month is not in the amount. */
+  takenBefore?: string | null;
   openFiles: OpenFile[];
   files: DueFile[];
 };

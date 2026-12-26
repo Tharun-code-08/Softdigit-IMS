@@ -650,7 +650,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     await approve(own, runId);
     // 1,08,000 in half of the year before is 1,250, and 57,000 is 690.
     expect(await half()).toMatchObject({
-      id: 'PROFESSIONAL-2026-10', amount: '1940.00', dueOn: '2027-03-31', state: 'OPEN', lines: [{ name: 'Madurai', amount: '690.00' }, { name: 'Madurai, not taken from the pay', amount: '1250.00' }],
+      id: 'PROFESSIONAL-2026-10', takenBefore: JANUARY, amount: '1940.00', dueOn: '2027-03-31', state: 'OPEN', lines: [{ name: 'Madurai', amount: '690.00' }, { name: 'Madurai, not taken from the pay', amount: '1250.00' }],
     });
   });
 

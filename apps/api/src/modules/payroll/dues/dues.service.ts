@@ -16,7 +16,7 @@ import { money } from '../statutory/pay-view';
 import { type FiledPerson, openForFile, pfByPerson, type PfPart, stateOf, totalOf } from './due-amounts';
 import { type Due, DUE_KINDS, dueId, dueOfId, named, salaryMonthsOf } from './due-kinds';
 import { challanTwice, keyUsed, noDue, noPayment, ownersDue, runSentBack, sayWhose } from './due-refusals';
-import { asksWhose, type DueFacts, factsFor, holdsOwnersPay, isFromBefore, isOwnersPayment, lastDayOf, linesOf, type LoadedDues } from './due-rules';
+import { asksWhose, type DueFacts, factsFor, holdsOwnersPay, isFromBefore, isOwnersPayment, lastDayOf, linesOf, type LoadedDues, takenBefore } from './due-rules';
 import { APPROVED, loadDues } from './dues.loader';
 import type { DueDto, DueFileDto, DuePaymentDto, MoveDueDto, OpenFileDto, PayDueDto } from './dues.dto';
 
@@ -163,6 +163,7 @@ export class DuesService {
       const lines = linesOf(facts, loaded);
       const [amount, law] = [totalOf(lines), lastDayOf(facts, loaded)];
       const dueOn = own?.dueOn ?? law;
+      const before = takenBefore(due, loaded);
       const isOwners = (payment: HrDuePayment) => isOwnersPayment(payment, facts, loaded);
       // What the Owner has taken back counts for nobody, and others hear nothing of it.
       const ofDue = (paymentsOf.get(key) ?? []).filter((payment) => isOwner(user) || !payment.takenBackAt || !isOwners(payment));
@@ -173,7 +174,7 @@ export class DuesService {
       return {
         id: key, kind: due.kind, month: monthText(due.period), dueOn: dueOn && formatDay(dueOn), dueByLaw: law && formatDay(law), movedReason: own?.dueOn ? own.reason : null, version: own?.version ?? 0,
         waits, inOwnersRun: owners.size, amount: money(amount), lines: lines.map(({ name, amount: own, placeId = null, dueOn: day }) => ({ name, amount: money(own), placeId, dueOn: day ? formatDay(day) : null })),
-        paid: seesPayments ? money(paid) : null, state: seesPayments && !waits ? stateOf(amount, paid, dueOn, today) : null, payments: seesPayments ? ofDue.map((payment) => shownPayment(payment, nameOf)) : null, asksWhose: asksWhose(isOwner(user), facts, loaded),
+        paid: seesPayments ? money(paid) : null, state: seesPayments && !waits ? stateOf(amount, paid, dueOn, today) : null, payments: seesPayments ? ofDue.map((payment) => shownPayment(payment, nameOf)) : null, asksWhose: asksWhose(isOwner(user), facts, loaded), takenBefore: before && monthText(before),
         openFiles: due.kind === 'PF' ? openFiles(parts.pf, filesOf.get(key) ?? []) : [], files: itsFiles.map((file) => shownFile(file, nameOf, isOwner(user) || !(hasOwnersRun || isFromBefore(file.madeAt, loaded.hiddenSince)))),
       };
     });

@@ -528,6 +528,37 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
       await expect(dues.pay(hr, HALF, challan())).rejects.toMatchObject({ response: { code: 'RUN_NOT_APPROVED' } });
     });
 
+    it('that fall to 0 by a correction after they were paid are paid, and do not wait for a run', async () => {
+      const one = await company();
+      const { companyId, run, person, slipIn, hr } = one;
+      const { id: payslipId } = await slip(one, run.id, await person('ASHA'), 11, [takenFrom('INCOME_TAX', 'Income tax', 1_000), ptLine(await placeOf(one, 'Madurai', 'TOWN'), 1_250, 108_000)]);
+      await slipIn(run.id, await person('BALA'), { ...inPf, esiWages: 18_000, esiEmployee: 135, esiEmployer: 585 });
+      const paid = [['INCOME-2026-12', '1000'], [HALF, '1250'], ['ESI-2026-11', '720']] as const;
+      for (const [id, amount] of paid) await dues.pay(hr, id, challan({ amount }));
+      const status = (to: 'DRAFT' | 'APPROVED') => prisma.payrollRun.update({ where: { id: run.id }, data: { status: to } });
+      await status('DRAFT');
+      for (const [id, amount] of paid) expect(await dueOf(hr, id)).toMatchObject({ waits: true, paid: `${amount}.00`, state: null });
+      // Approved again without them.
+      await prisma.payslipLine.deleteMany({ where: { payslipId, type: 'DEDUCTION' } });
+      await prisma.payslipStatutory.updateMany({ where: { companyId }, data: { esiWages: null, esiEmployee: null, esiEmployer: null } });
+      await status('APPROVED');
+      for (const [id, amount] of paid) expect(await dueOf(hr, id)).toMatchObject({ waits: false, amount: '0.00', paid: `${amount}.00`, state: 'PAID', payments: [{ amount: `${amount}.00` }] });
+    });
+
+    it('professional tax of the half-year in which the new payroll began says what is not in it, on the page and in the list', async () => {
+      const one = await company();
+      const { companyId, run, person, hr } = one;
+      const place = await placeOf(one, 'Madurai', 'TOWN');
+      await slip(one, run.id, await person('ASHA'), 11, [ptLine(place, 1_250, 108_000)]);
+      const beginsWith = (day: string) => prisma.hrPayroll.update({ where: { companyId }, data: { firstMonth: parseDay(day) } });
+      const list = async () => rowsOf(await lists.make(hr, HALF, { format: 'xlsx', placeId: place.id })).slice(2).map(([first]) => first);
+      await beginsWith('2026-11-01');
+      expect([(await dueOf(hr, HALF))?.takenBefore, (await pfOf(hr)).takenBefore]).toEqual(['2026-11', null]);
+      expect(await list()).toEqual(['Tax that was taken before November 2026 is not in this amount.']);
+      await beginsWith('2026-10-01');
+      expect([(await dueOf(hr, HALF))?.takenBefore, await list()]).toEqual([null, []]);
+    });
+
     // Of ASHA, whom HR sees, and of BALA, who is hidden later. The third is what both are.
     const HIDDEN = [
       ['professional tax', HALF, 11, 1_250, 690, 1_940], ['the welfare fund', 'WELFARE-2026-12', 12, 60, 60, 120], ['income tax', 'INCOME-2026-12', 11, 1_000, 700, 1_700],

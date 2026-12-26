@@ -245,6 +245,9 @@ export class DueDto {
   @ApiProperty({ description: 'Only for the Owner: somebody whose pay is hidden worked here in the month and is in no approved run of it, so a payment has to say with holdsHidden whether it is also for them' })
   asksWhose!: boolean;
 
+  @ApiProperty({ type: String, nullable: true, example: '2027-01', description: 'Only for the half-year in which the new payroll began: professional tax that was taken before this month is not in the amount' })
+  takenBefore!: string | null;
+
   @ApiProperty({ type: [OpenFileDto], description: 'Files that have to be made. For PF' })
   openFiles!: OpenFileDto[];
 

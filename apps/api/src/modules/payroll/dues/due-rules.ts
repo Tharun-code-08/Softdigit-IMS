@@ -1,6 +1,7 @@
 import type { HrDueKind } from '@prisma/client';
 import type { LawRow } from '../../hr-settings/law-values';
 import { employedDays, type Employment } from '../month-pay';
+import { monthsLater } from '../pay-months';
 import { dueByLaw, esiDue, type EsiPart, pfDue, type PfPart, totalOf } from './due-amounts';
 import { type Due, spanOf } from './due-kinds';
 import { firstDay, fundDueOn, fundLines, type FundPart, incomeTaxDueOn, incomeTaxLines, type IncomeTaxPart, type KindOfPlace, ptLines, type PtPart, type TaxLine } from './tax-dues';
@@ -27,6 +28,8 @@ export type DueFacts = {
 };
 export type LoadedDues = {
   law: LawRow[]; pfSince: Date | null; esiSince: Date | null;
+  /** Of the new payroll. */
+  firstMonth: Date | null;
   /** When the pay of somebody of the company was hidden last, of those who are hidden now. A payment from before can hold it. */
   hiddenSince: Date | null;
   /** When those work here whose pay is hidden now. */
@@ -52,6 +55,11 @@ const RULES: Record<HrDueKind, Rule> = {
 
 export const linesOf = ({ due, parts, waits }: DueFacts, loaded: LoadedDues): TaxLine[] => (waits ? [] : RULES[due.kind].lines(parts, due, loaded));
 export const lastDayOf = (facts: DueFacts, loaded: LoadedDues): Date | null => RULES[facts.due.kind].lastDay(facts, loaded);
+
+/** The first month of the new payroll, when it lies inside the half-year of a professional tax: what was taken before it is in no run, and so not in the due. */
+export function takenBefore({ kind, period }: Due, { firstMonth }: Pick<LoadedDues, 'firstMonth'>): Date | null {
+  return kind === 'PROFESSIONAL_TAX' && firstMonth && firstMonth > period && firstMonth < monthsLater(period, 6) ? firstMonth : null;
+}
 
 const ofOthers = <T extends { isOwners: boolean }>(parts: readonly T[]): T[] => parts.filter(({ isOwners }) => !isOwners);
 /** Without the people whom only the Owner sees. */
