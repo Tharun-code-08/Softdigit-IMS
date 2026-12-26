@@ -3,8 +3,9 @@ import { businessDate } from '../../common/utils/business-date';
 import { loadOpenDays } from '../hr-setup/month-lock';
 import { firstOpenDay } from '../hr-setup/refusals';
 import type { RosterDay } from '../hr-setup/roster-day';
-import { shiftHours, toMinutes, versionOn, type FromDay } from '../hr-setup/shift-times';
+import { versionOn, type FromDay } from '../hr-setup/shift-times';
 import { formatDay, parseDay } from '../payroll/pay-lines';
+import type { HandResult } from './corrections';
 import { isOpen, type Clock } from './day-changes';
 import { isWaiting } from './day-counts';
 import { minutesOf, spansIn, type Day } from './day-result';
@@ -93,33 +94,27 @@ export function viewOf(days: Day[], facts: ExtraFacts, clock: Clock): ExtraView 
 }
 
 /**
- * Check-ins stay as they came when HR sets a result by hand, but a half that is absent or unpaid holds no work. One half that
- * is left gives at most half of the shift, and no extra time of the day. About a half on leave the result says nothing: what
- * was worked in it stays, and only that when HR took the other half.
+ * Check-ins stay as they came when HR sets a result by hand, but a half that is absent or unpaid holds no work. Of the one half
+ * that is left only what was worked in it counts, as for the pay, and no extra time of the day. About a half on leave the result
+ * says nothing: what was worked in it stays.
  */
 function countedMinutes(day: Day, timeZone: string): { worked: number; extraMinutes: number } {
-  const { shift, corrected, workedMinutes, extraMinutes } = day;
+  const { corrected, workedMinutes, extraMinutes } = day;
   const halves = corrected?.result ? [corrected.result.first, corrected.result.second] : [];
-  const left = halves.filter((half) => half === 'PRESENT' || half === null);
-  if (left.length === halves.length) return { worked: workedMinutes, extraMinutes };
-  const most = left.length === 0 ? 0 : left[0] === null ? workedInHalf(day, halves[0] === null ? 'first' : 'second', timeZone) : halfOf(shift);
+  const isLeft = (half: HandResult | null) => half === 'PRESENT' || half === null;
+  if (halves.every(isLeft)) return { worked: workedMinutes, extraMinutes };
+  const most = halves.some(isLeft) ? workedInHalf(day, isLeft(halves[0]) ? 'first' : 'second', timeZone) : 0;
   return { worked: Math.min(workedMinutes, most), extraMinutes: 0 };
 }
 
-/** By the clock. Without a shift nobody knows which half it was, and then it is none on leave. */
+/** By the clock: halves can differ. Without a shift nobody knows which half it was, and then it is at most half a normal day, and none on leave. */
 function workedInHalf(day: Day, half: 'first' | 'second', timeZone: string): number {
   const shift = shiftSpan(day, timeZone);
-  if (!shift) return 0;
+  if (!shift) return day.corrected?.result?.[half] ? NORMAL_DAY / 2 : 0;
   const middle = middleOf(shift);
-  return minutesOf(spansIn(day), shift.rest, half === 'first' ? { from: shift.from, to: middle } : { from: middle, to: shift.to });
-}
-
-/** Half of the work of a shift, and at least half a normal day. */
-function halfOf(shift: Day['shift']): number {
-  if (!shift) return NORMAL_DAY / 2;
-  const minutes = (time: string | null) => (time === null ? null : toMinutes(time));
-  const { workMinutes } = shiftHours({ starts: toMinutes(shift.starts), ends: toMinutes(shift.ends), restFrom: minutes(shift.restFrom), restTo: minutes(shift.restTo) });
-  return Math.max(NORMAL_DAY, workMinutes) / 2;
+  const closedAt = day.locked?.at;
+  const punches = closedAt ? day.punches.filter(({ receivedAt }) => new Date(receivedAt) <= closedAt) : day.punches;
+  return minutesOf(spansIn({ ...day, punches }), shift.rest, half === 'first' ? { from: shift.from, to: middle } : { from: middle, to: shift.to });
 }
 
 /** `open`: the first day that can still change, where the company closes its months. */

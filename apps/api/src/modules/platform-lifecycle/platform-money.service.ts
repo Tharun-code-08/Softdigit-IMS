@@ -23,6 +23,9 @@ export function creditNotesEnabled(config: ConfigService): boolean {
   return String(config.get('PLATFORM_CREDIT_NOTES_ENABLED') ?? '').trim().toLowerCase() === 'true';
 }
 
+/** A credit note is for money that came in, also when all of it went back. */
+const canBeCredited = (payment: Pick<SubscriptionPayment, 'status'>) => payment.status === 'paid' || payment.status === 'refunded';
+
 /** The GST split of an amount refunded or credited on a payment: tax in the payment's own proportion. */
 export function refundBreakdown(
   payment: Pick<SubscriptionPayment, 'amountPaise' | 'taxPaise'>,
@@ -93,7 +96,7 @@ export class PlatformMoneyService {
       const refundable = Math.max(0, p.amountPaise - p.refundedPaise);
       const creditable = Math.max(0, p.amountPaise - credited);
       const problems: string[] = [];
-      if (p.status !== 'paid') problems.push('Only a paid payment can be refunded or credited.');
+      if (p.status !== 'paid') problems.push('Only a paid payment can be refunded.');
       if (!(amountPaise > 0)) problems.push('Enter an amount above zero.');
       if (amountPaise > refundable) problems.push(`At most ${refundable} paise is left to refund on this payment.`);
       return {
@@ -112,8 +115,8 @@ export class PlatformMoneyService {
         creditablePaise: creditable,
         creditNote: {
           enabled: creditNotesEnabled(this.config),
-          possible: Boolean(p.invoice) && amountPaise > 0 && amountPaise <= creditable,
-          why: !p.invoice ? 'This payment has no invoice to credit.' : amountPaise > creditable ? 'The credit notes would add up to more than was paid.' : null,
+          possible: canBeCredited(p) && Boolean(p.invoice) && amountPaise > 0 && amountPaise <= creditable,
+          why: !canBeCredited(p) ? 'Only a paid payment can be credited.' : !p.invoice ? 'This payment has no invoice to credit.' : amountPaise > creditable ? 'The credit notes would add up to more than was paid.' : null,
         },
         problems,
       };
@@ -178,7 +181,7 @@ export class PlatformMoneyService {
     const outcome = await runOnce(this.prisma, { scope: 'platform-credit-note', requestId: dto.requestId, payload: { companyId, paymentId, ...dto }, adminId: admin.id }, async (tx) => {
       await tx.$queryRaw`SELECT id FROM subscription_payments WHERE id = ${paymentId}::uuid FOR UPDATE`;
       const p = await this.payment(companyId, paymentId, tx);
-      if (p.status !== 'paid') throw new ConflictException({ code: 'PAYMENT_NOT_PAID', message: 'Only a paid payment can be credited.' });
+      if (!canBeCredited(p)) throw new ConflictException({ code: 'PAYMENT_NOT_PAID', message: 'Only a paid payment can be credited.' });
       if (!p.invoiceId) throw new ConflictException({ code: 'NO_INVOICE', message: 'This payment has no invoice to credit.' });
       const credited = await this.credited(p.invoiceId, tx);
       if (!(dto.amountPaise >= 1) || credited + dto.amountPaise > p.amountPaise) {

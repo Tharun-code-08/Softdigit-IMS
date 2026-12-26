@@ -1,16 +1,18 @@
 import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { HrPayInputKind, HrPfMissedPayer } from '@prisma/client';
-import { IsEnum, IsNotEmpty, IsString, IsUUID, Matches, MaxLength, ValidateIf, type ValidationArguments } from 'class-validator';
+import { IsEnum, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateIf, type ValidationArguments } from 'class-validator';
 import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
+import type { MonthState } from '../run/whose-month';
 import { isNumberKind, NUMBER_KINDS, type NumberKind } from './typed-inputs';
 
-const A_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-const MONTH = { message: 'Choose a month like 2027-01.' };
+export const A_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+export const MONTH = { message: 'Choose a month like 2027-01.' };
 const REASON = { message: 'Write why.' };
 const AGAIN = { message: 'Load the page again.' };
 const CONSENT = { message: "Type the reference of the inspector's written consent. Without it the company pays this share." };
 const isMissedPf = ({ kind }: NewPayInputDto) => kind === 'PF_MISSED';
+const hasAmount = ({ kind }: NewPayInputDto) => !isNumberKind(kind) && kind !== 'PF_MISSED' && kind !== 'LEAVE_OUT' && kind !== 'HOLD';
 const isPart = ({ kind }: NewPayInputDto) => kind === 'EARNING' || kind === 'DEDUCTION';
 /** What another kind has is not looked at. */
 const OnlyWith = (belongs: (body: NewPayInputDto) => boolean) => ValidateIf((body: NewPayInputDto) => belongs(body));
@@ -19,6 +21,11 @@ export class PayInputsQuery {
   @ApiProperty({ description: 'From the first month of the new payroll to 12 months after this one', example: '2027-01' })
   @Matches(A_MONTH, MONTH)
   month!: string;
+
+  @ApiPropertyOptional({ enum: ['true'], description: "The people of the Owner's own run in place of those of the run of HR. For the Owner alone" })
+  @IsOptional()
+  @IsIn(['true'], { message: 'Choose true, or leave it out.' })
+  ownerOnly?: 'true';
 }
 
 export class NewPayInputDto {
@@ -30,7 +37,7 @@ export class NewPayInputDto {
   @Matches(A_MONTH, MONTH)
   month!: string;
 
-  @ApiProperty({ enum: HrPayInputKind })
+  @ApiProperty({ enum: HrPayInputKind, description: 'HOLD: the salary of the month is worked out as usual, and waits until somebody releases it. It has neither an amount nor a number' })
   @IsEnum(HrPayInputKind, { message: 'Choose from the list.' })
   kind!: HrPayInputKind;
 
@@ -40,7 +47,7 @@ export class NewPayInputDto {
   componentId?: string;
 
   @ApiPropertyOptional({ description: 'Rupees above 0, with at most 9 digits before the point, as a text. With EARNING, DEDUCTION, ARREARS_BY_HAND, INCOME_TAX and COURT_ORDER', example: '5000.50' })
-  @OnlyWith((body) => !isNumberKind(body.kind) && !isMissedPf(body))
+  @OnlyWith(hasAmount)
   @Matches(/^(?=.*[1-9])\d{1,9}(\.\d{1,2})?$/, { message: 'Type an amount above 0, such as 5000 or 5000.50.' })
   amount?: string;
 
@@ -85,7 +92,7 @@ export class NewPayInputDto {
 }
 
 /** Each wrong text breaks one of the two, so there is one sentence for it. */
-function NumberText() {
+export function NumberText() {
   return applyDecorators(
     Matches(/^\d{1,6}(\.\d+)?$/, { message: 'Type a number such as 1.5.' }),
     Matches(/^(?!\d+\.\d{3,}$)/, { message: 'Use at most two decimals, such as 7.25.' }),
@@ -125,8 +132,8 @@ export class PayInputDto {
   @ApiProperty({ type: String, nullable: true })
   consentReference!: string | null;
 
-  @ApiProperty()
-  reason!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'Null: why somebody is left out of a run, or why a salary is held, is only for the Owner and HR' })
+  reason!: string | null;
 
   @ApiProperty({ description: 'Who typed it', example: 'Meena Iyer' })
   by!: string;
@@ -172,7 +179,7 @@ export class InputPersonDto {
   @ApiProperty({ description: 'Whether the person asking may type something here or take it out' })
   mayType!: boolean;
 
-  @ApiProperty({ description: 'On how many days of the month the person belongs to it. 0: only here because something is typed' })
+  @ApiProperty({ description: 'On how many days of the month the person belongs to it, of a paid month as it was paid. 0: only here because something is typed' })
   employedDays!: number;
 
   @ApiProperty({ enum: NUMBER_KINDS, isArray: true, description: 'The numbers that count for this person' })
@@ -186,6 +193,21 @@ export class InputPersonDto {
 
   @ApiProperty({ type: [MissedPfDto], description: 'The months that can be typed with PF_MISSED, the oldest first: finished, with too little PF, and not typed for this month yet' })
   missedPf!: MissedPfDto[];
+
+  @ApiProperty({ enum: ['OPEN', 'NOT_PAID', 'IN_REVIEW', 'APPROVED'], description: 'How far the month is for this person. NOT_PAID: its run is finished without them, and a later one pays it. APPROVED: a number can still be put right, and the difference comes with a later run' })
+  state!: MonthState;
+
+  @ApiProperty({ description: 'Whether a number was typed or taken out after the approval' })
+  changedAfter!: boolean;
+
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The last working day of somebody who has left. Null: they work here' })
+  lastDay!: string | null;
+
+  @ApiPropertyOptional({ description: 'With a last day: whether a month that is not paid yet still goes into a monthly run' })
+  inMonthlyRun?: boolean;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: "Only for the Owner, in a month of an own run: pay that was too much and that no run takes back, because the person is not the Owner's any more", example: '600.00' })
+  collectOutside?: string | null;
 }
 
 export class PayInputsDto {

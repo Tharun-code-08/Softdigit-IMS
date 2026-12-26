@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swa
 import { HrPages, RequireHrCode } from '../../common/auth/hr-door.guard';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { OneNameInUsage } from '../../common/decorators/one-name-in-usage.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { HidePayDto, HidePayResult } from './dto/hide-pay.dto';
@@ -12,6 +13,7 @@ import { HiddenPayService } from './hidden-pay.service';
 @ApiBearerAuth()
 @RequiresModule('employees')
 @HrPages()
+@OneNameInUsage('PayrollController')
 @Controller('employees/:id/pay-hidden')
 export class HiddenPayController {
   constructor(private readonly hiddenPay: HiddenPayService) {}

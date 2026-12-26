@@ -6,7 +6,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { alreadyDecided, requestNotFound } from '../attendance/correction-refusals';
-import { firstDayToAsk, SHOWN_MONTHS } from '../attendance/correction-requests';
+import { firstDayToAsk, latestDay, SHOWN_MONTHS } from '../attendance/correction-requests';
 import { MeService, type Headers, type Me } from '../attendance/me.service';
 import { notAnEmployee } from '../attendance/punch-refusals';
 import { readPhoneTime } from '../attendance/punch';
@@ -27,7 +27,7 @@ import { leaveYearOf } from './leave-year';
 import { leaveFactsOf, loadLeavePeople, lockLeave, readLeaveFacts, type LeaveFacts } from './leave.loader';
 import type { AskCountDto, LeaveAskDto, MyLeaveDetailDto, MyLeaveDto, MyLeavePageDto, SendLeaveDto } from './my-leave.dto';
 import { askCounts, workOnHalves } from './request-counts';
-import { loadRequestPeople } from './request-people';
+import { firstDayFor, loadRequestPeople } from './request-people';
 import { loginNames, loginsIn, OLDEST_FIRST, stepViews } from './request-steps';
 import { cancelRequest, keptRules, lockRequest, waitsFor } from './request-store';
 import { whoHasIt } from './request-turn';
@@ -54,14 +54,15 @@ export class MyLeaveService {
     const { companyId, employeeId } = me;
     const { types, start, today } = facts;
     const since = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - SHOWN_MONTHS, today.getUTCDate()));
-    const [[person], rows] = await Promise.all([
-      loadLeavePeople(this.prisma, companyId, [employeeId]),
+    const [settings, [person], rows] = await Promise.all([
+      loadCompanyRules(this.prisma, companyId), loadLeavePeople(this.prisma, companyId, [employeeId]),
       this.prisma.hrRequest.findMany({ where: { companyId, employeeId, kind: 'LEAVE', OR: [{ receivedAt: { gte: since } }, { leave: { lastDay: { gte: since } } }] }, orderBy: [{ leave: { firstDay: 'desc' } }, { askedAt: 'desc' }, { id: 'desc' }], include: WITH_LEAVE }),
     ]);
     if (!person) throw notAnEmployee();
     const asOf = asOfDay(person, start, today);
     const { from, to } = leaveYearOf(asOf, start.yearStart);
-    return { balances: balancesOf(person, types, start, asOf), leaveYear: { from: formatDay(from), to: formatDay(to) }, requests: await this.tell(me, facts, rows) };
+    const firstDay = await firstDayFor(this.prisma, companyId, employeeId, latestDay(firstDayToAsk(settings, today), start.from, person.joiningDate));
+    return { balances: balancesOf(person, types, start, asOf), leaveYear: { from: formatDay(from), to: formatDay(to) }, firstDay: formatDay(firstDay), requests: await this.tell(me, facts, rows) };
   }
 
   /** What it would take, and who would decide. Nothing is saved. */
@@ -158,8 +159,8 @@ export class MyLeaveService {
     const problem = whyNotPossible(planning, person, wanted, takes, TO_THEM);
     if (problem) throw problem;
     const { path } = keptRules(settings, 'LEAVE', facts.today, true);
-    // A manager could only be refused: the month has to be opened first, and that is for HR.
-    const isPastManagers = await isClosedFor(db, companyId, employeeId, { from, to });
+    // A manager could only be refused: the month has to be opened first, and that is for HR. Not for a day that takes no leave.
+    const isPastManagers = await isClosedFor(db, companyId, employeeId, takes.settled.added.map(({ date }) => date));
     const waits = whoHasIt({ path, person: people.personOf(employeeId), filedBy: null, isPastManagers }, people.peopleOf(employeeId, null));
     return { ask, takes, waits, people, person, refuses: notEnoughOn(settings, facts.today) === 'REFUSE' };
   }
@@ -184,7 +185,9 @@ export class MyLeaveService {
     return rows.map(({ id, leave, status, reason, steps }) => {
       const { typeId, type, firstDay, lastDay, part } = leave!;
       const isEntered = steps.some(({ kind, byId }) => (kind === 'FILED' || kind === 'RECORDED') && byId !== userId);
-      return { id, typeId, type, from: formatDay(firstDay), to: formatDay(lastDay), part, status, count: counts.get(id)!, reason: isEntered ? null : reason, waitingFor: waitingFor.get(id)!, cancel: cancelOf(status, firstDay, lastDay, facts.today), monthClosed: status === 'WAITING' && closed.some(({ date }) => date >= firstDay && date <= lastDay) };
+      const count = counts.get(id)!;
+      const free = new Set(count.notCounted.map(({ date }) => date));
+      return { id, typeId, type, from: formatDay(firstDay), to: formatDay(lastDay), part, status, count, reason: isEntered ? null : reason, waitingFor: waitingFor.get(id)!, cancel: cancelOf(status, firstDay, lastDay, facts.today), monthClosed: status === 'WAITING' && closed.some(({ date }) => date >= firstDay && date <= lastDay && !free.has(formatDay(date))) };
     });
   }
 }

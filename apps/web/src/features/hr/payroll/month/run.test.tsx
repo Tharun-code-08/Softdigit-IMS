@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AxiosError } from 'axios';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { InputPerson, PayInput } from '@/hooks/use-pay-inputs';
-import type { CoverPerson } from '@/hooks/use-employee-pay';
 import type { FullPayslip, FullPayslipLine, FullRun, PayrollRun, PayslipNote } from '@/hooks/use-payroll';
 import { useAuthStore } from '@/store/authStore';
 import { RunPage } from '../RunPage';
@@ -22,7 +22,7 @@ const person = (id: string, name: string, more: Partial<InputPerson> = {}): Inpu
   ({ employee: { id, name, employeeCode: `EMP-${id}` }, mayType: true, employedDays: 31, takes: ['UNPAID_DAYS'], withoutExtras: [], inputs: [], ...more });
 const line = (id: string, name: string, more: Partial<FullPayslipLine>): FullPayslipLine =>
   ({ id, name, type: 'EARNING', amount: '100.00', isManual: false, kind: 'BASIC', source: 'PAY', reason: null, detail: null, ...more });
-const DRAFT = 'This is a draft for comparing with your present payroll. It cannot be sent for review yet, so pay nobody by it.';
+const NO_PAYMENTS = 'Payments are not ready on the website yet. Pay nobody by this run.';
 const january = { from: '2027-01-01', to: '2027-01-31' };
 const asha: FullRun['payslips'][number] = {
   id: 'p1', employeeId: '1', employee: { id: '1', name: 'Asha Rao', employeeCode: 'EMP-1' }, gross: '25580.65', deductions: '1000.00', net: '24580.65',
@@ -36,9 +36,8 @@ const calculated = { created: 1, removed: [], notCalculated: [], payGaps: [], ow
 
 let run: FullRun | PayrollRun;
 let people: InputPerson[];
-let covers: CoverPerson[];
 const full = (more: Partial<FullRun> = {}): FullRun => ({
-  id: 'run-1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'DRAFT', actions: ['generate'], grossTotal: '25580.65', deductionsTotal: '1000.00', netTotal: '24580.65', employeeCount: 1,
+  id: 'run-1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'DRAFT', actions: ['generate'], payDue: '2027-02-05', grossTotal: '25580.65', deductionsTotal: '1000.00', netTotal: '24580.65', employeeCount: 1,
   notCalculated: [], payGaps: [], ownerOnlyCount: 0, outOfDate: false, payslips: [asha], ...more,
 });
 const signIn = (role: string, permissions: string[] = []) =>
@@ -64,13 +63,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   signIn('OWNER');
   run = full();
-  covers = [];
   people = [person('1', 'Asha Rao', { inputs: [input('i1', 'UNPAID_DAYS', { number: '2' }), input('i2', 'EARNING', { component: { id: 'b', name: 'Festival bonus' }, amount: '5000.00' })] }), person('2', 'Bala Kumar', { employedDays: 13 })];
   api.get.mockImplementation(async (url: string) => {
     if (url === '/payroll/runs') return ok([{ id: 'run-1', periodYear: 2027, periodMonth: 1, status: run.status }]);
     if (url === '/payroll/runs/run-1') return ok(run);
     if (url === '/payroll/inputs') return ok({ month: '2027-01', people });
-    if (url === '/payroll/covers') return ok({ month: '2027-01', people: covers, open: covers.length, tellsEsi: true });
     return ok([]);
   });
   api.post.mockResolvedValue(ok(calculated));
@@ -86,8 +83,8 @@ describe('the run of the new payroll', () => {
     expect(texts(row(inputs, /Bala/)).slice(1, 3)).toEqual(['13 of 31 days', '']);
     expect(texts(row(inputs, /Devi/)).slice(1, 3)).toEqual(['31 of 31 days', 'Hours are missing']);
     expect(texts(row(inputs, /Kiran/)).slice(1, 3)).toEqual(['Not in the payroll of this month', 'Arrears ₹750']);
-    expect(screen.getByText(DRAFT)).toBeInTheDocument();
-    expect(['earnings', 'taken off', 'to pay'].map((caption) => screen.getByText(caption).parentElement!.textContent)).toEqual(['₹25,580.65earnings', '₹1,000taken off', '₹24,580.65to pay']);
+    expect(screen.getByText(NO_PAYMENTS)).toBeInTheDocument();
+    expect(['earnings', 'taken off', 'after deductions'].map((caption) => screen.getByText(caption).parentElement!.textContent)).toEqual(['₹25,580.65earnings', '₹1,000taken off', '₹24,580.65after deductions']);
   });
 
   it('opens the drawer of a person, keeps it in the address, and goes on in the order of the search', async () => {
@@ -156,7 +153,7 @@ describe('the lists of a run', () => {
   it('tell the Owner how many hidden people are not in the run', async () => {
     run = full({ ownerOnlyCount: 1 });
     await open('?part=Payslips');
-    expect(await screen.findByRole('heading', { name: '1 person of this month, whose pay you hid, is not in this run' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '1 person whose pay you hid is not in this run' })).toBeInTheDocument();
   });
 
   it('stay when a refresh of the inputs fails, which is told', async () => {
@@ -188,7 +185,7 @@ describe('calculating', () => {
   it('has no button while the payslips are up to date', async () => {
     await open();
     await table('Typed for January 2027');
-    expect(buttons().sort()).toEqual(['Asha Rao', 'Bala Kumar', 'Inputs', 'Payslips', 'Type in for Asha Rao', 'Type in for Bala Kumar']);
+    expect(buttons().sort()).toEqual(['Asha Rao', 'Bala Kumar', 'Check', 'Inputs', 'Payslips', 'Type in for Asha Rao', 'Type in for Bala Kumar']);
   });
 
   it('calculates a first time, tells what it did, and shows the payslips', async () => {
@@ -245,7 +242,7 @@ describe('calculating', () => {
   it('says that no answer came, and nothing when the payslips are there and up to date', async () => {
     run = full({ outOfDate: true });
     await open();
-    api.post.mockRejectedValueOnce(new Error('Network Error'));
+    api.post.mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'));
     press('Calculate again');
     expect(await screen.findByText('No answer came. Look below whether it was calculated.')).toBeInTheDocument();
     expect(screen.queryByText('The run was not calculated')).not.toBeInTheDocument();
@@ -315,6 +312,7 @@ describe('PF and ESI', () => {
       lines: [
         line('t1', 'Professional tax for April to September 2026', { amount: '690.00', type: 'DEDUCTION', kind: 'PROFESSIONAL_TAX', source: 'RULE', detail: { ...tax, halfYear: '2026-04-01', income: null, amount: 690, chosen: true } }),
         line('t2', 'Professional tax', { amount: '320.00', type: 'DEDUCTION', kind: 'PROFESSIONAL_TAX', source: 'RULE', detail: { ...tax, taken: '930.00' } }),
+        line('t4', 'Professional tax', { amount: '150.00', type: 'DEDUCTION', kind: 'PROFESSIONAL_TAX', source: 'RULE', detail: { ...tax, income: null, amount: null, taken: null } }),
         line('t3', 'Welfare fund', { amount: '20.00', type: 'DEDUCTION', kind: 'WELFARE_FUND', source: 'RULE' }),
       ],
     }] });
@@ -324,6 +322,7 @@ describe('PF and ESI', () => {
     expect(dialog.getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
       'Professional tax for April to September 2026Madurai: ₹690 for April to September 2026, chosen by HR₹690',
       'Professional tax₹1,08,000 in half of April 2025 to March 2026, Madurai: ₹1,250 for October 2026 to March 2027. ₹930 was taken before₹320',
+      'Professional taxOctober 2026 to March 2027, Madurai₹150',
       'Welfare fundOnce a year, with the pay of this month₹20',
     ]);
     expect(rowsOf(screen.getByRole('dialog', { name: 'Devi Nair' }))).toContain('Welfare fund: ₹40');
@@ -354,17 +353,8 @@ describe('PF and ESI', () => {
   it('have a card with what the company pays on top, without the rows of 0', async () => {
     run = full({ employer: { pf: '661.00', pension: '1499.00', insurance: '90.00', pfAdmin: '500.00', esi: '0.00', missedPf: '2250.00', total: '5000.00' } });
     await open('?part=Payslips');
-    const card = within(await screen.findByRole('region', { name: 'Paid by the company on top' }));
+    await screen.findByRole('region', { name: 'Paid by the company on top' });
     expect(rowsOf(screen.getByRole('region', { name: 'Paid by the company on top' }))).toEqual(['PF: ₹661', 'Pension: ₹1,499', 'Insurance: ₹90', 'Admin charge: ₹500', 'PF of earlier months: ₹2,250', 'Together: ₹5,000']);
-    expect(card.queryByText(/^Only the Owner sees/)).not.toBeInTheDocument();
-  });
-
-  it('say why the admin charge is missing when the run holds hidden pay', async () => {
-    run = full({ employer: { pf: '661.00', pension: '1499.00', insurance: '90.00', pfAdmin: null, esi: '0.00', missedPf: '0.00', total: '2250.00' } });
-    await open('?part=Payslips');
-    const card = within(await screen.findByRole('region', { name: 'Paid by the company on top' }));
-    expect(card.getByText('Only the Owner sees the admin charge of this run, because it holds hidden pay.')).toBeInTheDocument();
-    expect(card.queryByText('Admin charge')).not.toBeInTheDocument();
   });
 
   it('have no card when the company pays nothing', async () => {
@@ -395,42 +385,6 @@ describe('PF and ESI', () => {
     expect(screen.queryByRole('button', { name: /^To look at/ })).not.toBeInTheDocument();
   });
 
-  it('count who has a decision and another one proposed, and nobody else', async () => {
-    const open_ = { month: '2027-01', until: null, why: 'x', asksBefore: false };
-    const of = (id: string, more: Partial<CoverPerson>): CoverPerson => ({ employee: { id, name: id, employeeCode: id }, version: 1, mayDecide: true, pay: null, wages: null, hours: null, pf: null, esi: null, ...more });
-    covers = [
-      of('1', { pf: { now: 'PF_AND_PENSION', open: { ...open_, cover: 'PF_ONLY' } }, esi: { now: 'IN', until: null, open: { ...open_, cover: 'OUT' } } }),
-      of('2', { esi: { now: 'IN', until: null, open: { ...open_, cover: 'OUT' } } }),
-      of('3', { pf: { now: null, open: { ...open_, cover: 'PF_AND_PENSION' } } }),
-      // The own record, somebody whose pay is hidden, and a proposal that counts only after this month.
-      of('4', { mayDecide: false, pf: { now: 'PF_AND_PENSION', open: { ...open_, cover: 'PF_ONLY' } } }),
-      of('5', { isPayHidden: true, pf: { now: 'PF_AND_PENSION', open: { ...open_, cover: 'PF_ONLY' } } }),
-      of('6', { pf: { now: 'PF_AND_PENSION', open: { ...open_, month: '2027-02', cover: 'PF_ONLY' } } }),
-    ];
-    await open();
-    expect(await screen.findByText('For 2 people PF or ESI can change.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Decide' })).toHaveAttribute('href', '/hr/payroll/covers?show=open');
-  });
-
-  it('ask nobody but the Owner and HR about decisions', async () => {
-    signIn('ACCOUNTANT', ['payroll:read']);
-    await open();
-    await table('Typed for January 2027');
-    expect(asked('/payroll/covers')).toBe(0);
-  });
-
-  it.each([
-    ['both', () => [devi], 'PF and ESI are taken.'],
-    ['PF alone', () => [{ ...devi, lines: devi.lines.filter(({ kind }) => kind !== 'ESI') }], 'PF is taken.'],
-    ['neither', () => [asha], ''],
-  ] as [string, () => FullPayslip[], string][])('are named only where they are taken: %s', async (_, payslips, taken) => {
-    run = full({ payslips: payslips() });
-    await open();
-    expect(await screen.findByText(/^This is a draft for comparing/)).toBeInTheDocument();
-    expect(screen.queryAllByText(/taken\.$/).map(({ textContent }) => textContent)).toEqual(taken ? [taken] : []);
-    expect(screen.queryByText(/still missing/)).not.toBeInTheDocument();
-  });
-
   it('a net pay below 0 has its sign before the rupees', async () => {
     run = full({ payslips: [{ ...devi, net: '-4295.00' }] });
     await open('?part=Payslips');
@@ -455,8 +409,8 @@ describe('who sees what', () => {
     await open();
     await table('Typed for January 2027');
     expect(screen.getByText('Something changed since this was calculated.')).toBeInTheDocument();
-    expect(buttons().sort()).toEqual(['Asha Rao', 'Bala Kumar', 'Inputs', 'Payslips']);
-    expect(screen.getByText(DRAFT)).toBeInTheDocument();
+    expect(buttons().sort()).toEqual(['Asha Rao', 'Bala Kumar', 'Check', 'Inputs', 'Payslips']);
+    expect(screen.getByText(NO_PAYMENTS)).toBeInTheDocument();
     expect(screen.queryByText('The Owner types this.')).not.toBeInTheDocument();
     expect(screen.queryByText(/^Nobody has chosen yet/)).not.toBeInTheDocument();
   });
@@ -472,7 +426,7 @@ describe('who sees what', () => {
     expect(await screen.findByText('The new payroll is switched off for your company at the moment, so this run waits.')).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Payslips for January 2027' })).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Part of the run' })).not.toBeInTheDocument();
-    expect(screen.queryByText(DRAFT)).not.toBeInTheDocument();
+    expect(screen.getByText(NO_PAYMENTS)).toBeInTheDocument();
     // Their names would lead to pages that are closed.
     expect(screen.queryByRole('region', { name: /^(Not calculated|Days without pay)/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/^Nobody has chosen yet/)).not.toBeInTheDocument();
@@ -487,6 +441,64 @@ describe('who sees what', () => {
     const drawer = within(await screen.findByRole('dialog', { name: 'Asha Rao' }));
     expect(drawer.getByText('The run is no longer a draft, so nothing can be typed for it.')).toBeInTheDocument();
     expect(drawer.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  describe('goes by the month of the person', () => {
+    beforeEach(() => {
+      run = full({ status: 'APPROVED', actions: [] });
+      people = [person('1', 'Asha Rao', { state: 'APPROVED', changedAfter: true, inputs: [input('i1', 'UNPAID_DAYS', { number: '2' })] }), person('2', 'Bala Kumar', { state: 'NOT_PAID' }), person('3', 'Devi Nair', { state: 'IN_REVIEW' })];
+    });
+
+    it('after the approval a number is put right, a month without a payslip is typed, and one in review is only read', async () => {
+      await open('?part=Inputs');
+      const inputs = await table('Typed for January 2027');
+      expect(screen.getByText('The payroll of January 2027 is approved.')).toBeInTheDocument();
+      expect(row(inputs, /Asha/).getByRole('button', { name: 'Put right for Asha Rao' })).toBeInTheDocument();
+      expect(row(inputs, /Asha/).getByText('A number was changed after the approval')).toBeInTheDocument();
+      expect(row(inputs, /Bala/).getByText('Not paid yet')).toBeInTheDocument();
+      expect(row(inputs, /Bala/).getByRole('button', { name: 'Type in for Bala Kumar' })).toBeInTheDocument();
+      expect(row(inputs, /Devi/).queryByRole('button', { name: /for Devi/ })).not.toBeInTheDocument();
+    });
+
+    it('somebody who only reads has no button and no word about putting right', async () => {
+      signIn('ACCOUNTANT', ['payroll:read']);
+      people = people.map((one) => ({ ...one, mayType: false }));
+      await open('?part=Inputs');
+      await table('Typed for January 2027');
+      expect(screen.queryByText('The payroll of January 2027 is approved.')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^(Put right|Type in)/ })).not.toBeInTheDocument();
+    });
+  });
+
+  it('two payslips of a person stand below each other, each with its month, and each opens', async () => {
+    const november = { ...asha, id: 'p0', month: '2026-11', holdsMonth: true, net: '1570.00' };
+    run = full({ employeeCount: 1, payslips: [{ ...asha, month: '2027-01', holdsMonth: true }, november] });
+    await open('?part=Payslips');
+    const payslips = await table('Payslips for January 2027');
+    expect(payslips.getAllByRole('row').slice(1).map((one) => within(one).getAllByRole('cell')[0].textContent)).toEqual(['ARAsha RaoEMP-1, November 2026', 'ARAsha RaoEMP-1, January 2027']);
+    fireEvent.click(payslips.getAllByRole('button', { name: 'Asha Rao' })[0]);
+    expect(within(await screen.findByRole('dialog', { name: 'Asha Rao' })).getByText('EMP-1, November 2026')).toBeInTheDocument();
+    expect(screen.getByTestId('address')).toHaveTextContent('open=p0');
+  });
+
+  it('a link with the person opens the payslip of the month of the run', async () => {
+    run = full({ payslips: [{ ...asha, id: 'p0', month: '2026-11' }, { ...asha, month: '2027-01' }] });
+    await open('?part=Payslips&open=1');
+    expect(within(await screen.findByRole('dialog', { name: 'Asha Rao' })).getByText('EMP-1, January 2027')).toBeInTheDocument();
+  });
+
+  it('names whose month another run has, and leads there', async () => {
+    run = full({ elsewhere: [{ id: '9', name: 'Farid Khan', runId: 'run-9' }] });
+    await open('?part=Payslips');
+    expect(await screen.findByRole('region', { name: 'In another run: 1 person' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Farid Khan' })).toHaveAttribute('href', '/hr/payroll/runs/run-9');
+  });
+
+  it('arrears do not say that they count for the PF and ESI of this month', async () => {
+    const of = { of: 'ARREARS', should: null, paid: null, givenUp: '0.00', counts: '0.00', parts: [], withOwners: true } as const;
+    run = full({ payslips: [{ ...asha, lines: [line('r1', 'Arrears for November 2026', { kind: 'ARREARS', source: 'ARREARS', month: '2026-11', wageGroup: 'FULL', detail: of })] }] });
+    await open('?part=Payslips&open=1');
+    expect(within(await screen.findByRole('dialog', { name: 'Asha Rao' })).getByRole('listitem').textContent).toBe('Arrears for November 2026Too little was paid for November 2026₹100');
   });
 
   it('a month without anybody says so', async () => {
@@ -507,7 +519,7 @@ describe('who sees what', () => {
   });
 
   it('a run of the payroll of before has its page as it was, and asks for no inputs', async () => {
-    run = { ...full(), method: 'SIMPLE', actions: ['generate', 'review'], notCalculated: [], payslips: [] };
+    run = { id: 'run-1', method: 'SIMPLE', periodYear: 2027, periodMonth: 1, status: 'DRAFT', actions: ['generate', 'review'], notCalculated: [], payslips: [] };
     await open();
     expect(screen.getByRole('button', { name: 'Build payslips' })).toBeInTheDocument();
     expect(asked('/payroll/inputs')).toBe(0);

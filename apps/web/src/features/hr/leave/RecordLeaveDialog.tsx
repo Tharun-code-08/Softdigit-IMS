@@ -77,6 +77,8 @@ export function RecordLeaveDialog({ people: start = [], day, part = 'WHOLE', onC
       const leave = { ...asked, reason: reason.trim() };
       sent.current = requestKeyFor(sent.current, leave);
       const answer = await record.mutateAsync({ ...leave, key: sent.current.key, preview: false });
+      // Answered: the next try is a new one, although it says the same.
+      sent.current = null;
       const isAll = answer.results.every(({ ok }) => ok);
       // Of one person the window stays, with what stands in the way.
       if (!isAll && one) return setPreview({ of: JSON.stringify(asked), answer });

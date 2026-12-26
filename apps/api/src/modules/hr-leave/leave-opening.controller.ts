@@ -57,7 +57,7 @@ export class LeaveOpeningController {
   @ApiBody({ schema: { allOf: [{ $ref: getSchemaPath(SaveImportDto) }, LIST_FILE] } })
   @ApiResponse({ status: 200, type: SavedOpeningAnswerDto })
   @ApiResponse({ status: 400, description: WRONG_LIST })
-  @ApiResponse({ status: 409, description: 'HAS_ERRORS. CHECK_AGAIN: something changed here since the check; details.checked is the new result. KEY_USED: the key belongs to another file.' })
+  @ApiResponse({ status: 409, description: 'HAS_ERRORS. CHECK_AGAIN: something changed here since the check; details.checked is the new result. KEY_USED: the key belongs to another file. MONTH_LOCKED, MONTH_PAID: a month since the first day of leave is closed, and keeps what people had left.' })
   save(@CurrentUser() user: RequestUser, @UploadedFile() file: Express.Multer.File | undefined, @Body(new NamedFields(SaveImportDto)) dto: Checked<SaveImportDto>): Promise<SavedOpeningDto> {
     return this.opening.save(user, file, dto);
   }
@@ -69,7 +69,7 @@ export class LeaveOpeningController {
   @ApiResponse({ status: 400, description: 'details.typeId and details.field name what is wrong. TYPE_NOT_POSSIBLE: the type is not for this person.' })
   @ApiResponse({ status: 403, description: 'OWN_RECORD: only the Owner changes their own.' })
   @ApiResponse({ status: 404, description: 'NOT_FOUND' })
-  @ApiResponse({ status: 409, description: 'With details.typeId: BELOW_ZERO, details.least is the smallest number; CHANGED_MEANWHILE, details.by and details.at. NOT_HERE_THEN: not on the first day of leave.' })
+  @ApiResponse({ status: 409, description: 'With details.typeId: BELOW_ZERO, details.least is the smallest number; CHANGED_MEANWHILE, details.by and details.at. NOT_HERE_THEN: not on the first day of leave. MONTH_LOCKED, MONTH_PAID: a month since the first day of leave is closed, and keeps what people had left.' })
   set(@CurrentUser() user: RequestUser, @Param('employeeId', new IdPipe()) employeeId: string, @Body(new NamedFields(SetOpeningDto)) dto: Checked<SetOpeningDto>): Promise<PersonLeaveDto> {
     return this.opening.set(user, employeeId, dto);
   }

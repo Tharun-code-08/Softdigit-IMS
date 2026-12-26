@@ -161,7 +161,7 @@ export class LeaveRequestsService {
     const problem = whyNotPossible(planning, person, wanted, takes, ABOUT_THEM);
     if (problem) return refuse(problem);
 
-    const isPastManagers = isFiled && (await isClosedFor(db, requireCompanyId(user), person.id, { from: ask.from, to: ask.to }));
+    const isPastManagers = isFiled && (await isClosedFor(db, requireCompanyId(user), person.id, settled.added.map(({ date }) => date)));
     const waitsFor = isFiled && deciders ? whoHasIt({ path: kept.path, person: deciders.personOf(person.id), filedBy: user.id, isPastManagers }, deciders.peopleOf(person.id, user.id)) : null;
     if (!waitsFor && isOwnRecord(user, person) && touchesPast(settled, facts.today)) return refuse(ownDaysUntilToday());
     if (refuses && isTooMuch(takes)) return refuse(tooMuch(takes));

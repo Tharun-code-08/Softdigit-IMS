@@ -71,7 +71,10 @@ describe('a day for the pay', () => {
   });
 
   it('for every kind of day the minutes worked are normal, extra or paid double', () => {
-    const cases: [string, Given][] = [['12', { punches: worked('12', 10) }], ['12', { punches: worked('12', 10), facts: { confirmations: [confirmation('12', 'DAY', 120, 120)] } }], ['10', { punches: worked('10', 6) }]];
+    const oneHalf = (first: 'PRESENT' | 'ABSENT', second: 'PRESENT' | 'ABSENT'): [string, Given] =>
+      ['12', { days: { 12: usual('12', { shift: LATE_REST }) }, punches: between('12', '10:00', '19:00'), corrections: { 12: [byHand(first, second, '25 10:00') as never] } }];
+    expect([oneHalf('PRESENT', 'ABSENT'), oneHalf('ABSENT', 'PRESENT')].map(([day, given]) => payOf(day, given).normalMinutes)).toEqual([360, 120]);
+    const cases: [string, Given][] = [oneHalf('PRESENT', 'ABSENT'), oneHalf('ABSENT', 'PRESENT'), ['12', { punches: worked('12', 10) }], ['12', { punches: worked('12', 10), facts: { confirmations: [confirmation('12', 'DAY', 120, 120)] } }], ['10', { punches: worked('10', 6) }]];
     for (const [day, given] of cases) {
       const { normalMinutes, extraMinutes } = payOf(day, given);
       expect(normalMinutes + extraMinutes).toBe(view(given).days.get(full(day))!.worked);

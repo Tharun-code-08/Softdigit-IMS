@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FullPayslipLine, LineDetail } from '@/hooks/use-payroll';
 import { extrasText, helpText, numberText } from './input-text';
-import { countedText, lineText } from './line-text';
+import { countedText, daysText, lineText, netChangeText } from './line-text';
 
 const november = { from: '2026-11-01', to: '2026-11-30' };
 const all = (amount: string) => [{ ...november, amount }];
@@ -38,6 +38,13 @@ const LINES: [string, LineDetail | null, string][] = [
   ['a deduction that did not fit', { of: 'CUT', asked: '8000.00', left: '1295.00', percent: 50 }, '₹8,000 is due. ₹1,295 did not fit into 50% of the pay and is still open.'],
   ['what an earlier month left', { of: 'OWED', month: '2026-11', open: '1295.00', left: '0.00' }, '₹1,295 left from November 2026'],
   ['what an earlier month left, and still does not fit', { of: 'OWED', month: '2026-11', open: '1295.00', left: '295.00' }, '₹1,295 left from November 2026. ₹295 did not fit and is still open.'],
+  ['PF of which another run took a part', { of: 'PF', percent: 12, wages: '18000.00', on: 'WAGES', before: '300.00' }, '12% of ₹18,000, less ₹300 taken with another run'],
+  ['PF of which no other run took anything', { of: 'PF', percent: 12, wages: '18000.00', on: 'WAGES', before: '0.00' }, '12% of ₹18,000'],
+  ['PF whose wages are not told', { of: 'PF', percent: 12, wages: null, on: 'WAGES', before: null }, '12% of the wages that count'],
+  ['ESI whose wages are not told', { of: 'ESI', percent: 0.75, wages: null, before: null }, '0.75% of the wages that count, rounded up to the next rupee'],
+  ['an advance', { of: 'ADVANCE', givenOn: '2026-12-03', open: '4000.00', asked: '2000.00', left: '2000.00' }, 'Of 3 Dec 2026, ₹4,000 was open. ₹2,000 is still open'],
+  ['the last of an advance', { of: 'ADVANCE', givenOn: '2026-12-03', open: '2000.00', asked: '2000.00', left: '0.00' }, 'Of 3 Dec 2026, ₹2,000 was open. Nothing is open any more'],
+  ['pay that was too much', { of: 'OVERPAID', month: '2026-11', open: '600.00', left: '0.00', found: true, parts: [{ componentId: 'b', name: 'Basic pay', amount: '700.00' }, { componentId: 'h', name: 'House rent', amount: '-100.00' }] }, 'Overpaid in November 2026, ₹600 was open: Basic pay ₹700, House rent -₹100. Nothing is open any more'],
   ['a deduction of the pay', null, 'In full, as set in the pay'],
 ];
 
@@ -48,6 +55,25 @@ describe('what a line comes from', () => {
 
   it('something typed says why', () => {
     expect(lineText({ source: 'INPUT', reason: 'Festival bonus', detail: null } satisfies Pick<FullPayslipLine, 'source' | 'reason' | 'detail'>)).toBe('Typed: Festival bonus');
+  });
+});
+
+describe('an earlier month', () => {
+  const arrears = { of: 'ARREARS', should: '20000.00', paid: '18000.00', givenUp: '0.00', counts: '2000.00', parts: [{ componentId: 'b', name: 'Basic pay', amount: '2000.00' }], withOwners: false } as const;
+  const textOf = (more: object = {}) => lineText({ source: 'ARREARS', reason: null, month: '2026-11', detail: { ...arrears, ...more } as LineDetail });
+
+  it('that was paid too little says what was due, and by which part', () => {
+    expect(textOf()).toBe('Too little was paid for November 2026, ₹18,000 in place of ₹20,000: Basic pay ₹2,000');
+    expect(textOf({ givenUp: '600.00' })).toBe('Too little was paid for November 2026, ₹18,000 in place of ₹20,000: Basic pay ₹2,000. Less ₹600, which was given up');
+  });
+
+  it('says no amounts to whoever is not told them', () => {
+    expect(textOf({ should: null, paid: null, withOwners: true })).toBe('Too little was paid for November 2026: Basic pay ₹2,000');
+  });
+
+  it('a cut that did not fit whole says so', () => {
+    expect(lineText({ source: 'OWED', reason: null, amount: '1200.00', detail: { of: 'ADVANCE', givenOn: '2026-12-03', open: '4000.00', asked: '2000.00', left: '2800.00' } }))
+      .toBe('Of 3 Dec 2026, ₹4,000 was open. ₹2,000 was planned and did not fit whole. ₹2,800 is still open');
   });
 });
 
@@ -101,4 +127,16 @@ describe('what to type', () => {
   it('counts one and many', () => {
     expect([numberText('HOLIDAYS_WORKED', '1'), numberText('HOLIDAYS_WORKED', '2'), numberText('FREE_DAYS', '0.5')]).toEqual(['1 holiday worked', '2 holidays worked', '0.5 free days']);
   });
+});
+
+it.each<[string, string | null | undefined, string]>([
+  ['9000.00', '16200.00', '₹7,200 less'], ['15160.00', '9000.00', '₹6,160 more'], ['0.30', '0.10', '₹0.20 more'], ['9500.00', '9500.00', 'None'], ['9000.00', null, '—'], ['9000.00', undefined, '—'],
+])('%s after %s is %s', (now, before, text) => {
+  expect(netChangeText(now, before)).toBe(text);
+});
+
+it('says the days and hours of a month', () => {
+  expect(daysText({ month: 31, employed: 31, unpaid: '0', hours: null })).toBe('31 of 31 days');
+  expect(daysText({ month: 31, employed: 13, unpaid: '1', hours: null })).toBe('13 of 31 days, 1 unpaid day');
+  expect(daysText({ month: 30, employed: 30, unpaid: '0.0', hours: '176' })).toBe('30 of 30 days, 176 hours');
 });

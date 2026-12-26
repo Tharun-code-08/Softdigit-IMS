@@ -70,7 +70,7 @@ type Content = Pick<TimesCorrection, 'kind' | 'checkIn' | 'checkOut'> | Pick<Res
 
 function contentOf(day: Day, change: Change, clock: Clock): Content | string {
   if (change.kind === 'RESULT') return whyNoResult(day, change) ?? { kind: 'RESULT', first: change.first ?? null, second: change.second ?? null };
-  const times = typedInstants(day, change, clock);
+  const times = typedInstants(day, change, { ...clock, forHr: true });
   return typeof times === 'string' ? times : { kind: 'TIMES', ...times };
 }
 

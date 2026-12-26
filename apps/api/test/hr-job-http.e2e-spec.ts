@@ -157,7 +157,7 @@ describe('Job history of employees over HTTP (e2e)', () => {
   it('after the last day the phone only sends and leaves, and later nothing', async () => {
     if (!E2E_DB_ENABLED) return;
     expect(data(await inApp('get', 'hr-app/start').expect(200))).toMatchObject({ access: { state: 'OPEN', sendUntil: null } });
-    const before = await refusal(inApp('post', 'hr/me/punches', punch()));
+    const [before, shown] = [await refusal(inApp('post', 'hr/me/punches', punch())), await refusal(inApp('get', 'hr/me/attendance'))];
     await inApp('get', 'auth/me').expect(200);
 
     // Entered a day late.
@@ -165,9 +165,10 @@ describe('Job history of employees over HTTP (e2e)', () => {
     expect(lastDay).toMatchObject({ day: day(-1), by: 'OWNER', loginSendsUntil: day(2), loginClosedAt: null });
     expect(data(await call('get', `employees/${employeeId}`).expect(200))).toMatchObject({ status: 'EXITED' });
     expect(data(await inApp('get', 'hr-app/start').expect(200))).toMatchObject({ access: { state: 'ENDED', sendUntil: new Date(Date.parse(`${day(3)}T00:00:00+05:30`)).toISOString() } });
-    for (const path of ['auth/me', 'hr/me/attendance?month=2026-12', 'hr/me/notice']) expect(await refusal(inApp('get', path))).toBe('403 ACCESS_ENDED');
-    // Whatever the check-in is answered, it is not refused at the door.
+    for (const path of ['auth/me', `hr/me/days?from=${day(-3)}&to=${day(-1)}`, 'hr/me/notice']) expect(await refusal(inApp('get', path))).toBe('403 ACCESS_ENDED');
+    // Whatever the check-in and the day of the check-out are answered, they are not refused at the door.
     expect(await refusal(inApp('post', 'hr/me/punches', punch()))).toBe(before);
+    expect(await refusal(inApp('get', 'hr/me/attendance'))).toBe(shown);
     await inApp('get', 'auth/mobile/staff-invitations').expect(200);
     const renewed = data<{ accessToken: string; refreshToken: string }>(await renew().expect(201));
     staff = { accessToken: renewed.accessToken, refreshCookieValue: renewed.refreshToken };

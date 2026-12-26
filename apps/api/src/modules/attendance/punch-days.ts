@@ -4,11 +4,12 @@ import { ruleOn, type RuleLine, type RuleValues } from '../hr-settings/company-r
 import { rosterDays, shopOn, type RosterDay, type RosterHoliday, type RosterPerson, type RosterShift } from '../hr-setup/roster-day';
 import { toMinutes, toTime, versionOn, type FromDay, type ShiftTimes } from '../hr-setup/shift-times';
 import { checkInRuleOn, type CheckInRule, type CheckInWay } from './check-in-rule';
-import { neverCut } from './corrections';
-import { counts, type PunchFacts, type ShopName } from './punch';
+import { neverCut, standing, type Correction } from './corrections';
+import { counts, wholeMinute, type PunchFacts, type ShopName } from './punch';
 
 /** What a person's days are for attendance, and which day each check-in belongs to. No database here. */
-const HOUR = 60 * 60_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 /** Before a shift starts and after it ends. */
 export const WINDOW = 4 * HOUR;
@@ -21,6 +22,8 @@ export type DayLeave = { requestId: string; type: { id: string; name: string; sh
 export type ClockTimes = { from: string; to: string };
 /** Approved permission. `paidMinutes`: how many of its minutes are paid at most. */
 export type DayPermission = ClockTimes & { requestId: string; paidMinutes: number };
+/** `since`: when it was approved, or HR changed it last. */
+export type AgreedPermission = DayPermission & { since: Date };
 export type LeaveHalves = { first: DayLeave | null; second: DayLeave | null };
 export type WorkShift = RosterShift & { restFrom: string | null; restTo: string | null; graceMinutes: number };
 /** A day of the roster with what else decides about its result. */
@@ -37,6 +40,8 @@ export type WorkDay = Pick<RosterDay, 'date' | 'kind' | 'holiday'> & {
   leave: LeaveHalves | null;
   /** Left out without any, and on a day that costs none. */
   permissions?: DayPermission[];
+  /** Only with permission: when the last of it was approved or changed. */
+  permissionSince?: Date;
 };
 
 export type AttendanceShop = ShopName & { attendanceFrom: Date | null };
@@ -54,7 +59,7 @@ export type WorkDayFacts = {
   /** By the day: the halves that count as leave. */
   leave: ReadonlyMap<string, LeaveHalves>;
   /** By the day. */
-  permissions?: ReadonlyMap<string, DayPermission[]>;
+  permissions?: ReadonlyMap<string, AgreedPermission[]>;
 };
 
 export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth, settings, leave, permissions }: WorkDayFacts, from: Date, to: Date): WorkDay[] {
@@ -71,7 +76,7 @@ export function workDays({ person, holidays, shifts, shops, rules, dateOfBirth, 
       way: checkInRuleOn(rules, dateOfBirth, day).way,
       forgotten: ruleOn(settings, 'FORGOTTEN_CHECK_OUT', day),
       leave: kind === 'NOT_WORKING' || neverCut({ kind, holiday }) ? null : (leave.get(date) ?? null),
-      ...(allowed && { permissions: allowed }),
+      ...(allowed && { permissions: allowed.map(({ since: _, ...one }) => one), permissionSince: new Date(Math.max(...allowed.map(({ since }) => since.getTime()))) }),
     };
   });
 }
@@ -135,11 +140,14 @@ export function permissionSpans({ date, shift, permissions = [] }: Pick<WorkDay,
     .sort((a, b) => a.span.from - b.span.from);
 }
 
-/** Where the two halves meet: where the rest ends, or the middle of the working time. After a rest at the start or the end of the shift one half would hold no work. */
+/**
+ * Where the two halves meet: where the rest ends, or the middle of the working time. After a rest at the start or the end of the shift
+ * one half would hold no work. A whole minute, as every time that people type: otherwise no permission could cover exactly one half.
+ */
 export function middleOf({ from, to, rest }: ShiftSpan): number {
   if (rest && rest.from > from && rest.to < to) return rest.to;
   const [starts, ends] = [rest?.from === from ? rest.to : from, rest?.to === to ? rest.from : to];
-  return (starts + ends) / 2;
+  return Math.floor((starts + ends) / 2 / MINUTE) * MINUTE;
 }
 
 export const isLeaveAllDay = (leave: LeaveHalves | null): boolean => !!leave?.first && !!leave.second;
@@ -173,14 +181,24 @@ const byTime = (a: PunchFacts, b: PunchFacts) =>
 /** `afterTime`: a check-out after the last time for it. */
 export type PlacedPunch = PunchFacts & { afterTime: boolean };
 
-/** The last check-in that counts. `open`: it has no check-out yet. */
+/** The check-ins HR typed that count, in the order of their time. `open`: HR typed no check-out with it. */
+const typedCheckIns = (corrections: ReadonlyMap<string, Correction[]>) =>
+  [...corrections]
+    .flatMap(([date, ofDay]) => {
+      const { times } = standing(ofDay);
+      return times?.checkIn ? [{ date, time: times.checkIn.getTime(), open: times.checkOut === null }] : [];
+    })
+    .sort((a, b) => a.time - b.time);
+
+/** The last check-in that counts, from the phone or typed. `open`: it has no check-out yet. */
 type CheckedIn = { date: string; time: number; until: number; open: boolean };
 
 /**
  * The check-ins of each day, in the order of their time. `days` and `punches` go from two days before to two days after the
  * days that are asked for. One that does not count is put where it would be if it did, and changes nothing for the others.
+ * A check-in that HR typed belongs to the day it was typed for, and takes the check-outs after it as one of the phone does.
  */
-export function punchesByDay(days: WorkDay[], punches: PunchFacts[], timeZone: string): Map<string, PlacedPunch[]> {
+export function punchesByDay(days: WorkDay[], { punches, corrections }: { punches: PunchFacts[]; corrections: ReadonlyMap<string, Correction[]> }, timeZone: string): Map<string, PlacedPunch[]> {
   const shifts = days.flatMap(({ date, shift }) => {
     const span = shiftSpan({ date, shift }, timeZone);
     return span ? [{ date, span }] : [];
@@ -198,9 +216,16 @@ export function punchesByDay(days: WorkDay[], punches: PunchFacts[], timeZone: s
   };
 
   const placed = new Map<string, PlacedPunch[]>();
+  const checkedIn = (date: string, time: number, open: boolean): CheckedIn => ({ date, time, until: lastCheckOut(spanOf.get(date) ?? null, time)!, open });
+  const typed = typedCheckIns(corrections);
   let last: CheckedIn | null = null;
   for (const punch of [...punches].sort(byTime)) {
     const time = punch.time.getTime();
+    // As in withTyped: what the phone sent in the same minute comes before the typed time.
+    while (typed.length && typed[0].time < wholeMinute(punch.time)) {
+      const next = typed.shift()!;
+      last = checkedIn(next.date, next.time, next.open);
+    }
     // A second check-out stays with the first one while it is in time: it says nothing about the next day.
     const before: CheckedIn | null = punch.kind === 'OUT' && last && (time <= last.until || (last.open && time - last.time <= DAY)) ? last : null;
     const date: string = before ? before.date : windowOrDay(time);
@@ -208,7 +233,7 @@ export function punchesByDay(days: WorkDay[], punches: PunchFacts[], timeZone: s
     const ofDay = placed.get(date);
     if (ofDay) ofDay.push(placedPunch); else placed.set(date, [placedPunch]);
     if (!counts(punch)) continue;
-    if (punch.kind === 'IN') last = { date, time, until: lastCheckOut(spanOf.get(date) ?? null, time)!, open: true };
+    if (punch.kind === 'IN') last = checkedIn(date, time, true);
     else if (before) before.open = false;
   }
   return placed;

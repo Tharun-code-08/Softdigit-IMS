@@ -169,6 +169,17 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await refusal(preview(arun, { date: '2026-12-16', from: '17:00', to: '18:00' }))).toBe('done');
   });
 
+  it('says the first day that can be asked for: that one is taken, and the day before is not', async () => {
+    const { arun } = await office();
+    const answers = async (...dates: string[]) => { const all: string[] = []; for (const date of dates) all.push(await refusal(preview(arun, { date, from: '16:00', to: '17:00' }))); return all; };
+    // The same whatever month is shown.
+    expect([(await own(arun)).firstDay, (await own(arun, '2026-11')).firstDay]).toEqual(['2026-12-07', '2026-12-07']);
+    expect(await answers('2026-12-06', '2026-12-07')).toEqual(['409 TOO_FAR_BACK', 'done']);
+    await prisma.employee.update({ where: { id: arun.id }, data: { joiningDate: parseDay('2026-12-10') } });
+    expect((await own(arun)).firstDay).toBe('2026-12-10');
+    expect(await answers('2026-12-09', '2026-12-10')).toEqual(['409 NO_SHIFT_THEN', 'done']);
+  });
+
   it('the manager approves what they have seen, and it fills the time that was missed', async () => {
     const { of, arun, ravi } = await office();
     const key = randomUUID();
@@ -306,6 +317,15 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await ask(owner, { date: '2026-12-10', ...at })).toMatchObject({ status: 'APPROVED', monthClosed: false });
     expect(await ask(arun, { date: '2026-12-11', ...at })).toMatchObject({ status: 'WAITING', monthClosed: true, waitingFor: { as: 'OWNER' } });
     expect(await ask(arun, { date: '2026-12-10', ...at })).toMatchObject({ status: 'WAITING', monthClosed: false, waitingFor: { as: 'MANAGER', name: 'Ravi' } });
+  });
+
+  it('the first day to ask for is an open one for an Owner, and the same as before for everybody else', async () => {
+    const { of, arun } = await office();
+    const owner = await hire(of, 'The Owner', undefined, { isOwner: true });
+    for (const who of [owner, arun]) for (const day of ['2026-12-07', '2026-12-08']) await close(who, day);
+    expect([(await own(owner)).firstDay, (await own(arun)).firstDay]).toEqual(['2026-12-09', '2026-12-07']);
+    const at = { from: '16:00', to: '17:00' };
+    expect([await refusal(ask(owner, { date: '2026-12-08', ...at })), await refusal(ask(owner, { date: '2026-12-09', ...at })), await refusal(ask(arun, { date: '2026-12-07', ...at }))]).toEqual(['409 MONTH_LOCKED', 'done', 'done']);
   });
 
   it('one from before the shift was changed still takes its time', async () => {

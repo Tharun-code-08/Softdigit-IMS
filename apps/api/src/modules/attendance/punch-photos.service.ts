@@ -77,6 +77,7 @@ export class PunchPhotosService {
   }
 
   /**
+   * Also for a while after the plan has ended: SubscriptionWriteGuard says until when.
    * The row before the file, and marked as kept after it. When this breaks off, the row stays and the daily job deletes what
    * there is: nobody can tell here whether the last step was done.
    */
@@ -86,7 +87,7 @@ export class PunchPhotosService {
     const row = await this.prisma.hrPunchPhoto.create({
       data: { id, companyId, punchId, receivedAt, createdAt: new Date(), storageKey: `tenant-${companyId}/hr-punch-photos/${id}`, sizeBytes: photo.length, ...key },
     });
-    await onStoreOf(companyId, () => this.storage.writeBuffer(row.storageKey, file, { companyId, contentType: 'application/octet-stream' }));
+    await onStoreOf(companyId, () => this.storage.writeBuffer(row.storageKey, file, { companyId, contentType: 'application/octet-stream', afterPlanEnded: true }));
     const isFirst = await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.hrPunch.updateMany({ where: { id: punchId, photo: 'WAITING' }, data: { photo: 'HERE' } });
       if (count) await tx.hrPunchPhoto.update({ where: { id }, data: { kept: true } });

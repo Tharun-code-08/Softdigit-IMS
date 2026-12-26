@@ -222,6 +222,32 @@ describe('what only the Owner sees', () => {
     expect(texts(screen.getAllByRole('heading', { level: 2 }))).toEqual(['Needs you', 'This payroll', 'Late', 'Look before you say yes', 'What HR changed', 'People']);
   });
 
+  it('tells the own payroll of the Owner from the one of HR for the same month, and opens it by its id', async () => {
+    const both = [{ month: '2027-01', since: null, id: 'run-1', ownerOnly: false }, { month: '2027-01', since: null, id: 'own-1', ownerOnly: true }];
+    answers['/hr-home'] = () => home({ owner: owner({ needsYou: both, late: [both[1]] }) });
+    open();
+    const waits = (await card('Needs you')).getAllByRole('link');
+    expect(waits.map((link: HTMLElement) => link.getAttribute('href'))).toEqual(['/hr/payroll/runs/2027-01', '/hr/payroll/runs/own-1']);
+    expect(waits[0]).toHaveTextContent(/^Payroll of January 2027/);
+    expect(waits[1]).toHaveTextContent(/^Your own payroll of January 2027/);
+    expect((await card('Late')).getByRole('link')).toHaveTextContent(/^Your own payroll of January 2027/);
+  });
+
+  it('says how many of a run are still to be paid, and names whose last pay it is', async () => {
+    const late = [
+      { month: '2027-01', since: null, id: 'r1', type: 'MONTHLY' as const, due: '2027-02-05', open: 2, held: 0 },
+      { month: '2026-12', since: null, id: 'r2', type: 'LEAVER' as const, people: ['Asha Rao'], due: '2026-12-13', open: 0, held: 1 },
+      { month: '2027-01', since: null, id: 'r3', type: 'EXTRA' as const, due: null, open: 1, held: 0 },
+    ];
+    answers['/hr-home'] = () => home({ owner: owner({ late }) });
+    open();
+    const rows = (await card('Late')).getAllByRole('link');
+    expect(rows.map((link: HTMLElement) => link.getAttribute('href'))).toEqual(['/hr/payroll/runs/2027-01', '/hr/payroll/runs/r2', '/hr/payroll/runs/r3']);
+    expect(rows[0]).toHaveTextContent('Payroll of January 20272 people are not paid yet. Due on 5 Feb 2027.');
+    expect(rows[1]).toHaveTextContent('Leaver run of Asha Rao1 salary is held. Due on 13 Dec 2026.');
+    expect(rows[2]).toHaveTextContent('Extra run of January 20271 person is not paid yet.');
+  });
+
   it('names who changed since the last approval, with the lines of the history behind it', async () => {
     const many = { count: 23, people: Array.from({ length: 20 }, (_, index) => ({ id: `n${index}`, name: `New ${index}` })) };
     answers['/hr-home'] = () => home({ owner: owner({ look: {

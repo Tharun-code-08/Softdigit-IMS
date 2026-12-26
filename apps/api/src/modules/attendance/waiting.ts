@@ -52,12 +52,12 @@ export function waitingDays<R extends { date: Date; askedAt: Date }>(days: Day[]
 }
 
 /** The check-ins HR has to decide about, as attendanceDays asks for them: not those that a result or typed times have settled. */
-export function checkInsToLookAt({ punches, corrected }: Pick<Day, 'punches' | 'corrected'>): Punch[] {
+export function checkInsToLookAt({ punches, corrected, workTo }: Pick<Day, 'punches' | 'corrected' | 'workTo'>): Punch[] {
   const times = corrected?.times;
   const isSettled = Boolean(corrected?.result || (times?.checkIn && times.checkOut));
   const typed = (kind: Punch['kind'], time: string | null | undefined) => (time ? { id: '', kind, time: new Date(time) } : null);
   const counted = punches.filter(isCounted).map(({ id, kind, time }) => ({ id, kind, time: new Date(time) }));
-  const left = new Set(isSettled ? [] : withTyped(counted, typed('IN', times?.checkIn), typed('OUT', times?.checkOut)).map(({ id }) => id));
+  const left = new Set(isSettled ? [] : withTyped(counted, typed('IN', times?.checkIn), typed('OUT', times?.checkOut), workTo === null ? null : Date.parse(workTo)).map(({ id }) => id));
   return punches.filter(({ id, state }) => state === 'REFUSED' || (state === 'TO_CHECK' && left.has(id)));
 }
 

@@ -28,17 +28,26 @@ export function TaxCard({ tax: { free, halfYears }, freeReason, isOwn, ...shared
   );
 }
 
-function titleOf({ halfYear, amount, proposal }: HalfYearTax): string {
+function titleOf({ halfYear, amount, proposal, settled }: HalfYearTax): string {
   if (amount !== null) return `${halfYearText(halfYear)}: ${rupees(amount)}`;
+  if (settled) return halfYearText(halfYear);
   return `${halfYearText(halfYear)}: ${proposal === null ? 'please decide' : `${rupees(proposal)} is proposed`}`;
 }
 
 /** Whether the tax still waits for the later month that HR chose. */
 const isMoved = ({ notBefore, laterMonths }: HalfYearTax) => notBefore !== null && laterMonths.includes(notBefore);
 
+/** Of a half-year that only the Owner decides about, while no pay takes more of it by itself. */
+function settledText(amount: number | null, taken: string): string {
+  const rest = amount === null ? null : amount - Number(taken);
+  if (rest !== null && rest <= 0) return `Taken: ${rupees(taken)}.`;
+  return `Taken: ${rupees(taken)}. ${rest === null ? 'More' : `The rest of ${rupees(rest)}`} is taken only when you choose the amount.`;
+}
+
 /** What was taken so far, and when the rest comes. The server says with which pay. */
 function takenText(of: HalfYearTax): string {
-  const { amount, taken, takenWith, notBefore } = of;
+  const { amount, taken, takenWith, notBefore, settled, chosen } = of;
+  if (settled && !chosen && takenWith === null && taken !== null) return settledText(amount, taken);
   const moved = isMoved(of) ? `Moved to ${formatMonth(notBefore!)}.` : '';
   if (amount === null || taken === null) return moved;
   const rest = () => {
@@ -72,8 +81,10 @@ function HalfYear({ of, employeeId, version, mayDecide, month, onOpen }: HalfYea
     }
   }
   const openFor = (what: TaxOpen['for']) => (event: { currentTarget: HTMLElement }) => { focusCard(event.currentTarget); setProblem(''); onOpen({ halfYear, for: what }); };
-  // In a town the rule gives the amount, and nobody chooses one.
-  const canChoose = open === 'CONFIRM' || open === 'JOINED_LATER' || open === 'NO_INCOME' || chosen || proposal !== null;
+  // In a town the rule gives the amount, and nobody chooses one. For a rest that is taken by no rule the Owner does.
+  const canChoose = (of.settled && of.amounts.length > 0) || open === 'CONFIRM' || open === 'JOINED_LATER' || open === 'NO_INCOME' || chosen || proposal !== null;
+  // For a rest the window has something to read first.
+  const isRest = proposal !== null && Number(of.ownTook ?? 0) > 0 && proposal > Number(of.taken ?? 0);
   const canWait = amount !== null && takenWith !== null && of.laterMonths.length > 0;
   const status = takenText(of);
   return (
@@ -89,8 +100,8 @@ function HalfYear({ of, employeeId, version, mayDecide, month, onOpen }: HalfYea
       {link && <div><TextLink to={link}>{linkText(link)}</TextLink></div>}
       {mayDecide && open !== 'PLACE' && (
         <div className="flex flex-wrap gap-3">
-          {open === 'CONFIRM' && proposal !== null && <Button size="small" busy={set.isPending && 'Saving'} onClick={(event) => { focusCard(event.currentTarget); void save(proposal, 'Professional tax confirmed', isMoved(of)); }}>Confirm {rupees(proposal)}</Button>}
-          {canChoose && <Button look="secondary" size="small" disabled={set.isPending} onClick={openFor('amount')}>{amount === null && proposal === null ? 'Choose the amount' : 'Choose another amount'}</Button>}
+          {open === 'CONFIRM' && proposal !== null && !isRest && <Button size="small" busy={set.isPending && 'Saving'} onClick={(event) => { focusCard(event.currentTarget); void save(proposal, 'Professional tax confirmed', isMoved(of)); }}>Confirm {rupees(proposal)}</Button>}
+          {canChoose && <Button look="secondary" size="small" disabled={set.isPending} onClick={openFor('amount')}>{amount === null && (proposal === null || isRest) ? 'Choose the amount' : 'Choose another amount'}</Button>}
           {canWait && <Button look="secondary" size="small" disabled={set.isPending} onClick={openFor('month')}>Take it later</Button>}
           {canTakeBack && <Button look="tertiary" size="small" disabled={set.isPending} onClick={(event) => { focusCard(event.currentTarget); void save(null, 'The choice is taken back'); }}>Take the choice back</Button>}
         </div>

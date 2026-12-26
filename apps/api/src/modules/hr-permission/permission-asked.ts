@@ -9,6 +9,7 @@ import { addRequests, keptRules, pathOn } from '../hr-leave/request-store';
 import { whoHasIt, type WaitsFor } from '../hr-leave/request-turn';
 import { ruleOn, type RuleLine } from '../hr-settings/company-rules';
 import { isClosedFor } from '../hr-setup/month-lock';
+import { formatDay } from '../payroll/pay-lines';
 import { countOf, isOver, planHalfDay, planPermission, type HalfDayLeave, type OverChoice, type PermissionCount, type Planned } from './permission-plan';
 import { halfDayNotPossible, type PermissionWords } from './permission-refusals';
 import { asPermissionStep, permissionChanges, storedOf } from './permission-writes';
@@ -39,7 +40,7 @@ export async function planAsk(db: Tx, about: About, { times, over, typeId }: New
   if (wantsLeave && !halfDay) throw halfDayNotPossible();
   const leave = wantsLeave ? halfDay : null;
   // A manager could only be refused: the month has to be opened first, and that is for HR.
-  const isPastManagers = isAsked && (await isClosedFor(db, companyId, employeeId, { from: times.date, to: times.date }));
+  const isPastManagers = isAsked && (await isClosedFor(db, companyId, employeeId, [formatDay(times.date)]));
   const whoHas = (kind: 'LEAVE' | 'PERMISSION') => (isAsked ? whoHasIt({ path: pathOn(settings, kind, today), person: people.personOf(employeeId), filedBy, isPastManagers }, people.peopleOf(employeeId, filedBy)) : null);
   const [waits, ofLeave] = [whoHas(leave ? 'LEAVE' : 'PERMISSION'), whoHas('LEAVE')];
   const decides = waits && people.viewOf(waits);

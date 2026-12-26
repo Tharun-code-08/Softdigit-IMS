@@ -6,7 +6,7 @@ import { companyToday } from '../../common/utils/tenant-today';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { alreadyDecided, requestNotFound } from '../attendance/correction-refusals';
-import { firstDayToAsk } from '../attendance/correction-requests';
+import { firstDayToAsk, latestDay } from '../attendance/correction-requests';
 import { MeService, type Headers, type Me } from '../attendance/me.service';
 import { notAnEmployee } from '../attendance/punch-refusals';
 import { readPhoneTime } from '../attendance/punch';
@@ -21,7 +21,7 @@ import { sentBefore } from '../hr-leave/leave-refusals';
 import { leaveStartOf, lockLeave, readTypes, type LeaveFacts } from '../hr-leave/leave.loader';
 import { MyLeaveService } from '../hr-leave/my-leave.service';
 import { askCounts } from '../hr-leave/request-counts';
-import { loadHrMarks, loadRequestPeople } from '../hr-leave/request-people';
+import { firstDayFor, loadHrMarks, loadRequestPeople } from '../hr-leave/request-people';
 import { loginNames, loginsIn, OLDEST_FIRST, stepViews } from '../hr-leave/request-steps';
 import { cancelRequest, lockRequest, waitsFor } from '../hr-leave/request-store';
 import { planAsk, saveAsk, type NewAsk } from './permission-asked';
@@ -67,13 +67,16 @@ export class MyPermissionService {
     const isNow = !month || month === formatDay(today).slice(0, 7);
     const [first, last] = monthAround(isNow ? today : parseDay(`${month}-01`));
     const days = { gte: first, ...(!isNow && { lte: last }) };
-    const [settings, used, rows] = await Promise.all([
+    const [settings, person, used, rows] = await Promise.all([
       loadCompanyRules(this.prisma, companyId),
+      this.prisma.employee.findFirst({ where: { id: employeeId, companyId }, select: { joiningDate: true } }),
       this.prisma.hrPermissionRequest.count({ where: { companyId, date: { gte: first, lte: last }, request: { employeeId, status: 'APPROVED' } } }),
       this.prisma.hrRequest.findMany({ where: { companyId, employeeId, AND: [ASKED, { OR: [{ permission: { date: days } }, { leave: { firstDay: days } }] }] }, include: WITH_ALL }),
     ]);
+    if (!person) throw notAnEmployee();
+    const firstDay = await firstDayFor(this.prisma, companyId, employeeId, latestDay(firstDayToAsk(settings, today), person.joiningDate));
     const requests = (await this.tell(me, today, rows)).sort((a, b) => `${b.date} ${b.from}`.localeCompare(`${a.date} ${a.from}`));
-    return { month: formatDay(first).slice(0, 7), used, ...ruleOn(settings, 'PERMISSION_LIMITS', today), requests };
+    return { month: formatDay(first).slice(0, 7), used, ...ruleOn(settings, 'PERMISSION_LIMITS', today), firstDay: formatDay(firstDay), requests };
   }
 
   /** What it would take, and who would decide. Nothing is saved. */

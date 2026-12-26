@@ -2,7 +2,7 @@ import { formatDay, parseDay } from '../payroll/pay-lines';
 import { at, checkIn, checkOut, GENERAL, INDIA, workDay } from './attendance.testing';
 import { basisOf, type Correction } from './corrections';
 import type { Clock } from './day-changes';
-import { attendanceDays, type Day } from './day-result';
+import { attendanceDays, type AttendanceFacts, type Day } from './day-result';
 import { viewOf, type Choice, type Confirmation, type ExtraFacts } from './extra-days';
 import { timesOf } from './extra-time';
 import { holidayWorkOf } from './holiday-work';
@@ -51,13 +51,15 @@ export const usual = (day: string, more: Partial<WorkDay> = {}): WorkDay => work
 /** A paid holiday for everybody, without a shift. The hours of it have no rest. */
 export const holiday = (day: string, more: Partial<WorkDay> = {}): WorkDay => workDay(full(day), 'HOLIDAY', more);
 
-export function daysOf({ punches = [], days = {}, corrections = {}, clock = LATER }: Given): Day[] {
+export function factsOf({ punches = [], days = {}, corrections = {} }: Given): AttendanceFacts {
   const all = Array.from({ length: 50 }, (_, n) => formatDay(addDays(parseDay('2026-12-18'), n)));
   const own = new Map(Object.entries(days).map(([day, one]) => [full(day), one]));
   const facts = all.map((date) => own.get(date) ?? usual(date));
   const lines = new Map(Object.entries(corrections).map(([day, theirs]) => [full(day), theirs.map((line) => ({ basis: basisOf(facts.find(({ date }) => date === full(day))!), ...line }) as Correction)]));
-  return attendanceDays({ days: facts, punches, confirmed: new Map(), corrections: lines, kept: new Map() }, { from: '2026-12-20', to: '2027-02-04', now: clock.now, timeZone: INDIA, forHr: true });
+  return { days: facts, punches, confirmed: new Map(), corrections: lines, kept: new Map() };
 }
+export const daysOf = (given: Given, facts = factsOf(given), forHr = true): Day[] =>
+  attendanceDays(facts, { from: '2026-12-20', to: '2027-02-04', now: (given.clock ?? LATER).now, timeZone: INDIA, forHr });
 
 export const view = (given: Given) =>
   viewOf(daysOf(given), {

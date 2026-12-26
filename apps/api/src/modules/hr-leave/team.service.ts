@@ -126,7 +126,7 @@ export class TeamService {
 
   /** Whoever leads nobody gets empty lists. Without an employee record, as an Owner can be, there is no phone to look at. */
   private async open(user: RequestUser, headers: Headers): Promise<Caller> {
-    await this.me.find(user, headers);
+    await this.me.forTeam(user, headers);
     const companyId = requireCompanyId(user);
     if (!(await this.flags.isEnabled(companyId, 'hr-leave'))) throw leaveNotHere();
     const hasPermission = await this.flags.isEnabled(companyId, 'hr-permission');

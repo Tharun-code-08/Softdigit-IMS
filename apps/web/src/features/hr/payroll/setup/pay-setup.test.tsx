@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
-import type { HrSetting } from '@/hooks/use-hr-settings';
+import { useSetHrSetting, type HrSetting } from '@/hooks/use-hr-settings';
 import type { LocalBodies, LocalBody, PaySetup } from '@/hooks/use-pay-setup';
 import type { SalaryComponent, StructureLine } from '@/hooks/use-payroll';
 import { useAuthStore } from '@/store/authStore';
@@ -151,7 +151,7 @@ describe('pay parts', () => {
       part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL' }), part('hra', 'House rent', { kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE' }),
       part('fuel', 'Fuel bills', { kind: 'BILL_REFUND', wageGroup: 'NEVER' }), part('union', 'Union fee', { type: 'DEDUCTION', kind: 'UNION' }), part('extra', 'Special pay'),
     );
-    expect(tabs()).toEqual(['Runs', 'PF, ESI and tax', 'Pay parts', 'Pay setup']);
+    expect(tabs()).toEqual(['Runs', 'Advances', 'PF, ESI and tax', 'Pay parts', 'Pay setup']);
     expect(screen.getAllByRole('columnheader').map(({ textContent }) => textContent)).toEqual(['Code', 'Name', 'Type', 'Kind', 'Counts for PF and ESI', 'Typed as', 'Status', 'Actions']);
     const cells = (name: string) => within(screen.getAllByText(name)[0].closest('tr')!).getAllByRole('cell').slice(3, 5).map(({ textContent }) => textContent);
     expect(cells('Basic pay')).toEqual(['Basic pay', 'In full']);
@@ -573,7 +573,6 @@ describe('Pay setup', () => {
       Object.assign(setup, { firstMonth: '2027-01', endedPeople: 12, missing: [{ code: 'SHOP_PLACE', text: 'Velachery has no town or village yet.', link: null }] });
       await openSetup('?month=2027-03');
       expect(await screen.findByText('The new payroll makes the runs from January 2027 on. Months before it stay as they are.')).toBeInTheDocument();
-      expect(screen.getByText('Its runs can be calculated, but not sent for review yet.')).toBeInTheDocument();
       expect(screen.getByText('Still missing for January 2027:')).toBeInTheDocument();
       expect(screen.queryByLabelText('First month')).not.toBeInTheDocument();
       expect(api.get.mock.calls.filter(([url]) => url === '/payroll/setup').every(([, config]) => !config?.params)).toBe(true);
@@ -775,6 +774,33 @@ describe('Pay setup', () => {
       expect(screen.queryByRole('button', { name: /^Choose where/ })).not.toBeInTheDocument();
     });
 
+    it('has the day on which salaries are due beside it, which counts from the salary of a month on', async () => {
+      const day: HrSetting = { ...daysFrom, key: 'PAY_DAY', version: 3, now: { ...nothing, value: 5, text: 'The 5th of the month after' } };
+      answers['/hr-settings'] = () => [typed, day];
+      await openSetup();
+      const card = within((await screen.findByRole('heading', { name: 'Pay day' })).closest('section')!);
+      expect(card.getByText('The 5th of the month after')).toBeInTheDocument();
+      expect(card.getByText(/A Sunday or a holiday of the default shop: the working day before\.$/)).toBeInTheDocument();
+      fireEvent.click(card.getByRole('button', { name: 'Change the day' }));
+      const dialog = await window_();
+      expect(optionsOf(dialog.getByLabelText('Salaries are due on'))).toEqual(['The 1st', 'The 2nd', 'The 3rd', 'The 4th', 'The 5th']);
+      choose(dialog.getByLabelText('Salaries are due on'), 'The 4th');
+      choose(dialog.getByLabelText('From the salary of'), 'January 2027');
+      fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'Agreed with the staff' } });
+      api.post.mockRejectedValueOnce(refusal(400, 'INVALID', 'Choose a month from March 2027 to December 2027.', { field: 'from' }));
+      send(dialog, 'Save');
+      await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/PAY_DAY', { value: 4, from: '2027-01-01', reason: 'Agreed with the staff', version: 3 }));
+      expect(await dialog.findByText('Choose a month from March 2027 to December 2027.')).toBeInTheDocument();
+    });
+
+    it('reads the runs again after another pay day, because they say when salaries are due', async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const invalidate = vi.spyOn(client, 'invalidateQueries');
+      const { result } = renderHook(() => useSetHrSetting(), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+      await result.current.mutateAsync({ key: 'PAY_DAY', value: 4, from: '2027-01-01', reason: 'x', version: 3 });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['payroll', 'runs'] });
+    });
+
     it('does not stand among the settings of the company', async () => {
       answers['/hr-settings'] = () => [{ ...typed, key: 'HR_CONTACT', now: { ...nothing, text: 'The Owner' } }, typed];
       open('/hr/settings/company');
@@ -936,17 +962,17 @@ describe('Pay setup', () => {
 
 describe('whether changes of pay wait for the Owner', () => {
   const approval: HrSetting = { ...daysFrom, key: 'PAYROLL_APPROVAL', version: 2, whoMayChange: 'OWNER', now: { ...nothing, value: 'OWNER', text: 'Changes of pay and accounts count at once, and the Owner is told' } };
-  const card = async () => within((await screen.findByRole('heading', { name: 'Changes of pay and accounts' })).closest('section')!);
+  const card = async () => within((await screen.findByRole('heading', { name: 'Who approves payroll' })).closest('section')!);
   beforeEach(() => { answers['/hr-settings'] = () => [daysFrom, approval]; });
 
   it('the Owner chooses the other way, from today and with a reason', async () => {
     open('/hr/payroll/setup');
     const shown = await card();
     expect(shown.getByText(approval.now.text)).toBeInTheDocument();
-    fireEvent.click(shown.getByRole('button', { name: 'Choose what happens' }));
+    fireEvent.click(shown.getByRole('button', { name: 'Choose who approves' }));
     const dialog = await window_();
-    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).checked)).toEqual([false, true]);
-    expect(dialog.getByRole('radio', { name: /^They wait until I say yes/ })).toBeChecked();
+    expect(dialog.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).checked)).toEqual([true, false, false]);
+    fireEvent.click(dialog.getByRole('radio', { name: /^The Owner, and changes wait until I say yes/ }));
     fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
     expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription('Write why.');
     fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'I look at each one' } });
@@ -957,9 +983,9 @@ describe('whether changes of pay wait for the Owner', () => {
   it('says that what waits goes on waiting when it is switched back', async () => {
     answers['/hr-settings'] = () => [{ ...approval, now: { ...approval.now, value: 'OWNER_ALL' } }];
     open('/hr/payroll/setup');
-    fireEvent.click((await card()).getByRole('button', { name: 'Choose what happens' }));
+    fireEvent.click((await card()).getByRole('button', { name: 'Choose who approves' }));
     const dialog = await window_();
-    expect(dialog.getByRole('radio', { name: /^They count at once, and I am told/ })).toBeChecked();
+    fireEvent.click(dialog.getByRole('radio', { name: /^The Owner or HR/ }));
     expect(dialog.getByText('What waits already goes on waiting for you.')).toBeInTheDocument();
   });
 
@@ -973,7 +999,7 @@ describe('whether changes of pay wait for the Owner', () => {
     open('/hr/settings/company');
     await waitFor(() => expect(asked('/hr-settings')).toBeGreaterThan(0));
     await screen.findByRole('heading', { name: 'Company settings' });
-    expect(screen.queryByRole('heading', { name: 'Changes of pay and accounts' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Who approves payroll' })).not.toBeInTheDocument();
   });
 });
 

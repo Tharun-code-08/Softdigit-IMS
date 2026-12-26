@@ -9,6 +9,7 @@ import { EmployeePicker } from '../employees/EmployeePicker';
 import { Banner, Button, Card, CardTitle, TextLink } from '../ui/basics';
 import { CancelButton, Confirm, Modal } from '../ui/dialogs';
 import { ChoiceCards, Field, TextField } from '../ui/fields';
+import { useApprovalSentence } from './use-approval-sentence';
 
 /** People who work for HR and for nothing else here: the open invitations, and the way to invite somebody. */
 export function HrInvitations({ invitations, people, mayInvite }: { invitations: HrInvitation[]; people: HrRolePerson[]; mayInvite: boolean }) {
@@ -73,6 +74,7 @@ function inviteProblem(err: unknown, member: HrRolePerson | undefined): string {
 
 function InviteToHrDialog({ people, onClose }: { people: HrRolePerson[]; onClose: () => void }) {
   const invite = useInviteToHr();
+  const approval = useApprovalSentence();
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   /** Empty until it is answered: the question is never passed over. */
@@ -108,7 +110,7 @@ function InviteToHrDialog({ people, onClose }: { people: HrRolePerson[]; onClose
       onSubmit={() => void submit()}
       footer={<><CancelButton busy={invite.isPending} onClick={onClose} /><Button type="submit" busy={invite.isPending && 'Sending'}>Send the invitation</Button></>}
     >
-      <p className="hr-body">They can add and change staff, see and change pay and bank details, and prepare payroll. Only you can approve a payroll run.</p>
+      <p className="hr-body">They can add and change staff, see and change pay and bank details, and prepare payroll. {approval}</p>
       <TextField label="Email" type="email" autoComplete="off" value={email} onChange={setEmail} error={errors.email} helper="An older open invitation to this address stops working." />
       <TextField label="Name" autoComplete="off" maxLength={100} value={name} onChange={setName} />
       <ChoiceCards<'' | 'listed' | 'none'> legend="Their staff record" value={record} onChange={setRecord} choices={RECORD} />

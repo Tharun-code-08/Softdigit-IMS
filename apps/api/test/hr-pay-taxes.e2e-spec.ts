@@ -22,7 +22,7 @@ import { EmployeePayService } from '../src/modules/payroll/statutory/employee-pa
 import { PrismaService } from '../src/prisma/prisma.service';
 import { countQueries } from './helpers/count-queries';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
-import { freeFromTax, payReady, setCovers, startedFrom } from './helpers/pay-ready';
+import { freeFromTax, payReady, setCovers, setRunStatus, startedFrom } from './helpers/pay-ready';
 
 const MIGRATIONS = ['20270724060000_hr_tax_kinds', '20270724061000_hr_taxes', '20270724062000_hr_part_tax_marks', '20270724063000_hr_payslip_line_tax_marks', '20270724064000_hr_payslip_taxes'];
 
@@ -224,7 +224,7 @@ const MIGRATIONS = ['20270724060000_hr_tax_kinds', '20270724061000_hr_taxes', '2
     const read = async (of: Own, runId: string, user = of.owner) => (await as(of, () => payroll.getRun(user, runId))) as FullRun;
     /** "Asha: 9000.00, Professional tax 1250.00" for each payslip, with the lines of the taxes. */
     const taxesOf = ({ payslips }: FullRun) => payslips.map(({ employee, net, lines }) => [`${employee.name}: ${net}`, ...lines.filter(({ kind }) => kind === 'PROFESSIONAL_TAX' || kind === 'WELFARE_FUND').map(({ name, amount }) => `${name} ${amount}`)].join(', ')).sort();
-    const setStatus = (id: string, status: 'DRAFT' | 'REVIEW') => prisma.payrollRun.update({ where: { id }, data: { status } });
+    const setStatus = (id: string, status: 'DRAFT' | 'REVIEW') => setRunStatus(prisma, id, status);
     const page = (of: Own, employeeId: string, user = of.owner, month?: string) => as(of, () => pay.of(user, employeeId, month));
     const decide = async (of: Own, employeeId: string, sent: Partial<SetTaxDto>, user = of.owner) => {
       const { version } = await page(of, employeeId);
