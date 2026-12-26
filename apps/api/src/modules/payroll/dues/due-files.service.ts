@@ -9,8 +9,11 @@ import { isSameNumber, markNumber, openEmployeeSecret } from '../../employees/em
 import { recordHrChange, recordHrChanges } from '../../employees/hr-history';
 import { lawOn, TAMIL_NADU } from '../../hr-settings/law-values';
 import { refused } from '../../hr-setup/refusals';
+import { loadPayDaysOf } from '../../hr-months/pay-days';
+import { unpaidDaysOf } from '../month/closed-month';
 import type { LineDetail } from '../month/month-lines';
-import { formatDay, parseDay } from '../pay-lines';
+import { monthOf } from '../month-pay';
+import { daysInclusive, formatDay, parseDay } from '../pay-lines';
 import { monthText } from '../pay-months';
 import { groupBy } from '../run-staff';
 import { type FiledPerson, openForFile, pfByPerson, type PfPart, splitAnew, toFiled } from './due-amounts';
@@ -157,21 +160,43 @@ export class DueFilesService {
     ]);
     const [personOf, uanOf, slipsOf] = [new Map(employees.map((person) => [person.id, person])), new Map(secrets.map((secret) => [secret.employeeId, openEmployeeSecret(secret)])), groupBy(payslips, ({ employeeId }) => employeeId)];
     const [arrearsOf, typedOf] = [groupBy(arrears, ({ payslip }) => payslip.employeeId), groupBy(typed, ({ employeeId }) => employeeId)];
+    // Every line of the pay per month has the same number. Somebody who is paid by the hour has none.
+    const monthFor = (employeeId: string) =>
+      (slipsOf.get(employeeId) ?? []).flatMap(({ lines }) => lines).filter(({ source }) => source === 'PAY').map(({ detail }) => detail as LineDetail | null).find((detail): detail is PaidMonth => detail?.of === 'MONTH');
+    const settledAt = (employeeId: string) =>
+      (arrearsOf.get(employeeId) ?? []).reduce<Date | null>((last, { payslip: { run: { reviewedAt } } }) => (reviewedAt && (!last || reviewedAt > last) ? reviewedAt : last), null);
+    const closedThen = await this.closedThen(companyId, period, ids.flatMap((employeeId) => {
+      const [month, at] = [monthFor(employeeId), settledAt(employeeId)];
+      return month?.closed && at ? [{ employeeId, month, at }] : [];
+    }));
     return (employeeId) => {
       const { name, joiningDate, exitDate } = personOf.get(employeeId)!;
       const pay = (slipsOf.get(employeeId) ?? []).flatMap(({ lines }) => lines);
       const since = arrearsOf.get(employeeId) ?? [];
-      const settledAt = since.reduce<Date | null>((last, { payslip: { run: { reviewedAt } } }) => (reviewedAt && (!last || reviewedAt > last) ? reviewedAt : last), null);
-      // Every line of the pay per month has the same number. Somebody who is paid by the hour has none.
-      const month = pay.filter(({ source }) => source === 'PAY').map(({ detail }) => detail as LineDetail | null).find((detail) => detail?.of === 'MONTH');
+      const [month, at] = [monthFor(employeeId), settledAt(employeeId)];
+      const unpaidDays = !month ? 0 : (closedThen.get(employeeId) ?? (at && !month.closed ? typedThen(typedOf.get(employeeId) ?? [], at) : month.unpaidDays));
       return {
         employeeId, name, uan: uanOf.get(employeeId) ?? null, joiningDate, exitDate,
-        gross: [...pay, ...since].reduce((sum, { amount }) => sum.plus(amount), NOTHING), unpaidDays: month?.of === 'MONTH' ? Number(settledAt ? typedThen(typedOf.get(employeeId) ?? [], settledAt) : month.unpaidDays) : 0,
+        gross: [...pay, ...since].reduce((sum, { amount }) => sum.plus(amount), NOTHING), unpaidDays: Number(unpaidDays),
       };
     };
   }
+
+  /** The unpaid days of a month from attendance, by its closed days as they counted at a moment. */
+  private async closedThen(companyId: string, period: Date, people: { employeeId: string; month: PaidMonth; at: Date }[]): Promise<ReadonlyMap<string, number>> {
+    const { start, end } = monthOf(period);
+    const found = await Promise.all([...groupBy(people, ({ at }) => at.toISOString()).values()].map(async (some) => {
+      const daysOf = await loadPayDaysOf(this.prisma, companyId, some.map(({ employeeId }) => employeeId), [start, end], some[0].at);
+      return some.flatMap(({ employeeId, month: { employed: { from, to }, closed } }): [string, number][] => {
+        const days = (daysOf.get(employeeId) ?? []).filter(({ date }) => date >= from && date <= to);
+        return days.length ? [[employeeId, unpaidDaysOf(days, daysInclusive(parseDay(from), parseDay(to)), !!closed?.esiPays)]] : [];
+      });
+    }));
+    return new Map(found.flat());
+  }
 }
 
+type PaidMonth = Extract<LineDetail, { of: 'MONTH' }>;
 /** The number that counted at a moment. Nothing typed is 0. */
 const typedThen = (typed: readonly Pick<HrPayInput, 'number' | 'enteredAt' | 'takenOutAt'>[], at: Date) =>
   typed.find(({ enteredAt, takenOutAt }) => enteredAt <= at && (!takenOutAt || takenOutAt > at))?.number ?? 0;
