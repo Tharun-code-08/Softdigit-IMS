@@ -5,7 +5,7 @@ import { loadExtra } from '../attendance/extra.loader';
 import type { LockedDay } from '../attendance/locked-days';
 import { payDayOf, shiftMinutes, type PayDay } from '../attendance/pay-day';
 import { monthOf, type PersonDays } from '../attendance/person-days';
-import { entriesOf } from '../hr-leave/balance';
+import { balanceOn, entriesOf } from '../hr-leave/balance';
 import { hasBalance } from '../hr-leave/leave-rules';
 import { leaveStartOf, loadLeavePeople, readTypes } from '../hr-leave/leave.loader';
 import { shopOn } from '../hr-setup/roster-day';
@@ -94,7 +94,7 @@ export async function loadLeaveLeft(tx: Tx, companyId: string, employeeIds: stri
     const until = person.exitDate && person.exitDate < last ? person.exitDate : last;
     const left = types.filter(({ kind }) => hasBalance(kind)).flatMap((type): LeaveLeft[] => {
       const entries = entriesOf(person, type, start, until).filter(({ day }) => day <= until);
-      return entries.length ? [{ typeId: type.id, name: type.name, shortName: type.shortName, kind: type.kind, ...leaveLeftOf(entries, first) }] : [];
+      return entries.length ? [{ typeId: type.id, name: type.name, shortName: type.shortName, kind: type.kind, ...leaveLeftOf(entries, first, balanceOn(entries, type, start, until)) }] : [];
     });
     return [person.id, left];
   }));

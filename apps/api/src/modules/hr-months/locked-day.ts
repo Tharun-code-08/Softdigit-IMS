@@ -50,11 +50,11 @@ export function sumsOf(days: readonly { day: Pick<Day, 'first' | 'second' | 'sta
   };
 }
 
-/** `entries`: everything of one type until the last day of the month. */
-export function leaveLeftOf(entries: readonly Entry[], firstDay: Date): Pick<LeaveLeft, 'credited' | 'taken' | 'left'> {
+/** `entries`: everything of one type until the last day of the month, on which `left` is the balance. */
+export function leaveLeftOf(entries: readonly Entry[], firstDay: Date, left: number): Pick<LeaveLeft, 'credited' | 'taken' | 'left'> {
   const ofMonth = entries.filter(({ day }) => day >= firstDay);
   const isTaken = ({ kind }: Entry) => kind === 'TAKEN' || kind === 'RETURNED';
   const [taken, others] = [ofMonth.filter(isTaken), ofMonth.filter((entry) => !isTaken(entry))].map((some) => sumOf(some.map(({ days }) => days)));
   // Not -0.
-  return { credited: others, taken: taken ? -taken : 0, left: sumOf(entries.map(({ days }) => days)) };
+  return { credited: others, taken: taken ? -taken : 0, left };
 }
