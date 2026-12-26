@@ -329,6 +329,7 @@ export class AuthService {
       const membership = await this.prisma.companyMembership.findUnique({ where: { userId_companyId: { userId: actor.id, companyId } } });
       if (!membership || membership.status !== MembershipStatus.ACTIVE) throw new ForbiddenException('You are not a member of that workspace.');
       await assertCompanyOpen(this.prisma, companyId);
+      if (ctx.capabilities) await this.assertAppCanOpen(payload.sid, actor.id, companyId, ctx.capabilities);
       // A session opened with a code HR showed stays in the company that showed it.
       const updated = await this.prisma.session.updateMany({ where: { id: payload.sid, userId: actor.id, revokedAt: null, authMethod: { not: 'hr_code' } }, data: { activeCompanyId: companyId } });
       if (updated.count !== 1) throw new UnauthorizedException('Invalid refresh token');
@@ -340,6 +341,17 @@ export class AuthService {
     });
     // The rotation reads the person's row in the NEW company: done with system access.
     return TenantContext.runWithSystemAccess(() => this.refreshFromToken(refreshToken, ctx));
+  }
+
+  /** Before anything is written: an app without the set-up screens stays in the company where it is when the role in the other one still needs two-step. */
+  private async assertAppCanOpen(sessionId: string, userId: string, companyId: string, capabilities: ClientCapability[]): Promise<void> {
+    const [session, user] = await Promise.all([
+      this.prisma.session.findUnique({ where: { id: sessionId }, select: { authMethod: true } }),
+      this.prisma.user.findUnique({ where: { id: userId }, include: { role: true } }),
+    ]);
+    if (!session || !user) throw new UnauthorizedException('Invalid refresh token');
+    const update = securityStageUpdateFor({ ...user, role: await this.roleForPolicy(user, companyId) }, storedSignInMethod(session.authMethod));
+    assertAppCanGoOn(update?.onboardingStage ?? user.onboardingStage, capabilities);
   }
 
   /** Browser/desktop session lifetime after the last refresh (JWT_REFRESH_EXPIRES, default 400 days). */
