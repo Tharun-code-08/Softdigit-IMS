@@ -53,6 +53,39 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('Home', () => {
+  it('names what no run takes any more, and leads to it', async () => {
+    const debt = { kind: 'ADVANCE' as const, month: null, part: null, givenOn: '2026-12-03', left: '2870.45' };
+    answers['/hr-home'] = () => home({ openDebts: { count: 23, debts: [
+      { ...debt, id: 'd1', employee: { id: 'e1', name: 'Asha Rao' }, lastDay: '2026-12-11' }, { ...debt, id: 'd2', employee: { id: 'e2', name: 'Bala Kumar' }, lastDay: null },
+      { ...debt, id: 'd3', kind: 'OVERPAID', month: '2026-11', givenOn: null, left: '600.00', employee: { id: 'e3', name: 'Chitra' }, lastDay: '2026-12-11' },
+    ] } });
+    open();
+    const links = (await card('Owed, and not taken by a run')).getAllByRole('link');
+    expect(links.map((link: HTMLElement) => link.getAttribute('href'))).toEqual(['/hr/advances', '/hr/advances?open=d1', '/hr/advances?open=d2', '/hr/advances?open=d3', '/hr/advances']);
+    expect(texts(links).slice(1)).toEqual([
+      'Asha RaoAdvance of 3 Dec 2026: ₹2,870.45 left. Last working day 11 December 2026.', 'Bala KumarAdvance of 3 Dec 2026: ₹2,870.45 left. No month that is still to be paid takes a cut of it.',
+      'ChitraOverpaid in November 2026: ₹600 left. Last working day 11 December 2026.', 'More of them20',
+    ]);
+  });
+
+  it('says of which paid runs somebody still waits for a payslip', async () => {
+    const run = { month: '2026-12', type: 'MONTHLY' as const, ownerOnly: false };
+    answers['/hr-home'] = () => home({ payslipsLeft: [
+      { ...run, id: 'm1', left: { count: 22, people: names('Asha', 'Bala').people } }, { ...run, id: 'o1', ownerOnly: true, left: names('Farid') }, { ...run, id: 'l1', type: 'LEAVER', left: names('Devi') },
+    ] });
+    open();
+    const links = (await card('Payslips to give out')).getAllByRole('link');
+    expect(links.map((link: HTMLElement) => link.getAttribute('href'))).toEqual(['/hr/payroll/runs/2026-12?part=Payslips', '/hr/payroll/runs/o1?part=Payslips', '/hr/payroll/runs/l1?part=Payslips']);
+    expect(texts(links)).toEqual(['December 2026Paid, and no payslip yet: Asha, Bala and 20 more', 'Your own run, December 2026Paid, and no payslip yet: Farid', 'Leaver run: DeviPaid, and no payslip yet: Devi']);
+  });
+
+  it('has neither card when nothing is open, and with an older server', async () => {
+    answers['/hr-home'] = () => home({ openDebts: { count: 0, debts: [] }, payslipsLeft: [] });
+    open();
+    await card('People');
+    for (const name of ['Owed, and not taken by a run', 'Payslips to give out']) expect(screen.queryByRole('region', { name })).not.toBeInTheDocument();
+  });
+
   it('greets by the clocks of the company, and lets one add somebody', async () => {
     open();
     expect(await screen.findByRole('heading', { level: 1, name: 'Good morning, Asha' })).toBeInTheDocument();

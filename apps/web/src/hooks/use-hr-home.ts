@@ -3,6 +3,8 @@ import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { isOff } from './use-employee-job';
 import { refusalCode } from './use-hr-settings';
+import type { Owed } from './use-advances';
+import type { RunType } from './use-payroll';
 
 /** Days are YYYY-MM-DD and months YYYY-MM in the company's time zone. Moments are instants. */
 
@@ -70,7 +72,13 @@ export type HrHome = {
   notReady: { withoutAccount: NameList; withoutPay: NameList } | null;
   /** People who have left and have no finished leaver run for their last day. For whoever sees salaries; an older server leaves it out. */
   lastPays?: LastPay[] | null;
+  /** What no monthly run takes by itself any more, at most 20 of the `count`. This and the next one as `lastPays`. */
+  openDebts?: { count: number; debts: OpenDebt[] } | null;
+  /** Runs that are paid, with who still waits for a payslip of them. */
+  payslipsLeft?: { id: string; month: string; type: RunType; ownerOnly: boolean; left: NameList }[] | null;
 };
+/** `lastDay`: of somebody who has left. Null: no month that is still to be paid takes a cut of the advance. */
+export type OpenDebt = Pick<Owed, 'id' | 'kind' | 'month' | 'part' | 'givenOn' | 'left'> & { employee: Named; lastDay: string | null };
 /** `payOpen`: no run has paid a month of them yet. False: the pay is done, and unused leave, notice pay or gratuity can still be open. */
 export type LastPay = { id: string; name: string; lastDay: string; due: string; payOpen: boolean };
 /** Why somebody has no Home: the company does not have it, or it is not for them. */
