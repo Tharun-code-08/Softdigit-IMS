@@ -7,11 +7,11 @@ import { lengthText } from '../attendance/day-text';
 import { WAYS } from '../employees/check-in-text';
 import { RELATIVES } from '../employees/employee-status';
 import { LEAVING_KINDS, LEGAL_GROUPS } from '../job/job-text';
-import { CREDITS, forWhomText, JOINING, LEAVE_KINDS } from '../leave/leave-text';
+import { CREDITS, forWhomText, JOINING, LEAVE_KINDS, PARTS } from '../leave/leave-text';
 import { PART_CALCS, PART_KINDS, WAGE_GROUPS } from '../payroll/pay-part-text';
 import { PLACE_KINDS } from '../payroll/setup/setup-text';
 import { capital, ESI_WORDS, PF_BASES, PF_WORDS } from '../salary/salary-text';
-import { DAYS_FROM_TYPED, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, SETTINGS } from '../settings/settings-text';
+import { DAYS_FROM_TYPED, FORGOTTEN_CHOICES, LEAVE_YEAR_STARTS, NEW_PHONE_CHOICES, NOT_ENOUGH_CHOICES, SETTINGS } from '../settings/settings-text';
 
 const ACTIONS: Record<string, string> = {
   EMPLOYEE_ADDED: 'Employee added',
@@ -64,6 +64,8 @@ const ACTIONS: Record<string, string> = {
   PERSON_FACTS_SET: 'Facts for PF, ESI and tax changed',
   PAYROLL_STARTED: 'New payroll started',
   PAYROLL_START_TAKEN_BACK: 'Start of the new payroll taken back',
+  PAY_INPUT_ADDED: 'Typed for a month',
+  PAY_INPUT_TAKEN_OUT: 'Taken out of a month',
   PAYSLIP_LINE_ADDED: 'Line added to a payslip',
   PAYSLIP_LINE_REMOVED: 'Line removed from a payslip',
   RUN_REVIEW: 'Payroll run sent for review',
@@ -120,6 +122,10 @@ const ACTIONS: Record<string, string> = {
   LEAVE_TYPE_ARCHIVED: 'Leave type archived',
   LEAVE_OPENING_SET: 'Opening balance of leave entered',
   LEAVE_DAYS_ADJUSTED: 'Days of leave added or taken by hand',
+  LEAVE_RECORDED: 'Leave recorded',
+  LEAVE_CHANGED: 'Leave changed',
+  LEAVE_CANCELLED: 'Leave cancelled',
+  LEAVE_COUNTED_AGAIN: 'Leave counted again',
 };
 
 /** Who works for HR and sees salaries. Their one change names the person; the two about an invitation name its email. */
@@ -146,7 +152,8 @@ const FIELDS: Record<string, string> = {
   legalGroup: 'Legal group', apprentice: 'Apprentice', leavingKind: 'How the job ends', document: 'Kind',
   leaveType: 'Leave type', leaveKind: 'Kind', shortName: 'Short name', credit: 'How the days are given', daysAYear: 'Days a year', afterMonths: 'Waiting time in months', joining: 'Who joins during the year gets',
   carryOver: 'Carried over, at most', halfDays: 'Half days', forWhom: 'For whom', onlyHr: 'Only HR records it', leaveDays: 'Days of leave', day: 'Day', giveBy: 'To be given by',
-  leaveYearStart: 'The leave year starts on', leaveFrom: 'First day of leave',
+  leaveYearStart: 'The leave year starts on', leaveFrom: 'First day of leave', notEnoughLeave: 'When leave is not enough',
+  firstDay: 'First day', lastDay: 'Last day', leavePart: 'Part of the day', unpaidDays: 'Unpaid days', takenOut: 'Days taken out',
   pfRegistered: 'Registered for PF', pfCode: 'PF code', pfSince: 'Registered for PF since', defaultShop: 'Default shop',
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
   place: 'Place', state: 'State', amounts: 'Amounts', checkedAgainst: 'Checked against', documentDate: 'Date of that document',
@@ -156,6 +163,7 @@ const FIELDS: Record<string, string> = {
   confirmedBy: 'The Owner who said yes',
   pay: 'Salary from April to the month before', payWithoutBonus: 'Of it without bonus and gratuity', incomeTax: 'Income tax taken from it', lastYearPay: 'Salary of the tax year before',
   ptFirstHalf: 'Professional tax, April to September', ptSecondHalf: 'Professional tax, October to March',
+  hours: 'Normal hours', freeDays: 'Paid free days', reducedForUnpaid: 'Reduced for unpaid days',
 };
 
 const HALVES = { PRESENT: 'Present', ABSENT: 'Absent', LEAVE: 'Leave', UNPAID_LEAVE: 'Unpaid leave', OFF: 'Day off', HOLIDAY: 'Holiday' };
@@ -183,6 +191,7 @@ const VALUES: Record<string, Record<string, string>> = {
   state: Object.fromEntries(GST_STATES.map(({ abbr, name }) => [abbr, name])),
   pfRegistered: YES_OR_NO,
   esiRegistered: YES_OR_NO,
+  reducedForUnpaid: YES_OR_NO,
   allShops: { true: 'Yes', false: 'No' },
   archived: { true: 'Yes', false: 'No' },
   weeklyOffs: { none: 'None' },
@@ -211,8 +220,10 @@ const VALUES: Record<string, Record<string, string>> = {
   halfDays: { true: 'Yes', false: 'No' },
   onlyHr: { true: 'Yes', false: 'No' },
   leaveYearStart: words(LEAVE_YEAR_STARTS),
+  notEnoughLeave: titles(NOT_ENOUGH_CHOICES),
+  leavePart: words(PARTS),
 };
-const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
+const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'firstDay', 'lastDay', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
 /** As in 2027-01. */
 const MONTHS = new Set(['firstMonth', 'month', 'notPaidFrom']);
 const LENGTHS = new Set(['found', 'minutes']);
@@ -235,8 +246,8 @@ export function valueText(field: string, value: string | null): string {
   if (field === 'percent') return `${value}%`;
   if (LENGTHS.has(field)) return lengthText(Number(value));
   if (TIMES.has(field)) return `${formatDate(value)}, ${value.slice(11)}`;
-  // One day, or two with "to" between them. The period of a payroll run is a month, and stays as it is.
-  if (field === 'days' || field === 'period') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));
+  // One day, two with "to" between them, or a list. The period of a payroll run is a month, and stays as it is.
+  if (field === 'days' || field === 'period' || field === 'takenOut') return value.replace(/\d{4}-\d{2}-\d{2}/g, (day) => formatDate(day));
   if (field === 'forWhom') return forWhomText(value === 'EVERYBODY' ? [] : value.split(', '));
   return VALUES[field]?.[value] ?? value;
 }
@@ -253,6 +264,9 @@ export function changeText({ field, from, to }: HrHistoryLine['changes'][number]
     // Only the first day or the reason changed.
     return before === after ? `${label}: ${after}` : `${label}: ${before} → ${after}`;
   }
+  // The month that something was typed for. Elsewhere it is the one from which on something holds.
+  if (field === 'month' && action?.startsWith('PAY_INPUT_')) return `Month: ${valueText(field, to ?? from)}`;
+  if (action === 'PAY_INPUT_TAKEN_OUT') return `${fieldText(field)}: ${valueText(field, from)}`;
   if (from === null && to === null) return fieldText(field);
   if (from === null) return `${fieldText(field)}: ${valueText(field, to)}`;
   // Only the first day or the reason of a setting changed.

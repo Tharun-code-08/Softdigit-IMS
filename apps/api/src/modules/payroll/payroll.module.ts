@@ -8,6 +8,8 @@ import { PayChangesController } from './changes/pay-changes.controller';
 import { PayChangesService } from './changes/pay-changes.service';
 import { HiddenPayController } from './hidden-pay.controller';
 import { HiddenPayService } from './hidden-pay.service';
+import { PayInputsController } from './month/pay-inputs.controller';
+import { PayInputsService } from './month/pay-inputs.service';
 import { PayrollController } from './payroll.controller';
 import { PayrollService } from './payroll.service';
 import { OpeningTotalsController } from './opening/opening-totals.controller';
@@ -21,8 +23,12 @@ import { EmployeePayService } from './statutory/employee-pay.service';
 
 @Module({
   imports: [HrOfficeModule, WorkflowEngineModule],
-  controllers: [PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, OpeningTotalsController, PayChangesController],
-  providers: [PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, OpeningTotalsService, PayChangesService],
+  controllers: [
+    PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, OpeningTotalsController, PayChangesController, PayInputsController,
+  ],
+  providers: [
+    PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, OpeningTotalsService, PayChangesService, PayInputsService,
+  ],
   exports: [PayrollService],
 })
 export class PayrollModule {}

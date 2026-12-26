@@ -106,8 +106,6 @@ export async function replayLines(tx: Tx, pay: { companyId: string; componentId:
   await save(changes.filter(({ end }) => end.endReason !== 'CORRECTED'));
 }
 
-export const partNotSet = ({ id, name }: Named) => new ConflictException({ message: `${name} has no kind yet. Set it under Pay parts first.`, code: 'PART_NOT_SET', details: { part: { id, name } } });
-
 /**
  * After a replay: the new payroll has to know what it pays, so no line of a part without a kind counts from the first month
  * on. Only while it is switched on: nobody can set a kind without it.
@@ -116,8 +114,11 @@ export async function assertKindIsSet(tx: Tx, companyId: string, employeeId: str
   if (!firstMonth || kind) return;
   const lines = await tx.employeeSalaryStructureLine.findMany({ where: { companyId, employeeId, componentId: id }, select: { effectiveFrom: true, effectiveTo: true, endReason: true } });
   if (!lines.some((line) => paidDays(line, { from: firstMonth, to: null }))) return;
-  throw partNotSet({ id, name });
+  throw kindMissing({ id, name });
 }
+
+export const kindMissing = ({ id, name }: Named) =>
+  new ConflictException({ message: `${name} has no kind yet. Set it under Pay parts first.`, code: 'PART_NOT_SET', details: { part: { id, name } } });
 
 type EndedPay = { employeeId: string; component: PayPart; unit: PayLineUnit; amount: Prisma.Decimal; effectiveFrom: Date; effectiveTo: Date | null };
 

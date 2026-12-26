@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useChangesWait } from '@/hooks/use-hr-settings';
 import { useSalaryComponents, useUpdateSalaryComponent, type SalaryComponent, type SalaryWageGroup } from '@/hooks/use-payroll';
 import { Note } from '../ui/basics';
-import { SelectField } from '../ui/fields';
+import { Checkbox, SelectField } from '../ui/fields';
 import { CHANGE_WORDS } from './change-words';
 import { calcProblem, PartCalcFields, sentCalc } from './PartCalcFields';
 import { kindOf, kindsOf, WAGE_GROUPS } from './pay-part-text';
@@ -19,6 +19,8 @@ export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClo
   const [before] = useState({ calc: part.calc ?? 'FIXED', percentOfId: part.percentOfId ?? '' });
   const [calc, setCalc] = useState(before);
   const changesWait = useChangesWait();
+  const [reducedBefore] = useState(part.reducedForUnpaid ?? true);
+  const [reducedForUnpaid, setReduced] = useState(reducedBefore);
   const isEarning = part.type === 'EARNING';
   // Only when it changes: a part that somebody has a percentage of already stays as it is.
   const hasNewCalc = calc.calc !== before.calc || (calc.calc === 'PERCENT' && calc.percentOfId !== before.percentOfId);
@@ -28,7 +30,7 @@ export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClo
     setGroup(kindOf(value)?.groups[0]);
   }
   const submit = () => form.submit(
-    { id: part.id, payload: { kind: kind?.value, ...(group && { wageGroup: group }), ...(hasNewCalc && sentCalc(calc)) } },
+    { id: part.id, payload: { kind: kind?.value, ...(group && { wageGroup: group }), ...(hasNewCalc && sentCalc(calc)), ...(reducedForUnpaid !== reducedBefore && { reducedForUnpaid }) } },
     {
       done: 'Kind saved',
       fields: ['kind', ...(groups.length > 1 ? ['wageGroup'] : []), ...(isEarning ? ['calc'] : []), ...(calc.calc === 'PERCENT' ? ['percentOfId'] : [])],
@@ -59,6 +61,7 @@ export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClo
       {groups.length === 1 && <p className="hr-body">{groups[0] === 'NEVER' ? 'It never counts for PF and ESI.' : 'It counts for PF and ESI in full.'}</p>}
       {isEarning && <PartCalcFields value={calc} onChange={setCalc} parts={parts} partId={part.id} errors={form.problem.fields} />}
       {hasNewCalc && changesWait && <Note icon="info">{CHANGE_WORDS.partEnds}</Note>}
+      {isEarning && <Checkbox showLabel label="Reduced for unpaid days" checked={reducedForUnpaid} onChange={setReduced} />}
     </SetupWindow>
   );
 }

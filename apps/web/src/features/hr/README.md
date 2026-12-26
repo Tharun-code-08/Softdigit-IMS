@@ -13,18 +13,18 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | The privacy notice, and who has read it | **Connected** to the API. Part of every build, for companies with the notice switched on |
 | Roster, shifts, holidays, shops and check-in rules, and how each person checks in | **Connected** to the API. Part of every build, for companies with attendance switched on |
 | Attendance: the day, the month, corrections, selfies | **Connected** to the API. Part of every build, for companies with attendance switched on |
-| Leave types, balances and opening balances | **Connected** to the API. Part of every build, for companies with leave switched on |
+| Leave: what is recorded, the calendar, who is away, types, balances and opening balances | **Connected** to the API. Part of every build, for companies with leave switched on |
 | Home | **Connected** to the API. Part of every build, for companies with it switched on |
 | Approvals: what waits for HR about attendance and phones, and what HR decided | **Connected** to the API. Part of every build, for companies with attendance switched on |
 | Extra time, and the choice after work on a paid holiday: in Approvals and in the panel of a day | **Connected** to the API. Part of every build, for companies with it switched on |
 | Messages: the list behind the bell, and emails to HR and the Owner | **Connected** to the API. Part of every build, for companies with it switched on |
 | Reports: attendance, late, absent, as Excel, CSV or PDF too | **Connected** to the API. Part of every build, for companies with attendance switched on |
-| Leave requests with their calendar, permission | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
+| Permission | **Made-up data**, because the server has nothing for it yet. Development only: a production build leaves them out |
 
 ## See it
 
 - Connected pages: run the API and the web app (`npm run dev`), then sign in.
-- Made-up pages: run `npm run dev` in `apps/web` and open `/hr/leave`. No sign-in and no API are needed. What you save stays
+- Made-up page: run `npm run dev` in `apps/web` and open `/hr/leave/permission`. No sign-in and no API are needed. What you save stays
   until the page is reloaded. `?sample=` starts from another situation: `no-employees`, `no-requests`,
   `month-locked`.
 
@@ -37,7 +37,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr` | Home: what is to do, how many people there are, and who is in today. Loads again every minute. Without `employee:write` or the switch it leads to the first page somebody may open | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR. The cards on top: the Owner |
 | `/hr/employees` | List, search, export, inviting to the phone app | the employees module |
 | `/hr/employees/new`, `/hr/employees/:id/edit` | The employee form | `employee:write` |
-| `/hr/employees/:id` | One employee. `?tab=job`, `salary`, `bank`, `documents`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The tab `job`: `employee:write` and its own switch. The tab `documents`: `employee:private` and the same switch, changes also `employee:write`. The tab `salary`: `payroll:read` and the switch `hr-payroll`; `&month=2027-01` is the month it is about, as on Pay setup, and the one a first amount starts with. The card: `employee:read`, changes `employee:write`, and the switch |
+| `/hr/employees/:id` | One employee. `?tab=job`, `leave`, `salary`, `bank`, `documents`, `login` or `history`. The tab `login` also has the card "How this person checks in" | the employees module; each tab its own right. The tab `job`: `employee:write` and its own switch. The tab `leave`: as the pages of leave. The tab `documents`: `employee:private` and the same switch, changes also `employee:write`. The tab `salary`: `payroll:read` and the switch `hr-payroll`; `&month=2027-01` is the month it is about, as on Pay setup, and the one a first amount starts with. The card: `employee:read`, changes `employee:write`, and the switch |
 | `/hr/history` | Every change in HR | `employee:write` |
 | `/hr/payroll` | Runs | `payroll:read` |
 | `/hr/payroll/runs/2026-12` | One run: build, review, approve, send back, pay | `payroll:read`, changes `payroll:manage` |
@@ -55,7 +55,10 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/attendance?date=2026-12-23&shop=none` | Who is in on one day. `show` is a group (`in`, `late`, `out`, `leave`, `later`, `off`, `no-shift`, `hr-marks`, `look`), `q` a name, `open` the id of an employee whose day is open, `hand` opens "Enter by hand" (`choose`, or an id) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
 | `/hr/attendance/month?month=2026-12&shop=` | Every day of a month for everybody. `open` and `day` open one day. "Change many days" from last month on | the same |
 | `/hr/attendance/selfies?date=` | Check-ins with a photo | the same, and `attendance:private` |
-| `/hr/leave/balances?search=&shop=none` | What everybody has left, one column for each leave type. `open` is the id of an employee whose lines are open, `year` their leave year. `/hr/leave` leads here | `employee:write`, and the switch `hr-leave`. In a company with an HR role only the Owner and HR |
+| `/hr/leave/requests?status=APPROVED&type=&shop=none&search=` | All leave that is recorded, the newest first, and "Record leave" for one person or many. `status` can also be `CANCELLED`, `type` is the id of a leave type, `open` the leave whose panel is open. `/hr/leave` leads here | `employee:write`, and the switch `hr-leave`. In a company with an HR role only the Owner and HR, and HR their own leave only from tomorrow on |
+| `/hr/leave/calendar?month=2027-01&shop=none` | Leave, holidays and days off of one month, also of one that lies ahead. `open` as above | the same |
+| `/hr/leave/away?date=2026-12-28&shop=none` | Who does not work on one day, to print. It never says which leave it is | the same |
+| `/hr/leave/balances?search=&shop=none` | What everybody has left, one column for each leave type. `open` is the id of an employee whose lines are open, `year` their leave year | the same |
 | `/hr/leave/balances/import` | Opening balances from an Excel file: template, check, save | the same |
 | `/hr/leave/types` | Leave types and their rules from a day on. `?archived=yes` shows the archived ones too | the same |
 | `/hr/approvals?tab=decided&kind=CORRECTION&shop=none` | What waits, the longest first, and what was decided in the last 30 days. `kind` is `CORRECTION`, `CHECK_IN`, `CHECK_OUT`, `DAY`, `EXTRA_TIME`, `HOLIDAY_WORK`, `NEW_PHONE` or `NOTICE` (only what waits), `for=owner` leaves what the Owner alone can decide, `open` a person and a day (`id:2026-12-23`) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
@@ -66,7 +69,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/setup` | What is entered and what is still missing, with the page of each line. `?show=Still+open` leaves out what is done | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
 | `/hr/settings/company` | What happens with a new phone and after a forgotten check-out, how many days back somebody can ask for a correction, and who stands for HR: today, coming and earlier values. `/hr/settings` leads here | `employee:write`, and the switch `hr-people` |
 | `/hr/settings/departments` | Departments: add, rename, archive. `?archived=yes` shows the archived ones too | the same |
-| `/hr/settings/leave` | The first day of leave and the month with which the leave year starts. Both close with the first balance | the same, and the switch `hr-leave` |
+| `/hr/settings/leave` | The first day of leave, the month with which the leave year starts, and what happens when leave is not enough. The first two close with the first balance or the first leave | the same, and the switch `hr-leave` |
 | `/hr/settings/privacy-notice` | The privacy notice: draft and versions. `?view=Who+has+read+it` shows the answers, with `show` and `search`, and records signatures on paper | `employee:write`, changes for the Owner and HR, and its own switch |
 | `/hr/settings/roles` | Who works for HR and who sees salaries, what each person still has to do, the invitations to work for HR, and the roles that give rights | the Owner. In the menu for a company with an HR role, and without one while somebody still has something to take away |
 
@@ -79,7 +82,8 @@ header forbids it, the button is not shown.
 
 Leave has its own switch, the `hr-leave` feature flag, off by default. It needs `hr-attendance` and `hr-people`. The pages ask
 `GET /hr-leave/available`, which also has the first day of leave. While it says no, or the server does not know the address
-yet, "Leave" is not in the menu, and the settings and the change history have nothing about it.
+yet, "Leave" is not in the menu, and the settings and the change history have nothing about it. The pages of attendance then have no button
+for leave. Leave that is recorded already still shows there: the result of a day does not hang on the switch.
 
 The privacy notice has its own switch, the `hr-notice` feature flag, also off by default. The page asks
 `GET /hr-notice/available`. While that says no, or the server does not know the address yet, the page is not in the menu.
@@ -201,6 +205,10 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   `accounts/account-text.ts` says that it belongs to the account shown. The accounts are loaded again before it is shown. A typed number is not kept in the cache of the
   mutations either.
 - `leave/` has the leave types, the balances and the opening balances, with `@/hooks/use-leave`. The server works out every balance.
+  Days of leave are in `@/hooks/use-leave-requests`. "Record leave" and "New dates" save only after the server has said what the
+  leave takes. A refusal about one person stands in their line, and the others are saved. `leave/LeaveDrawer.tsx` is the one panel
+  of a leave, for the list, the calendar and the tab of a person. The windows open from pages without `LeaveStarted` too, so they
+  must not use `useLeaveStart`.
   `leave/leave-form.ts` says which fields a kind of leave has, and sends for the others what the kind fixes: change it
   together with the server's `modules/hr-leave/leave-rules.ts`. An opening balance goes back with the number the window
   showed, so nobody writes over what somebody else has entered.
@@ -213,7 +221,8 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   them, and they never stop a save.
 - `attendance/day-text.ts` has every word for a day: its result, its groups, and why it waits for HR. The server works the
   day out and never sends a sentence for it. A new state or mark there needs its word here and in `ui/status.ts`.
-  A day that HR left as it is has `kept` with the reason: a shift on a holiday on which nobody worked.
+  A day that HR left as it is has `kept` with the reason: a shift on a holiday on which nobody worked, or leave on which somebody did.
+  `leave` has the leave of each half, also of a day that is still to come and has no result yet.
   Which group somebody is in is `place`, from the server too, so that this page and Home count the same.
 - `attendance/clock.ts` shows instants by the clocks of the company, with the date when it is another day than the one shown.
 - `attendance/CorrectDialog.tsx` is the one window for times and results by hand, for one day or many. It saves only after
@@ -236,6 +245,12 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   see everybody who is undecided (`tellsCovers`).
 - `payroll/pay-part-text.ts` has the kinds of pay parts and how each can count for PF and ESI, by the same table as the
   server's `modules/payroll/setup/pay-parts.ts`. Change both together.
+- `payroll/month/` is what HR types for a person and a month of the new payroll, with `@/hooks/use-pay-inputs`. The server says which
+  numbers count for whom (`takes`). The drawer sends one request for each number that differs, each with the id of the number
+  it showed, so nobody writes over what somebody else has typed; everything is loaded again once at the end.
+  `payroll/month/line-text.ts` says what a line of a payslip comes from, only from the `detail` that the server stored with it:
+  no page works out money again. `RunPage` shows `MonthRun` for a run whose `method` is `FULL`, and never looks at the switch: the
+  server says with `actions` what can be done, and answers the inputs with `PAYROLL_OFF` while it is off.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each
   time, so nothing has to be ticked off: what is decided is gone from it. Many lines go together only within one kind, and
   a line with `alone` never. `approvals/approval-text.ts` has its words. `approvals/AnswerDialog.tsx` is the one window for a
@@ -278,8 +293,8 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
 - An answer about days or check-ins has a line for each. 200 does not mean that it was done: look at `ok`.
 - The photo of a check-in is asked for only when somebody presses "View", because the server records each time. It lives in
   `attendance/ViewPhoto.tsx` alone: never in the query cache, not even as a mutation, and never in the browser's storage.
-- Saving something the result of a day is made of (shift, holiday, roster, way of checking in, staff record) has to read
-  `['attendance']` again.
+- Saving something the result of a day is made of (shift, holiday, roster, leave, way of checking in, staff record) has to read
+  `['attendance']` again. Leave is counted again with the roster, the holidays and the staff record, so those read `['hr-leave']` again too.
 - In the light theme only, as designed. On narrow windows tables scroll inside their card.
 - The design uses Inter. The module asks for it and falls back to the site's font; no font files are added.
 - Paying a run records a reference and a date. It does not move money.

@@ -181,7 +181,7 @@ describe('who may change the HR settings and the departments', () => {
         expect(await outcome(settings.set(owner, 'NEW_PHONE', SET))).toBe(expected);
         expect(await outcome(settings.takeBack(owner, 'NEW_PHONE', ID))).toBe(expected);
         const show = jest.spyOn(settings as unknown as { show: (companyId: string, keys: string[]) => Promise<unknown> }, 'show').mockImplementation(async (_, keys) => keys);
-        expect(await settings.list(owner)).toEqual(partIsOn ? ['NEW_PHONE', 'HR_CONTACT', 'FORGOTTEN_CHECK_OUT', 'CORRECTION_DAYS', 'LEAVE_YEAR_START', 'LEAVE_FROM'] : ['HR_CONTACT']);
+        expect(await settings.list(owner)).toEqual(partIsOn ? ['NEW_PHONE', 'HR_CONTACT', 'FORGOTTEN_CHECK_OUT', 'CORRECTION_DAYS', 'LEAVE_YEAR_START', 'LEAVE_FROM', 'NOT_ENOUGH_LEAVE'] : ['HR_CONTACT']);
         show.mockRestore();
       }
     } finally {
@@ -214,7 +214,7 @@ describe('who may change the HR settings and the departments', () => {
         jest.spyOn(settings as unknown as { show: (companyId: string, keys: string[]) => Promise<unknown> }, 'show').mockImplementation(async (_, keys) => keys);
         return settings.list(actor({ permissions })).catch((error: { message: string; status: number }) => `${error.status} ${error.message}`);
       };
-      const ABOUT_PEOPLE = ['NEW_PHONE', 'HR_CONTACT', 'FORGOTTEN_CHECK_OUT', 'CORRECTION_DAYS', 'LEAVE_YEAR_START', 'LEAVE_FROM'];
+      const ABOUT_PEOPLE = ['NEW_PHONE', 'HR_CONTACT', 'FORGOTTEN_CHECK_OUT', 'CORRECTION_DAYS', 'LEAVE_YEAR_START', 'LEAVE_FROM', 'NOT_ENOUGH_LEAVE'];
       expect(await listed(['payroll:read'])).toEqual(['DAYS_FROM', 'PAYROLL_APPROVAL']);
       expect(await listed(['employee:write'])).toEqual(ABOUT_PEOPLE);
       expect(await listed(['employee:write', 'payroll:read'])).toEqual([...ABOUT_PEOPLE, 'DAYS_FROM', 'PAYROLL_APPROVAL']);
@@ -253,6 +253,7 @@ describe('who may change the HR settings and the departments', () => {
     ['NEW_PHONE', [undefined, null, 'WARN', 'flag', 1, {}, ['ACCEPT']], ['FLAG', 'ACCEPT']],
     ['FORGOTTEN_CHECK_OUT', [undefined, null, 'OPEN', 'close', true, ['CLOSE']], ['CLOSE', 'LEAVE_OPEN']],
     ['CORRECTION_DAYS', [undefined, null, 0, 32, -1, 7.5, '7', [7]], [1, 7, 31]],
+    ['NOT_ENOUGH_LEAVE', [undefined, null, '', 'unpaid', ['REFUSE']], ['UNPAID', 'REFUSE']],
   ])('%s takes its own values and no others', async (key, wrong, right) => {
     const set = (value: unknown) => services(false).settings.set(actor({ role: RoleName.OWNER }), key, { ...SET, value });
     for (const value of wrong) await expect(set(value)).rejects.toMatchObject({ status: 400, response: { details: { field: 'value' } } });

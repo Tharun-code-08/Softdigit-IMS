@@ -311,6 +311,39 @@ describe('pay parts', () => {
     });
   });
 
+  it('say whether unpaid days reduce them, and send only a change of it', async () => {
+    await openParts(
+      part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL', reducedForUnpaid: true }), part('phone', 'Phone', { kind: 'OTHER', wageGroup: 'FULL', reducedForUnpaid: false }),
+      part('union', 'Union fee', { type: 'DEDUCTION', kind: 'UNION', reducedForUnpaid: true }),
+    );
+    const cellOf = (name: string) => within(screen.getAllByText(name)[0].closest('tr')!).getAllByRole('cell')[3].textContent;
+    expect(['Basic pay', 'Phone', 'Union fee'].map(cellOf)).toEqual(['Basic pay', 'Another earningNot reduced for unpaid days', 'Union fee']);
+    const box = { name: 'Reduced for unpaid days' };
+    const dialog = await openMenu('Phone', 'Change the kind');
+    expect(dialog.getByRole('checkbox', box)).not.toBeChecked();
+    fireEvent.click(dialog.getByRole('checkbox', box));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/payroll/components/phone', { kind: 'OTHER', wageGroup: 'FULL', reducedForUnpaid: true }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect((await openMenu('Union fee', 'Change the kind')).queryByRole('checkbox', box)).not.toBeInTheDocument();
+  });
+
+  it('are added so that unpaid days do not reduce them', async () => {
+    await openParts();
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'PHONE' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Phone' } });
+    choose(screen.getByLabelText('Kind'), 'Another earning');
+    const box = screen.getByRole('checkbox', { name: 'Reduced for unpaid days' });
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    press('Add pay part');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/components', { code: 'PHONE', name: 'Phone', type: 'EARNING', kind: 'OTHER', reducedForUnpaid: false }));
+    // The next one starts as usual.
+    await waitFor(() => expect(box).toBeChecked());
+    choose(screen.getByLabelText('Type'), 'Deduction');
+    expect(screen.queryByRole('checkbox', { name: 'Reduced for unpaid days' })).not.toBeInTheDocument();
+  });
+
   it('are added as a percentage, with a refusal at its field', async () => {
     await openParts(part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL', calc: 'FIXED' }));
     fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'HRA' } });
@@ -488,7 +521,7 @@ describe('Pay setup', () => {
       Object.assign(setup, { firstMonth: '2027-01', endedPeople: 12, missing: [{ code: 'SHOP_PLACE', text: 'Velachery has no town or village yet.', link: null }] });
       await openSetup('?month=2027-03');
       expect(await screen.findByText('The new payroll makes the runs from January 2027 on. Months before it stay as they are.')).toBeInTheDocument();
-      expect(screen.getByText('Its runs are not ready yet, so no run can be made for January 2027 or later.')).toBeInTheDocument();
+      expect(screen.getByText('Its runs can be calculated, but not sent for review yet.')).toBeInTheDocument();
       expect(screen.getByText('Still missing for January 2027:')).toBeInTheDocument();
       expect(screen.queryByLabelText('First month')).not.toBeInTheDocument();
       expect(api.get.mock.calls.filter(([url]) => url === '/payroll/setup').every(([, config]) => !config?.params)).toBe(true);
@@ -500,6 +533,7 @@ describe('Pay setup', () => {
       await openSetup();
       fireEvent.click(await screen.findByRole('button', { name: 'Take the start back' }));
       const dialog = await window_();
+      expect(dialog.getByText('Payroll then makes the runs from January 2027 on as it did before. Drafts of the new payroll go, with everything typed for their months.')).toBeInTheDocument();
       const box = dialog.getByRole('checkbox', { name: 'Bring back the old deductions of 12 people from January 2027 on' });
       expect(box).toBeChecked();
       expect(dialog.queryByText(/^12 people then stay without/)).not.toBeInTheDocument();

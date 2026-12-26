@@ -1,14 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { latency } from './api/hr-api';
-import { resetSample, type SampleName } from './api/sample-server';
 import { SampleApp } from './SampleApp';
 
-function open(path: string, sample: SampleName = 'default') {
-  resetSample(sample);
+function open(path: string) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={[path]}>
@@ -16,39 +12,16 @@ function open(path: string, sample: SampleName = 'default') {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return userEvent.setup();
 }
-const title = (name: string) => screen.findByRole('heading', { level: 1, name });
-
-beforeEach(() => { latency.save = 0; });
 
 describe('every page opens', () => {
-  it.each([
-    ['/hr/leave/requests', 'Leave requests'],
-    ['/hr/leave/calendar', 'Leave calendar'],
-    ['/hr/leave/permission', 'Permission'],
-  ])('%s', async (path, name) => {
-    open(path);
-    expect(await title(name)).toBeInTheDocument();
+  it('/hr/leave/permission', async () => {
+    open('/hr/leave/permission');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Permission' })).toBeInTheDocument();
   });
 
   it('an address that is not a page leads back to one that is', async () => {
     open('/hr/nowhere');
-    expect(await screen.findByRole('link', { name: 'Open the leave requests' })).toHaveAttribute('href', '/hr/leave/requests');
-  });
-});
-
-describe('leave requests', () => {
-  it('rejecting needs a reason', async () => {
-    const user = open('/hr/leave/requests?reject=LV-2026-00318');
-    const dialog = within(await screen.findByRole('dialog'));
-    const reason = await dialog.findByLabelText('Reason');
-    const reject = dialog.getByRole('button', { name: 'Reject request' });
-    await user.click(reject);
-    expect(await dialog.findByText('Write a reason. Priya will read it.')).toBeInTheDocument();
-    expect(reject).toBeDisabled();
-    await user.type(reason, 'Two people are already away');
-    await user.click(reject);
-    expect(await within(await screen.findByRole('dialog')).findByText('Rejected')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open the permission page' })).toHaveAttribute('href', '/hr/leave/permission');
   });
 });

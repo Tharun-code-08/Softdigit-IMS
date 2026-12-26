@@ -12,6 +12,7 @@ export type HrAction =
   | PaySetupAction
   | PayRequestAction
   | 'PAY_OPENING_SET'
+  | PayInputAction
   | CoverAction
   | FactsAction
   | JobAction
@@ -30,6 +31,9 @@ export type HrAction =
 export type PaySetupAction =
   | 'PAY_SETUP_CHANGED' | 'PAY_PLACE_ADDED' | 'PAY_PLACE_REMOVED' | 'PAY_PLACE_CONFIRMED' | 'PAY_SHOP_PLACE_SET' | 'PAY_PART_ADDED'
   | 'PAYROLL_STARTED' | 'PAYROLL_START_TAKEN_BACK';
+
+/** What was typed for a person and a month of the new payroll. The changes begin with that month. */
+export type PayInputAction = 'PAY_INPUT_ADDED' | 'PAY_INPUT_TAKEN_OUT';
 
 /** Whether somebody is in PF or in ESI from a month on. The changes begin with that month. */
 export type CoverAction = 'PAY_PF_SET' | 'PAY_ESI_SET';
@@ -96,7 +100,8 @@ export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DA
   | 'DAY_KEPT' | 'REQUEST_APPROVED' | 'REQUEST_REJECTED' | 'EXTRA_TIME_CONFIRMED' | 'HOLIDAY_WORK_SET' | 'HOLIDAY_WORK_TAKEN_BACK';
 
 /** What HR changed about leave. In a line about a leave type the first change names it; the others are about the days of an employee. */
-export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED';
+export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED'
+  | 'LEAVE_RECORDED' | 'LEAVE_CHANGED' | 'LEAVE_CANCELLED' | 'LEAVE_COUNTED_AGAIN';
 
 export type HrChange = { field: string; from?: string | null; to?: string | null };
 

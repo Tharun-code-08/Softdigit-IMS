@@ -178,6 +178,7 @@ describe('Row-level security coverage (e2e)', () => {
     const inPf = { ...decided, cover: 'PF_AND_PENSION', employeeOn: 'CEILING', employerOn: 'CEILING' } as const;
     const asked = { kind: 'UPI', day: new Date('2027-01-01'), upiId: 'asha@bank', askedById: b.user.id, askedAt: new Date(), historyId: b.user.id } as const;
     const before = { firstMonth: new Date('2027-01-01'), pay: 1, payWithoutBonus: 1, incomeTax: 0, version: 1, changedById: b.user.id, changedAt: new Date() };
+    const typed = { month: new Date('2027-01-01'), kind: 'UNPAID_DAYS', number: 1, reason: 'Unpaid leave', enteredById: b.user.id, enteredAt: new Date() } as const;
     // One row in each of the HR tables of B.
     const hr = await asTenant(b.companyId, async () => {
       const department = await prisma.department.create({ data: { companyId: b.companyId, name: 'Stores' } });
@@ -201,7 +202,8 @@ describe('Row-level security coverage (e2e)', () => {
       const esiCover = await prisma.hrEsiCover.create({ data: { ...decided, cover: 'IN', companyId: b.companyId, employeeId: employee.id } });
       const payChange = await prisma.hrPayChange.create({ data: { ...asked, companyId: b.companyId, employeeId: employee.id } });
       const totals = await prisma.hrOpeningTotals.create({ data: { ...before, companyId: b.companyId, employeeId: employee.id } });
-      return { department, employee, component, payLine, run, payslip, payslipLine, secret, entry, alert, account, payroll, place, rate, facts, pfCover, esiCover, payChange, totals };
+      const payInput = await prisma.hrPayInput.create({ data: { ...typed, companyId: b.companyId, employeeId: employee.id, key: randomUUID() } });
+      return { department, employee, component, payLine, run, payslip, payslipLine, secret, entry, alert, account, payroll, place, rate, facts, pfCover, esiCover, payChange, totals, payInput };
     });
     const visible = (companyId: string) =>
       asTenant(companyId, () =>
@@ -225,10 +227,11 @@ describe('Row-level security coverage (e2e)', () => {
           prisma.hrEsiCover.count({ where: { id: hr.esiCover.id } }),
           prisma.hrPayChange.count({ where: { id: hr.payChange.id } }),
           prisma.hrOpeningTotals.count({ where: { employeeId: hr.totals.employeeId } }),
+          prisma.hrPayInput.count({ where: { id: hr.payInput.id } }),
         ]),
       );
-    expect(await visible(b.companyId)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
-    expect(await visible(a.companyId)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(await visible(b.companyId)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(await visible(a.companyId)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
     // A cannot change B's rows, by B's ids...
     const changed = await asTenant(a.companyId, () =>
@@ -252,9 +255,10 @@ describe('Row-level security coverage (e2e)', () => {
         prisma.hrEsiCover.deleteMany({ where: { id: hr.esiCover.id } }),
         prisma.hrPayChange.updateMany({ where: { id: hr.payChange.id }, data: { upiId: 'from-a@bank' } }),
         prisma.hrOpeningTotals.updateMany({ where: { employeeId: hr.totals.employeeId }, data: { pay: 2 } }),
+        prisma.hrPayInput.deleteMany({ where: { id: hr.payInput.id } }),
       ]),
     );
-    expect(changed.map((result) => result.count)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(changed.map((result) => result.count)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
     // ...nor add rows to B. A payslip line has no company of its own: it follows its payslip.
     const companyId = b.companyId;
@@ -278,6 +282,7 @@ describe('Row-level security coverage (e2e)', () => {
       () => prisma.hrEsiCover.create({ data: { ...decided, cover: 'OUT', companyId, employeeId: hr.employee.id, month: new Date('2027-02-01') } }),
       () => prisma.hrPayChange.create({ data: { ...asked, companyId, employeeId: hr.employee.id } }),
       () => prisma.hrOpeningTotals.create({ data: { ...before, companyId, employeeId: hr.employee.id } }),
+      () => prisma.hrPayInput.create({ data: { ...typed, companyId, employeeId: hr.employee.id, month: new Date('2027-02-01'), key: randomUUID() } }),
     ];
     for (const write of writes) {
       await expect(asTenant(a.companyId, async () => await write())).rejects.toThrow(/row-level security/);
@@ -294,6 +299,8 @@ describe('Row-level security coverage (e2e)', () => {
     const leave = await asTenant(companyId, async () => {
       const employee = await prisma.employee.create({ data: { companyId, employeeCode: 'E-1', name: 'Probe' } });
       const type = await prisma.hrLeaveType.create({ data: { companyId, kind: 'CASUAL', name: 'Casual leave', shortName: 'Casual' } });
+      // No company has leave without its first day. These rows stay, and the work at night of other tests finds them.
+      await prisma.hrCompanyRule.create({ data: { companyId, key: 'LEAVE_FROM', value: '2026-01-01', validFrom: new Date('2026-01-01'), reason: 'x', setById: randomUUID() } });
       const days = { companyId, employeeId: employee.id, typeId: type.id, day: new Date('2027-01-01'), days: 12, kind: 'CREDIT', enteredAt: new Date() } as const;
       return {
         type, days,
@@ -333,6 +340,44 @@ describe('Row-level security coverage (e2e)', () => {
     for (const write of writes) {
       await expect(asTenant(a.companyId, async () => await write())).rejects.toThrow(/row-level security/);
     }
+  });
+
+  it("hides another company's requests and leave, and refuses writes into them", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const a = await seedWorkflowMasterData(app);
+    const { companyId } = await seedWorkflowMasterData(app);
+    const day = new Date('2027-01-04');
+    const request = (employeeId: string) => ({ companyId, employeeId, kind: 'LEAVE', status: 'APPROVED', key: randomUUID(), reason: 'Family', askedAt: day, decidedAt: day }) as const;
+    const { employee, type, row } = await asTenant(companyId, async () => {
+      const employee = await prisma.employee.create({ data: { companyId, employeeCode: 'E-1', name: 'Probe' } });
+      const type = await prisma.hrLeaveType.create({ data: { companyId, kind: 'CASUAL', name: 'Casual leave', shortName: 'Casual' } });
+      const row = await prisma.hrRequest.create({ data: request(employee.id) });
+      await prisma.hrLeaveRequest.create({ data: { requestId: row.id, companyId, typeId: type.id, firstDay: day, lastDay: day, part: 'WHOLE' } });
+      await prisma.hrRequestStep.create({ data: { companyId, requestId: row.id, kind: 'RECORDED', at: day } });
+      await prisma.hrLeaveDay.create({ data: { companyId, employeeId: employee.id, date: day, half: 'FIRST', requestId: row.id, typeId: type.id, paid: true } });
+      return { employee, type, row };
+    });
+    const visible = (reader: string) =>
+      asTenant(reader, () => Promise.all([
+        prisma.hrRequest.count({ where: { id: row.id } }), prisma.hrLeaveRequest.count({ where: { requestId: row.id } }),
+        prisma.hrRequestStep.count({ where: { requestId: row.id } }), prisma.hrLeaveDay.count({ where: { requestId: row.id } }),
+      ]));
+    expect(await visible(companyId)).toEqual([1, 1, 1, 1]);
+    expect(await visible(a.companyId)).toEqual([0, 0, 0, 0]);
+
+    const changed = await asTenant(a.companyId, () => Promise.all([
+      prisma.hrRequest.updateMany({ where: { id: row.id }, data: { reason: 'from A' } }), prisma.hrLeaveRequest.updateMany({ where: { requestId: row.id }, data: { part: 'FIRST' } }),
+      prisma.hrRequestStep.deleteMany({ where: { requestId: row.id } }), prisma.hrLeaveDay.deleteMany({ where: { requestId: row.id } }),
+    ]));
+    expect(changed.map(({ count }) => count)).toEqual([0, 0, 0, 0]);
+
+    const writes = [
+      () => prisma.hrRequest.create({ data: request(employee.id) }),
+      () => prisma.hrRequestStep.create({ data: { companyId, requestId: row.id, kind: 'CHANGED', at: day } }),
+      () => prisma.hrLeaveRequest.create({ data: { requestId: randomUUID(), companyId, typeId: type.id, firstDay: day, lastDay: day, part: 'WHOLE' } }),
+      () => prisma.hrLeaveDay.create({ data: { companyId, employeeId: employee.id, date: day, half: 'SECOND', requestId: row.id, typeId: type.id, paid: true } }),
+    ];
+    for (const write of writes) await expect(asTenant(a.companyId, async () => await write())).rejects.toThrow(/row-level security/);
   });
 
   it('lets every company read the rates of the law, and none change them', async () => {

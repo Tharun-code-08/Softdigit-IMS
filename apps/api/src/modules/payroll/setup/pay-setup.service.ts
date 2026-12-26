@@ -11,6 +11,7 @@ import { bringCompanyAccounts } from '../../employees/account-store';
 import { changedFields } from '../../employees/hr-history';
 import { who } from '../../hr-setup-list/setup-lines';
 import { refused } from '../../hr-setup/refusals';
+import { takeOutInputs } from '../month/pay-inputs.service';
 import { payMonth } from '../month-pay';
 import { formatDay, parseDay } from '../pay-lines';
 import { checkedPayMonth, monthInWords, monthText, setupMonth } from '../pay-months';
@@ -134,6 +135,7 @@ export class PaySetupService {
         });
       }
       await this.payroll.deleteDrafts(tx, user, { method: 'FULL' });
+      await takeOutInputs(tx, user, companyId, firstMonth);
       if (withDeductions) await bringBack(tx, user, payroll, firstMonth);
       return { action: 'PAYROLL_START_TAKEN_BACK', changes: [{ field: 'firstMonth', from: monthText(firstMonth) }], row: { firstMonth: null, endedLines: [] } };
     });

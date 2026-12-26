@@ -319,12 +319,13 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       return { runId, payslipId, lineId };
     }
 
-    it('makes the runs of the months before the first month, and none from it on', async () => {
+    it('makes the runs of the months before the first month, and the new one from it on', async () => {
       const own = await started('2027-01');
       expect(await openRun(own, '2026-12')).toMatchObject({ status: 'DRAFT', periodYear: 2026, periodMonth: 12 });
-      for (const month of ['2027-01', '2027-02']) expect(await refusal(openRun(own, month))).toBe('409 RUN_NOT_READY');
+      await openRun(own, '2027-01');
+      expect(await prisma.payrollRun.findMany({ where: { companyId: own.companyId }, orderBy: { periodMonth: 'asc' }, select: { periodMonth: true, method: true } })).toEqual([{ periodMonth: 1, method: 'FULL' }, { periodMonth: 12, method: 'SIMPLE' }]);
       await flags.setEnabled(own.companyId, 'hr-payroll', false);
-      expect(await refusal(openRun(own, '2027-01'))).toBe('409 PAYROLL_PAUSED');
+      expect(await refusal(openRun(own, '2027-02'))).toBe('409 PAYROLL_PAUSED');
       expect(await refusal(openRun(own, '2026-11'))).toBe('done');
     });
 
@@ -344,7 +345,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       expect(await as(own, (owner) => payroll.listRuns(owner, { status: 'PAID' }))).toEqual([]);
     });
 
-    it('shows a run of the new payroll with nothing to do, and no run with the columns that came with it', async () => {
+    it('shows a run of the new payroll by its own rules, and one of its own without anything that came with that', async () => {
       const own = await company();
       const { basic } = await ready(own);
       await setPay(own, basic.id, 18_000, '2026-01-01');
@@ -354,19 +355,21 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       const [simple, full] = await as(own, (owner) => Promise.all([payroll.getRun(owner, simpleId), payroll.getRun(owner, runId)]));
       expect(simple).toMatchObject({ actions: ['generate', 'review'], outOfDate: false, payslips: [{ net: new Prisma.Decimal(18_000) }] });
       // Its payslips are not what building them the old way would give.
-      expect(full).toMatchObject({ status: 'DRAFT', actions: [], notCalculated: [], payGaps: [], outOfDate: false, payslips: [{ lines: [{ name: 'Bonus' }] }] });
+      expect(full).toMatchObject({ method: 'FULL', status: 'DRAFT', actions: ['generate'], notCalculated: [], payGaps: [], outOfDate: true, payslips: [{ lines: [{ name: 'Bonus' }] }] });
       for (const run of [simple, full]) {
-        for (const column of ['method', 'type', 'ownerOnly', 'rules', 'wageMethod', 'pfAdmin', 'entryNo']) expect(run).not.toHaveProperty(column);
-        for (const column of ['forYear', 'forMonth']) expect(run.payslips[0]).not.toHaveProperty(column);
+        for (const column of ['type', 'ownerOnly', 'rules', 'wageMethod', 'pfAdmin', 'entryNo']) expect(run).not.toHaveProperty(column);
+        for (const column of ['forYear', 'forMonth', 'calcHash']) expect(run.payslips[0]).not.toHaveProperty(column);
       }
+      for (const column of ['method', 'calcHash']) expect(simple).not.toHaveProperty(column);
+      for (const column of ['kind', 'source', 'inputId', 'detail']) expect(simple.payslips[0].lines[0]).not.toHaveProperty(column);
     });
 
-    for (const status of ['DRAFT', 'REVIEW', 'APPROVED', 'PAID'] as const) it(`changes nothing in a run of the new payroll that is ${status}`, async () => {
+    for (const status of ['DRAFT', 'REVIEW', 'APPROVED', 'PAID'] as const) it(`changes nothing in a run of the new payroll that is ${status}, while it is switched off`, async () => {
       const own = await company();
       const { runId, payslipId, lineId } = await newRun(own, { status });
       const step = (work: (owner: RequestUser) => Promise<unknown>) => refusal(as(own, work));
       const ready = '409 RUN_NOT_READY';
-      expect(await step((owner) => payroll.generate(owner, runId))).toBe(ready);
+      expect(await step((owner) => payroll.generate(owner, runId))).toBe(status === 'DRAFT' ? '409 PAYROLL_PAUSED' : '409 RUN_STATUS_CHANGED');
       expect(await step((owner) => payroll.review(owner, runId))).toBe(ready);
       expect(await step((owner) => payroll.approve(owner, runId, { expectedNetTotal: '0' }))).toBe(ready);
       expect(await step((owner) => payroll.returnToDraft(owner, runId, { reason: 'Once more' }))).toBe(ready);

@@ -38,7 +38,9 @@ export function minutesInto(date: string, instant: string) {
 
 const isReal = (day: string) => /^20\d\d-\d\d-\d\d$/.test(day) && !Number.isNaN(Date.parse(day)) && addDays(day, 0) === day;
 
-/** The day in the address. Anything that is no day, or still to come, gives today. */
-export const dayIn = (address: string, today: string) => (isReal(address) && address <= today ? address : today);
-/** The same for a month. */
-export const monthIn = (address: string, today: string) => (isReal(`${address}-01`) && address <= today.slice(0, 7) ? address : today.slice(0, 7));
+/** The day in the address, also one still to come. Anything that is no day gives today. */
+export const anyDayIn = (address: string, today: string) => (isReal(address) ? address : today);
+export const anyMonthIn = (address: string, today: string) => (isReal(`${address}-01`) ? address : today.slice(0, 7));
+/** The same for a page that ends with today. */
+export const dayIn = (address: string, today: string) => (address <= today ? anyDayIn(address, today) : today);
+export const monthIn = (address: string, today: string) => (address <= today.slice(0, 7) ? anyMonthIn(address, today) : today.slice(0, 7));

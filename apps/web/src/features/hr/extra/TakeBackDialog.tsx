@@ -8,7 +8,7 @@ import { Confirm } from '../ui/dialogs';
 import { choiceText, isOtherDayTooOld } from './extra-text';
 import type { HolidayLine } from './ExtraWindow';
 
-/** Takes back what was entered for work on a holiday. The other day goes back to work, or stays free. */
+/** Takes back what was entered for work on a holiday. The other day is what it was before, or stays free. */
 export function TakeBackDialog({ keepDayOff, line: { about, work }, onClose }: { keepDayOff: boolean; line: HolidayLine; onClose: () => void }) {
   const takeBack = useTakeBackHolidayWork();
   const [problem, setProblem] = useState('');
@@ -29,6 +29,8 @@ export function TakeBackDialog({ keepDayOff, line: { about, work }, onClose }: {
   }
 
   const day = otherDay && formatDay(otherDay);
+  // With this problem the day can be a holiday or a weekly day off by now.
+  const becomes = work.problem === 'OTHER_DAY' ? 'becomes what the roster has without this choice: a shift, a holiday or a weekly day off.' : 'gets its shift back in the roster.';
   return (
     <Confirm
       title={keepDayOff ? 'Keep the free day?' : 'Take this choice back?'}
@@ -48,7 +50,7 @@ export function TakeBackDialog({ keepDayOff, line: { about, work }, onClose }: {
         <p className="hr-body">
           {isTooOld
             ? `${day} is too old to change, so it stays as it is in the roster.`
-            : keepDayOff ? `${day} stays a day off in the roster.` : `${day} gets its shift back in the roster. If somebody has changed that day since, it stays as it is.`}
+            : keepDayOff ? `${day} stays a day off in the roster.` : `${day} ${becomes} If somebody has changed that day since, it stays as it is.`}
         </p>
       )}
       {problem && <Banner tone="danger" title={problem} />}

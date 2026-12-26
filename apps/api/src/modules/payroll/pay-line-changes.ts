@@ -6,7 +6,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import type { HrActor } from '../employees/hr-history';
 import { refused } from '../hr-setup/refusals';
-import { assertKindIsSet, enterPayLine, partNotSet, recordPayEnded, replayLines } from './pay-line-writes';
+import { assertKindIsSet, enterPayLine, kindMissing, recordPayEnded, replayLines } from './pay-line-writes';
 import { formatDay } from './pay-lines';
 import { lastDayOfOldPart, noteEndedLine } from './setup/old-deductions';
 import { assertUnit, PERCENTAGES } from './setup/percent-parts';
@@ -71,7 +71,7 @@ export async function checkPay(tx: Tx, { user, rules, hasNewPayroll }: PayChange
 
 /** As assertKindIsSet, for pay that is not written yet because it waits. */
 export function assertKindFits({ id, name, kind }: CheckedPay['component'], firstMonth: Date | null, lastDay: Date | null): void {
-  if (firstMonth && !kind && !(lastDay && lastDay < firstMonth)) throw partNotSet({ id, name });
+  if (firstMonth && !kind && !(lastDay && lastDay < firstMonth)) throw kindMissing({ id, name });
 }
 
 /** Stores pay that was checked, and answers the id of its line. */

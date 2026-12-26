@@ -62,7 +62,7 @@ export function StartDialog({ setup: { month, version }, onClose }: { setup: Pay
       )}
     >
       <p className="hr-body">From {formatMonth(month)} on the new payroll makes the runs. Months before it stay as they are and are never worked out again.</p>
-      <p className="hr-body">Its runs are not ready yet, so after the start no run can be made for {formatMonth(month)} or later.</p>
+      <p className="hr-body">Its runs can be calculated, but not sent for review yet.</p>
     </SetupWindow>
   );
 }
@@ -92,7 +92,7 @@ export function TakeBackStartDialog({ setup: { firstMonth, endedPeople, version 
       onSubmit={() => void submit()}
       more={withPercentage.length > 0 && <OpenPoints points={withPercentage} />}
     >
-      <p className="hr-body">Payroll then makes the runs from {month} on as it did before.</p>
+      <p className="hr-body">Payroll then makes the runs from {month} on as it did before. Drafts of the new payroll go, with everything typed for their months.</p>
       <Checkbox showLabel label={endedPeople ? `Bring back the old deductions of ${people(endedPeople)} from ${month} on` : 'Bring back the old deductions'} checked={bringBack} onChange={setBringBack} />
       {!bringBack && !!endedPeople && <p className="hr-body">{people(endedPeople)} then {endedPeople === 1 ? 'stays' : 'stay'} without the deductions that the start has ended.</p>}
     </SetupWindow>

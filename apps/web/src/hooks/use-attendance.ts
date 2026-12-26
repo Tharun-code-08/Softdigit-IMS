@@ -8,6 +8,9 @@ import type { RosterDay } from './use-roster';
 /** Days are YYYY-MM-DD in the company's time zone. Times are instants, only the shift and what HR types are HH:MM. */
 
 export type HalfResult = 'PRESENT' | 'ABSENT' | 'LEAVE' | 'UNPAID_LEAVE' | 'OFF' | 'HOLIDAY';
+/** Approved leave in one half of a day. `paid`: from the balance. */
+export type DayLeave = { requestId: string; type: { id: string; name: string; shortName: string }; paid: boolean };
+export type LeaveHalves = { first: DayLeave | null; second: DayLeave | null };
 /** What HR can set by hand. */
 export type HandResult = Extract<HalfResult, 'PRESENT' | 'ABSENT' | 'UNPAID_LEAVE'>;
 export type DayState =
@@ -36,6 +39,7 @@ export type Punch = {
   decision: { by: string | null; at: string; reason: string | null } | null;
 };
 
+export type HandHalves = { first: HandResult | null; second: HandResult | null };
 type Told = { id: string; reason: string; by: string | null; at: string };
 /** The corrections of HR that count. A time that is null was not typed. */
 export type Corrected = {
@@ -45,7 +49,8 @@ export type Corrected = {
     /** Not null when a request of the person led to it: the reason is theirs. `by`, `at` and `comment`: the yes of HR. `kept`: HR kept the correction later, as `by` and `at` beside it say. */
     request: (Pick<AskedCorrection, 'asked'> & { by: string | null; at: string; comment: string | null; kept: boolean }) | null;
   }) | null;
-  result: (Told & { first: HandResult; second: HandResult }) | null;
+  /** A half is null when it was leave. */
+  result: (Told & HandHalves) | null;
   /** Why HR has to look at the corrected day again. */
   lookAgain: 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT' | null;
 };
@@ -74,6 +79,13 @@ export type Day = {
   lateMinutes: number;
   earlyMinutes: number;
   extraMinutes: number;
+  /** Also of a day still to come. Null without leave, on a day off and on a holiday. A server without days of leave sends nothing here and in the three below. */
+  leave?: LeaveHalves | null;
+  /** What is worked of the shift, without the half on leave. */
+  workFrom?: string | null;
+  workTo?: string | null;
+  /** They worked on leave: HR takes the leave back, or keeps the day. */
+  cameOnLeave?: boolean;
   punches: Punch[];
   corrected: Corrected | null;
   /** HR looked at the day and left it as it is. Null when nobody did, or once something about the day has changed. A server that cannot do this yet sends nothing. */
@@ -88,10 +100,10 @@ export type DayPlace = 'IN' | 'ON_LEAVE' | 'OFF' | 'NOT_IN' | 'STARTS_LATER' | '
 /** `place` is null while attendance has not started for them. */
 export type PlacedRow = DayRow & { place: DayPlace | null };
 export type MonthDay =
-  & Pick<Day, 'date' | 'state' | 'first' | 'second' | 'kind' | 'holiday' | 'checkIn' | 'checkOut' | 'closedAt' | 'lateMinutes' | 'workedMinutes'>
+  & Pick<Day, 'date' | 'state' | 'first' | 'second' | 'kind' | 'holiday' | 'checkIn' | 'checkOut' | 'closedAt' | 'lateMinutes' | 'workedMinutes' | 'leave'>
   & { waiting: boolean; corrected: boolean };
-/** `absent` counts each half as 0.5. */
-export type MonthRow = Person & { waiting: number; late: number; absent: number; days: MonthDay[] };
+/** `absent` and the two of leave count each half as 0.5. A server without days of leave does not send these two. */
+export type MonthRow = Person & { waiting: number; late: number; absent: number; leave?: number; unpaidLeave?: number; days: MonthDay[] };
 /** What a person asked for in the phone app, which waits for HR. A time that is null in `asked` stays as it is. */
 export type AskedCorrection = {
   id: string;
@@ -111,7 +123,8 @@ export type PersonDay = DayRow & { request: AskedCorrection | null; forgottenThi
 export type DayRef = { employeeId: string; date: string };
 export type Change =
   | { kind: 'TIMES'; checkIn?: string; checkOut?: string }
-  | { kind: 'RESULT'; first: HandResult; second: HandResult };
+  /** Without a half that is leave. */
+  | { kind: 'RESULT'; first?: HandResult; second?: HandResult };
 /** One line for each day or check-in: done, or why not. `before` and `after` only for corrections, `seen` only in a preview. */
 export type ResultLine = DayRef & { name: string; ok: boolean; problem: string | null; before: MonthDay | null; after: MonthDay | null; seen?: string };
 export type Results = { done: number; results: ResultLine[] };
@@ -210,7 +223,7 @@ export const useUndoCorrection = () =>
 export const useKeepCorrection = () =>
   useAttendanceMutation(async ({ id, seen }: { id: string; seen: string }) => apiData(await api.post(`/attendance/corrections/${id}/keep`, { seen })) as { ok: true });
 
-/** Leaves a day as it is: nobody worked on a holiday although there was a shift. */
+/** Leaves a day as it is: nobody worked on a holiday although there was a shift, or somebody worked on leave. */
 export const useKeepDay = () =>
   useAttendanceMutation(async ({ employeeId, date, ...input }: DayRef & { reason: string; seen: string }) =>
     apiData(await api.post(`/attendance/people/${encodeURIComponent(employeeId)}/${date}/keep`, input)) as { ok: true });

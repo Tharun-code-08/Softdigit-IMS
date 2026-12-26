@@ -1,8 +1,9 @@
-import { ApiProperty } from '@nestjs/swagger';
-import type { NotCalculated, NotCalculatedReason, PayGap } from '../run-staff';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type { ProblemCode } from '../month/person-month';
+import type { NotCalculatedReason, PayGap } from '../run-staff';
 
 /** Someone a run leaves out, and why. */
-export class NotCalculatedDto implements NotCalculated {
+export class NotCalculatedDto {
   @ApiProperty()
   employeeId!: string;
 
@@ -12,8 +13,18 @@ export class NotCalculatedDto implements NotCalculated {
   @ApiProperty()
   employeeCode!: string;
 
-  @ApiProperty({ enum: ['NO_PAY_LINES', 'HOURLY', 'LEFT_WITHOUT_LAST_DAY', 'LAST_DAY_IN_PAST'] })
-  reason!: NotCalculatedReason;
+  @ApiProperty({
+    enum: [
+      'NO_PAY_LINES', 'HOURLY', 'LEFT_WITHOUT_LAST_DAY', 'LAST_DAY_IN_PAST', 'INPUT_DOES_NOT_FIT', 'OLD_PART', 'PART_NOT_SET', 'HOURLY_DEDUCTION', 'CHANGE_ON_FIRST', 'HOURS_MISSING',
+    ],
+  })
+  reason!: NotCalculatedReason | ProblemCode;
+
+  @ApiPropertyOptional({ description: 'What has to be put right. Only in a run of the new payroll' })
+  text?: string;
+
+  @ApiPropertyOptional({ description: 'The page where it is put right. Only in a run of the new payroll' })
+  link?: string;
 }
 
 /** Someone in the run who has no earning on some of their employed days. */
@@ -60,7 +71,7 @@ export class GeneratePayslipsResult {
   @ApiProperty({ type: [PayGapDto], description: 'A warning only: these people do get a payslip' })
   payGaps!: PayGapDto[];
 
-  @ApiProperty({ description: 'People of this month whose pay only the Owner sees; they are in no run on the website' })
+  @ApiProperty({ description: 'People of this month whose pay only the Owner sees; they are in no run on the website. In a run of the new payroll only the Owner is told, and everybody else gets 0' })
   ownerOnlyCount!: number;
 
   @ApiProperty({ example: '7000.00' })
