@@ -26,7 +26,8 @@ import { countQueries } from './helpers/count-queries';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 import { payReady, setCovers, startedFrom } from './helpers/pay-ready';
 
-const MIGRATIONS = ['20270724050000_hr_statutory_kinds', '20270724051000_hr_statutory', '20270724052000_hr_payslip_statutory', '20270724053000_hr_payslip_line_groups', '20270724054000_hr_missed_pf', '20270724055000_hr_owed_run'];
+// The last one makes the check of what is typed as wide again as the one of before has made it narrow.
+const MIGRATIONS = ['20270724050000_hr_statutory_kinds', '20270724051000_hr_statutory', '20270724052000_hr_payslip_statutory', '20270724053000_hr_payslip_line_groups', '20270724054000_hr_missed_pf', '20270724055000_hr_owed_run', '20270724103000_hr_run_inputs'];
 
 /** PF, ESI and the deductions of a month: what the database keeps of them, and what a run makes of them (no Redis, no HTTP). */
 (process.env.DATABASE_URL ? describe : describe.skip)('PF, ESI and the deductions of the new payroll (e2e)', () => {

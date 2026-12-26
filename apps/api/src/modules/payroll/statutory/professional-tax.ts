@@ -197,26 +197,26 @@ const isLastPay = ({ exitDate }: TaxPerson, month: PayMonth): boolean => !!exitD
 const choiceFor = ({ choices }: TaxPerson, halfYear: Date) => choices.find((one) => isSame(one.halfYear, halfYear));
 
 /** The half-years that a month looks at, the oldest first: its own from the month of the cut on or with the last pay, and the one before while something of it can be open. */
-function lookedAt(person: TaxPerson, company: TaxCompany, month: PayMonth): Date[] {
+function lookedAt(person: TaxPerson, company: TaxCompany, month: PayMonth, isLast = isLastPay(person, month)): Date[] {
   const current = halfYearStart(month.start);
   const before = monthsLater(current, -HALF_YEAR);
   const to = choiceFor(person, before)?.notBefore;
   // One that ended before the first month is no business of this payroll. Of the others: when nothing was taken for it, or HR has moved the rest here.
   const isLeft = company.firstMonth < current && ((!!to && to >= current) || !takenFor(person, company, before)?.gt(0));
-  return [...(isLeft ? [before] : []), ...(month.start >= cutOf(person, company, current) || isLastPay(person, month) ? [current] : [])];
+  return [...(isLeft ? [before] : []), ...(month.start >= cutOf(person, company, current) || isLast ? [current] : [])];
 }
 const looksAt = (person: TaxPerson, company: TaxCompany, month: Date, halfYear: Date) => lookedAt(person, company, monthOf(month)).some((one) => isSame(one, halfYear));
 
 /**
  * What a month takes, the oldest half-year first, or the first one that somebody has to decide about. Only half-years that are due:
- * from the month of the cut on, or with the last pay. For a month in which the person works here and has pay.
+ * from the month of the cut on, or with the last pay. For a month in which the person works here and has pay. `isLast`: a leaver run is
+ * the last pay as a whole, so each of its months is.
  */
-export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMonth): { open: HalfYearTax } | MonthTax {
+export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMonth, isLast = isLastPay(someone, month)): { open: HalfYearTax } | MonthTax {
   // A finished payslip of this month itself has not taken anything from what this month takes.
   const person = { ...someone, finishedTax: someone.finishedTax.filter((one) => !isSame(one.month, month.start)) };
-  const isLast = isLastPay(person, month);
   const result: MonthTax = { takes: [], notTaken: [], moved: [] };
-  for (const halfYear of lookedAt(person, company, month)) {
+  for (const halfYear of lookedAt(person, company, month, isLast)) {
     const tax = halfYearTax(person, company, halfYear);
     if (!tax) continue;
     const to = choiceFor(person, halfYear)?.notBefore;

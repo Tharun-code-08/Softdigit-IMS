@@ -173,6 +173,14 @@ describe('what a month takes', () => {
     expect(taken(leaves, company('2026-12'), '2026-12')).toEqual(['1250 for 2026-10']);
   });
 
+  it('each month of a leaver run is a last pay, and the oldest one takes the tax', () => {
+    const leaves = person({ exitDate: parseDay('2026-12-11'), totals: totals('2026-11') });
+    const november = taxOfMonth(leaves, company('2026-11'), monthOf(monthStart('2026-11')), true);
+    expect('takes' in november && november.takes.map(({ amount }) => amount.toNumber())).toEqual([1_250]);
+    expect(taken(leaves, company('2026-11'), '2026-11')).toEqual([]);
+    expect(taken({ ...leaves, finishedTax: finished(['2026-11'], 18_000, { tax: D(1_250) }) }, company('2026-11'), '2026-12')).toEqual([]);
+  });
+
   it('waits for the next pay, also into the next half-year, and no further back than one', () => {
     const none = (...months: string[]) => person({ finishedTax: finished(months) });
     expect(taken(none('2027-01'), company(), '2027-02')).toEqual(['1250 for 2026-10']);

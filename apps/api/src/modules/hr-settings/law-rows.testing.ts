@@ -28,5 +28,7 @@ export const PAY_LAW = [
   row('TN', 'LWF_AMOUNT', '2022-12-02', { employee: 20, employer: 40 }, 'Tamil Nadu Gazette Extraordinary 538 of 2022'),
   row('TN', 'LWF_WHO', '2018-03-14', { people: 5, days: 30, supervisorUpTo: 15_000 }, 'Tamil Nadu Labour Welfare Fund Act 1972'),
   row('TN', 'LWF_DATES', '2021-01-01', { month: 12, payBy: '01-31' }, 'Labour Welfare Board, notices for 2021 and 2025'),
+  row('', 'LEAVER_PAY', '2025-11-21', { workingDays: 2 }, 'Code on Wages 2019, s. 17(2)'),
+  row('TN', 'LEAVE_DAY_PAY', '1900-01-01', { months: 3 }, 'Tamil Nadu Shops and Establishments Act 1947'),
   row('', 'TAX_FREE_PAY', '2026-04-01', { yearly: 1_275_000 }, 'Own sum from the Income-tax Act 2025 and the Finance Act 2026'),
 ];

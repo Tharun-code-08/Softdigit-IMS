@@ -21,10 +21,10 @@ import type { Shared } from './shared-numbers';
 /** In the order in which the page shows them. */
 const LOOK_AT = [
   'NET_CHANGED', 'JOINED', 'LEFT', 'PAY_GAP', 'NO_BANK', 'NEW_BANK', 'SAME_ACCOUNT', 'SAME_PHONE', 'SAME_ID', 'FEW_HOURS', 'ONLY_FREE_DAYS', 'NEVER_CHECKED_IN',
-  'COVER_CHANGED', 'OVER_HALF', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT',
+  'LEFT_OWED', 'PAID_ELSEWHERE', 'LEAVE_PAID_BEFORE', 'COVER_CHANGED', 'OVER_HALF', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT',
 ] as const;
 type LookAt = (typeof LOOK_AT)[number];
-export type FindingCode = ProblemCode | 'NEGATIVE_NET' | LookAt;
+export type FindingCode = ProblemCode | 'NEGATIVE_NET' | 'LEAVE_DAY_UNKNOWN' | LookAt;
 
 /** `hash`: a yes counts only for the point with the same one, so for what was shown. */
 export type Finding = { code: FindingCode; employeeId: string; name: string; text: string; link: string; hash: string };

@@ -42,8 +42,10 @@ export type LineDetail =
   | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number; taken: string | null; chosen: boolean; law: { [key: string]: string } }
   /** What is missing of PF of an earlier month: the share of the employee, and what the company pays in each case. */
   | { of: 'PF_MISSED'; month: string; wages: string; employee: string; pension: string; employer: string; insurance: string; paidBy: HrPfMissedPayer; consent: string | null }
-  /** A deduction that did not fit whole into so many percent of the pay. */
-  | { of: 'CUT'; asked: string; left: string; percent: number }
+  /** Unused leave: the pay of the months from `from` to `to`, by the days worked in them. */
+  | { of: 'LEAVE'; days: string; pay: string; worked: string; from: string; to: string }
+  /** A deduction that did not fit whole into so many percent of the pay. Null: this run takes no such deduction. */
+  | { of: 'CUT'; asked: string; left: string; percent: number | null }
   /** What an earlier month left over: so much was open, and so much still is. */
   | { of: 'OWED'; month: string; open: string; left: string };
 export type MonthLine = {
@@ -143,6 +145,8 @@ export function monthPay(pays: readonly PartPay[], days: TypedDays, employed: Sp
 
 /** Amounts that are no part of the pay. */
 const WITHOUT_PART: Partial<Record<HrPayInputKind, Pick<MonthLine, 'name' | 'type' | 'wageGroup' | 'countsForPt' | 'taxable'>>> = {
+  NOTICE_PAY: { name: 'Notice pay', type: 'EARNING', wageGroup: 'NEVER', ...FOR_BOTH },
+  GRATUITY: { name: 'Gratuity', type: 'EARNING', wageGroup: 'NEVER', countsForPt: false, taxable: true },
   ARREARS_BY_HAND: { name: 'Arrears', type: 'EARNING', wageGroup: 'FULL', ...FOR_BOTH },
   INCOME_TAX: { name: 'Income tax', type: 'DEDUCTION', wageGroup: null, ...NO_MARKS },
   COURT_ORDER: { name: 'Court order', type: 'DEDUCTION', wageGroup: null, ...NO_MARKS },
@@ -152,7 +156,8 @@ const WITHOUT_PART: Partial<Record<HrPayInputKind, Pick<MonthLine, 'name' | 'typ
 export function typedLines(inputs: readonly MonthInput[], parts: ReadonlyMap<string, MonthPart>): MonthLine[] {
   const inOrder = [...inputs].sort((a, b) => a.enteredAt.getTime() - b.enteredAt.getTime() || (a.id < b.id ? -1 : 1));
   return inOrder.flatMap(({ id: inputId, kind, componentId, amount }): MonthLine[] => {
-    if (!amount) return [];
+    // The pay of before is only a number for the unused leave.
+    if (!amount || kind === 'PAY_BEFORE') return [];
     const typed = { source: 'INPUT', inputId, componentId, owedId: null, amount, detail: null } as const;
     const withoutPart = WITHOUT_PART[kind];
     if (withoutPart) return [{ ...typed, ...withoutPart, kind: kind as PayslipLineKind }];
