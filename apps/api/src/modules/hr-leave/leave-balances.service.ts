@@ -18,7 +18,8 @@ import { formatDay, parseDay } from '../payroll/pay-lines';
 import { asOfDay, giveByOf, mostToTake } from './balance';
 import { isFor, type LeavePerson } from './credits';
 import type { BalanceRowDto, LeaveDaysDto, ListBalancesDto, PersonLeaveDto } from './leave-balances.dto';
-import { writeDueCredits } from './leave-credits';
+import { writeDueCredits } from './due-credits';
+import { payWhatFits } from './leave-recount';
 import { notStarted, ownRecord, sentBefore, tooManyTaken, typeNotPossible } from './leave-refusals';
 import { hasBalance, type LeaveStart, type TypeFacts } from './leave-rules';
 import { balanceRow, personYear, yearsOf } from './leave-view';
@@ -101,6 +102,7 @@ export class LeaveBalancesService {
         await writeDueCredits(tx, companyId, { ...facts, types: [type], people: [person] }, now);
       }
       await this.write(tx, user, { companyId, employeeId, name: type.name, line, now });
+      if (line.days > 0) await payWhatFits(tx, { companyId, employeeIds: [employeeId], by: user.id });
       return { start, added: true };
     }, BEHIND_AN_IMPORT);
     // Without the days and the reason: those are in the HR history only.

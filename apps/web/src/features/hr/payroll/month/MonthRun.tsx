@@ -1,15 +1,18 @@
 import { useState, type ReactNode } from 'react';
+import { useCovers } from '@/hooks/use-employee-pay';
 import { usePayInputs, type InputPerson, type PayInputs } from '@/hooks/use-pay-inputs';
-import { useGeneratePayroll, type FullPayslipLine, type FullRun, type GenerateResult } from '@/hooks/use-payroll';
+import { useGeneratePayroll, type FullPayslip, type FullPayslipLine, type FullRun, type GenerateResult, type PayslipNote } from '@/hooks/use-payroll';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
+import { cn } from '@/lib/cn';
 import { hasPermission } from '@/lib/permissions';
 import { activeSupportSessionId } from '@/lib/support-session';
 import { useAuthStore } from '@/store/authStore';
 import { daysInMonth, formatMonth } from '../../data/dates';
+import { useIsOwnerOrHr } from '../../door/use-hr-can';
 import { salaryTabPath } from '../../employees/form-link';
 import { Badge, Banner, Button, ButtonLink, Card, DetailList, DetailRow, EmptyState, LoadProblem, TextLink, Tile } from '../../ui/basics';
 import { Modal } from '../../ui/dialogs';
-import { TextField } from '../../ui/fields';
+import { FilterChips, TextField } from '../../ui/fields';
 import { Loaded, PageHeader, Segmented } from '../../ui/page';
 import { DataTable, Pagination, PersonCell, usePages, type Column } from '../../ui/table';
 import { useParam } from '../../ui/use-param';
@@ -18,12 +21,12 @@ import { ReleasePayslips } from '../../payslips/ReleasePayslips';
 import { OwnerOnlyNote } from '../OwnerOnlyNote';
 import { monthOf, people as peopleText, rupees } from '../payroll-format';
 import { RUN_STATUS } from '../RunsPage';
+import { CompanyCard, CompanySection } from './CompanyPart';
 import { typedText } from './input-text';
 import { InputsDrawer } from './InputsDrawer';
-import { lineText } from './line-text';
+import { countedText, GROUP_TEXT, lineText } from './line-text';
 import { isUnanswered } from './unanswered';
 
-type FullPayslip = FullRun['payslips'][number];
 const PARTS = ['Inputs', 'Payslips'] as const;
 type Part = (typeof PARTS)[number];
 
@@ -68,7 +71,14 @@ export function MonthRun({ run }: { run: FullRun }) {
       />
       {isOff
         ? <Banner tone="warning" title="The new payroll is switched off for your company at the moment, so this run waits." />
-        : run.status === 'DRAFT' && <Banner tone="info" title="This run cannot be sent for review yet." message={mayCalculate && 'Calculate it, and compare it with your present payroll.'} />}
+        : run.status === 'DRAFT' && (
+          <Banner
+            tone="info"
+            title="This is a draft for comparing with your present payroll. It cannot be sent for review yet, so pay nobody by it."
+            message={`${takenText(run)}Professional tax and the welfare fund are still missing.`}
+          />
+        )}
+      {!!inputs.data && run.status === 'DRAFT' && <OpenCovers month={month} />}
       {isWithoutDays && <Banner tone="warning" title="Nobody has chosen yet where the days of a month come from." message="Choose it on Pay setup first." action={<ButtonLink look="secondary" size="small" to="/hr/payroll/setup">Open Pay setup</ButtonLink>} />}
       {/* Payslips that are up to date say it themselves. */}
       {isLost && !(hasPayslips && !run.outOfDate) && <Banner tone="warning" title="No answer came. Look below whether it was calculated." />}
@@ -98,6 +108,32 @@ export function MonthRun({ run }: { run: FullRun }) {
         </>
       )}
     </>
+  );
+}
+
+/** "PF is taken. ": only what somebody is in here. A company can be registered for one of them or for none, and an old draft has neither. */
+function takenText({ payslips, employer }: FullRun): string {
+  const isTaken = (kind: 'PF' | 'ESI', paid: string | undefined) => Number(paid ?? 0) > 0 || payslips.some(({ lines }) => lines.some((line) => line.kind === kind));
+  const taken = [...(isTaken('PF', employer?.pf) ? ['PF'] : []), ...(isTaken('ESI', employer?.esi) ? ['ESI'] : [])];
+  return taken.length ? `${taken.join(' and ')} ${taken.length === 1 ? 'is' : 'are'} taken. ` : '';
+}
+
+/** For whoever may decide: people of this month whose PF or ESI is decided, and for whom another answer is proposed that counts in it. */
+function OpenCovers({ month }: { month: string }) {
+  const isOwnerOrHr = useIsOwnerOrHr();
+  const covers = useCovers({ month: '', onlyOpen: true }, isOwnerOrHr);
+  if (covers.isError) return <LoadProblem what="list of open decisions about PF and ESI" error={covers.error} onRetry={() => void covers.refetch()} />;
+  // Whoever has no decision at all stands under "Not calculated".
+  const isOpen = (cover: { now: unknown; open: { month: string } | null } | null) => !!cover?.now && !!cover.open && cover.open.month <= month;
+  const count = (covers.data?.people ?? []).filter(({ pf, esi, mayDecide, isPayHidden }) => mayDecide && !isPayHidden && (isOpen(pf) || isOpen(esi))).length;
+  if (count === 0) return null;
+  return (
+    <Banner
+      tone="warning"
+      title={`For ${peopleText(count)} PF or ESI can change.`}
+      message="Until you decide, the run uses what was decided before."
+      action={<ButtonLink look="secondary" size="small" to="/hr/payroll/covers?show=open">Decide</ButtonLink>}
+    />
   );
 }
 
@@ -170,21 +206,38 @@ function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
   );
 }
 
-const payslipColumns = (onOpen: (id: string) => void): Column<FullPayslip>[] => [
-  { key: 'name', header: 'Employee', cell: ({ id, employee }) => <PersonCell name={employee.name} sub={employee.employeeCode} onOpen={() => onOpen(id)} /> },
+const payslipColumns = (onOpen: (id: string) => void, notesOf: (payslip: FullPayslip) => PayslipNote[]): Column<FullPayslip>[] => [
+  {
+    key: 'name', header: 'Employee',
+    cell: (payslip) => (
+      <>
+        <PersonCell name={payslip.employee.name} sub={payslip.employee.employeeCode} onOpen={() => onOpen(payslip.id)} />
+        {notesOf(payslip).map(({ code, text, link }) => (
+          <span key={code + text} className={cn('hr-foot mt-1 block', code === 'NEGATIVE_NET' ? 'text-hr-danger' : 'text-hr-warning')}>
+            {text} <TextLink to={link} aria-label={`Open ${payslip.employee.name}`}>Open</TextLink>
+          </span>
+        ))}
+      </>
+    ),
+  },
   { key: 'gross', header: 'Gross', width: 120, right: true, cell: ({ gross }) => rupees(gross) },
   { key: 'deductions', header: 'Deductions', width: 120, right: true, cell: ({ deductions }) => rupees(deductions) },
   { key: 'net', header: 'Net', width: 120, right: true, cell: ({ net }) => <span className="font-semibold">{rupees(net)}</span> },
 ];
 
 function Payslips({ run, label, isOff }: { run: FullRun; label: string; isOff: boolean }) {
-  const { payslips, notCalculated, payGaps = [], ownerOnlyCount = 0, outOfDate, actions, status } = run;
+  const { payslips, notCalculated, payGaps = [], ownerOnlyCount = 0, outOfDate, actions, employer, status } = run;
   const isApproved = status === 'APPROVED' || status === 'PAID';
   /** Only who: the payslip itself is always the newest one. */
   const [openId, setOpenId] = useState<string | null>(null);
   const inOrder = [...payslips].sort((a, b) => a.employee.name.localeCompare(b.employee.name) || a.employee.employeeCode.localeCompare(b.employee.employeeCode));
-  const columns = payslipColumns(setOpenId);
-  const pager = usePages(inOrder, columns, '', 25);
+  // They are of now, so they say nothing about payslips that are out of date.
+  const notesOf = ({ notes = [] }: FullPayslip) => (outOfDate || isOff ? [] : notes);
+  const withNotes = inOrder.filter((payslip) => notesOf(payslip).length > 0);
+  const [wanted, setWanted] = useState<'all' | 'noted'>('all');
+  const show = withNotes.length > 0 ? wanted : 'all';
+  const columns = payslipColumns(setOpenId, notesOf);
+  const pager = usePages(show === 'noted' ? withNotes : inOrder, columns, show, 25);
   const opened = payslips.find(({ id }) => id === openId);
   return (
     <>
@@ -201,8 +254,10 @@ function Payslips({ run, label, isOff }: { run: FullRun; label: string; isOff: b
           {payGaps.map(({ employeeId, name, employeeCode, unpaidDays }) => <li key={employeeId}><TextLink to={salaryTabPath(employeeId)}>{name}</TextLink> <span className="text-hr-muted">({employeeCode}): {unpaidDays} {unpaidDays === 1 ? 'day' : 'days'} without pay</span></li>)}
         </NamedList>
       )}
+      {employer && <CompanyCard paid={employer} />}
+      {withNotes.length > 0 && <FilterChips label="Which payslips" value={show} onChange={setWanted} options={[{ value: 'all', label: 'All payslips' }, { value: 'noted', label: 'To look at', count: withNotes.length }]} />}
       {payslips.length > 0 && isApproved ? <ReleasePayslips run={run} payslips={inOrder} onOpen={setOpenId} /> : payslips.length > 0
-        ? <DataTable caption={`Payslips for ${label}`} columns={columns} rows={pager.rows} rowKey={({ id }) => id} onOpen={({ id }) => setOpenId(id)}>{payslips.length > 8 && <Pagination pager={pager} />}</DataTable>
+        ? <DataTable caption={`Payslips for ${label}`} columns={columns} rows={pager.rows} rowKey={({ id }) => id} onOpen={({ id }) => setOpenId(id)}>{pager.total > 8 && <Pagination pager={pager} />}</DataTable>
         : <EmptyState icon="file" title="No payslips yet" body={actions?.includes('generate') ? 'Type what the month brought, then calculate.' : 'There is nothing to show for this month.'} />}
       {opened && <PayslipDialog payslip={opened} label={label} onClose={() => setOpenId(null)} />}
     </>
@@ -222,7 +277,7 @@ function NamedList({ title, text, children }: { title: string; text: string; chi
 const SIDES: [FullPayslipLine['type'], string][] = [['EARNING', 'Earnings'], ['DEDUCTION', 'Deductions']];
 
 /** One payslip, and below each line what it comes from. */
-function PayslipDialog({ payslip: { employee, lines, net }, label, onClose }: { payslip: FullPayslip; label: string; onClose: () => void }) {
+function PayslipDialog({ payslip: { employee, lines, net, employer, wages }, label, onClose }: { payslip: FullPayslip; label: string; onClose: () => void }) {
   return (
     <Modal title={employee.name} subtitle={`${employee.employeeCode}, ${label}`} onClose={onClose} footer={<Button onClick={onClose}>Done</Button>}>
       {SIDES.map(([type, title]) => {
@@ -235,16 +290,18 @@ function PayslipDialog({ payslip: { employee, lines, net }, label, onClose }: { 
                 <li key={line.id} className="flex items-start gap-3 border-t border-hr-pressed px-4 py-3 first:border-t-0">
                   <div className="min-w-0 flex-1">
                     <p className="hr-body-medium break-words">{line.name}</p>
-                    <p className="hr-foot wrap-anywhere text-hr-muted">{lineText(line)}</p>
+                    <p className="hr-foot wrap-anywhere text-hr-muted">{[lineText(line), ...(line.wageGroup ? [GROUP_TEXT[line.wageGroup]] : [])].join(' · ')}</p>
                   </div>
                   <span className="hr-body-medium shrink-0">{rupees(line.amount)}</span>
                 </li>
               ))}
             </ul>
+            {type === 'EARNING' && wages && <p className="hr-foot mt-3 text-hr-muted">What counts for PF and ESI: {countedText(wages)}</p>}
           </section>
         );
       })}
       <DetailList><DetailRow label="Net pay">{rupees(net)}</DetailRow></DetailList>
+      {employer && <CompanySection paid={employer} />}
     </Modal>
   );
 }

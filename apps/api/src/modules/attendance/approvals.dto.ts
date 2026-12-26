@@ -113,7 +113,7 @@ export class ApprovalDto extends PersonDto {
   @ApiProperty({ format: 'date-time', description: 'Since when it waits' })
   since!: string;
 
-  @ApiProperty({ description: 'The caller cannot decide about this, only the Owner can' })
+  @ApiProperty({ description: 'The caller cannot decide about this, only the Owner can. For EXTRA_TIME and HOLIDAY_WORK it is their own, and anybody else in HR can too' })
   onlyOwner!: boolean;
 
   @ApiProperty({ type: String, enum: ALONE, nullable: true, description: 'Why it is decided by itself and not many at once. TOO_OLD: a request that can only be rejected' })
@@ -158,11 +158,11 @@ class DecidedTimesDto {
 }
 
 class DecidedResultDto {
-  @ApiProperty({ enum: HAND_RESULTS })
-  first!: HandResult;
+  @ApiProperty({ type: String, enum: HAND_RESULTS, nullable: true, description: 'Null when this half was leave' })
+  first!: HandResult | null;
 
-  @ApiProperty({ enum: HAND_RESULTS })
-  second!: HandResult;
+  @ApiProperty({ type: String, enum: HAND_RESULTS, nullable: true, description: 'Null when this half was leave' })
+  second!: HandResult | null;
 }
 
 class DecidedExtraDto {
@@ -246,7 +246,7 @@ export class ApprovalCountsDto {
   @ApiProperty({ type: 'object', additionalProperties: { type: 'integer' }, description: 'How many of each kind', example: { CORRECTION: 2, CHECK_IN: 1, CHECK_OUT: 4, DAY: 3, EXTRA_TIME: 2, HOLIDAY_WORK: 0, NEW_PHONE: 1, NOTICE: 0 } })
   kinds!: Record<ApprovalKind, number>;
 
-  @ApiProperty({ type: 'integer', description: 'How many of the total only the Owner can decide. For the Owner: what nobody who works for HR can, and 0 while nobody does' })
+  @ApiProperty({ type: 'integer', description: 'How many of the total only the Owner can decide. For the Owner: what nobody who works for HR can, and 0 while nobody does. For others without their own EXTRA_TIME and HOLIDAY_WORK' })
   forOwner!: number;
 
   @ApiProperty({ description: 'Whether the company has extra time and work on holidays. Without it there are none of the two' })

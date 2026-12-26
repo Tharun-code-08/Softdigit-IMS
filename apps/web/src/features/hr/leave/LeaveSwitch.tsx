@@ -14,7 +14,7 @@ export function LeaveSwitch() {
     <>
       {HEADER}
       <Loaded query={leave}>
-        {() => <EmptyState icon="sun" title="Leave is not switched on" body="Once it is switched on for your company, you set up the leave types here and see what everybody has left." action={<ButtonLink to="/hr/employees">Open employees</ButtonLink>} />}
+        {() => <EmptyState icon="sun" title="Leave is not switched on" body="Once it is switched on for your company, you record leave here and see what everybody has left." action={<ButtonLink to="/hr/employees">Open employees</ButtonLink>} />}
       </Loaded>
     </>
   );

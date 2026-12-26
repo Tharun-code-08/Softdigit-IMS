@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { isCalendarDate } from '../../common/config/custom-fields';
 import { companyToday } from '../../common/utils/tenant-today';
 import type { PrismaService } from '../../prisma/prisma.service';
-import { assertStartMayChange, hasLeaveLines } from '../hr-leave/leave.loader';
+import { assertStartMayChange, leaveHasBegun } from '../hr-leave/leave.loader';
 import { firstOpenDay, inWords, refused } from '../hr-setup/refusals';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import type { RuleKey, RuleValues } from './company-rules';
@@ -35,6 +35,12 @@ const FORGOTTEN_CHECK_OUT: Record<RuleValues['FORGOTTEN_CHECK_OUT'], string> = {
   CLOSE: 'The day ends with the shift, and HR confirms the time',
   LEAVE_OPEN: 'The day stays open until HR enters the time',
 };
+
+const PAYROLL_APPROVAL: Record<RuleValues['PAYROLL_APPROVAL'], string> = {
+  OWNER: 'Changes of pay and accounts count at once, and the Owner is told',
+  OWNER_ALL: 'Changes of pay and accounts wait until the Owner says yes',
+};
+const NOT_ENOUGH_LEAVE: Record<RuleValues['NOT_ENOUGH_LEAVE'], string> = { UNPAID: 'The missing days are unpaid', REFUSE: 'The leave is refused' };
 
 /** What each setting takes, and how its value reads. */
 export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
@@ -80,7 +86,7 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
       return value;
     },
     text: (month) => new Date(Date.UTC(2000, month - 1, 1)).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', timeZone: 'UTC' }),
-    isClosed: hasLeaveLines,
+    isClosed: leaveHasBegun,
     assertMayChange: assertStartMayChange,
   },
   LEAVE_FROM: {
@@ -93,8 +99,16 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
       return value;
     },
     text: (value) => (value === null ? 'Not set' : inWords(parseDay(value))),
-    isClosed: hasLeaveLines,
+    isClosed: leaveHasBegun,
     assertMayChange: assertStartMayChange,
+  },
+  NOT_ENOUGH_LEAVE: {
+    field: 'notEnoughLeave',
+    check: (value) => {
+      if (value !== 'UNPAID' && value !== 'REFUSE') throw refused('value', 'Choose UNPAID or REFUSE.');
+      return value;
+    },
+    text: (value) => NOT_ENOUGH_LEAVE[value],
   },
   DAYS_FROM: {
     field: 'value',
@@ -103,5 +117,13 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
       return value;
     },
     text: (value) => (value === null ? 'Nobody has chosen yet' : 'HR types them'),
+  },
+  PAYROLL_APPROVAL: {
+    field: 'value',
+    check: (value) => {
+      if (value !== 'OWNER' && value !== 'OWNER_ALL') throw refused('value', 'Choose OWNER or OWNER_ALL.');
+      return value;
+    },
+    text: (value) => PAYROLL_APPROVAL[value],
   },
 };

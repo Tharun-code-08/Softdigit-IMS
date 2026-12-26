@@ -100,10 +100,10 @@ describe('Bank accounts of employees over HTTP (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     const { name } = await prisma.user.findUniqueOrThrow({ where: { id: owner.user.id } });
     const first = { id: expect.any(String), way: 'BANK', state: 'CURRENT', from: day(0), holder: 'Asha', account: '•••• 2222', ifsc: 'HDFC0000123', upi: null, by: name, at: expect.any(String) };
-    expect(await get(asha)).toEqual({ version: 1, canChange: true, yes: 'NOT_NEEDED', lines: [first] });
+    expect(await get(asha)).toEqual({ version: 1, canChange: true, yes: 'NOT_NEEDED', lines: [first], waits: false, changes: [] });
     const coming = { ...first, state: 'COMING', from: day(1), holder: 'Asha Raman', account: '•••• 4444', ifsc: 'ICIC0000456', by: 'The SALES' };
     const answer = await enter(asha, { ifsc: 'icic0000456' });
-    expect(answer).toEqual({ version: 2, canChange: true, yes: 'NOT_NEEDED', lines: [coming, first] });
+    expect(answer).toEqual({ version: 2, canChange: true, yes: 'NOT_NEEDED', lines: [coming, first], waits: false, changes: [] });
     expect(await asOwner('get', `/employees/${asha.id}`, 200)).toMatchObject({ bankAccountNumber: '•••• 2222', version: 2 });
     // The page of the person was opened before.
     expect(await asOwner('patch', `/employees/${asha.id}`, 409, { phone: '9000000161', version: 1 })).toMatchObject({ code: 'CHANGED_MEANWHILE', details: { by: 'The SALES' } });

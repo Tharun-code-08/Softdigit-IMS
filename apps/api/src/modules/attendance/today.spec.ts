@@ -1,4 +1,4 @@
-import { byHand, checkIn, checkOut, dayOf, GENERAL, MAIN, SECOND, typed, workDay } from './attendance.testing';
+import { byHand, checkIn, checkOut, dayOf, GENERAL, leave, MAIN, SECOND, typed, workDay } from './attendance.testing';
 import type { Day } from './day-result';
 import type { PunchFacts } from './punch';
 import type { WorkDay } from './punch-days';
@@ -48,11 +48,12 @@ describe('where everybody stands on a day', () => {
     expect(placeOf(one)).toBe(place);
   });
 
-  it('leave in both halves only', () => {
-    const done = { ...day('24 19:00', GENERAL, [IN, OUT]), checkIn: null, checkOut: null };
-    expect(placeOf({ ...done, first: 'LEAVE', second: 'LEAVE' })).toBe('ON_LEAVE');
-    expect(placeOf({ ...done, first: 'LEAVE', second: 'PRESENT' })).toBe('IN');
-    expect(placeOf({ ...done, first: 'LEAVE', second: 'ABSENT' })).toBe('NOT_IN');
+  it('on leave: the whole day, paid or not, also before it has come, and only when nobody came', () => {
+    const onLeave = (now: string, first: Parameters<typeof leave>[0], second: Parameters<typeof leave>[1], more: Parameters<typeof day>[3] = {}, punches = [] as PunchFacts[]) => placeOf(day(now, GENERAL, punches, { ...more, day: { leave: leave(first, second) } }));
+    expect([onLeave('24 08:00', 'PAID', 'PAID'), onLeave('23 12:00', 'PAID', 'UNPAID'), onLeave('26 12:00', 'UNPAID', 'UNPAID')]).toEqual(['ON_LEAVE', 'ON_LEAVE', 'ON_LEAVE']);
+    expect(onLeave('24 19:00', 'PAID', 'PAID', {}, [IN, OUT])).toBe('IN');
+    expect(onLeave('26 12:00', 'PAID', null)).toBe('NOT_IN');
+    expect(onLeave('24 19:00', 'PAID', null, {}, [checkIn('24 14:00'), OUT])).toBe('IN');
   });
 
   it('has a day of every state here', () => {

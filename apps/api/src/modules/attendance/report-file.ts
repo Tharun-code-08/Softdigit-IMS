@@ -19,10 +19,11 @@ const STATE: Record<DayState, string> = {
   DONE: 'No shift',
 };
 
-/** "Present", or "First half present, second half absent". */
+/** "Present", or "First half present, second half absent". With leave in one half the other one can be without a result. */
 export function resultText({ state, first, second }: Pick<Day, 'state' | 'first' | 'second'>): string {
-  if (!first || !second) return STATE[state];
-  return first === second ? HALF[first] : `First half ${HALF[first].toLowerCase()}, second half ${HALF[second].toLowerCase()}`;
+  if (!first && !second) return STATE[state];
+  const textOf = (half: HalfResult | null) => (half ? HALF[half] : STATE[state]);
+  return first === second ? textOf(first) : `First half ${textOf(first).toLowerCase()}, second half ${textOf(second).toLowerCase()}`;
 }
 
 /** "18:05", and "06:05, 24 Dec" when it is not on the day itself, such as the end of a night shift. */

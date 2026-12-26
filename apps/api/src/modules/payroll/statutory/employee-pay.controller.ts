@@ -89,7 +89,7 @@ export class EmployeePayController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Take a pay part off somebody after a last day, with a reason. In the body, because addresses are logged' })
   @ApiBody({ type: EndPayLineDto })
-  @ApiResponse({ status: 200, description: 'The line as DELETE answers it' })
+  @ApiResponse({ status: 200, description: 'The line as DELETE answers it, or { waits: true } when the Owner has to say yes first' })
   @ApiResponse({ status: 400, description: FIELD })
   @ApiResponse({ status: 404, description: 'No such pay line of the company.' })
   end(@CurrentUser() user: RequestUser, @Param('lineId', new ParseUUIDPipe()) lineId: string, @Body(new NamedFields(EndPayLineDto)) { lastDay, reason }: Checked<EndPayLineDto>) {

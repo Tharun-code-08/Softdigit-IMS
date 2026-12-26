@@ -1,4 +1,4 @@
-import type { Day, DayPlace, MonthDay, MonthRow, Person, PersonDay, PlacedRow, Punch, ResultLine, Results } from '@/hooks/use-attendance';
+import type { Day, DayLeave, DayPlace, MonthDay, MonthRow, Person, PersonDay, PlacedRow, Punch, ResultLine, Results } from '@/hooks/use-attendance';
 
 /** Made-up days for the tests. The company is in India: 09:00 there is 03:30 in UTC. */
 export const at = (time: string, date = '2026-12-23') => new Date(`${date}T${time}:00+05:30`).toISOString();
@@ -18,6 +18,9 @@ export const day = (patch: Partial<Day> = {}): Day => ({
 /** Nobody has come, or there is nothing to come to. */
 export const empty = { first: null, second: null, checkIn: null, checkOut: null, checkOutUntil: null, workedMinutes: 0, extraMinutes: 0, punches: [] } satisfies Partial<Day>;
 export const closed = (patch: Partial<Day> = {}): Day => day({ checkOut: null, closedAt: at('18:00'), waitingForHr: true, endOpen: true, extraMinutes: 0, punches: [punch()], ...patch });
+
+/** One half of a day on leave. */
+export const onLeave = (patch: Partial<DayLeave> = {}): DayLeave => ({ requestId: 'r1', type: { id: 'casual', name: 'Casual leave', shortName: 'Casual' }, paid: true, ...patch });
 
 export const asha: Person = { employeeId: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', designation: 'Cashier', shop: main };
 export const ravi: Person = { employeeId: 'e2', name: 'Ravi', employeeCode: 'EMP-2', designation: null, shop: null };

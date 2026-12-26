@@ -96,7 +96,7 @@ const RIGHTS = ['employee:read', 'employee:write'];
     await prisma.session.create({ data: { userId, refreshHash: 'x', client: 'hr-app', deviceId: device, activeCompanyId: of.companyId, createdAt: new Date('2020-01-01'), expiresAt: new Date('2030-01-01') } });
     return { of, id, userId, device };
   }
-  const appOf = ({ of, userId, device }: Worker) => [{ ...of.owner, id: userId, role: RoleName.STAFF, permissions: [], appDeviceId: device }, { 'x-client': 'hr-app', 'x-device-id': device, 'x-device-name': 'Vivo Y18' }] as const;
+  const appOf = ({ of, userId, device }: Worker): [RequestUser, Record<string, string>] => [{ ...of.owner, id: userId, role: RoleName.STAFF, permissions: [], appDeviceId: device }, { 'x-client': 'hr-app', 'x-device-id': device, 'x-device-name': 'Vivo Y18' }];
   async function tap(who: Worker, time: string, more: Partial<PunchBodyDto> = {}): Promise<string> {
     clock(time);
     const body: PunchBodyDto = { key: randomUUID(), kind: 'IN', secondsAgo: 0, timeSure: true, phoneTime: '2026-12-24T08:58:03.120+05:30', location: AT_SHOP, noLocation: null, photo: true, ...more };

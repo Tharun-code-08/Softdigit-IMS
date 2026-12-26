@@ -35,7 +35,7 @@ export const person = (more: Partial<Omit<LeavePerson, 'joiningDate' | 'exitDate
 
 /** A line of casual leave, but for what is given. */
 export const line = (day: string, kind: HrLeaveLineKind, days: number, more: Partial<LineFacts> = {}): LineFacts => ({
-  id: `${kind} ${day}`, typeId: 'casual', day: parseDay(day), days, kind, key: null, reason: null, giveBy: null, enteredById: null, enteredAt: parseDay(day), ...more,
+  id: `${kind} ${day}`, typeId: 'casual', day: parseDay(day), days, kind, key: null, reason: null, giveBy: null, enteredById: null, enteredAt: parseDay(day), requestId: null, ...more,
 });
 export const opening = (day: string, days: number, more: Partial<LineFacts> = {}) => line(day, 'OPENING', days, { key: 'OPENING', ...more });
 /** For a line of another type. */

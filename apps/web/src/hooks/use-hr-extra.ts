@@ -66,7 +66,8 @@ function useExtraMutation<Input, Result>(mutationFn: (input: Input) => Promise<R
   return useMutation({
     mutationFn,
     onSettled: () => {
-      for (const key of ['attendance', 'roster', 'hr-history']) void qc.invalidateQueries({ queryKey: [key] });
+      // A day that is worked again counts as leave again.
+      for (const key of ['attendance', 'roster', 'hr-leave', 'hr-history']) void qc.invalidateQueries({ queryKey: [key] });
     },
   });
 }
@@ -77,7 +78,7 @@ export const useConfirmExtra = () =>
 export const useSetHolidayWork = () =>
   useExtraMutation(async (items: HolidayWorkItem[]) => apiData(await api.post('/hr-extra/holiday-work', { items })) as ExtraResults);
 
-/** `keepDayOff`: the other day stays a day off in the roster. */
+/** `keepDayOff`: the other day stays as it is in the roster. */
 export const useTakeBackHolidayWork = () =>
   useExtraMutation(async ({ id, keepDayOff }: { id: string; keepDayOff: boolean }) =>
     apiData(await api.delete(`/hr-extra/holiday-work/${id}`, { params: { keepDayOff: keepDayOff || undefined } })) as { ok: true });

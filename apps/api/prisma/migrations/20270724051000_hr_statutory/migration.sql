@@ -1,9 +1,9 @@
--- HR: what a person still owes the company, and the limit of all deductions of a month. This and each of the next three changes
+-- HR: what a person still owes the company, and the limit of all deductions of a month. This and each of the next four changes
 -- one table of the pay: a migration that holds two of them can wait for somebody who uses both in another order, and they for it.
 -- Idempotent.
 --
 -- Rollback: the server before this one runs on this schema and does not read the table or the new row. To undo it, after the
--- three migrations that follow this one; the row of the law stays:
+-- four migrations that follow this one; the row of the law stays:
 --   DROP TABLE hr_owed; DROP TYPE "HrOwedKind";
 
 DO $$ BEGIN CREATE TYPE "HrOwedKind" AS ENUM ('ADVANCE', 'OVERPAID', 'OTHER'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
@@ -52,6 +52,5 @@ DO $$ BEGIN
   ALTER TABLE "hr_owed"
     ADD CONSTRAINT "hr_owed_company_id_fkey" FOREIGN KEY ("company_id") REFERENCES "companies"("id") ON DELETE CASCADE ON UPDATE CASCADE,
     ADD CONSTRAINT "hr_owed_employee_id_fkey" FOREIGN KEY ("employee_id") REFERENCES "employees"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-    ADD CONSTRAINT "hr_owed_component_id_fkey" FOREIGN KEY ("component_id") REFERENCES "salary_components"("id") ON DELETE NO ACTION ON UPDATE CASCADE,
-    ADD CONSTRAINT "hr_owed_run_id_fkey" FOREIGN KEY ("run_id") REFERENCES "payroll_runs"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+    ADD CONSTRAINT "hr_owed_component_id_fkey" FOREIGN KEY ("component_id") REFERENCES "salary_components"("id") ON DELETE NO ACTION ON UPDATE CASCADE;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;

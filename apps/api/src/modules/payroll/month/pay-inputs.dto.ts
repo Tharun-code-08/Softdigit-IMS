@@ -1,6 +1,6 @@
 import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { HrPayInputKind } from '@prisma/client';
+import { HrPayInputKind, HrPfMissedPayer } from '@prisma/client';
 import { IsEnum, IsNotEmpty, IsString, IsUUID, Matches, MaxLength, ValidateIf, type ValidationArguments } from 'class-validator';
 import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
 import { isNumberKind, NUMBER_KINDS, type NumberKind } from './typed-inputs';
@@ -9,6 +9,8 @@ const A_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MONTH = { message: 'Choose a month like 2027-01.' };
 const REASON = { message: 'Write why.' };
 const AGAIN = { message: 'Load the page again.' };
+const CONSENT = { message: "Type the reference of the inspector's written consent. Without it the company pays this share." };
+const isMissedPf = ({ kind }: NewPayInputDto) => kind === 'PF_MISSED';
 const isPart = ({ kind }: NewPayInputDto) => kind === 'EARNING' || kind === 'DEDUCTION';
 /** What another kind has is not looked at. */
 const OnlyWith = (belongs: (body: NewPayInputDto) => boolean) => ValidateIf((body: NewPayInputDto) => belongs(body));
@@ -37,12 +39,12 @@ export class NewPayInputDto {
   @IsUUID(undefined, { message: ({ object }: ValidationArguments) => ((object as NewPayInputDto).kind === 'DEDUCTION' ? 'Choose a deduction from the list.' : 'Choose an earning from the list.') })
   componentId?: string;
 
-  @ApiPropertyOptional({ description: 'Rupees above 0, with at most 9 digits before the point, as a text. With EARNING, DEDUCTION and ARREARS_BY_HAND', example: '5000.50' })
-  @OnlyWith(({ kind }) => !isNumberKind(kind))
+  @ApiPropertyOptional({ description: 'Rupees above 0, with at most 9 digits before the point, as a text. With EARNING, DEDUCTION, ARREARS_BY_HAND, INCOME_TAX and COURT_ORDER', example: '5000.50' })
+  @OnlyWith((body) => !isNumberKind(body.kind) && !isMissedPf(body))
   @Matches(/^(?=.*[1-9])\d{1,9}(\.\d{1,2})?$/, { message: 'Type an amount above 0, such as 5000 or 5000.50.' })
   amount?: string;
 
-  @ApiPropertyOptional({ description: 'Days in halves, holidays whole, hours with at most two decimals, as a text. With the other kinds', example: '1.5' })
+  @ApiPropertyOptional({ description: 'Days in halves, holidays whole, hours with at most two decimals, as a text. With the kinds that are days or hours', example: '1.5' })
   @OnlyWith(({ kind }) => isNumberKind(kind))
   @NumberText()
   number?: string;
@@ -51,6 +53,24 @@ export class NewPayInputDto {
   @OnlyWith(({ kind, replaces }) => isNumberKind(kind) && replaces !== null)
   @IsUUID(undefined, AGAIN)
   replaces?: string | null;
+
+  @ApiPropertyOptional({ description: 'The finished month whose PF is missing, one of the 12 before. This and the next two with PF_MISSED', example: '2027-01' })
+  @OnlyWith(isMissedPf)
+  @Matches(A_MONTH, MONTH)
+  missedMonth?: string;
+
+  @ApiPropertyOptional({ enum: HrPfMissedPayer, description: 'Who pays the share of the employee' })
+  @OnlyWith(isMissedPf)
+  @IsEnum(HrPfMissedPayer, { message: 'Say who pays the share of the employee.' })
+  paidBy?: HrPfMissedPayer;
+
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 200, description: "The reference of the inspector's written consent when the employee pays, otherwise null" })
+  @OnlyWith((body) => isMissedPf(body) && body.paidBy === 'EMPLOYEE')
+  @TidyText()
+  @IsString(CONSENT)
+  @IsNotEmpty(CONSENT)
+  @MaxLength(200, { message: ({ value }: ValidationArguments) => (typeof value === 'string' ? 'The reference can have at most 200 letters.' : CONSENT.message) })
+  consentReference?: string | null;
 
   @ApiProperty({ maxLength: 500 })
   @TidyText()
@@ -96,6 +116,15 @@ export class PayInputDto {
   @ApiProperty({ type: String, nullable: true, example: '1.5' })
   number!: string | null;
 
+  @ApiProperty({ type: String, nullable: true, description: 'This and the next two only with PF_MISSED', example: '2027-01' })
+  missedMonth!: string | null;
+
+  @ApiProperty({ enum: HrPfMissedPayer, nullable: true })
+  paidBy!: HrPfMissedPayer | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  consentReference!: string | null;
+
   @ApiProperty()
   reason!: string;
 
@@ -125,6 +154,17 @@ class DaysDto {
   to!: string;
 }
 
+export class MissedPfDto {
+  @ApiProperty({ example: '2027-01' })
+  month!: string;
+
+  @ApiProperty({ description: 'The share of the employee', example: '2160.00' })
+  employee!: string;
+
+  @ApiProperty({ description: 'What the company pays in each case: its PF, pension and insurance', example: '2250.00' })
+  company!: string;
+}
+
 export class InputPersonDto {
   @ApiProperty({ type: InputEmployeeDto })
   employee!: InputEmployeeDto;
@@ -143,6 +183,9 @@ export class InputPersonDto {
 
   @ApiProperty({ type: [PayInputDto], description: 'In the order in which they were typed' })
   inputs!: PayInputDto[];
+
+  @ApiProperty({ type: [MissedPfDto], description: 'The months that can be typed with PF_MISSED, the oldest first: finished, with too little PF, and not typed for this month yet' })
+  missedPf!: MissedPfDto[];
 }
 
 export class PayInputsDto {

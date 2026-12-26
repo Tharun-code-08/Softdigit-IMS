@@ -20,11 +20,11 @@ export function lastEvening(now: Date, timeZone: string): Date {
 }
 
 /**
- * Whether changes of one kind by one person, oldest first, are told now. Bank details at once; the rest when it seems complete,
+ * Whether changes of one kind by one person, oldest first, are told now. Bank details and what waits for a yes at once; the rest when it seems complete,
  * and at the latest in the evening, before the email about it.
  */
-export function isDue(changes: { kind: HrOwnerAlertKind; at: Date }[], now: Date, evening: Date): boolean {
+export function isDue(changes: { kind: HrOwnerAlertKind; at: Date; asks?: boolean }[], now: Date, evening: Date): boolean {
   const [first, last] = [changes[0], changes[changes.length - 1]];
-  if (first.kind === 'BANK') return true;
+  if (first.kind === 'BANK' || first.asks) return true;
   return now.getTime() - last.at.getTime() >= PAUSE || now.getTime() - first.at.getTime() >= WAITS_AT_MOST || first.at < evening;
 }

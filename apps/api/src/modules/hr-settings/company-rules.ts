@@ -19,8 +19,12 @@ export type RuleValues = {
   LEAVE_YEAR_START: number;
   /** The first day on which leave is kept here, the first of a month such as 2027-01-01; null: not set, and no leave yet. */
   LEAVE_FROM: string | null;
+  /** What happens with leave that the balance does not cover. UNPAID: the days that are missing are unpaid. REFUSE: it is not recorded. Asked for the day on which it is recorded. */
+  NOT_ENOUGH_LEAVE: 'UNPAID' | 'REFUSE';
   /** Where the days of a month come from for the pay. TYPED: HR types them. Null: nobody has chosen yet. */
   DAYS_FROM: 'TYPED' | null;
+  /** What happens with a change of pay or of an account by anybody but the Owner. OWNER: it counts at once, and the Owner is told. OWNER_ALL: it waits until the Owner says yes. Asked for the day of the change. */
+  PAYROLL_APPROVAL: 'OWNER' | 'OWNER_ALL';
 };
 export type RuleKey = keyof RuleValues;
 
@@ -41,6 +45,8 @@ type Rule<V> = {
   starts: 'NOW' | 'DAY' | 'MONTH';
   /** The switch the setting came with. For a company without it there is no such setting. */
   feature?: WorkflowFeature;
+  /** Whether a change of it needs a fresh code. */
+  needsCode?: boolean;
 };
 
 export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
@@ -50,7 +56,9 @@ export const COMPANY_RULES: { readonly [K in RuleKey]: Rule<RuleValues[K]> } = {
   CORRECTION_DAYS: { start: 7, part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-attendance' },
   LEAVE_YEAR_START: { start: 1, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW', feature: 'hr-leave' },
   LEAVE_FROM: { start: null, part: 'PEOPLE', whoMayChange: 'HR', starts: 'NOW', feature: 'hr-leave' },
+  NOT_ENOUGH_LEAVE: { start: 'UNPAID', part: 'PEOPLE', whoMayChange: 'HR', starts: 'DAY', feature: 'hr-leave' },
   DAYS_FROM: { start: null, part: 'PAYROLL', whoMayChange: 'HR', starts: 'MONTH', feature: 'hr-payroll' },
+  PAYROLL_APPROVAL: { start: 'OWNER', part: 'PAYROLL', whoMayChange: 'OWNER', starts: 'NOW', feature: 'hr-payroll', needsCode: true },
 };
 
 export const RULE_KEYS = Object.keys(COMPANY_RULES) as RuleKey[];
