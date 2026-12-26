@@ -691,6 +691,8 @@ model Company {
   hrPayInputs                 HrPayInput[]
   hrOwed                      HrOwed[]
   payslipStatutory            PayslipStatutory[]
+  payslipVersions             PayslipVersion[]
+  payslipFiles                PayslipFile[]
   hrNotices                   HrNotice[]
   hrNoticeAnswers             HrNoticeAnswer[]
   hrLeaveTypes                HrLeaveType[]
@@ -12149,6 +12151,7 @@ model Employee {
   ptChoices     HrPtChoice[]
   payInputs     HrPayInput[]
   owed          HrOwed[]
+  payslipVersions PayslipVersion[]
   /// Their invitation to the HR app, and the login it became.
   staffLogin    StaffLogin?
   /// The phones they used the HR app on.
@@ -14478,6 +14481,9 @@ model Payslip {
   net          Decimal      @default(0) @db.Decimal(14, 2)
   /// What it was calculated from (calcHash in modules/payroll/month/month-lines.ts). Empty in a SIMPLE run.
   calcHash     String?      @map("calc_hash") @db.Char(64)
+  /// What is printed beside the lines, as it was at the review (Printed in modules/payroll/run/printed.ts). Null in a draft and
+  /// in every SIMPLE run.
+  printed      Json?
   lines        PayslipLine[]
   statutory    PayslipStatutory[]
   run          PayrollRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
@@ -14527,6 +14533,63 @@ model PayslipStatutory {
   @@id([payslipId, month])
   @@index([companyId, month])
   @@map("payslip_statutory")
+}
+
+/// Payroll: a payslip that was given out. It stays when the run is sent back, and the next one has a higher number. At most one
+/// for a run, person and month is not taken back, by partial index payslip_versions_one_released_key (Prisma cannot express it).
+model PayslipVersion {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @map("company_id") @db.Uuid
+  employeeId    String    @map("employee_id") @db.Uuid
+  /// Plain ids, so it outlives the run and the payslip.
+  runId         String    @map("run_id") @db.Uuid
+  payslipId     String    @map("payslip_id") @db.Uuid
+  /// The first day of the salary month, by a check in the migration.
+  month         DateTime  @db.Date
+  version       Int
+  /// Of a run that only the Owner sees.
+  ownerOnly     Boolean   @map("owner_only")
+  /// All that is on it (KeptPayslip in modules/payroll/payslips/kept-payslip.ts).
+  printed       Json
+  releasedById  String    @map("released_by_id") @db.Uuid
+  releasedAt    DateTime  @map("released_at") @db.Timestamptz(6)
+  /// When the person opened it first, in the HR app.
+  openedAt      DateTime? @map("opened_at") @db.Timestamptz(6)
+  takenBackById String?   @map("taken_back_by_id") @db.Uuid
+  takenBackAt   DateTime? @map("taken_back_at") @db.Timestamptz(6)
+  /// How often its PDF was begun, and when it is tried again.
+  fileTries     Int       @default(0) @map("file_tries")
+  fileNextAt    DateTime? @map("file_next_at") @db.Timestamptz(6)
+  /// Where the last try puts the PDF, also when it breaks off.
+  fileKey       String?   @map("file_key")
+  /// Why the last try failed, when somebody in the company can put it right (FileProblem in modules/payroll/payslips/release-state.ts).
+  fileProblem   String?   @map("file_problem") @db.VarChar(20)
+
+  company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee     @relation(fields: [employeeId], references: [id], onDelete: NoAction)
+  file     PayslipFile?
+
+  @@unique([runId, employeeId, month, version])
+  @@index([companyId, employeeId])
+  @@map("payslip_versions")
+}
+
+/// Payroll: the encrypted PDF of such a payslip. It has the id of the version.
+model PayslipFile {
+  id         String   @id @db.Uuid
+  companyId  String   @map("company_id") @db.Uuid
+  createdAt  DateTime @map("created_at") @db.Timestamptz(6)
+  storageKey String   @map("storage_key")
+  /// The key of the file, sealed with the vault: see secret-vault/vault-crypto.ts.
+  kekId      String   @map("kek_id") @db.VarChar(32)
+  wrappedKey String   @map("wrapped_key")
+  ciphertext String
+
+  version PayslipVersion @relation(fields: [id], references: [id], onDelete: Cascade)
+  company Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("payslip_files")
 }
 
 model PayslipLine {

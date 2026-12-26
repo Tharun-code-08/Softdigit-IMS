@@ -9,19 +9,12 @@ import { Badge, Button, Card, CardTitle, EmptyState, Note } from '../ui/basics';
 import { RowMenu } from '../ui/dialogs';
 import { formatSize } from '../ui/FileField';
 import { Loaded } from '../ui/page';
+import { saveFile } from '../ui/save-file';
 import { DataTable, type Column } from '../ui/table';
 import { AddDocumentDialog, ChangeDocumentDialog, DeleteDocumentDialog, PictureDialog } from './DocumentDialogs';
 import { documentName, endStatus, inOrder, kindText } from './document-text';
 
 type Open = { window: 'add' } | { window: 'change' | 'delete'; document: EmployeeDocument } | { window: 'picture'; title: string; picture: Blob } | null;
-
-function saveFile(file: Blob, name: string) {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(file);
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 0);
-}
 
 type Props = {
   employeeId: string;
