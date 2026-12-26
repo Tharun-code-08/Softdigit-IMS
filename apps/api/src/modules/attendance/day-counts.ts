@@ -26,14 +26,22 @@ export function countDays(days: MonthDay[]): { waiting: number; late: number; ab
 }
 
 /**
- * A forgotten check-out: the last check-in that counts has no check-out from the phone, and the last time for it is over.
+ * A forgotten check-out: the last check-in that counts has no check-out from the phone, and the last time for it is over. Or
+ * somebody came back after the work without one.
  * Only the check-ins are looked at, so a typed or confirmed time changes nothing. Somebody whose check-out was refused or
  * rejected did not forget it. Nobody has to check out where HR marks the day or no check-in is needed, or on a whole day of leave.
  */
 export function forgotCheckOut({ date, state, shift, leave, permissions, way, punches }: Pick<Day, 'date' | 'state' | 'shift' | 'leave' | 'permissions' | 'way' | 'punches'>, { now, timeZone }: Pick<Asked, 'now' | 'timeZone'>): boolean {
   const span = shiftSpan({ date, shift }, timeZone);
-  const last = punches.map((punch) => punch.kind === 'IN' && isCounted(punch)).lastIndexOf(true);
+  const isIn = (punch: Day['punches'][number]) => punch.kind === 'IN' && isCounted(punch);
+  const last = punches.map(isIn).lastIndexOf(true);
   const work = workSpan(span, leave, permissionSpans({ date, shift, permissions }, timeZone));
   if (!work || way !== 'PHONE' || state === 'NO_ATTENDANCE' || last < 0) return false;
-  return !punches.slice(last + 1).some(({ kind }) => kind === 'OUT') && now.getTime() > lastCheckOut(span, Date.parse(punches[last].time), work)!;
+  const cameBack = punches.some((punch, index) => {
+    if (!isIn(punch) || Date.parse(punch.time) < work.to) return false;
+    // Refused and rejected check-outs are looked at here too.
+    const before = punches.slice(0, index).filter((one) => one.kind === 'OUT' || isIn(one)).at(-1);
+    return before?.kind === 'IN' && Date.parse(before.time) < work.to;
+  });
+  return cameBack || (!punches.slice(last + 1).some(({ kind }) => kind === 'OUT') && now.getTime() > lastCheckOut(span, Date.parse(punches[last].time), work)!);
 }

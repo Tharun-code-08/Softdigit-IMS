@@ -142,9 +142,9 @@ export function TenantBillingPage() {
       header: <span className="sr-only">Actions</span>,
       className: 'text-right',
       cell: (p) =>
-        p.status === 'paid' && p.method ? (
-          <button type="button" className="whitespace-nowrap text-sm text-slate-700 underline" onClick={() => setRefunding(p)} aria-label={`Refund or credit the payment of ${paise(p.amountPaise)} on ${day(p.consumedAt ?? p.createdAt)}`}>
-            Refund…
+        (p.status === 'paid' || p.status === 'refunded') && p.method ? (
+          <button type="button" className="whitespace-nowrap text-sm text-slate-700 underline" onClick={() => setRefunding(p)} aria-label={`${p.status === 'paid' ? 'Refund or credit' : 'Credit'} the payment of ${paise(p.amountPaise)} on ${day(p.consumedAt ?? p.createdAt)}`}>
+            {p.status === 'paid' ? 'Refund…' : 'Credit note…'}
           </button>
         ) : null,
     },

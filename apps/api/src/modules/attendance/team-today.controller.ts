@@ -20,7 +20,7 @@ import { TeamTodayService } from './team-today.service';
 @AuthenticatedOnly('only the people who report to the caller; for an Owner everybody')
 @ApiResponse({ status: 400, description: 'details.field names the field that is wrong. Without it: not called from the HR app.' })
 @ApiResponse({ status: 401, description: 'PHONE_SIGNED_OUT: this phone was signed out and has no newer sign-in.' })
-@ApiResponse({ status: 403, description: 'ATTENDANCE_OFF.' })
+@ApiResponse({ status: 403, description: 'ATTENDANCE_OFF, or NO_TEAM: the last working day of the caller is over.' })
 @Controller('hr/team')
 export class TeamTodayController {
   constructor(private readonly team: TeamTodayService) {}

@@ -110,7 +110,7 @@ export function toExcel(data: Record<string, unknown>, reportType: string): stri
     const header = multiple ? [`${section.name}`] : [];
     const lines = [
       ...header.map(cell),
-      ...columns.map(cell),
+      columns.map(cell).join(''),
       ...section.rows.map((row) => columns.map((column) => cell(flatten((row ?? {})[column]))).join('')),
     ].join('</Row><Row>');
     return `<Worksheet ss:Name="${escapeXml(safeSheetName(section.name, reportType, multiple ? undefined : reportType))}"><Table>${lines ? `<Row>${lines}</Row>` : ''}</Table></Worksheet>`;

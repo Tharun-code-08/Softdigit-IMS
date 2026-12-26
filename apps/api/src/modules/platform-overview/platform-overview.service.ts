@@ -205,7 +205,7 @@ export class PlatformOverviewService {
           where: { companyId },
           orderBy: { createdAt: 'desc' },
           take: 10,
-          select: { id: true, plan: true, amountPaise: true, status: true, createdAt: true },
+          select: { id: true, plan: true, amountPaise: true, refundedPaise: true, status: true, createdAt: true },
         }),
       ]);
       const revenue = (await this.figures.compute(now, companyId)).perShop.get(companyId);

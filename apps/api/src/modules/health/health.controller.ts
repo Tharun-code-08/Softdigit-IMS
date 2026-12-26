@@ -11,7 +11,7 @@ export class HealthController {
   constructor(private healthService: HealthService) {}
 
   @Public()
-  @SkipThrottle()
+  @SkipThrottle({ global: true })
   @Get()
   @HttpCode(HttpStatus.OK)
   health() {
@@ -22,7 +22,7 @@ export class HealthController {
   }
 
   @Public()
-  @SkipThrottle()
+  @SkipThrottle({ global: true })
   @Get('live')
   @HttpCode(HttpStatus.OK)
   live() {
