@@ -42,7 +42,7 @@ export const rowOf = ({ line, partId }: Pick<Amount, 'line' | 'partId'>, parts: 
 
 /** An approved run. `month`: 'January 2027'. `entryNo`: how often its entry was turned round before. */
 export type RunApprovedFact = { companyId: string; userId: string; runId: string; entryNo: number; day: Date; month: string; amounts: SalaryAmount[]; chosen: Chosen };
-export type MoneySource = 'PAYROLL_PAYMENT' | 'PAYROLL_ADVANCE' | 'PAYROLL_DUES';
+export type MoneySource = 'PAYROLL_PAYMENT' | 'PAYROLL_ADVANCE' | 'PAYROLL_DUES' | 'PAYROLL_DUES_CHARGE';
 /** Money that left (`out`) or came back. `accountId`, `shopId`: the bank or cash account, and the shop where its one line stands. */
 export type MoneyMove = {
   companyId: string; userId: string; source: MoneySource; id: string; out: boolean; day: Date; accountId: string; shopId: string; reference: string; text: string; amounts: Amount[];

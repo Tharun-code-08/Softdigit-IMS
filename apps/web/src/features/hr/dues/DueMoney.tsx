@@ -3,10 +3,11 @@ import { useMoneyAccounts } from '@/hooks/use-pay-books';
 import type { Due, PaymentInBooks } from '@/hooks/use-dues';
 import { Banner, LoadProblem } from '../ui/basics';
 import { Checkbox, SelectField } from '../ui/fields';
+import { rupees } from '../payroll/payroll-format';
 import { DUE_KINDS } from './due-text';
 
 /** The server says the same sentence for a due that others do not see. */
-const SHOWS = 'Everybody who can open the books sees this payment and what it is for, but no name.';
+const SHOWS = 'Everybody who can open the books sees this payment, what it is for and how much of it each shop has, but no name.';
 
 /** Which account of the books the money left. Only on a day on which the books are in use. `holdsHidden`: the Owner has said that others do not see this payment. */
 export function useDueMoney(due: Due, date: string, holdsHidden: boolean) {
@@ -40,10 +41,11 @@ export function DueMoneyFields({ due, money, error }: { due: Due; money: ReturnT
         : <SelectField label="Paid from" helper="The bank or cash account in the books." placeholder="Choose an account" value={accountId} onChange={pick} options={accounts.map(({ id, name }) => ({ value: id, label: name }))} error={error} />}
       {needsTick && (
         <>
-          <Checkbox showLabel label={`The unpaid ${DUE_KINDS[due.kind]} stands in the books already.`} checked={isUnpaidThere} onChange={setUnpaidThere} />
+          <Checkbox showLabel label={`${rupees(due.books?.notBooked ?? 0)} of unpaid ${DUE_KINDS[due.kind]} stand in the books already.`} checked={isUnpaidThere} onChange={setUnpaidThere} />
           <p className="hr-foot text-hr-muted">A run behind this made no entry in the books. If the amount does not stand there, ask your accountant to enter it first.</p>
         </>
       )}
+      {Number(due.books?.noPay) > 0 && <Banner tone="warning" title={`${rupees(due.books!.noPay)} of this is professional tax that no salary took.`} message="The books have no entry for it, so this amount stays open there, on the account for professional tax. Your accountant can say what to do with it." />}
       {mustKnow && (
         <>
           <Banner tone="warning" title={mustKnow} />

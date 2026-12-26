@@ -12,6 +12,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { recordHrChange, recordLoginEvent } from '../employees/hr-history';
 import type { HidePayDto, HidePayResult, PayInBooksDto } from './dto/hide-pay.dto';
+import { isInPaidDue } from './dues/due-stands';
 import { payMonth } from './month-pay';
 import { PayrollService } from './payroll.service';
 import { assertOwnersRunsTake, keepPlaces } from './run/owners-finished';
@@ -41,7 +42,7 @@ export class HiddenPayService {
     ]);
     // The entry of a run that was sent back stays there, and nobody knows any more who was in it: rather said once too often than never.
     const mayHaveBeenIn = sentBack.some(({ periodYear, periodMonth }) => !person?.joiningDate || payMonth(periodYear, periodMonth).end >= person.joiningDate);
-    return { inBooks: payslip !== null || payment !== null || mayHaveBeenIn };
+    return { inBooks: payslip !== null || payment !== null || mayHaveBeenIn || (await isInPaidDue(this.prisma, companyId, employeeId)) };
   }
 
   async set(user: RequestUser, employeeId: string, { hidden, reason }: HidePayDto): Promise<HidePayResult> {

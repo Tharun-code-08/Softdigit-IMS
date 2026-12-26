@@ -184,6 +184,12 @@ export class DuePaymentDto {
 
   @ApiProperty({ type: String, nullable: true, example: '1121 Bank', description: 'The account in the books that the money left. Null: the payment made no entry' })
   account!: string | null;
+
+  @ApiProperty({ description: 'A newer payment stands in the books, so that one has to be taken back before this one' })
+  newerFirst!: boolean;
+
+  @ApiProperty({ type: String, nullable: true, example: '690.00', description: 'So much of its entry is tax that no pay took. It stays open in the books. Null: nothing' })
+  staysOpen!: string | null;
 }
 
 export class DueFileDto {
@@ -266,8 +272,8 @@ export class DueDto {
   @ApiProperty({ description: 'Only for the Owner: somebody whose pay is hidden worked here in the month and is in no approved run of it, so a payment has to say with holdsHidden whether it is also for them' })
   asksWhose!: boolean;
 
-  @ApiProperty({ type: Object, nullable: true, description: '{ notThere, mustKnow }. notThere: a run behind it made no entry in the books. mustKnow: what the Owner has to confirm before a payment goes into the books. Null while the books are not in use, and where `paid` is' })
-  books!: { notThere: boolean; mustKnow: string | null } | null;
+  @ApiProperty({ type: Object, nullable: true, description: '{ notThere, notBooked, noPay, mustKnow }. notThere: runs without an entry in the books owe notBooked of what is open. noPay: so much of what is open is tax that no pay took, and stays open in the books. mustKnow: what the Owner has to confirm before a payment goes into the books. Null while the books are not in use, and where `paid` is' })
+  books!: { notThere: boolean; notBooked: string; noPay: string; mustKnow: string | null } | null;
 
   @ApiProperty({ type: String, nullable: true, example: '2027-01', description: 'Only for the half-year in which the new payroll began: professional tax that was taken before this month is not in the amount' })
   takenBefore!: string | null;

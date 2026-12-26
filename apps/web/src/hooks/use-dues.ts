@@ -13,6 +13,10 @@ export type DuePayment = {
   takenBack: { by: string; at: string; reason: string } | null;
   /** In the books, that the money left. Null: it made no entry. An older server leaves it out. */
   account?: string | null;
+  /** A newer one stands in the books and has to be taken back first. */
+  newerFirst?: boolean;
+  /** So much of it is tax that no salary took, and stays open in the books. */
+  staysOpen?: string | null;
 };
 /** `ownerOnly`: of the people whom only the Owner sees. */
 /** `people`: null for others than the Owner when the file is from before a pay was hidden. */
@@ -42,8 +46,8 @@ export type Due = {
   payments: DuePayment[] | null;
   /** Only for the Owner: a payment has to say whether it holds pay that only they see. An older server leaves it out. */
   asksWhose?: boolean;
-  /** Null while the books are not in use, and where the payments are. `notThere`: a run behind it made no entry. `mustKnow`: what the Owner has to confirm before a payment. */
-  books?: { notThere: boolean; mustKnow: string | null } | null;
+  /** Null while the books are not in use, and where the payments are. `notThere`: runs without an entry owe `notBooked` of what is open. `noPay`: so much of what is open is tax that no salary took. `mustKnow`: what the Owner has to confirm before a payment. */
+  books?: { notThere: boolean; notBooked: string; noPay: string; mustKnow: string | null } | null;
   /** Only for the half-year in which the new payroll began: professional tax that was taken before this month is not in the amount. */
   takenBefore?: string | null;
   openFiles: OpenFile[];

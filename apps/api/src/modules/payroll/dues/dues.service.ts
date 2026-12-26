@@ -14,7 +14,7 @@ import { monthInWords, monthText } from '../pay-months';
 import { groupBy } from '../run-staff';
 import { money } from '../statutory/pay-view';
 import { type FiledPerson, openForFile, pfByPerson, type PfPart, stateOf, totalOf } from './due-amounts';
-import { accountName, DueBooks } from './due-books';
+import { accountName, DueBooks, isNewerInBooks } from './due-books';
 import { type Due, dueId, dueOfId, named, salaryMonthsOf } from './due-kinds';
 import { challanTwice, keyUsed, noDue, noPayment, ownersDue, runSentBack, sayWhose } from './due-refusals';
 import { asksWhose, type DueFacts, factsFor, holdsOwnersPay, inOrder, isFromBefore, isOwnersPayment, lastDaysOf, linesOf, type LoadedDues, paymentsFor, takenBefore } from './due-rules';
@@ -110,8 +110,8 @@ export class DuesService {
       if (!payment || (ownerOnly && !isOwner(user))) throw noPayment();
       // Pressed twice, or by two people: it is done, as asked.
       if (payment.takenBackAt) return;
-      await tx.hrDuePayment.update({ where: { id: paymentId }, data: { takenBackById: user.id, takenBackAt: new Date(), takeBackReason: reason } });
       await this.books.takenBack(tx, user, payment);
+      await tx.hrDuePayment.update({ where: { id: paymentId }, data: { takenBackById: user.id, takenBackAt: new Date(), takeBackReason: reason } });
       await recordAboutDue(tx, user, 'PAY_DUE_PAYMENT_TAKEN_BACK', due, ownerOnly, [...amountsOf(payment), { field: 'challan', to: payment.challan }], reason);
     });
     return this.one(user, companyId, due, today);
@@ -170,6 +170,7 @@ export class DuesService {
     const keyOf = ({ kind, period }: { kind: HrDueKind; period: Date }) => dueId({ kind, period });
     const [movedOf, paymentsOf, filesOf] = [new Map(moved.map((row) => [keyOf(row), row])), groupBy<ReadPayment>(payments, keyOf), groupBy<HrDueFile>(files, keyOf)];
 
+    const alone = hasBooks && isOwner(user) ? await this.books.standAlone(this.prisma, companyId, dues.filter(holdsOwnersPay)) : new Map<string, string>();
     return dues.map((facts) => {
       const { due, waits, owners, hasOwnersRun, parts } = facts;
       const [key, own] = [keyOf(due), movedOf.get(keyOf(due))];
@@ -178,11 +179,13 @@ export class DuesService {
       const before = takenBefore(due, loaded);
       const { shown: ofDue, paid } = paymentsFor(isOwner(user), paymentsOf.get(key) ?? [], facts, loaded);
       const { byDay, byLaw: law, dueOn } = lastDaysOf(facts, loaded, paid, own?.dueOn);
+      const live = (paymentsOf.get(key) ?? []).filter(({ takenBackAt }) => !takenBackAt).sort((a, b) => a.enteredAt.getTime() - b.enteredAt.getTime() || (a.id < b.id ? -1 : 1));
+      const inBooks = ofDue && hasBooks ? this.books.about(isOwner(user), facts, loaded, live, alone.get(key) ?? null) : null;
       const itsFiles = (filesOf.get(key) ?? []).filter(({ ownerOnly }) => !ownerOnly || isOwner(user));
       return {
         id: key, kind: due.kind, month: monthText(due.period), dueOn: dueOn && formatDay(dueOn), dueByLaw: law && formatDay(law), movedReason: own?.dueOn ? own.reason : null, version: own?.version ?? 0,
         waits, inOwnersRun: owners.size, amount: money(amount), lines: lines.map(({ name, amount: own, place, dueOn: day }) => ({ name, amount: money(own), placeId: place?.id ?? null, place: place?.name ?? null, dueOn: day ? formatDay(day) : null })),
-        paid: ofDue && money(paid), state: ofDue && !waits ? stateOf(byDay, paid, today) : null, payments: ofDue && ofDue.map((payment) => shownPayment(payment, nameOf)), asksWhose: asksWhose(isOwner(user), facts, loaded), books: ofDue && hasBooks ? this.books.about(isOwner(user), facts) : null, takenBefore: before && monthText(before),
+        paid: ofDue && money(paid), state: ofDue && !waits ? stateOf(byDay, paid, today) : null, payments: ofDue && ofDue.map((payment) => shownPayment(payment, nameOf, { live, stays: inBooks?.stays[live.indexOf(payment)] })), asksWhose: asksWhose(isOwner(user), facts, loaded), books: inBooks?.books ?? null, takenBefore: before && monthText(before),
         openFiles: due.kind === 'PF' ? openFiles(parts.pf, filesOf.get(key) ?? []) : [], files: itsFiles.map((file) => shownFile(file, nameOf, isOwner(user) || !(hasOwnersRun || isFromBefore(file.madeAt, loaded.hiddenSince)))),
       };
     });
@@ -200,8 +203,8 @@ function openFiles(parts: PfPart[], files: HrDueFile[]): OpenFileDto[] {
 }
 
 type ReadPayment = HrDuePayment & { booksAccount: { code: string; name: string } | null };
-const shownPayment = ({ id, paidOn, amount, interest, fee, challan, enteredById, enteredAt, takenBackById, takenBackAt, takeBackReason, booksAccount }: ReadPayment, nameOf: (id: string | null) => string): DuePaymentDto => ({
-  id, paidOn: formatDay(paidOn), amount: money(amount), interest: money(interest), fee: money(fee), challan, by: nameOf(enteredById), at: enteredAt.toISOString(),
+const shownPayment = ({ id, paidOn, amount, interest, fee, challan, enteredById, enteredAt, takenBackById, takenBackAt, takeBackReason, booksAccount }: ReadPayment, nameOf: (id: string | null) => string, { live, stays }: { live: ReadPayment[]; stays?: Prisma.Decimal }): DuePaymentDto => ({
+  newerFirst: !takenBackAt && live.some((one) => isNewerInBooks(one, { id, enteredAt })), staysOpen: stays?.gt(0) ? money(stays) : null, id, paidOn: formatDay(paidOn), amount: money(amount), interest: money(interest), fee: money(fee), challan, by: nameOf(enteredById), at: enteredAt.toISOString(),
   takenBack: takenBackAt && { by: nameOf(takenBackById), at: takenBackAt.toISOString(), reason: takeBackReason ?? '' }, account: accountName(booksAccount),
 });
 /** `seesCount`: somebody who is the Owner's now could be in it, and then how many were is for the Owner. */

@@ -18,6 +18,8 @@ export type Known = 'ALL' | 'OWNER' | null;
 export const knownWith = (before: Known, ownerOnly: boolean): Known => (before === 'ALL' || !ownerOnly ? 'ALL' : 'OWNER');
 export const isKnown = (isOwner: boolean, known: Known): boolean => known === 'ALL' || (isOwner && known !== null);
 
+/** What a run carries of the admin charge, or with an entry what stands in that. `shopId`: where it counts. */
+export type Charge = { isOwners: boolean; isBooked: boolean; amount: Prisma.Decimal; shopId: string | null };
 /** As it is loaded. What of it a person may hear, and whether it waits for them, says factsFor. */
 export type StoredDue = {
   due: Due;
@@ -34,8 +36,8 @@ export type StoredDue = {
   open: Known;
   /** Something was paid or filed for it. */
   kept: Known;
-  /** Of PF: a run of its month carries some of the admin charge and has no entry in the books. */
-  adminNotBooked?: Known;
+  /** Of PF: what the approved runs of its month carry of the admin charge. */
+  charges?: Charge[];
 };
 /** `waits`: what was paid or filed is there, and its run was sent back, so nothing is owed until that is approved again. */
 export type DueFacts = StoredDue & { waits: boolean };
@@ -107,8 +109,8 @@ export function takenBefore({ kind, period }: Due, { firstMonth }: Pick<LoadedDu
 
 const ofOthers = <T extends { isOwners: boolean }>(parts: readonly T[]): T[] => parts.filter(({ isOwners }) => !isOwners);
 /** Without the people whom only the Owner sees. */
-const forOthers = ({ parts: { pf, esi, pt, fund, income }, ...facts }: StoredDue): StoredDue =>
-  ({ ...facts, parts: { pf: ofOthers(pf), esi: ofOthers(esi), pt: ofOthers(pt), fund: ofOthers(fund), income: ofOthers(income) } });
+const forOthers = ({ parts: { pf, esi, pt, fund, income }, charges, ...facts }: StoredDue): StoredDue =>
+  ({ ...facts, ...(charges && { charges: ofOthers(charges) }), parts: { pf: ofOthers(pf), esi: ofOthers(esi), pt: ofOthers(pt), fund: ofOthers(fund), income: ofOthers(income) } });
 
 /** What a person may hear of a due: nothing while only the Owner has it. */
 export function factsFor(isOwner: boolean, loaded: LoadedDues, id: string): DueFacts | null {

@@ -1,28 +1,30 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
-import { type HrDuePayment, Prisma } from '@prisma/client';
+import { type HrDuePayment, type Prisma, RoleName } from '@prisma/client';
 import { LINE_NAMES, PAYROLL_PORT, type PayrollPort } from '../../../common/ledger-port/payroll-port';
 import type { RequestUser } from '../../../common/types/request-user';
 import { inWords, refused } from '../../hr-setup/refusals';
 import { PayrollBooks } from '../books/payroll-books.service';
-import { salaryAmounts } from '../books/salary-amounts';
-import { loadSlips } from '../books/slips.loader';
-import { groupBy } from '../run-staff';
-import { totalOf } from './due-amounts';
+import type { ShopDays } from '../books/shop-days';
+import { rupees } from '../statutory/covers';
+import { money } from '../statutory/pay-view';
+import { adminDue, aloneText, courseOf, entryOf, entryText, type Kept, piecesOf, totalsOf } from './due-entry';
 import { dueId } from './due-kinds';
-import { type AtShop, creditedOn, entryOf, entryText, isNotThere, type Kept, piecesOf, standsAt } from './due-entry';
-import { type DueFacts, holdsOwnersPay, linesOf, type LoadedDues } from './due-rules';
-import { APPROVED } from './dues.loader';
+import { newerFirst, noPayment } from './due-refusals';
+import { type DueFacts, holdsOwnersPay, type LoadedDues } from './due-rules';
+import { earlierOf, loadPaid, loadStands } from './due-stands';
 
 type Tx = Prisma.TransactionClient;
-const ZERO = new Prisma.Decimal(0);
 type Paid = Pick<HrDuePayment, 'id' | 'companyId' | 'amount' | 'interest' | 'fee' | 'challan' | 'paidOn' | 'ownerOnly'>;
 /** `unpaidInBooks`: somebody has said that what is owed stands there already. `knowsBooks`: whoever pays knows whom the books show it. */
 type Said = { booksAccountId: string | null; unpaidInBooks: boolean; knowsBooks: boolean };
-/** `notThere`: a run behind the due made no entry. `mustKnow`: what the one who enters a payment has to know first. */
-export type DueInBooks = { notThere: boolean; mustKnow: string | null };
+/**
+ * What the one who enters a payment has to know first. `notThere`: runs without an entry owe `notBooked` of what is open. `noPay`: so much
+ * of what is open is tax that no pay took, which no run owes in the books.
+ */
+export type DueInBooks = { notThere: boolean; notBooked: string; noPay: string; mustKnow: string | null };
 
 /** For a payment that others do not see on the page of the dues. */
-export const DUE_SHOWS = 'Everybody who can open the books sees this payment and what it is for, but no name.';
+export const DUE_SHOWS = 'Everybody who can open the books sees this payment, what it is for and how much of it each shop has, but no name.';
 
 /** What was paid for a due makes an entry in the books, in the transaction of the payment. What the books refuse is not entered here either. */
 @Injectable()
@@ -36,8 +38,24 @@ export class DueBooks {
     return (await this.port.books(db, companyId)) !== null;
   }
 
-  /** `facts`: as this person sees the due. */
-  about = (isOwner: boolean, facts: DueFacts): DueInBooks => ({ notThere: isNotThere(isOwner, facts), mustKnow: isOwner && holdsOwnersPay(facts) ? DUE_SHOWS : null });
+  /** `facts`: as this person sees the due. `paid`: its payments that count, the oldest first. `stays`: for each of them, how much of its entry stays open because no run owes it. */
+  about(isOwner: boolean, facts: DueFacts, loaded: LoadedDues, paid: readonly Counted[], alone: string | null): { books: DueInBooks; stays: Prisma.Decimal[] } {
+    const earlier = paid.map(earlierOf);
+    const { notBooked, noPay, stays } = courseOf(totalsOf(facts, loaded, earlier), earlier, facts.due.kind);
+    return { books: { notThere: notBooked.gt(0), notBooked: money(notBooked), noPay: money(noPay), mustKnow: isOwner && holdsOwnersPay(facts) ? [DUE_SHOWS, alone].filter(Boolean).join(' ') : null }, stays };
+  }
+
+  /** Whose pay can be worked out from a payment of these dues, by the id of the due: the only person of it, or whoever is the only one in a shop. For the Owner alone. */
+  async standAlone(db: Tx, companyId: string, dues: readonly DueFacts[]): Promise<Map<string, string>> {
+    const piecesFor = new Map(dues.map(({ due, parts }) => [dueId(due), new Set(piecesOf(due.kind, parts).flatMap(({ payslipId }) => payslipId ?? []))]));
+    const ids = [...new Set([...piecesFor.values()].flatMap((own) => [...own]))];
+    if (!ids.length) return new Map();
+    const slips = await db.payslip.findMany({ where: { companyId, id: { in: ids } }, orderBy: { id: 'asc' }, select: { id: true, employeeId: true, shopDays: true, employee: { select: { name: true, shopId: true } } } });
+    return new Map([...piecesFor].flatMap(([id, own]) => {
+      const text = aloneText(slips.filter((slip) => own.has(slip.id)).map(({ employeeId, shopDays, employee }) => ({ employeeId, name: employee.name, shops: (shopDays as ShopDays | null)?.map(({ shopId }) => shopId) ?? [employee.shopId ?? ''] })));
+      return text ? [[id, text] as const] : [];
+    }));
+  }
 
   /** Right after the row is written. Answers the name of the account, or null without an entry. `facts`: with everybody. */
   async paid(tx: Tx, user: RequestUser, { loaded, facts }: { loaded: LoadedDues; facts: DueFacts }, payment: Paid, { booksAccountId, unpaidInBooks, knowsBooks }: Said): Promise<string | null> {
@@ -45,13 +63,20 @@ export class DueBooks {
     const { due } = facts;
     const books = await this.port.books(tx, companyId);
     if (!books) return null;
+    const earlier = (await loadPaid(tx, companyId, due, id)).map(earlierOf);
+    const totals = totalsOf(facts, loaded, earlier);
+    const { notBooked, noPay } = courseOf(totals, earlier, due.kind);
     if (paidOn < books.startsOn) {
-      if (piecesOf(due.kind, facts.parts).some(({ isBooked }) => isBooked)) throw refused('paidOn', `What is owed stands in the books, and they start on ${inWords(books.startsOn)}. Choose that day or a later one.`);
-      return null;
+      const fits = notBooked.plus(noPay);
+      // Of a payment that is also for somebody in no run nobody here knows how much is for them.
+      if (totals.booked.lte(0) || amount.lte(fits) || (ownerOnly && !holdsOwnersPay(facts))) return null;
+      const start = inWords(books.startsOn);
+      if (fits.gt(0)) throw refused('amount', `Only ${rupees(fits)} of this was open from before the books started on ${start}. Check the day and the amount. If both are right, ask your accountant.`);
+      throw refused('paidOn', `The books started on ${start}, and all that is owed here came after that. Check the day. If it is right, ask your accountant.`);
     }
     if (!booksAccountId) throw refused('booksAccountId', 'Choose the account that the money left.');
-    if (isNotThere(true, facts) && !unpaidInBooks) {
-      const message = `The books do not have all of this, because a run behind it made no entry. Confirm that the unpaid amount stands there already, under ${LINE_NAMES[due.kind]}. If not, ask your accountant to enter it first.`;
+    if (notBooked.gt(0) && !unpaidInBooks) {
+      const message = `A run behind this made no entry in the books. Confirm that the unpaid ${rupees(notBooked)} stand there already, under ${LINE_NAMES[due.kind]}. If not, ask your accountant to enter it first.`;
       throw new ConflictException({ message, code: 'NO_APPROVAL_ENTRY' });
     }
     if (ownerOnly && !knowsBooks) throw new ConflictException({ message: `${DUE_SHOWS} Load the page again and confirm it.`, code: 'BOOKS_SHOW_PAY' });
@@ -59,10 +84,8 @@ export class DueBooks {
     const payroll = await tx.hrPayroll.findUnique({ where: { companyId }, select: { defaultShopId: true } });
     const mainShop = payroll?.defaultShopId;
     if (!mainShop) throw new ConflictException({ message: 'Choose the default shop on Pay setup first.', code: 'NO_DEFAULT_SHOP' });
-    const before = await tx.hrDuePayment.findMany({ where: { companyId, kind: due.kind, period: due.period, takenBackAt: null, id: { not: id } }, orderBy: [{ enteredAt: 'asc' }, { id: 'asc' }], select: { amount: true, booksAmounts: true } });
-    const { stands, admin } = await this.owedAt(tx, companyId, loaded, facts, mainShop);
     const amounts = entryOf({
-      kind: due.kind, stands, admin, amount, mainShop, charges: payment.interest.plus(payment.fee), earlier: before.map((one) => ({ amount: one.amount, kept: one.booksAmounts as Kept | null })),
+      kind: due.kind, stands: await loadStands(tx, companyId, loaded, facts), noPay: totals.noPay, charges: facts.charges ?? [], admin: adminDue(facts, loaded), earlier, amount, interest: payment.interest.plus(payment.fee), mainShop,
     });
     const accountId = await this.books.owedMoved(tx, user, companyId, { source: 'PAYROLL_DUES', id, out: true, day: paidOn, shopId: mainShop, amounts, reference: payment.challan, text: entryText(due), how: null, booksAccountId });
     if (!accountId) return null;
@@ -71,39 +94,24 @@ export class DueBooks {
     return accountName(booksAccount);
   }
 
-  /** The payment never was, so its entry is turned round on its own day. */
-  async takenBack(tx: Tx, user: RequestUser, { id, companyId, paidOn, booksAccountId }: Pick<HrDuePayment, 'id' | 'companyId' | 'paidOn' | 'booksAccountId'>): Promise<void> {
-    if (booksAccountId) await this.books.owedUndone(tx, user, { companyId, id, day: paidOn, source: 'PAYROLL_DUES' });
-  }
-
-  /** What the approved runs owe for the due at each shop, whether they made an entry or not: without one it was entered by hand. */
-  private async owedAt(tx: Tx, companyId: string, loaded: LoadedDues, facts: DueFacts, mainShop: string) {
-    const { due, parts } = facts;
-    const id = dueId(due);
-    const pieces = piecesOf(due.kind, parts);
-    // A payslip can bring something to several dues of a kind.
-    const everywhere = [...loaded.dues.values()].filter((one) => one.due.kind === due.kind).sort((a, b) => a.due.period.getTime() - b.due.period.getTime())
-      .flatMap((one) => [...groupBy(piecesOf(due.kind, one.parts), ({ payslipId }) => payslipId ?? '')].map(([payslipId, own]) => ({ payslipId, id: dueId(one.due), amount: totalOf(own) })));
-    const ofSlip = groupBy(everywhere, ({ payslipId }) => payslipId);
-    const ids = [...new Set(pieces.flatMap(({ payslipId }) => payslipId ?? []))];
-    const slips = await tx.payslip.findMany({ where: { companyId, id: { in: ids } }, orderBy: { id: 'asc' }, select: { id: true, runId: true, employeeId: true } });
-    const stands: AtShop[] = [];
-    for (const [runId, own] of groupBy(slips, (slip) => slip.runId)) {
-      const wanted = new Set(own.map((slip) => slip.id));
-      for (const slip of await loadSlips(tx, { id: runId, companyId }, own.map(({ employeeId }) => employeeId))) {
-        if (wanted.has(slip.id)) stands.push(...standsAt(creditedOn(due.kind, salaryAmounts(slip)), slip.shopDays, ofSlip.get(slip.id) ?? [], id));
-      }
-    }
-    if (due.kind !== 'PF') return { stands, admin: { due: ZERO, stands: ZERO, shopId: mainShop } };
-    const runs = await tx.payrollRun.findMany({
-      where: { companyId, ...APPROVED, periodYear: due.period.getUTCFullYear(), periodMonth: due.period.getUTCMonth() + 1 }, orderBy: { id: 'asc' }, select: { pfAdmin: true, bookedOn: true, bookedPfAdmin: true, adminShopId: true },
-    });
-    const charged = runs.map((run) => ({ shopId: run.adminShopId ?? mainShop, amount: run.bookedOn ? run.bookedPfAdmin! : run.pfAdmin }));
-    return {
-      stands: [...stands, ...charged],
-      admin: { due: totalOf(linesOf(facts, loaded)).minus(totalOf(pieces)), stands: totalOf(charged), shopId: charged.find((one) => !one.amount.isZero())?.shopId ?? mainShop },
-    };
+  /**
+   * The payment never was, so its entry is turned round on its own day. The entry of a newer one was worked out with this one, so that has
+   * to go first.
+   */
+  async takenBack(tx: Tx, user: RequestUser, payment: Pick<HrDuePayment, 'id' | 'companyId' | 'kind' | 'period' | 'enteredAt' | 'paidOn' | 'booksAccountId'>): Promise<void> {
+    const { id, companyId, paidOn, booksAccountId } = payment;
+    const newer = (await loadPaid(tx, companyId, payment, id)).find((one) => isNewerInBooks(one, payment));
+    // Whoever does not see that payment does not see this one either.
+    if (newer) throw newer.ownerOnly && user.role !== RoleName.OWNER ? noPayment() : newerFirst();
+    if (!booksAccountId) return;
+    for (const source of ['PAYROLL_DUES_CHARGE', 'PAYROLL_DUES'] as const) await this.books.owedUndone(tx, user, { companyId, id, day: paidOn, source });
   }
 }
+
+type Counted = Pick<HrDuePayment, 'amount' | 'booksAmounts'>;
+type Placed = Pick<HrDuePayment, 'id' | 'enteredAt'>;
+/** `one`: a payment that counts. */
+export const isNewerInBooks = (one: Placed & Pick<HrDuePayment, 'booksAccountId'>, than: Placed): boolean =>
+  one.booksAccountId !== null && (one.enteredAt > than.enteredAt || (one.enteredAt.getTime() === than.enteredAt.getTime() && one.id > than.id));
 
 export const accountName = (account: { code: string; name: string } | null): string | null => account && `${account.code} ${account.name}`;
