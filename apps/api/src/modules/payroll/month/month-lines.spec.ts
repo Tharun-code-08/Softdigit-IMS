@@ -148,10 +148,23 @@ describe('a line says what it comes from', () => {
     const lines = linesOf([perHour(90, '2026-11-10'), entry('union', 100, '2026-11-01')], [hours(100), free(0.5), extra(1.25)]);
     expect(lines.map(({ detail }) => detail)).toEqual([
       null,
-      { of: 'HOURS', amounts: [{ from: '2026-11-10', to: '2026-11-30', amount: '90.00' }], employed, hours: '100', freeDays: '0.5' },
+      { of: 'HOURS', amounts: [{ from: '2026-11-10', to: '2026-11-30', amount: '90.00' }], employed, hours: '100', freeDays: '0.5', freeDayHours: 8, rate: '90.00' },
       { of: 'EXTRA', pay: '0.00', rate: '90.00', hours: '100', extraHours: '1.25' },
     ]);
   });
+});
+
+it('the rate of a line is the average over all days that are paid by the hour, to the paisa', () => {
+  const rates = [perHour(90), perHour(100, '2026-11-11'), entry('rent', 33.33, '2026-01-01', PERCENT)];
+  const lines = linesOf(rates, [hours(150), free(2), extra(3)]);
+  // 90 for 10 days and 100 for 20 days: 96.666...
+  expect(lines.map(({ name, amount, detail }) => [name, amount.toFixed(2), detail?.of !== 'MONTH' && detail?.of !== 'HOLIDAY' && detail?.rate])).toEqual([
+    ['Basic pay', '16046.67', '96.67'], ['House rent', '5348.35', '32.22'], ['Extra time', '773.31', '128.89'],
+  ]);
+  expect(linesOf([perHour(90), perHour(100, '2026-11-16')], [hours(200)])[0].detail).toMatchObject({ rate: '95.00' });
+  // Paid from the 16th only, beside pay for the whole month: half of it counts.
+  const [, rent] = linesOf([perHour(90), entry('rent', 10, '2026-11-16', { payType: 'HOURLY' })], [hours(200)]);
+  expect([rent.amount.toFixed(2), rent.detail]).toEqual(['1000.00', expect.objectContaining({ rate: '5.00' })]);
 });
 
 describe('the fingerprint of a payslip', () => {

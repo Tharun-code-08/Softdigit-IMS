@@ -28,7 +28,8 @@ type Piece = { from: string; to: string; amount: string };
 type Days = { from: string; to: string };
 export type LineDetail =
   | { of: 'MONTH'; amounts: Piece[]; monthDays: number; employed: Days; unpaidDays: string; reduced: boolean }
-  | { of: 'HOURS'; amounts: Piece[]; employed: Days; hours: string; freeDays: string }
+  /** `rate`: the average an hour, for the hours and for the free days. `freeDayHours`: so many hours a free day counts. */
+  | { of: 'HOURS'; amounts: Piece[]; employed: Days; hours: string; freeDays: string; freeDayHours: number; rate: string }
   /** `pay`: the earnings per month. `rate`: those per hour. Extra time is paid at twice the two together. */
   | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string }
   | { of: 'HOLIDAY'; dayPay: string; days: string };
@@ -93,8 +94,11 @@ export function monthPay(pays: readonly PartPay[], days: TypedDays, employed: Sp
     return ofPart(pay, amount, { of: 'MONTH', amounts: piecesOf(pay), monthDays: month.days, employed: span, unpaidDays: unpaidDays.toString(), reduced });
   };
   const hourly = (pay: PartPay) => {
-    const amount = rounded({ top: allDays([pay]).times(freeDays.times(HOURS_A_DAY).plus(hours)), bottom: hourlyDays });
-    return ofPart(pay, amount, { of: 'HOURS', amounts: piecesOf(pay), employed: span, hours: hours.toString(), freeDays: freeDays.toString() });
+    const average = { top: allDays([pay]), bottom: hourlyDays };
+    const amount = rounded(average, freeDays.times(HOURS_A_DAY).plus(hours));
+    return ofPart(pay, amount, {
+      of: 'HOURS', amounts: piecesOf(pay), employed: span, hours: hours.toString(), freeDays: freeDays.toString(), freeDayHours: HOURS_A_DAY, rate: money(rounded(average)),
+    });
   };
   const deduction = (pay: PartPay) => ofPart(pay, pay.amounts.at(-1)!.amount, null);
   const lines = pays.map((pay) => (isEarning(pay) ? (pay.payType === 'HOURLY' ? hourly(pay) : monthly(pay)) : deduction(pay)));
