@@ -15,6 +15,7 @@ import { TeamController } from '../hr-leave/team.controller';
 import { MyNoticesController } from '../hr-messages/my-notices.controller';
 import { MyNoticeController } from '../hr-notice/my-notice.controller';
 import { MyPermissionController } from '../hr-permission/my-permission.controller';
+import { HealthController } from '../health/health.controller';
 import { HrAppController } from './hr-app.controller';
 
 /** Counts as the script in ThrottlerRedisStorage does: a counter for each key, and a block once it is above the limit. */
@@ -67,6 +68,9 @@ describe('how often one internet address may call the HR app', () => {
     emailCode: () => http().post('/auth/mobile/phone/email/verify').send({ ticket: 'ticket', code: '000000' }),
     login: () => http().post('/auth/mobile/login').send({ email: 'person@example.com', password: 'x' }),
     me: () => http().get('/auth/me'),
+    health: () => http().get('/health'),
+    live: () => http().get('/health/live'),
+    ready: () => http().get('/health/ready'),
   };
   /** Sends as many, 20 at a time. How many of them the limit refused. */
   const refused = async (name: keyof typeof calls, times: number) => {
@@ -82,7 +86,7 @@ describe('how often one internet address may call the HR app', () => {
     const module = await Test.createTestingModule({
       // The numbers of a server without settings of its own.
       imports: [ThrottlerModule.forRoot({ storage: new ThrottlerRedisStorage(redis as never), throttlers: namedThrottlers({ get: () => undefined }) })],
-      controllers: [HrAppController, PunchesController, MyAttendanceController, MyCorrectionsController, MyLeaveController, MyPermissionController, TeamController, MyNoticeController, MyNoticesController, AuthController],
+      controllers: [HealthController, HrAppController, PunchesController, MyAttendanceController, MyCorrectionsController, MyLeaveController, MyPermissionController, TeamController, MyNoticeController, MyNoticesController, AuthController],
       providers: [{ provide: APP_GUARD, useClass: SecurityThrottlerGuard }],
     })
       .useMocker(() => new Proxy({}, { get: (_, name) => (name === 'then' ? undefined : async () => ({ accessToken: 'a', refreshCookieValue: 'r', user: {} })) }))
@@ -103,6 +107,12 @@ describe('how often one internet address may call the HR app', () => {
     const limits = { start: 600, attendance: 600, days: 600, checkIn: 600, photo: 600, corrections: 600, askCorrection: 600, cancelCorrection: 600, leave: 600, permission: 600, askLeave: 600, team: 600, decide: 600, notice: 600, answer: 600, renewal: 300, code: 60, signIn: 60, emailCode: 60 } as const;
     for (const [name, limit] of Object.entries(limits)) expect([name, await refused(name as keyof typeof limits, limit), await refused(name as keyof typeof limits, 2)]).toEqual([name, 0, 2]);
   }, 120_000);
+
+  it('whether the server is there has no limit: the app asks before each renewal', async () => {
+    expect([await refused('live', 700), await refused('health', 700)]).toEqual([0, 0]);
+    // This one asks the database and Redis.
+    expect([await refused('ready', 120), await refused('ready', 1)]).toEqual([0, 1]);
+  }, 60_000);
 
   it('the other addresses keep theirs', async () => {
     expect([await refused('login', 10), await refused('login', 1)]).toEqual([0, 1]);
