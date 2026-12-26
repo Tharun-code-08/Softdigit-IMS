@@ -38,6 +38,7 @@ const NAME = { select: { name: true } } as const;
 type Standing = Prisma.HrMonthLockGetPayload<{ include: { lockedBy: typeof NAME } }>;
 /** What is known of the months of a company. `runs`: by the month, the pay run that pays it. */
 type Months = { closeFrom: Date | null; locks: Standing[]; runs: Map<string, PayrollRunStatus>; clock: Clock };
+type OpenDays = { name: string; employeeCode: string; month: string };
 
 /** Closes a month: nothing about its days changes any more, and payroll reads the copy. */
 @Injectable()
@@ -55,6 +56,8 @@ export class HrMonthsService {
     if (!months.closeFrom) return [];
     const people = await this.prisma.hrLockedPerson.groupBy({ by: ['lockId'], where: { companyId, lock: { reopenedAt: null } }, _count: { _all: true } });
     const alone = await this.prisma.hrMonthLock.findMany({ where: { companyId, employeeId: { not: null }, reopenedAt: null }, select: { month: true, employeeId: true } });
+    const last = lastLocked(months);
+    const openDays = last && months.closeFrom <= last ? await this.openDaysOf(this.prisma, companyId, months.closeFrom, last) : [];
     const countOf = new Map(people.map(({ lockId, _count }) => [lockId, _count._all]));
     const all: MonthDto[] = [];
     for (let month = months.closeFrom; formatDay(month) <= months.clock.today; month = nextMonth(month)) {
@@ -65,6 +68,7 @@ export class HrMonthsService {
         month: key, status: !lock ? 'OPEN' : months.runs.get(key) === 'PAID' ? 'PAID' : 'LOCKED', version: lock?.version ?? null, lockedAt: lock?.lockedAt.toISOString() ?? null, lockedBy: lock?.lockedBy?.name ?? null,
         people: lock ? (countOf.get(lock.id) ?? 0) : null, closedAlone: new Set(alone.filter((one) => one.month.getTime() === month.getTime()).map(({ employeeId }) => employeeId)).size,
         run: months.runs.get(key) ?? null, whyNotLock, whyNotReopen: told(whyNotReopen, key),
+        notClosed: whoHasOpenDays(openDays.filter((one) => one.month === key)),
       });
     }
     return all.reverse();
@@ -249,8 +253,8 @@ export class HrMonthsService {
     const code = this.whyStaysOpen(months, month);
     if (code) return told(code, monthKey(month));
     const last = new Date(month.getTime() - 24 * 3600_000);
-    const [first, ...others] = months.closeFrom! <= last ? await this.openDaysOf(db, companyId, months.closeFrom!, last) : [];
-    return first ? { code: 'EARLIER_MONTH', text: personHasOpenDays(first, new Set(others.map(({ employeeCode }) => employeeCode).filter((code) => code !== first.employeeCode)).size) } : null;
+    const text = whoHasOpenDays(months.closeFrom! <= last ? await this.openDaysOf(db, companyId, months.closeFrom!, last) : []);
+    return text ? { code: 'EARLIER_MONTH', text } : null;
   }
 
   private whyStaysOpen(months: Months, month: Date): WhyNot | null {
@@ -264,8 +268,8 @@ export class HrMonthsService {
   }
 
   /** Who has days in these closed months that are in no copy: HR added them late, or another joining day or last day made more days. */
-  private openDaysOf(db: Pick<Tx, '$queryRaw'>, companyId: string, first: Date, last: Date): Promise<{ name: string; employeeCode: string; month: string }[]> {
-    return db.$queryRaw<{ name: string; employeeCode: string; month: string }[]>`
+  private openDaysOf(db: Pick<Tx, '$queryRaw'>, companyId: string, first: Date, last: Date): Promise<OpenDays[]> {
+    return db.$queryRaw<OpenDays[]>`
       SELECT e.name, e.employee_code AS "employeeCode", to_char(m.month, 'YYYY-MM') AS month
       FROM employees e CROSS JOIN generate_series(${first}::date, ${last}::date, interval '1 month') AS m(month)
       CROSS JOIN LATERAL (SELECT GREATEST(COALESCE(e.joining_date, m.month::date), m.month::date) AS first, LEAST(COALESCE(e.exit_date, 'infinity'::date), (m.month + interval '1 month - 1 day')::date) AS last) AS d
@@ -319,4 +323,5 @@ function whyStaysClosed({ locks, runs }: Months, month: Date): WhyNot | null {
 function countsOf(lines: readonly { code: Blocker }[]): Partial<Record<Blocker, number>> {
   return Object.fromEntries(BLOCKERS.flatMap((code) => { const count = lines.filter((line) => line.code === code).length; return count ? [[code, count]] : []; }));
 }
+const whoHasOpenDays = ([first, ...others]: OpenDays[]): string | null => (first ? personHasOpenDays(first, new Set(others.map(({ employeeCode }) => employeeCode).filter((code) => code !== first.employeeCode)).size) : null);
 const countChanges = ({ people, days }: { people: number; days: number }): HrChange[] => [{ field: 'people', from: null, to: String(people) }, { field: 'days', from: null, to: String(days) }];

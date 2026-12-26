@@ -109,7 +109,7 @@ describe('Home', () => {
     open();
     expect(await screen.findByText('No document ends within the next 30 days.')).toBeInTheDocument();
     for (const text of [
-      'Everybody has a salary, and a bank account or a UPI ID.', 'Nothing waits for you.', 'No payroll run has been started yet.',
+      'Everybody has a salary, and a bank account or a UPI ID.', 'Nothing waits for you alone.', 'No payroll run has been started yet.',
       'Nobody is new or has left, and no bank account and no salary was changed.', 'Nobody but an Owner changed settings, check-in rules, shifts or holidays.',
     ]) expect(screen.getByText(text)).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Late' })).not.toBeInTheDocument();
@@ -164,12 +164,12 @@ describe('to do', () => {
     const needsYou = await card('Needs you');
     expect(needsYou.getByRole('link')).toHaveTextContent('Approvals for you alone: 3');
     expect(needsYou.getByRole('link')).toHaveAttribute('href', '/hr/approvals?for=owner');
-    expect(needsYou.queryByText('Nothing waits for you.')).not.toBeInTheDocument();
+    expect(needsYou.queryByText('Nothing waits for you alone.')).not.toBeInTheDocument();
     expect((await card('To do')).queryByText(/for the Owner/)).not.toBeInTheDocument();
     unmount();
     answers['/hr-approvals/counts'] = () => waiting({ DAY: 4 });
     open();
-    expect(await screen.findByText('Nothing waits for you.')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing waits for you alone.')).toBeInTheDocument();
   });
 
   it('that does not load says so, and no block claims that nothing waits', async () => {
@@ -178,11 +178,11 @@ describe('to do', () => {
     answers['/hr-approvals/counts'] = () => { if (isDown) throw new Error('down'); return waiting(); };
     open();
     expect(await screen.findByText('The list of what is to do did not load')).toBeInTheDocument();
-    expect(screen.queryByText('Nothing waits for you.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Nothing waits for you alone.')).not.toBeInTheDocument();
     isDown = false;
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Nothing about attendance waits for HR.')).toBeInTheDocument();
-    expect(screen.getByText('Nothing waits for you.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing waits for you alone.')).toBeInTheDocument();
   });
 });
 
