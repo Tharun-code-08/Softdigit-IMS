@@ -533,6 +533,23 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
   });
 
   describe('a month that is paid already', () => {
+    it('arrears hold the month that they are for, also of a part that adds nothing to the wages for PF and ESI', async () => {
+      const own = await payCompany(DECEMBER);
+      at('2027-01-02');
+      const asha = await paid(own, 'Asha', 12_000);
+      const { id: rent } = await prisma.salaryComponent.create({ data: { companyId: own.companyId, code: 'RENT', name: 'House rent', kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE' } });
+      const since = parseDay('2026-01-01');
+      await prisma.employeeSalaryStructureLine.create({ data: { companyId: own.companyId, employeeId: asha, componentId: rent, amount: 4_000, payType: 'MONTHLY', typedOn: since, createdAt: since, effectiveFrom: since } });
+      const december = await finished(own, DECEMBER);
+      await as(own, () => payroll.addStructureLine(own.owner, asha, { componentId: rent, amount: 6_000, effectiveFrom: '2026-12-01', reason: 'As agreed' }));
+      const january = await finished(own, JANUARY);
+      expect(linesOf(await read(own, january), asha)).toContain('Arrears for December 2026 2000.00');
+      expect(await prisma.payslipStatutory.findFirst({ where: { payslip: { runId: january }, month: monthStart(DECEMBER) } })).toMatchObject({ wages: new Prisma.Decimal(0) });
+      expect(await outcome(sendBack(own, december))).toBe('409 LATER_RUN_USES_IT');
+      await sendBack(own, january);
+      expect(await outcome(sendBack(own, december))).toBe('done');
+    });
+
     it('too little comes as arrears with the next run, and the raise costs PF', async () => {
       const own = await payCompany();
       const asha = await paid(own, 'Asha');

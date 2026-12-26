@@ -18,9 +18,10 @@ export const isThereFor = (user: RequestUser, { ownerOnly }: Pick<PayrollRun, 'o
 export async function knownRun(db: Pick<Prisma.TransactionClient, 'payrollRun' | 'payslip' | 'hrRunPerson'>, user: RequestUser, runId: string): Promise<PayrollRun> {
   const run = await db.payrollRun.findUnique({ where: { id: runId } });
   if (!run || run.companyId !== requireCompanyId(user) || !isThereFor(user, run)) throw notFound();
+  if (run.method !== 'FULL') return run;
   // A draft that was given up, and stays only for its bank files.
   if (isOtherType(run.type) && !(await db.hrRunPerson.findFirst({ where: { runId }, select: { runId: true } }))) throw notFound();
-  if (run.method !== 'FULL' || user.role === RoleName.OWNER) return run;
+  if (user.role === RoleName.OWNER) return run;
   if ((await runsNotThere(db, user, { id: runId })).size) throw notFound();
   return run;
 }
