@@ -66,12 +66,13 @@ beforeEach(() => {
   api.post.mockResolvedValue(ok({}));
 });
 afterEach(() => { vi.useRealTimers(); });
+const NOT_BOOKED = 'This run and its payments are not in the books. Ask your accountant to enter them.';
 
 describe('before the yes', () => {
   const WILL = 'With your yes the run goes into the books on Sunday 31 January 2027. Later each payment is an entry of its own: whoever can open the books sees its amount, but no name.';
 
   it.each([
-    [books('WILL_BOOK'), WILL], [books('BEFORE_START'), 'Your books start later, so this run makes no entry.'], [books('NOTHING'), 'Nothing of this run goes into the books.'], [books('NOT_IN_USE'), null], [undefined, null],
+    [books('WILL_BOOK'), WILL], [books('BEFORE_START'), 'Your books start later, so this run makes no entry.'], [books('NOTHING'), 'Nothing of this run goes into the books.'], [books('NOT_BOOKED'), NOT_BOOKED], [books('NOT_IN_USE'), null], [undefined, null],
   ])('says what it does in the books: %j', async (inBooks, text) => {
     run = runIn('REVIEW', inBooks);
     await open();
@@ -117,7 +118,7 @@ describe('before the yes', () => {
 
 describe('an approved run', () => {
   it.each([
-    [books('BOOKED'), 'In the books on Sunday 31 January 2027.'], [books('NO_ENTRY'), 'The books do not have this run.'], [books('NOTHING'), 'Nothing of this run goes into the books.'],
+    [books('BOOKED'), 'In the books on Sunday 31 January 2027.'], [books('NO_ENTRY'), 'The books do not have this run.'], [books('NOTHING'), 'Nothing of this run goes into the books.'], [books('NOT_BOOKED'), NOT_BOOKED],
   ])('says where it stands: %j', async (inBooks, text) => {
     run = runIn('APPROVED', inBooks);
     await open();
@@ -211,8 +212,8 @@ describe('the account that the money left', () => {
     expect(await dialog.findByText('There is no cash account in the books yet. Ask for one in Accounting.')).toBeInTheDocument();
   });
 
-  it('is never asked without books', async () => {
-    run = runIn('APPROVED', books('NOT_IN_USE'));
+  it.each(['NOT_IN_USE', 'NOT_BOOKED'] as const)('is never asked for a run that is not told to the books: %s', async (state) => {
+    run = runIn('APPROVED', books(state));
     const dialog = await record('Cash');
     save(dialog);
     await waitFor(() => expect(api.post).toHaveBeenCalled());
