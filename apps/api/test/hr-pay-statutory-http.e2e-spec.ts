@@ -8,7 +8,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { todayDateString, unwrap } from './helpers/e2e-http';
 import { openHr } from './helpers/open-hr';
-import { payReady, setCovers, startedFrom } from './helpers/pay-ready';
+import { freeFromTax, payReady, setCovers, startedFrom } from './helpers/pay-ready';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Json = Record<string, any>;
@@ -43,6 +43,7 @@ describe('PF, ESI and the deductions of the new payroll over HTTP (e2e)', () => 
     const { basic } = await payReady(prisma, flags, { ...owner, userId: owner.user.id });
     await startedFrom(prisma, owner.companyId, month);
     asha = await prisma.employee.create({ data: { companyId: owner.companyId, employeeCode: 'S-1', name: 'Asha', shopId: owner.shopId, joiningDate: new Date('2025-01-01') } });
+    await freeFromTax(prisma, owner.companyId, asha.id);
     await setCovers(prisma, { companyId: owner.companyId, userId: owner.user.id, employeeId: asha.id }, month, { pf: 'PF_AND_PENSION', esi: 'IN' });
     await call(owner.token, 'post', `/payroll/employees/${asha.id}/structure`, 201, { componentId: basic.id, amount: 18_000, effectiveFrom: '2026-01-01', reason: 'New contract' });
   });
@@ -76,13 +77,14 @@ describe('PF, ESI and the deductions of the new payroll over HTTP (e2e)', () => 
     const { id } = await call(hr, 'post', '/payroll/runs', 201, { periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5)) });
     expect(await call(hr, 'post', `/payroll/runs/${id}/generate`, 201)).toMatchObject({ created: 1, netTotal: '13205.00' });
 
-    const paidOnTop = { pf: '661.00', pension: '1499.00', insurance: '90.00', esi: '585.00', missedPf: '0.00' };
+    const paidOnTop = { pf: '661.00', pension: '1499.00', insurance: '90.00', esi: '585.00', welfareFund: '0.00', missedPf: '0.00' };
     const ofRun = await call(hr, 'get', `/payroll/runs/${id}`, 200);
-    expect(ofRun).toMatchObject({ outOfDate: false, employer: { ...paidOnTop, pfAdmin: '500.00', total: '3335.00' }, payslips: [{ net: '13205.00', employer: { ...paidOnTop, total: '2835.00' }, notes: [] }] });
+    expect(ofRun).toMatchObject({ outOfDate: false, employer: { ...paidOnTop, pfAdmin: '500.00', total: '3335.00' }, payslips: [{ net: '13205.00', employer: { ...paidOnTop, total: '2835.00' }, notes: [{ code: 'NO_PAN', link: `/hr/employees/${asha.id}/edit` }] }] });
     expect(ofRun.payslips[0].lines.map(({ kind, amount }: Json) => `${kind} ${amount}`)).toEqual(['BASIC 18000.00', 'PF 2160.00', 'ESI 135.00', 'INCOME_TAX 500.00', 'COURT_ORDER 2000.00']);
     for (const token of [await login(RoleName.ACCOUNTANT), await login(RoleName.ADMIN, { seesPay: true })]) {
       const run = await call(token, 'get', `/payroll/runs/${id}`, 200);
-      expect(run).toEqual({ ...ofRun, actions: [] });
+      // Whether a private number is saved is told to nobody but the Owner and HR.
+      expect(run).toEqual({ ...ofRun, actions: [], payslips: [{ ...ofRun.payslips[0], notes: [] }] });
       await call(token, 'post', INPUTS, 403, typed('INCOME_TAX', { amount: '1' }));
       await call(token, 'delete', `${INPUTS}/${tax.id}`, 403);
     }

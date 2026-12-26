@@ -143,6 +143,7 @@ describe('Year end', () => {
     press(box, 'Use this number');
     expect(await screen.findByText('Changed from 45')).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
+    expect(screen.getByText('You have changed 1 number. It counts once you confirm the year.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm the year' }));
     press(await window_('Confirm the leave year 2026?'), 'Confirm');
     await waitFor(() => expect(api.post.mock.calls[0][1]).toMatchObject({ changes: [{ employeeId: 'e1', typeId: 'earned', carriedOver: 48, reason: 'Leave was rejected' }] }));

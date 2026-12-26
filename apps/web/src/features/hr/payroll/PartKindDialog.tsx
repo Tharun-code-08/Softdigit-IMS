@@ -5,8 +5,9 @@ import { Note } from '../ui/basics';
 import { Checkbox, SelectField } from '../ui/fields';
 import { CHANGE_WORDS } from './change-words';
 import { calcProblem, PartCalcFields, sentCalc } from './PartCalcFields';
-import { kindOf, kindsOf, WAGE_GROUPS } from './pay-part-text';
+import { changedMarks, kindOf, kindsOf, WAGE_GROUPS } from './pay-part-text';
 import { SetupWindow, useSetupForm } from './setup/setup-window';
+import { TaxMarkFields } from './TaxMarkFields';
 
 /** Says what a pay part is, and for an earning how it counts for PF and ESI and how it is typed. */
 export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClose: () => void }) {
@@ -26,12 +27,19 @@ export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClo
   // Only when it changes: a part that somebody has a percentage of already stays as it is.
   const hasNewCalc = calc.calc !== before.calc || (calc.calc === 'PERCENT' && calc.percentOfId !== before.percentOfId);
 
+  // An older server knows no marks, and a part without a kind has none yet.
+  const [saved] = useState(() => ({ knows: part.countsForPt !== undefined, kind: part.kind ?? '', marks: typeof part.countsForPt === 'boolean' && typeof part.taxable === 'boolean' ? { countsForPt: part.countsForPt, taxable: part.taxable } : undefined }));
+  /** Another kind brings its own. */
+  const marksOf = (value: string) => (value === saved.kind ? saved.marks : kindOf(value)?.marks);
+  const [marks, setMarks] = useState(() => marksOf(chosen));
+
   function choose(value: string) {
     setChosen(value);
     setGroup(kindOf(value)?.groups[0]);
+    setMarks(marksOf(value));
   }
   const submit = () => form.submit(
-    { id: part.id, payload: { kind: kind?.value, ...(group && { wageGroup: group }), ...(hasNewCalc && sentCalc(calc)), ...(reducedForUnpaid !== reducedBefore && { reducedForUnpaid }) } },
+    { id: part.id, payload: { kind: kind?.value, ...(group && { wageGroup: group }), ...(hasNewCalc && sentCalc(calc)), ...(reducedForUnpaid !== reducedBefore && { reducedForUnpaid }), ...(saved.knows && marks && changedMarks(marks, marksOf(chosen))) } },
     {
       done: 'Kind saved',
       fields: ['kind', ...(groups.length > 1 ? ['wageGroup'] : []), ...(isEarning ? ['calc'] : []), ...(calc.calc === 'PERCENT' ? ['percentOfId'] : [])],
@@ -64,6 +72,7 @@ export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClo
       {isEarning && !onlyOwner && <PartCalcFields value={calc} onChange={setCalc} parts={parts} partId={part.id} errors={form.problem.fields} />}
       {hasNewCalc && changesWait && <Note icon="info">{CHANGE_WORDS.partEnds}</Note>}
       {isEarning && !onlyOwner && <Checkbox showLabel label="Reduced for unpaid days" checked={reducedForUnpaid} onChange={setReduced} />}
+      {isEarning && !onlyOwner && saved.knows && marks && <TaxMarkFields value={marks} onChange={setMarks} />}
     </SetupWindow>
   );
 }

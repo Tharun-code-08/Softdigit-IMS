@@ -13,7 +13,7 @@ export const CHANGE_WORDS = {
   /** Before a part is typed in another way. */
   partEnds: 'Whatever waits for the Owner with this part ends. Ask for it again afterwards.',
   /** In place of what only the Owner can change for everybody who has a part. */
-  onlyOwnerForAll: 'Every change of pay waits for the Owner here, and people have this part in their pay. So only the Owner can change its kind, how it is typed, whether unpaid days reduce it, and how it counts for PF and ESI.',
+  onlyOwnerForAll: 'Every change of pay waits for the Owner here, and people have this part in their pay. So only the Owner can change its kind, how it is typed, whether unpaid days reduce it, and how it counts for PF, ESI and the taxes.',
   waits: 'Waits for the Owner:',
   refusedOn: (day: string) => `The Owner said no on ${day}.`,
   about: 'It was about:',

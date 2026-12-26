@@ -3,7 +3,7 @@ import { PAY_LAW } from '../../hr-settings/law-rows.testing';
 import { parseDay } from '../pay-lines';
 import type { PfCover } from '../statutory/contributions';
 import { earning } from './month.testing';
-import { statutoryLines, statutoryOf } from './statutory';
+import { NO_TAXES, statutoryLines, statutoryOf } from './statutory';
 
 type Paid = [amount: number | string, group: SalaryWageGroup];
 type Asked = { pf?: Partial<PfCover>; esi?: boolean; day?: string };
@@ -30,7 +30,7 @@ it('says since when each value holds that was used, and no other', () => {
   expect(statutory(paid).law).toEqual({ ...always, ...forPf, ESI_RATE: '2026-05-08', ESI_NO_SHARE: '2026-11-21' });
   // On that day the law lets nobody off yet.
   expect(statutory(paid, { day: '2026-10-31' }).law).toEqual({ ...always, ...forPf, ESI_RATE: '2026-05-08' });
-  expect(statutory(paid, { pf: { cover: 'OUT' }, esi: false })).toEqual({ wages: new Prisma.Decimal(18_000), pf: null, esi: null, law: always });
+  expect(statutory(paid, { pf: { cover: 'OUT' }, esi: false })).toEqual({ wages: new Prisma.Decimal(18_000), pf: null, esi: null, taxes: NO_TAXES, law: always });
 });
 
 describe('the lines of PF and ESI', () => {
@@ -38,7 +38,7 @@ describe('the lines of PF and ESI', () => {
   const pfDetail = (wages: number, pf: Partial<PfCover> = {}) => lines([[wages, 'FULL']], { pf })[0].detail;
 
   it('take the share of the employee, and say on what', () => {
-    const line = { source: 'RULE', type: 'DEDUCTION', wageGroup: null, componentId: null, inputId: null, owedId: null };
+    const line = { source: 'RULE', type: 'DEDUCTION', wageGroup: null, countsForPt: null, taxable: null, componentId: null, inputId: null, owedId: null };
     expect(lines([[13_066.67, 'FULL']])).toEqual([
       { ...line, kind: 'PF', name: 'PF', amount: new Prisma.Decimal(1_568), detail: { of: 'PF', percent: 12, wages: '13067.00', on: 'WAGES' } },
       { ...line, kind: 'ESI', name: 'ESI', amount: new Prisma.Decimal(99), detail: { of: 'ESI', percent: 0.75, wages: '13066.67' } },
