@@ -44,10 +44,10 @@ const isLive = ({ takenBackAt }: { takenBackAt: Date | null }) => takenBackAt ==
 export const leftOf = ({ id, amount, payments, payslipLines }: Pick<OwedRow, 'id' | 'amount' | 'payments' | 'payslipLines'>): Prisma.Decimal => openOf({ id, amount, payments: payments.filter(isLive) }, [{ lines: payslipLines }]);
 export const isClosing = (how: HrPaidBackHow): how is 'GIVEN_UP' | 'MISTAKE' => how === 'GIVEN_UP' || how === 'MISTAKE';
 
-/** Whether a month of a person is still to be paid: they work here in it, are paid through payroll, and no finished run holds it. */
+/** `isHeld`: a finished run holds the month of a person. `isOpen`: it is still to be paid, so none does, and they work here in it and are paid through payroll. */
 export type IsOpenMonth = (employeeId: string, month: Date) => boolean;
 type Person = OwedRow['employee'];
-export async function loadOpenMonths(db: Db, companyId: string, people: readonly Person[], firstMonth: Date): Promise<IsOpenMonth> {
+export async function loadOpenMonths(db: Db, companyId: string, people: readonly Person[], firstMonth: Date): Promise<{ isOpen: IsOpenMonth; isHeld: IsOpenMonth }> {
   const employeeId = { in: people.map(({ id }) => id) };
   const [held, marks, timeZone] = await Promise.all([
     heldMonths(db, companyId, { employeeId, holdsMonth: { not: null } }),
@@ -57,7 +57,8 @@ export async function loadOpenMonths(db: Db, companyId: string, people: readonly
   const factsOf = new Map(people.map((person) => [person.id, {
     ...person, notPaidFrom: marks.find((mark) => mark.employeeId === person.id)?.notPaidFrom ?? null, addedIn: person.joiningDate ? null : monthsLater(businessDate(person.createdAt, timeZone), 0),
   }]));
-  return (id, month) => month >= firstMonth && isOwedIn(factsOf.get(id)!, month) && !held.get(id)?.some((one) => one.month.getTime() === month.getTime());
+  const isHeld: IsOpenMonth = (id, month) => !!held.get(id)?.some((one) => one.month.getTime() === month.getTime());
+  return { isHeld, isOpen: (id, month) => month >= firstMonth && isOwedIn(factsOf.get(id)!, month) && !isHeld(id, month) };
 }
 
 /** The first months from one on that are still to be paid. Beyond a year after today nobody plans. */
@@ -73,7 +74,7 @@ export async function shownOwed(db: Db, user: RequestUser, rules: HrRules, compa
   if (!rows.length) return [];
   const people = [...new Map(rows.map(({ employee }) => [employee.id, employee])).values()];
   const firstMonth = (await firstPayMonth(db, companyId)) ?? monthsLater(today, 0);
-  const [isOpen, leaverOf, law, timeZone, users] = await Promise.all([
+  const [{ isOpen }, leaverOf, law, timeZone, users] = await Promise.all([
     loadOpenMonths(db, companyId, people, firstMonth), loadLeavers(db, companyId, people, today), loadLawValues(db), companyTimeZone(db, companyId),
     db.user.findMany({ where: { id: { in: rows.flatMap(({ payments }) => payments.flatMap(({ enteredById, takenBackById }) => [enteredById, ...(takenBackById ? [takenBackById] : [])])) } }, select: { id: true, name: true } }),
   ]);

@@ -1,7 +1,7 @@
 import { parseDay } from '../pay-lines';
 import { payMonth } from '../month-pay';
 import { monthStart, monthText } from '../pay-months';
-import { awayDays, awayIn, goesWith, type HeldMonth, type LookedBack, monthsOf } from './whose-months';
+import { awayDays, awayIn, goesWith, type HeldMonth, type LookedBack, monthsOf, nextRunAfter } from './whose-months';
 
 const person = (more: Partial<LookedBack> = {}): LookedBack => ({
   joiningDate: parseDay('2024-03-04'), exitDate: null, status: 'ACTIVE', isActive: true, notPaidFrom: null, held: [], ownersDrafts: [], addedIn: null,
@@ -60,6 +60,14 @@ describe('which months a run settles', () => {
     expect(months(person({ held: [held('2026-11')] }), runs, false, payMonth(2027, 11)).old).toEqual(['2026-11']);
     expect(months(person({ held: [held('2026-11')] }), runs, false, payMonth(2027, 12))).toMatchObject({ old: [], notPaid: ['2026-12'] });
   });
+});
+
+it('the next run that looks at somebody is the first one still to come, and not the month that it pays as well', () => {
+  const next = (heldMonths: string[], runs: ReturnType<typeof finished>[]) => monthText(nextRunAfter(person(), { finishedRuns: runs }, heldMonths.map(monthStart), monthStart('2026-11')));
+  expect(next(['2026-11'], [finished('2026-11')])).toBe('2026-12');
+  expect(next(['2026-11', '2026-12'], ['2026-11', '2026-12'].map((month) => finished(month)))).toBe('2027-01');
+  // December is finished without the person.
+  expect(next(['2026-11'], ['2026-11', '2026-12'].map((month) => finished(month)))).toBe('2027-01');
 });
 
 describe('the days about which somebody has to say whether they were worked', () => {

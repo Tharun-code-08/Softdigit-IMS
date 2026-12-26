@@ -18,22 +18,26 @@ import { monthOfRun } from '../month/month-now';
 import { pricedLines } from '../pay-amounts';
 import { kindMissing } from '../pay-line-writes';
 import { formatDay, parseDay } from '../pay-lines';
-import { monthInWords, monthsLater, monthStart, monthText } from '../pay-months';
+import { monthInWords, monthStart, monthText } from '../pay-months';
+import { firstPayMonth } from '../setup/setup.loader';
 import { loadCoverFacts } from '../statutory/cover-facts';
 import { later, rupees } from '../statutory/covers';
 import { dayHere, money } from '../statutory/pay-view';
 import { countedMonth, withoutKind } from '../statutory/wages';
 import { type Limits, mostAdvance, mostCut, planMonths, wrongPlan } from './advance-plan';
 import type { AdvanceLimitsDto, ChangeAdvanceDto, CloseOwedDto, GiveAdvanceDto, OwedDto, OwedQuery, PayBackDto } from './advances.dto';
-import { inList, isOwedToldTo, leftOf, loadOpenMonths, openMonthsFrom, OWED_ROW, type OwedRow, shownOwed } from './advances.view';
+import { inList, isClosing, isOwedToldTo, leftOf, loadOpenMonths, openMonthsFrom, OWED_ROW, type OwedRow, shownOwed } from './advances.view';
 
 type Tx = Prisma.TransactionClient;
 type Step = { tx: Tx; companyId: string; row: OwedRow; left: Prisma.Decimal; today: Date };
+/** The months of a plan that no run holds, also those after a last working day: whoever leaves owes the rest all the same. */
+const notHeld = (firstCut: Date, limits: Limits, isHeld: (month: Date) => boolean) => planMonths(firstCut, firstCut, limits).filter((month) => !isHeld(month));
 type Done = { action: OwedAction; changes: HrChange[]; reason?: string } | null;
 
 const notThere = () => new NotFoundException('This was not found. Load the page again.');
 const conflict = (code: string, message: string) => new ConflictException({ message, code });
 const keyUsed = () => conflict('KEY_USED', 'This was sent before with other content.');
+const notStarted = () => conflict('NOT_STARTED', 'The new payroll has not been started.');
 const nothingLeft = () => conflict('NOTHING_LEFT', 'Nothing is left of this.');
 const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 /** Somebody sent the same in the same moment, and was first. The second time their row is seen, and the answer says so. */
@@ -84,18 +88,20 @@ export class AdvancesService {
       rules.assertNotOwn(person);
       const before = await tx.hrOwed.findUnique({ where: { companyId_key: { companyId, key } } });
       if (before) {
-        const isSame = before.employeeId === employeeId && before.amount.eq(sent.amount) && before.givenOn!.getTime() === sent.givenOn.getTime() && before.reason === reason;
+        // The cut can have changed since. The first month of it never does.
+        const isSamePlan = before.firstCut!.getTime() === sent.firstCut.getTime() && (before.version > 1 || before.monthlyCut!.eq(sent.monthlyCut));
+        const isSame = isSamePlan && before.employeeId === employeeId && before.amount.eq(sent.amount) && before.givenOn!.getTime() === sent.givenOn.getTime() && before.reason === reason;
         if (!isSame) throw keyUsed();
         return { id: before.id, isNew: false, ownerOnly: false };
       }
       const today = await companyToday(tx, companyId);
       if (sent.givenOn > today) throw refused('givenOn', 'Choose today or an earlier day.');
-      const { fullMonth, open, limits, firstCuts, joiningDate } = await limitsOf(tx, companyId, employeeId, sent.givenOn, today);
+      const { fullMonth, open, limits, firstCuts, joiningDate, isHeld } = await limitsOf(tx, companyId, employeeId, sent.givenOn, today);
       if (joiningDate && sent.givenOn < joiningDate) throw refused('givenOn', `${person.name} joined on ${inWords(joiningDate)}. Choose that day or a later one.`);
       const most = mostAdvance(fullMonth, open, limits);
       if (sent.amount.gt(most)) throw refused('amount', `At most ${rupees(most)}: all open advances together may be two months of pay.`);
       if (!firstCuts.some((month) => month.getTime() === sent.firstCut.getTime())) throw refused('firstCut', 'Choose the month from the list.');
-      const wrong = wrongPlan({ left: sent.amount, cut: sent.monthlyCut, next: sent.firstCut, firstCut: sent.firstCut, skipped: [], before: null }, fullMonth, limits);
+      const wrong = wrongPlan({ left: sent.amount, cut: sent.monthlyCut, months: notHeld(sent.firstCut, limits, isHeld), skipped: [], before: null }, fullMonth, limits);
       if (wrong) throw refused(wrong.field, wrong.text);
       const row = await tx.hrOwed.create({ data: { ...sent, companyId, key, kind: 'ADVANCE', madeById: user.id, madeAt: new Date() }, select: { id: true } });
       const isHidden = person.payHiddenAt !== null;
@@ -118,13 +124,13 @@ export class AdvancesService {
       const [cut, firstCut, skipped] = [new Prisma.Decimal(monthlyCut), row.firstCut!, sentMonths.map(monthStart).sort((a, b) => a.getTime() - b.getTime())];
       const before = { cut: row.monthlyCut!, skipped: row.skipped };
       const { limits, firstMonth, fullMonth } = await payLimits(tx, companyId, row.employeeId, today, !cut.eq(before.cut));
-      const isOpen = await loadOpenMonths(tx, companyId, [row.employee], firstMonth);
+      const { isOpen, isHeld } = await loadOpenMonths(tx, companyId, [row.employee], firstMonth);
       const open = planMonths(firstCut, firstCut, limits).filter((month) => isOpen(row.employeeId, month));
       const isIn = (months: readonly Date[], month: Date) => months.some((one) => one.getTime() === month.getTime());
       // A month that is paid already stays as it is. Only a month that is still ahead can change.
       const changed = [...skipped.filter((month) => !isIn(before.skipped, month)), ...before.skipped.filter((month) => !isIn(skipped, month))];
       if (changed.some((month) => !isIn(open, month))) throw refused('skipped', 'Choose months from the list: one that is paid already cannot change.');
-      const wrong = wrongPlan({ left, cut, next: open[0] ?? monthsLater(firstCut, limits.cuts), firstCut, skipped, before }, fullMonth, limits);
+      const wrong = wrongPlan({ left, cut, months: notHeld(firstCut, limits, (month) => isHeld(row.employeeId, month)), skipped, before }, fullMonth, limits);
       if (wrong) throw refused(wrong.field, wrong.text);
 
       const listOf = (months: readonly Date[]) => [...months].sort((a, b) => a.getTime() - b.getTime()).map(monthText).join(', ') || null;
@@ -170,12 +176,13 @@ export class AdvancesService {
     });
   }
 
-  /** Takes back a payment or a closing. Nothing is deleted. */
+  /** Takes back a payment or a closing. Nothing is deleted. A closed advance opens again only within the limit when another one was given in its place. */
   takeBack(user: RequestUser, id: string, paymentId: string, reason: string): Promise<OwedDto> {
-    return this.write(user, id, async ({ tx, row }) => {
+    return this.write(user, id, async ({ tx, companyId, row, today }) => {
       const payment = row.payments.find((one) => one.id === paymentId);
       if (!payment) throw notThere();
       if (payment.takenBackAt) return null;
+      if (row.kind === 'ADVANCE' && isClosing(payment.how)) await assertFitsAgain(tx, companyId, row, payment, today);
       await tx.hrOwedPayment.update({ where: { id: paymentId }, data: { takenBackById: user.id, takenBackAt: new Date(), takenBackReason: reason }, select: { id: true } });
       const { amount, paidOn, how } = payment;
       return { action: 'PAY_OWED_TAKEN_BACK', reason, changes: [...about(row), { field: 'amount', from: money(amount) }, { field: 'day', from: formatDay(paidOn) }, { field: 'how', from: how }] };
@@ -198,6 +205,8 @@ export class AdvancesService {
       const row = await tx.hrOwed.findUniqueOrThrow({ where: { id }, include: OWED_ROW });
       if (!isOwedToldTo(user, row)) throw notThere();
       rules.assertNotOwn(person);
+      // The payroll of before takes what is owed by itself then, and the next start would take it once more.
+      if (!(await firstPayMonth(tx, companyId))) throw notStarted();
       const change = await work({ tx, companyId, row, left: leftOf(row), today: await companyToday(tx, companyId) });
       if (!change) return null;
       const ownerOnly = person.payHiddenAt !== null || !!row.run?.ownerOnly;
@@ -240,7 +249,7 @@ function assertRunApproved({ run }: OwedRow): void {
 async function payLimits(db: Tx, companyId: string, employeeId: string, today: Date, isNeeded: boolean) {
   const { company, people: [person] } = await loadCoverFacts(db, companyId, [employeeId]);
   const { firstMonth, law, parts } = company;
-  if (!firstMonth) throw conflict('NOT_STARTED', 'The new payroll has not been started.');
+  if (!firstMonth) throw notStarted();
   const limits: Limits = lawOn(law, 'ADVANCE_LIMITS', TAMIL_NADU, today)!;
   const [lines, day] = [pricedLines(person.entries), dayHere(person, today)];
   const fullMonth = countedMonth(lines, parts, day);
@@ -252,14 +261,25 @@ async function payLimits(db: Tx, companyId: string, employeeId: string, today: D
   return { limits, firstMonth, person, fullMonth: fullMonth ?? new Prisma.Decimal(0) };
 }
 
+/** Without another advance since the closing everything is only as it was before, whatever the pay is now. */
+async function assertFitsAgain(tx: Tx, companyId: string, { employeeId, employee }: OwedRow, { amount, enteredAt }: HrOwedPayment, today: Date) {
+  const advances = await tx.hrOwed.findMany({ where: { companyId, employeeId, kind: 'ADVANCE' }, include: OWED_ROW });
+  if (!advances.some((one) => one.madeAt > enteredAt && leftOf(one).gt(0))) return;
+  const { fullMonth, limits } = await payLimits(tx, companyId, employeeId, today, true);
+  const open = advances.reduce((sum, one) => sum.plus(leftOf(one)), amount);
+  const most = mostAdvance(fullMonth, new Prisma.Decimal(0), limits);
+  if (open.lte(most)) return;
+  throw conflict('OVER_THE_LIMIT', `${employee.name} was given another advance since. With this one open again it would be ${rupees(open)} together, and at most ${rupees(most)} may be open.`);
+}
+
 /** `firstCuts`: the first month that is not paid yet and not before the day, and the one after it. */
 async function limitsOf(db: Tx, companyId: string, employeeId: string, givenOn: Date, today: Date) {
   const { limits, firstMonth, person, fullMonth } = await payLimits(db, companyId, employeeId, today, true);
   const rows = await db.hrOwed.findMany({ where: { companyId, employeeId, kind: 'ADVANCE' }, include: OWED_ROW });
   const facts = await db.employee.findUniqueOrThrow({ where: { id: employeeId }, select: OWED_ROW.employee.select });
-  const isOpen = await loadOpenMonths(db, companyId, [facts], firstMonth);
+  const { isOpen, isHeld } = await loadOpenMonths(db, companyId, [facts], firstMonth);
   return {
-    limits, fullMonth, joiningDate: person.joiningDate, open: rows.reduce((sum, row) => sum.plus(leftOf(row)), new Prisma.Decimal(0)),
+    limits, isHeld: (month: Date) => isHeld(employeeId, month), fullMonth, joiningDate: person.joiningDate, open: rows.reduce((sum, row) => sum.plus(leftOf(row)), new Prisma.Decimal(0)),
     firstCuts: openMonthsFrom(isOpen, employeeId, later(firstMonth, givenOn), today, 2),
   };
 }

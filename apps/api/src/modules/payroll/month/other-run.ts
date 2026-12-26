@@ -112,13 +112,17 @@ export function otherRun(person: RunPerson, company: RunCompany, run: OtherScope
   const runEnd = isLeaver ? runEndOf(parts.map((part) => ({ month: part.month, pay: payOf(linesOf(part).filter(({ type }) => type === 'EARNING')) }))) : undefined;
 
   let now: Standing = isLeaver
-    ? { advances: person.advances, overpaid: [...person.overpaid, ...settled.overpaid.map((one) => ({ ...one, id: null }))], owed: person.owed, finishedTax: person.finishedTax }
-    : { advances: [], overpaid: [], owed: [], finishedTax: person.finishedTax };
+    ? { advances: person.advances, overpaid: [...person.overpaid, ...settled.overpaid.map((one) => ({ ...one, id: null }))], owed: person.owed, finishedTax: person.finishedTax, finished: person.finished }
+    : { advances: [], overpaid: [], owed: [], finishedTax: person.finishedTax, finished: person.finished };
   const slips: Slip[] = [];
   for (const part of parts) {
-    const { month, earned, kind, ownRow } = part;
+    const { month, kind, ownRow } = part;
+    // PF of an earlier month that the payslip before has taken is not missing any more.
+    const again = kind.withoutPay || now.finished === person.finished ? null : earnedIn({ ...person, finished: now.finished }, companyIn(month), pageOf(month), tellsFacts);
+    if (again && 'problem' in again) return inMonth(month, again.problem);
+    const earned = again ? { ...again, lines: [...again.lines, ...(isLast(part) ? forRun : [])] } : part.earned;
     const inputs = [...typedFor(person, month), ...(isLast(part) ? facts.typed : [])];
-    const standing: MonthPerson = { ...person, ...now, advances: now.advances.map((advance) => planForLastPay(advance, month)), inputs };
+    const standing: MonthPerson = { ...person, ...now, isLate: !isLast(part), advances: now.advances.map((advance) => planForLastPay(advance, month)), inputs };
     const slip = slipOf(standing, companyIn(month), pageOf(month), earned, isLast(part) ? settled.lines : [], tellsFacts, { ...kind, isExtra: !isLeaver, runEnd });
     if ('problem' in slip) return inMonth(month, slip.problem);
     const holdsMonth = !kind.withoutPay;

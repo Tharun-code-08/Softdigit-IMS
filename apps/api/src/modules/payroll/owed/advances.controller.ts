@@ -76,7 +76,7 @@ export class AdvancesController {
   @ApiResponse({ status: 200, type: OwedAnswerDto })
   @ApiResponse({ status: 400, description: FIELD })
   @ApiResponse({ status: 404, description: 'Nothing like this in the company, or nothing that this reader is told of.' })
-  @ApiResponse({ status: 409, description: 'CHANGED_MEANWHILE: details.by and details.at say who changed it and when. NOT_AN_ADVANCE. NOTHING_LEFT. NO_PAY, PART_NOT_SET: only with another cut.' })
+  @ApiResponse({ status: 409, description: 'NOT_STARTED. CHANGED_MEANWHILE: details.by and details.at say who changed it and when. NOT_AN_ADVANCE. NOTHING_LEFT. NO_PAY, PART_NOT_SET: only with another cut.' })
   change(@CurrentUser() user: RequestUser, @Id() id: string, @Body(new NamedFields(ChangeAdvanceDto)) dto: Checked<ChangeAdvanceDto>): Promise<OwedDto> {
     return this.advances.change(user, id, dto);
   }
@@ -89,7 +89,7 @@ export class AdvancesController {
   @ApiResponse({ status: 201, type: OwedAnswerDto })
   @ApiResponse({ status: 400, description: FIELD })
   @ApiResponse({ status: 404, description: 'Nothing like this in the company, or nothing that this reader is told of.' })
-  @ApiResponse({ status: 409, description: `NOTHING_LEFT. RUN_NOT_APPROVED: the run that found it is in review. ${KEY}` })
+  @ApiResponse({ status: 409, description: `NOT_STARTED. NOTHING_LEFT. RUN_NOT_APPROVED: the run that found it is in review. ${KEY}` })
   payBack(@CurrentUser() user: RequestUser, @Id() id: string, @Body(new NamedFields(PayBackDto)) dto: Checked<PayBackDto>): Promise<OwedDto> {
     return this.advances.payBack(user, id, dto);
   }
@@ -102,7 +102,7 @@ export class AdvancesController {
   @ApiResponse({ status: 201, type: OwedAnswerDto })
   @ApiResponse({ status: 400, description: FIELD })
   @ApiResponse({ status: 404, description: 'Nothing like this in the company, or nothing that this reader is told of.' })
-  @ApiResponse({ status: 409, description: `NOTHING_LEFT. CHANGED_MEANWHILE: another amount is left than the page showed. ALREADY_USED: something was taken or paid back, so it was no mistake. RUN_NOT_APPROVED. ${KEY}` })
+  @ApiResponse({ status: 409, description: `NOT_STARTED. NOTHING_LEFT. CHANGED_MEANWHILE: another amount is left than the page showed. ALREADY_USED: something was taken or paid back, so it was no mistake. RUN_NOT_APPROVED. ${KEY}` })
   close(@CurrentUser() user: RequestUser, @Id() id: string, @Body(new NamedFields(CloseOwedDto)) dto: Checked<CloseOwedDto>): Promise<OwedDto> {
     return this.advances.close(user, id, dto);
   }
@@ -116,6 +116,7 @@ export class AdvancesController {
   @ApiResponse({ status: 200, type: OwedAnswerDto })
   @ApiResponse({ status: 400, description: FIELD })
   @ApiResponse({ status: 404, description: 'Nothing like this in the company, or nothing that this reader is told of.' })
+  @ApiResponse({ status: 409, description: 'NOT_STARTED. OVER_THE_LIMIT: another advance was given since this one was closed, and both together are too much.' })
   takeBack(
     @CurrentUser() user: RequestUser, @Id() id: string, @Param('paymentId', new ParseUUIDPipe()) paymentId: string, @Body(new NamedFields(TakeBackPaymentDto)) { reason }: Checked<TakeBackPaymentDto>,
   ): Promise<OwedDto> {

@@ -30,15 +30,15 @@ export async function newestHeld(db: Pick<Tx, '$queryRaw'>, companyId: string, m
   return new Map(rows.map(({ employeeId, year, monthOfYear, ...held }) => [employeeId, { ...held, month: payMonth(year, monthOfYear).start }]));
 }
 
-/** With the state of the run that holds it. */
-export type HeldBy = Taken & { month: Date; status: PayrollRunStatus };
+/** With the run that holds it: its state, and its own month, which can be a later one. */
+export type HeldBy = Taken & { month: Date; status: PayrollRunStatus; runMonth: Date };
 /** The months that are held for each person, by their id, each with the run that holds it. */
 export async function heldMonths(db: Pick<Tx, 'payslip'>, companyId: string, which: Prisma.PayslipWhereInput): Promise<Map<string, HeldBy[]>> {
   const payslips = await db.payslip.findMany({
-    where: { companyId, run: { status: { not: 'DRAFT' } }, AND: [HOLDS, which] }, select: { employeeId: true, forYear: true, forMonth: true, run: { select: { id: true, ownerOnly: true, status: true } } },
+    where: { companyId, run: { status: { not: 'DRAFT' } }, AND: [HOLDS, which] }, select: { employeeId: true, forYear: true, forMonth: true, run: { select: { id: true, ownerOnly: true, status: true, periodYear: true, periodMonth: true } } },
   });
   const held = groupBy(payslips, ({ employeeId }) => employeeId);
-  return new Map([...held].map(([id, ofPerson]) => [id, ofPerson.map(({ forYear, forMonth, run }) => ({ runId: run.id, ownerOnly: run.ownerOnly, status: run.status, month: payMonth(forYear, forMonth).start }))]));
+  return new Map([...held].map(([id, ofPerson]) => [id, ofPerson.map(({ forYear, forMonth, run }) => ({ runId: run.id, ownerOnly: run.ownerOnly, status: run.status, month: payMonth(forYear, forMonth).start, runMonth: payMonth(run.periodYear, run.periodMonth).start }))]));
 }
 
 /** For the payslips of a month. */

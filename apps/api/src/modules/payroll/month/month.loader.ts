@@ -13,7 +13,7 @@ import { monthsInOwnersDrafts } from '../run/whose-month.loader';
 import { groupBy } from '../run-staff';
 import { loadTaxFacts } from '../statutory/tax-facts';
 import { isFundMonth, mostPeople, twelveMonthsTo } from '../statutory/welfare-fund';
-import { bookedOf, type DebtRow, debtsOf, FINISHED, finishedPay, FOR_EARLIER_MONTHS, MONTHS_BACK } from './finished';
+import { bookedOf, type DebtRow, debtsOf, FINISHED, finishedPay, FOR_EARLIER_MONTHS, MONTHS_BACK, planThen } from './finished';
 import type { MonthPart, RunRules } from './month-lines';
 import type { StoredSlip } from './old-month';
 import type { MonthCompany } from './person-month';
@@ -70,7 +70,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
       { OR: [{ exitDate: null }, { exitDate: { gte: month.start } }, { isActive: true, status: 'ACTIVE' }] },
     ],
   } satisfies Prisma.EmployeeWhereInput;
-  const [employees, entries, parts, inputs, jobLines, facts, rules, law, payroll, pfCovers, esiCovers, owed, payslips, runs, held, drafted, timeZone, lastDays, marks] = await Promise.all([
+  const [employees, entries, parts, inputs, jobLines, facts, rules, law, payroll, pfCovers, esiCovers, owed, payslips, ownPayslips, runs, held, drafted, timeZone, lastDays, marks] = await Promise.all([
     db.employee.findMany({
       where: { companyId, ...(employeeId ? { id: employeeId } : { OR: [canBelong, { payInputs: { some: { month: start, runId: null, takenOutAt: null } } }, { payslips: { some: { holdsMonth: start } } }] }) },
       orderBy: [{ employeeCode: 'asc' }, { id: 'asc' }],
@@ -85,7 +85,8 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
     }),
     db.salaryComponent.findMany({ where: { companyId }, select: { id: true, code: true, name: true, type: true, kind: true, wageGroup: true, percentOfId: true, reducedForUnpaid: true, countsForPt: true, taxable: true, isActive: true } }),
     db.hrPayInput.findMany({
-      where: { ...ofPerson, month: { gte: from, lte: start }, runId: null, takenOutAt: null },
+      // PF of an earlier month can be typed for another month that is not paid yet either.
+      where: { ...ofPerson, runId: null, takenOutAt: null, OR: [{ month: { gte: from, lte: start } }, { kind: 'PF_MISSED', month: { gte: back, lte: start } }] },
       select: { employeeId: true, id: true, month: true, kind: true, componentId: true, amount: true, number: true, missedMonth: true, paidBy: true, consent: true, reason: true, enteredAt: true },
     }),
     db.hrJobLine.findMany({ where: ofPerson, select: { employeeId: true, validFrom: true, legalGroup: true, employmentType: true, apprentice: true } }),
@@ -98,7 +99,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
     db.hrOwed.findMany({
       where: { ...ofPerson, OR: [{ kind: 'ADVANCE' }, { kind: 'OVERPAID', run: otherRun }, { kind: 'OTHER', month: { lt: start }, run: otherRun }] },
       select: {
-        employeeId: true, id: true, kind: true, month: true, componentId: true, amount: true, givenOn: true, monthlyCut: true, firstCut: true, skipped: true, parts: true, run: { select: { ownerOnly: true } },
+        employeeId: true, id: true, kind: true, month: true, componentId: true, amount: true, givenOn: true, monthlyCut: true, firstCut: true, skipped: true, parts: true, changedAt: true, run: { select: { ownerOnly: true } },
         payments: { where: live, select: { how: true, amount: true } },
       },
     }),
@@ -114,6 +115,8 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
         },
       },
     }),
+    // What a run in review has taken of each advance.
+    run?.id && reviewedAt ? db.payslip.findMany({ where: { ...ofPerson, runId: run.id }, select: { employeeId: true, forYear: true, forMonth: true, lines: { where: { kind: 'ADVANCE' }, select: { owedId: true, detail: true } } } }) : [],
     db.payrollRun.findMany({ where: { companyId, type: 'MONTHLY', ...FINISHED }, select: { id: true, periodYear: true, periodMonth: true, ownerOnly: true, reviewedAt: true } }),
     // Of either payroll: before its start a month can be on trial here.
     heldMonths(db, companyId, { employeeId, OR: [{ holdsMonth: lookedAt }, forMonthOf(start)] }),
@@ -137,7 +140,7 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
     return (id: string) => groups.get(id) ?? [];
   };
   const [entriesOf, inputsOf, jobsOf, factsOf, pfOf] = [byPerson(entries), byPerson(inputs), byPerson(jobLines), byPerson(facts), byPerson(pfCovers)];
-  const [esiOf, owedOf, payslipsOf, lastDaysOf, marksOf] = [byPerson(esiCovers), byPerson(owed), byPerson(payslips), byPerson(lastDays), byPerson(marks)];
+  const [esiOf, owedOf, payslipsOf, ownPayslipsOf, lastDaysOf, marksOf] = [byPerson(esiCovers), byPerson(owed), byPerson(payslips), byPerson(ownPayslips), byPerson(lastDays), byPerson(marks)];
   const dayOf = (at: Date) => businessDate(at, timeZone);
   const dayOrNull = (at: Date | null) => at && dayOf(at);
   const allFinished = runs.map(({ periodYear, periodMonth, ...one }) => ({ ...one, month: payMonth(periodYear, periodMonth).start }));
@@ -169,7 +172,11 @@ async function load(db: Tx, companyId: string, start: Date, { from, run, employe
       // The months of a run of the Owner's stay out, and what it has taken for an earlier month is taken.
       const finished = finishedPay(earlier.map((slip) => (mayHold(slip.run) ? slip : { ...slip, statutory: [] })));
       const isOfOwner = (day: Date | null) => ofOwner.some((pay) => pay.month.getTime() === day?.getTime());
-      const rows = owedOf(id).map(({ run: of, employeeId: _employeeId, ...row }): DebtRow => ({ ...row, ownerOnly: of?.ownerOnly ?? false }));
+      const own = ownPayslipsOf(id).map(({ forYear, forMonth, lines }) => ({ month: payMonth(forYear, forMonth).start, lines }));
+      const rows = owedOf(id).map(({ run: of, employeeId: _employeeId, changedAt, ...one }): DebtRow => {
+        const row = { ...one, ownerOnly: of?.ownerOnly ?? false };
+        return reviewedAt && changedAt && changedAt > reviewedAt ? planThen(row, own) : row;
+      });
       const typed = inputsOf(id).filter(({ missedMonth }) => !isOfOwner(missedMonth));
       const pay = entriesOf(id);
       return {

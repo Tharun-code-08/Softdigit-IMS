@@ -24,8 +24,8 @@ import { payReady, setCovers, setRunStatus, startedFrom } from './helpers/pay-re
 
 const MIGRATIONS = [
   '20270724050000_hr_statutory_kinds', '20270724051000_hr_statutory', '20270724052000_hr_payslip_statutory', '20270724053000_hr_payslip_line_groups', '20270724054000_hr_missed_pf',
-  // The last ones make the same check wider, so they come after every run of the one before.
-  '20270724055000_hr_owed_run', '20270724092000_hr_pay_input_left_out', '20270724103000_hr_run_inputs', '20270724122000_hr_hold_input', '20270724124000_hr_input_checks',
+  // The last ones make the same checks wider, so they come after every run of the ones before.
+  '20270724055000_hr_owed_run', '20270724092000_hr_pay_input_left_out', '20270724103000_hr_run_inputs', '20270724122000_hr_hold_input', '20270724123000_hr_pay_input_kinds', '20270724124000_hr_input_checks',
 ];
 
 /** PF, ESI and the deductions of a month: what the database keeps of them, and what a run makes of them (no Redis, no HTTP). */

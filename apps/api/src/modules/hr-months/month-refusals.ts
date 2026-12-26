@@ -28,6 +28,8 @@ export const cannotBecause = ({ code, text }: { code: WhyNot; text: string }) =>
 export const cannot = (code: WhyNot, month: string) => cannotBecause({ code, text: whyNotText(code, month) });
 /** The Owner's own run uses the days. Only the Owner is told so. */
 export const ownRunStands = (month: string): { code: WhyNot; text: string } => ({ code: 'RUN_NOT_DRAFT', text: `Your own run for ${name(month)} is in review or approved. Send it back first.` });
+/** The payroll of a later month pays this one for somebody whom its own run did not have. Both are months such as 2026-12. */
+export const laterRunStands = (run: string, month: string): { code: WhyNot; text: string } => ({ code: 'RUN_NOT_DRAFT', text: `The payroll of ${name(run)} pays days of ${name(month)}, and is in review or approved. Send it back first.` });
 /** What everybody else is told then. */
 export const onlyOwnerOpens = () => conflict('OWNER_DECIDES', 'Only the Owner can open this month again now.');
 

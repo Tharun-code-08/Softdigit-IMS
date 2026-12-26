@@ -44,6 +44,16 @@ export function openMonth({ whose: { isHidden }, ownersDrafts }: Pick<LookedBack
   return { isOwners: isOwn, isMissed: isFinished(isOwn) };
 }
 
+/**
+ * The month of the next run that looks at this person after a month: no run holds it, and its own run is still to come. One whose run is
+ * finished without them is paid by that run too. `held`: the months that finished runs hold.
+ */
+export function nextRunAfter(person: Pick<LookedBack, 'whose' | 'ownersDrafts'>, company: Pick<LookedBackCompany, 'finishedRuns'>, held: readonly Date[], month: Date): Date {
+  let next = monthsLater(month, 1);
+  while (held.some((one) => isSame(one, next)) || openMonth(person, company, next).isMissed) next = monthsLater(next, 1);
+  return next;
+}
+
 /** Whether the payroll owes a month to the person: they work here in it, and are paid through payroll. */
 export const isOwedIn = (person: Pick<LookedBack, 'addedIn' | 'notPaidFrom'> & Employment, month: Date): boolean => isPaidIn(person, monthOf(month)) && !(person.addedIn && month < person.addedIn);
 

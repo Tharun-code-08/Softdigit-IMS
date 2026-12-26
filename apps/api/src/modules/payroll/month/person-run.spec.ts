@@ -4,7 +4,7 @@ import { parseDay } from '../pay-lines';
 import { monthStart, monthText } from '../pay-months';
 import { payOf } from './deductions';
 import { openOf } from './finished';
-import { amountOf, numberOf } from './month.testing';
+import { amountOf, missedOf, numberOf, pfFrom } from './month.testing';
 import type { Slip } from './person-run';
 import { hashOf, linesOf, netsOf, Runs, type Told } from './run.testing';
 import type { MonthInput } from './typed-inputs';
@@ -222,6 +222,18 @@ describe('a month that no run has paid', () => {
     expect(nets(runs.calculate('2026-12'))).toEqual(['2026-11 11705.00', '2026-12 15705.00']);
   });
 
+  it('takes PF that was missed, and typed once more for the next month it is missing no longer', () => {
+    const runs = new Runs({ entries: [basic()], more: { pfCovers: [pfFrom('2026-10', 'OUT')] } });
+    runs.finish('2026-11', '2026-12-01');
+    runs.more = {};
+    runs.type('2026-12', missedOf('2026-11', 'PF/12')).type('2026-12', LEAVE_OUT);
+    expect(runs.finish('2026-12', '2027-01-01')).toEqual([]);
+    runs.type('2027-01', missedOf('2026-11', 'PF/12'));
+    expect(problemOf(runs.calculate('2027-01'))).toEqual(['INPUT_DOES_NOT_FIT', 'PF of November 2026 is typed, but nothing is missing for that month any more. Take it out.']);
+    const slips = slipsOf(runs.takeOut('2027-01', 'PF_MISSED').calculate('2027-01'));
+    expect(slips.map((slip) => [monthText(slip.month), ...linesOf([slip]).filter((line) => line.startsWith('PF of'))])).toEqual([['2026-12', 'PF of November 2026 2160.00'], ['2027-01']]);
+  });
+
   it('takes the professional tax, and no payslip after it does', () => {
     const runs = twoMonths({ more: TAXED });
     runs.type('2027-01', LEAVE_OUT).finish('2027-01', '2027-02-01');
@@ -294,6 +306,20 @@ describe('what the Owner has', () => {
     // Pay that was too much is not looked for there.
     raise(runs, 17_000, '2026-12-12');
     expect(runs.calculate('2026-12', { ownerOnly: true })).toBeNull();
+  });
+
+  it('and waits while somebody who is shown again is left out, also when the month cannot be worked out again', () => {
+    const runs = new Runs({ entries: [basic()], isHidden: true });
+    runs.finish('2026-11', '2026-12-01', { ownerOnly: true });
+    runs.isHidden = false;
+    raise(runs, 20_000, '2026-12-10');
+    const own = () => runs.calculate('2026-12', { ownerOnly: true });
+    expect(nets(own())).toEqual(['2026-12 1760.00']);
+    runs.type('2026-12', LEAVE_OUT);
+    expect(own()).toBeNull();
+    runs.takeOut('2026-12', 'LEAVE_OUT').entries = [];
+    expect(problemOf(own())).toMatchObject(['OLD_MONTH', expect.any(String)]);
+    expect(runs.type('2026-12', LEAVE_OUT).calculate('2026-12', { ownerOnly: true })).toBeNull();
   });
 
   it('counts for HR as paid, and the line says that the Owner had a part in it', () => {

@@ -27,8 +27,7 @@ import { countQueries } from './helpers/count-queries';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './helpers/pay-ready';
 
-// The last one makes the check of what is typed as wide again as the one of before has made it narrow.
-const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '20270724092000_hr_pay_input_left_out', '20270724093000_hr_payslip_holds_month', '20270724094000_hr_payslip_line_month', '20270724124000_hr_input_checks'];
+const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '20270724092000_hr_pay_input_left_out', '20270724093000_hr_payslip_holds_month', '20270724094000_hr_payslip_line_month', '20270724123000_hr_pay_input_kinds', '20270724124000_hr_input_checks'];
 
 /** Advances, arrears, pay that was too much, months that no run has paid, and leaving somebody out, on a real database (no Redis, no HTTP). */
 (process.env.DATABASE_URL ? describe : describe.skip)('What is owed in the new payroll (e2e)', () => {
@@ -210,6 +209,17 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       for (const wrong of [{ amount: 0 }, { how: 'BANK' }, { how: 'GIVEN_UP' }, { how: 'MISTAKE' }]) expect([wrong, await payment(wrong)]).toEqual([wrong, 'hr_owed_payments_value_check']);
       expect(await payment({ takenBackAt: new Date() })).toBe('hr_owed_payments_taken_back_check');
       expect(await refusedBy(prisma.hrOwed.delete({ where: { id: owedId } }))).toBe('hr_owed_payments_owed_id_fkey');
+    });
+
+    it('leaves somebody out of a month once, with neither an amount nor a number', async () => {
+      const own = await payCompany();
+      const asha = await paid(own, 'Asha');
+      const leftOut = (more: Partial<Prisma.HrPayInputUncheckedCreateInput> = {}) =>
+        prisma.hrPayInput.create({ data: { companyId: own.companyId, employeeId: asha, month: monthStart(NOVEMBER), kind: 'LEAVE_OUT', key: randomUUID(), reason: 'As told', enteredById: own.hr.id, enteredAt: new Date(), ...more } });
+      for (const wrong of [{ amount: 1 }, { number: 1 }]) expect([wrong, await refusedBy(leftOut(wrong))]).toEqual([wrong, 'hr_pay_inputs_value_check']);
+      await leftOut();
+      await expect(leftOut()).rejects.toMatchObject({ code: 'P2002' });
+      await leftOut({ month: monthStart(DECEMBER) });
     });
 
     it('lets one payslip hold the month of a person, and only a line of arrears settle an earlier one', async () => {
@@ -618,6 +628,40 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       expect(await type(own, asha, 'UNPAID_DAYS', '0', NOVEMBER)).toMatchObject({ number: '0' });
     });
 
+    it('PF that was missed is typed once for two months that the next run pays together', async () => {
+      const own = await payCompany();
+      const asha = await paid(own, 'Asha');
+      await paid(own, 'Bala');
+      const cover = (pf: 'OUT' | 'PF_AND_PENSION') => prisma.hrPfCover.updateMany({ where: { employeeId: asha }, data: { cover: pf, proposed: 'PF_AND_PENSION' } });
+      await cover('OUT');
+      await finished(own, NOVEMBER);
+      await cover('PF_AND_PENSION');
+      at('2027-02-02');
+      const missed = (month: string) => type(own, asha, 'PF_MISSED', null, month, { missedMonth: NOVEMBER, paidBy: 'COMPANY', consentReference: null });
+      await missed(DECEMBER);
+      await type(own, asha, 'LEAVE_OUT', null, DECEMBER);
+      expect((await personIn(own, asha, JANUARY)).missedPf).toHaveLength(1);
+      await finished(own, DECEMBER);
+      expect((await personIn(own, asha, JANUARY)).missedPf).toEqual([]);
+      expect(await refusedWith(missed(JANUARY))).toMatchObject({ status: 409, code: 'ALREADY_TYPED', message: 'PF of November 2026 is typed for December 2026 already, and that month is not paid yet. Take it out there first.' });
+      const run = await read(own, await runOf(own, JANUARY));
+      expect(linesOf(run, asha).filter((line) => line.startsWith('PF of'))).toEqual(['PF of November 2026 0.00']);
+    });
+
+    it('what the Owner types for hidden pay in a month that the run of HR holds is told to nobody else, also later', async () => {
+      const own = await payCompany();
+      const [, farid] = [await paid(own, 'Asha'), await paid(own, 'Farid', 40_000, { esi: 'OUT' })];
+      await finished(own, NOVEMBER);
+      await hide(own, farid);
+      const typed = await type(own, farid, 'UNPAID_DAYS', '3', NOVEMBER, { user: own.owner, reason: 'Was away' });
+      await as(own, () => inputs.takeOut(own.owner, typed.id));
+      const logged = await prisma.auditLog.findMany({ where: { companyId: own.companyId, entityType: 'PAYROLL_INPUT' }, orderBy: { createdAt: 'asc' }, select: { entityId: true, newValues: true } });
+      expect(logged).toEqual([{ entityId: farid, newValues: { event: 'PAY_INPUT_ADDED' } }, { entityId: farid, newValues: { event: 'PAY_INPUT_TAKEN_OUT' } }]);
+      await hide(own, farid, false);
+      const told = async (user: RequestUser) => (await story(own, user)).filter(({ action }) => action.startsWith('PAY_INPUT')).length;
+      expect([await told(own.owner), await told(own.hr), await told(own.accountant)]).toEqual([2, 0, 0]);
+    });
+
     it('why somebody is left out is told to the Owner and HR alone', async () => {
       const own = await payCompany();
       const asha = await paid(own, 'Asha');
@@ -675,7 +719,7 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       });
       expect(first.canSkip).toHaveLength(12);
       expect(await give(own, asha, sent)).toEqual(first);
-      expect(await outcome(give(own, asha, { ...sent, amount: '10001' }))).toBe('409 KEY_USED');
+      for (const other of [{ amount: '10001' }, { firstCut: JANUARY }, { monthlyCut: '2500' }]) expect([other, await outcome(give(own, asha, { ...sent, ...other }))]).toEqual([other, '409 KEY_USED']);
       expect((await limits('2026-12-02')).most).toBe('26000.00');
       expect((await give(own, asha, { givenOn: '2026-10-05', amount: '1000', monthlyCut: '1000' })).fromBefore).toBe(true);
       expect(await prisma.hrOwnerAlert.findMany({ where: { companyId: own.companyId, history: { action: 'PAY_ADVANCE_GIVEN' } }, select: { kind: true, marked: true } })).toEqual([{ kind: 'PAY', marked: true }, { kind: 'PAY', marked: true }]);
@@ -711,6 +755,40 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       expect((await owedBy(own))[0].canSkip).not.toContain(JANUARY);
       expect((await refusedWith(change('500', [], 4))).message).toBe('Choose months from the list: one that is paid already cannot change.');
       expect((await story(own)).filter(({ action }) => action === 'PAY_ADVANCE_CHANGED').map(({ changes, reason }) => [changes, reason]).at(-1)).toEqual([[{ field: 'skipped', from: null, to: JANUARY }], 'Little pay']);
+    });
+
+    it('a run in review keeps the cut that it took, and the next one goes by the new plan', async () => {
+      const own = await payCompany();
+      const asha = await paid(own, 'Asha');
+      await finished(own, NOVEMBER);
+      const sent = { key: randomUUID() };
+      const { id } = await give(own, asha, sent);
+      at('2027-01-05');
+      const december = await runOf(own, DECEMBER);
+      await review(own, december);
+      const change = (monthlyCut: string, version: number) => as(own, () => advances.change(own.hr, id, { monthlyCut, skipped: [], reason: 'Little pay', version }));
+      await change('1000', 1);
+      expect(await read(own, december)).toMatchObject({ status: 'REVIEW', outOfDate: false });
+      expect(await check(own, december)).toMatchObject({ upToDate: true });
+      // The same request once more still finds what it made.
+      expect(await give(own, asha, sent)).toMatchObject({ id, monthlyCut: '1000.00' });
+      await approve(own, december);
+      expect(linesOf(await read(own, december), asha).at(-1)).toBe('Advance of 2 December 2026 2000.00');
+      expect(linesOf(await read(own, await runOf(own, JANUARY)), asha).at(-1)).toBe('Advance of 2 December 2026 1000.00');
+    });
+
+    it('a closed advance opens again only within the limit, once another one was given in its place', async () => {
+      const own = await payCompany();
+      const asha = await paid(own, 'Asha');
+      const most = { amount: '36000', monthlyCut: '3000' };
+      const first = await give(own, asha, most);
+      const [{ id: closing }] = (await close(own, first.id, 'MISTAKE')).moves;
+      const second = await give(own, asha, most);
+      expect(await refusedWith(takeBack(own, first.id, closing!))).toMatchObject({
+        status: 409, code: 'OVER_THE_LIMIT', message: 'Asha was given another advance since. With this one open again it would be ₹72,000 together, and at most ₹36,000 may be open.',
+      });
+      await close(own, second.id, 'MISTAKE');
+      expect(await takeBack(own, first.id, closing!)).toMatchObject({ left: '36000.00' });
     });
 
     it('the rest is given up as it was shown, a mistake is one only while nothing was taken, and both come back', async () => {
@@ -762,8 +840,10 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       const { id } = await give(own, await paid(own, 'Asha'));
       const back = async () => as(own, async () => setup.takeBackStart(own.owner, false, (await prisma.hrPayroll.findUniqueOrThrow({ where: { companyId: own.companyId } })).version));
       expect(await refusedWith(back())).toMatchObject({ status: 409, code: 'ADVANCES_OPEN', message: expect.stringMatching(/^Asha has an open advance here/) });
-      await close(own, id, 'GIVEN_UP', '6000.00');
+      const [{ id: closing }] = (await close(own, id, 'GIVEN_UP', '6000.00')).moves;
       expect(await outcome(back())).toBe('done');
+      // It would be open again, and the payroll of before does not know it.
+      expect([await outcome(takeBack(own, id, closing!)), await outcome(inCash(own, id, '1'))]).toEqual(['409 NOT_STARTED', '409 NOT_STARTED']);
     });
   });
 

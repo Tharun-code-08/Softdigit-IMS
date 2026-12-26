@@ -24,11 +24,11 @@ export function planMonths(next: Date, firstCut: Date, { cuts }: Limits): Date[]
   return months;
 }
 
-/** `left`: what is still to be taken. `before`: the plan that this one takes the place of; null for a new advance. */
-type Plan = { left: Prisma.Decimal; cut: Prisma.Decimal; next: Date; firstCut: Date; skipped: readonly Date[]; before: { cut: Prisma.Decimal; skipped: readonly Date[] } | null };
+/** `left`: what is still to be taken. `months`: those of the plan that no run holds yet. `before`: the plan that this one takes the place of; null for a new advance. */
+type Plan = { left: Prisma.Decimal; cut: Prisma.Decimal; months: readonly Date[]; skipped: readonly Date[]; before: { cut: Prisma.Decimal; skipped: readonly Date[] } | null };
 
 /** Why a plan cannot be so, with the field it belongs to; null: it can. What stays as it was is not asked again. */
-export function wrongPlan({ left, cut, next, firstCut, skipped, before }: Plan, fullMonth: Prisma.Decimal, limits: Limits): { field: 'monthlyCut' | 'skipped'; text: string } | null {
+export function wrongPlan({ left, cut, months, skipped, before }: Plan, fullMonth: Prisma.Decimal, limits: Limits): { field: 'monthlyCut' | 'skipped'; text: string } | null {
   const isSameCut = !!before?.cut.eq(cut);
   if (!isSameCut) {
     const most = mostCut(fullMonth, limits);
@@ -36,7 +36,6 @@ export function wrongPlan({ left, cut, next, firstCut, skipped, before }: Plan, 
     if (cut.gt(left)) return { field: 'monthlyCut', text: `At most ${rupees(left)}: more is not left.` };
   }
   const isNewlySkipped = (month: Date) => isIn(skipped, month) && !isIn(before?.skipped ?? [], month);
-  const months = planMonths(next, firstCut, limits);
   const open = months.filter((month) => !isIn(skipped, month));
   const cuts = left.div(cut).ceil();
   if (cuts.lte(open.length)) return null;

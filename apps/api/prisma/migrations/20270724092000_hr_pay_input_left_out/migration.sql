@@ -1,18 +1,9 @@
--- HR: somebody can be left out of the run of a month, with a reason and neither an amount nor a number, and 0 unpaid days can be typed,
--- which says that the whole month was worked. Writes no rows. Idempotent.
+-- HR: somebody is left out of the run of a month once, and 0 unpaid days can be typed, which says that the whole month was worked. That
+-- leaving out has neither an amount nor a number says 20270724123000_hr_pay_input_kinds. Writes no rows. Idempotent.
 --
 -- Rollback: the server before this one runs on this schema, once the rows are gone that 20270724090000_hr_owed_kinds names. To undo it as
--- well: DROP INDEX hr_pay_inputs_one_left_out_key; and make the check hr_pay_inputs_value_check again as 20270724054000_hr_missed_pf has
--- it, and hr_pay_inputs_number_check as 20270724040000_hr_pay_inputs has it.
+-- well: DROP INDEX hr_pay_inputs_one_left_out_key; and make the check hr_pay_inputs_number_check again as 20270724040000_hr_pay_inputs has it.
 
-ALTER TABLE "hr_pay_inputs" DROP CONSTRAINT IF EXISTS "hr_pay_inputs_value_check";
--- COALESCE, because a check that gives NULL lets the row in.
-ALTER TABLE "hr_pay_inputs" ADD CONSTRAINT "hr_pay_inputs_value_check" CHECK (
-    CASE WHEN "kind" IN ('EARNING', 'DEDUCTION', 'ARREARS_BY_HAND', 'INCOME_TAX', 'COURT_ORDER') THEN COALESCE("amount", 0) > 0 AND "number" IS NULL
-        WHEN "kind" IN ('PF_MISSED', 'LEAVE_OUT') THEN "amount" IS NULL AND "number" IS NULL
-        ELSE "amount" IS NULL AND "number" IS NOT NULL
-    END
-);
 ALTER TABLE "hr_pay_inputs" DROP CONSTRAINT IF EXISTS "hr_pay_inputs_number_check";
 ALTER TABLE "hr_pay_inputs" ADD CONSTRAINT "hr_pay_inputs_number_check" CHECK (
     CASE "kind"
