@@ -4,6 +4,12 @@ import { refused } from '../../hr-setup/refusals';
 /** A part of the pay is a row of the salary components. */
 export type PartFacts = Pick<SalaryComponent, 'name' | 'type' | 'kind' | 'wageGroup'>;
 
+/** What of a part changes the pay of everybody who has it. */
+const FOR_EVERYBODY = ['kind', 'calc', 'percentOfId', 'reducedForUnpaid'] as const;
+type ForEverybody = Pick<SalaryComponent, (typeof FOR_EVERYBODY)[number]>;
+/** Whether a change of a part would change the pay of whoever has it. The same value again does not, nor does another name. */
+export const changesPayOfAll = (before: ForEverybody, after: ForEverybody): boolean => FOR_EVERYBODY.some((field) => (before[field] ?? null) !== (after[field] ?? null));
+
 type Kind = { type: SalaryComponentType; groups: readonly SalaryWageGroup[] };
 const IN_FULL: Kind = { type: 'EARNING', groups: ['FULL'] };
 const ALLOWANCE: Kind = { type: 'EARNING', groups: ['ALLOWANCE', 'FULL'] };

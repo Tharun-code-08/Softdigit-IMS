@@ -38,7 +38,7 @@ import { assertMayCalculate, assertSimpleRun, methodOfNewRun, RUN_OF_A_MONTH } f
 import { groupBy, selectRunStaff, type NotCalculated, type RunStaff } from './run-staff';
 import { addUpHidden, type HiddenInRun, withoutHidden } from './run-totals';
 import { endOldPart } from './setup/old-deductions';
-import { partSettings, reducedSetting } from './setup/pay-parts';
+import { changesPayOfAll, partSettings, reducedSetting } from './setup/pay-parts';
 import { payrollOff } from './setup/payroll-switch.guard';
 import { assertPercentage, PERCENTAGES, percentOfIt, percentSettings } from './setup/percent-parts';
 import { firstPayMonth } from './setup/setup.loader';
@@ -83,12 +83,20 @@ async function assertNoPercentageOf(tx: Tx, companyId: string, id: string) {
   const where = { companyId, percentOfId: id, isActive: true };
   if (await tx.salaryComponent.findFirst({ where })) throw percentOfIt(await tx.salaryComponent.findMany({ where, orderBy: { name: 'asc' }, select: { id: true, name: true } }));
 }
-/** Before a part counts in another way on unpaid days: that changes the pay of everybody who has it from the first month on. Before a start that can be the earliest one. */
+/** The lines that the new payroll pays: from its first month on. Before a start that can be the earliest one. */
+const paidFrom = (firstMonth: Date | null) =>
+  ({ AND: [NOT_CORRECTED, { OR: [{ effectiveTo: null }, { effectiveTo: { gte: firstMonth ?? monthStart(FIRST_PAY_MONTH) } }] }] }) satisfies Prisma.EmployeeSalaryStructureLineWhereInput;
+const worksFrom = (firstMonth: Date | null) => ({ OR: [{ exitDate: null }, { exitDate: { gte: firstMonth ?? monthStart(FIRST_PAY_MONTH) } }] }) satisfies Prisma.EmployeeWhereInput;
+
+/** Whether somebody who works here has the part in their pay. */
+async function isInPay(tx: Tx, companyId: string, componentId: string): Promise<boolean> {
+  const firstMonth = await firstPayMonth(tx, companyId);
+  return (await tx.employeeSalaryStructureLine.findFirst({ where: { companyId, componentId, ...paidFrom(firstMonth), employee: worksFrom(firstMonth) }, select: { id: true } })) !== null;
+}
+
+/** Before a part counts in another way on unpaid days: that changes the pay of everybody who has it. */
 async function assertMayChangePay(tx: Tx, user: RequestUser, rules: HrRules, { id, name, companyId }: { id: string; name: string; companyId: string }, firstMonth: Date | null) {
-  const lines = await tx.employeeSalaryStructureLine.findMany({
-    where: { companyId, componentId: id, AND: [NOT_CORRECTED, { OR: [{ effectiveTo: null }, { effectiveTo: { gte: firstMonth ?? monthStart(FIRST_PAY_MONTH) } }] }] },
-    select: { employee: { select: WHOSE } },
-  });
+  const lines = await tx.employeeSalaryStructureLine.findMany({ where: { companyId, componentId: id, ...paidFrom(firstMonth) }, select: { employee: { select: WHOSE } } });
   lines.forEach(({ employee }) => rules.assertNotOwn(employee));
   if (lines.some(({ employee }) => isPayHiddenFrom(user, employee))) throw new PayHidden(`"${name}" is in the pay of somebody whose pay only the Owner sees. Only the Owner can change this.`);
 }
@@ -110,7 +118,7 @@ function withState<T extends PayLineSpan>(line: T, today: Date) {
 const MOST_ATTEMPTS = 5;
 
 /** Nothing can wait for many people at once. */
-const onlyOwnerEndsForAll = () => hrRefusal('OWNER_ONLY', 'Every change of pay waits for the Owner here, so only the Owner can end a part for everybody.');
+const onlyOwnerForAll = () => hrRefusal('OWNER_ONLY', 'Every change of pay waits for the Owner here, so only the Owner can end a part for everybody, or change how everybody who has it is paid.');
 
 const STATUS_WORDS: Record<PayrollRunStatus, string> = {
   DRAFT: 'a draft',
@@ -187,13 +195,19 @@ export class PayrollService {
 
   // ── Components ────────────────────────────────────────────────────────────────
 
+  /** `onlyOwner`: somebody has the part, so what changes the pay of everybody who has it is for the Owner. Only while changes of pay wait. */
   async listComponents(user: RequestUser) {
     const companyId = requireCompanyId(user);
-    return this.prisma.salaryComponent.findMany({
+    const components = await this.prisma.salaryComponent.findMany({
       where: { companyId },
       orderBy: [{ type: 'asc' }, { name: 'asc' }],
       select: componentSelect,
     });
+    if (!holdsPermission(user.permissions ?? [], 'payroll:manage') || (await waitsForOwner(this.prisma, this.hrOffice, user)) === 'COUNTS') return components;
+    const firstMonth = await firstPayMonth(this.prisma, companyId);
+    const paid = await this.prisma.employeeSalaryStructureLine.findMany({ where: { companyId, ...paidFrom(firstMonth), employee: worksFrom(firstMonth) }, distinct: ['componentId'], select: { componentId: true } });
+    const inPay = new Set(paid.map(({ componentId }) => componentId));
+    return components.map((component) => ({ ...component, onlyOwner: inPay.has(component.id) }));
   }
 
   async createComponent(user: RequestUser, dto: CreateSalaryComponentDto) {
@@ -270,6 +284,8 @@ export class PayrollService {
       } else if (dto.isActive && !existing.isActive) assertPercentage(next, base, { percentLines: 0, asBase: [] });
       const reducedForUnpaid = reducedSetting({ ...existing, kind: settings.kind }, dto.reducedForUnpaid);
       if (reducedForUnpaid !== existing.reducedForUnpaid) await assertMayChangePay(tx, user, rules, existing, await firstPayMonth(tx, companyId));
+      const changesPay = changesPayOfAll(existing, { ...settings, ...percent, reducedForUnpaid }) && (await isInPay(tx, companyId, id));
+      if (changesPay && waits !== 'COUNTS') throw onlyOwnerForAll();
       if (dto.isActive === false) await assertNoPercentageOf(tx, companyId, id);
       if (dto.isActive === false && (dto.lastDay || existing.isActive)) {
         const lines = await tx.employeeSalaryStructureLine.findMany({
@@ -293,7 +309,7 @@ export class PayrollService {
               details: { employeeCount },
             });
           }
-          if (waits !== 'COUNTS') throw onlyOwnerEndsForAll();
+          if (waits !== 'COUNTS') throw onlyOwnerForAll();
           await endComponent(tx, companyId, id, lastDay);
           await endWaiting(tx, { componentId: id }, user);
         } else {
@@ -313,7 +329,7 @@ export class PayrollService {
       if (settings.kind === 'OLD_STATUTORY' && existing.kind !== 'OLD_STATUTORY') {
         const firstMonth = await firstPayMonth(tx, companyId);
         if (firstMonth) {
-          if (waits !== 'COUNTS') throw onlyOwnerEndsForAll();
+          if (waits !== 'COUNTS') throw onlyOwnerForAll();
           await endOldPart(tx, user, rules, existing, firstMonth);
           await endWaiting(tx, { componentId: id }, user);
         }
@@ -336,7 +352,7 @@ export class PayrollService {
         ...changedFields(percentFacts(existing.calc, existing.percentOf), percentFacts(updated.calc, base), ['calc', 'percentOf']),
       ];
       if (dto.lastDay) changes.push({ field: 'lastDay', to: dto.lastDay });
-      if (changes.length) await recordHrChange(tx, user, { action: 'COMPONENT_CHANGED', changes: [{ field: 'component', to: existing.code }, ...changes] });
+      if (changes.length) await recordHrChange(tx, user, { action: 'COMPONENT_CHANGED', changes: [{ field: 'component', to: existing.code }, ...changes], changesPay });
       return { existing, updated };
     });
     await this.auditStrict(user, {

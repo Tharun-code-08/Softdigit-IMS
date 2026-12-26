@@ -22,6 +22,7 @@ export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClo
   const [reducedBefore] = useState(part.reducedForUnpaid ?? true);
   const [reducedForUnpaid, setReduced] = useState(reducedBefore);
   const isEarning = part.type === 'EARNING';
+  const [onlyOwner] = useState(part.onlyOwner ?? false);
   // Only when it changes: a part that somebody has a percentage of already stays as it is.
   const hasNewCalc = calc.calc !== before.calc || (calc.calc === 'PERCENT' && calc.percentOfId !== before.percentOfId);
 
@@ -38,8 +39,9 @@ export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClo
     },
   );
   return (
-    <SetupWindow title={`What ${part.name} is`} subtitle={`Code ${part.code}`} form={form} onClose={onClose} onSubmit={() => void submit()}>
-      <SelectField
+    <SetupWindow title={`What ${part.name} is`} subtitle={`Code ${part.code}`} form={form} onClose={onClose} isReady={!onlyOwner || groups.length > 1} onSubmit={() => void submit()}>
+      {onlyOwner && <Note icon="lock">{CHANGE_WORDS.onlyOwnerForAll}</Note>}
+      {!onlyOwner && <SelectField
         label="Kind"
         placeholder="Choose a kind"
         value={chosen}
@@ -47,7 +49,7 @@ export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClo
         options={kindsOf(part.type)}
         helper={kind?.value === 'OLD_STATUTORY' ? 'It ends when the new payroll starts, which takes PF, ESI, taxes and advances by itself.' : undefined}
         error={form.problem.fields.kind}
-      />
+      />}
       {groups.length > 1 && (
         <SelectField
           label="Counts for PF and ESI"
@@ -59,9 +61,9 @@ export function PartKindDialog({ part, onClose }: { part: SalaryComponent; onClo
         />
       )}
       {groups.length === 1 && <p className="hr-body">{groups[0] === 'NEVER' ? 'It never counts for PF and ESI.' : 'It counts for PF and ESI in full.'}</p>}
-      {isEarning && <PartCalcFields value={calc} onChange={setCalc} parts={parts} partId={part.id} errors={form.problem.fields} />}
+      {isEarning && !onlyOwner && <PartCalcFields value={calc} onChange={setCalc} parts={parts} partId={part.id} errors={form.problem.fields} />}
       {hasNewCalc && changesWait && <Note icon="info">{CHANGE_WORDS.partEnds}</Note>}
-      {isEarning && <Checkbox showLabel label="Reduced for unpaid days" checked={reducedForUnpaid} onChange={setReduced} />}
+      {isEarning && !onlyOwner && <Checkbox showLabel label="Reduced for unpaid days" checked={reducedForUnpaid} onChange={setReduced} />}
     </SetupWindow>
   );
 }
