@@ -186,12 +186,12 @@ export class PaymentFileDto {
   own!: boolean;
   @ApiProperty({ enum: ['xlsx', 'csv'] })
   format!: string;
-  @ApiProperty({ type: 'integer', nullable: true, description: 'This and the next two are null when somebody stood in it whom the reader may not see' })
+  @ApiProperty({ type: 'integer', nullable: true, description: 'This and the next one are null when somebody stood in it whom the reader may not see' })
   people!: number | null;
   @ApiProperty({ type: String, nullable: true })
   total!: string | null;
-  @ApiProperty({ type: 'integer', nullable: true, description: 'How many of its people it does not pay any more' })
-  gone!: number | null;
+  @ApiProperty({ type: 'integer', description: 'How many of its people it does not pay any more, of those whom the reader sees' })
+  gone!: number;
   @ApiProperty({ example: 'Meena Iyer' })
   by!: string;
   @ApiProperty({ format: 'date-time' })

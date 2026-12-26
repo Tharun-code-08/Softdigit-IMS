@@ -95,9 +95,12 @@ export class RunPaymentsService {
         payments: [...shown].sort((a, b) => byName(a.employee, b.employee)).map((line) => shownPayment(line, reader, files, accountsAbout(line))),
         files: files.map((file) => {
           const { id, no, ownerOnly, format, employeeIds, total, madeById, madeAt } = file;
-          const isWhole = !employeeIds.some((employeeId) => hidden.includes(employeeId));
+          const seen = employeeIds.filter((employeeId) => !hidden.includes(employeeId));
+          const isWhole = seen.length === employeeIds.length;
           return {
-            id, no, own: ownerOnly, format, people: isWhole ? employeeIds.length : null, total: isWhole ? money(total) : null, gone: isWhole ? goneFrom(file, all) : null,
+            id, no, own: ownerOnly, format, people: isWhole ? employeeIds.length : null, total: isWhole ? money(total) : null, 
+            // Of the people that this person sees, so that nobody uploads an old file because somebody hidden stands in it.
+            gone: goneFrom({ id, employeeIds: seen }, all),
             by: makers.find((maker) => maker.id === madeById)?.name ?? 'A former user', at: madeAt.toISOString(),
           };
         }),

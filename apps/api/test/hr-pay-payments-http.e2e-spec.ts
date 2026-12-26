@@ -133,7 +133,7 @@ describe('The payments of a run of the new payroll over HTTP (e2e)', () => {
     const res = await send(owner.token, 'post', path, asked);
     expect([res.status, res.headers['cache-control'], res.headers['content-disposition']]).toEqual([200, 'no-store', `attachment; filename="salaries-${month}-file-1.csv"`]);
     expect(res.headers['content-type']).toMatch(/^text\/csv/);
-    expect(res.text).toContain('Asha Rao,001234567890,HDFC0000123,18000.00,NEFT');
+    expect(res.text).toContain('"Asha Rao","001234567890","HDFC0000123","18000.00","NEFT"');
     expect(await call(owner.token, 'post', path, 409, asked)).toMatchObject({ code: 'FILES_CHANGED' });
     expect(await call(owner.token, 'post', path, 409, { ...asked, no: 2 })).toMatchObject({ code: 'IN_A_FILE', details: { files: [{ no: 1 }], people: ['Asha'] } });
   });

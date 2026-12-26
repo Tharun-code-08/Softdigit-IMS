@@ -395,7 +395,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       status: 409, code: 'ACCOUNT_CHANGED', message: 'Asha has another bank account than you were shown. Check it, then make the file.', details: { people: ['Asha'] },
     });
     const { content } = await makeFile(own, runId, ['Asha'], { no: 2, notPaidBy: [first], format: 'csv' });
-    expect(content.toString('utf8')).toContain('1,New Name,600011112222,HDFC0000123,15705.00,NEFT,');
+    expect(content.toString('utf8')).toContain('"1","New Name","600011112222","HDFC0000123","15705.00","NEFT",');
     expect((await list(own, runId)).files.map(({ no, gone }) => [no, gone])).toEqual([[2, 0], [1, 1]]);
     expect((await one(own, runId, 'Asha')).other).toBe('Not the bank account that the review was about.');
 
@@ -530,8 +530,8 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       expect(reader.payments.every(({ account, accountNow, upi, problem }) => !account && !accountNow && !upi && !problem)).toBe(true);
 
       const other = await payCompany();
-      const gone = [refusedWith(list(other, runId)), refusedWith(record(other, runId, [], { ids: [line.id] })), refusedWith(hold(other, line.id)), refusedWith(undo(other, line.id, 'MISTAKE'))];
-      expect((await Promise.all(gone)).map(({ status, message }) => [status, message])).toEqual([[404, 'Payroll run not found'], [404, 'Payroll run not found'], [404, 'Payment not found.'], [404, 'Payment not found.']]);
+      const gone = [refusedWith(list(other, runId)), refusedWith(as(other, () => payments.record(other.hr, runId, recordOf([line])))), refusedWith(as(other, () => payments.makeFile(other.hr, runId, fileOf([line])))), refusedWith(hold(other, line.id)), refusedWith(undo(other, line.id, 'MISTAKE'))];
+      expect((await Promise.all(gone)).map(({ status, message }) => [status, message])).toEqual([[404, 'Payroll run not found'], [404, 'Payroll run not found'], [404, 'Payroll run not found'], [404, 'Payment not found.'], [404, 'Payment not found.']]);
     });
 
     it('goes on while the new payroll is switched off, because people have to be paid', async () => {
@@ -556,6 +556,20 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
     const everything = async (of: Own, runId: string, user: RequestUser) =>
       JSON.stringify([await list(of, runId, user), await read(of, runId, user), await as(of, () => payroll.listRuns(user, { types: 'ALL' })), await story(of, user, { kind: 'run' })]);
 
+    it('in a file does not keep HR from being told that somebody else has left it', async () => {
+      const { own, runId, bala } = await three();
+      await makeFile(own, runId, ['Asha', 'Bala', 'Chitra']);
+      const { files: [{ id: first }] } = await list(own, runId);
+      await hide(own, bala);
+      await record(own, runId, ['Asha'], { notPaidBy: [first] });
+      expect((await list(own, runId)).files).toMatchObject([{ people: 3, gone: 1 }]);
+      for (const user of [own.hr, own.accountant]) expect((await list(own, runId, user)).files).toMatchObject([{ people: null, total: null, gone: 1 }]);
+      // What the Owner does with the hidden payment changes nothing there.
+      await record(own, runId, ['Bala'], { user: own.owner, notPaidBy: [first] });
+      expect((await list(own, runId)).files).toMatchObject([{ gone: 2 }]);
+      expect((await list(own, runId, own.hr)).files).toMatchObject([{ gone: 1 }]);
+    });
+
     it('of somebody in a run of HR is a payment that only the Owner knows of', async () => {
       const { own, runId, bala } = await three();
       await makeFile(own, runId, ['Asha', 'Bala']);
@@ -564,7 +578,7 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       await hide(own, bala);
       for (const user of [own.hr, own.accountant]) {
         const seen = await list(own, runId, user);
-        expect(seen).toMatchObject({ withOwner: true, total: null, payments: [{ employee: { name: 'Asha' } }, { employee: { name: 'Chitra' } }], files: [{ id: first, people: null, total: null, gone: null }] });
+        expect(seen).toMatchObject({ withOwner: true, total: null, payments: [{ employee: { name: 'Asha' } }, { employee: { name: 'Chitra' } }], files: [{ id: first, people: null, total: null, gone: 0 }] });
         expect(await everything(own, runId, user)).not.toMatch(HIDDEN);
       }
       // As an id that does not exist.

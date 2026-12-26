@@ -160,7 +160,7 @@ function Files({ files }: { files: RunPayments['files'] }) {
         {files.map(({ id, no, own, format, people: count, total, gone, by, at }) => (
           <li key={id} className="hr-sub border-t border-hr-pressed px-4 py-3">
             <p>{own ? 'Your own file' : 'File'} {no}, {FORMAT[format] ?? format}, made by {by}, {stampText(at)}.{count !== null && ` ${people(count)}, ${rupees(total)}.`}</p>
-            {!!gone && <p className="mt-1 text-hr-warning">{gone} of these people {gone === 1 ? 'is' : 'are'} not paid by this file any more. If it was not uploaded yet, do not upload it.</p>}
+            {gone > 0 && <p className="mt-1 text-hr-warning">{gone} of these people {gone === 1 ? 'is' : 'are'} not paid by this file any more. If it was not uploaded yet, do not upload it.</p>}
           </li>
         ))}
       </ul>
