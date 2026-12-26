@@ -7,6 +7,7 @@ import { assertStartMayChange, leaveHasBegun } from '../hr-leave/leave.loader';
 import type { UnansweredDays } from '../hr-leave/request-clock';
 import { REQUEST_PATHS, type RequestPath } from '../hr-leave/request-turn';
 import type { PermissionLimits } from '../hr-permission/permission-count';
+import { closeMonths, hasClosedMonth, monthsHaveBegun } from '../hr-setup/month-lock';
 import { firstOpenDay, inWords, refused } from '../hr-setup/refusals';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import type { RuleKey, RuleValues } from './company-rules';
@@ -160,6 +161,22 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
     check: unanswered,
     text: ({ remind, toHr, tellOwner }) => `Reminder after ${daysText(remind)}, to HR after ${daysText(toHr)}, the Owner is told after ${daysText(tellOwner)}`,
     kept: ({ remind, toHr, tellOwner }) => `${remind}, ${toHr}, ${tellOwner}`,
+  },
+  CLOSE_FROM: {
+    field: 'closeFrom',
+    check: async (value, { prisma, companyId }) => {
+      const today = await companyToday(prisma, companyId);
+      const [first, last] = [firstOpenDay(today), new Date(Date.UTC(today.getUTCFullYear() + 1, today.getUTCMonth(), 1))];
+      const isOpen = typeof value === 'string' && isCalendarDate(value) && value.endsWith('-01') && value >= formatDay(first) && value <= formatDay(last);
+      if (!isOpen) throw refused('value', `Choose the first day of a month, from ${inWords(first)} to ${inWords(last)}.`);
+      return value;
+    },
+    text: (value) => (value === null ? 'Not set' : inWords(parseDay(value))),
+    isClosed: hasClosedMonth,
+    assertMayChange: async (tx, companyId) => {
+      await closeMonths(tx, companyId);
+      if (await hasClosedMonth(tx, companyId)) throw monthsHaveBegun();
+    },
   },
   DAYS_FROM: {
     field: 'value',

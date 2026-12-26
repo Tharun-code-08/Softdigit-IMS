@@ -4,7 +4,7 @@ import { RULE_FORMS } from './rule-values';
 /** A company in India without a time zone of its own. */
 const AT = { prisma: { tenantRegionalSettings: { findUnique: async () => null } } as never, companyId: 'c1' };
 /** The value that is kept, or the status, the field and the sentence of the refusal. */
-const check = async (key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'UNANSWERED' | 'PERMISSION_LIMITS' | 'PAYROLL_APPROVAL', value: unknown) => {
+const check = async (key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'CLOSE_FROM' | 'UNANSWERED' | 'PERMISSION_LIMITS' | 'PAYROLL_APPROVAL', value: unknown) => {
   try {
     return await RULE_FORMS[key].check(value, AT);
   } catch (error) {
@@ -40,6 +40,12 @@ describe('the first day of leave', () => {
     jest.setSystemTime(new Date('2026-12-31T18:30:00Z'));
     expect(await check('LEAVE_FROM', '2028-01-01')).toBe('2028-01-01');
     expect(await check('LEAVE_FROM', '2026-11-01')).toBe('400 value: Choose the first day of a month, from 1 December 2026 to 1 January 2028.');
+  });
+
+  it('the first month that is closed is chosen from the same months', async () => {
+    jest.setSystemTime(new Date('2026-12-24T04:30:00Z'));
+    expect(await check('CLOSE_FROM', '2026-11-01')).toBe('2026-11-01');
+    for (const value of ['2026-10-01', '2026-12-02', null]) expect(await check('CLOSE_FROM', value)).toBe('400 value: Choose the first day of a month, from 1 November 2026 to 1 December 2027.');
   });
 
   it('reads as a day, or as not set', () => {

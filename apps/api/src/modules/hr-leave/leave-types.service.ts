@@ -20,6 +20,7 @@ import { isLaterThanLaw, leastOf, wrongRules, wrongSwitch, type LeaveRules, type
 import type { ChangeLeaveTypeDto, LeaveTypeDto, NewLeaveTypeDto, SetRulesDto } from './leave-types.dto';
 import { leaveYearOf } from './leave-year';
 import { keepWhatLeaveRestsOn, peopleWithLeaveAhead } from './kept-credits';
+import { shareMonths } from '../hr-setup/month-lock';
 import { addStartTypes, leaveHasBegun, leaveStartOf, leaveTypesOf, loadWorkers, readTypes, type StoredType } from './leave.loader';
 import { FIXED_COLUMNS } from './opening-check';
 
@@ -177,6 +178,8 @@ export class LeaveTypesService {
   private async change(user: RequestUser, work: (step: Step) => Promise<Done>): Promise<LeaveTypeDto> {
     const companyId = requireCompanyId(user);
     const { type: { id, name }, lines } = await this.prisma.$transaction(async (tx) => {
+      // Archiving a type writes days for people, and there the lock of the months comes first.
+      await shareMonths(tx, companyId);
       await lockHrSetup(tx, companyId, 'leave');
       await addStartTypes(tx, companyId);
       const done = await work({ tx, companyId, today: await companyToday(tx, companyId), types: await readTypes(tx, companyId) });

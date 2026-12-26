@@ -62,6 +62,7 @@ describe('the details of a line', () => {
   it('of a day, and of a request without a day', () => {
     expect(detailsOf(openDay({ day: day({ date: '2026-12-20', state: 'NO_SHIFT', first: null, second: null, shift: null, kind: 'NO_SHIFT', waitingForHr: true }) }))).toEqual(['No shift', 'There is no shift on this day. Change the result to settle it.']);
     expect(detailsOf(correction({ day: null }))[2]).toBe('This day is too old to change, so the request can only be rejected.');
+    expect(detailsOf(correction({ day: null, alone: 'MONTH_CLOSED' }))[2]).toMatch(/^The month of this day is closed\. Open it again/);
   });
 });
 
