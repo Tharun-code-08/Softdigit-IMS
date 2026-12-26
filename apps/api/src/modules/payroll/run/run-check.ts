@@ -10,7 +10,7 @@ import { calculationOf, isSameAsNow, type MonthNow, monthNow, type RunNow } from
 import { loadCheck } from './check.loader';
 import { payMonth } from '../month-pay';
 import type { SlipLine } from './compare';
-import { type Finding, findingsOf, leftAfterReview, notConfirmed, notesFor, type Reader } from './findings';
+import { type Finding, findingsOf, heldArrears, leftAfterReview, notConfirmed, notesFor, type Reader } from './findings';
 import { SLIP_LINE } from './held';
 import type { RunCheckDto } from './run-check.dto';
 import { seesOwnersRuns } from './whose-month';
@@ -31,10 +31,11 @@ async function checkOf(db: Tx, { user, rules, hasAttendance }: Asker, run: Check
   // Those with the pay of the month of the run: one without lines only keeps a place (KEEPS_PLACE), and others are for earlier months.
   const isOfRun = ({ forYear, forMonth, lines }: Slips[number]) => payMonth(forYear, forMonth).start.getTime() === now.month.start.getTime() && hasPayOfMonth(lines);
   const linesOf = new Map(slips.filter(isOfRun).map(({ employeeId, lines }) => [employeeId, lines as SlipLine[]]));
-  const { people, leftLater, leftOut, since, ...facts } = await loadCheck(db, user, run, now, linesOf, reader, hasAttendance);
+  const { people, leftLater, leftOut, heldArrears: arrears, since, ...facts } = await loadCheck(db, user, run, now, linesOf, reader, hasAttendance);
   const found: (Named & { mustFix: Finding[]; lookAt: Finding[] })[] = [
     ...people.map((person) => ({ id: person.id, name: person.name, ...findingsOf(person, now.month, reader) })),
     ...leftOut.map(({ person, notes }) => ({ ...person, mustFix: [], lookAt: notesFor(person, notes, reader) })),
+    ...arrears.map(({ person, hold }) => ({ ...person, mustFix: [], lookAt: [heldArrears(person, hold, now.month)] })),
     ...leftLater.map(({ person, lastDay, paid }) => ({ ...person, mustFix: [], lookAt: [leftAfterReview(person, lastDay, paid)] })),
   ].sort(byName);
   return {

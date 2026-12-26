@@ -645,6 +645,40 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       expect(linesOf(await read(own, await runOf(own, MARCH)), farid)).toEqual(['Basic pay 42000.00', 'PF 3000.00']);
     });
 
+    it('a hold that HR typed stops the arrears in the own run as well, and is still there for the salary when that run goes back', async () => {
+      const { own, farid } = await shownAgain();
+      await raise(own, farid, 42_000, '2027-01-01');
+      const second = await finished(own, FEBRUARY, true);
+      expect(await paidLines(own, second)).toEqual(['Farid 2000.00 OPEN']);
+      await type(own, farid, 'HOLD', null, FEBRUARY, { reason: 'Keys not returned' });
+      // The payment was open because the hold came later, and not because somebody released it.
+      await sendBack(own, second);
+      expect(await liveHolds(farid)).toEqual(['2027-02 Keys not returned']);
+      expect((await check(own, second)).lookAt.map(({ code, name, text, link }) => [code, name, text, link])).toEqual([
+        ['HELD', 'Farid', 'The salary will be held: it is not paid until somebody releases it.', `/hr/payroll/runs/${FEBRUARY}?part=Inputs&open=${farid}`],
+      ]);
+      await finish(own, second);
+      expect(await paidLines(own, second)).toEqual(['Farid 2000.00 HELD']);
+      // What the Owner releases are the arrears alone.
+      await as(own, async () => payments.release(own.owner, (await paymentOf(own, second, 'Farid')).id, { reason: 'Only the arrears' }));
+      await sendBack(own, second);
+      expect(await liveHolds(farid)).toEqual(['2027-02 Keys not returned']);
+      expect(await paidLines(own, await finished(own, FEBRUARY))).toEqual(['Asha 15705.00 OPEN', 'Farid 39000.00 HELD']);
+    });
+
+    it('arrears that the Owner holds by hand hold no salary in the run of HR, who reads nothing of it', async () => {
+      const { own, farid } = await shownAgain();
+      await raise(own, farid, 42_000, '2027-01-01');
+      const second = await finished(own, FEBRUARY, true);
+      await as(own, async () => payments.hold(own.owner, (await paymentOf(own, second, 'Farid')).id, { reason: 'Arrears still disputed', notPaidBy: [] }));
+      await sendBack(own, second);
+      expect(await liveHolds(farid)).toEqual([]);
+      const ofHr = await finished(own, FEBRUARY);
+      expect(await paidLines(own, ofHr)).toEqual(['Asha 15705.00 OPEN', 'Farid 39000.00 OPEN']);
+      const told = [await typedIn(own, FEBRUARY), await read(own, ofHr, own.hr), await story(own, own.hr)];
+      expect(JSON.stringify(told)).not.toMatch(/disputed/);
+    });
+
     it('pay that was too much in a month of the own run is told to the Owner, because no run takes it back', async () => {
       const { own, farid } = await shownAgain();
       expect(await outcome(type(own, farid, 'UNPAID_DAYS', '1', JANUARY))).toBe('409 RUN_NOT_DRAFT');
