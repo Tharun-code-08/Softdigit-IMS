@@ -46,7 +46,7 @@ export async function payWhatFits(tx: Tx, { companyId, employeeIds, by }: Omit<R
 /** Which records are those of a login, when it is not the Owner's. */
 async function ownRecordsOf(tx: Tx, companyId: string, userId: string): Promise<(person: { id: string; userId: string | null }) => boolean> {
   const login = await tx.companyMembership.findFirst({ where: { companyId, userId }, select: { ownEmployeeId: true, role: { select: { name: true } } } });
-  return (person) => isOwnRecord({ id: userId, role: login?.role.name ?? RoleName.STAFF, ownEmployeeId: login?.ownEmployeeId }, person);
+  return (person) => isOwnRecord({ id: userId, role: login?.role.name ?? RoleName.STAFF, ownEmployeeId: login?.ownEmployeeId ?? undefined }, person);
 }
 
 async function settleAgain(tx: Tx, companyId: string, employeeIds: string[], leaves: ApprovedLeave[], by: Recount['by']): Promise<void> {
