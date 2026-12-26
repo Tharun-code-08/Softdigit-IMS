@@ -2,12 +2,12 @@ import { useRef, useState } from 'react';
 import { useChangeAdvance, useCloseOwed, usePayBack, useTakeBackPayment, type Owed, type OwedMove, type PaidBackHow } from '@/hooks/use-advances';
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { formatMonth } from '../../data/dates';
-import { Note } from '../../ui/basics';
+import { Banner, Button, Note } from '../../ui/basics';
 import { Checkbox, ChoiceCards, TextArea, TextField } from '../../ui/fields';
 import { AN_AMOUNT, WRONG_AMOUNT } from '../month/input-text';
 import { companyToday, rupees } from '../payroll-format';
 import { SetupWindow, useSetupForm } from '../setup/setup-window';
-import { HOW_CHOICES, moveText, owedName, paise } from './owed-text';
+import { HOW_CHOICES, isOpen, moveText, owedName, paise } from './owed-text';
 
 type DialogProps = { owed: Owed; onClose: () => void };
 const about = (owed: Owed) => `${owed.employee.name}, ${owedName(owed)}`;
@@ -22,10 +22,12 @@ export function ChangePlanDialog({ owed: openedWith, skips, onClose }: DialogPro
   const [skipped, setSkipped] = useState<readonly string[]>(owed.skipped);
   const [reason, setReason] = useState('');
   const monthlyCut = typed.trim();
-  const months = [...new Set([...owed.canSkip, ...owed.skipped])].sort();
-  const isSame = skips ? months.every((month) => skipped.includes(month) === owed.skipped.includes(month)) : paise(monthlyCut) === paise(owed.monthlyCut ?? 0);
+  // A month that is paid already cannot change any more, and goes back as it is.
+  const isPast = (month: string) => !owed.canSkip.includes(month);
+  const past = owed.skipped.filter(isPast);
+  const isSame = skips ? owed.canSkip.every((month) => skipped.includes(month) === owed.skipped.includes(month)) : paise(monthlyCut) === paise(owed.monthlyCut ?? 0);
 
-  const submit = () => form.submit({ monthlyCut, skipped: months.filter((month) => skipped.includes(month)), reason: reason.trim(), version: owed.version }, {
+  const submit = () => form.submit({ monthlyCut, skipped: [...skipped].sort(), reason: reason.trim(), version: owed.version }, {
     done: 'Plan changed',
     fields: [...(skips ? [] : ['monthlyCut']), 'reason'],
     wrong: {
@@ -41,9 +43,10 @@ export function ChangePlanDialog({ owed: openedWith, skips, onClose }: DialogPro
       {skips ? (
         <>
           <p className="hr-body">Nothing is taken for this advance in the months with a tick.</p>
-          {months.map((month) => (
+          {owed.canSkip.map((month) => (
             <Checkbox key={month} showLabel label={formatMonth(month)} checked={skipped.includes(month)} onChange={(on) => setSkipped(on ? [...skipped, month] : skipped.filter((one) => one !== month))} />
           ))}
+          {past.length > 0 && <p className="hr-sub text-hr-muted">Skipped before: {past.map(formatMonth).join(', ')}. That cannot change any more.</p>}
         </>
       ) : (
         <TextField label="A month" inputMode="decimal" autoComplete="off" helper="So much is planned for each month. Less is taken when the pay is too small." value={typed} onChange={setCut} error={fields.monthlyCut} />
@@ -54,8 +57,7 @@ export function ChangePlanDialog({ owed: openedWith, skips, onClose }: DialogPro
 }
 
 /** Money that came back outside payroll. */
-export function PayBackDialog({ owed: openedWith, onClose }: DialogProps) {
-  const [owed] = useState(openedWith);
+export function PayBackDialog({ owed, onClose }: DialogProps) {
   const form = useSetupForm(usePayBack(owed.id), onClose);
   const sent = useRef<RequestKey | null>(null);
   const [typed, setAmount] = useState('');
@@ -93,21 +95,24 @@ export function PayBackDialog({ owed: openedWith, onClose }: DialogProps) {
 }
 
 /** Closes a debt: the rest is given up, or it should never have been entered. */
-export function CloseDialog({ owed: openedWith, as, onClose }: DialogProps & { as: 'GIVEN_UP' | 'MISTAKE' }) {
-  const [owed] = useState(openedWith);
+export function CloseDialog({ owed, as, onClose }: DialogProps & { as: 'GIVEN_UP' | 'MISTAKE' }) {
   const form = useSetupForm(useCloseOwed(owed.id), onClose);
   const sent = useRef<RequestKey | null>(null);
   const [reason, setReason] = useState('');
   const isMistake = as === 'MISTAKE';
+  /** What this person has read and agreed to give up. */
+  const [left, setLeft] = useState(owed.left);
+  const isOther = !isMistake && paise(owed.left) !== paise(left);
 
   function submit() {
-    const closing = { as, reason: reason.trim() };
+    const closing = { as, reason: reason.trim(), ...(!isMistake && { left }) };
     sent.current = requestKeyFor(sent.current, closing);
     return form.submit({ ...closing, key: sent.current.key }, { done: isMistake ? 'Closed as entered by mistake' : 'The rest is given up', fields: ['reason'], wrong: { ...(!closing.reason && { reason: 'Write why.' }) } });
   }
   return (
-    <SetupWindow title={isMistake ? 'Entered by mistake?' : 'Give up the rest?'} subtitle={about(owed)} form={form} save={isMistake ? 'Close it' : 'Give it up'} saving="Closing" danger onClose={onClose} onSubmit={() => void submit()}>
-      <p className="hr-body">{isMistake ? 'Only when the money was never given. Nothing is taken for it then.' : `${rupees(owed.left)} will not be asked for any more.`}</p>
+    <SetupWindow title={isMistake ? 'Entered by mistake?' : 'Give up the rest?'} subtitle={about(owed)} form={isMistake ? form : { ...form, isOld: false }} isReady={!isOther} save={isMistake ? 'Close it' : 'Give it up'} saving="Closing" danger onClose={onClose} onSubmit={() => void submit()}>
+      <p className="hr-body">{isMistake ? 'Only when the money was never given. Nothing is taken for it then.' : `${rupees(left)} will not be asked for any more.`}</p>
+      {isOther && <Banner tone="warning" title={`Now ${rupees(owed.left)} is open.`} message="Something was taken or paid back meanwhile." action={isOpen(owed) && <Button look="secondary" size="small" onClick={() => setLeft(owed.left)}>Give up {rupees(owed.left)}</Button>} />}
       <TextArea label="Reason" helper={READ_BY} maxLength={500} value={reason} onChange={setReason} error={form.problem.fields.reason} />
     </SetupWindow>
   );

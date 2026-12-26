@@ -30,7 +30,8 @@ export function AdvancesPage() {
         crumbs={[{ label: 'HR', to: '/hr' }, { label: 'Payroll', to: '/hr/payroll' }, { label: 'Advances' }]}
         title="Advances"
         subtitle="What was given in advance, what was overpaid, and deductions that did not fit into the pay."
-        actions={canManage && !!setup.data && <Button icon="plus" onClick={() => setGiving(true)}>Give an advance</Button>}
+        // Before the start nobody can say with which month the cuts begin.
+        actions={canManage && !!setup.data?.firstMonth && <Button icon="plus" onClick={() => setGiving(true)}>Give an advance</Button>}
       />
       <PayrollTabs />
       <Loaded query={setup}>{(data) => (data ? <List /> : NOT_THERE)}</Loaded>
@@ -49,13 +50,18 @@ function List() {
   const isMissing = !!openId && show === 'open' && !!query.data && !query.data.some(({ id }) => id === openId);
   const all = useAdvances('all', isMissing);
   const opened = [...(query.data ?? []), ...(all.data ?? [])].find(({ id }) => id === openId);
+  // It can leave both lists for a moment while its window is open. It stays then, with what a refusal says.
+  const [kept, setKept] = useState<Owed>();
+  if (opened && opened !== kept) setKept(opened);
+  const shown = opened ?? (kept?.id === openId ? kept : undefined);
+  const source = isMissing ? all : query;
   const isLooked = !!query.data && (!isMissing || !!all.data);
   return (
     <section tabIndex={-1} aria-label="Advances" className="flex flex-col gap-5 outline-none">
       <FilterChips label="Which are shown" value={show} onChange={(next) => setShow(next === 'all' ? next : null)} options={[{ value: 'open', label: 'Open' }, { value: 'all', label: 'All' }]} />
       {query.isRefetchError && <LoadProblem what="newest version of this list" error={query.error} onRetry={() => void query.refetch()} />}
-      {openId && !opened && isLooked && <Banner tone="info" title="This is not there any more." />}
-      {isMissing && all.isError && <LoadProblem what="entry that the address names" error={all.error} onRetry={() => void all.refetch()} />}
+      {openId && !shown && isLooked && <Banner tone="info" title="This is not there any more." />}
+      {!shown && isMissing && all.isError && <LoadProblem what="entry that the address names" error={all.error} onRetry={() => void all.refetch()} />}
       <Loaded query={query}>
         {(owed) => {
           if (!owed) return NOT_THERE;
@@ -64,7 +70,7 @@ function List() {
           return <EmptyState icon="check-circle" title={isOwner ? 'Nobody owes anything.' : 'Nothing to show here.'} body="Advances stand here once they are given, and what a run could not take whole." />;
         }}
       </Loaded>
-      {opened && <OwedDrawer key={opened.id} owed={opened} onClose={() => setOpen(null)} />}
+      {shown && <OwedDrawer key={shown.id} owed={shown} oldBecause={source.isRefetchError || (isMissing && all.isError) ? source.error : null} onReload={() => void source.refetch()} onClose={() => setOpen(null)} />}
     </section>
   );
 }

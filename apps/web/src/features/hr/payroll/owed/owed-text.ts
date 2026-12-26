@@ -1,5 +1,5 @@
 import type { Owed, OwedMove, PaidBackHow } from '@/hooks/use-advances';
-import { addMonths, formatDate, formatMonth } from '../../data/dates';
+import { addMonths, formatDate, formatMonth, longDate } from '../../data/dates';
 import type { Choice } from '../../ui/fields';
 
 /** The words for what somebody owes. Every amount is the server's. Nothing here says that a rest is taken: only that it is still open. */
@@ -17,14 +17,14 @@ export const HOW: Record<PaidBackHow, string> = { CASH: 'In cash', BANK: 'By ban
 export const HOW_CHOICES: Choice<PaidBackHow>[] = (Object.keys(HOW) as PaidBackHow[]).map((value) => ({ value, title: HOW[value] }));
 
 /** What happened, without the amount. */
-export function moveText({ what, month, run, how }: OwedMove): string {
+export function moveText({ what, day, month, run, how }: OwedMove): string {
   switch (what) {
     case 'PAID_BACK': return `Paid back${how && how in HOW ? `, ${HOW[how as PaidBackHow].toLowerCase().replace('upi', 'UPI')}` : ''}`;
     case 'GIVEN_UP': return 'Given up';
     case 'MISTAKE': return 'Entered by mistake';
     case 'TAKEN': {
-      if (!run) return "Taken by the Owner's run";
-      const ofRun = `Taken with the payroll of ${formatMonth(run.month)}`;
+      if (!run) return day ? `Taken on ${longDate(day)}` : 'Taken from the pay';
+      const ofRun = `Taken with ${run.ownerOnly ? 'your own run' : 'the payroll'} of ${formatMonth(run.month)}`;
       return month && month !== run.month ? `${ofRun}, from the payslip of ${formatMonth(month)}` : ofRun;
     }
   }

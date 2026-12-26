@@ -85,8 +85,8 @@ afterEach(() => { vi.useRealTimers(); });
 describe('the words', () => {
   it('name what is owed, and what happened to it', () => {
     expect([owedName(advance()), owedName(overpaid), owedName({ kind: 'OTHER', month: '2027-01', part: 'Damage', givenOn: null })]).toEqual(['Advance of 3 Dec 2026', 'Overpaid in November 2026', 'Damage, left from January 2027']);
-    expect([move(), move({ month: '2026-12' }), move({ run: null }), cash, move({ what: 'PAID_BACK', how: 'UPI' }), move({ what: 'GIVEN_UP' })].map(moveText)).toEqual([
-      'Taken with the payroll of January 2027', 'Taken with the payroll of January 2027, from the payslip of December 2026', "Taken by the Owner's run", 'Paid back, in cash', 'Paid back, by UPI', 'Given up',
+    expect([move(), move({ month: '2026-12' }), move({ run: null, day: '2027-01-31' }), move({ run: { id: 'o', month: '2027-01', ownerOnly: true } }), cash, move({ what: 'PAID_BACK', how: 'UPI' }), move({ what: 'GIVEN_UP' })].map(moveText)).toEqual([
+      'Taken with the payroll of January 2027', 'Taken with the payroll of January 2027, from the payslip of December 2026', 'Taken on 31 January 2027', 'Taken with your own run of January 2027', 'Paid back, in cash', 'Paid back, by UPI', 'Given up',
     ]);
   });
 
@@ -98,7 +98,7 @@ describe('the words', () => {
   it('stand in the change history too', () => {
     expect(['PAY_ADVANCE_GIVEN', 'PAY_OWED_PAID_BACK', 'PAY_OWED_CLOSED'].map(actionText)).toEqual(['Advance given', 'Paid back outside payroll', 'Debt closed']);
     const said = (field: string, to: string) => changeText({ field, from: null, to }, 'PAY_ADVANCE_CHANGED');
-    expect([said('givenOn', '2026-12-03'), said('firstCut', '2027-01'), said('skipped', '2027-02, 2027-03'), said('how', 'CASH')]).toEqual(['Given on: 3 Dec 2026', 'First cut: January 2027', 'Skipped months: February 2027, March 2027', 'How: In cash']);
+    expect([said('givenOn', '2026-12-03'), said('firstCut', '2027-01'), said('skipped', '2027-02, 2027-03'), said('how', 'CASH'), said('what', 'OVERPAID'), said('what', 'Damage')]).toEqual(['Given on: 3 Dec 2026', 'First cut: January 2027', 'Skipped months: February 2027, March 2027', 'How: In cash', 'What was owed: Overpaid pay', 'What was owed: Damage']);
   });
 });
 
@@ -131,6 +131,13 @@ describe('the list', () => {
     setup = null;
     open();
     expect(await screen.findByText('The new payroll is not switched on')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Give an advance' })).not.toBeInTheDocument();
+  });
+
+  it('offers no advance before the new payroll has started', async () => {
+    setup = { ...setup, firstMonth: null };
+    open();
+    await texts('Asha Rao');
     expect(screen.queryByRole('button', { name: 'Give an advance' })).not.toBeInTheDocument();
   });
 
@@ -195,6 +202,43 @@ describe('giving an advance', () => {
     expect(lost).not.toBe(refused);
   });
 
+  it('can still be sent with the same key when the limits could not be read again either', async () => {
+    const dialog = await start();
+    await dialog.findByText(/^At most/);
+    type(dialog, 'Amount', '10000');
+    type(dialog, 'A month', '5000');
+    type(dialog, 'Reason', 'Wedding');
+    const works = limits;
+    let failed = 0;
+    limits = () => { failed += 1; throw new Error('Network Error'); };
+    api.post.mockRejectedValueOnce(new Error('Network Error'));
+    press(dialog, 'Save');
+    await waitFor(() => expect(failed).toBe(1));
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled());
+    limits = works;
+    press(dialog, 'Save');
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    const [lost, again] = api.post.mock.calls.map(([, body]) => body);
+    expect(again).toEqual(lost);
+  });
+
+  it('asks for the months of the day on which it was given, and keeps a month that is still one of them', async () => {
+    const dialog = await start();
+    await dialog.findByText(/^At most/);
+    choose(dialog.getByLabelText('First cut with the pay of'), 'February 2027');
+    const asked = () => api.get.mock.calls.filter(([url]) => url === '/payroll/advances/limits').at(-1)![1].params;
+    expect(asked()).toEqual({ employeeId: 'e1', givenOn: '2027-01-25' });
+    limits = () => ({ fullMonth: '18000.00', open: '0.00', most: '35000.00', mostCut: '6000.00', cuts: 12, firstCuts: ['2027-02', '2027-03'] });
+    type(dialog, 'Given on', '2027-01-20');
+    expect(await dialog.findByText('At most ₹35,000, and ₹6,000 a month.')).toBeInTheDocument();
+    expect(asked()).toEqual({ employeeId: 'e1', givenOn: '2027-01-20' });
+    expect(dialog.getByLabelText('First cut with the pay of')).toHaveTextContent('February 2027');
+    limits = () => ({ fullMonth: '18000.00', open: '0.00', most: '34000.00', mostCut: '6000.00', cuts: 12, firstCuts: ['2026-12', '2027-01'] });
+    type(dialog, 'Given on', '2026-12-03');
+    expect(await dialog.findByText('At most ₹34,000, and ₹6,000 a month.')).toBeInTheDocument();
+    expect(dialog.getByLabelText('First cut with the pay of')).toHaveTextContent('December 2026');
+  });
+
   it('says why nobody can say how much it may be', async () => {
     limits = () => { throw refusal(409, 'NO_PAY', 'No pay is set for Asha Rao, so nobody can say how much an advance may be.'); };
     const dialog = await start();
@@ -210,6 +254,24 @@ describe('one debt', () => {
     expect(drawer.getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual(['Taken with the payroll of January 2027₹2,000', 'Paid back, in cash20 Jan 2027, entered by Meena Iyer₹500Take back']);
     expect(drawer.getByRole('link', { name: 'Taken with the payroll of January 2027' })).toHaveAttribute('href', '/hr/payroll/runs/run-1');
     expect(drawer.getByText('A run takes only what fits into the pay. The rest is still open, and without another pay it stays open.')).toBeInTheDocument();
+  });
+
+  it('a move without a run has only its day, and nothing of whose run it was', async () => {
+    signIn('ACCOUNTANT', ['payroll:read']);
+    owed = [advance({ mayChange: false, moves: [move({ run: null, day: '2027-01-31' })] })];
+    open('/hr/advances?open=a1');
+    const drawer = await window_('Asha Rao');
+    expect(drawer.getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual(['Taken on 31 January 2027₹2,000']);
+    expect(drawer.queryByText(/Owner/)).not.toBeInTheDocument();
+  });
+
+  it('of somebody who has left names the run that can still take it', async () => {
+    owed = [advance({ lastDay: '2027-01-15' })];
+    open('/hr/advances?open=a1');
+    const drawer = await window_('Asha Rao');
+    expect(drawer.getByText('Asha Rao left on 15 January 2027.')).toBeInTheDocument();
+    expect(drawer.getByText('The next leaver run takes what fits into the pay. No monthly run does.')).toBeInTheDocument();
+    expect(drawer.queryByText(/^A run takes only/)).not.toBeInTheDocument();
   });
 
   it('offers only what fits it', async () => {
@@ -247,6 +309,84 @@ describe('one debt', () => {
     expect(api.patch).toHaveBeenCalledWith('/payroll/advances/a1', { monthlyCut: '2000.00', skipped: ['2027-02'], reason: 'Festival', version: 4 });
   });
 
+  it('a skipped month that is paid stands there as text, and goes back as it is', async () => {
+    owed = [advance({ skipped: ['2027-01', '2027-02'], canSkip: ['2027-02', '2027-03'] })];
+    await pick('Skip a month');
+    const dialog = await window_('Skip a month');
+    expect(dialog.getAllByRole('checkbox').map((box) => (box as HTMLInputElement).labels![0].textContent)).toEqual(['February 2027', 'March 2027']);
+    expect(dialog.getByText('Skipped before: January 2027. That cannot change any more.')).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'February 2027' }));
+    type(dialog, 'Reason', 'Festival');
+    press(dialog, 'Save');
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/payroll/advances/a1', { monthlyCut: '2000.00', skipped: ['2027-01'], reason: 'Festival', version: 4 }));
+    cleanup();
+    // It brings up no window by itself, and stays with another cut.
+    owed = [advance({ skipped: ['2027-01'], canSkip: [] })];
+    const entries = await openMenu();
+    expect(entries.map(({ name }) => name)).not.toContain('Skip a month');
+    fireEvent.click(entries[0].item);
+    const cut = await window_('Change the cut');
+    type(cut, 'A month', '1000');
+    type(cut, 'Reason', 'Little pay');
+    press(cut, 'Save');
+    await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith('/payroll/advances/a1', { monthlyCut: '1000', skipped: ['2027-01'], reason: 'Little pay', version: 4 }));
+  });
+
+  it('a refusal is read although the debt has left the open list', async () => {
+    await pick('Give up the rest');
+    const dialog = await window_('Give up the rest?');
+    type(dialog, 'Reason', 'Has left');
+    api.post.mockImplementationOnce(async () => { closed = [advance({ left: '0.00' })]; owed = [overpaid]; throw refusal(409, 'NOTHING_LEFT', 'Nothing is left of this.'); });
+    press(dialog, 'Give it up');
+    expect(await screen.findByText('Nothing is left of this.')).toBeInTheDocument();
+    expect(await screen.findByText('Now ₹0 is open.')).toBeInTheDocument();
+  });
+
+  it('giving up goes on only with the amount that was read', async () => {
+    await pick('Give up the rest');
+    const dialog = await window_('Give up the rest?');
+    type(dialog, 'Reason', 'Has left');
+    api.post.mockImplementationOnce(async () => { owed = [advance({ left: '5500.00' })]; throw refusal(409, 'CHANGED_MEANWHILE', 'Something was taken or paid back meanwhile. Look at it once more.'); });
+    press(dialog, 'Give it up');
+    expect(await dialog.findByText('Something was taken or paid back meanwhile. Look at it once more.')).toBeInTheDocument();
+    expect(await dialog.findByText('Now ₹5,500 is open.')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Give it up' })).toBeDisabled();
+    press(dialog, 'Give up ₹5,500');
+    expect(dialog.getByText('₹5,500 will not be asked for any more.')).toBeInTheDocument();
+    press(dialog, 'Give it up');
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    const [first, second] = api.post.mock.calls.map(([, body]) => body);
+    expect([first.left, second.left]).toEqual(['3500.00', '5500.00']);
+    expect(second.key).not.toBe(first.key);
+  });
+
+  it('paying back goes by what is left now', async () => {
+    await pick('Paid back outside payroll');
+    const dialog = await window_('Paid back outside payroll');
+    type(dialog, 'Amount', '2000');
+    api.post.mockImplementationOnce(async () => { owed = [advance({ left: '1000.00' })]; throw refusal(400, 'BAD_REQUEST', 'At most ₹1,000 is left.', { field: 'amount' }); });
+    press(dialog, 'Save');
+    expect(await dialog.findByText('₹1,000 is still open.')).toBeInTheDocument();
+  });
+
+  it('says when the numbers of one that has left the open list can be old', async () => {
+    open('/hr/advances?show=all');
+    await texts('Asha Rao');
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Asha Rao' }));
+    press(await window_('Asha Rao'), 'Take back: Paid back, in cash');
+    const dialog = await window_('Take it back?');
+    type(dialog, 'Reason', 'Typed twice');
+    const answer = api.get.getMockImplementation()!;
+    api.post.mockImplementationOnce(async () => {
+      owed = [overpaid];
+      api.get.mockImplementation(async (url: string, config?: { params?: Record<string, string> }) => { if (config?.params?.show === 'all') throw new Error('Network Error'); return answer(url, config); });
+      return ok(advance());
+    });
+    press(dialog, 'Take back');
+    expect(await (await window_('Asha Rao')).findByText(/newest version of these numbers/)).toBeInTheDocument();
+  });
+
   it('nobody pays back more than is left, and a transfer needs its number', async () => {
     await pick('Paid back outside payroll');
     const dialog = await window_('Paid back outside payroll');
@@ -275,7 +415,7 @@ describe('one debt', () => {
     press(dialog, 'Give it up');
     await waitFor(() => expect(api.post).toHaveBeenCalled());
     const [url, body] = api.post.mock.lastCall!;
-    expect([url, withoutKey(body)]).toEqual(['/payroll/advances/a1/close', { as: 'GIVEN_UP', reason: 'Has left' }]);
+    expect([url, withoutKey(body)]).toEqual(['/payroll/advances/a1/close', { as: 'GIVEN_UP', reason: 'Has left', left: '2870.45' }]);
   });
 
   it('a payment is taken back with a reason, and stays in the list', async () => {

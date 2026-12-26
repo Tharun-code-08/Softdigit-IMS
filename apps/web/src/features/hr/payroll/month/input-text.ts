@@ -1,5 +1,5 @@
 import type { InputPerson, MoneyKind, NumberKind, PayInput } from '@/hooks/use-pay-inputs';
-import { addDays, addMonths, formatMonth, formatRange } from '../../data/dates';
+import { addDays, addMonths, formatMonth, formatRange, longDate } from '../../data/dates';
 import type { Choice } from '../../ui/fields';
 import { rupees } from '../payroll-format';
 
@@ -43,9 +43,6 @@ export const typedText = (inputs: readonly PayInput[]) =>
     if (input.number !== null) return numberText(input.kind as NumberKind, input.number);
     return input.amount === null ? moneyName(input) : `${moneyName(input)} ${rupees(input.amount)}`;
   }).join(' · ');
-
-/** 28 January 2027 */
-const longDate = (day: string) => `${Number(day.slice(8))} ${formatMonth(day)}`;
 
 /**
  * What can be typed for a person now. NUMBERS: the month is paid, and a corrected number leads to a difference. An older server does not

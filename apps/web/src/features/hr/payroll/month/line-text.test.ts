@@ -40,6 +40,8 @@ const LINES: [string, LineDetail | null, string][] = [
   ['what an earlier month left, and still does not fit', { of: 'OWED', month: '2026-11', open: '1295.00', left: '295.00' }, '₹1,295 left from November 2026. ₹295 did not fit and is still open.'],
   ['PF of which another run took a part', { of: 'PF', percent: 12, wages: '18000.00', on: 'WAGES', before: '300.00' }, '12% of ₹18,000, less ₹300 taken with another run'],
   ['PF of which no other run took anything', { of: 'PF', percent: 12, wages: '18000.00', on: 'WAGES', before: '0.00' }, '12% of ₹18,000'],
+  ['PF whose wages are not told', { of: 'PF', percent: 12, wages: null, on: 'WAGES', before: null }, '12% of the wages that count'],
+  ['ESI whose wages are not told', { of: 'ESI', percent: 0.75, wages: null, before: null }, '0.75% of the wages that count, rounded up to the next rupee'],
   ['an advance', { of: 'ADVANCE', givenOn: '2026-12-03', open: '4000.00', asked: '2000.00', left: '2000.00' }, 'Of 3 Dec 2026, ₹4,000 was open. ₹2,000 is still open'],
   ['the last of an advance', { of: 'ADVANCE', givenOn: '2026-12-03', open: '2000.00', asked: '2000.00', left: '0.00' }, 'Of 3 Dec 2026, ₹2,000 was open. Nothing is open any more'],
   ['pay that was too much', { of: 'OVERPAID', month: '2026-11', open: '600.00', left: '0.00', found: true, parts: [{ componentId: 'b', name: 'Basic pay', amount: '700.00' }, { componentId: 'h', name: 'House rent', amount: '-100.00' }] }, 'Overpaid in November 2026, ₹600 was open: Basic pay ₹700, House rent -₹100. Nothing is open any more'],

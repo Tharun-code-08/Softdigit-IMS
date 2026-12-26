@@ -207,10 +207,11 @@ function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
     ) },
     {
       key: 'typed', header: 'Typed',
-      cell: ({ employee, inputs, changedAfter }) => (
+      cell: ({ employee, inputs, changedAfter, collectOutside }) => (
         <>
           {inputs.length > 0 && <span className="block">{typedText(inputs)}</span>}
           {missing.has(employee.id) && <span className="block text-hr-danger">Hours are missing</span>}
+          {collectOutside && <span className="hr-foot block text-hr-warning">{rupees(collectOutside)} too much was paid, and no run takes it back</span>}
           {changedAfter && <span className="hr-foot block text-hr-muted">A number was changed after the approval</span>}
         </>
       ),
@@ -232,7 +233,7 @@ function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
   const inOrder = found.some(({ employee }) => employee.id === openId) ? found : people;
   return (
     <>
-      {canManage && wasApproved && <Banner tone="info" title={`The payroll of ${formatMonth(month)} is approved.`} message="A number that you put right here does not change it. A later monthly run of the person takes the difference, as arrears or as overpaid pay." />}
+      {canManage && wasApproved && <Banner tone="info" title={`The payroll of ${formatMonth(month)} is approved.`} message="A number that you put right here does not change it. Which run settles the difference stands in the window of each person." />}
       {people.length === 0 ? (
         run.ownerOnly
           ? <EmptyState icon="people" title={`Nobody is in your own run of ${formatMonth(month)}`} body="The people whose pay you hid are listed here." />
@@ -250,7 +251,7 @@ function Inputs({ run, inputs: { month, people }, read }: InputsProps) {
         </>
       )}
       {/* Also when nobody is left in the list: the window says what was refused. */}
-      {openId && <InputsDrawer month={month} people={inOrder} openId={openId} isClosed={isClosed} read={read} onOpen={setOpen} onClose={() => setOpen(null)} />}
+      {openId && <InputsDrawer month={month} people={inOrder} openId={openId} isClosed={isClosed} isOwnRun={run.ownerOnly} read={read} onOpen={setOpen} onClose={() => setOpen(null)} />}
     </>
   );
 }

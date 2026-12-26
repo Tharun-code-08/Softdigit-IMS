@@ -26,6 +26,8 @@ type DrawerProps = {
   openId: string;
   /** The run is past the draft. What can still be typed then depends on the month of each person. */
   isClosed?: boolean;
+  /** The Owner's own run. */
+  isOwnRun?: boolean;
   /** Reads them again from the server. */
   read: () => Promise<{ data?: PayInputs | null; error?: unknown }>;
   onOpen: (employeeId: string) => void;
@@ -54,8 +56,8 @@ const withSaved = (person: InputPerson, saved: NumberSaved[]): InputPerson =>
 /** As the server takes it. */
 const A_NUMBER = /^\d{1,6}(\.\d{1,2})?$/;
 
-function PersonDrawer({ month, person, nextId, isClosed = false, read, onOpen, onClose }: Omit<DrawerProps, 'people' | 'openId'> & { person: InputPerson; nextId?: string }) {
-  const { employee, employedDays, takes, state } = person;
+function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = false, read, onOpen, onClose }: Omit<DrawerProps, 'people' | 'openId'> & { person: InputPerson; nextId?: string }) {
+  const { employee, employedDays, takes, state, lastDay, collectOutside } = person;
   const may = mayTypeNow(person, isClosed);
   const mayType = may !== 'NOTHING';
   /** Money that was typed for a month that is paid cannot change any more. */
@@ -201,8 +203,9 @@ function PersonDrawer({ month, person, nextId, isClosed = false, read, onOpen, o
       >
         {!isHere && <Banner tone="warning" title={`${employee.name} is not in the payroll of ${formatMonth(month)}`} message={listed.length + kinds.length > 0 && 'What is typed here has to be taken out.'} />}
         {!mayType && <WhyNot isClosed={state ? state === 'IN_REVIEW' : isClosed} isReview={state === 'IN_REVIEW'} />}
-        {may === 'NUMBERS' && <Banner tone="info" title={`${formatMonth(month)} is approved for ${employee.name}.`} message="A number that you put right here does not change that payslip. A later monthly run of this person takes the difference, as arrears or as overpaid pay." />}
-        {state === 'NOT_PAID' && isHere && <Banner tone="warning" title={`${formatMonth(month)} is not paid yet for ${employee.name}.`} message="It is still open. A later run pays it." />}
+        {may === 'NUMBERS' && <Banner tone="info" title={`${formatMonth(month)} is approved for ${employee.name}.`} message={`A number that you put right here does not change that payslip. ${differenceText(lastDay, isOwnRun)}`} />}
+        {collectOutside && <Banner tone="warning" title={`${rupees(collectOutside)} too much was paid.`} message="No run takes it back: collect it outside payroll." />}
+        {state === 'NOT_PAID' && isHere && <Banner tone="warning" title={`${formatMonth(month)} is not paid yet for ${employee.name}.`} message={lastDay ? 'It is still open. The next leaver run pays it.' : 'It is still open. A later run pays it.'} />}
         {leftOut && (
           <Banner
             tone="neutral"
@@ -241,6 +244,14 @@ function PersonDrawer({ month, person, nextId, isClosed = false, read, onOpen, o
       {typeof asking === 'object' && asking && asking.kind !== 'LEAVE_OUT' && <TakeOutDialog input={asking} employee={employee} month={month} onClose={() => setAsking(null)} />}
     </>
   );
+}
+
+/** Which run settles the difference of a month that is paid. */
+function differenceText(lastDay: string | null | undefined, isOwnRun: boolean): string {
+  if (lastDay) return 'The next leaver run settles the difference.';
+  return isOwnRun
+    ? 'A later run of your own pays what was too little. It takes back what was too much only while the pay is hidden.'
+    : 'A later monthly run of this person takes the difference, as arrears or as overpaid pay.';
 }
 
 /** The keyboard goes on with the first field of the next person. */

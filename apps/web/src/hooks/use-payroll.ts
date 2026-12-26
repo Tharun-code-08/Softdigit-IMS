@@ -141,8 +141,8 @@ export type LineDetail =
   | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string }
   | { of: 'HOLIDAY'; dayPay: string; days: string }
   /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
-  | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY'; /** What other runs took for the same month. */ before?: string | null }
-  | { of: 'ESI'; percent: number; wages: string; before?: string | null }
+  | { of: 'PF'; percent: number; /** Null when this person may not know them. */ wages: string | null; on: 'WAGES' | 'CEILING' | 'FULL_PAY'; /** What other runs took for the same month. */ before?: string | null }
+  | { of: 'ESI'; percent: number; wages: string | null; before?: string | null }
   /** `income`: of half of the tax year before; null: not known. `taken`: before this month. Whole rupees but for `taken`. */
   | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number; taken: string; chosen: boolean }
   /** The share of the employee for an earlier month, and what the company pays for it. */

@@ -18,8 +18,8 @@ export type OwedMove = {
   day: string | null;
   /** The month of the payslip that took it. */
   month: string | null;
-  /** Null although a run took it: it is a run that this person may not open. */
-  run: { id: string; month: string } | null;
+  /** Null for a run that this person may not open. `ownerOnly`: the Owner's own, which nobody else is ever told of. */
+  run: { id: string; month: string; ownerOnly?: boolean } | null;
   how: string | null;
   reference: string | null;
   reason: string | null;
@@ -51,6 +51,8 @@ export type Owed = {
   reason: string | null;
   version: number;
   mayChange: boolean;
+  /** The last working day of somebody who has left. Null: they work here. */
+  lastDay?: string | null;
   moves: OwedMove[];
 };
 /** `most`: the highest new advance. `mostCut`: the highest cut in a month. `cuts`: at most so many. `firstCuts`: the months to choose from. */
@@ -79,16 +81,21 @@ export function useAdvances(show: 'open' | 'all', enabled = true) {
   return { ...query, isError: query.isLoadingError };
 }
 
-/** Always of now: another advance or a raise changes them. */
-export const useAdvanceLimits = (employeeId: string) =>
-  useQuery({
-    queryKey: [...KEY, 'limits', employeeId],
-    queryFn: async () => apiData(await api.get(`${PATH}/limits`, { params: { employeeId } })) as AdvanceLimits,
-    enabled: !!employeeId,
+/** Always of now: another advance or a raise changes them. The months to choose from go by the day on which it was given. */
+export function useAdvanceLimits(employeeId: string, givenOn: string) {
+  const query = useQuery({
+    queryKey: [...KEY, 'limits', employeeId, givenOn],
+    queryFn: async () => apiData(await api.get(`${PATH}/limits`, { params: { employeeId, givenOn } })) as AdvanceLimits,
+    enabled: !!employeeId && !!givenOn,
+    // Those of the same person stay until the ones for another day are there.
+    placeholderData: (before, { queryKey } = {} as never) => (queryKey?.[3] === employeeId ? before : undefined),
     staleTime: 0,
     // A refusal says why there are none, and asking again changes nothing.
     retry: false,
   });
+  // A failed refresh keeps them, so that what got no answer can be sent again from the same window.
+  return { ...query, isError: query.isLoadingError };
+}
 
 /** Loads again also after a refusal: a run or somebody else may have been faster. The window waits for it. */
 function useOwedMutation<Input>(send: (input: Input) => Promise<{ data?: unknown }>) {
@@ -109,6 +116,6 @@ export const useChangeAdvance = (id: string) =>
 export const usePayBack = (id: string) =>
   useOwedMutation((payment: WithKey & { amount: string; paidOn: string; how: PaidBackHow; reference: string | null }) => api.post(`${PATH}/${id}/paid-back`, payment));
 export const useCloseOwed = (id: string) =>
-  useOwedMutation((closing: WithKey & { as: 'GIVEN_UP' | 'MISTAKE'; reason: string }) => api.post(`${PATH}/${id}/close`, closing));
+  useOwedMutation((closing: WithKey & { as: 'GIVEN_UP' | 'MISTAKE'; reason: string; /** The amount that was shown. Only with GIVEN_UP. */ left?: string }) => api.post(`${PATH}/${id}/close`, closing));
 export const useTakeBackPayment = (id: string) =>
   useOwedMutation(({ paymentId, reason }: { paymentId: string; reason: string }) => api.post(`${PATH}/${id}/paid-back/${paymentId}/take-back`, { reason }));

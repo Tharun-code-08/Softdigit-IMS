@@ -48,6 +48,10 @@ export type InputPerson = {
   state?: 'OPEN' | 'NOT_PAID' | 'IN_REVIEW' | 'APPROVED';
   /** Whether a number was typed after the approval. */
   changedAfter?: boolean;
+  /** The last working day of somebody who has left. Null: they work here. */
+  lastDay?: string | null;
+  /** Too much was paid, and no run takes it back. Only the Owner is told, and only for a month of their own run. */
+  collectOutside?: string | null;
 };
 export type MissedPf = { month: string; employee: string; company: string };
 export type PayInputs = { month: string; people: InputPerson[] };

@@ -617,6 +617,20 @@ describe('how far the month of a person is', () => {
     expect(sent(0)).toMatchObject({ kind: 'UNPAID_DAYS', number: '0', replaces: 'd' });
   });
 
+  it('of somebody who has left names the leaver run', async () => {
+    people[0] = { ...people[0], state: 'APPROVED', lastDay: '2027-01-15' };
+    await open();
+    expect(screen.getByText(/The next leaver run settles the difference\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/later monthly run/)).not.toBeInTheDocument();
+  });
+
+  it('the Owner reads what no run takes back', async () => {
+    people[0] = { ...people[0], state: 'APPROVED', collectOutside: '600.00' };
+    await open();
+    expect(screen.getByText('₹600 too much was paid.')).toBeInTheDocument();
+    expect(screen.getByText('No run takes it back: collect it outside payroll.')).toBeInTheDocument();
+  });
+
   it('a month without a payslip can still be typed, and is only read while it is in review', async () => {
     people[0].state = 'NOT_PAID';
     await open();

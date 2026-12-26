@@ -32,6 +32,7 @@ function extraText({ pay, rate, hours, extraHours }: Extract<LineDetail, { of: '
   return `${anHour.length > 1 ? `(${anHour.join(' + ')})` : anHour[0]} × 2 × ${numberText('EXTRA_HOURS', extraHours)}`;
 }
 
+const shareText = ({ percent, wages }: { percent: number; wages: string | null }) => `${percent}% of ${wages === null ? 'the wages that count' : rupees(wages)}`;
 const PF_ON = { WAGES: '', CEILING: ', the most that counts', FULL_PAY: ', on full pay' };
 
 function missedText({ month, employee, paidBy, consent }: Extract<LineDetail, { of: 'PF_MISSED' }>): string {
@@ -75,8 +76,8 @@ export function lineText({ kind, source, reason, detail, month, amount }: Line):
     case 'MONTH': return monthText(detail);
     case 'HOURS': return hoursText(detail);
     case 'EXTRA': return extraText(detail);
-    case 'PF': return `${detail.percent}% of ${rupees(detail.wages)}${PF_ON[detail.on]}${lessBefore(detail.before)}`;
-    case 'ESI': return `${detail.percent}% of ${rupees(detail.wages)}, rounded up to the next rupee${lessBefore(detail.before)}`;
+    case 'PF': return `${shareText(detail)}${PF_ON[detail.on]}${lessBefore(detail.before)}`;
+    case 'ESI': return `${shareText(detail)}, rounded up to the next rupee${lessBefore(detail.before)}`;
     case 'PROFESSIONAL_TAX': return taxText(detail);
     case 'OWED': return owedText(detail);
     case 'ARREARS': return arrearsText(detail, month);

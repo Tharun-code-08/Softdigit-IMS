@@ -22,10 +22,10 @@ export function GiveAdvanceDialog({ onClose }: { onClose: () => void }) {
   const [typedCut, setCut] = useState('');
   const [chosenMonth, setMonth] = useState('');
   const [reason, setReason] = useState('');
-  const query = useAdvanceLimits(person?.id ?? '');
+  const query = useAdvanceLimits(person?.id ?? '', givenOn);
   const limits: AdvanceLimits | undefined = person && !query.isError ? query.data : undefined;
   const [amount, monthlyCut] = [typedAmount.trim(), typedCut.trim()];
-  // Another person has other months.
+  // Another person and another day have other months. One that is still there stays chosen.
   const firstCut = limits?.firstCuts.includes(chosenMonth) ? chosenMonth : (limits?.firstCuts[0] ?? '');
   const cuts = AN_AMOUNT.test(amount) && AN_AMOUNT.test(monthlyCut) ? cutsOf(amount, monthlyCut) : null;
 
