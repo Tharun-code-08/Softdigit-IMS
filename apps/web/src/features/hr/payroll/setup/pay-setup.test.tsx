@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
-import type { HrSetting } from '@/hooks/use-hr-settings';
+import { useSetHrSetting, type HrSetting } from '@/hooks/use-hr-settings';
 import type { LocalBodies, LocalBody, PaySetup } from '@/hooks/use-pay-setup';
 import type { SalaryComponent, StructureLine } from '@/hooks/use-payroll';
 import { useAuthStore } from '@/store/authStore';
@@ -707,6 +707,14 @@ describe('Pay setup', () => {
       send(dialog, 'Save');
       await waitFor(() => expect(api.post).toHaveBeenCalledWith('/hr-settings/PAY_DAY', { value: 4, from: '2027-01-01', reason: 'Agreed with the staff', version: 3 }));
       expect(await dialog.findByText('Choose a month from March 2027 to December 2027.')).toBeInTheDocument();
+    });
+
+    it('reads the runs again after another pay day, because they say when salaries are due', async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const invalidate = vi.spyOn(client, 'invalidateQueries');
+      const { result } = renderHook(() => useSetHrSetting(), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+      await result.current.mutateAsync({ key: 'PAY_DAY', value: 4, from: '2027-01-01', reason: 'x', version: 3 });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['payroll', 'runs'] });
     });
 
     it('does not stand among the settings of the company', async () => {

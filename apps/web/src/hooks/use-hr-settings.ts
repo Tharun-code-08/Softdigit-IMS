@@ -66,8 +66,9 @@ function useReload() {
     void qc.invalidateQueries({ queryKey: KEY });
     void qc.invalidateQueries({ queryKey: ['hr-history'] });
     void qc.invalidateQueries({ queryKey: ['hr-leave'] });
-    // Pay setup says what is missing, and one of the settings is on that page.
+    // Pay setup says what is missing, and the runs when salaries are due.
     void qc.invalidateQueries({ queryKey: ['payroll', 'setup'] });
+    void qc.invalidateQueries({ queryKey: ['payroll', 'runs'] });
   };
 }
 

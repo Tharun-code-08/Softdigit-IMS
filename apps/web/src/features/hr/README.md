@@ -241,7 +241,8 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   Each point is ticked alone and named by its `hash`, which is another one as soon as anything about the point is. The hashes of the
   ticks stay in the browser tab until the run goes for review (`use-ticks.ts`). After
   `FINDINGS_CHANGED` the list of the refusal is shown and what is new has a mark. Approving names the total and the review that were
-  shown, sending back the state. No page tells anybody to pay by such a run (`Pay nobody by this run`) until there are payments.
+  shown, sending back the state. The run and its check are two requests: only with the same `calculation` and `reviewedAt` do they
+  belong together, and until then there is no step but sending back. No page tells anybody to pay by such a run (`Pay nobody by this run`) until there are payments.
 - `payroll/setup/PayDayCard.tsx` is the setting "Pay day", which counts for the salary of whole months.
 - `approvals/` is one list of what waits for HR. The server puts it together from the days, the requests and the phones each
   time, so nothing has to be ticked off: what is decided is gone from it. Many lines go together only within one kind, and

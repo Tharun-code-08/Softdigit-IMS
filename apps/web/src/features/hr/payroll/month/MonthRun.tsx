@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { usePayInputs, type InputPerson, type PayInputs } from '@/hooks/use-pay-inputs';
 import { useGeneratePayroll, type FullPayslip, type FullPayslipLine, type FullRun, type GenerateResult, type PayslipNote } from '@/hooks/use-payroll';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
@@ -30,8 +31,10 @@ import { countedText, daysText, GROUP_TEXT, lineText, netChangeText } from './li
 import { isUnanswered } from './unanswered';
 
 type Part = 'Inputs' | 'Check' | 'Payslips';
+/** Whether the server has the steps after the draft. An older one says no day for the salaries. */
+const hasSteps = ({ payDue }: FullRun) => payDue !== undefined;
 /** There is nothing to check any more once a run is approved. */
-const partsOf = ({ status }: FullRun): Part[] => (status === 'DRAFT' || status === 'REVIEW' ? ['Inputs', 'Check', 'Payslips'] : ['Inputs', 'Payslips']);
+const partsOf = (run: FullRun): Part[] => (hasSteps(run) && (run.status === 'DRAFT' || run.status === 'REVIEW') ? ['Inputs', 'Check', 'Payslips'] : ['Inputs', 'Payslips']);
 
 /** A run of the new payroll: what is typed for its month, what has to be checked, the payslips that come out of it, and its steps. */
 export function MonthRun({ run }: { run: FullRun }) {
@@ -40,7 +43,15 @@ export function MonthRun({ run }: { run: FullRun }) {
   const label = formatMonth(month);
   const inputs = usePayInputs(month);
   const generate = useGeneratePayroll();
-  const [inAddress, setPart] = useParam('part');
+  const [params, setParams] = useSearchParams();
+  const inAddress = params.get('part');
+  /** Nobody stays open: the same word in the address opens a payslip in one part and the inputs of the person in the other. */
+  const setPart = (chosen: Part) => setParams((now) => {
+    const next = new URLSearchParams(now);
+    next.set('part', chosen);
+    next.delete('open');
+    return next;
+  });
   const [built, setBuilt] = useState<GenerateResult | null>(null);
   const [refusal, setRefusal] = useState<unknown>(null);
   // While it is switched off, a run can only be looked at.
@@ -48,17 +59,17 @@ export function MonthRun({ run }: { run: FullRun }) {
   const may = (action: 'generate' | 'approve' | 'return') => run.actions?.includes(action) ?? false;
   const parts = partsOf(run);
   // Whoever has to say yes starts with what to read before it.
-  const start: Part = !parts.includes('Check') ? 'Payslips' : run.status === 'REVIEW' && may('approve') ? 'Check' : 'Inputs';
+  const start: Part = run.status === 'REVIEW' && may('approve') ? 'Check' : run.status === 'DRAFT' || run.status === 'REVIEW' ? 'Inputs' : 'Payslips';
   const part = isOff ? 'Payslips' : (parts.find((one) => one === inAddress) ?? start);
   const hasPayslips = run.payslips.length > 0;
   const openPeople = run.notCalculated ?? [];
   const [ticks, setTicks] = useTicks(run);
-  const [asking, setAsking] = useState<'approve' | 'return' | null>(null);
+  const [asking, setAsking] = useState<{ step: 'approve'; reviewedAt: string } | { step: 'return' } | null>(null);
   /** What stopped the last step. */
   const [notice, setNotice] = useState('');
   // A window whose step is over is closed for good, so that it does not open again by itself once the run is back there.
-  if (asking && !may(asking)) setAsking(null);
-  function ask(step: 'approve' | 'return') {
+  if (asking && !may(asking.step)) setAsking(null);
+  function ask(step: typeof asking) {
     setNotice('');
     setAsking(step);
   }
@@ -90,13 +101,14 @@ export function MonthRun({ run }: { run: FullRun }) {
           <>
             {!hasPayslips && button('Calculate')}
             {/* Whoever may approve has it beside the yes. */}
-            {may('return') && !may('approve') && <Button look="secondary" onClick={() => ask('return')}>Send back to draft</Button>}
+            {may('return') && !may('approve') && <Button look="secondary" onClick={() => ask({ step: 'return' })}>Send back to draft</Button>}
           </>
         )}
       />
       {notice && <Banner tone="danger" title={notice} />}
       {isOff && <Banner tone="warning" title="The new payroll is switched off for your company at the moment, so this run waits." />}
       <Banner tone="info" title="Payments are not ready on the website yet. Pay nobody by this run." />
+      {!hasSteps(run) && <Banner tone="info" title="This run cannot be sent for review yet." />}
       {!isOff && <RunState run={run} mayApprove={may('approve')} />}
       {isWithoutDays && <Banner tone="warning" title="Nobody has chosen yet where the days of a month come from." message="Choose it on Pay setup first." action={<ButtonLink look="secondary" size="small" to="/hr/payroll/setup">Open Pay setup</ButtonLink>} />}
       {/* Payslips that are up to date say it themselves. */}
@@ -123,7 +135,7 @@ export function MonthRun({ run }: { run: FullRun }) {
         </>
       )}
       {!isOff && <Segmented label="Part of the run" value={part} onChange={setPart} options={parts} />}
-      {part === 'Check' && <CheckPart run={run} ticks={ticks} onTicks={setTicks} onApprove={() => ask('approve')} onReturn={() => ask('return')} />}
+      {part === 'Check' && <CheckPart run={run} ticks={ticks} onTicks={setTicks} onApprove={(reviewedAt) => ask({ step: 'approve', reviewedAt })} onReturn={() => ask({ step: 'return' })} />}
       {part === 'Payslips' && <Payslips run={run} label={label} isOff={isOff} />}
       {part === 'Inputs' && (
         <>
@@ -131,8 +143,8 @@ export function MonthRun({ run }: { run: FullRun }) {
           <Loaded query={inputs}>{(data) => data && <Inputs run={run} inputs={data} read={inputs.refetch} />}</Loaded>
         </>
       )}
-      {asking === 'approve' && <ApproveDialog run={run} onClose={() => setAsking(null)} onRefused={setNotice} />}
-      {asking === 'return' && <ReturnRunDialog run={run} onClose={() => setAsking(null)} onRunMoved={setNotice} />}
+      {asking?.step === 'approve' && <ApproveDialog run={run} reviewedAt={asking.reviewedAt} onClose={() => setAsking(null)} onRefused={setNotice} />}
+      {asking?.step === 'return' && <ReturnRunDialog run={run} onClose={() => setAsking(null)} onRunMoved={setNotice} />}
     </>
   );
 }
@@ -281,6 +293,7 @@ function Payslips({ run, label, isOff }: { run: FullRun; label: string; isOff: b
       {payslips.length > 0
         ? <DataTable caption={`Payslips for ${label}`} columns={columns} rows={pager.rows} rowKey={({ id }) => id} onOpen={({ employeeId }) => setOpen(employeeId)}>{pager.total > 8 && <Pagination pager={pager} />}</DataTable>
         : <EmptyState icon="file" title="No payslips yet" body={actions?.includes('generate') ? 'Type what the month brought, then calculate.' : 'There is nothing to show for this month.'} />}
+      {openId && !opened && <Banner tone="info" title="This person has no payslip in this run." />}
       {opened && <PayslipDialog payslip={opened} label={label} before={formatMonth(addMonths(monthOf(run), -1))} onClose={() => setOpen(null)} />}
     </>
   );

@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsFetching, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { getApiErrorCode } from '@/lib/api-error';
@@ -194,6 +194,8 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   notCalculated: OpenPerson[] | null;
   /** The day on which the salaries of the month are due (YYYY-MM-DD). An older server leaves it out. */
   payDue?: string;
+  /** Another one after every calculation that changes a payslip. Null without payslips. */
+  calculation?: string | null;
   /** In review: why this person may not approve it. Null: they may. */
   cannotApprove?: string | null;
   payslips: FullPayslip[];
@@ -207,6 +209,9 @@ export type ListedRun = Omit<PayrollRun, 'method' | keyof RunSums> & RunSums & {
 export type Finding = { code: string; /** Null for a point about the company. */ employeeId: string | null; name: string; text: string; link: string; hash: string };
 /** What has to be put right before a run is sent for review, and what somebody has to look at. Only what this person may know. */
 export type RunCheck = {
+  /** Of the run that this check is about, as in FullRun. */
+  calculation: string | null;
+  reviewedAt: string | null;
   /** Whether calculating now would give the same payslips. */
   upToDate: boolean;
   mustFix: Finding[];
@@ -363,10 +368,12 @@ export function useRunCheck(id: string, enabled = true) {
   return { ...query, isError: query.isLoadingError };
 }
 
-/** Reads the run alone again, and not its check. */
-export function useReloadRun(id: string) {
+/** The run and its check are two requests. `run` reads the run alone again, `both` its check too. */
+export function useReadAgain(id: string) {
   const qc = useQueryClient();
-  return useCallback(() => void qc.invalidateQueries({ queryKey: keys.run(id), exact: true }), [qc, id]);
+  const run = useCallback(() => void qc.invalidateQueries({ queryKey: keys.run(id), exact: true }), [qc, id]);
+  const both = useCallback(() => void qc.invalidateQueries({ queryKey: keys.run(id) }), [qc, id]);
+  return { run, both, isReading: useIsFetching({ queryKey: keys.run(id) }) > 0 };
 }
 
 export function useCreatePayrollRun() {
@@ -414,9 +421,9 @@ export function useReviewPayrollRun() {
   return useMutation({
     /**
      * `confirmedEmployeeIds`: exactly the people the user was shown as not calculated. `confirmed`: the points that were
-     * ticked, for a run of the new payroll.
+     * ticked, for a run of the new payroll, and `calculation` the payslips that they are about.
      */
-    mutationFn: async ({ runId, ...shown }: { runId: string } & ({ confirmedEmployeeIds: string[] } | { confirmed: ConfirmedPoint[] })) => {
+    mutationFn: async ({ runId, ...shown }: { runId: string } & ({ confirmedEmployeeIds: string[] } | { calculation: string | null; confirmed: ConfirmedPoint[] })) => {
       const res = await api.post(`/payroll/runs/${runId}/review`, shown);
       return apiData(res) as PayrollRun;
     },

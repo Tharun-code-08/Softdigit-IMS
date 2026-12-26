@@ -272,14 +272,19 @@ describe('the Owner', () => {
     expect(dialog.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['November 2026', '/hr/payroll/runs/2026-11'], ['December 2026', '/hr/payroll/runs/2026-12']]);
   });
 
-  it('is told that a run of the new payroll only has to be approved', async () => {
+  it.each([
+    ['a run of the new payroll only has to be approved', ['2027-01'], 'Send it back to draft, or approve it. Then hide the pay.'],
+    ['one of the payroll of before has to be paid', ['2026-12'], 'Send it back to draft, or finish the payment. Then hide the pay.'],
+    ['each of both kinds has its own way', ['2026-12', '2027-01'], 'Send them back to draft. Or approve January 2027, and finish the payment of December 2026. Then hide the pay.'],
+    ['any run can be sent back, while nobody knows which kind it is', ['2026-11'], 'Send it back to draft. Then hide the pay.'],
+  ])('is told that %s', async (_, periods, text) => {
     record = { ...hidden, ...pay, payHidden: false };
-    answers['/payroll/runs'] = [{ id: 'r1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'REVIEW' }];
-    api.put.mockRejectedValue(refusal(409, { code: 'RUN_NOT_FINISHED', message: 'From the server', details: { periods: ['2027-01'] } }));
+    answers['/payroll/runs'] = [{ id: 'r1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'REVIEW' }, { id: 'r0', periodYear: 2026, periodMonth: 12, status: 'APPROVED' }];
+    api.put.mockRejectedValue(refusal(409, { code: 'RUN_NOT_FINISHED', message: 'From the server', details: { periods } }));
     open('/hr/employees/e1?tab=bank');
     const dialog = await ask('Hide this pay');
     fireEvent.click(dialog.getByRole('button', { name: 'Hide the pay' }));
-    expect(await dialog.findByText('Send it back to draft, or approve it. Then hide the pay.')).toBeInTheDocument();
+    expect(await dialog.findByText(text)).toBeInTheDocument();
   });
 
   it('shows the pay again, also after the HR role was switched off', async () => {

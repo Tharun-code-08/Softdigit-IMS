@@ -26,18 +26,21 @@ const slip = (id: string, name: string, more: Partial<FullPayslip> = {}): FullPa
   ({ id: `p${id}`, employeeId: id, employee: { id, name, employeeCode: `EMP-${id}` }, gross: '18000.00', deductions: '9000.00', net: '9000.00', lines: [], lastMonthNet: null, causes: [], facts: null, ...more });
 
 let run: FullRun;
-let check: RunCheck;
+/** Without its own calculation and review it belongs to the run as it is. */
+type CheckAnswer = Omit<RunCheck, 'calculation' | 'reviewedAt'> & Partial<Pick<RunCheck, 'calculation' | 'reviewedAt'>>;
+let check: CheckAnswer;
 let runs: ListedRun[];
-const NOTHING: RunCheck = { upToDate: true, mustFix: [], lookAt: [], since: null, salaryChanged: [], comparedWith: '2026-12', unread: 0 };
+const NOTHING: CheckAnswer = { upToDate: true, mustFix: [], lookAt: [], since: null, salaryChanged: [], comparedWith: '2026-12', unread: 0 };
 const full = (more: Partial<FullRun> = {}): FullRun => ({
   id: 'run-1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'DRAFT', actions: ['generate', 'review'], payDue: '2027-02-05', cannotApprove: null,
-  grossTotal: '72000.00', deductionsTotal: '32339.00', netTotal: '39661.00', employeeCount: 5, notCalculated: [], payGaps: [], ownerOnlyCount: 0, outOfDate: false,
+  grossTotal: '72000.00', deductionsTotal: '32339.00', netTotal: '39661.00', employeeCount: 5, notCalculated: [], payGaps: [], ownerOnlyCount: 0, outOfDate: false, calculation: 'c1', reviewedAt: null,
   payslips: [slip('1', 'Asha Rao', { lastMonthNet: '16200.00', causes: ['Damage ₹5,455, not in December 2026', 'And 2 more'] })], ...more,
 });
 const inReview = (more: Partial<FullRun> = {}) => full({ status: 'REVIEW', actions: ['approve', 'return'], reviewedAt: '2027-02-01T05:00:00.000Z', notCalculated: null, ...more });
 const EVERYTHING = ['payroll:read', 'payroll:manage', 'employee:private'];
-const signIn = (role: string, permissions: string[] = []) =>
-  useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions } } as never);
+const checkNow = (): RunCheck => ({ calculation: run.calculation ?? null, reviewedAt: run.reviewedAt ?? null, ...check });
+const signIn = (role: string, permissions: string[] = [], isHr = false) =>
+  useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions, isHr } } as never);
 
 async function open(path = '/hr/payroll/runs/2027-01?part=Check') {
   render(
@@ -63,7 +66,7 @@ beforeEach(() => {
   api.get.mockImplementation(async (url: string) => {
     if (url === '/payroll/runs') return ok(runs);
     if (url === '/payroll/runs/run-1') return ok(run);
-    if (url === '/payroll/runs/run-1/check') return ok(check);
+    if (url === '/payroll/runs/run-1/check') return ok(checkNow());
     if (url === '/payroll/setup') throw refusal(403, 'PAYROLL_OFF', 'Off');
     if (url === '/payroll/inputs') return ok({ month: '2027-01', people: [] });
     return ok([]);
@@ -111,7 +114,7 @@ describe('the check of a draft', () => {
     api.post.mockImplementationOnce(async () => { run = inReview(); return ok({}); });
     press('Send for review');
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-1/review', {
-      confirmed: [{ code: 'NET_CHANGED', employeeId: '1', hash: 'NET_CHANGED-1' }, { code: 'NO_BANK', employeeId: '4', hash: 'NO_BANK-4' }],
+      calculation: 'c1', confirmed: [{ code: 'NET_CHANGED', employeeId: '1', hash: 'NET_CHANGED-1' }, { code: 'NO_BANK', employeeId: '4', hash: 'NO_BANK-4' }],
     }));
     expect(await screen.findByRole('heading', { name: 'Before you say yes' })).toBeInTheDocument();
   });
@@ -137,7 +140,7 @@ describe('the check of a draft', () => {
     const other = { ...less, text: '₹8,900 in place of ₹16,200 in December 2026.', hash: 'NET_CHANGED-1-other' };
     api.post.mockImplementationOnce(async () => {
       check = { ...NOTHING, lookAt: [other, noBank] };
-      throw refusal(409, 'FINDINGS_CHANGED', 'Look at the list.', { check });
+      throw refusal(409, 'FINDINGS_CHANGED', 'Look at the list.', { check: checkNow() });
     });
     press('Send for review');
     expect(await screen.findByText('The run was not sent, because the list has changed.')).toBeInTheDocument();
@@ -199,6 +202,13 @@ describe('the check of a draft', () => {
       await waitFor(() => expect(window.sessionStorage.getItem(KEY)).toBeNull());
     });
 
+    it('keeps none either when somebody else has sent the run', async () => {
+      window.sessionStorage.setItem(KEY, JSON.stringify(['NET_CHANGED-1']));
+      run = inReview();
+      await open();
+      await waitFor(() => expect(window.sessionStorage.getItem(KEY)).toBeNull());
+    });
+
     it('works while the page is open when the storage is blocked', async () => {
       const { getItem } = Storage.prototype;
       const blocked = (): never => { throw new DOMException('Blocked', 'SecurityError'); };
@@ -240,6 +250,34 @@ describe('the check of a draft', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The run was not sent for review.Something changed since this was calculated.');
   });
 
+  it('says that a step was not done for want of a code, and not that no answer came', async () => {
+    check = NOTHING;
+    await open();
+    await sendButton();
+    api.post.mockRejectedValueOnce(new Error('This is not done yet. Do it again.'));
+    press('Send for review');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The run was not sent for review.This is not done yet. Do it again.');
+  });
+
+  it('shows no empty boxes, and takes no second press, until the run is read again', async () => {
+    check = { ...NOTHING, lookAt: [less] };
+    await open();
+    await sendButton();
+    tick(/^Asha Rao/);
+    let answer: (value: unknown) => void = () => undefined;
+    const before = api.get.getMockImplementation()!;
+    api.post.mockImplementationOnce(async () => {
+      api.get.mockImplementation((url: string) => (url === '/payroll/runs/run-1' ? new Promise((resolve) => { answer = resolve; }) : before(url)));
+      return ok({});
+    });
+    press('Send for review');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sending' })).toBeDisabled());
+    expect(within(screen.getByRole('group', { name: /^Asha Rao/ })).getByRole('checkbox')).toBeChecked();
+    run = inReview();
+    answer(ok(run));
+    expect(await screen.findByRole('heading', { name: 'Before you say yes' })).toBeInTheDocument();
+  });
+
   it('says what could not be compared, and then not that there is nothing', async () => {
     check = { ...NOTHING, comparedWith: null, unread: 3 };
     await open();
@@ -274,11 +312,11 @@ describe('who sees what of the check', () => {
     expect(screen.getByText(NOT_TOLD)).toBeInTheDocument();
   });
 
-  it('somebody who may change payroll but sees no numbers is told who sends the run', async () => {
-    signIn('ACCOUNTANT', ['payroll:read', 'payroll:manage']);
+  it('somebody who may change payroll and does not work for HR is told who sends the run', async () => {
+    signIn('ACCOUNTANT', EVERYTHING);
     run = full({ actions: ['generate'] });
     await open();
-    expect(await screen.findByText('Only somebody who sees bank and ID numbers can send this run for review.')).toBeInTheDocument();
+    expect(await screen.findByText('Only the Owner or HR can send this run for review.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send for review' })).not.toBeInTheDocument();
   });
 
@@ -296,6 +334,24 @@ describe('who sees what of the check', () => {
     const mustFix = await region('Must be put right (1)');
     expect(mustFix.getByText('Only the Owner can put this right.')).toBeInTheDocument();
     expect(mustFix.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('but HR puts right what is about the company, also when it stands under their own name', async () => {
+    signIn('STAFF', EVERYTHING, true);
+    useHrDoor.setState({ access: { applies: true, state: 'OPEN', codeUntil: null, lockMinutes: 30, can: { changePeople: true }, twoStep: null, ownEmployeeId: '2' } } as never);
+    check = { ...NOTHING, mustFix: [point('PART_NOT_SET', '2', 'Bala Kumar', '"Phone" has no kind yet.', '/hr/payroll/components')] };
+    await open();
+    const mustFix = await region('Must be put right (1)');
+    expect(mustFix.getByRole('link', { name: 'Bala Kumar' })).toHaveAttribute('href', '/hr/payroll/components');
+    expect(mustFix.queryByText('Only the Owner can put this right.')).not.toBeInTheDocument();
+  });
+
+  it('a server without these steps has no check either, and the page says so', async () => {
+    run = full({ actions: ['generate'], payDue: undefined });
+    await open();
+    expect(screen.getByText('This run cannot be sent for review yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check' })).not.toBeInTheDocument();
+    expect(askedCheck()).toBe(0);
   });
 
   it('there is no check once the run is approved', async () => {
@@ -333,6 +389,7 @@ describe('a run in review', () => {
   it('keeps the sentence of a refusal after the window is gone', async () => {
     await open('/hr/payroll/runs/2027-01');
     await screen.findByRole('heading', { name: 'Before you say yes' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
     press('Approve');
     api.post.mockImplementationOnce(async () => {
       run = inReview({ actions: ['return'], cannotApprove: 'Only the Owner approves payroll here.' });
@@ -343,8 +400,38 @@ describe('a run in review', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('is not approved for want of a code, and says so', async () => {
+    await open('/hr/payroll/runs/2027-01');
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    api.post.mockRejectedValueOnce(new Error('This step was not done, because no code was typed.'));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The run was not approved. This step was not done, because no code was typed.');
+  });
+
+  it('is not approved under the points of an older review, which are read again once and then on request', async () => {
+    check = { ...check, reviewedAt: '2027-01-31T05:00:00.000Z' };
+    await open();
+    expect(await screen.findByText('The run and its check do not fit together')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    expect(askedCheck()).toBe(2);
+    check = { ...check, reviewedAt: run.reviewedAt };
+    press('Try again');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
+    expect(screen.queryByText('The run and its check do not fit together')).not.toBeInTheDocument();
+  });
+
+  it('can be sent back also when its check does not load, but not approved', async () => {
+    const answer = api.get.getMockImplementation()!;
+    api.get.mockImplementation(async (url: string) => { if (url.endsWith('/check')) throw refusal(500, 'INTERNAL', 'Server trouble'); return answer(url); });
+    await open();
+    expect(await screen.findByText('Server trouble')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    press('Send back to draft');
+    expect(await screen.findByRole('dialog', { name: 'Send the January 2027 run back to draft' })).toBeInTheDocument();
+  });
+
   it('tells everybody else why they may not approve, and lets HR send it back in the state that was shown', async () => {
-    signIn('STAFF', EVERYTHING);
+    signIn('STAFF', EVERYTHING, true);
     run = inReview({ actions: ['return'], cannotApprove: 'The pay of somebody in HR is in this run, so only the Owner can approve it.' });
     await open();
     expect(await screen.findByText('The pay of somebody in HR is in this run, so only the Owner can approve it.')).toBeInTheDocument();
@@ -409,6 +496,16 @@ describe('the payslips beside the month before', () => {
     run = full({ payslips: [slip('1', 'Asha Rao')] });
     await open('/hr/payroll/runs/2027-01?part=Payslips');
     expect(await columns()).toEqual(['—', '—']);
+  });
+
+  it('say when somebody of a link has none, and open nobody in the other part', async () => {
+    await open('/hr/payroll/runs/2027-01?part=Payslips&open=4');
+    expect(await screen.findByText('This person has no payslip in this run.')).toBeInTheDocument();
+    press('Inputs');
+    expect(await screen.findByText('Nobody works here in January 2027')).toBeInTheDocument();
+    press('Payslips');
+    await columns();
+    expect(screen.queryByText('This person has no payslip in this run.')).not.toBeInTheDocument();
   });
 
   it('open from a point of the check, with the causes and what stood there at the review', async () => {

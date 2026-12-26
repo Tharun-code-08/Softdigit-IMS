@@ -212,9 +212,10 @@ describe('who works for HR and who sees salaries', () => {
   it.each([
     ['in a company without the new payroll', [], 'Only you can approve a payroll run.'],
     ['while the Owner alone approves', [{ key: 'PAYROLL_APPROVAL', now: { value: 'OWNER' } }], 'Only you can approve a payroll run, unless you choose otherwise on Pay setup.'],
+    ['when the settings did not load', undefined, 'Who can approve a payroll run did not load. Look on Pay setup first.'],
     ['where HR approves too', [{ key: 'PAYROLL_APPROVAL', now: { value: 'HR' } }], 'They can also approve a payroll run without the pay of anybody in HR.'],
-  ] as [string, unknown[], string][])('says who approves payroll before HR is given: %s', async (_, settings, sentence) => {
-    answers['/hr-settings'] = settings;
+  ] as [string, unknown[] | undefined, string][])('says who approves payroll before HR is given: %s', async (_, settings, sentence) => {
+    if (settings) answers['/hr-settings'] = settings;
     open();
     fireEvent.click((await row('Meena')).getByRole('button', { name: /Give the HR role/ }));
     const text = within(await screen.findByRole('dialog')).getByText(/^They can then add and change staff/);

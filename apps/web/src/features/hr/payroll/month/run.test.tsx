@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AxiosError } from 'axios';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { InputPerson, PayInput } from '@/hooks/use-pay-inputs';
 import type { FullPayslip, FullPayslipLine, FullRun, PayrollRun, PayslipNote } from '@/hooks/use-payroll';
@@ -36,7 +37,7 @@ const calculated = { created: 1, removed: [], notCalculated: [], payGaps: [], ow
 let run: FullRun | PayrollRun;
 let people: InputPerson[];
 const full = (more: Partial<FullRun> = {}): FullRun => ({
-  id: 'run-1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'DRAFT', actions: ['generate'], grossTotal: '25580.65', deductionsTotal: '1000.00', netTotal: '24580.65', employeeCount: 1,
+  id: 'run-1', method: 'FULL', periodYear: 2027, periodMonth: 1, status: 'DRAFT', actions: ['generate'], payDue: '2027-02-05', grossTotal: '25580.65', deductionsTotal: '1000.00', netTotal: '24580.65', employeeCount: 1,
   notCalculated: [], payGaps: [], ownerOnlyCount: 0, outOfDate: false, payslips: [asha], ...more,
 });
 const signIn = (role: string, permissions: string[] = []) =>
@@ -241,7 +242,7 @@ describe('calculating', () => {
   it('says that no answer came, and nothing when the payslips are there and up to date', async () => {
     run = full({ outOfDate: true });
     await open();
-    api.post.mockRejectedValueOnce(new Error('Network Error'));
+    api.post.mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'));
     press('Calculate again');
     expect(await screen.findByText('No answer came. Look below whether it was calculated.')).toBeInTheDocument();
     expect(screen.queryByText('The run was not calculated')).not.toBeInTheDocument();

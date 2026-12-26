@@ -1,5 +1,5 @@
 import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { usePayrollRuns, useReloadRun, useReviewPayrollRun, useRunCheck, type Finding, type FullRun, type RunCheck } from '@/hooks/use-payroll';
+import { usePayrollRuns, useReadAgain, useReviewPayrollRun, useRunCheck, type Finding, type FullRun, type RunCheck } from '@/hooks/use-payroll';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { formatRegionalDate } from '@/lib/format-money';
@@ -7,7 +7,7 @@ import { hasPermission } from '@/lib/permissions';
 import { activeSupportSessionId } from '@/lib/support-session';
 import { useAuthStore } from '@/store/authStore';
 import { addMonths, formatMonth } from '../../data/dates';
-import { useHrCan, useOwnRecord } from '../../door/use-hr-can';
+import { useHrCan, useIsOwnerOrHr, useOwnRecord } from '../../door/use-hr-can';
 import { salaryTabPath } from '../../employees/form-link';
 import { Banner, Button, Card, CardTitle, DetailList, DetailRow, LoadProblem, Note, TextLink } from '../../ui/basics';
 import { Checkbox } from '../../ui/fields';
@@ -22,7 +22,8 @@ type CheckProps = {
   /** Kept by the page, so that they are still there after a look at another part of the run or another page. */
   ticks: Ticks;
   onTicks: Dispatch<SetStateAction<Ticks>>;
-  onApprove: () => void;
+  /** With the review that the points on the page belong to. */
+  onApprove: (reviewedAt: string) => void;
   onReturn: () => void;
 };
 
@@ -30,29 +31,53 @@ type CheckProps = {
 export function CheckPart(props: CheckProps) {
   const { run } = props;
   const check = useRunCheck(run.id);
-  const reloadRun = useReloadRun(run.id);
+  const { run: readRun, both: readBoth, isReading } = useReadAgain(run.id);
   // The check is newer than the run: only the run says that it has to be calculated again.
   const isBehind = !!check.data && !check.data.upToDate && !run.outOfDate && run.payslips.length > 0;
-  useEffect(() => { if (isBehind) reloadRun(); }, [isBehind, check.dataUpdatedAt, reloadRun]);
+  useEffect(() => { if (isBehind) readRun(); }, [isBehind, check.dataUpdatedAt, readRun]);
+  // They are about other payslips or another review: somebody was at work between the two requests. '' while they fit.
+  const [ofRun, ofCheck] = [stateOf(run), check.data ? stateOf(check.data) : ''];
+  const difference = check.data && ofRun !== ofCheck ? `${ofRun} ${ofCheck}` : '';
+  /** Each difference is read again once by itself, so that it can never go round in a circle. */
+  const [seen, setSeen] = useState<readonly string[]>([]);
+  const isNewDifference = difference !== '' && !isReading && !seen.includes(difference);
+  useEffect(() => {
+    if (!isNewDifference) return;
+    setSeen((before) => [...before, difference]);
+    readBoth();
+  }, [isNewDifference, difference, readBoth]);
+  const isReady = !!check.data && !difference && !check.isRefetchError;
+  const reviewedAt = isReady ? check.data.reviewedAt : null;
   return (
     <>
+      {difference && !check.isRefetchError && (isReading || isNewDifference
+        ? <Banner tone="info" title="Somebody has just worked on this run. It is read again." />
+        : <Banner tone="danger" title="The run and its check do not fit together" message="Somebody may be working on the run." action={<Button look="secondary" size="small" onClick={readBoth}>Try again</Button>} />)}
       {check.isRefetchError && <LoadProblem what="newest version of this check" error={check.error} onRetry={() => void check.refetch()} />}
-      <Loaded query={check}>{(data) => (run.status === 'DRAFT' ? <DraftCheck {...props} check={data} /> : <ReviewCheck {...props} check={data} />)}</Loaded>
+      <Loaded query={check}>{(data) => (run.status === 'DRAFT' ? <DraftCheck {...props} check={data} isReady={isReady} /> : <ReviewCheck run={run} check={data} />)}</Loaded>
+      {/* Sending back asks for no check, so it is there without one too. */}
+      {run.status === 'REVIEW' && run.actions?.includes('approve') && <ApprovalSteps {...props} reviewedAt={reviewedAt} />}
     </>
   );
 }
 
-function DraftCheck({ run, check, ticks: { ticked, known }, onTicks }: CheckProps & { check: RunCheck }) {
+/** Which payslips, and which review. */
+const stateOf = ({ calculation, reviewedAt }: Pick<RunCheck, 'calculation' | 'reviewedAt'> | FullRun) => `${calculation ?? '-'} ${reviewedAt ?? '-'}`;
+
+function DraftCheck({ run, check, isReady, ticks: { ticked, known }, onTicks }: CheckProps & { check: RunCheck; isReady: boolean }) {
   const review = useReviewPayrollRun();
   const [problem, setProblem] = useState<{ title: string; message?: string } | null>(null);
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage')) && !activeSupportSessionId();
-  const seesNumbers = useAuthStore((s) => hasPermission(s.user, 'employee:private'));
+  const isOwnerOrHr = useIsOwnerOrHr();
+  /** The run as it was sent, until it is read again. */
+  const [sent, setSent] = useState<FullRun | null>(null);
+  const isSent = sent === run;
   const { mustFix, lookAt } = check;
   const hasPayslips = run.payslips.length > 0;
   const upToDate = check.upToDate && !run.outOfDate;
   const why = whyNotSend({ hasPayslips, upToDate, toFix: mustFix.length, open: lookAt.filter(({ hash }) => !ticked.has(hash)).length });
   // The server offers the review only for a draft that is up to date. Until then this person is told what comes first.
-  const maySend = run.actions?.includes('review') || (canManage && seesNumbers && (!hasPayslips || !upToDate));
+  const maySend = run.actions?.includes('review') || (canManage && isOwnerOrHr && (!hasPayslips || !upToDate));
 
   function tick(hash: string, on: boolean) {
     onTicks((now) => {
@@ -64,8 +89,9 @@ function DraftCheck({ run, check, ticks: { ticked, known }, onTicks }: CheckProp
   async function send() {
     setProblem(null);
     try {
-      await review.mutateAsync({ runId: run.id, confirmed: lookAt.map(({ code, employeeId, hash }) => ({ code, employeeId, hash })) });
+      await review.mutateAsync({ runId: run.id, calculation: check.calculation, confirmed: lookAt.map(({ code, employeeId, hash }) => ({ code, employeeId, hash })) });
       showActionSuccess({ message: 'Sent for review' });
+      setSent(run);
       onTicks(NO_TICKS);
     } catch (error: unknown) {
       if (getApiErrorCode(error) === 'FINDINGS_CHANGED') {
@@ -79,25 +105,24 @@ function DraftCheck({ run, check, ticks: { ticked, known }, onTicks }: CheckProp
     <>
       <Limits run={run} check={check} />
       <MustFix points={mustFix} />
-      <LookAt check={check} known={known} tickOf={maySend ? ({ hash }) => <Checkbox showLabel label="Looked at" checked={ticked.has(hash)} onChange={(on) => tick(hash, on)} /> : undefined} />
+      <LookAt check={check} known={known} tickOf={maySend ? ({ hash }) => <Checkbox showLabel label="Looked at" checked={isSent || ticked.has(hash)} onChange={(on) => tick(hash, on)} /> : undefined} />
       <NotTold />
       {problem && <Banner tone="danger" {...problem} />}
       {maySend && (
         <div className="flex flex-wrap items-center gap-3">
-          <Button disabled={why !== ''} busy={review.isPending && 'Sending'} onClick={() => void send()}>Send for review</Button>
-          <p className="hr-sub text-hr-muted">{why || 'The numbers cannot be changed while the run is in review.'}</p>
+          <Button disabled={!isSent && (why !== '' || !isReady)} busy={(review.isPending || isSent) && 'Sending'} onClick={() => void send()}>Send for review</Button>
+          <p className="hr-sub text-hr-muted">{(!isSent && why) || 'The numbers cannot be changed while the run is in review.'}</p>
         </div>
       )}
-      {canManage && !seesNumbers && <Note icon="lock">Only somebody who sees bank and ID numbers can send this run for review.</Note>}
+      {!isOwnerOrHr && <Note icon="lock">Only the Owner or HR can send this run for review.</Note>}
     </>
   );
 }
 
-/** For whoever may approve: everything to read before the yes. Everybody else has the same lists without the steps. */
-function ReviewCheck({ run, check, onApprove, onReturn }: CheckProps & { check: RunCheck }) {
+/** For whoever may approve: everything to read before the yes. Everybody else has the same lists. */
+function ReviewCheck({ run, check }: { run: FullRun; check: RunCheck }) {
   const mayApprove = run.actions?.includes('approve');
   const { since, salaryChanged, mustFix } = check;
-  const hasTotal = run.netTotal !== null && run.netTotal !== undefined;
   return (
     <>
       {mayApprove && <h2 className="hr-headline">Before you say yes</h2>}
@@ -117,14 +142,19 @@ function ReviewCheck({ run, check, onApprove, onReturn }: CheckProps & { check: 
         <DetailRow label="Net pay">{rupees(run.netTotal)}</DetailRow>
         <DetailRow label="Paid by the company on top">{rupees(run.employer?.total)}</DetailRow>
       </DetailList>
-      {mayApprove && (
-        <div className="flex flex-wrap items-center gap-3">
-          <Button disabled={!hasTotal} onClick={onApprove}>Approve</Button>
-          {run.actions?.includes('return') && <Button look="secondary" onClick={onReturn}>Send back to draft</Button>}
-          {!hasTotal && <p className="hr-sub text-hr-muted">{noTotalText(run.ownerOnlyCount)}</p>}
-        </div>
-      )}
     </>
+  );
+}
+
+/** `reviewedAt`: the review that the points on the page belong to. Null: there are none for this run yet, so nobody can say yes. */
+function ApprovalSteps({ run, reviewedAt, onApprove, onReturn }: CheckProps & { reviewedAt: string | null }) {
+  const hasTotal = run.netTotal !== null && run.netTotal !== undefined;
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button disabled={!hasTotal || !reviewedAt} onClick={() => reviewedAt && onApprove(reviewedAt)}>Approve</Button>
+      {run.actions?.includes('return') && <Button look="secondary" onClick={onReturn}>Send back to draft</Button>}
+      {!hasTotal && <p className="hr-sub text-hr-muted">{noTotalText(run.ownerOnlyCount)}</p>}
+    </div>
   );
 }
 
@@ -156,7 +186,8 @@ function MustFix({ points }: { points: Finding[] }) {
       {points.length === 0 ? <p className="hr-sub px-4 pb-4">Nothing has to be put right.</p> : (
         <ul>
           {points.map((point) => {
-            const isMine = isOwn({ id: point.employeeId ?? undefined });
+            // A part without a kind or a shop without a place can be put right by HR, whoever has the point.
+            const isMine = isOwn({ id: point.employeeId ?? undefined }) && (point.link.startsWith('/hr/employees/') || point.link.includes('part=Inputs'));
             return <Point key={point.hash} point={point} isLinked={!isMine}>{isMine && <p className="hr-foot mt-1 text-hr-muted">Only the Owner can put this right.</p>}</Point>;
           })}
         </ul>
