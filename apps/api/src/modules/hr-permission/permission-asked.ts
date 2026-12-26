@@ -21,6 +21,8 @@ type About = {
   facts: LeaveFacts | null;
   /** Null when the person asks. */
   filedBy: string | null;
+  /** Somebody of HR about themself: half a day of leave then pays for nothing of theirs up to today. Not for what waits for somebody else. */
+  isOwn: boolean;
   words: PermissionWords;
 };
 /** `waits`: null when it counts at once. `leave`: half a day of leave stands for it. */
@@ -28,10 +30,10 @@ export type PlannedAsk = { requestId: string; planned: Planned; leave: HalfDayLe
 
 /** What somebody asks for, what it would take, and who would have it. `isAsked`: false when HR records it, and nobody decides. */
 export async function planAsk(db: Tx, about: About, { times, over, typeId }: NewAsk, { isAsked }: { isAsked: boolean }): Promise<PlannedAsk> {
-  const { companyId, employeeId, timeZone, today, settings, people, facts, filedBy, words } = about;
+  const { companyId, employeeId, timeZone, today, settings, people, facts, filedBy, isOwn, words } = about;
   const requestId = randomUUID();
   const planned = await planPermission(db, { companyId, employeeId, timeZone }, { times, limits: ruleOn(settings, 'PERMISSION_LIMITS', today), sentBefore: isAsked ? new Date() : null }, words);
-  const halfDay = facts && isOver(planned) ? await planHalfDay(db, companyId, facts, settings, { employeeId, requestId, date: times.date, half: planned.half, typeId }) : null;
+  const halfDay = facts && isOver(planned) ? await planHalfDay(db, companyId, facts, settings, { employeeId, requestId, date: times.date, half: planned.half, typeId, isOwn }) : null;
   const wantsLeave = over === 'HALF_DAY_LEAVE' && isOver(planned);
   if (wantsLeave && !halfDay) throw halfDayNotPossible();
   const leave = wantsLeave ? halfDay : null;

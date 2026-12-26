@@ -84,7 +84,7 @@ export const countOf = ({ minutes, used, limits, unpaidMinutes, monthUsed }: Pic
 
 export type HalfDayLeave = { view: HalfDay; ask: LeaveAsk; takes: Takes; person: LeaveStaff; typeId: string };
 /** Half a day of leave in place of a permission. Null when it is not possible: another shift, no half days, or a type that is not for them. */
-export async function planHalfDay(db: Tx, companyId: string, facts: LeaveFacts, settings: readonly RuleLine[], { employeeId, requestId, date, half, typeId }: { employeeId: string; requestId: string; date: Date; half: Planned['half']; typeId?: string }): Promise<HalfDayLeave | null> {
+export async function planHalfDay(db: Tx, companyId: string, facts: LeaveFacts, settings: readonly RuleLine[], { employeeId, requestId, date, half, typeId, isOwn }: { employeeId: string; requestId: string; date: Date; half: Planned['half']; typeId?: string; isOwn: boolean }): Promise<HalfDayLeave | null> {
   if (!half || date < facts.start.from) return null;
   const type = facts.types.find((one) => (typeId ? one.id === typeId : one.kind === 'CASUAL') && !one.archived);
   const rules = type && versionOn(type.versions, date);
@@ -94,7 +94,7 @@ export async function planHalfDay(db: Tx, companyId: string, facts: LeaveFacts, 
   const person = planning.people.get(employeeId);
   if (!person) return null;
   const wanted = { requestId, typeId: type.id, ask };
-  const takes = whatItTakes(planning, person, wanted);
+  const takes = whatItTakes(planning, person, wanted, { isOwn });
   const problem: HttpException | null = whyNotPossible(planning, person, wanted, takes, ABOUT_THEM);
   if (problem || (notEnoughOn(settings, facts.today) === 'REFUSE' && isTooMuch(takes))) return null;
   return { view: { typeId: type.id, shortName: type.shortName, left: takes.count.balance?.now ?? null, part: half, unpaidDays: takes.count.unpaidDays, decides: null }, ask, takes, person, typeId: type.id };

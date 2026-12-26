@@ -111,13 +111,9 @@ function instantOn(date: string, { starts }: Pick<RosterShift, 'starts'>, time: 
   return instantIn(isNextDay ? formatDay(dayAfter(parseDay(date))) : date, toMinutes(time), timeZone).getTime();
 }
 
-/** Times on the day of a shift as instants. */
-export const timesOn = (date: string, shift: Pick<RosterShift, 'starts'>, { from, to }: ClockTimes, timeZone: string): Span =>
-  ({ from: instantOn(date, shift, from, timeZone), to: instantOn(date, shift, to, timeZone) });
-
 /**
- * The same for times that somebody asked for earlier: the shift can have changed since, and can start later than they do now. So
- * only the end says on which day they are, and the start is the last one before it.
+ * Times that somebody asked for on the day of a shift, as instants. The shift can have changed since, and can start later than
+ * they do now. So only the end says on which day they are, and the start is the last one before it.
  */
 export function askedSpan(date: string, shift: Pick<RosterShift, 'starts'>, { from, to }: ClockTimes, timeZone: string): Span {
   const end = instantOn(date, shift, to, timeZone);

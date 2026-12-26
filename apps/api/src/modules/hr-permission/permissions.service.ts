@@ -100,7 +100,7 @@ export class PermissionsService {
       ];
       if (!employee) throw noSuchPerson();
       assertOpenDay('date', body.date, today);
-      const about = { companyId, employeeId, timeZone, today, settings, people, facts: await leaveFactsIfAny(db, companyId, today), filedBy: isFiled ? user.id : null, words: PERMISSION_ABOUT_THEM };
+      const about = { companyId, employeeId, timeZone, today, settings, people, facts: await leaveFactsIfAny(db, companyId, today), filedBy: isFiled ? user.id : null, isOwn: isOwnRecord(user, employee), words: PERMISSION_ABOUT_THEM };
       const asked = await planAsk(db, about, askOf(preview ? { ...body, over: undefined } : body), { isAsked: isFiled });
       if (!asked.waits && isOwnRecord(user, employee) && asked.planned.times.date <= today) throw ownDaysUntilToday();
       const now = new Date();
@@ -128,7 +128,7 @@ export class PermissionsService {
       await tx.hrRequestStep.create({ data: { companyId, requestId: id, kind: 'CHANGED', at: now, byId: user.id, comment: reason, before } });
       await recordHrChange(tx, user, { action: 'PERMISSION_CHANGED', employeeId: employee.id, reason, changes: permissionChanges(before, after) });
       // The month it left has one more again.
-      if (!staysInMonth) await payAgain(tx, user, companyId, employee.id, date, { today, now });
+      if (!staysInMonth) await payAgain(tx, user, companyId, employee.id, date, { today, now, isOwn: isOwnRecord(user, employee) });
       return countOf(planned);
     });
     if (!preview) await this.log(user, AuditAction.UPDATE, 'PERMISSION_CHANGED', id);
@@ -140,7 +140,7 @@ export class PermissionsService {
       const before = asPermissionStep(permission, permission);
       await cancelRequest(tx, { id, companyId }, { kind: 'CANCELLED_BY', by: user.id, comment: reason, now, before });
       await recordHrChange(tx, user, { action: 'PERMISSION_CANCELLED', employeeId: employee.id, reason, changes: permissionChanges(null, before) });
-      await payAgain(tx, user, companyId, employee.id, permission.date, { today, now });
+      await payAgain(tx, user, companyId, employee.id, permission.date, { today, now, isOwn: isOwnRecord(user, employee) });
     });
     await this.log(user, AuditAction.UPDATE, 'PERMISSION_CANCELLED', id);
     return { ok: true };

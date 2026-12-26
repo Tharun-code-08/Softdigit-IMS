@@ -127,7 +127,10 @@ export class LeaveTypesService {
       if (!versions.length) throw onlyRules();
       const wrong = wrongSwitch({ kind: type.kind, versions }, await leaveStartOf(tx, companyId, today));
       if (wrong) throw rulesRefused(wrong);
-      await this.assertLeaveStays(step, type, versions, versionOn(versions, rules.validFrom)?.credit === rules.credit);
+      const isSameWay = versionOn(versions, rules.validFrom)?.credit === rules.credit;
+      // Days of a coming year are written ahead where leave rests on them.
+      if (!isSameWay) await this.assertNothingGiven(step, id, rules.validFrom);
+      await this.assertLeaveStays(step, type, versions, isSameWay);
       await tx.hrLeaveTypeVersion.delete({ where: { id: versionId } });
       return [{ action: 'LEAVE_TYPE_CHANGED', changes: [{ field: 'validFrom', from: formatDay(rules.validFrom), to: null }, ...rulesChanged(rules, versionOn(versions, rules.validFrom) ?? null)] }];
     });
