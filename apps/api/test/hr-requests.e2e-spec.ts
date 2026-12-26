@@ -530,6 +530,17 @@ const migration = (name: string) => readFileSync(join(MIGRATIONS, name, 'migrati
       expect(await row(ofArun.id)).toMatchObject({ status: 'REJECTED', waitingAs: null, approverId: null, decidedById: hema.userId });
     });
 
+    it('what an Owner asks for waits for an Owner, and the job leaves it alone, with and without leave', async () => {
+      const { of } = await office();
+      const olga = await hire(of, 'Olga', { role: RoleName.OWNER });
+      const { id } = await correct(olga);
+      expect(await row(id)).toMatchObject({ waitingAs: 'OWNER', steps: [{ kind: 'SENT' }] });
+      expect(await look()).toMatchObject({ changed: 0 });
+      withoutLeave.add(of.companyId);
+      expect(await look()).toMatchObject({ changed: 0 });
+      expect((await row(id)).steps).toHaveLength(1);
+    });
+
     it('where the Owner stands for HR, the job names the Owner without a word to the person', async () => {
       const { of, arun } = await office();
       await prisma.hrCompanyRule.deleteMany({ where: { companyId: of.companyId, key: 'HR_CONTACT' } });
@@ -592,6 +603,43 @@ const migration = (name: string) => readFileSync(join(MIGRATIONS, name, 'migrati
       await onWebsite(web(hema), [{ id: ofBala.id }], 'REJECTED', 'Not now');
       const { data } = (await as(of, () => approvals.list(web(hema), { tab: 'DECIDED', kind: 'LEAVE' }))) as ApprovalsPage<DecidedDto>;
       expect(data.map(({ name, decision, by, comment, leave }) => [name, decision, by, comment, leave!.days])).toEqual([['Bala', 'REJECTED', 'Hema', 'Not now', 1], ['Arun', 'APPROVED', 'Ravi', null, 4]]);
+    });
+
+    it('what waits for a manager who works for HR stands in their own list, also with another login for the website', async () => {
+      const { of, hema } = await office();
+      const kala = await hire(of, 'Kala');
+      const websiteLogin = await login('Kala at her desk', of.companyId, RoleName.ADMIN, { isHr: true, ownEmployeeId: kala.id });
+      const atHerDesk = { ...web(hema), id: websiteLogin, ownEmployeeId: kala.id } as RequestUser;
+      const [first, second] = [await hire(of, 'Bala', { manager: hema }), await hire(of, 'Chitra', { manager: kala })];
+      await ask(first);
+      await ask(second);
+      const listed = async (user: RequestUser, tab?: 'MANAGERS') => (await waiting(user, tab && { tab })).data.filter(({ kind }) => kind === 'LEAVE').map(({ name }) => name);
+      expect([await listed(web(hema)), await listed(web(hema), 'MANAGERS')]).toEqual([['Bala'], ['Chitra']]);
+      expect([await listed(atHerDesk), await listed(atHerDesk, 'MANAGERS')]).toEqual([['Chitra'], ['Bala']]);
+      expect([await listed(of.owner), await listed(of.owner, 'MANAGERS')]).toEqual([[], ['Bala', 'Chitra']]);
+    });
+
+    it('a manager cannot decide about somebody who got the HR role after they had asked', async () => {
+      const { of, arun, ravi } = await office();
+      const { id } = await ask(arun);
+      const seen = { days: 1, unpaidDays: 0 };
+      await prisma.companyMembership.updateMany({ where: { companyId: of.companyId, userId: arun.userId }, data: { isHr: true } });
+      expect(await refusal(decide(of, ravi, id, 'APPROVED', { seen }))).toBe('403 OWNER_ONLY');
+      await look();
+      expect(await row(id)).toMatchObject({ status: 'WAITING', waitingAs: 'OWNER' });
+    });
+
+    it('whoever led somebody once sees what they decided, and nothing of later', async () => {
+      const { of, arun, ravi, meena } = await office();
+      const { id } = await ask(arun);
+      await decide(of, ravi, id);
+      await prisma.employee.update({ where: { id: arun.id }, data: { reportsToId: null, status: 'ON_NOTICE', exitDate: parseDay('2027-01-31') } });
+      await as(of, async () => requests.record(of.owner, { key: randomUUID(), typeId: await typeOf(of, 'CASUAL'), employeeIds: [arun.id], from: '2026-12-30', to: '2026-12-30', part: 'WHOLE', reason: 'Later' } as never));
+      expect(await opened(of, ravi, id)).toMatchObject({ status: 'APPROVED', noticeUntil: null, away: [], past: [], count: { days: 1, balance: null }, steps: [{ kind: 'SENT' }, { kind: 'APPROVED' }] });
+      await prisma.employee.update({ where: { id: arun.id }, data: { reportsToId: ravi.id } });
+      // Their manager again: of today, but no leave that lies after this one.
+      expect(await opened(of, ravi, id)).toMatchObject({ noticeUntil: '2027-01-31', past: [] });
+      expect(await refusal(opened(of, meena, id))).toBe('404 REQUEST_NOT_FOUND');
     });
 
     it('one of many that fails does not stop the others', async () => {
@@ -801,6 +849,21 @@ const migration = (name: string) => readFileSync(join(MIGRATIONS, name, 'migrati
       await later(4);
       expect(await bell(of.owner.id)).toEqual([['Waiting for you in HR', LEAVE_WAITS, '/hr/approvals']]);
       expect(mails.filter((subject) => /^A request/.test(subject))).toEqual([]);
+    });
+
+    it('the one who has it: the Owner where the Owner stands for HR, and a manager on the website who works for HR', async () => {
+      const { of, hema } = await office({ DECIDES_LEAVE: 'HR_ONLY' });
+      await prisma.hrCompanyRule.deleteMany({ where: { companyId: of.companyId, key: 'HR_CONTACT' } });
+      await ask(await hire(of, 'Bala'));
+      await tell(of);
+      expect(await bell(of.owner.id)).toEqual([['Waiting for you in HR', LEAVE_WAITS, '/hr/approvals']]);
+
+      const other = await office();
+      await ask(await hire(other.of, 'Chitra', { manager: other.hema }));
+      await tell(other.of);
+      expect(await bell(other.hema.userId)).toEqual([[expect.any(String), LEAVE_WAITS, '/hr/approvals']]);
+      expect((await bell(other.of.owner.id)).filter(([, message]) => /leave/.test(message!))).toEqual([]);
+      expect(hema.userId).not.toBe(other.hema.userId);
     });
 
     it('the person of an answer and of a move, the manager of what waits and of a decision in their place, without a type or a reason', async () => {

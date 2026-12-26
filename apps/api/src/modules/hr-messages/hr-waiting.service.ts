@@ -20,6 +20,8 @@ type Line = Awaited<ReturnType<ApprovalsService['waitingIn']>>[number];
 type Reader = { id: string; email: string; forOwner: boolean; lines: Line[] };
 
 const SHOWN_IN_APP = 30 * 24 * 60 * 60_000;
+/** Only the Owner can decide about it, or it waits for them. */
+const isOwners = (line: Line) => line.forOwner || line.isOwners;
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
@@ -68,14 +70,16 @@ export class HrWaitingService {
     const hasHr = found.some(({ rules }) => !rules.isOwner);
     for (const { id, email, rules, last } of readers) {
       const forOwner = rules.isOwner && hasHr;
-      const lines = waiting.filter((line) => (rules.isOwner ? !forOwner || line.forOwner || line.isUnanswered : !line.leftToOwner(rules)));
+      // What a manager has is for them alone, also when they are the Owner or work for HR.
+      const isTheirs = (line: Line) => (line.manager ? rules.is(line.manager) : rules.isOwner ? !forOwner || isOwners(line) || line.isUnanswered : !line.leftToOwner(rules));
+      const lines = waiting.filter(isTheirs);
       const reader: Reader = { id, email, forOwner: forOwner && lines.every((line) => line.forOwner), lines };
       const isNew = await this.tellInApp(companyId, reader, last?.toldUntil ?? null, now);
       // Leave, and what the Owner is told of because nobody answers, stand only behind the bell.
-      const mailed = lines.filter((line) => line.kind !== 'LEAVE' && (!forOwner || line.forOwner));
+      const mailed = lines.filter((line) => line.kind !== 'LEAVE' && (!forOwner || isOwners(line) || line.manager));
       // Somebody in HR asks about their own day: only the Owner can answer, and may seldom look here.
       const asksNow = forOwner && isNew.some((line) => line.kind === 'CORRECTION' && line.forOwner && (!last?.toldUntil || line.since > last.toldUntil));
-      if (mailed.length && (asksNow || isMailDue(last?.mailedAt ?? null, now, timeZone))) await this.mail(companyId, companyName, { ...reader, forOwner, lines: mailed }, asksNow, now);
+      if (mailed.length && (asksNow || isMailDue(last?.mailedAt ?? null, now, timeZone))) await this.mail(companyId, companyName, { ...reader, forOwner: forOwner && mailed.every((line) => line.forOwner), lines: mailed }, asksNow, now);
     }
   }
 
@@ -94,9 +98,12 @@ export class HrWaitingService {
       this.prisma.user.findMany({ where: { isActive: true, deletedAt: null, ...memberOf(companyId, { roles: [RoleName.OWNER] }) }, select: { id: true, email: true } }),
       hrLogins(this.prisma, companyId),
     ]);
+    // Their own record can hang on another login, the one of the app.
+    const ownRecords = await this.prisma.companyMembership.findMany({ where: { companyId, userId: { in: owners.map(({ id }) => id) } }, select: { userId: true, ownEmployeeId: true } });
+    const ownOf = new Map(ownRecords.map(({ userId, ownEmployeeId }) => [userId, ownEmployeeId]));
     const emails = new Map((await this.prisma.user.findMany({ where: { id: { in: hr.map(({ id }) => id) }, deletedAt: null }, select: { id: true, email: true } })).map(({ id, email }) => [id, email]));
     return [
-      ...owners.map(({ id, email }) => ({ id, email, rules: new HrRules({ id, companyId, role: RoleName.OWNER }, true) })),
+      ...owners.map(({ id, email }) => ({ id, email, rules: new HrRules({ id, companyId, role: RoleName.OWNER, ownEmployeeId: ownOf.get(id) }, true) })),
       ...hr.flatMap((login) => (emails.has(login.id) ? [{ id: login.id, email: emails.get(login.id)!, rules: new HrRules(login, true) }] : [])),
     ];
   }
