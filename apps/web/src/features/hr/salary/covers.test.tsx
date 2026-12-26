@@ -92,7 +92,7 @@ it('shows what is proposed and why, and leads to the person where nothing can be
 
 it('says on the tab how many people wait, and leads there', async () => {
   open('/hr/payroll/covers');
-  await waitFor(() => expect(tabs().map(({ textContent }) => textContent)).toEqual(['Runs', 'PF and ESI (2)', 'Pay parts', 'Pay setup']));
+  await waitFor(() => expect(tabs().map(({ textContent }) => textContent)).toEqual(['Runs', 'PF and ESI (2)', 'Registers and dues', 'Pay parts', 'Pay setup']));
   expect(tabs()[1]).toHaveAttribute('href', '/hr/payroll/covers?show=open');
 });
 
@@ -182,7 +182,7 @@ it('somebody who only sees salaries sees who is in PF, and nothing about ESI or 
   expect(screen.getByLabelText('From which month')).toHaveAccessibleDescription('PF is shown for this month.');
   expect(screen.queryByText('Everything is decided')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /To decide|Everybody|Accept/ })).not.toBeInTheDocument();
-  expect(tabs().map(({ textContent }) => textContent)).toEqual(['Runs', 'PF and ESI', 'Pay parts', 'Pay setup']);
+  expect(tabs().map(({ textContent }) => textContent)).toEqual(['Runs', 'PF and ESI', 'Registers and dues', 'Pay parts', 'Pay setup']);
   expect(asked()).toEqual([{ month: '2027-04' }]);
 });
 

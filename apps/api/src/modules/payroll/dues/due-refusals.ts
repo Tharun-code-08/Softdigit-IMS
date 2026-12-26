@@ -1,0 +1,17 @@
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import type { PfFindings } from './pf-checks';
+
+const conflict = (code: string, message: string, details?: object) => new ConflictException({ code, message, ...(details && { details }) });
+
+export const noDue = () => new NotFoundException({ code: 'NOT_FOUND', message: 'There is no approved run for this month.' });
+export const noPayment = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This payment is not there any more.' });
+export const noFile = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This file is not there any more.' });
+export const ownersDue = () => new ForbiddenException({ code: 'OWNER_ONLY', message: "Somebody of this month is in the Owner's run. Only the Owner enters what was paid." });
+export const ownersFile = () => new ForbiddenException({ code: 'OWNER_ONLY', message: "Only the Owner makes the file of the people in the Owner's run." });
+
+export const keyUsed = () => conflict('KEY_USED', 'This was sent before with other content.');
+export const challanTwice = () => conflict('CHALLAN_TWICE', 'This challan number is entered for this month already.');
+export const nothingOpen = () => conflict('NOTHING_OPEN', 'Nobody has to go into this file any more.');
+export const fileStopped = ({ stops, warnings }: PfFindings) => conflict('FILE_STOPPED', 'The file cannot be made yet. Look at what has to be put right.', { stops, warnings });
+export const alreadyFiled = () => conflict('ALREADY_FILED', 'Somebody in this file is in an approved return already. Make the file again.');
+export const laterReturn = () => conflict('LATER_RETURN', 'A later return stands on this one. Take that one back first.');

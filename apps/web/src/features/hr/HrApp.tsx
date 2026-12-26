@@ -20,6 +20,7 @@ import { LeaveStarted, LeaveSwitch } from './leave/LeaveSwitch';
 import { LeaveTypesPage } from './leave/LeaveTypesPage';
 import { OpeningImportPage } from './leave/OpeningImportPage';
 import { PrivacyNoticePage } from './notice/PrivacyNoticePage';
+import { DuesPage } from './dues/DuesPage';
 import { ComponentsPage } from './payroll/ComponentsPage';
 import { RunPage } from './payroll/RunPage';
 import { RunsPage } from './payroll/RunsPage';
@@ -73,6 +74,7 @@ export function HrApp() {
         <Route path="payroll/structures" element={allowed('payroll:read', <StructuresPage />)} />
         <Route path="payroll/components" element={allowed('payroll:read', <ComponentsPage />)} />
         <Route path="payroll/covers" element={allowed('payroll:read', <CoversPage />)} />
+        <Route path="statutory" element={allowed('payroll:read', <DuesPage />)} />
         <Route path="payroll/setup" element={allowed('payroll:read', <PaySetupPage />)} />
         <Route element={allowed('employee:write', <Attendance />)}>
           <Route path="attendance" element={<AttendancePage />} />

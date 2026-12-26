@@ -1,0 +1,112 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import type { Due, FileCheck } from '@/hooks/use-dues';
+import { useAuthStore } from '@/store/authStore';
+import { DuesPage } from './DuesPage';
+
+// The real hooks run against a fake API, so these tests see exactly what is sent.
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn(), defaults: { headers: { common: {} } } }));
+vi.mock('@/api/client', () => ({ api }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }, Toaster: () => null }));
+const saved = vi.hoisted(() => vi.fn());
+vi.mock('../ui/save-file', () => ({ saveFile: saved }));
+
+const ok = (data: unknown) => ({ data: { success: true, data, meta: {} } });
+const pf = (more: Partial<Due> = {}): Due => ({
+  id: 'PF-2027-01', kind: 'PF', month: '2027-01', dueOn: '2027-02-15', dueByLaw: '2027-02-15', movedReason: null, version: 0, inOwnersRun: 0, amount: '9320.00',
+  lines: [{ name: "Employees' share", amount: '4320.00' }, { name: 'Admin charge', amount: '500.00' }], paid: '4000.00', state: 'PART',
+  payments: [{ id: 'pay-1', paidOn: '2027-02-10', amount: '4000.00', interest: '12.00', fee: '0.00', challan: 'CH-1', by: 'Meena Iyer', at: '2027-02-10T06:00:00.000Z', takenBack: null }],
+  openFiles: [{ what: 'MONTH', ownerOnly: false, people: 2 }], files: [], ...more,
+});
+let dues: Due[];
+let check: FileCheck;
+const signIn = (role: string, permissions: string[]) => useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions } } as never);
+
+async function open(id = 'PF-2027-01') {
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={[`/hr/statutory?open=${id}`]}><DuesPage /></MemoryRouter></QueryClientProvider>);
+  return within(await screen.findByRole('dialog', { name: /PF for January 2027/ }));
+}
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  signIn('SALES', ['payroll:read', 'payroll:manage', 'employee:private']);
+  dues = [pf()];
+  check = { people: 2, stops: [], warnings: [] };
+  api.get.mockImplementation(async (url: string) => {
+    if (url === '/payroll/dues') return ok(dues);
+    if (url === '/payroll/setup') return ok({ firstMonth: '2027-01', month: '2027-01', missing: [] });
+    if (url.endsWith('/file-check')) return ok(check);
+    return ok([]);
+  });
+  api.post.mockResolvedValue(ok(pf()));
+  api.patch.mockResolvedValue(ok(pf()));
+});
+
+describe('what is due', () => {
+  it('shows what it is made of, and the challans', async () => {
+    const window = await open();
+    for (const text of ['Admin charge', '₹9,320', 'Challan CH-1']) expect(window.getAllByText(text).length).toBeGreaterThan(0);
+    expect(window.getByText(/and ₹12 interest/)).toBeTruthy();
+  });
+
+  it('enters a challan with what is still open', async () => {
+    await open();
+    press('Enter a payment');
+    expect((screen.getByLabelText('Amount') as HTMLInputElement).value).toBe('5320.00');
+    press('Enter');
+    expect(await screen.findByText('Type the challan number.')).toBeTruthy();
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Challan number'), { target: { value: 'CH-2' } });
+    press('Enter');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/dues/PF-2027-01/paid', expect.objectContaining({ amount: '5320.00', challan: 'CH-2', key: expect.any(String) })));
+  });
+
+  it('moves the last day only with a reason', async () => {
+    await open();
+    press('Change the last day');
+    fireEvent.change(screen.getByLabelText('Last day to pay'), { target: { value: '2027-02-28' } });
+    press('Save');
+    expect(await screen.findByText('Write why.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'More time' } });
+    press('Save');
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/payroll/dues/PF-2027-01', { dueOn: '2027-02-28', reason: 'More time', version: 0 }));
+  });
+
+  it("tells HR that somebody is in the Owner's run, and leaves the payments to the Owner", async () => {
+    dues = [pf({ inOwnersRun: 1, paid: null, state: null, payments: null })];
+    const window = await open();
+    expect(window.getByText(/^1 person is in the Owner's run\. They are not in these numbers/)).toBeTruthy();
+    expect(window.queryByRole('button', { name: 'Enter a payment' })).toBeNull();
+  });
+
+  it('changes nothing for somebody who only reads', async () => {
+    signIn('ACCOUNTANT', ['payroll:read']);
+    const window = await open();
+    expect(window.queryAllByRole('button').map((button) => button.textContent)).not.toEqual(expect.arrayContaining(['Make']));
+    for (const name of ['Enter a payment', 'Change the last day']) expect(window.queryByRole('button', { name })).toBeNull();
+  });
+});
+
+describe('the file for PF', () => {
+  it('is not made while something is wrong', async () => {
+    check = { people: 1, stops: [{ code: 'UAN_FORM', employeeId: '1', text: 'The UAN of Asha does not have 12 digits.' }], warnings: [] };
+    await open();
+    press('Make: File of the month');
+    expect(await screen.findByText('The UAN of Asha does not have 12 digits.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Download' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('is saved as text, with what HR has to know shown before', async () => {
+    check.warnings = [{ code: 'NO_UAN', employeeId: '2', text: 'Bala has no UAN and is not in the file.' }];
+    api.post.mockResolvedValue({ data: new Blob(['x']) });
+    await open();
+    press('Make: File of the month');
+    expect(await screen.findByText('Bala has no UAN and is not in the file.')).toBeTruthy();
+    press('Download');
+    await waitFor(() => expect(saved).toHaveBeenCalledWith(expect.any(Blob), 'pf-return-2027-01.txt'));
+    expect(api.post).toHaveBeenCalledWith('/payroll/dues/PF-2027-01/file', { what: 'MONTH', ownerOnly: false, signAtEnd: false }, { responseType: 'blob' });
+  });
+});

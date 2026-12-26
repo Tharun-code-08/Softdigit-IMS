@@ -1,0 +1,261 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { HrDueFileKind } from '@prisma/client';
+import { IsBoolean, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf } from 'class-validator';
+import { HrSetupAnswer, TidyText } from '../../hr-setup/hr-setup.dto';
+import type { DueState } from './due-amounts';
+
+const DAY = /^20\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const CHOOSE_DAY = { message: 'Choose a day.' };
+const WHY = { message: 'Write why.' };
+const REASON_LENGTH = { message: 'The reason can have at most 500 letters.' };
+const AGAIN = { message: 'Load the page again.' };
+const AMOUNT = /^\d{1,10}(\.\d{1,2})?$/;
+const RUPEES = { message: 'Type an amount such as 5000 or 5000.50.' };
+
+export class MoveDueDto {
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'The new last day. Null: again the one of the law' })
+  @ValidateIf(({ dueOn }: MoveDueDto) => dueOn !== null)
+  @Matches(DAY, CHOOSE_DAY)
+  dueOn!: string | null;
+
+  @ApiProperty({ maxLength: 500 })
+  @TidyText()
+  @IsString(WHY)
+  @IsNotEmpty(WHY)
+  @MaxLength(500, REASON_LENGTH)
+  reason!: string;
+
+  @ApiProperty({ type: 'integer', description: 'That of the due when the page was opened' })
+  @IsInt(AGAIN)
+  @Min(0, AGAIN)
+  version!: number;
+}
+
+export class PayDueDto {
+  @ApiProperty({ format: 'date' })
+  @Matches(DAY, CHOOSE_DAY)
+  paidOn!: string;
+
+  @ApiProperty({ description: 'What was paid of the amount that is due, without interest and fee', example: '25400' })
+  @Matches(AMOUNT, RUPEES)
+  amount!: string;
+
+  @ApiPropertyOptional({ example: '0' })
+  @IsOptional()
+  @Matches(AMOUNT, RUPEES)
+  interest?: string;
+
+  @ApiPropertyOptional({ description: 'A fee or damages', example: '0' })
+  @IsOptional()
+  @Matches(AMOUNT, RUPEES)
+  fee?: string;
+
+  @ApiProperty({ maxLength: 60 })
+  @TidyText()
+  @IsString({ message: 'Type the challan number.' })
+  @IsNotEmpty({ message: 'Type the challan number.' })
+  @MaxLength(60, { message: 'The challan number can have at most 60 letters.' })
+  challan!: string;
+
+  @ApiProperty({ format: 'uuid', description: 'Made once by the page. The same request again adds nothing' })
+  @IsUUID(undefined, AGAIN)
+  key!: string;
+}
+
+export class TakeBackPaymentDto {
+  @ApiProperty({ maxLength: 500 })
+  @TidyText()
+  @IsString(WHY)
+  @IsNotEmpty(WHY)
+  @MaxLength(500, REASON_LENGTH)
+  reason!: string;
+}
+
+export class DueFileQuery {
+  @ApiProperty({ enum: HrDueFileKind })
+  @IsEnum(HrDueFileKind, { message: 'Choose a file.' })
+  what!: HrDueFileKind;
+
+  @ApiPropertyOptional({ enum: ['true', 'false'], description: "The people of the Owner's run and those whose pay is hidden. For the Owner alone" })
+  @IsOptional()
+  @IsIn(['true', 'false'], { message: 'Choose true or false.' })
+  ownerOnly?: 'true' | 'false';
+}
+
+export class MakeDueFileDto {
+  @ApiProperty({ enum: HrDueFileKind })
+  @IsEnum(HrDueFileKind, { message: 'Choose a file.' })
+  what!: HrDueFileKind;
+
+  @ApiPropertyOptional({ description: "The people of the Owner's run and those whose pay is hidden. For the Owner alone" })
+  @IsOptional()
+  @IsBoolean({ message: 'Choose yes or no.' })
+  ownerOnly?: boolean;
+
+  @ApiPropertyOptional({ description: 'The portal wants the sign between the fields also at the end of each line' })
+  @IsOptional()
+  @IsBoolean({ message: 'Choose yes or no.' })
+  signAtEnd?: boolean;
+}
+
+export class ApproveDueFileDto {
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'When the portal approved the return. Null: it did not, and it was entered by mistake' })
+  @ValidateIf(({ approvedOn }: ApproveDueFileDto) => approvedOn !== null)
+  @Matches(DAY, CHOOSE_DAY)
+  approvedOn!: string | null;
+}
+
+export class DueLineDto {
+  @ApiProperty({ example: 'Pension' })
+  name!: string;
+
+  @ApiProperty({ example: '1499.00' })
+  amount!: string;
+}
+
+export class DuePaymentDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ format: 'date' })
+  paidOn!: string;
+
+  @ApiProperty()
+  amount!: string;
+
+  @ApiProperty()
+  interest!: string;
+
+  @ApiProperty()
+  fee!: string;
+
+  @ApiProperty()
+  challan!: string;
+
+  @ApiProperty()
+  by!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  at!: string;
+
+  @ApiProperty({ nullable: true, type: Object, description: '{ by, at, reason }' })
+  takenBack!: { by: string; at: string; reason: string } | null;
+}
+
+export class DueFileDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ enum: HrDueFileKind })
+  what!: HrDueFileKind;
+
+  @ApiProperty()
+  ownerOnly!: boolean;
+
+  @ApiProperty({ type: 'integer' })
+  people!: number;
+
+  @ApiProperty()
+  by!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  at!: string;
+
+  @ApiProperty({ type: String, format: 'date', nullable: true })
+  approvedOn!: string | null;
+}
+
+export class OpenFileDto {
+  @ApiProperty({ enum: HrDueFileKind })
+  what!: HrDueFileKind;
+
+  @ApiProperty()
+  ownerOnly!: boolean;
+
+  @ApiProperty({ type: 'integer', description: 'How many people have to go into it' })
+  people!: number;
+}
+
+export class DueDto {
+  @ApiProperty({ example: 'PF-2027-01' })
+  id!: string;
+
+  @ApiProperty({ enum: ['PF', 'ESI'] })
+  kind!: 'PF' | 'ESI';
+
+  @ApiProperty({ example: '2027-01', description: 'The salary month' })
+  month!: string;
+
+  @ApiProperty({ type: String, format: 'date', nullable: true })
+  dueOn!: string | null;
+
+  @ApiProperty({ type: String, format: 'date', nullable: true, description: 'By the law' })
+  dueByLaw!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'Why the day was moved' })
+  movedReason!: string | null;
+
+  @ApiProperty({ type: 'integer' })
+  version!: number;
+
+  @ApiProperty({ type: 'integer', description: "People of the month who are in the Owner's run. For others than the Owner they are in no number here" })
+  inOwnersRun!: number;
+
+  @ApiProperty()
+  amount!: string;
+
+  @ApiProperty({ type: [DueLineDto] })
+  lines!: DueLineDto[];
+
+  @ApiProperty({ type: String, nullable: true, description: "Without interest and fee. Null for others than the Owner while somebody is in the Owner's run" })
+  paid!: string | null;
+
+  @ApiProperty({ enum: ['OPEN', 'PART', 'PAID', 'LATE'], nullable: true, description: 'Null where `paid` is' })
+  state!: DueState | null;
+
+  @ApiProperty({ type: [DuePaymentDto], nullable: true })
+  payments!: DuePaymentDto[] | null;
+
+  @ApiProperty({ type: [OpenFileDto], description: 'Files that have to be made. For PF' })
+  openFiles!: OpenFileDto[];
+
+  @ApiProperty({ type: [DueFileDto], description: 'The newest first' })
+  files!: DueFileDto[];
+}
+
+export class DuesAnswerDto extends HrSetupAnswer {
+  @ApiProperty({ type: [DueDto], description: 'The newest month first' })
+  data!: DueDto[];
+}
+
+export class DueAnswerDto extends HrSetupAnswer {
+  @ApiProperty({ type: DueDto })
+  data!: DueDto;
+}
+
+export class PfFindingDto {
+  @ApiProperty({ example: 'NO_UAN' })
+  code!: string;
+
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  employeeId!: string | null;
+
+  @ApiProperty()
+  text!: string;
+}
+
+export class DueFileCheckDto {
+  @ApiProperty({ type: 'integer' })
+  people!: number;
+
+  @ApiProperty({ type: [PfFindingDto], description: 'While there is one, no file is made' })
+  stops!: PfFindingDto[];
+
+  @ApiProperty({ type: [PfFindingDto] })
+  warnings!: PfFindingDto[];
+}
+
+export class DueFileCheckAnswerDto extends HrSetupAnswer {
+  @ApiProperty({ type: DueFileCheckDto })
+  data!: DueFileCheckDto;
+}

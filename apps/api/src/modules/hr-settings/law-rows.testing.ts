@@ -14,6 +14,8 @@ export const PAY_LAW = [
   row('', 'PF_INSURANCE', '2026-06-29', { percent: 0.5 }, 'S.O. 3581(E)'),
   row('', 'PF_ADMIN', '2018-06-01', { percent: 0.5, least: 500, leastWithoutMembers: 75 }, 'EPFO, FAQ on the wage ceiling, autumn 2026'),
   row('', 'PF_PEOPLE', '2025-11-21', { people: 20 }, 'Code on Social Security 2020'),
+  row('', 'PF_DUE', '2026-06-29', { day: 15 }, "Employees' Provident Funds Scheme 2026"),
+  row('', 'ESI_DUE', '2026-11-21', { day: 15 }, 'ESI (General) Regulations 2026'),
   row('', 'ESI_CEILING', '2026-11-21', { monthly: 21_000, withDisability: 25_000 }, 'S.O. 6339(E)'),
   row('', 'ESI_RATE', '2026-05-08', { employee: 0.75, employer: 3.25 }, 'Social Security (Central) Rules 2026'),
   row('', 'ESI_NO_SHARE', '2026-11-21', { daily: 176, days: 26 }, 'S.O. 6338(E)'),

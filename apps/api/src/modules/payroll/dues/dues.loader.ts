@@ -1,0 +1,67 @@
+import type { Prisma } from '@prisma/client';
+import { type LawRow, loadLawValues } from '../../hr-settings/law-values';
+import type { LineDetail } from '../month/month-lines';
+import { payMonth } from '../month-pay';
+import { monthsLater, monthText } from '../pay-months';
+import { type EsiPart, missedPfPart, type PfPart, pfPart } from './due-amounts';
+
+type Tx = Prisma.TransactionClient;
+
+/** So many months are listed. */
+const MONTHS = 24;
+
+/** What the payslips of approved runs hold for a month. `owners`: people whose pay of it only the Owner sees. */
+export type MonthOfDues = { pf: PfPart[]; esi: EsiPart[]; owners: ReadonlySet<string>; /** A run that others see too pays this month. */ isShown: boolean };
+export type LoadedDues = { law: LawRow[]; pfSince: Date | null; esiSince: Date | null; months: ReadonlyMap<string, MonthOfDues> };
+
+/** The runs whose amounts are owed. The older payroll keeps none. */
+export const APPROVED = { method: 'FULL', status: { in: ['APPROVED', 'PAID'] } } satisfies Prisma.PayrollRunWhereInput;
+
+/** Every month with an approved run of the new payroll, in one read. A month counts what every run holds of it, also one of a later month. */
+export async function loadDues(db: Tx, companyId: string, today: Date): Promise<LoadedDues> {
+  const from = monthsLater(today, -MONTHS);
+  const [law, payroll, runs, payslips] = await Promise.all([
+    loadLawValues(db),
+    db.hrPayroll.findUnique({ where: { companyId }, select: { pfSince: true, esiSince: true } }),
+    db.payrollRun.findMany({ where: { companyId, ...APPROVED }, select: { periodYear: true, periodMonth: true, ownerOnly: true } }),
+    db.payslip.findMany({
+      where: { companyId, run: APPROVED, OR: [{ forYear: { gt: from.getUTCFullYear() } }, { forYear: from.getUTCFullYear(), forMonth: { gt: from.getUTCMonth() } }] },
+      select: {
+        employeeId: true, forYear: true, forMonth: true, run: { select: { ownerOnly: true } }, employee: { select: { payHiddenAt: true } }, statutory: true,
+        lines: { where: { kind: 'PF_MISSED' }, select: { detail: true } },
+      },
+    }),
+  ]);
+  const months = new Map<string, { pf: PfPart[]; esi: EsiPart[]; owners: Set<string>; isShown: boolean }>();
+  const monthOf = (start: Date) => {
+    const key = monthText(start);
+    const month = months.get(key) ?? { pf: [], esi: [], owners: new Set<string>(), isShown: false };
+    months.set(key, month);
+    return month;
+  };
+  for (const { periodYear, periodMonth, ownerOnly } of runs) {
+    const { start } = payMonth(periodYear, periodMonth);
+    if (start >= from) monthOf(start).isShown ||= !ownerOnly;
+  }
+  for (const { employeeId, forYear, forMonth, run, employee, statutory, lines } of payslips) {
+    const whose = { employeeId, isOwners: run.ownerOnly || employee.payHiddenAt !== null };
+    const touched = [payMonth(forYear, forMonth).start];
+    for (const row of statutory) {
+      const month = monthOf(row.month);
+      touched.push(row.month);
+      const pf = pfPart(row, whose);
+      if (pf) month.pf.push(pf);
+      if (row.esiEmployee) month.esi.push({ ...whose, employee: row.esiEmployee, employer: row.esiEmployer! });
+    }
+    for (const { detail: stored } of lines) {
+      const detail = stored as LineDetail | null;
+      if (detail?.of !== 'PF_MISSED') continue;
+      const start = new Date(`${detail.month}-01`);
+      touched.push(start);
+      monthOf(start).pf.push(missedPfPart(detail, whose, law));
+    }
+    if (whose.isOwners) for (const start of touched) monthOf(start).owners.add(employeeId);
+  }
+  for (const key of months.keys()) if (key < monthText(from)) months.delete(key);
+  return { law, pfSince: payroll?.pfSince ?? null, esiSince: payroll?.esiSince ?? null, months };
+}

@@ -23,6 +23,7 @@ function NewTabs({ firstMonth }: { firstMonth: string | null }) {
       tabs={[
         RUNS,
         { label: open ? `PF and ESI (${open})` : 'PF and ESI', to: coversPath(month, !!open) },
+        { label: 'Registers and dues', to: '/hr/statutory' },
         { label: 'Pay parts', to: COMPONENTS },
         { label: 'Pay setup', to: '/hr/payroll/setup' },
       ]}

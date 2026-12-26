@@ -150,7 +150,7 @@ describe('pay parts', () => {
       part('basic', 'Basic pay', { kind: 'BASIC', wageGroup: 'FULL' }), part('hra', 'House rent', { kind: 'HOUSE_RENT', wageGroup: 'ALLOWANCE' }),
       part('fuel', 'Fuel bills', { kind: 'BILL_REFUND', wageGroup: 'NEVER' }), part('union', 'Union fee', { type: 'DEDUCTION', kind: 'UNION' }), part('extra', 'Special pay'),
     );
-    expect(tabs()).toEqual(['Runs', 'PF and ESI', 'Pay parts', 'Pay setup']);
+    expect(tabs()).toEqual(['Runs', 'PF and ESI', 'Registers and dues', 'Pay parts', 'Pay setup']);
     expect(screen.getAllByRole('columnheader').map(({ textContent }) => textContent)).toEqual(['Code', 'Name', 'Type', 'Kind', 'Counts for PF and ESI', 'Typed as', 'Status', 'Actions']);
     const cells = (name: string) => within(screen.getAllByText(name)[0].closest('tr')!).getAllByRole('cell').slice(3, 5).map(({ textContent }) => textContent);
     expect(cells('Basic pay')).toEqual(['Basic pay', 'In full']);

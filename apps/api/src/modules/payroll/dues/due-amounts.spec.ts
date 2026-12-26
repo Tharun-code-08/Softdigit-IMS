@@ -1,0 +1,102 @@
+import { Prisma } from '@prisma/client';
+import { PAY_LAW } from '../../hr-settings/law-rows.testing';
+import { payMonth } from '../month-pay';
+import { formatDay, parseDay } from '../pay-lines';
+import { dueByLaw, dueOfId, esiDue, missedPfPart, openForFile, pfByPerson, pfDue, pfPart, type PfPart, stateOf, toFiled, totalOf } from './due-amounts';
+
+const decimal = (amount: number | string) => new Prisma.Decimal(amount);
+const JANUARY = payMonth(2027, 1);
+const numbers = (amounts: Record<string, Prisma.Decimal>) => Object.fromEntries(Object.entries(amounts).map(([key, amount]) => [key, amount.toNumber()]));
+
+/** 18,000 a month, in PF and pension. */
+const ROW = {
+  pfEmployeeOn: 'CEILING', pfEmployerOn: 'CEILING', pfWages: decimal(18_000), pensionWages: decimal(18_000), insuranceWages: decimal(18_000),
+  pfEmployee: decimal(2_160), pension: decimal(1_499), pfEmployer: decimal(661), insurance: decimal(90),
+} as const;
+const part = (employeeId: string, more: object = {}, isOwners = false) => pfPart({ ...ROW, ...more }, { employeeId, isOwners })!;
+
+describe('what is due for PF', () => {
+  it('is every share, the insurance and the admin charge on all wages together', () => {
+    const lines = pfDue([part('asha'), part('bala')], PAY_LAW, JANUARY);
+    // 0.5% of 36,000 is 180, and the charge is at least 500.
+    expect(lines.map(({ name, amount }) => [name, amount.toNumber()])).toEqual([
+      ["Employees' share", 4_320], ['Provident fund, paid by the company', 1_322], ['Pension', 2_998], ['Insurance', 180], ['Admin charge', 500],
+    ]);
+    expect(totalOf(lines).toNumber()).toBe(9_320);
+  });
+
+  it('is the least charge in a month without anybody in it', () => expect(totalOf(pfDue([], PAY_LAW, JANUARY)).toNumber()).toBe(75));
+
+  it('has the wages of the company in the file when only the employee pays on more', () => {
+    const { pf, chargedOn } = part('asha', { pfEmployeeOn: 'FULL_PAY', pfWages: decimal(40_000), insuranceWages: decimal(25_000), pensionWages: decimal(25_000) });
+    expect([pf.pfWages.toNumber(), chargedOn.toNumber()]).toEqual([25_000, 40_000]);
+    const both = part('asha', { pfEmployeeOn: 'FULL_PAY', pfEmployerOn: 'FULL_PAY', pfWages: decimal(40_000), insuranceWages: decimal(25_000) });
+    expect(both.pf.pfWages.toNumber()).toBe(40_000);
+  });
+
+  it('leaves out who is not in PF', () => expect(pfPart({ ...ROW, pfWages: null }, { employeeId: 'asha', isOwners: false })).toBeNull());
+
+  it('takes PF that was missed into its own month', () => {
+    const missed = (more: object) => missedPfPart({ of: 'PF_MISSED', month: '2026-11', wages: '40000.00', employee: '3000.00', pension: '2083.00', employer: '917.00', insurance: '125.00', paidBy: 'COMPANY', consent: null, ...more }, { employeeId: 'asha', isOwners: false }, PAY_LAW);
+    expect(numbers(missed({}).pf)).toEqual({ pfWages: 25_000, pensionWages: 25_000, insuranceWages: 25_000, employeeShare: 3_000, pensionPart: 2_083, employerShare: 917 });
+    // The company pays on all of it, and the person is in no pension.
+    expect(numbers(missed({ employee: '4800.00', employer: '4800.00', pension: '0.00' }).pf)).toMatchObject({ pfWages: 40_000, pensionWages: 0, insuranceWages: 25_000 });
+  });
+
+  it('adds up what several payslips hold of one month', () => {
+    const people = pfByPerson([part('asha'), part('bala'), part('asha', { pfWages: decimal(1_000), pfEmployee: decimal(120) })]);
+    expect([people.size, people.get('asha')!.pf.pfWages.toNumber(), people.get('asha')!.pf.employeeShare.toNumber()]).toEqual([2, 19_000, 2_280]);
+  });
+});
+
+it('what is due for ESI is both shares', () => {
+  const people = [{ employeeId: 'asha', isOwners: false, employee: decimal(135), employer: decimal(585) }, { employeeId: 'bala', isOwners: false, employee: decimal(0), employer: decimal(98) }];
+  expect(totalOf(esiDue(people)).toNumber()).toBe(818);
+});
+
+describe('the last day', () => {
+  it('is the 15th of the month after', () => {
+    expect(formatDay(dueByLaw('PF', JANUARY, PAY_LAW)!)).toBe('2027-02-15');
+    expect(formatDay(dueByLaw('ESI', payMonth(2026, 12), PAY_LAW)!)).toBe('2027-01-15');
+  });
+  it('is not known for a month before the rule', () => expect(dueByLaw('ESI', payMonth(2026, 10), PAY_LAW)).toBeNull());
+});
+
+describe('who goes into which file', () => {
+  const open = (people: PfPart[], filed: Parameters<typeof openForFile>[1]) => {
+    const { month, arrears } = openForFile(people, filed);
+    return { month: month.map(({ employeeId }) => employeeId), arrears: arrears.map(({ employeeId, pf }) => [employeeId, pf.pfWages.toNumber(), pf.employeeShare.toNumber()]) };
+  };
+  const asha = part('asha');
+
+  it('everybody into that of the month, while no return is approved', () => expect(open([asha, part('bala')], [])).toEqual({ month: ['asha', 'bala'], arrears: [] }));
+
+  it('later people into a second one of the month, and nobody twice', () => {
+    expect(open([asha, part('bala')], [toFiled('asha', asha.pf)])).toEqual({ month: ['bala'], arrears: [] });
+  });
+
+  it('what came on top for somebody who was filed into that of arrears', () => {
+    const now = part('asha', { pfWages: decimal(19_000), pensionWages: decimal(19_000), insuranceWages: decimal(19_000), pfEmployee: decimal(2_280), pension: decimal(1_583), pfEmployer: decimal(697) });
+    const first = toFiled('asha', asha.pf);
+    expect(open([now], [first])).toEqual({ month: [], arrears: [['asha', 1_000, 120]] });
+    // That was filed too.
+    const { arrears } = openForFile([now], [first]);
+    expect(open([now], [first, toFiled('asha', arrears[0].pf)])).toEqual({ month: [], arrears: [] });
+  });
+
+  it('nothing for an amount that is lower now: a return takes nothing back', () => {
+    expect(open([part('asha', { pfWages: decimal(17_000), pfEmployee: decimal(2_040), pension: decimal(1_416), pfEmployer: decimal(624), pensionWages: decimal(17_000), insuranceWages: decimal(17_000) })], [toFiled('asha', asha.pf)])).toEqual({ month: [], arrears: [] });
+  });
+});
+
+describe('how a due stands', () => {
+  const state = (paid: number, today: string, dueOn: string | null = '2027-02-15') => stateOf(decimal(100), decimal(paid), dueOn && parseDay(dueOn) ? parseDay(dueOn) : null, parseDay(today));
+  it('is open, partly paid, paid, or late from the day after', () => {
+    expect([state(0, '2027-02-15'), state(40, '2027-02-15'), state(100, '2027-03-01'), state(40, '2027-02-16'), state(0, '2027-05-01', null)]).toEqual(['OPEN', 'PART', 'PAID', 'LATE', 'OPEN']);
+  });
+});
+
+it('the id of a due names what it is and the month, and nothing else is one', () => {
+  expect(dueOfId('PF-2027-01')).toMatchObject({ kind: 'PF', period: parseDay('2027-01-01') });
+  for (const id of ['PF-2027-13', 'pf-2027-01', 'INCOME_TAX-2027-01', 'PF-2027-01-01', '']) expect(dueOfId(id)).toBeNull();
+});

@@ -1,0 +1,64 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/api/client';
+import { apiData } from '@/lib/api-data';
+
+/** What the company owes for PF and ESI of each month with an approved run of the new payroll. Months are YYYY-MM and days YYYY-MM-DD. */
+
+export type DueState = 'OPEN' | 'PART' | 'PAID' | 'LATE';
+/** MONTH: for people who are in no approved return yet. ARREARS: what came on top for the others. */
+export type DueFileKind = 'MONTH' | 'ARREARS';
+export type DuePayment = {
+  id: string; paidOn: string; amount: string; interest: string; fee: string; challan: string; by: string; at: string;
+  takenBack: { by: string; at: string; reason: string } | null;
+};
+/** `ownerOnly`: of the people whom only the Owner sees. */
+export type DueFile = { id: string; what: DueFileKind; ownerOnly: boolean; people: number; by: string; at: string; approvedOn: string | null };
+export type OpenFile = Pick<DueFile, 'what' | 'ownerOnly' | 'people'>;
+export type Due = {
+  /** Such as PF-2027-01. */
+  id: string;
+  kind: 'PF' | 'ESI';
+  month: string;
+  dueOn: string | null;
+  dueByLaw: string | null;
+  movedReason: string | null;
+  version: number;
+  /** People of the month in the Owner's run. For others than the Owner they are in no number here. */
+  inOwnersRun: number;
+  amount: string;
+  lines: { name: string; amount: string }[];
+  /** These three are null for others than the Owner while somebody is in the Owner's run. */
+  paid: string | null;
+  state: DueState | null;
+  payments: DuePayment[] | null;
+  openFiles: OpenFile[];
+  files: DueFile[];
+};
+export type PfFinding = { code: string; employeeId: string | null; text: string };
+export type FileCheck = { people: number; stops: PfFinding[]; warnings: PfFinding[] };
+
+/** Under "payroll", so the lock of the HR pages takes it away, and a run that is approved or sent back loads it again. */
+const KEY = ['payroll', 'dues'] as const;
+
+/** Needs `payroll:read` and the switch `hr-payroll`. */
+export const useDues = (enabled = true) => useQuery({ queryKey: KEY, queryFn: async () => apiData(await api.get('/payroll/dues')) as Due[], enabled });
+
+/** Also after a refusal: somebody else may have been faster. */
+function useDueMutation<Input, Answer>(mutationFn: (input: Input) => Promise<Answer>) {
+  const client = useQueryClient();
+  return useMutation({ mutationFn, onSettled: () => Promise.all([KEY, ['hr-history']].map((queryKey) => client.invalidateQueries({ queryKey }))) });
+}
+
+export type PaymentEntry = { paidOn: string; amount: string; interest?: string; fee?: string; challan: string; key: string };
+export const useMoveDue = (id: string) => useDueMutation((change: { dueOn: string | null; reason: string; version: number }) => api.patch(`/payroll/dues/${id}`, change));
+export const usePayDue = (id: string) => useDueMutation((payment: PaymentEntry) => api.post(`/payroll/dues/${id}/paid`, payment));
+export const useTakeBackDuePayment = (id: string) => useDueMutation(({ paymentId, reason }: { paymentId: string; reason: string }) => api.post(`/payroll/dues/${id}/paid/${paymentId}/take-back`, { reason }));
+export const useApproveDueFile = (id: string) => useDueMutation(({ fileId, approvedOn }: { fileId: string; approvedOn: string | null }) => api.post(`/payroll/dues/${id}/files/${fileId}/approved`, { approvedOn }));
+
+/** Needs `employee:private` too. */
+export function useDueFileCheck(id: string, { what, ownerOnly }: Pick<OpenFile, 'what' | 'ownerOnly'>) {
+  return useQuery({ queryKey: [...KEY, id, 'check', what, ownerOnly], queryFn: async () => apiData(await api.get(`/payroll/dues/${id}/file-check`, { params: { what, ownerOnly } })) as FileCheck });
+}
+/** The text file. The server writes down who took it and who is in it. */
+export const useMakeDueFile = (id: string) =>
+  useDueMutation(async (asked: { what: DueFileKind; ownerOnly: boolean; signAtEnd: boolean }) => (await api.post(`/payroll/dues/${id}/file`, asked, { responseType: 'blob' })).data as Blob);

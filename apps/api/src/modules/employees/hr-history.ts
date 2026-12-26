@@ -9,6 +9,7 @@ export type HrAction =
   | 'PAY_HIDDEN' | 'PAY_SHOWN'
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
   | PayslipAction
+  | PayDueAction
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED' | 'RUN_DELETED'
   | PaySetupAction
   | PayInputAction
@@ -27,6 +28,9 @@ export type HrAction =
 
 /** What became of somebody's payslip of the new payroll. The changes name its month and its version. */
 export type PayslipAction = 'PAYSLIP_RELEASED' | 'PAYSLIP_TAKEN_BACK' | 'PAYSLIP_DOWNLOADED' | 'PAYSLIP_EMAILED';
+
+/** What was entered about a due for PF or ESI, and the files for it. The changes name the due and its month. */
+export type PayDueAction = 'PAY_DUE_MOVED' | 'PAY_DUE_PAID' | 'PAY_DUE_PAYMENT_TAKEN_BACK' | 'PAY_DUE_FILE_MADE' | 'PAY_DUE_FILE_APPROVED';
 
 /** What was entered for the new payroll, a pay part that was added there, and the start and its end. Only whoever sees pay reads these. */
 export type PaySetupAction =

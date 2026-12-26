@@ -36,6 +36,9 @@ export type LawValues = {
   PF_INSURANCE: { percent: number };
   /** For the whole company and month: at least so much, and so much without any member. */
   PF_ADMIN: { percent: number; least: number; leastWithoutMembers: number };
+  /** The day of the month after the salary month until which it is paid and filed. */
+  PF_DUE: { day: number };
+  ESI_DUE: { day: number };
   /** From so many people on a company has to register. Apprentices do not count for PF. */
   PF_PEOPLE: { people: number };
   /** Wages of a month up to which somebody is in ESI. */

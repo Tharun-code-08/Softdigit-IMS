@@ -66,6 +66,11 @@ const ACTIONS: Record<string, string> = {
   PAYSLIP_TAKEN_BACK: 'Payslip taken back',
   PAYSLIP_DOWNLOADED: 'Payslip downloaded',
   PAYSLIP_EMAILED: 'Payslip sent by email',
+  PAY_DUE_MOVED: 'Last day of a due changed',
+  PAY_DUE_PAID: 'Payment of a due entered',
+  PAY_DUE_PAYMENT_TAKEN_BACK: 'Payment of a due taken back',
+  PAY_DUE_FILE_MADE: 'File for PF made',
+  PAY_DUE_FILE_APPROVED: 'Return for PF marked as approved',
   RUN_REVIEW: 'Payroll run sent for review',
   RUN_APPROVED: 'Payroll run approved',
   RUN_RETURNED: 'Payroll run sent back',
@@ -151,6 +156,7 @@ const FIELDS: Record<string, string> = {
   esiRegistered: 'Registered for ESI', esiCode: 'ESI code', esiSince: 'Registered for ESI since',
   place: 'Place', state: 'State', amounts: 'Amounts', checkedAgainst: 'Checked against', documentDate: 'Date of that document',
   firstMonth: 'First month', type: 'Type', wageGroup: 'Counts for PF and ESI', calc: 'Typed as', percent: 'Percentage', percentOf: 'Percentage of',
+  due: 'Due', dueMonth: 'Salary month', dueOn: 'Last day', dueFile: 'File', approvedOn: 'Approved on', interest: 'Interest', fee: 'Fee', challan: 'Challan number',
   payslipMonth: 'Month', month: 'From which month', pfCover: 'PF', esiCover: 'ESI', employeeOn: 'The employee pays on', employerOn: 'The company pays on', until: 'Until',
   disabilityFrom: 'Disability from', notPaidFrom: 'Not paid through payroll from', notPaidReason: 'Why not paid through payroll',
   hours: 'Normal hours', freeDays: 'Paid free days', reducedForUnpaid: 'Reduced for unpaid days',
@@ -213,7 +219,7 @@ const VALUES: Record<string, Record<string, string>> = {
 };
 const DATES = new Set(['dateOfBirth', 'joiningDate', 'exitDate', 'attendanceFrom', 'validFrom', 'date', 'from', 'signedOn', 'day', 'giveBy', 'leaveFrom', 'pfSince', 'esiSince', 'documentDate', 'until', 'disabilityFrom', 'otherDay']);
 /** As in 2027-01. */
-const MONTHS = new Set(['payslipMonth', 'firstMonth', 'month', 'notPaidFrom']);
+const MONTHS = new Set(['dueMonth', 'payslipMonth', 'firstMonth', 'month', 'notPaidFrom']);
 const LENGTHS = new Set(['found', 'minutes']);
 /** Written by the server by the clocks of the company, as in 2026-12-24 08:58. */
 const TIMES = new Set(['checkIn', 'checkOut', 'closedAt', 'askedCheckIn', 'askedCheckOut']);

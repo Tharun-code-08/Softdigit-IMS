@@ -4,6 +4,9 @@ import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engi
 import { BankYes } from '../hr-notice/bank-yes.service';
 import { BankAccountsController } from './accounts/bank-accounts.controller';
 import { BankAccountsService } from './accounts/bank-accounts.service';
+import { DueFilesService } from './dues/due-files.service';
+import { DuesController } from './dues/dues.controller';
+import { DuesService } from './dues/dues.service';
 import { HiddenPayController } from './hidden-pay.controller';
 import { HiddenPayService } from './hidden-pay.service';
 import { PayInputsController } from './month/pay-inputs.controller';
@@ -19,8 +22,8 @@ import { EmployeePayService } from './statutory/employee-pay.service';
 
 @Module({
   imports: [HrOfficeModule, WorkflowEngineModule],
-  controllers: [PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, PayInputsController],
-  providers: [PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, PayInputsService],
+  controllers: [PayrollController, HiddenPayController, PaySetupController, EmployeePayController, BankAccountsController, PayInputsController, DuesController],
+  providers: [PayrollService, HiddenPayService, PaySetupService, LocalBodiesService, EmployeePayService, CoversService, BankAccountsService, BankYes, PayInputsService, DuesService, DueFilesService],
   exports: [PayrollService],
 })
 export class PayrollModule {}
