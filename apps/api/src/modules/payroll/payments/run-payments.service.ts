@@ -22,7 +22,7 @@ import { formatDay, parseDay } from '../pay-lines';
 import { PayrollService, runChanges } from '../payroll.service';
 import { accountsOn } from '../run/accounts';
 import { lockRun } from '../run/locks';
-import { dueOfRun, loadPayDays } from '../run/pay-day.loader';
+import { loadDues } from '../run/pay-day.loader';
 import { seesOwnersRuns } from '../run/whose-month';
 import { money } from '../statutory/pay-view';
 import { bankFile, type FileLine, GENERAL, layoutName, whyNotInFile, wrongCells } from './bank-file';
@@ -74,13 +74,12 @@ export class RunPaymentsService {
       // By the payslip and not by the payment, because somebody can have one that pays nothing.
       const withOwner = hidden.length > 0 && (await tx.payslip.findFirst({ where: { runId, employeeId: { in: hidden } }, select: { id: true } })) !== null;
 
-      const month = runOfPayments(run).month;
-      const [payDays, timeZone, accounts, makers] = await Promise.all([
-        loadPayDays(tx, companyId, month, month), companyTimeZone(tx, companyId),
+      const [dueOf, timeZone, accounts, makers] = await Promise.all([
+        loadDues(tx, companyId, [run]), companyTimeZone(tx, companyId),
         reader.seesAccounts ? loadLinesOf(tx, companyId, shown.map(({ employeeId }) => employeeId)) : new Map<string, AccountLine[]>(),
         tx.user.findMany({ where: { id: { in: files.map(({ madeById }) => madeById) } }, select: { id: true, name: true } }),
       ]);
-      const due = dueOfRun(run, payDays);
+      const due = dueOf(run);
       const reviewedOn = run.reviewedAt && businessDate(run.reviewedAt, timeZone);
       const today = businessDate(new Date(), timeZone);
       const accountsAbout = (line: NamedLine) => ({

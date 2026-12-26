@@ -39,7 +39,7 @@ export type LineDetail =
   | { of: 'EXTRA'; pay: string; rate: string; hours: string; extraHours: string }
   | { of: 'HOLIDAY'; dayPay: string; days: string }
   /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
-  | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY'; /** What other runs took for the same month. Only on a line for an earlier one. */ before?: string }
+  | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY'; /** What other runs took for the same month, when they took something. */ before?: string }
   | { of: 'ESI'; percent: number; wages: string; before?: string }
   /**
    * `income`: of half of the tax year before, in whole rupees. `taken`: before this month. `law`: the first day of each value that was

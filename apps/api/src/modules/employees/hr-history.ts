@@ -10,6 +10,8 @@ export type HrAction =
   | 'PAYSLIP_LINE_ADDED' | 'PAYSLIP_LINE_REMOVED'
   | PayslipAction
   | 'RUN_REVIEW' | 'RUN_APPROVED' | 'RUN_RETURNED' | 'RUN_PAID' | 'RUN_EXPORTED' | 'RUN_DELETED'
+  // A run beside the monthly ones.
+  | 'RUN_MADE'
   | PaySetupAction
   | PayRequestAction
   | 'PAY_OPENING_SET'
@@ -122,7 +124,9 @@ export type AttendanceAction = 'CHECK_INS_ACCEPTED' | 'CHECK_INS_REJECTED' | 'DA
 export type LeaveAction = 'LEAVE_TYPE_ADDED' | 'LEAVE_TYPE_CHANGED' | 'LEAVE_TYPE_ARCHIVED' | 'LEAVE_OPENING_SET' | 'LEAVE_DAYS_ADJUSTED'
   | 'LEAVE_FILED' | 'LEAVE_APPROVED' | 'LEAVE_REJECTED' | 'LEAVE_RECORDED' | 'LEAVE_CHANGED' | 'LEAVE_CANCELLED' | 'LEAVE_COUNTED_AGAIN'
   // For everybody, and with the employee where HR chose another number than the rules give.
-  | 'LEAVE_YEAR_CONFIRMED';
+  | 'LEAVE_YEAR_CONFIRMED'
+  // Unused days with a last pay, and `from` when that run went back.
+  | 'LEAVE_PAID_OUT';
 
 /** A month that was closed or opened again, for everybody or with the employee, and a day of a month that is paid. */
 export type MonthAction = 'MONTH_LOCKED' | 'MONTH_REOPENED' | 'PAID_DAY_CHANGED' | 'PAID_DAY_TAKEN_BACK' | 'LOCKED_DAY_KEPT';

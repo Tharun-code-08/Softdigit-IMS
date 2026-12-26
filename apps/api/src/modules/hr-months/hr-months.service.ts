@@ -243,7 +243,7 @@ export class HrMonthsService {
     const [timeZone, settings, locks, runs] = await Promise.all([
       companyTimeZone(db, companyId), loadCompanyRules(db, companyId),
       db.hrMonthLock.findMany({ where: { companyId, employeeId: null, reopenedAt: null }, orderBy: { month: 'asc' }, include: { lockedBy: NAME } }),
-      db.payrollRun.findMany({ where: { companyId }, select: { periodYear: true, periodMonth: true, status: true, ownerOnly: true } }),
+      db.payrollRun.findMany({ where: { companyId, type: 'MONTHLY' }, select: { periodYear: true, periodMonth: true, status: true, ownerOnly: true } }),
     ]);
     const clock = await openClock(db, companyId, new Date(), timeZone);
     const from = ruleOn(settings, 'CLOSE_FROM', parseDay(clock.today));

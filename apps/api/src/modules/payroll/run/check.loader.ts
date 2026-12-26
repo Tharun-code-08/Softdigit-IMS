@@ -10,7 +10,7 @@ import { openEmployeeSecret } from '../../employees/employee-secrets';
 import { holidayOn, shopOn, workingPeriod } from '../../hr-setup/roster-day';
 import type { Named } from '../../hr-setup-list/setup-facts';
 import type { Note } from '../month/month-notes';
-import type { MonthNow, RunOf } from '../month/month-now';
+import type { MonthNow, RunNow } from '../month/month-now';
 import type { LoadedPerson } from '../month/month.loader';
 import { employedIn } from '../month/person-month';
 import { monthOf, payMonth } from '../month-pay';
@@ -52,13 +52,14 @@ const ID_NUMBERS = { pan: 'PAN', idNumber: 'ID_PROOF', uan: 'UAN', esiNumber: 'E
  * lines of the stored payslips. People whose pay is hidden from the reader are taken out first, so that nothing here is about them,
  * and what the reader may not know is not even read.
  */
-export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyId, ownerOnly }: RunOf, now: MonthNow, slips: ReadonlyMap<string, SlipLine[]>, reader: Reader, hasAttendance: boolean): Promise<CheckFacts> {
+export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyId, ownerOnly, type }: RunNow, now: MonthNow, slips: ReadonlyMap<string, SlipLine[]>, reader: Reader, hasAttendance: boolean): Promise<CheckFacts> {
   const { month } = now;
   const monthBefore = monthOf(dayBefore(month.start));
   const isShown = ({ person }: { person: LoadedPerson }) => !isPayHiddenFrom(user, person);
   const pointsOf = new Map(now.points.map(({ person, notes }) => [person.id, notes]));
-  // Whoever has nothing but arrears in the run is looked at in the run that has the month.
-  const inRun = [...groupBy(now.included, ({ person }) => person.id).values()].filter((slips) => slips.some(({ holdsMonth }) => holdsMonth));
+  const isMonthly = type === 'MONTHLY';
+  // Whoever has nothing but arrears in a monthly run is looked at in the run that has the month.
+  const inRun = [...groupBy(now.included, ({ person }) => person.id).values()].filter((slips) => !isMonthly || slips.some(({ holdsMonth }) => holdsMonth));
   const inMonth = [
     ...inRun.map((slips) => ({ person: slips[0].person, notes: [...slips.flatMap(({ notes }) => notes), ...(pointsOf.get(slips[0].person.id) ?? [])], problem: null })),
     ...now.left.map(({ person, problem }) => ({ person, notes: [], problem })),
@@ -104,7 +105,7 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
     const lines = linesBefore.get(person.id);
     if (lines) return lines;
     // To others that month is the Owner's, and nothing is said of it.
-    return comparedWith && !heldBefore.has(person.id) && employedIn(person, monthBefore) ? 'MISSING' : null;
+    return isMonthly && comparedWith && !heldBefore.has(person.id) && employedIn(person, monthBefore) ? 'MISSING' : null;
   };
   const newAccountsOf = (id: string): CheckedPerson['newAccounts'] => {
     const one = held.get(id);
@@ -118,6 +119,10 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
     return [...(pf && person.pf.length ? (['PF'] as const) : []), ...(esi && person.esi.length ? (['ESI'] as const) : [])];
   };
 
+  // As the approval finds them: what is typed for this run, and for each month that it has for the person.
+  const holdsOf = (person: LoadedPerson) => [...person.typed.map((input) => ({ ...input, runId: null })), ...(now.typedFor.get(person.id) ?? []).map((input) => ({ ...input, runId }))].filter(({ kind }) => kind === 'HOLD');
+  const monthsOf = new Map([...groupBy(now.included.filter(({ holdsMonth }) => holdsMonth), ({ person }) => person.id)].map(([id, slips]) => [id, slips.map((slip) => slip.month)]));
+
   const people = inMonth.map(({ person, notes, problem }): CheckedPerson => {
     const { id, name, joiningDate, exitDate } = person;
     const { homeShops, shopId, dateOfBirth } = recordOf.get(id)!;
@@ -129,13 +134,12 @@ export async function loadCheck(db: Tx, user: RequestUser, { id: runId, companyI
     return {
       id, name, joiningDate, exitDate, problem, notes, holidays, lines: slips.get(id) ?? null, openCovers: openCoversOf(id), before: beforeOf(person),
       hasAccount: !reader.numbers || accountsOn(accountsOf(id), accountDay).length > 0, newAccounts: newAccountsOf(id), shared: sharedBy.get(id) ?? [],
-      // What is typed for the month of a monthly run.
-      holdId: holdOf(person.inputs.filter(({ kind }) => kind === 'HOLD').map((input) => ({ id: input.id, month: month.start, runId: null })), { id: runId, type: 'MONTHLY', month: month.start }, [month.start])?.id ?? null,
+      holdId: holdOf(holdsOf(person), { id: runId, type, month: month.start }, monthsOf.get(id) ?? [])?.id ?? null,
       neverCheckedIn: !!employed && isNeverIn({ id, dateOfBirth, shop: shopOn(home, employed.last) }, employed.last, month.start),
     };
   });
 
-  const leftLater = visible.flatMap((person) => {
+  const leftLater = (isMonthly ? visible : []).flatMap((person) => {
     const one = held.get(person.id);
     if (!one || one.runId !== last?.id || isInMonth.has(person.id) || !person.exitDate || person.exitDate >= month.start) return [];
     return isLater(person.exitDate, person.lastDays[0]?.enteredAt, one) ? [{ person: named(person), lastDay: person.exitDate, paid: { month: one.month, days: one.days } }] : [];

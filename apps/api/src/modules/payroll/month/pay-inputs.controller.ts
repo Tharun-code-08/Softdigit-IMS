@@ -31,12 +31,13 @@ export class PayInputsController {
   @ApiOperation({ summary: 'What is typed for each person and a month of the new payroll, and what can be' })
   @ApiQuery({ name: 'month', example: '2027-01' })
   @ApiQuery({ name: 'ownerOnly', enum: ['true'], required: false, description: "The people of the Owner's own run. For the Owner alone" })
+  @ApiQuery({ name: 'runId', format: 'uuid', required: false, description: 'A leaver or an extra run: only its people, and what is typed for it' })
   @ApiResponse({ status: 200, type: PayInputsAnswerDto })
   @ApiResponse({ status: 400, description: FIELD })
   @ApiResponse({ status: 403, description: "OWNER_ONLY: somebody else asks for the Owner's own run." })
   @ApiResponse({ status: 409, description: 'NOT_STARTED' })
-  list(@CurrentUser() user: RequestUser, @Query(new NamedFields(PayInputsQuery)) { month, ownerOnly }: Checked<PayInputsQuery>): Promise<PayInputsDto> {
-    return this.inputs.list(user, month, ownerOnly === 'true');
+  list(@CurrentUser() user: RequestUser, @Query(new NamedFields(PayInputsQuery)) { month, ownerOnly, runId }: Checked<PayInputsQuery>): Promise<PayInputsDto> {
+    return this.inputs.list(user, month, ownerOnly === 'true', runId);
   }
 
   @RequirePermission('payroll:manage')

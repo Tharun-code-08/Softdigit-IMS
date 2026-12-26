@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProduces, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiProduces, ApiPropertyOptional, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { PayrollRunStatus } from '@prisma/client';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -8,6 +8,7 @@ import { RequirePermission } from '../../common/decorators/require-permission.de
 import { IsEnum, IsIn, IsOptional } from 'class-validator';
 import type { RequestUser } from '../../common/types/request-user';
 import { PayrollService } from './payroll.service';
+import { PayrollSwitchGuard } from './setup/payroll-switch.guard';
 import { CreateSalaryComponentDto } from './dto/create-salary-component.dto';
 import { UpdateSalaryComponentDto } from './dto/update-salary-component.dto';
 import { CreateStructureLineDto } from './dto/create-structure-line.dto';
@@ -138,9 +139,18 @@ export class PayrollController {
 
   @RequirePermission('payroll:manage')
   @Post('runs')
-  @ApiOperation({ summary: 'Open a run for a month (one run per month)' })
+  @ApiOperation({ summary: 'Open the run of a month (one per month), a leaver run for one person, or an extra run for some people' })
   createRun(@CurrentUser() user: RequestUser, @Body() dto: CreatePayrollRunDto) {
     return this.payroll.createRun(user, dto);
+  }
+
+  @RequirePermission('payroll:manage')
+  @UseGuards(PayrollSwitchGuard)
+  @Delete('runs/:id')
+  @ApiOperation({ summary: 'Delete the draft of a leaver or an extra run, with everything that was typed for it' })
+  @ApiResponse({ status: 409, description: 'MONTHLY_STAYS: a monthly run cannot be deleted. RUN_NOT_DRAFT. RUN_HAS_FILES: a bank file was made for it' })
+  deleteRun(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.payroll.deleteRun(user, id);
   }
 
   @RequirePermission('payroll:manage')

@@ -267,12 +267,13 @@ const looksAt = (person: TaxPerson, company: TaxCompany, month: Date, halfYear: 
  * What a month takes, the oldest half-year first, or the first one that somebody has to decide about. Only half-years that are due:
  * from the month of the cut on, or with the last pay. For a month in which the person works here and has pay. `runEnd`: the
  * last month of a leaver run that has pay (runEndOf). The run is the last pay as a whole, so each of its months is, and only that one says what
- * is moved past it: a month without pay is not asked.
+ * is moved past it: a month without pay is not asked. What another run took for the same month counts then, because that one can hold it.
  */
-export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMonth, runEnd = isLastPay(someone, month) ? month.start : null): { open: HalfYearTax } | MonthTax {
+export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMonth, runEnd?: Date): { open: HalfYearTax } | MonthTax {
   // A finished payslip of this month itself has not taken anything from what this month takes.
-  const person = { ...someone, finishedTax: someone.finishedTax.filter((one) => one.ofOwner || !isSame(one.month, month.start)) };
-  const isLast = runEnd !== null;
+  const person = { ...someone, finishedTax: someone.finishedTax.filter((one) => one.ofOwner || !!runEnd || !isSame(one.month, month.start)) };
+  const last = runEnd ?? (isLastPay(someone, month) ? month.start : null);
+  const isLast = last !== null;
   const result: MonthTax = { takes: [], notTaken: [], moved: [], forOwner: [] };
   for (const halfYear of lookedAt(person, company, month, isLast)) {
     const tax = halfYearTax(person, company, halfYear);
@@ -282,7 +283,7 @@ export function taxOfMonth(someone: TaxPerson, company: TaxCompany, month: PayMo
     const to = isEarlier ? null : choiceFor(person, halfYear)?.notBefore;
     // With the last pay there is no later one that could ask.
     if (to && to > month.start && !(isLast && tax.open)) {
-      const [amount, isLost] = [amountDue(tax), !!runEnd && isSame(month.start, runEnd) && amountDue(tax).gt(0)];
+      const [amount, isLost] = [amountDue(tax), !!last && isSame(month.start, last) && amountDue(tax).gt(0)];
       if (isLost && tax.settled) result.forOwner.push({ tax, about: 'MOVED', amount, to });
       else if (isLost) result.moved.push({ tax, amount, to });
       continue;

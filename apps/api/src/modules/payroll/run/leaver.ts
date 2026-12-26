@@ -33,7 +33,7 @@ export function leaveMonths(lastDay: Date, person: Employment, months: number): 
 }
 
 /** The pay of a month that counts for a day of leave: without extra time, and without what never counts. */
-export const leaveWages = (earnings: readonly MonthLine[]): Prisma.Decimal =>
+export const leaveWages = (earnings: readonly (Pick<MonthLine, 'type' | 'wageGroup' | 'amount'> & { kind: MonthLine['kind'] | null })[]): Prisma.Decimal =>
   earnings.filter(({ type, kind, wageGroup }) => type === 'EARNING' && kind !== 'EXTRA_TIME' && wageGroup !== 'NEVER').reduce((sum, { amount }) => sum.plus(amount), new Prisma.Decimal(0));
 
 /**

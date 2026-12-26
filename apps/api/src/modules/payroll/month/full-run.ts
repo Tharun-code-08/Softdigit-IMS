@@ -7,7 +7,7 @@ import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { loadLawValues } from '../../hr-settings/law-values';
 import { payMonth } from '../month-pay';
-import { dayBefore, formatDay } from '../pay-lines';
+import { dayBefore } from '../pay-lines';
 import { monthInWords, monthText } from '../pay-months';
 import { hasMoneyMoved, paidOfRuns } from '../payments/payment-store';
 import { releasesOf } from '../payslips/release-state';
@@ -16,7 +16,8 @@ import { whyNotApproveNow } from '../run/approval.loader';
 import { causesOf, netOf, type SlipLine } from '../run/compare';
 import { forMonthOf, linesOfMonthBefore, newestHeld } from '../run/held';
 import { warningBeforeStep } from '../run/owners-finished';
-import { loadPayDays } from '../run/pay-day.loader';
+import { loadRunPeople, shownDay } from '../run/other.loader';
+import { loadDues } from '../run/pay-day.loader';
 import type { Printed } from '../run/printed';
 import { seesOwnersRuns } from '../run/whose-month';
 import { adminChargeOf } from '../statutory/contributions';
@@ -52,7 +53,8 @@ export async function calculateRun(tx: Tx, user: RequestUser, run: RunNow) {
   const payslipIds = new Map(existing.map((payslip) => [storedKey(payslip), payslip.id]));
   const keyOf = ({ person, month: of }: Pick<MonthNow['included'][number], 'person' | 'month'>) => slipKey(person.id, of);
   // The place is that of the month of the run.
-  const placeKept = left.map(({ person }) => ({ person, month: month.start })).filter((one) => one.person.whose.isLastWay && payslipIds.has(keyOf(one)));
+  // Only a monthly run of the Owner's keeps places.
+  const placeKept = (run.type === 'MONTHLY' ? left : []).map(({ person }) => ({ person, month: month.start })).filter((one) => one.person.whose.isLastWay && payslipIds.has(keyOf(one)));
   const stays = new Set([...included, ...placeKept].map(keyOf));
   const gone = existing.filter((payslip) => !stays.has(storedKey(payslip)));
   // What belongs to a payslip goes with it.
@@ -173,7 +175,7 @@ const pointsOf = (now: MonthNow | null, status: PayrollRunStatus) => ({
 export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, rules }: { isOn: boolean; rules: HrRules }) {
   const { payslips, pfAdmin, ...run } = await db.payrollRun.findUniqueOrThrow({
     where: { id: runId },
-    omit: { type: true, rules: true, wageMethod: true, entryNo: true },
+    omit: { rules: true, wageMethod: true, entryNo: true, key: true },
     include: {
       payslips: {
         orderBy: { id: 'asc' },
@@ -187,9 +189,10 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
   });
   const { status, companyId } = run;
   const { start } = monthOfRun(run);
-  const [law, payDays, held, now, cannotApprove, paidOf, hasMoved] = await Promise.all([
+  const [law, dueOf, people, held, now, cannotApprove, paidOf, hasMoved] = await Promise.all([
     loadLawValues(db),
-    loadPayDays(db, companyId, start, start),
+    loadDues(db, companyId, [run]),
+    loadRunPeople(db, companyId, run.type === 'MONTHLY' ? [] : [runId]),
     newestHeld(db, companyId, start, seesOwnersRuns(user), runId),
     status === 'DRAFT' || status === 'REVIEW' ? monthNow(db, user, run) : null,
     status === 'REVIEW' ? whyNotApproveNow(db, user, companyId, payslips.map(({ employeeId }) => employeeId)) : null,
@@ -209,7 +212,7 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
   const paidOnTop = isWhole ? companyPart(payslips.flatMap(({ statutory }) => statutory), payslips.flatMap(({ lines }) => lines)) : null;
   const isUpToDate = !!now && payslips.length > 0 && isSameAsNow(now, payslips);
   // Who is the Owner's changes with what is hidden and shown, also after the approval.
-  const { ownerOnlyCount } = now ?? (seesOwnersRuns(user) && !run.ownerOnly ? await monthNow(db, user, run) : { ownerOnlyCount: 0 });
+  const { ownerOnlyCount } = now ?? (seesOwnersRuns(user) && !run.ownerOnly && run.type === 'MONTHLY' ? await monthNow(db, user, run) : { ownerOnlyCount: 0 });
   const isApproved = status === 'APPROVED' || status === 'PAID';
   const releases = releasesOf(isApproved ? await db.payslipVersion.findMany({ where: { companyId, runId }, include: { file: { select: { id: true } } } }) : []);
   const releaseOf = ({ employeeId, forYear, forMonth }: Pick<Payslip, 'employeeId' | 'forYear' | 'forMonth'>) => releases({ employeeId, month: payMonth(forYear, forMonth).start });
@@ -224,7 +227,9 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
     paid: paidOf(run.id),
     // Both can be those of somebody whose pay is hidden.
     ...(isWhole ? {} : { paymentDate: null, paymentReference: null }),
-    payDue: formatDay(payDays.dueOf(start)),
+    lastDay: shownDay(run.lastDay), payDue: shownDay(dueOf(run)),
+    /** Who is in a leaver or an extra run. Undefined for a monthly one. */
+    people: people.get(runId)?.filter((person) => !isPayHiddenFrom(user, person)).map(({ id, name }) => ({ id, name })),
     calculation: calculationOf(payslips),
     /** Null: calculated by an older server, or not at all, or with hidden pay in it. */
     employer: paidOnTop && { ...paidOnTop, pfAdmin: money(pfAdmin), total: money(addUp([paidOnTop.total, pfAdmin])) },

@@ -58,7 +58,7 @@ export class HiddenPayService {
 
     if (hidden) await assertOwnersRunsTake(tx, companyId, employeeId);
     else await keepPlaces(tx, companyId, employeeId);
-    const removedFromDrafts = hidden ? await this.payroll.takeOutOfDrafts(tx, companyId, employeeId) : [];
+    const removedFromDrafts = hidden ? await this.payroll.takeOutOfDrafts(tx, user, companyId, employeeId) : [];
     await tx.employee.update({ where: { id: employeeId }, data: { payHiddenAt: hidden ? await this.payroll.hiddenSince(tx, companyId) : null, updatedById: user.id } });
     await recordHrChange(tx, user, { action: hidden ? 'PAY_HIDDEN' : 'PAY_SHOWN', employeeId, changes: [], reason });
     const invitationCancelled = hidden && (await this.closeWaysIn(tx, user, companyId, employeeId));

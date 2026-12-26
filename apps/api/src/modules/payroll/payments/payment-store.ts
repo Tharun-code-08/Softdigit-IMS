@@ -5,7 +5,6 @@ import { lockPeople } from '../../../common/auth/staff-phones';
 import type { RequestUser } from '../../../common/types/request-user';
 import { type HrChange, type PaymentAction, recordHrChange, recordHrChanges } from '../../employees/hr-history';
 import { monthOfRun } from '../month/month-now';
-import { payMonth } from '../month-pay';
 import { monthText } from '../pay-months';
 import { groupBy } from '../run-staff';
 import { money } from '../statutory/pay-view';
@@ -43,18 +42,18 @@ export async function paidOfRuns(db: Pick<Tx, 'hrPayment'>, user: Pick<RequestUs
   return (runId) => paid.get(runId)!;
 }
 
-/** The payslips of a run, each with the month whose normal pay it has. A run beside the monthly one pays no month. */
-async function slipsOf(tx: Tx, { id: runId, type }: Pick<PayrollRun, 'id' | 'type'>): Promise<PaidSlip[]> {
-  const slips = await tx.payslip.findMany({ where: { runId }, orderBy: { id: 'asc' }, select: { employeeId: true, net: true, forYear: true, forMonth: true } });
-  return slips.map(({ employeeId, net, forYear, forMonth }) => ({ employeeId, net, holdsMonth: type === 'EXTRA' ? null : payMonth(forYear, forMonth).start }));
+/** The payslips of a run that is past the draft, each with the month whose normal pay it has. */
+async function slipsOf(tx: Tx, { id: runId }: Pick<PayrollRun, 'id'>): Promise<PaidSlip[]> {
+  const slips = await tx.payslip.findMany({ where: { runId }, orderBy: { id: 'asc' }, select: { employeeId: true, net: true, holdsMonth: true } });
+  return slips;
 }
 
 /** What still holds the salary of these people, by their id. */
 async function loadHolds(tx: Tx, companyId: string, employeeIds: string[]): Promise<Map<string, Hold[]>> {
   const rows = await tx.hrPayInput.findMany({
-    where: { companyId, employeeId: { in: employeeIds }, kind: 'HOLD', takenOutAt: null }, orderBy: [{ month: 'asc' }, { id: 'asc' }], select: { id: true, employeeId: true, month: true, reason: true },
+    where: { companyId, employeeId: { in: employeeIds }, kind: 'HOLD', takenOutAt: null }, orderBy: [{ month: 'asc' }, { id: 'asc' }], select: { id: true, employeeId: true, month: true, reason: true, runId: true },
   });
-  return new Map([...groupBy(rows, ({ employeeId }) => employeeId)].map(([id, holds]) => [id, holds.map(({ month, reason, id: holdId }) => ({ id: holdId, month, reason, runId: null }))]));
+  return new Map([...groupBy(rows, ({ employeeId }) => employeeId)].map(([id, holds]) => [id, holds.map(({ month, reason, runId, id: holdId }) => ({ id: holdId, month, reason, runId }))]));
 }
 
 type AboutPerson = { employeeId: string; isHidden: boolean; changes: HrChange[] };
@@ -130,17 +129,20 @@ export async function dropPayments(tx: Tx, user: RequestUser, run: PayrollRun, n
 
   const now = new Date();
   const isOwners = ({ employee }: NamedLine) => run.ownerOnly || employee.payHiddenAt !== null;
+  const about = (line: NamedLine, forRun: string | null) => (forRun ? { runId: forRun, ownerOnly: isOwners(line) } : { ownerOnly: isOwners(line) });
   const changes = (month: Date, side: 'from' | 'to'): HrChange[] => [{ field: 'month', [side]: monthText(month) }, { field: 'hold', [side]: 'yes' }];
   for (const line of toHold) {
     const { employeeId, reason, changedById } = line;
     const months = monthsOf(employeeId);
-    const month = months.length ? new Date(Math.max(...months.map((day) => day.getTime()))) : paid.month;
-    await tx.hrPayInput.create({ data: { companyId, employeeId, month, kind: 'HOLD', reason: reason!, key: randomUUID(), enteredById: changedById, enteredAt: now } });
-    await recordHrChange(tx, user, { action: 'PAY_INPUT_ADDED', employeeId, reason: reason!, ownerOnly: isOwners(line), changes: changes(month, 'to') });
+    // One beside the monthly run is held for that run alone: its month can belong to another one.
+    const holdRunId = run.type === 'MONTHLY' ? null : runId;
+    const month = months.length && !holdRunId ? new Date(Math.max(...months.map((day) => day.getTime()))) : paid.month;
+    await tx.hrPayInput.create({ data: { companyId, employeeId, month, runId: holdRunId, kind: 'HOLD', reason: reason!, key: randomUUID(), enteredById: changedById, enteredAt: now } });
+    await recordHrChange(tx, user, { action: 'PAY_INPUT_ADDED', employeeId, reason: reason!, ...about(line, holdRunId), changes: changes(month, 'to') });
   }
   await tx.hrPayInput.updateMany({ where: { id: { in: released.map(({ hold }) => hold.id) } }, data: { takenOutById: user.id, takenOutAt: now } });
   for (const { line, hold } of released) {
-    await recordHrChange(tx, user, { action: 'PAY_INPUT_TAKEN_OUT', employeeId: line.employeeId, ownerOnly: isOwners(line), changes: changes(hold.month, 'from') });
+    await recordHrChange(tx, user, { action: 'PAY_INPUT_TAKEN_OUT', employeeId: line.employeeId, ...about(line, hold.runId), changes: changes(hold.month, 'from') });
   }
   await tx.hrPayment.deleteMany({ where: { runId, state: { in: UNPAID } } });
   return fileChanges('notPaidBy', left);

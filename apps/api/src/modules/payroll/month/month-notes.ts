@@ -10,7 +10,9 @@ import { type ForOwner, halfYearInWords, type MonthTax } from '../statutory/prof
 import { type MonthLine, sum } from './month-lines';
 
 /** What a run says about a person and other months than its own. */
-export type RunPointCode = 'LEFT_OUT' | 'MISSED_MONTH' | 'EMPLOYED_CHANGED' | 'ARREARS_TWICE' | 'TOO_FAR_BACK';
+export type RunPointCode = 'LEFT_OUT' | 'MISSED_MONTH' | 'EMPLOYED_CHANGED' | 'ARREARS_TWICE' | 'TOO_FAR_BACK'
+  // Of a leaver or an extra run.
+  | 'LEFT_OWED' | 'PAID_ELSEWHERE' | 'LEAVE_PAID_BEFORE';
 /** What HR should look at on a payslip that can be calculated. `link`: the page where it is changed. No database here. */
 export type Note = {
   code: 'NEGATIVE_NET' | 'OVER_HALF' | 'COVER_CHANGED' | 'INCOME_TAX_LIKELY' | 'NO_PAN' | 'PT_MOVED' | 'PT_OVER_LIMIT' | 'PT_WITH_OWNER' | RunPointCode; text: string; link: string;

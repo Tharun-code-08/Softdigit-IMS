@@ -26,7 +26,7 @@ const LOOK_AT = [
   'COVER_CHANGED', 'OVER_HALF', 'HELD', 'INCOME_TAX_LIKELY', 'NO_PAN', 'PT_MOVED', 'PT_OVER_LIMIT', 'PT_WITH_OWNER',
 ] as const;
 type LookAt = (typeof LOOK_AT)[number];
-export type FindingCode = ProblemCode | 'NEGATIVE_NET' | 'LEAVE_DAY_UNKNOWN' | LookAt;
+export type FindingCode = ProblemCode | 'NEGATIVE_NET' | LookAt;
 
 /** `hash`: a yes counts only for the point with the same one, so for what was shown. */
 export type Finding = { code: FindingCode; employeeId: string; name: string; text: string; link: string; hash: string };
