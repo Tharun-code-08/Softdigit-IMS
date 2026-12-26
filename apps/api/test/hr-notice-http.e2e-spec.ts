@@ -128,7 +128,7 @@ describe('Privacy notice for staff over HTTP (e2e)', () => {
     expect(await refusal(call('post', 'hr-notice/paper', { employeeId, noticeId, notice: true, bank: 'MAYBE', signedOn: TODAY }))).toBe('400 BAD_REQUEST bank');
     expect(await refusal(call('post', `hr-notice/${noticeId}/take-back`))).toBe('409 NOTICE_STARTED');
     for (const [more, field] of [[{ key: 'x' }, 'key'], [{ language: 'HI' }, 'language'], [{ answer: 'MAYBE' }, 'answer'], [{ bank: true }, 'bank']] as const) {
-      expect(await refusal(inApp('post', 'hr/me/notice/answers', { key: randomUUID(), noticeId, language: 'EN', answer: 'READ', ...more }))).toBe(`400 BAD_REQUEST ${field}`);
+      expect(await refusal(inApp('post', 'hr/me/notice/answers', Object.assign({ key: randomUUID(), noticeId, language: 'EN', answer: 'READ' }, more)))).toBe(`400 BAD_REQUEST ${field}`);
     }
   });
 

@@ -1081,7 +1081,7 @@ const north = (metres: number, more: Partial<PunchLocationDto> = {}): PunchLocat
         const broken = { deleteObject: (key: string) => (key === stuck.storageKey ? Promise.reject(new Error('no access')) : storage.deleteObject(key)) } as unknown as StorageService;
         // And the map points of the first company cannot be deleted at all.
         const noPoints = new Proxy(prisma, { get: (target, name) => (name === 'hrPunchPoint'
-          ? { ...Object.fromEntries((['groupBy', 'findMany'] as const).map((call) => [call, (args: never) => target.hrPunchPoint[call](args)])), deleteMany: (args: { where: { companyId: string } }) => (args.where.companyId === a.of.companyId ? Promise.reject(new Error('locked')) : target.hrPunchPoint.deleteMany(args)) }
+          ? { groupBy: (args: never) => target.hrPunchPoint.groupBy(args), findMany: (args: never) => target.hrPunchPoint.findMany(args), deleteMany: (args: { where: { companyId: string } }) => (args.where.companyId === a.of.companyId ? Promise.reject(new Error('locked')) : target.hrPunchPoint.deleteMany(args)) }
           : Reflect.get(target, name)) });
         expect((await run(new PunchCleanupService(noPoints, new PunchPhotosService(prisma, me, broken)))).failed).toBe(2);
         expect(await rowOf(ids[0])).toMatchObject({ photo: 'HERE', point: { punchId: ids[0] } });
