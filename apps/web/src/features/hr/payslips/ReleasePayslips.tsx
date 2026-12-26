@@ -6,7 +6,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatMonth } from '../data/dates';
-import { monthOf, people, rupees } from '../payroll/payroll-format';
+import { monthOf, people } from '../payroll/payroll-format';
 import { Banner, Button, Card } from '../ui/basics';
 import { Confirm, RowMenu, type MenuItem } from '../ui/dialogs';
 import { DataTable, Pagination, PersonCell, usePages, type Column } from '../ui/table';
@@ -19,7 +19,7 @@ const NOT_GIVEN = { released: null, version: 0, file: null, opened: null };
 const releaseOf = ({ release }: FullPayslip) => release ?? NOT_GIVEN;
 
 /** The payslips of an approved run: which ones the people have, and giving out the others. */
-export function ReleasePayslips({ run, payslips, onOpen }: { run: FullRun; payslips: FullPayslip[]; /** Gives the employee. */ onOpen: (employeeId: string) => void }) {
+export function ReleasePayslips({ run, payslips, amounts, onOpen }: { run: FullRun; payslips: FullPayslip[]; /** As in a run that is not approved yet. */ amounts: Column<FullPayslip>[]; /** Gives the employee. */ onOpen: (employeeId: string) => void }) {
   const user = useAuthStore((s) => s.user);
   const release = useReleasePayslips(run.id);
   const { saving, saveOne, saveAll } = useSavePayslip();
@@ -63,7 +63,7 @@ export function ReleasePayslips({ run, payslips, onOpen }: { run: FullRun; paysl
   };
   const columns: Column<FullPayslip>[] = [
     { key: 'name', header: 'Employee', cell: ({ employeeId, employee }) => <PersonCell name={employee.name} sub={employee.employeeCode} onOpen={() => onOpen(employeeId)} /> },
-    { key: 'net', header: 'Net', width: 120, right: true, cell: ({ net }) => <span className="font-semibold">{rupees(net)}</span> },
+    ...amounts,
     {
       key: 'payslip', header: 'Payslip', width: 260,
       cell: (payslip) => {
