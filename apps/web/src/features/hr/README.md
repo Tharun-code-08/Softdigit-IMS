@@ -128,6 +128,9 @@ Messages have their own switch, the `hr-messages` feature flag, off by default. 
 - The HR app has a list of what concerns the person: `GET /hr/me/notices`. It is worked out from the history, the requests
   and the days each time. Only what somebody has opened is stored.
 
+What a person wants to hear about on their phone is kept without that switch: `GET /hr/me/notification-choices`. Which notices
+a switch can keep from the phone, and which never, is in `hr-messages/notification-topics.ts`. The list always shows all.
+
 What waits needs attendance switched on too. The HR app does not get messages on a locked phone yet: that needs a Firebase
 project for the app first.
 
