@@ -3,14 +3,20 @@ import { Module } from '@nestjs/common';
 import { WorkflowEngineModule } from '../../common/workflow-engine/workflow-engine.module';
 import { AttendanceModule } from '../attendance/attendance.module';
 import { HR_MESSAGES_QUEUE, HrMessagesProcessor, HrMessagesScheduler } from './hr-messages.jobs';
+import { HrPushSwitch } from './hr-push-switch.service';
+import { HR_PUSH_QUEUE, HrPushProcessor, HrPushScheduler } from './hr-push.jobs';
+import { HrPushService } from './hr-push.service';
 import { HrWaitingService } from './hr-waiting.service';
 import { MyNoticesController } from './my-notices.controller';
 import { MyNoticesService } from './my-notices.service';
+import { PushTokenController } from './push-token.controller';
+import { PushTokenService } from './push-token.service';
 
-/** HR and the Owner are told what waits in Approvals, and everybody sees in the HR app what concerns them. Who joins and leaves is told in hr-owner-alerts. */
+/** HR and the Owner are told what waits in Approvals, and everybody sees in the HR app what concerns them, and hears of it on their phone. Who joins and leaves is told in hr-owner-alerts. */
 @Module({
-  imports: [WorkflowEngineModule, AttendanceModule, BullModule.registerQueue({ name: HR_MESSAGES_QUEUE })],
-  controllers: [MyNoticesController],
-  providers: [HrWaitingService, HrMessagesScheduler, HrMessagesProcessor, MyNoticesService],
+  imports: [WorkflowEngineModule, AttendanceModule, BullModule.registerQueue({ name: HR_MESSAGES_QUEUE }), BullModule.registerQueue({ name: HR_PUSH_QUEUE })],
+  controllers: [MyNoticesController, PushTokenController],
+  providers: [HrWaitingService, HrMessagesScheduler, HrMessagesProcessor, MyNoticesService, PushTokenService, HrPushSwitch, HrPushService, HrPushScheduler, HrPushProcessor],
+  exports: [HrPushSwitch],
 })
 export class HrMessagesModule {}
