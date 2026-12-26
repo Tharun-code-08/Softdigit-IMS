@@ -112,3 +112,54 @@ describe('rewrapStaleSecrets', () => {
     expect(openSecret(both, A, 'S449', rows[449])).toBe('v449');
   });
 });
+
+type NumberRow = { id: string; companyId: string; employeeId: string; kind?: string; kekId: string | null; wrappedKey: string | null; ciphertext: string | null };
+
+/** An in-memory employee_secrets or hr_bank_accounts. As in SQL, `not` never finds a row without a key. */
+const numbersIn = (rows: NumberRow[]) => ({
+  findMany: async ({ where, take }: { where: { kekId: { not: string }; companyId?: string; id?: { gt: string } }; take: number }) =>
+    rows
+      .filter((r) => r.kekId !== null && r.kekId !== where.kekId.not && (!where.companyId || r.companyId === where.companyId) && (!where.id || r.id > where.id.gt))
+      .sort((x, y) => x.id.localeCompare(y.id)).slice(0, take).map((r) => ({ ...r })),
+  updateMany: async ({ where, data }: { where: { id: string; ciphertext: string }; data: Partial<NumberRow> }) => {
+    const found = rows.filter((r) => r.id === where.id && r.ciphertext === where.ciphertext);
+    for (const row of found) Object.assign(row, data);
+    return { count: found.length };
+  },
+  groupBy: async () => [...new Set(rows.map((r) => r.kekId))].map((kekId) => ({ kekId, _count: { _all: rows.filter((r) => r.kekId === kekId).length } })),
+});
+
+describe('the account numbers of staff', () => {
+  const NAME = 'employee:asha:BANK_ACCOUNT';
+  const newOnly = keyringFromEnv({ SECRET_VAULT_KEYS: `k2:${keyB}` });
+  const inLine = (id: string, value: string) => ({ id, companyId: A, employeeId: 'asha', ...sealSecret(oldOnly, A, NAME, value) });
+  const inRecord = (id: string, value: string) => ({ ...inLine(id, value), kind: 'BANK_ACCOUNT' });
+  function staff(records: NumberRow[], lines: NumberRow[] = []) {
+    const { raw, audits } = vault([]);
+    return { audits, db: { ...raw, employeeSecret: numbersIn(records), hrBankAccount: numbersIn(lines) } as unknown as RotationDb };
+  }
+
+  it('one that does not open is reported, from the record and from a line, and not tried again, and the next one is sealed all the same', async () => {
+    const [moved, whole] = [{ ...inRecord('1', '500011112222'), employeeId: 'bala' }, inRecord('2', '500011112222')];
+    const { db, audits } = staff([moved, whole], [{ ...inLine('3', '600033334444'), employeeId: 'ravi' }]);
+    const lost = (employeeId: string) => ({ companyId: A, name: `employee:${employeeId}:BANK_ACCOUNT`, kekId: 'k1', reason: 'Stored secret could not be decrypted' });
+    expect(await rewrapStaleSecrets(db, both)).toEqual({ rewrapped: 1, changedMeanwhile: 0, failed: [lost('bala'), lost('ravi')] });
+    expect(openSecret(newOnly, A, NAME, whole)).toBe('500011112222');
+    expect(audits).toEqual([expect.objectContaining({ companyId: A, action: 'SECRET_REWRAPPED', entityType: 'EmployeeSecret', entityId: '2', newValues: { kind: 'BANK_ACCOUNT', fromKey: 'k1', toKey: 'k2' } })]);
+  });
+
+  it('are sealed again in the record and in every line, past ones too; a line without a number has no key', async () => {
+    const [record, past, current] = [inRecord('1', '500011112222'), inLine('2', '600033334444'), inLine('3', '500011112222')];
+    const withoutNumber = { id: '4', companyId: A, employeeId: 'asha', kekId: null, wrappedKey: null, ciphertext: null };
+    const { db, audits } = staff([record], [past, current, withoutNumber]);
+    expect(await secretsByKey(db)).toEqual({ k1: 3 });
+
+    expect(await rewrapStaleSecrets(db, both)).toEqual({ rewrapped: 3, changedMeanwhile: 0, failed: [] });
+
+    expect([record, past, current].map((row) => openSecret(newOnly, A, NAME, row))).toEqual(['500011112222', '600033334444', '500011112222']);
+    expect(withoutNumber).toMatchObject({ kekId: null, wrappedKey: null, ciphertext: null });
+    expect(audits.map(({ entityId }) => entityId)).toEqual(['1', '2', '3']);
+    expect(audits[1]).toMatchObject({ companyId: A, action: 'SECRET_REWRAPPED', entityType: 'HrBankAccount', newValues: { kind: 'BANK_ACCOUNT', fromKey: 'k1', toKey: 'k2' } });
+    expect(await secretsByKey(db)).toEqual({ k2: 3 });
+  });
+});

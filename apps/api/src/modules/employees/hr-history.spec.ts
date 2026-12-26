@@ -16,6 +16,13 @@ describe('what the Owner is told of a line in the HR history', () => {
     expect(kinds('EMPLOYEE_CHANGED', { field: 'bankAccountNumber', from: null, to: null })).toEqual([]);
   });
 
+  it.each(['BANK_ACCOUNT_SET', 'BANK_ACCOUNT_TAKEN_BACK'] as const)('tells of another account from a day on, and of one that ends: %s', (action) => {
+    const from = { field: 'from', to: '2027-02-01' };
+    expect(kinds(action, { field: 'bankIfsc', from: 'a', to: 'b' }, from)).toEqual(['BANK']);
+    expect(kinds(action, { field: 'upiId', from: 'a@b', to: null }, from)).toEqual(['BANK']);
+    expect(kinds(action, { field: 'bankAccountNumber', from: null, to: null }, from)).toEqual([]);
+  });
+
   it.each(['PAY_SET', 'PAY_ENDED', 'PAY_TAKEN_OUT'] as const)('tells of pay: %s', (action) => {
     expect(kinds(action, { field: 'component', to: 'BASIC' })).toEqual(['PAY']);
   });

@@ -7,6 +7,7 @@ import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { companyToday } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
+import { bringCompanyAccounts } from '../../employees/account-store';
 import { changedFields } from '../../employees/hr-history';
 import { who } from '../../hr-setup-list/setup-lines';
 import { refused } from '../../hr-setup/refusals';
@@ -94,6 +95,8 @@ export class PaySetupService {
   /** Everything that is open stops it, but for the old deductions and the drafts once the Owner agrees that they go. */
   async start(user: RequestUser, dto: StartPayrollDto): Promise<PaySetupDto> {
     assertOwner(user);
+    // An older server may have changed only the records. From the start on the lines have to say the same.
+    await bringCompanyAccounts(this.prisma, requireCompanyId(user), new Date());
     return this.change(user, dto.version, async (tx, { companyId, payroll, today }) => {
       if (payroll?.firstMonth) {
         throw new ConflictException({ message: `The new payroll starts in ${monthInWords(payroll.firstMonth)} already. Take the start back first to choose another month.`, code: 'ALREADY_STARTED' });
