@@ -117,14 +117,18 @@ describe('a result that HR set by hand', () => {
     expect(times({ ...week([8.5, 10, 8]), corrections: said(result) })[0].extra.weekMinutes).toBe(990);
   });
 
-  it('for one half: no extra time of the day, and at most half of the shift for the week', () => {
+  it('for one half: no extra time of the day, and for the week only what was worked in the half that is left', () => {
     expect(short({ ...LONGEST, corrections: said('PRESENT', 'ABSENT') })).toEqual(['16 WEEK 120 waits']);
     expect(short({ ...LONGEST, corrections: said('UNPAID_LEAVE', 'PRESENT') })).toEqual(['16 WEEK 120 waits']);
     // Less than half of it stays what it was.
     expect(short({ ...week([6, 3, 8, 8, 8, 8, 8]), corrections: said('PRESENT', 'ABSENT') })).toEqual(['16 WEEK 60 waits']);
-    // Half of 12 hours.
-    const days = { 11: workDay(full('11'), shift('09:00', '22:00', '13:00', '14:00')) };
-    expect(short({ ...week([4, 12, 8, 8, 8, 8, 8]), days, corrections: said('PRESENT', 'ABSENT') })).toEqual(['16 WEEK 120 waits']);
+    // Halves can differ: 4 and 8 hours, and with a late rest 6 and 2.
+    const long = { ...week([4, 12, 8, 8, 8, 8, 8]), days: { 11: workDay(full('11'), shift('09:00', '22:00', '13:00', '14:00')) } };
+    expect(short({ ...long, corrections: said('PRESENT', 'ABSENT') })).toEqual([]);
+    expect(short({ ...long, corrections: said('ABSENT', 'PRESENT') })).toEqual(['16 WEEK 240 waits']);
+    const lateRest = { ...week([8, 8, 8, 8, 8, 8, 8]), days: { 11: workDay(full('11'), shift('09:00', '18:00', '15:00', '16:00')) } };
+    expect(short({ ...lateRest, corrections: said('PRESENT', 'ABSENT') })).toEqual(['16 WEEK 360 waits']);
+    expect(short({ ...lateRest, corrections: said('ABSENT', 'PRESENT') })).toEqual(['16 WEEK 120 waits']);
   });
 
   it('says nothing about the half on leave: what was worked in it stays', () => {

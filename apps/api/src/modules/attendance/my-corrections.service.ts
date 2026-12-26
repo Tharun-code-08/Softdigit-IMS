@@ -76,7 +76,7 @@ export class MyCorrectionsService {
       const people = await loadRequestPeople(tx, companyId, [employeeId]);
       // An Owner corrects their day on the website. What they ask for here waits for an Owner too.
       // In a closed month a manager could only be refused.
-      const isPastManagers = await isClosedFor(tx, companyId, employeeId, { from: date, to: date });
+      const isPastManagers = await isClosedFor(tx, companyId, employeeId, [body.date]);
       const waits = whoHasIt({ path: kept.path, person: people.personOf(employeeId), filedBy: null, isPastManagers }, people.peopleOf(employeeId, null)) ?? { as: 'OWNER', userId: null };
       await addRequests(tx, { companyId, kind: 'CORRECTION', kept, now: askedAt, filedBy: null, requests: [{ id, employeeId, key, reason, askedAt, waitsFor: waits }] });
       return tx.hrCorrectionRequest.create({ data: { id, companyId, employeeId, date, key, reason, askedAt, ...times }, include: WITH_LINE });
