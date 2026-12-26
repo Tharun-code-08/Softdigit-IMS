@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { addIn, draftRow, useOptimisticMutation } from '@/lib/optimistic';
+import type { Waits } from './use-pay-changes';
 
 /** What a pay part is, for the new payroll. */
 export type SalaryPartKind =
@@ -234,7 +235,7 @@ export function useAddStructureLine(employeeId: string) {
     /** `unit` and `reason` go with the new payroll, which wants a reason for every change. Without it the server refuses them. */
     mutationFn: async (payload: { componentId: string; amount: number; effectiveFrom: string; unit?: StructureLine['unit']; reason?: string }) => {
       const res = await api.post(`/payroll/employees/${employeeId}/structure`, payload);
-      return apiData(res) as StructureLine;
+      return apiData(res) as StructureLine | Waits;
     },
     onSettled: invalidate,
   });
@@ -249,7 +250,7 @@ export function useRemoveStructureLine() {
   return useMutation({
     mutationFn: async ({ lineId, lastDay, reason }: { lineId: string; lastDay: string; reason?: string }) => {
       const res = reason ? await api.post(`/payroll/structure/${lineId}/end`, { lastDay, reason }) : await api.delete(`/payroll/structure/${lineId}`, { params: { lastDay } });
-      return apiData(res) as { endReason?: 'REPLACED' | 'REMOVED' | 'CORRECTED' | null };
+      return apiData(res) as { endReason?: 'REPLACED' | 'REMOVED' | 'CORRECTED' | null } | Waits;
     },
     onSettled: invalidate,
   });

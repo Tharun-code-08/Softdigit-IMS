@@ -79,7 +79,7 @@ export class PayrollController {
 
   @RequirePermission('payroll:manage')
   @Post('employees/:employeeId/structure')
-  @ApiOperation({ summary: 'Set the amount of a component on an employee pay from a day on, or its percentage of another one' })
+  @ApiOperation({ summary: 'Set the amount of a component on an employee pay from a day on, or its percentage of another one. Answers { waits: true } when the Owner has to say yes first' })
   addStructureLine(
     @CurrentUser() user: RequestUser,
     @Param('employeeId', new ParseUUIDPipe()) employeeId: string,

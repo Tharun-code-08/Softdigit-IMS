@@ -151,6 +151,50 @@ export function filledRows(sheet: Sheet, { columnOf, problems }: Header<string>)
   return filled;
 }
 
+/** The two columns that every list has: the first decides whose row it is, the second is only for people to read. */
+export const NUMBER_COLUMN = 'Employee number';
+export const NAME_COLUMN = 'Name';
+const LONGEST = { number: 30, name: 150 };
+
+/**
+ * Whose numbers each row has. A row from which nobody's can be taken says why and is left out. `refusal`: why this list does not
+ * take somebody who was found; null: it does.
+ */
+export function peopleIn<P extends { id: string; employeeCode: string; name: string }>(
+  rows: readonly Row<string>[], { columnOf }: Header<string>, people: readonly P[], refusal: (person: P) => { code: string; text: string } | null,
+): { row: Row<string>; person: P }[] {
+  // Without the column of the numbers nobody can be found, and the header says so.
+  if (!columnOf.has(NUMBER_COLUMN)) return [];
+  const byNumber = new Map<string, P[]>();
+  for (const person of people) byNumber.set(same(person.employeeCode), [...(byNumber.get(same(person.employeeCode)) ?? []), person]);
+  const personOf = (row: Row<string>): P | null => {
+    const refuse = (code: string, text: string) => { row.error(NUMBER_COLUMN, code, text); return null; };
+    if (row.isEmpty(NUMBER_COLUMN)) return refuse('NEEDED', 'Type the employee number.');
+    const code = row.read(NUMBER_COLUMN, codeUpTo(LONGEST.number));
+    if (code === null) return null;
+    const alike = byNumber.get(same(code)) ?? [];
+    // Two numbers can differ in their capital letters only: then it must be typed exactly.
+    const person = alike.find(({ employeeCode }) => employeeCode === code) ?? (alike.length === 1 ? alike[0] : null);
+    if (!person) return refuse('NUMBER_UNKNOWN', 'Nobody here has this number.');
+    const why = refusal(person);
+    if (why) return refuse(why.code, why.text);
+    const name = row.shown(NAME_COLUMN, LONGEST.name);
+    if (name && same(name) !== same(person.name)) row.warn(NAME_COLUMN, 'OTHER_NAME', `${person.employeeCode} is ${person.name} here.`);
+    return person;
+  };
+  const found = rows.flatMap((row) => { const person = personOf(row); return person ? [{ row, person }] : []; });
+  const times = new Map<string, number>();
+  for (const { person } of found) times.set(person.id, (times.get(person.id) ?? 0) + 1);
+  for (const { row, person } of found) if (times.get(person.id)! > 1) row.error(NUMBER_COLUMN, 'NUMBER_TWICE', 'This number is in the file twice.');
+  return found;
+}
+
+/** The answer about a list of people whose rows are named by the two columns. */
+export const checkedList = (header: Header<string>, rows: readonly Row<string>[]) => ({
+  people: rows.length,
+  ...checkedRows(header.problems, rows.map((row) => ({ row: row.number, name: row.shown(NAME_COLUMN, LONGEST.name), employeeCode: row.shown(NUMBER_COLUMN, LONGEST.number), problems: row.problems }))),
+});
+
 /** The rows as they are answered, and what was found in them. What is wrong with the header stands first, as row 1. */
 export function checkedRows(headProblems: Problem[], people: CheckedRow[]): { errors: number; warnings: number; rows: CheckedRow[] } {
   const rows = [...(headProblems.length ? [{ row: 1, name: null, employeeCode: null, problems: headProblems }] : []), ...people];

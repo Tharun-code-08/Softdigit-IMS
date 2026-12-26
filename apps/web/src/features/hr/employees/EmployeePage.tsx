@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import * as Tabs from '@radix-ui/react-tabs';
 import { formatDate } from '@/pages/accounting/format-date';
+import { useBankAccounts } from '@/hooks/use-bank-accounts';
 import { useEmployeeDocuments } from '@/hooks/use-employee-documents';
 import { useEmployeeJob, type EmployeeJob } from '@/hooks/use-employee-job';
 import { useEmployee, useUpdateEmployee, type Employee } from '@/hooks/use-employees';
@@ -24,10 +25,11 @@ import { archiveEffects } from '../job/job-text';
 import { WhatHappens } from '../job/job-window';
 import { JobHistoryTab } from '../job/JobHistoryTab';
 import { TakeBackLastDayDialog } from '../job/LastDayDialogs';
+import { CHANGE_WORDS } from '../payroll/change-words';
 import { LeaveTab } from '../leave/LeaveTab';
 import { companyToday, rupees } from '../payroll/payroll-format';
 import { SalaryTab } from '../salary/SalaryTab';
-import { Badge, Button, ButtonLink, Card, CardTitle, LoadProblem, Note } from '../ui/basics';
+import { Badge, Button, ButtonLink, Card, CardTitle, LoadProblem, Note, TextLink } from '../ui/basics';
 import { Confirm } from '../ui/dialogs';
 import { Loaded, PageHeader } from '../ui/page';
 import { CheckInCard } from './CheckInCard';
@@ -63,6 +65,8 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
   const canSeeBank = hasPermission(user, 'employee:private') && !isPayHidden && wasShown(employee, PRIVATE_FIELDS);
   // In a company with the new payroll the pay has a tab of its own.
   const hasSalaryTab = !!usePaySetup('', canSeePay).data && canSeePay;
+  const accounts = useBankAccounts(employee.id, canSeePay && canSeeBank);
+  const bankWaits = canSeeBank && !!accounts.data?.changes?.some(({ refused }) => !refused);
   const hasHrRole = useHasHrRole();
   // What is hidden can be shown again also after the HR role was switched off.
   const canHidePay = isOwnerUser(user) && (hasHrRole || employee.payHidden === true);
@@ -121,6 +125,9 @@ function EmployeeDetails({ employee }: { employee: Employee }) {
       />
       <Tabs.Root value={tab} onValueChange={(next) => setParams(next === 'overview' ? {} : { tab: next }, { replace: true })} className="flex flex-col gap-5">
         <Tabs.List ref={tabList} aria-label={employee.name} className="flex overflow-x-auto">{tabs.map((t) => <Tabs.Trigger key={t.value} value={t.value} className={TAB}>{t.label}</Tabs.Trigger>)}</Tabs.List>
+        {bankWaits && tab !== 'bank' && (
+          <Note icon="clock">{CHANGE_WORDS.bankOfPerson} <TextLink to={`/hr/employees/${encodeURIComponent(employee.id)}?tab=bank`} className="hr-foot-strong">Open Bank and pay</TextLink></Note>
+        )}
         <Tabs.Content value="overview" className={panels}>
           <Details title="Personal details" rows={[
             ['Email', employee.email], ['Phone', employee.phone],

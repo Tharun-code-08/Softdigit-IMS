@@ -11,10 +11,11 @@ import { Details } from '../employees/Details';
 import { PAY_HIDDEN_NOTE } from '../employees/form-link';
 import { HiddenNumber } from '../employees/HiddenNumber';
 import { companyToday } from '../payroll/payroll-format';
+import { ChangeList } from '../payroll/waits-note';
 import { Button, Card, CardTitle, DetailRow, LoadProblem, Note, TextLink } from '../ui/basics';
 import { focusCard } from '../ui/dialogs';
 import { AccountDialog, TakeBackAccountDialog } from './AccountDialogs';
-import { accountText, endsLike, enteredText, isInRecord, isNone, isUnlisted, WORDS } from './account-text';
+import { accountText, endsLike, enteredText, isInRecord, isNone, isUnlisted, waitingOf, WORDS } from './account-text';
 
 /** The bank details of one employee: with the new payroll each account from its day on, otherwise what the record has. */
 export function BankCard({ employee }: { employee: Employee }) {
@@ -86,7 +87,7 @@ function AccountsCard({ employee, accounts, reload }: AccountsProps) {
 type WayPartProps = AccountsProps & { way: AccountWay; onEnter: () => void; onTakeBack: (line: AccountLine) => void };
 
 /** The bank account, or the UPI ID: what counts today, and what comes. */
-function WayPart({ way, employee, accounts: { lines, yes, canChange }, reload, onEnter, onTakeBack }: WayPartProps) {
+function WayPart({ way, employee, accounts: { lines, yes, canChange, waits, changes = [] }, reload, onEnter, onTakeBack }: WayPartProps) {
   const { title, enter, one, none } = WORDS[way];
   const ofWay = lines.filter((line) => line.way === way && line.state !== 'PAST');
   const current = ofWay.find(({ state }) => state === 'CURRENT');
@@ -100,7 +101,7 @@ function WayPart({ way, employee, accounts: { lines, yes, canChange }, reload, o
     <>
       <div className={`flex flex-wrap items-center justify-between gap-4 ${PART}`}>
         <h3 className="hr-sub-strong">{title}</h3>
-        {canChange && (canOnlyEnd ? ofWay.some((line) => !isNone(line)) && change(`${none} from a day`, onEnter) : change(enter, onEnter))}
+        {canChange && (canOnlyEnd ? (ofWay.some((line) => !isNone(line)) || waitingOf(way, changes).length > 0) && change(`${none} from a day`, onEnter) : change(enter, onEnter))}
       </div>
       {current && !isNone(current)
         ? <dl>{way === 'BANK' ? <BankRows line={current} lines={lines} employee={employee} reload={reload} /> : <DetailRow label="UPI ID">{current.upi}</DetailRow>}</dl>
@@ -109,9 +110,11 @@ function WayPart({ way, employee, accounts: { lines, yes, canChange }, reload, o
       {ofWay.filter(({ state }) => state === 'COMING').map((line) => (
         <div key={line.id} className={`flex flex-wrap items-start justify-between gap-4 ${PART}`}>
           <LineText line={line} />
-          {canChange && change('Take it back', () => onTakeBack(line), `Take it back: ${isNone(line) ? none : one} from ${formatDate(line.from!)}`)}
+          {/* It cannot wait, so only somebody whose changes count at once takes it back. */}
+          {canChange && !waits && change('Take it back', () => onTakeBack(line), `Take it back: ${isNone(line) ? none : one} from ${formatDate(line.from!)}`)}
         </div>
       ))}
+      <ChangeList label={title} changes={changes.filter(({ kind }) => kind === way)} />
     </>
   );
 }

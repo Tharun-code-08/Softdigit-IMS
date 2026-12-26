@@ -14,7 +14,7 @@ export type HrSettingLine = {
 };
 export type HrSettingKey =
   | 'NEW_PHONE' | 'HR_CONTACT' | 'FORGOTTEN_CHECK_OUT' | 'CORRECTION_DAYS'
-  | 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'NOT_ENOUGH_LEAVE' | 'DECIDES_LEAVE' | 'DECIDES_CORRECTION' | 'UNANSWERED' | 'DAYS_FROM';
+  | 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'NOT_ENOUGH_LEAVE' | 'DECIDES_LEAVE' | 'DECIDES_CORRECTION' | 'UNANSWERED' | 'DAYS_FROM' | 'PAYROLL_APPROVAL';
 /** After how many days without an answer: a reminder, HR gets the request, and the Owner is told. */
 export type UnansweredDays = { remind: number; toHr: number; tellOwner: number };
 export type HrSettingValue = string | number | UnansweredDays | null;
@@ -56,6 +56,11 @@ export function useHrSettings(enabled = true) {
   });
   // A failed refresh keeps the page, with the window that is open on it.
   return { ...query, isError: query.isLoadingError };
+}
+
+/** Whether changes of pay and accounts wait for the Owner today. False while nobody can tell. */
+export function useChangesWait(enabled = true): boolean {
+  return useHrSettings(enabled).data?.find(({ key }) => key === 'PAYROLL_APPROVAL')?.now.value === 'OWNER_ALL';
 }
 
 export function useHrContacts() {

@@ -172,7 +172,7 @@ export class PaySetupDto extends SavePaySetupDto {
   @ApiProperty({ type: [MissingDto], description: 'What HR still has to enter before the new payroll can work out the month. Who has no decision about PF or ESI is only for the Owner and HR' })
   missing!: MissingDto[];
 
-  @ApiProperty({ description: 'Whether "missing" would name everybody whose PF or ESI is not decided: for the Owner, and for HR while no pay is hidden. It does not say whether somebody is' })
+  @ApiProperty({ description: 'Whether "missing" would name everybody whose PF or ESI is not decided or who has no opening totals: for the Owner, and for HR while no pay is hidden. It does not say whether somebody is' })
   tellsCovers!: boolean;
 
   @ApiProperty({ type: [String], description: 'Sentences for a company that is not registered for PF or ESI and soon has to be' })

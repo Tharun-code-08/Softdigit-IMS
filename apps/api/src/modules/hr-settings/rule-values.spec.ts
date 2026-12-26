@@ -4,7 +4,7 @@ import { RULE_FORMS } from './rule-values';
 /** A company in India without a time zone of its own. */
 const AT = { prisma: { tenantRegionalSettings: { findUnique: async () => null } } as never, companyId: 'c1' };
 /** The value that is kept, or the status, the field and the sentence of the refusal. */
-const check = async (key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'UNANSWERED', value: unknown) => {
+const check = async (key: 'LEAVE_YEAR_START' | 'LEAVE_FROM' | 'UNANSWERED' | 'PAYROLL_APPROVAL', value: unknown) => {
   try {
     return await RULE_FORMS[key].check(value, AT);
   } catch (error) {
@@ -58,5 +58,18 @@ describe('what happens when nobody answers', () => {
     const days = { remind: 1, toHr: 2, tellOwner: 4 };
     expect(RULE_FORMS.UNANSWERED.text(days, new Map())).toBe('Reminder after 1 day, to HR after 2 days, the Owner is told after 4 days');
     expect(RULE_FORMS.UNANSWERED.kept!(days)).toBe('1, 2, 4');
+  });
+});
+
+describe('who confirms changes of pay and accounts', () => {
+  it('is one of two choices', async () => {
+    for (const value of ['OWNER', 'OWNER_ALL']) expect(await check('PAYROLL_APPROVAL', value)).toBe(value);
+    for (const value of ['HR', 'owner', '', null, undefined, true]) expect(await check('PAYROLL_APPROVAL', value)).toBe('400 value: Choose OWNER or OWNER_ALL.');
+  });
+
+  it('reads as what happens with a change', () => {
+    expect((['OWNER', 'OWNER_ALL'] as const).map((value) => RULE_FORMS.PAYROLL_APPROVAL.text(value, new Map()))).toEqual([
+      'Changes of pay and accounts count at once, and the Owner is told', 'Changes of pay and accounts wait until the Owner says yes',
+    ]);
   });
 });

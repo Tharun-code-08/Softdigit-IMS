@@ -40,6 +40,10 @@ const FORGOTTEN_CHECK_OUT: Record<RuleValues['FORGOTTEN_CHECK_OUT'], string> = {
   LEAVE_OPEN: 'The day stays open until HR enters the time',
 };
 
+const PAYROLL_APPROVAL: Record<RuleValues['PAYROLL_APPROVAL'], string> = {
+  OWNER: 'Changes of pay and accounts count at once, and the Owner is told',
+  OWNER_ALL: 'Changes of pay and accounts wait until the Owner says yes',
+};
 const NOT_ENOUGH_LEAVE: Record<RuleValues['NOT_ENOUGH_LEAVE'], string> = { UNPAID: 'The missing days are unpaid', REFUSE: 'The leave is refused' };
 
 const DECIDES: Record<RequestPath, string> = { MANAGER: 'The manager', HR_ONLY: 'Only HR', MANAGER_THEN_HR: 'The manager, and then HR' };
@@ -146,5 +150,13 @@ export const RULE_FORMS: { readonly [K in RuleKey]: Form<RuleValues[K]> } = {
       return value;
     },
     text: (value) => (value === null ? 'Nobody has chosen yet' : 'HR types them'),
+  },
+  PAYROLL_APPROVAL: {
+    field: 'value',
+    check: (value) => {
+      if (value !== 'OWNER' && value !== 'OWNER_ALL') throw refused('value', 'Choose OWNER or OWNER_ALL.');
+      return value;
+    },
+    text: (value) => PAYROLL_APPROVAL[value],
   },
 };
