@@ -94,7 +94,7 @@ export function standing(corrections: Correction[]): { times: TimesCorrection | 
  */
 export function withTyped<T extends Pick<PlacedPunch, 'kind' | 'time'>>(taps: T[], checkIn: T | null, checkOut: T | null, workTo: number | null = null): T[] {
   let left = taps;
-  const cameBack = (tap: T) => !checkOut && workTo !== null && checkIn!.time.getTime() < workTo && tap.time.getTime() >= workTo;
+  const cameBack = (tap: T) => workTo !== null && checkIn!.time.getTime() < workTo && tap.time.getTime() >= workTo;
   if (checkIn) {
     const from = checkIn.time.getTime();
     left = left.filter(({ kind, time }) => (kind === 'IN' ? wholeMinute(time) >= from : wholeMinute(time) > from));

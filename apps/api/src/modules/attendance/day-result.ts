@@ -118,8 +118,8 @@ const leaveHalf = (leave: DayLeave | null | undefined): HalfResult | null => (le
 
 /** `punches` are those of this day, in the order of their time. */
 export function dayResult(day: WorkDay, placed: PlacedPunch[], confirmed: ConfirmedEnd | null, asked: AskedDay, corrections: Correction[] = [], keptLines: Kept[] = []): Day {
-  const punches = inTimeOnLeave(day, placed, asked.timeZone);
   const { times, result, newest } = standing(corrections);
+  const punches = inTimeOnLeave(day, placed, times?.checkIn ?? null, asked.timeZone);
   const kept = keptOf(keptLines, day, punches, corrections);
   const { endOpen, cameOnLeave, awayIn, ...byDay } = byTimes(day, punches, { confirmed, typed: times, kept: kept !== null }, asked);
   const found = { ...byDay, ...(asked.forHr && { endOpen, cameOnLeave, kept: kept && { reason: kept.reason, by: kept.by, at: kept.at.toISOString() } }) };
@@ -142,13 +142,16 @@ export function dayResult(day: WorkDay, placed: PlacedPunch[], confirmed: Confir
 }
 
 /** By the whole shift a check-out can be too late that is in time once the work ends with the leave or a permission. */
-function inTimeOnLeave(day: WorkDay, punches: PlacedPunch[], timeZone: string): PlacedPunch[] {
+function inTimeOnLeave(day: WorkDay, punches: PlacedPunch[], typedIn: Date | null, timeZone: string): PlacedPunch[] {
   if (!day.leave && !day.permissions) return punches;
   const shift = shiftSpan(day, timeZone);
   const work = workSpan(shift, day.leave, permissionSpans(day, timeZone));
   let lastIn: number | null = null;
+  let typed = typedIn?.getTime() ?? null;
   return punches.map((punch) => {
     const time = punch.time.getTime();
+    // As in punchesByDay.
+    if (typed !== null && typed < wholeMinute(punch.time)) [lastIn, typed] = [typed, null];
     if (punch.kind === 'IN' && counts(punch)) lastIn = time;
     return punch.afterTime && lastIn !== null && time <= lastCheckOut(shift, lastIn, work)! ? { ...punch, afterTime: false } : punch;
   });

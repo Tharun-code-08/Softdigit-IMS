@@ -146,6 +146,11 @@ describe('why a day waits', () => {
     ['a half that was missed beside a half on leave', { first: 'LEAVE', second: 'ABSENT', leave: { first: onLeave(), second: null }, cameOnLeave: false }, ['HALF_ABSENT']],
     ['a half on leave without a shift', { kind: 'NO_SHIFT', shift: null, ...halves('LEAVE', null), leave: { first: onLeave(), second: null } }, ['NO_SHIFT']],
     ['two check-ins in a row', { punches: [punch(), punch({ id: 'p3', time: at('09:10') }), punch({ id: 'p2', kind: 'OUT' })] }, ['NOT_SURE']],
+    ['a check-in after the shift, without a check-out before it', { workTo: at('18:00'), punches: [punch(), punch({ id: 'p3', time: at('19:30') }), punch({ id: 'p2', kind: 'OUT', time: at('21:00') })] }, ['CAME_BACK']],
+    ['the same beside a check-in that HR typed', {
+      workTo: at('18:00'), ...correctedBy({ times: { ...told, request: null, checkIn: at('08:45'), checkOut: null } }), punches: [punch({ id: 'p3', time: at('19:30') }), punch({ id: 'p2', kind: 'OUT', time: at('21:00') })],
+    }, ['CAME_BACK']],
+    ['a second check-in before the end of the shift', { workTo: at('18:00'), punches: [punch(), punch({ id: 'p3', time: at('17:59') }), punch({ id: 'p2', kind: 'OUT', time: at('21:00') })] }, ['NOT_SURE']],
     ['a result by hand that leaves the end open', { endOpen: true, checkOut: null, punches: [punch({ state: 'TO_CHECK' })], ...correctedBy({ result: { ...told, first: 'PRESENT', second: 'PRESENT' } }) }, ['NOT_COMPLETE']],
     ['a shift changed after a correction', correctedBy({ lookAgain: 'DAY_CHANGED', result: { ...told, first: 'ABSENT', second: 'ABSENT' } }), ['DAY_CHANGED']],
   ])('%s', (_name, patch, reasons) => {

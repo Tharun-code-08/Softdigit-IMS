@@ -46,7 +46,9 @@ export function typedInstants(day: Day, typed: TypedTimes, { now, timeZone }: Pi
   const before = day.corrected?.times;
   const checkIn = typed.checkIn === undefined ? toDate(before?.checkIn) : checkInAt(day, typed.checkIn, timeZone);
   if (checkIn && checkIn > now) return STILL_TO_COME;
-  const starts = startsOf(day, checkIn);
+  const workTo = day.workTo === null ? null : Date.parse(day.workTo);
+  // With both typed now the end is that of the typed check-in, and only when it does not fit that of a check-in after the shift.
+  const starts = (typed.checkIn === undefined ? [workTo] : [null, workTo]).flatMap((end) => startsOf(day, checkIn, end));
   if (!starts.length) return ALSO_CHECK_IN;
 
   if (typed.checkOut !== undefined) {
@@ -65,12 +67,14 @@ const isAfter = (time: Date, checkIn: Date): boolean => time > checkIn && time.g
 
 /**
  * After which check-ins the end of the work is looked for: first the one that is still open, then the first of the day, then
- * the last. Not `day.checkIn`: a check-out typed before can hide the check-in of the phone.
+ * the last. Not `day.checkIn`: a check-out typed before can hide the check-in of the phone. `workTo`: the end of the work. When
+ * somebody came back after it without a check-out before, the last check-in is the first one to look at.
  */
-function startsOf(day: Pick<Day, 'punches'>, typed: Date | null): Date[] {
-  const taps = withTyped(tapsOf(day), typed && { kind: 'IN', time: typed }, null);
+function startsOf(day: Pick<Day, 'punches'>, typed: Date | null, workTo: number | null): Date[] {
+  const taps = withTyped(tapsOf(day), typed && { kind: 'IN', time: typed }, null, workTo);
   const checkIns = taps.filter(({ kind }) => kind === 'IN');
-  return [pairUp(taps).open, checkIns[0], checkIns.at(-1)].flatMap((tap) => tap?.time ?? []);
+  const { open, cameBack } = pairUp(taps, workTo);
+  return [open ?? (cameBack ? checkIns.at(-1) : null), checkIns[0], checkIns.at(-1)].flatMap((tap) => tap?.time ?? []);
 }
 
 /**

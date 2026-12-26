@@ -296,10 +296,13 @@ describe('waiting for HR', () => {
       expect(day(GENERAL, [IN, back], '26 12:00', { corrections: [typed(null, '25 01:00')] })).toMatchObject({ workedMinutes: 480 + 150, waitingForHr: false });
     });
 
-    it('both times typed by HR are the work', () => {
+    it('both times typed by HR are the ends of the work, and settle the day', () => {
       const typedBoth = (to: string) => day(GENERAL, [IN, back, home], '26 12:00', { corrections: [typed('24 09:00', to)] });
       expect(typedBoth('24 18:00')).toMatchObject({ workedMinutes: 480, waitingForHr: false });
-      expect(typedBoth('25 01:05')).toMatchObject({ workedMinutes: 965 - 60, waitingForHr: false });
+      expect(typedBoth('25 01:05')).toMatchObject({ workedMinutes: 480 + 155, waitingForHr: false });
+      // They never left: HR rejects the check-in in the evening.
+      const stayed = [IN, { ...back, ...rejected('25 09:00') }, home];
+      expect(day(GENERAL, stayed, '26 12:00', { corrections: [typed('24 09:00', '25 01:05')] })).toMatchObject({ workedMinutes: 965 - 60, waitingForHr: false });
     });
   });
 

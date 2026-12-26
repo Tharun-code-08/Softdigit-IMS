@@ -118,7 +118,7 @@ export function inGroup({ day, waiting, place }: Pick<PlacedRow, 'day' | 'waitin
 
 export type Reason =
   | 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT' | 'CHECK' | 'REFUSED' | 'REFUSED_CORRECTED' | 'CLOSED' | 'TWO_TIMES' | 'TWO_ENDS' | 'END'
-  | 'NO_SHIFT' | 'TO_BE_MARKED' | 'HOLIDAY_TO_MARK' | 'HOLIDAY_WORKED' | 'NOT_COMPLETE' | 'ABSENT' | 'HALF_ABSENT' | 'ABSENT_HOLIDAY' | 'OUTSIDE_SHIFT' | 'MISSING_IN' | 'CAME_ON_LEAVE' | 'NOT_SURE';
+  | 'NO_SHIFT' | 'TO_BE_MARKED' | 'HOLIDAY_TO_MARK' | 'HOLIDAY_WORKED' | 'NOT_COMPLETE' | 'ABSENT' | 'HALF_ABSENT' | 'ABSENT_HOLIDAY' | 'OUTSIDE_SHIFT' | 'MISSING_IN' | 'CAME_BACK' | 'CAME_ON_LEAVE' | 'NOT_SURE';
 export const REASON: Record<Reason, string> = {
   NEW_CHECK_IN: 'After HR corrected the day, something came from the phone or was accepted.',
   DAY_CHANGED: 'The shift, day off, holiday or leave is another one than when HR corrected the day.',
@@ -140,6 +140,7 @@ export const REASON: Record<Reason, string> = {
   ABSENT_HOLIDAY: 'They did not come. This is a holiday, which is never cut from pay. Choose “Present”, or take the shift away in the roster.',
   OUTSIDE_SHIFT: 'They worked, but only outside the shift, so the day counts as absent. Change the result, or the shift in the roster.',
   MISSING_IN: 'There are two check-outs in a row, and the work before the second one does not count. Reject the wrong one, or change the result.',
+  CAME_BACK: 'They came back after the shift without a check-out before, so the first part of the work ends with the shift. Enter only the last check-out, or change the result.',
   CAME_ON_LEAVE: 'They worked on a day of leave. Take the leave back, or keep it.',
   NOT_SURE: 'The check-ins and check-outs do not fit together, and one of them was left out. Reject the wrong one, or enter the times.',
 };
@@ -166,12 +167,22 @@ export function reasonsOf(day: Day): Reason[] {
   // A missed half waits beside whatever else is wrong with the check-ins, unless HR typed times.
   const mayHideMore = found.includes('HALF_ABSENT') && !corrected?.times;
   if (found.some((reason) => !refused.includes(reason) && !(mayHideMore && reason === 'HALF_ABSENT'))) return found;
+  if (cameBack(day)) return [...found, 'CAME_BACK'];
   const kinds = countedOf(day).map(({ kind }) => kind);
   if (kinds.some((kind, index) => kind === 'OUT' && kinds[index - 1] === 'OUT')) return [...found, 'MISSING_IN'];
   // Each check-in is followed by one check-out.
   const takesTurns = kinds.every((kind, index) => kind === (index % 2 ? 'OUT' : 'IN'));
   if (takesTurns && mayHideMore) return found;
   return [...found, takesTurns && (!day.checkIn || (!checkOut && !closedAt)) ? 'NOT_COMPLETE' : 'NOT_SURE'];
+}
+
+/** A check-in after the end of the work, and the one before it has no check-out. One that HR typed comes first. */
+function cameBack(day: Day): boolean {
+  const typed = day.corrected?.times?.checkIn;
+  const { workTo } = day;
+  if (!workTo) return false;
+  const taps = [...(typed ? [{ kind: 'IN', time: typed }] : []), ...countedOf(day).filter(({ time }) => !typed || time > typed)];
+  return taps.some(({ kind, time }, index) => kind === 'IN' && time >= workTo && index > 0 && taps[index - 1].kind === 'IN' && taps[index - 1].time < workTo);
 }
 
 /** A shift on a holiday, and nothing says whether they worked. */

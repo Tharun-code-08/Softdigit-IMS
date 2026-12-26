@@ -109,6 +109,26 @@ describe('a typed check-out', () => {
     });
   });
 
+  describe('when somebody came back after the shift without a check-out before', () => {
+    const [EARLY, early, night] = [shift('06:00', '14:00'), checkIn('24 06:00'), checkIn('24 22:00')];
+
+    it('ends the work after the last check-in', () => {
+      expect(typed(EARLY, [early, night], { checkOut: '06:30' })).toEqual([null, '25 06:30']);
+      expect(typed(EARLY, [early, night, checkOut('25 06:00')], { checkOut: '06:30' })).toEqual([null, '25 06:30']);
+      expect(typed(GENERAL, [IN, checkIn('24 22:30'), checkOut('25 01:05')], { checkOut: '01:05' })).toEqual([null, '25 01:05']);
+    });
+
+    it('also beside a check-in that HR typed before, and too long after that one', () => {
+      expect(typed(GENERAL, [IN, checkIn('24 22:30')], { checkOut: '01:30' }, { corrections: [typedBefore('24 08:45', null)] })).toEqual(['24 08:45', '25 01:30']);
+      expect(typed(GENERAL, [IN, checkIn('24 22:30')], { checkIn: '08:45', checkOut: '01:30' })).toEqual(['24 08:45', '25 01:30']);
+      expect(typed(GENERAL, [IN, checkIn('24 22:30')], { checkIn: '08:45' }, { corrections: [typedBefore(null, '25 01:30')] })).toEqual(['24 08:45', '25 01:30']);
+    });
+
+    it('both typed now: the check-out is that of the typed check-in when it fits', () => {
+      expect(typed(EARLY, [early, night], { checkIn: '06:00', checkOut: '13:00' })).toEqual(['24 06:00', '24 13:00']);
+    });
+  });
+
   it('without any check-in that counts: refused', () => {
     expect(typed(GENERAL, [], { checkOut: '18:00' })).toBe(ALSO_IN);
     expect(typed(GENERAL, [OUT], { checkOut: '18:00' })).toBe(ALSO_IN);
