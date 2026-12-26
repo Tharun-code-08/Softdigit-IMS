@@ -88,7 +88,7 @@ describe('the addresses of approvals over HTTP', () => {
   it('what is asked for goes on as it was sent', async () => {
     await get().expect(200);
     expect(approvals.list).toHaveBeenLastCalledWith(caller, {});
-    const cursors = [`2026-12-24T14:30:00.000Z|CORRECTION|${ID}`, `2026-12-24T14:30:00.000Z|CHECK_OUT|${ID}:2026-12-24`];
+    const cursors = [`2026-12-24T14:30:00.000Z|CORRECTION|${ID}`, `2026-12-24T14:30:00.000Z|CHECK_OUT|${ID}:2026-12-24`, `2027-01-17T14:30:00.000Z|EXTRA_TIME|${ID}:2027-01-16:WEEK`, `2027-01-17T14:30:00.000Z|HOLIDAY_WORK|${ID}:2027-01-16:HOLIDAY`];
     for (const cursor of cursors) {
       await get(`?tab=DECIDED&kind=CHECK_OUT&shopId=none&take=5&cursor=${encodeURIComponent(cursor)}`).expect(200);
       expect(approvals.list).toHaveBeenLastCalledWith(caller, { tab: 'DECIDED', kind: 'CHECK_OUT', shopId: 'none', take: 5, cursor });
@@ -120,7 +120,7 @@ describe('the addresses of approvals over HTTP', () => {
     const cursor = (text: string) => `?cursor=${encodeURIComponent(text)}`;
     const badQueries: [string, string][] = [
       ['?tab=ALL', 'tab'], ['?kind=LEAVE', 'kind'], ['?shopId=x', 'shopId'], ['?forOwner=yes', 'forOwner'], ['/counts?forOwner=1', 'forOwner'], ['?take=0', 'take'], ['?take=101', 'take'], ['?take=many', 'take'], ['?search=a', 'search'], ['/counts?shopId=x', 'shopId'], ['/counts?kind=DAY', 'kind'],
-      [cursor('x'), 'cursor'], [cursor(`2026-13-24T14:30:00.000Z|DAY|${ID}`), 'cursor'], [cursor('2026-12-24T14:30:00.000Z|DAY|1'), 'cursor'], [cursor(`2026-12-24T14:30:00.000Z|DAY|${ID}:2026-12-24|x`), 'cursor'],
+      [cursor('x'), 'cursor'], [cursor(`2026-13-24T14:30:00.000Z|DAY|${ID}`), 'cursor'], [cursor('2026-12-24T14:30:00.000Z|DAY|1'), 'cursor'], [cursor(`2026-12-24T14:30:00.000Z|DAY|${ID}:2026-12-24|x`), 'cursor'], [cursor(`2026-12-24T14:30:00.000Z|EXTRA_TIME|${ID}:2026-12-24:NIGHT`), 'cursor'], [cursor(`2026-12-24T14:30:00.000Z|EXTRA_TIME|${ID}:WEEK`), 'cursor'],
     ];
     for (const [path, field] of badQueries) {
       const { error } = (await get(path).expect(400)).body;

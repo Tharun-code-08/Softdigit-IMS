@@ -16,6 +16,7 @@ The HR website from the Figma design, as a module of the web app at `/hr`.
 | Leave types, balances and opening balances | **Connected** to the API. Part of every build, for companies with leave switched on |
 | Home | **Connected** to the API. Part of every build, for companies with it switched on |
 | Approvals: what waits for HR about attendance and phones, and what HR decided | **Connected** to the API. Part of every build, for companies with attendance switched on |
+| Extra time, and the choice after work on a paid holiday: in Approvals and in the panel of a day | **Connected** to the API. Part of every build, for companies with it switched on |
 | Messages: the list behind the bell, and emails to HR and the Owner | **Connected** to the API. Part of every build, for companies with it switched on |
 | Reports: attendance, late, absent, as Excel, CSV or PDF too | **Connected** to the API. Part of every build, for companies with attendance switched on |
 | Leave requests with their calendar, permission | **Made-up data**, because the server has nothing for them yet. Development only: a production build leaves them out |
@@ -57,7 +58,7 @@ Search, filters and tabs are kept in the address, so a link can open them and Ba
 | `/hr/leave/balances?search=&shop=none` | What everybody has left, one column for each leave type. `open` is the id of an employee whose lines are open, `year` their leave year. `/hr/leave` leads here | `employee:write`, and the switch `hr-leave`. In a company with an HR role only the Owner and HR |
 | `/hr/leave/balances/import` | Opening balances from an Excel file: template, check, save | the same |
 | `/hr/leave/types` | Leave types and their rules from a day on. `?archived=yes` shows the archived ones too | the same |
-| `/hr/approvals?tab=decided&kind=CORRECTION&shop=none` | What waits, the longest first, and what was decided in the last 30 days. `kind` is `CORRECTION`, `CHECK_IN`, `CHECK_OUT`, `DAY`, `NEW_PHONE` or `NOTICE` (only what waits), `for=owner` leaves what the Owner alone can decide, `open` a person and a day (`id:2026-12-23`) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
+| `/hr/approvals?tab=decided&kind=CORRECTION&shop=none` | What waits, the longest first, and what was decided in the last 30 days. `kind` is `CORRECTION`, `CHECK_IN`, `CHECK_OUT`, `DAY`, `EXTRA_TIME`, `HOLIDAY_WORK`, `NEW_PHONE` or `NOTICE` (only what waits), `for=owner` leaves what the Owner alone can decide, `open` a person and a day (`id:2026-12-23`) | `employee:write`, and the switch. In a company with an HR role only the Owner and HR |
 | `/hr/reports?from=2026-12-01&to=2026-12-25&shop=none&search=` | How many days everybody was present, absent, late or off, for at most 92 days. Without a period: this month up to today | the same |
 | `/hr/reports/late`, `/hr/reports/absent` | Every late or absent day. `open` is a person and a day (`id:2026-12-23`), the rest as above | the same |
 | `/hr/reports/joiners-and-leavers` | Who joined and who left, with the job of that day. The period, the shop and the search as above. No pay is in it, so it also has people whose pay is hidden. Unlike the reports above, its file needs a fresh code, and each one stands in the change history | `employee:write`, and the switch `hr-people`. In a company with an HR role only the Owner and HR |
@@ -102,6 +103,10 @@ With the new payroll on, the card "Bank" on the tab `bank` has every bank accoun
 with `employee:private` and `payroll:read`. Accounts are entered there and taken back there: the Owner and HR, with a fresh
 code, and HR not their own. The form has a note in place of the bank fields. While it is off, or the server does not know
 `GET /payroll/employees/:id/bank-accounts`, the card shows the record and the form changes it.
+
+Extra time and work on holidays have the `hr-month-close` feature flag, off by default. It needs leave to be on too. No
+address says whether it is on: `extra` is true in the numbers of Approvals, and is there in the answer for one day. While it
+is not, Approvals has no such kinds and the panel looks as it did without them.
 
 Messages have their own switch, the `hr-messages` feature flag, off by default. With it on, and only then:
 
@@ -170,9 +175,9 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
 - `HrApp.tsx` has the connected routes with their rights; `SampleApp.tsx` the made-up ones.
 - `HrLayout.tsx` is the frame: sidebar, top bar, and the menu of narrow windows. Add a page to `NAV` there.
   The name on top, "Switch app" and the button in the top bar open the switcher of the site (`@/components/ApplicationLauncher`).
-- `approvals/`, `attendance/`, `documents/`, `employees/`, `history/`, `home/`, `job/`, `notice/`, `payroll/`, `reports/`, `roles/`, `roster/` and `salary/` are the
+- `approvals/`, `attendance/`, `documents/`, `employees/`, `extra/`, `history/`, `home/`, `job/`, `notice/`, `payroll/`, `reports/`, `roles/`, `roster/` and `salary/` are the
   connected pages. They use the site's hooks, such as `@/hooks/use-employees`, `@/hooks/use-employee-job`, `@/hooks/use-employee-documents`, `@/hooks/use-payroll`,
-  `@/hooks/use-pay-setup`, `@/hooks/use-employee-pay`, `@/hooks/use-hr-notice`, `@/hooks/use-hr-setup`, `@/hooks/use-roster`, `@/hooks/use-check-in-rules`, `@/hooks/use-attendance`, `@/hooks/use-attendance-reports`, `@/hooks/use-hr-home`
+  `@/hooks/use-pay-setup`, `@/hooks/use-employee-pay`, `@/hooks/use-hr-notice`, `@/hooks/use-hr-setup`, `@/hooks/use-roster`, `@/hooks/use-check-in-rules`, `@/hooks/use-attendance`, `@/hooks/use-attendance-reports`, `@/hooks/use-hr-extra`, `@/hooks/use-hr-home`
   and `@/hooks/use-hr-approvals` (`@/hooks/use-approvals` belongs to the approvals of the site).
 - `home/` is the start page. For a part that is switched off, or that this person may not see, the server sends `null`: leave
   its card out, because a 0 would be read as a real count. Each number that leads somewhere leads to the same people. Somebody
@@ -238,6 +243,12 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   `GET /hr-approvals/counts`, and "To do" on Home has the same numbers: a thing that waits stands in one place only. Somebody
   who does not agree to the privacy notice and checks in by phone is a line without a yes or a no: it goes away when HR
   chooses another way for them. `?for=owner` shows what only the Owner can decide, which Home has under "Needs you".
+- `extra/` has extra time and the choice after work on a paid holiday. The server finds the minutes, and a confirmation counts
+  only while they are the same: every save sends the minutes that were on screen (`found`), and another number is refused in
+  its line. Many lines at once are confirmed with all of their minutes; less needs a reason, one line at a time.
+  `extra/ExtraWindow.tsx` opens the windows for Approvals and for the panel of a day, and `extra/extra-text.ts` has every
+  word. A choice is never changed: it is taken back and entered again. The days that can be given off come from the server.
+  Payroll does not read any of this yet, and the windows say so (`PAY_NOTE`): take that sentence out once it does.
 - `reports/` has the attendance, late and absent reports. The server counts and sends all people at once; the page searches,
   sorts and cuts into pages. The server also makes the files, and writes each one to the audit log. Its words are in
   `modules/attendance/report-file.ts`, those of the page in `attendance/day-text.ts`: change both together. So too the
