@@ -63,9 +63,9 @@ export class PayReportsService {
   /** The lines in the history and the log come first: without them, no file. */
   async file(user: RequestUser, report: PayReport, { format, search: typed, ...asked }: PayReportFileDto): Promise<TableFile> {
     const search = report === 'salary-register' ? (typed?.trim() ?? '') : '';
-    const { companyId, slips, adminCharge } = await this.read(user, asked);
+    const { companyId, slips, adminCharge, inOwnersRun } = await this.read(user, asked);
     const shown = slips.filter((slip) => isSearched(slip, search));
-    const table: Table = report === 'salary-register' ? registerTable(registerOf(shown)) : costsTable(costsOf(shown, adminCharge));
+    const table: Table = report === 'salary-register' ? registerTable(registerOf(shown), { inOwnersRun }) : costsTable(costsOf(shown, adminCharge), { inOwnersRun });
     // The page is only for a PDF, which is not offered.
     const content = await contentOf(table, format, PAY_TITLES[report], async () => '');
     const period = asked.from === asked.to ? asked.from : `${asked.from} to ${asked.to}`;
@@ -95,26 +95,38 @@ export class PayReportsService {
         },
       }),
       isOwner ? [] : this.prisma.payslip.findMany({ where: { AND: [inMonths, ownersPayslips] }, select: { employeeId: true }, distinct: ['employeeId'] }),
-      this.prisma.payrollRun.findMany({ where: { companyId, ...APPROVED, ...(isOwner ? {} : { ownerOnly: false }), OR: months.map(({ start }) => ({ periodYear: start.getUTCFullYear(), periodMonth: start.getUTCMonth() + 1 })) }, select: { pfAdmin: true } }),
+      this.prisma.payrollRun.findMany({ where: { companyId, ...APPROVED, ...(isOwner ? {} : { ownerOnly: false }), OR: months.map(({ start }) => ({ periodYear: start.getUTCFullYear(), periodMonth: start.getUTCMonth() + 1 })) }, select: { method: true, pfAdmin: true } }),
       this.prisma.shop.findMany({ where: { companyId }, select: { id: true, shopName: true } }),
     ]);
     const shopOf = new Map(shops.map(({ id, shopName: name }) => [id, { id, name }]));
+    /** A payslip of the new payroll keeps the name of its shop: a move that is entered later does not change a month that was approved. */
+    const shopOfSlip = (kept: Printed | null, now: string | null) => {
+      const home = (now && shopOf.get(now)) || null;
+      if (!kept || kept.shop === (home?.name ?? null)) return home;
+      if (kept.shop === null) return null;
+      const [named, ...others] = [...shopOf.values()].filter(({ name }) => name === kept.shop);
+      // The shop has another name by now, or two have this one.
+      return named && !others.length ? named : home;
+    };
     const slips = payslips.map(({ id, employeeId, forYear, forMonth, printed, run, lines, statutory, employee, ...totals }): ReportSlip => {
       const month = payMonth(forYear, forMonth);
       const { homeShops, shopId: ownShop } = employee;
       const home = shopOn({ homeShops: homeShops.length ? homeShops : [{ validFrom: null, shopId: ownShop }] }, employedDays(employee, month)?.to ?? month.end);
       // As it was at the review: a name can change later.
-      const { name, employeeCode } = (printed as Printed | null) ?? employee;
+      const kept = printed as Printed | null;
+      const { name, employeeCode } = kept ?? employee;
       return {
-        ...totals, id, employeeId, name, employeeCode, month: monthText(month.start), type: run.type, shop: (home && shopOf.get(home)) || null,
+        ...totals, id, employeeId, name, employeeCode, month: monthText(month.start), type: run.type, shop: shopOfSlip(kept, home),
         lines, company: run.method === 'FULL' ? companyPart(statutory, lines.map(({ detail }) => detail as LineDetail | null)) : null,
       };
     });
     slips.sort((a, b) => a.month.localeCompare(b.month) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    // The older payroll knows no admin charge.
+    const charged = runs.filter(({ method }) => method === 'FULL');
     return {
       companyId, inOwnersRun: owners.length, slips: slips.filter(({ shop }) => !shopId || (shopId === NO_SHOP ? !shop : shop?.id === shopId)),
       // It is for the whole company, and from it anybody could work out the wages of the people who are left out.
-      adminCharge: owners.length || shopId ? null : runs.reduce((all, { pfAdmin }) => all.plus(pfAdmin), ZERO),
+      adminCharge: owners.length || shopId || !charged.length ? null : charged.reduce((all, { pfAdmin }) => all.plus(pfAdmin), ZERO),
     };
   }
 }

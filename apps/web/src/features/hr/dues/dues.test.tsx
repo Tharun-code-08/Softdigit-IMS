@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import type { Due, FileCheck } from '@/hooks/use-dues';
+import type { Due, FileCheck, PfFinding } from '@/hooks/use-dues';
 import { useAuthStore } from '@/store/authStore';
 import { DuesPage } from './DuesPage';
 
@@ -22,6 +22,7 @@ const pf = (more: Partial<Due> = {}): Due => ({
 });
 let dues: Due[];
 let check: FileCheck;
+let corrections: PfFinding[];
 const signIn = (role: string, permissions: string[]) => useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role, permissions } } as never);
 
 async function open(id = 'PF-2027-01') {
@@ -35,10 +36,12 @@ beforeEach(() => {
   signIn('SALES', ['payroll:read', 'payroll:manage', 'employee:private']);
   dues = [pf()];
   check = { people: 2, stops: [], warnings: [] };
+  corrections = [];
   api.get.mockImplementation(async (url: string) => {
     if (url === '/payroll/dues') return ok(dues);
     if (url === '/payroll/setup') return ok({ firstMonth: '2027-01', month: '2027-01', missing: [] });
     if (url.endsWith('/file-check')) return ok(check);
+    if (url.endsWith('/corrections')) return ok(corrections);
     return ok([]);
   });
   api.post.mockResolvedValue(ok(pf()));
@@ -107,6 +110,23 @@ describe('what is due', () => {
 });
 
 describe('the file for PF', () => {
+  const file = { id: 'f1', what: 'MONTH' as const, ownerOnly: false, people: 2, by: 'Meena Iyer', at: '2027-02-11T06:00:00.000Z', approvedOn: '2027-02-12' };
+
+  it('says what to correct at the portal once a return is approved', async () => {
+    corrections = [{ code: 'UAN_CHANGED', employeeId: '1', name: 'Asha', text: 'The UAN of Asha is another one than in the approved return. Correct it at the portal.' }];
+    dues = [pf({ files: [file], openFiles: [] })];
+    await open();
+    expect(await screen.findByText('Correct this at the portal')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Asha' }).getAttribute('href')).toBe('/hr/employees/1?tab=documents');
+  });
+
+  it('asks for no corrections before that, and names no number of people that the server does not tell', async () => {
+    dues = [pf({ files: [{ ...file, approvedOn: null, people: null }], openFiles: [] })];
+    const window = await open();
+    expect(window.getByText('File of the month')).toBeTruthy();
+    expect(api.get.mock.calls.some(([url]) => String(url).endsWith('/corrections'))).toBe(false);
+  });
+
   it('is not made while something is wrong', async () => {
     check = { people: 1, stops: [{ code: 'UAN_FORM', employeeId: '1', name: 'Asha', text: 'The UAN of Asha does not have 12 digits.' }], warnings: [] };
     await open();

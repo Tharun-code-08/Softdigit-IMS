@@ -31,9 +31,11 @@ export function monthFor(user: RequestUser, loaded: LoadedDues, { kind, month }:
   const found = loaded.months.get(monthText(month.start));
   const since = kind === 'PF' ? loaded.pfSince : loaded.esiSince;
   if (!found || !since || since > month.end || !(found.isShown || isOwner(user))) return null;
-  if (isOwner(user)) return found;
-  return { ...found, pf: found.pf.filter(({ isOwners }) => !isOwners), esi: found.esi.filter(({ isOwners }) => !isOwners) };
+  return isOwner(user) ? found : forOthers(found);
 }
+/** Without the people whom only the Owner sees. */
+const forOthers = (month: MonthOfDues): MonthOfDues => ({ ...month, pf: month.pf.filter(({ isOwners }) => !isOwners), esi: month.esi.filter(({ isOwners }) => !isOwners) });
+const linesOf = ({ kind, month: ofDue }: Due, month: MonthOfDues, { law }: LoadedDues) => (month.waits ? [] : kind === 'PF' ? pfDue(month.pf, law, ofDue) : esiDue(month.esi));
 
 /**
  * What the company owes for PF and ESI of each salary month, and what was paid. The amounts come from the payslips each time.
@@ -80,7 +82,7 @@ export class DuesService {
     if (paidOn <= due.month.start) throw refused('paidOn', 'Choose a day after the beginning of the salary month.');
     const sent = { kind: due.kind, period: due.period, paidOn, amount, interest, fee, challan: dto.challan };
     const write = () => runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const { owners, waits } = await this.ownersNow(tx, user, companyId, due, today);
+      const { loaded, month: { owners, waits } } = await this.ownersNow(tx, user, companyId, due, today);
       const before = await tx.hrDuePayment.findUnique({ where: { companyId_key: { companyId, key: dto.key } } });
       if (before) {
         if (contentOf(before) !== contentOf(sent)) throw keyUsed();
@@ -88,8 +90,9 @@ export class DuesService {
       }
       if (waits) throw runSentBack();
       if (await tx.hrDuePayment.findFirst({ where: { companyId, kind: due.kind, period: due.period, challan: dto.challan, takenBackAt: null }, select: { id: true } })) throw challanTwice();
-      await tx.hrDuePayment.create({ data: { ...sent, companyId, key: dto.key, ownerOnly: owners.size > 0, enteredById: user.id, enteredAt: new Date() } });
-      await recordAboutDue(tx, user, 'PAY_DUE_PAID', due, owners, [...amountsOf(sent), { field: 'paymentDate', to: dto.paidOn }, { field: 'challan', to: dto.challan }]);
+      const ownerOnly = owners.size > 0 || (isOwner(user) && (await this.holdsHidden(tx, companyId, due, loaded, amount)));
+      await tx.hrDuePayment.create({ data: { ...sent, companyId, key: dto.key, ownerOnly, enteredById: user.id, enteredAt: new Date() } });
+      await recordAboutDue(tx, user, 'PAY_DUE_PAID', due, owners, [...(ownerOnly ? [] : amountsOf(sent)), { field: 'paymentDate', to: dto.paidOn }, { field: 'challan', to: dto.challan }]);
     });
     // Somebody sent the same in the same moment: the second time it is found.
     await write().catch((error: unknown) => {
@@ -103,7 +106,7 @@ export class DuesService {
   async takeBack(user: RequestUser, id: string, paymentId: string, reason: string): Promise<DueDto> {
     const { companyId, due, today } = await this.open(user, id);
     await runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const { owners, hiddenSince } = await this.ownersNow(tx, user, companyId, due, today);
+      const { loaded: { hiddenSince }, month: { owners } } = await this.ownersNow(tx, user, companyId, due, today);
       const payment = await tx.hrDuePayment.findFirst({ where: { id: paymentId, companyId, kind: due.kind, period: due.period } });
       const isOwners = payment && (payment.ownerOnly || isFromBefore(payment, hiddenSince));
       if (!payment || (isOwners && !isOwner(user))) throw noPayment();
@@ -134,17 +137,23 @@ export class DuesService {
    * Whose pay of the month only the Owner sees, before a payment is written. With these people locked nobody is hidden in the same
    * moment: the line in the history would keep an amount that holds their pay.
    */
-  private async ownersNow(tx: Tx, user: RequestUser, companyId: string, { period }: Due, today: Date): Promise<Pick<MonthOfDues, 'owners' | 'waits'> & Pick<LoadedDues, 'hiddenSince'>> {
+  private async ownersNow(tx: Tx, user: RequestUser, companyId: string, { period }: Due, today: Date): Promise<{ loaded: LoadedDues; month: MonthOfDues }> {
     const ofMonth = { companyId, run: APPROVED, forYear: period.getUTCFullYear(), forMonth: period.getUTCMonth() + 1 };
     const others = { companyId, run: APPROVED, OR: [{ statutory: { some: { month: period } } }, { lines: { some: { kind: 'PF_MISSED' as const } } }] };
     const people = await tx.payslip.findMany({ where: { OR: [ofMonth, others] }, select: { employeeId: true }, distinct: ['employeeId'] });
     await lockPeople(tx, companyId, people.map(({ employeeId }) => employeeId));
-    const { months, hiddenSince } = await loadDues(tx, companyId, today);
-    const month = months.get(monthText(period));
+    const loaded = await loadDues(tx, companyId, today);
+    const month = loaded.months.get(monthText(period));
     if (!month) throw noDue();
-    const { owners, waits } = month;
-    if (owners.size && !isOwner(user)) throw ownersDue();
-    return { owners, waits, hiddenSince };
+    if (month.owners.size && !isOwner(user)) throw ownersDue();
+    return { loaded, month };
+  }
+
+  /** Somebody is hidden and in no approved run of the month, and with this payment more is paid than others see as due: the rest is for them. */
+  private async holdsHidden(tx: Tx, companyId: string, due: Due, loaded: LoadedDues, amount: Prisma.Decimal): Promise<boolean> {
+    if (!loaded.hiddenSince) return false;
+    const { _sum } = await tx.hrDuePayment.aggregate({ where: { companyId, kind: due.kind, period: due.period, takenBackAt: null }, _sum: { amount: true } });
+    return amount.plus(_sum.amount ?? 0).gt(totalOf(linesOf(due, forOthers(loaded.months.get(monthText(due.period))!), loaded)));
   }
 
   private async shown(user: RequestUser, companyId: string, loaded: LoadedDues, dues: Due[], today: Date): Promise<DueDto[]> {
@@ -164,7 +173,7 @@ export class DuesService {
     return dues.map((due) => {
       const month = monthFor(user, loaded, due)!;
       const [key, own] = [keyOf(due), movedOf.get(keyOf(due))];
-      const lines = month.waits ? [] : due.kind === 'PF' ? pfDue(month.pf, loaded.law, due.month) : esiDue(month.esi);
+      const lines = linesOf(due, month, loaded);
       const [amount, law] = [totalOf(lines), dueByLaw(due.kind, due.month, loaded.law)];
       const dueOn = own?.dueOn ?? law;
       const ofDue = paymentsOf.get(key) ?? [];
@@ -176,7 +185,7 @@ export class DuesService {
         id: key, kind: due.kind, month: monthText(due.period), dueOn: dueOn && formatDay(dueOn), dueByLaw: law && formatDay(law), movedReason: own?.dueOn ? own.reason : null, version: own?.version ?? 0,
         waits: month.waits, inOwnersRun: month.owners.size, amount: money(amount), lines: lines.map(({ name, amount }) => ({ name, amount: money(amount) })),
         paid: seesPayments ? money(paid) : null, state: seesPayments && !month.waits ? stateOf(amount, paid, dueOn, today) : null, payments: seesPayments ? ofDue.map((payment) => shownPayment(payment, nameOf)) : null,
-        openFiles: due.kind === 'PF' ? openFiles(month, filesOf.get(key) ?? []) : [], files: itsFiles.map((file) => shownFile(file, nameOf)),
+        openFiles: due.kind === 'PF' ? openFiles(month, filesOf.get(key) ?? []) : [], files: itsFiles.map((file) => shownFile(file, nameOf, isOwner(user) || !isOlder(file, loaded.hiddenSince))),
       };
     });
   }
@@ -196,8 +205,10 @@ const shownPayment = ({ id, paidOn, amount, interest, fee, challan, enteredById,
   id, paidOn: formatDay(paidOn), amount: money(amount), interest: money(interest), fee: money(fee), challan, by: nameOf(enteredById), at: enteredAt.toISOString(),
   takenBack: takenBackAt && { by: nameOf(takenBackById), at: takenBackAt.toISOString(), reason: takeBackReason ?? '' },
 });
-const shownFile = ({ id, what, ownerOnly, people, madeById, madeAt, approvedOn }: HrDueFile, nameOf: (id: string | null) => string): DueFileDto => ({
-  id, what, ownerOnly, people: filedIn({ people }).length, by: nameOf(madeById), at: madeAt.toISOString(), approvedOn: approvedOn && formatDay(approvedOn),
+/** Made when somebody who is hidden now could be in it: how many were is for the Owner. */
+export const isOlder = ({ madeAt }: Pick<HrDueFile, 'madeAt'>, hiddenSince: Date | null) => hiddenSince !== null && madeAt < hiddenSince;
+const shownFile = ({ id, what, ownerOnly, people, madeById, madeAt, approvedOn }: HrDueFile, nameOf: (id: string | null) => string, seesCount: boolean): DueFileDto => ({
+  id, what, ownerOnly, people: seesCount ? filedIn({ people }).length : null, by: nameOf(madeById), at: madeAt.toISOString(), approvedOn: approvedOn && formatDay(approvedOn),
 });
 
 type Sent = Pick<HrDuePayment, 'kind' | 'period' | 'paidOn' | 'amount' | 'interest' | 'fee' | 'challan'>;

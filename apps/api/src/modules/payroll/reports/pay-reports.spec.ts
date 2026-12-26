@@ -9,6 +9,9 @@ const slip = (name: string, more: Partial<ReportSlip> = {}): ReportSlip => ({
   gross: decimal(18_000), deductions: decimal(2_160), net: decimal(15_840), company: { pf: decimal(661), pension: decimal(1_499), insurance: decimal(90), esi: decimal(0), welfareFund: decimal(0) }, ...more,
 });
 
+const NOBODY = { inOwnersRun: 0 };
+const WHOLE_MONTH = 'A month of a person counts whole for the home shop at the end of that month, also when they worked in two shops.';
+
 describe('the salary register', () => {
   it('has a column for each line that somebody has, earnings first, and nothing where somebody has none', () => {
     const bala = slip('Bala', { lines: [line('PF', 'DEDUCTION', 100), line('Bonus', 'EARNING', 500), line('Bonus', 'EARNING', 250)], gross: decimal(750), deductions: decimal(100), net: decimal(650), company: NO_COMPANY_PART });
@@ -19,14 +22,25 @@ describe('the salary register', () => {
   });
 
   it('is a table with numbers and a last line that adds them up', () => {
-    const table = registerTable(registerOf([slip('Asha')]));
+    const table = registerTable(registerOf([slip('Asha')]), NOBODY);
     expect(table.columns).toEqual(['Employee number', 'Name', 'Month', 'Kind', 'Shop', 'Basic', 'PF', 'Gross pay', 'All deductions', 'Net pay', 'Paid by the company']);
     expect(table.rows).toEqual([['EX-Asha', 'Asha', '2027-01', 'Monthly', 'North Street', 18_000, 2_160, 18_000, 2_160, 15_840, 2_250], ['', 'Total', '', '', '', 18_000, 2_160, 18_000, 2_160, 15_840, 2_250]]);
   });
 
+  it('says below the table who is left out, and what nobody knows of the older payroll', () => {
+    const { columns, rows } = registerTable(registerOf([slip('Asha'), slip('Bala', { company: null }), slip('Devi', { company: null })]), { inOwnersRun: 1 });
+    expect(rows.slice(-3).map(([first, second]) => [first, second])).toEqual([
+      ['', 'Total'], ["1 person is in the Owner's run and not in this report. Only the Owner sees this pay.", ''],
+      ['2 payslips are of the payroll of before, which does not know what the company paid on top. So that is not in here.', ''],
+    ]);
+    expect(rows.every((row) => row.length === columns.length)).toBe(true);
+    const costs = costsTable(costsOf([slip('Asha'), slip('Bala', { company: null })], null), { inOwnersRun: 2 }).rows.map(([first]) => first);
+    expect(costs.slice(-2)).toEqual(["2 people are in the Owner's run and not in this report. Only the Owner sees this pay.", '1 payslip is of the payroll of before, which does not know what the company paid on top. So that is not in here.']);
+  });
+
   it('keeps an earning and a deduction with one name apart', () => {
     const both = slip('Asha', { lines: [line('Housing', 'EARNING', 500), line('Housing', 'DEDUCTION', 200)] });
-    expect(registerTable(registerOf([both])).columns.slice(5, 7)).toEqual(['Housing', 'Housing (deduction)']);
+    expect(registerTable(registerOf([both]), NOBODY).columns.slice(5, 7)).toEqual(['Housing', 'Housing (deduction)']);
   });
 });
 
@@ -44,7 +58,7 @@ describe('the cost by shop', () => {
     const { rows, total, withoutCompanyPart } = costsOf([slip('Asha'), older], null);
     expect(rows.map(({ pf, esi, total }) => [pf, esi, total])).toEqual([['661.00', '0.00', '20250.00'], [null, null, '18000.00']]);
     expect([total, withoutCompanyPart]).toEqual(['38250.00', 1]);
-    expect(costsTable(costsOf([older], null)).rows[0]).toEqual(['No shop', 1, 18_000, '', '', '', '', '', 18_000]);
+    expect(costsTable(costsOf([older], null), NOBODY).rows[0]).toEqual(['No shop', 1, 18_000, '', '', '', '', '', 18_000]);
     const register = registerOf([slip('Asha'), older]);
     expect([register.rows.map(({ company }) => company), register.totals.company, register.withoutCompanyPart]).toEqual([['2250.00', null], '2250.00', 1]);
     expect(registerOf([older]).totals.company).toBeNull();
@@ -55,15 +69,15 @@ describe('the cost by shop', () => {
     const costs = costsOf([december, slip('Bala')], null);
     // Twice 18,000 and 2,250, and the 40.
     expect(costs).toMatchObject({ rows: [{ welfareFund: '40.00', total: '40540.00' }], total: '40540.00' });
-    const { columns, rows } = costsTable(costs);
-    expect([columns.slice(-2), rows[0].slice(-2), rows.map((row) => row.length)]).toEqual([['Welfare fund', 'Cost'], [40, 40_540], [columns.length, columns.length]]);
+    const { columns, rows } = costsTable(costs, NOBODY);
+    expect([columns.slice(-2), rows[0].slice(-2), rows.every((row) => row.length === columns.length)]).toEqual([['Welfare fund', 'Cost'], [40, 40_540], true]);
     expect(registerOf([december, slip('Bala')])).toMatchObject({ rows: [{ company: '2290.00' }, { company: '2250.00' }], totals: { company: '4540.00' } });
   });
 
   it('leaves the admin charge out where nobody may know it', () => {
     const costs = costsOf(slips, null);
     expect([costs.adminCharge, costs.total]).toEqual([null, '78750.00']);
-    expect(costsTable(costs).rows.map(([first]) => first)).toEqual(['Anna Nagar', 'North Street', 'No shop', 'Total']);
-    expect(costsTable(costsOf(slips, decimal(500))).rows.map(([first]) => first)).toEqual(['Anna Nagar', 'North Street', 'No shop', 'PF admin charge, whole company', 'Total']);
+    expect(costsTable(costs, NOBODY).rows.map(([first]) => first)).toEqual(['Anna Nagar', 'North Street', 'No shop', 'Total', WHOLE_MONTH, 'The PF admin charge, which is for the whole company, is not in here.']);
+    expect(costsTable(costsOf(slips, decimal(500)), NOBODY).rows.map(([first]) => first)).toEqual(['Anna Nagar', 'North Street', 'No shop', 'PF admin charge, whole company', 'Total', WHOLE_MONTH]);
   });
 });

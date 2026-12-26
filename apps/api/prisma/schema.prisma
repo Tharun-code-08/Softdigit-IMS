@@ -14674,6 +14674,8 @@ model HrDueFile {
   ownerOnly    Boolean       @map("owner_only")
   /// Who is in it, with the amounts (FiledPerson in modules/payroll/dues/due-amounts.ts).
   people       Json
+  /// Of arrears: the approved returns that were subtracted for them.
+  standsOn     String[]      @default([]) @map("stands_on") @db.Uuid
   sha256       String        @db.Char(64)
   madeById     String        @map("made_by_id") @db.Uuid
   madeAt       DateTime      @map("made_at") @db.Timestamptz(6)

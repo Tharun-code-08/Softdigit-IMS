@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { payMonth } from '../month-pay';
 import { parseDay } from '../pay-lines';
-import { arrearsOf, type PfAmounts, type PfArrearsPerson, type PfMonthPerson } from './pf-fields';
+import { arrearsOf, isSplitAnew, type PfAmounts, type PfArrearsPerson, type PfMonthPerson } from './pf-fields';
 import { PF_LAYOUT, pfArrearsFile, pfMonthFile, type PfFile, type PfLayout } from './pf-file';
 
 const november = payMonth(2026, 11);
@@ -233,6 +233,20 @@ describe('the arrears of a person', () => {
     expect(numbers(arrearsOf([{ now: at16201, filed: at16200 }, { now: at16000, filed: at15000 }]))).toEqual({ ...wages(1001), employeeShare: 120, pensionPart: 84, employerShare: 37 });
     // A month that is lower now takes nothing from the other one.
     expect(numbers(arrearsOf([{ now: at15000, filed: at16000 }, { now: at16000, filed: at15000 }]))).toEqual({ ...wages(1000), employeeShare: 120, pensionPart: 83, employerShare: 37 });
+  });
+
+  it('have nothing of a share that only went over to the other one, and only what is paid more beside it', () => {
+    // 18,000: 1,499 of the 2,160 are for the pension, or nothing. 19,000: 2,280, of which 1,583.
+    const none = (all: PfAmounts) => ({ ...all, pensionWages: new Prisma.Decimal(0), pensionPart: new Prisma.Decimal(0), employerShare: all.pensionPart.add(all.employerShare) });
+    const [at18000, at19000] = [month(18000, 2160, 1499, 661), month(19000, 2280, 1583, 697)];
+    for (const [now, filed] of [[none(at18000), at18000], [at18000, none(at18000)]]) {
+      expect(isSplitAnew({ now, filed })).toBe(true);
+      expect(numbers(arrearsOf([{ now, filed }]))).toEqual({ ...wages(0), employeeShare: 0, pensionPart: 0, employerShare: 0 });
+    }
+    expect(numbers(arrearsOf([{ now: none(at19000), filed: at18000 }]))).toEqual({ ...wages(1000), pensionWages: 0, employeeShare: 120, pensionPart: 0, employerShare: 120 });
+    // 120 more, split as 1,583 to 697.
+    expect(numbers(arrearsOf([{ now: at19000, filed: none(at18000) }]))).toEqual({ ...wages(1000), employeeShare: 120, pensionPart: 83, employerShare: 37 });
+    expect([isSplitAnew({ now: at16201, filed: at16200 }), isSplitAnew({ now: at19000, filed: at18000 })]).toEqual([false, false]);
   });
 
   it('are 0 without a month', () => expect(numbers(arrearsOf([]))).toEqual({ ...wages(0), employeeShare: 0, pensionPart: 0, employerShare: 0 }));
