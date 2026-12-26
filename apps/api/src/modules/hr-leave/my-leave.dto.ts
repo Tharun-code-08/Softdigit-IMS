@@ -173,6 +173,9 @@ export class MyLeavePageDto {
   @ApiProperty({ type: MyLeaveYearDto })
   leaveYear!: MyLeaveYearDto;
 
+  @ApiProperty({ format: 'date', description: 'The first day for which the person can ask for leave now, also when it is still to come. A later day can still be refused, such as a day off', example: '2026-12-17' })
+  firstDay!: string;
+
   @ApiProperty({ type: [MyLeaveDto], description: 'Of the last 12 months and all to come, the latest first' })
   requests!: MyLeaveDto[];
 }

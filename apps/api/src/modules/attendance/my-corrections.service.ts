@@ -11,6 +11,7 @@ import { addRequests, cancelRequest, keptRules, lockRequest, waitsFor } from '..
 import { whoHasIt } from '../hr-leave/request-turn';
 import { loadCompanyRules } from '../hr-settings/company-rules.loader';
 import { contactsIn } from '../hr-settings/hr-contact';
+import { isClosedFor } from '../hr-setup/month-lock';
 import { refused } from '../hr-setup/refusals';
 import { formatDay, parseDay } from '../payroll/pay-lines';
 import { alreadyAsked, alreadyDecided, requestKeyUsed, requestNotFound, tooFarBack } from './correction-refusals';
@@ -74,7 +75,9 @@ export class MyCorrectionsService {
       const kept = keptRules(await loadCompanyRules(tx, companyId), 'CORRECTION', businessDate(askedAt, timeZone), isLeaveOn);
       const people = await loadRequestPeople(tx, companyId, [employeeId]);
       // An Owner corrects their day on the website. What they ask for here waits for an Owner too.
-      const waits = whoHasIt({ path: kept.path, person: people.personOf(employeeId), filedBy: null, isPastManagers: false }, people.peopleOf(employeeId, null)) ?? { as: 'OWNER', userId: null };
+      // In a closed month a manager could only be refused.
+      const isPastManagers = await isClosedFor(tx, companyId, employeeId, [body.date]);
+      const waits = whoHasIt({ path: kept.path, person: people.personOf(employeeId), filedBy: null, isPastManagers }, people.peopleOf(employeeId, null)) ?? { as: 'OWNER', userId: null };
       await addRequests(tx, { companyId, kind: 'CORRECTION', kept, now: askedAt, filedBy: null, requests: [{ id, employeeId, key, reason, askedAt, waitsFor: waits }] });
       return tx.hrCorrectionRequest.create({ data: { id, companyId, employeeId, date, key, reason, askedAt, ...times }, include: WITH_LINE });
     }, WAITS);

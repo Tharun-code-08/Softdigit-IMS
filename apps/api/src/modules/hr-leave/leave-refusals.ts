@@ -50,17 +50,19 @@ export const openingTooLow = (typeId: string, least: number) => conflict('BELOW_
 /** Of the end of a leave year. The page reads the code, people read the message. */
 export const WHY_NOT_CONFIRM = ['MONTH_OPEN', 'EARLIER_YEAR', 'ALREADY_CONFIRMED'] as const;
 export type WhyNotConfirm = (typeof WHY_NOT_CONFIRM)[number];
-export const whyNotConfirmText = (code: WhyNotConfirm, lastDay: Date): string => ({
-  MONTH_OPEN: `The days until ${inWords(lastDay)} can still change. Close that month first, or wait until it can no longer change.`,
+/** `closes`: the company closes its months. Then the days of a month can change until it is closed, however old they are; elsewhere they are over by themselves. */
+export const whyNotConfirmText = (code: WhyNotConfirm, lastDay: Date, closes: boolean): string => ({
+  MONTH_OPEN: `The days until ${inWords(lastDay)} can still change. ${closes ? 'Close that month first, under Month close.' : 'Wait until they can no longer change.'}`,
   EARLIER_YEAR: 'Leave years are confirmed in order. An earlier one still waits.',
   ALREADY_CONFIRMED: 'This leave year is confirmed, and nothing has changed since.',
 })[code];
-export const cannotConfirm = (code: WhyNotConfirm, lastDay: Date) => conflict(code, whyNotConfirmText(code, lastDay));
+export const cannotConfirm = (code: WhyNotConfirm, lastDay: Date, closes: boolean) => conflict(code, whyNotConfirmText(code, lastDay, closes));
 export const noSuchYear = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This leave year is not over, or leave was not kept here then.' });
 export const yearHasChanged = () => conflict('CHANGED_MEANWHILE', 'Something has changed since you opened this window. Close it, and look at the numbers again.');
-type Whose = { employeeId: string; typeId: string };
-export const notAsMany = (whose: Whose, least: number, most: number) => conflict('NOT_POSSIBLE', least === most ? `Only ${inDays(most)} can come over here.` : `Choose from ${least} to ${inDays(most)}.`, { ...whose, field: 'carriedOver', least, most });
-export const notInTheYear = (whose: Whose) => conflict('NOT_IN_THE_YEAR', 'This person has no days of this type at the end of the year. Load the page again.', whose);
+/** The numbers of many people are sent together, so the sentence says whose it is about. */
+type Whose = { employeeId: string; typeId: string; person: string; type: string };
+export const notAsMany = ({ person, type, ...whose }: Whose, least: number, most: number) => conflict('NOT_POSSIBLE', `${person}, ${type}: ${least === most ? `only ${inDays(most)} can come over.` : `choose from ${least} to ${inDays(most)}.`}`, { ...whose, field: 'carriedOver', least, most });
+export const notInTheYear = ({ person, type, ...whose }: Whose) => conflict('NOT_IN_THE_YEAR', `${person} has no days of ${type} at the end of the year. Load the page again.`, whose);
 
 /** Of leave that is recorded or changed. In a list of many people they are the answer in the line of one of them. */
 export const noSuchLeave = () => new NotFoundException({ code: 'NOT_FOUND', message: 'This leave was not found. Load the page again.' });
