@@ -154,6 +154,30 @@ describe('the card of professional tax', () => {
     expect(shown.queryAllByRole('link').map((one) => [one.textContent, one.getAttribute('href')])).toEqual(link ? [[link, to]] : []);
   });
 
+  it('the Owner reads what an own run took, and that a rest is taken only for an amount they choose', async () => {
+    signIn('OWNER', HR);
+    const settled = half({ settled: true, amount: 1_400, taken: '1250.00', takenWith: null, dueWith: '2027-02', laterMonths: ['2027-03'], amounts: [...BANDS.slice(0, 5), { upTo: null, amount: 1_400 }] });
+    const shown = await show(settled);
+    expect(shown.getByText('October 2026 to March 2027: ₹1,400')).toBeInTheDocument();
+    expect(shown.getByText('Taken: ₹1,250. The rest of ₹150 is taken only when you choose the amount.')).toBeInTheDocument();
+    expect(buttons(shown)).toEqual(['Choose another amount']);
+    press(shown, 'Choose another amount');
+    const dialog = await window_();
+    expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription('Only the Owner can read it.');
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'The rest' } });
+    press(dialog, 'Save');
+    await isClosed();
+    expect(sent()?.[1]).toEqual({ halfYear: '2026-10-01', amount: 1_400, notBefore: null, reason: 'The rest', version: 3 });
+    cleanup();
+    expect((await show({ ...settled, chosen: true, takenWith: '2027-02', canTakeBack: true })).getByText('Taken: ₹1,250. It comes with the pay of February 2027.')).toBeInTheDocument();
+    cleanup();
+    // Nobody knows what the year before brought.
+    const unknown = await show({ ...settled, amount: null });
+    expect(unknown.getByText('October 2026 to March 2027')).toBeInTheDocument();
+    expect(unknown.getByText('Taken: ₹1,250. More is taken only when you choose the amount.')).toBeInTheDocument();
+    expect(buttons(unknown)).toEqual(['Choose the amount']);
+  });
+
   it('of somebody who is free says only that, with the reason', async () => {
     pay = { ...pay, tax: { free: true, halfYears: [] }, facts: { ...pay.facts!, ptFreeReason: 'By the rule' } };
     open();

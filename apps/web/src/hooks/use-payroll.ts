@@ -143,8 +143,8 @@ export type LineDetail =
   /** CEILING: only so much of the wages counts. FULL_PAY: the employee pays on more than that. */
   | { of: 'PF'; percent: number; wages: string; on: 'WAGES' | 'CEILING' | 'FULL_PAY' }
   | { of: 'ESI'; percent: number; wages: string }
-  /** `income`: of half of the tax year before; null: not known. `taken`: before this month; null: some of it was, and it is not said how much. Whole rupees but for `taken`. */
-  | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number; taken: string | null; chosen: boolean }
+  /** `income`: of half of the tax year before; null: not known. `amount`: of the whole half-year. `taken`: before this month. Whole rupees but for `taken`. Without the last two the line says only what this month takes. */
+  | { of: 'PROFESSIONAL_TAX'; halfYear: string; place: { id: string; name: string }; income: number | null; amount: number | null; taken: string | null; chosen: boolean }
   /** The share of the employee for an earlier month, and what the company pays for it. */
   | { of: 'PF_MISSED'; month: string; wages: string; employee: string; pension: string; employer: string; insurance: string; paidBy: PfMissedPayer; consent: string | null }
   /** A deduction that did not fit whole into so many percent of the pay. */
@@ -208,6 +208,8 @@ export type FullRun = Omit<PayrollRun, 'method' | 'notCalculated' | 'payslips' |
   calculation?: string | null;
   /** For the people whose pay is hidden. Nobody but the Owner is ever told that it exists. */
   ownerOnly?: boolean;
+  /** Only in the Owner's own run: what to know before it is sent for review or back. Null: nothing. */
+  warning?: string | null;
   /** In review: why this person may not approve it. Null: they may. */
   cannotApprove?: string | null;
   payslips: FullPayslip[];

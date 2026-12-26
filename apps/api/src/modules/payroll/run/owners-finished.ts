@@ -1,10 +1,11 @@
 import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { FINISHED } from '../month/finished';
+import { FINISHED, FOR_EARLIER_MONTHS } from '../month/finished';
 import { monthOfRun, type RunOf } from '../month/month-now';
 import { loadMonth } from '../month/month.loader';
 import { personMonth } from '../month/person-month';
 import { monthInWords, monthText } from '../pay-months';
+import { RUN_OF_A_MONTH } from '../run-method';
 import { lockRun } from './locks';
 
 /**
@@ -56,6 +57,20 @@ export async function keepPlaces(tx: Tx, companyId: string, employeeId: string):
     if (person.whose.taken || !personMonth(person, company, month)) continue;
     await tx.payslip.createMany({ data: [{ runId: run.id, companyId, employeeId, forYear: run.periodYear, forMonth: run.periodMonth }], skipDuplicates: true });
   }
+}
+
+/**
+ * What the Owner reads before an own run is sent for review or back to draft. A run of HR's counts with what the finished runs took, so
+ * one in review that holds the same people can be out of date by this step. Null: there is none.
+ */
+export async function warningBeforeStep(db: Pick<Tx, 'payrollRun'>, { id: runId, companyId }: Pick<RunOf, 'id' | 'companyId'>): Promise<string | null> {
+  const takes = { runId, OR: [{ statutory: { some: { OR: [{ professionalTax: { gt: 0 } }, { professionalTaxBefore: { gt: 0 } }] } } }, { lines: { some: FOR_EARLIER_MONTHS } }] } satisfies Prisma.PayslipWhereInput;
+  const inReview = await db.payrollRun.findMany({
+    where: { companyId, ...RUN_OF_A_MONTH, method: 'FULL', status: 'REVIEW', payslips: { some: { employee: { payslips: { some: takes } } } } },
+    orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }], select: { periodYear: true, periodMonth: true },
+  });
+  if (!inReview.length) return null;
+  return `The payroll of ${inReview.map((run) => monthInWords(monthOfRun(run).start)).join(' and ')} is in review and counts with what this run takes. It can be out of date after this step.`;
 }
 
 /** Before a run of HR's goes back to draft, which gives up whoever was hidden since. */

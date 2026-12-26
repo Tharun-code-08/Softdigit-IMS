@@ -110,6 +110,7 @@ function DraftCheck({ run, check, isReady, ticks: { ticked, known }, onTicks }: 
       <LookAt check={check} known={known} tickOf={maySend ? ({ hash }) => <Checkbox showLabel label="Looked at" checked={isSent || ticked.has(hash)} onChange={(on) => tick(hash, on)} /> : undefined} />
       <NotTold />
       {problem && <Banner tone="danger" {...problem} />}
+      {maySend && run.warning && <Banner tone="warning" title={run.warning} />}
       {maySend && (
         <div className="flex flex-wrap items-center gap-3">
           <Button disabled={!isSent && (why !== '' || !isReady)} busy={(review.isPending || isSent) && 'Sending'} onClick={() => void send()}>Send for review</Button>

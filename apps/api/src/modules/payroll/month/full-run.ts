@@ -12,6 +12,7 @@ import { maySendForReview } from '../run/approval';
 import { whyNotApproveNow } from '../run/approval.loader';
 import { causesOf, netOf, type SlipLine } from '../run/compare';
 import { linesOfMonthBefore, newestHeld } from '../run/held';
+import { warningBeforeStep } from '../run/owners-finished';
 import { loadPayDays } from '../run/pay-day.loader';
 import type { Printed } from '../run/printed';
 import { seesOwnersRuns } from '../run/whose-month';
@@ -202,6 +203,8 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
     ...pointsOf(now, status),
     /** For the Owner alone: people of the month who are the Owner's, and not in this run. */
     ownerOnlyCount,
+    /** In the Owner's own run, before it is sent for review or back. */
+    ...(run.ownerOnly && { warning: await warningBeforeStep(db, run) }),
     /** People who have a payslip in this run that this person may not see, because their pay was hidden since. */
     hiddenSinceCount: payslips.length - visible.length,
     outOfDate: !!now && payslips.length > 0 && !isUpToDate,

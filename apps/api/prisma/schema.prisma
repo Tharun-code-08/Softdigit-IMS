@@ -14269,6 +14269,8 @@ model HrPtChoice {
   /// A plain id, so the row outlives the login.
   enteredById String    @map("entered_by_id") @db.Uuid
   enteredAt   DateTime  @map("entered_at") @db.Timestamptz(6)
+  /// The Owner made it. Of a half-year of which a run of the Owner's took something, only such a choice counts.
+  byOwner     Boolean   @default(false) @map("by_owner")
 
   company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)

@@ -27,7 +27,7 @@ export function expectedYearPay(person: TaxPerson, firstMonth: Date, month: PayM
   for (let day = firstMonth > start ? firstMonth : start; day < next; day = monthsLater(day, 1)) {
     if (day.getTime() === month.start.getTime()) continue;
     const finished = person.finishedTax.find((one) => one.month.getTime() === day.getTime());
-    if (finished?.taxablePay) pay = pay.plus(finished.taxablePay);
+    if (finished && !finished.ofOwner) pay = pay.plus(finished.taxablePay);
     else if (isPaidIn(person, monthOf(day))) pay = pay.plus(fullMonth);
   }
   return pay;

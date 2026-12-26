@@ -171,6 +171,29 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       .replace(/[0-9a-f]{64}/g, 'hash').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'time').replace(/E-\d{5}/g, 'number'));
   }
 
+  const HALF_YEAR = '2026-10-01';
+  const page = (of: Own, employeeId: string, user = of.owner) => as(of, () => pay.of(user, employeeId));
+  const halfYearsOf = async (of: Own, employeeId: string, user = of.owner) => (await page(of, employeeId, user)).tax!.halfYears;
+  const choose = async (of: Own, employeeId: string, amount: number | null, user = of.owner) => {
+    const { version } = await page(of, employeeId, user);
+    return as(of, () => pay.setTax(user, employeeId, { halfYear: HALF_YEAR, amount, notBefore: null, reason: 'The rest', version }));
+  };
+
+  /** Every two numbers of an answer, also of its sentences, whose difference is this one. Without ids, days and months. */
+  function apart(answer: unknown, difference: number): [number, number][] {
+    const numbers = new Set<number>();
+    const walk = (value: unknown): void => {
+      if (typeof value === 'number') numbers.add(value);
+      else if (typeof value === 'string') {
+        const text = value.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{64}|\d{4}-\d\d-\d\dT[\d:.]+Z|\d{4}-\d\d(-\d\d)?|E-\d{5}/g, ' ');
+        for (const [found] of text.matchAll(/\d[\d,]*(\.\d+)?/g)) numbers.add(Number(found.replace(/,/g, '')));
+      } else if (value && typeof value === 'object') Object.values(value).forEach(walk);
+    };
+    walk(JSON.parse(JSON.stringify(answer)));
+    const all = [...numbers].sort((a, b) => a - b);
+    return all.flatMap((one) => all.filter((other) => Math.abs(other - one - difference) < 0.005).map((other): [number, number] => [one, other]));
+  }
+
   describe('is a run like that of HR', () => {
     it('for the people whose pay is hidden: made, checked and approved by the Owner, with its own addresses', async () => {
       const { own, asha, farid } = await two();
@@ -450,27 +473,127 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
         expect([seen.lookAt, seen.salaryChanged, seen.comparedWith]).toEqual([[], [], JANUARY]);
       }
       expect(await ofFarid(own.owner)).toMatchObject({ lastMonthNet: '35750.00', causes: ['Professional tax ₹1,250, only in January 2027'] });
-      const { tax } = await as(own, () => pay.of(own.hr, farid));
-      expect(tax?.halfYears.find(({ halfYear }) => halfYear === '2026-10-01')).toMatchObject({ amount: 1_250, open: null, taken: null, takenWith: null });
+      // Only the Owner reads what became of the tax.
+      expect((await halfYearsOf(own, farid, own.hr)).map(({ halfYear }) => halfYear)).toEqual(['2027-04-01']);
+      expect((await halfYearsOf(own, farid)).find(({ halfYear }) => halfYear === HALF_YEAR)).toMatchObject({ settled: true, amount: 1_250, open: null, taken: '1250.00', takenWith: null });
       expect((await as(own, () => covers.list(own.hr, {}))).people.find(({ employee }) => employee.id === farid)).toMatchObject({ tax: null });
     });
 
-    it('of professional tax the payroll takes what the own run has not taken, and nobody reads how much that was', async () => {
+    it('a rest of the professional tax of which the own run took something is taken once, and only when the Owner chooses it', async () => {
       const { own, farid } = await two(true);
       await hide(own, farid);
-      await finish(own, await runOf(own, JANUARY, true));
+      const ownRun = await runOf(own, JANUARY, true);
+      await finish(own, ownRun);
       await hide(own, farid, false);
       await finish(own, await runOf(own));
       await prisma.hrLocalBodyRate.updateMany({ where: { companyId: own.companyId }, data: { amounts: [0, 135, 315, 690, 1025, 1400] } });
       at('2027-03-02');
       const february = await runOf(own, FEBRUARY);
-      for (const user of [own.owner, own.hr, own.accountant]) {
-        const slip = (await read(own, february, user)).payslips.find(({ employeeId }) => employeeId === farid)!;
-        // 1,400 less 1,250.
-        expect(slip).toMatchObject({ net: '36850.00', lines: expect.arrayContaining([expect.objectContaining({ kind: 'PROFESSIONAL_TAX', amount: '150.00', detail: expect.objectContaining({ amount: 1_400, taken: null }) })]) });
-        // Without the ids, which can hold such digits by chance.
-        expect(JSON.stringify(slip.lines).replace(/[0-9a-f-]{36}/g, 'id')).not.toMatch(/1250/);
+      const slipOf = async (runId: string, user = own.owner) => (await read(own, runId, user)).payslips.find(({ employeeId }) => employeeId === farid)!;
+      const taxesOf = async (runId: string, user?: RequestUser) => (await slipOf(runId, user)).lines.filter(({ kind }) => kind === 'PROFESSIONAL_TAX').map(({ name, amount, detail }) => ({ name, amount, detail }));
+      expect(await read(own, february, own.hr)).toMatchObject({ notCalculated: [], netTotal: '52705.00' });
+      expect(await taxesOf(february)).toEqual([]);
+
+      const refusal = { status: 409, code: 'OWNER_DECIDES', message: 'Ask the Owner.', details: undefined };
+      for (const amount of [1_400, 0, null]) expect(await refusedWith(choose(own, farid, amount, own.hr))).toEqual(refusal);
+      const { version } = await page(own, farid, own.hr);
+      const yes = { employeeId: farid, version, pf: null, esi: null, tax: { halfYear: HALF_YEAR, amount: 1_400 } };
+      expect(await as(own, () => covers.accept(own.hr, { people: [yes] }))).toEqual({ saved: 0, left: [{ employeeId: farid, text: 'Ask the Owner.' }] });
+
+      // The Owner reads what was taken, what the rule gives now, and what the own run holds of the year before.
+      const [april, october] = await halfYearsOf(own, farid);
+      expect(october).toMatchObject({ halfYear: HALF_YEAR, settled: true, amount: 1_400, chosen: false, taken: '1250.00', takenWith: null, open: null });
+      const asked = { halfYear: '2027-04-01', open: 'NO_INCOME', why: 'Worked out with months that the Owner has.' };
+      expect(april).toMatchObject({ ...asked, link: `/hr/payroll/runs/${ownRun}` });
+      expect(await halfYearsOf(own, farid, own.hr)).toMatchObject([{ ...asked, link: null }]);
+
+      expect((await choose(own, farid, 1_400)).tax!.halfYears[1]).toMatchObject({ chosen: true, takenWith: FEBRUARY, by: 'Suganya', why: 'The Owner chose ₹1,400.' });
+      expect(await read(own, february)).toMatchObject({ outOfDate: true });
+      await calculate(own, february);
+      // 37,000 less the 150 that 1,400 is above 1,250.
+      const line = { name: 'Professional tax', amount: '150.00', detail: { of: 'PROFESSIONAL_TAX', halfYear: HALF_YEAR, place: { id: expect.any(String), name: 'Madurai' }, income: null, amount: null, taken: null, chosen: false, law: expect.any(Object) } };
+      for (const user of [own.owner, own.hr, own.accountant]) expect([(await slipOf(february, user)).net, await taxesOf(february, user)]).toEqual(['36850.00', [line]]);
+
+      expect(apart({ whole: '₹1,400 for October 2026', lines: [{ amount: '150.00' }] }, 1_250)).toEqual([[150, 1_400]]);
+      for (const user of [own.hr, own.accountant]) {
+        const answers = {
+          run: await read(own, february, user), check: await check(own, february, user), page: await page(own, farid, user), list: await as(own, () => covers.list(user, {})),
+          runs: await as(own, () => payroll.listRuns(user)), history: await story(own, user), inputs: await as(own, () => inputs.list(user, FEBRUARY)),
+        };
+        for (const [what, answer] of Object.entries(answers)) expect([user.role, what, apart(answer, 1_250)]).toEqual([user.role, what, []]);
       }
+      const decided = async (user: RequestUser) => (await story(own, user)).filter(({ action }) => action === 'PAY_TAX_SET').length;
+      expect([await decided(own.hr), await decided(own.accountant), await decided(own.owner)]).toEqual([0, 0, 1]);
+
+      await finish(own, february);
+      at('2027-04-02');
+      expect(await taxesOf(await runOf(own, MARCH))).toEqual([]);
+      const { _sum } = await prisma.payslipStatutory.aggregate({ where: { payslip: { employeeId: farid, run: { status: 'APPROVED' } } }, _sum: { professionalTax: true, professionalTaxBefore: true } });
+      expect([_sum.professionalTax?.toNumber(), _sum.professionalTaxBefore?.toNumber()]).toEqual([1_400, 0]);
+    });
+
+    it('shown on 1 September, after the own August took the tax: nobody is asked about it, and nothing more is taken', async () => {
+      at('2027-02-01');
+      const { own, farid } = await two(true);
+      await hide(own, farid);
+      const months = ['2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06', '2027-07', '2027-08'];
+      let august = '';
+      for (const [i, month] of months.entries()) {
+        at(`${months[i + 1] ?? '2027-09'}-01`);
+        august = await runOf(own, month, true);
+        await finish(own, august);
+        if (month === '2027-08') await hide(own, farid, false);
+        await finish(own, await runOf(own, month));
+      }
+      // 40,000 less PF 3,000 and professional tax 1,250.
+      expect(await read(own, august)).toMatchObject({ netTotal: '35750.00' });
+      const ofFarid = async (user: RequestUser) => (await as(own, () => covers.list(user, {}))).people.find(({ employee }) => employee.id === farid)!;
+      expect([(await ofFarid(own.hr)).tax, (await ofFarid(own.owner)).tax]).toEqual([null, null]);
+      expect((await halfYearsOf(own, farid, own.hr)).map(({ halfYear }) => halfYear)).not.toContain('2027-04-01');
+      // Nine months of 40,000 before the first month and three after it, by half.
+      expect((await halfYearsOf(own, farid)).find(({ halfYear }) => halfYear === '2027-04-01')).toMatchObject({
+        settled: true, open: null, income: 240_000, amount: 1_250, taken: '1250.00', takenWith: null, why: '₹2,40,000 in half of April 2026 to March 2027: ₹1,250 in Madurai.',
+      });
+      at('2027-10-02');
+      const september = await read(own, await runOf(own, '2027-09'), own.hr);
+      expect(september).toMatchObject({ notCalculated: [], netTotal: '52705.00' });
+      expect(september.payslips.flatMap(({ lines }) => lines).filter(({ kind }) => kind === 'PROFESSIONAL_TAX')).toEqual([]);
+    });
+
+    it('an own month that is not finished leads the Owner to the own run', async () => {
+      const { own, farid } = await two(true);
+      await hide(own, farid);
+      for (const [month, day] of [[JANUARY, '2027-02-02'], [FEBRUARY, '2027-03-02']]) {
+        at(day);
+        await finish(own, await runOf(own, month, true));
+      }
+      at('2027-04-02');
+      const april = async () => (await halfYearsOf(own, farid)).find(({ halfYear }) => halfYear === '2027-04-01');
+      const waits = { open: 'NO_INCOME', why: 'The pay of March 2027 is not finished yet.' };
+      expect(await april()).toMatchObject({ ...waits, link: null });
+      const march = await runOf(own, MARCH, true);
+      expect(await april()).toMatchObject({ ...waits, link: `/hr/payroll/runs/${march}` });
+    });
+
+    it('before the own run is sent back or for review the Owner reads that a payroll in review counts with it', async () => {
+      const { own, farid } = await two(true);
+      await hide(own, farid);
+      const january = await runOf(own, JANUARY, true);
+      await finish(own, january);
+      await hide(own, farid, false);
+      await finish(own, await runOf(own));
+      at('2027-03-02');
+      const february = await runOf(own, FEBRUARY);
+      expect(await read(own, january)).toHaveProperty('warning', null);
+      await review(own, february, own.hr);
+      const warning = 'The payroll of February 2027 is in review and counts with what this run takes. It can be out of date after this step.';
+      expect(await read(own, january)).toHaveProperty('warning', warning);
+      await sendBack(own, january);
+      expect(await read(own, january)).toHaveProperty('warning', warning);
+      expect(await read(own, february)).toMatchObject({ outOfDate: true });
+      await finish(own, january);
+      expect(await read(own, february)).toMatchObject({ outOfDate: false });
+      for (const user of [own.owner, own.hr]) expect(await read(own, february, user)).not.toHaveProperty('warning');
     });
 
     it('shown while the own run is a draft: into the payroll, or he stays when that one is finished, until it goes back', async () => {

@@ -179,7 +179,8 @@ function payslipOf(person: MonthPerson, company: MonthCompany, month: PayMonth, 
   const expected = expectedYearPay(person, company.firstMonth, month, taxable, fullTaxablePay(person.lines, parts, lastPaid));
   const hasTyped = inFull.some(({ kind }) => kind === 'INCOME_TAX');
   const [typed, salary] = [runPage(person, month, 'Inputs'), salaryTab(person)];
-  const canMove = tax.takes.some((take) => monthsAfter(person, take.tax.halfYear, month.start).length > 0);
+  // A rest that the Owner chose is moved by nobody else.
+  const canMove = tax.takes.some((take) => !take.tax.settled && monthsAfter(person, take.tax.halfYear, month.start).length > 0);
   const notes = [
     ...deductionNotes(earnings, taken, inFull, limit, percent, typed, canMove ? salary : null),
     ...taxNotes(tax, { expected, hasTyped, hasPan: person.hasPan }, law, month, { typed, salary, form: `/hr/employees/${person.id}/edit` }),

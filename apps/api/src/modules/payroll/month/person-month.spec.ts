@@ -502,6 +502,22 @@ describe('professional tax and the welfare fund', () => {
     expect(august.statutory.taxes).toEqual({ ...NO_TAXES, professionalTax: D(1_250), professionalTaxBefore: D(1_250) });
   });
 
+  it("a rest of what a run of the Owner's took says only its own amount", () => {
+    const owners = { month: monthStart('2027-01'), ptIncome: D(18_000), taxablePay: D(18_000), tax: D(690), taxBefore: D(0), ofOwner: true };
+    const chosen = { halfYear: monthStart('2026-10'), amount: 1_250, proposed: null, notBefore: null, byOwner: true };
+    const february = payMonth(2027, 2);
+    const without = payslip(taxed([basic()], [], { finishedTax: [owners] }), february, JANUARY);
+    expect([deductionsOf(without), without.notes]).toEqual([['PF 2160.00', 'ESI 135.00'], []]);
+    const month = payslip(taxed([basic()], [], { finishedTax: [owners], choices: [chosen] }), february, JANUARY);
+    expect([deductionsOf(month), month.notes]).toEqual([['PF 2160.00', 'ESI 135.00', 'Professional tax 560.00'], []]);
+    expect(month.lines.find(({ kind }) => kind === 'PROFESSIONAL_TAX')!.detail).toEqual({
+      of: 'PROFESSIONAL_TAX', halfYear: '2026-10-01', place: { id: 'Madurai', name: 'Madurai' }, income: null, amount: null, taken: null, chosen: false, law: { PT_TOWN: '2018-04-01', PT_LIMIT: '1900-01-01' },
+    });
+    // Too little pay: HR is not told to move a tax that only the Owner moves.
+    const small = payslip(taxed([entry('basic', 15_500, start)], [numberOf('UNPAID_DAYS', 27)], { finishedTax: [owners], choices: [{ ...chosen, amount: 1_250 }], pfCovers: [pfFrom('2026-10', 'OUT')], esiCovers: [esiFrom('2026-10', 'OUT')] }), february, JANUARY);
+    expect(small.notes.find(({ code }) => code === 'NEGATIVE_NET')).toEqual({ code: 'NEGATIVE_NET', text: '₹6.43 more is taken than there is pay. Change what is typed for this month.', link: '/hr/payroll/runs/2027-02?part=Inputs&open=asha', onlyHr: false });
+  });
+
   it('December pays the welfare fund, with the part of the company', () => {
     const month = payslip(taxed([basic()], [], { totals: totals('2026-12') }), december, from('2026-12', { mostPeople: 5 }));
     expect([deductionsOf(month), netOf(month)]).toEqual([['PF 2160.00', 'ESI 135.00', 'Welfare fund 20.00'], '15685.00']);
