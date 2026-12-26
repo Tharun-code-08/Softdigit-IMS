@@ -20,7 +20,7 @@ import { PermissionDecisionsService } from '../hr-permission/permission-decision
 import { clockTimesOf } from '../hr-permission/permission.loader';
 import { permissionCounts } from '../hr-permission/permission-view';
 import type { PermissionBefore } from '../hr-permission/permission-writes';
-import { decisionOf, isWith, LeaveDecisionsService } from './leave-decisions.service';
+import { decisionOf, isWith, LeaveDecisionsService, mayDecide } from './leave-decisions.service';
 import { leaveNotHere } from './leave-refusals';
 import type { StepBefore } from './leave-writes';
 import { leaveFactsOf } from './leave.loader';
@@ -249,7 +249,7 @@ const partOf = (first: boolean, second: boolean): HrLeavePart => (first && secon
 function turnOf(caller: Caller, row: Row, people: RequestPeople): Pick<TeamRequestDto, 'isYours' | 'waitingFor'> {
   if (row.status !== 'WAITING') return { isYours: false, waitingFor: null };
   const waits = waitsFor(row);
-  return { isYours: isWith(waits, caller), waitingFor: people.viewOf(waits) };
+  return { isYours: mayDecide(waits, caller, people.personOf(row.employeeId)), waitingFor: people.viewOf(waits) };
 }
 
 function decidedOf({ userId }: Caller, { status, decidedAt, decidedById, steps }: Row, nameOf: (id: string) => string): TeamRequestDto['decided'] {
